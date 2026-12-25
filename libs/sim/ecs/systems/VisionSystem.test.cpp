@@ -947,9 +947,43 @@ TEST_F(VisionSystemTest, LongWallSeenViaEdgeCrossing) {
 	EXPECT_TRUE(mem->knowsSegment(wall)) << "long wall span must be seen via the edge-crossing fallback";
 }
 
+// The middle of a wall, seen through a gap that hides both its ends and lets few rays by, is seen however their hits on it
+// are rounded, and the wall behind it is not.
+TEST_F(VisionSystemTest, WallSeenThroughAGapHoweverItsHitsRoundAndTheOneBehindHidden) {
+	int unseen = 0;
+	int seenThrough = 0;
+	for (int turn = 0; turn < 120; ++turn) {
+		const double	 angle = 0.05 * turn + 0.013;
+		const glm::dvec2 along{std::cos(angle), std::sin(angle)};
+		const glm::dvec2 away{-along.y, along.x};
+		const auto		 at = [&](double onward, double outward) {
+			  const glm::dvec2 spot = along * onward + away * outward;
+			  return Vec2i64{std::llround(spot.x), std::llround(spot.y)};
+		};
+		ConstructionWorld cw;
+		const double	  distance = 3800.0 + 23.0 * turn;
+		buildWall(cw, at(-6'000, 3'000), at(-150, 3'000));
+		buildWall(cw, at(150, 3'000), at(6'000, 3'000));
+		const SegmentId	  wall = buildWall(cw, at(-5'000, distance), at(5'000, distance));
+		const SegmentId	  behind = buildWall(cw, at(-4'500, distance + 400), at(4'500, distance + 400));
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		VisionSystem& sys = world.registerSystem<VisionSystem>();
+		sys.setConstructionWorld(&cw);
+		const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+		tick(sys);
+		const Memory* mem = world.getComponent<Memory>(observer);
+		unseen += mem->knowsSegment(wall) ? 0 : 1;
+		seenThrough += mem->knowsSegment(behind) ? 1 : 0;
+	}
+	EXPECT_EQ(unseen, 0);
+	EXPECT_EQ(seenThrough, 0);
+}
+
 // The structure pass skips the walls' back faces and finds the same walls as testing every
 // edge would: from each eye of a grid round a room with a door and a window, an L corner and a
-// T junction, the walls seen are those with an edge on or across the sight polygon.
+// T junction, the walls seen are those with an edge on, across, or along the sight polygon.
 TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 	ConstructionWorld cw;
 	const SegmentId north = buildWall(cw, {0, 0}, {4000, 0});
@@ -985,8 +1019,11 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 					bool seen = geometry::pointInPolygon(edge.a, sight) != geometry::PointInPolygon::Outside ||
 								geometry::pointInPolygon(edge.b, sight) != geometry::PointInPolygon::Outside;
 					for (std::size_t side = 0; side < sight.size() && !seen; ++side) {
-						seen = geometry::intersectSegments(edge.a, edge.b, sight[side], sight[(side + 1) % sight.size()]).relation !=
-							   geometry::SegmentRelation::Disjoint;
+						const Vec2i64& from = sight[side];
+						const Vec2i64& to = sight[(side + 1) % sight.size()];
+						seen = geometry::intersectSegments(edge.a, edge.b, from, to).relation != geometry::SegmentRelation::Disjoint ||
+							   (!geometry::globe::SightBodies::facesAway(edge) && geometry::withinDistanceOfSegment(from, edge.a, edge.b, 1) &&
+								geometry::withinDistanceOfSegment(to, edge.a, edge.b, 1));
 					}
 					if (seen) {
 						expected.push_back(wall);

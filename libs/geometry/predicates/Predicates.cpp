@@ -7,8 +7,8 @@ namespace geometry {
 
 	namespace {
 
-		int crossSign(const Vec2i64& a, const Vec2i64& b, const Vec2i64& c) {
-			return cross(b - a, c - a).sign();
+		int turnSign(const Vec2i64& a, const Vec2i64& b, const Vec2i64& c) {
+			return crossSign(b - a, c - a);
 		}
 
 		// True when point p lies on segment [a,b], assuming p is already known to
@@ -35,7 +35,7 @@ namespace geometry {
 	} // namespace
 
 	Orientation orientation(const Vec2i64& a, const Vec2i64& b, const Vec2i64& c) {
-		int s = crossSign(a, b, c);
+		int s = turnSign(a, b, c);
 		if (s > 0) {
 			return Orientation::CounterClockwise;
 		}
@@ -77,16 +77,22 @@ namespace geometry {
 			return hu < hv;
 		}
 		// Same half-plane: u precedes v iff v is CCW from u, i.e. cross(u,v) > 0.
-		return cross(u, v).sign() > 0;
+		return crossSign(u, v) > 0;
 	}
 
 	SegmentIntersection intersectSegments(const Vec2i64& a0, const Vec2i64& a1, const Vec2i64& b0, const Vec2i64& b1) {
 		SegmentIntersection result;
 
-		const int d1 = crossSign(b0, b1, a0);
-		const int d2 = crossSign(b0, b1, a1);
-		const int d3 = crossSign(a0, a1, b0);
-		const int d4 = crossSign(a0, a1, b1);
+		// Most pairs asked about are nowhere near each other.
+		if (std::max(a0.x, a1.x) < std::min(b0.x, b1.x) || std::max(b0.x, b1.x) < std::min(a0.x, a1.x) ||
+			std::max(a0.y, a1.y) < std::min(b0.y, b1.y) || std::max(b0.y, b1.y) < std::min(a0.y, a1.y)) {
+			return result;
+		}
+
+		const int d1 = turnSign(b0, b1, a0);
+		const int d2 = turnSign(b0, b1, a1);
+		const int d3 = turnSign(a0, a1, b0);
+		const int d4 = turnSign(a0, a1, b1);
 
 		// All four collinear: the segments lie on one line. Determine overlap.
 		if (d1 == 0 && d2 == 0 && d3 == 0 && d4 == 0) {
@@ -189,8 +195,13 @@ namespace geometry {
 			const Vec2i64& vi = ring[i];
 			const Vec2i64& vj = ring[j];
 
+			// An edge wholly above or below the point neither holds it nor meets the ray.
+			if ((vi.y > point.y && vj.y > point.y) || (vi.y < point.y && vj.y < point.y)) {
+				continue;
+			}
+
 			// On-boundary: collinear with the edge and inside its bounding box.
-			if (crossSign(vj, vi, point) == 0 && onCollinearSegment(point, vj, vi)) {
+			if (turnSign(vj, vi, point) == 0 && onCollinearSegment(point, vj, vi)) {
 				return PointInPolygon::OnBoundary;
 			}
 
@@ -202,7 +213,7 @@ namespace geometry {
 				// Exact side test: is the edge crossing to the right of point?
 				// Sign of cross(vj - vi, point - vi) gives the side; combine with
 				// the upward/downward edge direction.
-				const int  side		   = crossSign(vi, vj, point);
+				const int  side		   = turnSign(vi, vj, point);
 				const bool edgePointsUp = vj.y > vi.y; // vi -> vj rises in +y
 				if ((side > 0) == edgePointsUp) {
 					inside = !inside;

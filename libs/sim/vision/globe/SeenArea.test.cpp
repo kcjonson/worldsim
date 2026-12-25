@@ -374,6 +374,25 @@ TEST(SightTurn, SidesTurnedAreInsideTheOldOnes) {
 	EXPECT_EQ(SightTurn(here, here).sides(kPlainRim), kPlainRim);
 }
 
+// Sides are read as they stand while a turn moves them no more than a centimetre along at sight's length: turned, every one
+// would come out nearer, and past that they would be read where they no longer are.
+TEST(SightTurn, KeepsSidesUpToACentimetreAlong) {
+	const LaidGround  ground(vision::globe::testing::kSpots[0]);
+	const Frame		  here = ground.eyeAt({0, 0});
+	const SightRanges ranges = rangesWithDip(kSightMm, 4, 6, 3'000);
+	for (const double alongMm : {-8.0, 8.0}) {
+		SightTurn turn(here, here);
+		turn.sine = alongMm / static_cast<double>(kSightMm);
+		EXPECT_TRUE(turn.keepsSides()) << alongMm << " mm along";
+		EXPECT_EQ(turn.sides(ranges), ranges);
+	}
+	for (const double alongMm : {-10.0, 10.0}) {
+		SightTurn turn(here, here);
+		turn.sine = alongMm / static_cast<double>(kSightMm);
+		EXPECT_FALSE(turn.keepsSides()) << alongMm << " mm along";
+	}
+}
+
 namespace {
 
 	// Latitude and longitude, of places with a quarter or half of the planet between them, along the equator, up a meridian, and

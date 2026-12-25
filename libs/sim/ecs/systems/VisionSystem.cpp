@@ -35,8 +35,11 @@
 
 #include <cedar/utils/Log.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <ranges>
 #include <utility>
 
@@ -100,6 +103,45 @@ namespace ecs {
 				}
 			}
 			return nullptr;
+		}
+		// How near the view's outline has to run to an edge to be that edge: a hit is rounded to the millimetre, 0.71 mm.
+		constexpr double kOnEdgeMm = 1.0;
+		// How wide a stretch has to look from the eye to be a face in sight. A side of the outline that runs out along a ray,
+		// past a corner with an edge a hair behind it, looks no wider than its two ends' rounding.
+		constexpr double kFaceAcrossMm = 2.0;
+
+		// Whether the side of a view's outline from `from` to `to` runs along `edge`, as it does where the edge is what stops
+		// sight. The eye is at {0, 0}.
+		bool stopsSightAlong(const geometry::OccluderSegment& edge, const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
+			const auto		 toDouble = [](const geometry::Vec2i64& point) {
+				  return glm::dvec2{static_cast<double>(point.x), static_cast<double>(point.y)};
+			};
+			const auto crossOf = [](const glm::dvec2& first, const glm::dvec2& second) { return first.x * second.y - first.y * second.x; };
+			if (edge.a == edge.b) {
+				return false;
+			}
+			const glm::dvec2 start = toDouble(edge.a);
+			const double	 length = glm::length(toDouble(edge.b) - start);
+			const glm::dvec2 along = (toDouble(edge.b) - start) / length;
+			// Each end by how far along the edge's line it is, and how far off it.
+			const auto onEdge = [&](const geometry::Vec2i64& corner) {
+				return glm::dvec2{glm::dot(toDouble(corner) - start, along), crossOf(along, toDouble(corner) - start)};
+			};
+			glm::dvec2 low = onEdge(from);
+			glm::dvec2 high = onEdge(to);
+			if (low.x > high.x) {
+				std::swap(low, high);
+			}
+			const double first = std::max(low.x, 0.0);
+			const double last = std::min(high.x, length);
+			if (first >= last) {
+				return false;
+			}
+			const auto isOnEdge = [&](double reach) {
+				return std::abs(low.y + (high.y - low.y) * (reach - low.x) / (high.x - low.x)) <= kOnEdgeMm;
+			};
+			const double farthest = std::max(glm::length(start + along * first), glm::length(start + along * last));
+			return isOnEdge(first) && isOnEdge(last) && std::abs(crossOf(along, start)) * (last - first) >= kFaceAcrossMm * farthest;
 		}
 	} // namespace
 
@@ -530,18 +572,32 @@ namespace ecs {
 		// crossing fallback matters because a wall's near face IS the polygon
 		// boundary: a long wall facing the observer can have both corners out of
 		// sight radius while its middle is the boundary seen along, which an
-		// endpoint-only test would miss.
+		// endpoint-only test would miss. The hits along it are rounded, so the boundary
+		// can stop short of the face all the way: a side that runs along it counts too.
 		const auto pointSeen = [&](geometry::Vec2i64 point) {
 			return geometry::pointInPolygon(point, polygon) != geometry::PointInPolygon::Outside;
 		};
-		const auto edgeSeen = [&](const geometry::OccluderSegment& edge) -> bool {
-			if (pointSeen(edge.a) || pointSeen(edge.b)) {
+		// Most edges start where the one before ends, and then neither saw it.
+		std::optional<geometry::Vec2i64> unseenEnd;
+		const auto						 edgeSeen = [&](const geometry::OccluderSegment& edge) -> bool {
+			if ((unseenEnd != edge.a && pointSeen(edge.a)) || pointSeen(edge.b)) {
 				return true;
 			}
+			unseenEnd = edge.b;
+			constexpr geometry::Vec2i64 kNear{static_cast<std::int64_t>(kOnEdgeMm), static_cast<std::int64_t>(kOnEdgeMm)};
+			const geometry::Vec2i64		low = geometry::Vec2i64{std::min(edge.a.x, edge.b.x), std::min(edge.a.y, edge.b.y)} - kNear;
+			const geometry::Vec2i64		high = geometry::Vec2i64{std::max(edge.a.x, edge.b.x), std::max(edge.a.y, edge.b.y)} + kNear;
+			const bool facesEye = !geometry::globe::SightBodies::facesAway(edge);
 			for (std::size_t i = 0; i < polygon.size(); ++i) {
 				const geometry::Vec2i64& e0 = polygon[i];
 				const geometry::Vec2i64& e1 = polygon[(i + 1) % polygon.size()];
-				if (geometry::intersectSegments(edge.a, edge.b, e0, e1).relation != geometry::SegmentRelation::Disjoint) {
+				// Most sides are nowhere near.
+				if ((e0.x < low.x && e1.x < low.x) || (e0.x > high.x && e1.x > high.x) || (e0.y < low.y && e1.y < low.y) ||
+					(e0.y > high.y && e1.y > high.y)) {
+					continue;
+				}
+				if (geometry::intersectSegments(edge.a, edge.b, e0, e1).relation != geometry::SegmentRelation::Disjoint ||
+					(facesEye && stopsSightAlong(edge, e0, e1))) {
 					return true;
 				}
 			}

@@ -273,6 +273,38 @@ TEST(SightBody, AFaceIsTheWholeStraightRunOfEdges) {
 	}
 }
 
+// A straight side in several edges is one face whichever way it lies, though each corner is rounded to the millimetre, and a
+// side with a bend of 3 mm in it is two.
+TEST(SightBody, AStraightSideIsOneFaceHoweverItsCornersRound) {
+	int split = 0;
+	int joined = 0;
+	for (int turn = 0; turn < 500; ++turn) {
+		const double	 angle = 0.0123 * turn;
+		const glm::dvec2 along{std::cos(angle), std::sin(angle)};
+		const glm::dvec2 across{-along.y, along.x};
+		const auto		 sidesWith = [&](double bendMm) {
+			  std::vector<Vec2i64> corners;
+			  for (const glm::dvec2 spot :
+				   {glm::dvec2{0.0, 0.0}, {150.3, bendMm}, {2'000.7, 0.0}, {2'150.2, 0.0}, {2'150.2, 150.0}, {0.0, 150.0}}) {
+				  const glm::dvec2 corner = along * spot.x + across * spot.y + glm::dvec2{0.37 * turn, 0.71 * turn};
+				  corners.push_back({std::llround(corner.x), std::llround(corner.y)});
+			  }
+			  std::vector<geometry::OccluderSegment> edges;
+			  std::vector<std::uint32_t>			 previous;
+			  const auto							 count = static_cast<std::uint32_t>(corners.size());
+			  for (std::uint32_t edge = 0; edge < count; ++edge) {
+				  edges.push_back({corners[edge], corners[(edge + 1) % count]});
+				  previous.push_back((edge + count - 1) % count);
+			  }
+			  return vision::facesOf(edges, previous).size();
+		};
+		split += sidesWith(0.0) == 4 ? 0 : 1;
+		joined += sidesWith(-3.0) == 5 ? 0 : 1;
+	}
+	EXPECT_EQ(split, 0);
+	EXPECT_EQ(joined, 0);
+}
+
 namespace {
 
 	// Whether the side from `from` to `to` is rim, as the first side of a triangle seen from 10 m off
