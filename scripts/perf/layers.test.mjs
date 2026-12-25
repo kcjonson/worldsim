@@ -31,6 +31,6 @@ test('the scouts leave no gap along the way, and see something all along the edg
 	const farthest = (x, y) => Math.min(...spots.map((spot) => Math.hypot(spot.x - x, spot.y - y)));
 	for (let x = at.x - kExploredMeters - view.width / 2; x <= at.x + view.width / 2; x += 7) {
 		for (let y = -80; y <= 80; y += 5) assert.ok(farthest(x, y) < sightMeters - 1, `${x}, ${y}`);
-		for (const y of [-225, 225]) assert.ok(farthest(x, y) < sightMeters + 21);
+		for (const y of [-225, -112.5, 112.5, 225]) assert.ok(farthest(x, y) <= 75.1);
 	}
 });

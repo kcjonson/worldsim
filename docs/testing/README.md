@@ -225,8 +225,8 @@ It pans over three kinds of ground, 20 s a line (`scripts/perf/layers.mjs`):
 3. The colony, with reveal off, at zooms 1, 3 and 8: to and fro over the `town` view's 60 buildings, whose colonists
    have foundations to build between them. The table says how many were at work before and after.
 
-Only ground that should show counts as unmade: the explored strip also touches the farthest view's top and bottom edges, so every chunk
-in view has seen ground in it or beside it. `--layer 1`, `2` or `3` runs one of them alone, in one launch a run and without `--bench`:
+Only ground that should show counts as unmade: colonists have also stood along the edges of the wider views, so every chunk
+that comes on the screen has some seen ground. `--layer 1`, `2` or `3` runs one of them alone, in one launch a run and without `--bench`:
 
 ```
 node scripts/perf.mjs budget --game build/apps/world-sim/RelWithDebInfo --layer 2 --runs 1

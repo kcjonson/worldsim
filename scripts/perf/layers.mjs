@@ -5,7 +5,7 @@
 //   3, the colony in sight and simulated: a town with its colonists at work
 // Both games answer the same verbs, so both get their ground the same way.
 
-import { kPanSeconds, kPanZooms } from './pan.mjs';
+import { kPanSeconds, kPanZooms, panGame, settleGround } from './pan.mjs';
 
 export const kLayers = [1, 2, 3];
 const kTurnZoom = 0.25;
@@ -47,74 +47,91 @@ async function getJson(url) {
 	return JSON.parse(text);
 }
 
-// --- layer 2 ---
+// --- seen ground ---
 
-// A colonist sees 30 m. Rows this far apart leave no gap in a band about 220 m wide: all that a view shows at zoom 1 and
-// closer, half of one at zoom 0.5, and a quarter at the farthest zoom, where the rest is black.
-const kBandStepMeters = 40;
-const kBandRows = [-2, -1, 0, 1, 2];
-// Along the farthest view's two edges, near enough together that every chunk on the screen has seen ground in it
-// or beside it, which is what makes a game make it
-const kEdgeStepMeters = 100;
-const kScouts = 60;
+// A colonist sees 30 m. A game makes a chunk nobody has seen any of only when somebody does, and the pan's count takes
+// it for ground that is missing. So something must have been seen of every chunk that comes on the screen, which spots
+// this far apart along a view's edges see to: a chunk is about 500 m across.
+const kEdgeStepMeters = 150;
+const kScouts = 24;
 // Where a tree or a rock stands on the spot, a step aside will do
 const kAside = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [8, 8], [-8, 8], [8, -8], [-8, -8]];
-const kMostMissedShare = 0.03;
 
-// The spots to be looked at from, so that a view this many metres wide and high, going from x to the stretch's west end,
-// shows seen ground: in columns, west to east
-export function scoutSpots({ x, y }, { width, height }) {
-	const west = x - kExploredMeters - width / 2;
-	const east = x + width / 2;
-	const spots = [];
-	const row = (south, step) => {
-		for (let at = west; at < east + step; at += step) spots.push({ x: at, y: y + south });
-	};
-	for (const south of kBandRows) row(south * kBandStepMeters, kBandStepMeters);
-	for (const south of [-height / 2, height / 2]) row(south, kEdgeStepMeters);
-	return spots.sort((a, b) => a.x - b.x || a.y - b.y);
+// How many metres wide and high a view is at a zoom
+async function viewAt(base, zoom) {
+	const camera = await getJson(`${base}/api/state?what=camera`);
+	const perMeter = (camera.pixelsPerMeter * zoom) / camera.zoom;
+	return { width: camera.window.width / perMeter, height: camera.window.height / perMeter };
 }
 
-// Has the stretch seen by colonists put down along it, and takes them away again: the landing's crew never leaves home, and
-// what the scouts saw stays seen. Answers how many spots there were and how many nobody could stand near.
-export async function explore(port, at, log) {
-	const base = `http://127.0.0.1:${port}`;
+// Spots from west to east and one past it, on each of the rows, in columns so that scouts move little at a time
+function rowsOfSpots(west, east, rows, step) {
+	const spots = [];
+	for (let x = west; x < east + step; x += step) for (const y of rows) spots.push({ x, y });
+	return spots;
+}
+
+// Has each spot seen by colonists put down there, and takes them away again: the landing's crew never leaves home, and
+// what the scouts saw stays seen. Answers how many spots nobody could stand near.
+async function sendScouts(base, spots) {
 	const dev = (query) => getJson(`${base}/api/dev/${query}`);
-	const { zoom, window, pixelsPerMeter } = await getJson(`${base}/api/state?what=camera`);
-	const perMeter = pixelsPerMeter * (Math.min(...kExploredZooms) / zoom);
-	const spots = scoutSpots(at, { width: window.width / perMeter, height: window.height / perMeter });
 	const putDown = async (spot, query) => {
 		for (const [east, south] of kAside) {
+			const place = { x: spot.x + east, y: spot.y + south };
 			try {
-				return { spot: { x: spot.x + east, y: spot.y + south }, answer: await dev(query(`${spot.x + east},${spot.y + south}`)) };
+				return { place, answer: await dev(query(`${place.x},${place.y}`)) };
 			} catch (error) {
 				if (!error.refused) throw error;
 			}
 		}
 		return null;
 	};
-	const scouts = [];
-	const { answer } = (await putDown(at, (place) => `colonist?at=${place}&n=${kScouts}&name=Scout`)) ?? {};
-	if (!answer) throw new Error(`nobody can stand at ${at.x}, ${at.y}`);
-	scouts.push(...answer.entities);
+	const landed = await putDown(spots[0], (place) => `colonist?at=${place}&n=${Math.min(kScouts, spots.length)}&name=Scout`);
+	if (landed === null) throw new Error(`nobody can stand at ${spots[0].x}, ${spots[0].y}`);
+	const scouts = landed.answer.entities;
 	let missed = 0;
-	const seen = async ({ x, y }) => (await dev(`visibility?x=${x}&y=${y}`)).seen;
 	for (let first = 0; first < spots.length; first += scouts.length) {
 		const stood = await Promise.all(spots.slice(first, first + scouts.length).map((spot, i) => putDown(spot, (place) => `teleport?colonist=${scouts[i]}&to=${place}`)));
-		missed += stood.filter((one) => one === null).length;
-		let waiting = stood.filter((one) => one !== null).map((one) => one.spot);
-		await until(`the scouts at ${JSON.stringify(waiting[0])} had not seen where they stand`, 30000, async () => {
-			const answers = await Promise.all(waiting.map(seen));
-			waiting = waiting.filter((_, i) => !answers[i]);
+		let waiting = stood.filter((one) => one !== null).map((one) => one.place);
+		missed += stood.length - waiting.length;
+		await until('the scouts had not seen where they stand', 30000, async () => {
+			const answers = await Promise.all(waiting.map(({ x, y }) => dev(`visibility?x=${x}&y=${y}`)));
+			waiting = waiting.filter((_, i) => !answers[i].seen);
 			return waiting.length === 0;
 		});
 	}
 	for (const scout of scouts) await dev(`kill?colonist=${scout}`);
-	if (missed > spots.length * kMostMissedShare) throw new Error(`nobody could stand at ${missed} of ${spots.length} places of the stretch to explore: this is not the ground it was picked for`);
 	await until('the seen ground was not taken in', 60000, async () => {
 		const record = await getJson(`${base}/api/state?what=visibility`);
 		return record.shapesWaiting + record.piecesWaiting + record.sweepsWaiting === 0;
 	});
+	return missed;
+}
+
+// --- layer 2 ---
+
+// Rows this far apart leave no gap in a band about 220 m wide: all that a view shows at zoom 1 and closer, half of one at
+// zoom 0.5, and a quarter at the farthest zoom, where the rest is black.
+const kBandStepMeters = 40;
+const kBandRows = [-2, -1, 0, 1, 2];
+const kMostMissedShare = 0.03;
+
+// The spots for a pan from x to the stretch's west end, given the farthest view: the band, and the edges of the two
+// views that show more than it
+export function scoutSpots({ x, y }, { width, height }) {
+	const west = x - kExploredMeters - width / 2;
+	const east = x + width / 2;
+	return [
+		...rowsOfSpots(west, east, kBandRows.map((row) => y + row * kBandStepMeters), kBandStepMeters),
+		...rowsOfSpots(west, east, [-1 / 2, -1 / 4, 1 / 4, 1 / 2].map((share) => y + share * height), kEdgeStepMeters),
+	];
+}
+
+export async function explore(port, at, log) {
+	const base = `http://127.0.0.1:${port}`;
+	const spots = scoutSpots(at, await viewAt(base, Math.min(...kExploredZooms)));
+	const missed = await sendScouts(base, spots);
+	if (missed > spots.length * kMostMissedShare) throw new Error(`nobody could stand at ${missed} of ${spots.length} places of the stretch to explore: this is not the ground it was picked for`);
 	const { seenSquareMeters } = await getJson(`${base}/api/state?what=visibility`);
 	log(`explored: ${spots.length} spots, ${missed} missed, ${Math.round(seenSquareMeters)} m2 seen`);
 	return { spots: spots.length, missed, seenSquareMeters };
@@ -145,8 +162,15 @@ export async function atWork(port) {
 
 // Builds the town of the town view, and gives its colonists foundations to build in it, with the wood beside each
 export async function settleTown(port, { x, y }, log) {
-	const dev = (query) => getJson(`http://127.0.0.1:${port}/api/dev/${query}`);
+	const base = `http://127.0.0.1:${port}`;
+	const dev = (query) => getJson(`${base}/api/dev/${query}`);
 	await dev('time?speed=1');
+	// The landing's own seen ground ends short of the widest view's corners
+	const zoom = Math.min(...kColonyZooms);
+	const { width, height } = await viewAt(base, zoom);
+	const reach = kColonySwingMeters + width / 2;
+	await sendScouts(base, rowsOfSpots(x - reach, x + reach, [y - height / 2, y, y + height / 2], kEdgeStepMeters));
+	for (const end of [x - kColonySwingMeters, x + kColonySwingMeters]) await settleGround(panGame(getJson, base), { x: end, y, zoom });
 	const town = await dev(`test-base?at=${x},${y}&buildings=${kTownBuildings}`);
 	let sites = 0;
 	for (const [east, south] of siteOffsets()) {
