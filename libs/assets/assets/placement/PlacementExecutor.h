@@ -70,6 +70,10 @@ namespace assets {
 
 	class AssetRegistry;
 
+	namespace globe {
+		class PlantPlacement;
+	}
+
 	/// The numbers placement draws: explicit 64-bit hashes and explicit maps from their bits to a range, so the same key
 	/// gives the same number with every compiler and standard library (no std:: engine or distribution decides the
 	/// world).
@@ -102,6 +106,7 @@ namespace assets {
 		std::shared_ptr<const world::PlanetGround>		planet;
 		std::shared_ptr<const world::globe::KeptGround> ground;
 		world::SurfaceFieldParams						field;
+		std::shared_ptr<const globe::PlantPlacement>	plants; // which plants and rocks stand on it
 	};
 
 	/// Result of async chunk computation (includes spatial index for later storage)

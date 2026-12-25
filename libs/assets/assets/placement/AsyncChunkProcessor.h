@@ -7,6 +7,9 @@
 // enters the camera's view (worldview::ViewBakes), so a chunk nothing draws is never baked.
 
 #include "PlacementExecutor.h"
+#include "globe/PlantPlacement.h"
+
+#include "assets/AssetRegistry.h"
 
 #include <cedar/utils/Log.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -39,6 +42,9 @@ namespace assets {
 		/// on. A chunk is laid out the same whichever scene, and whichever load, places it.
 		explicit AsyncChunkProcessor(Args args)
 			: with(std::move(args)),
+			  plants(std::make_shared<const globe::PlantPlacement>(globe::PlantPlacement::Args{
+				  .registry = AssetRegistry::Get(), .spawnOrder = with.placement.getSpawnOrder(), .chunks = *with.planet->chunks(), .worldSeed = with.worldSeed
+			  })),
 			  changes(with.ground.subscribe(world::globe::GroundScope::All)) {}
 
 		AsyncChunkProcessor(const AsyncChunkProcessor&) = delete;
@@ -106,6 +112,7 @@ namespace assets {
 				.planet = with.planet,
 				.ground = with.ground.ground(chunk, GroundScope::All),
 				.field = with.field,
+				.plants = plants,
 			};
 			if (context.ground == nullptr) {
 				return;
@@ -157,6 +164,7 @@ namespace assets {
 		}
 
 		Args										 with;
+		std::shared_ptr<const globe::PlantPlacement> plants;
 		std::shared_ptr<world::globe::GroundChanges> changes;
 		std::map<world::ChunkCoordinate, Placing>	 pending;
 		// Dropped after they started: waited for before the executor they read can go, never published

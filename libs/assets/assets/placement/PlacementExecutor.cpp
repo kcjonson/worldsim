@@ -1,5 +1,7 @@
 #include "PlacementExecutor.h"
 
+#include "globe/PlantPlacement.h"
+
 #include "assets/AssetRegistry.h"
 
 #include <cedar/utils/Log.h>
@@ -267,6 +269,33 @@ namespace assets {
 		if (!m_initialized) {
 			LOG_WARNING(Engine, "PlacementExecutor::computeChunkEntities called before initialize()");
 			return result;
+		}
+
+		const worldgen::globe::WaterNear near = context.planet->waterNear(context.coord);
+		const std::vector<globe::PlacedPlant> plants = context.plants->place(
+			{.planet = context.planet->biomes(),
+			 .water = near.deep,
+			 .wadedWater = near.waded,
+			 .ground = *context.ground,
+			 .answers = context.ground->answers,
+			 .field = context.field}
+		);
+		result.entities.reserve(plants.size());
+		for (const globe::PlacedPlant& plant : plants) {
+			const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(glm::dvec2(plant.micrometers) * 1e-6);
+			assert(offset.has_value() && "a plant stands in its chunk");
+			result.add({
+				.defName = context.plants->kinds()[plant.kind],
+				.offset = *offset,
+				.rotation = plant.rotation,
+				.scale = plant.scale,
+				.colorTint = plant.colorTint,
+				.anchorRise = plant.anchorRise,
+				.isTallOccluder = plant.isTallOccluder,
+				.templateId = plant.templateId,
+				.traits = plant.traits,
+				.key = plant.key,
+			});
 		}
 
 		// After every roll, so what stands in the rest of the chunk does not depend on what was removed
