@@ -12,6 +12,8 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <globe/SeenCells.h>
+#include <predicates/Predicates.h>
+#include <silhouette/Silhouette.h>
 #include <visibility/ForestShape.h>
 #include <vision/globe/SightTurn.h>
 #include <visibility/SightClip.h>
@@ -28,6 +30,9 @@ namespace ecs {
 	using geometry::Vec2i64;
 
 	namespace {
+
+		// A thing is drawn a little past its collider: the Polar Rock's edge by up to 70 mm.
+		constexpr std::int64_t kLitBodyMarginMm = 80;
 
 		// Whether an opaque wall body was in reach of his last build: only then does the polygon path
 		// sweep (sight-softening.md 6.6).
@@ -278,6 +283,7 @@ namespace ecs {
 		cache.key		  = key;
 		cache.drawn		  = false;
 		cache.shape.frame = frame;
+		cache.shape.bodies.clear();
 		// The polygon he holds is dropped when he jumps, so the frame at its eye reaches him.
 		if (hasPolygon && !key.holdsPolygon) {
 			return nullptr;
@@ -319,6 +325,17 @@ namespace ecs {
 		}
 		DrawnShape& drawn = cache.shape;
 		drawn.outline	  = std::move(cut);
+		for (const Footprint& body : *shape->placedSeen) {
+			geometry::Ring ring;
+			std::ranges::transform(body, std::back_inserter(ring), [&](const geometry::globe::Place& corner) {
+				return frame.globe().toMillimeters(corner);
+			});
+			if (std::ranges::all_of(ring, [&](const Vec2i64& corner) {
+					return geometry::pointInPolygon(corner, eased) != geometry::PointInPolygon::Outside;
+				})) {
+				drawn.bodies.push_back(geometry::dilateConvex(ring, kLitBodyMarginMm));
+			}
+		}
 		vision::tagRimSides(
 			drawn.outline, {0, 0}, bodies.has_value() ? std::span<const vision::SightBody>(*bodies->bodies) : std::span<const vision::SightBody>{}, rings, drawn.rim
 		);
