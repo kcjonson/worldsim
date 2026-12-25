@@ -94,6 +94,14 @@ namespace construction {
 		// How far a corner strays from a straight run for the rounding of a merge or a move, and is put aside to mend it.
 		constexpr std::int64_t kRoundingMm = 2;
 
+		// How near two built floors count as touching. Those drawn at the touch tolerance are a little further apart once a merge
+		// has rounded the corners of one, and nothing else is placed so near.
+		constexpr std::int64_t kBuiltTouchMm = kFoundationTouchToleranceMm + kRoundingMm;
+
+		bool touchOnceBuilt(const geometry::Ring& floor, const geometry::Ring& other) {
+			return geometry::ringsTouch(floor, other, kFoundationTouchToleranceMm) || geometry::ringsTouch(floor, other, kBuiltTouchMm);
+		}
+
 		// The furthest a wall's end is taken off its line to join another. Less than the centre lines of two thicknesses differ
 		// by when both lie flush with one edge (25 mm at least), so that such walls stay flush and a short wall joins them.
 		constexpr double kMostOffLineMm = 20.0;
@@ -125,61 +133,120 @@ namespace construction {
 			return std::nullopt;
 		}
 
-		// Two outlines that touch, given each other's corners along the line they share: a corner of `ring` within the touch
-		// tolerance of one of `other` is put on it, and one that near an edge of `other` becomes a corner of `other` too, moved
-		// out to that edge if it was inside `other`: a wall flush with the edge needs all the ground there is.
+		// Two outlines that touch, given each other's corners along the line they share: a corner of one within the touch
+		// tolerance of one of the other is put on it, and one that near an edge of the other becomes a corner of the other
+		// too, moved out to that edge if it was inside: a wall flush with the edge needs all the ground there is.
 		// Two structures' floors were rounded in different numbers, so the line they share is one to a millimetre or two.
-		void weld(geometry::Ring& ring, geometry::Ring& other) {
+		// They come back in an order of their own, so that the answer is the same whichever is named first, and which corner
+		// goes to which edge is settled before any moves, or one put on an edge could take that edge out of another's reach.
+		std::pair<geometry::Ring, geometry::Ring> welded(geometry::Ring ring, geometry::Ring other) {
+			const auto sorted = [](geometry::Ring corners) {
+				std::ranges::sort(corners);
+				return corners;
+			};
+			if (sorted(other) < sorted(ring)) {
+				std::swap(ring, other);
+			}
 			const auto near = [](const Vec2i64& first, const Vec2i64& second) {
 				return geometry::dot(first - second, first - second) <=
-					   geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm);
+					   geometry::Int128::product(kBuiltTouchMm, kBuiltTouchMm);
 			};
+			struct Rest {
+				std::size_t corner = 0;
+				std::size_t edge = 0; // of the other outline
+			};
+			const auto restsOn = [&near](const geometry::Ring& points, const geometry::Ring& edges) {
+				std::vector<Rest> rests;
+				for (std::size_t corner = 0; corner < points.size(); ++corner) {
+					const Vec2i64& point = points[corner];
+					if (std::ranges::any_of(edges, [&](const Vec2i64& end) { return near(point, end); })) {
+						continue;
+					}
+					std::optional<std::size_t> nearest;
+					double					   least = std::numeric_limits<double>::max();
+					for (std::size_t edge = 0; edge < edges.size(); ++edge) {
+						const Vec2i64& start = edges[edge];
+						const Vec2i64& end = edges[(edge + 1) % edges.size()];
+						if (!geometry::withinDistanceOfSegment(point, start, end, kBuiltTouchMm)) {
+							continue;
+						}
+						if (const double off = Line(start, end).off(point); off < least) {
+							least = off;
+							nearest = edge;
+						}
+					}
+					if (nearest) {
+						rests.push_back({corner, *nearest});
+					}
+				}
+				return rests;
+			};
+			const std::vector<Rest> ringOnOther = restsOn(ring, other);
+			const std::vector<Rest> otherOnRing = restsOn(other, ring);
 			for (Vec2i64& corner : ring) {
 				if (const auto on = std::ranges::find_if(other, [&](const Vec2i64& point) { return near(corner, point); }); on != other.end()) {
 					corner = *on;
 				}
 			}
-			ring.erase(std::unique(ring.begin(), ring.end()), ring.end());
-			while (ring.size() > 1 && ring.front() == ring.back()) {
-				ring.pop_back();
-			}
-			const auto cornersOnto = [&](geometry::Ring& points, geometry::Ring& edges) {
-				geometry::Ring			   result;
-				const std::vector<Vec2i64> before(edges.begin(), edges.end());
+
+			const auto moveOut = [](geometry::Ring& points, const geometry::Ring& edges, const std::vector<Rest>& rests) {
+				const auto outside = [&edges](const Vec2i64& place) {
+					return geometry::pointInPolygon(place, edges) != geometry::PointInPolygon::Inside;
+				};
+				for (const auto& [corner, edge] : rests) {
+					if (Vec2i64& point = points[corner]; !outside(point)) {
+						const Line line(edges[edge], edges[(edge + 1) % edges.size()]);
+						point = besideWhere(line.at(line.along(point)), outside).value_or(point);
+					}
+				}
+			};
+			moveOut(ring, other, ringOnOther);
+			moveOut(other, ring, otherOnRing);
+
+			const auto withCorners = [](const geometry::Ring& edges, const geometry::Ring& points, const std::vector<Rest>& rests) {
+				geometry::Ring result;
 				for (std::size_t edge = 0; edge < edges.size(); ++edge) {
-					const Vec2i64& start = edges[edge];
-					const Vec2i64& end = edges[(edge + 1) % edges.size()];
-					result.push_back(start);
+					const Vec2i64&		 start = edges[edge];
+					const Vec2i64&		 end = edges[(edge + 1) % edges.size()];
 					std::vector<Vec2i64> onEdge;
-					for (Vec2i64& point : points) {
-						if (!near(point, start) && !near(point, end) &&
-							geometry::withinDistanceOfSegment(point, start, end, kFoundationTouchToleranceMm)) {
-							const auto outside = [&before](const Vec2i64& place) {
-								return geometry::pointInPolygon(place, before) != geometry::PointInPolygon::Inside;
-							};
-							if (!outside(point)) {
-								const Line line(start, end);
-								point = besideWhere(line.at(line.along(point)), outside).value_or(point);
-							}
-							onEdge.push_back(point);
+					for (const Rest& rest : rests) {
+						if (rest.edge == edge) {
+							onEdge.push_back(points[rest.corner]);
 						}
 					}
 					std::ranges::sort(onEdge, [&](const Vec2i64& first, const Vec2i64& second) {
 						return geometry::dot(first - start, end - start) < geometry::dot(second - start, end - start);
 					});
+					result.push_back(start);
 					result.insert(result.end(), onEdge.begin(), onEdge.end());
 				}
-				edges = std::move(result);
+				// Two corners put on one, or a corner moved out to where another is.
+				result.erase(std::unique(result.begin(), result.end()), result.end());
+				while (result.size() > 1 && result.front() == result.back()) {
+					result.pop_back();
+				}
+				return result;
 			};
-			cornersOnto(ring, other);
-			cornersOnto(other, ring);
+			return {withCorners(ring, other, otherOnRing), withCorners(other, ring, ringOnOther)};
 		}
 
 		// `ring` (counter-clockwise) without the corners two floors had at the ends of the line they shared, where the outline
-		// now runs straight on but for the rounding of their corners. One that stands out from the straight goes only if the
-		// outline without it still `holds` what is on the floor: a wall flush there has kFlushInsetSafetyMm to spare at most.
+		// now runs straight on but for the rounding of their corners. One goes only if the outline without it still touches each
+		// of `beside` it did, which may lean on it at the whole touch tolerance, and one that stands out from the straight only
+		// if it still `holds` what is on the floor: a wall flush there has kFlushInsetSafetyMm to spare at most.
 		template <typename Holds>
-		geometry::Ring withoutStraightCorners(const geometry::Ring& ring, const Holds& holds) {
+		geometry::Ring withoutStraightCorners(const geometry::Ring& ring, const std::vector<geometry::Ring>& beside, const Holds& holds) {
+			std::vector<const geometry::Ring*> touched;
+			for (const geometry::Ring& other : beside) {
+				if (geometry::ringsTouch(ring, other, kFoundationTouchToleranceMm)) {
+					touched.push_back(&other);
+				}
+			}
+			const auto touches = [&touched](const geometry::Ring& outline) {
+				return std::ranges::all_of(touched, [&outline](const geometry::Ring* other) {
+					return geometry::ringsTouch(outline, *other, kFoundationTouchToleranceMm);
+				});
+			};
 			const auto without = [&ring](const std::vector<std::size_t>& corners) {
 				geometry::Ring result;
 				for (const std::size_t corner : corners) {
@@ -202,7 +269,7 @@ namespace construction {
 				}
 				std::vector<std::size_t> fewer = kept;
 				fewer.erase(fewer.begin() + static_cast<std::ptrdiff_t>(corner));
-				if (straight && (!outward || holds(without(fewer)))) {
+				if (straight && touches(without(fewer)) && (!outward || holds(without(fewer)))) {
 					kept = std::move(fewer);
 				} else {
 					++corner;
@@ -232,10 +299,8 @@ namespace construction {
 
 		// The one outline of two that touch, with every corner either had on it.
 		geometry::BooleanResult unionOfWelded(const geometry::Ring& floor, const geometry::Ring& added) {
-			geometry::Ring first = added;
-			geometry::Ring second = floor;
-			weld(first, second);
-			geometry::BooleanResult merged = geometry::unionRings(second, first);
+			const auto [first, second] = welded(floor, added);
+			geometry::BooleanResult merged = geometry::unionRings(first, second);
 			if (merged.ok()) {
 				putBackCorners(merged.ring, first);
 				putBackCorners(merged.ring, second);
@@ -424,16 +489,15 @@ namespace construction {
 		if (!geometry::ringsInteriorOverlap(ring, other)) {
 			return false;
 		}
-		geometry::Ring first = ring;
-		geometry::Ring second = other;
-		weld(first, second);
+		const auto [first, second] = welded(ring, other);
 		return geometry::ringsInteriorOverlap(first, second);
 	}
 
-	geometry::BooleanResult ConstructionWorld::unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added) {
+	geometry::BooleanResult
+	ConstructionWorld::unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added, const std::vector<geometry::Ring>& beside) {
 		geometry::BooleanResult merged = unionOfWelded(floor, added);
 		if (merged.ok()) {
-			merged.ring = withoutStraightCorners(merged.ring, [](const geometry::Ring&) { return true; });
+			merged.ring = withoutStraightCorners(merged.ring, beside, [](const geometry::Ring&) { return true; });
 		}
 		return merged;
 	}
@@ -529,9 +593,9 @@ namespace construction {
 
 		// Two walls that closed a seam before the merges and now stand on one floor, joined where the merges left them apart: a
 		// wall joined to a neighbour a little off its line has moved from a third one's end.
-		void joinAgain(const SeamClosure& closure, const Vec2i64& at, const Vec2i64& partnerAt) {
-			const SegmentId wall = world.standsFor(closure.wall, at, replaced);
-			const SegmentId partner = world.standsFor(closure.partner, partnerAt, replaced);
+		void joinAgain(const SeamClosure& closure, Vec2i64 at, Vec2i64 partnerAt) {
+			SegmentId wall = world.standsFor(closure.wall, at, replaced);
+			SegmentId partner = world.standsFor(closure.partner, partnerAt, replaced);
 			if (wall == kInvalidSegment || partner == kInvalidSegment || wall == partner ||
 				world.getSegment(wall)->hostFoundation != world.getSegment(partner)->hostFoundation) {
 				return;
@@ -540,9 +604,15 @@ namespace construction {
 				const WallSegment& segment = *world.getSegment(id);
 				return distanceBetween(positionOf(segment.v0), place) <= distanceBetween(positionOf(segment.v1), place) ? segment.v0 : segment.v1;
 			};
-			const double   room = joinRoom(halfThicknessMm(*world.getSegment(wall)), halfThicknessMm(*world.getSegment(partner)));
-			const VertexId end = nearestEnd(wall, at);
-			const VertexId partnerEnd = nearestEnd(partner, partnerAt);
+			const double room = joinRoom(halfThicknessMm(*world.getSegment(wall)), halfThicknessMm(*world.getSegment(partner)));
+			VertexId	 end = nearestEnd(wall, at);
+			VertexId	 partnerEnd = nearestEnd(partner, partnerAt);
+			// The one whose end is still there is run on to the other: a longer wall may stand for the one that closed it.
+			if (distanceBetween(positionOf(end), at) > 2.0 * room) {
+				std::swap(wall, partner);
+				std::swap(end, partnerEnd);
+				std::swap(at, partnerAt);
+			}
 			if (distanceBetween(positionOf(end), at) > 2.0 * room || joinedWithin(end, partnerEnd, 4.0 * room)) {
 				return;
 			}
@@ -1371,10 +1441,10 @@ namespace construction {
 			const Placed& one = placed[first];
 			for (std::size_t second = first + 1; second < placed.size(); ++second) {
 				const Placed& other = placed[second];
-				if (other.floor->structure != one.floor->structure || other.low.x > one.high.x + kFoundationTouchToleranceMm) {
+				if (other.floor->structure != one.floor->structure || other.low.x > one.high.x + kBuiltTouchMm) {
 					break;
 				}
-				if (other.low.y <= one.high.y + kFoundationTouchToleranceMm && one.low.y <= other.high.y + kFoundationTouchToleranceMm &&
+				if (other.low.y <= one.high.y + kBuiltTouchMm && one.low.y <= other.high.y + kBuiltTouchMm &&
 					other.floor->material == one.floor->material) {
 					const auto [older, younger] = std::minmax(one.floor->id, other.floor->id);
 					pairs.emplace_back(younger, older);
@@ -1391,7 +1461,7 @@ namespace construction {
 		const auto whole = [&](const Foundation& floor) {
 			return pendingExtensionOf(floor.id) == kInvalidFoundation && pendingRemovalOf(floor.id) == kInvalidRemoval && !sites.floorOrderedDown(floor);
 		};
-		return whole(older) && whole(younger) && geometry::ringsTouch(older.ringMillimeters, younger.ringMillimeters, kFoundationTouchToleranceMm);
+		return whole(older) && whole(younger) && touchOnceBuilt(older.ringMillimeters, younger.ringMillimeters);
 	}
 
 	bool ConstructionWorld::merge(FoundationId intoId, FoundationId fromId, const SiteStates& sites, Merged& changes, ReplacedWalls& replaced, std::set<SegmentId>& joining) {
@@ -1430,7 +1500,13 @@ namespace construction {
 					   bandContainedInRing(getVertex(wall.v0)->millimeters, getVertex(wall.v1)->millimeters, halfThicknessMm(wall), outline);
 			});
 		};
-		setRing(*find(intoId), frame, withoutStraightCorners(merged.ring, holdsWalls));
+		std::vector<geometry::Ring> beside;
+		for (const Foundation& floor : foundations_) {
+			if (floor.structure == into.structure && floor.id != intoId && floor.id != fromId) {
+				beside.push_back(floor.ringMillimeters);
+			}
+		}
+		setRing(*find(intoId), frame, withoutStraightCorners(merged.ring, beside, holdsWalls));
 		std::erase_if(foundations_, [fromId](const Foundation& foundation) { return foundation.id == fromId; });
 		keepWallsOn(intoId);
 		piecesChanged();
@@ -1488,34 +1564,149 @@ namespace construction {
 	}
 
 	Merged ConstructionWorld::mergeTouching(const SiteStates& sites) {
-		Merged		  changes;
-		ReplacedWalls replaced;
+		Merged				changes;
+		ReplacedWalls		replaced;
 		std::set<SegmentId> joining;
 		// Every pair is found before the first merge, which makes no two touch that did not: the one that goes hands its
 		// neighbours to the one that stays.
-		auto pairs = builtSideBySide();
+		std::vector<std::pair<FoundationId, FoundationId>> waiting = builtSideBySide();
+		while (!waiting.empty()) {
+			const auto [younger, older] = waiting.front();
+			if (!canMerge(*find(older), *find(younger), sites)) {
+				waiting.erase(waiting.begin());
+				continue;
+			}
+			// Worked in a copy of what stands together there, so that the rest of the colony costs nothing.
+			const std::set<FoundationId>					   together = withFloorsMeeting({older}, foundations_.size());
+			std::vector<std::pair<FoundationId, FoundationId>> pairs;
+			// A pair is only near by its boxes, so one with a floor outside is no pair: that floor touches none of these.
+			std::erase_if(waiting, [&](const auto& pair) {
+				const bool first = together.contains(pair.first);
+				const bool second = together.contains(pair.second);
+				if (first && second) {
+					pairs.push_back(pair);
+				}
+				return first || second;
+			});
+			ConstructionWorld part = excerpt(together);
+			const std::size_t before = changes.floors.size();
+			part.mergeAll(std::move(pairs), sites, changes, replaced, joining);
+			if (changes.floors.size() > before) {
+				putBack(std::move(part), together);
+			}
+		}
+		WallJoiner joints(*this, sites, changes, replaced, joining, {});
+		joints.buildLinks();
+		joints.straighten();
+		for (const auto& [gone, by] : replaced) {
+			if (const SegmentId stands = standsFor(gone, by.middle, replaced); stands != kInvalidSegment) {
+				changes.replacedWalls.emplace_back(gone, stands);
+			}
+		}
+		return changes;
+	}
+
+	std::set<FoundationId> ConstructionWorld::withFloorsMeeting(std::set<FoundationId> floors, std::size_t steps) const {
+		std::vector<FoundationId> newest(floors.begin(), floors.end());
+		for (std::size_t step = 0; step < steps && !newest.empty(); ++step) {
+			for (const FoundationId id : std::exchange(newest, {})) {
+				const Foundation& floor = *find(id);
+				for (const Foundation& other : foundations_) {
+					if (other.structure == floor.structure && !floors.contains(other.id) &&
+						gapBetweenBoxes(floor.ringMillimeters, other.ringMillimeters) <= kBuiltTouchMm &&
+						bandsCloserThan(floor.ringMillimeters, other.ringMillimeters, kBuiltTouchMm + 1)) {
+						floors.insert(other.id);
+						newest.push_back(other.id);
+					}
+				}
+			}
+		}
+		return floors;
+	}
+
+	ConstructionWorld ConstructionWorld::partNear(const world::Frame& frame, const geometry::Ring& chain, FoundationId host) const {
+		std::set<FoundationId> floors;
+		for (const Foundation* floor : floorsNear(frame, chain)) {
+			floors.insert(floor->id);
+		}
+		if (find(host) != nullptr) {
+			floors.insert(host);
+		}
+		return excerpt(withFloorsMeeting(std::move(floors), 2));
+	}
+
+	ConstructionWorld ConstructionWorld::excerpt(const std::set<FoundationId>& floors) const {
+		ConstructionWorld part;
+		part.structures_ = structures_;
+		part.nextStructureId_ = nextStructureId_;
+		part.nextFoundationId_ = nextFoundationId_;
+		part.nextRemovalId_ = nextRemovalId_;
+		part.nextVertexId_ = nextVertexId_;
+		part.nextSegmentId_ = nextSegmentId_;
+		part.nextOpeningId_ = nextOpeningId_;
+		part.version_ = version_;
+		std::ranges::copy_if(foundations_, std::back_inserter(part.foundations_), [&](const Foundation& floor) { return floors.contains(floor.id); });
+		std::ranges::copy_if(removals_, std::back_inserter(part.removals_), [&](const FloorRemoval& removal) { return floors.contains(removal.target); });
+		std::ranges::copy_if(segments_, std::back_inserter(part.segments_), [&](const WallSegment& wall) {
+			return wall.hostFoundation == kInvalidFoundation || floors.contains(wall.hostFoundation);
+		});
+		std::set<VertexId> ends;
+		for (const WallSegment& wall : part.segments_) {
+			ends.insert({wall.v0, wall.v1});
+		}
+		for (const VertexId end : ends) {
+			Vertex& vertex = part.vertices_.emplace_back(*getVertex(end));
+			std::erase_if(vertex.segments, [&part](SegmentId wall) { return part.getSegment(wall) == nullptr; });
+		}
+		std::ranges::copy_if(openings_, std::back_inserter(part.openings_), [&part](const Opening& opening) { return part.getSegment(opening.segment) != nullptr; });
+		part.piecesChanged();
+		return part;
+	}
+
+	void ConstructionWorld::putBack(ConstructionWorld part, const std::set<FoundationId>& floors) {
+		std::set<SegmentId> walls;
+		std::set<VertexId>	ends;
+		for (const WallSegment& wall : segments_) {
+			if (wall.hostFoundation == kInvalidFoundation || floors.contains(wall.hostFoundation)) {
+				walls.insert(wall.id);
+				ends.insert({wall.v0, wall.v1});
+			}
+		}
+		const auto give = [](auto& stored, auto& pieces, const auto& taken) {
+			std::erase_if(stored, taken);
+			const auto kept = static_cast<std::ptrdiff_t>(stored.size());
+			std::ranges::move(pieces, std::back_inserter(stored));
+			std::ranges::inplace_merge(stored, stored.begin() + kept, {}, [](const auto& piece) { return piece.id; });
+		};
+		give(foundations_, part.foundations_, [&](const Foundation& floor) { return floors.contains(floor.id); });
+		give(removals_, part.removals_, [&](const FloorRemoval& removal) { return floors.contains(removal.target); });
+		give(openings_, part.openings_, [&](const Opening& opening) { return walls.contains(opening.segment); });
+		give(segments_, part.segments_, [&](const WallSegment& wall) { return walls.contains(wall.id); });
+		give(vertices_, part.vertices_, [&](const Vertex& vertex) { return ends.contains(vertex.id); });
+		nextVertexId_ = part.nextVertexId_;
+		nextSegmentId_ = part.nextSegmentId_;
+		piecesChanged();
+	}
+
+	void ConstructionWorld::mergeAll(
+		std::vector<std::pair<FoundationId, FoundationId>> pairs, const SiteStates& sites, Merged& changes, ReplacedWalls& replaced, std::set<SegmentId>& joining
+	) {
 		// What closes the seams between them, and where.
 		struct Closed {
 			SeamClosure closure;
 			Vec2i64		at;
 			Vec2i64		partnerAt;
 		};
-		std::vector<Closed>	  closed;
-		std::set<StructureId> read;
-		for (const auto& [younger, older] : pairs) {
-			const StructureId structure = find(older)->structure;
-			if (!canMerge(*find(older), *find(younger), sites) || !read.insert(structure).second) {
-				continue;
-			}
-			// Those of the walls standing by themselves too: an end with a planned wall at it closes nothing among them all.
-			for (const SeamWalls which : {SeamWalls::Built, SeamWalls::Every}) {
-				for (SeamClosure& closure : seamClosures(*this, *structureOfFoundation(older), which)) {
-					if (closure.shape != SeamClosureShape::BackToBack && !closure.links.empty()) {
-						const Vec2i64	at = getVertex(closure.end)->millimeters;
-						const SeamLink& across = closure.links.front();
-						const Vec2i64	partnerAt = distanceBetween(across.from, at) > distanceBetween(across.to, at) ? across.from : across.to;
-						closed.push_back({std::move(closure), at, partnerAt});
-					}
+		const StructureId	structure = foundations_.front().structure;
+		std::vector<Closed> closed;
+		// Those of the walls standing by themselves too: an end with a planned wall at it closes nothing among them all.
+		for (const SeamWalls which : {SeamWalls::Built, SeamWalls::Every}) {
+			for (SeamClosure& closure : seamClosures(*this, *structureOfFoundation(foundations_.front().id), which)) {
+				if (closure.shape != SeamClosureShape::BackToBack && !closure.links.empty()) {
+					const Vec2i64	at = getVertex(closure.end)->millimeters;
+					const SeamLink& across = closure.links.front();
+					const Vec2i64	partnerAt = distanceBetween(across.from, at) > distanceBetween(across.to, at) ? across.from : across.to;
+					closed.push_back({std::move(closure), at, partnerAt});
 				}
 			}
 		}
@@ -1528,7 +1719,7 @@ namespace construction {
 			const auto candidates = pairs;
 			const auto merged = std::ranges::find_if(candidates, [&](const auto& pair) {
 				const auto [younger, older] = pair;
-				return canMerge(*find(older), *find(younger), sites) && holds(older, [&, younger, older] {
+				return canMerge(*find(older), *find(younger), sites) && holds([&, younger, older] {
 						   if (!merge(older, younger, sites, changes, replaced, joining)) {
 							   return false;
 						   }
@@ -1566,37 +1757,25 @@ namespace construction {
 			std::tie(*this, changes, replaced, joining, pairs) = before;
 			return false;
 		};
-		// All that touch in a structure at once: two of them joined can leave a gap that the next one's walls close. Where
-		// that isn't sound, whichever two are.
-		for (const StructureId structure : read) {
-			const auto here = [&](FoundationId floor, const auto& join) { return find(floor)->structure == structure && join(); };
-			const auto sound = [&](const ConstructionWorld& before) { return mergeLosesNothing(before, *this, structure); };
-			const auto all = [&] {
-				while (mergeOne(here)) {}
-				return true;
-			};
-			if (kept(all, sound)) {
-				continue;
-			}
-			const auto oneByOne = [&](FoundationId floor, const auto& join) {
-				return here(floor, [&] { return kept(join, [&](const ConstructionWorld& before) { return changes.floors.back().extension || sound(before); }); });
+		const auto sound = [&](const ConstructionWorld& before) { return mergeLosesNothing(before, *this, structure); };
+		// All of them at once: two joined can leave a gap that the next one's walls close. Where that isn't sound, whichever
+		// two are.
+		const auto all = [&] {
+			while (mergeOne([](const auto& join) { return join(); })) {}
+			return true;
+		};
+		if (!kept(all, sound)) {
+			const auto oneByOne = [&](const auto& join) {
+				return kept(join, [&](const ConstructionWorld& before) { return changes.floors.back().extension || sound(before); });
 			};
 			while (mergeOne(oneByOne)) {}
-			for (const auto& [younger, older] : pairs) {
-				if (find(older)->structure == structure && canMerge(*find(older), *find(younger), sites)) {
-					changes.keptApart.emplace_back(older, younger);
-				}
+		}
+		// Two that have no one outline are as much two as those whose walls won't join.
+		for (const auto& [younger, older] : pairs) {
+			if (canMerge(*find(older), *find(younger), sites)) {
+				changes.keptApart.emplace_back(older, younger);
 			}
 		}
-		WallJoiner joints(*this, sites, changes, replaced, joining, {});
-		joints.buildLinks();
-		joints.straighten();
-		for (const auto& [gone, by] : replaced) {
-			if (const SegmentId stands = standsFor(gone, by.middle, replaced); stands != kInvalidSegment) {
-				changes.replacedWalls.emplace_back(gone, stands);
-			}
-		}
-		return changes;
 	}
 
 	std::set<FoundationId> ConstructionWorld::partnersTouching(const std::vector<FoundationId>& about) const {
@@ -1617,19 +1796,14 @@ namespace construction {
 		if (near.size() < 2) {
 			return true;
 		}
-		ConstructionWorld built = *this;
-		const auto		  farWall = [&near](const WallSegment& wall) { return !near.contains(wall.hostFoundation); };
-		std::erase_if(built.openings_, [&](const Opening& opening) { return farWall(*getSegment(opening.segment)); });
-		for (const WallSegment& wall : segments_) {
-			if (farWall(wall)) {
-				for (const VertexId end : {wall.v0, wall.v1}) {
-					built.removeAdjacency(end, wall.id);
-					built.pruneVertexIfOrphan(end);
-				}
+		ConstructionWorld built = excerpt(near);
+		// A part waiting to be removed is gone by the time its floor can merge, with the walls on it.
+		for (const FloorRemoval& removal : std::exchange(built.removals_, {})) {
+			for (const SegmentId wall : wallsOutsideOutline(built, removal.target, removal.outline)) {
+				built.removeSegment(wall);
 			}
+			setRing(*built.find(removal.target), structureFrame(removal.structure), removal.outlineMillimeters);
 		}
-		std::erase_if(built.segments_, farWall);
-		std::erase_if(built.foundations_, [&near](const Foundation& floor) { return !near.contains(floor.id); });
 		for (Foundation& floor : built.foundations_) {
 			floor.state = FoundationState::Built;
 		}
@@ -1866,11 +2040,16 @@ namespace construction {
 		for (bool grew = true; grew;) {
 			grew = false;
 			joined.closesRoundGround = false;
-			for (const auto& [floor, other] : othersNear(joined.ring)) {
+			const auto					others = othersNear(joined.ring);
+			std::vector<geometry::Ring> beside;
+			for (const auto& [floor, other] : others) {
+				beside.push_back(other);
+			}
+			for (const auto& [floor, other] : others) {
 				if (!geometry::ringsTouch(joined.ring, other, kFoundationTouchToleranceMm)) {
 					continue;
 				}
-				geometry::BooleanResult merged = unionOfTouching(joined.ring, other);
+				geometry::BooleanResult merged = unionOfTouching(joined.ring, other, beside);
 				if (!merged.ok()) {
 					joined.closesRoundGround = joined.closesRoundGround || merged.status == geometry::BooleanStatus::ResultHasHole ||
 											   merged.status == geometry::BooleanStatus::PinchVertex;
