@@ -135,6 +135,7 @@ namespace construction {
 		JoinedAngleTooSharp,
 		JoinedEdgesTooClose,
 		JoinedAreaTooLarge,
+		TooCloseToPole, // where nothing is built (BuildableGround.h)
 	};
 
 	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
@@ -250,7 +251,7 @@ namespace construction {
 		// NEXT vertex (spacing to the previous point, the new corner's angle, no
 		// self-intersection of the open chain, edge clearance, point cap). Area is
 		// not checked here (the shape isn't closed yet). `points` may be empty (the
-		// first click is always allowed) or hold the already-committed vertices.
+		// first click is allowed anywhere but too close to a pole) or hold the already-committed vertices.
 		[[nodiscard]] ValidationResult validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const;
 
 		// Validate the closed polygon `ring` (>= 3 points, closing edge implicit)
@@ -311,7 +312,7 @@ namespace construction {
 		// pending removal is taking off (the first point too, BeingRemoved). A candidate
 		// that closes the chain (closesWallChain) may meet the first segment at the
 		// first vertex, whose corner must also clear the junction angle.
-		// `points` may be empty (first click always allowed) or hold the chain so
+		// `points` may be empty or hold the chain so
 		// far. `thickness` supplies the half-thickness mm for the footprint (the
 		// WallTool resolves it from the active material+preset via
 		// ConstructionRegistry::getThicknessPreset and passes it in; passing the
@@ -454,6 +455,9 @@ namespace construction {
 		// foundation's pending removal is taking off. `changing` is the foundation `ring` would replace (its touches
 		// already made do not count), kInvalidFoundation for a new one.
 		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const;
+
+		// Whether every point is ground where things are built, away from the poles (BuildableGround.h).
+		[[nodiscard]] ValidationResult checkClearOfPole(const geometry::Ring& points) const;
 
 	  private:
 		// Whether every wall joined to the span a->b, itself included, is still longer than its corners and junctions

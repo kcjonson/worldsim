@@ -11,8 +11,9 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
 
+using ecs::test::isNear;
 using ecs::test::kLanding;
 
 using namespace ecs;
@@ -119,8 +120,7 @@ TEST(ResourcePileDropsTests, SplitsOverCapIntoFullCapsPlusRemainder) {
 	EXPECT_EQ(plan.spawns[1].second, 40U);
 	EXPECT_EQ(plan.spawns[2].second, 10U);
 	EXPECT_EQ(sumQty(plan), 90U);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 5.0F);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.y, 7.0F);
+	EXPECT_TRUE(isNear(plan.spawns[0].first, glm::vec2(5.0F, 7.0F)));
 	expectSpawnsClear(plan, kWoodRadius);
 }
 
@@ -128,8 +128,7 @@ TEST(ResourcePileDropsTests, UnderCapStaysSinglePileAtOrigin) {
 	const auto plan = drops(40, 30, {2.0F, -3.0F}, kWoodRadius, {});
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 30U);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 2.0F);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.y, -3.0F);
+	EXPECT_TRUE(isNear(plan.spawns[0].first, glm::vec2(2.0F, -3.0F)));
 }
 
 TEST(ResourcePileDropsTests, UnboundedCapStaysSinglePileRegardlessOfQty) {
@@ -236,8 +235,7 @@ TEST(ResourcePileDropsTests, IgnoresPileOutsideMergeRadiusWhenOriginFree) {
 	const auto						  plan = drops(40, 5, {0.0F, 0.0F}, kSmallRadius, nearby);
 	EXPECT_TRUE(plan.topUps.empty());
 	ASSERT_EQ(plan.spawns.size(), 1U);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 0.0F);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.y, 0.0F);
+	EXPECT_TRUE(isNear(plan.spawns[0].first, glm::vec2(0.0F, 0.0F)));
 }
 
 // Ring top-ups go nearest first, whatever order the occupants arrive in.
@@ -262,8 +260,7 @@ TEST(ResourcePileDropsTests, NoGroundAnywhereLandsAtTheFallback) {
 		drops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, [](glm::vec2) { return false; }, {}, glm::vec2{6.0F, -2.0F});
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 10U);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 6.0F);
-	EXPECT_FLOAT_EQ(plan.spawns[0].first.y, -2.0F);
+	EXPECT_TRUE(isNear(plan.spawns[0].first, glm::vec2(6.0F, -2.0F)));
 }
 
 // No ground near the origin: the search moves to where the goods came from and finds ground there.

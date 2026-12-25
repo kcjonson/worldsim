@@ -63,6 +63,7 @@ namespace worldgen::globe {
 }
 namespace worldview {
 	class NightShade;
+	class VisibilityCoverRenderer;
 	class RoomFillCache;
 	class RoomShadeRenderer;
 	enum class WallLook : std::uint8_t;
@@ -90,6 +91,7 @@ namespace world_sim {
 		const world::WorldCamera*		 camera = nullptr;		   // the flora view's default rect
 		float							 pixelsPerMeter = 0.0F;	   // world-to-screen at zoom 1
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
+		const worldview::VisibilityCoverRenderer* cover = nullptr; // the cover view
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view

@@ -28,7 +28,7 @@ namespace {
 	// Commit a built wall between integer-mm endpoints and return its SegmentId. A
 	// T-junction commit also creates the split halves of its host; all are built.
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = world.commitSegment(construction::test::at(a), construction::test::at(b), "wood", "standard", kInvalidFoundation, world.version());
+		SegmentCommitResult r = world.commitSegment(construction::test::landingFrame(), a, b, "wood", "standard", kInvalidFoundation, world.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			world.setSegmentState(id, FoundationState::Built);
@@ -56,11 +56,11 @@ namespace {
 	// Without a free-standing inner wall group, detection is the plain bounded faces of
 	// the arrangement, unchanged: same order, rings, areas, points, and provenance.
 	void expectMatchesPlainFaces(const ConstructionWorld& world, const std::vector<RoomFace>& rooms) {
-		const world::Frame					frame = world::Frame::at(world::test::origin());
+		const world::Frame&					frame = world.structures().front().frame;
 		std::vector<geometry::InputSegment> inputs;
 		for (const WallSegment& seg : world.segments()) {
 			if (seg.state == FoundationState::Built) {
-				inputs.push_back({frame.millimeters(world.getVertex(seg.v0)->point), frame.millimeters(world.getVertex(seg.v1)->point), static_cast<std::int64_t>(seg.id)});
+				inputs.push_back({world.getVertex(seg.v0)->millimeters, world.getVertex(seg.v1)->millimeters, static_cast<std::int64_t>(seg.id)});
 			}
 		}
 		const geometry::HalfEdgeMesh mesh = geometry::extractFaces(geometry::buildArrangement(inputs));
@@ -71,9 +71,10 @@ namespace {
 			}
 			ASSERT_LT(roomIndex, rooms.size());
 			const RoomFace& room = rooms[roomIndex++];
+			ASSERT_EQ(room.frame, frame);
 			geometry::Ring	ring;
 			for (std::size_t he : face.halfEdges) {
-				ring.push_back(room.frame.millimeters(frame.point(mesh.vertices[mesh.halfEdges[he].origin])));
+				ring.push_back(mesh.vertices[mesh.halfEdges[he].origin]);
 			}
 			std::vector<SegmentId> provenance;
 			for (std::int64_t p : face.provenance) {
@@ -148,7 +149,7 @@ namespace {
 
 	// Commit a wall left in Blueprint state.
 	SegmentId blueprintWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = world.commitSegment(construction::test::at(a), construction::test::at(b), "wood", "standard", kInvalidFoundation, world.version());
+		SegmentCommitResult r = world.commitSegment(construction::test::landingFrame(), a, b, "wood", "standard", kInvalidFoundation, world.version());
 		EXPECT_TRUE(r.ok());
 		return r.id;
 	}

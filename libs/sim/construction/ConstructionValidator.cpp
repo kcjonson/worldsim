@@ -1,5 +1,6 @@
 #include "ConstructionValidator.h"
 
+#include "BuildableGround.h"
 #include "ConstructionWorld.h"
 #include "ItemClearance.h"
 #include "OpeningGeometry.h"
@@ -1334,6 +1335,8 @@ namespace construction {
 				return "would close round open ground";
 			case ValidationCode::TooFarFromStart:
 				return "too far from where the building began";
+			case ValidationCode::TooCloseToPole:
+				return "too close to the pole";
 			case ValidationCode::JoinedTooManyPoints:
 				return "too many points once joined";
 			case ValidationCode::JoinedAngleTooSharp:
@@ -1497,7 +1500,9 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const {
-		// First point is always placeable.
+		if (tooCloseToPole(frame_.point(candidate))) {
+			return {ValidationCode::TooCloseToPole, points.size(), 0, 0.0};
+		}
 		if (points.empty()) {
 			return {};
 		}
@@ -1518,8 +1523,21 @@ namespace construction {
 			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ring.size())};
 		}
 
+		if (const ValidationResult pole = checkClearOfPole(ring); !pole.ok()) {
+			return pole;
+		}
 		const ValidationResult own = checkOutline(ring, kInvalidFoundation);
 		return own.ok() ? checkJoined(ring, material, kInvalidFoundation) : own;
+	}
+
+	ValidationResult ConstructionValidator::checkClearOfPole(const geometry::Ring& points) const {
+		// Corners are enough: the line between two of them passes nearer the pole by under 1 mm in 10 m, 10 mm in 64 m.
+		for (std::size_t index = 0; index < points.size(); ++index) {
+			if (tooCloseToPole(frame_.point(points[index]))) {
+				return {ValidationCode::TooCloseToPole, index, 0, 0.0};
+			}
+		}
+		return {};
 	}
 
 	ValidationResult
@@ -1731,6 +1749,10 @@ namespace construction {
 		if (chainMm.size() < 2) {
 			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);
 		}
+		// A cut builds nothing.
+		if (const ValidationResult pole = checkClearOfPole(chainMm); !subtract && !pole.ok()) {
+			return reject(pole);
+		}
 		if (static_cast<int>(chainMm.size()) > constraints_->maxPoints) {
 			return reject({ValidationCode::TooManyPoints, chainMm.size() - 1, 0, static_cast<double>(chainMm.size())});
 		}
@@ -1843,8 +1865,10 @@ namespace construction {
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
-		// First point: no direction yet, so only the lower bound applies (matches foundation
-		// validatePoint otherwise: always placeable).
+		if (tooCloseToPole(frame_.point(candidate))) {
+			return {ValidationCode::TooCloseToPole, points.size(), 0, 0.0};
+		}
+		// First point: no direction yet, so only the lower bound applies.
 		if (points.empty()) {
 			if (world_->removalAt(frame_.point(candidate)) != kInvalidRemoval) {
 				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
@@ -1958,6 +1982,10 @@ namespace construction {
 		FoundationId					 host
 	) const {
 		const auto&				c = *constraints_;
+
+		if (const ValidationResult pole = checkClearOfPole({a, b}); !pole.ok()) {
+			return pole;
+		}
 
 		// Length (strict-< at-threshold passes).
 		const auto d = b - a;

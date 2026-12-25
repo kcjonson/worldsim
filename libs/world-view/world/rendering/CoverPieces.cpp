@@ -193,19 +193,26 @@ namespace worldview {
 		}
 	}
 
-	void appendFeather(std::span<const DirectedEdge> edges, double featherMm, std::vector<ValueTriangle>& out) {
+	void appendFeather(std::span<const DirectedEdge> edges, double featherMm, double overlapMm, std::vector<ValueTriangle>& out) {
 		std::multimap<geometry::Vec2i64, std::size_t> starting;
 		for (std::size_t index = 0; index < edges.size(); ++index) {
-			const glm::dvec2 start = toDouble(edges[index].first);
-			const glm::dvec2 end = toDouble(edges[index].second);
-			const glm::dvec2 along = end - start;
-			const double	 length = glm::length(along);
+			const glm::dvec2 first = toDouble(edges[index].first);
+			const glm::dvec2 second = toDouble(edges[index].second);
+			const double	 length = glm::length(second - first);
 			if (length == 0.0) {
 				continue;
 			}
-			const glm::dvec2 inward = leftOf(along / length) * featherMm;
+			const glm::dvec2 along = (second - first) / length;
+			const glm::dvec2 start = first - overlapMm * along;
+			const glm::dvec2 end = second + overlapMm * along;
+			const glm::dvec2 inward = leftOf(along) * featherMm;
 			appendTriangle(start, 1.0F, end, 1.0F, end + inward, 0.0F, out);
 			appendTriangle(start, 1.0F, end + inward, 0.0F, start + inward, 0.0F, out);
+			if (overlapMm > 0.0) {
+				const glm::dvec2 outward = leftOf(along) * -overlapMm;
+				appendTriangle(start + outward, 1.0F, end + outward, 1.0F, end, 1.0F, out);
+				appendTriangle(start + outward, 1.0F, end, 1.0F, start, 1.0F, out);
+			}
 			starting.emplace(edges[index].first, index);
 		}
 		for (const DirectedEdge& edge : edges) {

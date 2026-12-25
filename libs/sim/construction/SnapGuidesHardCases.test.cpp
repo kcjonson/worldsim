@@ -292,4 +292,4 @@ TEST(SnapGuidesHardCases, MatchThePrototype) {
 			EXPECT_NEAR(guide.from.y, expected.fromY, 1e-4) << hard.name << ", guide " << index;
 		}
 	}
-}
+}

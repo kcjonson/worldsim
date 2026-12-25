@@ -55,6 +55,7 @@ namespace ecs::test {
 			GoalTask craft;
 			craft.type = GoalType::Craft;
 			craft.destinationEntity = station;
+			craft.destinationPosition = kLanding;
 			EvaluatedOption option;
 			option.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(craft));
 			option.wholeReason = true;
@@ -110,6 +111,7 @@ namespace ecs::test {
 		GoalTask placement;
 		placement.type = GoalType::PlacePackaged;
 		placement.destinationEntity = crate;
+		placement.destinationPosition = kLanding;
 		EvaluatedOption place;
 		place.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(placement));
 		place.status = OptionStatus::Available;

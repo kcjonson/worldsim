@@ -12997,6 +12997,7 @@ namespace ecs::test {
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = world->createEntity();
+		craft.destinationPosition = kLanding;
 		craft.status = GoalStatus::Available;
 		const uint64_t craftId = GoalTaskRegistry::Get().createGoal(std::move(craft));
 		const auto chainingColonist = [&] {
