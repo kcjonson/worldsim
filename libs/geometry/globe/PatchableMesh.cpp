@@ -152,6 +152,10 @@ namespace geometry::globe {
 					retire(change->ring);
 				}
 			}
+			if (mesh.onlyGrows) {
+				touchOldEdge(changes);
+				gatherOldEdge();
+			}
 			for (const Change* change : changes) {
 				if (change->comes) {
 					noteEdits(change->comes->ring);
@@ -333,39 +337,44 @@ namespace geometry::globe {
 			}
 		}
 
-		// Whether the ground there was ends along a link.
-		bool wasEdge(const Link& link) const { return link.touchedAt >= 0 ? touched[index(link.touchedAt)].edge : turnOf(link) != 0; }
+		// All of the ground's edge that any question here can be about.
+		void touchOldEdge(std::span<Change* const> changes) {
+			for (const Change* change : changes) {
+				for (const std::int32_t link : mesh.edgeLinksNear(change->comesTo->grown(static_cast<std::int64_t>(kDeepMillimeters)))) {
+					touch(link);
+				}
+			}
+		}
 
-		// Finds the stretches of a line within `reach` of the edge of the ground there was. Calls `visit` with the start and the end
-		// of every stretch between them, from 0 to 1 along the line, and at last with 1 and 1.
+		// Makes `oldEdge` the edge of the ground there was, where it runs as now cut. Dozens of lines can share a link of it
+		// along a wall, so finding it through them again for every question costs far more.
+		void gatherOldEdge() {
+			oldEdge.clear();
+			for (const Touched& before : touched) {
+				if (const Link& link = mesh.links[index(before.link)]; before.edge && !link.sources.empty()) {
+					oldEdge.add({spotOf(mesh.planet, link.from), spotOf(mesh.planet, link.to)});
+				}
+			}
+		}
+
+		// Finds the stretches of a line within `reach` of `oldEdge`. Calls `visit` with the start and the end of every stretch
+		// between them, from 0 to 1 along the line, and at last with 1 and 1.
 		template <typename Visit>
 		void forEachClearStretch(const SpotLine& spots, double reach, const Visit& visit) {
 			const PlainVector3 way = spots.to - spots.from;
 			const PlainVector3 along = way * (1.0 / lengthOf(way));
 			const PlainVector3 normal = cross(spots.from, along);
 			const PlainVector3 aside = normal * (1.0 / lengthOf(normal));
-			const auto		   flat = [&](const Place& place) {
-				const PlainVector3 gap = spotOf(mesh.planet, place) - spots.from;
+			const auto		   flat = [&](const PlainVector3& spot) {
+				const PlainVector3 gap = spot - spots.from;
 				return glm::dvec2(dot(gap, along), dot(gap, aside));
 			};
 			const FlatLine line{glm::dvec2(0.0), glm::dvec2(lengthOf(way), 0.0)};
 			shallow.clear();
-			forEachLineNear(spots, reach, [&](std::int32_t near) {
-				if (mesh.lines[index(near)].openLinks == 0) {
-					return;
-				}
-				const std::span<const Place> links = chainOf(near);
-				for (std::size_t step = 0; step + 1 < links.size(); ++step) {
-					if (links[step] == links[step + 1]) {
-						continue;
-					}
-					const std::pair<double, double> stretch = stretchNear(line, {flat(links[step]), flat(links[step + 1])}, reach);
-					if (stretch.first > stretch.second) {
-						continue;
-					}
-					if (wasEdge(mesh.links[index(mesh.linkWith(std::minmax(links[step], links[step + 1])))])) {
-						shallow.push_back(stretch);
-					}
+			oldEdge.forEachNear(spots, reach, [&](const SpotLine& edge) {
+				if (const std::pair<double, double> stretch = stretchNear(line, {flat(edge.from), flat(edge.to)}, reach);
+					stretch.first <= stretch.second) {
+					shallow.push_back(stretch);
 				}
 			});
 			shallow.emplace_back(1.0, 1.0);
@@ -647,7 +656,9 @@ namespace geometry::globe {
 			for (const RingId ring : come) {
 				if (const Outline& outline = *mesh.outlines[index(ring)]; !outline.drawn.blocked) {
 					groundCome.push_back(&outline);
-					mesh.lineGrid.find(outline.box, inside);
+					if (!mesh.onlyGrows) { // what touchOldEdge touched is all there is
+						mesh.lineGrid.find(outline.box, inside);
+					}
 				}
 			}
 			// More ground makes no difference where there is ground on both sides.
@@ -669,6 +680,7 @@ namespace geometry::globe {
 			}
 
 			if (mesh.onlyGrows) {
+				gatherOldEdge();
 				for (const Touched& before : touched) {
 					growGround(mesh.links[index(before.link)], before);
 				}
@@ -1246,6 +1258,7 @@ namespace geometry::globe {
 		PatchReport&   report;
 
 		std::vector<SpotLine>				   edited;	// every line that went or came, or the stretches of it that matter
+		NearLines							   oldEdge; // for a mesh that only grows
 		std::vector<std::pair<double, double>> shallow; // forEachClearStretch's
 		std::vector<std::int32_t>			   goneLines;
 		std::vector<Gone>					   gone;

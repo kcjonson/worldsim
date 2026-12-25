@@ -35,23 +35,8 @@ namespace vision {
 		bool opaqueWallInReach = false;
 	};
 
-	// Why a leg ended.
-	enum class LegEnd : std::uint8_t { Turn, Jump, Spread, Vertices, Path, Count };
-
 	class SightFeed {
 	  public:
-		using SideOffsets = std::array<std::int64_t, geometry::kSightSides>;
-
-		// How far a side's greatest range over a leg may exceed its least at the player's speed
-		// `speedScale` (sight-softening.md 6.6): `toleranceMm` scaled by the distance between builds, a
-		// vision interval's walk at that speed times the intervals it takes to pass the rebuild step,
-		// against that at 1x, for a walker of 2 m/s at 60 frames a second, the game's speed alone
-		// deciding it: 500 mm at 1x and 1,667 mm at 10x for 500 mm. `toleranceMm` itself when paused.
-		[[nodiscard]] static std::int64_t legToleranceMm(std::int64_t toleranceMm, double speedScale);
-
-		// The ranges whose forest shape has the given side offsets, each rounded so the shape lies inside.
-		[[nodiscard]] static SightRanges rangesOfOffsets(const SideOffsets& offsets);
-
 		// One frame with him at `at` and his last build `build`, the leg tolerance `toleranceMm` and the
 		// rim's ease over `rimEaseMm` of walk. True when it entered a new polygon-path shape. His positions
 		// run on in one copy, each read as its copy nearest the last, so a walk across the seam is no jump,
