@@ -1355,6 +1355,101 @@ namespace {
 
 } // namespace
 
+// Beside the line 50 km from a pole every tool refuses the point itself on the pole's side, before anything is drawn, and
+// takes one on the other. A floor that stands over the line may still be cut, and added to on the far side.
+TEST_F(DrawingCloseTest, NoToolTakesAPointTooCloseToAPole) {
+	seen.visibility.setRevealed(true);
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	const double				   degrees = 50e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+	for (const int sign : {1, -1}) {
+		SCOPED_TRACE(sign > 0 ? "north" : "south");
+		restartDrawing();
+		const world::Frame line = world::Frame::at(geometry::globe::placeAtLatitudeLongitude(planet, sign * (90.0 - degrees), 31.0));
+		seen.camera.setCenter(line.origin());
+		// Metres along the line, and away from the pole.
+		const auto pointAt = [&](double along, double away) { return line.point(glm::dvec2{along, sign * away}); };
+		const auto screenAt = [&](double along, double away) {
+			const cedar::Vec2 screen =
+				seen.camera.worldToScreen(pointAt(along, away), kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+			return glm::vec2{screen.x, screen.y};
+		};
+		const auto hoverAt = [&](double along, double away) {
+			const glm::vec2 screen = screenAt(along, away);
+			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		};
+		const auto clickAt = [&](double along, double away) {
+			const glm::vec2 screen = screenAt(along, away);
+			hoverAt(along, away);
+			drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		};
+		const auto expectRefused = [&](double along, double away, int pointsBefore) {
+			toasts.clear();
+			clickAt(along, away);
+			EXPECT_EQ(drawing->status().pointCount, pointsBefore);
+			EXPECT_FALSE(drawing->hasPendingPress());
+			ASSERT_EQ(toasts.size(), 1U);
+			EXPECT_NE(lastToast().find("the ground is unbuildable"), std::string::npos) << lastToast();
+		};
+		const auto expectTaken = [&](double along, double away, int pointsAfter) {
+			clickAt(along, away);
+			EXPECT_EQ(drawing->status().pointCount, pointsAfter) << lastToast();
+		};
+
+		{
+			SCOPED_TRACE("rectangle");
+			drawing->activateRectangleTool();
+			hoverAt(0.0, -2.0);
+			EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			drawing->deactivate();
+		}
+		{
+			SCOPED_TRACE("freeform");
+			drawing->activateFoundationTool();
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			expectRefused(0.0, -2.0, 1);
+			drawing->deactivate();
+		}
+
+		const auto floor = drawing->world().commitFoundation(
+			std::vector<world::WorldPoint>{pointAt(-4.0, -3.0), pointAt(4.0, -3.0), pointAt(4.0, 5.0), pointAt(-4.0, 5.0)}, "Wood"
+		);
+		ASSERT_TRUE(floor.ok());
+		drawing->world().setState(floor.id, construction::FoundationState::Built);
+		{
+			SCOPED_TRACE("wall");
+			drawing->activateWallTool();
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			expectRefused(0.0, -2.0, 1);
+			drawing->deactivate();
+		}
+		{
+			SCOPED_TRACE("modify");
+			// Its corner nearest the pole cut off.
+			drawing->activateModifyTool(floor.id);
+			drawing->setSubtractToggle(true);
+			expectTaken(-4.0, -1.0, 1);
+			expectTaken(-2.0, -1.0, 2);
+			hoverAt(-2.0, -3.0);
+			EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->status().message;
+			drawing->setSubtractToggle(false);
+			drawing->deactivate();
+			drawing->activateModifyTool(floor.id);
+			expectTaken(4.0, 2.0, 1);
+			expectRefused(7.0, -2.0, 1);
+			expectTaken(7.0, 2.0, 2);
+			expectTaken(7.0, 4.0, 3);
+			clickAt(4.0, 4.0);
+			EXPECT_NE(drawing->world().pendingExtensionOf(floor.id), construction::kInvalidFoundation) << lastToast();
+			drawing->deactivate();
+		}
+	}
+}
+
 // An addition to a built floor: the chain starts on its edge, takes points outside, and the point
 // back on the edge commits it as an extension blueprint, whose merge once built leaves the outline
 // the strip read. No halo (Modify never closes on its first point), and the tool stays on.
