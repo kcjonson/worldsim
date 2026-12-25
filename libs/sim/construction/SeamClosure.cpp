@@ -33,6 +33,10 @@ namespace construction {
 		// the rounding of the bands' corners.
 		constexpr std::int64_t kBackToBackBandGapMm = 2 * kSafetyMm + kSeamSlackMm + 1;
 
+		// How much nearer than a flush pair two walls back to back can be: the foundations each is flush with may lie the touch
+		// tolerance over one another, and the walls' ends are rounded.
+		constexpr std::int64_t kBackToBackNearerMm = kFoundationTouchToleranceMm + 2;
+
 		struct Box {
 			Vec2i64 low;
 			Vec2i64 high;
@@ -574,7 +578,7 @@ namespace construction {
 			const StandingWall& longer = firstLonger ? first : second;
 			const StandingWall& shorter = firstLonger ? second : first;
 			for (const Vec2i64& point : {shorter.start, shorter.end}) {
-				if (!lineDistanceWithin(point, longer.start, longer.end, apart - kSeamSlackMm, apart + kSeamSlackMm)) {
+				if (!lineDistanceWithin(point, longer.start, longer.end, apart - kBackToBackNearerMm, apart + kSeamSlackMm)) {
 					return std::nullopt;
 				}
 			}

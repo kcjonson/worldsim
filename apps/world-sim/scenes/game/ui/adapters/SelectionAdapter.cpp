@@ -191,6 +191,9 @@ namespace world_sim {
 			} else if (capabilities.drinkable.has_value()) {
 				content.subtitle = "Available";
 			}
+			if (!def.note.empty()) {
+				content.slots.push_back(TextSlot{.label = {}, .value = def.note});
+			}
 		}
 	} // namespace
 

@@ -408,9 +408,9 @@ std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) co
 	const float						   queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
 	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
 		const assets::PlacedEntity* placedEntity = hit.entity;
-		// Only entities with capabilities (not grass/decorative)
+		// Only what can be used or has something to say (not grass/decorative)
 		const auto* def = assetRegistry.getDefinition(placedEntity->defName);
-		if (def == nullptr || !def->capabilities.hasAny()) {
+		if (def == nullptr || (!def->capabilities.hasAny() && def->note.empty())) {
 			continue;
 		}
 		if (visibility != nullptr && !visibility->isSeen(hit.point)) {

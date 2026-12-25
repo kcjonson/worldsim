@@ -56,6 +56,7 @@
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -368,7 +369,8 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 
 	ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
 	const uint64_t		   craftGoal =
-		goals.createGoal({.type = ecs::GoalType::Craft, .destinationEntity = 101, .owner = ecs::GoalOwner::CraftingGoalSystem});
+		goals.createGoal({.type = ecs::GoalType::Craft, .destinationEntity = 101, .destinationPosition = world::test::origin(),
+						  .owner = ecs::GoalOwner::CraftingGoalSystem});
 
 	// The craft at its station: the shipped craft's chain, for the craft goal.
 	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
@@ -377,10 +379,12 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 	task().chain.goal = {.goalId = craftGoal, .rootGoalId = craftGoal};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
 	ecs::GoalTask haulForCraft{.type = ecs::GoalType::Haul, .owner = ecs::GoalOwner::CraftingGoalSystem};
+	haulForCraft.destinationPosition = world::test::origin();
 	haulForCraft.parentGoalId = craftGoal;
 	const uint64_t inputGoal = goals.createGoal(haulForCraft);
 	const uint64_t storageGoal =
-		goals.createGoal({.type = ecs::GoalType::Haul, .destinationEntity = 102, .owner = ecs::GoalOwner::StorageGoalSystem});
+		goals.createGoal({.type = ecs::GoalType::Haul, .destinationEntity = 102, .destinationPosition = world::test::origin(),
+						  .owner = ecs::GoalOwner::StorageGoalSystem});
 
 	// A work chain fetching for the craft's input, toward the craft root, or stocking a storage container.
 	task().clear();

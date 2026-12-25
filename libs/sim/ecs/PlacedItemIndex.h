@@ -77,7 +77,7 @@ namespace ecs {
 			EntityID		  entity = kInvalidEntity; ///< kInvalidEntity for a held spawn
 			std::string		  defName;
 			world::WorldPoint position;
-			world::Frame	  frame{world::ChunkCoordinate{}};
+			world::Frame	  frame;
 			float			  turnRadians = 0.0F;
 			bool			  pending = false; ///< an install target, not yet installed
 			ItemOutlines	  world;		   ///< in the frame

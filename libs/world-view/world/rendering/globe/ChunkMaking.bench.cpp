@@ -1,20 +1,7 @@
-// Making a chunk of ground from a generated planet, today's against the round planet's, at the same spots of the same planet
-// (docs/technical/world-coordinates.md section 13.1, step 5). Both begin with nothing but the planet and end with all the
-// graphics card is given, on one thread.
-//
-//   today: GeneratedWorldSampler::sampleChunk, rivers and ponds with it; Chunk::generate, which also makes the tiles it is
-//          drawn from; and Chunk::buildView, the distance field and the large-scale colour. 512 m square.
-//   round: PlanetWater::around; makeChunkGround and the GroundAnswers over it; and makeChunkPicture, whose neighbours' ground
-//          is made beforehand, as each is made once for all who ask. About as large, and not square, so the time for a hectare
-//          is given too.
-//
-// The two put a river's bends and a shore's waves in different places, so a spot counts only where both chunks have about as
-// much shore and water for their size: `shorePerHectare` and `waterShare` tell how much.
-//
-// The plants rows begin with the chunk's ground made.
-//   today: PlacementExecutor::computeChunkEntities, which ends with every plant and thing in the chunk.
-//   round: the starts of the same definitions' plants, by biome, grove, water, ground, and age, and the starts of the
-//          neighbours' within the farthest that a plant looks. Clumps, relationships, and crown spacing aren't there yet.
+// Making a chunk of ground from a generated planet (docs/technical/world-coordinates.md section 13.1, step 5): from nothing but
+// the planet to all the graphics card is given, on one thread. PlanetWater::around; makeChunkGround and the GroundAnswers over
+// it; and makeChunkPicture, whose neighbours' ground is made beforehand, as each is made once for all who ask. Chunks differ in
+// size, so the time for a hectare is given too, and `shorePerHectare` and `waterShare` tell how much there is to do.
 //
 // The view rows tell what holding the neighbours' ground whole costs a view.
 //
@@ -23,20 +10,10 @@
 #include "ChunkPicture.h"
 #include "GroundPictures.h"
 
-#include <assets/AssetBootstrap.h>
-#include <assets/AssetRegistry.h>
-#include <assets/placement/AsyncChunkProcessor.h>
-#include <assets/placement/PlacementExecutor.h>
 #include <benchmark/benchmark.h>
 #include <test-support/RepoRoot.h>
-#include <world/chunk/Chunk.h>
-#include <world/chunk/GeneratedWorldSampler.h>
-#include <world/coordinates/WorldGrid.h>
 #include <world/globe/GroundAnswers.h>
 #include <world/globe/GroundKeeper.h>
-#include <world/globe/Groves.h>
-#include <world/globe/PlantCells.h>
-#include <world/planet/PlanetLocator.h>
 #include <worldgen/globe/PlanetWater.h>
 #include <worldgen/io/PlanetIO.h>
 
@@ -50,13 +27,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
-#include <map>
 #include <memory>
-#include <numbers>
 #include <optional>
 #include <set>
 #include <span>
-#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -92,17 +66,11 @@ namespace {
 	struct World {
 		explicit World(std::shared_ptr<const worldgen::GeneratedWorld> loaded)
 			: planet(std::move(loaded)),
-			  sheet(world::WorldGrid::planet(planet->derived.planetRadiusMeters).value()),
-			  scope(sheet),
-			  sampler(planet, sheet),
 			  water(planet),
 			  biomes(planet),
 			  chunks(water.planet()) {}
 
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
-		world::WorldGrid								sheet;
-		world::WorldGrid::Scope							scope;
-		world::GeneratedWorldSampler					sampler;
 		worldgen::globe::PlanetWater					water;
 		worldgen::globe::PlanetBiomes					biomes;
 		world::globe::GroundChunks						chunks;
@@ -143,66 +111,22 @@ namespace {
 
 	// Milliseconds.
 	struct Times {
-		double water = 0.0; // for today, all sampling
+		double water = 0.0;
 		double ground = 0.0;
 		double picture = 0.0;
 	};
 
-	// ---- Today's ----
-
-	struct TodaysChunk {
-		std::unique_ptr<world::Chunk> chunk;
-		world::ChunkView			  view;
-		Times						  times;
-	};
-
-	TodaysChunk makeTodays(const World& world, world::ChunkCoordinate name) {
-		TodaysChunk				 out;
-		Stopwatch				 watch;
-		world::ChunkSampleResult sample = world.sampler.sampleChunk(name);
-		out.times.water = watch.lapMilliseconds();
-		out.chunk = std::make_unique<world::Chunk>(name, std::move(sample), world.sampler.getWorldSeed(), world.sheet, world.canopy);
-		out.chunk->generate();
-		out.times.ground = watch.lapMilliseconds();
-		out.view = out.chunk->buildView();
-		out.times.picture = watch.lapMilliseconds();
-		return out;
-	}
-
-	Shape shapeOf(const world::Chunk& chunk) {
-		constexpr double kSide = world::kChunkSize;
-		Shape			 out{.hectares = kSide * kSide / kSquareMetersInHectare};
-		for (const world::TerrainRing& ring : chunk.terrainPolygons().rings) {
-			for (std::size_t i = 0; i < ring.ring.size(); ++i) {
-				const auto&		 from = ring.ring[i];
-				const auto&		 to = ring.ring[(i + 1) % ring.ring.size()];
-				const glm::dvec2 middle = glm::dvec2(from.x + to.x, from.y + to.y) / 2000.0;
-				if (ring.isShoreEdge(i) && middle.x >= 0.0 && middle.y >= 0.0 && middle.x < kSide && middle.y < kSide) {
-					out.shorePerHectare += glm::length(glm::dvec2(to.x - from.x, to.y - from.y)) / 1000.0 / out.hectares;
-				}
-			}
-		}
-		for (std::uint16_t y = 0; y < world::kChunkSize; ++y) {
-			for (std::uint16_t x = 0; x < world::kChunkSize; ++x) {
-				out.waterShare += chunk.getTile(x, y).surface == world::Surface::Water ? 1.0 / (kSide * kSide) : 0.0;
-			}
-		}
-		return out;
-	}
-
-	// ---- The round planet's ----
-
-	struct RoundWater {
+	struct Water {
 		worldgen::globe::WaterNear				   near;
 		std::vector<worldview::globe::RiverCourse> courses;
 	};
 
-	RoundWater waterFor(const World& world, ChunkName name) {
+	Water waterFor(const World& world, ChunkName name) {
 		std::vector<Place> border;
 		for (const world::globe::MeshPoint& point : world.chunks.border(name)) {
 			border.push_back(world.chunks.mesh().place(point));
 		}
-		RoundWater out;
+		Water out;
 		out.near = world.water.around(
 			worldgen::globe::areaRound(world.water.planet(), world.chunks.frame(name).origin(), border, world::globe::kChunkWaterMeters)
 		);
@@ -215,27 +139,27 @@ namespace {
 		return out;
 	}
 
-	ChunkGround groundOf(const World& world, ChunkName name, const RoundWater& water) {
+	ChunkGround groundOf(const World& world, ChunkName name, const Water& water) {
 		return world::globe::makeChunkGround(
 			{.chunks = world.chunks, .planet = world.biomes, .water = water.near.deep, .name = name, .wadedWater = water.near.waded}
 		);
 	}
 
-	struct RoundChunk {
+	struct MadeChunk {
 		ChunkGround					   ground;
 		std::size_t					   answersBytes = 0;
 		worldview::globe::ChunkPicture picture;
 		Times						   times;
 	};
 
-	RoundChunk makeRound(const World& world, ChunkName name, const std::vector<ChunkGround>& neighbours) {
+	MadeChunk makeChunk(const World& world, ChunkName name, const std::vector<ChunkGround>& neighbours) {
 		std::vector<const ChunkGround*> beside;
 		for (const ChunkGround& neighbour : neighbours) {
 			beside.push_back(&neighbour);
 		}
 		Times			 times;
 		Stopwatch		 watch;
-		const RoundWater water = waterFor(world, name);
+		const Water water = waterFor(world, name);
 		times.water = watch.lapMilliseconds();
 		ChunkGround						  ground = groundOf(world, name, water);
 		const world::globe::GroundAnswers answers(world.chunks, ground, world::defaultSurfaceFieldParams(world.planet->params.seed));
@@ -290,27 +214,18 @@ namespace {
 	// ---- Where ----
 
 	struct Spot {
-		world::ChunkCoordinate today;
-		ChunkName			   round;
-		Shape				   todaysShape;
-		Shape				   roundShape;
+		ChunkName name;
+		Shape	  shape;
 	};
 
-	bool isAlike(Kind kind, const Shape& one, const Shape& other) {
-		constexpr double kTolerance = 0.15;	 // of the shore
-		constexpr double kWaterApart = 0.1;	 // of the chunk
+	bool isOfKind(Kind kind, const Shape& shape) {
 		constexpr double kLeastShore = 20.0; // metres for a hectare: 520 m in a chunk
-		if (kind == Kind::Land) {
-			return one.shorePerHectare == 0.0 && other.shorePerHectare == 0.0 && one.waterShare == 0.0 && other.waterShare == 0.0;
-		}
-		const double more = std::max(one.shorePerHectare, other.shorePerHectare);
-		const double less = std::min(one.shorePerHectare, other.shorePerHectare);
-		return less >= kLeastShore && less >= more * (1.0 - kTolerance) && std::abs(one.waterShare - other.waterShare) <= kWaterApart;
+		return kind == Kind::Land ? shape.shorePerHectare == 0.0 && shape.waterShare == 0.0 : shape.shorePerHectare >= kLeastShore;
 	}
 
 	// The spot of a kind in a tile: its middle, or for a shore the middle of its edge with the sea or a lake.
 	std::optional<glm::dvec3> spotIn(const worldgen::GeneratedWorld& planet, Kind kind, TileId tile) {
-		constexpr double kFarthestNorth = 0.8; // the sine of 53 degrees, inside today's main sheet
+		constexpr double kFarthestNorth = 0.8; // the sine of 53 degrees
 		const auto		 isWet = [&](TileId at) {
 			  return (planet.data.flags[at] & (worldgen::kFlagOcean | worldgen::kFlagLake)) != 0;
 		};
@@ -340,7 +255,6 @@ namespace {
 
 	// No two in the same biome while there are others left to find.
 	std::vector<Spot> findSpots(const World& world, Kind kind) {
-		constexpr double	kDegrees = 180.0 / std::numbers::pi;
 		constexpr int		kMostTries = 2'000;
 		const std::uint64_t tiles = world.planet->grid->tileCount();
 		std::vector<Spot>	out;
@@ -354,16 +268,10 @@ namespace {
 				continue;
 			}
 			++tries;
-			const worldgen::LatLon	place{std::asin(spot->z) * kDegrees, std::atan2(spot->y, spot->x) * kDegrees};
-			const world::WorldPoint point = world::pointAt(world.sheet, world.planet->derived.planetRadiusMeters, place);
-			Spot					found{
-								   .today = point.chunk(),
-								   .round = world.chunks.chunkAt(geometry::globe::placeToward(world.water.planet(), *spot)),
-			   };
-			found.todaysShape = shapeOf(*makeTodays(world, found.today).chunk);
-			found.roundShape = shapeOf(world, groundOf(world, found.round, waterFor(world, found.round)));
-			if (isAlike(kind, found.todaysShape, found.roundShape)) {
-				out.push_back(found);
+			const ChunkName name = world.chunks.chunkAt(geometry::globe::placeToward(world.water.planet(), *spot));
+			const Shape		shape = shapeOf(world, groundOf(world, name, waterFor(world, name)));
+			if (isOfKind(kind, shape)) {
+				out.push_back({.name = name, .shape = shape});
 				biomes.insert(biome);
 			}
 		}
@@ -381,7 +289,7 @@ namespace {
 			spots = findSpots(*world, kind);
 		}
 		if (spots.size() < kSpots) {
-			state.SkipWithError("too few spots where the two are alike");
+			state.SkipWithError("too few spots of the kind");
 			return nullptr;
 		}
 		return &spots;
@@ -431,32 +339,7 @@ namespace {
 		return (times.water + times.ground + times.picture) / 1000.0;
 	}
 
-	void BM_ChunkMaking_today(benchmark::State& state, Kind kind) {
-		const std::vector<Spot>* const spots = spotsOf(state, kind);
-		if (spots == nullptr) {
-			return;
-		}
-		const World& world = *loadedWorld(state);
-		Tally		 tally;
-		for (auto _ : state) {
-			double seconds = 0.0;
-			for (const Spot& spot : *spots) {
-				const TodaysChunk		 made = makeTodays(world, spot.today);
-				const world::ChunkMemory memory = made.chunk->memoryBytes();
-				tally.add(
-					made.times,
-					spot.todaysShape,
-					memory.tiles + memory.renderTiles + memory.terrainPolygons,
-					made.view.groundMacro.size() + made.view.distanceField.heapBytes() + memory.renderTiles
-				);
-				seconds += secondsOf(made.times);
-			}
-			state.SetIterationTime(seconds / static_cast<double>(spots->size()));
-		}
-		tally.report(state);
-	}
-
-	void BM_ChunkMaking_round(benchmark::State& state, Kind kind) {
+	void BM_ChunkMaking(benchmark::State& state, Kind kind) {
 		const std::vector<Spot>* const spots = spotsOf(state, kind);
 		if (spots == nullptr) {
 			return;
@@ -464,188 +347,19 @@ namespace {
 		const World&						  world = *loadedWorld(state);
 		std::vector<std::vector<ChunkGround>> beside;
 		for (const Spot& spot : *spots) {
-			beside.push_back(groundsBeside(world, spot.round));
+			beside.push_back(groundsBeside(world, spot.name));
 		}
 		Tally tally;
 		for (auto _ : state) {
 			double seconds = 0.0;
 			for (std::size_t i = 0; i < spots->size(); ++i) {
-				const RoundChunk made = makeRound(world, (*spots)[i].round, beside[i]);
-				tally.add(made.times, (*spots)[i].roundShape, made.ground.bytes() + made.answersBytes, made.picture.bytes());
+				const MadeChunk made = makeChunk(world, (*spots)[i].name, beside[i]);
+				tally.add(made.times, (*spots)[i].shape, made.ground.bytes() + made.answersBytes, made.picture.bytes());
 				seconds += secondsOf(made.times);
 			}
 			state.SetIterationTime(seconds / static_cast<double>(spots->size()));
 		}
 		tally.report(state);
-	}
-
-	// ---- Plants ----
-
-	const assets::PlacementExecutor& placement() {
-		static const std::unique_ptr<assets::PlacementExecutor> executor = [] {
-			const std::filesystem::path assetFolder = test_support::repoRoot() / "assets";
-			assets::loadAssetSystem(
-				{.definitions = (assetFolder / "world").string(),
-				 .sharedScripts = (assetFolder / "shared" / "scripts").string(),
-				 .recipes = "",
-				 .config = (assetFolder / "config").string()},
-				false,
-				assets::AssetChecks::Game
-			);
-			auto out = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
-			out->initialize();
-			return out;
-		}();
-		return *executor;
-	}
-
-	struct PlantKind {
-		std::array<const assets::BiomePlacement*, static_cast<std::size_t>(world::Biome::Count)> byBiome{};
-		world::globe::PlantCells																 cells;
-		double																					 reachMeters = 0.0;
-	};
-
-	// How far past a chunk's border a kind's spots are read: as far as any kind's relationships reach it, and to the middle of
-	// its clump from there.
-	std::map<std::string, double> plantReaches() {
-		const assets::AssetRegistry&  registry = assets::AssetRegistry::Get();
-		std::map<std::string, double> out;
-		for (const auto& name : registry.getDefinitionNames()) {
-			for (const assets::PlacementRelationship& relationship : registry.getDefinition(name)->placement.relationships) {
-				std::vector<std::string> targets{relationship.target.value};
-				if (relationship.target.type == assets::EntityRef::Type::Same) {
-					targets = {name};
-				} else if (relationship.target.type == assets::EntityRef::Type::Group) {
-					targets = registry.getGroupMembers(relationship.target.value);
-				}
-				for (const std::string& target : targets) {
-					out[target] = std::max(out[target], static_cast<double>(relationship.distance));
-				}
-			}
-		}
-		for (auto& [name, reach] : out) {
-			const assets::AssetDefinition* const definition = registry.getDefinition(name);
-			double								 clump = 0.0;
-			for (const assets::BiomePlacement& biome :
-				 definition == nullptr ? std::vector<assets::BiomePlacement>{} : definition->placement.biomes) {
-				if (biome.distribution == assets::Distribution::Clumped) {
-					clump = std::max(clump, static_cast<double>(biome.clumping.clumpRadiusMax) * std::numbers::sqrt2);
-				}
-			}
-			reach += clump;
-		}
-		return out;
-	}
-
-	std::vector<PlantKind> plantKinds(const World& world) {
-		std::map<std::string, double> reaches = plantReaches();
-		std::vector<PlantKind>		  out;
-		for (const auto& name : assets::AssetRegistry::Get().getDefinitionNames()) {
-			const assets::PlacementParams& rules = assets::AssetRegistry::Get().getDefinition(name)->placement;
-			if (rules.biomes.empty()) {
-				continue;
-			}
-			double most = 0.0;
-			for (const assets::BiomePlacement& biome : rules.biomes) {
-				most = std::max(most, static_cast<double>(biome.spawnChance));
-			}
-			PlantKind kind{
-				.cells = world::globe::PlantCells(
-					{.chunks = world.chunks,
-					 .spacingMeters = static_cast<double>(rules.samplePitch),
-					 .seed = assets::draws::nameKey(name),
-					 .mostChance = most}
-				),
-				.reachMeters = reaches[name],
-			};
-			for (std::size_t biome = 0; biome < kind.byBiome.size(); ++biome) {
-				kind.byBiome[biome] = rules.findBiome(std::string(world::biomeToString(static_cast<world::Biome>(biome))));
-			}
-			out.push_back(std::move(kind));
-		}
-		return out;
-	}
-
-	void BM_ChunkPlants_today(benchmark::State& state, Kind kind) {
-		const std::vector<Spot>* const spots = spotsOf(state, kind);
-		if (spots == nullptr) {
-			return;
-		}
-		const assets::PlacementExecutor&				 executor = placement();
-		std::vector<std::shared_ptr<const world::Chunk>> chunks;
-		std::size_t										 plants = 0;
-		for (const Spot& spot : *spots) {
-			chunks.push_back(makeTodays(*loadedWorld(state), spot.today).chunk);
-		}
-		for (auto _ : state) {
-			Stopwatch watch;
-			plants = 0;
-			for (const auto& chunk : chunks) {
-				const assets::PlacementReader reader(assets::placementInput(chunk));
-				plants += executor.computeChunkEntities(reader.context()).entities.size();
-			}
-			state.SetIterationTime(watch.lapMilliseconds() / 1000.0 / static_cast<double>(spots->size()));
-		}
-		state.counters["plants"] = static_cast<double>(plants) / static_cast<double>(spots->size());
-	}
-
-	void BM_ChunkPlants_round(benchmark::State& state, Kind kind) {
-		const std::vector<Spot>* const spots = spotsOf(state, kind);
-		if (spots == nullptr) {
-			return;
-		}
-		placement();
-		const World&										   world = *loadedWorld(state);
-		const std::vector<PlantKind>						   kinds = plantKinds(world);
-		const world::globe::Groves							   groves(world.chunks.mesh().rows().radiusMeters(), world.planet->params.seed);
-		const world::SurfaceFieldParams						   field = world::defaultSurfaceFieldParams(world.planet->params.seed);
-		std::vector<std::unique_ptr<world::globe::KeptGround>> grounds;
-		for (const Spot& spot : *spots) {
-			grounds.push_back(
-				std::make_unique<world::globe::KeptGround>(world.chunks, groundOf(world, spot.round, waterFor(world, spot.round)), field)
-			);
-		}
-		std::size_t starts = 0;
-		std::size_t beyond = 0;
-		for (auto _ : state) {
-			Stopwatch watch;
-			starts = 0;
-			beyond = 0;
-			for (const auto& ground : grounds) {
-				const auto isStart = [&](const PlantKind& plant, const world::globe::PlantCells::Spot& spot) {
-					const auto biome = ground->answers.biomeAt(spot.place);
-					if (!biome || plant.byBiome[static_cast<std::size_t>(*biome)] == nullptr) {
-						return false;
-					}
-					const assets::BiomePlacement& rule = *plant.byBiome[static_cast<std::size_t>(*biome)];
-					if (spot.chance >= static_cast<double>(rule.spawnChance)) {
-						return false;
-					}
-					if (rule.distribution != assets::Distribution::Spaced) {
-						return true;
-					}
-					const glm::dvec3 direction = glm::normalize(glm::dvec3(directionOf(spot.place)));
-					return spot.chance < static_cast<double>(rule.spawnChance * groves.spawnScale(groves.standAt(direction), direction));
-				};
-				for (const PlantKind& plant : kinds) {
-					for (const world::globe::PlantCells::Spot& spot : plant.cells.in(ground->name)) {
-						if (isStart(plant, spot) && !ground->answers.isInsideWater(spot.place)) {
-							benchmark::DoNotOptimize(ground->answers.surfaceAt(spot.place));
-							benchmark::DoNotOptimize(groves.ageAt(glm::normalize(glm::dvec3(directionOf(spot.place)))));
-							++starts;
-						}
-					}
-					if (plant.reachMeters > 0.0) {
-						for (const world::globe::PlantCells::SpotBeyond& spot : plant.cells.beyond(ground->name, plant.reachMeters)) {
-							beyond += isStart(plant, spot.spot) ? 1 : 0;
-						}
-					}
-				}
-			}
-			state.SetIterationTime(watch.lapMilliseconds() / 1000.0 / static_cast<double>(spots->size()));
-		}
-		state.counters["starts"] = static_cast<double>(starts) / static_cast<double>(spots->size());
-		state.counters["startsBeyond"] = static_cast<double>(beyond) / static_cast<double>(spots->size());
 	}
 
 	// ---- What a view holds ----
@@ -673,7 +387,7 @@ namespace {
 							  return worldview::globe::ChunkPicture{.name = ground.name};
 						  }});
 			const worldview::globe::GroundCamera camera(
-				{.above = world.chunks.frame(spots->front().round).up(),
+				{.above = world.chunks.frame(spots->front().name).up(),
 				 .radiusMeters = world.chunks.mesh().rows().radiusMeters(),
 				 .pixelsPerMeter = static_cast<double>(state.range(0)),
 				 .viewport = {1920.0, 1080.0}}
@@ -713,13 +427,10 @@ namespace {
 
 } // namespace
 
-#define SIDES(row, kind)                                                                                                                   \
-	BENCHMARK_CAPTURE(BM_ChunkMaking_today, row, kind)->UseManualTime()->Unit(benchmark::kMillisecond);                                    \
-	BENCHMARK_CAPTURE(BM_ChunkMaking_round, row, kind)->UseManualTime()->Unit(benchmark::kMillisecond);                                    \
-	BENCHMARK_CAPTURE(BM_ChunkPlants_today, row, kind)->UseManualTime()->Unit(benchmark::kMillisecond);                                    \
-	BENCHMARK_CAPTURE(BM_ChunkPlants_round, row, kind)->UseManualTime()->Unit(benchmark::kMillisecond);                                    \
+#define ROWS(row, kind)                                                                                                                    \
+	BENCHMARK_CAPTURE(BM_ChunkMaking, row, kind)->UseManualTime()->Unit(benchmark::kMillisecond);                                          \
 	BENCHMARK_CAPTURE(BM_ViewHolds, row, kind)->Arg(2)->Arg(16)->Iterations(1)->Unit(benchmark::kMillisecond)
-SIDES(land, Kind::Land);
-SIDES(river, Kind::River);
-SIDES(shore, Kind::Shore);
-#undef SIDES
+ROWS(land, Kind::Land);
+ROWS(river, Kind::River);
+ROWS(shore, Kind::Shore);
+#undef ROWS

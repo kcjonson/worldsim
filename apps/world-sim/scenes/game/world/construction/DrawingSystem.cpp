@@ -6,6 +6,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
 #include <assets/ViewConfig.h>
+#include <construction/BuildableGround.h>
 #include <construction/ItemClearance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
@@ -274,10 +275,27 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Wall && !wallSegmentRefusal_.empty()) {
 			return wallSegmentRefusal_;
 		}
-		return pointSeen(cursor_) ? std::string("not on buildable ground") : std::string("the area is unexplored");
+		if (!pointSeen(cursor_)) {
+			return "the area is unexplored";
+		}
+		if (construction::tooCloseToPole(frame_.point(cursor_))) {
+			return ec::validationReason(ec::ValidationCode::TooCloseToPole);
+		}
+		return "not on buildable ground";
 	}
 
 	bool DrawingSystem::pointOnBuildableGround(cedar::Vec2 p) const {
+		// A Modify point on or inside the target builds nothing new, matching the commit
+		// gate, which checks only the ground an addition adds (its piece).
+		const auto onTarget = [&] {
+			const auto*							target = activeTool_ == ToolKind::FoundationModify ? constructionWorld_.get(modifyTarget_) : nullptr;
+			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
+			const geometry::Vec2i64				point = ec::nearestMillimeter(p);
+			return ring && (geometry::pointOnOutline(*ring, point) || geometry::pointInPolygon(point, *ring) != geometry::PointInPolygon::Outside);
+		};
+		if (construction::tooCloseToPole(frame_.point(p)) && !onTarget()) {
+			return false;
+		}
 		if (!pointSeen(p)) {
 			return false;
 		}
@@ -287,16 +305,7 @@ namespace world_sim {
 		if (navigation_ == nullptr) {
 			return true;
 		}
-		// A Modify point on or inside the target builds nothing new, matching the commit
-		// gate, which checks only the ground an addition adds (its piece).
-		if (activeTool_ == ToolKind::FoundationModify) {
-			const auto*							 target = constructionWorld_.get(modifyTarget_);
-			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
-			if (ring && geometry::pointInPolygon(ec::nearestMillimeter(p), *ring) != geometry::PointInPolygon::Outside) {
-				return true;
-			}
-		}
-		return navigation_->isPointBuildableOnceCleared(frame_.point(p));
+		return onTarget() || navigation_->isPointBuildableOnceCleared(frame_.point(p));
 	}
 
 	std::vector<world::WorldPoint> DrawingSystem::worldPoints(const std::vector<cedar::Vec2>& frameMeters) const {
@@ -971,6 +980,10 @@ namespace world_sim {
 		return {.accepted = false, .title = std::move(title), .reason = std::move(reason)};
 	}
 
+	bool DrawingSystem::closesTheWallChain() const {
+		return ec::closesWallChain(ec::nearestMillimeters(points_), ec::nearestMillimeter(cursor_));
+	}
+
 	DrawingSystem::CloseVerdict DrawingSystem::closeVerdict() {
 		// The ground checks (seen, buildable) run on every call, since they read player
 		// visibility and the navigation mesh, which the snap memo's key does not cover. It is
@@ -1019,8 +1032,9 @@ namespace world_sim {
 				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(cursor_);
 				construction::ConstructionWorld trial;
-				const WallChainCommit			attempt =
-					commitWallSegments(constructionWorld_, trial, chain, *preset, wallHost_, true, WallCommitStop::AtAnyRefusal);
+				const WallChainCommit			attempt = commitWallSegments(
+					  constructionWorld_.partNear(frame_, ec::nearestMillimeters(chain), wallHost_), trial, chain, *preset, wallHost_, true, WallCommitStop::AtAnyRefusal
+				  );
 				if (attempt.rejected > 0) {
 					snapMemoClosedShape_ = refusedClose("Wall rejected", "wall: " + attempt.firstRefusal);
 				}
@@ -2113,16 +2127,17 @@ namespace world_sim {
 		// After the first point the chain's foundation hosts every point, on it or not, so the validator says
 		// why a point off it is refused.
 		const ec::FoundationId			host = chain.empty() ? check.host : foundation;
-		const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_, frame_);
+		std::vector<cedar::Vec2>		trialChain = chain;
+		trialChain.push_back(check.snap.point);
+		const ec::ConstructionWorld		around = constructionWorld_.partNear(frame_, ec::nearestMillimeters(trialChain), host);
+		const ec::ConstructionValidator validator(registry.constraints(), around, frame_);
 		check.validation = validator.validateWallPoint(ec::nearestMillimeters(chain), ec::nearestMillimeter(check.snap.point), *preset, host);
 		// The chain with the point added goes through the chain's own commit, on a copy of the world, so a point drawn
 		// valid is one that leaves every segment the chain builds without it still built, and builds its own.
 		if (check.validation.ok() && !chain.empty()) {
-			std::vector<cedar::Vec2> trialChain = chain;
-			trialChain.push_back(check.snap.point);
 			ec::ConstructionWorld trial;
 			const WallChainCommit attempt =
-				commitWallSegments(constructionWorld_, trial, trialChain, *preset, foundation, false, WallCommitStop::AtTheLastPairsRefusal);
+				commitWallSegments(around, trial, trialChain, *preset, foundation, false, WallCommitStop::AtTheLastPairsRefusal);
 			check.closesAsked = attempt.closesAsked;
 			if (!attempt.refusals.back().empty()) {
 				check.commitRefusal = attempt.refusals.back();
@@ -2132,7 +2147,7 @@ namespace world_sim {
 				// So the point costs the first pair skipped with it and built without it.
 				std::vector<std::string> without(chain.size() - 1);
 				if (chain.size() >= 2) {
-					const WallChainCommit withoutThePoint = commitWallSegments(constructionWorld_, trial, chain, *preset, foundation, false);
+					const WallChainCommit withoutThePoint = commitWallSegments(around, trial, chain, *preset, foundation, false);
 					without = withoutThePoint.refusals;
 					check.closesAsked.insert(check.closesAsked.end(), withoutThePoint.closesAsked.begin(), withoutThePoint.closesAsked.end());
 				}
@@ -2311,7 +2326,7 @@ namespace world_sim {
 			cursorOffBuildableGround = !wallSegmentRefusal_.empty();
 		}
 
-		willClose_ = preset != nullptr && lastSnap_.closesShape() && lastValidation_.ok() && !cursorOffBuildableGround;
+		willClose_ = preset != nullptr && closesTheWallChain() && lastValidation_.ok() && !cursorOffBuildableGround;
 		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};
 	}
 
@@ -2391,7 +2406,7 @@ namespace world_sim {
 			return true;
 		}
 
-		const bool closes = ec::closesWallChain(ec::nearestMillimeters(points_), ec::nearestMillimeter(cursor_));
+		const bool closes = closesTheWallChain();
 		if (closes && !pendingClose_.accepted) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast(pendingClose_.title, pendingClose_.reason);

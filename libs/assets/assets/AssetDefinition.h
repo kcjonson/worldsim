@@ -609,8 +609,13 @@ namespace assets {
 
 	/// Placement parameters - where assets spawn in the world.
 	/// Contains per-biome configuration for flexible spawn behavior.
+	/// One of the planet's two poles.
+	enum class Pole : uint8_t { North, South };
+
 	struct PlacementParams {
 		std::vector<BiomePlacement> biomes; // Per-biome spawn configuration
+		// <pole>: one stands at that exact pole of every planet, whatever the ground there, for good.
+		std::optional<Pole>			pole;
 		PlacementScale				scale;
 		// Meters between the spots placement tries (<samplePitch>, 1, 2 or 4): one jittered try per
 		// pitch-sized block, so a def tops out at 1000 / pitch^2 per 1,000 m2 before spawn chance.
@@ -661,6 +666,7 @@ namespace assets {
 		std::string			  defName; // Unique identifier (e.g., "Groundcover_Grass")
 		std::string			  label;   // Human-readable name
 		Noun				  noun;
+		std::string			  note; // What the inspector says of it, under its name; empty for most
 		AssetType			  assetType = AssetType::Procedural;
 		std::string			  generatorName;	  // Generator to use (e.g., "GrassBlade") - C++ generators
 		std::string			  scriptPath;		  // For Lua generators: path to Lua script (relative to baseFolder, or @shared/)

@@ -15,4 +15,7 @@ namespace world::globe {
 	// `direction` from the planet's centre, of any length but zero. The ground's shader does the same (globe_land.glsl).
 	MeshTriangle meshTriangleAt(const GroundMesh& mesh, const glm::dvec3& direction);
 
+	// The one of its points that the spot is nearest.
+	MeshPoint nearestMeshPoint(const GroundMesh& mesh, const glm::dvec3& direction);
+
 } // namespace world::globe

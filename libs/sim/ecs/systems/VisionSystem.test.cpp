@@ -1133,6 +1133,40 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	EXPECT_FALSE(remembers(world, observer, targetPos)) << "seeing the empty spot must forget the stale entry";
 }
 
+// One of two alike a hand apart across a chunk line is forgotten once it is gone: the other is not taken for it.
+TEST_F(VisionSystemTest, RemovedEntityIsNotTakenForItsLikeAcrossAChunkLine) {
+	PlacementExecutor executor(AssetRegistry::Get());
+	// The chunk line east of the landing.
+	const ChunkCoordinate landingChunk = kLanding.chunk();
+	float inside = 0.0F;
+	float outside = 1000.0F;
+	ASSERT_NE((kLanding + glm::vec2(outside, 0.0F)).chunk(), landingChunk);
+	while (outside - inside > 0.001F) {
+		const float middle = (inside + outside) / 2.0F;
+		((kLanding + glm::vec2(middle, 0.0F)).chunk() == landingChunk ? inside : outside) = middle;
+	}
+	const glm::vec2 west{inside - 0.05F, 0.0F};
+	const glm::vec2 east{outside + 0.05F, 0.0F};
+	placeTargets(executor, {west, east});
+
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, east + glm::vec2(3.0F, 3.0F));
+
+	tick(sys);
+	ASSERT_TRUE(remembers(world, observer, west));
+	ASSERT_TRUE(remembers(world, observer, east));
+	ASSERT_NE((kLanding + west).chunk(), (kLanding + east).chunk());
+
+	ASSERT_TRUE(executor.removeEntity((kLanding + west).chunk(), kLanding + west, kTargetDefName));
+	tick(sys);
+	EXPECT_FALSE(remembers(world, observer, west));
+	EXPECT_TRUE(remembers(world, observer, east));
+}
+
 // An entity still present in the index (e.g. on a regrowth cooldown -- cooldown
 // lives in a separate map, the entity stays indexed) is NOT forgotten.
 TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {

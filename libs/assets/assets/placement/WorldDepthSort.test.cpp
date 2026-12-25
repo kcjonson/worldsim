@@ -125,6 +125,25 @@ namespace assets {
 		EXPECT_FLOAT_EQ(anchorLocalY(nullptr, 0, mesh, 0.0F), 0.6F);
 	}
 
+	// A round footprint's front edge rises from its lowest point to its sides. What stands beside the front corner is above
+	// the lowest point and still in front, so the depth line is where the front edge begins, at any turn.
+	TEST(WorldDepthSort, ARoundFootprintAnchorsWhereItsFrontEdgeBegins) {
+		AssetDefinition boulder;
+		CollisionShape	round{.type = CollisionShapeType::Polygon};
+		for (int side = 0; side < 16; ++side) {
+			const float turn = static_cast<float>(side) * 3.14159265F / 8.0F;
+			round.pointsMeters.emplace_back(0.95F * std::cos(turn), 0.2F + 0.95F * std::sin(turn));
+		}
+		boulder.setCollision(0, round);
+		const MeshYExtent mesh{.minY = -1.0F, .maxY = 1.2F};
+		EXPECT_NEAR(anchorLocalY(&boulder, 0, mesh, 0.0F), 0.2F, 1e-5F);
+		EXPECT_NEAR(anchorLocalY(&boulder, 0, mesh, 3.14159265F), -0.2F, 1e-5F);
+
+		boulder.setCollision(0, {.type = CollisionShapeType::Polygon, .pointsMeters = {{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}}});
+		EXPECT_FLOAT_EQ(anchorLocalY(&boulder, 0, mesh, 0.0F), 1.0F) << "a flat front is the line";
+		EXPECT_NEAR(anchorLocalY(&boulder, 0, mesh, 3.14159265F / 4.0F), 0.0F, 1e-5F) << "on its corner";
+	}
+
 	// A simple (SVG) def's mesh and metadata collider are both about its pivot, the drawing's bbox
 	// centre. The drawing spans x 0 to 60, y 10 to 100 at 1.5 m, so 1/60 m a unit about (30, 55); the
 	// collider, x 10 to 50 and y 40 to 70, has its lower edge 15/60 m below the pivot, and turned a
@@ -210,9 +229,13 @@ namespace assets {
 			return isOne ? std::optional(chunk) : std::nullopt;
 		}
 
-		// A place where three chunks meet so: one north, and one each side of a border that runs south.
+		// A place where three chunks meet so: one north, and one each side of a border that runs south. Where the equator crosses
+		// longitude 0 the borders of every row line up and four meet, so there it is one by the landing.
 		world::WorldPoint whereChunksMeet() {
-			for (const world::ChunkCoordinate chunk : world::test::chunksAround(world::test::origin().chunk(), 8)) {
+			std::vector<world::ChunkCoordinate>		  near = world::test::chunksAround(world::test::origin().chunk(), 8);
+			const std::vector<world::ChunkCoordinate> byLanding = world::test::chunksAround(world::test::pointAt(world::test::kLandingPlace).chunk(), 8);
+			near.insert(near.end(), byLanding.begin(), byLanding.end());
+			for (const world::ChunkCoordinate chunk : near) {
 				for (const world::WorldPoint& corner : world::WorldGrid::active().outline(chunk)) {
 					const auto east = oneChunkOf(corner, kEast);
 					const auto west = oneChunkOf(corner, kWest);

@@ -24,23 +24,27 @@ namespace world {
 
 		double planetRadius() { return static_cast<double>(WorldGrid::active().planet().radiusMillimeters()) * 1e-3; }
 
-		struct Angles {
-			double latitude;
-			double longitude;
-		};
-		Angles anglesOf(WorldPoint point) {
-			const glm::dvec3 toward(directionOf(point.place()));
-			return {.latitude = std::atan2(toward.z, std::hypot(toward.x, toward.y)), .longitude = std::atan2(toward.y, toward.x)};
-		}
-		WorldPoint pointAt(const Angles& angles) {
-			const double ring = std::cos(angles.latitude);
-			return WorldPoint(placeToward(
-				WorldGrid::active().planet(),
-				glm::dvec3{ring * std::cos(angles.longitude), ring * std::sin(angles.longitude), std::sin(angles.latitude)}
-			));
-		}
-
 	} // namespace
+
+	WorldCamera::Angles WorldCamera::anglesOf(WorldPoint point) {
+		const glm::dvec3 toward(directionOf(point.place()));
+		return {.latitude = std::atan2(toward.z, std::hypot(toward.x, toward.y)), .longitude = std::atan2(toward.y, toward.x)};
+	}
+
+	WorldPoint WorldCamera::pointAt(const Angles& angles) {
+		const double ring = std::cos(angles.latitude);
+		return WorldPoint(placeToward(
+			WorldGrid::active().planet(),
+			glm::dvec3{ring * std::cos(angles.longitude), ring * std::sin(angles.longitude), std::sin(angles.latitude)}
+		));
+	}
+
+	void WorldCamera::setCenter(WorldPoint center) {
+		m_center = center;
+		target = anglesOf(center);
+		fromTarget = {};
+		groundTurn.setMiddle(m_center);
+	}
 
 	GroundBox VisibleGround::boxFrom(WorldPoint place) const {
 		const Frame frame = Frame::at(place);
@@ -56,7 +60,10 @@ namespace world {
 
 	glm::dvec2 WorldCamera::speedFor(float dx, float dy) const {
 		// The slower the closer, so that the ground crosses the screen at one speed.
-		return glm::dvec2(dx, dy) * static_cast<double>(m_panSpeed / m_zoom);
+		const glm::dvec2 speed = glm::dvec2(dx, dy) * static_cast<double>(m_panSpeed / m_zoom);
+		constexpr double kFastestTurn = std::numbers::pi / 4.0;
+		const double	 fastestRound = kFastestTurn * planetRadius() * std::cos(target.latitude);
+		return {std::clamp(speed.x, -fastestRound, fastestRound), speed.y};
 	}
 
 	void WorldCamera::move(float dx, float dy, float dt) {
@@ -65,41 +72,50 @@ namespace world {
 			return;
 		}
 		constexpr double kNearestPole = std::numbers::pi / 2.0 - 1e-9;
-		const Angles	 at = anglesOf(m_targetCenter);
-		m_targetCenter = pointAt(
-			{.latitude = std::clamp(at.latitude - turned.y, -kNearestPole, kNearestPole),
-			 .longitude = at.longitude + turned.x / std::cos(at.latitude)}
-		);
-		fromTarget = offsetExact(m_targetCenter, m_center);
+		const double	 latitude = std::clamp(target.latitude - turned.y, -kNearestPole, kNearestPole);
+		const double	 round = turned.x / std::cos(target.latitude);
+		fromTarget.latitude += target.latitude - latitude;
+		fromTarget.longitude -= round;
+		target = {.latitude = latitude, .longitude = std::remainder(target.longitude + round, 2.0 * std::numbers::pi)};
 	}
 
-	void WorldCamera::keepOffPoles(int viewportHeight, float pixelsPerMeter) {
-		// Between the rock and the edge of the view: this share of the view's height, or as far as shows it whole.
-		constexpr double kShare = 0.05;
-		constexpr double kMeters = 1.5;
+	void WorldCamera::keepOffPoles(int viewportHeight, float pixelsPerMeter, CoveredEdges covered) {
+		// Between the pole and the edge of the view: this share of the view's height, or what is covered there and the rock,
+		// a metre and a little to spare.
+		constexpr double kShare = 0.12;
+		constexpr double kRockMeters = 1.2;
 		const double	 height = viewMeters(1, viewportHeight, pixelsPerMeter, m_zoom).y;
-		const double	 stop = height / 2.0 - std::max(kMeters, height * kShare);
-		const double	 furthest = std::numbers::pi / 2.0 - std::max(stop, 0.0) / planetRadius();
-		for (WorldPoint* const place : {&m_center, &m_targetCenter}) {
-			if (const Angles at = anglesOf(*place); std::abs(at.latitude) > furthest) {
-				*place = pointAt({.latitude = std::copysign(furthest, at.latitude), .longitude = at.longitude});
-				fromTarget = offsetExact(m_targetCenter, m_center);
-			}
+		const auto		 furthest = [&](float coveredPixels) {
+			  const double coveredMeters = static_cast<double>(coveredPixels) / static_cast<double>(pixelsPerMeter * m_zoom);
+			  const double stop = height / 2.0 - std::max(coveredMeters + kRockMeters, height * kShare);
+			  return std::numbers::pi / 2.0 - std::max(stop, 0.0) / planetRadius();
+		};
+		const double north = furthest(covered.top);
+		const double south = -furthest(covered.bottom);
+		const double middle = target.latitude + fromTarget.latitude;
+		const double held = std::clamp(middle, south, north);
+		target.latitude = std::clamp(target.latitude, south, north);
+		fromTarget.latitude = held - target.latitude;
+		if (held != middle) {
+			m_center = pointAt({.latitude = held, .longitude = target.longitude + fromTarget.longitude});
+			groundTurn.setMiddle(m_center);
 		}
-		groundTurn.setMiddle(m_center);
 	}
 
 	void WorldCamera::update(float dt) {
+		if (fromTarget.latitude == 0.0 && fromTarget.longitude == 0.0) {
+			return;
+		}
 		constexpr float kSmoothFactor = 10.0F;
-		const float		t = std::min(1.0F, kSmoothFactor * dt);
-		fromTarget *= static_cast<double>(1.0F - t);
+		const double	left = static_cast<double>(1.0F - std::min(1.0F, kSmoothFactor * dt));
+		fromTarget = {.latitude = fromTarget.latitude * left, .longitude = fromTarget.longitude * left};
 		// The easing alone never arrives, so what is keyed on the point under a still pointer would keep changing.
 		// A sixth of a pixel at the closest zoom level.
 		constexpr double kSettledMeters = 1e-3;
-		if (glm::length(fromTarget) < kSettledMeters) {
-			fromTarget = glm::dvec2(0.0);
+		if (planetRadius() * std::hypot(fromTarget.latitude, fromTarget.longitude * std::cos(target.latitude)) < kSettledMeters) {
+			fromTarget = {};
 		}
-		m_center = m_targetCenter + fromTarget;
+		m_center = pointAt({.latitude = target.latitude + fromTarget.latitude, .longitude = target.longitude + fromTarget.longitude});
 		groundTurn.setMiddle(m_center);
 	}
 

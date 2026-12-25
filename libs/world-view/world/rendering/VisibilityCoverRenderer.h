@@ -107,6 +107,7 @@ namespace worldview {
 			world::Frame						 frame;
 			const geometry::Ring*				 bright = nullptr;
 			std::span<const cedar::Vec2>		 brightOnScreen; // as the frame drew it
+			const std::vector<geometry::Ring>*	 bodies = nullptr; // the solid things he sees, lit whole (DrawnShape::bodies)
 			const std::vector<bool>*			 rim = nullptr;	 // one a side of `bright`
 			std::size_t							 rimSides = 0;
 			const std::vector<ValueTriangle>*	 feather = nullptr;
@@ -149,6 +150,7 @@ namespace worldview {
 		// every piece in it lightened in and clipped to its colonist's bright shape.
 		struct TintShape {
 			std::size_t groups						   = 0;
+			std::size_t bodies						   = 0; // the solid things lit whole
 			bool		everyGroupDarkens			   = true;
 			bool		everyPieceInsideItsBrightShape = true;
 		};
@@ -178,6 +180,7 @@ namespace worldview {
 			bool					  hasOffsets = false;
 			std::vector<std::int64_t> lastOffsets;
 			geometry::Ring			  bright;
+			std::vector<geometry::Ring> bodies;
 			geometry::Ring			  brightAtBuild; // in the frame his shadows are worked in
 			std::vector<bool>		  rim;
 			bool					  featherBuilt = false;

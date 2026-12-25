@@ -237,6 +237,43 @@ TEST(PlanetWaterChunks, ARiverRunsIntoTheSeaAndALakeWithNoLineAcross) {
 	}
 }
 
+// By a river, a lake, the sea, and a wetland, and on dry ground.
+TEST(PlanetWaterChunks, TheWaterAloneIsWhatTheGroundHas) {
+	const auto world = makeSmallTiles();
+	for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
+		if (tile % 7 == 0 && world->data.biome[tile] == static_cast<std::uint8_t>(Biome::TemperateGrassland)) {
+			world->data.biome[tile] = static_cast<std::uint8_t>(Biome::TemperateWetland);
+		}
+	}
+	const PlanetWater  planet(world);
+	const PlanetBiomes biomes(world);
+	const GroundChunks chunks(planet.planet());
+	int				   shores = 0;
+	int				   dry = 0;
+	for (std::int32_t band = chunks.firstBand(); band <= chunks.lastBand(); band += 41) {
+		for (std::int32_t number = 0; number < chunks.chunksIn(band); number += 97) {
+			const ChunkName		  name{.band = band, .number = number};
+			const WaterNear		  water = planet.around(areaOf(chunks, name));
+			const ChunkGroundArgs args{.chunks = chunks, .planet = biomes, .water = water.deep, .name = name, .wadedWater = water.waded};
+			const ChunkGround	  ground = makeChunkGround(args);
+			const ChunkWater	  alone = makeChunkWater(args);
+			EXPECT_EQ(alone.outline.shores, ground.water.shores);
+			EXPECT_EQ(alone.outline.coveredBorder, ground.water.coveredBorder);
+			EXPECT_EQ(alone.outline.shoresBeyond, ground.water.shoresBeyond);
+			for (std::int64_t row = ground.points.firstRow(); alone.biomes && row <= ground.points.lastRow(); row += 9) {
+				ground.points.eachIn(row, [&](std::int64_t index, double, std::size_t) {
+					const MeshPoint point{.row = row, .index = index};
+					ASSERT_EQ(alone.biomes->at(point), ground.biomes.at(point));
+				});
+			}
+			shores += ground.water.shores.empty() ? 0 : 1;
+			dry += alone.biomes ? 0 : 1;
+		}
+	}
+	EXPECT_GT(shores, 5);
+	EXPECT_GT(dry, 5);
+}
+
 // Where a wide river comes over itself in a bend, and where lines are long for the planet they are on. What a chunk knows of
 // the water past its own ends somewhere else than what its neighbour knows.
 TEST(PlanetWaterChunks, NeighboursHaveOneGroundByWaterOverWater) {

@@ -45,11 +45,18 @@ namespace assets {
 					   std::abs(footprint.halfExtentsMeters.y * turned.axisY().y);
 			case CollisionShapeType::Polygon:
 				if (!footprint.pointsMeters.empty()) {
-					float lowest = turnedY(footprint.pointsMeters.front());
-					for (const glm::vec2& p : footprint.pointsMeters) {
-						lowest = std::max(lowest, turnedY(p));
+					glm::vec2 west = turned.toWorld(footprint.pointsMeters.front());
+					glm::vec2 east = west;
+					for (const glm::vec2& point : footprint.pointsMeters) {
+						const glm::vec2 at = turned.toWorld(point);
+						if (at.x < west.x || (at.x == west.x && at.y > west.y)) {
+							west = at;
+						}
+						if (at.x > east.x || (at.x == east.x && at.y > east.y)) {
+							east = at;
+						}
 					}
-					return lowest;
+					return std::max(west.y, east.y);
 				}
 				return mesh.maxY;
 			case CollisionShapeType::None:

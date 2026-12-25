@@ -23,6 +23,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace world_sim {
 
@@ -91,6 +92,10 @@ class GlobeView {
 	// Project a lat/lon to a position inside rect, in rect's space (false if behind globe).
 	bool projectLatLon(worldgen::LatLon site, const cedar::Rect& rect,
 	                   float& outX, float& outY) const;
+
+	// The outline of the ground within `meters` of a pole as it shows, in rect's space and convex; empty when none
+	// of it faces the camera.
+	std::vector<cedar::Vec2> groundRoundPole(bool north, double meters, const cedar::Rect& rect) const;
 
 	const std::shared_ptr<const worldgen::GeneratedWorld>& world() const { return currentWorld; }
 

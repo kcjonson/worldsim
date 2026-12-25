@@ -1063,6 +1063,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	const uint64_t craftId = registry.createGoal(std::move(craft));
 
 	GoalTask harvest;
+	harvest.destinationPosition = world::test::origin();
 	harvest.type = GoalType::Harvest;
 	harvest.owner = GoalOwner::CraftingGoalSystem;
 	harvest.destinationEntity = station;
@@ -2588,6 +2589,18 @@ class LoosePileHaulTest : public ::testing::Test {
 		return entity;
 	}
 
+	// A spot whose place key is also that of the one 4 cm east of it.
+	static glm::vec2 westInACell() {
+		for (int step = 0; step < 100; ++step) {
+			const glm::vec2 at{1.0F + 0.01F * static_cast<float>(step), 1.0F};
+			if (placeKey(kLanding + at, 0) == placeKey(kLanding + at + glm::vec2{0.04F, 0.0F}, 0)) {
+				return at;
+			}
+		}
+		ADD_FAILURE() << "no such cell";
+		return {};
+	}
+
 	// Drive one Pickup of the loose pile at `pilePos` to completion. The loose-pile branch takes
 	// min(requested, pile, carry-fit); pass UINT32_MAX to request "a full armful" so the weight
 	// cap is what binds (the storage-haul / take-what-you-can-carry case). A metered craft fetch
@@ -2755,7 +2768,7 @@ TEST_F(LoosePileHaulTest, ArmfulDrainsPileAcrossTwoPickupsThenRemoves) {
 // filed: the first pickup drains one and removes exactly it, the second pickup finds the other, and
 // only then is the cell empty. An index that let the later pile replace the earlier lost it for good.
 TEST_F(LoosePileHaulTest, TwoPilesInOneCellDrainOneAfterTheOther) {
-	const glm::vec2 pilePos{1.0F, 1.0F};
+	const glm::vec2 pilePos = westInACell();
 	const EntityID	pileA = spawnPile(5, pilePos);
 	const EntityID	pileB = spawnPile(5, {pilePos.x + 0.04F, pilePos.y});
 	const uint32_t	woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
@@ -2792,7 +2805,7 @@ TEST_F(LoosePileHaulTest, TwoPilesInOneCellDrainOneAfterTheOther) {
 // on that cell before then lifts from the live pile beside it, not 0 from the drained one (which also
 // forgot the cell's memory entry while a live pile was still filed there).
 TEST_F(LoosePileHaulTest, DrainedPileAwaitingRemovalDoesNotHideALivePile) {
-	const glm::vec2 pilePos{1.0F, 1.0F};
+	const glm::vec2 pilePos = westInACell();
 	const EntityID	drained = spawnPile(5, pilePos);
 	const EntityID	live = spawnPile(5, {pilePos.x + 0.04F, pilePos.y});
 	const uint32_t	woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
@@ -3055,6 +3068,7 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndLeavesTheSu
 	ASSERT_FALSE(world->hasComponent<Inventory>(buildSite)) << "a build site carries no Inventory";
 
 	GoalTask haul;
+	haul.destinationPosition = world::test::origin();
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::ConstructionGoalSystem;
 	haul.destinationEntity = buildSite;
@@ -3103,6 +3117,7 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 
 	// A storage-owned haul goal.
 	GoalTask haul;
+	haul.destinationPosition = world::test::origin();
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::StorageGoalSystem;
 	haul.destinationEntity = storage;
@@ -4129,6 +4144,7 @@ class ClearHarvestTest : public ::testing::Test {
 
 		site = world->createEntity();
 		GoalTask umbrella;
+		umbrella.destinationPosition = world::test::origin();
 		umbrella.type = GoalType::Build;
 		umbrella.owner = GoalOwner::ConstructionGoalSystem;
 		umbrella.destinationEntity = site;

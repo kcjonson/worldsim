@@ -30,6 +30,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=camera"
 
 Every helper starts on; the steps up to 44 assume them off. Open the top bar's Menu, then Settings, pick Basic (`settings` reads every helper false), then Back and Resume.
 
+In every fresh game from step 137 on, also collapse the key guide, which covers points the steps click, and give each colonist who is to build an axe: a fresh one has none, and a site under a tree waits at "Clearing site" for it. With a drawing tool picked, press `?` (`char,63`) if `keyGuide.collapsed` is false; and `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=<his spot>`.
+
 Every point below is a world point (x, y in meters) on dry ground: up to step 120 east of the river, and from step 121 on west of it, north of the creek (steps 285 to 288 south of the creek). Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
 
 ---
@@ -253,8 +255,8 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 209. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
 210. Press Esc until `tool` is `none`.
 211. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
-212. Run time, `/api/dev/time?speed=3`, until all six walls read `Built`.
-213. Click the Rooms toggle: one room tint covers both foundations, with one room name on it.
+212. Run time, `/api/dev/time?speed=3`, until `?what=construction` lists one foundation and four walls, each `Built`: the walls that ended at the line are joined across it.
+213. Click the Rooms toggle: one room tint covers the whole foundation, with one room name on it.
 214. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
 215. Pick Wall (Light) at zoom 12 and click (-34, -40): `status.pointCount` is 1.
 216. Click (-40, -40): `status.pointCount` is 2.
@@ -303,7 +305,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 259. Click the Rooms toggle: two room tints, one each side of that wall.
 260. In a fresh game, turn reveal on and make a foundation blueprint turned 28.7 degrees, `/api/dev/foundation?pts=-20,-40;-16.491,-38.079;-18.412,-34.57;-21.921,-36.491&material=Wood&built=0`.
 261. Make its neighbour across the edge from (-16.491, -38.079) to (-18.412, -34.57), `/api/dev/foundation?pts=-16.491,-38.079;-12.983,-36.158;-14.904,-32.649;-18.412,-34.57&material=Wood&built=0`.
-262. Pick Wall (Standard) at zoom 12 centred on (-17, -36), press `?` (`char,63`) so the key guide, which covers (-14.904, -32.649) there, collapses to its chip, and click (-16.491, -38.079): `status.pointCount` is 1.
+262. Pick Wall (Standard) at zoom 12 centred on (-17, -36) and click (-16.491, -38.079): `status.pointCount` is 1.
 263. Click (-20, -40): `status.pointCount` is 2.
 264. Click (-21.921, -36.491): `status.pointCount` is 3.
 265. Click (-18.412, -34.57): `status.pointCount` is 4.
@@ -331,7 +333,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 287. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
 288. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
 289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-17.992,-33.393;-13.607,-30.992;-16.008,-26.607;-20.393,-29.008&material=Wood&built=1`.
-290. Pick Wall at zoom 15, centred on (-17, -30), and press `?` (`char,63`) so the key guide, which covers (-16.014, -26.691) there, collapses to its chip.
+290. Pick Wall at zoom 15, centred on (-17, -30).
 291. Move to (-16.014, -26.691): `verdict.valid` is true. Click.
 292. Move to (-20.211, -29.071): `verdict.valid` is true. Click.
 293. Move to (-17.86, -33.256): `verdict.valid` is true. Click.
@@ -348,7 +350,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 304. Add walls at both its ends with the same verb: `pts=47.621,7.694;47.751,6.471` Standard and `pts=48,6.5;50.5,7.2` Light, both `built=1`, then `pts=47.751,6.471;49.9,3.9` Heavy, `built=0`. The two built walls stand solid and the planned ones are wireframes, none a bare line.
 305. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation, `/api/dev/foundation?pts=-40,-40;-34,-40;-34,-36;-40,-36&material=Wood&built=1`. Pick Foundation, Rectangle, at zoom 12 centred on (-35, -36).
 306. Click (-34, -40) and move to (-30, -36), then click: the shape is valid and is placed. Complete it (`/api/dev/complete?id=<its entity>`): `?what=construction` lists one foundation, `"area":40`, and a click on either half selects it whole.
-307. Pick Rectangle again, click (-39.3, -36) and move to (-34, -32): red, "edges too close once joined". Press Esc once.
+307. Pick Rectangle again, click (-39.3, -36) and move to (-34, -32): red, "edges too close once joined". Press Esc once, click (-39.6, -36) and move to (-34, -32): the same. Press Esc once.
 308. Click (-39, -36) and move to (-34, -32): valid. Press Esc until `tool` is `none`.
 309. Make three blueprints round open ground, `foundation?pts=-40,-30;-28,-30;-28,-26;-40,-26`, `pts=-40,-26;-36,-26;-36,-20;-40,-20`, and `pts=-32,-26;-28,-26;-28,-20;-32,-20` (`&material=Wood&built=0`). Centre on (-34, -20), pick Rectangle, click (-40, -20) and move to (-28, -16): red, "would close round open ground", and a click places nothing. Move to (-33, -16) instead, a metre short of the east one: valid. Press Esc until `tool` is `none`.
 310. In a fresh game with reveal on, make a built foundation turned a degree, `foundation?pts=-40,-40;-34,-40;-34.105,-34.001;-40.105,-34.001&material=Wood&built=1`. Pick Rectangle, click its corner at (-34, -40) and move to (-29, -34): valid, the outline has turned a degree with the old foundation, is still a rectangle, and lies along the old edge with no gap. Click: it is placed as it was shown. Complete it: `?what=construction` lists one foundation.

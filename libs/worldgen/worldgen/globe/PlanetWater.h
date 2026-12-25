@@ -47,7 +47,9 @@ namespace worldgen::globe {
 
 	struct Pond {
 		geometry::globe::Place middle;
-		float				   radiusMeters = 0.0F; // its rim is up to a third nearer or farther
+		float				   radiusMeters = 0.0F; // its rim is up to about a third nearer or farther
+
+		double farthestRimMeters() const;
 	};
 
 	// Patches are as geometry::globe::waterOutline takes them: whole, and those of one channel share their cross cuts.
@@ -67,12 +69,9 @@ namespace worldgen::globe {
 		// Needs elevation, biome, flags, flow, downhill, and precipitation.
 		explicit PlanetWater(std::shared_ptr<const GeneratedWorld> world);
 
-		// All water with any ground in the area, and some just past it.
+		// All water with any ground in the area, and some just past it. Not the rivers under a wetland, where the ground has
+		// water anyway.
 		WaterNear around(const GroundArea& area) const;
-
-		// Rivers alone, and those under wetlands too, which are left out of `around` as the ground has water there anyway. A
-		// landing goes by them.
-		WaterNear riversAround(const GroundArea& area) const;
 
 		// Of a river with this much flow, before its riffles and pools.
 		static double widthMeters(float flow);
@@ -81,7 +80,7 @@ namespace worldgen::globe {
 		const GeneratedWorld&		   world() const { return biomes.world(); }
 
 	  private:
-		void addRivers(const GroundArea& area, bool underWetlands, WaterNear& out) const;
+		void addRivers(const GroundArea& area, WaterNear& out) const;
 		void addPonds(const GroundArea& area, WaterNear& out) const;
 
 		PlanetBiomes			biomes;

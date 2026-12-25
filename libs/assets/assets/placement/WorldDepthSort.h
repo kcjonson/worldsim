@@ -57,7 +57,9 @@ namespace assets {
 
 	// The pivot-frame Y of a renderable's ground-contact line, before its scale: the lower
 	// edge of its def's footprint for that age class (a tree's trunk foot) turned by
-	// `rotation` when it has one, else the mesh's bottom-most local-Y. A footprint wins so
+	// `rotation` when it has one, else the mesh's bottom-most local-Y. A polygon's line is the lower of its two
+	// side ends, where its front edge begins: nothing behind it stands lower, and what stands by a front corner,
+	// above its lowest point, is still in front. A footprint wins so
 	// what a tree draws below its foot (contact shadow, root flare, grass) does not pull it
 	// forward in the sort. The footprint and the mesh are both in the def's pivot frame.
 	[[nodiscard]] float anchorLocalY(const AssetDefinition* def, uint8_t ageClass, MeshYExtent mesh, float rotation);

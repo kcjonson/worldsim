@@ -179,10 +179,12 @@ namespace world_sim::adapters {
 	// be its pick, so which marks it offered says nothing about the rest. A mark shows on the map and in the marks view.
 	TEST_F(GlobalTaskAdapterTest, AMarksGoalIsListedNeitherOnThePanelNorTheKnownWorkTab) {
 		ecs::GoalTask goal;
+		goal.destinationPosition = world::test::origin();
 		goal.type = ecs::GoalType::Marked;
 		goal.owner = ecs::GoalOwner::MarkRegistry;
+		goal.destinationPosition = ecs::test::pointFromLanding(glm::vec2{3.0F, 0.0F});
 		goal.marked = ecs::MarkedThing{
-			.key = ecs::placeKey(ecs::test::pointFromLanding(glm::vec2{3.0F, 0.0F}), 1U), .kind = ecs::testing::shippedEntries().findMark("chop")
+			.key = ecs::placeKey(goal.destinationPosition, 1U), .kind = ecs::testing::shippedEntries().findMark("chop")
 		};
 		const uint64_t mark = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 		const ecs::EntityID colonist = world.createEntity();

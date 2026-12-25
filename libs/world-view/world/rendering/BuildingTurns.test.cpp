@@ -676,7 +676,8 @@ namespace {
 	// A turn that would move no corner by a pixel: everything on the building draws square, on whole pixels.
 	TEST_F(DrawersTest, EverythingOnABuildingIsSquareUnderAPixel) {
 		turnBy(0.03);
-		for (const auto& [name, draw] : {std::pair{"walls", drawWalls}, std::pair{"floors", drawFloors}, std::pair{"items", drawItem}}) {
+		using Draw = std::pair<const char*, std::pair<world::WorldPoint, Drawn> (*)(DrawersTest&)>;
+		for (const auto& [name, draw] : {Draw{"walls", drawWalls}, Draw{"floors", drawFloors}, Draw{"items", drawItem}}) {
 			EXPECT_EQ(static_cast<float>(draw(*this).second.turn), 0.0F) << name;
 		}
 	}

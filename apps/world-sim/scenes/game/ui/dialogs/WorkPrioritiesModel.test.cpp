@@ -43,6 +43,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace world_sim {
 
@@ -98,9 +99,11 @@ namespace world_sim {
 		// A structure to take down, which is one piece of open work.
 		void structureToTakeDown() {
 			ecs::GoalTask goal;
+			goal.destinationPosition = world::test::origin();
 			goal.type = ecs::GoalType::Deconstruct;
 			goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 			goal.destinationEntity = world.createEntity();
+			goal.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 			ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 		}
 
@@ -704,9 +707,11 @@ namespace world_sim {
 		EXPECT_EQ(head(ann), "Idle: has no TableAxe") << "the rock is no work of hers";
 		// Clearing a site is one row, whatever it takes: a tree on it, and then a rock too.
 		ecs::GoalTask building;
+		building.destinationPosition = world::test::origin();
 		building.type = ecs::GoalType::Build;
 		building.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		building.destinationEntity = world.createEntity();
+		building.destinationPosition = ecs::test::fromLanding(30.0F, 0.0F);
 		const ecs::MarkRegion site{
 			.owner = building.destinationEntity,
 			.rootGoalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(building)),

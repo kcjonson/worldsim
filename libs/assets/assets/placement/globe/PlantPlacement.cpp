@@ -26,6 +26,7 @@ namespace assets::globe {
 
 	using geometry::globe::Frame;
 	using geometry::globe::Place;
+	using geometry::globe::Planet;
 	using world::globe::ChunkName;
 	using world::globe::PlantCells;
 
@@ -143,6 +144,11 @@ namespace assets::globe {
 			for (std::uint32_t kind = 0; kind < kinds.size() && !isShort; ++kind) {
 				if (placement.rules[kind].mostChance > 0.0 && mayStandHere(kind)) {
 					placeKind(kind, out);
+				}
+			}
+			for (const PoleThing& pole : placement.poles) {
+				if (pole.chunk == name) {
+					out.push_back(pole.placed);
 				}
 			}
 			return isShort ? std::nullopt : std::optional(std::move(out));
@@ -666,6 +672,14 @@ namespace assets::globe {
 			}
 		}
 
+		// Whether something that reaches so far from its place would be drawn over what stands at a pole.
+		bool isOnPole(const Place& place, double reachMeters) const {
+			return std::ranges::any_of(placement.poles, [&](const PoleThing& pole) {
+				return place.z == pole.placed.place.z && // the cube's face the pole is on, so that nearly none are measured
+					   groundDistanceMeters(placement.chunks.mesh().planet(), pole.placed.place, place) < pole.reachMeters + reachMeters;
+			});
+		}
+
 		void put(std::uint32_t number, const Member& spot, const std::optional<TreeTraits>& known, std::vector<PlacedPlant>& out) {
 			// The shores that the chunk draws are thinned, and can have moved over it.
 			if (answers.isInsideWater(spot.place)) {
@@ -674,6 +688,9 @@ namespace assets::globe {
 			const AssetDefinition& def = *ruleOf(number).def;
 			const TreeTraits	   traits = known ? *known : traitsAt(number, spot.place);
 			const Look&			   look = lookOf(number, traits);
+			if (isOnPole(spot.place, static_cast<double>(look.crown))) {
+				return;
+			}
 			std::optional<bool>&   isTall = kinds[number].isTall;
 			if (!isTall) {
 				isTall = AssetRegistry::Get().isTallDef(def.defName);
@@ -725,6 +742,39 @@ namespace assets::globe {
 				}
 			);
 		}
+		addPole(args.registry, Pole::North);
+		addPole(args.registry, Pole::South);
+	}
+
+	void PlantPlacement::addPole(const AssetRegistry& registry, Pole pole) {
+		// By name, so that of two for one pole it is always the same.
+		std::vector<std::string> defNames = registry.getDefinitionNames();
+		std::ranges::sort(defNames);
+		const auto defName =
+			std::ranges::find_if(defNames, [&](const std::string& each) { return registry.getDefinition(each)->placement.pole == pole; });
+		if (defName == defNames.end()) {
+			return;
+		}
+		const Planet&				  planet = chunks.mesh().planet();
+		const Place					  place = placeToward(planet, glm::i64vec3{0, 0, pole == Pole::North ? 1 : -1});
+		const ChunkName				  chunk = chunks.chunkAt(place);
+		AssetRegistry&				  looks = AssetRegistry::Get();
+		const std::uint32_t			  templateId = looks.templateId(*defName, TreeTraits{});
+		const cedar::TessellatedMesh* mesh = looks.getTemplate(templateId);
+		poles.push_back(
+			{.placed =
+				 {.place = place,
+				  .micrometers = glm::i32vec2(glm::floor(chunks.frame(chunk).toMeters(place) * 1e6 + 0.5)),
+				  .kind = static_cast<std::uint32_t>(names.size()),
+				  .key = draws::combine(worldSeed, draws::nameKey(*defName)),
+				  .anchorRise = computeAnchorY(0.0F, anchorLocalY(registry.getDefinition(*defName), 0, meshYExtent(mesh), 0.0F), 1.0F),
+				  .isTallOccluder = looks.isTallDef(*defName),
+				  .templateId = templateId,
+				  .traits = {}},
+			 .chunk = chunk,
+			 .reachMeters = mesh != nullptr ? static_cast<double>(crownRadius(*mesh)) : 0.0}
+		);
+		names.push_back(*defName);
 	}
 
 	std::vector<PlacedPlant> PlantPlacement::place(const ChunkArgs& args) const {
