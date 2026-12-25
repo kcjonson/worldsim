@@ -6,6 +6,10 @@
 
 #include <glm/vec3.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
 
 // The grove field on the globe (GroveShape.h): where trees stand close,
@@ -14,17 +18,33 @@
 
 namespace world::globe {
 
+	// One wave alone runs straight along the sides of its lattice's triangles, and longer the way they are stretched. So what
+	// is seen from above, the edges of woods and gaps, is made of several that are turned each its own way.
 	struct GroveWave {
 		double		  meters = 0.0;
 		std::uint32_t salt = 0;
+		int			  turn = 0; // of its GlobeLattice
 	};
-	inline constexpr double	   kStandMeters = grove::kFeatureMeters;
-	inline constexpr double	   kGapMeters = grove::kGapFeatureMeters;
-	inline constexpr GroveWave kStandBendWave = {.meters = kStandMeters / 0.6, .salt = 0x6A0F0001U};
-	inline constexpr GroveWave kStandWave = {.meters = kStandMeters, .salt = 0x6A0F0002U};
-	inline constexpr GroveWave kStandFineWave = {.meters = kStandMeters / 2.1, .salt = 0x6A0F0003U};
-	inline constexpr GroveWave kGapWave = {.meters = kGapMeters, .salt = 0x6A0F0004U};
-	inline constexpr GroveWave kGapFineWave = {.meters = kGapMeters / 2.1, .salt = 0x6A0F0005U};
+	inline constexpr double					  kStandMeters = grove::kFeatureMeters;
+	inline constexpr double					  kGapMeters = grove::kGapFeatureMeters;
+	inline constexpr GroveWave				  kStandBendWave = {.meters = kStandMeters / 0.6, .salt = 0x6A0F0001U, .turn = 5};
+	inline constexpr std::array<GroveWave, 3> kStandWaves{{
+		{.meters = kStandMeters, .salt = 0x6A0F0002U, .turn = 0},
+		{.meters = kStandMeters, .salt = 0x6A0F0009U, .turn = 1},
+		{.meters = kStandMeters, .salt = 0x6A0F000AU, .turn = 2},
+	}};
+	inline constexpr std::array<GroveWave, 2> kStandFineWaves{{
+		{.meters = kStandMeters / 2.1, .salt = 0x6A0F0003U, .turn = 4},
+		{.meters = kStandMeters / 2.1, .salt = 0x6A0F000BU, .turn = 5},
+	}};
+	inline constexpr std::array<GroveWave, 2> kGapWaves{{
+		{.meters = kGapMeters, .salt = 0x6A0F0004U, .turn = 0},
+		{.meters = kGapMeters, .salt = 0x6A0F000CU, .turn = 1},
+	}};
+	inline constexpr std::array<GroveWave, 2> kGapFineWaves{{
+		{.meters = kGapMeters / 2.1, .salt = 0x6A0F0005U, .turn = 4},
+		{.meters = kGapMeters / 2.1, .salt = 0x6A0F000DU, .turn = 5},
+	}};
 
 	// Old stands and young growth, in patches of their own.
 	inline constexpr double	   kAgeMeters = 30.0;
@@ -44,7 +64,14 @@ namespace world::globe {
 		return bendOf(bend, kStandMeters);
 	}
 
-	// Two waves into one, for a stand and for a gap.
+	// Two or three waves of one length into one that is spread as each of them is, from their sum.
+	inline float evenly(float sum, std::size_t count) {
+		assert(count == 2 || count == 3);
+		const float spread = count == 2 ? 0.70710678F : 0.57735027F; // one over the square root of so many
+		return std::clamp(0.5F + (sum - 0.5F * static_cast<float>(count)) * spread, 0.0F, 1.0F);
+	}
+
+	// A wide wave and a fine one into one, for a stand and for a gap.
 	inline float twoWaves(float wide, float fine) {
 		return 0.65F * wide + 0.35F * fine;
 	}
@@ -76,17 +103,23 @@ namespace world::globe {
 		};
 		static Wave	 waveOf(double radiusMeters, std::uint64_t worldSeed, const GroveWave& wave);
 		static float firstOf(const Wave& wave, const glm::dvec3& direction);
-		glm::dvec3	 moved(const Wave& bend, double meters, const glm::dvec3& direction) const;
 
-		double radius;
-		Wave   bend;
-		Wave   stand;
-		Wave   standFine;
-		Wave   gap;
-		Wave   gapFine;
-		Wave   ageBend;
-		Wave   age;
-		Wave   ageFine;
+		template <std::size_t kCount>
+		static std::array<Wave, kCount> wavesOf(double radiusMeters, std::uint64_t worldSeed, const std::array<GroveWave, kCount>& waves);
+		template <std::size_t kCount>
+		static float firstOf(const std::array<Wave, kCount>& waves, const glm::dvec3& direction);
+
+		glm::dvec3 moved(const Wave& bend, double meters, const glm::dvec3& direction) const;
+
+		double									 radius;
+		Wave									 bend;
+		std::array<Wave, kStandWaves.size()>	 stand;
+		std::array<Wave, kStandFineWaves.size()> standFine;
+		std::array<Wave, kGapWaves.size()>		 gap;
+		std::array<Wave, kGapFineWaves.size()>	 gapFine;
+		Wave									 ageBend;
+		Wave									 age;
+		Wave									 ageFine;
 	};
 
 } // namespace world::globe

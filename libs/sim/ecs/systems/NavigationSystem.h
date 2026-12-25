@@ -65,6 +65,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -351,6 +352,16 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] bool placedObstacleInNavMesh(world::WorldPoint at, const assets::PlacedEntity& entity) const;
 	// The same for an ECS entity with a collider, as the collider entity index holds it now.
 	[[nodiscard]] bool placedObstacleInNavMesh(EntityID entity) const;
+	// Something solid that has come into the mesh or gone from it. The outlines are in millimetres of the frame at its place.
+	struct SolidChange {
+		nav::globe::ObstacleKey		key;
+		bool						isIn = false;
+		std::string					defName;
+		std::vector<geometry::Ring> outlines;
+	};
+	// Those since the last call, as of the last joined patch job: this waits for none. An entity of several outlines comes
+	// once, under the first one's key. For sight, its one reader.
+	[[nodiscard]] std::vector<SolidChange> takeSolidChanges();
 	// The ECS entities with a collider, as of this tick's update: the obstacles that are not the
 	// placement executor's.
 	[[nodiscard]] const ColliderEntityIndex& colliderEntities() const { return colliderEntityIndex; }
@@ -429,6 +440,8 @@ class NavigationSystem : public ISystem {
 
 	void obstaclesNear(const geometry::globe::Place& middle, double meters, std::vector<nav::globe::ObstacleKey>& out) const;
 	[[nodiscard]] geometry::globe::NavOutline outlineOf(const nav::globe::ObstacleKey& key) const;
+	// The placement executor's entity of that name, or none.
+	[[nodiscard]] const assets::PlacedEntity* placedEntityOf(const nav::globe::ObstacleKey& key) const;
 	[[nodiscard]] bool						  isPlaced(world::ChunkCoordinate chunk) const;
 
 	// The routes current before the last generation that nothing it closed crosses are stamped current.

@@ -1,6 +1,5 @@
 #include "WallSight.h"
 
-#include "../GeometryIndex.h"
 #include "LaidGround.test.h"
 #include "PlacedSight.h"
 
@@ -48,9 +47,10 @@ namespace {
 
 	constexpr std::int64_t kSightMm = 20'000;
 
+	// Drawn in one frame, so that walls that meet are given the same end.
 	SegmentId build(ConstructionWorld& world, Vec2i64 from, Vec2i64 to, const std::string& thickness = "Standard") {
 		const auto made = world.commitSegment(
-			construction::test::at(from), construction::test::at(to), "Wood", thickness, construction::kInvalidFoundation, world.version()
+			construction::test::landingFrame(), from, to, "Wood", thickness, construction::kInvalidFoundation, world.version()
 		);
 		EXPECT_TRUE(made.ok());
 		for (const SegmentId wall : made.createdSegments) {
@@ -80,13 +80,15 @@ namespace {
 
 	struct Scene {
 		const char*								name;
+		std::size_t								bodies; // one for each set of walls that meet
+		std::size_t								openings;
 		std::function<void(ConstructionWorld&)> make;
 	};
 
 	const std::vector<Scene>& scenes() {
 		static const std::vector<Scene> all = {
-			{"a wall", [](ConstructionWorld& world) { build(world, {0, 0}, {4'000, 0}); }},
-			{"a corner, a T, and a lone wall",
+			{"a wall", 1, 0, [](ConstructionWorld& world) { build(world, {0, 0}, {4'000, 0}); }},
+			{"a corner, a T, and a lone wall", 3, 0,
 			 [](ConstructionWorld& world) {
 				 build(world, {0, 0}, {4'000, 0});
 				 build(world, {4'000, 0}, {4'000, 3'000});
@@ -94,13 +96,13 @@ namespace {
 				 build(world, {10'000, 0}, {10'000, 3'000});
 				 build(world, {16'000, 0}, {16'000, 3'000});
 			 }},
-			{"a room with a door and a window",
+			{"a room with a door and a window", 1, 2,
 			 [](ConstructionWorld& world) {
 				 const SegmentId north = buildRoom(world, {0, 0}, 6'000);
 				 open(world, north, 0.25F, "Door");
 				 open(world, north, 0.75F, "Window");
 			 }},
-			{"a room turned, its door not built yet",
+			{"a room turned, its door not built yet", 1, 1,
 			 [](ConstructionWorld& world) {
 				 const SegmentId north = build(world, {0, 0}, {3'464, 2'000});
 				 build(world, {3'464, 2'000}, {1'464, 5'464});
@@ -111,14 +113,14 @@ namespace {
 			 }},
 			// The outer faces of the first are on its foundation's edge, and so are the second's, so that the two are one line. The
 			// third's walls stand in from the edge, a porch between.
-			{"rooms on foundations that touch",
+			{"rooms on foundations that touch", 3, 1,
 			 [](ConstructionWorld& world) {
 				 const SegmentId north = buildRoom(world, {100, 100}, 3'800);
 				 open(world, north, 0.5F, "Door");
 				 buildRoom(world, {4'100, 100}, 3'800);
 				 buildRoom(world, {8'600, 600}, 3'000);
 			 }},
-			{"a stub, and a wall not built yet",
+			{"a stub, and a wall not built yet", 2, 0,
 			 [](ConstructionWorld& world) {
 				 build(world, {0, 0}, {500, 0});
 				 build(world, {5'000, 0}, {7'000, 0});
@@ -131,13 +133,13 @@ namespace {
 					 world.version()
 				 );
 			 }},
-			{"walls round a piece too short for its corners",
+			{"walls round a piece too short for its corners", 1, 0,
 			 [](ConstructionWorld& world) {
 				 build(world, {0, 500}, {1'000, 0}, "Heavy");
 				 build(world, {1'000, 0}, {1'050, 0}, "Heavy");
 				 build(world, {1'050, 0}, {2'050, 500}, "Heavy");
 			 }},
-			{"walls that cross and aren't joined", [](ConstructionWorld& world) {
+			{"walls that cross and aren't joined", 2, 0, [](ConstructionWorld& world) {
 				 build(world, {0, 0}, {3'970, 487});
 				 build(world, {988, 159}, {4'958, 646}, "Heavy");
 			 }},
@@ -202,9 +204,9 @@ namespace {
 
 } // namespace
 
-// Body by body and edge by edge, to the millimetre the ground is laid to: the wall each edge is of, the edge before it, the
-// faces, the size, and the kind.
-TEST_P(RoundWallSight, WallsAreTheFlatOnes) {
+// Body by body and edge by edge, to the millimetre the ground is laid to, they are the structure's outline: the wall each edge is
+// of, the edge before it, the faces, the size, and the kind.
+TEST_P(RoundWallSight, WallsAreTheirOutlines) {
 	const Frame& frame = ground.frame;
 	const auto	 isNear = [&](const Vec2i64& first, const Vec2i64& second) {
 		  const Vec2i64 off = first - second;
@@ -214,35 +216,48 @@ TEST_P(RoundWallSight, WallsAreTheFlatOnes) {
 		SCOPED_TRACE(scene.name);
 		ConstructionWorld world;
 		scene.make(world);
-		ecs::GeometryIndex flat;
-		flat.setConstructionWorld(&world);
-		flat.rebuildIfStale();
 		StructureOutline outline = outlineOf(ground, world);
-		outline.joins.clear(); // the flat ones have none
-		walls.set(1, frame, std::move(outline));
-		EXPECT_EQ(walls.edgeCount(), flat.occluderCount());
+		outline.joins.clear();
+		walls.set(1, frame, outline);
+		std::size_t edgeCount = 0;
+		for (const auto& graph : outline.graphs) {
+			edgeCount += graph.size();
+		}
+		EXPECT_EQ(walls.edgeCount(), edgeCount);
 
 		const std::vector<std::int32_t> ids = walls.within(frame, 100'000);
-		ASSERT_EQ(ids.size(), flat.bodies().size());
-		for (std::size_t index = 0; index < ids.size(); ++index) {
-			const vision::SightBody body = walls.sightBody(ids[index], frame);
-			const auto				same = std::ranges::find_if(flat.bodies(), [&](const auto& candidate) {
-				 return isNear(candidate.edges.front().a, body.edges.front().a) && isNear(candidate.edges.front().b, body.edges.front().b);
+		ASSERT_EQ(ids.size(), scene.bodies);
+		ASSERT_EQ(outline.graphs.size(), scene.bodies);
+		for (const std::int32_t id : ids) {
+			const vision::SightBody body = walls.sightBody(id, frame);
+			const auto				graph = std::ranges::find_if(outline.graphs, [&](const auto& candidate) {
+				 return isNear(candidate.front().from, body.edges.front().a) && isNear(candidate.front().to, body.edges.front().b);
 			 });
-			ASSERT_NE(same, flat.bodies().end());
-			const ecs::GeometryIndex::WallBody& asFlat = *same;
-			EXPECT_EQ(body.kind, asFlat.kind);
-			EXPECT_EQ(body.diameterMm, asFlat.diameterMm);
-			EXPECT_EQ(body.previousEdge, asFlat.previousEdge);
-			EXPECT_TRUE(isNear(body.centre, asFlat.centre));
-			ASSERT_EQ(body.edges.size(), asFlat.edges.size());
+			ASSERT_NE(graph, outline.graphs.end());
+			ASSERT_EQ(body.edges.size(), graph->size());
+			Ring	corners;
+			Vec2i64 sum{0, 0};
 			for (std::size_t edge = 0; edge < body.edges.size(); ++edge) {
-				EXPECT_TRUE(isNear(body.edges[edge].a, asFlat.edges[edge].a) && isNear(body.edges[edge].b, asFlat.edges[edge].b));
+				EXPECT_TRUE(isNear(body.edges[edge].a, (*graph)[edge].from) && isNear(body.edges[edge].b, (*graph)[edge].to));
 				EXPECT_EQ(body.edges[body.previousEdge[edge]].b, body.edges[edge].a) << "a corner two edges share comes apart";
+				EXPECT_EQ((*graph)[body.previousEdge[edge]].to, (*graph)[edge].from);
+				corners.push_back((*graph)[edge].from);
+				sum = sum + (*graph)[edge].from;
 			}
-			ASSERT_EQ(body.faces.size(), body.kind == BodyKind::Opaque ? asFlat.faces.size() : 0U);
-			for (std::size_t face = 0; face < body.faces.size(); ++face) {
-				EXPECT_TRUE(isNear(body.faces[face].from, asFlat.faces[face].from) && isNear(body.faces[face].to, asFlat.faces[face].to));
+			EXPECT_TRUE(isNear(body.centre, vision::meanOf(sum, static_cast<std::int64_t>(corners.size()))));
+			EXPECT_EQ(body.diameterMm, vision::wholeSquareRoot(vision::diameterSquared(corners)));
+			const std::int64_t least = vision::SightTunables{}.wallOpaqueLeastDiameterMm;
+			EXPECT_EQ(body.kind, body.diameterMm >= least ? BodyKind::Opaque : BodyKind::Soft);
+
+			std::vector<OccluderSegment> asLaid;
+			for (const StructureOutline::Edge& edge : *graph) {
+				asLaid.push_back({edge.from, edge.to});
+			}
+			const std::vector<vision::Face> faces =
+				body.kind == BodyKind::Opaque ? vision::facesOf(asLaid, body.previousEdge) : std::vector<vision::Face>{};
+			ASSERT_EQ(body.faces.size(), faces.size());
+			for (std::size_t face = 0; face < faces.size(); ++face) {
+				EXPECT_TRUE(isNear(body.faces[face].from, faces[face].from) && isNear(body.faces[face].to, faces[face].to));
 			}
 		}
 
@@ -251,74 +266,106 @@ TEST_P(RoundWallSight, WallsAreTheFlatOnes) {
 		constexpr std::int64_t			 kReach = 3'000;
 		const Frame						 eye = ground.eyeAt(middle);
 		std::vector<vision::SightBody>	 near;
-		std::map<SegmentId, std::size_t> flatEdges;
-		std::map<SegmentId, std::size_t> roundEdges;
+		std::map<SegmentId, std::size_t> laidEdges;
+		std::map<SegmentId, std::size_t> toldEdges;
 		for (const std::int32_t id : walls.within(eye, kReach)) {
 			near.push_back(walls.sightBody(id, eye));
 		}
-		for (const auto& occluder : flat.occluders()) {
-			flatEdges[occluder.source] += geometry::withinDistanceOfSegment(middle, occluder.seg.a, occluder.seg.b, kReach) ? 1 : 0;
+		for (const auto& graph : outline.graphs) {
+			for (const StructureOutline::Edge& edge : graph) {
+				if (geometry::withinDistanceOfSegment(middle, edge.from, edge.to, kReach)) {
+					++laidEdges[edge.wall];
+				}
+			}
 		}
-		std::erase_if(flatEdges, [](const auto& entry) { return entry.second == 0; });
 		const std::vector<WallSight::WallEdge> edges = walls.wallEdges(near, kReach);
 		EXPECT_TRUE(std::ranges::is_sorted(edges, {}, &WallSight::WallEdge::wall));
 		for (const WallSight::WallEdge& edge : edges) {
-			++roundEdges[edge.wall];
+			++toldEdges[edge.wall];
 		}
-		EXPECT_EQ(roundEdges, flatEdges);
+		EXPECT_EQ(toldEdges, laidEdges);
 
 		const std::vector<WallSight::OpeningSeen> openings = walls.openingsWithin(frame, 100'000);
-		ASSERT_EQ(openings.size(), flat.builtOpenings().size());
-		for (const auto& opening : flat.builtOpenings()) {
-			const auto found = std::ranges::find(openings, opening.openingId, &WallSight::OpeningSeen::id);
+		ASSERT_EQ(openings.size(), scene.openings);
+		for (const StructureOutline::Opening& opening : outline.openings) {
+			const auto found = std::ranges::find(openings, opening.id, &WallSight::OpeningSeen::id);
 			ASSERT_NE(found, openings.end());
-			EXPECT_TRUE(isNear(found->left.a, opening.leftFace.start) && isNear(found->left.b, opening.leftFace.end));
-			EXPECT_TRUE(isNear(found->right.a, opening.rightFace.start) && isNear(found->right.b, opening.rightFace.end));
+			EXPECT_TRUE(isNear(found->left.a, opening.left.start) && isNear(found->left.b, opening.left.end));
+			EXPECT_TRUE(isNear(found->right.a, opening.right.start) && isNear(found->right.b, opening.right.end));
 		}
 	}
 }
 
-// Looks from all round and inside: no spot 40 mm clear of what the flat eye can and can't see is told otherwise.
-TEST_P(RoundWallSight, LooksSeeWhatTheFlatOnesSee) {
+// Looks from all round and inside: a spot is seen when the straight line to it crosses no wall that stops sight. A spot where that
+// changes within 40 mm is passed over.
+TEST_P(RoundWallSight, LooksEndAtTheWalls) {
 	int compared = 0;
 	int hidden = 0;
 	for (const Scene& scene : scenes()) {
 		SCOPED_TRACE(scene.name);
 		ConstructionWorld world;
 		scene.make(world);
-		ecs::GeometryIndex flat;
-		flat.setConstructionWorld(&world);
-		flat.rebuildIfStale();
-		walls.set(1, ground.frame, outlineOf(ground, world));
-		std::vector<OccluderSegment> occluders;
+		StructureOutline outline = outlineOf(ground, world);
+		walls.set(1, ground.frame, outline);
+		std::vector<std::vector<StructureOutline::Edge>> solids;
+		for (const auto& graph : outline.graphs) {
+			Ring corners;
+			std::ranges::transform(graph, std::back_inserter(corners), &StructureOutline::Edge::from);
+			if (vision::wholeSquareRoot(vision::diameterSquared(corners)) >= vision::SightTunables{}.wallOpaqueLeastDiameterMm) {
+				solids.push_back(graph);
+			}
+		}
+		const auto isOnTheLeft = [](const Vec2i64& from, const Vec2i64& to, const Vec2i64& point) {
+			return geometry::cross(to - from, point - from).toDouble() > 0.0;
+		};
+		const auto isInside = [&](const Vec2i64& point) {
+			return std::ranges::any_of(solids, [&](const auto& solid) {
+				bool isIn = false;
+				for (const StructureOutline::Edge& edge : solid) {
+					if ((edge.from.y > point.y) != (edge.to.y > point.y)) {
+						isIn = isIn != (isOnTheLeft(edge.from, edge.to, point) == (edge.to.y > edge.from.y));
+					}
+				}
+				return isIn;
+			});
+		};
+		const auto isOpenTo = [&](const Vec2i64& from, const Vec2i64& to) {
+			return std::ranges::none_of(solids, [&](const auto& solid) {
+				return std::ranges::any_of(solid, [&](const StructureOutline::Edge& edge) {
+					return isOnTheLeft(from, to, edge.from) != isOnTheLeft(from, to, edge.to) &&
+						   isOnTheLeft(edge.from, edge.to, from) != isOnTheLeft(edge.from, edge.to, to);
+				});
+			});
+		};
 		for (std::int64_t x = -1'370; x < 9'000; x += 1'700) {
 			for (std::int64_t y = -1'130; y < 7'000; y += 1'700) {
 				const Vec2i64 at{x, y};
 				const Frame	  eye = ground.eyeAt(at);
-				EXPECT_EQ(bodies.insideSolid(eye.origin()), flat.insideSolid(at)) << x << ", " << y;
 				// Close by an edge, a millimetre turns the line past its end a long way.
-				if (flat.insideSolid(at) || std::ranges::any_of(flat.occluders(), [&](const auto& occluder) {
-						return geometry::withinDistanceOfSegment(at, occluder.seg.a, occluder.seg.b, 100);
+				if (std::ranges::any_of(solids, [&](const auto& solid) {
+						return std::ranges::any_of(solid, [&](const auto& edge) {
+							return geometry::withinDistanceOfSegment(at, edge.from, edge.to, 100);
+						});
 					})) {
 					continue;
 				}
-				flat.queryFacingOccluders(at, kSightMm, occluders);
-				const Ring asFlat = geometry::computeVisibilityPolygon(at, kSightMm, occluders);
-				const Ring asRound = lookFrom(eye);
+				EXPECT_EQ(bodies.insideSolid(eye.origin()), isInside(at)) << x << ", " << y;
+				if (isInside(at)) {
+					continue;
+				}
+				const Ring look = lookFrom(eye);
 				for (std::int64_t targetX = -3'000; targetX < 14'000; targetX += 331) {
 					for (std::int64_t targetY = -3'000; targetY < 9'000; targetY += 347) {
 						const Vec2i64 target{targetX, targetY};
-						bool		  isClear = true;
-						for (std::size_t corner = 0; corner < asFlat.size() && isClear; ++corner) {
-							isClear = !geometry::withinDistanceOfSegment(target, asFlat[corner], asFlat[(corner + 1) % asFlat.size()], 40);
-						}
-						if (!isClear) {
+						const bool	  isOpen = isOpenTo(at, target);
+						if (std::ranges::any_of(std::vector<Vec2i64>{{40, 0}, {0, 40}, {-40, 0}, {0, -40}}, [&](const Vec2i64& off) {
+								return isOpenTo(at, target + off) != isOpen;
+							})) {
 							continue;
 						}
-						const bool isSeen = geometry::pointInPolygon(target, asFlat) != geometry::PointInPolygon::Outside;
-						const bool isSeenRound =
-							geometry::pointInPolygon(eye.toMillimeters(ground.at(target)), asRound) != geometry::PointInPolygon::Outside;
-						ASSERT_EQ(isSeenRound, isSeen) << "from " << x << ", " << y << " to " << targetX << ", " << targetY;
+						const bool isSeen =
+							geometry::pointInPolygon(eye.toMillimeters(ground.at(target)), look) != geometry::PointInPolygon::Outside;
+						ASSERT_EQ(isSeen, isOpen) << "from " << x << ", " << y << " to " << targetX << ", " << targetY;
 						++compared;
 						hidden += isSeen ? 0 : 1;
 					}

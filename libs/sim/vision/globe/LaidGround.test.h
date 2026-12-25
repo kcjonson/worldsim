@@ -7,12 +7,14 @@
 #include <visibility/Visibility.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <iterator>
 #include <ostream>
 #include <span>
 #include <vector>
 
-// Flat scenes laid on a planet, so that the round sight is asked what the flat one is.
+// Flat scenes laid on a planet, so that what is seen of them can be worked out flat.
 
 namespace vision::globe::testing {
 
@@ -24,6 +26,17 @@ namespace vision::globe::testing {
 
 		friend std::ostream& operator<<(std::ostream& out, const Spot& spot) { return out << spot.name; }
 	};
+
+	// How far two roundings to the millimetre, each in a frame of its own, can put a spot from where the exact one is.
+	inline constexpr std::int64_t kRoundingMm = 2;
+
+	// A spot that much nearer to `toward`.
+	inline geometry::Vec2i64 nearerByRounding(const geometry::Vec2i64& spot, const geometry::Vec2i64& toward) {
+		const geometry::Vec2i64 way = toward - spot;
+		const double			length = std::hypot(static_cast<double>(way.x), static_cast<double>(way.y));
+		const double			share = std::min(1.0, static_cast<double>(kRoundingMm) / std::max(1.0, length));
+		return spot + geometry::Vec2i64{std::llround(share * static_cast<double>(way.x)), std::llround(share * static_cast<double>(way.y))};
+	}
 
 	inline constexpr std::int64_t kSmallPlanet = 637'100'000;
 

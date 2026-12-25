@@ -896,17 +896,71 @@ namespace ecs {
 		}
 	}
 
-	geometry::globe::NavOutline NavigationSystem::outlineOf(const ObstacleKey& key) const {
-		constexpr float				 kSamePlaceMeters = 0.01F;
+	namespace {
+		constexpr float kSamePlaceMeters = 0.01F;
+	}
+
+	const assets::PlacedEntity* NavigationSystem::placedEntityOf(const ObstacleKey& key) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(key.place, kSamePlaceMeters)) {
 			if (hit.point.place() == key.place && registry.getDefNameId(hit.entity->defName) == key.kind) {
-				const assets::AssetDefinition* def = registry.getDefinition(hit.entity->defName);
-				return nav::placedObstacleNavOutline(hit.point, *hit.entity, def->collisionFor(hit.entity->traits.ageClass));
+				return hit.entity;
 			}
 		}
-		assert(false && "asked for something obstaclesNear didn't give");
-		return {};
+		return nullptr;
+	}
+
+	geometry::globe::NavOutline NavigationSystem::outlineOf(const ObstacleKey& key) const {
+		const assets::PlacedEntity* entity = placedEntityOf(key);
+		if (entity == nullptr) {
+			assert(false && "asked for something obstaclesNear didn't give");
+			return {};
+		}
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(entity->defName);
+		return nav::placedObstacleNavOutline(key.place, *entity, def->collisionFor(entity->traits.ageClass));
+	}
+
+	std::vector<NavigationSystem::SolidChange> NavigationSystem::takeSolidChanges() {
+		std::vector<SolidChange> changes;
+		if (feed == nullptr) {
+			return changes;
+		}
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const auto					 noteOutline = [](SolidChange& change, const assets::PlacedEntity& placed, const assets::CollisionShape& collider) {
+			if (geometry::Ring outline; nav::placedObstacleOutline(placed, collider, outline)) {
+				change.outlines.push_back(std::move(outline));
+			}
+		};
+		std::vector<const ColliderEntityIndex::Entry*> standing;
+		for (const auto& [key, isIn] : feed->takeObstacleChanges()) {
+			SolidChange change{.key = key, .isIn = isIn};
+			if (isIn && key.kind >= 0) {
+				// One taken out of the world since is given as gone once the feed has heard.
+				const assets::PlacedEntity* placed = placedEntityOf(key);
+				if (placed == nullptr) {
+					continue;
+				}
+				change.defName = placed->defName;
+				noteOutline(change, *placed, registry.getDefinition(placed->defName)->collisionFor(placed->traits.ageClass));
+			} else if (isIn) {
+				standing.clear();
+				colliderEntityIndex.queryNear(key.place, kSamePlaceMeters, standing);
+				const auto entry = std::ranges::find_if(standing, [&](const ColliderEntityIndex::Entry* near) {
+					const auto keys = colliderKeys.find(near->entity);
+					return keys != colliderKeys.end() && keys->second.front() == key;
+				});
+				if (entry == standing.end()) {
+					continue;
+				}
+				change.defName = (*entry)->placed.defName;
+				for (const assets::CollisionShape& collider :
+					 nav::placedObstacleColliders(*registry.getDefinition(change.defName), (*entry)->placed.traits.ageClass)) {
+					noteOutline(change, (*entry)->placed, collider);
+				}
+			}
+			changes.push_back(std::move(change));
+		}
+		return changes;
 	}
 
 	void NavigationSystem::gatherRemovedObstacles() {

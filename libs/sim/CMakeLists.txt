@@ -43,6 +43,7 @@ add_library(sim
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
+    ecs/systems/PlayerVisibilitySystem.cpp
     ecs/systems/NavigationSystem.cpp
     ecs/spatial/AgentSpatialHash.cpp
     ecs/spatial/PointIndex.cpp
@@ -190,17 +191,10 @@ if(BUILD_TESTING)
         ecs/systems/MarkedWork.test.cpp
         ecs/systems/MovementTranslationGate.test.cpp
         ecs/systems/NavigationSystem.test.cpp
-        ecs/systems/PlayerVisibilitySystem.test.cpp
         ecs/systems/RoomDetectionSystem.test.cpp
         ecs/systems/TimeSystem.test.cpp
-        ecs/systems/VisionSystem.test.cpp
-        ecs/systems/VisionTranslationGate.test.cpp
         nav/TerrainTranslationGate.test.cpp
         queries/Queries.test.cpp
-        vision/SightBody.test.cpp
-        vision/globe/PlacedSight.test.cpp
-        vision/globe/SeenArea.test.cpp
-        vision/globe/WallSight.test.cpp
     )
     list(TRANSFORM SIM_TESTS_TO_MOVE PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
     list(REMOVE_ITEM SIM_TEST_SOURCES ${SIM_TESTS_TO_MOVE})

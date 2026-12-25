@@ -65,12 +65,14 @@ namespace vision::globe {
 		// Those with some of their outline within the radius of the eye, in the order they came. Until the next change.
 		void within(const geometry::globe::Frame& eye, std::int64_t radiusMm, std::vector<const PlacedOccluder*>& out) const;
 
+		// Whether some of that one's outline is.
+		static bool isWithin(const PlacedOccluder& occluder, const geometry::globe::Frame& eye, std::int64_t radiusMm);
+
 		std::size_t size() const { return count; }
 
 	  private:
 		BodyKind kindFor(const PlacedOccluder& occluder) const;
 		void	 stand(PlacedOccluder& occluder);
-		bool	 isWithin(const PlacedOccluder& occluder, const geometry::globe::Frame& eye, std::int64_t radiusMm) const;
 
 		geometry::globe::Planet					   planet;
 		geometry::globe::SightBodies&			   bodies;

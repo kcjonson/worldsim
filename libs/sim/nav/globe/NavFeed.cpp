@@ -277,6 +277,7 @@ namespace nav::globe {
 			} else if (found != obstacles.end()) {
 				removals.push_back(found->second);
 				obstacles.erase(found);
+				obstacleChanges[key] = false;
 			}
 		}
 		const auto count = static_cast<std::ptrdiff_t>(std::min(budget, removals.size()));
@@ -382,6 +383,7 @@ namespace nav::globe {
 		for (std::size_t i = 0; i < coming.size(); ++i) {
 			const RingId ring = report.added[i];
 			if (const auto* key = std::get_if<ObstacleKey>(&coming[i])) {
+				obstacleChanges[*key] = ring != kNoRing;
 				if (ring == kNoRing) {
 					LOG_ERROR(Engine, "Nav: something solid is too wide for the mesh and isn't in it");
 					obstacles.erase(*key);

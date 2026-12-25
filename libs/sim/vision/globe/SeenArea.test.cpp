@@ -1,7 +1,5 @@
 #include "SeenArea.h"
 
-#include "../SeenArea.h"
-#include "../SightFeed.h"
 #include "LaidGround.test.h"
 #include "SightFeed.h"
 #include "SightTurn.h"
@@ -98,9 +96,6 @@ namespace {
 
 		void commit(const Vec2i64& at, std::int64_t radius) { seen.commitNow(ground.eyeAt(at), geometry::sightPolygon({0, 0}, radius)); }
 		void queue(const Vec2i64& at, std::int64_t radius) { seen.queue(ground.eyeAt(at), geometry::sightPolygon({0, 0}, radius)); }
-		// Over a pole the 64 sides of a rim face other ways than the flat one's, and a side's middle is 36 mm nearer than its ends.
-		double rimsAgreeTo() const { return GetParam().latitude == 90.0 ? 45.0 : 8.0; }
-
 		bool isSeen(const Vec2i64& point) const { return seen.isSeen(ground.at(point)); }
 	};
 
@@ -274,23 +269,22 @@ TEST_P(RoundSeenArea, ChangedBoxesHoldEveryChangeOfTheEdge) {
 	}
 }
 
-// In the frame at its start a leg is the flat one, corner for corner.
-TEST_P(RoundSeenArea, ALegIsTheFlatLeg) {
+// As far as it runs, the hull of every rim he had on it.
+TEST_P(RoundSeenArea, ALegIsTheHullOfItsRims) {
 	const Frame								 start = ground.eyeAt(metres(3.0, -2.0));
 	const SightRanges						 first = rangesWithDip(29'950, 4, 6, 3'000);
 	const SightRanges						 second = rangesWithDip(29'950, 36, 8, 4'000);
-	vision::SeenArea						 flat;
-	std::vector<const std::vector<Vec2i64>*> flatRings;
+	Ring									 corners;
 	for (int step = 0; step <= 40; ++step) {
 		const Place		   at = start.toPlace(Vec2i64{250 * step, 40 * step});
 		const Vec2i64	   middle = start.toMillimeters(at);
 		const SightRanges& ranges = step < 20 ? first : second;
-		ASSERT_TRUE(flat.setOpenLeg(1, {0, 0}, middle, ranges, std::nullopt));
 		ASSERT_TRUE(seen.setOpenLeg(1, start, {start, at, ranges}, std::nullopt));
-		flatRings.clear();
-		flat.appendPendingShapes(flatRings);
+		std::ranges::copy(vision::rimOf(middle, ranges), std::back_inserter(corners));
 		ASSERT_EQ(seen.pendingInOrder().size(), 1U);
-		EXPECT_EQ(seen.pendingInOrder().front()->outline, *flatRings.front()) << step;
+		const Ring hull = geometry::convexHull(corners);
+		expectHolds(seen.pendingInOrder().front()->outline, hull, "the hull");
+		expectHolds(hull, seen.pendingInOrder().front()->outline, "the leg");
 	}
 	EXPECT_TRUE(seen.isSeen(start.toPlace(metres(35.0, 1.6))));
 	seen.closeLeg(1);
@@ -457,205 +451,181 @@ namespace {
 	}
 
 	// The rim drawn round him in the open is ground he has seen.
-	void expectDrawnIsSeen(const SeenArea& seen, const vision::globe::SightFeed& feed, const Frame& here) {
-		auto offsets = feed.drawnOffsets(here);
+	void expectDrawnIsSeen(const SeenArea& seen, const vision::globe::SightFeed& feed, const Frame& builtFrom, const Frame& here) {
+		auto offsets = feed.drawnOffsets();
 		ASSERT_TRUE(offsets.has_value());
 		// Less what rounding on the edge itself may take.
 		for (std::int64_t& offset : *offsets) {
 			offset -= 2;
 		}
-		for (const Vec2i64& corner : geometry::forestShape({0, 0}, vision::rangesOfOffsets(*offsets))) {
+		for (const Vec2i64& corner : SightTurn(builtFrom, here).ring(geometry::forestShape({0, 0}, vision::rangesOfOffsets(*offsets)))) {
 			EXPECT_TRUE(seen.isSeen(here.toPlace(corner)));
 		}
 	}
 
-	// The same colonists walked over the same flat ground through the flat feed and the round one.
-	class BothWalks {
+	// Colonists walked over the ground as vision has them walk, their builds behind them, and what they must have seen by it: what
+	// is seen from each spot they were at, worked out flat.
+	class Walks {
 	  public:
-		BothWalks(const LaidGround& ground, std::vector<geometry::OccluderSegment> walls, bool forest)
-			: round(ground.planet),
+		Walks(const LaidGround& ground, std::vector<geometry::OccluderSegment> walls, bool forest)
+			: seen(ground.planet),
 			  ground(ground),
 			  walls(std::move(walls)),
 			  forest(forest) {
-			flat.setSightBuilder([this](const Vec2i64& eye, std::int64_t, const SightRanges& rim) {
-				const SightRanges ranges = lesser(rim, rangesAt(kFlatEast));
-				return vision::SeenArea::BuiltSight{flatLook(eye, ranges), ranges};
-			});
-			round.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim) {
-				const SightRanges ranges = lesser(rim, rangesAt(eastFrom(this->ground, eye)));
-				return SeenArea::BuiltSight{roundLook(eye, ranges), ranges};
+			seen.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim) {
+				SightRanges ranges = rangesAt(eastFrom(this->ground, eye));
+				std::ranges::transform(ranges, rim, ranges.begin(), [](std::int64_t one, std::int64_t other) {
+					return std::max(geometry::kForestShapeLeastRangeMm, std::min(one, other));
+				});
+				return SeenArea::BuiltSight{look({0, 0}, ranges, this->ground.edgesFrom(eye, this->walls)), ranges};
 			});
 		}
 
 		void walk(std::uint64_t id, const std::vector<Vec2i64>& corners, std::int64_t stepMm) {
-			vision::SightFeed		 flatFeed;
-			vision::globe::SightFeed roundFeed;
+			vision::globe::SightFeed feed;
 			std::uint64_t			 revision = 0;
 			std::optional<Vec2i64>	 builtAt;
-			SightRanges				 flatRanges{};
-			SightRanges				 roundRanges{};
+			SightRanges				 ranges{};
 			std::optional<Frame>	 eye;
-			Ring					 flatPolygon;
-			Ring					 roundPolygon;
+			Ring					 polygon;
 			for (std::size_t corner = 0; corner + 1 < corners.size(); ++corner) {
 				const Vec2i64 way = corners[corner + 1] - corners[corner];
 				const auto	  steps = static_cast<std::int64_t>(std::hypot(way.x, way.y)) / stepMm;
 				for (std::int64_t step = 0; step <= steps; ++step) {
 					const Vec2i64 at = corners[corner] + Vec2i64{way.x * step / steps, way.y * step / steps};
+					looks.emplace_back(at, look(at, rangesAt(kEast), walls));
 					if (!builtAt.has_value() || geometry::distanceToSegment(at, *builtAt, *builtAt) > 500.0) {
 						builtAt = at;
 						++revision;
 						eye = ground.eyeAt(at);
-						flatRanges = rangesAt(kFlatEast);
-						roundRanges = rangesAt(eastFrom(ground, *eye));
-						flatPolygon = geometry::computeVisibilityPolygon(at, kSightMm + 700, walls);
-						roundPolygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm + 700, ground.edgesFrom(*eye, walls));
+						ranges = rangesAt(eastFrom(ground, *eye));
+						polygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm + 700, ground.edgesFrom(*eye, walls));
 					}
 					const bool walled = std::ranges::any_of(walls, [&](const geometry::OccluderSegment& edge) {
 						return geometry::withinDistanceOfSegment(*builtAt, edge.a, edge.b, kSightMm + 700);
 					});
-					flatFeed.follow(
-						flat,
-						id,
-						at,
-						{.buildRevision = revision,
-						 .polygonRevision = revision,
-						 .eye = *builtAt,
-						 .sightMm = kSightMm,
-						 .ranges = &flatRanges,
-						 .polygon = walled ? &flatPolygon : nullptr,
-						 .opaqueWallInReach = walled},
-						500,
-						400
-					);
-					roundFeed.follow(
-						round,
+					feed.follow(
+						seen,
 						id,
 						ground.eyeAt(at),
 						{.buildRevision = revision,
 						 .polygonRevision = revision,
 						 .eye = &*eye,
 						 .sightMm = kSightMm,
-						 .ranges = &roundRanges,
-						 .polygon = walled ? &roundPolygon : nullptr,
+						 .ranges = &ranges,
+						 .polygon = walled ? &polygon : nullptr,
 						 .opaqueWallInReach = walled},
 						500,
 						400
 					);
-					if (this->walls.empty()) {
-						expectDrawnIsSeen(round, roundFeed, ground.eyeAt(at));
+					if (walls.empty()) {
+						expectDrawnIsSeen(seen, feed, *eye, ground.eyeAt(at));
 					}
-					flat.update();
-					round.update();
+					seen.update();
 				}
 			}
-			flatFeed.leave(flat, id);
-			roundFeed.leave(round, id);
-			legs.first += flatFeed.legsOpened();
-			legs.second += roundFeed.legsOpened();
+			feed.leave(seen, id);
+			legs += feed.legsOpened();
 		}
 
-		// Every spot further than `reach` from the edge of what the flat colonists saw is seen by both or by neither.
-		void expectSame(double halfMetres, double reach) {
-			drain(flat);
-			drain(round);
-			std::vector<std::pair<Vec2i64, Vec2i64>> edges;
-			flat.appendEdges(metres(-halfMetres, -halfMetres), metres(halfMetres, halfMetres), edges);
-			ASSERT_GT(edges.size(), 50U);
-			const auto isClear = [&](const Vec2i64& point) {
-				const auto far = static_cast<std::int64_t>(reach);
-				return std::ranges::none_of(edges, [&](const auto& edge) {
-					return geometry::withinDistanceOfSegment(point, edge.first, edge.second, far);
-				});
-			};
-			int	 compared = 0;
-			int	 apart = 0;
-			auto compare = [&](const Vec2i64& point) {
-				if (!isClear(point)) {
-					return;
-				}
-				++compared;
-				if (flat.isSeen(point) != round.isSeen(ground.at(point))) {
-					++apart;
-					ADD_FAILURE() << (flat.isSeen(point) ? "lost " : "gained ") << point.x << ", " << point.y;
-				}
-			};
-			// Just off each edge, where a difference would be, and anywhere.
-			for (const auto& [start, end] : edges) {
-				const glm::dvec2 along(static_cast<double>(end.x - start.x), static_cast<double>(end.y - start.y));
-				const double	 length = std::hypot(along.x, along.y);
-				for (const double side : {-1.0, 1.0}) {
-					const double off = side * (reach + 2.0) / length;
-					compare({(start.x + end.x) / 2 + std::llround(-along.y * off), (start.y + end.y) / 2 + std::llround(along.x * off)});
-				}
-				if (apart > 10) {
-					return;
-				}
-			}
+		// The spots further than `reach` from the edge of what they must have seen are seen or not as they must be.
+		void expectSeen(double halfMetres, double reach) {
+			drain(seen);
+			int			 inside = 0;
+			int			 outside = 0;
 			std::mt19937 random(1);
 			const auto	 span = static_cast<std::uint32_t>(halfMetres * 2000.0);
-			for (int sample = 0; sample < 3'000 && apart <= 10; ++sample) {
-				compare({static_cast<std::int64_t>(random() % span) - span / 2, static_cast<std::int64_t>(random() % span) - span / 2});
+			const auto	 anywhere = [&] {
+				  return static_cast<std::int64_t>(random() % span) - span / 2;
+			};
+			const auto compare = [&](const Vec2i64& point) {
+				const bool must = wasInSight(point);
+				for (int way = 0; way < 8; ++way) {
+					const double turn = way * std::numbers::pi / 4.0;
+					if (wasInSight(point + Vec2i64{std::llround(reach * std::cos(turn)), std::llround(reach * std::sin(turn))}) != must) {
+						return;
+					}
+				}
+				++(must ? inside : outside);
+				EXPECT_EQ(seen.isSeen(ground.at(point)), must) << point.x << ", " << point.y;
+			};
+			for (int sample = 0; sample < 3'000; ++sample) {
+				compare({anywhere(), anywhere()});
 			}
-			EXPECT_GT(compared, 2'000);
+			// And close by the edge, where a difference would be.
+			for (int sample = 0; sample < 1'000; ++sample) {
+				const Vec2i64 from{anywhere(), anywhere()};
+				const Vec2i64 to{anywhere(), anywhere()};
+				if (wasInSight(from) == wasInSight(to)) {
+					continue;
+				}
+				Vec2i64 low = from;
+				Vec2i64 high = to;
+				while (std::max(std::abs(high.x - low.x), std::abs(high.y - low.y)) > 1) {
+					const Vec2i64 middle{(low.x + high.x) / 2, (low.y + high.y) / 2};
+					(wasInSight(middle) == wasInSight(from) ? low : high) = middle;
+				}
+				const Vec2i64 way = to - from;
+				const double  share = 1.5 * reach / std::hypot(way.x, way.y);
+				const Vec2i64 off{std::llround(share * static_cast<double>(way.x)), std::llround(share * static_cast<double>(way.y))};
+				compare(low - off);
+				compare(high + off);
+			}
+			EXPECT_GT(inside, 500);
+			EXPECT_GT(outside, 500);
 		}
 
-		vision::SeenArea					flat;
-		SeenArea							round;
-		std::pair<std::size_t, std::size_t> legs{0, 0};
+		SeenArea	seen;
+		std::size_t legs = 0;
 
 	  private:
-		static constexpr Vec2i64 kFlatEast{100'000, 0};
-
-		static SightRanges lesser(const SightRanges& first, const SightRanges& second) {
-			SightRanges out{};
-			std::ranges::transform(first, second, out.begin(), [](std::int64_t one, std::int64_t other) {
-				return std::max(geometry::kForestShapeLeastRangeMm, std::min(one, other));
-			});
-			return out;
-		}
+		static constexpr Vec2i64 kEast{100'000, 0};
 
 		SightRanges rangesAt(const Vec2i64& east) const { return forest ? thinnedToward(east) : kPlainRim; }
 
-		Ring flatLook(const Vec2i64& eye, const SightRanges& ranges) const {
+		static Ring look(const Vec2i64& eye, const SightRanges& ranges, const std::vector<geometry::OccluderSegment>& edges) {
 			return geometry::starClippedToConvex(
-				geometry::computeVisibilityPolygon(eye, std::ranges::max(ranges), walls), eye, vision::rimOf(eye, ranges)
+				geometry::computeVisibilityPolygon(eye, std::ranges::max(ranges), edges), eye, vision::rimOf(eye, ranges)
 			);
 		}
 
-		Ring roundLook(const Frame& eye, const SightRanges& ranges) const {
-			return geometry::starClippedToConvex(
-				geometry::computeVisibilityPolygon({0, 0}, std::ranges::max(ranges), ground.edgesFrom(eye, walls)),
-				{0, 0},
-				vision::rimOf({0, 0}, ranges)
-			);
+		bool wasInSight(const Vec2i64& point) const {
+			return std::ranges::any_of(looks, [&](const auto& look) {
+				return geometry::withinDistanceOfSegment(point, look.first, look.first, kSightMm) &&
+					   geometry::pointInPolygon(point, look.second) != PointInPolygon::Outside;
+			});
 		}
 
 		LaidGround							   ground;
 		std::vector<geometry::OccluderSegment> walls;
 		bool								   forest;
+		std::vector<std::pair<Vec2i64, Ring>>  looks;
 	};
+
+	// How far apart what is seen and what was in sight may lie. Seen is a little less by itself, and over a pole the 64 sides of a rim face other ways than those worked
+	// out flat, and a side's middle is 36 mm nearer than its ends.
+	constexpr double kSeenWithinMm = static_cast<double>(vision::kSeenSlackMm) + 45.0;
 
 	const std::vector<Vec2i64> kOpenWalk{metres(-40.0, -9.0), metres(-10.0, 2.0), metres(12.0, 1.0), metres(20.0, 25.0), metres(-6.0, 0.7)};
 
 } // namespace
 
-TEST_P(RoundSeenArea, AWalkInTheOpenSeesWhatTheFlatOneSees) {
-	BothWalks both(ground, {}, false);
-	both.walk(1, kOpenWalk, 133);
-	both.walk(2, {metres(30.0, 30.0), metres(-20.0, -30.0)}, 333);
-	EXPECT_NEAR(static_cast<double>(both.legs.first), static_cast<double>(both.legs.second), 2.0);
-	both.expectSame(90.0, rimsAgreeTo());
+TEST_P(RoundSeenArea, AWalkInTheOpenSeesAllThatWasInSight) {
+	Walks walks(ground, {}, false);
+	walks.walk(1, kOpenWalk, 133);
+	walks.walk(2, {metres(30.0, 30.0), metres(-20.0, -30.0)}, 333);
+	walks.expectSeen(90.0, kSeenWithinMm);
+	EXPECT_LE(walks.legs, 20U) << "a leg runs on while he walks straight";
 }
 
-TEST_P(RoundSeenArea, AWalkByAWoodSeesWhatTheFlatOneSees) {
-	BothWalks both(ground, {}, true);
-	both.walk(1, kOpenWalk, 133);
-	both.expectSame(90.0, rimsAgreeTo());
+TEST_P(RoundSeenArea, AWalkByAWoodSeesAllThatWasInSight) {
+	Walks walks(ground, {}, true);
+	walks.walk(1, kOpenWalk, 133);
+	walks.expectSeen(90.0, kSeenWithinMm);
 }
 
 // Past a wall with a doorway, and through it.
-TEST_P(RoundSeenArea, AWalkThroughADoorwaySeesWhatTheFlatOneSees) {
+TEST_P(RoundSeenArea, AWalkThroughADoorwaySeesAllThatWasInSight) {
 	const std::vector<geometry::OccluderSegment> walls = {
 		{metres(-20.0, 0.0), metres(-0.5, 0.0)},
 		{metres(0.5, 0.0), metres(20.0, 0.0)},
@@ -666,11 +636,11 @@ TEST_P(RoundSeenArea, AWalkThroughADoorwaySeesWhatTheFlatOneSees) {
 		{metres(-20.0, 0.0), metres(-20.0, 0.2)},
 		{metres(20.0, 0.0), metres(20.0, 0.2)},
 	};
-	BothWalks both(ground, walls, false);
-	both.walk(1, {metres(-6.0, -4.0), metres(0.0, -3.0), metres(0.0, 6.0)}, 100);
-	both.expectSame(45.0, rimsAgreeTo());
-	EXPECT_GT(both.round.sweepsBuilt(), 0U);
-	EXPECT_GT(both.round.registrations(SeenArea::Origin::Sweep), 0U);
+	Walks walks(ground, walls, false);
+	walks.walk(1, {metres(-6.0, -4.0), metres(0.0, -3.0), metres(0.0, 6.0)}, 100);
+	walks.expectSeen(45.0, kSeenWithinMm);
+	EXPECT_GT(walks.seen.sweepsBuilt(), 0U);
+	EXPECT_GT(walks.seen.registrations(SeenArea::Origin::Sweep), 0U);
 }
 
 // Points strictly between the two looks, kSeenSweepSpacingMm apart, four a tick; none for a look that adds nothing.
@@ -788,7 +758,7 @@ TEST_P(RoundSeenArea, WhatIsDrawnRoundHimIsSeenWhereSightDropsAtOnce) {
 		feed.follow(area, 1, wood, {.buildRevision = 2, .eye = &wood, .sightMm = kSightMm, .ranges = &inWood}, 500, 400);
 		EXPECT_EQ(feed.legsEndedBy(reason), 1U);
 		area.update();
-		expectDrawnIsSeen(area, feed, wood);
+		expectDrawnIsSeen(area, feed, wood, wood);
 	}
 }
 
