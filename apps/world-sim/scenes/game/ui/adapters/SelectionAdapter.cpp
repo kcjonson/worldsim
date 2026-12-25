@@ -9,6 +9,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <boolean/RingBoolean.h>
+#include <polygon/Polygon.h>
 #include <core/BoxTree.h>
 #include <cassert>
 #include <construction/ConstructionValidator.h>
@@ -530,6 +531,25 @@ namespace world_sim {
 			return box;
 		}
 
+		// Whether some ground is wider than what two floors that only touch may share (kFoundationTouchToleranceMm): the
+		// rounding of a floor into the room's frame lays its edge a millimetre or two over.
+		bool isMoreThanAnEdge(const geometry::RegionPolygon& ground) {
+			double area = 0.0;
+			double around = 0.0;
+			const auto add = [&](const geometry::Ring& ring, double sign) {
+				area += sign * std::abs(geometry::signedAreaDoubled(ring).toDouble()) * 0.5;
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const geometry::Vec2i64 side = ring[(index + 1) % ring.size()] - ring[index];
+					around += std::hypot(static_cast<double>(side.x), static_cast<double>(side.y));
+				}
+			};
+			add(ground.outer, 1.0);
+			for (const geometry::Ring& hole : ground.holes) {
+				add(hole, -1.0);
+			}
+			return area > 0.5 * around * static_cast<double>(construction::kFoundationTouchToleranceMm);
+		}
+
 		// Whether the built floor of `foundation` shares area with room `record`, the rooms inside it (its holes) left
 		// out. Sharing only an edge is not sharing area. A room's ring is the face its walls bound, walked out and back
 		// along any wall that runs into it and stops, so it can touch itself: regionOfFills takes such a ring, where
@@ -548,7 +568,7 @@ namespace world_sim {
 			for (const geometry::Ring& hole : record.holes) {
 				rooms.push_back({hole});
 			}
-			return !geometry::regionOfFills({{*outline}, {record.ring}}, rooms).empty();
+			return std::ranges::any_of(geometry::regionOfFills({{*outline}, {record.ring}}, rooms), isMoreThanAnEdge);
 		}
 	} // namespace
 
