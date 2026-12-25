@@ -130,6 +130,11 @@ each `sim-tests-<n>` shard `assets/config`, `theme-tests` `fonts`, and `world-si
 recorded passes and run every test" ticked. The nightly run at 09:00 UTC does the same and records
 the passes, which catches what a key can't see: a new runner image, Mesa, the system GL.
 
+**Places on the planet.** The suites that build a world run at the place `WORLD_TEST_PLACE` names, 0 to 6
+(`libs/world/world/coordinates/WorldPointTestSupport.h`), and at 0 when it is unset, as every run above is. The Linux
+nightly run takes one of the other six as well, a different one each night, and writes which in the job's summary.
+To see its failure here, set `WORLD_TEST_PLACE` to that number and run the suite.
+
 **Reading it.** Each job's summary has a table: every test, run or skipped, its key, and why. A
 skipped test names the commit, run, and time where it passed with that key; a test that runs names
 the inputs that changed since its last recorded pass, or says the recorded pass expired. The
