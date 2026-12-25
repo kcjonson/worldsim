@@ -7,6 +7,9 @@
 #include "world/rendering/DrawnShadows.h"
 #include "world/rendering/VisibilityCoverRenderer.h"
 
+#include <vision/globe/LaidGround.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -114,6 +117,64 @@ namespace {
 		return static_cast<double>(tunables.softShadowStrengthPercent) / 100.0;
 	}
 
+	using vision::globe::testing::kRoundingMm;
+
+	// Between frames a point is rounded to the millimetre each way.
+	testing::AssertionResult isAt(glm::dvec2 told, glm::dvec2 expected) {
+		return glm::length(told - expected) <= static_cast<double>(kRoundingMm)
+				   ? testing::AssertionSuccess()
+				   : testing::AssertionFailure() << told.x << ", " << told.y << " and not " << expected.x << ", " << expected.y;
+	}
+
+	// What a build hands the shadows, told in millimetres of the frame at the test's place; `eyeCentre` is where the build was.
+	struct Sight {
+		const std::vector<vision::SightBody>*  bodies = nullptr;
+		const std::vector<vision::ShadowEdge>* shadowEdges = nullptr;
+		std::int64_t						   leadMm = 0;
+		std::int64_t						   reachMm = 0;
+		Vec2i64								   eyeCentre{0, 0};
+	};
+
+	const world::Frame& testFrame() {
+		static const world::Frame frame = world::Frame::at(world::test::origin());
+		return frame;
+	}
+
+	// The same as sight has it, in the frame at the build's eye.
+	class SightThere {
+	  public:
+		explicit SightThere(const Sight& sight)
+			: eye(world::Frame::at(testFrame().point(sight.eyeCentre))),
+			  bodies(*sight.bodies),
+			  handed{.shadowEdges = sight.shadowEdges, .leadMm = sight.leadMm, .reachMm = sight.reachMm} {
+			for (vision::SightBody& body : bodies) {
+				body.centre = there(body.centre);
+				for (geometry::OccluderSegment& edge : body.edges) {
+					edge.a = there(edge.a);
+					edge.b = there(edge.b);
+				}
+				for (vision::Face& face : body.faces) {
+					face.from = there(face.from);
+					face.to = there(face.to);
+				}
+			}
+			handed.bodies = &bodies;
+			handed.eye = &eye;
+		}
+		SightThere(const SightThere&) = delete;
+		SightThere& operator=(const SightThere&) = delete;
+
+		[[nodiscard]] Vec2i64 there(const Vec2i64& point) const {
+			return eye == testFrame() ? point : eye.millimeters(testFrame().point(point));
+		}
+		[[nodiscard]] const ecs::VisionSystem::SightBodies& operator*() const { return handed; }
+
+	  private:
+		world::Frame				   eye;
+		std::vector<vision::SightBody> bodies;
+		ecs::VisionSystem::SightBodies handed;
+	};
+
 	// One colonist's drawn shadows frame by frame, every due body built: the budget is the cover's.
 	struct Drawn {
 		worldview::DrawnShadows					  shadows;
@@ -121,16 +182,28 @@ namespace {
 		std::vector<worldview::DrawnShadows::Due> due;
 
 		std::size_t step(
-			const ecs::VisionSystem::SightBodies& sight,
-			std::uint64_t						  revision,
-			glm::dvec2							  eye,
-			double								  walkedMm,
-			const vision::SightTunables&		  tunables,
-			double								  brightReachMm = 30000.0,
-			double								  seconds = 1.0 / 60.0
+			const Sight&				 sight,
+			std::uint64_t				 revision,
+			glm::dvec2					 eye,
+			double						 walkedMm,
+			const vision::SightTunables& tunables,
+			double						 brightReachMm = 30000.0,
+			double						 seconds = 1.0 / 60.0
 		) {
 			++frame;
-			shadows.update(sight, revision, {std::llround(eye.x), std::llround(eye.y)}, walkedMm, seconds, kOpenBright, brightReachMm, kPixelsPerMm, tunables, frame);
+			const SightThere build(sight);
+			shadows.update(
+				*build,
+				revision,
+				build.there({std::llround(eye.x), std::llround(eye.y)}),
+				walkedMm,
+				seconds,
+				kOpenBright,
+				brightReachMm,
+				kPixelsPerMm,
+				tunables,
+				frame
+			);
 			due.clear();
 			shadows.appendDue(due);
 			for (const worldview::DrawnShadows::Due& ring : due) {
@@ -139,10 +212,12 @@ namespace {
 			return due.size();
 		}
 
-		// The first shadow edge's apex, put back where sight has it.
-		[[nodiscard]] glm::dvec2 apex() const {
-			return shadows.edges()[0].band.apex + glm::dvec2{static_cast<double>(shadows.origin().x), static_cast<double>(shadows.origin().y)};
+		// A point of the shadows' in the test's own millimetres.
+		[[nodiscard]] glm::dvec2 told(glm::dvec2 point) const {
+			const world::Frame& frame = shadows.frame();
+			return world::ViewTurn(frame.turnTo(testFrame())).toView(point) + testFrame().metersExact(frame.origin()) * 1000.0;
 		}
+		[[nodiscard]] glm::dvec2 apex() const { return told(shadows.edges()[0].band.apex); }
 
 		[[nodiscard]] std::vector<ValueTriangle> softPieces() const {
 			std::vector<ValueTriangle> pieces;
@@ -473,30 +548,25 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 
 	const std::vector<vision::SightBody>  bodies = {block};
 	const std::vector<vision::ShadowEdge> shadowEdges = {{.body = 0, .corner = 3, .litTurn = 1}};
-	const ecs::VisionSystem::SightBodies  sight{
-		 .bodies = &bodies, .shadowEdges = &shadowEdges, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-3000, 800}
-	 };
+	const Sight sight{.bodies = &bodies, .shadowEdges = &shadowEdges, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-3000, 800}};
 	const vision::SightTunables tunables;
 	Drawn						drawn;
 	drawn.step(sight, 1, {-3000.0, 800.0}, 0.0, tunables);
 	ASSERT_EQ(drawn.shadows.edges().size(), 1U);
-	EXPECT_EQ(drawn.apex(), glm::dvec2(0.0, 1000.0));
+	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(0.0, 1000.0)));
 	drawn.step(sight, 1, {-3000.0, 1200.0}, 400.0, tunables);
 	EXPECT_EQ(drawn.shadows.edges()[0].followedCorner, 2U);
-	EXPECT_EQ(drawn.apex(), glm::dvec2(0.0, 1000.0)) << "the switch moves nothing on its frame";
+	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(0.0, 1000.0))) << "the switch moves nothing on its frame";
 	drawn.step(sight, 1, {-3000.0, 1200.0}, 750.0, tunables);
-	EXPECT_NEAR(drawn.apex().x, 500.0, 1e-6) << "half the ease, half the face";
-	EXPECT_NEAR(drawn.apex().y, 1000.0, 1e-6);
+	EXPECT_TRUE(isAt(drawn.apex(), {500.0, 1000.0})) << "half the ease, half the face";
 	drawn.step(sight, 1, {-3000.0, 1200.0}, 1500.0, tunables);
-	EXPECT_EQ(drawn.apex(), glm::dvec2(1000.0, 1000.0));
+	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(1000.0, 1000.0)));
 
 	// A new build whose edge is tagged at the corner the ease reached picks it up where it is.
 	const std::vector<vision::ShadowEdge> rebuilt = {{.body = 0, .corner = 2, .litTurn = 1}};
-	const ecs::VisionSystem::SightBodies  next{
-		 .bodies = &bodies, .shadowEdges = &rebuilt, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-3000, 1200}
-	 };
+	const Sight next{.bodies = &bodies, .shadowEdges = &rebuilt, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-3000, 1200}};
 	drawn.step(next, 2, {-3000.0, 1200.0}, 0.0, tunables);
-	EXPECT_EQ(drawn.apex(), glm::dvec2(1000.0, 1000.0));
+	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(1000.0, 1000.0)));
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
 }
 
@@ -540,16 +610,15 @@ TEST(CoverPieces, ACornerSwitchOnAManySidedRingNeverSnaps) {
 			buildEye = {std::llround(eye.x), std::llround(eye.y)};
 			++revision;
 		}
-		const ecs::VisionSystem::SightBodies sight{
-			.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye
-		};
+		const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye};
 		drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables);
 		ASSERT_EQ(drawn.shadows.edges().size(), 1U) << "frame " << frame;
 		const worldview::DrawnShadows::EdgeDrawn& edge = drawn.shadows.edges()[0];
 		if (lastApex.has_value()) {
 			// An ease restarted mid-face runs to a corner at most two faces off.
 			EXPECT_LE(
-				glm::length(drawn.apex() - *lastApex), 2.0 * face * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + 1e-6
+				glm::length(drawn.apex() - *lastApex),
+				2.0 * face * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + static_cast<double>(kRoundingMm)
 			) << "frame "
 			  << frame;
 			switches += edge.followedCorner != lastFollowed ? 1 : 0;
@@ -567,9 +636,7 @@ TEST(CoverPieces, TheDrawnShadowsReachNoFartherThanTheyCanShow) {
 		rectangleBody(15000.0, 0.0, 400.0, 400.0, vision::BodyKind::Soft, 2)
 	};
 	const std::vector<vision::ShadowEdge> none;
-	const ecs::VisionSystem::SightBodies  sight{
-		 .bodies = &bodies, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = {0, 0}
-	 };
+	const Sight			  sight{.bodies = &bodies, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = {0, 0}};
 	vision::SightTunables tunables;
 	Drawn				  drawn;
 	drawn.step(sight, 1, {0.0, 0.0}, 0.0, tunables);
@@ -591,8 +658,8 @@ namespace {
 			rectangleBody(20000.0, -2000.0, 600.0, 600.0, vision::BodyKind::Soft, 2),
 			rectangleBody(7000.0, 0.0, 1000.0, 1400.0, vision::BodyKind::Opaque, 3)
 		};
-		std::vector<vision::ShadowEdge>				 edges = {{.body = 2, .corner = 3, .litTurn = 1}};
-		[[nodiscard]] ecs::VisionSystem::SightBodies sight(Vec2i64 eyeCentre = {0, 0}) const {
+		std::vector<vision::ShadowEdge> edges = {{.body = 2, .corner = 3, .litTurn = 1}};
+		[[nodiscard]] Sight				sight(Vec2i64 eyeCentre = {0, 0}) const {
 			return {.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eyeCentre};
 		}
 	};
@@ -679,9 +746,7 @@ TEST(CoverPieces, BodiesEnteringReachOnAWalkAreDrawn) {
 				}
 			}
 		}
-		const ecs::VisionSystem::SightBodies sight{
-			.bodies = &inReach, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye
-		};
+		const Sight sight{.bodies = &inReach, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye};
 		drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables, 29840.0);
 	}
 	for (const vision::SightBody& body : stand) {
@@ -762,9 +827,7 @@ TEST(CoverPieces, AWallBuiltOrRemovedWhileHeStandsTakesUpNothingOfTheOld) {
 	Drawn							drawn;
 	const glm::dvec2				still{0.0, 0.0};
 	const auto						sight = [&](Vec2i64 eyeCentre) {
-		 return ecs::VisionSystem::SightBodies{
-								 .bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eyeCentre
-		 };
+		 return Sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eyeCentre};
 	};
 	for (int frame = 0; frame < 10; ++frame) {
 		drawn.step(sight({0, 0}), 1, still, 0.0, tunables);
@@ -785,7 +848,7 @@ TEST(CoverPieces, AWallBuiltOrRemovedWhileHeStandsTakesUpNothingOfTheOld) {
 	ASSERT_EQ(drawn.shadows.edges().size(), 2U);
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0) << "no ease taken up from the other building";
 	const Vec2i64 followed = second.edges[drawn.shadows.edges()[0].followedCorner].a;
-	EXPECT_EQ(drawn.apex(), glm::dvec2(followed.x, followed.y)) << "at the new building's own corner";
+	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(followed.x, followed.y))) << "at the new building's own corner";
 	ASSERT_NE(drawn.body(1), nullptr);
 	EXPECT_GT(drawn.body(1)->shadow.distance, oldStubDistance + 3000.0) << "the stub is the new one, 9 m off";
 
@@ -807,9 +870,7 @@ TEST(CoverPieces, AMovingRimReDuesOnlyTheRingsItCrosses) {
 		rectangleBody(20000.0, -3000.0, 500.0, 500.0, vision::BodyKind::Soft, 3)
 	};
 	const std::vector<vision::ShadowEdge> none;
-	const ecs::VisionSystem::SightBodies  sight{
-		 .bodies = &bodies, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = {0, 0}
-	 };
+	const Sight					sight{.bodies = &bodies, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = {0, 0}};
 	const vision::SightTunables tunables;
 	Drawn						drawn;
 	drawn.step(sight, 1, {0.0, 0.0}, 0.0, tunables, 28000.0);
@@ -825,14 +886,13 @@ TEST(CoverPieces, AMovingRimReDuesOnlyTheRingsItCrosses) {
 TEST(CoverPieces, ABodyLeavingARingStaysUntilItsNewRingHoldsIt) {
 	const std::vector<vision::SightBody>  bodies = {rectangleBody(7000.0, 0.0, 300.0, 300.0, vision::BodyKind::Soft, 1)};
 	const std::vector<vision::ShadowEdge> none;
-	const ecs::VisionSystem::SightBodies  sight{
-		 .bodies = &bodies, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = {0, 0}
-	 };
+	const Sight					sight{.bodies = &bodies, .shadowEdges = &none, .leadMm = 670, .reachMm = 30800, .eyeCentre = {0, 0}};
 	const vision::SightTunables tunables;
 	worldview::DrawnShadows		shadows;
 	std::uint64_t				frame = 1;
+	const SightThere			there(sight);
 	const auto					update = [&](double eyeX, double walked) {
-		 shadows.update(sight, 1, {std::llround(eyeX), 0}, walked, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
+		 shadows.update(*there, 1, {std::llround(eyeX), 0}, walked, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
 	};
 	update(0.0, 0.0);
 	for (std::size_t ring = 0; ring < worldview::DrawnShadows::kSoftRings; ++ring) {
@@ -886,9 +946,7 @@ TEST(CoverPieces, ARenumberingKeepsAnotherBuildingsEase) {
 	std::vector<vision::SightBody>	bodies = {other, block};
 	std::vector<vision::ShadowEdge> edges = {{.body = 1, .corner = 3, .litTurn = 1}};
 	const auto						sight = [&](Vec2i64 eyeCentre) {
-		 return ecs::VisionSystem::SightBodies{
-								 .bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eyeCentre
-		 };
+		 return Sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eyeCentre};
 	};
 	const vision::SightTunables tunables;
 	Drawn						drawn;
@@ -906,7 +964,7 @@ TEST(CoverPieces, ARenumberingKeepsAnotherBuildingsEase) {
 	drawn.step(sight({-3000, 1200}), 2, {-3000.0, 1200.0}, 0.0, tunables);
 	ASSERT_EQ(drawn.shadows.edges().size(), 1U);
 	EXPECT_NEAR(drawn.shadows.edges()[0].ease, 0.5, 1e-9) << "the ease taken up, not started again";
-	EXPECT_EQ(drawn.apex(), apex);
+	EXPECT_TRUE(isAt(drawn.apex(), apex));
 }
 
 // Walking west past a room's north-west corner, the silhouette's west end switches from that corner to
@@ -938,7 +996,9 @@ TEST(CoverPieces, ACornerSwitchAlongARoomsFaceNeverSnaps) {
 	constexpr int				kFramesABuild = 15;
 	// Frame 104 is the first west of the face's line at x = 20.9 m, and a build lands at frame 105.
 	constexpr double kStartMm = 20900.0 + kStepMm * 104.0 - 10.0;
-	const auto		 eyeAt = [&](int frame) { return glm::dvec2{kStartMm - kStepMm * static_cast<double>(frame), 0.0}; };
+	const auto		 eyeAt = [&](int frame) {
+		  return glm::dvec2{kStartMm - kStepMm * static_cast<double>(frame), 0.0};
+	};
 	// The silhouette's end on the west side, from the first eye, and that end's corner from each build's.
 	const std::optional<vision::Silhouette> first = vision::silhouetteFrom(bodies[0], eyeAt(0));
 	ASSERT_TRUE(first.has_value());
@@ -946,8 +1006,8 @@ TEST(CoverPieces, ACornerSwitchAlongARoomsFaceNeverSnaps) {
 	const int  litTurn = westIsClockwise ? -1 : 1;
 	ASSERT_EQ(outline[westIsClockwise ? first->clockwise : first->counterClockwise], (Vec2i64{20900, 4900}));
 
-	const double					maxStep = 5200.0 * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + 1e-6;
-	Drawn							drawn;
+	const double maxStep = 5200.0 * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + static_cast<double>(kRoundingMm);
+	Drawn		 drawn;
 	std::vector<vision::ShadowEdge> edges;
 	std::uint64_t					revision = 0;
 	Vec2i64							buildEye{0, 0};
@@ -961,9 +1021,7 @@ TEST(CoverPieces, ACornerSwitchAlongARoomsFaceNeverSnaps) {
 			buildEye = {std::llround(eye.x), std::llround(eye.y)};
 			++revision;
 		}
-		const ecs::VisionSystem::SightBodies sight{
-			.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye
-		};
+		const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye};
 		drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables);
 		ASSERT_EQ(drawn.shadows.edges().size(), 1U) << "frame " << frame;
 		const glm::dvec2 apex = drawn.apex();
@@ -972,12 +1030,12 @@ TEST(CoverPieces, ACornerSwitchAlongARoomsFaceNeverSnaps) {
 		}
 		lastApex = apex;
 	}
-	EXPECT_EQ(*lastApex, glm::dvec2(20900.0, 10100.0)) << "the ease reached the south-west corner";
+	EXPECT_TRUE(isAt(*lastApex, glm::dvec2(20900.0, 10100.0))) << "the ease reached the south-west corner";
 }
 
 namespace {
 
-	// Whether `point` lies in the ring `corners` or within 2 mm of its boundary.
+	// Whether `point` lies in the ring `corners` or on its boundary, as near as frames round.
 	bool inOrOnRing(const std::vector<Vec2i64>& corners, glm::dvec2 point) {
 		bool inside = false;
 		for (std::size_t corner = 0; corner < corners.size(); ++corner) {
@@ -987,7 +1045,7 @@ namespace {
 			};
 			const glm::dvec2 along = to - from;
 			const double	 share = std::clamp(glm::dot(point - from, along) / glm::dot(along, along), 0.0, 1.0);
-			if (glm::length(point - (from + share * along)) <= 2.0) {
+			if (glm::length(point - (from + share * along)) <= static_cast<double>(kRoundingMm)) {
 				return true;
 			}
 			if ((from.y > point.y) != (to.y > point.y) && point.x < from.x + (point.y - from.y) / (to.y - from.y) * (to.x - from.x)) {
@@ -1018,11 +1076,15 @@ namespace {
 		ASSERT_EQ(clockwise ? after->clockwise : after->counterClockwise, second);
 		const int litTurn = clockwise ? -1 : 1;
 
-		std::vector<vision::ShadowEdge>		 edges = {{.body = 0, .corner = first, .litTurn = litTurn}};
-		const auto							 sight = [&](glm::dvec2 eye) {
-			  return ecs::VisionSystem::SightBodies{
-				  .bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = {std::llround(eye.x), std::llround(eye.y)}
-			  };
+		std::vector<vision::ShadowEdge> edges = {{.body = 0, .corner = first, .litTurn = litTurn}};
+		const auto						sight = [&](glm::dvec2 eye) {
+			 return Sight{
+									 .bodies = &bodies,
+									 .shadowEdges = &edges,
+									 .leadMm = 670,
+									 .reachMm = 30800,
+									 .eyeCentre = {std::llround(eye.x), std::llround(eye.y)}
+			 };
 		};
 		Drawn drawn;
 		drawn.step(sight(firstEye), 1, firstEye, 0.0, tunables);
@@ -1061,16 +1123,21 @@ TEST(CoverPieces, AnEaseRoundAThinWallsEndNeverSnaps) {
 	ASSERT_EQ(vision::silhouetteFrom(bodies[0], secondEye)->counterClockwise, 2U);
 	std::vector<vision::ShadowEdge> edges = {{.body = 0, .corner = 0, .litTurn = 1}};
 	const auto						sight = [&](glm::dvec2 eye) {
-		 return ecs::VisionSystem::SightBodies{
-			 .bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = {std::llround(eye.x), std::llround(eye.y)}
+		 return Sight{
+								 .bodies = &bodies,
+								 .shadowEdges = &edges,
+								 .leadMm = 670,
+								 .reachMm = 30800,
+								 .eyeCentre = {std::llround(eye.x), std::llround(eye.y)}
 		 };
 	};
 	constexpr double kStepMm = 33.0;
-	const double	 maxStep = std::hypot(4000.0, 150.0) * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + 1e-6;
-	Drawn			 drawn;
+	const double	 maxStep =
+		std::hypot(4000.0, 150.0) * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + static_cast<double>(kRoundingMm);
+	Drawn drawn;
 	drawn.step(sight(firstEye), 1, firstEye, 0.0, tunables);
 	glm::dvec2 last = drawn.apex();
-	ASSERT_EQ(last, glm::dvec2(0.0, -75.0));
+	ASSERT_TRUE(isAt(last, glm::dvec2(0.0, -75.0)));
 	edges = {{.body = 0, .corner = 2, .litTurn = 1}};
 	for (int frame = 1; frame <= 60; ++frame) {
 		drawn.step(sight(secondEye), 2, secondEye, kStepMm, tunables);
@@ -1079,13 +1146,15 @@ TEST(CoverPieces, AnEaseRoundAThinWallsEndNeverSnaps) {
 		EXPECT_LE(glm::length(apex - last), maxStep) << "frame " << frame;
 		last = apex;
 	}
-	EXPECT_EQ(last, glm::dvec2(4000.0, 75.0)) << "the ease reached the new corner";
+	EXPECT_TRUE(isAt(last, glm::dvec2(4000.0, 75.0))) << "the ease reached the new corner";
 }
 
 // A U whose notch opens on its +y side: walking across the line of its two outer tips, the silhouette's
 // end switches from (0, 6) m to (6, 6) m, five faces apart round the notch, and the ease is not taken
 // across its mouth.
 TEST(CoverPieces, AnEaseNeverCrossesAUsNotch) {
-	const std::vector<Vec2i64> corners = {{0, 0}, {6000, 0}, {6000, 6000}, {4000, 6000}, {4000, 2000}, {2000, 2000}, {2000, 6000}, {0, 6000}};
+	const std::vector<Vec2i64> corners = {
+		{0, 0}, {6000, 0}, {6000, 6000}, {4000, 6000}, {4000, 2000}, {2000, 2000}, {2000, 6000}, {0, 6000}
+	};
 	expectNoEaseAcrossTheNotch(corners, 7, 2, {12000.0, 6300.0}, {12000.0, 5700.0});
 }
