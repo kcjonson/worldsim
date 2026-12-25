@@ -20,6 +20,7 @@
 #include <world/globe/MadeUpGround.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -73,7 +74,8 @@ namespace ecs {
 			std::optional<NavigationSystem::RouteAnswer> route(const world::WorldPoint& from, const world::WorldPoint& to) {
 				const std::array			 goals{to};
 				const nav::RouteTicket		 ticket = nav->requestRoute(from, goals, AgentRadius{}.radiusMeters);
-				for (int tick = 0; tick < 1'000; ++tick) {
+				const auto					 giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+				while (std::chrono::steady_clock::now() < giveUp) {
 					if (auto answer = nav->takeRouteAnswer(ticket)) {
 						return answer;
 					}
