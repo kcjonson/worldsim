@@ -11,7 +11,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <numbers>
 #include <optional>
+#include <utility>
 
 namespace assets {
 
@@ -74,8 +77,8 @@ namespace assets {
 		};
 	}
 
-	Upright staticUprightOf(const PlacedEntity& entity) {
-		const glm::vec2 position(entity.offset.meters());
+	Upright staticUprightOf(const PlacedEntity& entity, const world::ViewTurn& axes) {
+		const glm::vec2 position = axes.toView(glm::vec2(entity.offset.meters()));
 		return {
 			.anchorY = position.y + entity.anchorRise,
 			.position = position,
@@ -88,25 +91,65 @@ namespace assets {
 
 	size_t WorldDepthGather::chunkBytes(world::ChunkCoordinate chunk) const {
 		const auto kept = chunks.find(chunk);
-		return kept == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(kept->second.statics);
+		return kept == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(kept->second.statics) + world::vectorBytes(kept->second.standing);
 	}
 
-	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {
+	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(
+		world::ChunkCoordinate coord, const SpatialIndex& index, double turn
+	) {
+		// A chunk turned by less since it was laid out is nearly in order, and a frame sorts what it shows. More than a
+		// chunk turns in a pan where anything may be built, so one is laid out once.
+		constexpr double kKeptRadians = 2.0 * std::numbers::pi / 180.0;
 		ChunkStatics& chunk = chunks[coord];
-		if (chunk.index == &index && chunk.version == index.version()) {
-			return chunk;
-		}
-		chunk.index = &index;
-		chunk.version = index.version();
-		chunk.statics.clear();
-		for (const PlacedEntity* entity : index.all()) {
-			if (entity->isTallOccluder) {
-				chunk.statics.push_back(staticUprightOf(*entity));
+		if (chunk.index != &index || chunk.version != index.version()) {
+			chunk.index = &index;
+			chunk.version = index.version();
+			chunk.statics.clear();
+			chunk.standing.clear();
+			const world::ViewTurn axes(turn);
+			for (const PlacedEntity* entity : index.all()) {
+				if (entity->isTallOccluder) {
+					chunk.standing.push_back({
+						.ground = glm::vec2(entity->offset.meters()),
+						.anchorRise = entity->anchorRise,
+						.order = static_cast<uint32_t>(chunk.statics.size()),
+					});
+					chunk.statics.push_back(staticUprightOf(*entity, axes));
+				}
 			}
+			layOut(chunk, turn);
+		} else if (chunk.turn != turn && (turn == 0.0 || std::abs(world::turnPast(chunk.turn, turn)) > kKeptRadians)) {
+			layOut(chunk, turn);
 		}
-		std::stable_sort(chunk.statics.begin(), chunk.statics.end(), [](const Upright& a, const Upright& b) {
-			return a.anchorY < b.anchorY;
+		return chunk;
+	}
+
+	void WorldDepthGather::layOut(ChunkStatics& chunk, double turn) {
+		chunk.turn = turn;
+		const world::ViewTurn axes(turn);
+		sortOrder.resize(chunk.statics.size());
+		for (uint32_t index = 0; index < sortOrder.size(); ++index) {
+			sortOrder[index] = index;
+			Upright& upright = chunk.statics[index];
+			upright.position = axes.toView(chunk.standing[index].ground);
+			upright.anchorY = upright.position.y + chunk.standing[index].anchorRise;
+		}
+		// Equal anchors keep the index's query order, whatever turn the statics were sorted at before.
+		std::ranges::sort(sortOrder, [&chunk](uint32_t first, uint32_t second) {
+			const float firstAnchor = chunk.statics[first].anchorY;
+			const float secondAnchor = chunk.statics[second].anchorY;
+			return firstAnchor != secondAnchor ? firstAnchor < secondAnchor : chunk.standing[first].order < chunk.standing[second].order;
 		});
+		std::vector<Upright>				statics;
+		std::vector<ChunkStatics::Standing> standing;
+		statics.reserve(sortOrder.size());
+		standing.reserve(sortOrder.size());
+		for (const uint32_t index : sortOrder) {
+			statics.push_back(chunk.statics[index]);
+			standing.push_back(chunk.standing[index]);
+		}
+		chunk.statics = std::move(statics);
+		chunk.standing = std::move(standing);
 		chunk.min = chunk.max = chunk.statics.empty() ? glm::vec2{0.0F, 0.0F} : chunk.statics.front().position;
 		chunk.anchorReach = 0.0F;
 		for (const Upright& s : chunk.statics) {
@@ -114,7 +157,6 @@ namespace assets {
 			chunk.max = glm::max(chunk.max, s.position);
 			chunk.anchorReach = std::max(chunk.anchorReach, std::abs(s.anchorY - s.position.y));
 		}
-		return chunk;
 	}
 
 	namespace {
@@ -136,24 +178,29 @@ namespace assets {
 		// between chunks draw the same way frame to frame.
 		segmentEnds.clear();
 		walked = 0;
+		const auto byAnchor = [](const DepthSortItem& a, const DepthSortItem& b) { return a.anchorY < b.anchorY; };
 		for (const world::ChunkCoordinate& coord : ctx.viewChunks) {
 			++walked;
 			const auto* index = ctx.executor.getChunkIndex(coord);
 			if (index == nullptr) {
 				continue;
 			}
-			const ChunkStatics& chunk = staticsOf(coord, *index);
-			// Each chunk's statics are measured from its corner: culled there, and keyed in the render frame.
+			const double		turn = ctx.frame.ground().of(coord);
+			const ChunkStatics& chunk = staticsOf(coord, *index, turn);
+			// How far a static may be from where it was laid out.
+			const float moves = 1.5F * world::kChunkWorldSize * static_cast<float>(std::abs(world::turnPast(chunk.turn, turn)));
+			// Each chunk's statics are measured from its corner along the frame's axes: culled there, and keyed in the frame.
 			const glm::vec2		staticOrigin = ctx.frame.origin(coord);
 			const VisibleBounds view = moved(frameView, -staticOrigin);
-			if (chunk.statics.empty() || chunk.max.x < view.minX || chunk.min.x > view.maxX || chunk.max.y < view.minY ||
-				chunk.min.y > view.maxY) {
+			const glm::vec2		low = chunk.min - moves;
+			const glm::vec2		high = chunk.max + moves;
+			if (chunk.statics.empty() || high.x < view.minX || low.x > view.maxX || high.y < view.minY || low.y > view.maxY) {
 				continue;
 			}
 			// An upright draws within the reach of its origin, so it can show when its origin is within
 			// the reach of what the bound holds.
 			const std::optional<VisibleBounds> shown = ctx.drawBound.within(
-				moved({std::max(view.minX, chunk.min.x), std::min(view.maxX, chunk.max.x), std::max(view.minY, chunk.min.y), std::min(view.maxY, chunk.max.y)},
+				moved({std::max(view.minX, low.x), std::min(view.maxX, high.x), std::max(view.minY, low.y), std::min(view.maxY, high.y)},
 					  staticOrigin),
 				reachMargin
 			);
@@ -164,24 +211,41 @@ namespace assets {
 			// A static in view has its anchorY within anchorReach of the view's rows, and the list
 			// is sorted by anchorY, so only that stretch of it is culled. The meter of slack covers
 			// rounding in anchorReach.
-			const float reach = chunk.anchorReach + 1.0F;
+			const float reach = chunk.anchorReach + moves + 1.0F;
 			const auto	first = std::lower_bound(chunk.statics.begin(), chunk.statics.end(), vis.minY - reach, [](const Upright& s, float y) {
 				 return s.anchorY < y;
 			 });
 			const auto	last = std::upper_bound(first, chunk.statics.end(), vis.maxY + reach, [](float y, const Upright& s) {
 				 return y < s.anchorY;
 			 });
-			for (auto s = first; s != last; ++s) {
-				if (s->position.x >= vis.minX && s->position.x <= vis.maxX && s->position.y >= vis.minY && s->position.y <= vis.maxY) {
-					out.push_back({s->anchorY + staticOrigin.y, &*s, staticOrigin});
+			const auto shows = [&vis](glm::vec2 position) {
+				return position.x >= vis.minX && position.x <= vis.maxX && position.y >= vis.minY && position.y <= vis.maxY;
+			};
+			const auto segment = static_cast<std::ptrdiff_t>(out.size());
+			if (chunk.turn == turn) {
+				for (auto s = first; s != last; ++s) {
+					if (shows(s->position)) {
+						out.push_back({s->anchorY + staticOrigin.y, &*s, s->position + staticOrigin});
+					}
 				}
+			} else {
+				// Placed and keyed as staticUprightOf does at the chunk's turn, and sorted.
+				const world::ViewTurn axes(turn);
+				for (auto s = first; s != last; ++s) {
+					const ChunkStatics::Standing& standing = chunk.standing[static_cast<size_t>(s - chunk.statics.begin())];
+					const glm::vec2				  position = axes.toView(standing.ground);
+					if (!shows(position)) {
+						continue;
+					}
+					out.push_back({position.y + standing.anchorRise + staticOrigin.y, &*s, position + staticOrigin});
+				}
+				std::stable_sort(out.begin() + segment, out.end(), byAnchor);
 			}
 			segmentEnds.push_back(out.size());
 		}
 
 		// Merges the sorted stretches from the `from`th on, pairwise until one is left. inplace_merge keeps
 		// the earlier stretch first among equal keys, which is what one stable sort would do.
-		const auto byAnchor = [](const DepthSortItem& a, const DepthSortItem& b) { return a.anchorY < b.anchorY; };
 		const auto mergeFrom = [&](size_t from) {
 			while (segmentEnds.size() > from + 1) {
 				size_t kept = from;
@@ -212,7 +276,7 @@ namespace assets {
 				continue;
 			}
 			for (const Upright& strip : stretch.uprights) {
-				out.push_back({strip.anchorY + stretch.origin.y, &strip, stretch.origin});
+				out.push_back({strip.anchorY + stretch.origin.y + stretch.turnedDown, &strip, strip.position + stretch.origin});
 			}
 			stripUprights += static_cast<uint32_t>(stretch.uprights.size());
 			segmentEnds.push_back(out.size());
@@ -237,7 +301,7 @@ namespace assets {
 			}
 		}
 		for (const Upright& dynamic : dynamics) {
-			out.push_back({dynamic.anchorY + ctx.dynamicOrigin.y, &dynamic, ctx.dynamicOrigin});
+			out.push_back({dynamic.anchorY + ctx.dynamicOrigin.y, &dynamic, dynamic.position + ctx.dynamicOrigin});
 		}
 		const auto dynamicBegin = out.begin() + static_cast<std::ptrdiff_t>(staticCount);
 		std::stable_sort(dynamicBegin, out.end(), byAnchor);

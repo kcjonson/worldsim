@@ -446,6 +446,13 @@ namespace worldview {
 		moveEdgesBy(edges, cell.anchor);
 		cell.pieces.clear();
 		appendFeather(edges, static_cast<double>(feather), cell.pieces);
+		cell.drawnLow = cell.drawnHigh = glm::dvec2{0.0};
+		for (const ValueTriangle& piece : cell.pieces) {
+			for (const glm::dvec2 point : piece.points) {
+				cell.drawnLow = glm::min(cell.drawnLow, point);
+				cell.drawnHigh = glm::max(cell.drawnHigh, point);
+			}
+		}
 		cell.meshes.clear();
 		for (const cedar::TessellatedMesh& mesh : valueMeshes(cell.pieces, {0.0, 0.0})) {
 			cell.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));

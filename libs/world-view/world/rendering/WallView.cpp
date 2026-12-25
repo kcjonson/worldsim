@@ -3539,9 +3539,97 @@ namespace worldview {
 			strip.indices = std::move(indices);
 		}
 
-		/// Section 8.2: every triangle to the strip its unlifted source lies in. The view is cut at each band edge the
-		/// strips change across, every triangle that crosses one at the same points, so no piece's corner lies along
-		/// another's uncut edge; between two cuts a triangle's piece goes whole to the strip under its middle, set back
+		/// Which band edges each triangle of a view is cut at. A triangle is cut where its strip changes, and where one it
+		/// shares a side with is cut across that side: both have the point there, so no piece's corner lies along
+		/// another's uncut side. A band edge that only parts strips elsewhere cuts nothing: beside a wall a hair off north
+		/// to south, whose bands are a thousandth of their width, the walls it meets would be cut a thousand times.
+		class BandCuts {
+		  public:
+			using Corners = std::array<ClipVertex, 3>;
+
+			/// The next triangle, cut nowhere yet. `edges` are the band edges it may be cut at, ascending.
+			void add(const Corners& corners, std::span<const std::size_t> edges) {
+				const std::size_t triangle = firstEdge.size() - 1;
+				bandEdges.insert(bandEdges.end(), edges.begin(), edges.end());
+				firstEdge.push_back(bandEdges.size());
+				if (edges.empty()) {
+					return;
+				}
+				for (std::size_t side = 0; side < 3; ++side) {
+					sides.push_back({keyOf(corners[side].position, corners[(side + 1) % 3].position), triangle, side});
+				}
+			}
+			/// Finds which triangles share their sides, after the last is added.
+			void join() {
+				std::sort(sides.begin(), sides.end(), [](const Side& left, const Side& right) { return left.ends < right.ends; });
+				sharing.assign((firstEdge.size() - 1) * 3, {});
+				for (std::size_t first = 0, past = 0; first < sides.size(); first = past) {
+					while (past < sides.size() && sides[past].ends == sides[first].ends) {
+						++past;
+					}
+					for (std::size_t side = first; side < past; ++side) {
+						sharing[sides[side].triangle * 3 + sides[side].side] = {first, past};
+					}
+				}
+				cuts.assign(bandEdges.size(), 0);
+			}
+			/// Cuts the triangle at the band edge `edge`, whose x is `line`, and whatever shares a side with it there.
+			void cut(std::size_t triangle, std::size_t edge, float line) {
+				waiting.push_back(triangle);
+				while (!waiting.empty()) {
+					const std::size_t next = waiting.back();
+					waiting.pop_back();
+					const auto last = bandEdges.begin() + static_cast<std::ptrdiff_t>(firstEdge[next + 1]);
+					const auto found = std::lower_bound(bandEdges.begin() + static_cast<std::ptrdiff_t>(firstEdge[next]), last, edge);
+					if (found == last || *found != edge) {
+						continue;
+					}
+					std::uint8_t& isCut = cuts[static_cast<std::size_t>(found - bandEdges.begin())];
+					if (isCut != 0) {
+						continue;
+					}
+					isCut = 1;
+					for (std::size_t side = 0; side < 3; ++side) {
+						const auto [first, past] = sharing[next * 3 + side];
+						const std::array<float, 4>& ends = sides[first].ends;
+						if ((ends[0] - line) * (ends[2] - line) < 0.0F) {
+							for (std::size_t other = first; other < past; ++other) {
+								waiting.push_back(sides[other].triangle);
+							}
+						}
+					}
+				}
+			}
+			/// Appends the band edges the triangle is cut at, ascending.
+			void appendTo(std::vector<std::size_t>& edges, std::size_t triangle) const {
+				for (std::size_t edge = firstEdge[triangle]; edge < firstEdge[triangle + 1]; ++edge) {
+					if (cuts[edge] != 0) {
+						edges.push_back(bandEdges[edge]);
+					}
+				}
+			}
+
+		  private:
+			struct Side {
+				std::array<float, 4> ends{}; // in one order whichever triangle it is of
+				std::size_t			 triangle = 0;
+				std::size_t			 side = 0;
+			};
+			static std::array<float, 4> keyOf(glm::vec2 from, glm::vec2 to) {
+				return from.x < to.x || (from.x == to.x && from.y < to.y) ? std::array{from.x, from.y, to.x, to.y}
+																		  : std::array{to.x, to.y, from.x, from.y};
+			}
+
+			std::vector<std::size_t>						 bandEdges; // every triangle's, in order
+			std::vector<std::size_t>						 firstEdge{0};
+			std::vector<std::uint8_t>						 cuts; // whether each is cut there
+			std::vector<Side>								 sides;
+			std::vector<std::pair<std::size_t, std::size_t>> sharing; // by triangle and side, the run of `sides` alike
+			std::vector<std::size_t>						 waiting;
+		};
+
+		/// Section 8.2: every triangle to the strip its unlifted source lies in. A triangle is cut at the band edges its
+		/// strip changes across (BandCuts); between two cuts its piece goes whole to the strip under its middle, set back
 		/// down by its lift plane, or for a stroke to its edge's strip. A wall square to the screen is one strip and
 		/// keeps its triangles whole. Each strip is left in the order its parts paint in (paintNearerLast). False when a
 		/// band holds no strip to take a piece.
@@ -3576,14 +3664,111 @@ namespace worldview {
 				}
 				cutAfter[band] = here != bands[band].intervals.end() || next != bands[band + 1].intervals.end() ? 1 : 0;
 			}
+			/// A triangle as it is cut: its corners, the bands it has area in, and its x range.
+			struct Spanning {
+				std::array<std::uint32_t, 3> vertices{};
+				std::array<ClipVertex, 3>	 corners{};
+				std::size_t					 first = 0;
+				std::size_t					 last = 0;
+				float						 lowest = std::numeric_limits<float>::infinity();
+				float						 highest = -std::numeric_limits<float>::infinity();
+			};
+			const auto spanningOf = [&](std::size_t triangle) {
+				Spanning spanning{.vertices = {whole.indices[triangle], whole.indices[triangle + 1], whole.indices[triangle + 2]}};
+				for (std::uint8_t corner = 0; corner < 3; ++corner) {
+					const std::uint32_t vertex = spanning.vertices[corner];
+					spanning.corners[corner] = {
+						.position = whole.positions[vertex], .color = whole.colors[vertex], .from = corner, .to = kCorner
+					};
+					spanning.lowest = std::min(spanning.lowest, whole.positions[vertex].x);
+					spanning.highest = std::max(spanning.highest, whole.positions[vertex].x);
+				}
+				// The first band reaches left of the collider and the last right of it.
+				spanning.first = static_cast<std::size_t>(
+					std::upper_bound(
+						bands.begin(),
+						bands.end() - 1,
+						spanning.lowest,
+						[](float x, const assets::StripBand& band) { return x < band.maxX; }
+					) -
+					bands.begin()
+				);
+				spanning.last = std::max(
+					spanning.first,
+					static_cast<std::size_t>(
+						std::lower_bound(
+							bands.begin(),
+							bands.end() - 1,
+							spanning.highest,
+							[](const assets::StripBand& band, float x) { return band.maxX < x; }
+						) -
+						bands.begin()
+					)
+				);
+				return spanning;
+			};
+			/// The bands from one place the strips change to the next, ending at `to`, and the triangle's strip in them.
+			struct Stretch {
+				std::size_t	  to = 0;
+				std::uint32_t strip = 0;
+			};
+			std::vector<Stretch>	 stretches;		// every triangle's, in order
+			std::vector<std::size_t> stretchesFrom; // where each triangle's start
+			std::vector<std::size_t> edges;
+			BandCuts				 cuts;
+			std::size_t				 sourceAt = 0;
+			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
+				while (sourceAt + 1 < whole.sources.size() && whole.sources[sourceAt + 1].firstIndex <= triangle) {
+					++sourceAt;
+				}
+				const TriangleSource source = whole.sources.empty() ? TriangleSource{} : whole.sources[sourceAt].source;
+				const Spanning		 spanning = spanningOf(triangle);
+				stretchesFrom.push_back(stretches.size());
+				for (std::size_t from = spanning.first, to = spanning.first; to <= spanning.last; ++to) {
+					if (to != spanning.last && cutAfter[to] == 0) {
+						continue;
+					}
+					const double left = from == spanning.first ? spanning.lowest : std::max(spanning.lowest, bands[from - 1].maxX);
+					const double right = to == spanning.last ? spanning.highest : std::min(spanning.highest, bands[to].maxX);
+					const double x = (left + right) * 0.5;
+					std::size_t	 under = from;
+					while (under < to && static_cast<double>(bands[under].maxX) < x) {
+						++under;
+					}
+					const auto [top, bottom] = triangleSpanAt(spanning.corners, x);
+					const double		y = (top + bottom) * 0.5;
+					const std::uint32_t strip =
+						(source.alongEdge ? stripBeside(bands, source, {x, y}) : stripAt(bands[under], x, y + source.plane.at(glm::dvec2{x, y}))).strip;
+					if (strip == assets::kNoStrip) {
+						return false;
+					}
+					stretches.push_back({.to = to, .strip = strip});
+					from = to + 1;
+				}
+				edges.clear();
+				for (std::size_t at = stretchesFrom.back(); at + 1 < stretches.size(); ++at) {
+					edges.push_back(stretches[at].to);
+				}
+				cuts.add(spanning.corners, edges);
+			}
+			stretchesFrom.push_back(stretches.size());
+			cuts.join();
+			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
+				for (std::size_t at = stretchesFrom[triangle / 3]; at + 1 < stretchesFrom[triangle / 3 + 1]; ++at) {
+					if (stretches[at].strip != stretches[at + 1].strip) {
+						cuts.cut(triangle / 3, stretches[at].to, bands[stretches[at].to].maxX);
+					}
+				}
+			}
+
 			// A source vertex is shared by the whole triangles of one strip; the last strip it went to is the one its
 			// next triangle most often goes to.
 			std::vector<std::uint32_t> keptStrip(whole.positions.size(), kNowhere);
 			std::vector<std::uint32_t> keptIndex(whole.positions.size(), 0);
 			std::vector<ClipVertex>	   polygon;
 			std::vector<ClipVertex>	   spare;
-			std::size_t				   sourceAt = 0;
 			std::size_t				   partAt = 0;
+			sourceAt = 0;
 			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
 				while (sourceAt + 1 < whole.sources.size() && whole.sources[sourceAt + 1].firstIndex <= triangle) {
 					++sourceAt;
@@ -3591,49 +3776,22 @@ namespace worldview {
 				while (partAt + 1 < whole.parts.size() && whole.parts[partAt + 1].firstIndex <= triangle) {
 					++partAt;
 				}
-				const std::uint32_t part = whole.parts[partAt].part;
-				const TriangleSource			   source = whole.sources.empty() ? TriangleSource{} : whole.sources[sourceAt].source;
-				const std::array<std::uint32_t, 3> vertices{whole.indices[triangle], whole.indices[triangle + 1], whole.indices[triangle + 2]};
-				std::array<ClipVertex, 3>		   corners{};
-				float							   lowest = kUnbounded;
-				float							   highest = -kUnbounded;
-				for (std::uint8_t corner = 0; corner < 3; ++corner) {
-					corners[corner] = {.position = whole.positions[vertices[corner]], .color = whole.colors[vertices[corner]], .from = corner, .to = kCorner};
-					lowest = std::min(lowest, corners[corner].position.x);
-					highest = std::max(highest, corners[corner].position.x);
-				}
-				// The bands it has area in: the first band reaches left of the collider and the last right of it.
-				const auto first = static_cast<std::size_t>(
-					std::upper_bound(bands.begin(), bands.end() - 1, lowest, [](float x, const assets::StripBand& band) { return x < band.maxX; }) - bands.begin()
-				);
-				const auto last = std::max(
-					first,
-					static_cast<std::size_t>(
-						std::lower_bound(bands.begin(), bands.end() - 1, highest, [](const assets::StripBand& band, float x) { return band.maxX < x; }) - bands.begin()
-					)
-				);
-				for (std::size_t from = first, to = first; to <= last; ++to) {
-					if (to != last && cutAfter[to] == 0) {
-						continue;
+				const std::uint32_t		 part = whole.parts[partAt].part;
+				const TriangleSource	 source = whole.sources.empty() ? TriangleSource{} : whole.sources[sourceAt].source;
+				const Spanning			 spanning = spanningOf(triangle);
+				std::size_t				 stretch = stretchesFrom[triangle / 3];
+				edges.clear();
+				cuts.appendTo(edges, triangle / 3);
+				edges.push_back(spanning.last);
+				std::size_t from = spanning.first;
+				for (const std::size_t to : edges) {
+					while (stretches[stretch].to < to) {
+						++stretch;
 					}
-					// What it covers between the cuts either side of bands `from` to `to`.
-					const double left = from == first ? lowest : std::max(lowest, bands[from - 1].maxX);
-					const double right = to == last ? highest : std::min(highest, bands[to].maxX);
-					const double x = (left + right) * 0.5;
-					std::size_t	 under = from;
-					while (under < to && static_cast<double>(bands[under].maxX) < x) {
-						++under;
-					}
-					const auto [top, bottom] = triangleSpanAt(corners, x);
-					const double		y = (top + bottom) * 0.5;
-					const std::uint32_t strip =
-						(source.alongEdge ? stripBeside(bands, source, {x, y}) : stripAt(bands[under], x, y + source.plane.at(glm::dvec2{x, y}))).strip;
-					if (strip == assets::kNoStrip) {
-						return false;
-					}
-					StripMesh& out = strips[strip];
-					if (from == first && to == last) {
-						for (const std::uint32_t corner : vertices) {
+					const std::uint32_t strip = stretches[stretch].strip;
+					StripMesh&			out = strips[strip];
+					if (edges.size() == 1) {
+						for (const std::uint32_t corner : spanning.vertices) {
 							out.hold(part, whole.positions[corner], groundOf(source, glm::dvec2(whole.positions[corner])), slopes);
 							if (keptStrip[corner] != strip) {
 								keptStrip[corner] = strip;
@@ -3644,7 +3802,13 @@ namespace worldview {
 							out.indices.push_back(keptIndex[corner]);
 						}
 					} else {
-						clipToBands(corners, from == first ? -kUnbounded : bands[from - 1].maxX, to == last ? kUnbounded : bands[to].maxX, polygon, spare);
+						clipToBands(
+							spanning.corners,
+							from == spanning.first ? -kUnbounded : bands[from - 1].maxX,
+							to == spanning.last ? kUnbounded : bands[to].maxX,
+							polygon,
+							spare
+						);
 						if (polygon.size() >= 3) {
 							const auto base = static_cast<std::uint32_t>(out.positions.size());
 							for (const ClipVertex& vertex : polygon) {

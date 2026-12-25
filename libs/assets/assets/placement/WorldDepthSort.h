@@ -2,9 +2,9 @@
 
 // World-space 2.5D depth sorting (Visual Layering epic, Story A).
 //
-// The world camera is a pure scaled top-down ortho: screen-Y is a linear
-// function of world-Y (a larger world-Y draws lower on screen, toward the
-// viewer). So one world-Y key is enough to order 2.5D occlusion. Every
+// The world camera is a pure scaled top-down ortho, so in the render frame, whose
+// axes are the screen's (RenderFrame.h), a larger y draws lower on screen, toward
+// the viewer: one y key is enough to order 2.5D occlusion at any turn of the view. Every
 // renderable gets a canonical ground-contact anchorY; the tall upright occluders
 // (trees, bushes, rocks), every built wall's depth strips, and every dynamic ECS
 // entity (colonists, dropped / packaged items) are merged and stable-sorted
@@ -16,6 +16,7 @@
 #include "assets/placement/EntitySprite.h"
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/SpatialIndex.h"
+#include "world/camera/WorldCamera.h"
 #include "world/chunk/ChunkCoordinate.h"
 
 #include <algorithm>
@@ -119,24 +120,26 @@ namespace assets {
 	[[nodiscard]] Upright uprightOf(const EntitySprite& sprite);
 
 	/// The upright a placed static draws as in the depth gather: measured from the corner of the chunk whose index holds
-	/// it, where it is stored, so its key is the same wherever the camera is. Anything that must match a static's key bit
-	/// for bit (a selection outline) takes it from here.
-	[[nodiscard]] Upright staticUprightOf(const PlacedEntity& entity);
+	/// it along the frame's axes (RenderFrame::axesOf that chunk), so its key is the same wherever the camera is. Anything that must
+	/// match a static's key bit for bit (a selection outline) takes it from here.
+	[[nodiscard]] Upright staticUprightOf(const PlacedEntity& entity, const world::ViewTurn& axes);
 
-	// One sortable reference into the merged upright-occluder + actor stream. The upright's position is measured from `origin`, a place in the render frame; anchorY is the render frame's.
+	// One sortable reference into the merged upright-occluder + actor stream, keyed and placed in the render frame: the
+	// upright's own key and position are measured from a chunk's corner.
 	struct DepthSortItem {
 		float		   anchorY = 0.0F;
 		const Upright* upright = nullptr;
-		glm::vec2	   origin{0.0F, 0.0F};
-
-		[[nodiscard]] glm::vec2 position() const { return upright->position + origin; }
+		glm::vec2	   position{0.0F, 0.0F};
 	};
 
-	// One wall graph's strips in view, their uprights ascending by anchor and measured from `origin`, the corner of the
-	// graph's chunk in the render frame.
+	// One wall graph's strips in view, their uprights ascending by anchor and measured from `origin` in the render frame,
+	// where the corner of the graph's chunk is along the axes the graph was laid for.
 	struct WallStretch {
 		std::span<const Upright> uprights;
 		glm::vec2				 origin{0.0F, 0.0F};
+		/// How much further down the screen the graph's middle has turned since it was laid. It goes on every strip's key
+		/// alike, so the strips keep their order.
+		float turnedDown = 0.0F;
 	};
 
 	// Gathers one frame's frustum-culled, Y-sorted upright stream: visible tall static
@@ -150,8 +153,9 @@ namespace assets {
 	// per-entity string/mesh lookups.
 	//
 	// Each chunk's statics are kept as Uprights sorted between frames, rebuilt when its index
-	// changes, so a frame culls the stretch of each list the view's rows can reach and merges
-	// them instead of querying and sorting every static in view. The result is the same sequence
+	// changes and laid out again when the chunk has turned by a couple of degrees, so a frame culls
+	// the stretch of each list the view's rows can reach, sorts what a turn since has put out of
+	// order, and merges them, instead of querying every static in view. The result is the same sequence
 	// a stable sort of the chunks' queries, in the view's order, then the wall stretches, then
 	// the dynamic entities, would give. Its items point into the gather and the stretches, valid
 	// until the next gather.
@@ -179,21 +183,33 @@ namespace assets {
 		// query order, the box their positions span, and the farthest any anchorY is from its
 		// position's y.
 		struct ChunkStatics {
+			// Where a static stands along the ground's axes, how far its anchor is below its position on the screen, and
+			// its place in the index's query order.
+			struct Standing {
+				glm::vec2 ground{0.0F, 0.0F};
+				float	  anchorRise = 0.0F;
+				uint32_t  order = 0;
+			};
 			const SpatialIndex* index = nullptr;
 			uint64_t			version = 0;
 			float				anchorReach = 0.0F;
 			glm::vec2			min{0.0F, 0.0F};
 			glm::vec2			max{0.0F, 0.0F};
-			std::vector<Upright> statics;
+			std::vector<Upright>  statics;
+			std::vector<Standing> standing; // one a static, in their order
+			double				  turn = 0.0; // what the statics are laid out and sorted at
 		};
 		std::unordered_map<world::ChunkCoordinate, ChunkStatics> chunks;
 		std::vector<size_t>										 segmentEnds; // per chunk, where its items end in out
 		std::vector<Upright>									 dynamics;	  // this frame's visible dynamic entities
+		std::vector<uint32_t>									 sortOrder;	  // scratch for layOut
 		uint32_t												 stripUprights = 0;
 		uint32_t												 walked = 0;
 
-		/// The chunk's sorted statics, rebuilt when its index is new or has changed.
-		const ChunkStatics& staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index);
+		/// The chunk's sorted statics, rebuilt when its index is new or has changed, and laid out at `turn` or close to it.
+		const ChunkStatics& staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index, double turn);
+		/// Places and sorts the chunk's statics at `turn` from where they stand on the ground.
+		void layOut(ChunkStatics& chunk, double turn);
 	};
 
 } // namespace assets
