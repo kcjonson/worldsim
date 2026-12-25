@@ -199,6 +199,34 @@ namespace worldview {
 		}
 	} // namespace
 
+	namespace {
+		// The farthest from seen ground that anything stands and still shows over it.
+		float showsFromMeters(float pixelsPerMeter) {
+			return assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()) + kDrawBoundMarginPixels / pixelsPerMeter;
+		}
+
+		std::int64_t madeFromMillimeters(float pixelsPerMeter) {
+			return std::llround((static_cast<double>(showsFromMeters(pixelsPerMeter)) + kSeenLeadMeters) * kMillimeters);
+		}
+	} // namespace
+
+	globe::GroundPictures::CanShow groundThatCanShow(ecs::World& world, float pixelsPerMeter) {
+		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
+		if (visibility == nullptr) {
+			return {};
+		}
+		return [visibility, reach = madeFromMillimeters(pixelsPerMeter)](const geometry::globe::SpaceBox& box) {
+			return visibility->anySeenBox(box.grown(reach));
+		};
+	}
+
+	globe::GroundPictures::CanShow groundThatCanShow(world::WorldPoint landing, float seenMeters, float pixelsPerMeter) {
+		const geometry::globe::SpaceBox seen =
+			geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(landing.place()))
+				.grown(std::llround(static_cast<double>(seenMeters) * kMillimeters));
+		return [seen, reach = madeFromMillimeters(pixelsPerMeter)](const geometry::globe::SpaceBox& box) { return seen.meets(box.grown(reach)); };
+	}
+
 	assets::DrawBound coverDrawBound(ecs::World& world, const assets::RenderFrame& frame) {
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
 		if (visibility == nullptr) {
@@ -207,7 +235,7 @@ namespace worldview {
 		const geometry::globe::Planet& planet = visibility->seenArea().globe();
 		const glm::dvec2 halfView = glm::dvec2(frame.viewportWidth(), frame.viewportHeight()) * (0.5 / static_cast<double>(frame.scale()));
 		const float		 margin = kDrawBoundMarginPixels / frame.scale();
-		const float		 reach = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()) + margin;
+		const float		 reach = showsFromMeters(frame.scale());
 		std::vector<geometry::globe::SpaceBox> boxes;
 		visibility->appendSeenBoxes(viewBox(planet, frame.ground(), halfView).grown(std::llround(static_cast<double>(reach) * kMillimeters)), boxes);
 		const geometry::globe::Frame view(planet, frame.ground().placeFromMiddle(glm::dvec2(0.0)).place());
@@ -301,7 +329,7 @@ namespace worldview {
 		const double				 featherMm	 = static_cast<double>(tunables.sightFeatherMm);
 		const double				 pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0;
 
-		for (auto [entity, location, member, memory] : world.view<ecs::Location, ecs::ColonyMember, ecs::Memory>()) {
+		for (auto [entity, member, location, memory] : world.view<ecs::ColonyMember, ecs::Location, ecs::Memory>()) {
 			// A colonist whose sight misses the view draws nothing in it.
 			const cedar::Vec2 stands = camera.worldToScreen(location.point, viewportWidth, viewportHeight, pixelsPerMeter);
 			const float		  reach	 = camera.worldDistanceToScreen(memory.sightRadius, pixelsPerMeter);

@@ -340,7 +340,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 | Site | Construction and removal orders | The same, plus as far as it looks for things in the way |
 | Furniture, Crate | Things set up, and things waiting to be | The chunks under it |
 | Landing | The place a new game's crew comes down, from the loading screen until they hold ground of their own | All that the crew knows and walks on as they land, 150 m round the drop and a little more |
-| View | The camera | The chunks it shows, and a trail behind it |
+| View | The camera | The chunks near its view that can show and the ones round those (player-visibility.md 3.9), and a trail behind it |
 
 - A holder that moves takes its new chunks before it gives up the old ones, so a chunk it needs in both places never unloads in between.
 - Holds are counted. Nothing walks every owned thing each frame. A holder that isn't a mover has one component, `ecs::ChunkHolder`, written only through `setChunkHolder` (`libs/sim/ecs/ChunkHolding.h`).

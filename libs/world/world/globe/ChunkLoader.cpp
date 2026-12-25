@@ -48,7 +48,7 @@ namespace world::globe {
 			id = freeHolds.back();
 			freeHolds.pop_back();
 		}
-		holds[static_cast<std::size_t>(id)] = Hold{.ask = std::move(ask), .chunks = {}};
+		holds[static_cast<std::size_t>(id)] = Hold{.ask = std::move(ask), .chunks = {}, .passedOver = {}};
 		lookAgain(id);
 		return id;
 	}
@@ -64,6 +64,7 @@ namespace world::globe {
 			isNear = hold.ask.outline[corner] == ask.outline[corner] ||
 					 groundDistanceMeters(allChunks->mesh().planet(), hold.ask.outline[corner], ask.outline[corner]) <= step;
 		}
+		isNear = isNear && std::ranges::none_of(hold.passedOver, [&](ChunkName name) { return !ask.wants || ask.wants(name); });
 		if (!isNear) {
 			hold.ask = std::move(ask);
 			lookAgain(id);
@@ -93,11 +94,16 @@ namespace world::globe {
 			{.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = ask.takeMeters},
 			{.names = before, .meters = keep}
 		);
+		hold.passedOver.clear();
 		double reach = 0.0; // to the middle of the farthest chunk that has ground inside
 		for (const ChunkNear& chunk : near) {
 			reach = chunk.meters == 0.0 ? std::max(reach, chunk.metersFromMiddle) : reach;
 		}
 		for (const ChunkNear& chunk : near) {
+			if (ask.wants && !ask.wants(chunk.name)) {
+				hold.passedOver.push_back(chunk.name);
+				continue;
+			}
 			hold.chunks.push_back(chunk.name);
 			const Holder holder{
 				.id = id,

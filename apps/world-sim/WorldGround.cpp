@@ -106,7 +106,7 @@ namespace world_sim {
 
 	void WorldGround::update(const View& view) {
 		const worldview::globe::GroundCamera camera = groundCamera(view);
-		pictures.look(camera, view.metersPerSecond);
+		pictures.look(camera, view.metersPerSecond, view.canShow);
 		kept.update();
 		pictures.update();
 		seen = pictures.inView(camera);

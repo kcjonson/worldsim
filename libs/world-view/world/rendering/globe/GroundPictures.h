@@ -4,6 +4,7 @@
 #include "GroundCamera.h"
 
 #include <globe/Place.h>
+#include <globe/SpaceGrid.h>
 #include <world/chunk/ChunkJobs.h>
 #include <world/globe/GroundKeeper.h>
 
@@ -45,13 +46,17 @@ namespace worldview::globe {
 		GroundPictures(const GroundPictures&) = delete;
 		GroundPictures& operator=(const GroundPictures&) = delete;
 
-		// Holds what the camera shows and is about to, by how fast it goes over the ground, x east and y south.
-		void look(const GroundCamera& camera, const glm::dvec2& metersPerSecond);
+		// Whether anything of the ground in a box can show. Empty where all of it can.
+		using CanShow = std::function<bool(const geometry::globe::SpaceBox&)>;
+
+		// Holds what the camera shows and is about to, by how fast it goes over the ground, x east and y south. A chunk that
+		// can't show is passed over, unless a neighbour that can is drawn from its ground.
+		void look(const GroundCamera& camera, const glm::dvec2& metersPerSecond, CanShow canShow = {});
 
 		// Once a frame, after the keeper's update.
 		void update();
 
-		// The chunks the camera shows, the nearest to its middle first.
+		// The chunks the camera shows that can, the nearest to its middle first.
 		std::vector<ChunkName> inView(const GroundCamera& camera) const;
 
 		// Those of these chunks that are made.
@@ -75,6 +80,7 @@ namespace worldview::globe {
 			// Neighbours' new pictures wait for it.
 			bool isBeingRemade() const { return picture != nullptr && next == nullptr && attempts == 0 && (!isAskedFor || job.valid()); }
 		};
+		bool shows(ChunkName name) const;
 		void askFor(ChunkName name);
 		void takeFinished(ChunkName name, Making& making);
 		void showNext();
@@ -84,6 +90,8 @@ namespace worldview::globe {
 		std::shared_ptr<world::globe::GroundChanges> changes;
 
 		std::vector<geometry::globe::Place>				  corners; // of the view
+		CanShow											  canShow;
+		mutable std::map<ChunkName, bool>				  showing; // as asked since the last look
 		glm::dvec2										  speed{0.0};
 		double											  pictureMeters = 0.0; // round the view, that pictures are made for
 		std::optional<world::globe::GroundKeeper::HoldId> view;

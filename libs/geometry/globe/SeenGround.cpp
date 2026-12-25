@@ -580,7 +580,9 @@ namespace geometry::globe {
 		const glm::i64vec3 low = cellOf(box.low);
 		const glm::i64vec3 high = cellOf(box.high);
 		const glm::dvec3   across(high - low + glm::i64vec3(1));
-		if (across.x * across.y * across.z > static_cast<double>(seenIn.size())) {
+		if (!seenAll.has_value() || !seenAll->meets(box)) {
+			// None of the record is there.
+		} else if (across.x * across.y * across.z > static_cast<double>(seenIn.size())) {
 			for (const SpaceBox& seen : seenIn | std::views::values) {
 				if (seen.meets(box) && visit(seen)) {
 					return true;

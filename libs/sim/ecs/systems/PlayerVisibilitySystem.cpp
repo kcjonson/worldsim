@@ -165,7 +165,7 @@ namespace ecs {
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
 			const std::int64_t tolerance = vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
-			for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
+			for (auto [entity, member, location, memory] : world->view<ColonyMember, Location, Memory>()) {
 				Observer& observer = observers[entity];
 				observer.present   = true;
 				const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
@@ -229,7 +229,7 @@ namespace ecs {
 		if (vision == nullptr) {
 			return false;
 		}
-		for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
+		for (auto [entity, member, location, memory] : world->view<ColonyMember, Location, Memory>()) {
 			const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
 			if (shape.has_value() && shape->holds(location.point, point)) {
 				return true;

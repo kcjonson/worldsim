@@ -158,6 +158,31 @@ TEST_P(GroundPicturesTests, APictureIsMadeAgainWithItsGroundAndTheOldOneStaysTil
 	EXPECT_TRUE(pictures.failures().empty());
 }
 
+// Only one chunk can show. It is drawn from its neighbours' ground, and nothing past those is made; what can show later is
+// taken by the next look, from where the camera stands.
+TEST_P(GroundPicturesTests, WhatCantShowIsPassedOverAndTakenWhenItCan) {
+	camera = cornerCamera();
+	const std::vector<ChunkName> all = pictures.inView(camera);
+	ASSERT_GE(all.size(), 3U);
+	const ChunkName one = all.front();
+	const Place		middle = land.chunks().frame(one).origin();
+	bool			isRevealed = false;
+	const auto		canShow = [&](const geometry::globe::SpaceBox& box) {
+		 return isRevealed || box.meets(geometry::globe::boxAt(planet, geometry::globe::directionOf(middle)));
+	};
+	pictures.look(camera, glm::dvec2(0.0), canShow);
+	draw(1);
+	ASSERT_EQ(pictures.inView(camera), std::vector<ChunkName>{one});
+	EXPECT_EQ(pictures.all().size(), 1U);
+	EXPECT_EQ(seen[one].neighbours, land.chunks().neighbours(one).size());
+	EXPECT_EQ(land.keeper().loader().heldCount(), 1 + land.chunks().neighbours(one).size());
+
+	isRevealed = true;
+	pictures.look(camera, glm::dvec2(0.0), canShow);
+	draw(1);
+	EXPECT_EQ(pictures.inView(camera), all);
+}
+
 // A pond in one chunk alone. Its neighbours' ground is what it was, and their pictures are made again as well.
 TEST_P(GroundPicturesTests, PicturesTheViewHasLeftAreGivenBack) {
 	pictures.look(camera, glm::dvec2(0.0));

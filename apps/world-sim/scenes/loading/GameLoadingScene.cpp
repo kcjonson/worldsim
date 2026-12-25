@@ -37,6 +37,7 @@
 #include <world/coordinates/WorldGrid.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/GroundTileBank.h>
+#include <world/rendering/VisibilityCoverRenderer.h>
 
 #include <worldgen/data/Biome.h>
 #include <worldgen/io/PlanetIO.h>
@@ -436,7 +437,14 @@ namespace {
 			int height = 0;
 			cedar::Primitives::getLogicalViewport(width, height);
 			world_sim::WorldGround& ground = *worldState->ground;
-			ground.update({.camera = *worldState->camera, .viewport = {width, height}});
+			const float pixelsPerMeter = world::kBasePixelsPerMeter * worldState->camera->zoom();
+			ground.update(
+				{.camera = *worldState->camera,
+				 .viewport = {width, height},
+				 .canShow = worldview::groundThatCanShow(
+					 worldState->landing->drop.place, ecs::NavigationSystem::kLandingSightMeters, pixelsPerMeter
+				 )}
+			);
 			asyncProcessor->update();
 			const std::vector<world::ChunkCoordinate>& inView = ground.inView();
 			const bool								   viewBaked = worldState->entityRenderer->bakeView(inView);

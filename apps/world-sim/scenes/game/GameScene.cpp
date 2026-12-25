@@ -1235,13 +1235,14 @@ namespace {
 			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
 			m_camera->update(dt);
 
-			// The ground follows the camera, over all the window shows at this zoom and ahead of a pan; every mover holds its own
+			// The ground follows the camera, over what the window can show at this zoom and ahead of a pan; every mover holds its own
 			// (ecs::ChunkHolds), so panning away never drops them.
 			ground->update(
 				{.camera = *m_camera,
 				 .viewport = {viewportWidth, viewportHeight},
 				 .pixelsPerMeter = kPixelsPerMeter,
-				 .metersPerSecond = m_camera->speedFor(dx, dy)}
+				 .metersPerSecond = m_camera->speedFor(dx, dy),
+				 .canShow = worldview::groundThatCanShow(*ecsWorld, kPixelsPerMeter * m_camera->zoom())}
 			);
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones

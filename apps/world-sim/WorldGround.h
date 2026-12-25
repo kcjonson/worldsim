@@ -43,6 +43,7 @@ namespace world_sim {
 			glm::ivec2				  viewport{0}; // logical pixels
 			float					  pixelsPerMeter = world::kBasePixelsPerMeter;
 			glm::dvec2				  metersPerSecond{0.0}; // of the camera, east and south
+			worldview::globe::GroundPictures::CanShow canShow = {};
 		};
 		// Once a frame, after everyone has asked for theirs.
 		void update(const View& view);
@@ -52,7 +53,7 @@ namespace world_sim {
 		const world::globe::GroundKeeper& keeper() const { return kept; }
 		std::uint64_t					  worldSeed() const { return seed; }
 
-		// The chunks the camera showed at the last update, the nearest to its middle first, and those of them that the last draw
+		// The chunks the camera showed at the last update that can show, the nearest to its middle first, and those of them that the last draw
 		// had a picture of.
 		const std::vector<world::ChunkCoordinate>& inView() const { return seen; }
 		const std::vector<world::ChunkCoordinate>& drawn() const { return shown; }

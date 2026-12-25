@@ -12,6 +12,7 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Memory.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <world/Biome.h>
@@ -19,11 +20,13 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/globe/ChunksNear.h>
 #include <world/globe/GroundTestWorld.h>
+#include <world/rendering/VisibilityCoverRenderer.h>
 #include <worldgen/data/Biome.h>
 #include <worldgen/data/WorldData.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -160,6 +163,68 @@ namespace world_sim {
 		for (const world::ChunkCoordinate chunk : keeper.names(GroundScope::Simulation)) {
 			EXPECT_FALSE(keeper.loader().isHeldBy(chunk, world::HoldKind::Landing));
 		}
+	}
+
+	// The camera makes ground by what the player has seen, as the game scene has it look.
+	TEST_F(LandingGroundTest, APanOverUnseenGroundMakesNothingAndSeenGroundLoads) {
+		WorldGround ground(grassland(), world::grove::CanopyCover{}, tiles, {.drop = drop.place(), .meters = 1.0});
+		const world::globe::GroundKeeper& keeper = ground.keeper();
+		assets::AsyncChunkProcessor		  placing(ground.placingWith(*placement));
+		ecs::World						  crewWorld;
+		auto&							  visibility = crewWorld.registerSystem<ecs::PlayerVisibilitySystem>();
+		visibility.revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
+
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+		const auto look = [&](glm::dvec2 metersPerSecond = glm::dvec2(0.0)) {
+			ground.update(
+				{.camera = camera,
+				 .viewport = {320, 240},
+				 .metersPerSecond = metersPerSecond,
+				 .canShow = worldview::groundThatCanShow(crewWorld, world::kBasePixelsPerMeter)}
+			);
+			placing.update();
+		};
+		const auto settle = [&] {
+			do {
+				ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				look();
+			} while (keeper.loader().unmadeCount() > 0 || !ground.readiness().isAll());
+		};
+		settle();
+		ASSERT_FALSE(ground.inView().empty());
+
+		// 6 km off, a frame at a time, and nothing made on the way or there.
+		const std::int64_t madeAtHome = keeper.loader().totalMade();
+		const auto		   changes = ground.keeper().subscribe(GroundScope::All);
+		(void)changes->take();
+		for (int step = 1; step <= 120; ++step) {
+			camera.setCenter(drop + glm::vec2(50.0F * static_cast<float>(step), 0.0F));
+			look({800.0, 0.0});
+		}
+		settle();
+		EXPECT_EQ(keeper.loader().totalMade(), madeAtHome);
+		EXPECT_TRUE(ground.inView().empty());
+		EXPECT_TRUE(std::ranges::none_of(changes->take(), [](const world::globe::GroundChange& change) {
+			return change.kind == world::globe::GroundChangeKind::Ready || change.kind == world::globe::GroundChangeKind::Placed;
+		})) << "herds go down where things are placed";
+
+		// Somebody sees some of the ground at the edge of the view: the camera stands still and its chunk comes.
+		const world::WorldPoint edge = world::WorldPoint(camera.center()) + glm::vec2(15.0F, 0.0F);
+		visibility.revealLanding(edge, 5.0F);
+		look();
+		EXPECT_TRUE(keeper.loader().isHeldBy(edge.chunk(), world::HoldKind::View)) << "in that very look";
+		settle();
+		EXPECT_TRUE(std::ranges::find(ground.inView(), edge.chunk()) != ground.inView().end());
+		EXPECT_TRUE(keeper.isPlaced(edge.chunk(), GroundScope::View));
+
+		// With reveal on everything near the view comes at once.
+		camera.setCenter(drop + glm::vec2(0.0F, 6000.0F));
+		look();
+		EXPECT_FALSE(keeper.loader().isHeldBy(camera.center().chunk(), world::HoldKind::View));
+		visibility.setRevealed(true);
+		look();
+		EXPECT_TRUE(keeper.loader().isHeldBy(camera.center().chunk(), world::HoldKind::View));
 	}
 
 } // namespace world_sim

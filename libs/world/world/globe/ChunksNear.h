@@ -4,6 +4,7 @@
 
 #include <globe/Frame.h>
 #include <globe/Place.h>
+#include <globe/SpaceGrid.h>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -40,6 +41,7 @@ namespace world::globe {
 			double					reachMeters = 0.0;	// from its middle to its farthest ground, or a little more
 			double					insideMeters = 0.0; // from its middle, where all the ground is its own
 			std::vector<ChunkName>	neighbours;
+			geometry::globe::SpaceBox box{}; // in millimetres, round all its ground
 
 			// The box round its corners in its frame.
 			glm::dvec2 low{0.0};

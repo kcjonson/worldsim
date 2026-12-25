@@ -49,6 +49,10 @@ namespace world::globe {
 		glm::dvec2				metersPerSecond{0.0};
 		static constexpr double kSecondsAhead = 3.0;
 		static constexpr double kSecondsBehind = kSecondsAhead + 1.0;
+
+		// Which of those chunks it wants, or all of them when empty. Each `move` asks again about the ones that were turned
+		// down, and takes one the moment it is wanted.
+		std::function<bool(ChunkName)> wants;
 	};
 
 	class ChunkLoader {
@@ -119,6 +123,9 @@ namespace world::globe {
 			return chunksNear(borders, outline, meters, ahead);
 		}
 
+		// Round all of a chunk's ground.
+		geometry::globe::SpaceBox boxOf(ChunkName name) const { return ChunkBorders::Reading(borders).of(name).box; }
+
 		// The chunks with ground inside an outline that aren't made, whether anyone asked for them or not, the nearest to its
 		// middle first.
 		std::vector<ChunkName> unmadeIn(std::span<const geometry::globe::Place> outline) const;
@@ -146,6 +153,7 @@ namespace world::globe {
 		struct Hold {
 			GroundAsk			   ask;	   // as it was when its chunks were last looked for
 			std::vector<ChunkName> chunks; // sorted
+			std::vector<ChunkName> passedOver; // near enough, and not wanted
 		};
 
 		struct Holder {

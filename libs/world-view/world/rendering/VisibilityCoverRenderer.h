@@ -10,6 +10,7 @@
 
 #include "DrawnShadows.h"
 #include "SeenFeather.h"
+#include "globe/GroundPictures.h"
 
 #include "world/camera/WorldCamera.h"
 #include "world/coordinates/Frame.h"
@@ -77,8 +78,17 @@ namespace worldview {
 	// everything else is under the opaque fill; with reveal on, or no player visibility, everywhere.
 	assets::DrawBound coverDrawBound(ecs::World& world, const assets::RenderFrame& frame);
 
-	// kDrawBoundMarginPixels in world meters at the camera's zoom.
-	[[nodiscard]] float drawBoundMarginMeters(const world::WorldCamera& camera, float pixelsPerMeter);
+	// How much farther off than a thing can show from seen ground its chunk is made, so that it is drawn by the time a colonist
+	// has walked up to it.
+	constexpr double kSeenLeadMeters = 60.0;
+
+	// What the camera makes and draws ground by (player-visibility.md 3.9): whether seen ground lies within kSeenLeadMeters of
+	// where anything in a box can show, its crowns included. Empty, for all ground, with reveal on or no player visibility.
+	// Good for the frame.
+	[[nodiscard]] globe::GroundPictures::CanShow groundThatCanShow(ecs::World& world, float pixelsPerMeter);
+
+	// The same before there is a world, for a landing that will be seen for so many metres round.
+	[[nodiscard]] globe::GroundPictures::CanShow groundThatCanShow(world::WorldPoint landing, float seenMeters, float pixelsPerMeter);
 
 	// Whether the window the cover draws into holds what its partial masks need: 8 alpha and 24 depth
 	// bits (salal docs/masks.md, "Targets a mask draws into"). Without them every masked fill draws

@@ -67,7 +67,20 @@ namespace worldview::globe {
 		}
 	}
 
-	void GroundPictures::look(const GroundCamera& camera, const glm::dvec2& metersPerSecond) {
+	bool GroundPictures::shows(ChunkName name) const {
+		if (!canShow) {
+			return true;
+		}
+		const auto [entry, isNew] = showing.try_emplace(name, false);
+		if (isNew) {
+			entry->second = canShow(keeper.loader().boxOf(name));
+		}
+		return entry->second;
+	}
+
+	void GroundPictures::look(const GroundCamera& camera, const glm::dvec2& metersPerSecond, CanShow show) {
+		canShow = std::move(show);
+		showing.clear();
 		corners = cornersOf(keeper.chunks().mesh().planet(), camera);
 		speed = metersPerSecond;
 		pictureMeters = std::max(kPictureMeters, turnMeters(camera));
@@ -77,7 +90,13 @@ namespace worldview::globe {
 			.takeMeters = kTakeMeters + pictureMeters,
 			.keepMeters = kKeepMeters + pictureMeters,
 			.metersPerSecond = metersPerSecond,
+			.wants = {},
 		};
+		if (canShow) {
+			ask.wants = [this](ChunkName name) {
+				return shows(name) || std::ranges::any_of(keeper.chunks().neighbours(name), [this](ChunkName beside) { return shows(beside); });
+			};
+		}
 		if (view) {
 			keeper.move(*view, std::move(ask));
 		} else {
@@ -94,7 +113,7 @@ namespace worldview::globe {
 		wanted.clear();
 		for (const bool isShown : {true, false}) {
 			for (const world::globe::ChunkNear& chunk : near) {
-				if ((chunk.meters == 0.0) == isShown) {
+				if ((chunk.meters == 0.0) == isShown && shows(chunk.name)) {
 					wanted.push_back(chunk.name);
 				}
 			}
@@ -203,7 +222,9 @@ namespace worldview::globe {
 	std::vector<world::globe::ChunkName> GroundPictures::inView(const GroundCamera& camera) const {
 		std::vector<ChunkName> out;
 		for (const world::globe::ChunkNear& chunk : keeper.loader().near(cornersOf(keeper.chunks().mesh().planet(), camera), 0.0)) {
-			out.push_back(chunk.name);
+			if (shows(chunk.name)) {
+				out.push_back(chunk.name);
+			}
 		}
 		return out;
 	}
