@@ -587,7 +587,7 @@ namespace ecs {
 			}
 			const glm::vec2 centre = band.shape.closestPoint(target);
 			const glm::vec2 normal{-direction.y / length, direction.x / length};
-			const float		out = band.shape.halfThicknessMeters + radius + kClearMarginMeters;
+			const float		out = band.shape.halfThicknessMeters + radius + kClearMarginMeters + kSettleMeters;
 			for (const float side : {1.0F, -1.0F}) {
 				const glm::vec2				   spot	 = centre + normal * (side * out);
 				const std::optional<glm::vec2> clear = pushedClear(mesh, spot, radius, bands);
@@ -979,7 +979,7 @@ namespace ecs {
 		for (const ColliderEntityIndex::Entry& entry : changes.removed) {
 			if (const auto keys = colliderKeys.extract(entry.entity)) {
 				for (const ObstacleKey& key : keys.mapped()) {
-					feed->take(key);
+					feed->takeAtOnce(key);
 				}
 			}
 		}

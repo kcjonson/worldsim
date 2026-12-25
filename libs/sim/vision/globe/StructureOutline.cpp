@@ -39,31 +39,45 @@ namespace vision::globe {
 			return {at(gap.fromMm), at(gap.toMm)};
 		}
 
-		// What of one graph stops sight, and the box round it.
-		struct Solids {
-			std::vector<geometry::Ring> rings;
-			Vec2i64						low{std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::max()};
-			Vec2i64						high{std::numeric_limits<std::int64_t>::lowest(), std::numeric_limits<std::int64_t>::lowest()};
-
-			void add(std::vector<geometry::Ring> more) {
-				for (geometry::Ring& ring : more) {
-					if (ring.empty()) {
-						continue;
-					}
-					for (const Vec2i64& corner : ring) {
-						low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
-						high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
-					}
-					rings.push_back(std::move(ring));
+		void addSolids(WallGraphOutline& graph, std::vector<geometry::Ring> more) {
+			for (geometry::Ring& ring : more) {
+				if (ring.empty()) {
+					continue;
 				}
+				for (const Vec2i64& corner : ring) {
+					graph.low = {std::min(graph.low.x, corner.x), std::min(graph.low.y, corner.y)};
+					graph.high = {std::max(graph.high.x, corner.x), std::max(graph.high.y, corner.y)};
+				}
+				graph.solids.push_back(std::move(ring));
 			}
+		}
 
-			bool isNear(const Solids& other) const {
-				constexpr std::int64_t kGap = geometry::globe::kJoinGapMillimeters;
-				return low.x <= other.high.x + kGap && other.low.x <= high.x + kGap && low.y <= other.high.y + kGap &&
-					   other.low.y <= high.y + kGap;
+		// Whether a piece could be wanted between them.
+		bool areNear(const WallGraphOutline& first, const WallGraphOutline& second) {
+			constexpr std::int64_t kGap = geometry::globe::kJoinGapMillimeters;
+			return first.low.x <= second.high.x + kGap && second.low.x <= first.high.x + kGap && first.low.y <= second.high.y + kGap &&
+				   second.low.y <= first.high.y + kGap;
+		}
+
+		WallGraphOutline outlineOf(
+			const std::vector<geometry::WallSegment>&		   walls,
+			const std::vector<std::vector<geometry::WallGap>>& sightGaps,
+			const std::vector<construction::SegmentId>&		   ids,
+			const OpeningGapsByWall&						   allOpenings
+		) {
+			constexpr std::int64_t		   kFar = std::numeric_limits<std::int64_t>::max();
+			WallGraphOutline			   graph{.edges = {}, .solids = {}, .low = {kFar, kFar}, .high = {-kFar, -kFar}};
+			geometry::WallBands			   bands = construction::wallBandsClearOfOpenings(walls, ids, allOpenings);
+			geometry::WallPiecesAndOutline drawn = geometry::wallPiecesAndOutline(walls, sightGaps, bands);
+			for (const geometry::OutlineEdge& edge : drawn.outline) {
+				graph.edges.push_back({edge.from, edge.to, ids[edge.index]});
 			}
-		};
+			for (std::vector<geometry::Ring>& pieces : drawn.pieces) {
+				addSolids(graph, std::move(pieces));
+			}
+			addSolids(graph, std::move(bands.junctions));
+			return graph;
+		}
 
 	} // namespace
 
@@ -73,13 +87,13 @@ namespace vision::globe {
 		const construction::ConstructionWorld& world,
 		std::span<const BuiltWall>			   builtWalls,
 		const OpeningGapsByWall&			   builtOpenings,
-		const OpeningGapsByWall&			   allOpenings
+		const OpeningGapsByWall&			   allOpenings,
+		WallGraphOutlines&					   known
 	) {
 		StructureOutline							outline;
 		std::vector<geometry::WallSegment>			walls;
 		std::vector<std::vector<geometry::WallGap>> sightGaps;
 		std::vector<construction::SegmentId>		ids;
-		std::vector<Solids>							solids;
 		for (const BuiltWall& built : builtWalls) {
 			const construction::WallSegment* segment = world.getSegment(built.id);
 			const std::int64_t				 half = segment == nullptr ? 0 : construction::halfThicknessMm(*segment);
@@ -104,37 +118,48 @@ namespace vision::globe {
 				}
 			}
 		}
+		WallGraphOutlines					 before = std::exchange(known, {});
+		std::vector<const WallGraphOutline*> graphs;
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls)) {
 			std::vector<geometry::WallSegment>			members;
 			std::vector<std::vector<geometry::WallGap>> memberGaps;
 			std::vector<construction::SegmentId>		memberIds;
+			std::vector<std::int64_t>					madeFrom;
+			const auto									tell = [&madeFrom](const std::vector<geometry::WallGap>& gaps) {
+				 madeFrom.push_back(static_cast<std::int64_t>(gaps.size()));
+				 for (const geometry::WallGap& gap : gaps) {
+					 madeFrom.insert(madeFrom.end(), {gap.fromMm, gap.toMm});
+				 }
+			};
 			for (const std::size_t index : graph) {
-				members.push_back(walls[index]);
+				const geometry::WallSegment& wall = walls[index];
+				members.push_back(wall);
 				memberGaps.push_back(sightGaps[index]);
 				memberIds.push_back(ids[index]);
+				madeFrom.insert(
+					madeFrom.end(), {static_cast<std::int64_t>(ids[index]), wall.a.x, wall.a.y, wall.b.x, wall.b.y, wall.halfThicknessMm}
+				);
+				tell(sightGaps[index]);
+				const auto found = allOpenings.find(ids[index]);
+				tell(found == allOpenings.end() ? std::vector<geometry::WallGap>{} : found->second.gaps);
 			}
-			geometry::WallBands					bands = construction::wallBandsClearOfOpenings(members, memberIds, allOpenings);
-			geometry::WallPiecesAndOutline		drawn = geometry::wallPiecesAndOutline(members, memberGaps, bands);
-			std::vector<StructureOutline::Edge> edges;
-			for (const geometry::OutlineEdge& edge : drawn.outline) {
-				edges.push_back({edge.from, edge.to, memberIds[edge.index]});
+			auto node = before.extract(madeFrom);
+			if (node.empty()) {
+				graphs.push_back(&known.emplace(std::move(madeFrom), outlineOf(members, memberGaps, memberIds, allOpenings)).first->second);
+			} else {
+				graphs.push_back(&known.insert(std::move(node)).position->second);
 			}
-			if (!edges.empty()) {
-				outline.graphs.push_back(std::move(edges));
+			if (!graphs.back()->edges.empty()) {
+				outline.graphs.push_back(graphs.back()->edges);
 			}
-			Solids& solid = solids.emplace_back();
-			for (std::vector<geometry::Ring>& pieces : drawn.pieces) {
-				solid.add(std::move(pieces));
-			}
-			solid.add(std::move(bands.junctions));
 		}
-		for (std::size_t first = 0; first < solids.size(); ++first) {
-			for (std::size_t second = first + 1; second < solids.size(); ++second) {
-				if (!solids[first].isNear(solids[second])) {
+		for (std::size_t first = 0; first < graphs.size(); ++first) {
+			for (std::size_t second = first + 1; second < graphs.size(); ++second) {
+				if (!areNear(*graphs[first], *graphs[second])) {
 					continue;
 				}
 				for (const geometry::globe::JoinPiece& piece : geometry::globe::joinPieces(
-						 planet, {.frame = frame, .rings = solids[first].rings}, {.frame = frame, .rings = solids[second].rings}
+						 planet, {.frame = frame, .rings = graphs[first]->solids}, {.frame = frame, .rings = graphs[second]->solids}
 					 )) {
 					geometry::Ring& join = outline.joins.emplace_back();
 					for (const geometry::globe::Place& corner : piece.corners) {

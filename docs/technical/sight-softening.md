@@ -39,7 +39,7 @@ The collision map is the nav mesh's blocked rings: wall bands and junctions, pla
 
 | Source | Sight |
 |---|---|
-| A built wall | Its body is the outline of its connected wall graph, as `GeometryIndex` builds it: `geometry::wallPiecesAndOutline(...).outline` (`libs/geometry/offset/WallOffset.h`), the boundary of the union of the trimmed bands and junctions, cut at every opening whose type is `transparentToSight` (`ConstructionRegistry.h`). The whole band is opaque, so an opaque wall's shadow starts at its near face |
+| A built wall | Its body is the outline of its connected wall graph, as `vision::globe::structureOutline` (`libs/sim/vision/globe/StructureOutline.h`) builds it: `geometry::wallPiecesAndOutline(...).outline` (`libs/geometry/offset/WallOffset.h`), the boundary of the union of the trimmed bands and junctions, cut at every opening whose type is `transparentToSight` (`ConstructionRegistry.h`). The whole band is opaque, so an opaque wall's shadow starts at its near face |
 | A placed obstacle (`kProvenancePlaced`) | Its body is the ring nav holds for it, when the obstacle is at least `kEyeHeightMm` tall (2.2) |
 | Water (`kProvenanceWater`) | Never: water has no height |
 | A ford (`kProvenanceFord`) | Never: a cover-only ring |
@@ -90,10 +90,10 @@ Every quantity is taken from the eye: the build's `eyeCentre` in the sim, the co
 
 ### 2.4 Where vision reads them
 
-**Walls.** Walls come from `GeometryIndex` (`libs/sim/vision/`). `rebuild()` walks `geometry::connectedWallGraphs` and outlines each graph into per-segment `OccluderRecord`s, each `{source, seg, body}`: a `SegmentId`, one edge, and the body, the graph it came from (`GeometryIndex.h`). The index keeps one `WallBody` a body with its edges, box, `diameter`, and kind, made in the same pass. `VisionSystem::opaqueOccluders` (`VisionSystem.cpp`) is the one caller of `queryFacingOccluders`, for the build in `update` and for `hardPolygon`, which the sweep's builder (`PlayerVisibilitySystem.cpp`) calls; `rememberArea` queries nothing (5.3), and only `StoreOrDrop.cpp` calls `queryOccluders`. With kinds:
+**Walls.** Walls come from `WallSight` (`libs/sim/vision/globe/`). `structureOutline` walks `geometry::connectedWallGraphs` of one structure in its own frame and outlines each graph, each edge with its `SegmentId`; `VisionSystem::refreshWalls` hands `WallSight` the outlines when construction changes, and a structure that is as it was costs only the comparison. `WallSight` keeps one body a graph with its edges, `diameter`, faces, and kind, and stands the opaque ones in `geometry::globe::SightBodies` with the opaque placed things. `rememberArea` queries nothing (5.3). With kinds:
 
-- `queryFacingOccluders` returns the edges of opaque wall bodies only, less their back faces when `backFacesHiddenFrom` holds, and both `backFacesHiddenFrom` and `insideSolid` read opaque bodies only. A soft wall body is left out of every sight query, so the visibility polygon never sees it.
-- `queryOccluders` keeps every wall, soft ones included: `StoreOrDrop` asks whether an arm reaches a storage container, and no wall, however short, lets an arm through.
+- `SightBodies::facing` returns the edges of opaque bodies only, in the eye's frame, less their back faces where those are hidden, and `insideSolid` reads opaque bodies only. A soft wall body is left out of every sight query, so the visibility polygon never sees it.
+- `WallSight::within` gives every wall, soft ones included: `StoreOrDrop` asks whether an arm reaches a storage container, and no wall, however short, lets an arm through.
 - The structure pass (`rememberStructures`) reads every wall body, soft ones included, so a stub a colonist sees joins memory and, through `segmentsSeen`, the record (rule 22).
 
 **Placed obstacles.** Vision runs at priority 45 and nav at 51. The patch job nav submits at the end of a tick runs on its worker into the next tick until nav's `settle()` collects it, and `navMesh()` joins it, so a vision read of the mesh would stall the main thread on the job. Vision never reads the mesh. `NavigationSystem` holds a **placed occluder index** on the main thread: each placed ring in the mesh with its outline (stored counter-clockwise), box, perimeter, `diameter`, kind, the sim time it arrived, and a **serial** from a counter that never repeats.
@@ -291,7 +291,7 @@ Forest depth is integer arithmetic: millimetres, fractions in `kFractionOne` (65
 ```cpp
 const std::int64_t sides = static_cast<std::int64_t>(geometry::kSightSides);
 const std::int64_t windowUnits = tunables.forestWindowSteps * kFractionOne;
-for (const PlacedOccluder& ring : ringsInSight) {
+for (const ForestBody& ring : ringsInSight) {
     const geometry::Vec2i64 offset = ring.centre - eyeCentre;
     const std::int64_t weightMm = tunables.forestCapMm * ring.widthFactor / kFractionOne * distanceWeight(offset, sightMm, tunables.forestNearMm) / kFractionOne * ring.arrival / kFractionOne;
     if (weightMm == 0) {
@@ -390,7 +390,7 @@ In the landing's forest a build's range on some side moves by up to 0.55 m at 1x
 
 - `SeenArea::setOpenLeg(leg, start, position, ranges, inherited)` takes his position that frame and the build's 64 ranges in place of an end and a radius (`SeenArea.h`). `ranges` is a `std::array<std::int64_t, kSightSides>` of absolute ranges in millimetres from `position`, side by side: `sightRadius - kSeenSlackMm - forestDepth(side)`, the build's ranges at the slack radius, never depths. `inherited` is a `std::optional` of `{position, ranges}`, the shape drawn on the frame the leg opens (6.2), the eased forest shape at his position whose side offsets are turned into ranges rounded so the shape lies inside them, read only on the call that opens the leg and empty on an observer's first leg, after a jump, and after the polygon path. It is called every frame he holds the leg. While `ranges` match the last call's, the ring is the hull of the ring kept when they began and that forest shape placed at `position`, the open leg's capsule for those ranges; when they change, the ring so far is run on to `position` with the old ranges and kept, and the new shape joins it there, the rule both containments of 6.2 rest on. The ring is a convex polygon with sides at any angle (where two shapes with different ranges meet, the hull bridges them off the 64 normals), and the new shape is convex with its vertices listed by angle round `position`, which the ring holds (it holds the shape at the last position, a frame's walk away, whose floor is 20 m out). Both vertex lists are merged by angle round `position` and the merge is run through one monotone hull pass with integer cross products, linear in the two lists. An open leg passes every range at `sightRadius - kSeenSlackMm`.
 - `SeenArea::queueSightPolygon` takes the shape's rim (6.4) with the shape and its walk.
-- For the cover's feather (7.2) the record gives three reads, made with the cover: `SeenArea::appendEdges(low, high, out)`, the record's edge in a box, every live triangle edge with nothing across it, as `(start, end)` with seen ground on the left, through `PatchableMesh::meshEdgesNear`, since the record's mesh is private; `SeenArea::inRecord(point)`, whether the committed record alone holds the point, by its mesh's `locate`, since `isSeen` counts the pending shapes too and the feather's cut needs the two apart (tests read the committed record through it); and `SeenArea::takeChangedBoxes(out)`, the boxes of the rings registered since the last call, from which the feather's pieces are rebuilt.
+- For the cover's feather (7.2) the record gives three reads: its edge, every live triangle edge with nothing across it, as `(start, end)` with seen ground on the left, by cell through `geometry::globe::SeenCells::appendEdges` and in a box of one frame through `SeenGroundInFrame::meshEdgesNear`; `SeenGround::holds(place)`, whether the committed record alone holds the place, by its mesh's `locate`, since `isSeen` counts the pending shapes too and the feather's cut needs the two apart (tests read the committed record through it); and `SeenArea::takeChangedBoxes(out)`, the boxes of the rings registered since the last call, from which the feather's pieces are rebuilt.
 - `PlayerVisibilitySystem` holds each observer's path: leg or polygon path.
 
 **The eased rim.** A build changes some sides' ranges by up to 0.66 m at 1x in a dense stand (4.3), and the bright rim taking each build's ranges at once would step 0.07 to 0.16 on screen at four or more builds a second, with convexity scaling a side's change by up to 1.5 on a straight floor side. So the bright shape's ranges ease to the newest build's over `rimEaseMm` (400 mm) of his walk, from the rim as it is drawn when the ease starts, never from the previous build's: an arrival rebuild, a serial change, or a wall-version change can start a new build mid-ease, and easing from the previous build would snap the rim back at each, a sawtooth every 5 frames while rings arrive. An ease starts at each new build, mid-ease included, and its blend restarts at 0. With `startOffset` the 64 offsets drawn that frame, `startPosition` his position that frame, and `walked` his walk since then, summed frame by frame:
@@ -498,12 +498,12 @@ std::vector<MaskElement> unseenFeather;
 for (const SeenFeather::Cell* cell : feather.cellsInView()) {
     std::vector<MaskLayer>& mask = outsidePendingFeather.emplace_back(); // view less the grown pending shapes it meets
     for (const InstancedMeshHandle& mesh : cell->meshes) {
-        unseenFeather.push_back({.mesh = {mesh, cameraAbout(cell->anchor)}, .mask = mask, .blend = MixBlendMode::Lighten});
+        unseenFeather.push_back({.mesh = {mesh, cameraAbout(cell->frame)}, .mask = mask, .blend = MixBlendMode::Lighten});
     }
 }
 for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
     for (const InstancedMeshHandle& mesh : cluster->meshes) {
-        unseenFeather.push_back({.mesh = {mesh, cameraAbout(cluster->anchor)}, .blend = MixBlendMode::Lighten});
+        unseenFeather.push_back({.mesh = {mesh, cameraAbout(cluster->frame)}, .blend = MixBlendMode::Lighten});
     }
 }
 std::vector<MaskLayer> unseenMask;
@@ -715,7 +715,7 @@ No-go at step 1a or 1b takes the fallbacks in order and measures again; a no-go 
 
 ### 12.1 Measured: the sim bench (step 1a)
 
-"Step 1a: Sim bench for the sight shape and the forest record's cost (go or no-go)" on Specboard (WOR-984). `sim-benchmarks --benchmark_filter=BM_SightForest` (`libs/sim/vision/SightForest.bench.cpp`), RelWithDebInfo, headless, one run of each row, at the start values. The bench models BigRocks as opaque bodies whatever their height, so the shipped landing, which has no opaque placed body, takes the open path far more often than these figures.
+"Step 1a: Sim bench for the sight shape and the forest record's cost (go or no-go)" on Specboard (WOR-984). `sim-benchmarks --benchmark_filter=BM_SightForest` (`SightForest.bench.cpp`, gone since with the flat record; `SightTick.bench.cpp` times a tick in a wood on the round planet), RelWithDebInfo, headless, one run of each row, at the start values. The bench models BigRocks as opaque bodies whatever their height, so the shipped landing, which has no opaque placed body, takes the open path far more often than these figures.
 
 **The stands.** Placed rings as nav holds them: a trunk is its Rect collider, the age class's trunk width (`OakTree.xml`, `MapleTree.xml`), padded 50 mm a side, an axis-aligned square; a BigRock is 1.40 by 1.07 m at a random angle. BigRocks are placed as placement places them in TemperateDeciduousForest: one candidate a 4 m block at spawn chance 0.004 scaled by the grove field (`GroveField.h`), none within 15 m of another. Each synthetic stand of 4.3 is its trees uniformly at random at one a `spacing^2`, no two centres nearer than 0.8 m, none within 2 m of a rock. The landing's forest is the landing square's measured stand (asset-system/tree-variety.md, D27), 78.3 trees per 1,000 m2, maple to oak 1.6 to 1, ages sapling, mature, and veteran at 15, 60, and 25%, thinned by the grove field's spawn share as spaced flora is, so glades and gaps open; it reads 80.5 trees per 1,000 m2 over the 100 m square round the drop and 2.26 BigRocks a hectare, one to about 4,400 m2 (the synthetic stands' rock layer, over a smaller square, 1.91 a hectare). Real placement through `PlacementExecutor` is not in the bench: a tree's collider and its crown spacing come from its Lua generator, which a headless sim bench does not run.
 

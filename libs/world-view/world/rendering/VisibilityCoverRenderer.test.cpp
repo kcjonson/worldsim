@@ -1,5 +1,5 @@
 // The player visibility cover's logic, on the null backend but for the pixels at the end: the record split into meshes at
-// the 16-bit index limit, uploaded only when its epoch moves, and the layers a frame gathers from
+// the 16-bit index limit, uploaded only where it changes, and the layers a frame gathers from
 // the record's pending shapes and the colonists' sight.
 
 #include "world/rendering/VisibilityCoverRenderer.h"
@@ -9,14 +9,16 @@
 
 #include "BaseShader.h"
 #include "world/rendering/GlTest.test.h"
-#include <ecs/EntityPosition.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/backend/gl/GLBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/resources/RenderTarget.h>
+#include <ecs/EntityPosition.h>
 
-#include <ecs/World.h>
+#include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/World.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
@@ -25,9 +27,9 @@
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
-#include <assets/ConstructionRegistry.h>
-#include <construction/ConstructionWorld.h>
 #include <test-support/RepoRoot.h>
+#include <vision/SeenRules.h>
+#include <vision/globe/LaidGround.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <predicates/Predicates.h>
@@ -41,17 +43,15 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
+#include <ecs/TestPlanetClock.test.h>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
-#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -64,17 +64,43 @@ namespace {
 
 	// Places in these tests are metres from the landing.
 	const world::WorldPoint kLanding = ecs::test::kLanding;
+	constexpr const char*	kTrunkDefName = "Test_Trunk";
+	constexpr double		kRounding = static_cast<double>(vision::globe::testing::kRoundingMm);
 
-	// Triangles a metre wide along a row of one seen-box cell, from `origin`, wrapping back every 400 m so they stay in it.
-	std::vector<vision::SeenArea::Triangle> triangleStrip(std::size_t count, Vec2i64 origin = {0, 0}) {
-		std::vector<vision::SeenArea::Triangle> triangles;
+	// A point of the frame at the landing, in millimetres.
+	world::WorldPoint fromLanding(glm::dvec2 millimeters) {
+		return world::Frame::at(kLanding).point(millimeters / 1000.0);
+	}
+
+	// Triangles a metre wide along a row, wrapping back every 400 m.
+	std::vector<geometry::globe::FlatTriangle> triangleStrip(std::size_t count) {
+		std::vector<geometry::globe::FlatTriangle> triangles;
 		triangles.reserve(count);
 		for (std::size_t index = 0; index < count; ++index) {
-			const std::int64_t x = origin.x + (static_cast<std::int64_t>(index % 400) * 1000);
-			const std::int64_t y = origin.y;
-			triangles.push_back({.corners = {{Vec2i64{x, y}, Vec2i64{x + 1000, y}, Vec2i64{x, y + 1000}}}});
+			const std::int64_t x = static_cast<std::int64_t>(index % 400) * 1000;
+			triangles.push_back({Vec2i64{x, 0}, Vec2i64{x + 1000, 0}, Vec2i64{x, 1000}});
 		}
 		return triangles;
+	}
+
+	// A trunk is procedural, so tall (sight-softening.md 2.2).
+	void registerTrunk() {
+		assets::AssetDefinition trunk;
+		trunk.defName = kTrunkDefName;
+		assets::AssetRegistry::Get().registerTestDefinition(trunk);
+	}
+
+	// A square trunk `sideMeters` wide round `centre`, square to the frame `ground`, placed long ago.
+	void placeTrunk(ecs::VisionSystem& vision, const world::Frame& ground, glm::dvec2 centre, double sideMeters, std::int64_t kind) {
+		const world::Frame own = world::Frame::at(ground.point(centre));
+		geometry::Ring	   outline;
+		for (const glm::dvec2 corner : {glm::dvec2{-0.5, -0.5}, glm::dvec2{0.5, -0.5}, glm::dvec2{0.5, 0.5}, glm::dvec2{-0.5, 0.5}}) {
+			outline.push_back(own.millimeters(ground.point(centre + corner * sideMeters)));
+		}
+		const ecs::NavigationSystem::SolidChange trunk{
+			.key = {own.origin().place(), kind}, .isIn = true, .defName = kTrunkDefName, .outlines = {outline}
+		};
+		vision.takeSolids({&trunk, 1}, -1000000000);
 	}
 
 	// A colony on the null backend: vision every frame, the landing round the origin, and the camera
@@ -84,6 +110,7 @@ namespace {
 		void SetUp() override {
 			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
+			registerTrunk();
 			vision.setUpdateInterval(1);
 			visibility.revealLanding(kLanding + glm::vec2{0.0F, 0.0F}, 150.0F);
 			camera.setCenter(kLanding + glm::vec2(0.0F, 0.0F));
@@ -92,6 +119,7 @@ namespace {
 		void TearDown() override {
 			cover.reset(); // its meshes go while the backend is there
 			cedar::Primitives::shutdown();
+			assets::AssetRegistry::Get().clearDefinitions();
 		}
 
 		ecs::EntityID addColonist(glm::vec2 at) {
@@ -113,30 +141,22 @@ namespace {
 			}
 		}
 
-		void frame() {
+		void frame(float pixelsPerMeter = kPixelsPerMeter) {
 			cedar::Primitives::beginFrame();
-			cover->render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
+			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F);
 			cedar::Primitives::endFrame();
 		}
 
-		// A square trunk `sideMeters` wide round `centre`, placed long ago.
 		void place(glm::vec2 centre, float sideMeters) {
-			const Vec2i64	   middle = (kLanding + centre).place();
-			const std::int64_t half	  = std::llround(sideMeters * 500.0F);
-			navigation.placedOccluders().add(
-				nextRing++,
-				{middle + Vec2i64{-half, -half}, middle + Vec2i64{half, -half}, middle + Vec2i64{half, half}, middle + Vec2i64{-half, half}},
-				"Test_Trunk",
-				-1000000000
-			);
+			placeTrunk(vision, world::Frame::at(kLanding), centre, static_cast<double>(sideMeters), nextTrunk++);
 		}
 
 		ecs::World								 world;
-		ecs::TimeSystem& clock = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		ecs::TimeSystem&						 clock = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		ecs::VisionSystem&						 vision = world.registerSystem<ecs::VisionSystem>();
 		ecs::NavigationSystem&					 navigation = world.registerSystem<ecs::NavigationSystem>();
 		ecs::PlayerVisibilitySystem&			 visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
-		geometry::nav::RingId					 nextRing = 1;
+		std::int64_t							 nextTrunk = 1;
 		world::WorldCamera						 camera;
 		std::unique_ptr<VisibilityCoverRenderer> cover = std::make_unique<VisibilityCoverRenderer>();
 	};
@@ -146,12 +166,12 @@ namespace {
 TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 	constexpr std::size_t kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
 
-	const std::vector<cedar::TessellatedMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh), {0, 0});
+	const std::vector<cedar::TessellatedMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh));
 	ASSERT_EQ(whole.size(), 1U);
 	EXPECT_EQ(whole[0].vertices.size(), worldview::kSeenMeshVertexLimit);
 
-	const std::vector<vision::SeenArea::Triangle> triangles = triangleStrip((2 * kTrianglesInOneMesh) + 5);
-	const std::vector<cedar::TessellatedMesh>	  split		= worldview::seenMeshes(triangles, {0, 0});
+	const std::vector<geometry::globe::FlatTriangle> triangles = triangleStrip((2 * kTrianglesInOneMesh) + 5);
+	const std::vector<cedar::TessellatedMesh>		 split = worldview::seenMeshes(triangles);
 	ASSERT_EQ(split.size(), 3U);
 	std::size_t triangleIndex = 0;
 	for (const cedar::TessellatedMesh& mesh : split) {
@@ -160,7 +180,7 @@ TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 		ASSERT_EQ(mesh.indices.size() % 3, 0U);
 		for (std::size_t corner = 0; corner < mesh.indices.size(); ++corner) {
 			ASSERT_LT(mesh.indices[corner], mesh.vertices.size());
-			const Vec2i64&	expected = triangles[triangleIndex + (corner / 3)].corners[corner % 3];
+			const Vec2i64&	expected = triangles[triangleIndex + (corner / 3)][corner % 3];
 			const glm::vec2 meters = mesh.vertices[mesh.indices[corner]];
 			ASSERT_NEAR(meters.x, static_cast<float>(expected.x) / 1000.0F, 0.01F);
 			ASSERT_NEAR(meters.y, static_cast<float>(expected.y) / 1000.0F, 0.01F);
@@ -168,47 +188,41 @@ TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 		triangleIndex += mesh.indices.size() / 3;
 	}
 	EXPECT_EQ(triangleIndex, triangles.size()) << "every triangle in exactly one mesh";
-	EXPECT_TRUE(worldview::seenMeshes({}, {0, 0}).empty());
+	EXPECT_TRUE(worldview::seenMeshes({}).empty());
 }
 
-// Two triangles sharing an edge across a cell border, and across the split into two meshes, give the shared corners
-// the same float in both: the record has no cracks to show unseen ground through. Far out, where a float metre is
-// coarse, as near the anchor.
-TEST(VisibilityCoverMeshes, SharedCornersRoundAlikeAcrossCellsAndMeshes) {
-	constexpr std::int64_t kCell = vision::kSeenBoxCellMm;
-	constexpr std::size_t  kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
-	for (const Vec2i64 anchor : {Vec2i64{0, 0}, Vec2i64{6003 * kCell, -1998 * kCell}}) {
-		// The shared edge runs from (cell - 0.333 m, 7.777 m) to (cell + 0.111 m, 9.999 m): odd millimetres either side
-		// of the cell border, which rounding about two different anchors would put a hair apart.
-		const Vec2i64 low = anchor + Vec2i64{kCell - 333, 7777};
-		const Vec2i64 high = anchor + Vec2i64{kCell + 111, 9999};
-		std::vector<vision::SeenArea::Triangle> triangles = triangleStrip(kTrianglesInOneMesh - 1, anchor + Vec2i64{-kCell, 0});
-		triangles.push_back({.corners = {{low, high, anchor + Vec2i64{kCell - 5000, 9000}}}});	// the last of the first mesh, its first corner west of the border
-		triangles.push_back({.corners = {{high, low, anchor + Vec2i64{kCell + 5000, 8000}}}});	// the first of the second, east of it
+// Two triangles that share an edge across the split into two meshes give the shared corners the same float in both: the
+// record has no cracks to show unseen ground through.
+TEST(VisibilityCoverMeshes, SharedCornersRoundAlikeAcrossMeshes) {
+	constexpr std::size_t					   kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
+	const Vec2i64							   low{31667, 7777};
+	const Vec2i64							   high{32111, 9999};
+	std::vector<geometry::globe::FlatTriangle> triangles = triangleStrip(kTrianglesInOneMesh - 1);
+	triangles.push_back({low, high, Vec2i64{27000, 9000}}); // the last of the first mesh
+	triangles.push_back({high, low, Vec2i64{37000, 8000}}); // the first of the second
 
-		const std::vector<cedar::TessellatedMesh> meshes = worldview::seenMeshes(triangles, anchor);
-		ASSERT_EQ(meshes.size(), 2U);
-		const cedar::TessellatedMesh& west = meshes[0];
-		const cedar::TessellatedMesh& east = meshes[1];
-		const std::size_t			  lastWest = west.indices.size() - 3;
-		const glm::vec2				  westLow = west.vertices[west.indices[lastWest]];
-		const glm::vec2				  westHigh = west.vertices[west.indices[lastWest + 1]];
-		const glm::vec2				  eastHigh = east.vertices[east.indices[0]];
-		const glm::vec2				  eastLow = east.vertices[east.indices[1]];
-		EXPECT_EQ(std::bit_cast<std::uint64_t>(westLow), std::bit_cast<std::uint64_t>(eastLow)) << "anchor x " << anchor.x;
-		EXPECT_EQ(std::bit_cast<std::uint64_t>(westHigh), std::bit_cast<std::uint64_t>(eastHigh)) << "anchor x " << anchor.x;
-		EXPECT_NEAR(westLow.x, static_cast<float>(kCell - 333) / 1000.0F, 0.001F) << "metres from the one anchor";
-	}
+	const std::vector<cedar::TessellatedMesh> meshes = worldview::seenMeshes(triangles);
+	ASSERT_EQ(meshes.size(), 2U);
+	const cedar::TessellatedMesh& west = meshes[0];
+	const cedar::TessellatedMesh& east = meshes[1];
+	const std::size_t			  lastWest = west.indices.size() - 3;
+	const glm::vec2				  westLow = west.vertices[west.indices[lastWest]];
+	const glm::vec2				  westHigh = west.vertices[west.indices[lastWest + 1]];
+	const glm::vec2				  eastHigh = east.vertices[east.indices[0]];
+	const glm::vec2				  eastLow = east.vertices[east.indices[1]];
+	EXPECT_EQ(std::bit_cast<std::uint64_t>(westLow), std::bit_cast<std::uint64_t>(eastLow));
+	EXPECT_EQ(std::bit_cast<std::uint64_t>(westHigh), std::bit_cast<std::uint64_t>(eastHigh));
 }
 
-TEST_F(VisibilityCoverTest, UploadsOnlyWhenTheEpochMoves) {
+TEST_F(VisibilityCoverTest, UploadsOnlyWhereTheRecordChanges) {
+	camera.setCenter(kLanding + glm::vec2(150.0F, 0.0F));
 	frame();
-	EXPECT_EQ(cover->uploads(), 1U);
-	EXPECT_EQ(cover->meshCount(), 1U) << "the landing, in one mesh";
-	EXPECT_EQ(cover->meshAnchor(), (Vec2i64{0, 0})) << "about the camera's cell";
+	const std::uint64_t landing = cover->uploads();
+	EXPECT_GE(landing, 1U);
+	EXPECT_LE(landing, 4U) << "the blocks the view meets";
 	frame();
 	frame();
-	EXPECT_EQ(cover->uploads(), 1U) << "the record did not change";
+	EXPECT_EQ(cover->uploads(), landing) << "the record did not change";
 
 	const ecs::EntityID colonist = addColonist({140.0F, 0.0F});
 	walk(colonist, {200.0F, 0.0F}, 0.1F);
@@ -219,9 +233,11 @@ TEST_F(VisibilityCoverTest, UploadsOnlyWhenTheEpochMoves) {
 	}
 	ASSERT_NE(visibility.epoch(), before);
 	frame();
-	EXPECT_EQ(cover->uploads(), 2U);
+	const std::uint64_t walked = cover->uploads();
+	EXPECT_GT(walked, landing);
+	EXPECT_LE(walked, landing + 4U);
 	frame();
-	EXPECT_EQ(cover->uploads(), 2U);
+	EXPECT_EQ(cover->uploads(), walked);
 }
 
 TEST_F(VisibilityCoverTest, LayersFromSightAndPendingShapes) {
@@ -239,9 +255,11 @@ TEST_F(VisibilityCoverTest, LayersFromSightAndPendingShapes) {
 	EXPECT_EQ(cover->layers().pendingShapes, 1U) << "his open leg";
 
 	// The bright disc is drawn round where he stands.
-	const double drawnMm = static_cast<double>(vision::drawnVisibleRadiusMm(30000));
+	const double  drawnMm = static_cast<double>(vision::drawnVisibleRadiusMm(30000));
+	const Vec2i64 standing = cover->colonists()[0].frame.millimeters(kLanding + glm::vec2{5.0F, 0.0F});
 	for (const Vec2i64& point : *cover->colonists()[0].bright) {
-		EXPECT_LE(std::hypot(static_cast<double>(point.x) - 5000.0, static_cast<double>(point.y)), drawnMm + 1.0);
+		const Vec2i64 from = point - standing;
+		EXPECT_LE(std::hypot(static_cast<double>(from.x), static_cast<double>(from.y)), drawnMm + kRounding);
 	}
 
 	// A colonist far off the view adds nothing to the frame's layers.
@@ -265,7 +283,7 @@ TEST_F(VisibilityCoverTest, NothingWhileRevealed) {
 	visibility.setRevealed(false);
 	frame();
 	EXPECT_TRUE(cover->layers().drawn);
-	EXPECT_EQ(cover->uploads(), 1U);
+	EXPECT_GT(cover->uploads(), 0U);
 	EXPECT_EQ(cover->layers().brightShapes, 1U);
 }
 
@@ -276,42 +294,46 @@ namespace {
 		for (const worldview::ValueTriangle& piece : pieces) {
 			for (std::size_t corner = 1; corner + 1 < piece.points.size(); ++corner) {
 				const glm::dvec2 origin = piece.points[0];
-				const glm::dvec2 near	= piece.points[corner];
-				const glm::dvec2 far	= piece.points[corner + 1];
-				const double	 area	= (near.x - origin.x) * (far.y - origin.y) - (near.y - origin.y) * (far.x - origin.x);
+				const glm::dvec2 near = piece.points[corner];
+				const glm::dvec2 far = piece.points[corner + 1];
+				const double	 area = (near.x - origin.x) * (far.y - origin.y) - (near.y - origin.y) * (far.x - origin.x);
 				if (area == 0.0) {
 					continue;
 				}
-				const double first	= ((near.x - point.x) * (far.y - point.y) - (near.y - point.y) * (far.x - point.x)) / area;
+				const double first = ((near.x - point.x) * (far.y - point.y) - (near.y - point.y) * (far.x - point.x)) / area;
 				const double second = ((far.x - point.x) * (origin.y - point.y) - (far.y - point.y) * (origin.x - point.x)) / area;
-				const double third	= 1.0 - first - second;
+				const double third = 1.0 - first - second;
 				if (first >= -1e-9 && second >= -1e-9 && third >= -1e-9) {
-					greatest = std::max(greatest, first * piece.values[0] + second * piece.values[corner] + third * piece.values[corner + 1]);
+					greatest =
+						std::max(greatest, first * piece.values[0] + second * piece.values[corner] + third * piece.values[corner + 1]);
 				}
 			}
 		}
 		return greatest;
 	}
 
-	// The tint's value at a point by 7.4's rule over the frame's colonists: the least over them of 1
-	// outside his bright shape and inside it the greatest of his pieces over 0.
-	double tintAt(const VisibilityCoverRenderer& cover, glm::dvec2 millimetres) {
-		double least = 1.0;
+	// The greatest value at a place of a colonist's drawn shadows, soft and hard.
+	double shadowAt(const worldview::DrawnShadows& shadows, world::WorldPoint place) {
+		const glm::dvec2 point = shadows.frame().metersExact(place) * 1000.0;
+		double			 darkness = greatestAt(shadows.bandPieces(), point);
+		for (const worldview::DrawnShadows::Ring& ring : shadows.rings()) {
+			darkness = std::max(darkness, greatestAt(ring.pieces, point));
+		}
+		return darkness;
+	}
+
+	// The tint's value by 7.4's rule over the frame's colonists, at a point told in millimetres from the landing: the least
+	// over them of 1 outside his bright shape and inside it the greatest of his pieces over 0.
+	double tintAt(const VisibilityCoverRenderer& cover, glm::dvec2 millimeters) {
+		const world::WorldPoint place = fromLanding(millimeters);
+		double					least = 1.0;
 		for (const VisibilityCoverRenderer::ColonistCover& colonist : cover.colonists()) {
-			const Vec2i64 point{std::llround(millimetres.x), std::llround(millimetres.y)};
-			if (geometry::pointInPolygon(point, *colonist.bright) == geometry::PointInPolygon::Outside) {
+			if (geometry::pointInPolygon(colonist.frame.millimeters(place), *colonist.bright) == geometry::PointInPolygon::Outside) {
 				continue;
 			}
-			const glm::dvec2 anchor{static_cast<double>(colonist.featherAnchor.x), static_cast<double>(colonist.featherAnchor.y)};
-			double			 darkness = greatestAt(*colonist.feather, millimetres - anchor);
+			double darkness = greatestAt(*colonist.feather, colonist.frame.metersExact(place) * 1000.0);
 			if (colonist.shadows != nullptr) {
-				std::vector<worldview::ValueTriangle> soft;
-				for (const worldview::DrawnShadows::Ring& ring : colonist.shadows->rings()) {
-					soft.insert(soft.end(), ring.pieces.begin(), ring.pieces.end());
-				}
-				const Vec2i64	 origin = colonist.shadows->origin();
-				const glm::dvec2 fromOrigin = millimetres - glm::dvec2{static_cast<double>(origin.x), static_cast<double>(origin.y)};
-				darkness = std::max({darkness, greatestAt(soft, fromOrigin), greatestAt(colonist.shadows->bandPieces(), fromOrigin)});
+				darkness = std::max(darkness, shadowAt(*colonist.shadows, place));
 			}
 			least = std::min(least, darkness);
 		}
@@ -388,54 +410,34 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 
 namespace {
 
-	// Where a value drawn from his build's eye lies from where he stands, to the hundredth of a millimetre.
-	void pushFrom(std::vector<std::int64_t>& out, glm::dvec2 point, glm::dvec2 anchor) {
-		out.push_back(std::llround((point.x - anchor.x) * 100.0));
-		out.push_back(std::llround((point.y - anchor.y) * 100.0));
-	}
-
-	void pushPieces(std::vector<std::int64_t>& out, const std::vector<worldview::ValueTriangle>& pieces, glm::dvec2 anchor) {
-		out.push_back(static_cast<std::int64_t>(pieces.size()));
-		for (const worldview::ValueTriangle& piece : pieces) {
-			for (std::size_t corner = 0; corner < piece.points.size(); ++corner) {
-				pushFrom(out, piece.points[corner], anchor);
-				out.push_back(std::llround(static_cast<double>(piece.values[corner]) * 1.0e6));
-			}
-		}
-	}
-
-	// What a colonist's drawn shadows hold, frame by frame, measured from where he stands in his build's copy, as he
-	// walks across the meridian at the west edge of column `column` on `sheet` past a wall and four trunks: east in
-	// steps that rebuild his sight, across the line in steps too short to, on east, and back west over it.
-	std::vector<std::int64_t> shadowsAcrossTheLine(const world::WorldGrid& sheet, std::int32_t column) {
-		const world::WorldGrid::Scope grid{sheet};
-		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
-		construction::ConstructionWorld walls;
+	// How dark a colonist's drawn shadows are round him, frame by frame, as he walks east past a wall and four trunks at
+	// `middle`, shuffles in steps too short to rebuild his sight, walks on, and comes back.
+	std::vector<double> shadowsOnAWalk(world::WorldPoint middle) {
+		const world::Frame ground = world::Frame::at(middle);
+		const auto		   at = [&](double x, double y) {
+			return ground.point(glm::dvec2(x, y));
+		};
+		construction::ConstructionWorld			walls;
 		const construction::SegmentCommitResult wall =
 			walls.commitSegment(at(-1.5, 1.5), at(-0.6, 1.5), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
 		EXPECT_TRUE(wall.ok());
 		for (const construction::SegmentId id : wall.createdSegments) {
 			walls.setSegmentState(id, construction::FoundationState::Built);
 		}
-		ecs::World					 world;
+		ecs::World world;
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		ecs::VisionSystem&			 vision		= world.registerSystem<ecs::VisionSystem>();
-		ecs::NavigationSystem&		 navigation = world.registerSystem<ecs::NavigationSystem>();
+		ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
+		world.registerSystem<ecs::NavigationSystem>();
 		ecs::PlayerVisibilitySystem& visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
 		world::WorldCamera			 camera;
 		VisibilityCoverRenderer		 cover;
 		vision.setUpdateInterval(1);
 		vision.setConstructionWorld(&walls);
-		visibility.revealLanding(at(0.0, 0.0), 150.0F);
-		camera.setCenter(at(0.0, 0.0));
-		geometry::nav::RingId ring = 1;
+		visibility.revealLanding(middle, 150.0F);
+		camera.setCenter(middle);
+		std::int64_t trunk = 1;
 		for (const glm::dvec2 centre : {glm::dvec2{0.8, 1.0}, glm::dvec2{-0.8, -1.0}, glm::dvec2{2.0, -1.5}, glm::dvec2{-2.0, -1.5}}) {
-			const Vec2i64		   middle = nav::sheetMillimeters(at(centre.x, centre.y));
-			constexpr std::int64_t kHalf  = 200;
-			navigation.placedOccluders().add(
-				ring++, {middle + Vec2i64{-kHalf, -kHalf}, middle + Vec2i64{kHalf, -kHalf}, middle + Vec2i64{kHalf, kHalf}, middle + Vec2i64{-kHalf, kHalf}},
-				"Test_Trunk", -1000000000
-			);
+			placeTrunk(vision, ground, centre, 0.4, trunk++);
 		}
 		const ecs::EntityID colonist = world.createEntity();
 		ecs::setPosition(world, colonist, at(-1.2, 0.0));
@@ -444,31 +446,20 @@ namespace {
 		world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 		world.getComponent<ecs::Memory>(colonist)->owner = colonist;
 
-		std::vector<std::int64_t> held;
-		const auto				  frame = [&](double x) {
+		std::vector<double> told;
+		const auto			frame = [&](double x) {
 			 ecs::setPosition(world, colonist, at(x, 0.0));
 			 world.update(0.016F);
 			 cedar::Primitives::beginFrame();
 			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
 			 cedar::Primitives::endFrame();
-			 const VisibilityCoverRenderer::ColonistCover*		 drawn	= cover.colonists().empty() ? nullptr : &cover.colonists().front();
-			 const std::optional<ecs::VisionSystem::SightBodies> bodies = vision.sightBodies(colonist);
-			 if (drawn == nullptr || drawn->shadows == nullptr || !bodies.has_value()) {
-				 held.push_back(-1);
-				 return;
-			 }
-			 const Vec2i64	  standing = vision::nearestCopy(vision::millimetersOf(at(x, 0.0)), bodies->eyeCentre);
-			 const worldview::DrawnShadows& shadows = *drawn->shadows;
-			 const Vec2i64					fromOrigin = standing - shadows.origin();
-			 const glm::dvec2				anchor{static_cast<double>(fromOrigin.x), static_cast<double>(fromOrigin.y)};
-			 held.push_back(static_cast<std::int64_t>(shadows.softBodyCount()));
-			 for (const worldview::DrawnShadows::Ring& soft : shadows.rings()) {
-				 pushPieces(held, soft.pieces, anchor);
-			 }
-			 pushPieces(held, shadows.bandPieces(), anchor);
-			 for (const worldview::DrawnShadows::EdgeDrawn& edge : shadows.edges()) {
-				 held.push_back(std::llround(edge.ease * 1.0e6));
-				 pushFrom(held, edge.band.apex, anchor);
+			 ASSERT_EQ(cover.colonists().size(), 1U);
+			 ASSERT_NE(cover.colonists().front().shadows, nullptr) << "a frame drew no shadows";
+			 for (double range = 1.0; range < 9.0; range += 1.3) {
+				 for (int step = 0; step < 60; ++step) {
+					 const double angle = 2.0 * std::numbers::pi * (step + 0.3) / 60.0;
+					 told.push_back(shadowAt(*cover.colonists().front().shadows, at(x + range * std::cos(angle), range * std::sin(angle))));
+				 }
 			 }
 		};
 		for (int settle = 0; settle < 20; ++settle) {
@@ -486,46 +477,51 @@ namespace {
 		for (double x = 1.5; x >= -1.2; x -= 0.25) {
 			frame(x);
 		}
-		return held;
+		return told;
 	}
 
-	class VisibilityCoverSeamTest : public ::testing::Test {
+	class VisibilityCoverPlacesTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
 			assets::ConstructionRegistry::Get().clear();
-			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string())
+			);
+			registerTrunk();
 			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
 		}
 		void TearDown() override {
 			cedar::Primitives::shutdown();
+			assets::AssetRegistry::Get().clearDefinitions();
 			assets::ConstructionRegistry::Get().clear();
 		}
 	};
 
 } // namespace
 
-// His shadows are worked in his build's copy, where his bodies are, measured from his build's eye. Over the seam
-// meridian, shuffling with his build still short of it and walking with builds on both sides of it, every soft piece,
-// band, and running ease, measured from where he stands, is that of the same walk at the half-width line, where sheet
-// millimetres do not jump; and so on a sheet the size of the planet, where the half-width line is some 1.4e10 mm out.
-TEST_F(VisibilityCoverSeamTest, ShadowsCarryOnAcrossTheSeam) {
-	const world::WorldGrid			small = world::test::smallWrappingSheet();
-	const std::vector<std::int64_t> half = shadowsAcrossTheLine(small, world::test::kSmallSheetColumns / 2);
-	ASSERT_FALSE(half.empty());
-	EXPECT_EQ(std::ranges::count(half, -1), 0) << "a frame drew no shadows";
-
-	constexpr std::int32_t kPlanetColumns = 55296;
-	const world::WorldGrid planet		  = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
-	for (const auto& [sheet, column, where] : {
-			 std::tuple{&small, std::int32_t{0}, "the small sheet's seam"},
-			 std::tuple{&planet, std::int32_t{0}, "the planet's seam"},
-			 std::tuple{&planet, kPlanetColumns / 2, "half the planet round"},
-		 }) {
-		const std::vector<std::int64_t> walk = shadowsAcrossTheLine(*sheet, column);
-		ASSERT_EQ(walk.size(), half.size()) << where;
-		const auto differ = std::ranges::mismatch(walk, half);
-		EXPECT_EQ(differ.in1, walk.end()) << where << ": first difference at " << (differ.in1 - walk.begin());
+// His shadows are worked in the frame at his build's eye and carried into the next build's, so the same walk darkens the
+// same ground wherever it is: every shadow, band, and running ease, over the pole and where three faces of the places' cube
+// meet too. A point on a shadow's straight edge may fall to either side of it by a millimetre.
+TEST_F(VisibilityCoverPlacesTest, ShadowsAreTheSameEverywhere) {
+	const std::vector<double> landing = shadowsOnAWalk(world::test::pointAt(world::test::kLandingPlace));
+	ASSERT_FALSE(HasFatalFailure());
+	ASSERT_GT(std::ranges::count_if(landing, [](double value) { return value > 0.05; }), 1000);
+	std::vector<world::WorldPoint> places;
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		places.push_back(world::test::pointAt(place));
+	}
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	places.emplace_back(geometry::globe::placeAtLatitudeLongitude(planet, 90.0, 0.0));
+	places.emplace_back(geometry::globe::placeAtLatitudeLongitude(planet, 35.2643897, 45.0));
+	for (std::size_t index = 0; index < places.size(); ++index) {
+		SCOPED_TRACE(index);
+		const std::vector<double> there = shadowsOnAWalk(places[index]);
+		ASSERT_EQ(there.size(), landing.size());
+		std::size_t apart = 0;
+		for (std::size_t sample = 0; sample < there.size(); ++sample) {
+			apart += std::abs(there[sample] - landing[sample]) > 0.02 ? 1 : 0;
+		}
+		EXPECT_LE(apart, there.size() / 1000);
 	}
 }
 
@@ -533,14 +529,25 @@ namespace {
 
 	// The pieces of the union's boundary every cluster in view holds, sorted.
 	std::vector<worldview::DirectedEdge> boundaryOf(const worldview::SeenFeather& feather) {
+		constexpr std::int64_t				 kTwiceFeatherMm = 3000;
 		std::vector<worldview::DirectedEdge> edges;
 		for (const worldview::SeenFeather::Cluster* cluster : feather.clustersInView()) {
-			edges.insert(edges.end(), cluster->boundary.begin(), cluster->boundary.end());
+			std::ranges::copy_if(cluster->boundary, std::back_inserter(edges), [&](const worldview::DirectedEdge& edge) {
+				return std::ranges::any_of(cluster->cut, [&](const worldview::SeenFeather::Cluster::Shape& shape) {
+					const geometry::Ring& ring = shape.inCluster;
+					for (std::size_t side = 0; side < ring.size(); ++side) {
+						const Vec2i64& next = ring[(side + 1) % ring.size()];
+						if (geometry::withinDistanceOfSegment(ring[side], edge.first, edge.second, kTwiceFeatherMm) ||
+							geometry::withinDistanceOfSegment(edge.first, ring[side], next, kTwiceFeatherMm) ||
+							geometry::withinDistanceOfSegment(edge.second, ring[side], next, kTwiceFeatherMm)) {
+							return true;
+						}
+					}
+					return false;
+				});
+			});
 		}
-		std::ranges::sort(edges, [](const worldview::DirectedEdge& first, const worldview::DirectedEdge& second) {
-			return std::tie(first.first.x, first.first.y, first.second.x, first.second.y) <
-				   std::tie(second.first.x, second.first.y, second.second.x, second.second.y);
-		});
+		std::ranges::sort(edges);
 		return edges;
 	}
 
@@ -561,10 +568,12 @@ TEST_F(VisibilityCoverTest, ThePendingCutRedoneWhereItChangedIsTheWholeCut) {
 			ecs::setPosition(world, colonist, world.getComponent<ecs::Location>(colonist)->point + (step));
 		}
 		world.update(1.0F / 60.0F);
-		frame();
-		worldview::SeenFeather whole;
-		std::vector<vision::SeenArea::Box> none;
-		whole.update(visibility.seenArea(), none, {-400000, -400000}, {400000, 400000}, 1500);
+		frame(2.0F); // so that no shape is out of the view
+		worldview::SeenFeather			whole;
+		const geometry::globe::Place	middle = camera.center().place();
+		const geometry::globe::SpaceBox view =
+			geometry::globe::boxAt(visibility.seenArea().globe(), geometry::globe::directionOf(middle)).grown(400000);
+		whole.update(visibility.seenArea(), {}, view, middle, 1500);
 		ASSERT_EQ(boundaryOf(cover->seenFeather()), boundaryOf(whole));
 	};
 	for (int step = 0; step < 300; ++step) {
@@ -596,7 +605,7 @@ TEST_F(VisibilityCoverTest, AnEasedRimInForestReDuesOnlyWhatItCrosses) {
 		frame();
 	}
 	int farBuilds = 0;
-	int rimMoves  = 0;
+	int rimMoves = 0;
 	for (int step = 0; step < 120; ++step) {
 		ecs::setPosition(world, colonist, world.getComponent<ecs::Location>(colonist)->point + glm::vec2{2.0F / 60.0F, 0.0F});
 		world.update(1.0F / 60.0F);
@@ -609,19 +618,17 @@ TEST_F(VisibilityCoverTest, AnEasedRimInForestReDuesOnlyWhatItCrosses) {
 	EXPECT_LE(farBuilds, 30);
 }
 
-// The record is uploaded again about the camera's cell once the camera has gone kSeenMeshReanchorMm from its anchor, and
-// not before.
-TEST_F(VisibilityCoverTest, ReanchorsTheRecordWhenTheCameraGoesFar) {
+// Ground that leaves the view and comes back is not uploaded again.
+TEST_F(VisibilityCoverTest, LeavingTheViewKeepsTheRecord) {
 	frame();
-	ASSERT_EQ(cover->uploads(), 1U);
-	const float reanchorMeters = static_cast<float>(worldview::kSeenMeshReanchorMm) / 1000.0F;
-	camera.setCenter(kLanding + glm::vec2(reanchorMeters - 10.0F, 0.0F));
+	const std::uint64_t uploaded = cover->uploads();
+	ASSERT_GT(uploaded, 0U);
+	camera.setCenter(kLanding + glm::vec2(2000.0F, 0.0F));
 	frame();
-	EXPECT_EQ(cover->uploads(), 1U) << "still within reach of the anchor";
-	camera.setCenter(kLanding + glm::vec2(reanchorMeters + 10.0F, -3.0F));
+	EXPECT_EQ(cover->uploads(), uploaded) << "nothing is seen there";
+	camera.setCenter(kLanding);
 	frame();
-	EXPECT_EQ(cover->uploads(), 2U);
-	EXPECT_EQ(cover->meshAnchor(), (Vec2i64{worldview::kSeenMeshReanchorMm, -vision::kSeenBoxCellMm}));
+	EXPECT_EQ(cover->uploads(), uploaded);
 }
 
 // A colonist who leaves the view and comes back builds nothing for it: his pieces and meshes are kept
@@ -661,13 +668,13 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 	}
 	// One more, who walks with them and stops at kStopFrame: his rings, due with no turn, are built where
 	// he stands within kStoppedMostFrames however long the walkers' queue.
-	const ecs::EntityID		stopper				= addColonist({-22.0F, -12.0F});
-	constexpr int			kStopFrame			= 70;
-	constexpr int			kStoppedMostFrames	= 30;
-	int						stoppedBuiltFrame	= -1;
-	constexpr std::size_t kOneRingMostPieces = 2500;
-	constexpr int		  kFrames			 = 150;
-	constexpr int		  kWarmFrames		 = 60;
+	const ecs::EntityID			 stopper = addColonist({-22.0F, -12.0F});
+	constexpr int				 kStopFrame = 70;
+	constexpr int				 kStoppedMostFrames = 30;
+	int							 stoppedBuiltFrame = -1;
+	constexpr std::size_t		 kOneRingMostPieces = 2500;
+	constexpr int				 kFrames = 150;
+	constexpr int				 kWarmFrames = 60;
 	std::map<ecs::EntityID, int> builtLate;
 	std::size_t					 backlogFrames = 0;
 	for (int step = 0; step < kFrames; ++step) {
@@ -682,14 +689,15 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 		const VisibilityCoverRenderer::Counts& counts = cover->counts();
 		ASSERT_EQ(counts.colonists, 51U);
 		if (step > kStopFrame && stoppedBuiltFrame < 0) {
-			const Vec2i64 standingMm = nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point);
+			const world::WorldPoint standing = world.getComponent<ecs::Location>(stopper)->point;
 			for (const VisibilityCoverRenderer::ColonistCover& colonist : cover->colonists()) {
 				if (colonist.colonist != stopper) {
 					continue;
 				}
-				const Vec2i64	 fromOrigin = standingMm - colonist.shadows->origin();
-				const glm::dvec2 standing{static_cast<double>(fromOrigin.x), static_cast<double>(fromOrigin.y)};
-				if (std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
+				const glm::dvec2 there = colonist.shadows->frame().metersExact(standing) * 1000.0;
+				if (std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) {
+						return glm::length(ring.builtFrom - there) <= kRounding;
+					})) {
 					stoppedBuiltFrame = step;
 				}
 			}
@@ -702,7 +710,8 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 		// body's.
 		if (counts.softRingsDue > counts.softRingsBuilt) {
 			++backlogFrames;
-			EXPECT_GE(counts.softPiecesBuilt + kOneRingMostPieces, worldview::kDrawnShadowPiecesPerFrame) << "frame " << step << ": bodies wait, budget unspent";
+			EXPECT_GE(counts.softPiecesBuilt + kOneRingMostPieces, worldview::kDrawnShadowPiecesPerFrame)
+				<< "frame " << step << ": bodies wait, budget unspent";
 		}
 		if (step >= kWarmFrames) {
 			EXPECT_LE(counts.softOldestDueFrames, 60U) << "frame " << step;
@@ -732,51 +741,57 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	frame();
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	for (const Vec2i64& vertex : *cover->colonists()[0].bright) {
-		EXPECT_TRUE(visibility.isSeen(nav::sheetPoint(world::Sheet::Main, vertex)));
+		EXPECT_TRUE(visibility.isSeen(cover->colonists()[0].frame.point(vertex)));
 	}
 
 	camera.setCenter(kLanding + glm::vec2(140.0F, 0.0F));
 	frame();
-	std::vector<worldview::ValueTriangle> cells;
-	for (const worldview::SeenFeather::Cell* cell : cover->seenFeather().cellsInView()) {
-		for (worldview::ValueTriangle piece : cell->pieces) {
-			for (glm::dvec2& point : piece.points) {
-				point += glm::dvec2{static_cast<double>(cell->anchor.x), static_cast<double>(cell->anchor.y)};
-			}
-			cells.push_back(piece);
+	ASSERT_FALSE(cover->seenFeather().cellsInView().empty());
+	const auto cellsAt = [&](glm::dvec2 millimeters) {
+		double greatest = 0.0;
+		for (const worldview::SeenFeather::Cell* cell : cover->seenFeather().cellsInView()) {
+			greatest = std::max(greatest, greatestAt(cell->pieces, cell->frame.metersExact(fromLanding(millimeters)) * 1000.0));
 		}
-	}
-	ASSERT_FALSE(cells.empty());
+		return greatest;
+	};
 	// The landing is the sight polygon of 150 m, its sides 14.7 m long: on a side's middle, along its normal.
 	const double inradius = 150000.0 * std::cos(std::numbers::pi / static_cast<double>(geometry::kSightSides));
-	const double normal	  = std::numbers::pi / static_cast<double>(geometry::kSightSides);
-	const auto	 inward	  = [&](double depth) { return glm::dvec2{std::cos(normal), std::sin(normal)} * (inradius - depth); };
-	EXPECT_NEAR(greatestAt(cells, inward(750.0)), 0.5, 0.02);
-	EXPECT_NEAR(greatestAt(cells, inward(10.0)), 1.0, 0.02);
-	EXPECT_EQ(greatestAt(cells, inward(5000.0)), 0.0);
+	const double normal = std::numbers::pi / static_cast<double>(geometry::kSightSides);
+	const auto	 inward = [&](double depth) {
+		  return glm::dvec2{std::cos(normal), std::sin(normal)} * (inradius - depth);
+	};
+	EXPECT_NEAR(cellsAt(inward(750.0)), 0.5, 0.02);
+	EXPECT_NEAR(cellsAt(inward(10.0)), 1.0, 0.02);
+	EXPECT_EQ(cellsAt(inward(5000.0)), 0.0);
 }
 
-// The draw bound holds the seen ground in view and nothing well past it: a view over the landing's
-// edge meets it on the seen side only, a view over unseen ground meets nothing, a colonist walking
-// past the record holds his open leg, and with reveal on it holds everything.
+// The draw bound holds the seen ground in view and nothing well past it, which is as far as one of the boxes seen ground is
+// noted by can reach: 64 m a side along the planet's own axes, so 111 m corner to corner. A view over the landing's edge
+// meets it on the seen side only, a view over unseen ground meets nothing, a colonist walking past the record holds his open
+// leg, and with reveal on it holds everything.
 TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
-	const auto boundAt = [this](glm::vec2 centre) {
-		camera.setCenter(kLanding + glm::vec2(centre.x, centre.y));
-		const assets::RenderFrame frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		const glm::vec2			  landing = frame.meters(kLanding);
-		return worldview::coverDrawBound(world, frame).shifted(-landing.x, -landing.y);
+	constexpr float kWidePixelsPerMeter = 2.0F;
+	constexpr float kBoxReach = 111.0F;
+	constexpr float kMargin = worldview::kDrawBoundMarginPixels / kWidePixelsPerMeter + 1.0F;
+	const auto		boundAt = [this](glm::vec2 centre) {
+		 camera.setCenter(kLanding + centre);
+		 const assets::RenderFrame frame(camera, kViewportWidth, kViewportHeight, kWidePixelsPerMeter);
+		 const glm::vec2		   middle = frame.meters(kLanding + centre);
+		 return worldview::coverDrawBound(world, frame).shifted(centre.x - middle.x, centre.y - middle.y);
 	};
-	const auto region = [](float minX, float maxX) { return assets::VisibleBounds{minX, maxX, -5.0F, 5.0F}; };
+	const auto region = [](float minX, float maxX) {
+		return assets::VisibleBounds{minX, maxX, -5.0F, 5.0F};
+	};
 
 	const assets::DrawBound overLanding = boundAt({0.0F, 0.0F});
 	EXPECT_TRUE(overLanding.meets(region(-10.0F, 10.0F)));
 
 	const assets::DrawBound overEdge = boundAt({150.0F, 0.0F});
 	EXPECT_TRUE(overEdge.meets(region(140.0F, 145.0F)));
-	EXPECT_FALSE(overEdge.meets(region(152.0F, 190.0F))) << "the landing is 150 m round the drop";
-	const std::optional<assets::VisibleBounds> cut = overEdge.within(region(100.0F, 190.0F));
+	EXPECT_FALSE(overEdge.meets(region(150.0F + kBoxReach + kMargin, 350.0F))) << "the landing is 150 m round the drop";
+	const std::optional<assets::VisibleBounds> cut = overEdge.within(region(100.0F, 350.0F));
 	ASSERT_TRUE(cut.has_value());
-	EXPECT_LT(cut->maxX, 151.0F);
+	EXPECT_LT(cut->maxX, 150.0F + kBoxReach + kMargin);
 
 	const assets::DrawBound overUnseen = boundAt({1000.0F, 0.0F});
 	EXPECT_FALSE(overUnseen.meets(region(900.0F, 1100.0F)));
@@ -786,10 +801,10 @@ TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
 	walk(colonist, {1005.0F, 0.0F}, 0.1F);
 	const assets::DrawBound overColonist = boundAt({1000.0F, 0.0F});
 	EXPECT_TRUE(overColonist.meets(region(1028.0F, 1029.0F)));
-	EXPECT_FALSE(overColonist.meets(region(1036.0F, 1100.0F)));
+	EXPECT_FALSE(overColonist.meets(region(1035.0F + kBoxReach + kMargin, 1200.0F)));
 
 	visibility.setRevealed(true);
-	const assets::DrawBound revealed = boundAt({5000.0F, 0.0F});
+	const assets::DrawBound					   revealed = boundAt({5000.0F, 0.0F});
 	const std::optional<assets::VisibleBounds> whole = revealed.within(region(4900.0F, 5100.0F));
 	ASSERT_TRUE(whole.has_value());
 	EXPECT_EQ(whole->minX, 4900.0F);
@@ -798,37 +813,9 @@ TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
 	EXPECT_EQ(whole->maxY, 5.0F);
 }
 
-// The camera loads a chunk whose things can show: one with seen ground, and one with none whose crowns
-// reach seen ground in its neighbour (within the draw side's reach of its edge); one beyond that reach,
-// or far off, it does not. With reveal on it loads every chunk.
-TEST_F(VisibilityCoverTest, CameraLoadsChunksWithinReachOfSeenGround) {
-	const float reach = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()) +
-						worldview::drawBoundMarginMeters(camera, kPixelsPerMeter);
-	constexpr float kRadius = 20.0F;
-	const float		border	= 3.0F * world::kChunkWorldSize;
-	const float		rowNear = 0.5F * world::kChunkWorldSize;
-	const float		rowFar	= 2.5F * world::kChunkWorldSize;
-	visibility.revealLanding(kLanding + glm::vec2{border - kRadius - (0.5F * reach), rowNear}, kRadius);
-	visibility.revealLanding(kLanding + glm::vec2{border - kRadius - (2.0F * reach), rowFar}, kRadius);
-	const auto loads = [this](int x, int y) {
-		return worldview::cameraLoadsChunk(world, camera, kPixelsPerMeter, world::ChunkCoordinate(world::Sheet::Main, x, y));
-	};
-
-	EXPECT_TRUE(loads(0, 0)) << "the landing";
-	EXPECT_TRUE(loads(2, 0)) << "its own seen ground";
-	EXPECT_TRUE(loads(3, 0)) << "no seen ground, but the seen edge next door is within reach";
-	EXPECT_TRUE(loads(2, 2));
-	EXPECT_FALSE(loads(3, 2)) << "the seen edge next door is beyond reach";
-	EXPECT_FALSE(loads(5, 0));
-
-	visibility.setRevealed(true);
-	EXPECT_TRUE(loads(3, 2));
-	EXPECT_TRUE(loads(5, 0));
-}
-
 namespace {
 
-	// The cover as GL draws it over white, on ground whose chunks stand turned past their neighbours.
+	// The cover as GL draws it over white.
 	class VisibilityCoverPixelsTest : public VisibilityCoverTest {
 	  protected:
 		static constexpr int kSide = 640;
@@ -877,106 +864,102 @@ namespace {
 			return pixels;
 		}
 
+		// How many pixels were looked at of each kind.
 		struct Told {
-			int							   wrong = 0;
-			std::set<world::ChunkCoordinate> unseen; // the chunks with a pixel of each kind
-			std::set<world::ChunkCoordinate> edge;
-			std::set<world::ChunkCoordinate> deep;
+			int wrong = 0;
+			int unseen = 0;
+			int edge = 0;
+			int deep = 0;
+			int strays = 0;
 		};
-		// Every tenth pixel each way against the ground it is on, as that ground's own chunk stands. Where two chunks' turns
-		// lay one over the other, or part them, a pixel is on no one chunk's ground.
+		// Every tenth pixel each way against the ground it is on, and every pixel lit beside a dark one, which seen ground a
+		// feather's quarter from the edge is.
 		Told tell(float pixelsPerMeter) {
-			(void)drawn(pixelsPerMeter); // on the flat map, before the turns
-			camera.setOwnTurns(turns);
 			const std::vector<std::uint8_t> pixels = drawn(pixelsPerMeter);
 			const assets::RenderFrame		renderFrame(camera, kSide, kSide, pixelsPerMeter);
 			const assets::DrawBound			bound = worldview::coverDrawBound(world, renderFrame);
 			const double					pixel = 1.0 / static_cast<double>(pixelsPerMeter);
 			const double					feather = static_cast<double>(vision.sightTunables().sightFeatherMm) * 0.001;
-			std::vector<std::pair<world::WorldPoint, world::Footing>> chunks;
-			for (int north = -2; north < 2; ++north) {
-				for (int east = -2; east < 2; ++east) {
-					const world::WorldPoint corner = kLanding + glm::dvec2(east, north) * kChunk;
-					chunks.emplace_back(corner, camera.ground().footing(corner.chunk()));
-				}
-			}
-			const auto seenRound = [&](world::WorldPoint place, double radius) {
-				int seen = 0;
-				for (int step = 0; step < kSteps; ++step) {
-					const double angle = 2.0 * std::numbers::pi * step / kSteps;
-					seen += visibility.isSeen(place + glm::dvec2(std::cos(angle), std::sin(angle)) * radius) ? 1 : 0;
-				}
-				return seen;
+			const auto						seenRound = [&](world::WorldPoint place, double radius) {
+				 int seen = 0;
+				 for (int step = 0; step < kSteps; ++step) {
+					 const double angle = 2.0 * std::numbers::pi * step / kSteps;
+					 seen += visibility.isSeen(place + glm::dvec2(std::cos(angle), std::sin(angle)) * radius) ? 1 : 0;
+				 }
+				 return seen;
 			};
-			Told told;
+			const auto fromMiddle = [&](int x, int y) {
+				return (glm::dvec2(x, y) + 0.5 - kSide * 0.5) * pixel;
+			};
+			const auto lightAt = [&](int x, int y) {
+				return int{pixels[(static_cast<std::size_t>(kSide - 1 - y) * kSide + x) * 4]};
+			};
+			constexpr int kQuarterIn = 85; // a quarter of the fade in, a quarter of the light
+			Told		  told;
 			for (int y = 5; y < kSide; y += 10) {
 				for (int x = 5; x < kSide; x += 10) {
-					const glm::dvec2				 fromMiddle = (glm::dvec2(x, y) + 0.5 - kSide * 0.5) * pixel;
-					std::optional<world::WorldPoint> place;
-					bool							 alone = true;
-					for (const auto& [corner, footing] : chunks) {
-						const world::WorldPoint there = footing.place(fromMiddle);
-						const glm::dvec2		in = world::offsetExact(corner, there);
-						const double			clear = std::min({in.x, in.y, kChunk - in.x, kChunk - in.y});
-						alone = alone && std::abs(clear) > 2.0 * pixel && !(clear > 0.0 && place.has_value());
-						place = clear > 0.0 ? there : place;
-					}
-					if (!alone || !place.has_value()) {
-						continue;
-					}
-					const int  light = pixels[(static_cast<std::size_t>(kSide - 1 - y) * kSide + x) * 4];
-					const bool seen = visibility.isSeen(*place);
-					bool	   right = true;
-					if (!seen && seenRound(*place, 1.5 * pixel) == 0) {
+					const world::WorldPoint place = camera.ground().placeFromMiddle(fromMiddle(x, y));
+					const int				light = lightAt(x, y);
+					const bool				seen = visibility.isSeen(place);
+					bool					right = true;
+					if (!seen && seenRound(place, 1.5 * pixel) == 0) {
 						right = light <= 2;
-						told.unseen.insert(place->chunk());
-					} else if (seen && seenRound(*place, 1.1 * feather + 1.5 * pixel) == kSteps) {
-						const glm::vec2 at = renderFrame.meters(camera.center()) + glm::vec2(fromMiddle);
+						++told.unseen;
+					} else if (seen && seenRound(place, 1.1 * feather + 1.5 * pixel) == kSteps) {
+						const glm::vec2 at = renderFrame.meters(camera.center()) + glm::vec2(fromMiddle(x, y));
 						right = light >= 125 && bound.meets({at.x, at.x, at.y, at.y}); // half the light, or all of it in sight
-						told.deep.insert(place->chunk());
-					} else if (seen && seenRound(*place, 0.25 * feather) < kSteps) {
-						right = light <= 85; // a quarter of the fade in, a quarter of the light
-						told.edge.insert(place->chunk());
+						++told.deep;
+					} else if (seen && seenRound(place, 0.25 * feather) < kSteps) {
+						right = light <= kQuarterIn;
+						++told.edge;
 					}
 					if (!right && told.wrong++ < 5) {
 						ADD_FAILURE() << "light " << light << " at " << x << ", " << y << (seen ? ", seen" : ", unseen");
 					}
 				}
 			}
+			for (int y = 1; y + 1 < kSide; ++y) {
+				for (int x = 1; x + 1 < kSide; ++x) {
+					if (lightAt(x, y) <= kQuarterIn ||
+						std::min({lightAt(x - 1, y), lightAt(x + 1, y), lightAt(x, y - 1), lightAt(x, y + 1)}) > kQuarterIn) {
+						continue;
+					}
+					const world::WorldPoint place = camera.ground().placeFromMiddle(fromMiddle(x, y));
+					told.strays += !visibility.isSeen(place) || seenRound(place, 0.2 * feather) < kSteps ? 1 : 0;
+				}
+			}
 			EXPECT_EQ(told.wrong, 0);
+			EXPECT_EQ(told.strays, 0) << "lit pixels at the seen edge";
 			return told;
 		}
 
-		static constexpr double kChunk = world::kChunkWorldSize;
-		static constexpr int	kSteps = 12;
+		static constexpr int kSteps = 12;
 
-		std::function<double(world::WorldPoint)> turns;
-		GLFWwindow*								 window = nullptr;
-		bool									 ok = false;
-		std::string								 failure;
+		GLFWwindow* window = nullptr;
+		bool		ok = false;
+		std::string failure;
 	};
 
 } // namespace
 
-// The landing and an open leg beside it, each over the corner of four chunks that stand 8 degrees apart.
-TEST_F(VisibilityCoverPixelsTest, TheSeenEdgeStandsAsEachChunkUnderItDoes) {
+// The landing and an open leg beside it, at the zooms the game has.
+TEST_F(VisibilityCoverPixelsTest, TheSeenEdgeIsDrawnWhereItIs) {
 	visibility.revealLanding(kLanding + glm::dvec2(14.0, 9.0), 30.0F);
 	walk(addColonist({-17.0F, -5.0F}), {-20.0F, -5.0F}, 0.5F);
 	camera.setCenter(kLanding + glm::dvec2(-4.0, 3.0));
-	turns = [](world::WorldPoint place) {
-		return (place.chunk().column() + place.chunk().row()) % 2 == 0 ? 0.0 : 8.0 * std::numbers::pi / 180.0;
-	};
-	const Told told = tell(6.0F);
-	ASSERT_EQ(cover->layers().pendingShapes, 1U);
-	EXPECT_EQ(told.unseen.size(), 4U);
-	EXPECT_EQ(told.edge.size(), 4U);
-	EXPECT_EQ(told.deep.size(), 4U);
+	for (const float pixelsPerMeter : {4.0F, 6.0F, 9.7F}) {
+		SCOPED_TRACE(pixelsPerMeter);
+		const Told told = tell(pixelsPerMeter);
+		ASSERT_EQ(cover->layers().pendingShapes, 1U);
+		EXPECT_GT(told.unseen, 100);
+		EXPECT_GT(told.edge, 10);
+		EXPECT_GT(told.deep, 500);
+	}
 }
 
-// A chunk the box round the view's four corners misses, turned into the view at the far end of the one before it.
-TEST_F(VisibilityCoverPixelsTest, SeenGroundTurnedIntoTheViewIsDrawn) {
+// Seen ground far off the middle of a wide view, where each piece stands turned as its own ground does.
+TEST_F(VisibilityCoverPixelsTest, SeenGroundFarFromTheMiddleIsDrawn) {
 	visibility.revealLanding(kLanding + glm::dvec2(430.0, 0.0), 60.0F);
-	camera.setCenter(kLanding + glm::dvec2(-20.0, 580.0));
-	turns = [](world::WorldPoint place) { return place.chunk().column() >= 0 ? 0.1 : 0.0; };
-	EXPECT_TRUE(tell(kSide / 1120.0F).deep.contains((kLanding + glm::dvec2(430.0, -10.0)).chunk()));
+	camera.setCenter(kLanding + glm::dvec2(-20.0, 480.0));
+	EXPECT_GT(tell(kSide / 1120.0F).deep, 10);
 }
