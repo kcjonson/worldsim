@@ -982,6 +982,35 @@ TEST_F(VisionSystemTest, WallSeenThroughAGapHoweverItsHitsRoundAndTheOneBehindHi
 	EXPECT_EQ(seenThrough, 0);
 }
 
+// Sight ends a few millimetres past a wall's face, behind a gap. The clip to the rim moves the view's side off the face by
+// more than a hit's rounding does, and the wall is seen all the same.
+TEST_F(VisionSystemTest, WallSeenWhereSightEndsAtItsFace) {
+	struct Case {
+		double angle, halfGap, toGap, toWall;
+		float  sightMeters;
+	};
+	for (const Case& at : {Case{5.34799, 325, 3440, 6017, 5.925F}, Case{2.17539, 277, 2426, 7254, 7.164F}, Case{4.84257, 360, 4753, 6914, 6.82F}}) {
+		const glm::dvec2 along{std::cos(at.angle), std::sin(at.angle)};
+		const auto		 spot = [&](double onward, double outward) {
+			  const glm::dvec2 millimeters = along * onward + glm::dvec2{-along.y, along.x} * outward;
+			  return Vec2i64{std::llround(millimeters.x), std::llround(millimeters.y)};
+		};
+		ConstructionWorld cw;
+		buildWall(cw, spot(-6'000, at.toGap), spot(-at.halfGap, at.toGap));
+		buildWall(cw, spot(at.halfGap, at.toGap), spot(6'000, at.toGap));
+		const SegmentId wall = buildWall(cw, spot(-5'000, at.toWall), spot(5'000, at.toWall));
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		VisionSystem& sys = world.registerSystem<VisionSystem>();
+		sys.setConstructionWorld(&cw);
+		const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+		world.getComponent<Memory>(observer)->sightRadius = at.sightMeters;
+		tick(sys);
+		EXPECT_TRUE(world.getComponent<Memory>(observer)->knowsSegment(wall)) << "at angle " << at.angle;
+	}
+}
+
 // The structure pass skips the walls' back faces and finds the same walls as testing every
 // edge would: from each eye of a grid round a room with a door and a window, an L corner and a
 // T junction, the walls seen are those with an edge on, across, or along the sight polygon.

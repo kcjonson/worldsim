@@ -3,6 +3,7 @@
 #include "BiomeContest.h"
 #include "GroundEdges.h"
 #include "GroundSamples.test.h"
+#include "GroundSpecks.h"
 #include "GroundTestWorld.h"
 #include "MeshSlope.h"
 #include "WaterDepth.h"
@@ -48,6 +49,35 @@ TEST(GroundAmountsTests, RarePatchesDontFollowTheMesh) {
 	};
 	check(worldgen::Biome::ArcticTundra, world::Surface::Rock);
 	check(worldgen::Biome::TemperateGrassland, world::Surface::Dirt);
+}
+
+// A line of one ground a point wide in another ends in a single point at both ends. Those go, and the rest stays.
+TEST(GroundAmountsTests, AThornLosesItsPoint) {
+	const Planet	   planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	const GroundChunks chunks(planet);
+	const MeshWindow   window = chunks.window({.band = 5, .number = 5});
+	constexpr std::size_t kLength = 10;
+	GroundCover			  cover{
+				  .amounts = std::vector<std::uint8_t>(window.size() * kGroundSurfaces.size(), 0),
+				  .here = std::vector<std::uint8_t>(window.size(), 0),
+				  .toEdge = std::vector<float>(window.size(), kAmountMeters),
+	  };
+	for (std::size_t point = 0; point < window.size(); ++point) {
+		cover.amounts[point * kGroundSurfaces.size()] = 255;
+	}
+	const MeshWindow::Run& row = window.run((window.firstRow() + window.lastRow()) / 2);
+	const std::size_t	   first = row.offset + static_cast<std::size_t>(row.count / 2);
+	for (std::size_t point = first; point < first + kLength; ++point) {
+		cover.here[point] = 1;
+		cover.toEdge[point] = 0.5F;
+		cover.amounts[point * kGroundSurfaces.size()] = amountOf(0.5F, false);
+		cover.amounts[point * kGroundSurfaces.size() + 1] = amountOf(0.5F, true);
+	}
+	std::vector<std::uint8_t> expected = cover.here;
+	expected[first] = 0;
+	expected[first + kLength - 1] = 0;
+	dropSpecks(cover, chunks.mesh(), window);
+	EXPECT_EQ(cover.here, expected);
 }
 
 // Water with no shore near a window is either round all of it or nowhere in it.

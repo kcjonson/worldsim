@@ -34,6 +34,7 @@
 #include <span>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace world_sim {
 	namespace {
@@ -108,6 +109,15 @@ namespace world_sim {
 		const world::globe::GroundKeeper& keeper = ground.keeper();
 		assets::AsyncChunkProcessor		  placing(ground.placingWith(*placement));
 
+		// Held, and waited for, from the start.
+		const std::vector dropAlone{drop.place()};
+		const auto		  landingChunks = keeper.loader().near(dropAlone, ecs::NavigationSystem::landingGroundMeters());
+		ASSERT_GE(landingChunks.size(), 3U);
+		for (const world::globe::ChunkNear& chunk : landingChunks) {
+			ASSERT_TRUE(keeper.loader().isHeldBy(chunk.name, world::HoldKind::Landing));
+		}
+		ASSERT_EQ(ground.readiness().wanted, landingChunks.size());
+
 		// As the loading scene waits.
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 		do {
@@ -117,11 +127,9 @@ namespace world_sim {
 			placing.update();
 		} while (!ground.readiness().isAll());
 		ASSERT_EQ(ground.inView().size(), 1U);
-		const auto landingChunks = keeper.names(GroundScope::Simulation);
-		ASSERT_GE(landingChunks.size(), 3U);
-		EXPECT_EQ(ground.readiness().wanted, 2 * ground.inView().size() + landingChunks.size()) << "each is waited for";
-		for (const world::ChunkCoordinate chunk : landingChunks) {
-			EXPECT_TRUE(keeper.isPlaced(chunk, GroundScope::Simulation)) << world::chunkText(chunk);
+		EXPECT_EQ(ground.readiness().wanted, 2 * ground.inView().size() + landingChunks.size());
+		for (const world::globe::ChunkNear& chunk : landingChunks) {
+			EXPECT_TRUE(keeper.isPlaced(chunk.name, GroundScope::Simulation)) << world::chunkText(chunk.name);
 		}
 
 		// As the game scene lands them, before anything has ticked.
@@ -170,6 +178,7 @@ namespace world_sim {
 		WorldGround ground(grassland(), world::grove::CanopyCover{}, tiles, {.drop = drop.place(), .meters = 1.0});
 		const world::globe::GroundKeeper& keeper = ground.keeper();
 		assets::AsyncChunkProcessor		  placing(ground.placingWith(*placement));
+		ASSERT_TRUE(keeper.loader().isHeldBy(drop.chunk(), world::HoldKind::Landing));
 		ecs::World						  crewWorld;
 		auto&							  visibility = crewWorld.registerSystem<ecs::PlayerVisibilitySystem>();
 		visibility.revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
@@ -214,7 +223,7 @@ namespace world_sim {
 		const world::WorldPoint edge = world::WorldPoint(camera.center()) + glm::vec2(15.0F, 0.0F);
 		visibility.revealLanding(edge, 5.0F);
 		look();
-		EXPECT_TRUE(keeper.loader().isHeldBy(edge.chunk(), world::HoldKind::View)) << "in that very look";
+		ASSERT_TRUE(keeper.loader().isHeldBy(edge.chunk(), world::HoldKind::View)) << "in that very look";
 		settle();
 		EXPECT_TRUE(std::ranges::find(ground.inView(), edge.chunk()) != ground.inView().end());
 		EXPECT_TRUE(keeper.isPlaced(edge.chunk(), GroundScope::View));
