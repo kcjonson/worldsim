@@ -438,6 +438,37 @@ TEST(SightTurn, AfterAJumpAnywhereHisOwnPlaceIsSeen) {
 
 namespace {
 
+	// A long way to the ground's east, as it lies from an eye.
+	Vec2i64 eastFrom(const LaidGround& ground, const Frame& eye) {
+		const Vec2i64 here = ground.frame.toMillimeters(eye.origin());
+		return eye.toMillimeters(ground.at(here + Vec2i64{100'000, 0}));
+	}
+
+	// A wood that way thins sight.
+	SightRanges thinnedToward(const Vec2i64& way) {
+		SightRanges	 ranges = kPlainRim;
+		const double length = std::hypot(static_cast<double>(way.x), static_cast<double>(way.y));
+		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
+			const Vec2i64 normal{geometry::kSightSideNormals[side][0], geometry::kSightSideNormals[side][1]};
+			const double  cosine = geometry::dot(normal, way).toDouble() / length / static_cast<double>(geometry::kSightSideNormalScale);
+			ranges[side] -= std::llround(6'000.0 * std::max(0.0, cosine));
+		}
+		return ranges;
+	}
+
+	// The rim drawn round him in the open is ground he has seen.
+	void expectDrawnIsSeen(const SeenArea& seen, const vision::globe::SightFeed& feed, const Frame& here) {
+		auto offsets = feed.drawnOffsets(here);
+		ASSERT_TRUE(offsets.has_value());
+		// Less what rounding on the edge itself may take.
+		for (std::int64_t& offset : *offsets) {
+			offset -= 2;
+		}
+		for (const Vec2i64& corner : geometry::forestShape({0, 0}, vision::rangesOfOffsets(*offsets))) {
+			EXPECT_TRUE(seen.isSeen(here.toPlace(corner)));
+		}
+	}
+
 	// The same colonists walked over the same flat ground through the flat feed and the round one.
 	class BothWalks {
 	  public:
@@ -451,7 +482,7 @@ namespace {
 				return vision::SeenArea::BuiltSight{flatLook(eye, ranges), ranges};
 			});
 			round.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim) {
-				const SightRanges ranges = lesser(rim, rangesAt(eastFrom(eye)));
+				const SightRanges ranges = lesser(rim, rangesAt(eastFrom(this->ground, eye)));
 				return SeenArea::BuiltSight{roundLook(eye, ranges), ranges};
 			});
 		}
@@ -476,7 +507,7 @@ namespace {
 						++revision;
 						eye = ground.eyeAt(at);
 						flatRanges = rangesAt(kFlatEast);
-						roundRanges = rangesAt(eastFrom(*eye));
+						roundRanges = rangesAt(eastFrom(ground, *eye));
 						flatPolygon = geometry::computeVisibilityPolygon(at, kSightMm + 700, walls);
 						roundPolygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm + 700, ground.edgesFrom(*eye, walls));
 					}
@@ -511,7 +542,9 @@ namespace {
 						500,
 						400
 					);
-					expectDrawnIsSeen(roundFeed, at);
+					if (this->walls.empty()) {
+						expectDrawnIsSeen(round, roundFeed, ground.eyeAt(at));
+					}
 					flat.update();
 					round.update();
 				}
@@ -582,23 +615,7 @@ namespace {
 			return out;
 		}
 
-		// A wood to the ground's east thins sight that way.
-		SightRanges rangesAt(const Vec2i64& east) const {
-			SightRanges	 ranges = kPlainRim;
-			const double length = std::hypot(static_cast<double>(east.x), static_cast<double>(east.y));
-			for (std::size_t side = 0; forest && side < geometry::kSightSides; ++side) {
-				const Vec2i64 normal{geometry::kSightSideNormals[side][0], geometry::kSightSideNormals[side][1]};
-				const double  cosine =
-					geometry::dot(normal, east).toDouble() / length / static_cast<double>(geometry::kSightSideNormalScale);
-				ranges[side] -= std::llround(6'000.0 * std::max(0.0, cosine));
-			}
-			return ranges;
-		}
-
-		Vec2i64 eastFrom(const Frame& eye) const {
-			const Vec2i64 here = ground.frame.toMillimeters(eye.origin());
-			return eye.toMillimeters(ground.at(here + Vec2i64{100'000, 0}));
-		}
+		SightRanges rangesAt(const Vec2i64& east) const { return forest ? thinnedToward(east) : kPlainRim; }
 
 		Ring flatLook(const Vec2i64& eye, const SightRanges& ranges) const {
 			return geometry::starClippedToConvex(
@@ -612,18 +629,6 @@ namespace {
 				{0, 0},
 				vision::rimOf({0, 0}, ranges)
 			);
-		}
-
-		// The rim drawn round him in the open is ground he has seen.
-		void expectDrawnIsSeen(const vision::globe::SightFeed& feed, const Vec2i64& at) const {
-			const Frame here = ground.eyeAt(at);
-			const auto	offsets = feed.drawnOffsets(here);
-			if (!walls.empty() || !offsets.has_value()) {
-				return;
-			}
-			for (const Vec2i64& corner : geometry::forestShape({0, 0}, vision::rangesOfOffsets(*offsets))) {
-				EXPECT_TRUE(round.isSeen(here.toPlace(corner)));
-			}
 		}
 
 		LaidGround							   ground;
@@ -728,6 +733,23 @@ TEST_P(RoundSeenArea, AFullSweepQueueThinsEachRunKeepingItsEnds) {
 			EXPECT_TRUE(std::ranges::any_of(builtAt, [&](double x) { return std::abs(x - (200.0 * run + end) * 1000.0) <= 5.0; })) << run;
 		}
 	}
+
+	// More runs than there is room for the ends of. What they would see is no matter here.
+	seen.setSightBuilder([](const Frame&, std::int64_t, const SightRanges&) { return SeenArea::BuiltSight{}; });
+	constexpr std::int64_t kShortSightMm = 3'000;
+	const SightRanges	   shortRim = vision::equalRanges(kShortSightMm);
+	for (int run = 0; run < 200; ++run) {
+		const Frame from = ground.eyeAt(metres(10.0 * run - 1000.0, 100.0));
+		const Frame to = ground.eyeAt(metres(10.0 * run - 999.2, 100.0));
+		seen.queueSightPolygon(to, square(0.0, 0.0, 2.0), {kShortSightMm, shortRim, {{from.origin()}, shortRim}});
+	}
+	mostWaiting = 0;
+	for (int tick = 0; tick < 2'000 && seen.shapesPending() > 0; ++tick) {
+		seen.update();
+		mostWaiting = std::max(mostWaiting, seen.sweepsWaiting());
+	}
+	EXPECT_LE(mostWaiting, vision::kSeenSweepPointsMost);
+	EXPECT_GT(seen.sweepRunsDroppedWhole(), 0U);
 }
 
 // A jump is not walked: nothing between is seen, and the leg before it ends.
@@ -752,6 +774,97 @@ TEST_P(RoundSeenArea, AJumpLeavesTheGroundBetweenUnseen) {
 	feed.leave(seen, 1);
 	drain(seen);
 	EXPECT_TRUE(seen.isSeen(farPlace));
+}
+
+// Into a wood, by a jump or in one long step: what is still drawn round him from the open is seen where he comes to.
+TEST_P(RoundSeenArea, WhatIsDrawnRoundHimIsSeenWhereSightDropsAtOnce) {
+	const SightRanges inWood = vision::equalRanges(20'000);
+	for (const auto& [stepMetres, reason] : {std::pair{100.0, vision::LegEnd::Jump}, {1.5, vision::LegEnd::Spread}}) {
+		SeenArea				 area(ground.planet);
+		vision::globe::SightFeed feed;
+		const Frame				 open = ground.eyeAt(metres(-0.5, 0.3));
+		const Frame				 wood = ground.eyeAt(metres(-0.5 + stepMetres, 0.3));
+		feed.follow(area, 1, open, {.buildRevision = 1, .eye = &open, .sightMm = kSightMm, .ranges = &kPlainRim}, 500, 400);
+		feed.follow(area, 1, wood, {.buildRevision = 2, .eye = &wood, .sightMm = kSightMm, .ranges = &inWood}, 500, 400);
+		EXPECT_EQ(feed.legsEndedBy(reason), 1U);
+		area.update();
+		expectDrawnIsSeen(area, feed, wood);
+	}
+}
+
+// Vision's builds lag behind him, so where he comes to rest, and where he leaves, he looks for himself, with the rim of the build
+// before turned to the ground there. His way there is swept, its turn too, only with a wall near.
+TEST_P(RoundSeenArea, HeLooksWhereHeRestsAndWhereHeLeaves) {
+	for (const bool isWallNear : {false, true}) {
+		SCOPED_TRACE(isWallNear);
+		SeenArea				 area(ground.planet);
+		vision::globe::SightFeed feed;
+		std::vector<Place>		 builtAt;
+		area.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim) {
+			builtAt.push_back(eye.origin());
+			const Ring	  shape = vision::rimOf({0, 0}, rim);
+			const Vec2i64 here = ground.frame.toMillimeters(eye.origin());
+			const auto	  isInRim = [&](const Vec2i64& way) {
+				   return geometry::pointInPolygon(eye.toMillimeters(ground.at(here + way)), shape) != PointInPolygon::Outside;
+			};
+			EXPECT_FALSE(isInRim(metres(27.0, 0.0))) << here.x << ", " << here.y;
+			EXPECT_TRUE(isInRim(metres(-27.0, 0.0))) << here.x << ", " << here.y;
+			return SeenArea::BuiltSight{shape, rim};
+		});
+		const auto isBuiltAt = [&](const Vec2i64& point) {
+			return std::ranges::any_of(builtAt, [&](const Place& place) {
+				const Vec2i64 off = ground.frame.toMillimeters(place) - point;
+				return std::max(std::abs(off.x), std::abs(off.y)) <= 2;
+			});
+		};
+		const Vec2i64	  start = metres(-0.7, -0.3);
+		const Vec2i64	  turn = metres(-0.7, 0.3);
+		const Vec2i64	  rest = metres(0.7, 0.3);
+		const Vec2i64	  end = metres(0.7, 0.6);
+		const Frame		  eye = ground.eyeAt(start);
+		const SightRanges ranges = thinnedToward(eastFrom(ground, eye));
+		const Ring		  polygon = vision::rimOf({0, 0}, ranges);
+		const auto		  walk = [&](const Vec2i64& from, const Vec2i64& to) {
+			   const Vec2i64	  way = to - from;
+			   const std::int64_t steps = (std::abs(way.x) + std::abs(way.y)) / 100;
+			   for (std::int64_t step = 1; step <= steps; ++step) {
+				   feed.follow(
+					   area,
+					   1,
+					   ground.eyeAt(from + Vec2i64{way.x * step / steps, way.y * step / steps}),
+					   {.buildRevision = 1,
+							.polygonRevision = 1,
+							.eye = &eye,
+							.sightMm = kSightMm,
+							.ranges = &ranges,
+							.polygon = &polygon,
+							.opaqueWallInReach = isWallNear},
+					   500,
+					   400
+				   );
+			   }
+		};
+		const auto stand = [&](const Vec2i64& at) {
+			walk(at - Vec2i64{0, 100}, at);
+		};
+		stand(start);
+		walk(start, turn);
+		walk(turn, rest);
+		drain(area);
+		EXPECT_TRUE(builtAt.empty());
+		stand(rest);
+		stand(rest);
+		EXPECT_EQ(builtAt.size(), 1U);
+		EXPECT_TRUE(isBuiltAt(rest));
+		drain(area);
+		EXPECT_EQ(isBuiltAt(turn), isWallNear);
+		walk(rest, end);
+		EXPECT_FALSE(isBuiltAt(end));
+		feed.leave(area, 1);
+		EXPECT_TRUE(isBuiltAt(end));
+		drain(area);
+		EXPECT_EQ(area.sweepsBuilt() > 0, isWallNear);
+	}
 }
 
 // The same beside a wall: neither his leg nor the look from before runs on to where he lands, and nothing is swept between.
