@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -157,6 +158,60 @@ TEST_P(GroundPicturesTests, APictureIsMadeAgainWithItsGroundAndTheOldOneStaysTil
 		EXPECT_GT(seen[shown[i]].shores, 0U);
 	}
 	EXPECT_TRUE(pictures.failures().empty());
+}
+
+// A picture that stands by is queued, the camera goes far off so that its ground is dropped, and comes to it before the
+// ground is back.
+TEST_P(GroundPicturesTests, OneQueuedWhoseGroundWentIsStillDrawn) {
+	const Frame here(planet, geometry::globe::placeToward(planet, camera.up()));
+	const auto	lookingAt = [&](double metersSouth) {
+		 return GroundCamera(
+			 {.above = glm::dvec3(geometry::globe::directionOf(here.toPlace(glm::dvec2(0.0, metersSouth)))),
+			  .radiusMeters = 6'371'000.0,
+			  .pixelsPerMeter = 10.0,
+			  .viewport = {1280.0, 720.0}}
+		 );
+	};
+	const auto lookFrom = [&](const GroundCamera& from) {
+		const std::vector<Place> somebody{here.toPlace(glm::dvec2(0.0, 0.0))};
+		pictures.look(from, glm::dvec2(0.0));
+		pictures.standBy(somebody);
+	};
+	lookFrom(lookingAt(900.0));
+	land.keeper().finish();
+
+	std::promise<void>				  release;
+	const std::shared_future<void>	  gate = release.get_future().share();
+	std::vector<world::ChunkJob<int>> busy;
+	std::vector<std::promise<void>>	  started(land.keeper().jobs().workerCount());
+	for (std::promise<void>& start : started) {
+		busy.push_back(land.keeper().jobs().submit<int>(world::ChunkJobPriority::View, [gate, &start] {
+			start.set_value();
+			gate.wait();
+			return 0;
+		}));
+	}
+	for (std::promise<void>& start : started) {
+		start.get_future().wait();
+	}
+	land.keeper().update();
+	const std::size_t queued = land.keeper().jobs().queuedCount();
+	pictures.update();
+	ASSERT_GT(land.keeper().jobs().queuedCount(), queued);
+
+	const std::vector<ChunkName> shown = pictures.inView(camera);
+	lookFrom(lookingAt(8000.0));
+	land.keeper().update();
+	pictures.update();
+	ASSERT_TRUE(std::ranges::any_of(shown, [&](ChunkName name) { return land.keeper().ground(name, GroundScope::All) == nullptr; }));
+	lookFrom(camera);
+	land.keeper().update();
+	pictures.update();
+	release.set_value();
+	while (pictures.of(shown).size() < shown.size() && !isLate()) {
+		update();
+	}
+	EXPECT_EQ(pictures.of(shown).size(), shown.size());
 }
 
 // Only one chunk can show. It is drawn from its neighbours' ground, and nothing past those is made; what can show later is

@@ -290,11 +290,11 @@ namespace worldview::globe {
 	}
 
 	void GroundPictures::askFor(ChunkName name, bool canWait) {
-		if (const auto found = made.find(name); found != made.end() && (found->second.isAskedFor || found->second.updatesToWait > 0)) {
-			// One standing by that the view has come to goes in the queue with the view's.
-			if (canWait || !found->second.canWait || !keeper.jobs().cancel(found->second.job)) {
-				return;
-			}
+		const auto found = made.find(name);
+		const bool isAsked = found != made.end() && (found->second.isAskedFor || found->second.updatesToWait > 0);
+		// One standing by that the view has come to goes in the queue with the view's.
+		if (isAsked && (canWait || !found->second.canWait || !found->second.job.valid())) {
+			return;
 		}
 		std::vector<std::shared_ptr<const ChunkGround>> grounds{keeper.ground(name, GroundScope::All)};
 		if (grounds.front() == nullptr) {
@@ -305,6 +305,10 @@ namespace worldview::globe {
 			if (grounds.back() == nullptr) {
 				return;
 			}
+		}
+		// Only now, as without the ground there is no asking anew.
+		if (isAsked && !keeper.jobs().cancel(found->second.job)) {
+			return;
 		}
 		Making& making = made[name];
 		making.isAskedFor = true;
