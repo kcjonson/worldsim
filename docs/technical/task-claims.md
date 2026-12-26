@@ -711,11 +711,16 @@ foundation's edges and its holes', half a metre in (along a wall, its line, half
 site's own place, and asks one route for all of them (`Task::sourceChoices`): it ends at the first it reaches. Each
 place is where his disc stands clear beside the point, on the point's side of every built wall, and points on ground
 not joined to his are left out. So a middle he can't reach doesn't close the site, nobody hands goods through a
-finished wall, and two haulers each go to their own side. A hole is no part of the area.
+finished wall, and two haulers each go to their own side. A hole is no part of the area. A wall too short to have a
+place of its own clear of the built wall it leaves is delivered to past its free end. Only a site with no such place on
+his ground is delivered to from whichever side of a wall there is room to stand beside its middle.
 
-The site is offered while one of these can be stood at. A route that fails for all of them puts its verdict on the
-site; one that fails later, for the place chosen, puts it on that place alone, and his next decision asks for the
-rest. An opening takes its materials at its own place, below; so do storage containers and stations at theirs.
+The site is offered while one of these can be stood at, and who can supply it is read the same way. A site with none
+for the ground he stands on is kept as such (`DeliveryReach`) until the mesh or the construction changes, and meanwhile
+only the point nearest him is asked about. A route that fails for all of them puts its verdict on the site; one that fails
+later, for the place chosen, puts it on that place alone, and his next decision asks for all of them again, the route
+passing over any he can't get to. An opening takes its materials at its own place, below; so do storage containers and
+stations at theirs.
 
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
 the band, where no route ends: its delivery, its Build, and a Deconstruct of it or of the wall are routed

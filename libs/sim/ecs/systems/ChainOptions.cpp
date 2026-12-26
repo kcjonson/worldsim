@@ -2252,8 +2252,14 @@ namespace ecs {
 			if (haveMesh) {
 				const auto* reach = world->getComponent<SourceReachMemo>(colonist);
 				const auto* radius = world->getComponent<AgentRadius>(colonist);
+				const Deliverer who{
+					.position = location.point,
+					.label = m_navSystem->componentAt(location.point),
+					.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+				};
 				if ((reach != nullptr && reach->hasVerdict(verdict)) ||
-					!standsBeside(m_navSystem->componentAt(location.point), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters)) {
+					(!standsBeside(who.label, who.radiusMeters) &&
+					 !sitesReached.nearestStand(*world, m_constructionWorld, *m_navSystem, destination, at, who).has_value())) {
 					continue;
 				}
 			}
@@ -3782,16 +3788,14 @@ namespace ecs {
 			if (own.has_value() || !decision.haveMesh || decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
 				return own;
 			}
-			const std::vector<world::WorldPoint> stands = deliveryStands(
+			return sitesReached.nearestStand(
 				*world,
 				m_constructionWorld,
-				m_navSystem,
+				*m_navSystem,
 				target.entity(),
 				target.position,
-				{.position = decision.position, .label = decision.hisLabel, .radiusMeters = decision.agentRadius},
-				1
+				{.position = decision.position, .label = decision.hisLabel, .radiusMeters = decision.agentRadius}
 			);
-			return stands.empty() ? std::nullopt : std::optional(stands.front());
 		};
 		const std::optional<world::WorldPoint> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : routeEnd(first);
 		if (!end.has_value()) {

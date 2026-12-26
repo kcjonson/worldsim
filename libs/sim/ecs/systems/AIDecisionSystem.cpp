@@ -1409,7 +1409,7 @@ namespace ecs {
 						return;
 					}
 					if (answer->goalIndex > 0 && answer->goalIndex < static_cast<std::int32_t>(task.sourceChoices.size())) {
-						// Only a need chain's option names several sources.
+						// A need's option names several sources, and a delivery several places at its one site.
 						if (!moveChainTarget(entity, task, static_cast<std::uint8_t>(answer->goalIndex))) {
 							if (navPath != nullptr) {
 								navPath->valid = false;

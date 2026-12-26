@@ -33,6 +33,7 @@
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
 #include "../components/WorkPriorities.h"
+#include "DeliveryStands.h"
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
 
@@ -633,8 +634,12 @@ public:
 
 	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
 	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, put
-	/// down for a need included, with somewhere on their ground to stand beside it, and holding no verdict on it.
+	/// down for a need included, with somewhere on their ground to stand beside it, or anywhere in the area of a site that
+	/// takes deliveries so, and holding no verdict on it.
 	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
+
+	/// What is kept of the sites deliveries can't be brought to.
+	[[nodiscard]] const DeliveryReach& deliveryReach() const { return sitesReached; }
 
 	/// Whether `colonist` has a way to `target` as far as is known: what chainRouteEnd finds for the one deciding.
 	[[nodiscard]] bool hasWayTo(EntityID colonist, const ChainTarget& target) const;
@@ -704,9 +709,9 @@ private:
 
 	/// Apply the answer to the task's route once nav has one; nothing while it is out, and a ticket nav no
 	/// longer holds is asked again. An answer for a goal the task has since left is dropped and the current
-	/// target asked for. Routed: a need asked for several sources (Task::sourceChoices) heads for the one
-	/// the route reached, its claim moved there; the route is attached from where he now stands
-	/// (joinRoute), stamped with the belief it was asked under and the current nav generation, and he
+	/// target asked for. Routed: a need asked for several sources, or a delivery for several places at its site
+	/// (Task::sourceChoices), heads for the one the route reached, a source's claim moved there; the route
+	/// is attached from where he now stands (joinRoute), stamped with the belief it was asked under and the current nav generation, and he
 	/// walks it; a source another colonist has claimed since the request went out (and holds against him)
 	/// is not taken, and he decides again at once. No known way: he stops (NavState::CantFindWayTo,
 	/// failRoute), a verdict on every target. Ground on its way: not a failure, he waits (AwaitingMesh)
@@ -1546,8 +1551,9 @@ private:
 	/// nobody lugs a load about for the hours it may last.
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
-	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
-	/// False when they cannot. A meal is sized again for the needs at that moment and the choice's own item.
+	/// A chain task's route reached the choice at `index` of those it was asked for: the step's target moves there, and its
+	/// claims with it, but for another place at the one site he delivers to, whose claims stay on the site. False when they
+	/// cannot. A meal is sized again for the needs at that moment and the choice's own item.
 	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
 
 	/// The points of need a meal in the need chain `chain` is sized to: what its need is short of the bound of the eating
@@ -1715,6 +1721,8 @@ private:
 
 	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
 	const construction::ConstructionWorld* m_constructionWorld = nullptr;
+
+	mutable DeliveryReach sitesReached;
 
 	/// Colonists already warned about for lacking DecisionTrace or SourceReachMemo, so each is warned once
 	std::unordered_set<EntityID> warnedMissingDecisionComponents;

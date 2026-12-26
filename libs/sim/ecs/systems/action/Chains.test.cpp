@@ -6341,13 +6341,14 @@ namespace ecs::test {
 				return foundationSite({construction::test::boxRing({6000, -6000}, {18000, 6000}), {}}, {12.0F, 0.0F}, sticks);
 			}
 
-			construction::SegmentId wall(glm::vec2 from, glm::vec2 to, construction::FoundationState state) {
+			construction::SegmentId
+			wall(glm::vec2 from, glm::vec2 to, construction::FoundationState state, const char* thickness = "Standard") {
 				const auto commit = construction.commitSegment(
 					construction::test::landingFrame(),
 					geometry::quantize(from),
 					geometry::quantize(to),
 					"Wood",
-					"Standard",
+					thickness,
 					construction::kInvalidFoundation,
 					construction.version()
 				);
@@ -6364,12 +6365,41 @@ namespace ecs::test {
 				return construction::kInvalidSegment;
 			}
 
-			Root wallSite(glm::vec2 from, glm::vec2 to, uint32_t sticks) {
+			Root wallSite(glm::vec2 from, glm::vec2 to, uint32_t sticks, const char* thickness = "Standard") {
 				return linked(
 					gatheringSite("Stick", sticks, (from + to) * 0.5F),
 					StructureKind::Wall,
-					wall(from, to, construction::FoundationState::Blueprint)
+					wall(from, to, construction::FoundationState::Blueprint, thickness)
 				);
+			}
+
+			/// `colonist` knows every wall built so far.
+			void knowTheBuiltWalls(EntityID colonist) {
+				for (const construction::WallSegment& segment : construction.segments()) {
+					if (segment.state == construction::FoundationState::Built) {
+						memory(colonist).rememberSegment(static_cast<std::uint64_t>(segment.id));
+					}
+				}
+			}
+
+			/// Things nobody can pass, in a square of half side `halfSide` about `centre`: unlike walls, they split the ground.
+			std::vector<EntityID> shutOff(glm::vec2 centre, float halfSide) {
+				const float reach = halfSide + 0.2F;
+				std::vector<EntityID> things;
+				const auto line = [&](const char* name, glm::vec2 halfExtents, glm::vec2 out) {
+					assets::AssetDefinition def;
+					def.defName = name;
+					def.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = halfExtents});
+					assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+					for (const glm::vec2 place : {centre - out, centre + out}) {
+						things.push_back(world->createEntity());
+						ecs::setPosition(*world, things.back(), kLanding + place);
+						world->addComponent<Appearance>(things.back(), Appearance{name});
+					}
+				};
+				line("Test_BarrierAcross", {reach, 0.2F}, {0.0F, halfSide});
+				line("Test_BarrierAlong", {0.2F, reach}, {halfSide, 0.0F});
+				return things;
 			}
 
 			/// Where `hauler` stands as the first sticks reach `site`.
@@ -6496,6 +6526,8 @@ namespace ecs::test {
 		const EntityID hauler = createTester({8.0F, 4.0F});
 		pileAt(hauler, {8.0F, 4.0F}, "Stick", 2, 2);
 		settle();
+		ASSERT_TRUE(runUntil([&] { return action(hauler).hasPutReceiver(); }, 10.0F));
+		EXPECT_TRUE(task(hauler).sourceChoices.empty()) << "he asks no route";
 		EXPECT_LT(glm::distance(standsAsHeDelivers(hauler, site), glm::vec2{8.0F, 4.0F}), 0.1F);
 	}
 
@@ -6510,24 +6542,15 @@ namespace ecs::test {
 	}
 
 	TEST_F(ChainDeliveryTest, AFoundationWhoseMiddleIsCutOffByWhatStandsOnItIsStillOffered) {
-		const auto barrier = [&](const char* name, glm::vec2 halfExtents, std::initializer_list<glm::vec2> places) {
-			assets::AssetDefinition def;
-			def.defName = name;
-			def.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = halfExtents});
-			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
-			for (const glm::vec2 place : places) {
-				const EntityID entity = world->createEntity();
-				ecs::setPosition(*world, entity, kLanding + place);
-				world->addComponent<Appearance>(entity, Appearance{name});
-			}
-		};
 		const Root	   site = squareSite(2);
 		const EntityID hauler = createTester({0.0F, 0.0F});
 		pileAt(hauler, {2.0F, 0.0F}, "Stick", 2, 2);
-		barrier("Test_BarrierAcross", {2.6F, 0.2F}, {{12.0F, -2.4F}, {12.0F, 2.4F}});
-		barrier("Test_BarrierAlong", {0.2F, 2.6F}, {{9.6F, 0.0F}, {14.4F, 0.0F}});
+		shutOff({12.0F, 0.0F}, 2.4F);
 		settle();
 		ASSERT_FALSE(nav->connected(kLanding, fromLanding(12.0F, 0.0F)));
+		std::vector<EntityID> suppliers;
+		ai->listWhoCanSupply(site.site, fromLanding(12.0F, 0.0F), suppliers);
+		EXPECT_EQ(suppliers, std::vector<EntityID>{hauler}) << "he can supply what he is offered";
 		EXPECT_NEAR(standsAsHeDelivers(hauler, site).x, 6.5F, 0.5F);
 	}
 
@@ -6590,15 +6613,82 @@ namespace ecs::test {
 		const Root	   site = wallSite({6.0F, 0.0F}, {18.0F, 0.0F}, 2);
 		const EntityID hauler = createTester({3.0F, 0.0F});
 		pileAt(hauler, {5.0F, 0.0F}, "Stick", 2, 2);
-		for (const construction::WallSegment& segment : construction.segments()) {
-			if (segment.state == construction::FoundationState::Built) {
-				memory(hauler).rememberSegment(static_cast<std::uint64_t>(segment.id));
-			}
-		}
+		knowTheBuiltWalls(hauler);
 		settle();
 		const glm::vec2 stood = standsAsHeDelivers(hauler, site);
 		EXPECT_GT(stood.x, 6.3F);
 		EXPECT_LT(stood.x, 11.0F) << "short of its middle";
+	}
+
+	// So is one so short that its middle lies inside the built wall: he puts them down past its free end.
+	TEST_F(ChainDeliveryTest, AShortWallLeavingABuiltOneIsNotDeliveredToThroughIt) {
+		wall({6.0F, -8.0F}, {6.0F, 8.0F}, construction::FoundationState::Built, "Heavy");
+		const Root	   site = wallSite({6.0F, 0.0F}, {6.25F, 0.433F}, 2, "Light"); // 30 degrees off its line
+		const EntityID hauler = createTester({3.0F, 0.0F});
+		pileAt(hauler, {4.0F, 0.0F}, "Stick", 2, 2);
+		knowTheBuiltWalls(hauler);
+		settle();
+		const glm::vec2 stood = standsAsHeDelivers(hauler, site);
+		EXPECT_GT(stood.x, 6.15F) << "through the built wall";
+		EXPECT_LT(glm::distance(stood, {6.25F, 0.433F}), 1.0F);
+	}
+
+	// With no place on its own side to stand, it is still delivered to, from the other side, as a site by its middle is.
+	TEST_F(ChainDeliveryTest, AShortWallWithNowhereToStandOnItsOwnSideIsStillDeliveredTo) {
+		wall({6.0F, -8.0F}, {6.0F, 8.0F}, construction::FoundationState::Built, "Heavy");
+		const Root	   site = wallSite({6.0F, 0.0F}, {6.25F, 0.433F}, 2, "Light");
+		const EntityID hauler = createTester({3.0F, 0.0F});
+		pileAt(hauler, {4.0F, 0.0F}, "Stick", 2, 2);
+		knowTheBuiltWalls(hauler);
+		assets::AssetDefinition def;
+		def.defName = "Test_Block";
+		def.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {2.0F, 9.0F}});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+		const EntityID block = world->createEntity();
+		ecs::setPosition(*world, block, fromLanding(8.2F, 0.0F));
+		world->addComponent<Appearance>(block, Appearance{"Test_Block"});
+		settle();
+		EXPECT_LT(standsAsHeDelivers(hauler, site).x, 6.0F);
+	}
+
+	// A site nobody can get to is gone over once for the ground they stand on, not at every decision, and again once the
+	// ground changes.
+	TEST_F(ChainDeliveryTest, ASiteNobodyCanReachIsGoneOverOnceUntilTheGroundChanges) {
+		const Root site = foundationSite({construction::test::boxRing({10000, -2000}, {14000, 2000}), {}}, {12.0F, 0.0F}, 2);
+		std::vector<EntityID> haulers;
+		for (const float y : {-2.0F, 0.0F, 2.0F}) {
+			haulers.push_back(createTester({0.0F, y}));
+			pileAt(haulers.back(), {3.0F, y}, "Stick", 2, 2);
+		}
+		const std::vector<EntityID> things = shutOff({12.0F, 0.0F}, 3.0F);
+		settle();
+		ASSERT_FALSE(nav->connected(kLanding, fromLanding(12.0F, 0.0F)));
+		// Wandering, they see more ground, and each time the mesh takes it in the site is gone over again.
+		uint64_t	  decisions = 0;
+		uint64_t	  meshes = 0;
+		std::uint64_t mesh = 0;
+		for (int tick = 0; tick < static_cast<int>(5.0F / kTick); ++tick) {
+			for (const EntityID hauler : haulers) {
+				decideAtOnce(hauler);
+				++decisions;
+			}
+			world->update(kTick);
+			meshes += nav->navMesh().epoch() != mesh ? 1 : 0;
+			mesh = nav->navMesh().epoch();
+		}
+		const uint64_t scans = ai->deliveryReach().scans();
+		EXPECT_GT(scans, 0U) << "nobody was offered the delivery";
+		EXPECT_LE(scans, meshes);
+		EXPECT_LT(meshes * 10, decisions) << "the mesh moved too often to tell";
+		std::vector<EntityID> suppliers;
+		ai->listWhoCanSupply(site.site, fromLanding(12.0F, 0.0F), suppliers);
+		EXPECT_TRUE(suppliers.empty());
+		EXPECT_EQ(ai->deliveryReach().scans(), scans) << "the offer's answer is not shared";
+
+		for (const EntityID thing : things) {
+			world->destroyEntity(thing);
+		}
+		EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") == 2U; }, 60.0F)) << "still taken as out of reach";
 	}
 
 	// One side of it shut in by walls he knows, he delivers from the other.

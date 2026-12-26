@@ -28,22 +28,28 @@ namespace ecs {
 
 		struct Area {
 			std::vector<world::WorldPoint> points;
+			std::vector<world::WorldPoint> ends; // a wall's
 			bool						   holdsHim = false;
 		};
 
-		Area foundationArea(const construction::Foundation& foundation, world::WorldPoint from) {
+		/// Which of an area's points to find: all, or the one nearest him.
+		enum class Points : std::uint8_t { All, Nearest };
+
+		Area foundationArea(const construction::Foundation& foundation, world::WorldPoint from, Points wanted) {
 			const FootprintBounds bounds{foundation.ring, foundation.holes};
 			Area				  area;
 			if (bounds.millimeters.outer.size() < 3) {
 				return area;
 			}
 			if (bounds.contains(from)) {
-				return {.points = {from}, .holdsHim = true};
+				return {.points = {from}, .ends = {}, .holdsHim = true};
 			}
-			const int count = construction::builderSpotCount(
-				0.0, construction::ringPerimeterMeters(bounds.millimeters), kMostSpots, 0.0F, kLeastSpacingMeters
-			);
-			area.points = construction::builderSpots(bounds.ring, count, kInsetMeters, kLeastSpacingMeters, bounds.holes);
+			if (wanted == Points::All) {
+				const int count = construction::builderSpotCount(
+					0.0, construction::ringPerimeterMeters(bounds.millimeters), kMostSpots, 0.0F, kLeastSpacingMeters
+				);
+				area.points = construction::builderSpots(bounds.ring, count, kInsetMeters, kLeastSpacingMeters, bounds.holes);
+			}
 			if (bounds.frame.reaches(from)) {
 				area.points.push_back(
 					bounds.frame.point(assets::nearestPointIn(bounds.millimeters, bounds.frame.meters(from), kInsetMeters))
@@ -52,7 +58,9 @@ namespace ecs {
 			return area;
 		}
 
-		Area wallArea(const construction::ConstructionWorld& topology, const construction::WallSegment& wall, world::WorldPoint from) {
+		Area wallArea(
+			const construction::ConstructionWorld& topology, const construction::WallSegment& wall, world::WorldPoint from, Points wanted
+		) {
 			const construction::Vertex* start = topology.getVertex(wall.v0);
 			const construction::Vertex* end = topology.getVertex(wall.v1);
 			Area						area;
@@ -68,26 +76,50 @@ namespace ecs {
 			const auto along = [&](double meters) {
 				return world::lerp(start->point, end->point, meters / length);
 			};
-			const double open = length - 2.0 * inset;
-			const int	 steps = std::min(static_cast<int>(open / static_cast<double>(kLeastSpacingMeters)), kMostSpots - 1);
-			for (int step = 0; step <= steps; ++step) {
-				area.points.push_back(along(steps == 0 ? length * 0.5 : inset + open * step / steps));
+			if (wanted == Points::All) {
+				const double open = length - 2.0 * inset;
+				const int	 steps = std::min(static_cast<int>(open / static_cast<double>(kLeastSpacingMeters)), kMostSpots - 1);
+				for (int step = 0; step <= steps; ++step) {
+					area.points.push_back(along(steps == 0 ? length * 0.5 : inset + open * step / steps));
+				}
+				area.ends = {start->point, end->point};
 			}
 			area.points.push_back(along(std::clamp(glm::dot(world::offsetExact(start->point, from), run) / length, inset, length - inset)));
 			return area;
 		}
 
-		Area areaOf(const World& world, const construction::ConstructionWorld* topology, EntityID site, world::WorldPoint from) {
+		Area areaOf(
+			const World& world, const construction::ConstructionWorld* topology, EntityID site, world::WorldPoint from, Points wanted
+		) {
 			if (topology == nullptr || !takesDeliveriesAnywhere(world, site)) {
 				return {};
 			}
 			const auto* structure = world.getComponent<Structure>(site);
 			if (structure->kind == StructureKind::Wall) {
 				const construction::WallSegment* wall = topology->getSegment(structure->graphId);
-				return wall != nullptr ? wallArea(*topology, *wall, from) : Area{};
+				return wall != nullptr ? wallArea(*topology, *wall, from, wanted) : Area{};
 			}
 			const construction::Foundation* foundation = topology->get(structure->graphId);
-			return foundation != nullptr ? foundationArea(*foundation, from) : Area{};
+			return foundation != nullptr ? foundationArea(*foundation, from, wanted) : Area{};
+		}
+
+		std::optional<world::WorldPoint>
+		standBeside(const NavigationSystem& navigation, const Deliverer& who, const world::WorldPoint& point) {
+			return routeEndAt(navigation, nullptr, who.position, who.label, who.radiusMeters, point);
+		}
+
+		/// standBeside, on the point's side of every built wall: a point in one is stood beside on either side of it.
+		std::optional<world::WorldPoint>
+		standOnItsSide(const NavigationSystem& navigation, const Deliverer& who, const world::WorldPoint& point) {
+			const std::optional<world::WorldPoint> stand = standBeside(navigation, who, point);
+			return stand.has_value() && (*stand == point || !navigation.wallBlocksReach(point, *stand)) ? stand : std::nullopt;
+		}
+
+		/// standOnItsSide, no farther off than a disc's width: a point in a tree is stood beside anywhere round it, which is no
+		/// longer that point of the site.
+		std::optional<world::WorldPoint> standAt(const NavigationSystem& navigation, const Deliverer& who, const world::WorldPoint& point) {
+			const std::optional<world::WorldPoint> stand = standOnItsSide(navigation, who, point);
+			return stand.has_value() && world::distanceMeters(point, *stand) <= 2.0F * who.radiusMeters ? stand : std::nullopt;
 		}
 	} // namespace
 
@@ -111,11 +143,11 @@ namespace ecs {
 		const Deliverer&					   who,
 		std::size_t							   most
 	) {
-		Area area = areaOf(world, topology, site, who.position);
+		Area area = areaOf(world, topology, site, who.position, Points::All);
 		if (area.points.empty() || area.holdsHim) {
 			return area.points;
 		}
-		std::ranges::sort(area.points, {}, [&](const world::WorldPoint& point) { return world::distanceMeters(who.position, point); });
+		std::ranges::stable_sort(area.points, {}, [&](const world::WorldPoint& point) { return world::distanceMeters(who.position, point); });
 		if (navigation == nullptr || !navigation->hasMesh()) {
 			area.points.resize(1);
 			return area.points;
@@ -125,22 +157,66 @@ namespace ecs {
 			if (stands.size() == most) {
 				break;
 			}
-			// A point in a built wall is stood beside on either side of it, and one in a tree anywhere round it: neither is
-			// this point of the site.
-			const std::optional<world::WorldPoint> stand =
-				routeEndAt(*navigation, nullptr, who.position, who.label, who.radiusMeters, point);
-			if (stand.has_value() && world::distanceMeters(point, *stand) <= 2.0F * who.radiusMeters &&
-				(*stand == point || !navigation->wallBlocksReach(point, *stand))) {
+			if (const std::optional<world::WorldPoint> stand = standAt(*navigation, who, point)) {
 				stands.push_back(*stand);
 			}
 		}
 		if (stands.size() < most) {
-			if (const std::optional<world::WorldPoint> stand =
-					routeEndAt(*navigation, nullptr, who.position, who.label, who.radiusMeters, centre)) {
+			if (const std::optional<world::WorldPoint> stand = standOnItsSide(*navigation, who, centre)) {
+				stands.push_back(*stand);
+			}
+		}
+		if (stands.empty()) {
+			for (const world::WorldPoint& end : area.ends) {
+				if (const std::optional<world::WorldPoint> stand = standOnItsSide(*navigation, who, end); stand.has_value() && stands.size() < most) {
+					stands.push_back(*stand);
+				}
+			}
+		}
+		if (stands.empty()) {
+			if (const std::optional<world::WorldPoint> stand = standBeside(*navigation, who, centre)) {
 				stands.push_back(*stand);
 			}
 		}
 		return stands;
+	}
+
+	std::optional<world::WorldPoint> DeliveryReach::nearestStand(
+		const World&						   world,
+		const construction::ConstructionWorld* topology,
+		const NavigationSystem&				   navigation,
+		EntityID							   site,
+		world::WorldPoint					   centre,
+		const Deliverer&					   who
+	) {
+		if (topology == nullptr || !takesDeliveriesAnywhere(world, site)) {
+			return std::nullopt;
+		}
+		const Area nearest = areaOf(world, topology, site, who.position, Points::Nearest);
+		if (nearest.holdsHim) {
+			return who.position;
+		}
+		if (!nearest.points.empty()) {
+			if (const std::optional<world::WorldPoint> stand = standAt(navigation, who, nearest.points.front())) {
+				return stand;
+			}
+		}
+		const ReadFrom now{.meshEpoch = navigation.navMesh().epoch(), .topology = topology, .topologyVersion = topology->version()};
+		if (readFrom != now) {
+			readFrom = now;
+			outOfReach.clear();
+		}
+		const Asked asked{.site = site, .centre = centre, .label = who.label, .radiusMeters = who.radiusMeters};
+		if (std::ranges::find(outOfReach, asked) != outOfReach.end()) {
+			return std::nullopt;
+		}
+		++scanCount;
+		const std::vector<world::WorldPoint> stands = deliveryStands(world, topology, &navigation, site, centre, who, 1);
+		if (stands.empty()) {
+			outOfReach.push_back(asked);
+			return std::nullopt;
+		}
+		return stands.front();
 	}
 
 } // namespace ecs

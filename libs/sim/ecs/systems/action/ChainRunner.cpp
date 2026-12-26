@@ -707,6 +707,7 @@ namespace ecs {
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
 				if ((!walkEndsChain(task) && besideCreature(actor, target, go->follow)) || world::distanceMeters(actor.position, target.goal) <= done) {
+					task.sourceChoices.clear();
 					nextStep(task);
 					continue;
 				}
