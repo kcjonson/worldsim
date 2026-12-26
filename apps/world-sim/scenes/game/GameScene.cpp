@@ -1037,12 +1037,12 @@ namespace {
 				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
 				auto&					ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 				const auto				ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, clicked);
-				if (!ordered.has_value()) {
-					return true;
-				}
-				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, *ordered)) {
+				const auto goal = ordered.has_value() ? ai.issuePlayerMoveOrder(m_controlledColonist, *ordered) : std::nullopt;
+				if (goal.has_value()) {
 					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
+				} else {
+					toastNoWay(m_controlledColonist);
 				}
 				return true;
 			}
@@ -2302,6 +2302,9 @@ namespace {
 				}
 			);
 		}
+
+		/// Tells the player that the colonist can't walk where he was ordered, in the words of his card.
+		void toastNoWay(ecs::EntityID colonist) { toastColonist(colonist, "Can't find a way to target", assets::ToastLevel::Warn); }
 
 		/// Handle recipe queue request from crafting station UI.
 		/// Adds a crafting job to the selected station's WorkQueue.
