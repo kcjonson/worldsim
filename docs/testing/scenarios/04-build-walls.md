@@ -166,7 +166,7 @@ In a new Quick Start game, at speed 1 (nothing moves or meshes at speed 0). The 
 24. `walls?pts=38,3;41,3;41,8;38,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: three more, seven in all, all `Built`; the wall from (38, 3) to (38, 8) has a lower id than each of the three walls step 24 adds.
 25. `opening?seg=<id of the wall from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`.
 26. `opening?seg=<id of the wall from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`.
-27. `colonist?at=39.5,11&name=Eve`: Eve is listed at (39.5, 11).
+27. `colonist?at=33.3,6&name=Eve`, then a second apart `teleport?colonist=<EVE_ID>&to=42.7,6` and `teleport?colonist=<EVE_ID>&to=39.5,11`: she has seen the rooms from the west and the east, and is listed near (39.5, 11).
 28. `select?colonist=<EVE_ID>`: her panel opens.
 29. `control?action=pause`.
 30. Click Draft (the panel shows no change while paused; the click takes effect on resume): its position is `entity_info_draft`'s `screenBounds` centre in `/api/ui/tree` times `layoutScale` from `?what=uiscale`.
@@ -213,7 +213,7 @@ blueprint that the colonist builds. Omitting it silently skips the scenario.
 `close=1` adds a closing segment between the last and first point. For a 4-corner polygon this
 produces 4 segments. For a 3-corner (triangle) footprint it produces 3.
 
-Steps 32 and 40 depend on what Eve has seen. A wall counts as seen once its end shows at a corner, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail.
+Step 27 shows Eve the ends of both north walls and neither door. A wall is known with the doors built in it, so she still finds her way in at steps 32 and 40; "no known way" to step 31's order is a fail.
 
 On-water and off-navmesh wall placements are refused with the same error as foundations; see
 [../regressions.md](../regressions.md).
