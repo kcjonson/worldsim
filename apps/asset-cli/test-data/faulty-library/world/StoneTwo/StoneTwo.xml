@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Its drawing isn't there, on purpose, for the asset-cli tests. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>StoneTwo</defName>
+    <assetType>simple</assetType>
+    <svgPath>stone.svg</svgPath>
+    <worldHeight>1</worldHeight>
+  </AssetDef>
+</AssetDefinitions>

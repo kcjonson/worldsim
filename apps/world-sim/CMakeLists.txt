@@ -139,6 +139,7 @@ add_library(world-sim-game STATIC
     scenes/landing/LandingSiteDetailsPanel.cpp
     scenes/loading/GameConfig.cpp
     scenes/loading/GameLoadingScene.cpp
+    scenes/loading/PlanetReader.cpp
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
     scenes/game/dev/ChunkMemoryJson.cpp
@@ -200,6 +201,10 @@ target_link_libraries(world-sim-game
 add_executable(world-sim Main.cpp)
 target_link_libraries(world-sim PRIVATE world-sim-game)
 salal_windows_manifest(world-sim)
+# UTF-8 as the process's code page, so an asset file's name in any language is a path the app can open.
+if(MSVC)
+    target_sources(world-sim PRIVATE ${CMAKE_SOURCE_DIR}/apps/asset-cli/asset-cli.manifest)
+endif()
 
 # The game's own passes' shaders (cedar's base shader is compiled in) are staged into
 # ${CMAKE_BINARY_DIR}/shaders by world-view-shaders and planet-view-shaders. findResource
@@ -224,6 +229,7 @@ add_dependencies(world-sim world-sim-shaders)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     add_executable(world-sim-tests
+        GameWorldState.test.cpp
         PlanetGrid.test.cpp
         UserSettings.test.cpp
         WorldGround.test.cpp
@@ -293,6 +299,7 @@ if(BUILD_TESTING)
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp
         scenes/loading/GameConfig.test.cpp
+        scenes/loading/PlanetReader.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
         )

@@ -14,6 +14,8 @@ namespace assets {
 	/// The folders one load of the asset system reads.
 	struct AssetSources {
 		std::string definitions;   // asset definitions, <Name>/<Name>.xml
+		// More of them, read after `definitions` as one library with it (AssetRegistry::loadDefinitionsFromFolders).
+		std::vector<std::string> addedDefinitions = {};
 		std::string sharedScripts; // Lua behind the @shared/ prefix; empty for none
 		std::string recipes;	   // recipe XML; empty for none
 		// The config root the view config (ViewConfig.h) is read from: the shipped assets/config unless a caller

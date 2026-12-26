@@ -54,6 +54,9 @@ namespace assets {
 		float radiusMeters, float turnRadians
 	);
 
+	/// How many edges standingRegion sweeps for `area` and all of `obstacles`: what its time grows with, up to their square.
+	[[nodiscard]] std::size_t sweptEdges(const std::vector<AreaPolygon>& area, const std::vector<std::vector<glm::vec2>>& obstacles);
+
 	/// `area` eroded on its own, in its item's frame at turn 0: what does not change as the item is placed, worked out
 	/// once a def and put in the world by placedRegion.
 	[[nodiscard]] StandingRegion erodedArea(const std::vector<AreaPolygon>& area, float radiusMeters);

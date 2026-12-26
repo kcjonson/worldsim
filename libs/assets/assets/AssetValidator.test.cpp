@@ -19,6 +19,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -467,6 +468,30 @@ TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
 	registry.clearDefinitions();
 }
 
+// Two folders of one load are one library: a def finds what the other folder has, and a name in both is an error, the later
+// folder's def being the one kept.
+TEST(AssetValidatorTest, FoldersOfOneLoadAreOneLibrary) {
+	TempAssets game;
+	TempAssets mod;
+	const auto stone = [](const std::string& name, const std::string& label) {
+		return oneDef("<defName>" + name + "</defName><label>" + label + "</label><assetType>simple</assetType><svgPath>a.svg</svgPath>");
+	};
+	for (const auto& [folder, name, label] : {std::tuple(&game, "StoneOne", "game"), {&game, "StoneTwo", "game"}, {&mod, "StoneTwo", "mod"}}) {
+		folder->writeXml(name, stone(name, label));
+		folder->writeFile(std::string(name) + "/a.svg", tileSvg());
+	}
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	EXPECT_EQ(registry.loadDefinitionsFromFolders({game.root.string(), mod.root.string()}, AssetChecks::Game), 2U);
+	EXPECT_EQ(registry.labelOf("StoneOne"), "game");
+	EXPECT_EQ(registry.labelOf("StoneTwo"), "mod");
+	const ValidationReport& report = registry.getValidationReport();
+	ASSERT_EQ(report.issues.size(), 1U);
+	EXPECT_EQ(report.issues.front().defName, "StoneTwo");
+	EXPECT_NE(report.issues.front().message.find("Duplicate defName"), std::string::npos);
+	registry.clearDefinitions();
+}
+
 TEST(AssetValidatorTest, AShapeOfTheMostPointsIsRead) {
 	TempAssets t;
 	t.writeXml("Comb", oneDef("<defName>Comb</defName><assetType>simple</assetType><svgPath>comb.svg</svgPath>"));
@@ -746,7 +771,11 @@ TEST(AssetValidatorTest, TwoGroundDefsForOneSurfaceIsError) {
 	addGround(t, "GrassB", "<surface>Grass</surface>");
 
 	const ValidationReport r = AssetValidator::validate(t.root, "");
-	EXPECT_TRUE(hasMessageContaining(r, Severity::Error, "already paints this surface"));
+	const auto clash = std::ranges::find(r.issues, "Another ground def already paints this surface", &ValidationIssue::message);
+	ASSERT_NE(clash, r.issues.end());
+	for (const char* name : {"GrassA", "GrassB"}) {
+		EXPECT_NE(clash->context.find((t.root / name / name).string() + ".xml"), std::string::npos) << clash->context;
+	}
 }
 
 TEST(AssetValidatorTest, LandSurfacesWithoutGroundDefsAreErrorsOnceGroundContentExists) {
@@ -790,6 +819,9 @@ TEST(AssetValidatorTest, GroundDefsUseNoMoreLayerSizesThanTheBankHolds) {
 	const ValidationReport five = validateSizes({16, 32, 64, 128, 256});
 	EXPECT_EQ(five.errorCount(), 1);
 	EXPECT_TRUE(hasMessageContaining(five, Severity::Error, "5 layer sizes")) << "one more size than the tile shader holds";
+	for (const char* name : {"Grass.xml", "GrassMeadow.xml"}) {
+		EXPECT_NE(five.issues.front().context.find(name), std::string::npos) << five.issues.front().context;
+	}
 }
 
 TEST(AssetValidatorTest, GroundMacroIsFiniteNumbersInRange) {

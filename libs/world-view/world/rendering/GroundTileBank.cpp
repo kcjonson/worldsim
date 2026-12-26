@@ -373,10 +373,10 @@ namespace worldview {
 
 		std::string									   error;
 		std::optional<std::vector<GroundVariantPaths>> paths;
-		const bool									   built = guarded([&] { paths = groundBaker.buildPaths(*bake); }, error);
+		const bool									   built = guarded([&] { paths = groundBaker.buildPaths(*bake, &error); }, error);
 		pathsMs += msSince(phase);
 		if (!paths.has_value()) {
-			fail(def.defName + ": " + (built ? "a variant's generator failed (the log says why)" : "building its paths threw: " + error));
+			fail(def.defName + ": " + (built ? error : "building its paths threw: " + error));
 			endDef();
 			return false;
 		}

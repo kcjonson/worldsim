@@ -41,7 +41,7 @@ namespace assets {
 		constexpr float	 kPi = std::numbers::pi_v<float>;
 
 		std::string formatted(const char* format, auto... values) {
-			std::array<char, 256> buffer{};
+			std::array<char, 512> buffer{};
 			std::snprintf(buffer.data(), buffer.size(), format, values...);
 			return buffer.data();
 		}
@@ -254,18 +254,126 @@ namespace assets {
 			return clipped.size() >= 3 && doubledArea > 1.0e-12;
 		}
 
-		/// The union of groups of rings in metres, each group filled by the nonzero rule.
-		std::vector<AreaPolygon> unionInMeters(const std::vector<std::vector<Ring2>>& groups) {
-			std::vector<std::vector<geometry::Ring>> converted;
-			converted.reserve(groups.size());
-			for (const std::vector<Ring2>& group : groups) {
-				std::vector<geometry::Ring>& out = converted.emplace_back();
-				for (const Ring2& ring : group) {
-					out.push_back(toMillimetres(ring));
+		/// Turns `ring` to wind counterclockwise when it only ever turns one way, and says whether it does. Such a ring winds
+		/// round no point the other way, so any number of them fill in one group what each fills on its own.
+		bool windOneWay(geometry::Ring& ring) {
+			int turning = 0;
+			for (size_t i = 0; i < ring.size(); ++i) {
+				const geometry::Vec2i64& corner = ring[(i + 1) % ring.size()];
+				const int				 turn = geometry::cross(corner - ring[i], ring[(i + 2) % ring.size()] - corner).sign();
+				if (turn * turning < 0) {
+					return false;
+				}
+				turning = turn == 0 ? turning : turn;
+			}
+			if (turning < 0) {
+				std::reverse(ring.begin(), ring.end());
+			}
+			return true;
+		}
+
+		/// The most steps unionOfFills may take on these snapped groups. Their edges meet at corners alone, so it tests every edge
+		/// once against those sharing a cell of its grid (Arrangement.cpp, buildSegmentGrid), each found again in every cell they
+		/// share: at most every edge, in every cell of its box. The rest takes a few steps for each two edges, and a box is given
+		/// 4 cells or more here.
+		double stepsToUnite(const std::vector<std::vector<geometry::Ring>>& groups) {
+			geometry::Vec2i64 low{std::numeric_limits<int64_t>::max(), std::numeric_limits<int64_t>::max()};
+			geometry::Vec2i64 high{std::numeric_limits<int64_t>::lowest(), std::numeric_limits<int64_t>::lowest()};
+			double			  edges = 0.0;
+			for (const std::vector<geometry::Ring>& group : groups) {
+				for (const geometry::Ring& ring : group) {
+					edges += static_cast<double>(ring.size());
+					for (const geometry::Vec2i64& corner : ring) {
+						low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+						high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+					}
 				}
 			}
+			if (edges == 0.0) {
+				return 0.0;
+			}
+			// The grid's cells are no smaller than this: about one an edge, and at most 4 sqrt(edges) along an axis.
+			const auto	 width = static_cast<double>(high.x - low.x);
+			const auto	 height = static_cast<double>(high.y - low.y);
+			const double cell = std::max({1.0, std::sqrt(width * height / edges), std::max(width, height) / (4.0 * std::ceil(std::sqrt(edges)))});
+			double		 cells = 0.0;
+			for (const std::vector<geometry::Ring>& group : groups) {
+				for (const geometry::Ring& ring : group) {
+					for (size_t i = 0; i < ring.size(); ++i) {
+						const geometry::Vec2i64 along = ring[(i + 1) % ring.size()] - ring[i];
+						cells += (std::floor(static_cast<double>(std::abs(along.x)) / cell) + 2.0) * (std::floor(static_cast<double>(std::abs(along.y)) / cell) + 2.0);
+					}
+				}
+			}
+			return edges * cells;
+		}
+
+		/// Groups of rings in metres as a union takes them, in millimetres, as few as fill the same, and snap rounded, without
+		/// which outlines that nearly coincide can keep it at it for minutes. The steps of the rounding and of the union
+		/// (kMostUnionSteps) are taken from `stepsLeft`; nothing, and none left, when they are more than that.
+		std::optional<std::vector<std::vector<geometry::Ring>>> groupsToUnite(const std::vector<std::vector<Ring2>>& groups, size_t& stepsLeft) {
+			std::vector<std::vector<geometry::Ring>> converted;
+			std::vector<geometry::Ring>				 oneWay;
+			std::vector<cedar::VectorPath>			 outlines;
+			size_t									 corners = 0;
+			for (const std::vector<Ring2>& group : groups) {
+				std::vector<geometry::Ring> rings;
+				for (const Ring2& ring : group) {
+					geometry::Ring& out = rings.emplace_back(toMillimetres(ring));
+					out.erase(std::unique(out.begin(), out.end()), out.end());
+					while (out.size() > 1 && out.front() == out.back()) {
+						out.pop_back();
+					}
+					if (out.size() < 3) {
+						rings.pop_back();
+						continue;
+					}
+					corners += out.size();
+					cedar::VectorPath& outline = outlines.emplace_back();
+					for (const geometry::Vec2i64& point : out) {
+						outline.vertices.emplace_back(static_cast<float>(point.x), static_cast<float>(point.y));
+					}
+				}
+				if (rings.size() == 1 && windOneWay(rings.front())) {
+					oneWay.push_back(std::move(rings.front()));
+				} else if (!rings.empty()) {
+					converted.push_back(std::move(rings));
+				}
+			}
+			if (!oneWay.empty()) {
+				converted.push_back(std::move(oneWay));
+			}
+			if (corners == 0) {
+				return converted;
+			}
+			// Snap rounding tries every edge with every corner and crossing, and can put a corner in it at each.
+			const size_t mostCells = stepsLeft / (kSnapSteps * corners);
+			const size_t mostCrossings = mostCells - std::min(corners, mostCells);
+			const size_t crossed = mostCells < corners ? 1 : crossings(outlines, mostCrossings);
+			if (crossed > mostCrossings) {
+				stepsLeft = 0;
+				return std::nullopt;
+			}
+			stepsLeft -= kSnapSteps * corners * (corners + crossed);
+			converted = geometry::snapRounded(std::move(converted));
+			const double steps = stepsToUnite(converted);
+			if (steps > static_cast<double>(stepsLeft)) {
+				stepsLeft = 0;
+				return std::nullopt;
+			}
+			stepsLeft -= static_cast<size_t>(steps);
+			return converted;
+		}
+
+		/// The union of groups of rings in metres, each group filled by the nonzero rule; nothing when it takes more steps than
+		/// are left. Every union of an item's outlines is made here.
+		std::optional<std::vector<AreaPolygon>> unionInMeters(const std::vector<std::vector<Ring2>>& groups, size_t& stepsLeft) {
+			const std::optional<std::vector<std::vector<geometry::Ring>>> converted = groupsToUnite(groups, stepsLeft);
+			if (!converted.has_value()) {
+				return std::nullopt;
+			}
 			std::vector<AreaPolygon> region;
-			for (const geometry::RegionPolygon& polygon : geometry::unionOfFills(converted)) {
+			for (const geometry::RegionPolygon& polygon : geometry::unionOfFills(*converted)) {
 				AreaPolygon& out = region.emplace_back();
 				out.outer = toMeters(polygon.outer);
 				for (const geometry::Ring& hole : polygon.holes) {
@@ -296,11 +404,30 @@ namespace assets {
 			return area;
 		}
 
+		/// What reservedRegion unites: the collider's rings, which are apart from each other, and the clearance's polygons, which
+		/// are too, a group each.
+		std::vector<std::vector<Ring2>> reservedGroups(const std::vector<CollisionShape>& colliders, const std::vector<AreaPolygon>& clearance) {
+			std::vector<std::vector<Ring2>> groups(2);
+			for (const CollisionShape& collider : colliders) {
+				groups[0].push_back(collider.pointsMeters);
+			}
+			for (const AreaPolygon& polygon : clearance) {
+				groups[1].push_back(polygon.outer);
+				groups[1].insert(groups[1].end(), polygon.holes.begin(), polygon.holes.end());
+			}
+			return groups;
+		}
+
+		/// How many sides a regular polygon on a circle needs for its edges to lie within `tolerance` of it.
+		int discSides(float radius, float tolerance) {
+			const float ratio = std::clamp(1.0F - tolerance / radius, -1.0F, 1.0F);
+			return std::max(8, static_cast<int>(std::ceil(kPi / std::acos(ratio))));
+		}
+
 		/// A regular polygon on a circle, its edges within `tolerance` of it.
 		Ring2 disc(glm::vec2 center, float radius, float tolerance) {
-			const float ratio = std::clamp(1.0F - tolerance / radius, -1.0F, 1.0F);
-			const int	sides = std::max(8, static_cast<int>(std::ceil(kPi / std::acos(ratio))));
-			Ring2		ring;
+			const int sides = discSides(radius, tolerance);
+			Ring2	  ring;
 			ring.reserve(static_cast<size_t>(sides));
 			for (int i = 0; i < sides; ++i) {
 				const float angle = 2.0F * kPi * static_cast<float>(i) / static_cast<float>(sides);
@@ -367,6 +494,19 @@ namespace assets {
 			return convexHull(std::move(sums));
 		}
 
+		/// The most points appendGrown gives, counted before it grows anything.
+		size_t grownPoints(const std::vector<Ring2>& rings, float distance, float tolerance) {
+			const size_t brush = distance > 0.0F ? static_cast<size_t>(discSides(distance, tolerance)) : 0;
+			size_t		 points = 0;
+			for (const Ring2& ring : rings) {
+				points += ring.size();
+				if (brush > 0) {
+					points += isConvex(ring) ? brush : ring.size() * (brush + 2);
+				}
+			}
+			return points;
+		}
+
 		/// Rings grown outward by `distance` (corners rounded to `tolerance`), as groups for unionInMeters: a convex
 		/// ring is its hull with a disc, a concave one itself and one hull a side, the side swept by the disc.
 		void appendGrown(const std::vector<Ring2>& rings, float distance, float tolerance, std::vector<std::vector<Ring2>>& groups) {
@@ -425,7 +565,7 @@ namespace assets {
 			std::optional<uint32_t>	 face; ///< for a face's drawing, which of its part's faces
 			std::string				 partName;
 			DrawingUseCheck::Kind	 kind = DrawingUseCheck::Kind::Face;
-			size_t					 fills = 1; ///< how many times it is filled: a top or face, once a placement in each of rule 12's views showing it
+			size_t					 fills = 1; ///< how many times it is filled: once as it loads, and a top or face once a placement in each of rule 12's views showing it
 		};
 
 
@@ -575,47 +715,89 @@ namespace assets {
 				report.add(Severity::Error, defName, field, message, context, std::move(parts));
 			}
 
+			/// Counts an area shape's outline against kMostAreaPoints, before it is made: false, and one error an item, once
+			/// they pass it, after which the item has no areas.
+			bool takeAreaPoints(const std::string& field, const std::string& where, size_t points) {
+				if (areasRefused) {
+					return false;
+				}
+				areaPoints += points;
+				if (areaPoints > kMostAreaPoints) {
+					refuseAreas(
+						field,
+						formatted("the outlines of the item's area shapes come to more than %zu points, the most they may, at ", kMostAreaPoints) + where +
+							"; use fewer or simpler shapes"
+					);
+				}
+				return !areasRefused;
+			}
+
+			void refuseAreas(const std::string& field, const std::string& message) {
+				error(field, message, folder.string());
+				areasRefused = true;
+			}
+
+			[[nodiscard]] bool refusedAreas() const { return areasRefused; }
+
 			/// Reads every used drawing once and maps it onto each size it covers.
 			void loadDrawings(std::vector<DrawingUse>& uses, std::vector<ItemDrawing>& drawings, std::vector<DrawingUseCheck>& checks) {
-				std::map<std::string, std::vector<DrawingUse*>> byFile;
+				using Uses = std::vector<DrawingUse*>;
+				std::map<std::string, Uses> byName;
 				for (DrawingUse& use : uses) {
-					byFile[use.file].push_back(&use);
+					byName[use.file].push_back(&use);
 				}
 				const auto checkOf = [](const DrawingUse& use) {
 					return DrawingUseCheck{
 						.file = use.file, .kind = use.kind, .covers = use.what, .part = use.part, .face = use.face, .coversMeters = use.coversMeters
 					};
 				};
-				for (auto& [file, fileUses] : byFile) {
-					// Every part the file is drawn on: a problem with the file is each one's.
-					std::vector<std::string> fileParts;
+				// Every part a file is drawn on: a problem with the file is each one's.
+				const auto partsOf = [](const Uses& fileUses) {
+					std::vector<std::string> parts;
 					for (const DrawingUse* use : fileUses) {
-						if (!use->partName.empty() && std::find(fileParts.begin(), fileParts.end(), use->partName) == fileParts.end()) {
-							fileParts.push_back(use->partName);
+						if (!use->partName.empty() && std::find(parts.begin(), parts.end(), use->partName) == parts.end()) {
+							parts.push_back(use->partName);
 						}
 					}
-					const auto fail = [&](const std::string& message, const std::string& context) {
-						error("drawing", message, context, fileParts);
-						for (DrawingUse* use : fileUses) {
-							use->failed = true;
-							checks.push_back(checkOf(*use));
-						}
-					};
-					const NamedFiles::Resolved named = namedFiles.resolve({.written = file, .folder = folder, .shared = {}});
+					return parts;
+				};
+				const auto fail = [&](const Uses& fileUses, const std::string& message, const std::string& context) {
+					error("drawing", message, context, partsOf(fileUses));
+					for (DrawingUse* use : fileUses) {
+						use->failed = true;
+						checks.push_back(checkOf(*use));
+					}
+				};
+				// One file can be written many ways (a.svg, ./a.svg, A.svg on Windows), and is read once for them all.
+				std::map<std::filesystem::path, Uses> byFile;
+				for (const auto& [name, nameUses] : byName) {
+					const NamedFiles::Resolved named = namedFiles.resolve({.written = name, .folder = folder, .shared = {}});
 					if (!named.problem.empty()) {
-						fail("drawing " + inQuotes(file) + " " + named.problem + "; parts and their art belong to their item", fileUses.front()->what);
+						fail(nameUses, "drawing " + inQuotes(name) + " " + named.problem + "; parts and their art belong to their item", nameUses.front()->what);
 						continue;
 					}
-					const std::filesystem::path& resolved = named.path;
+					std::error_code				missing;
+					const std::filesystem::path onDisk = std::filesystem::canonical(named.path, missing);
+					if (missing) {
+						fail(nameUses, "drawing " + inQuotes(name) + " does not exist", named.path.string());
+						continue;
+					}
+					Uses& fileUses = byFile[onDisk];
+					fileUses.insert(fileUses.end(), nameUses.begin(), nameUses.end());
+				}
+				for (auto& [onDisk, fileUses] : byFile) {
+					const std::string&				 file = fileUses.front()->file;
+					const std::filesystem::path		 resolved = folder / file;
+					const std::vector<std::string>	 fileParts = partsOf(fileUses);
 					const std::optional<std::string> read = readSvgFile(resolved);
 					if (!read.has_value()) {
-						fail("drawing " + inQuotes(file) + " does not exist", resolved.string());
+						fail(fileUses, "drawing " + inQuotes(file) + " can't be opened", resolved.string());
 						continue;
 					}
 					const std::string& bytes = *read;
 					const DrawingFrame frame = frameOf(bytes);
 					if (!frame.viewBox.has_value()) {
-						fail("drawing " + inQuotes(file) + " " + frame.problem, resolved.string());
+						fail(fileUses, "drawing " + inQuotes(file) + " " + frame.problem, resolved.string());
 						continue;
 					}
 					const glm::vec2 viewBoxSize{(*frame.viewBox)[2], (*frame.viewBox)[3]};
@@ -679,7 +861,9 @@ namespace assets {
 						}
 						limits.widestStroke = std::min(limits.widestStroke, kLargestPartsLengthMeters / std::sqrt(scale.x * scale.y));
 					}
-					limits.mostSweepSteps /= std::max<size_t>(fills, 1);
+					size_t fileSteps = 0;
+					limits.mostSweepSteps = std::min(kMostSweepSteps, (kMostItemSweepSteps - sweepSteps) / fills);
+					limits.sweepSteps = &fileSteps;
 					// Rule 6: the engine's art check, what loadSVG would drop or draw as plain geometry.
 					std::vector<cedar::svg::Problem> problems;
 					cedar::svg::checkArt(file, bytes, problems);
@@ -725,6 +909,9 @@ namespace assets {
 						}
 						error("drawing", "drawing " + inQuotes(file) + ": " + issue, resolved.string(), fileParts);
 					}
+					// One refused for its crossings was gone over once to count them, and never filled.
+					const size_t left = kMostItemSweepSteps - sweepSteps;
+					sweepSteps += fileSteps * (svg.pastLimits ? 1 : fills);
 					if (svg.pastLimits) {
 						const std::string problem = issues.back().substr(std::string_view("has ").size());
 						error(
@@ -732,13 +919,15 @@ namespace assets {
 							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
 								formatted(
 									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, "
-									"each shape flattens into at most %zu points, it tessellates into at most %zu vertices, and its time to fill is "
-									"shared by the %zu times the item's views do",
+									"each shape flattens into at most %zu points, it tessellates into at most %zu vertices, and the item's drawings "
+									"take at most %zu steps to fill together: this one, filled %zu times, may take what the ones before it left, %zu",
 									static_cast<double>(kLargestPartsLengthMeters),
 									static_cast<double>(kLargestPartsLengthMeters),
 									kMostShapePoints,
 									kMostDrawingVertices,
-									fills
+									kMostItemSweepSteps,
+									fills,
+									left
 								),
 							resolved.string(),
 							fileParts
@@ -773,6 +962,15 @@ namespace assets {
 						}
 					}
 
+					size_t filePoints = 0;
+					size_t filledPoints = 0;
+					for (const LodSvgShape& loaded : svg.shapes) {
+						for (const cedar::VectorPath& path : loaded.shape.paths) {
+							filePoints += path.vertices.size();
+							filledPoints += loaded.shape.hasFill ? path.vertices.size() : 0;
+						}
+					}
+					bool									  mappedPastReported = false;
 					std::map<std::pair<long, long>, uint32_t> mappedBySize;
 					bool						   proportionReported = false;
 					std::vector<const DrawingUse*> gradientFailures;
@@ -799,6 +997,12 @@ namespace assets {
 						}
 						const glm::vec2 scale = use->coversMeters / viewBoxSize;
 						if (use->fillGroups != nullptr) {
+							if (!takeAreaPoints("useAreas", use->what + ", drawing " + inQuotes(file), filledPoints)) {
+								use->failed = true;
+								check.verdict = DrawingUseCheck::Verdict::TooLarge;
+								check.limitProblem = formatted("the item's area shapes come to more than %zu points", kMostAreaPoints);
+								continue;
+							}
 							size_t filled = 0;
 							for (const LodSvgShape& loaded : svg.shapes) {
 								if (!loaded.shape.hasFill) {
@@ -824,6 +1028,27 @@ namespace assets {
 						const auto key = std::make_pair(std::lround(use->coversMeters.x * 1.0e6F), std::lround(use->coversMeters.y * 1.0e6F));
 						auto	   found = mappedBySize.find(key);
 						if (found == mappedBySize.end()) {
+							if (mappedPoints + filePoints > kMostMappedPoints) {
+								use->failed = true;
+								check.verdict = DrawingUseCheck::Verdict::TooLarge;
+								check.limitProblem = formatted("the item's drawings come to more than %zu points, each counted once a size it covers", kMostMappedPoints);
+								if (!mappedPastReported) {
+									error(
+										"drawing",
+										"drawing " + inQuotes(file) + ", mapped onto " + use->what + formatted(", adds %zu points to the %zu", filePoints, mappedPoints) +
+											formatted(
+												" the item's drawings have already; together they may have at most %zu, a drawing counted once for each size it "
+												"covers, so simplify them or draw fewer sizes",
+												kMostMappedPoints
+											),
+										resolved.string(),
+										fileParts
+									);
+									mappedPastReported = true;
+								}
+								continue;
+							}
+							mappedPoints += filePoints;
 							ItemDrawing				   drawing{.file = file, .sizeMeters = use->coversMeters, .shapes = {}};
 							std::optional<std::string> gradient;
 							const double			   reach = static_cast<double>(std::max(use->coversMeters.x, use->coversMeters.y) + kLargestPartsLengthMeters);
@@ -897,6 +1122,10 @@ namespace assets {
 			const PartsLoadConfig&		 config;
 			NamedFiles					 namedFiles;
 			ValidationReport&			 report;
+			size_t						 mappedPoints = 0; ///< of every drawing kept, once a size
+			size_t						 areaPoints = 0;
+			size_t						 sweepSteps = 0; ///< of every drawing read, once a fill, or once in all for one refused
+			bool						 areasRefused = false;
 		};
 
 		/// Whether a valid footprint is too thin for rule 9 to see: shrunk inward by half the overlap tolerance it
@@ -1029,18 +1258,9 @@ namespace assets {
 	}
 
 	std::vector<AreaPolygon> reservedRegion(const AssetDefinition& def) {
-		std::vector<std::vector<Ring2>> groups;
-		for (const CollisionShape& collider : def.partsColliders) {
-			groups.push_back({collider.pointsMeters});
-		}
-		if (def.parts != nullptr) {
-			for (const AreaPolygon& polygon : def.parts->clearance.polygons) {
-				std::vector<Ring2>& group = groups.emplace_back();
-				group.push_back(polygon.outer);
-				group.insert(group.end(), polygon.holes.begin(), polygon.holes.end());
-			}
-		}
-		return groups.empty() ? std::vector<AreaPolygon>{} : unionInMeters(groups);
+		// Loading the def has checked that this many steps are enough.
+		size_t steps = kMostUnionSteps;
+		return unionInMeters(reservedGroups(def.partsColliders, def.parts != nullptr ? def.parts->clearance.polygons : std::vector<AreaPolygon>{}), steps).value();
 	}
 
 	std::vector<std::vector<size_t>> partsDrawnAfter(const PartsAsset& asset, const std::vector<std::vector<glm::vec2>>& screenFootprints) {
@@ -1290,6 +1510,34 @@ namespace assets {
 		};
 		std::vector<DrawingUse> uses;
 
+		// Rule 16's counts, before anything is made of what they count: an item past one is refused whole.
+		size_t areaShapes = authored.clearance.has_value() ? authored.clearance->shapes.size() : 0;
+		if (authored.useAreas.has_value()) {
+			for (const AuthoredArea& area : *authored.useAreas) {
+				areaShapes += std::max<size_t>(area.shapes.size(), 1);
+			}
+		}
+		struct Count {
+			const char* field;
+			const char* what;
+			size_t		count;
+			size_t		most;
+		};
+		for (const Count& counted : {
+				 Count{"parts", "parts", authored.parts.size(), kMostPlacements},
+				 Count{"placements", "placements", authored.placements.size(), kMostPlacements},
+				 Count{"useAreas", "use area and clearance shapes", areaShapes, kMostAreaShapes},
+			 }) {
+			if (counted.count > counted.most) {
+				error(
+					counted.field,
+					formatted("the item has %zu %s, past the %zu an item may have, so it is not loaded", counted.count, counted.what, counted.most),
+					folder.string()
+				);
+				return resolved;
+			}
+		}
+
 		// Parts: rules 2 (unique names), 3, 4 (heights, a flat part's sides), and 5.
 		std::map<std::string, uint32_t>		  partIndex;
 		std::vector<std::vector<std::string>> faceFiles; // per part, each face's drawing or empty for plain
@@ -1514,82 +1762,60 @@ namespace assets {
 
 		// Each placement's footprint in the item's frame, at turn 0.
 		std::vector<Ring2>& placedFootprints = asset.placedFootprints;
+		const size_t		count = asset.placements.size();
+		size_t				corners = 0;
 		for (const PartPlacement& placement : asset.placements) {
 			Ring2& ring = placedFootprints.emplace_back();
 			for (const glm::vec2& point : asset.parts[placement.part].footprint) {
 				ring.push_back(turnedPoint(point, placement.turnRadians) + placement.offsetMeters);
 			}
+			corners += ring.size();
 		}
+
+		// Rule 12's turns hang on which faces have a drawing, so each that names one counts as having it here.
+		for (const DrawingUse& use : uses) {
+			if (use.target != nullptr) {
+				*use.target = 0;
+			}
+		}
+		const std::vector<uint32_t> turns = rule12Turns(asset, config.view);
+		if (turns.size() * corners > kMostViewCorners) {
+			error(
+				"placements",
+				formatted(
+					"the item's %zu placements, %zu corners in all, are drawn at %zu turns to check their size: %zu corners, past the %zu an item may take, so it "
+					"is not loaded; place fewer parts, draw fewer of their faces, or give its round parts fewer sides",
+					count,
+					corners,
+					turns.size(),
+					turns.size() * corners,
+					kMostViewCorners
+				),
+				folder.string()
+			);
+			return {};
+		}
+		for (DrawingUse& use : uses) {
+			if (use.target == nullptr) {
+				continue;
+			}
+			use.target->reset();
+			for (size_t placement = 0; placement < count; ++placement) {
+				if (asset.placements[placement].part == use.part) {
+					use.fills += use.face.has_value() ? turnsShowingArt(asset, placement, *use.face, turns, config.view) : turns.size();
+				}
+			}
+		}
+
 		const auto hasBody = [&](size_t placement) {
 			return !placedFootprints[placement].empty() && !asset.parts[asset.placements[placement].part].flat();
 		};
 
-		// The collider (section 11.1): the union of the footprints with height, holes filled.
-		std::vector<Ring2> bodyFootprints;
-		for (size_t i = 0; i < asset.placements.size(); ++i) {
-			if (hasBody(i)) {
-				bodyFootprints.push_back(placedFootprints[i]);
-				asset.bodyTopMeters = std::max(asset.bodyTopMeters, asset.parts[asset.placements[i].part].topMeters);
-			}
-		}
-		std::vector<Ring2> colliderRings;
-		if (!bodyFootprints.empty()) {
-			const std::vector<AreaPolygon> body = unionInMeters({bodyFootprints});
-			// Each outline in doubled millimetres, so the middle of an edge is a lattice point.
-			std::vector<geometry::Ring> doubledOutlines;
-			for (const AreaPolygon& polygon : body) {
-				geometry::Ring& doubled = doubledOutlines.emplace_back(toMillimetres(polygon.outer));
-				for (geometry::Vec2i64& point : doubled) {
-					point = point * 2;
-				}
-			}
-			for (size_t index = 0; index < body.size(); ++index) {
-				const AreaPolygon& polygon = body[index];
-				// A hole is filled, so an island inside another polygon's hole is inside its filled outline: no ring.
-				// The probe is the middle of the island's first edge, strictly inside the other outline: a vertex
-				// could be a pinch, which lies on the other outline's boundary.
-				const geometry::Ring&	outline = doubledOutlines[index];
-				const geometry::Vec2i64 probe{(outline[0].x + outline[1].x) / 2, (outline[0].y + outline[1].y) / 2};
-				bool					island = false;
-				for (size_t other = 0; other < body.size() && !island; ++other) {
-					island = other != index && geometry::pointInPolygon(probe, doubledOutlines[other]) == geometry::PointInPolygon::Inside;
-				}
-				if (island) {
-					continue;
-				}
-				colliderRings.push_back(polygon.outer);
-				CollisionShape shape;
-				shape.type = CollisionShapeType::Polygon;
-				shape.pointsMeters = polygon.outer;
-				resolved.colliders.push_back(std::move(shape));
-			}
-		}
-
-		// Rule 4: a raised flat part rests, at every placement, on the footprints of parts with height below it.
-		for (size_t i = 0; i < asset.placements.size(); ++i) {
-			const PartDefinition& part = asset.parts[asset.placements[i].part];
-			if (!part.flat() || part.bottomMeters <= 0.0F || placedFootprints[i].empty()) {
-				continue;
-			}
-			std::vector<Ring2> supports;
-			for (size_t j = 0; j < asset.placements.size(); ++j) {
-				if (hasBody(j) && asset.parts[asset.placements[j].part].topMeters <= part.bottomMeters) {
-					supports.push_back(placedFootprints[j]);
-				}
-			}
-			const double supported = supports.empty() ? 0.0 : regionArea(unionInMeters({supports}));
-			supports.push_back(placedFootprints[i]);
-			const double withPart = regionArea(unionInMeters({supports}));
-			if (withPart - supported > 1.0e-6) {
-				error("parts", "part " + inQuotes(part.name) + formatted(" is flat and raised %g m, but rests on nothing there: ", static_cast<double>(part.bottomMeters)) +
-								   "it must lie within the footprints of parts with height whose top is at or below its bottom", "", {part.name});
-			}
-		}
-
 		// Rule 9, first half: parts that overlap in plan are separated in height.
-		const size_t					   count = asset.placements.size();
 		asset.planOverlap.assign(count * count, false);
 		asset.planOrder.assign(count * count, 0);
+		constexpr size_t					   kMostOverlapErrors = 10;
+		std::set<std::pair<uint32_t, uint32_t>> clashing; // the parts, each pair once however often it is placed
 		for (size_t i = 0; i < count; ++i) {
 			for (size_t j = i + 1; j < count; ++j) {
 				if (placedFootprints[i].empty() || placedFootprints[j].empty() || !overlapInPlan(placedFootprints[i], placedFootprints[j])) {
@@ -1601,12 +1827,15 @@ namespace assets {
 				const bool			  firstAbove = first.bottomMeters >= second.topMeters;
 				const bool			  secondAbove = second.bottomMeters >= first.topMeters;
 				if (!firstAbove && !secondAbove) {
-					error(
-						"parts",
-						"parts " + inQuotes(first.name) + " and " + inQuotes(second.name) + " overlap in plan and in height; one's bottom must be at or above the other's top",
-						"",
-						{first.name, second.name}
-					);
+					const bool isNew = clashing.insert(std::minmax(asset.placements[i].part, asset.placements[j].part)).second;
+					if (isNew && clashing.size() <= kMostOverlapErrors) {
+						error(
+							"parts",
+							"parts " + inQuotes(first.name) + " and " + inQuotes(second.name) + " overlap in plan and in height; one's bottom must be at or above the other's top",
+							"",
+							{first.name, second.name}
+						);
+					}
 				} else if (firstAbove != secondAbove) {
 					asset.planOrder[i * count + j] = static_cast<int8_t>(firstAbove ? 1 : -1);
 					asset.planOrder[j * count + i] = static_cast<int8_t>(firstAbove ? -1 : 1);
@@ -1614,8 +1843,35 @@ namespace assets {
 			}
 		}
 
+		if (clashing.size() > kMostOverlapErrors) {
+			error("parts", formatted("%zu more pairs of parts overlap in plan and in height", clashing.size() - kMostOverlapErrors));
+		}
+
 		// Rule 9, second half: the order of section 6.6 has no cycle at any turn. It changes only where a vertex of
 		// one placement and one of another share a screen x, so it is checked once between each two such turns.
+		size_t orderTurns = 0;
+		for (size_t i = 0; i < count; ++i) {
+			for (size_t j = i + 1; j < count; ++j) {
+				orderTurns += asset.overlapsInPlan(i, j) ? 0 : 2 * placedFootprints[i].size() * placedFootprints[j].size();
+			}
+		}
+		const size_t orderSteps = count == 0 ? 0 : orderTurns * (count - 1) * corners;
+		if (orderSteps > kMostOrderSteps) {
+			error(
+				"placements",
+				formatted(
+					"the item's %zu placements, %zu corners in all, have up to %zu turns where the order they draw in may change: %zu steps to check, past the "
+					"%zu an item may take, so it is not loaded; place fewer parts, or give its round parts fewer sides",
+					count,
+					corners,
+					orderTurns,
+					orderSteps,
+					kMostOrderSteps
+				),
+				folder.string()
+			);
+			return {};
+		}
 		if (count >= 3) {
 			std::vector<float> turns;
 			for (size_t i = 0; i < count; ++i) {
@@ -1684,19 +1940,100 @@ namespace assets {
 			}
 		}
 
+		// The collider (section 11.1): the union of the footprints with height, holes filled.
+		std::vector<Ring2> bodyFootprints;
+		for (size_t i = 0; i < asset.placements.size(); ++i) {
+			if (hasBody(i)) {
+				bodyFootprints.push_back(placedFootprints[i]);
+				asset.bodyTopMeters = std::max(asset.bodyTopMeters, asset.parts[asset.placements[i].part].topMeters);
+			}
+		}
+		// Rule 16: one count of steps for every union the item takes.
+		size_t	   unionSteps = kMostUnionSteps;
+		const auto tooManyOutlines = [&]() -> ResolvedParts {
+			error(
+				"placements",
+				formatted(
+					"the outlines of the item's %zu placements have too many corners, or cross too often, to unite for its collider and for each raised flat part "
+					"with the parts below it: that takes more than %zu steps, the most an item's outlines may, so it is not loaded; place fewer parts, or give its "
+					"round parts fewer sides",
+					count,
+					kMostUnionSteps
+				),
+				folder.string()
+			);
+			return {};
+		};
+		std::vector<Ring2> colliderRings;
+		if (!bodyFootprints.empty()) {
+			const std::optional<std::vector<AreaPolygon>> united = unionInMeters({bodyFootprints}, unionSteps);
+			if (!united.has_value()) {
+				return tooManyOutlines();
+			}
+			const std::vector<AreaPolygon>& body = *united;
+			// Each outline in doubled millimetres, so the middle of an edge is a lattice point.
+			std::vector<geometry::Ring> doubledOutlines;
+			for (const AreaPolygon& polygon : body) {
+				geometry::Ring& doubled = doubledOutlines.emplace_back(toMillimetres(polygon.outer));
+				for (geometry::Vec2i64& point : doubled) {
+					point = point * 2;
+				}
+			}
+			for (size_t index = 0; index < body.size(); ++index) {
+				const AreaPolygon& polygon = body[index];
+				// A hole is filled, so an island inside another polygon's hole is inside its filled outline: no ring.
+				// The probe is the middle of the island's first edge, strictly inside the other outline: a vertex
+				// could be a pinch, which lies on the other outline's boundary.
+				const geometry::Ring&	outline = doubledOutlines[index];
+				const geometry::Vec2i64 probe{(outline[0].x + outline[1].x) / 2, (outline[0].y + outline[1].y) / 2};
+				bool					island = false;
+				for (size_t other = 0; other < body.size() && !island; ++other) {
+					island = other != index && geometry::pointInPolygon(probe, doubledOutlines[other]) == geometry::PointInPolygon::Inside;
+				}
+				if (island) {
+					continue;
+				}
+				colliderRings.push_back(polygon.outer);
+				CollisionShape shape;
+				shape.type = CollisionShapeType::Polygon;
+				shape.pointsMeters = polygon.outer;
+				resolved.colliders.push_back(std::move(shape));
+			}
+		}
+
+		// Rule 4: a raised flat part rests, at every placement, on the footprints of parts with height below it.
+		for (size_t i = 0; i < count; ++i) {
+			const PartDefinition& part = asset.parts[asset.placements[i].part];
+			if (!part.flat() || part.bottomMeters <= 0.0F || placedFootprints[i].empty()) {
+				continue;
+			}
+			std::vector<Ring2> supports;
+			for (size_t j = 0; j < count; ++j) {
+				if (hasBody(j) && asset.parts[asset.placements[j].part].topMeters <= part.bottomMeters) {
+					supports.push_back(placedFootprints[j]);
+				}
+			}
+			const std::optional<std::vector<AreaPolygon>> supported = unionInMeters({supports}, unionSteps);
+			supports.push_back(placedFootprints[i]);
+			const std::optional<std::vector<AreaPolygon>> withPart = unionInMeters({supports}, unionSteps);
+			if (!withPart.has_value()) {
+				return tooManyOutlines();
+			}
+			if (regionArea(*withPart) - regionArea(*supported) > 1.0e-6) {
+				error("parts", "part " + inQuotes(part.name) + formatted(" is flat and raised %g m, but rests on nothing there: ", static_cast<double>(part.bottomMeters)) +
+								   "it must lie within the footprints of parts with height whose top is at or below its bottom", "", {part.name});
+			}
+		}
+
 		// Areas (section 4.2), every shape as nonzero groups of rings in the item's frame.
 		std::vector<Ring2> aroundBase = colliderRings;
 		if (aroundBase.empty()) {
-			std::vector<Ring2> footprints;
-			for (const Ring2& ring : placedFootprints) {
-				if (!ring.empty()) {
-					footprints.push_back(ring);
-				}
+			const std::optional<std::vector<AreaPolygon>> united = unionInMeters({placedFootprints}, unionSteps);
+			if (!united.has_value()) {
+				return tooManyOutlines();
 			}
-			if (!footprints.empty()) {
-				for (const AreaPolygon& polygon : unionInMeters({footprints})) {
-					aroundBase.push_back(polygon.outer);
-				}
+			for (const AreaPolygon& polygon : *united) {
+				aroundBase.push_back(polygon.outer);
 			}
 		}
 		struct PendingArea {
@@ -1718,14 +2055,14 @@ namespace assets {
 					case AuthoredAreaShape::Kind::Margin:
 						if (shape.distanceMeters < 0.0F) {
 							error(field, where + formatted(" grows the collider by %g m; the distance can't be negative", static_cast<double>(shape.distanceMeters)));
-						} else {
+						} else if (resolver.takeAreaPoints(field, where, grownPoints(aroundBase, shape.distanceMeters, config.view.curveToleranceMeters))) {
 							appendGrown(aroundBase, shape.distanceMeters, config.view.curveToleranceMeters, pending.groups);
 						}
 						break;
 					case AuthoredAreaShape::Kind::Circle:
 						if (!(shape.radius > 0.0F)) {
 							error(field, where + " has a circle with no radius; it needs a radius over 0");
-						} else {
+						} else if (resolver.takeAreaPoints(field, where, static_cast<size_t>(discSides(shape.radius, config.view.curveToleranceMeters)))) {
 							pending.groups.push_back({disc({shape.x, shape.y}, shape.radius, config.view.curveToleranceMeters)});
 						}
 						break;
@@ -1733,7 +2070,7 @@ namespace assets {
 					case AuthoredAreaShape::Kind::Drawing:
 						if (!(shape.maxX > shape.minX && shape.maxY > shape.minY)) {
 							error(field, where + " has a " + (shape.kind == AuthoredAreaShape::Kind::Rect ? "rect" : "drawing") + " whose max isn't above its min on both axes");
-						} else if (shape.kind == AuthoredAreaShape::Kind::Rect) {
+						} else if (shape.kind == AuthoredAreaShape::Kind::Rect && resolver.takeAreaPoints(field, where, 4)) {
 							pending.groups.push_back({{{shape.minX, shape.minY}, {shape.maxX, shape.minY}, {shape.maxX, shape.maxY}, {shape.minX, shape.maxY}}});
 						}
 						break;
@@ -1802,30 +2139,52 @@ namespace assets {
 			queueAreaDrawings(*authored.clearance, *pendingClearance, "the clearance");
 		}
 
-		// Rule 12's turns hang on which faces have a drawing, so each that names one counts as having it here.
-		for (const DrawingUse& use : uses) {
-			if (use.target != nullptr) {
-				*use.target = 0;
-			}
-		}
-		const std::vector<uint32_t> turns = rule12Turns(asset, config.view);
-		for (DrawingUse& use : uses) {
-			if (use.target == nullptr) {
-				continue;
-			}
-			use.target->reset();
-			use.fills = 0;
-			for (size_t placement = 0; placement < asset.placements.size(); ++placement) {
-				if (asset.placements[placement].part == use.part) {
-					use.fills += use.face.has_value() ? turnsShowingArt(asset, placement, *use.face, turns, config.view) : turns.size();
-				}
-			}
-		}
 		resolver.loadDrawings(uses, asset.drawings, asset.drawingChecks);
 
+		// Past a cap on its areas' outlines, an item has none.
+		const auto dropAreas = [&] {
+			pendingUse.clear();
+			pendingClearance.reset();
+			asset.useAreas.clear();
+			asset.clearance = {};
+		};
+		if (resolver.refusedAreas()) {
+			dropAreas();
+		}
+		const auto tooManyAreaOutlines = [&](const std::string& field, const std::string& where) {
+			resolver.refuseAreas(
+				field,
+				where + formatted(
+							" has too many corners, or crosses itself or the collider too often, to unite: with the item's other outlines that takes more than %zu "
+							"steps, the most they may; use fewer or simpler shapes",
+							kMostUnionSteps
+						)
+			);
+			dropAreas();
+		};
+
+		size_t edges = 0;
 		for (PendingArea& pending : pendingUse) {
-			ItemArea area{.name = pending.name, .polygons = unionInMeters(pending.groups), .shapes = pending.shapes, .defaulted = pending.defaulted};
-			const std::string where = pending.name.empty() ? std::string("the use area") : "use area " + inQuotes(pending.name);
+			const std::string						where = pending.name.empty() ? std::string("the use area") : "use area " + inQuotes(pending.name);
+			std::optional<std::vector<AreaPolygon>> united = unionInMeters(pending.groups, unionSteps);
+			if (!united.has_value()) {
+				tooManyAreaOutlines("useAreas", where);
+				break;
+			}
+			ItemArea area{.name = pending.name, .polygons = std::move(*united), .shapes = pending.shapes, .defaulted = pending.defaulted};
+			edges += sweptEdges(area.polygons, colliderRings);
+			if (edges > kMostSweptEdges) {
+				resolver.refuseAreas(
+					"useAreas",
+					where + formatted(
+								" brings the edges of the item's use areas, each with the item's collider, to %zu, past the %zu they may have; make their outlines simpler",
+								edges,
+								kMostSweptEdges
+							)
+				);
+				dropAreas();
+				break;
+			}
 			// Rule 11: one colonist fits, on open ground beside nothing but the item itself.
 			if (standingRegion(area.polygons, colliderRings, nullptr, GroundReading::Explored, kLargestColonistRadiusMeters, 0.0F).empty()) {
 				error(
@@ -1836,7 +2195,13 @@ namespace assets {
 			asset.useAreas.push_back(std::move(area));
 		}
 		if (pendingClearance.has_value()) {
-			asset.clearance = {.name = {}, .polygons = unionInMeters(pendingClearance->groups), .shapes = pendingClearance->shapes};
+			std::optional<std::vector<AreaPolygon>> united = unionInMeters(pendingClearance->groups, unionSteps);
+			// Placing the item unites its clearance with its collider (reservedRegion), so what that takes is counted here.
+			if (!united.has_value() || !groupsToUnite(reservedGroups(resolved.colliders, *united), unionSteps).has_value()) {
+				tooManyAreaOutlines("clearance", "the clearance");
+			} else {
+				asset.clearance = {.name = {}, .polygons = std::move(*united), .shapes = pendingClearance->shapes};
+			}
 		}
 		if (authored.usePose.has_value()) {
 			// A part named by `on` or `hands`, placed exactly once: its placement's number.
