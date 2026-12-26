@@ -305,14 +305,15 @@ namespace {
 		}
 
 		// A narrow ring with one end cut at a slant: the end's edge turns 165 degrees from one long side, so the
-		// inner lines' mitre there is held at the limit and lies flatter than its bisector would, and 15 from the other. Under a stroke 0.3 wide
-		// the end is 4.065 offsets of the line 0.1 in: short enough to turn that line back (under 4.097) and long enough
-		// (over 4.034) that its two mitres meet past the line, 1.0076 of the offset along the held one. They meet on the
-		// ring's centre line all the same, and both the line's ends go there: nothing is turned over, and the stroke is
-		// drawn once.
+		// inner lines' mitre there is held at the limit and lies flatter than its bisector would, and 15 from the other.
+		// Under a stroke 0.3 wide the end is 4.065 offsets of the line 0.1 in: short enough to turn that line back (under
+		// 4.097) and long enough (over 4.034) that its two mitres meet past the line, 1.0076 of the offset along the held
+		// one. They meet on the ring's centre line all the same, and both the line's ends go there: nothing is turned
+		// over, and the stroke is drawn once.
 		{
 			const glm::vec2				 corner{4.0F, 0.0F};
-			const glm::vec2				 slanted = corner + 0.4065F * glm::vec2{std::cos(glm::radians(165.0F)), std::sin(glm::radians(165.0F))};
+			const float					 slant = glm::radians(165.0F);
+			const glm::vec2				 slanted = corner + 0.4065F * glm::vec2{std::cos(slant), std::sin(slant)};
 			const std::vector<glm::vec2> ring{{0.0F, 0.0F}, corner, slanted, {0.0F, slanted.y}};
 			cedar::TessellatedMesh	 mesh;
 			appendFeatheredClosedStroke(ring, color, 0.3F, 0.1F, mesh);
@@ -324,6 +325,28 @@ namespace {
 			for (const std::size_t point : {std::size_t{1}, std::size_t{2}}) {
 				EXPECT_NEAR(glm::distance(mesh.vertices[point * 4 + 2], glm::vec2{3.60043F, slanted.y * 0.5F}), 0.0F, 1.0e-4F);
 				EXPECT_FLOAT_EQ(mesh.colors[point * 4 + 2].a, color.a);
+			}
+		}
+
+		// A Z: a short edge between two sharp corners that turn opposite ways. Cut square, the outer corner's lines would
+		// reach less far than the other end draws them back, and the short edge's band would be turned over: the corner is
+		// held at the limit instead. The angles are each neighbour's to the short edge, in degrees.
+		for (const auto& [before, after] : {std::pair{20.0F, 20.5F}, std::pair{20.0F, 25.0F}, std::pair{25.0F, 31.0F}}) {
+			const glm::vec2		   beforeWay{std::cos(glm::radians(before)), std::sin(glm::radians(before))};
+			const glm::vec2		   afterWay{std::cos(glm::radians(after)), std::sin(glm::radians(after))};
+			const glm::vec2		   first{2.0F, 2.0F};
+			const glm::vec2		   second{2.04F, 2.0F};
+			const glm::vec2		   start = first + 3.0F * beforeWay;
+			const glm::vec2		   end = second - 3.0F * afterWay;
+			std::vector<glm::vec2> folded{start, first, second, end, {-3.0F, -4.0F}, {9.0F, -4.0F}, {9.0F, 6.0F}};
+			for (const bool reversed : {false, true}) {
+				cedar::TessellatedMesh mesh;
+				appendFeatheredClosedStroke(folded, color, 0.03F, 0.01F, mesh);
+				const Drawn drawn = drawnOf(mesh);
+				EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0)
+					<< before << " and " << after << ", reversed " << reversed << ": " << drawn.turnedLeft << " and " << drawn.turnedRight;
+				EXPECT_LE(pastItsReach(folded, 0.03F, 0.01F, mesh), kTolerance);
+				std::reverse(folded.begin(), folded.end());
 			}
 		}
 
