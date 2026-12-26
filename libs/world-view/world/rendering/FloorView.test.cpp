@@ -336,7 +336,7 @@ namespace {
 		for (const Ring& ring : {box(0, 0, 12000, 4000), box(0, 8000, 12000, 12000), box(0, 4000, 4000, 8000)}) {
 			place(ring);
 		}
-		// Of one material the four would close round open ground, which is refused.
+		// The fourth is of another material, so the group has a seam round the courtyard too.
 		place(box(8000, 4000, 12000, 8000), FoundationState::Built, "Stone");
 		const FloorView view = viewAt(24.0F);
 		EXPECT_EQ(view.faceEdges, 2U);

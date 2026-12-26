@@ -95,26 +95,35 @@ namespace construction::snap_lengths {
 				if (!inReach) {
 					continue;
 				}
-				const geometry::Ring& ring = inReach->outer;
-				const std::size_t	  count = ring.size();
-				if (count == 0 || (culling && distanceToBounds(context.cursor, ring) > cullBeyond)) {
+				const geometry::RegionRings rings(*inReach);
+				if (rings.outer().empty() || (culling && distanceToBounds(context.cursor, rings.outer()) > cullBeyond)) {
 					continue;
 				}
-				double				  ownerMeters = std::numeric_limits<double>::infinity();
-				for (std::size_t index = 0; index < count; ++index) {
-					ownerMeters = std::min(ownerMeters, distanceToSegment(context.cursor, metersOf(ring[index]), metersOf(ring[(index + 1) % count])));
+				double ownerMeters = std::numeric_limits<double>::infinity();
+				for (const geometry::Ring& ring : rings) {
+					for (std::size_t index = 0; index < ring.size(); ++index) {
+						ownerMeters = std::min(
+							ownerMeters, distanceToSegment(context.cursor, metersOf(ring[index]), metersOf(ring[(index + 1) % ring.size()]))
+						);
+					}
 				}
 				// Only an owner in reach pays for its insets; the others are dropped whatever their length.
 				const bool reachable = everywhere || ownerMeters <= range;
-				const auto corner = [&](std::size_t index) {
-					return metersOf(inset && reachable ? outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm) : ring[index]);
-				};
-				const Vec2d first = corner(0);
-				Vec2d		start = first;
-				for (std::size_t index = 0; index < count; ++index) {
-					const Vec2d end = index + 1 < count ? corner(index + 1) : first;
-					add(start, end, true, foundation.placementOrder, ownerMeters);
-					start = end;
+				for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
+					const std::size_t count = rings[ringIndex].size();
+					const auto		  corner = [&](std::size_t index) {
+						   return metersOf(
+							   inset && reachable ? outerFaceFlushCorner(rings, ringIndex, index, context.wallHalfThicknessMm)
+												  : rings[ringIndex][index]
+						   );
+					};
+					const Vec2d first = corner(0);
+					Vec2d		start = first;
+					for (std::size_t index = 0; index < count; ++index) {
+						const Vec2d end = index + 1 < count ? corner(index + 1) : first;
+						add(start, end, true, foundation.placementOrder, ownerMeters);
+						start = end;
+					}
 				}
 			}
 

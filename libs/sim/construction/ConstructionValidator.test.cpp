@@ -3,6 +3,7 @@
 #include "SnapTestFixtures.h"
 
 #include "ConstructionWorld.h"
+#include "CourtyardFloor.test.h"
 #include "OpeningGeometry.h"
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
@@ -2810,25 +2811,164 @@ TEST_F(FoundationHoleValidation, AWallStaysOnTheFloorRoundAHole) {
 	EXPECT_TRUE(validator.validateWallSegment({2000, 1000}, {2000, 9000}, standard, target).ok());
 }
 
-// A hole goes with the side of the cut it is on, and a cut into one is not yet drawn.
-TEST_F(FoundationHoleValidation, ACutLeavesOrTakesTheHoleWhole) {
-	const auto corner = modify({{8.0F, 0.0F}, {8.0F, 2.0F}, {10.0F, 2.0F}}, true);
-	EXPECT_EQ(corner.validation.code, ValidationCode::ClosesRoundGround) << "a floor with a hole is not yet taken";
-	const auto taken = modify({{3.0F, 0.0F}, {3.0F, 3.0F}, {0.0F, 3.0F}}, true);
-	EXPECT_EQ(taken.validation.code, ValidationCode::ClosesRoundGround);
-	EXPECT_EQ(modify({{5.0F, 0.0F}, {5.0F, 5.0F}, {10.0F, 5.0F}}, true).validation.code, ValidationCode::ModifyCrossesEdge);
+// Every chain on a floor round a courtyard, from the outer edge and from the courtyard's, wherever the floor is and
+// however it is turned: the hover takes each point of one the click takes, and the commit does as the verdict says.
+TEST_F(FoundationHoleValidation, AModifyOnAFloorRoundACourtyardAddsToItAndCutsFromIt) {
+	using geometry::Vec2d;
+	struct Case {
+		const char*		   name;
+		bool			   subtract;
+		std::vector<Vec2d> chain;
+		ValidationCode	   code;
+		double			   area = 0.0; // of the floor after it
+		std::size_t		   holes = 0;
+	};
+	const std::vector<Case> cases{
+		{"across the courtyard", false, {{4000, 6000}, {8000, 6000}}, ValidationCode::Ok, 152, 1},
+		{"a bump into the courtyard", false, {{4000, 5000}, {5500, 5000}, {5500, 8000}, {4000, 8000}}, ValidationCode::Ok, 148.5, 1},
+		{"off the outer edge", false, {{12000, 5000}, {14000, 5000}, {14000, 8000}, {12000, 8000}}, ValidationCode::Ok, 150, 1},
+		{"leaving a gap in the courtyard",
+		 false,
+		 {{4000, 5000}, {7300, 5000}, {7300, 8000}, {4000, 8000}},
+		 ValidationCode::EdgeClearanceTooSmall},
+		{"leaving a sharp corner of open ground", false, {{4000, 9400}, {4900, 7000}, {8000, 7000}}, ValidationCode::AngleTooSharp},
+		{"over the courtyard's edge",
+		 false,
+		 {{4000, 5000}, {5000, 5000}, {5000, 12000}, {7000, 12000}, {7000, 10000}},
+		 ValidationCode::ModifyCrossesEdge},
+		{"on the floor", false, {{4000, 5000}, {2000, 5000}, {2000, 8000}, {4000, 8000}}, ValidationCode::ModifyAddFromInside},
+		{"along the courtyard's edge", false, {{4000, 5000}, {4000, 8000}}, ValidationCode::ModifyNothingToAdd},
+		{"into the floor", true, {{4000, 5000}, {2000, 5000}, {2000, 8000}, {4000, 8000}}, ValidationCode::Ok, 138, 1},
+		{"nearly to the outer edge", true, {{4000, 5000}, {500, 5000}, {500, 8000}, {4000, 8000}}, ValidationCode::EdgeClearanceTooSmall},
+		{"out along the outer edge", true, {{4000, 5000}, {0, 5000}, {0, 8000}, {4000, 8000}}, ValidationCode::Ok, 132, 0},
+		{"past the outer edge", true, {{4000, 5000}, {-1000, 5000}, {-1000, 8000}, {4000, 8000}}, ValidationCode::ModifyCrossesEdge},
+		{"taking in the courtyard", true, {{3000, 0}, {3000, 11000}, {9000, 11000}, {9000, 0}}, ValidationCode::Ok, 102, 0},
+		{"into the courtyard", true, {{5000, 0}, {5000, 5000}, {7000, 5000}, {7000, 0}}, ValidationCode::Ok, 136, 0},
+		{"round the courtyard's own edges", true, {{4000, 0}, {4000, 10000}, {8000, 10000}, {8000, 0}}, ValidationCode::Ok, 128, 0},
+		{"across the floor and the courtyard", true, {{0, 8000}, {12000, 8000}}, ValidationCode::Ok, 80, 0},
+		{"through the courtyard and out of it",
+		 true,
+		 {{5000, 0}, {5000, 12000}, {7000, 12000}, {7000, 0}},
+		 ValidationCode::ModifyTakesTwoParts},
+		{"from the courtyard by way of both sides",
+		 true,
+		 {{4000, 5000},
+		  {0, 5000},
+		  {0, 3000},
+		  {2000, 3000},
+		  {2000, 1000},
+		  {10000, 1000},
+		  {10000, 3000},
+		  {12000, 3000},
+		  {12000, 5000},
+		  {8000, 5000}},
+		 ValidationCode::ModifyLeavesTwoParts},
+		{"close by the courtyard", true, {{3500, 0}, {3500, 12000}, {0, 12000}}, ValidationCode::EdgeClearanceTooSmall},
+		{"in the open ground", true, {{4000, 6000}, {8000, 6000}}, ValidationCode::ModifyCutFromOutside},
+		{"from the outer edge to the courtyard's", true, {{0, 5000}, {4000, 5000}}, ValidationCode::ModifyEndsOnAnotherEdge},
+		{"from the courtyard's edge to the outer", true, {{4000, 5000}, {0, 5000}}, ValidationCode::ModifyEndsOnAnotherEdge},
+		{"wholly inside the floor", true, {{1000, 1000}, {3000, 1000}, {3000, 3000}, {1000, 3000}}, ValidationCode::ModifyStartOffEdge},
+		{"from near the courtyard's corner",
+		 true,
+		 {{4000, 4300}, {2000, 4300}, {2000, 8000}, {4000, 8000}},
+		 ValidationCode::ModifyAttachNearCorner},
+		{"crossing itself",
+		 true,
+		 {{3000, 0}, {3000, 3000}, {1000, 3000}, {1000, 1000}, {5000, 1000}, {5000, 0}},
+		 ValidationCode::SelfIntersects},
+	};
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		const world::Frame there = world::Frame::at(construction::test::buildableAt(place));
+		for (const construction::test::Lay& lay : construction::test::kLays) {
+			for (const FoundationState state : {FoundationState::Blueprint, FoundationState::Built}) {
+				for (const Case& each : cases) {
+					SCOPED_TRACE(
+						std::string(each.name) + ", " + std::string(place.name) + ", " + std::to_string(lay.degrees) + " degrees" +
+						(state == FoundationState::Built ? ", built" : "")
+					);
+					ConstructionWorld  store;
+					const FoundationId floor = construction::test::placeFloor(store, there, construction::test::courtyardFloor(lay), state);
+					geometry::Ring	   chain;
+					for (const Vec2d& corner : each.chain) {
+						chain.push_back(lay.point(corner.x, corner.y));
+					}
+					const ConstructionValidator	 validator(cfg, store, there);
+					const FoundationModifyResult result = validator.validateModify(floor, chain, each.subtract, &blueprint);
+					ASSERT_EQ(result.validation.code, each.code) << validationReason(result.validation.code);
+					if (!result.ok()) {
+						continue;
+					}
+					geometry::Ring drawn;
+					for (const geometry::Vec2i64& point : chain) {
+						EXPECT_TRUE(validator.validateModifyPoint(floor, drawn, point).ok()) << drawn.size();
+						drawn.push_back(point);
+					}
+					if (state == FoundationState::Blueprint) {
+						ASSERT_EQ(store.reshapeFoundation(floor, there, result.outline), CommitStatus::Ok);
+					} else if (each.subtract) {
+						const RemovalCommitResult removal = store.commitRemoval(floor, there, result.piece, result.outline);
+						ASSERT_TRUE(removal.ok()) << static_cast<int>(removal.status);
+						ASSERT_EQ(store.completeRemoval(removal.id), CommitStatus::Ok);
+					} else {
+						const CommitResult extension = store.commitExtension(floor, there, result.piece.outer);
+						ASSERT_TRUE(extension.ok()) << static_cast<int>(extension.status);
+						store.setState(extension.id, FoundationState::Built);
+						(void)store.mergeTouching({});
+					}
+					ASSERT_EQ(store.foundations().size(), 1U);
+					const Foundation& after = store.foundations().front();
+					EXPECT_NEAR(geometry::regionAreaSquareMeters(after.region()), each.area, 0.05);
+					EXPECT_EQ(after.holesMillimeters.size(), each.holes);
+				}
+			}
+		}
+	}
+}
 
-	// The larger part is kept: here the one without the hole.
-	ASSERT_EQ(
-		world.reshapeFoundation(target, frame, geometry::RegionPolygon{world.get(target)->ringMillimeters, {{{1000, 1000}, {1000, 3000}, {3000, 3000}, {3000, 1000}}}}),
-		CommitStatus::Ok
+// The least open ground is the least floor's; what stood before the rule reached it stays.
+TEST_F(FoundationHoleValidation, AHoleIsHeldToTheShapeRulesUnlessItStood) {
+	const auto put = [&](const std::vector<geometry::Ring>& holes) {
+		geometry::RegionPolygon floor{world.get(target)->ringMillimeters, holes};
+		EXPECT_EQ(world.reshapeFoundation(target, frame, floor), CommitStatus::Ok);
+	};
+	put({{{4000, 3000}, {4000, 6000}, {6000, 6000}, {6000, 3000}}});
+	const auto halved = modify({{4.0F, 4.4F}, {6.0F, 4.4F}}, false);
+	EXPECT_EQ(halved.validation.code, ValidationCode::HoleTooSmall) << "3.2 of its 6 square metres left";
+	EXPECT_NEAR(halved.validation.measuredValue, 3.2, 1e-6);
+
+	put({{{4000, 4000}, {4000, 5000}, {5000, 5000}, {5000, 4000}}});
+	EXPECT_TRUE(modify({{8.0F, 0.0F}, {8.0F, 2.0F}, {10.0F, 2.0F}}, true).ok()) << "one square metre, untouched";
+	EXPECT_EQ(modify({{4.0F, 4.0F}, {4.0F, 3.0F}, {5.0F, 3.0F}, {5.0F, 4.0F}}, true).validation.code, ValidationCode::HoleTooSmall)
+		<< "grown to two, still too small";
+
+	put({{{4000, 3000}, {4000, 6000}, {6000, 6000}, {6000, 3000}}, {{6500, 3000}, {6500, 6000}, {8500, 6000}, {8500, 3000}}});
+	EXPECT_TRUE(modify({{8.0F, 0.0F}, {8.0F, 1.0F}, {10.0F, 1.0F}}, true).ok()) << "half a metre between two holes, untouched";
+	EXPECT_EQ(
+		modify({{4.0F, 6.0F}, {4.0F, 8.0F}, {8.0F, 8.0F}, {8.0F, 6.6F}, {6.0F, 6.6F}, {6.0F, 6.0F}}, true).validation.code,
+		ValidationCode::EdgeClearanceTooSmall
 	);
-	const auto without = modify({{4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, true);
-	ASSERT_TRUE(without.ok()) << validationReason(without.validation.code);
-	EXPECT_TRUE(without.outline.holes.empty());
-	ASSERT_EQ(without.piece.holes.size(), 1U);
-	EXPECT_NEAR(geometry::regionAreaSquareMeters(without.piece), 12.0, 1e-6);
-	EXPECT_NEAR(geometry::regionAreaSquareMeters(without.outline), 84.0, 1e-6);
+}
+
+// Beside a courtyard a new floor keeps to its edges as beside any other: on them, or the clearance off them.
+TEST_F(FoundationHoleValidation, AFloorDrawnInACourtyardIsLegalOnItsEdgesOrClearOfThem) {
+	for (const construction::test::Lay& lay : construction::test::kLays) {
+		SCOPED_TRACE(lay.degrees);
+		ConstructionWorld store;
+		construction::test::placeFloor(store, frame, construction::test::courtyardFloor(lay));
+		const ConstructionValidator validator(cfg, store, frame);
+		const auto					verdict = [&](double lowX, double lowY, double highX, double highY) {
+			 return validator.validateRing(lay.rectangle(lowX, lowY, highX, highY), "Wood").code;
+		};
+		EXPECT_EQ(verdict(4000, 4000, 8000, 10000), ValidationCode::Ok) << "all of it";
+		EXPECT_EQ(verdict(4000, 4000, 8000, 7000), ValidationCode::Ok) << "half of it";
+		EXPECT_EQ(verdict(4000, 6000, 8000, 8000), ValidationCode::Ok) << "across the middle";
+		EXPECT_EQ(verdict(4000, 4000, 8000, 9000), ValidationCode::Ok) << "a metre left open";
+		EXPECT_EQ(verdict(4900, 4900, 7100, 9100), ValidationCode::Ok) << "clear of it all round";
+		EXPECT_EQ(verdict(4300, 4900, 7100, 9100), ValidationCode::TooCloseToFoundation);
+		EXPECT_EQ(verdict(4000, 4000, 7500, 10000), ValidationCode::JoinedEdgesTooClose) << "half a metre left open";
+		EXPECT_EQ(verdict(3000, 5000, 7000, 8000), ValidationCode::OverlapsExisting);
+		EXPECT_EQ(verdict(4000, 4000, 8000, 9200), ValidationCode::JoinedEdgesTooClose) << "a strip left open";
+	}
 }
 
 // What a cut leaving a hole takes: the wall over the hole, not the one beside it.
@@ -2850,6 +2990,11 @@ TEST_F(FoundationHoleValidation, NothingNewTouchesAHolesEdgeBeingRemoved) {
 	const geometry::RegionPolygon piece{{{3000, 0}, {10000, 0}, {10000, 10000}, {3000, 10000}}, {hole}};
 	ASSERT_TRUE(world.commitRemoval(target, frame, piece, geometry::Ring{{0, 0}, {3000, 0}, {3000, 10000}, {0, 10000}}).ok());
 	const ConstructionValidator validator(cfg, world, frame);
-	EXPECT_EQ(validator.checkClearOfRemovals({{4000, 4000}, {6000, 4000}, {6000, 6000}, {4000, 6000}}, kInvalidFoundation).code, ValidationCode::BeingRemoved);
-	EXPECT_TRUE(validator.checkClearOfRemovals({{4500, 4500}, {5500, 4500}, {5500, 5500}, {4500, 5500}}, kInvalidFoundation).ok());
+	EXPECT_EQ(
+		validator.checkClearOfRemovals(geometry::Ring{{4000, 4000}, {6000, 4000}, {6000, 6000}, {4000, 6000}}, kInvalidFoundation).code,
+		ValidationCode::BeingRemoved
+	);
+	EXPECT_TRUE(
+		validator.checkClearOfRemovals(geometry::Ring{{4500, 4500}, {5500, 4500}, {5500, 5500}, {4500, 5500}}, kInvalidFoundation).ok()
+	);
 }

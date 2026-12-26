@@ -385,6 +385,19 @@ TEST_F(ItemClearanceTest, TheToleranceIsTheSameInEitherOrder) {
 	EXPECT_FALSE(ringsMeet(square, turnedBoxDown(0.0023F)));
 }
 
+// What stands in a courtyard isn't on the floor cut away round it.
+TEST_F(ItemClearanceTest, ACutTakingInACourtyardMindsOnlyTheItemsOnTheFloor) {
+	const world::Frame& frame = construction::test::landingFrame();
+	const FoundationId	floor = construction::test::placeFloor(walls, frame, construction::test::courtyardFloor(), FoundationState::Built);
+	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, frame, &items);
+	const geometry::Ring		round{{3000, 0}, {3000, 11000}, {9000, 11000}, {9000, 0}};
+	const ecs::EntityID			box = install(kBox, {6.0F, 7.0F});
+	EXPECT_TRUE(validator.validateModify(floor, round, true, nullptr).ok());
+	ecs::setPosition(world, box, ecs::test::kLanding + glm::vec2{6.0F, 10.0F});
+	refresh();
+	EXPECT_EQ(validator.validateModify(floor, round, true, nullptr).validation.code, ValidationCode::ItemInstalledThere) << "half on it";
+}
+
 // A cut on a built foundation is refused while an installed item or a pending install target meets the part it removes
 // (until uninstalling exists), and accepted once the item stands clear of it. While a removal is pending, an item whose
 // body would stand on the part reads "Being removed".

@@ -2,6 +2,7 @@
 // prototype's cases in its legacy mode (common lengths and rounding off). Expected points
 // are the prototype's outputs for the same inputs.
 
+#include "CourtyardFloor.test.h"
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "SnapTestFixtures.h"
@@ -477,6 +478,18 @@ TEST_F(SnapGuides, WallGuideUsesInsetCorners) {
 	const SnapResult result = snapWall({}, cursor);
 	EXPECT_EQ(result.kind, SnapKind::GuideLine);
 	expectPoint(result.guides[0].from, 11.145, 4.165);
+}
+
+TEST_F(SnapGuides, ACourtyardsCornersGiveGuides) {
+	construction::test::placeFloor(built.world, snap_test::landingFrame(), construction::test::courtyardFloor());
+	const SnapResult floor = snap({}, {4.05F, 1.5F});
+	EXPECT_EQ(floor.kind, SnapKind::GuideLine);
+	expectPoint(floor.guides[0].from, 4.0, 4.0);
+	expectPoint(floor.point, 4.0, 1.5);
+	const SnapResult wall = snapWall({}, {3.95F, 1.5F});
+	EXPECT_EQ(wall.kind, SnapKind::GuideLine);
+	expectPoint(wall.guides[0].from, 3.898, 3.898);
+	expectPoint(wall.point, 3.898, 1.5);
 }
 
 TEST_F(SnapGuides, WallGuideSquaresTJunction) {

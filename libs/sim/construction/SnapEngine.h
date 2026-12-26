@@ -280,28 +280,31 @@ namespace construction {
 	[[nodiscard]] geometry::Vec2d constructedPoint(const SnapResult& result);
 
 	/// An existing foundation corner near the cursor: the raw ring vertex, which
-	/// foundation and which vertex of its ring, and how far it is from the cursor.
+	/// foundation, which of its rings (0 the outer, then its holes) and which vertex of
+	/// that ring, and how far it is from the cursor.
 	struct FoundationCornerHit {
 		::cedar::Vec2 point{0.0F, 0.0F};
 		FoundationId	   foundation = kInvalidFoundation;
+		std::size_t		   ringIndex = 0;
 		std::size_t		   vertexIndex = 0;
 		float			   distanceMeters = 0.0F;
 		geometry::Vec2i64  corner; // the ring vertex, in frame millimetres
 	};
 
 	/// An existing foundation edge near the cursor: the foot of the cursor on edge
-	/// `edgeIndex` (ring[edgeIndex] to the next vertex), clamped to the edge.
+	/// `edgeIndex` of ring `ringIndex` (ring[edgeIndex] to the next vertex), clamped to the edge.
 	struct FoundationEdgeHit {
 		::cedar::Vec2 point{0.0F, 0.0F};
 		FoundationId	   foundation = kInvalidFoundation;
+		std::size_t		   ringIndex = 0;
 		std::size_t		   edgeIndex = 0;
 		float			   distanceMeters = 0.0F;
 		SnapConstruction   foot; // the foot, built from the edge's start; `point` is it as a float
 	};
 
 	/// The nearest foundation ring vertex within `radiusMeters` of `cursor`, blueprints
-	/// included. Ties go to the later foundation in foundations() order, then the
-	/// later vertex. The snap engine's corner rule uses this.
+	/// included and holes' corners as the outer ones. Ties go to the later foundation in
+	/// foundations() order, then the later ring, then the later vertex. The snap engine's corner rule uses this.
 	[[nodiscard]] std::optional<FoundationCornerHit>
 	nearestFoundationCorner(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 cursor, float radiusMeters);
 

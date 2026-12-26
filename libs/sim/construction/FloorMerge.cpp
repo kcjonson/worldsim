@@ -2066,16 +2066,21 @@ namespace construction {
 				};
 				static_cast<void>(std::ranges::any_of(other.begin(), other.end(), ontoEdge));
 			}
-			for (const geometry::Ring& outline : other) {
-				for (const Vec2i64& point : outline) {
-					if (std::ranges::any_of(ring, [&](const Vec2i64& corner) { return within(corner, point); }) ||
-						geometry::vertexTouchesRing(point, ring, kFoundationTouchToleranceMm)) {
-						continue;
-					}
-					for (std::size_t edge = 0; edge < ring.size(); ++edge) {
-						if (geometry::withinDistanceOfSegment(point, ring[edge], ring[(edge + 1) % ring.size()], kFloorGapClosedMm)) {
-							ring.insert(ring.begin() + static_cast<std::ptrdiff_t>(edge) + 1, point);
-							break;
+			// A corner taken in bends the edge it was on, which may leave one that touched it before off it.
+			for (bool bent = true; bent;) {
+				bent = false;
+				for (const geometry::Ring& outline : other) {
+					for (const Vec2i64& point : outline) {
+						if (std::ranges::any_of(ring, [&](const Vec2i64& corner) { return within(corner, point); }) ||
+							geometry::vertexTouchesRing(point, ring, kFoundationTouchToleranceMm)) {
+							continue;
+						}
+						for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+							if (geometry::withinDistanceOfSegment(point, ring[edge], ring[(edge + 1) % ring.size()], kFloorGapClosedMm)) {
+								ring.insert(ring.begin() + static_cast<std::ptrdiff_t>(edge) + 1, point);
+								bent = true;
+								break;
+							}
 						}
 					}
 				}
