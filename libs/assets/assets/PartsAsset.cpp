@@ -254,19 +254,80 @@ namespace assets {
 			return clipped.size() >= 3 && doubledArea > 1.0e-12;
 		}
 
-		/// The union of groups of rings in metres, each group filled by the nonzero rule. Snap rounded first, without which
-		/// outlines that nearly coincide can keep the union at it for minutes.
-		std::vector<AreaPolygon> unionInMeters(const std::vector<std::vector<Ring2>>& groups) {
+		/// Turns `ring` to wind counterclockwise when it only ever turns one way, and says whether it does. Such a ring winds
+		/// round no point the other way, so any number of them fill in one group what each fills on its own.
+		bool windOneWay(geometry::Ring& ring) {
+			int turning = 0;
+			for (size_t i = 0; i < ring.size(); ++i) {
+				const geometry::Vec2i64& corner = ring[(i + 1) % ring.size()];
+				const int				 turn = geometry::cross(corner - ring[i], ring[(i + 2) % ring.size()] - corner).sign();
+				if (turn * turning < 0) {
+					return false;
+				}
+				turning = turn == 0 ? turning : turn;
+			}
+			if (turning < 0) {
+				std::reverse(ring.begin(), ring.end());
+			}
+			return true;
+		}
+
+		/// Groups of rings in metres as a union takes them, in millimetres and as few as fill the same, its steps
+		/// (kMostUnionSteps) taken from `stepsLeft`; nothing, and none left, when it takes more than that.
+		std::optional<std::vector<std::vector<geometry::Ring>>> groupsToUnite(const std::vector<std::vector<Ring2>>& groups, size_t& stepsLeft) {
 			std::vector<std::vector<geometry::Ring>> converted;
-			converted.reserve(groups.size());
+			std::vector<geometry::Ring>				 oneWay;
+			std::vector<cedar::VectorPath>			 outlines;
+			size_t									 corners = 0;
 			for (const std::vector<Ring2>& group : groups) {
-				std::vector<geometry::Ring>& out = converted.emplace_back();
+				std::vector<geometry::Ring> rings;
 				for (const Ring2& ring : group) {
-					out.push_back(toMillimetres(ring));
+					geometry::Ring& out = rings.emplace_back(toMillimetres(ring));
+					out.erase(std::unique(out.begin(), out.end()), out.end());
+					while (out.size() > 1 && out.front() == out.back()) {
+						out.pop_back();
+					}
+					if (out.size() < 3) {
+						rings.pop_back();
+						continue;
+					}
+					corners += out.size();
+					cedar::VectorPath& outline = outlines.emplace_back();
+					for (const geometry::Vec2i64& point : out) {
+						outline.vertices.emplace_back(static_cast<float>(point.x), static_cast<float>(point.y));
+					}
+				}
+				if (rings.size() == 1 && windOneWay(rings.front())) {
+					oneWay.push_back(std::move(rings.front()));
+				} else if (!rings.empty()) {
+					converted.push_back(std::move(rings));
 				}
 			}
+			if (!oneWay.empty()) {
+				converted.push_back(std::move(oneWay));
+			}
+			const size_t edgeSteps = kUnionEdgeSteps + converted.size();
+			const size_t mostEdges = stepsLeft / edgeSteps;
+			const size_t mostCrossings = mostEdges < corners ? 0 : (mostEdges - corners) / 2;
+			const size_t crossed = mostEdges < corners ? 1 : crossings(outlines, mostCrossings);
+			if (crossed > mostCrossings) {
+				stepsLeft = 0;
+				return std::nullopt;
+			}
+			stepsLeft -= (corners + 2 * crossed) * edgeSteps;
+			return converted;
+		}
+
+		/// The union of groups of rings in metres, each group filled by the nonzero rule; nothing when it takes more steps than
+		/// are left. Every union of an item's outlines is made here. Snap rounded first, without which outlines that nearly
+		/// coincide can keep it at it for minutes.
+		std::optional<std::vector<AreaPolygon>> unionInMeters(const std::vector<std::vector<Ring2>>& groups, size_t& stepsLeft) {
+			std::optional<std::vector<std::vector<geometry::Ring>>> converted = groupsToUnite(groups, stepsLeft);
+			if (!converted.has_value()) {
+				return std::nullopt;
+			}
 			std::vector<AreaPolygon> region;
-			for (const geometry::RegionPolygon& polygon : geometry::unionOfFills(geometry::snapRounded(std::move(converted)))) {
+			for (const geometry::RegionPolygon& polygon : geometry::unionOfFills(geometry::snapRounded(std::move(*converted)))) {
 				AreaPolygon& out = region.emplace_back();
 				out.outer = toMeters(polygon.outer);
 				for (const geometry::Ring& hole : polygon.holes) {
@@ -297,16 +358,18 @@ namespace assets {
 			return area;
 		}
 
-		/// How many times outlines cross or touch on the millimetres their union is made in, or `most` + 1 once past it.
-		size_t crossingsInMillimetres(const std::vector<Ring2>& rings, size_t most) {
-			std::vector<cedar::VectorPath> paths;
-			for (const Ring2& ring : rings) {
-				cedar::VectorPath& path = paths.emplace_back();
-				for (const geometry::Vec2i64& point : toMillimetres(ring)) {
-					path.vertices.emplace_back(static_cast<float>(point.x), static_cast<float>(point.y));
-				}
+		/// What reservedRegion unites: the collider's rings, which are apart from each other, and the clearance's polygons, which
+		/// are too, a group each.
+		std::vector<std::vector<Ring2>> reservedGroups(const std::vector<CollisionShape>& colliders, const std::vector<AreaPolygon>& clearance) {
+			std::vector<std::vector<Ring2>> groups(2);
+			for (const CollisionShape& collider : colliders) {
+				groups[0].push_back(collider.pointsMeters);
 			}
-			return crossings(paths, most);
+			for (const AreaPolygon& polygon : clearance) {
+				groups[1].push_back(polygon.outer);
+				groups[1].insert(groups[1].end(), polygon.holes.begin(), polygon.holes.end());
+			}
+			return groups;
 		}
 
 		/// How many sides a regular polygon on a circle needs for its edges to lie within `tolerance` of it.
@@ -1149,18 +1212,9 @@ namespace assets {
 	}
 
 	std::vector<AreaPolygon> reservedRegion(const AssetDefinition& def) {
-		std::vector<std::vector<Ring2>> groups;
-		for (const CollisionShape& collider : def.partsColliders) {
-			groups.push_back({collider.pointsMeters});
-		}
-		if (def.parts != nullptr) {
-			for (const AreaPolygon& polygon : def.parts->clearance.polygons) {
-				std::vector<Ring2>& group = groups.emplace_back();
-				group.push_back(polygon.outer);
-				group.insert(group.end(), polygon.holes.begin(), polygon.holes.end());
-			}
-		}
-		return groups.empty() ? std::vector<AreaPolygon>{} : unionInMeters(groups);
+		// Loading the def has checked that this many steps are enough.
+		size_t steps = kMostUnionSteps;
+		return unionInMeters(reservedGroups(def.partsColliders, def.parts != nullptr ? def.parts->clearance.polygons : std::vector<AreaPolygon>{}), steps).value();
 	}
 
 	std::vector<std::vector<size_t>> partsDrawnAfter(const PartsAsset& asset, const std::vector<std::vector<glm::vec2>>& screenFootprints) {
@@ -1848,62 +1902,29 @@ namespace assets {
 				asset.bodyTopMeters = std::max(asset.bodyTopMeters, asset.parts[asset.placements[i].part].topMeters);
 			}
 		}
-		// Rule 4: each raised flat part, and the parts with height below it, whose footprints it rests on at every placement.
-		struct Rest {
-			size_t			   placement;
-			std::vector<Ring2> supports;
-		};
-		std::vector<Rest> rests;
-		for (size_t i = 0; i < count; ++i) {
-			const PartDefinition& part = asset.parts[asset.placements[i].part];
-			if (!part.flat() || part.bottomMeters <= 0.0F || placedFootprints[i].empty()) {
-				continue;
-			}
-			Rest& rest = rests.emplace_back(Rest{.placement = i, .supports = {}});
-			for (size_t j = 0; j < count; ++j) {
-				if (hasBody(j) && asset.parts[asset.placements[j].part].topMeters <= part.bottomMeters) {
-					rest.supports.push_back(placedFootprints[j]);
-				}
-			}
-		}
-
-		// Rule 16: every boolean over the placed footprints, the one round them all and one a raised flat part, before any.
-		size_t	   outlineCorners = 0;
-		size_t	   outlineCrossings = 0;
-		const auto withinOutlineCaps = [&](const std::vector<Ring2>& outlines) {
-			for (const Ring2& outline : outlines) {
-				outlineCorners += outline.size();
-			}
-			if (outlineCorners <= kMostOutlineCorners) {
-				outlineCrossings += crossingsInMillimetres(outlines, kMostOutlineCrossings - outlineCrossings);
-			}
-			return outlineCorners <= kMostOutlineCorners && outlineCrossings <= kMostOutlineCrossings;
-		};
-		bool withinCaps = withinOutlineCaps(bodyFootprints.empty() ? placedFootprints : bodyFootprints);
-		for (size_t index = 0; index < rests.size() && withinCaps; ++index) {
-			std::vector<Ring2> outlines = rests[index].supports;
-			outlines.push_back(placedFootprints[rests[index].placement]);
-			withinCaps = withinOutlineCaps(outlines);
-		}
-		if (!withinCaps) {
+		// Rule 16: one count of steps for every union the item takes.
+		size_t	   unionSteps = kMostUnionSteps;
+		const auto tooManyOutlines = [&]() -> ResolvedParts {
 			error(
 				"placements",
 				formatted(
-					"the outlines of the item's %zu placements, gone over once for its collider and again for each raised flat part with the parts below it, come to "
-					"more than %zu corners or cross or touch more than %zu times, the most they may, so it is not loaded; place fewer parts, or give its round "
-					"parts fewer sides",
+					"the outlines of the item's %zu placements have too many corners, or cross too often, to unite for its collider and for each raised flat part "
+					"with the parts below it: that takes more than %zu steps, the most an item's outlines may, so it is not loaded; place fewer parts, or give its "
+					"round parts fewer sides",
 					count,
-					kMostOutlineCorners,
-					kMostOutlineCrossings
+					kMostUnionSteps
 				),
 				folder.string()
 			);
 			return {};
-		}
-
+		};
 		std::vector<Ring2> colliderRings;
 		if (!bodyFootprints.empty()) {
-			const std::vector<AreaPolygon> body = unionInMeters({bodyFootprints});
+			const std::optional<std::vector<AreaPolygon>> united = unionInMeters({bodyFootprints}, unionSteps);
+			if (!united.has_value()) {
+				return tooManyOutlines();
+			}
+			const std::vector<AreaPolygon>& body = *united;
 			// Each outline in doubled millimetres, so the middle of an edge is a lattice point.
 			std::vector<geometry::Ring> doubledOutlines;
 			for (const AreaPolygon& polygon : body) {
@@ -1934,12 +1955,25 @@ namespace assets {
 			}
 		}
 
-		for (Rest& rest : rests) {
-			const PartDefinition& part = asset.parts[asset.placements[rest.placement].part];
-			const double		  supported = rest.supports.empty() ? 0.0 : regionArea(unionInMeters({rest.supports}));
-			rest.supports.push_back(placedFootprints[rest.placement]);
-			const double withPart = regionArea(unionInMeters({rest.supports}));
-			if (withPart - supported > 1.0e-6) {
+		// Rule 4: a raised flat part rests, at every placement, on the footprints of parts with height below it.
+		for (size_t i = 0; i < count; ++i) {
+			const PartDefinition& part = asset.parts[asset.placements[i].part];
+			if (!part.flat() || part.bottomMeters <= 0.0F || placedFootprints[i].empty()) {
+				continue;
+			}
+			std::vector<Ring2> supports;
+			for (size_t j = 0; j < count; ++j) {
+				if (hasBody(j) && asset.parts[asset.placements[j].part].topMeters <= part.bottomMeters) {
+					supports.push_back(placedFootprints[j]);
+				}
+			}
+			const std::optional<std::vector<AreaPolygon>> supported = unionInMeters({supports}, unionSteps);
+			supports.push_back(placedFootprints[i]);
+			const std::optional<std::vector<AreaPolygon>> withPart = unionInMeters({supports}, unionSteps);
+			if (!withPart.has_value()) {
+				return tooManyOutlines();
+			}
+			if (regionArea(*withPart) - regionArea(*supported) > 1.0e-6) {
 				error("parts", "part " + inQuotes(part.name) + formatted(" is flat and raised %g m, but rests on nothing there: ", static_cast<double>(part.bottomMeters)) +
 								   "it must lie within the footprints of parts with height whose top is at or below its bottom", "", {part.name});
 			}
@@ -1948,16 +1982,12 @@ namespace assets {
 		// Areas (section 4.2), every shape as nonzero groups of rings in the item's frame.
 		std::vector<Ring2> aroundBase = colliderRings;
 		if (aroundBase.empty()) {
-			std::vector<Ring2> footprints;
-			for (const Ring2& ring : placedFootprints) {
-				if (!ring.empty()) {
-					footprints.push_back(ring);
-				}
+			const std::optional<std::vector<AreaPolygon>> united = unionInMeters({placedFootprints}, unionSteps);
+			if (!united.has_value()) {
+				return tooManyOutlines();
 			}
-			if (!footprints.empty()) {
-				for (const AreaPolygon& polygon : unionInMeters({footprints})) {
-					aroundBase.push_back(polygon.outer);
-				}
+			for (const AreaPolygon& polygon : *united) {
+				aroundBase.push_back(polygon.outer);
 			}
 		}
 		struct PendingArea {
@@ -2065,36 +2095,37 @@ namespace assets {
 
 		resolver.loadDrawings(uses, asset.drawings, asset.drawingChecks);
 
-		// Rule 16: the union adds a corner where two outlines cross, so they are counted before it.
-		size_t	   areaCrossings = 0;
-		const auto addCrossings = [&](const PendingArea& pending) {
-			std::vector<Ring2> rings;
-			for (const std::vector<Ring2>& group : pending.groups) {
-				rings.insert(rings.end(), group.begin(), group.end());
-			}
-			areaCrossings += crossingsInMillimetres(rings, kMostAreaCrossings - areaCrossings);
-			if (areaCrossings > kMostAreaCrossings) {
-				resolver.refuseAreas(
-					pending.field,
-					formatted("the outlines of the item's area shapes cross or touch more than %zu times, the most they may; use fewer or simpler shapes", kMostAreaCrossings)
-				);
-			}
-		};
-		for (size_t i = 0; i < pendingUse.size() && !resolver.refusedAreas(); ++i) {
-			addCrossings(pendingUse[i]);
-		}
-		if (pendingClearance.has_value() && !resolver.refusedAreas()) {
-			addCrossings(*pendingClearance);
-		}
-		if (resolver.refusedAreas()) {
+		// Past a cap on its areas' outlines, an item has none.
+		const auto dropAreas = [&] {
 			pendingUse.clear();
 			pendingClearance.reset();
+			asset.useAreas.clear();
+			asset.clearance = {};
+		};
+		if (resolver.refusedAreas()) {
+			dropAreas();
 		}
+		const auto tooManyAreaOutlines = [&](const std::string& field, const std::string& where) {
+			resolver.refuseAreas(
+				field,
+				where + formatted(
+							" has too many corners, or crosses itself or the collider too often, to unite: with the item's other outlines that takes more than %zu "
+							"steps, the most they may; use fewer or simpler shapes",
+							kMostUnionSteps
+						)
+			);
+			dropAreas();
+		};
 
 		size_t edges = 0;
 		for (PendingArea& pending : pendingUse) {
-			ItemArea area{.name = pending.name, .polygons = unionInMeters(pending.groups), .shapes = pending.shapes, .defaulted = pending.defaulted};
-			const std::string where = pending.name.empty() ? std::string("the use area") : "use area " + inQuotes(pending.name);
+			const std::string						where = pending.name.empty() ? std::string("the use area") : "use area " + inQuotes(pending.name);
+			std::optional<std::vector<AreaPolygon>> united = unionInMeters(pending.groups, unionSteps);
+			if (!united.has_value()) {
+				tooManyAreaOutlines("useAreas", where);
+				break;
+			}
+			ItemArea area{.name = pending.name, .polygons = std::move(*united), .shapes = pending.shapes, .defaulted = pending.defaulted};
 			edges += sweptEdges(area.polygons, colliderRings);
 			if (edges > kMostSweptEdges) {
 				resolver.refuseAreas(
@@ -2105,8 +2136,7 @@ namespace assets {
 								kMostSweptEdges
 							)
 				);
-				asset.useAreas.clear();
-				pendingClearance.reset();
+				dropAreas();
 				break;
 			}
 			// Rule 11: one colonist fits, on open ground beside nothing but the item itself.
@@ -2119,7 +2149,13 @@ namespace assets {
 			asset.useAreas.push_back(std::move(area));
 		}
 		if (pendingClearance.has_value()) {
-			asset.clearance = {.name = {}, .polygons = unionInMeters(pendingClearance->groups), .shapes = pendingClearance->shapes};
+			std::optional<std::vector<AreaPolygon>> united = unionInMeters(pendingClearance->groups, unionSteps);
+			// Placing the item unites its clearance with its collider (reservedRegion), so what that takes is counted here.
+			if (!united.has_value() || !groupsToUnite(reservedGroups(resolved.colliders, *united), unionSteps).has_value()) {
+				tooManyAreaOutlines("clearance", "the clearance");
+			} else {
+				asset.clearance = {.name = {}, .polygons = std::move(*united), .shapes = pendingClearance->shapes};
+			}
 		}
 		if (authored.usePose.has_value()) {
 			// A part named by `on` or `hands`, placed exactly once: its placement's number.

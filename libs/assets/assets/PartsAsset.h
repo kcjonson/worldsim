@@ -279,17 +279,16 @@ namespace assets {
 	inline constexpr size_t kMostOrderSteps = 500'000'000;
 	/// The most rule 12's views may take: how many there are (rule12Turns), times the corners of every placement's footprint.
 	inline constexpr size_t kMostViewCorners = 100'000;
-	/// The most corners the placed footprints may come to over every boolean they go through: the one the collider is made
-	/// by, and one for each raised flat part placed, with every part below it (rule 4).
-	inline constexpr size_t kMostOutlineCorners = 16'384;
-	/// The most times those outlines may cross or touch, added up the same way.
-	inline constexpr size_t kMostOutlineCrossings = 16'384;
+	/// The most steps every union of an item's outlines may take together: its collider's, those of each raised flat part
+	/// placed (rule 4), its areas', and the one of its collider and clearance that placing it makes. A union takes, for each
+	/// corner of its outlines and twice for each time they cross or touch (a crossing cuts two edges), kUnionEdgeSteps and
+	/// one more for each group of rings that fills on its own, whose winding is kept for every edge.
+	inline constexpr size_t kMostUnionSteps = 2'097'152;
+	inline constexpr size_t kUnionEdgeSteps = 64;
 	/// The most shapes an item's use areas and clearance may hold together.
 	inline constexpr size_t kMostAreaShapes = 256;
 	/// The most points those shapes' outlines may come to, curves flattened and grown ones rounded.
 	inline constexpr size_t kMostAreaPoints = 8192;
-	/// The most times those outlines may cross or touch, area by area, added up.
-	inline constexpr size_t kMostAreaCrossings = 16'384;
 	/// The most edges rule 11 may sweep a colonist along, each use area's outline and the item's collider with it, added up:
 	/// nearly every two of one area's sweeps can cross.
 	inline constexpr size_t kMostSweptEdges = 768;

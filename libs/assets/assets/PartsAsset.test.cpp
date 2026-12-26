@@ -1459,6 +1459,25 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 	};
 	const auto [turnedRounds, turnedPlaces] = rounds(40);
 	const auto [fewRounds, fewPlaces] = rounds(6);
+	// The same rounds, flat on the ground round a body so thin that its union comes to nothing: the default use area then
+	// grows from the union of them all.
+	std::string flatRounds = block("pin", -0.0005F, -0.0005F, 0.0005F, 0.0005F, 0, 1);
+	std::string flatPlaces = place("pin", 0.0009F, 0.0006F, 12);
+	for (int i = 0; i < 30; ++i) {
+		const std::string name = "flat" + std::to_string(i);
+		flatRounds += "<part name=\"" + name + "\"><footprint><round radius=\"2\" sides=\"32\"/></footprint><height bottom=\"0\" top=\"0\"/><top color=\"#000000\"/></part>";
+		flatPlaces += place(name, 0, 0, static_cast<float>(i) * 0.086F);
+	}
+	// A body of 50 bars and a clearance of 200 slats across them: neither crosses itself, and together they cross 40,000 times.
+	std::string barPlaces;
+	std::string slats;
+	for (int i = 0; i < 50; ++i) {
+		barPlaces += place("bar", 0, static_cast<float>(i) * 0.05F);
+	}
+	for (int i = 0; i < 200; ++i) {
+		const float at = -4.0F + 0.04F * static_cast<float>(i);
+		slats += rect(at, -1, at + 0.02F, 4);
+	}
 	std::string bars;
 	for (int i = 0; i < 80; ++i) {
 		const float at = 2.0F + 0.05F * static_cast<float>(i);
@@ -1485,12 +1504,15 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 		 "the item has 257 use area and clearance shapes, past the 256 an item may have"},
 		{"ManyOrders", "<parts>" + block("a", -0.5F, -0.4F, 0.5F, 0.4F, 0, 1) + "</parts><placements>" + scattered + "</placements>" + front, "steps to check, past the 500000000 an item may take"},
 		{"ManyViews", "<parts>" + stacked + "</parts><placements>" + stackedPlaces + "</placements>" + front, "corners, past the 100000 an item may take"},
-		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "cross or touch more than 16384 times, the most they may, so it is not loaded"},
+		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2097152 steps"},
 		{"ManyRests", "<parts>" + fewRounds + block("mat", -0.2F, -0.2F, 0.2F, 0.2F, 1, 1) + "</parts><placements>" + fewPlaces + svg_paths::repeated(place("mat"), 100) + "</placements>" + front,
-		 "gone over once for its collider and again for each raised flat part with the parts below it, come to more than 16384 corners"},
+		 "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2097152 steps"},
+		{"FlatRounds", "<parts>" + flatRounds + "</parts><placements>" + flatPlaces + "</placements>", "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2097152 steps"},
 		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 8192 points, the most they may, at the use area"},
 		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 8192 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
-		{"BarsAcrossBars", box + "<useAreas>" + bars + "</useAreas>", "cross or touch more than 16384 times"},
+		{"BarsAcrossBars", box + "<useAreas>" + bars + "</useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
+		{"SlatsAcrossBars", "<parts>" + block("bar", -5, 0, 5, 0.02F, 0, 1) + "</parts><placements>" + barPlaces + "</placements><useAreas>" + rect(-1, -4, 1, -2) + "</useAreas><clearance>" + slats + "</clearance>",
+		 "the clearance has too many corners, or crosses itself or the collider too often, to unite"},
 		{"CombArea", box + "<useAreas><drawing file=\"comb.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "past the 768 they may have"},
 		{"OneDrawingManySizes", "<parts>" + sizes + "</parts><placements>" + sizesPlaced + "</placements>", "adds 52000 points to the 208000 the item's drawings have already; together they may have at most 250000"},
 	};
