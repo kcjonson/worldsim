@@ -17,6 +17,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <set>
 #include <unordered_map>
 
 namespace construction {
@@ -175,6 +177,57 @@ namespace construction {
 				}
 				walls.segments.push_back({*first, *second, preset->halfThicknessMm});
 				walls.ids.push_back(segment.id);
+			}
+			return walls;
+		}
+
+		// Of the walls `frame` reaches whole, with a thickness, those joined to one of `points` through shared ends, as
+		// geometry::connectedWallGraphs groups them: found by the walls at each vertex, so no other wall is read.
+		StandingWalls wallsJoinedTo(const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& points) {
+			std::set<geometry::Vec2i64>				   joints(points.begin(), points.end());
+			std::set<VertexId>						   followed;
+			std::map<SegmentId, geometry::WallSegment> joined;
+			const auto								   follow = [&](const Vertex& from) {
+				std::vector<const Vertex*> ahead{&from};
+				while (!ahead.empty()) {
+					const Vertex& vertex = *ahead.back();
+					ahead.pop_back();
+					if (!followed.insert(vertex.id).second) {
+						continue;
+					}
+					for (const SegmentId id : vertex.segments) {
+						if (joined.contains(id)) {
+							continue;
+						}
+						const WallSegment&				 wall = *world.getSegment(id);
+						const std::optional<WallInFrame> ends = inFrame(frame, world, wall);
+						const assets::ThicknessPreset*	 preset = assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+						if (!ends || preset == nullptr || preset->halfThicknessMm <= 0 || ends->start == ends->end) {
+							continue;
+						}
+						joined.emplace(id, geometry::WallSegment{ends->start, ends->end, preset->halfThicknessMm});
+						joints.insert({ends->start, ends->end});
+						ahead.push_back(world.getVertex(wall.v0));
+						ahead.push_back(world.getVertex(wall.v1));
+					}
+				}
+			};
+			// Two vertices can be one point in this frame, of two structures or by its rounding, so the vertices are read
+			// again until none is left at a joint.
+			for (bool found = true; found;) {
+				found = false;
+				for (const Vertex& vertex : world.vertices()) {
+					const std::optional<geometry::Vec2i64> at = inFrame(frame, world, vertex);
+					if (at && joints.contains(*at) && !followed.contains(vertex.id)) {
+						follow(vertex);
+						found = true;
+					}
+				}
+			}
+			StandingWalls walls{.segments = {}, .ids = {}, .openings = openingGapsBySegment(world, {})};
+			for (const auto& [id, wall] : joined) {
+				walls.segments.push_back(wall);
+				walls.ids.push_back(id);
 			}
 			return walls;
 		}
@@ -506,7 +559,7 @@ namespace construction {
 		if (chain.size() < 2 || halfThicknessMm <= 0 || chain[chain.size() - 2] == chain.back()) {
 			return {};
 		}
-		StandingWalls walls = wallSegmentsOf(world, piecesInReach(world, frame), WallsOf::Every);
+		StandingWalls walls = wallsJoinedTo(world, frame, chain);
 		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 			const geometry::Vec2i64 from = chain[index];
 			const geometry::Vec2i64 to = chain[index + 1];
@@ -515,26 +568,18 @@ namespace construction {
 				walls.ids.push_back(kInvalidSegment);
 			}
 		}
-		const std::size_t drawn = walls.segments.size() - 1;
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
-			const auto found = std::ranges::find(graph, drawn);
-			if (found == graph.end()) {
-				continue;
-			}
-			const auto							position = static_cast<std::size_t>(found - graph.begin());
-			const geometry::WallBands			bands = walls.bandsOf(graph);
-			std::vector<std::vector<glm::vec2>> outline;
-			if (!bands.bands[position].empty()) {
-				outline.push_back(millimetersToMeters(bands.bands[position]));
-			}
-			for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
-				if (std::ranges::find(bands.junctionSegments[junction], position) != bands.junctionSegments[junction].end()) {
-					outline.push_back(millimetersToMeters(bands.junctions[junction]));
-				}
-			}
-			return outline;
+		const std::size_t					drawn = walls.segments.size() - 1;
+		const geometry::WallBands			bands = wallBandsClearOfOpenings(walls.segments, walls.ids, walls.openings);
+		std::vector<std::vector<glm::vec2>> outline;
+		if (!bands.bands[drawn].empty()) {
+			outline.push_back(millimetersToMeters(bands.bands[drawn]));
 		}
-		return {};
+		for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
+			if (std::ranges::find(bands.junctionSegments[junction], drawn) != bands.junctionSegments[junction].end()) {
+				outline.push_back(millimetersToMeters(bands.junctions[junction]));
+			}
+		}
+		return outline;
 	}
 	std::optional<PlacementRefusal> bodyRefusal(
 		const ecs::PlacedItemIndex& items, const world::Frame& frame, const std::vector<std::vector<glm::vec2>>& wallRings,
