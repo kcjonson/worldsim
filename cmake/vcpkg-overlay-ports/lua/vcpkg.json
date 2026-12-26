@@ -1,5 +1,5 @@
 {
-  "$comment": "Overlay of the 5.4.7 port with one change. same-on-every-launch.patch takes the time and memory addresses out of the string hash's seed and table.sort's pivots, so an asset script gives the same result on every launch.",
+  "$comment": "Overlay of the 5.4.7 port with two changes. same-on-every-launch.patch takes the time and memory addresses out of the string hash's seed and table.sort's pivots, so an asset script gives the same result on every launch. CMakeLists.txt lowers LUAI_MAXCCALLS in Debug, where 200 nested C calls overflow the stack.",
   "name": "lua",
   "version": "5.4.7",
   "description": "A powerful, fast, lightweight, embeddable scripting language",

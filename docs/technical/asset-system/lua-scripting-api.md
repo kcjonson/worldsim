@@ -71,7 +71,7 @@ Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `g
 - draining a queue with `table.remove(t, 1)`, which moves every entry down each time. Keep the index of the first one instead.
 - emptying a table with `next(t)` and `t[key] = nil`, which looks past every emptied entry each time. Walk it with `pairs`, or make a new table.
 
-A function that calls itself without end through `pcall`, `table.sort`, or `gsub` gets a "C stack overflow" error in a Release build, which its own `pcall` can catch. In a Debug build it overflows the real stack first, and the program crashes.
+A function that calls itself without end through `pcall`, `table.sort`, or `gsub` gets a "C stack overflow" error, which its own `pcall` can catch. It comes after 200 such calls, or 100 in a Debug build.
 
 ## Prelude
 
