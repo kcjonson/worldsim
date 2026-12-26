@@ -173,6 +173,9 @@ class NavigationSystem : public ISystem {
 	};
 	[[nodiscard]] nav::RouteTicket requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
 												const geometry::nav::BeliefFilter& belief = {});
+	// A ticket whose answer, takeable at once, is no known way: for a mover who has tried the way nav knows and can't
+	// follow it (MovementSystem), so whoever holds his ticket gives the route up as any other that failed.
+	[[nodiscard]] nav::RouteTicket refusedRoute() { return routes.refuse(); }
 	// The answer once takeable, removed by the take; nothing before then, or for a ticket that is not
 	// live.
 	[[nodiscard]] std::optional<RouteAnswer> takeRouteAnswer(nav::RouteTicket ticket);

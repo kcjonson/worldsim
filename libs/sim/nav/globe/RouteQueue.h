@@ -76,6 +76,8 @@ namespace nav::globe {
 		using IsComing = std::function<bool(const geometry::globe::Place&)>;
 
 		RouteTicket request(const geometry::globe::PatchableMesh& mesh, const RouteAsk& ask, const IsComing& isComing);
+		// A ticket answered already: no known way.
+		RouteTicket refuse();
 		void		cancel(RouteTicket ticket);
 		// Once there is an answer, and once only.
 		std::optional<RouteAnswer> take(RouteTicket ticket);
