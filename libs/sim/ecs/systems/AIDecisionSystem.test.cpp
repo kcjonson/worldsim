@@ -2911,6 +2911,68 @@ namespace ecs::test {
 			<< "a source nearer by less than the margin took the running cut";
 	}
 
+	// With no room for what a cut gives, the cut is listed as having no room only for a colonist who could do it with his
+	// hands free: he knows a thing to cut, may cut it, and has its tool or knows of one to get.
+	TEST_F(AIDecisionSystemTest, AFullArmfulHidesOnlyACutHeCouldOtherwiseDo) {
+		auto& registry = assets::AssetRegistry::Get();
+		const uint32_t treeId = registerHarvestableYielding(registry, "Flora_ArmfulTree", "ArmfulWood").harvestableId;
+		auto&		   tree = const_cast<assets::AssetDefinition&>(*registry.getDefinition("Flora_ArmfulTree"));
+		tree.capabilities.harvestable->requiredToolType = "Axe";
+		tree.capabilities.harvestable->orderKind = "chop";
+		auto& wood = const_cast<assets::AssetDefinition&>(*registry.getDefinition("ArmfulWood"));
+		wood.handsRequired = 2;
+		wood.itemProperties->massKg = 2.5F;
+		assets::AssetDefinition axe;
+		axe.defName = "ArmfulAxe";
+		axe.label = axe.defName;
+		axe.handsRequired = 1;
+		axe.category = assets::ItemCategory::Tool;
+		axe.toolType = "Axe";
+		axe.capabilities.carryable = assets::CarryableCapability{1};
+		axe.itemProperties = assets::ItemProperties{};
+		axe.itemProperties->stackSize = 1;
+		axe.itemProperties->massKg = 1.0F;
+		registry.registerTestDefinition(std::move(axe));
+		makeStockingHarvest({2.0F, 2.0F}, "ArmfulWood", /*minAmount=*/200);
+
+		enum class Axe : uint8_t { None, InThePack, Lying };
+		const auto listed = [&](bool knowsTree, Axe axeIs, bool mayCut) {
+			const EntityID colonist = createHuman({0.0F, 0.0F});
+			satisfyAllNeeds(*getNeeds(colonist));
+			auto&		   inventory = *world->getComponent<Inventory>(colonist);
+			const uint32_t armful = ecs::cargoUnitsPerTrip(registry, "ArmfulWood", inventory.carryCapacityKg);
+			inventory.leftHand = ItemStack{"ArmfulWood", armful};
+			inventory.rightHand = ItemStack{"ArmfulWood", armful};
+			if (knowsTree) {
+				addKnownEntity(colonist, {10.0F, 0.0F}, treeId, assets::CapabilityType::Harvestable);
+			}
+			if (axeIs == Axe::InThePack) {
+				spend(*world, inventory.addItem(makeGoods(*world, "ArmfulAxe", 1)));
+			} else if (axeIs == Axe::Lying) {
+				const EntityID pile = world->createEntity();
+				ecs::setPosition(*world, pile, fromLanding(0.0F, 6.0F));
+				makeLoosePile(*world, pile, fromLanding(0.0F, 6.0F), makeGoods(*world, "ArmfulAxe", 1));
+				addKnownEntity(colonist, {0.0F, 6.0F}, registry.getDefNameId("ArmfulAxe"), assets::CapabilityType::Carryable);
+			}
+			if (!mayCut) {
+				const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+				setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow("gathering"), kWorkForbidden);
+			}
+			world->update(0.016F);
+			const EvaluatedOption* cut = findOption(*getTrace(colonist), [&](const EvaluatedOption& option) {
+				return onChain(option, "cut_and_carry_in") && option.status == OptionStatus::NoRoom;
+			});
+			EXPECT_FALSE(running(colonist, "cut_and_carry_in"));
+			world->destroyEntity(colonist);
+			return cut != nullptr;
+		};
+		EXPECT_TRUE(listed(true, Axe::InThePack, true));
+		EXPECT_FALSE(listed(true, Axe::None, true)) << "he has no axe and knows of none";
+		EXPECT_FALSE(listed(true, Axe::InThePack, false)) << "the player forbids him the cut";
+		EXPECT_FALSE(listed(false, Axe::InThePack, true)) << "he knows no tree";
+		EXPECT_TRUE(listed(true, Axe::Lying, true)) << "he could get the axe";
+	}
+
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
 	// classifies on idle and, with my wander-floor fix,
 	// outranks the same-tier wander option because wander's within-tier score is pinned to 0.

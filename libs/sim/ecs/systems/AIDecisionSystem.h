@@ -1062,6 +1062,10 @@ private:
 		const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain, const struct assets::AssetDefinition* definition
 	) const;
 
+	/// Whether he could cut a `definition` for `offer` with room for what it gives: he has the tool its cut takes or, by a
+	/// chain that fetches one, could get it (lookForTools first), and the player hasn't switched that kind of cut off for him.
+	[[nodiscard]] queries::GateAnswer mayCut(const ChainDecision& decision, const ChainOffer& offer, uint32_t definition) const;
+
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
 	/// it), for the order a colony member holds, for each work entry, goal, and item the colony's goals offer a colony
 	/// member, and for each of its idle rows,

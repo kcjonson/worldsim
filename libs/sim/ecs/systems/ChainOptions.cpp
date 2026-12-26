@@ -3057,8 +3057,18 @@ namespace ecs {
 			row.reservedBy = kInvalidEntity;
 			readAs(row, text);
 		};
-		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked, and so is a
-		// thing to carry off.
+		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked, to a colonist
+		// who knows a thing he could cut for it with room; to any other it is no work of his, whatever he carries. A thing to
+		// carry off is shown so too.
+		if (cuts && carryRoom == 0) {
+			lookForTools(decision, offer);
+			const bool couldCut = std::ranges::any_of(m_registry.harvestablesYielding(item), [&](uint32_t definition) {
+				return !decision.memory.worldEntitiesOfDef(definition).empty() && mayCut(decision, offer, definition).admits;
+			});
+			if (!couldCut) {
+				return;
+			}
+		}
 		if ((cuts && carryRoom == 0) || load == 0) {
 			noRoom(option, texts.noRoom);
 			fileChainOffer(std::move(offer), option, goal.id);
@@ -3387,6 +3397,24 @@ namespace ecs {
 		return found != toolsToGet.end() && (found->carried || found->source.resolved()) ? &*found : nullptr;
 	}
 
+	queries::GateAnswer AIDecisionSystem::mayCut(const ChainDecision& decision, const ChainOffer& offer, uint32_t definition) const {
+		const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
+		const ToolToGet*			   tool = toolFirst(decision, offer.chain, source);
+		if (tool == nullptr && !holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, source)) {
+			return false;
+		}
+		if (decision.priorities != nullptr) {
+			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+			const GoalTask&			goal = *goals.getGoal(offer.goal.goalId);
+			const GoalTask&			root = *goals.getGoal(offer.goal.rootGoalId);
+			const auto				row = workRowOf({.work = offer.work, .goal = goal, .root = root, .item = offer.goal.item, .source = definition});
+			if (decision.priorities->settings[row.index].forbidden) {
+				return false;
+			}
+		}
+		return {true, tool != nullptr ? &tool->through : nullptr};
+	}
+
 	queries::QueryWorld AIDecisionSystem::queryWorldOf(const ChainDecision& decision) {
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
@@ -3457,30 +3485,17 @@ namespace ecs {
 			request.supply = offer.supply;
 			request.withinMeters = kWorkDistanceLimitMeters;
 		}
-		// The source a work entry's take cuts is none of a creature's without the tool its cut needs, held or, for a chain that
-		// fetches it, to be got on the way. Nor is one the player switched that kind of cut off for him, nor one whose cut his
+		// The source a work entry's take cuts is none of a creature's that may not cut it (mayCut), nor is one whose cut his
 		// carry or the storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and
 		// the most a cut gives.
-		const auto cutSwitchedOff = [&](uint32_t definition) {
-			if (decision.priorities == nullptr) {
-				return false;
-			}
-			const GoalTask& root = *GoalTaskRegistry::Get().getGoal(offer.goal.rootGoalId);
-			const auto		row = workRowOf({.work = offer.work, .goal = *goal, .root = root, .item = offer.goal.item, .source = definition});
-			return decision.priorities->settings[row.index].forbidden;
-		};
 		const auto cuttable = [&](uint32_t definition) -> queries::GateAnswer {
 			const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
 			if (source == nullptr || !source->capabilities.harvestable.has_value()) {
 				return true;
 			}
-			const ToolToGet* tool = toolFirst(decision, offer.chain, source);
-			if ((tool == nullptr && !holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, source)) || cutSwitchedOff(definition)) {
-				return false;
-			}
-			const queries::GateAnswer takes{true, tool != nullptr ? &tool->through : nullptr};
+			const queries::GateAnswer takes = mayCut(decision, offer, definition);
 			const uint32_t			  unbounded = std::numeric_limits<uint32_t>::max();
-			if (offer.cutRoom.carry == unbounded && offer.cutRoom.container == unbounded) {
+			if (!takes.admits || (offer.cutRoom.carry == unbounded && offer.cutRoom.container == unbounded)) {
 				return takes;
 			}
 			const uint32_t most = source->capabilities.harvestable->amountMax;
