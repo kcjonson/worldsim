@@ -32,6 +32,7 @@ namespace world_sim {
 		stopping.request_stop();
 		if (read.valid()) {
 			read.wait();
+			read = {};
 		}
 	}
 

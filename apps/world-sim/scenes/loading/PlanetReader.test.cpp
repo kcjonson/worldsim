@@ -40,8 +40,10 @@ namespace world_sim {
 	} // namespace
 
 	TEST_F(PlanetReaderTest, EveryoneWhoStartsTheReadGetsItsOnePlanet) {
+		save({.subdivision = 128});
 		reader.start(file);
-		reader.start(file); // while the first is going on, or done and not yet looked at
+		// Nothing is there to read, so a read begun over would have no planet.
+		reader.start(folder.path() / "missing.wsplanet");
 		const worldgen::PlanetRead* const read = waitForRead(reader);
 		ASSERT_NE(read, nullptr);
 		ASSERT_NE(read->world, nullptr) << read->problem;
@@ -78,8 +80,8 @@ namespace world_sim {
 			PlanetReader stopped;
 			stopped.start(file);
 			stopped.stop();
-			ASSERT_NE(stopped.result(), nullptr);
-			cutShort = stopped.result()->world == nullptr && stopped.result()->problem.empty();
+			EXPECT_EQ(stopped.result(), nullptr);
+			cutShort = stopped.progress() < 1.0F;
 			if (cutShort) {
 				stopped.start(file);
 				const worldgen::PlanetRead* const read = waitForRead(stopped);

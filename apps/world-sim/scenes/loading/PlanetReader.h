@@ -26,7 +26,8 @@ namespace world_sim {
 		[[nodiscard]] float progress() const { return share; }
 		// What the read came to, null until its worker is done. Good until the next start.
 		[[nodiscard]] const worldgen::PlanetRead* result();
-		// Ends the read early and waits for its worker, some milliseconds.
+		// Ends a read going on early and drops it, waiting for its worker: some milliseconds, plus giving back the
+		// memory it had read into.
 		void stop();
 
 	  private:
