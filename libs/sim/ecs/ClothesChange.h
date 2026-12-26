@@ -11,6 +11,7 @@
 #include "components/ClothesChange.h"
 #include "components/Inventory.h"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
@@ -39,9 +40,16 @@ namespace ecs {
 	/// Files that `item`, laid by to sleep, goes back on `colonist` before anything else, for `putOnFor` as before.
 	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor);
 
-	/// What `colonist` carries once every pack they laid by to sleep is on again: `inventory`, theirs, with what is in those
+	/// Which packs laid by to sleep withLaidByPacks counts.
+	enum class LaidByPacks : std::uint8_t {
+		WithAWayTo, ///< those the step that puts them on again finds a way to (AIDecisionSystem::hasWayTo)
+		All,
+	};
+
+	/// What `colonist` carries once the packs they laid by to sleep are on again: `inventory`, theirs, with what is in those
 	/// packs. Nothing when none is laid by with anything in it, and `inventory` says it all.
-	[[nodiscard]] std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory);
+	[[nodiscard]] std::optional<Inventory>
+	withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory, LaidByPacks counted = LaidByPacks::WithAWayTo);
 
 	/// Files that `item`, which came off `colonist` and is still on them, goes in a storage container.
 	void fileAwayStep(World& world, EntityID colonist, EntityID item);

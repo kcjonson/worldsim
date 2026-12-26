@@ -4566,6 +4566,38 @@ namespace ecs::test {
 		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
 	}
 
+	// With no way to that pack he can't bring what is in it, but it is only out of reach, and counts again once there is one.
+	TEST_F(ClothCraftOnRealGroundTest, ClothInAPackLaidByWithNoWayToItIsOutOfReach) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(station), "ReedCloth", 2);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const world::WorldPoint at = kLanding + glm::vec2(9.0F, 0.0F);
+		registerCloth("Satchel", 1);
+		Goods		   satchel = makeGoods(*world, "Satchel", 1);
+		const EntityID pack = satchel.uniqueItems().front();
+		setOwner(*world, pack, colonist);
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, at);
+		world->addComponent<Appearance>(pile, Appearance{"Satchel"});
+		ecs::makeLoosePile(*world, pile, at, std::move(satchel));
+		LaidByPack laidBy{.colonist = colonist, .goods = {}};
+		ASSERT_EQ(addItem(laidBy.goods, "ReedCloth", 2), 2U);
+		world->addComponent<LaidByPack>(pack, std::move(laidBy));
+		ClothesChange change;
+		change.steps.push_back({.kind = ClothesStep::Kind::PutOn, .item = pack, .putOnFor = {}, .laidBy = true});
+		world->addComponent<ClothesChange>(colonist, std::move(change));
+
+		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(placeKey(at, id("Satchel")), {}, 0);
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		EXPECT_TRUE(CraftMaterials(*world).enoughOnceReached(station, recipe, id("ReedCloth")));
+		*world->getComponent<SourceReachMemo>(colonist) = {};
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
 	// What a cancelled job had brought in leaves the station, which has no use for it.
 	TEST_F(ClothCraftTest, ACancelledJobLeavesNothingInTheStation) {
 		const EntityID station = tailorsBench({0.0F, 6.0F}, 2);

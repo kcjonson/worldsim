@@ -59,6 +59,7 @@ namespace ecs {
 			world::WorldPoint at;
 			bool			  everyoneKnows = false; ///< a storage container's, or a station's; a pile each has to know himself
 			EntityID		  carrier = kInvalidEntity;
+			bool			  noWay = false; ///< in a pack its carrier laid by and has no way to
 		};
 
 		/// What a destination could be brought of an item.

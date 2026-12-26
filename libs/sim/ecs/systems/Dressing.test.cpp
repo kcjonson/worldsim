@@ -1076,6 +1076,38 @@ namespace ecs {
 			}
 		};
 
+		// A wall between her and her full pack in the morning: she hauls the stone without it, since it is not on her to be in
+		// the way, and it counts again once there is a way to it.
+		TEST_F(ToWhoseBedTest, AFullPackThereIsNoWayToTakesNoRoomFromWork) {
+			fillPack(PackIs::FullOfThings);
+			makeBed({5.0F, 0.0F});
+			fallAsleep();
+			ASSERT_EQ(whereIs(pack).place, ItemPlace::Pile);
+			stoneWanted(WantedFor::Craft);
+			const PlaceKey lies =
+				placeKey(world->getComponent<Location>(whereIs(pack).holder)->point, assets::AssetRegistry::Get().getDefNameId("Backpack"));
+			const auto wallItOff = [&] {
+				world->getComponent<SourceReachMemo>(ada)->recordVerdict(
+					lies, {.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(ada)->beliefVersion}, 0
+				);
+			};
+			EXPECT_TRUE(withLaidByPacks(*world, ada, inventoryOf(ada)).has_value());
+			wallItOff();
+			EXPECT_FALSE(withLaidByPacks(*world, ada, inventoryOf(ada)).has_value());
+			wake();
+			ASSERT_TRUE(runUntil([&] {
+				wallItOff();
+				return inventoryOf(ada).hasItem("Stone") || inventoryOf(ada).isHolding("Stone");
+			}));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Pile);
+
+			++world->getComponent<Memory>(ada)->beliefVersion;
+			requestDecision(*world->getComponent<Task>(ada));
+			ASSERT_TRUE(runUntil([&] { return withLaidByPacks(*world, ada, inventoryOf(ada)).has_value(); }));
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
+		}
+
 		// Whoever's the bed is, the gear comes off beside it and goes on again in the morning, and she comes to own the shared one.
 		TEST_F(ToWhoseBedTest, InHerOwnBedOrACommunalOneTheGearWaitsBesideIt) {
 			const EntityID bed = makeBed({5.0F, 0.0F});

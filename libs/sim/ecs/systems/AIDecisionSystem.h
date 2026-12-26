@@ -633,6 +633,9 @@ public:
 	/// ground to stand beside it, and holding no verdict on it.
 	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
 
+	/// Whether `colonist` has a way to `target` as far as is known: what chainRouteEnd finds for the one deciding.
+	[[nodiscard]] bool hasWayTo(EntityID colonist, const ChainTarget& target) const;
+
 private:
 	/// Check if entity should re-evaluate its current task
 	/// @param entity Whose task it is
@@ -1006,9 +1009,10 @@ private:
 		/// What he can take out of the pack he laid by to sleep (listOwnPack), and its stamp; found with the runner.
 		std::vector<queries::KnownStorageContainer> ownPack;
 		uint64_t									ownPackStamp = 0;
-		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work; none laid by, nothing.
+		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work while there is a way
+		/// to it; none laid by, nothing.
 		std::optional<Inventory> dressed;
-		/// What room for work is judged by, whether his pack is on him or beside his bed: read here and nowhere else, or work
+		/// What room for work is judged by, whether his pack is on him or beside his bed with a way to it: read here and nowhere else, or work
 		/// he has room for only without the pack gets him up to dress and lie down again.
 		[[nodiscard]] const Inventory& forWork() const { return dressed.has_value() ? *dressed : inventory; }
 		/// Garments he was to put away that no storage container takes any more: they stay with him, or lie where he stands

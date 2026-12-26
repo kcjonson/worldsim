@@ -123,6 +123,11 @@ namespace ecs {
 				if (held > 0) {
 					all.push_back({.quantity = held, .key = {}, .at = {}, .carrier = colonist});
 				}
+				const std::optional<Inventory> whole = withLaidByPacks(world, colonist, inventory, LaidByPacks::All);
+				const uint32_t				   ofAll = whole.has_value() ? sharedQuantity(world, *whole, name, claimedById) : held;
+				if (ofAll > held) {
+					all.push_back({.quantity = ofAll - held, .key = {}, .at = {}, .carrier = colonist, .noWay = true});
+				}
 			}
 		}
 		return all;
@@ -167,7 +172,7 @@ namespace ecs {
 				return true;
 			}
 			if (each.carrier != kInvalidEntity) {
-				return isAble(each.carrier);
+				return !each.noWay && isAble(each.carrier);
 			}
 			if (nobodyMay) {
 				return true;

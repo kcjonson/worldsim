@@ -233,7 +233,7 @@ A job (`CraftingJob`) has the one material it was ordered in (`onlyMaterial`), i
 none of it, a colonist can cut it, or the units the colony has cover what the station lacks and what every other craft made
 of it, and every building site that takes it, still waits for of the same goods. The units are those in known piles and
 storage containers, minimums included, and in the colonists' packs and hands, a pack laid by to sleep included, less what
-others have claimed. Only a colonist who can get to the station brings any there (`AIDecisionSystem::listWhoCanSupply`), so
+others have claimed. In a pack its owner has no way back to they are out of reach. Only a colonist who can get to the station brings any there (`AIDecisionSystem::listWhoCanSupply`), so
 only what one of those carries or can get to counts, the station and the goods both within the work limit of 2 km. Whether
 one can get to goods is asked as it is before a tree is cut (`AIDecisionSystem::someoneCanFetch`): cloth across a river
 doesn't count, though nobody has tried for it, and though somebody lives over there. Owned things and other stations'

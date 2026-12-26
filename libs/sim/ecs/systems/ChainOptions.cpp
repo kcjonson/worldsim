@@ -2150,6 +2150,22 @@ namespace ecs {
 		std::ranges::sort(listed);
 	}
 
+	bool AIDecisionSystem::hasWayTo(EntityID colonist, const ChainTarget& target) const {
+		const auto* at = world->getComponent<Location>(colonist);
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh() || at == nullptr) {
+			return true;
+		}
+		const auto* reach = world->getComponent<SourceReachMemo>(colonist);
+		if (reach != nullptr && reach->hasVerdict(verdictKeyOf(target.identity, target.position))) {
+			return false;
+		}
+		const auto* radius = world->getComponent<AgentRadius>(colonist);
+		return target.position == at->point ||
+			   askRouteEnd(
+				   at->point, m_navSystem->componentAt(at->point), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters, target.position
+			   ).has_value();
+	}
+
 	bool AIDecisionSystem::someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const {
 		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return true;

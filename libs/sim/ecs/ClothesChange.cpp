@@ -13,6 +13,8 @@
 #include "components/Owner.h"
 #include "components/Task.h"
 #include "components/UniqueItem.h"
+#include "systems/AIDecisionSystem.h"
+#include "systems/ChainClaims.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -26,6 +28,14 @@
 namespace ecs {
 
 	namespace {
+		/// A pack on its way between two places has one coming.
+		[[nodiscard]] bool hasWayToPack(const World& world, EntityID colonist, EntityID pack) {
+			const auto*						 decisions = world.tryGetSystem<AIDecisionSystem>();
+			const std::optional<ChainTarget> target =
+				decisions != nullptr ? targetOfItem(world, assets::AssetRegistry::Get(), colonist, pack) : std::nullopt;
+			return !target.has_value() || decisions->hasWayTo(colonist, *target);
+		}
+
 		[[nodiscard]] bool isGarment(const World& world, EntityID item) {
 			const auto* thing = world.getComponent<UniqueItem>(item);
 			const auto* definition = thing != nullptr ? assets::AssetRegistry::Get().getDefinition(thing->defName) : nullptr;
@@ -154,7 +164,7 @@ namespace ecs {
 		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
 	}
 
-	std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory) {
+	std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory, LaidByPacks counted) {
 		std::optional<Inventory> whole;
 		const auto*				 change = world.getComponent<ClothesChange>(colonist);
 		if (change == nullptr) {
@@ -162,7 +172,8 @@ namespace ecs {
 		}
 		for (const ClothesStep& step : change->steps) {
 			const auto* pack = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
-			if (pack == nullptr || pack->colonist != colonist || pack->goods.items.empty() || !mayTake(world, colonist, step.item)) {
+			if (pack == nullptr || pack->colonist != colonist || pack->goods.items.empty() || !mayTake(world, colonist, step.item) ||
+				(counted == LaidByPacks::WithAWayTo && !hasWayToPack(world, colonist, step.item))) {
 				continue;
 			}
 			if (!whole.has_value()) {
