@@ -1511,12 +1511,12 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 		 "the item has 257 use area and clearance shapes, past the 256 an item may have"},
 		{"ManyOrders", "<parts>" + block("a", -0.5F, -0.4F, 0.5F, 0.4F, 0, 1) + "</parts><placements>" + scattered + "</placements>" + front, "steps to check, past the 500000000 an item may take"},
 		{"ManyViews", "<parts>" + stacked + "</parts><placements>" + stackedPlaces + "</placements>" + front, "corners, past the 100000 an item may take"},
-		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2000000000 steps"},
+		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 10000000000 steps"},
 		{"ManyRests", "<parts>" + fewRounds + block("mat", -0.2F, -0.2F, 0.2F, 0.2F, 1, 1) + "</parts><placements>" + fewPlaces + svg_paths::repeated(place("mat"), 100) + "</placements>" + front,
-		 "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2000000000 steps"},
-		{"FlatRounds", "<parts>" + flatRounds + "</parts><placements>" + flatPlaces + "</placements>", "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2000000000 steps"},
-		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 4096 points, the most they may, at the use area"},
-		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 4096 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
+		 "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 10000000000 steps"},
+		{"FlatRounds", "<parts>" + flatRounds + "</parts><placements>" + flatPlaces + "</placements>", "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 10000000000 steps"},
+		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 8192 points, the most they may, at the use area"},
+		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 8192 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
 		{"BarsAcrossBars", box + "<useAreas>" + bars + "</useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
 		{"SlatsAcrossBars", "<parts>" + block("bar", -5, 0, 5, 0.02F, 0, 1) + "</parts><placements>" + barPlaces + "</placements><useAreas>" + rect(-1, -4, 1, -2) + "</useAreas><clearance>" + slats + "</clearance>",
 		 "the clearance has too many corners, or crosses itself or the collider too often, to unite"},
@@ -1542,7 +1542,7 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 	}
 }
 
-// Rounds that nearly coincide load: unioned without snap rounding, these 10 take over 6 seconds in an optimized build.
+// Rounds that nearly coincide load: unioned without snap rounding, these 10 take seconds even in an optimized build.
 TEST_F(PartsAssetTest, Rule16OutlinesThatNearlyCoincideLoadInTime) {
 	std::string parts;
 	std::string places;
@@ -1558,6 +1558,26 @@ TEST_F(PartsAssetTest, Rule16OutlinesThatNearlyCoincideLoadInTime) {
 	EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(15));
 	ASSERT_NE(def, nullptr);
 	EXPECT_EQ(def->partsColliders.size(), 1U) << ::testing::PrintToString(issues("Tower"));
+}
+
+// An ordinary item with many corners is within the caps: a round table with four round stools half under its edge, whose
+// default use area grows from an outline of arcs.
+TEST_F(PartsAssetTest, Rule16ARoundTableWithRoundStoolsLoadsWhole) {
+	const auto round = [](const std::string& name, const std::string& radius, float bottom, float top) {
+		return "<part name=\"" + name + "\"><footprint><round radius=\"" + radius + "\" sides=\"32\"/></footprint><height bottom=\"" + number(bottom) + "\" top=\"" + number(top) +
+			   "\"/><top color=\"#000000\"/><sides color=\"#000000\"/></part>";
+	};
+	writeDef(
+		"RoundTable",
+		"<parts>" + round("table", "0.6", 0.7F, 0.75F) + round("stool", "0.2", 0, 0.45F) + "</parts><placements>" + place("table") + place("stool", 0.6F, 0) + place("stool", 0, 0.6F) +
+			place("stool", -0.6F, 0) + place("stool", 0, -0.6F) + "</placements><clearance>" + rect(-1, -1, 1, 1) + "</clearance>"
+	);
+	const AssetDefinition* def = load("RoundTable", AssetChecks::Game);
+	ASSERT_NE(def, nullptr);
+	ASSERT_NE(def->parts, nullptr);
+	EXPECT_TRUE(issues("RoundTable").empty()) << ::testing::PrintToString(issues("RoundTable"));
+	EXPECT_EQ(def->parts->useAreas.size(), 1U);
+	EXPECT_EQ(def->parts->clearance.polygons.size(), 1U);
 }
 
 // One file is read once however its name is written, and one refused for its crossings uses up the item's time to fill by

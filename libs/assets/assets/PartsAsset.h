@@ -283,12 +283,12 @@ namespace assets {
 	/// placed (rule 4), its areas', and the one of its collider and clearance that placing it makes. A union takes kSnapSteps
 	/// for each edge with each corner and crossing, to snap round them, and then, for each edge that leaves, a step for every
 	/// edge in each grid cell its box may touch: counted from the edges snap rounding gave, so never less than it takes.
-	inline constexpr size_t kMostUnionSteps = 2'000'000'000;
-	inline constexpr size_t kSnapSteps = 128;
+	inline constexpr size_t kMostUnionSteps = 10'000'000'000;
+	inline constexpr size_t kSnapSteps = 80;
 	/// The most shapes an item's use areas and clearance may hold together.
 	inline constexpr size_t kMostAreaShapes = 256;
 	/// The most points those shapes' outlines may come to, curves flattened and grown ones rounded.
-	inline constexpr size_t kMostAreaPoints = 4096;
+	inline constexpr size_t kMostAreaPoints = 8192;
 	/// The most edges rule 11 may sweep a colonist along, each use area's outline and the item's collider with it, added up:
 	/// nearly every two of one area's sweeps can cross.
 	inline constexpr size_t kMostSweptEdges = 768;
