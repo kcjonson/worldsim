@@ -176,8 +176,7 @@ namespace ecs {
 			return state;
 		};
 
-		// Yield the colonist couldn't carry off drops as one loose, haulable pile: beside the source, or
-		// for a region's clear just outside its footprint.
+		// Yield the colonist couldn't carry off drops as one loose, haulable pile at `dropAt`.
 		const auto dropUncarried = [&](Goods goods) {
 			if (goods.empty()) {
 				return;

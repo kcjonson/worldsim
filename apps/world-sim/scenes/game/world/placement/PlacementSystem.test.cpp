@@ -984,6 +984,40 @@ TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
 }
 
+// Goods cut on a site lie on it where they were cut, and join a pile there; the site beside it still keeps them off, and
+// goods let go of at somebody's feet go off every site.
+TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOnASiteLiesWhereItWasCut) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	constructionSites.emplace_back(construction::test::points(geometry::Ring{{-6000, 6000}, {2000, 6000}, {2000, 14000}, {-6000, 14000}}));
+	const auto lying = [&] {
+		std::vector<std::pair<glm::vec2, uint32_t>> piles;
+		for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+			piles.emplace_back(metersFromLanding(location.point), stack.quantity);
+		}
+		return piles;
+	};
+	const glm::vec2 cut{4.0F, 8.0F};
+	const glm::vec2 cutter{5.0F, 8.0F};
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cut), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_LE(glm::distance(lying().front().first, cut), 0.001F);
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cut), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_EQ(lying().front().second, 8U);
+
+	const glm::vec2 byTheOther{2.2F, 11.0F};
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(byTheOther), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 2U);
+	EXPECT_GE(lying().back().first.x, 2.0F);
+
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cutter), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 3U) << "it tops up no pile on a site";
+	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
+}
+
 // The open ground of a courtyard is no part of the site: what is dropped there stays there, whole.
 TEST_F(PlacementUnbuiltSiteTest, WhatIsPutDownInACourtyardStaysInIt) {
 	ASSERT_TRUE(assets::loadTestViewConfig());

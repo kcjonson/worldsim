@@ -878,22 +878,19 @@ namespace ecs::test {
 		EXPECT_FALSE(siteMark(tree)->byPlayer);
 	}
 
-	// What a clear can't carry drops just outside the footprint, not on the ground the site will stand on.
-	TEST_F(FootprintClearingTest, AClearsSurplusDropsOutsideTheFootprint) {
+	// What a clear can't carry lies where the tree stood, on the site, until somebody carries it.
+	TEST_F(FootprintClearingTest, AClearsSurplusDropsWhereItWasCut) {
 		std::vector<glm::vec2> drops;
 		world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); }));
+			drops.push_back(world::offset(kLanding, at));
+		}));
 		const std::vector<glm::vec2> trees{{2.0F, 2.0F}};
 		plantTrees(trees);
 		createColonist({1.0F, 1.0F}, trees);
 
 		ASSERT_TRUE(runUntil([&] { return !stands(trees[0]); })) << "the tree is felled";
 		ASSERT_EQ(drops.size(), 1U) << "six of the twenty wood do not fit the arms";
-		const glm::vec2 at = drops.front();
-		EXPECT_TRUE(at.x < 0.0F || at.x > 8.0F || at.y < 0.0F || at.y > 8.0F) << "dropped at (" << at.x << ", " << at.y << ")";
-		EXPECT_LT(glm::distance(at, trees[0]), 3.0F) << "beside the footprint edge nearest the tree";
+		EXPECT_LE(glm::distance(drops.front(), trees[0]), kPlaceRoundingMeters) << "dropped at (" << drops.front().x << ", " << drops.front().y << ")";
 	}
 
 	// A loose pile lying on the footprint neither holds the site back nor is built over: as the site
@@ -1025,15 +1022,9 @@ namespace ecs::test {
 	}
 
 	// The footprint is the foundation's ring, not its bounding box. A tree in an L's notch neither holds
-	// the site in Clearing nor is felled; the one on the floor is, and what that clear can't carry drops
-	// just past the floor's nearest edge, which here opens onto the notch.
+	// the site in Clearing nor is felled; the one on the floor is.
 	TEST_F(FootprintClearingTest, AnLShapedSiteClearsItsFloorAndLeavesItsNotch) {
 		reshapeSite(lShapedRing());
-		std::vector<glm::vec2> drops;
-		world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); }));
 		const glm::vec2 floor{3.0F, 6.5F};
 		const glm::vec2 notch{6.0F, 6.0F};
 		plantTrees({floor, notch});
@@ -1042,11 +1033,6 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; })) << "the notch's tree does not hold the site";
 		EXPECT_FALSE(stands(floor));
 		EXPECT_TRUE(stands(notch)) << "nothing is built in the notch, so its tree is left";
-		ASSERT_EQ(drops.size(), 1U) << "six of the twenty wood do not fit the arms";
-		EXPECT_FALSE(onRing(lShapedRing(), drops.front())) << "dropped at (" << drops.front().x << ", " << drops.front().y << ")";
-		const glm::vec2 drop = drops.front();
-		EXPECT_TRUE(drop.x > 4.0F && drop.x < 5.0F && drop.y > 4.0F && drop.y < 8.0F)
-			<< "past the inner edge into the notch (x in 4-5, y in 4-8), not past the top or west edge, at (" << drop.x << ", " << drop.y << ")";
 	}
 
 	// Baring follows the ring too: grass, a placed stone to carry, and a loose pile on the floor go, the

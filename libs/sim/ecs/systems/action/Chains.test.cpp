@@ -3737,8 +3737,10 @@ namespace ecs::test {
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "gone from the index in the update the chain ended, before any rebuild";
 	}
 
-	// A region's mark clears its thing: the cut removes it, and what can't be carried drops off the region's footprint.
-	TEST_F(ChainsTest, ARegionMarksCutDropsItsSurplusOutsideTheFootprint) {
+	// A thing a region marks is cut down where it stands, for the mark or for anything else: what can't be carried drops
+	// there, on the region's ground.
+	TEST_F(ChainsTest, WhatARegionMarksDropsItsSurplusWhereItStood) {
+		auto&		   marks = world->registerSystem<MarkSystem>();
 		const EntityID colonist = createColonist();
 		inventory(colonist).carryCapacityKg = 0.0F; // it carries none of the yield
 		GoalTask site;
@@ -3748,17 +3750,36 @@ namespace ecs::test {
 		site.destinationPosition = kLanding;
 		const uint64_t	  umbrella = GoalTaskRegistry::Get().createGoal(site);
 		const ChainTarget bush = remember(colonist, {0.5F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		GoalTask		  mark;
-		mark.type = GoalType::Marked;
-		mark.owner = GoalOwner::MarkRegistry;
-		mark.parentGoalId = umbrella;
-		mark.destinationPosition = bush.position;
-		mark.marked = MarkedThing{.key = *bush.thing(), .region = rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F})};
-		const uint64_t markGoal = GoalTaskRegistry::Get().createGoal(mark);
+		const ChainTarget tree = remember(colonist, {-1.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		const auto		  kind = ecs::testing::shippedEntries().findMark("harvest");
+		ASSERT_TRUE(kind.valid());
+		const RegionThing things[]{
+			{.kind = kind, .defNameId = id("StickBush"), .position = bush.position},
+			{.kind = kind, .defNameId = id("StickBush"), .position = tree.position}
+		};
+		marks.registry().keepRegion(
+			{.owner = world->createEntity(), .rootGoalId = umbrella, .footprint = rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F})}, things, 0.0
+		);
+		const uint64_t markGoal = marks.registry().find(*bush.thing())->goalId;
 		ASSERT_TRUE(startChainAt(colonist, "cut_marked", 0, {}, {.source = bush, .goal = {.goalId = markGoal, .rootGoalId = umbrella}}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "cut_marked"); }));
 		ASSERT_EQ(droppedAt.size(), 1U);
-		EXPECT_FALSE(rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F}).contains(kLanding + droppedAt[0])) << "dropped off the site";
+		EXPECT_LE(glm::distance(droppedAt[0], glm::vec2(0.5F, 0.0F)), kPlaceRoundingMeters);
+
+		inventory(colonist).carryCapacityKg = 2.0F * assets::AssetRegistry::Get().getDefinition("Stick")->itemProperties->massKg;
+		const Root root = buildRoot("Stick", 10, {8.0F, 0.0F});
+		ASSERT_TRUE(startChainAt(
+			colonist,
+			"cut_and_deliver",
+			0,
+			{},
+			{.source = tree,
+			 .destination = entityTarget(root.site, {8.0F, 0.0F}),
+			 .goal = {.rootGoalId = root.goal, .item = id("Stick"), .expectedYield = 5}}
+		));
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "cut_and_deliver"); }));
+		ASSERT_EQ(droppedAt.size(), 2U);
+		EXPECT_LE(glm::distance(droppedAt[1], glm::vec2(-1.0F, 1.0F)), kPlaceRoundingMeters);
 	}
 
 	TEST_F(ChainsTest, ARootGoneAfterATakeEndsTheChain) {

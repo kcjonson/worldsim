@@ -609,7 +609,10 @@ namespace world_sim {
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		const uint32_t				   cap = def != nullptr && def->itemProperties.has_value() ? def->itemProperties->stackSize : UINT32_MAX;
 
-		const std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		if (fallback != at) {
+			std::erase_if(sites, [&at](const ecs::FootprintBounds& site) { return site.contains(at); });
+		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);
 

@@ -1929,8 +1929,8 @@ remaining need and the rest stays with him, no claim on it, until his next decis
 down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)). A put takes from the carrier only what its
 target has room for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full
 storage container keeps the goods and does not finish. A cut gives its whole
-yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
-footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
+yield, and what the creature cannot carry drops beside the source as a pile, or where the
+source stood for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
 the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
 ([Provisions and equipment](./task-claims.md#provisions-and-equipment)). An option whose amount is zero is not offered, and shows
 as NoRoom when the creature's own load is what stands in the way.

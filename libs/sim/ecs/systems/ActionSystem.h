@@ -349,10 +349,7 @@ public:
 	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
 
 private:
-		/// How far outside a region's footprint a clear's surplus drops: past the edge by about a pile's width.
-	static constexpr float kClearDropMargin = 0.5F;
-
-	/// The values every action this system starts takes from its entry.
+		/// The values every action this system starts takes from its entry.
 	const ActionEntries& actionEntries;
 	/// The action entries' need ids, and the chain library's (a `<need>` step's), in each creature's need list.
 	NeedSlots actionNeedSlots;
