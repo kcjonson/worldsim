@@ -2062,6 +2062,64 @@ namespace world_sim::testing {
 		EXPECT_EQ(dialogPanel("outfits").get()->getSize(), held);
 	}
 
+	// Held down for a while, a press just after a name is typed does what it would have: taking the name re-sorts the list,
+	// which waits for the release.
+	TEST_F(SceneLayout, APressHeldRightAfterANameIsTypedStillLands) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.createOutfit("Alpha");
+		const outfits::OutfitId logging = colony.createOutfit("Logging");
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		const auto nameAndHold = [this](const std::string& name, const std::string& id) {
+			for (const char letter : name) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+			}
+			frame();
+			const cedar::Rect box = shown(id)->screenBounds();
+			const cedar::Vec2 place = cedar::Vec2{box.x + (box.width / 2.0F), box.y + (box.height / 2.0F)} * app->uiLayoutScale();
+			using Type = sitka::InputEvent::Type;
+			platform->push({.type = Type::PointerMove, .position = place});
+			platform->push({.type = Type::PointerDown, .position = place});
+			frame();
+			frame();
+			platform->push({.type = Type::PointerUp, .position = place});
+			frame();
+			frame();
+		};
+		const auto names = [&colony] {
+			std::vector<std::string> all;
+			for (const outfits::Outfit& each : colony.outfits()) {
+				all.push_back(each.name);
+			}
+			return all;
+		};
+		using Names = std::vector<std::string>;
+
+		press("outfit_new");
+		frame();
+		nameAndHold("Combat", "outfit_" + std::to_string(static_cast<std::uint32_t>(logging)));
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat"}));
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging");
+		std::vector<std::string> listed;
+		for (const sitka::Text* row : textsUnder(*shown("outfits_rows"))) {
+			if (!row->getText().empty()) {
+				listed.push_back(row->getText());
+			}
+		}
+		EXPECT_EQ(listed, (Names{"Alpha", "Combat", "Logging"})) << "caught up on the release";
+
+		press("outfit_new");
+		frame();
+		nameAndHold("Digging", "outfit_copy");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Digging copy"}));
+		nameAndHold("Felling", "outfit_new");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Felling", "New outfit"}));
+		nameAndHold("Hauling", "outfit_delete");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Felling"}));
+	}
+
 	// More outfits than there is room for, one with the longest name: the list scrolls, nothing else does, and a new one is
 	// in view.
 	TEST_F(SceneLayout, TheOutfitsScreenHoldsTogetherFull) {

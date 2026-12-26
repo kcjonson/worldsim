@@ -181,7 +181,8 @@ namespace world_sim {
 	}
 
 	void OutfitsDialog::update(ecs::World& world) {
-		if (!isOpen()) {
+		// A pressed row stays where it is until its release: the press may have just taken a name, which re-sorts the list.
+		if (!isOpen() || rows.get()->isPressed()) {
 			return;
 		}
 		if (model.refresh(world) || !sized || nameStale) {
