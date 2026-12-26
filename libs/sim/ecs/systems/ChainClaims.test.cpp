@@ -5225,14 +5225,32 @@ namespace ecs::test {
 	}
 
 	// The site wants twenty and he is on his way to the one Stick he knows of when he learns of twenty the other way. For one
-	// unit the walks are too close to turn him; for all the site wants the twenty are far the cheaper.
+	// unit the walks are too close to turn him; for all the site wants the twenty are far the cheaper. A storage container
+	// short of its minimum by twenty is the same, whether a rule for Sticks or one for their category sets it.
 	TEST_F(SiteFromStorageTest, ASourceTooSmallForTheSiteHoldsHimForNoLessThanTheSiteWants) {
-		for (const bool isStored : {false, true}) {
-			SCOPED_TRACE(isStored ? "in storage" : "lying loose");
-			const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 20);
+		struct Case {
+			const char* name;
+			const char* minimumRule; // null for a site
+			bool		isStored;
+		};
+		for (const auto& [name, minimumRule, isStored] :
+			 {Case{"a site, lying loose", nullptr, false},
+			  Case{"a site, in storage", nullptr, true},
+			  Case{"a minimum of Sticks", "Stick", false},
+			  Case{"a minimum of the category", "*", false}}) {
+			SCOPED_TRACE(name);
+			const EntityID wanting =
+				minimumRule == nullptr
+					? foundationWanting({0.0F, 6.0F}, "Stick", 20)
+					: ruledStorageContainer(
+						  {0.0F, 6.0F}, {StorageRule{.defName = minimumRule, .category = assets::ItemCategory::RawMaterial, .minAmount = 20}}
+					  );
 			const EntityID colonist = createColonist({0.0F, 0.0F});
-			const auto	   sticks = [&](glm::vec2 at, uint32_t units) {
-				if (isStored) {
+			if (minimumRule != nullptr) {
+				remember(colonist, {0.0F, 6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			}
+			const auto sticks = [&, inStorage = isStored](glm::vec2 at, uint32_t units) {
+				if (inStorage) {
 					return storageHolding(at, "Stick", units, {colonist});
 				}
 				remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
@@ -5251,7 +5269,7 @@ namespace ecs::test {
 			EXPECT_EQ(getTask(colonist)->chain.source.position, fromLanding(-26.0F, 0.0F));
 			EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 20U);
 			world->destroyEntity(colonist);
-			for (const EntityID each : {site, one, twenty}) {
+			for (const EntityID each : {wanting, one, twenty}) {
 				destroyWorldEntity(*world, each);
 			}
 		}

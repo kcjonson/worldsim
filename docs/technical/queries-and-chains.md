@@ -1136,8 +1136,10 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 - The shortfall is net of what others are bringing, so it drops when one of them sets out. That never reaches a colonist
   already on his way to a source: the work he is on stays offered for what he has promised and has yet to lift
   (`promisedBeyondCargo`), though others cover all of it, and he weighs every source for no less than that. Where he
-  promised little because his source holds little, he weighs them for all that is still wanted, so one stray log does not
-  hold him from a full load. He turns only for a source that can give him something and whose trip is cheaper by the
+  promised little because his source holds little, he weighs them for what is still wanted, so one stray log does not
+  hold him from a full load. For a storage container's minimum, a named item's or a category's, that is what the minimum
+  still lacks; once others' promises cover the rest of it he weighs them for what he promised alone, though the container
+  has room for more. He turns only for a source that can give him something and whose trip is cheaper by the
   in-progress margin, or when his own is gone or can give nothing. While he is on a haul, a cut is still weighed for the
   shortfall alone, all it would bring.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
