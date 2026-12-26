@@ -13,6 +13,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
+#include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
 #include "../../World.h"
@@ -2000,6 +2001,11 @@ namespace ecs {
 
 	void ActionSystem::dropTaken(const ChainActor& actor, bool toGround) {
 		ChainProgress& progress = actor.task.chain;
+		if (const EntityID crate = progress.target.entity();
+			crate != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(crate)) {
+			setDownPackage(*world, actor.inventory, actor.position, onSetDownSpot);
+			return;
+		}
 		if (progress.takenItem == 0 || progress.takenQuantity == 0) {
 			return;
 		}

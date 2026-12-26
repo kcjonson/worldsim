@@ -2100,7 +2100,7 @@ namespace ecs {
 		const assets::EntryHandle<assets::ChainEntry> chain = library->work[workIndex].chain.handle;
 		const assets::HaveStep*						  toolStep = assets::toolStepOf(*library, chain);
 		goals.forEachMarkedPlaceGroup(library->work[workIndex].mark->handle, [&](MarkedPlaceGroup group, const GoalTask& one) {
-			if (decision.memory.worldEntitiesOfDef(group.defNameId).empty()) {
+			if (one.destinationEntity == kInvalidEntity && decision.memory.worldEntitiesOfDef(group.defNameId).empty()) {
 				return;
 			}
 			std::optional<std::size_t> tool;
@@ -2139,7 +2139,7 @@ namespace ecs {
 		}
 		const assets::WorkEntry& work = library->work[workIndex];
 		const bool delivers = (work.sourceCarried && claimedCargo(decision.currentTask, root.id, item) > 0) ||
-							  decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
+							  (!goal.marked.has_value() && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity));
 		if (delivers) {
 			return false;
 		}
@@ -2534,6 +2534,10 @@ namespace ecs {
 		// The query reads only a thing he remembers as what the work takes (QueryEvaluator's considerMarked).
 		const uint32_t taken = 1U << static_cast<uint32_t>(resolved.carriesOff ? assets::CapabilityType::Carryable : assets::CapabilityType::Harvestable);
 		const auto	   canTake = [&](const GoalTask& goal) {
+			// A crate, which its goal names, is for the work that looks for no source.
+			if (goal.destinationEntity != kInvalidEntity) {
+				return !work.source.has_value();
+			}
 			const KnownWorldEntity* known = decision.memory.getWorldEntity(std::get<PlaceKey>(goal.marked->key));
 			return known != nullptr && (known->capabilityMask & taken) != 0;
 		};
@@ -2890,20 +2894,27 @@ namespace ecs {
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
 		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
 		// carries, or one with no spot, is no work of his, nor one his hands can't be freed for. By design this holds for any work goal whose destination is a
-		// packaged thing, not for one goal type.
+		// packaged thing, not for one goal type. A mark's goal has its own spot for the thing and no turn, and is done once
+		// the thing no longer lies where it was marked.
 		const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
 		const bool	carriesThing = package != nullptr && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
 		if (package != nullptr) {
-			if (!package->targetPosition.has_value() || (!carriesThing && (package->beingCarried || !handsCanBeFreed(decision.forWork(), m_registry)))) {
+			const std::optional<world::WorldPoint> bound = marked ? std::optional(goal.destinationPosition) : package->targetPosition;
+			if (!bound.has_value() || (!carriesThing && (package->beingCarried || !handsCanBeFreed(decision.forWork(), m_registry)))) {
 				return;
 			}
 			const auto* at = world->getComponent<Location>(goal.destinationEntity);
+			if (marked && (at == nullptr || goal.marked->key != MarkTarget{placeKey(at->point, goal.destinationDefNameId)})) {
+				return;
+			}
 			offer.target = destinationOf(goal);
-			offer.target.position = at != nullptr ? at->point : *package->targetPosition;
+			offer.target.position = at != nullptr ? at->point : *bound;
 			offer.target.goal = offer.target.position;
-			offer.destination = placeAt(*package->targetPosition);
-			offer.destination.turn = package->targetRotation;
-			offer.exactDestination = true;
+			offer.destination = placeAt(*bound);
+			if (!marked) {
+				offer.destination.turn = package->targetRotation;
+				offer.exactDestination = true;
+			}
 		} else {
 			offer.destination = destinationOf(goal);
 		}
