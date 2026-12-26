@@ -11,6 +11,7 @@
 // Supports per-frame refresh with change detection for live updates.
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/adapters/ItemLabel.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -42,6 +43,15 @@ struct AvailableItem {
 	bool						 hasRules;		  // True if any rules exist for this item
 };
 
+/// Somebody's things in the container, listed under their definition: no part of its shared count, and no rule's to set.
+struct OwnedItem {
+	std::string defName;
+	ItemName	name; // "Primitive Axe", "(Ana's)"
+	uint32_t	count = 0;
+
+	bool operator==(const OwnedItem&) const = default;
+};
+
 /// Where a rule's item can come from, for a container that takes more of it. Colonists cut for a rule only while
 /// its minimum is unmet; past that, and for a rule with no minimum, they haul in what they know of and nothing is
 /// wanting.
@@ -57,7 +67,7 @@ enum class SourceState : uint8_t {
 struct ItemSource {
 	SourceState state = SourceState::Known;
 	std::string missingTool; // NeedsTool's tool type
-	std::string owned;		 // Owned's line: whose they are
+	std::string owned;		 // ownedText's clause: Owned's items, or NeedsTool's tools when every one is somebody's
 
 	bool operator==(const ItemSource&) const = default;
 };
@@ -77,7 +87,8 @@ struct DisplayRule {
 	bool operator==(const DisplayRule&) const = default;
 };
 
-/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "The only Axe is Ana's",
+/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "The only Axe is Ana's" for an owned
+/// item or tool,
 /// "No known source [X]", or "No room for more".
 [[nodiscard]] std::string sourceLineText(const ItemSource& source);
 
@@ -151,12 +162,16 @@ class StorageConfigDialogModel {
 	// --- Getters ---
 
 	[[nodiscard]] bool isValid() const { return valid; }
+	/// The container's label, with its owner's name when it has one: "Shelf (Bo's)".
 	[[nodiscard]] const std::string& containerName() const { return containerLabel; }
 	[[nodiscard]] ecs::EntityID containerId() const { return currentContainerId; }
 	[[nodiscard]] const std::string& containerDefName() const { return currentContainerDefName; }
 
 	[[nodiscard]] const std::vector<ItemCategoryGroup>& categoryGroups() const { return groups; }
 	[[nodiscard]] const std::vector<AvailableItem>& availableItems() const { return items; }
+
+	/// What in the container is somebody's, one entry a name, by definition and then name.
+	[[nodiscard]] const std::vector<OwnedItem>& ownedItems() const { return owned; }
 
 	[[nodiscard]] const std::string& selectedItemDefName() const { return selectedItem; }
 	[[nodiscard]] const AvailableItem* selectedItemData() const;
@@ -191,6 +206,12 @@ class StorageConfigDialogModel {
 	/// Update inventory counts from container
 	void updateInventoryCounts(const ecs::World& world);
 
+	/// Name the container, with its owner
+	void updateContainerName(const ecs::World& world);
+
+	/// Gather what in the container is somebody's
+	void updateOwnedItems(const ecs::World& world, const assets::AssetRegistry& registry);
+
 	/// Compute each configured specific-item rule's ItemSource; drive the toast de-dup from it.
 	void updateKnownSources(ecs::World& world);
 
@@ -201,6 +222,7 @@ class StorageConfigDialogModel {
 	ecs::EntityID currentContainerId{0};
 	std::string	  currentContainerDefName;
 	std::string	  containerLabel;
+	std::string	  containerOwner; // the name containerLabel carries, empty for a shared container
 	bool		  valid = false;
 
 	// Container capabilities
@@ -209,15 +231,16 @@ class StorageConfigDialogModel {
 	// Available items (left column)
 	std::vector<ItemCategoryGroup> groups;
 	std::vector<AvailableItem>	   items;
+	std::vector<OwnedItem>		   owned;
 
 	// Selection
 	std::string				 selectedItem;
 	std::vector<DisplayRule> selectedItemRules;
 
-	// Toast de-dup. Items whose configured rule is short and has no source, with the tool each waits on (so
+	// Toast de-dup. Items whose configured rule is short and has no source, with the reason each waits (so
 	// a toast already fired and shouldn't repeat). `newlyUnobtainable` is the subset that lost its source,
 	// or changed reason, on the last refresh; the view drains it. Both reset on container change.
-	std::unordered_map<std::string, std::string> toastedMissingTools;
+	std::unordered_map<std::string, std::string> toastedReasons;
 	std::vector<UnobtainableItem>				 newlyUnobtainable;
 
 	// Per-refresh cache of defName -> source for every configured specific-item rule, so the
@@ -232,7 +255,8 @@ class StorageConfigDialogModel {
 
 	// Change detection
 	size_t	 prevRuleCount = 0;
-	std::vector<uint32_t> prevCounts; // each available item's
+	std::vector<uint32_t>  prevCounts; // each available item's
+	std::vector<OwnedItem> prevOwned;
 };
 
 } // namespace world_sim

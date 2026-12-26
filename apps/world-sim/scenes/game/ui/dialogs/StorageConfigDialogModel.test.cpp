@@ -368,6 +368,58 @@ namespace world_sim {
 			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory) << "the open dialog shows it";
 			EXPECT_EQ(model.selectedItemData()->currentCount, 1U);
+			const std::vector<OwnedItem> hers{{.defName = kAxe, .name = {.kind = kAxe, .owner = "(Ana's)"}, .count = 1}};
+			EXPECT_EQ(model.ownedItems(), hers);
+			ecs::setOwner(world, stored.items[stored.items.size() - 2].uniqueItem, ana);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			ASSERT_EQ(model.ownedItems().size(), 1U) << "one row for the two alike";
+			EXPECT_EQ(model.ownedItems().front().count, 2U);
+			for (const ecs::ItemStack& stack : stored.items) {
+				ecs::setOwner(world, stack.uniqueItem, ecs::kInvalidEntity);
+			}
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			EXPECT_TRUE(model.ownedItems().empty());
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AnOwnedContainerIsNamedForItsOwner) {
+			EXPECT_EQ(model.containerName(), kStorageContainer);
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, container, bo);
+			(void)refresh();
+			EXPECT_EQ(model.containerName(), std::string(kStorageContainer) + " (Bo's)");
+			ecs::setOwner(world, container, ecs::kInvalidEntity);
+			(void)refresh();
+			EXPECT_EQ(model.containerName(), kStorageContainer);
+		}
+
+		// Every axe the colony knows of is Ana's: the source line, the toast and a recipe's reason say so.
+		TEST_F(StorageConfigDialogModelTest, AToolThatIsAllSomebodysSaysWhose) {
+			selectWood(/*treeKnown=*/true);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
+
+			const ecs::EntityID ana = world.createEntity();
+			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U) << "another reason, another toast";
+			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Wood: the only Axe is Ana's");
+
+			const auto&			registry = assets::AssetRegistry::Get();
+			ObtainableMaterials materials = collectObtainableMaterials(world, ecs::kInvalidEntity);
+			assets::RecipeDef	recipe;
+			recipe.inputs = {{.defName = kWood, .count = 1, .group = {}, .items = {registry.getDefNameId(kWood)}}};
+			EXPECT_EQ(blockedReason(unobtainableInputs(materials, recipe, 0)), "the only Axe is Ana's");
+
+			// A shared one, and no one owns every axe.
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			EXPECT_EQ(toolOwnedText(world, registry, "Axe"), "");
 		}
 
 		// Ana's axe is known of and is no source: the rule says whose it is, and nobody is told no colonist has seen one.

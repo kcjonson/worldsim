@@ -1,6 +1,7 @@
 #include "StorageConfigDialog.h"
 
 #include "DialogSize.h"
+#include "tabs/ItemNameLine.h"
 
 #include "scenes/shared/SalalUi.h"
 
@@ -27,6 +28,7 @@ namespace world_sim {
 		constexpr float kAmountWidth = 80.0F;
 		constexpr float kDeleteSize = 24.0F;
 		constexpr float kSectionGap = 6.0F;
+		constexpr float kOwnedPad = 8.0F; // ListRow's, so an owned row lines up under its item
 		constexpr float kScrollbarReserve = 16.0F; // so a count never sits under the scrollbar
 
 		sitka::Style heading(const sitka::Theme& theme) {
@@ -75,7 +77,7 @@ namespace world_sim {
 			}
 		}
 
-		// A row of the item list: a category's header, or one of its items.
+		// A row of the item list: a category's header, one of its items, or an owned one of an item.
 		struct ItemLine {
 			std::string key;
 			std::string label;
@@ -85,6 +87,7 @@ namespace world_sim {
 			float		indent = 0.0F;
 			int			category = -1; // a header's category index
 			std::string defName;	   // an item's
+			std::optional<OwnedItem> owned{}; // an owned one's, under its item
 		};
 
 		sitka::ColorToken sourceColor(SourceState state) {
@@ -157,6 +160,34 @@ namespace world_sim {
 			std::optional<ItemSource> shown;
 		};
 
+		// Somebody's things of the item above: read only, as no rule can name one. A long name is cut short of its owner.
+		class OwnedRow : public sitka::Component {
+		  public:
+			struct Args {
+				UI_COMMON_ARGS
+			};
+
+			[[nodiscard]] const char* typeName() const override { return "OwnedRow"; }
+
+			void show(const OwnedItem& item) { name.get()->setName(item.name, item.count); }
+
+		  protected:
+			void onMount() override {
+				const sitka::Theme& theme = getContext()->getTheme();
+				setSize({getSizeSpec().width, sitka::sizeMetrics(theme, sitka::ControlSize::Sm).controlHeight});
+				sitka::Layout row = getLayout();
+				row.display = sitka::Display::Flex;
+				row.flexDirection = sitka::FlexDirection::Column;
+				row.justifyContent = sitka::JustifyContent::Center;
+				row.padding = {0.0F, kOwnedPad, 0.0F, kOwnedPad + 2.0F * kIndentWidth};
+				setLayout(row);
+				name = addChild<tabs::ItemNameLine>({.textStyle = body(theme, tokens::color::textDim)});
+			}
+
+		  private:
+			sitka::Ref<tabs::ItemNameLine> name;
+		};
+
 		sitka::Ref<sitka::Component> fieldRow(const sitka::Ref<sitka::Component>& parent, const sitka::Theme& theme, const char* label) {
 			sitka::Ref<sitka::Component> row = parent.addChild<sitka::Component>(
 				{.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center}}
@@ -176,9 +207,9 @@ namespace world_sim {
 		// Every category opens expanded, once the next refresh has them.
 		expandedCategories.clear();
 		fresh = true;
-		const std::string title = model.containerName() + " - Storage Settings";
+		titledName = model.containerName();
 		if (sitka::Dialog* shown = dialog.get()) {
-			shown->setTitle(title);
+			shown->setTitle(title());
 			return;
 		}
 		sized = false;
@@ -186,7 +217,7 @@ namespace world_sim {
 			opener,
 			{
 				.id = "storage_dialog",
-				.title = title,
+				.title = title(),
 				.panelSize = {sitka::kAuto, sitka::kAuto},
 				.onClose =
 					[this] {
@@ -201,6 +232,10 @@ namespace world_sim {
 		if (sitka::Dialog* shown = dialog.get()) {
 			build(*shown);
 		}
+	}
+
+	std::string StorageConfigDialog::title() const {
+		return titledName + " - Storage Settings";
 	}
 
 	void StorageConfigDialog::close() {
@@ -335,6 +370,11 @@ namespace world_sim {
 		}
 		world = &newWorld;
 		const StorageConfigDialogModel::UpdateType change = model.refresh(newWorld, registry);
+		// Its owner is read from the world, and can change while it is open.
+		if (model.containerName() != titledName) {
+			titledName = model.containerName();
+			dialog.get()->setTitle(title());
+		}
 
 		// A toast once per (container, item) whose specific-item rule is short of its minimum and just lost its
 		// source, or waits on a tool; the model de-dupes.
@@ -426,6 +466,11 @@ namespace world_sim {
 					.indent = kIndentWidth,
 					.defName = item.defName,
 				});
+				for (const OwnedItem& owned : model.ownedItems()) {
+					if (owned.defName == item.defName) {
+						lines.push_back({.key = "owned_" + owned.defName + "_" + owned.name.kind + "_" + owned.name.owner, .owned = owned});
+					}
+				}
 			}
 		}
 		const auto pressed = [this](const ItemLine& line) -> std::function<void()> {
@@ -442,6 +487,11 @@ namespace world_sim {
 			lines,
 			[](const ItemLine& line) { return line.key; },
 			[&](const ItemLine& line) -> sitka::Ref<sitka::Component> {
+				if (line.owned.has_value()) {
+					sitka::Ref<OwnedRow> row = list->addChild<OwnedRow>({.id = "storage_" + line.key});
+					row.get()->show(*line.owned);
+					return row;
+				}
 				return list->addChild<sitka::ListRow>({
 					.id = "storage_" + line.key,
 					.label = line.label,
@@ -453,6 +503,10 @@ namespace world_sim {
 				});
 			},
 			[](sitka::Component& child, const ItemLine& line) {
+				if (line.owned.has_value()) {
+					static_cast<OwnedRow&>(child).show(*line.owned);
+					return;
+				}
 				auto& row = static_cast<sitka::ListRow&>(child);
 				row.setLabel(line.label);
 				row.setTrailing(line.trailing);

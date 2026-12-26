@@ -48,6 +48,9 @@ struct ObtainableMaterials {
 	/// The station it is for, and whether there is enough of one material for a recipe there with a choice of them.
 	ecs::EntityID station;
 	ecs::CraftMaterials choices;
+	/// Where toolOwnedText is asked, and what it has answered by tool type: asked only for a tool an input waits on.
+	ecs::World* world = nullptr;
+	std::unordered_map<std::string, std::string> toolOwned{};
 };
 
 /// Collect every material a colonist could bring to `station` now, and for those none could, the tool
@@ -79,7 +82,17 @@ struct UnobtainableItem {
 	std::string missingTool;
 	/// The item group ("cloth") an input takes any one item of, when some is known and no one item is enough.
 	std::string tooFewOfOne;
+	/// toolOwnedText's answer for missingTool: empty unless every tool of the type is somebody's.
+	std::string toolOwned{};
 };
+
+/// Whose every item of the kind `label` is: "the only Axe is Ana's", "every Axe is Ana's", or "every Axe is somebody's".
+/// `owners` is ecs::ownersOfEveryKnown's and not empty.
+[[nodiscard]] std::string ownedText(const ecs::World& world, const std::string& label, const std::vector<ecs::EntityID>& owners);
+
+/// ownedText for the tool type `toolType` ("Axe"), over every definition of it, when every one the colony knows of is
+/// somebody's; empty when it knows of none or one is shared.
+[[nodiscard]] std::string toolOwnedText(ecs::World& world, const assets::AssetRegistry& registry, const std::string& toolType);
 
 /// The tool type none of the colonists who know a source of itemDefName could have; empty when a
 /// colonist could bring it, or no source is known.
@@ -100,8 +113,8 @@ unobtainableInputs(ObtainableMaterials& materials, const assets::RecipeDef& reci
 
 /// Why a recipe with these unobtainable inputs waits, as the station's panel and the dialog's queue
 /// say it after "Blocked: ": "no materials found nearby" when an input has no known source, "not enough of one
-/// cloth" when there is some and too little of each, "needs a tool" when a tool is all that is missing; empty
-/// when nothing is.
+/// cloth" when there is some and too little of each, and when a tool is all that is missing, "the only Axe is Ana's"
+/// if every one is somebody's and "needs a tool" if not; empty when nothing is.
 [[nodiscard]] std::string blockedReason(const std::vector<UnobtainableItem>& missing);
 
 /// Why an input that takes any one item of `group` waits with some known: "not enough of one cloth".
@@ -116,7 +129,7 @@ inline constexpr const char* kUnknownSourceHeading = "No known source for";
 /// The heading over missingToolText lines, on the station's panel and the storage dialog's toast.
 inline constexpr const char* kMissingToolHeading = "Needs a tool";
 
-/// An item and the tool type it waits on: "Wood: Axe".
+/// An item and the tool type it waits on, or whose every such tool is: "Wood: Axe", "Wood: the only Axe is Ana's".
 [[nodiscard]] std::string missingToolText(const UnobtainableItem& item);
 
 /// Adapt crafting station status to panel content
