@@ -2,13 +2,19 @@
 
 #include "PlantTestWorld.h"
 
+#include <world/globe/BiomeContest.h>
+#include <world/globe/GroundAmounts.h>
 #include <world/globe/GroundSamples.test.h>
+#include <world/globe/GroundSpecks.h>
 #include <world/globe/GroundTestWorld.h>
+#include <world/globe/WaterDepth.h>
 #include <world/globe/WaterIndex.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <random>
 #include <vector>
@@ -94,6 +100,32 @@ namespace assets::globe {
 				EXPECT_LE(missed, 1 + muddy / 100);
 			}
 
+			// The mesh points of a chunk whose ground dropSpecks changes.
+			std::vector<Place> specksIn(ChunkName name) const {
+				using namespace world::globe;
+				const MeshWindow   window = chunks.window(name, kBiomesBeyondMeters);
+				const BiomeRegions regions = biomeRegions({.mesh = chunks.mesh(), .window = window, .planet = biomes});
+				std::vector<float> depth = waterDepth(chunks.mesh(), window, water);
+				for (std::size_t point = 0; point < regions.sea.size(); ++point) {
+					depth[point] = std::max(depth[point], regions.sea[point]);
+				}
+				GroundCover cover = groundCover(
+					{.mesh = chunks.mesh(), .window = window, .biomes = regions, .depth = depth, .worldSeed = biomes.world().params.seed}
+				);
+				const std::vector<std::uint8_t> before = cover.here;
+				dropSpecks(cover, chunks.mesh(), window);
+				std::vector<Place> out;
+				for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
+					window.eachIn(row, [&](std::int64_t index, double, std::size_t number) {
+						const Place place = chunks.mesh().place({.row = row, .index = index});
+						if (cover.here[number] != before[number] && chunks.chunkAt(place) == name) {
+							out.push_back(place);
+						}
+					});
+				}
+				return out;
+			}
+
 			Planet									  planet;
 			GroundChunks							  chunks;
 			worldgen::globe::PlanetBiomes			  biomes;
@@ -167,6 +199,26 @@ namespace assets::globe {
 		EXPECT_GT(inSea, 100U);
 		EXPECT_GT(wet - inSea, 20U);
 		EXPECT_GT(muddy, 30U);
+	}
+
+	// The ground that a chunk makes for itself past its border has lost its specks, as the one kept there has.
+	TEST_F(GroundAroundTests, NoSpeckIsLeftPastABorder) {
+		constexpr double kAskedMeters = 60.0;
+		std::size_t		 specks = 0;
+		for (const ChunkName name : names()) {
+			Ground one(*this, name);
+			for (const ChunkName neighbour : chunks.neighbours(name)) {
+				const Ground other(*this, neighbour);
+				for (const Place& place : specksIn(neighbour)) {
+					if (one.around.metersToBorder(one.around.frame().toMeters(place)) > kAskedMeters || one.around.isWet(place)) {
+						continue;
+					}
+					++specks;
+					EXPECT_TRUE(one.around.isNear(place, *other.answers.surfaceAt(place), 0.0));
+				}
+			}
+		}
+		EXPECT_GT(specks, 20U);
 	}
 
 } // namespace assets::globe
