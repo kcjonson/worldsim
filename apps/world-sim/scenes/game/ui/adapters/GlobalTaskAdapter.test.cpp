@@ -10,6 +10,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
@@ -25,6 +26,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/systems/ChainWiring.test.h>
@@ -156,8 +158,8 @@ namespace world_sim::adapters {
 		EXPECT_FLOAT_EQ(working.progress, 0.75F);
 	}
 
-	// One searching for a need's source runs an idle row on the need's rung: his card is the row's own, not the need's, and
-	// a need with no row is tended.
+	// One searching for a need's source runs an idle row on the need's rung: his card is the row's own, not the behavior's,
+	// which a need's chain with no row reads.
 	TEST_F(GlobalTaskAdapterTest, ASearchersCardIsItsIdleRowsOwn) {
 		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
 		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
@@ -169,8 +171,10 @@ namespace world_sim::adapters {
 		ecs::Task task;
 		ASSERT_TRUE(ecs::testing::holdChain(task, library, "common/wander"));
 		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		task.chain.needs = ecs::testing::shippedNeeds().bitOf("thirst");
+		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Task>(colonist, std::move(task));
-		EXPECT_EQ(getColonistActivity(world, colonist).label, "Tending need");
+		EXPECT_EQ(getColonistActivity(world, colonist).label, "Drinking");
 		world.getComponent<ecs::Task>(colonist)->chain.idleRow = &*search;
 		EXPECT_EQ(getColonistActivity(world, colonist).label, "Seeking food/water");
 	}
@@ -460,6 +464,50 @@ namespace world_sim::adapters {
 		EXPECT_EQ(onlyRow(), "0 rows") << "it has its minimum";
 	}
 
+	// Those allowed the goods being on something else reads as the work table has it: all of them, or only those who could.
+	TEST_F(GlobalTaskAdapterCutTest, AShortContainerSaysWhetherEveryoneIsBusyOrOnlyThoseWhoCould) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(container).setRule(
+			{.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
+		ecs::GoalTask stocking;
+		stocking.type = ecs::GoalType::Haul;
+		stocking.owner = ecs::GoalOwner::StorageGoalSystem;
+		stocking.destinationEntity = container;
+		stocking.destinationPosition = world::test::origin();
+		stocking.acceptedDefNameIds = {wood};
+		ecs::GoalTaskRegistry::Get().createGoal(std::move(stocking));
+		const auto& entries = ecs::testing::shippedEntries();
+		ecs::setWorkPriority(world, entries.workRows, colonist, entries.findWorkRow("hauling"), ecs::kWorkForbidden);
+		const auto member = [&](const char* name) {
+			const ecs::EntityID entity = world.createEntity();
+			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = name});
+			world.addComponent<ecs::Task>(entity, ecs::Task{});
+			world.addComponent<ecs::Memory>(entity);
+			world.addComponent<ecs::Inventory>(entity, ecs::Inventory::createForColonist());
+			ecs::joinColony(world, entity);
+			return entity;
+		};
+
+		const ecs::EntityID sleeper = member("Idris");
+		world.getComponent<ecs::Memory>(sleeper)->rememberWorldEntity(
+			ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), wood, assets::AssetRegistry::Get().getCapabilityMask(wood)
+		);
+		ecs::Task& asleep = *world.getComponent<ecs::Task>(sleeper);
+		ASSERT_TRUE(ecs::testing::holdChain(asleep, entries, "human/sleep"));
+		asleep.chain.entryKind = ecs::ChainEntryKind::Need;
+		ASSERT_EQ(panel().size(), 1U);
+		EXPECT_EQ(panel().front().status, "Waiting (everyone's busy)");
+
+		const ecs::EntityID idler = member("Bram");
+		ecs::DecisionTrace	looked;
+		looked.rowsOff = ecs::forbiddenWorkRows(world, idler);
+		world.addComponent<ecs::DecisionTrace>(idler, std::move(looked));
+		ASSERT_EQ(panel().size(), 1U);
+		EXPECT_EQ(panel().front().status, "Waiting (those who could are busy)");
+	}
+
 	// Work on one of its items doesn't hide that nobody is offered another, and each says why.
 	TEST_F(GlobalTaskAdapterCutTest, AContainerOfferedOneOfItsItemsStillSaysWhyTheOthersWait) {
 		auto& registry = assets::AssetRegistry::Get();
@@ -602,7 +650,7 @@ namespace world_sim::adapters {
 		ecs::StructureBlueprint blueprint;
 		blueprint.required = {{"Test_TaskWood", 8}};
 		world.addComponent<ecs::StructureBlueprint>(site, blueprint);
-		rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
+		const uint64_t root = rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
 
 		auto rows = panel();
 		ASSERT_EQ(rows.size(), 2U) << "the cut and the build";
@@ -610,6 +658,38 @@ namespace world_sim::adapters {
 		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
 		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 8");
 		EXPECT_EQ(rows[1].status, "Needs materials");
+
+		// A tree on the site itself holds the build, whatever has been delivered.
+		auto&				   marks = world.registerSystem<ecs::MarkSystem>().registry();
+		const ecs::RegionThing tree{
+			.kind = {.index = 0}, .defNameId = assets::AssetRegistry::Get().getDefNameId("Test_TaskTree"), .position = world::test::origin()
+		};
+		const world::PointRing around{
+			ecs::test::fromLanding(-1.0F, -1.0F), ecs::test::fromLanding(1.0F, -1.0F), ecs::test::fromLanding(1.0F, 1.0F), ecs::test::fromLanding(-1.0F, 1.0F)
+		};
+		marks.keepRegion({.owner = site, .rootGoalId = root, .footprint = ecs::FootprintBounds{around}}, std::span(&tree, 1), 0.0);
+		marks.setWait(ecs::placeKey(tree.position, tree.defNameId), ecs::MarkWait::NeedsTool);
+		rows = panel();
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[1].status, "Blocked: needs a tool");
+		EXPECT_TRUE(rows[1].statusDetail.starts_with("Axe")) << rows[1].statusDetail;
+		// With the only axe known somebody else's, the cut and the site say whose it is in place of the tool's name.
+		const ecs::EntityID ana = world.createEntity();
+		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{.name = "Ana"});
+		ecs::Inventory& hers = world.addComponent<ecs::Inventory>(ana, ecs::Inventory::createForColonist());
+		ecs::joinColony(world, ana);
+		ASSERT_EQ(addItem(world, hers, "Test_TaskAxe", 1), 1U);
+		std::vector<ecs::EntityID> axes;
+		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) { axes.push_back(stack.uniqueItem); });
+		ASSERT_EQ(axes.size(), 1U);
+		ecs::setOwner(world, axes.front(), ana);
+		rows = panel();
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[0].statusDetail, "the only Axe is Ana's; needs 8");
+		EXPECT_TRUE(rows[1].statusDetail.starts_with("the only Axe is Ana's")) << rows[1].statusDetail;
+
+		marks.setWait(ecs::placeKey(tree.position, tree.defNameId), ecs::MarkWait::None);
+		EXPECT_EQ(panel()[1].status, "Needs materials");
 
 		giveAxe();
 		rows = panel();

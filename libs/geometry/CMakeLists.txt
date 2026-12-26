@@ -1,7 +1,26 @@
+# Unions, nav cuts, and silhouettes run 40 to 100 times slower unoptimized, so Debug optimizes this library and keeps
+# its asserts, debug info, and debug runtime.
+option(WORLDSIM_OPTIMIZE_GEOMETRY "Optimize the geometry library in Debug builds; OFF to step through it" ON)
+
+# On MSVC, /RTC1 can't be combined with /O2 (D8016) and /Od under it warns (D9025). CMAKE_CXX_FLAGS_DEBUG holds for every
+# target of this directory, so these come out of it here and each target takes back what it wants.
+if(MSVC)
+    string(REGEX REPLACE "/(Od|Ob0|RTC1)" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+    set(geometryDebugChecks "$<$<CONFIG:Debug>:/Od;/Ob0;/RTC1>")
+    set(geometryDebugOptimize "$<$<CONFIG:Debug>:/O2>")
+else()
+    set(geometryDebugChecks "")
+    set(geometryDebugOptimize "$<$<CONFIG:Debug>:-O2>")
+endif()
+if(NOT WORLDSIM_OPTIMIZE_GEOMETRY)
+    set(geometryDebugOptimize "${geometryDebugChecks}")
+endif()
+
 add_library(geometry
     predicates/Predicates.cpp
     polygon/Polygon.cpp
     polygon/ChainSplice.cpp
+    polygon/Region.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
     arrangement/SnapRounding.cpp
@@ -47,6 +66,7 @@ target_include_directories(geometry
 )
 
 target_compile_features(geometry PUBLIC cxx_std_20)
+target_compile_options(geometry PRIVATE "${geometryDebugOptimize}")
 
 target_link_libraries(geometry
     PUBLIC
@@ -60,6 +80,7 @@ if(BUILD_TESTING)
     # flat triangulation it is cut with.
     add_library(geometry-test-support STATIC nav/FlatNavMesh.cpp triangulation/ConstrainedDelaunay.cpp)
     target_link_libraries(geometry-test-support PUBLIC geometry)
+    target_compile_options(geometry-test-support PRIVATE "${geometryDebugOptimize}")
 
     file(GLOB_RECURSE GEOMETRY_TEST_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/*.test.cpp"
@@ -75,7 +96,7 @@ if(BUILD_TESTING)
                 GTest::gtest_main
         )
         if(MSVC)
-            target_compile_options(geometry-tests PRIVATE /Od)
+            target_compile_options(geometry-tests PRIVATE /Od "$<$<CONFIG:Debug>:/Ob0;/RTC1>")
         else()
             target_compile_options(geometry-tests PRIVATE -O0 -g)
         endif()
@@ -112,7 +133,9 @@ if(BUILD_TESTING)
         )
         # MSVC: per-config defaults (/O2 in Release); forcing /O2 collides with
         # Debug's /RTC1 (D8016).
-        if(NOT MSVC)
+        if(MSVC)
+            target_compile_options(geometry-benchmarks PRIVATE "${geometryDebugChecks}")
+        else()
             target_compile_options(geometry-benchmarks PRIVATE -O3)
         endif()
         worldsim_add_test(geometry-benchmarks geometry-benchmarks)

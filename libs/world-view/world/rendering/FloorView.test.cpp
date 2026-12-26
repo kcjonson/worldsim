@@ -1,5 +1,6 @@
 #include "world/rendering/FloorView.h"
 #include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
@@ -335,7 +336,7 @@ namespace {
 		for (const Ring& ring : {box(0, 0, 12000, 4000), box(0, 8000, 12000, 12000), box(0, 4000, 4000, 8000)}) {
 			place(ring);
 		}
-		// Of one material the four would close round open ground, which is refused.
+		// The fourth is of another material, so the group has a seam round the courtyard too.
 		place(box(8000, 4000, 12000, 8000), FoundationState::Built, "Stone");
 		const FloorView view = viewAt(24.0F);
 		EXPECT_EQ(view.faceEdges, 2U);
@@ -354,6 +355,60 @@ namespace {
 		EXPECT_NEAR(within.minY, 4.0F, 1e-4F);
 		EXPECT_NEAR(within.maxY, 4.0525F, 0.001F);
 		EXPECT_EQ(areaOfAnythingElse(view, {faceColor(kSouth)}), 0.0F);
+	}
+
+	// The same as one floor with a hole: its north side alone shows a face, nothing is filled or drawn in the open, and a
+	// floor of its own standing there has its face too.
+	TEST_F(FloorViewTest, AHolesNorthSideShowsAFace) {
+		const FoundationId round = construction::test::floorRoundACourtyard(world, construction::test::landingFrame());
+		const FloorView	   alone = viewAt(24.0F);
+		EXPECT_EQ(alone.faceEdges, 2U);
+		EXPECT_EQ(alone.seams, 0U);
+		const auto withinOf = [&](const FloorView& view) {
+			Box within;
+			trianglesOf(view, faceColor(kSouth), [&](glm::vec2 first, glm::vec2 second, glm::vec2 third) {
+				if ((first.y + second.y + third.y) / 3.0F < 10.0F) {
+					for (const glm::vec2 point : {first, second, third}) {
+						within = {
+							std::min(within.minX, point.x),
+							std::min(within.minY, point.y),
+							std::max(within.maxX, point.x),
+							std::max(within.maxY, point.y)
+						};
+					}
+				}
+			});
+			return within;
+		};
+		const Box face = withinOf(alone);
+		ASSERT_FALSE(face.empty());
+		EXPECT_NEAR(face.minX, 4.0F, 1e-4F);
+		EXPECT_NEAR(face.maxX, 8.0F, 1e-4F);
+		EXPECT_NEAR(face.minY, 4.0F, 1e-4F);
+		EXPECT_NEAR(face.maxY, 4.0525F, 0.001F);
+		trianglesOf(alone, floorColor, [&](glm::vec2 first, glm::vec2 second, glm::vec2 third) {
+			const glm::vec2 centre = (first + second + third) / 3.0F;
+			EXPECT_FALSE(centre.x > 4.0F && centre.x < 8.0F && centre.y > 4.0F && centre.y < 8.0F) << centre.x << ", " << centre.y;
+		});
+
+		const FoundationId			  standing = place(box(5000, 5000, 7000, 7000), FoundationState::Built, "Stone");
+		const std::vector<FloorGroup> all = groups();
+		ASSERT_EQ(all.size(), 2U);
+		for (const FloorGroup& group : all) {
+			const FloorView view = worldview::buildFloorView(buildOf(group, 24.0F));
+			const Box		shown = withinOf(view);
+			ASSERT_FALSE(shown.empty());
+			if (group.members.front().id == round) {
+				EXPECT_EQ(view.faceEdges, 2U);
+				EXPECT_NEAR(shown.maxX, 8.0F, 1e-4F);
+			} else {
+				EXPECT_EQ(group.members.front().id, standing);
+				EXPECT_EQ(view.faceEdges, 1U);
+				EXPECT_NEAR(shown.minX, 0.0F, 1e-4F) << "from its own corner";
+				EXPECT_NEAR(shown.maxX, 2.0F, 1e-4F);
+				EXPECT_NEAR(shown.minY, 2.0F, 1e-4F);
+			}
+		}
 	}
 
 	TEST_F(FloorViewTest, FaceByLevel) {

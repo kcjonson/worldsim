@@ -40,7 +40,7 @@ namespace ecs {
 	/// Get rid of `goods` a colonist standing at `position` has let go of: deposit
 	/// as much as fits into placed storage within kStoreWithinReachMeters (nearest first; not
 	/// Packaged, not a crafting station, not behind a built wall), then drop the rest through
-	/// `drop`. Goods somebody owns go to no storage: all of them drop, still his. Safe inside a system's view loop: it only mutates existing Inventory components and
+	/// `drop`. Goods somebody owns go to no storage: all of them drop, still his; and shared goods into nobody's own. Safe inside a system's view loop: it only mutates existing Inventory components and
 	/// the drop callback enqueues. `stored`, when set, is told each storage container that took something. Returns
 	/// units stored.
 	uint32_t storeOrDrop(
@@ -50,7 +50,8 @@ namespace ecs {
 
 	/// storeOrDrop for `goods` lifted out of a hand of the colonist `holder` is on. A garment, whoever's it is, stays with
 	/// him instead, as handsCanBeFreed counts on: in the pack, whatever it weighs, where a counted stack goes in its place when no slot is free
-	/// (slotToMakeWay), or back in the hand when none can.
+	/// (slotToMakeWay), or back in the hand when none can. So does his own one-hand tool, but with no slot to be had it is set
+	/// down, still his.
 	void storeOrDropHeld(
 		World& world, Inventory& holder, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored = {}

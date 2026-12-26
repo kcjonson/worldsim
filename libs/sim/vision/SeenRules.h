@@ -72,12 +72,12 @@ namespace vision {
 	// is equal, the forest shape otherwise (sight-softening.md 4.2).
 	std::vector<geometry::Vec2i64> rimOf(const geometry::Vec2i64& centre, const SightRanges& ranges);
 
-	// How far a side's greatest range over a leg may exceed its least at the player's speed
-	// `speedScale` (sight-softening.md 6.6): `toleranceMm` scaled by the distance between builds, a
-	// vision interval's walk at that speed times the intervals it takes to pass the rebuild step,
-	// against that at 1x, for a walker of 2 m/s at 60 frames a second, the game's speed alone
-	// deciding it: 500 mm at 1x and 1,667 mm at 10x for 500 mm. `toleranceMm` itself when paused.
-	[[nodiscard]] std::int64_t legToleranceMm(std::int64_t toleranceMm, double speedScale);
+	// How far a side's greatest range over a leg may exceed its least for a walker who covers
+	// `metersPerSecond`, the game's speed in it (sight-softening.md 6.6): `toleranceMm` scaled by the
+	// distance between builds, a vision interval's walk at 60 frames a second times the intervals it
+	// takes to pass the rebuild step, against that at 2 m/s. For 500 mm, 500 mm at 2 m/s and 1,667 mm
+	// at 20 (10x). `toleranceMm` itself when he covers nothing.
+	[[nodiscard]] std::int64_t legToleranceMm(std::int64_t toleranceMm, double metersPerSecond);
 
 	// The ranges whose forest shape has the given side offsets, each rounded so the shape lies inside.
 	[[nodiscard]] SightRanges rangesOfOffsets(const SideOffsets& offsets);

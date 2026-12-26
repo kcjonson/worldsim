@@ -20,10 +20,12 @@
 #include <ecs/components/Owner.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
 #include <ecs/components/Location.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ColonyStock.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -489,7 +491,9 @@ namespace queries {
 			  world(newWorld),
 			  entry(newEvaluator.library.queries[newRequest.query.index]),
 			  plan(newEvaluator.plans[newRequest.query.index]),
-			  memory(*newRequest.memory) {
+			  memory(*newRequest.memory),
+			  ownToolOnly(!newRequest.toolType.empty() && newWorld.world != nullptr &&
+						  ecs::ownsTool(*newWorld.world, newRequest.creature, newRequest.toolType)) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
 			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
 			applyConditions();
@@ -714,6 +718,7 @@ namespace queries {
 				stamp = combined(stamp, goal.destination);
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationRank.value_or(0xFFU));
+				stamp = combined(stamp, uint64_t{takesByCategory(goal)});
 				if (goal.marked.has_value()) {
 					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
 					stamp = combined(
@@ -731,10 +736,21 @@ namespace queries {
 				stamp = combined(stamp, std::hash<std::string_view>{}(request.toolType));
 			}
 			// A thing given or taken back moves what the owner facts read, and a mark placed or taken off what `marked` does.
-			const bool readsOwner =
-				std::ranges::any_of(rows, [](const FactRowPlan& row) { return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf; });
-			stamp = combined(stamp, readsOwner && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
+			// Whose a storage container is moves `below_destination`, and no row of what it holds.
+			const bool readsOwner = std::ranges::any_of(rows, [](const FactRowPlan& row) {
+				return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf || row.fact == fact::kBelowDestination;
+			});
+			stamp = combined(stamp, (readsOwner || !request.toolType.empty()) && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
 			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
+		}
+
+		/// The destination takes the goal's item by a category's rule, which `below_destination` reads (ecs::mayPull) and its
+		/// rank does not tell.
+		[[nodiscard]] bool takesByCategory(const QueryGoal& goal) const {
+			const auto*				 config = world.world != nullptr ? world.world->getComponent<ecs::StorageConfiguration>(goal.destination) : nullptr;
+			const auto*				 definition = config != nullptr ? evaluator.registry.getDefinitionById(goal.item) : nullptr;
+			const ecs::StorageRule* rule = definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
+			return rule != nullptr && rule->isWildcard();
 		}
 
 		/// The record kept for this creature and query, made only for an evaluation that walks, its definition
@@ -965,10 +981,20 @@ namespace queries {
 				const KnownStorageContainer* container = storageContainerOf(candidate);
 				// Goods in storage are for use, so anything that is no storage container takes from one of any priority. The
 				// destination's rank may stand above its own priority, and it is no source for itself.
-				return container != nullptr && request.goal != nullptr && container->storageContainer != request.goal->destination &&
-							   (!request.goal->destinationRank.has_value() || container->priority < *request.goal->destinationRank)
-						   ? 1.0F
-						   : 0.0F;
+				if (container == nullptr || request.goal == nullptr || container->storageContainer == request.goal->destination) {
+					return 0.0F;
+				}
+				const QueryGoal& goal = *request.goal;
+				if (!goal.destinationRank.has_value()) {
+					return 1.0F;
+				}
+				const bool below = world.world != nullptr
+									   ? ecs::mayPull(
+											 *world.world, evaluator.registry, container->storageContainer, container->priority, goal.destination,
+											 *goal.destinationRank, container->item
+										 )
+									   : container->priority < *goal.destinationRank;
+				return below ? 1.0F : 0.0F;
 			}
 			if (factIndex == fact::kHasOwner || factIndex == fact::kOwnedBySelf) {
 				const ecs::EntityID owner = ownerOf(candidate);
@@ -1009,15 +1035,18 @@ namespace queries {
 
 		[[nodiscard]] ecs::ItemsClaimed claimedByOthers() const { return {.index = world.claims, .self = request.claims.self}; }
 
+		/// Whose own things the request may take beside shared ones; kInvalidEntity for shared ones alone. A tool is for the
+		/// creature himself, whatever the work it is for.
+		[[nodiscard]] ecs::EntityID taker() const { return request.sharedOnly && request.toolType.empty() ? ecs::kInvalidEntity : request.creature; }
+
 		/// The pile a remembered carryable thing is, as the creature may take it: his own before a shared one, then one another
 		/// has claimed by its id, or somebody else's when nothing there is his to take. kInvalidEntity when none stands there.
 		[[nodiscard]] ecs::EntityID pileOf(const QueryCandidate& candidate) const {
 			if (candidate.kind() != CandidateKind::Thing || world.piles == nullptr || world.world == nullptr) {
 				return ecs::kInvalidEntity;
 			}
-			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
 			for (const ecs::ItemsClaimed& claimed : {claimedByOthers(), ecs::ItemsClaimed{}}) {
-				const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker, claimed);
+				const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker(), claimed);
 				if (pile != ecs::kInvalidEntity) {
 					return pile;
 				}
@@ -1093,10 +1122,23 @@ namespace queries {
 			return nullptr;
 		}
 
+		/// Whether `candidate` is no tool for one who goes for his own alone. What is in his laid-by pack he has already.
+		[[nodiscard]] bool leftForHisOwn(const QueryCandidate& candidate) {
+			if (!ownToolOnly || ownerOf(candidate) == request.creature) {
+				return false;
+			}
+			if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
+				return std::ranges::none_of(ownPack(), [container](const KnownStorageContainer& row) { return &row == container; });
+			}
+			// What lies at a remembered pile now moves no stamp.
+			waitable = false;
+			return true;
+		}
+
 		/// The rows of the creature's laid-by pack this request may take from: their own tools are theirs to work with, but
 		/// nothing else in it is the colony's.
 		[[nodiscard]] std::span<const KnownStorageContainer> ownPack() const {
-			return !request.sharedOnly || !request.toolType.empty() ? world.ownPack : std::span<const KnownStorageContainer>{};
+			return taker() != ecs::kInvalidEntity ? world.ownPack : std::span<const KnownStorageContainer>{};
 		}
 
 		/// Each row a `<from container>` row reads.
@@ -1265,7 +1307,7 @@ namespace queries {
 			}
 			const std::optional<ecs::ClaimHolder> anyHolder = claims->useHolder(*candidate.claimTarget, reading.self);
 			// Only food, and anything read from a rung that bumps, is read by holder; any other holder of anything else takes it.
-			const bool							  food = reading.needs != 0 && isFood(evaluator.registry, candidate.defNameId, candidate.item);
+			const bool food = reading.needs != 0 && isFood(evaluator.registry, candidate.defNameId, candidate.item);
 			const std::optional<ecs::ClaimHolder> taker =
 				!food && !reading.bumps ? anyHolder
 					: claims->useHolderWhere(*candidate.claimTarget, reading.self, [this, food](const ecs::ClaimHolder& each) {
@@ -1301,17 +1343,14 @@ namespace queries {
 			return units;
 		}
 
-		/// An item somebody owns is only its owner's to take, whole and by its id, so its claim is on the item and not on a
+		/// An item somebody owns is only its owner's to take (or a cleared region's to set aside), whole and by its id, so its claim is on the item and not on a
 		/// share of what the pile or the storage container holds.
 		[[nodiscard]] PassOverReason readOwned(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
 			candidate.claimKind = assets::ClaimKind::Use;
 			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
 			candidate.wanted = 1;
 			candidate.left = 1;
-			const std::span<const KnownStorageContainer> inPack = ownPack();
-			const bool	theirs = std::ranges::find(inPack, candidate.uniqueItem, &KnownStorageContainer::uniqueItem) != inPack.end();
-			const ecs::EntityID taker = request.sharedOnly && !theirs ? ecs::kInvalidEntity : request.creature;
-			if (world.world == nullptr || !ecs::mayTake(*world.world, taker, candidate.uniqueItem)) {
+			if (world.world == nullptr || (!candidate.cleared && !ecs::mayTake(*world.world, taker(), candidate.uniqueItem))) {
 				return PassOverReason::Owned;
 			}
 			holder = world.claims != nullptr ? world.claims->useHolder(*candidate.claimTarget, request.claims.self) : std::nullopt;
@@ -1355,8 +1394,9 @@ namespace queries {
 				const std::optional<world::WorldPoint> stand = haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation)
 																		: std::optional(goal.builderSpots[index]);
 				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
-				if (!stand.has_value() ||
-					!construction::standServesBuilderSpot(goal.builderSpots, index, *stand, goal.outline, minimumSpacing)) {
+				if (!stand.has_value() || !construction::standServesBuilderSpot(
+											  goal.builderSpots, index, *stand, goal.outline, minimumSpacing, goal.outlineHoles
+										  )) {
 					spotFreeButPassedOver = true;
 					return PassOverReason::Unreachable;
 				}
@@ -1450,7 +1490,7 @@ namespace queries {
 			if (keptConsidered.has_value() && !candidate.fallback && keptConsidered->matches(candidate)) {
 				return false;
 			}
-			if (tooFar(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
+			if (tooFar(candidate) || leftForHisOwn(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
 				return false;
 			}
 			++visits;
@@ -2373,12 +2413,16 @@ namespace queries {
 			}
 			const ecs::PlaceKey			 key = std::get<ecs::PlaceKey>(*request.goal->marked);
 			const ecs::KnownWorldEntity* known = memory.getWorldEntity(key);
-			if (known == nullptr || (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) == 0) {
+			if (known == nullptr) {
+				return;
+			}
+			const bool cut = (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0;
+			if (!cut && (known->capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) == 0) {
 				return;
 			}
 			QueryCandidate candidate{.identity = key, .sourceRow = source.row, .fallback = fallbackPhase};
 			candidate.defNameId = known->defNameId;
-			candidate.item = evaluator.registry.harvestYieldId(known->defNameId);
+			candidate.item = cut ? evaluator.registry.harvestYieldId(known->defNameId) : known->defNameId;
 			candidate.position = known->position;
 			candidate.goal = known->position;
 			candidate.offset = world::offset(request.position, known->position);
@@ -2607,6 +2651,8 @@ namespace queries {
 		const assets::QueryEntry&	  entry;
 		const Plan&					  plan;
 		const ecs::Memory&			  memory;
+		/// The request is for a tool, and the creature owns one of its type.
+		const bool					  ownToolOnly;
 		/// The plan's rows that apply to this evaluation; the weights in QueryEvaluator::rowWeights go by their
 		/// index here.
 		std::span<const FactRowPlan> rows;

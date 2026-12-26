@@ -56,8 +56,9 @@ namespace ecs {
 		/// The entries a region's marks take their kinds from. With none, a region marks nothing.
 		void setEntries(const assets::EntryLibrary* library) { entries = library; }
 
-		/// The kind of mark a region clears a thing of `defNameId` with: the one its harvestable's `order` names. Invalid for
-		/// a thing nothing harvests, or with no entries (warned of once).
+		/// The kind of mark a region clears a thing of `defNameId` with: the one its harvestable's `order` names, else the
+		/// region's own kind for what it can do (MarkEntry::regionOnly), as something carried. Invalid for a thing with
+		/// neither, or with no entries (warned of once).
 		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> regionKindOf(uint32_t defNameId);
 
 		[[nodiscard]] MarkRegistry&		  registry() { return marks; }

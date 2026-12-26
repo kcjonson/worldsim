@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -34,6 +35,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 
 #include <algorithm>
@@ -46,10 +48,10 @@ namespace world_sim {
 
 	namespace {
 		// Format task description
-		std::string formatTask(const ecs::Task& task) {
+		std::string formatTask(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			// A reason with no task is the hold with no option ("Waiting for the area to settle").
-			if (!task.reason.empty()) {
-				return task.reason;
+			if (std::string text = adapters::taskText(world, colonist, task); !text.empty()) {
+				return text;
 			}
 			return task.isActive() ? ecs::kRunningChainLabel : "No task";
 		}
@@ -84,7 +86,7 @@ namespace world_sim {
 		if (data.controlled) {
 			data.currentTask = "Controlled";
 		} else if (auto* task = world.getComponent<ecs::Task>(entityId)) {
-			data.currentTask = formatTask(*task);
+			data.currentTask = formatTask(world, entityId, *task);
 			// An episode in bursts reads how many have landed beside its label once the first has ("Venting to Rin, 2 of 6").
 			const auto* episode = world.getComponent<ecs::LowMoodEpisode>(entityId);
 			if (episode != nullptr && episode->bursts > 0 && episode->landed > 0 && task->chain.active() &&
@@ -277,12 +279,12 @@ namespace world_sim {
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}
+		const bool isStorage = def != nullptr && def->capabilities.storage.has_value();
 		if (onOwnerChosen && onCommunalChosen && ecs::isBed(world, selection.entityId)) {
 			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen, onCommunalChosen));
+		} else if (onOwnerChosen && isStorage) {
+			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen));
 		}
-
-		// Check if this is a storage container
-		bool isStorage = (def != nullptr && def->capabilities.storage.has_value());
 
 		// Show storage info if it's a storage container
 		if (isStorage) {
@@ -330,7 +332,8 @@ namespace world_sim {
 		const ecs::World&			 world,
 		const assets::AssetRegistry& registry,
 		const ResourcePileSelection& selection,
-		const OwnerChosenCallback&	 onOwnerChosen
+		const OwnerChosenCallback&	 onOwnerChosen,
+		const WearerChosenCallback&	 onWearerChosen
 	) {
 		PanelContent content;
 		const auto*	 def = registry.getDefinition(selection.defName);
@@ -341,6 +344,11 @@ namespace world_sim {
 		content.slots.push_back(TextSlot{"Quantity", std::to_string(quantity)});
 		if (stack != nullptr && stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
 			content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
+		}
+		if (stack != nullptr && onWearerChosen) {
+			if (std::optional<ChoiceSlot> wornBy = wornByChoice(world, registry, stack->uniqueItem, onWearerChosen)) {
+				content.slots.push_back(std::move(*wornBy));
+			}
 		}
 
 		if (def != nullptr && def->itemProperties.has_value()) {
@@ -371,7 +379,10 @@ namespace world_sim {
 		const auto* task = world.getComponent<ecs::Task>(selection.entityId);
 		std::string activity = "Out of sight";
 		if (inSight) {
-			activity = task != nullptr && !task->reason.empty() ? task->reason : "Standing";
+			activity = task != nullptr ? adapters::taskText(world, selection.entityId, *task) : std::string{};
+			if (activity.empty()) {
+				activity = "Standing";
+			}
 		}
 		content.slots.push_back(TextSlot{"Activity", activity});
 		if (markButton.has_value()) {
@@ -455,7 +466,7 @@ namespace world_sim {
 		// The walls that still reach over the part a removal takes off: what its floor work waits on.
 		std::vector<construction::SegmentId>
 		wallsOverPart(const construction::ConstructionWorld& constructionWorld, const construction::FloorRemoval& removal) {
-			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline);
+			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline, removal.outlineHoles);
 		}
 
 		constexpr float kPercentPerFraction = 100.0F;
@@ -569,12 +580,17 @@ namespace world_sim {
 			for (const geometry::Ring& hole : record.holes) {
 				rooms.push_back({hole});
 			}
+			for (const world::PointRing& hole : foundation.holes) {
+				if (std::optional<geometry::Ring> open = construction::inFrame(record.frame, hole)) {
+					rooms.push_back({std::move(*open)});
+				}
+			}
 			return std::ranges::any_of(geometry::regionOfFills({{*outline}, {record.ring}}, rooms), isMoreThanAnEdge);
 		}
 	} // namespace
 
 	PanelContent adaptFoundation(
-		const ecs::World&							   world,
+		ecs::World&							   world,
 		const construction::ConstructionWorld& constructionWorld,
 		const FoundationSelection&					   selection,
 		const FoundationActions&					   actions,
@@ -621,7 +637,23 @@ namespace world_sim {
 			(foundation != nullptr) ? world.getComponent<ecs::StructureBlueprint>(foundation->entity) : nullptr;
 
 		if (!built && blueprint != nullptr) {
-			pushBuildProgress(content, foundation->entity, *blueprint, buildPhaseLabel(blueprint->phase, blueprint->demolishing));
+			// Supplied, it waits only for what its marks have carried off.
+			const auto* marks = world.tryGetSystem<ecs::MarkSystem>();
+			const bool	carriedOff = blueprint->phase == ecs::StructureBlueprint::BuildPhase::AwaitingMaterials && blueprint->materialsComplete() &&
+									marks != nullptr && marks->registry().regionMarkCount(foundation->entity) > 0;
+			pushBuildProgress(
+				content, foundation->entity, *blueprint,
+				buildPhaseLabel(carriedOff ? ecs::StructureBlueprint::BuildPhase::Clearing : blueprint->phase, blueprint->demolishing)
+			);
+			std::vector<std::string> needingTool;
+			std::unordered_map<std::string, std::string> toolOwned;
+			for (const auto& [label, tool] : adapters::toolsSiteAwaits(world, foundation->entity)) {
+				const std::string& owned = toolOwnedOnce(world, toolOwned, tool);
+				needingTool.push_back(label + ": " + (owned.empty() ? tool : owned));
+			}
+			if (!needingTool.empty()) {
+				content.slots.push_back(TextListSlot{.header = kMissingToolHeading, .items = std::move(needingTool)});
+			}
 		}
 
 		if (built) {

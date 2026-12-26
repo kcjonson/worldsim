@@ -73,6 +73,7 @@ namespace construction {
 		EdgeClearanceTooSmall, // non-adjacent edges closer than segmentClearance
 		AreaTooSmall,		   // closed area below minArea
 		AreaTooLarge,		   // closed area above maxArea
+		HoleTooSmall,		   // open ground inside the outline below minArea
 		OverlapsExisting,	   // interior overlaps a committed foundation
 		// Wall codes (Epic D phase 2). AngleTooSharp (junction angle) and
 		// SelfIntersects (open chain crosses itself) are reused for walls where
@@ -95,16 +96,16 @@ namespace construction {
 		WallEndTooClose,
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
 		// centerline parameter t; these are the opening-only reasons.
-		OpeningSegmentInvalid,	// target segment is missing
-		OpeningTypeInvalid,		// opening type name is not a known opening type
-		OpeningMaterialInvalid, // opening material name is not a known material
+		OpeningSegmentInvalid,	 // target segment is missing
+		OpeningTypeInvalid,		 // opening type name is not a known opening type
+		OpeningMaterialInvalid,	 // opening material name is not a known material
 		OpeningThicknessInvalid, // opening thickness preset name is not a known opening thickness
-		OpeningThickerThanWall, // the opening's thickness preset is thicker than the wall's
-		OpeningParamOutOfRange, // t outside [0,1]
-		OpeningMarginTooSmall,	// opening edge closer than openingMargin to an end of the segment's trimmed band
-		OpeningWallTooShort,	// trimmed band too short to host width + 2*openingMargin
-		OpeningOverlap,			// overlaps another opening already on the same segment
-		OpeningOntoWall,		// within the margin of where a seam closure meets its wall: a neighbour's wall end, or one back to back
+		OpeningThickerThanWall,	 // the opening's thickness preset is thicker than the wall's
+		OpeningParamOutOfRange,	 // t outside [0,1]
+		OpeningMarginTooSmall,	 // opening edge closer than openingMargin to an end of the segment's trimmed band
+		OpeningWallTooShort,	 // trimmed band too short to host width + 2*openingMargin
+		OpeningOverlap,			 // overlaps another opening already on the same segment
+		OpeningOntoWall,		 // within the margin of where a seam closure meets its wall: a neighbour's wall end, or one back to back
 		// Foundation clearance: another foundation is closer than pathing clearance
 		// without touching it (snapped edge-to-edge is the only legal small gap).
 		TooCloseToFoundation,
@@ -121,6 +122,9 @@ namespace construction {
 		ModifyCrossesEdge,		  // a segment of the chain crosses the outline to its other side
 		ModifyNothingToAdd,		  // an addition whose chain runs along the outline, enclosing nothing
 		ModifyNothingToRemove,	  // a cut whose chain runs along the outline, enclosing nothing
+		ModifyEndsOnAnotherEdge,  // a chain from the outer edge to a hole's, from a hole's to the outer, or from one hole to another
+		ModifyLeavesTwoParts,	  // a cut that would leave the target in more than one piece
+		ModifyTakesTwoParts,	  // a cut whose part is in more than one piece
 		ModifyAttachNearCorner,	  // an end lands on an edge closer than the vertex spacing to a corner
 		ModifyAddFromInside,	  // an addition drawn inside the target
 		ModifyCutFromOutside,	  // a cut drawn outside the target
@@ -129,9 +133,9 @@ namespace construction {
 		BeingRemoved,
 		// What touches becomes one foundation once it is built, so the outline all of it will have is held to the rules
 		// too, and what could never be one outline is refused as it is drawn.
-		ClosesRoundGround,	  // the one foundation would have a hole
-		TooFarFromStart,	  // past the reach of the structure it would be part of (StructureFrame.h)
-		JoinedAngleTooSharp,  // the rest are the shape codes above, of the one outline
+		MeetsItselfAtOnePoint, // two edges of the one foundation would touch at a point
+		TooFarFromStart,	   // past the reach of the structure it would be part of (StructureFrame.h)
+		JoinedAngleTooSharp,   // the rest are the shape codes above, of the one outline
 		JoinedEdgesTooClose,
 		JoinedAreaTooLarge,
 		TooCloseToPole, // where nothing is built (BuildableGround.h)
@@ -156,7 +160,7 @@ namespace construction {
 		[[nodiscard]] bool ok() const { return code == ValidationCode::Ok; }
 	};
 
-	// Outcome of validateModify, its rings CCW in the validator's frame millimetres and empty when it is
+	// Outcome of validateModify, in the validator's frame millimetres and empty when it is
 	// refused (geometry::spliceChain). `outline` is the target's outline after the
 	// edit, the shape the validation judged. `piece` is the region added (an
 	// addition: on a built target the extension blueprint, and for either target the
@@ -166,8 +170,8 @@ namespace construction {
 	struct FoundationModifyResult {
 		ValidationResult	   validation;
 		bool				   subtract = false;
-		geometry::Ring		   outline;
-		geometry::Ring		   piece;
+		geometry::RegionPolygon outline;
+		geometry::RegionPolygon piece;
 		std::vector<SegmentId> takenWalls;
 		std::vector<OpeningId> takenOpenings;
 
@@ -182,19 +186,20 @@ namespace construction {
 	[[nodiscard]] bool holdsAfterSplit(const ValidationResult& result, double marginMeters);
 
 	// Whether the full-thickness band of the centre line from `start` to `end` (integer mm) lies wholly inside
-	// `ring`, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
+	// `region` and off its holes, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
 	[[nodiscard]] bool bandContainedInRing(
-		const geometry::Vec2i64& start,
-		const geometry::Vec2i64& end,
-		std::int64_t			 halfThicknessMillimeters,
-		const geometry::Ring&	 ring
+		const geometry::Vec2i64&	 start,
+		const geometry::Vec2i64&	 end,
+		std::int64_t				 halfThicknessMillimeters,
+		const geometry::RegionRings& region
 	);
 
-	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline`, in the
-	// world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
+	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline` and off its `holes`, in
+	// the world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
 	// the outline's first point.
-	[[nodiscard]] std::vector<SegmentId>
-	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const world::PointRing& outline);
+	[[nodiscard]] std::vector<SegmentId> wallsOutsideOutline(
+		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
+	);
 
 	// A wall the seam rule judges as added: its centre line in integer mm, half thickness, and host. As a chain's open
 	// end, `end` is the end still being drawn.
@@ -279,10 +284,11 @@ namespace construction {
 		// Live check of the chain's next point while drawing on `target`, in integer
 		// millimetres: the ends as the tool landed them (geometry::attachPoint), so an
 		// end on an edge is exactly the point the outline will hold. The first
-		// point must land on the target's outline. Every later point keeps within the
-		// point cap and vertex spacing. One that lands on the outline finishes the
+		// point must land on the target's outline, on any ring of it. Every later point keeps within the
+		// point cap and vertex spacing. One that lands on that ring again finishes the
 		// chain, and validateModify judges the rest; any other must keep the chain a
-		// simple open chain, off the outline but at its start (geometry::followChain). Corner angles, edge
+		// simple open chain, off the ring it started on but at its start (geometry::followChain). One that lands on
+		// another ring runs on, so a cut may open a courtyard. Corner angles, edge
 		// clearance, area, and other foundations are judged on the outline the
 		// finished chain makes.
 		[[nodiscard]] ValidationResult
@@ -453,10 +459,10 @@ namespace construction {
 		[[nodiscard]] bool
 		bandMeetsRemoval(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThicknessMillimeters) const;
 
-		// BeingRemoved when foundation outline `ring` (CCW integer mm) newly touches the outer edge of a part another
-		// foundation's pending removal is taking off. `changing` is the foundation `ring` would replace (its touches
+		// BeingRemoved when foundation outline `region` (integer mm) newly touches the outer edge of a part another
+		// foundation's pending removal is taking off. `changing` is the foundation `region` would replace (its touches
 		// already made do not count), kInvalidFoundation for a new one.
-		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const;
+		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::RegionRings& region, FoundationId changing) const;
 
 		// Whether every point is ground where things are built, away from the poles (BuildableGround.h).
 		[[nodiscard]] ValidationResult checkClearOfPole(const geometry::Ring& points) const;
@@ -492,13 +498,19 @@ namespace construction {
 		// the wrap-around corner/spacing are included.
 		// `stood` are outlines already taken: what `ring` has from one of them is not measured again.
 		[[nodiscard]] ValidationResult
-		checkShape(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood = {}) const;
+		checkShape(const geometry::Ring& ring, bool closed, const std::vector<geometry::RegionPolygon>& stood = {}) const;
 		[[nodiscard]] ValidationResult
-		checkSpacing(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood = {}) const;
-		[[nodiscard]] ValidationResult checkAngles(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const;
+		checkSpacing(const geometry::Ring& ring, bool closed, const std::vector<geometry::RegionPolygon>& stood = {}) const;
+		[[nodiscard]] ValidationResult
+		checkAngles(const geometry::Ring& ring, bool closed, const std::vector<geometry::RegionPolygon>& stood) const;
 		[[nodiscard]] ValidationResult checkSimple(const geometry::Ring& ring, bool closed) const;
 		[[nodiscard]] ValidationResult
-		checkEdgeClearance(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const;
+		checkEdgeClearance(const geometry::Ring& ring, bool closed, const std::vector<geometry::RegionPolygon>& stood) const;
+
+		// checkShape of every ring, a hole's corners and edges judged as the outer ones are, then the ground between two
+		// rings, and the open ground in each hole. The indexes a failure names are the outer ring's.
+		[[nodiscard]] ValidationResult
+		checkRegionShape(const geometry::RegionRings& region, const std::vector<geometry::RegionPolygon>& stood = {}) const;
 
 		// Every constraint a closed foundation outline of `material` must meet: shape,
 		// area, overlap + clearance against every committed foundation except
@@ -507,14 +519,19 @@ namespace construction {
 		// validateRing and validateModify so a drawn foundation and a modified one obey
 		// one rule. The point cap is what is drawn at once, not the outline's: joined
 		// foundations have as many corners as they come to.
-		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const;
-		// The outline `ring` will have with everything of `material` it touches once all is built (joinedOutline), and whether
-		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any, and `judged` the
-		// outline checkOutline took.
 		[[nodiscard]] ValidationResult
-		checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces, const geometry::Ring& judged) const;
+		checkOutline(geometry::RegionPolygon outline, const std::string& material, FoundationId ignore) const;
+		// The outline `region` will have with everything of `material` it touches once all is built (joinedOutline), and whether
+		// one structure reaches it all. `replaces` is the foundation whose outline `region` is, if any, and `judged` the
+		// outline checkOutline took.
+		[[nodiscard]] ValidationResult checkJoined(
+			const geometry::RegionRings& region,
+			const std::string&			 material,
+			FoundationId				 replaces,
+			const geometry::RegionRings& judged
+		) const;
 		// The outlines there would be of what stands alone: each group of the floors in `joined` that touch, and `replaces`.
-		[[nodiscard]] std::vector<geometry::Ring>
+		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		outlinesWithout(const JoinedOutline& joined, const std::string& material, FoundationId replaces) const;
 
 		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the

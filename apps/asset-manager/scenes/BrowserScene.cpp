@@ -143,6 +143,7 @@ namespace {
 				.id = "am_tree_scroll",
 				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .flexGrow = 1.0F},
 				.overflow = sitka::Overflow::Scroll,
+				.pointerEvents = sitka::PointerEvents::Auto,
 			});
 			detail = body.addChild<asset_manager::AssetDetailView>({.layout = {.flexGrow = 1.0F}, .coordinateSystem = coordinateSystem});
 
@@ -174,7 +175,9 @@ namespace {
 
 		void updateSummary() {
 			const assets::ValidationReport& report = assets::AssetRegistry::Get().getValidationReport();
-			const int errors = report.errorCount() + static_cast<int>(assets::RecipeRegistry::Get().problems().size());
+			const int errors = report.errorCount() + static_cast<int>(
+				assets::RecipeRegistry::Get().problems().size() + assets::ConstructionRegistry::Get().renderingProblems().size()
+			);
 			sitka::Text* shown = summary.get();
 			const auto counted = [](size_t count, const char* noun) { return std::to_string(count) + " " + noun + (count == 1 ? "" : "s"); };
 			shown->setText(
@@ -285,15 +288,20 @@ namespace {
 		}
 
 		// A validation issue of no one asset (the view config, the definitions folder) has no asset to select, so those
-		// head the tree too, whatever the search: the header's error count counts them.
+		// head the tree too, whatever the search, and so do rendering.xml's: the header's error count counts them.
 		void addLibraryProblems() {
 			std::string text;
+			const auto	addProblem = [&text](const char* severity, const std::string& message, const std::string& context) {
+				const std::string where = assets::messageNames(message, context) ? "" : " (" + context + ")";
+				text += std::string(text.empty() ? "" : "\n") + severity + message + where;
+			};
+			for (const assets::ConfigParseError& problem : assets::ConstructionRegistry::Get().renderingProblems()) {
+				addProblem("[error] ", problem.message, problem.context);
+			}
 			for (const assets::ValidationIssue& issue : assets::AssetRegistry::Get().getValidationReport().issues) {
-				if (!issue.defName.empty()) {
-					continue;
+				if (issue.defName.empty()) {
+					addProblem(issue.severity == assets::Severity::Error ? "[error] " : "[warning] ", issue.message, issue.context);
 				}
-				const std::string where = assets::messageNames(issue.message, issue.context) ? "" : " (" + issue.context + ")";
-				text += std::string(text.empty() ? "" : "\n") + (issue.severity == assets::Severity::Error ? "[error] " : "[warning] ") + issue.message + where;
 			}
 			if (text.empty()) {
 				return;

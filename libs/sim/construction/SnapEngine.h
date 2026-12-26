@@ -263,9 +263,13 @@ namespace construction {
 	// absorbs the millimeter rounding that would otherwise push a diagonal edge's outer band
 	// corner just outside the ring; on axis-aligned edges, which have no rounding, it just
 	// seats the corner a flat ~2 mm inside. halfThicknessMm <= 0 or a degenerate ring
-	// returns the corner unchanged.
+	// returns the corner unchanged. With an outline that has holes, the corner is of ring `ringIndex` of it (0 the
+	// outer), and inward is onto the floor from a hole's edge too.
 	[[nodiscard]] geometry::Vec2i64
 	outerFaceFlushCorner(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm);
+	[[nodiscard]] geometry::Vec2i64 outerFaceFlushCorner(
+		const geometry::RegionRings& outline, std::size_t ringIndex, std::size_t vertexIndex, std::int64_t halfThicknessMm
+	);
 
 	// The frame millimetre point a click on `result` places: its construction's point plus the rounded difference,
 	// the same world point in every frame, or the millimetre nearest a point only the pointer put there. The tool
@@ -276,28 +280,31 @@ namespace construction {
 	[[nodiscard]] geometry::Vec2d constructedPoint(const SnapResult& result);
 
 	/// An existing foundation corner near the cursor: the raw ring vertex, which
-	/// foundation and which vertex of its ring, and how far it is from the cursor.
+	/// foundation, which of its rings (0 the outer, then its holes) and which vertex of
+	/// that ring, and how far it is from the cursor.
 	struct FoundationCornerHit {
 		::cedar::Vec2 point{0.0F, 0.0F};
 		FoundationId	   foundation = kInvalidFoundation;
+		std::size_t		   ringIndex = 0;
 		std::size_t		   vertexIndex = 0;
 		float			   distanceMeters = 0.0F;
 		geometry::Vec2i64  corner; // the ring vertex, in frame millimetres
 	};
 
 	/// An existing foundation edge near the cursor: the foot of the cursor on edge
-	/// `edgeIndex` (ring[edgeIndex] to the next vertex), clamped to the edge.
+	/// `edgeIndex` of ring `ringIndex` (ring[edgeIndex] to the next vertex), clamped to the edge.
 	struct FoundationEdgeHit {
 		::cedar::Vec2 point{0.0F, 0.0F};
 		FoundationId	   foundation = kInvalidFoundation;
+		std::size_t		   ringIndex = 0;
 		std::size_t		   edgeIndex = 0;
 		float			   distanceMeters = 0.0F;
 		SnapConstruction   foot; // the foot, built from the edge's start; `point` is it as a float
 	};
 
 	/// The nearest foundation ring vertex within `radiusMeters` of `cursor`, blueprints
-	/// included. Ties go to the later foundation in foundations() order, then the
-	/// later vertex. The snap engine's corner rule uses this.
+	/// included and holes' corners as the outer ones. Ties go to the later foundation in
+	/// foundations() order, then the later ring, then the later vertex. The snap engine's corner rule uses this.
 	[[nodiscard]] std::optional<FoundationCornerHit>
 	nearestFoundationCorner(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 cursor, float radiusMeters);
 

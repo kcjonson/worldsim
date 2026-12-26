@@ -21,11 +21,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <limits>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace assets;
@@ -1305,8 +1307,8 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) units"},
 		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 units wide"},
 		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has a shape that flattens into more than 8192 points"},
-		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 11188 times"},
-		{"CombOnManyFaces", box(unit) + "<placements>" + repeated(place("a"), 20) + "</placements>", drawing("0 0 100 100", filled(svg_paths::comb(1000, 100.0))), "", "pass 610080, which take too long to fill"},
+		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 43693 times"},
+		{"CombOnManyFaces", box(unit) + "<placements>" + repeated(place("a"), 20) + "</placements>", drawing("0 0 100 100", filled(svg_paths::comb(3000, 100.0))), "", "pass 2429280, which take too long to fill"},
 		{"LongComb", "", drawing("0 0 100 100", filled(svg_paths::comb(8194, 100.0))), "", "has a shape that flattens into more than 8192 points"},
 		{"ManyStops", "", drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "", "has 1025 gradients and stops"},
 		{"ManyStopsInUtf16", "", utf16(drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square)), "", "has 1025 gradients and stops"},
@@ -1382,6 +1384,240 @@ TEST_F(PartsAssetTest, Rule13AnyFiniteTurnIsATurn) {
 	ASSERT_EQ(def->parts->placements.size(), 2U);
 	EXPECT_NEAR(def->parts->placements[0].turnRadians, std::fmod(3e38F, 360.0F) * std::numbers::pi_v<float> / 180.0F, 1e-6F);
 	EXPECT_NEAR(def->parts->placements[1].turnRadians, -0.5F * std::numbers::pi_v<float>, 1e-6F) << "-450 degrees is -90";
+}
+
+// The time an item's drawings take to fill is one total, each drawing counted every time it is filled: an ordinary smooth
+// outline on a part placed many times fits in it, and drawings that each fit alone are refused once they pass it together.
+TEST_F(PartsAssetTest, Rule13AnItemsDrawingsShareOneTimeToFill) {
+	std::string outline;
+	for (int i = 0; i < 290; ++i) {
+		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 290.0F;
+		outline += (i == 0 ? "M" : " L") + number(50.0F * (1.0F + std::cos(angle))) + " " + number(5.0F * (1.0F + std::sin(angle)));
+	}
+	folder.write("Planks/plank.svg", bareSvg(1.0F, 0.1F, "<path fill=\"#808080\" d=\"" + outline + " Z\"/>"));
+	std::string planks;
+	for (int i = 0; i < 12; ++i) {
+		planks += place("plank", 0.0F, static_cast<float>(i) * 1.5F, static_cast<float>(i) * 3.7F);
+	}
+	writeDef(
+		"Planks",
+		"<parts><part name=\"plank\"><footprint>" + rect(-0.5F, -0.05F, 0.5F, 0.05F) + "</footprint><height bottom=\"0\" top=\"0.1\"/><top drawing=\"plank.svg\"/>"
+		"<sides color=\"#808080\"><face side=\"front back\" drawing=\"plank.svg\"/></sides></part></parts><placements>" + planks + "</placements>"
+	);
+	std::string parts;
+	std::string places;
+	for (const std::string name : {"a", "b"}) {
+		folder.write("Heavy/" + name + ".svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\"" + svg_paths::comb(4000, 100.0) + "\"/></svg>");
+		parts += "<part name=\"" + name + "\"><footprint>" + rect(0, 0, 1, 1) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"" + name +
+				 ".svg\"/><sides color=\"#000000\"/></part>";
+		places += place(name, static_cast<float>(name[0] - 'a') * 2.0F, 0);
+	}
+	writeDef("Heavy", "<parts>" + parts + "</parts><placements>" + places + "</placements>");
+	load("Planks", AssetChecks::Game);
+	EXPECT_TRUE(issues("Planks").empty()) << ::testing::PrintToString(issues("Planks"));
+	EXPECT_EQ(issues("Heavy").size(), 1U) << ::testing::PrintToString(issues("Heavy"));
+	EXPECT_TRUE(hasIssue("Heavy", "drawing 'b.svg' has filled shapes whose points, squared and added up, pass 5474836, which take too long to fill"));
+	EXPECT_TRUE(hasIssue("Heavy", "take at most 536870912 steps to fill together: this one, filled 25 times, may take what the ones before it left, 136870912"));
+}
+
+// Each row an item past one of rule 16's caps: refused by its message, naming the cap and the count, before the work it bounds.
+TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
+	struct Row {
+		std::string name;
+		std::string inner;
+		std::string message;
+	};
+	const std::string box = "<parts>" + block("a", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("a") + "</placements>";
+	const std::string front = "<useAreas>" + rect(-1, 2, 1, 4) + "</useAreas>";
+	std::string		  manyParts;
+	std::string		  scattered;
+	std::string		  stacked;
+	std::string		  stackedPlaces;
+	for (int i = 0; i < 129; ++i) {
+		manyParts += block("a" + std::to_string(i), 0, 0, 1, 1, 0, 1);
+	}
+	for (int i = 0; i < 70; ++i) {
+		const auto step = static_cast<float>(i);
+		const std::string name = "a" + std::to_string(i);
+		scattered += place("a", 1.4F * step, static_cast<float>(i * i % 7), 7.3F * step);
+		stacked += "<part name=\"" + name + "\"><footprint>" + rect(-0.4F, -0.4F, 0.4F, 0.4F) + "</footprint><height bottom=\"" + number(step * 0.01F) + "\" top=\"" +
+				   number((step + 1.0F) * 0.01F) + "\"/><top color=\"#000000\"/><sides drawing=\"edge.svg\"/></part>";
+		stackedPlaces += place(name, 0, 0, 1.37F * step);
+	}
+	// 32-sided rounds one on another, each turned a hair from the last: every outline crosses nearly every other. Then one
+	// round, and a flat part on it placed 100 times: few outlines, gone over 100 times.
+	const auto rounds = [](int count) {
+		std::string parts;
+		std::string places;
+		for (int i = 0; i < count; ++i) {
+			const std::string name = "round" + std::to_string(i);
+			parts += "<part name=\"" + name + "\"><footprint><round radius=\"2\" sides=\"32\"/></footprint><height bottom=\"" + number(static_cast<float>(i) * 0.01F) +
+					 "\" top=\"" + number(static_cast<float>(i + 1) * 0.01F) + "\"/><top color=\"#000000\"/><sides color=\"#000000\"/></part>";
+			places += place(name, 0, 0, static_cast<float>(i) * 0.086F);
+		}
+		return std::pair{parts, places};
+	};
+	const auto [turnedRounds, turnedPlaces] = rounds(40);
+	const auto [fewRounds, fewPlaces] = rounds(6);
+	// The same rounds, flat on the ground round a body so thin that its union comes to nothing: the default use area then
+	// grows from the union of them all.
+	std::string flatRounds = block("pin", -0.0005F, -0.0005F, 0.0005F, 0.0005F, 0, 1);
+	std::string flatPlaces = place("pin", 0.0009F, 0.0006F, 12);
+	for (int i = 0; i < 30; ++i) {
+		const std::string name = "flat" + std::to_string(i);
+		flatRounds += "<part name=\"" + name + "\"><footprint><round radius=\"2\" sides=\"32\"/></footprint><height bottom=\"0\" top=\"0\"/><top color=\"#000000\"/></part>";
+		flatPlaces += place(name, 0, 0, static_cast<float>(i) * 0.086F);
+	}
+	// A body of 50 bars and a clearance of 200 slats across them: neither crosses itself, and together they cross 40,000 times.
+	std::string barPlaces;
+	std::string slats;
+	for (int i = 0; i < 50; ++i) {
+		barPlaces += place("bar", 0, static_cast<float>(i) * 0.05F);
+	}
+	for (int i = 0; i < 200; ++i) {
+		const float at = -4.0F + 0.04F * static_cast<float>(i);
+		slats += rect(at, -1, at + 0.02F, 4);
+	}
+	std::string bars;
+	for (int i = 0; i < 80; ++i) {
+		const float at = 2.0F + 0.05F * static_cast<float>(i);
+		bars += rect(at, 1, at + 0.02F, 8) + rect(1, at, 8, at + 0.02F);
+	}
+	std::string sizes;
+	std::string sizesPlaced;
+	for (int i = 0; i < 5; ++i) {
+		const std::string name = "a" + std::to_string(i);
+		const float		  side = 1.0F + 0.1F * static_cast<float>(i);
+		sizes += "<part name=\"" + name + "\"><footprint>" + rect(0, 0, side, side) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"squares.svg\"/><sides color=\"#000000\"/></part>";
+		sizesPlaced += place(name, 2.0F * static_cast<float>(i), 0);
+	}
+	// A strip of slivers 20 m long, each edge passing within a millimetre of half the corners: nothing crosses, and snap
+	// rounding makes half a million corners of a thousand. Then one line 127 m long drawn there and back 1,500 times.
+	std::string zigzag;
+	for (int i = 0; i < 500; ++i) {
+		zigzag += (i == 0 ? "M" : "L") + std::to_string(i) + " 0L" + std::to_string(20'000 + i) + " 1";
+	}
+	const std::string backAndForth = "M0 0" + svg_paths::repeated("L90000 90000L0 0", 1'500) + "L90000 0z";
+	// 13,000 squares, a path every 5: many points, cheap to fill.
+	std::string squares;
+	for (int i = 0; i < 13'000; ++i) {
+		squares += std::string(i == 0 ? "" : i % 5 == 0 ? "\"/>" : "") + (i % 5 == 0 ? "<path fill=\"#000\" d=\"" : "") + "M" + std::to_string(i % 100 * 10) + " " + std::to_string(i / 100 * 7) + "h2v2h-2z";
+	}
+	squares = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\">" + squares + "\"/></svg>";
+	const std::vector<Row> rows = {
+		{"ManyParts", "<parts>" + manyParts + "</parts><placements>" + place("a0") + "</placements>", "the item has 129 parts, past the 128 an item may have"},
+		{"ManyPlaces", "<parts>" + block("a", 0, 0, 1, 1, 0, 1) + "</parts><placements>" + svg_paths::repeated(place("a"), 100'000) + "</placements>", "the item has 100000 placements, past the 128 an item may have"},
+		{"ManyAreaShapes", box + "<useAreas>" + svg_paths::repeated(rect(-1, 2, 1, 4), 200) + "</useAreas><clearance>" + svg_paths::repeated(rect(-1, 2, 1, 4), 57) + "</clearance>",
+		 "the item has 257 use area and clearance shapes, past the 256 an item may have"},
+		{"ManyOrders", "<parts>" + block("a", -0.5F, -0.4F, 0.5F, 0.4F, 0, 1) + "</parts><placements>" + scattered + "</placements>" + front, "steps to check, past the 500000000 an item may take"},
+		{"ManyViews", "<parts>" + stacked + "</parts><placements>" + stackedPlaces + "</placements>" + front, "corners, past the 100000 an item may take"},
+		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 10000000000 steps"},
+		{"ManyRests", "<parts>" + fewRounds + block("mat", -0.2F, -0.2F, 0.2F, 0.2F, 1, 1) + "</parts><placements>" + fewPlaces + svg_paths::repeated(place("mat"), 100) + "</placements>" + front,
+		 "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 10000000000 steps"},
+		{"FlatRounds", "<parts>" + flatRounds + "</parts><placements>" + flatPlaces + "</placements>", "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 10000000000 steps"},
+		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 8192 points, the most they may, at the use area"},
+		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 8192 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
+		{"BarsAcrossBars", box + "<useAreas>" + bars + "</useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
+		{"SlatsAcrossBars", "<parts>" + block("bar", -5, 0, 5, 0.02F, 0, 1) + "</parts><placements>" + barPlaces + "</placements><useAreas>" + rect(-1, -4, 1, -2) + "</useAreas><clearance>" + slats + "</clearance>",
+		 "the clearance has too many corners, or crosses itself or the collider too often, to unite"},
+		{"ZigzagArea", box + "<useAreas><drawing file=\"zigzag.svg\" minX=\"1\" minY=\"1\" maxX=\"22\" maxY=\"4\"/></useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
+		{"BackAndForthArea", box + "<useAreas><drawing file=\"back-and-forth.svg\" minX=\"1\" minY=\"1\" maxX=\"91\" maxY=\"91\"/></useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
+		{"CombArea", box + "<useAreas><drawing file=\"comb.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "past the 768 they may have"},
+		{"OneDrawingManySizes", "<parts>" + sizes + "</parts><placements>" + sizesPlaced + "</placements>", "adds 52000 points to the 208000 the item's drawings have already; together they may have at most 250000"},
+	};
+	for (const Row& row : rows) {
+		folder.write(row.name + "/edge.svg", svg(0.8F, 0.01F));
+		folder.write(row.name + "/squares.svg", squares);
+		folder.write(row.name + "/zigzag.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 21000 3000\"><path fill=\"#000\" d=\"" + zigzag + "L20500 3000L0 3000z\"/></svg>");
+		folder.write(row.name + "/back-and-forth.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 90000 90000\"><path fill=\"#000\" d=\"" + backAndForth + "\"/></svg>");
+		folder.write(row.name + "/comb.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\"" + svg_paths::comb(1000, 100.0) + "\"/></svg>");
+		writeDef(row.name, row.inner);
+	}
+	load(rows.front().name, AssetChecks::Game);
+	for (const Row& row : rows) {
+		EXPECT_TRUE(hasIssue(row.name, row.message)) << row.name;
+		const AssetDefinition* def = AssetRegistry::Get().getDefinition(row.name);
+		EXPECT_TRUE(def == nullptr || def->parts == nullptr || def->parts->useAreas.empty() || row.name == "OneDrawingManySizes") << row.name;
+		EXPECT_EQ(issues(row.name).size(), 1U) << row.name << ": one cause, one error; " << ::testing::PrintToString(issues(row.name));
+	}
+}
+
+// Rounds that nearly coincide load: unioned without snap rounding, these 10 take seconds even in an optimized build.
+TEST_F(PartsAssetTest, Rule16OutlinesThatNearlyCoincideLoadInTime) {
+	std::string parts;
+	std::string places;
+	for (int i = 0; i < 10; ++i) {
+		const std::string name = "round" + std::to_string(i);
+		parts += "<part name=\"" + name + "\"><footprint><round radius=\"99\" sides=\"32\"/></footprint><height bottom=\"" + number(static_cast<float>(i) * 0.01F) + "\" top=\"" +
+				 number(static_cast<float>(i + 1) * 0.01F) + "\"/><top color=\"#000000\"/><sides color=\"#000000\"/></part>";
+		places += place(name, 0, 0, static_cast<float>(i) * 0.02865F);
+	}
+	writeDef("Tower", "<parts>" + parts + "</parts><placements>" + places + "</placements><useAreas>" + rect(100, 0, 102, 2) + "</useAreas>");
+	const auto start = std::chrono::steady_clock::now();
+	const AssetDefinition* def = load("Tower", AssetChecks::Game);
+	EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(15));
+	ASSERT_NE(def, nullptr);
+	EXPECT_EQ(def->partsColliders.size(), 1U) << ::testing::PrintToString(issues("Tower"));
+}
+
+// An ordinary item with many corners is within the caps: a round table with four round stools half under its edge, whose
+// default use area grows from an outline of arcs.
+TEST_F(PartsAssetTest, Rule16ARoundTableWithRoundStoolsLoadsWhole) {
+	const auto round = [](const std::string& name, const std::string& radius, float bottom, float top) {
+		return "<part name=\"" + name + "\"><footprint><round radius=\"" + radius + "\" sides=\"32\"/></footprint><height bottom=\"" + number(bottom) + "\" top=\"" + number(top) +
+			   "\"/><top color=\"#000000\"/><sides color=\"#000000\"/></part>";
+	};
+	writeDef(
+		"RoundTable",
+		"<parts>" + round("table", "0.6", 0.7F, 0.75F) + round("stool", "0.2", 0, 0.45F) + "</parts><placements>" + place("table") + place("stool", 0.6F, 0) + place("stool", 0, 0.6F) +
+			place("stool", -0.6F, 0) + place("stool", 0, -0.6F) + "</placements><clearance>" + rect(-1, -1, 1, 1) + "</clearance>"
+	);
+	const AssetDefinition* def = load("RoundTable", AssetChecks::Game);
+	ASSERT_NE(def, nullptr);
+	ASSERT_NE(def->parts, nullptr);
+	EXPECT_TRUE(issues("RoundTable").empty()) << ::testing::PrintToString(issues("RoundTable"));
+	EXPECT_EQ(def->parts->useAreas.size(), 1U);
+	EXPECT_EQ(def->parts->clearance.polygons.size(), 1U);
+}
+
+// One file is read once however its name is written, and one refused for its crossings uses up the item's time to fill by
+// what it took to count them, so many are not each gone over in full.
+TEST_F(PartsAssetTest, Rule13ARefusedDrawingIsReadOnceAndCharged) {
+	const std::string star = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\"" + svg_paths::star(8001, 100.0) + "\"/></svg>";
+	const auto		  areaDrawing = [](const std::string& file) { return "<drawing file=\"" + file + "\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/>"; };
+	const std::string box = "<parts>" + block("a", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("a") + "</placements>";
+	folder.write("OneFile/a.svg", star);
+	std::string copies;
+	for (int i = 0; i < 10; ++i) {
+		const std::string file = "a" + std::to_string(i) + ".svg";
+		folder.write("Copies/" + file, star);
+		copies += areaDrawing(file);
+	}
+	writeDef("OneFile", box + "<useAreas>" + areaDrawing("a.svg") + areaDrawing("./a.svg") + areaDrawing(".//a.svg") + rect(-1, 1, 1, 3) + "</useAreas>");
+	writeDef("Copies", box + "<useAreas>" + copies + rect(-1, 1, 1, 3) + "</useAreas>");
+	load("OneFile", AssetChecks::Game);
+	EXPECT_EQ(issues("OneFile").size(), 1U) << ::testing::PrintToString(issues("OneFile"));
+	EXPECT_TRUE(hasIssue("OneFile", "on the drawing rectangle of the use area (and 2 more uses)"));
+	EXPECT_TRUE(hasIssue("Copies", "drawing 'a7.svg' has an outline of 8001 points that crosses or touches itself more than"));
+	EXPECT_TRUE(hasIssue("Copies", "drawing 'a8.svg' has filled shapes whose points, squared and added up, pass")) << "eight are counted, and use up the time";
+	EXPECT_TRUE(hasIssue("Copies", "drawing 'a9.svg' has filled shapes whose points, squared and added up, pass"));
+}
+
+// Parts that overlap in height are named a pair once, however often they are placed, and ten pairs at most.
+TEST_F(PartsAssetTest, Rule9NamesOverlappingPartsOnceAPairAndTenPairsAtMost) {
+	std::string parts;
+	std::string places;
+	for (int i = 0; i < 6; ++i) {
+		const std::string name = "a" + std::to_string(i);
+		parts += block(name, 0, 0, 1, 1, 0, 1);
+		places += place(name);
+	}
+	writeDef("Heap", "<parts>" + block("a", 0, 0, 1, 1, 0, 1) + "</parts><placements>" + svg_paths::repeated(place("a"), 20) + "</placements>");
+	writeDef("Pairs", "<parts>" + parts + "</parts><placements>" + places + "</placements>");
+	load("Heap", AssetChecks::Game);
+	EXPECT_EQ(issues("Heap").size(), 1U) << ::testing::PrintToString(issues("Heap"));
+	EXPECT_EQ(issues("Pairs").size(), 11U) << ::testing::PrintToString(issues("Pairs"));
+	EXPECT_TRUE(hasIssue("Pairs", "5 more pairs of parts overlap in plan and in height"));
 }
 
 // The limits compose: a part as large as the limit allows takes a drawing that fills its top, and a viewBox written with

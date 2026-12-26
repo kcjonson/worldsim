@@ -1,9 +1,11 @@
 #include "VisionSystem.h"
 
+#include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
+#include "../WallMemory.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -11,6 +13,7 @@
 #include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
+#include "../components/NavPath.h"
 #include "../components/Packaged.h"
 
 #include <construction/ConstructionWorld.h>
@@ -84,6 +87,42 @@ namespace ecs {
 			}
 			const geometry::Vec2i64 offset = frame.millimeters(point);
 			return geometry::dot(offset, offset) > geometry::Int128::product(millimeters, millimeters);
+		}
+
+		// Where a mover standing at `from` is after `meters` more of his route.
+		world::WorldPoint aheadOnRoute(World& world, EntityID mover, const world::WorldPoint& from, const MovementTarget& target, float meters) {
+			const auto*								 path = world.getComponent<NavPath>(mover);
+			const std::span<const world::WorldPoint> stops =
+				path != nullptr && !path->done() ? std::span(path->waypoints).subspan(path->current) : std::span(&target.target, 1);
+			const world::Frame frame = world::Frame::at(from);
+			glm::vec2		   at{0.0F};
+			for (const world::WorldPoint& stop : stops) {
+				if (!frame.reaches(stop)) {
+					break;
+				}
+				const glm::vec2 leg	   = frame.meters(stop) - at;
+				const float		length = glm::length(leg);
+				if (length >= meters) {
+					return length > 0.0F ? frame.point(at + leg * (meters / length)) : from;
+				}
+				meters -= length;
+				at += leg;
+			}
+			return frame.point(at);
+		}
+
+		// The fastest a walking mover goes in the next `seconds`, in metres a second: the ground where he stands or where he
+		// will be by then, whichever is quicker, so that stepping onto a floor on the way doesn't outrun it. Never less than his
+		// own speed, so that patches of slow ground don't change it from pass to pass.
+		float walkMetersPerSecond(
+			World& world, const MovementSystem* movement, EntityID mover, const world::WorldPoint& from, const MovementTarget& target, double seconds
+		) {
+			if (movement == nullptr) {
+				return target.speed;
+			}
+			const float			    here  = target.speed * std::max(1.0F, movement->groundSpeedScale(from));
+			const world::WorldPoint ahead = aheadOnRoute(world, mover, from, target, here * static_cast<float>(seconds));
+			return std::max(here, target.speed * movement->groundSpeedScale(ahead));
 		}
 
 		/// The recipe learning `newlyLearnedId` unlocks: one that is not innate, has an input he knew nothing for until now, and
@@ -279,6 +318,7 @@ namespace ecs {
 			.center			 = entry.center,
 			.radius			 = entry.radius,
 			.path			 = entry.path,
+			.walkMetersPerSecond = entry.walkMetersPerSecond,
 			.polygon		 = entry.hasPolygon ? &entry.polygon : nullptr,
 			.polygonRim		 = entry.hasPolygon && !entry.polygonRim.empty() ? &entry.polygonRim : nullptr,
 			.polygonRevision = entry.polygonRevision,
@@ -344,6 +384,7 @@ namespace ecs {
 		const bool						clockRuns		= timeScale > 0.0;
 		const double					intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale;
 		const geometry::ForestTunables forest			= tunables.forest();
+		const MovementSystem*			movementSystem	= world->tryGetSystem<MovementSystem>();
 
 		// Scratch reused across observers to avoid per-observer allocation.
 		std::vector<const vision::globe::PlacedOccluder*> placedScratch;
@@ -364,15 +405,18 @@ namespace ecs {
 			const std::int64_t radiusMm		 = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
 			const world::Frame at			 = world::Frame::at(location.point);
 			const auto*		   movement		 = world->getComponent<MovementTarget>(entity);
-			const double	   speed		 = movement != nullptr && movement->active ? static_cast<double>(movement->speed) : 0.0;
-			const double	   walkedMm		 = speed * intervalSeconds * 1000.0;
+			VisibilityCache&   entry		 = m_visibilityCache[entity];
+			const bool		   isWalking	 = clockRuns && movement != nullptr && movement->active;
+			if (isWalking) {
+				entry.walkMetersPerSecond = walkMetersPerSecond(*world, movementSystem, entity, location.point, *movement, intervalSeconds);
+			}
+			const double	   walkedMm		 = isWalking ? static_cast<double>(entry.walkMetersPerSecond) * intervalSeconds * 1000.0 : 0.0;
 			const std::int64_t walkedWholeMm = std::llround(walkedMm);
 			const std::int64_t leadMm		 = std::min(vision::kSightLeadMostMm, kSightRebuildStepMm + walkedWholeMm);
 			const auto		   walkMm		 = static_cast<std::int64_t>(std::ceil(walkedMm / kLeadWalkStepMm)) * kLeadWalkStepMm;
 			const std::int64_t passReachLeadMm = std::min(vision::kSightLeadMostMm, kSightRebuildStepMm + walkMm);
 			const std::int64_t reachLeadMm	   = std::min(vision::kSightLeadMostMm, passReachLeadMm + kLeadWalkStepMm);
 			const std::int64_t reachMm		   = radiusMm + reachLeadMm;
-			VisibilityCache&   entry		   = m_visibilityCache[entity];
 			entry.seenThisTick				   = true;
 
 			// Rebuild conditions (sight-softening.md 2.4), on the plain disc and the polygon path alike: no
@@ -614,9 +658,11 @@ namespace ecs {
 			}
 			const bool seen = backsHidden && geometry::globe::SightBodies::facesAway(edge) ? pointSeen(edge.a) || pointSeen(edge.b) : edgeSeen(edge);
 			if (seen) {
-				memory.rememberSegment(wall);
 				entry.segmentsSeen.push_back(wall);
 			}
+		}
+		if (!entry.segmentsSeen.empty()) {
+			rememberWalls(memory, *constructionWorld, entry.segmentsSeen);
 		}
 
 		for (const auto& [opening, left, right] : wallSight.openingsWithin(entry.eye.globe(), radiusMm)) {

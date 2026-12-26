@@ -31,7 +31,7 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 A bench's own container set to Low and fed from a higher store is therefore refilled by the shortage alone, a trip for every draw. Give the bench's container the higher level, and each refill is a full load.
 
-**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. The storage dialog says under each rule that names an item where the item can come from:
+**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. The storage dialog says under each rule that names an item where the item can come from, except for a container somebody owns, which colonists don't stock:
 
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
 - "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
@@ -118,7 +118,9 @@ Unlike some games, items are never "forbidden." All items on the ground are fair
 
 ## Owned Containers
 
-A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling. See [Ownership](../game-systems/colonists/ownership.md).
+A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling.
+
+The colony neither stocks an owned container nor cuts for it, and its minimums ask nobody for anything. Shared goods already in it when it's given away are hauled out to any shared container that takes them, by name or by category, whatever the levels of the two, and its minimum holds none back. With no shared container for them they stay. Goods somebody was bringing to it go to another container or are set down. Made shared again, it's stocked by its rules as before. See [Ownership](../game-systems/colonists/ownership.md).
 
 ## Storage Types
 

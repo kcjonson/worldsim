@@ -300,8 +300,9 @@ A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
 seated in a hand, on the belt, or in the pack, no weight counted, no claim or record carries it, and he keeps it when the
 cut is called off. An armful wants both hands, so with every belt slot and pack slot taken he puts the tool down where he
-cuts two-hand goods, and goes for it again before the next. Before the take it is the tool's one unit under
-SourceQuantity, on the pile or the storage container, beside the cut's own Use, Inbound, and In-flight: the four claims a
+cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. A shared
+one he used while he owns another of its type is the exception: set down, it is anybody's, and he doesn't go back for it.
+Before the take a shared tool is one unit under SourceQuantity, on the pile or the storage container, and his own is held by its id under Use, beside the cut's own Use, Inbound, and In-flight: the four claims a
 task may hold.
 
 A tool on the belt is equipment the same way; nothing that counts carried goods reads the belt. What
@@ -390,7 +391,7 @@ What each chain claims at acceptance (named on its steps, the craft's station sl
 claim drops. Q is the
 quantity the option was sized to.
 
-### Harvest with carry-in
+### Harvest with carry-in (`cut_and_carry_in`)
 
 Craft provisioning, construction delivery, and storage stocking.
 
@@ -480,7 +481,7 @@ gathering, or a chain's pull, keeps the goods as a suspended record (below), whi
 from a gathering chain to a gathering chain's leg (`nextGatheringLeg`), and a suspended record is adopted only by a
 gathering leg toward its root, item, and destination (`adoptsSuspended`).
 
-### Fetch from stock (Chain_PickupDeposit)
+### Fetch from stock (`haul_from_pile`, `haul_from_container`)
 
 Loose pile to storage, loose pile to a crafting station store (craft fetch), loose pile to a build
 site, and storage container to storage container (storage-to-storage pull, source is a storage container Entity).
@@ -504,7 +505,7 @@ stock its goal may take (`AIDecisionSystem::storageContainersFor`), claims the s
 its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
 again (`ActionSystem::doStepDone`).
 
-### Carry-in from possession
+### Carry-in from possession (`carry_in`)
 
 The colonist already carries the goods. Accept records Inbound(destination, item, n) and
 In-flight(root, item, n), n sized as above; deposit ends the task. Metered deposits keep the rules
@@ -517,15 +518,15 @@ haul and cut reads no room. A colonist about to idle, by wandering or by gatheri
 two-hand armful that no root it knows wants (no carry-in of it is offered; one to a destination it believes it cannot reach is not) puts it down where it stands through the drop path, which
 merges it into a pile at the spot (`AIDecisionSystem::putDownUnwantedArmful`); the pile is an ordinary
 source with no claims, hauled once a root wants it. A carried
-packaged item is never put down as a pile (Chain_PlaceItem, below).
+packaged item is never put down as a pile (`place_packaged`, below).
 
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
 committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
 felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds.
 
-### Chain_PlaceItem
+### Place a packaged item (`place_packaged`)
 
-The placing chain (`place_packaged`) names Use(packaged entity) on its lift, which its `have` runs only while the
+The placing chain names Use(packaged entity) on its lift, which its `have` runs only while the
 colonist neither carries the item nor finds it already at its spot, and on its install. Both are one claim, taken at
 selection unless he carries the item; the lift completing releases it, since a carried item is possessed, and an item
 already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
@@ -539,7 +540,7 @@ same rule as the sleep starts (`ActionSystem::setDownForSleep`). Once a placemen
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down.
 
-### Craft (Chain_CraftWithGather)
+### Craft (`craft_at_station`)
 
 Provisioning (harvest with carry-in, fetch from stock, carry-in from possession) takes no station
 claim; any number of colonists may provision one order in parallel through in-flight claims. The
@@ -561,16 +562,29 @@ A foundation clears its site through marks ([Colony orders](./colony-orders.md#r
 the site marks each thing on its footprint, and the marked cut (`cut_marked`) names Use(source), taken at selection and
 ending with the chain. It removes the thing and brings nothing toward a need, so it has no in-flight, takes no cargo
 over, and is never a leg of a gathering. Each mark is its own goal, so two colonists never cut one thing, and several
-clear one site, each his own. What the clearer can't carry drops just outside the footprint
-(`FootprintBounds::nearestOutside`), and the game's drop planner never lays a pile on the
-footprint of a foundation not yet built. A loose pile already on a footprint does not hold the site in
-Clearing (only harvestables do); as the foundation enters construction, `ConstructionSystem` drops it
-again just outside, so nothing is built over.
+clear one site, each his own. What the clearer can't carry lies where the tree stood, on the site, and
+what he then lets go of lies where he stands. The game's planner lays goods on a footprint only when they are cut or let
+go of there and the foundation is still clearing or awaiting materials (`sitesBeingCleared`, `DropResourceCallback`);
+every other drop goes off it, as does one on a foundation under construction, where nothing marks it any more.
+
+A loose pile on the footprint, or a placed thing that can be carried (a stone), is left for the deliveries while the
+blueprint still needs its material. Any other, and a thing somebody owns whatever it is, gets a Carry off mark, whose
+work (`carry_off_marked`) lifts an armful under SourceQuantity(source), carries it to the mark goal's destination, and
+drops it there; a big pile takes several trips, or several colonists. It never holds the site in Clearing, so materials go
+on arriving, and building waits for it. Once lifted the load has no claim: it is the chain's own cargo
+(`ChainProgress::carriesOff`), noted as abandoned when the chain ends short, so he sets it down at his next decision. The
+mark goes as soon as the pile is off the ground, and he carries the load on all the same; only a critical need or a higher
+rung, a failed route, the site cancelled, or Clear site switched off stops him. Somebody's own thing is lifted by whoever
+does the work (`TakeSource::setsAside`) and stays its owner's.
+
+Where it goes down is `groundOffSites`: 0.5 m past the nearest edge that leads to ground off every unbuilt site and
+every floor being taken up, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
+the pile, off built floors and with no built wall between where there is such ground. It is found from the outlines and the
+nav mesh when a thing is first marked, and again when the structures change or, where there was none, when the mesh does.
 
 A foundation is built on bare ground. As it enters construction (`ConstructionSystem::bareSites`),
-every placed static still on its footprint leaves the placement index: one a colonist could carry (a
-stone) is dropped just outside as a loose pile, the way a pile is, and the rest (the freestanding
-grass, a rock) is removed with nothing to show for it. A packaged item lying on the footprint is set
+every placed static still on its footprint (the freestanding grass, a rock) leaves the placement index
+with nothing to show for it; what could be carried is gone by then. A packaged item lying on the footprint is set
 down just outside by the rule a colonist setting one down uses (walkable ground off every unbuilt
 footprint), its placement, if it has one, unchanged. The move decides "on the footprint" from the item's
 position, while the app's set-down rule tests the packaged footprint centre (the position less 0.375 m
@@ -578,13 +592,13 @@ in y), so an item whose position lies up to 0.375 m outside an edge on the +y si
 Three are left where they are: one a colonist
 carries (its position is where it was picked up), one a colonist's placing chain is on its way to
 fetch (moving it would leave his pickup at the old spot; he carries it off, and once he is carrying it he
-sets it down off the site if he drops the job, but if he drops the job before picking it up it stays
-on the site and is built over), and one whose placement is on the footprint (it is installed there). None of that
+sets it down off the site if he drops the job; if he drops the job before picking it up it is set down off the
+site then), and one whose placement is on the footprint (it is installed there). None of that
 is work for a colonist and none of it holds the site back. A foundation the dev tools complete at once is bared the same way, trees
-and bushes included.
+and bushes included, and what could be carried is set down beside it, since nobody worked it.
 
 The footprint here is the foundation's ring (`FootprintBounds`), as it is for the clear gate, the
-site's marks, the pile move, and the drop planner. A point is on the footprint when it is inside the ring
+site's marks, and the drop planner. A point is on the footprint when it is inside the ring
 or on its edge, with the ring's bounding box as the broad phase. The clear gate and baring the ground
 ask more of a placed thing (`FootprintBounds::overlappedBy`): it is on the footprint when its position
 is, or when one of its colliders, as the nav mesh cuts it with its 50 mm pad, meets the ring, so a
@@ -592,15 +606,17 @@ tree whose centre stands just outside with its trunk over the edge is cleared, a
 stops short of the edge is left, even if its canopy hangs over. The site marks exactly what the gate
 finds, inside or reaching over, so the work offered is the work the gate waits on. For a
 foundation that is not a rectangle (an L, a diagonal strip), the ground inside its bounding box and
-outside the floor is neither cleared nor bared. "Just outside" is past the ring's nearest edge, which
-for an L can be the inner edge that opens onto the notch.
+outside the floor is neither cleared nor bared. The nearest edge of an L can be the inner one that
+opens onto the notch.
 
 ### Build and Deconstruct
 
 A foundation takes one builder a spot. Its Build umbrella carries `builderSpots`, the points its
-builders work from, spaced round the ring and 0.5 m in from their own edge (along the bisector at a corner,
-on the ring where that would not be inside; `construction/BuilderSpots.h`; the count from `constraints.xml`
-`builderCapBase`, `builderCapPerSquareMeter`, and `builderSpotMinSpacingMeters`), set as the goal turns
+builders work from, spaced round the ring and round each hole, 0.5 m in from their own edge (along the
+bisector at a corner, on the ring where that would not be inside; `construction/BuilderSpots.h`), never
+nearer each other than `builderSpotMinSpacingMeters` round a hole: where the floor between two rings is too
+narrow for a spot of each, one moves along its ring or is left out. The count is from `constraints.xml`
+`builderCapBase`, `builderCapPerSquareMeter`, and `builderSpotMinSpacingMeters`. They are set as the goal turns
 Available and kept until it stops being Available, so an index names one spot for that whole time.
 
 The `build` work entry's option on such a goal is for one spot, its source, picked by the `builder_spot`
@@ -687,6 +703,28 @@ where its guards let it start), so no colonist selects it again and no builder s
 builder walking there is not held to it against lower rungs either (`AIDecisionSystem::workRefused`). A
 builder carries nothing for a build, so nothing is stowed or dropped.
 
+#### Where a delivery is put down
+
+Materials for a foundation or a wall still to be built go down anywhere in its area, at the place nearest by walk
+that the colonist can get to (`DeliveryStands.h`). A colonist already on the foundation puts them down where he
+stands. Otherwise, as he sets out, he takes the nearest point of the area by straight line, up to 30 points round a
+foundation's edges and its holes', half a metre in (along a wall, its line, half a metre in from each end), and the
+site's own place, and asks one route for all of them (`Task::sourceChoices`): it ends at the first it reaches. Each
+place is where his disc stands clear beside the point, on the point's side of every built wall, and points on ground
+not joined to his are left out. So a middle he can't reach doesn't close the site, nobody hands goods through a
+finished wall, and two haulers each go to their own side. A hole is no part of the area. A wall too short to have a
+place of its own clear of the built wall it leaves is delivered to past its free end, from no further than any other point. Only a site with no such place on
+his ground is delivered to from whichever side of a wall there is room to stand beside its middle; a place in a room
+with no way in counts as one, so a wall that short in there waits for a door.
+
+The site is offered while one of these can be stood at, and who can supply it is read the same way. A site with none
+for the ground he stands on is kept as such (`DeliveryReach`) until the mesh or the construction changes, and meanwhile
+only the point nearest him is asked about. A route that fails for all of them puts its verdict on the site; one that fails
+later, for the place chosen, or a walk held short of it, puts it on that place alone, and his next decision asks for the
+others. With all of them held against him he makes for the site's middle, and a walk held short of that gives the site up
+until the verdict is dropped. An opening takes its materials at its own place, below; so do storage containers and
+stations at theirs.
+
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
 the band, where no route ends: its delivery, its Build, and a Deconstruct of it or of the wall are routed
 to a stand point beside the wall (`NavigationSystem::standPointsBeside`): one on each side, straight out from
@@ -737,23 +775,23 @@ cut into a pack with no room takes nothing, the bush stays ready, and the coloni
 forever. Making room frees what limits the take and no more than the meal needs, and never costs a
 tool (equipment) or food:
 
-- a slot (the pack has no stack room for the meal): the pack's last stack that is neither a tool nor
-  food goes whole; if only tools hold the slots, one moves to a free belt slot or a free hand, which
-  keeps it. A tool a suspended record carries moves only when no other tool will do, and then to a
-  free hand before the belt, where its record would lose count of it; with no hand free it takes the
-  belt all the same, since eating comes before the delivery;
+- a slot (the pack has no stack room for the meal): the pack's last stack that is neither a tool, food, nor
+  somebody's goes whole; if only tools and things somebody owns hold the slots, one moves to a free belt
+  slot or a free hand, which keeps it. A shared tool a suspended record carries moves only when nothing
+  else can, and then to a free hand, never the belt, where its record would lose count of it; with no hand
+  free it is set down, since eating comes before the delivery;
 - weight: just enough units of such goods to carry the meal (or what the slots let in), from the pack's
-  last stack first, then the hands; tools weigh nothing as cargo and are never touched;
+  last stack first, then the hands; tools weigh nothing as cargo and are never touched. With no such goods
+  left, a garment of his own in the pack, then one in a hand, moves to a free belt slot, where it weighs nothing as cargo;
 - goods under no claim go before cargo a suspended record carries, which goes only when nothing else
   can.
 
 What goes is put in a storage container within reach (1.5 m, with no wall between) that takes it, else dropped as a
 pile where the colonist stands (`storeOrDrop`); a record that loses goods this way shrinks to what is
 left before the next index rebuild. A bush's cut still lands whole: the room made covers the meal, and
-the rest of a cut that doesn't fit drops beside the bush as a pile. If every pack slot holds a tool and
-the belt and hands are full too, no room can be made: the take lifts nothing and he picks the source
-again. That is a known limit: it takes a tool in every pack slot, belt slot, and hand (fourteen on a
-colonist today). Gathering food into the pack is idle work, not a meal: it makes no room, so it is
+the rest of a cut that doesn't fit drops beside the bush as a pile. If every pack slot holds a tool or a
+thing somebody owns and the belt and hands are full too, or his own clothes weigh all he can carry and the
+belt is full, no room can be made: the take lifts nothing and he picks the source again. That is a known limit. Gathering food into the pack is idle work, not a meal: it makes no room, so it is
 offered only while the pack holds no food at all and has room for one unit of the yield (with no room
 it shows NoRoom).
 
@@ -843,9 +881,14 @@ yet placed, or being moved) needs nothing, is no pull source, and has no umbrell
 touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is
 packaged, a packaged storage container with a spot holds only `BuildGoalSystem`'s PlacePackaged goal, and once the
 storage container is placed that goal goes and a new umbrella, under a new root id, follows. An installed storage container keeps
-its umbrella, and so its root id, while it has rules, full or not: a full storage container simply needs nothing, and
+its umbrella, and so its root id, while it has rules and is shared, full or not: a full storage container simply needs nothing, and
 goods on their way toward it, a suspended record's included, keep counting toward the same root when
-room returns. One helper, `GoalTaskRegistry::remainingNeed(world, root, item, basis)`, reads the
+room returns. One given to a colonist has no umbrella: `StorageGoalSystem` polls at once when any owner changes, so its tree goes
+before anybody decides again, and hauls bound for it end as any whose root is gone. A put of shared goods into it is
+refused besides. The shared goods in it are pulled out by the other storage goals: each names, beside what its rules name,
+the items lying in owned storage that its category rules take, and `ecs::mayPull` lets those out of an owned container
+whatever the levels, while a category rule still pulls nothing out of a shared one. One helper,
+`GoalTaskRegistry::remainingNeed(world, root, item, basis)`, reads the
 target and what has landed from the world on every call (the station's next job and store, the
 manifest, the storage container), so a deposit or a consumed input shows at once with no counter to keep in step;
 its cost is the recipe's inputs, the manifest's entries, or the storage container's rules and slots, never a walk
@@ -891,7 +934,10 @@ the first action's entry's `hands` and the goods' `handsRequired`; see [Task Cha
 A one-hand item goes to the belt, else the pack, with one exception: a tool the task carries for a root
 goes to the pack and never the belt, which nothing that counts carried goods reads, so there it would
 be lost to its record and pass for the colonist's own (a tool beyond the task's cargo is the
-colonist's own, and takes the belt). A two-hand armful, or one-hand goods with no belt or
+colonist's own, and takes the belt). A tool that belongs to him is put away first: on the belt, else in the pack, else in
+the slot of a stack he hauls, which is set down to make room. With no such stack he keeps it in his hand; a two-hand load he
+goes on to lift sends it to the pack in place of a counted stack (`storeOrDropHeld`), and to the ground, still his, only when the
+pack holds none. A two-hand armful, or one-hand goods with no belt or
 pack room, go through `storeOrDrop`: into a storage container within reach that takes them, else onto the ground as a
 pile, when the selected task's first action needs free hands. A carry-in delivers what the colonist
 holds, so it needs none: a switch from one carry-in to another (a site that starts wanting the wood an
@@ -975,6 +1021,19 @@ with the colonist, food the task or record carried for a root as provisions; a t
 root is set down, and materials wait for his first decision after the player lets him go ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). Death will do the same through entity destruction (no claims survive the task);
 spawning the dead colonist's carried goods as piles is planned. A player's order that targets a claimed
 thing takes nothing from anyone; only a mood episode takes a target from another colonist ([Bumping](#bumping)).
+
+### A job held while its colonist dresses
+
+Somebody who puts down a need, an order, or a mood episode for a job changes, and puts on what they laid by to sleep, before
+they begin it, and holds the job meanwhile, or another would take it and, out of bed for it, they would lie down again. The
+hold begins at a decision that puts something down for work and finds clothes to change first, or that selects a step of
+their change while they could go back to sleep. Each later one that selects a step, or work they still don't begin, files it
+again: the day's clothes are chosen once the pack is back on, with the job selected and nothing under way. As such a
+decision ends, whichever way it does (`JobToHold`), `AIDecisionSystem::holdJob` files what the work selected, or else the
+best job they could take, would claim (its source, its slot, and the goods it would bring) under an instance id of its own. No task has those claims, so every rebuild of the index adds them
+again, and nobody bumps them. The hold lasts until their own next decision, which reads the job as free and files it again
+or doesn't: it ends with an urgent need, a player's order, a job that is gone, or the job's own start, and it goes with a
+colonist who dies or whom the player takes control of. The tool the job may have to fetch is not held.
 
 ### Bumping
 
@@ -1377,8 +1436,8 @@ Behaviour the code has that no doc should promise otherwise, kept here until fix
 
 - A crafter that leaves for a need before its Craft action starts loses the station, and nothing can
   interrupt a craft once it starts ([Interruptable Crafts](./interruptable-crafts.md), not built).
-- A colonist whose every pack slot, belt slot, and hand holds a tool can't make room to eat and picks
-  the same source again.
+- A colonist whose every pack slot, belt slot, and hand holds a tool or a thing somebody owns, or whose own
+  clothes weigh all he can carry with the belt full, can't make room to eat and picks the same source again.
 - A chain's `put` that puts in fewer than it brought drops the step's claims on all of them, so a tool
   it left is noted nowhere and stays with the creature as its own. Every other end of a chain notes
   what it lifted ([Cargo whose delivery ends](#cargo-whose-delivery-ends)): the chain ending itself

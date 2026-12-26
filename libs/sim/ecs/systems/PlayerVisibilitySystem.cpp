@@ -163,7 +163,6 @@ namespace ecs {
 		if (vision != nullptr) {
 			// The player's speed alone, as walking.
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
-			const std::int64_t tolerance = vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
 			for (auto [entity, member, location, memory] : world->view<ColonyMember, Location, Memory>()) {
 				Observer& observer = observers[entity];
@@ -187,6 +186,8 @@ namespace ecs {
 					.polygon		   = shape->polygon,
 					.opaqueWallInReach = shape->polygon != nullptr && opaqueWallInReach(*vision, entity),
 				};
+				const std::int64_t tolerance =
+					vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, static_cast<double>(shape->walkMetersPerSecond) * timeScale);
 				if (observer.feed.follow(seen, entity, world::Frame::at(location.point).globe(), build, tolerance, rimEaseMm)) {
 					enterStructures(*shape);
 				}

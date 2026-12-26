@@ -187,7 +187,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <drains perGameMinute="0.08"/>
     <satisfiedBy chain="eat_a_meal"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
   <chain id="eat_a_meal">
@@ -377,7 +377,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	ASSERT_EQ(eating.idle.size(), 1U);
 	const IdleRow& gather = eating.idle.front();
 	EXPECT_EQ(gather.when, "carried_food < 1");
-	EXPECT_EQ(gather.label, "Gathering food (inventory empty)") << "an idle row's text for each status its option shows";
+	EXPECT_EQ(gather.label, "Gathering food") << "an idle row's text for each status its option shows";
 	EXPECT_EQ(gather.noRoom, "Gathering food (no room to carry it)");
 	EXPECT_EQ(gather.reserved, "Food source");
 	EXPECT_EQ(gather.regrowing, "Food source regrowing");
@@ -2009,6 +2009,34 @@ TEST_F(CreatureLoaderTest, ACreatureThatLaysItsGearByCanPutItOnAgain) {
 	EXPECT_TRUE(load({"Cow"}).errors.empty());
 }
 
+// An open-ended action toward a need the creature lacks ends at once having done nothing, and would be picked again every
+// decision. A row that pays once is only skipped, so it loads.
+TEST_F(CreatureLoaderTest, ACreatureRunsNoActionTowardANeedItLacks) {
+	const auto napping = [this](const std::string& effect) {
+		write("config/behaviors/common/napping.xml", R"(<behavior id="napping"><idle chain="nap"/>
+  <chain id="nap"><run chain="settle"/></chain><chain id="settle"><go query="spot"/><do action="rest"/></chain>
+  <action id="rest" )" + effect + R"(</action>
+  <query id="spot"><from place="here"/><weigh fact="distance" by="-1"/></query></behavior>)");
+	};
+	const std::string napper = R"(<creature mood="false"><behavior id="common/napping"/>)";
+	const std::string expected = "[creatures] Cow/Cow.xml: <creature> runs chain \"common/nap\", whose action \"common/rest\" goes on until need "
+								 "\"thirst\" reaches a level, and the creature has no need \"thirst\"";
+	for (const std::string effect : {
+			 R"(interruptable="true"><restore need="thirst" amount="5" seconds="1" upTo="90"/>)",
+			 R"(interruptable="true"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/>)",
+		 }) {
+		SCOPED_TRACE(effect);
+		napping(effect);
+		cow(napper + "</creature>");
+		EXPECT_EQ(cowError(), expected);
+		cow(napper + R"(<behavior id="common/drinking_at_water"/></creature>)");
+		EXPECT_EQ(load({"Cow"}).errors, std::vector<std::string>{});
+	}
+	napping(R"(seconds="1" interruptable="true"><restore need="thirst" amount="5"/>)");
+	cow(napper + "</creature>");
+	EXPECT_EQ(load({"Cow"}).errors, std::vector<std::string>{});
+}
+
 TEST_F(CreatureLoaderTest, AMoodCostIsRequiredANumberAndZeroOrMore) {
 	const auto withCost = [this](const std::string& cost) {
 		cow(R"(<creature mood="true"><behavior id="herbivore/eating"/><moodCost need="hunger")" + cost +
@@ -2219,12 +2247,19 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		const EntryHandle<MarkEntry> mark = library.findMark(kind);
 		ASSERT_TRUE(mark.valid()) << kind;
 		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
+		EXPECT_FALSE(library.marks[mark.index].regionOnly) << kind;
 		const auto work = std::ranges::find_if(library.work, [&](const WorkEntry& entry) {
 			return entry.goal == WorkGoal::Marked && entry.mark.has_value() && entry.mark->handle == mark;
 		});
 		ASSERT_NE(work, library.work.end()) << "marked work does " << kind;
 		EXPECT_EQ(PriorityConfig::Get().rungs()[work->rung], "committed_work") << kind;
 	}
+
+	// Only a region being cleared has a loose thing carried off, by work that lifts it and sets it down.
+	const EntryHandle<MarkEntry> carryOff = library.findMark("carry_off");
+	ASSERT_TRUE(carryOff.valid());
+	EXPECT_TRUE(library.marks[carryOff.index].regionOnly);
+	EXPECT_EQ(library.marks[carryOff.index].on, CapabilityType::Carryable);
 
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clear();
@@ -2306,6 +2341,7 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"chop_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = chop}, "clear_site"},
 		{{"mine_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = mine}, "clear_site"},
 		{{"harvest_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = harvest}, "clear_site"},
+		{{"carry_off_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = library.findMark("carry_off")}, "clear_site"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}, "stock_food"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::RawMaterial}, "stock_materials"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Tool}, "stock_tools"},

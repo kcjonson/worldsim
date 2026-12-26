@@ -1,7 +1,7 @@
 # Scenario 04: Build walls on foundation
 
 **Status:** ready  
-**Last verified:** 2026-12-25, steps 1 to 47 on the round planet, by injected input and dev verbs. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-14, a Debug build, steps 1 to 47 by injected input and dev verbs on the dry ground now named, with step 2's wall progress not caught between polls (all four walls Built in 11 s at speed 3) and step 8 read as the creek being a channel. 2026-12-12: steps 22 to 26 and 34 to 39 by dev verbs, the walls and doors read from `what=construction`. 2026-12-04: steps 1, 2 and 4 on a built 4 m x 5 m foundation at the landing, the walls' Wood given to their sites (`give?where=site`), two colonists put inside the room first (both built the closing wall from outside and nobody ended inside), and a door blueprint on the south wall supplied and built from outside. 2026-11-30: steps 42 to 47 by dev verbs and injected input. 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: steps 22 to 33, and the loop-and-divider layout of steps 34 to 40 run as one step with the second door on the divider, on 4d104363; steps 5, 7, and 8 in part, and a variant of steps 1 to 4, on ab0f3eec
+**Last verified:** 2026-12-26, steps 22 to 28 and 31 to 33 by dev verbs and injected input, Eve drafted without the pause of steps 29 and 32. 2026-12-25, steps 1 to 47 on the round planet, by injected input and dev verbs. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-14, a Debug build, steps 1 to 47 by injected input and dev verbs on the dry ground now named, with step 2's wall progress not caught between polls (all four walls Built in 11 s at speed 3) and step 8 read as the creek being a channel. 2026-12-12: steps 22 to 26 and 34 to 39 by dev verbs, the walls and doors read from `what=construction`. 2026-12-04: steps 1, 2 and 4 on a built 4 m x 5 m foundation at the landing, the walls' Wood given to their sites (`give?where=site`), two colonists put inside the room first (both built the closing wall from outside and nobody ended inside), and a door blueprint on the south wall supplied and built from outside. 2026-11-30: steps 42 to 47 by dev verbs and injected input. 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: steps 22 to 33, and the loop-and-divider layout of steps 34 to 40 run as one step with the second door on the divider, on 4d104363; steps 5, 7, and 8 in part, and a variant of steps 1 to 4, on ab0f3eec
 
 Verifies that a colonist builds all four wall segments on an existing foundation to completion,
 unaided.
@@ -166,7 +166,7 @@ In a new Quick Start game, at speed 1 (nothing moves or meshes at speed 0). The 
 24. `walls?pts=38,3;41,3;41,8;38,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: three more, seven in all, all `Built`; the wall from (38, 3) to (38, 8) has a lower id than each of the three walls step 24 adds.
 25. `opening?seg=<id of the wall from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`.
 26. `opening?seg=<id of the wall from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`.
-27. `colonist?at=39.5,11&name=Eve`: Eve is listed at (39.5, 11).
+27. `colonist?at=33.3,6&name=Eve`, then a second apart `teleport?colonist=<EVE_ID>&to=42.7,6` and `teleport?colonist=<EVE_ID>&to=39.5,11`: she has seen the rooms from the west and the east, and is listed near (39.5, 11).
 28. `select?colonist=<EVE_ID>`: her panel opens.
 29. `control?action=pause`.
 30. Click Draft (the panel shows no change while paused; the click takes effect on resume): its position is `entity_info_draft`'s `screenBounds` centre in `/api/ui/tree` times `layoutScale` from `?what=uiscale`.
@@ -213,7 +213,7 @@ blueprint that the colonist builds. Omitting it silently skips the scenario.
 `close=1` adds a closing segment between the last and first point. For a 4-corner polygon this
 produces 4 segments. For a 3-corner (triangle) footprint it produces 3.
 
-Steps 32 and 40 depend on what Eve has seen. A wall counts as seen once its end shows at a corner, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail.
+Step 27 shows Eve the ends of both north walls and neither door. Whoever sees any of a wall knows the doors built in it then, whether or not they knew the wall before, so she still finds her way in at steps 32 and 40; "no known way" to step 31's order is a fail.
 
 On-water and off-navmesh wall placements are refused with the same error as foundations; see
 [../regressions.md](../regressions.md).

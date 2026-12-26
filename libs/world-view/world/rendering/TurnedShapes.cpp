@@ -80,6 +80,7 @@ namespace worldview {
 		turn(turned.origin);
 		for (construction::FloorMember& member : turned.members) {
 			turn(member.ring);
+			std::ranges::for_each(member.holes, turn);
 			// Drawn out first: a direction is a run of the outline, and a short one would turn by whole millimetres.
 			constexpr std::int64_t kDrawnOut = 1000;
 			member.floorDirection = turn.direction(member.floorDirection * kDrawnOut);
@@ -91,7 +92,10 @@ namespace worldview {
 		for (std::array<geometry::Vec2i64, 2>& seam : turned.seams) {
 			std::ranges::for_each(seam, turn);
 		}
-		std::ranges::for_each(turned.neighbours, turn);
+		for (geometry::RegionPolygon& neighbour : turned.neighbours) {
+			turn(neighbour.outer);
+			std::ranges::for_each(neighbour.holes, turn);
+		}
 		turned.shapeHash = foundation::hashCombine(shape.shapeHash, turnQuanta);
 		return turned;
 	}

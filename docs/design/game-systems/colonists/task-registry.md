@@ -144,7 +144,8 @@ colonist works or was offered work toward at the last decision.
   serve it. A cut or a haul names the goal it was picked through until its goods are lifted; whoever carries
   goods in names their root and its Haul of them; a Build, Craft, or placement row names whoever works its entity.
 - **Building <name> (N%)**, **Ready to build (N%)**, **Needs materials**: a Build umbrella, from its
-  blueprint's phase and progress; "Needs materials" names whoever is delivering, if anyone.
+  blueprint's phase and progress; "Needs materials" names whoever is delivering, if anyone. A site still to be cleared of something nobody has the tool for
+  reads "Blocked: needs a tool" instead, and its foundation's panel lists the thing with the tool ("Oak Tree: Axe").
 - **Blocked: nowhere to stand**: the goal is `NowhereToStand`, its item having no room in any use area
   ([Rotatable placed items, 12](../../../technical/rendering/rotatable-placed-items.md#12-use-areas-and-targeting)); it
   shows in place of every other status, and nothing is offered for the row until room returns.

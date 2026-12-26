@@ -1,5 +1,6 @@
 #include "TaskListView.h"
 
+#include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/views/SectionHeader.h"
 #include "scenes/game/ui/views/StatusTextLine.h"
 #include "scenes/shared/SalalUi.h"
@@ -115,10 +116,11 @@ namespace world_sim {
 
 			lines.push_back(header("current_header", "Current"));
 			if (const auto* task = world.getComponent<ecs::Task>(colonistId)) {
+				const std::string text = adapters::taskText(world, colonistId, *task);
 				lines.push_back(
-					task->isActive()		? status("current_task", task->reason, LineStatus::Active)
-					: !task->reason.empty() ? status("current_task", task->reason, LineStatus::Idle)
-											: status("current_task", "(No active task)", LineStatus::Idle)
+					task->isActive() ? status("current_task", text, LineStatus::Active)
+					: !text.empty()	 ? status("current_task", text, LineStatus::Idle)
+									 : status("current_task", "(No active task)", LineStatus::Idle)
 				);
 			}
 			if (const auto* action = world.getComponent<ecs::Action>(colonistId)) {

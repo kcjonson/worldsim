@@ -1,11 +1,15 @@
 #include "Ownership.h"
 
+#include "ColonyMembership.h"
 #include "InventoryMass.h"
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
+#include "components/Owner.h"
+#include "components/UniqueItem.h"
 
 #include <assets/AssetDefinition.h>
+#include <assets/AssetRegistry.h>
 
 #include <algorithm>
 #include <optional>
@@ -18,6 +22,13 @@ namespace ecs {
 			return [&world, &defName, &claimed](const ItemStack& stack) {
 				return stack.defName == defName && mayTake(world, kInvalidEntity, stack.uniqueItem) && !claimed.holderOf(stack.uniqueItem).has_value();
 			};
+		}
+
+		/// The tool type of the unique item `item`; empty for anything else.
+		[[nodiscard]] std::string toolTypeOf(const World& world, EntityID item) {
+			const auto*					 thing = world.getComponent<UniqueItem>(item);
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			return thing != nullptr ? registry.getToolType(registry.getDefNameId(thing->defName)) : std::string{};
 		}
 	} // namespace
 
@@ -81,6 +92,26 @@ namespace ecs {
 			}
 		}
 		return takeFromHands(inventory, 1, [item](const ItemStack& stack) { return stack.uniqueItem == item; });
+	}
+
+	bool ownsTool(const World& world, EntityID colonist, std::string_view toolType) {
+		bool ownsOne = false;
+		world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
+			ownsOne = owner.colonist == colonist && toolTypeOf(world, thing) == toolType &&
+					  !itemIsTwoHand(assets::AssetRegistry::Get(), world.getComponent<UniqueItem>(thing)->defName);
+			return !ownsOne;
+		});
+		return ownsOne;
+	}
+
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item) {
+		const std::string toolType = toolTypeOf(world, item);
+		if (toolType.empty() || ownerOf(world, item) != kInvalidEntity || !isColonyMember(world, colonist)) {
+			return;
+		}
+		if (!ownsTool(world, colonist, toolType)) {
+			setOwner(world, item, colonist);
+		}
 	}
 
 	bool anyOwned(const World& world, const Goods& goods) {

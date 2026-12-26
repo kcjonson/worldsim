@@ -154,9 +154,10 @@ Static checks, recorded by the loader at parse time:
 - No duplicate `defName`s. The loader overwrites silently; record collisions instead.
 - Documented-but-ignored fields flagged as warnings: `<variation>`, `ParentDef`/inheritance, component/variant SVG references, and the real `variantCount`-nested-in-`<rendering>` drift (the parser reads `variantCount` only as a top-level child, so the nested value in GrassBlade is silently dropped). Silent coercions (bad enum to default, bad number to default) are warnings too, with the raw value in `context`.
 
-A dynamic check run by the CLI, not by the loader (building the whole library's geometry at every launch would be too slow). It needs no GL, and CI doesn't run it:
+Dynamic checks run by the CLI, not by the loader (building the whole library's geometry at every launch would be too slow). They need no GL:
 
-- Render smoke test. Every asset builds geometry, and every procedural generator produces a form without error. "Does the whole library still draw" becomes one command. It runs in `asset-cli validate --render-smoke`.
+- Ground scripts. The load doesn't run a ground def's generator, since the ground bake does after it, so plain `asset-cli validate` runs each one once, at its first variant's seed. A script that fails is an error naming the file and the Lua reason. `--render-smoke` runs every variant.
+- Render smoke test. Every asset builds geometry, and every procedural generator produces a form without error. "Does the whole library still draw" becomes one command. It runs in `asset-cli validate --render-smoke`. CI doesn't run it.
 
 CLI `validate` exits non-zero on any error so CI can gate on it; warnings do not fail the build.
 
@@ -224,7 +225,14 @@ A separate, dependency-light binary. It links `assets renderer foundation`, GLFW
 - `list [--type simple|procedural] [--group G] [--json]`
 - `search <query> [--json]`
 - `inspect <defName> [--json]` — parsed fields, resolved paths, groups, placement, and warnings.
-- `validate [folder ...] [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error. Each folder given (`assets/sandbox/items`, say) is loaded and checked on its own; with none, the source tree's `assets/world`. Some references from one def to another are checked against the defs in that folder, and one that isn't there is an error: the figure a garment fits (`assets/world/garments/Shirt` alone fails, since Human isn't in it), the garments a figure's outfits and dyes name, and, once the folder has a ground def, a ground def for every land surface (`assets/world/ground/Grass` alone fails). Nothing else that names a def is checked: `assets/world/flora/BerryBush` alone passes, though its harvest yields Berry, which isn't there, and the same goes for what a hunt yields. Recipes aren't read at all. So passing doesn't mean every reference resolves. The output names each folder read and how many definitions it held (`folders` in `--json`); a folder that doesn't exist fails, and so does one with no definitions. When something stops a folder's check partway, that is an error of the folder, and the other folders are still checked.
+- `validate [folder ...] [--json] [--render-smoke]`: static validation, one run of each ground script, and the optional render smoke test; non-zero exit on any error. What a folder is read with follows from where it is:
+  - No folder, or `assets/world` itself: the game's own definitions, and every problem in them.
+  - A folder outside the game's `assets/`, a mod's say: read on top of `assets/world` in one load, so its garment may fit the game's Human. What is reported is what the folder brings: the problems of its own defs and files, and any problem of the game's defs or of the library as a whole that the game doesn't have without it. A `defName` the game already has is an error: the load keeps the later def, the folder's, but the game doesn't start with an error in its definitions, so a mod can't replace a def that way. The same goes for a second ground def for one land surface.
+  - A folder inside `assets/world`: the game's definitions are read once, with nothing on top, and only the problems of the folder's own defs and files are reported.
+  - Any other folder in `assets/` (`assets/sandbox`, which the Asset Manager switches to in place of World), or one that holds `assets/world`: read by itself, and every problem in it reported.
+  - A folder that is, or lies in, another copy of the game's `assets/` (another checkout's, or the one staged beside an executable): the same, with that copy's definitions, shared scripts, and config. What tells a copy from a mod is `config/rendering/view.xml` beside its `world` folder.
+
+  Each folder given is checked apart from the others, so a mod that needs another mod can't be checked yet. The figure a garment fits, the garments a figure's outfits name, and a ground def for every land surface are checked, but not every name of another def is: what a harvest or a hunt yields isn't, and recipes aren't read at all. So passing doesn't mean every reference resolves. The output names each folder and how many definitions of its own it has (`folders` in `--json`); a folder that doesn't exist fails, and so does one with no definitions. When something stops a folder's check partway, that is an error of the folder, and the other folders are still checked.
 - `render <defName> --out <file.png> --size WxH [--bg <color>] [--seed N] [--samples N]` — render to PNG; `--samples` writes a batch of forms for a procedural asset; a fixed `--seed` is reproducible.
 
 Every command reads the source tree the executable is in, else the one the working directory is in (`assets::findSourceAssetsRoot`), not the copy of `assets/` staged beside the executable, so an edit counts without a rebuild. The GUI finds the same tree, but starts on the staged copy and reads the source from the first Reload or switch between World and Sandbox. Shared scripts and config come from that tree whichever folder is validated. Outside a source tree the CLI reads the copy beside the executable and says so on stderr.
@@ -280,4 +288,3 @@ Phased so each piece lands behind its own tests. The first three phases are inde
 - [Asset Definition Schema](../asset-system/asset-definitions.md) (documents some unimplemented fields; trust the loader)
 - [Lua Scripting API](../asset-system/lua-scripting-api.md)
 - [Vector Graphics System](../vector-graphics/INDEX.md)
-- [Renderer Architecture](../renderer-architecture.md)

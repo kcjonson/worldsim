@@ -34,7 +34,7 @@ namespace ecs {
 	worldSourceRegrowingUntil(assets::PlacementExecutor& placement, uint32_t defNameId, world::WorldPoint at, double now);
 
 	/// Make `entity`, already spawned at `position` with the item's Appearance, a loose pile of `goods` and file it in
-	/// the ActionSystem's pile index.
+	/// the ActionSystem's pile index. The owner of a tool laid so knows where it lies.
 	void makeLoosePile(World& world, EntityID entity, world::WorldPoint position, Goods goods);
 
 	/// Up to `quantity` units off a loose pile of `defName`. The caller destroys a pile this leaves at zero.

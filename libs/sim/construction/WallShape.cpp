@@ -286,13 +286,11 @@ namespace construction {
 				}
 				return walls;
 			};
-			// What a closure's ground is cut from: its fill, which for walls end to end is the hull of the two ends'
-			// caps. Against a corner that hull leaves a notch beside the closing wall's face, so there the ground
-			// reaches square across to each wall of the corner as it does against a wall's side: to the feet of the
-			// closing wall's cap corners on that wall's centre line, where they fall on the wall or within its half
-			// thickness past its end (and the seam's slack), which is the corner's own ground. Whether a wall level with
-			// a corner is called end to end with it or end against its side goes by the rounding of a millimetre, and
-			// is drawn the same.
+			// What a closure's ground is cut from: its fill. For walls end to end at a corner that already reaches square
+			// across to each corner wall flush along its foundation's edge, but not past the wall's end. Here the ground
+			// reaches to every wall of the corner, flush or not: to the feet of the closing wall's cap corners on that
+			// wall's centre line, where they fall on the wall or within its half thickness past its end (and the seam's
+			// slack), which is the corner's own ground.
 			const auto cutFromOf = [&](const SeamClosure& closure) {
 				geometry::Ring			 fill = closure.fill;
 				const std::vector<Place> corner = cornerWalls(closure);

@@ -126,7 +126,7 @@ void AIDecisionSystem::buildDecisionTrace(
     // option, its first `go`'s query picking the target (addNeedOptions); a need at or above seek is a Satisfied row.
     // The creature's <idle> rows are options on the idle rung (addIdleOptions), in its order: gathering food, then
     // wandering (`human/stroll`, a point 2.4 to 8 m off that keeps him about where he last slept, ate, or worked,
-    // its row's text "All needs satisfied"). The idle row that searches is offered on a need's rung instead
+    // its row's text "Wandering"). The idle row that searches is offered on a need's rung instead
     // (addSearchOptions), when hunger or thirst is urgent with no source known: `common/wander`, a point anywhere
     // round him, "Looking for food or water". The needs it is for are `trace.needsWithNoSource`, whatever is selected.
     addChainOptions(decision, trace);
@@ -229,7 +229,7 @@ shape; the real function also adds "(source regrowing)" and "(reserved by Alice)
 ```cpp
 std::string formatOptionReason(const EvaluatedOption& option) {
     if (option.wholeReason) {
-        return option.reason; // an idle row's own text, the wander's "All needs satisfied"
+        return option.reason; // an idle row's own text, the wander's "Wandering"
     }
 
     std::string reason = option.reason; // the need's label, from its row

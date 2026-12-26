@@ -159,6 +159,7 @@ namespace world_sim {
 			.onCancelRemoval = args.onCancelRemoval,
 			.markOrders = args.markOrders,
 			.onOwnerChosen = args.onOwnerChosen,
+			.onWearerChosen = args.onWearerChosen,
 			.onCommunalChosen = args.onCommunalChosen,
 		});
 
@@ -208,6 +209,7 @@ namespace world_sim {
 		conditionsDialog = std::make_unique<ConditionsDialog>(
 			ConditionsDialog::Args{.workRows = args.entries.workRows, .onClose = [this] { hideConditions(); }}
 		);
+		outfitsDialog = std::make_unique<OutfitsDialog>(OutfitsDialog::Args{.onClose = [this] { hideOutfits(); }});
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
 			.onSettings = args.onSettings,
@@ -224,6 +226,7 @@ namespace world_sim {
 		storageConfigDialog->close();
 		workPrioritiesDialog->close();
 		conditionsDialog->close();
+		outfitsDialog->close();
 		pauseMenuDialog->close();
 	}
 
@@ -339,6 +342,9 @@ namespace world_sim {
 		if (conditionsDialog->isOpen()) {
 			conditionsDialog->update(ecsWorld, deltaTime);
 		}
+		if (outfitsDialog->isOpen()) {
+			outfitsDialog->update(ecsWorld);
+		}
 	}
 
 	int GameUI::criticalToastCount() const {
@@ -389,7 +395,9 @@ namespace world_sim {
 		std::vector<std::pair<std::string, std::string>> items;
 		items.reserve(kinds.size());
 		for (const assets::MarkEntry& kind : kinds) {
-			items.emplace_back(kind.id, kind.label);
+			if (!kind.regionOnly) {
+				items.emplace_back(kind.id, kind.label);
+			}
 		}
 		gameplayBar.get()->setOrderItems(items);
 	}
@@ -509,6 +517,18 @@ namespace world_sim {
 
 	bool GameUI::isConditionsVisible() const {
 		return conditionsDialog->isOpen();
+	}
+
+	void GameUI::showOutfits() {
+		outfitsDialog->open(*root.get());
+	}
+
+	void GameUI::hideOutfits() {
+		outfitsDialog->close();
+	}
+
+	bool GameUI::isOutfitsVisible() const {
+		return outfitsDialog->isOpen();
 	}
 
 	void GameUI::showPauseMenu() {

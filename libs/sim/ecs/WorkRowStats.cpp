@@ -656,12 +656,12 @@ namespace ecs {
 
 			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
 			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any, down to
-			/// nothing; a storage container only an item one of its rules names, from one of a level below its rank, which keeps its
+			/// nothing; a storage container only an item its goal names, from one it may pull it out of (mayPull), which keeps its
 			/// own minimum. So one that is short, holding nothing past its minimum, never takes from itself.
 			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) const {
 				if (rank.has_value()) {
 					const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
-					if (!named || from.priority >= *rank) {
+					if (!named || !mayPull(world, definitions, from.storageContainer, from.priority, root.destinationEntity, *rank, item)) {
 						return 0;
 					}
 				}
@@ -769,13 +769,23 @@ namespace ecs {
 		const OpenWorkCount&				   count = counter.counted();
 		WorkStalls							   stalls(world, library, count);
 		std::vector<OpenWorkCounter::Shortage> notComing;
+		const auto							   someoneIdle = [&](assets::EntryHandle<assets::WorkRow> row) {
+			bool idle = false;
+			world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+				idle = !workPriorityOf(world, colonist, row).setting.forbidden && isIdle(world, library, colonist);
+				return !idle;
+			});
+			return idle;
+		};
 		for (const OpenWorkCounter::Shortage& each : shortages) {
 			bool comes = false;
 			for (std::size_t index = 0; index < count.work.size(); ++index) {
 				const OpenWork& work = count.work[index];
 				if (work.rootGoalId == each.root->id && work.item == each.item) {
 					const uint32_t units = work.goalId == each.root->id ? each.units : each.toCut;
-					waits[work.goalId].push_back({.item = each.item, .units = units, .reason = stalls.ofPiece(index)});
+					waits[work.goalId].push_back(
+						{.item = each.item, .units = units, .reason = stalls.ofPiece(index), .someoneIdle = someoneIdle(work.row)}
+					);
 					comes = true;
 				}
 			}

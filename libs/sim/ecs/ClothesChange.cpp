@@ -13,6 +13,8 @@
 #include "components/Owner.h"
 #include "components/Task.h"
 #include "components/UniqueItem.h"
+#include "systems/AIDecisionSystem.h"
+#include "systems/ChainClaims.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -154,22 +156,42 @@ namespace ecs {
 		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
 	}
 
-	std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory) {
-		std::optional<Inventory> whole;
-		const auto*				 change = world.getComponent<ClothesChange>(colonist);
+	std::vector<LaidByAt> laidByPacks(const World& world, EntityID colonist) {
+		std::vector<LaidByAt> packs;
+		const auto*			  change = world.getComponent<ClothesChange>(colonist);
 		if (change == nullptr) {
-			return whole;
+			return packs;
 		}
 		for (const ClothesStep& step : change->steps) {
 			const auto* pack = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
-			if (pack == nullptr || pack->colonist != colonist || pack->goods.items.empty() || !mayTake(world, colonist, step.item)) {
-				continue;
+			if (pack != nullptr && pack->colonist == colonist && !pack->goods.items.empty() && mayTake(world, colonist, step.item)) {
+				packs.push_back({.pack = step.item, .where = findItem(world, step.item)});
 			}
+		}
+		return packs;
+	}
+
+	bool hasWayToPack(const World& world, EntityID colonist, const LaidByAt& laidBy) {
+		const auto*						 decisions = world.tryGetSystem<AIDecisionSystem>();
+		const std::optional<ChainTarget> target =
+			decisions != nullptr ? targetOfItem(world, assets::AssetRegistry::Get(), colonist, laidBy.pack, laidBy.where) : std::nullopt;
+		return !target.has_value() || decisions->hasWayTo(colonist, *target);
+	}
+
+	std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory) {
+		std::vector<LaidByAt> packs = laidByPacks(world, colonist);
+		std::erase_if(packs, [&](const LaidByAt& laidBy) { return !hasWayToPack(world, colonist, laidBy); });
+		return withPacksOn(world, inventory, packs);
+	}
+
+	std::optional<Inventory> withPacksOn(const World& world, const Inventory& inventory, std::span<const LaidByAt> packs) {
+		std::optional<Inventory> whole;
+		for (const LaidByAt& laidBy : packs) {
 			if (!whole.has_value()) {
 				whole = inventory;
 			}
 			// As Inventory::addItem puts them back: what tops up a stack takes no slot.
-			for (ItemStack stack : pack->goods.items) {
+			for (ItemStack stack : world.getComponent<LaidByPack>(laidBy.pack)->goods.items) {
 				const uint32_t cap = Inventory::itemStackSize(stack.defName);
 				for (ItemStack& held : whole->items) {
 					if (held.defName == stack.defName && held.quantity < cap) {

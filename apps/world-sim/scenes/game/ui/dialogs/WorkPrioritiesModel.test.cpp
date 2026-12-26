@@ -21,6 +21,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -550,6 +551,8 @@ namespace world_sim {
 		ecs::Task asleep;
 		ASSERT_TRUE(ecs::testing::holdChain(asleep, entries, "human/sleep"));
 		asleep.chain.entryKind = ecs::ChainEntryKind::Need;
+		asleep.chain.needs = ecs::testing::shippedNeeds().bitOf("energy");
+		world.addComponent<ecs::NeedsComponent>(cid, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Task>(cid, std::move(asleep));
 		press(ann, "construction");
 		findsNothing(ann);
@@ -574,12 +577,12 @@ namespace world_sim {
 		EXPECT_EQ(numbers("construction").tone, Model::Tone::Quiet);
 		EXPECT_EQ(
 			model.heldUp(world, row("construction")),
-			(std::vector<Model::HoverLine>{{"Ann Lee", "Not allowed"}, {"Bob Reyes", "Can't reach it"}, {"Cid Moss", "Tending need"}})
+			(std::vector<Model::HoverLine>{{"Ann Lee", "Not allowed"}, {"Bob Reyes", "Can't reach it"}, {"Cid Moss", "Sleeping"}})
 		);
 		EXPECT_EQ(model.cellHover(world, bob, row("deconstruct")).lines.back(), (Model::HoverLine{"Why not", "Can't reach it"}));
-		EXPECT_EQ(model.cellHover(world, cid, row("construction")).lines.back(), (Model::HoverLine{"Why not", "Tending need"}));
+		EXPECT_EQ(model.cellHover(world, cid, row("construction")).lines.back(), (Model::HoverLine{"Why not", "Sleeping"}));
 		EXPECT_EQ(model.headHover(world, bob), (Model::Hover{"Bob Reyes", {{"Idle: nothing allowed within reach", ""}}}));
-		EXPECT_EQ(model.headHover(world, cid), (Model::Hover{"Cid Moss", {{"Tending need", ""}}}));
+		EXPECT_EQ(model.headHover(world, cid), (Model::Hover{"Cid Moss", {{"Sleeping", ""}}}));
 		EXPECT_EQ(model.headHover(world, ecs::kEveryone), Model::Hover{});
 		press(bob, "construction");
 		(void)model.refresh(world);
@@ -752,8 +755,10 @@ namespace world_sim {
 		ecs::Task asleep;
 		ASSERT_TRUE(ecs::testing::holdChain(asleep, entries, "human/sleep"));
 		asleep.chain.entryKind = ecs::ChainEntryKind::Need;
+		asleep.chain.needs = ecs::testing::shippedNeeds().bitOf("energy");
+		world.addComponent<ecs::NeedsComponent>(ann, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Task>(ann, std::move(asleep));
-		EXPECT_EQ(whyNot(ann, "mine"), "Tending need");
+		EXPECT_EQ(whyNot(ann, "mine"), "Sleeping");
 		EXPECT_EQ(whyNot(ann, "gathering"), "") << "which keeps her from the rock and not from the tree";
 	}
 

@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -881,6 +882,47 @@ TEST(CollisionShapeTest, AFailingLevelIsOneSmokeErrorADef) {
 	for (size_t i = 2; i < 6; ++i) {
 		EXPECT_EQ(report.issues[i].defName, "Later");
 	}
+}
+
+// The render smoke runs what the load and the level check don't: an item whose collision is in its XML, variants past the
+// first without <ageClasses>, marks, and groundcover. One error a def, with the script and what it raised.
+TEST(CollisionShapeTest, AGeneratorTheLoadDoesNotRunFailsSmokeCheck) {
+	auto&	   reg = AssetRegistry::Get();
+	TempAssets t;
+	writeImplicitTree(t, "Fine", "asset:setCollisionRect(0.1, 0.2, 0, 0)");
+	writeImplicitTree(
+		t, "OwnCollision", "error('never run')",
+		"<collision><rect minX=\"-0.1\" minY=\"-0.1\" maxX=\"0.1\" maxY=\"0.1\"/></collision>"
+	);
+	writeImplicitTree(t, "SecondVariant", "asset:setCollisionRect(0.1, 0.2, 0, 0) if variantIndex == 1 then error('second') end");
+	writeImplicitTree(t, "Tuft", "if seed == 1 then error('thin') end", "<role>groundcover</role>");
+	writeAgedTree(t, "Marked", "if mark == 'chop' then error('no axe') end", "<detailLevels>4, 24</detailLevels>");
+	const fs::path marked = t.root / "Marked" / "Marked.xml";
+	std::stringstream xml;
+	xml << std::ifstream(marked).rdbuf();
+	std::string		  withMark = xml.str();
+	const std::string script = "</scriptPath>";
+	std::ofstream(marked) << withMark.insert(withMark.find(script) + script.size(), "<marks>chop</marks>");
+
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+	EXPECT_EQ(reg.getValidationReport().errorCount(), 0);
+	ValidationReport report;
+	reg.checkDetailLevels(report);
+	EXPECT_EQ(report.errorCount(), 0);
+	reg.checkGeneratorRuns(report);
+
+	ASSERT_EQ(report.errorCount(), 4);
+	size_t issue = 0;
+	for (const auto& [defName, reason] : {
+			 std::pair{"Marked", "no axe"}, std::pair{"OwnCollision", "never run"}, std::pair{"SecondVariant", "second"}, std::pair{"Tuft", "thin"}
+		 }) {
+		EXPECT_EQ(report.issues[issue].defName, defName);
+		EXPECT_NE(report.issues[issue].message.find(reason), std::string::npos) << report.issues[issue].message;
+		EXPECT_NE(report.issues[issue].message.find("gen.lua"), std::string::npos) << report.issues[issue].message;
+		++issue;
+	}
+	reg.clearDefinitions();
 }
 
 // The render smoke fails a def with no level at the reference density, and covers defs without

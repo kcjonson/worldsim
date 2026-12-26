@@ -136,15 +136,19 @@ is built on bare ground. Systems: `ConstructionSystem::bareSites`,
 
 ### Removed entities come back when their chunk reloads
 
-- [ ] At the Quick Start landing, read `flora?rect=27,-15,47,5`: `trees` is 13 (the landing cleared
+- [ ] On a fresh Quick Start (nothing built, since anything built holds its chunk loaded), read `flora?rect=27,-15,47,5`: `trees` is 13 (the landing cleared
   what stood within 4.5 m of the drop at (37, -5); the log's "Landing: cleared" line counts it). Send every colonist and the camera away (`teleport?colonist=<id>&to=3000,4` for each,
   `control?action=camera&x=3000&y=4`) until the same flora read gives `measuredAreaM2` 0: the chunk
   has unloaded. Bring the camera back (`camera&x=37&y=-5`), then the colonists:
   - `trees` reads 13 again, no more, with the same count per def.
   - `ground?pts=37,-5;33.5,-5;40.5,-5;37,-8.5;37,-1.5` (the cleared circle) reads `valid` true at each.
-- [ ] The same trip after the bared foundation above is built: back at
-  `control?action=camera&x=62.8&y=-6&zoom=24` the foundation is still bare, no bush and no grass tuft
-  drawn on it.
+- [ ] The same trip for a cleared site. On a fresh Quick Start, give Bob an `AxePrimitive`,
+  teleport him beside the site (`teleport?colonist=<id>&to=57,-4`), and blueprint the foundation above, with no material. As soon as `?what=construction` shows the phase
+  past `Clearing`, before Bob brings the wood he felled, `time?speed=0`, go to `control?action=camera&x=62.8&y=-6&zoom=24`, click the window's
+  centre (half of `window` in `?what=camera`), and press Cancel on the foundation's panel
+  (`entity_action_demolish_foundation`): no foundation is listed, so nothing holds the chunk.
+  `time?speed=1` and make the same trip, reading `flora?rect=57,-11,69,-1` until `measuredAreaM2` is 0.
+  Back at the site, no bush has returned.
 
 **Why this matters:** a chunk's placed entities are rolled from the world seed each time it loads,
 and nothing recorded what had been removed, so felled trees, harvested-out nodes, picked-up stones,

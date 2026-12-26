@@ -83,7 +83,7 @@ TEST_F(LooseItemTest, EveryGarmentOnTheGroundIsDrawn) {
 
 TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 	for (int i = 0; i < 6; ++i) {
-		drop("Shirt", i < 3 ? "RustLinen" : "BlueDenim", {static_cast<float>(i), 0.0F});
+		drop("Shirt", i < 3 ? "MaterialOne" : "MaterialTwo", {static_cast<float>(i), 0.0F});
 	}
 	world.update(0.016F);
 	std::vector<float> turns;
@@ -94,7 +94,7 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 		EXPECT_LT(std::abs(sprite.rotation), 0.71F) << "still read as a shirt";
 	}
 	ASSERT_EQ(turns.size(), 6U);
-	EXPECT_EQ(meshes, (std::set<uint32_t>{registry.garmentTemplate("Shirt", "RustLinen"), registry.garmentTemplate("Shirt", "BlueDenim")}));
+	EXPECT_EQ(meshes, (std::set<uint32_t>{registry.garmentTemplate("Shirt", "MaterialOne"), registry.garmentTemplate("Shirt", "MaterialTwo")}));
 	for (size_t i = 1; i < turns.size(); ++i) {
 		EXPECT_GT(std::abs(turns[i] - turns[i - 1]), 0.15F) << "shirts dropped one after another";
 	}
@@ -108,9 +108,9 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 // A view config change rebuilds a garment's mesh under the same template, so the bounds kept by template go with it. Only
 // the outline's width resizes one, a key view.xml's reload leaves to an asset load, so the config is run here directly.
 TEST_F(LooseItemTest, AGarmentsKeptBoundsFollowTheViewConfig) {
-	drop("LongCoat", "BlueDenim", {3.0F, 2.0F});
+	drop("LongCoat", "MaterialTwo", {3.0F, 2.0F});
 	world.update(0.016F);
-	const uint32_t				   coat = registry.garmentTemplate("LongCoat", "BlueDenim");
+	const uint32_t				   coat = registry.garmentTemplate("LongCoat", "MaterialTwo");
 	worldview::TemplateBoundsCache boxes;
 	const cedar::Rect			   before = boxes.bounds(registry, coat);
 	ASSERT_EQ(render.getRenderData().size(), 1U);

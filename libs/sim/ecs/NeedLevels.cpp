@@ -27,6 +27,7 @@ namespace ecs {
 			loadedList->needs.push_back(NeedLevel{
 				.name = library.needIds[need.id.index],
 				.label = need.label,
+				.behaviorLabel = need.behavior.valid() ? library.behaviors[need.behavior.index].label : std::string{},
 				.thresholds = {need.seek, need.urgent, need.critical},
 				.drain = need.move.kind == assets::NeedMove::Kind::Drains ? need.move.perGameMinute : 0.0F,
 				.moodCost = need.moodCost.value_or(0.0F),

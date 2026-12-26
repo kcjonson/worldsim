@@ -22,7 +22,8 @@ namespace ecs {
 		[[nodiscard]] bool operator()(uint32_t item) const { return roomForTool(inventory, registry, item); }
 	};
 
-	/// Ask `request` for one shared tool of `toolType` within the distance work is done at. `search` and `toolType` outlive it.
+	/// Ask `request` for one tool of `toolType` within the distance work is done at: his own when he owns one, wherever it is,
+	/// else a shared one. `search` and `toolType` outlive it.
 	inline void askForTool(queries::QueryRequest& request, std::string_view toolType, const ToolSearch& search, float withinMeters) {
 		request.toolType = toolType;
 		request.sharedOnly = true;

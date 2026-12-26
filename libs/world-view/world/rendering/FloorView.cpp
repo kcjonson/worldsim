@@ -6,6 +6,7 @@
 #include <assets/StrokeBands.h>
 #include <offset/WallPrism.h>
 #include <polygon/Polygon.h>
+#include <polygon/Region.h>
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>
@@ -91,7 +92,8 @@ namespace worldview {
 		std::size_t memberOf(const construction::FloorGroup& group, Vec2i64 from, Vec2i64 to) {
 			const Vec2i64 middle{from.x + (to.x - from.x) / 2, from.y + (to.y - from.y) / 2};
 			for (std::size_t member = 0; member < group.members.size(); ++member) {
-				if (geometry::vertexTouchesRing(middle, group.members[member].ring, construction::kFoundationTouchToleranceMm + 1)) {
+				const construction::FloorMember& floor = group.members[member];
+				if (geometry::vertexTouchesRegion(middle, {floor.ring, floor.holes}, construction::kFoundationTouchToleranceMm + 1)) {
 					return member;
 				}
 			}
@@ -280,7 +282,7 @@ namespace worldview {
 	}
 
 	std::vector<FloorFace> floorFaces(
-		const std::vector<geometry::RegionPolygon>& floor, std::int64_t liftMm, const std::vector<geometry::Ring>& covered,
+		const std::vector<geometry::RegionPolygon>& floor, std::int64_t liftMm, const std::vector<geometry::RegionPolygon>& covered,
 		const std::vector<Vec2i64>& cuts
 	) {
 		std::vector<FloorFace> faces;
@@ -291,8 +293,8 @@ namespace worldview {
 		std::vector<std::vector<geometry::Ring>> without;
 		without.reserve(covered.size() + 1);
 		without.push_back(loops);
-		for (const geometry::Ring& ring : covered) {
-			without.push_back({ring});
+		for (const geometry::RegionPolygon& other : covered) {
+			without.push_back(loopsOf({other}));
 		}
 		for (const geometry::Ring& loop : loops) {
 			const geometry::Ring joined = cutAt(geometry::joinCollinearEdges(loop), cuts);

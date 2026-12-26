@@ -17,6 +17,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <set>
 #include <unordered_map>
 
 namespace construction {
@@ -94,8 +96,9 @@ namespace construction {
 			return out;
 		}
 
-		// `ring` (counter-clockwise, micrometres) with every edge moved inward by `inset`: each corner where its two moved
-		// edges cross, the miter held to kMiterLimit insets. Nothing when the result is not a simple ring.
+		// `ring` (micrometres) with every edge moved left by `inset`, inward where it winds counter-clockwise and outward
+		// where clockwise: each corner where its two moved edges cross, the miter held to kMiterLimit insets. Nothing when
+		// the result is not a simple ring.
 		std::optional<geometry::Ring> insetBy(const geometry::Ring& ring, double inset) {
 			const std::size_t		count = ring.size();
 			std::vector<glm::dvec2> inward(count);
@@ -121,14 +124,14 @@ namespace construction {
 					out.push_back(moved);
 				}
 			}
-			if (out.size() < 3 || geometry::windingOrder(out) != geometry::Winding::CounterClockwise || !geometry::isSimple(out).pass) {
+			if (out.size() < 3 || geometry::windingOrder(out) != geometry::windingOrder(ring) || !geometry::isSimple(out).pass) {
 				return std::nullopt;
 			}
 			return out;
 		}
 
-		// The ring taken in by `insetMm`, by half of that where a part is too narrow for all of it, and as it is where too
-		// narrow for that: such a ring meets what touches it.
+		// The ring taken in (a clockwise one, a hole, let out) by `insetMm`, by half of that where a part is too narrow for
+		// all of it, and as it is where too narrow for that: such a ring meets what touches it.
 		geometry::Ring takenInLattice(const geometry::Ring& ring, double insetMm) {
 			for (const double inset : {insetMm * kUnitsPerMillimeter, insetMm * kUnitsPerMillimeter * 0.5}) {
 				if (std::optional<geometry::Ring> taken = insetBy(ring, inset)) {
@@ -174,6 +177,57 @@ namespace construction {
 				}
 				walls.segments.push_back({*first, *second, preset->halfThicknessMm});
 				walls.ids.push_back(segment.id);
+			}
+			return walls;
+		}
+
+		// Of the walls `frame` reaches whole, with a thickness, those joined to one of `points` through shared ends, as
+		// geometry::connectedWallGraphs groups them: found by the walls at each vertex.
+		StandingWalls wallsJoinedTo(const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& points) {
+			std::set<geometry::Vec2i64>				   joints(points.begin(), points.end());
+			std::set<VertexId>						   followed;
+			std::map<SegmentId, geometry::WallSegment> joined;
+			const auto								   follow = [&](const Vertex& from) {
+				std::vector<const Vertex*> ahead{&from};
+				while (!ahead.empty()) {
+					const Vertex& vertex = *ahead.back();
+					ahead.pop_back();
+					if (!followed.insert(vertex.id).second) {
+						continue;
+					}
+					for (const SegmentId id : vertex.segments) {
+						if (joined.contains(id)) {
+							continue;
+						}
+						const WallSegment&				 wall = *world.getSegment(id);
+						const std::optional<WallInFrame> ends = inFrame(frame, world, wall);
+						const assets::ThicknessPreset*	 preset = assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+						if (!ends || preset == nullptr || preset->halfThicknessMm <= 0 || ends->start == ends->end) {
+							continue;
+						}
+						joined.emplace(id, geometry::WallSegment{ends->start, ends->end, preset->halfThicknessMm});
+						joints.insert({ends->start, ends->end});
+						ahead.push_back(world.getVertex(wall.v0));
+						ahead.push_back(world.getVertex(wall.v1));
+					}
+				}
+			};
+			// Two vertices can be one point in this frame, of two structures or by its rounding, so the vertices are read
+			// again until none is left at a joint.
+			for (bool found = true; found;) {
+				found = false;
+				for (const Vertex& vertex : world.vertices()) {
+					const std::optional<geometry::Vec2i64> at = inFrame(frame, world, vertex);
+					if (at && joints.contains(*at) && !followed.contains(vertex.id)) {
+						follow(vertex);
+						found = true;
+					}
+				}
+			}
+			StandingWalls walls{.segments = {}, .ids = {}, .openings = openingGapsBySegment(world, {})};
+			for (const auto& [id, wall] : joined) {
+				walls.segments.push_back(wall);
+				walls.ids.push_back(id);
 			}
 			return walls;
 		}
@@ -436,6 +490,33 @@ namespace construction {
 		return geometry::ringsInteriorOverlap(takenInLattice(*firstLattice, half), takenInLattice(*secondLattice, half));
 	}
 
+	bool ringMeetsRegion(
+		const std::vector<glm::vec2>&			   ring,
+		const std::vector<glm::vec2>&			   outer,
+		const std::vector<std::vector<glm::vec2>>& holes
+	) {
+		if (!ringsMeet(ring, outer)) {
+			return false;
+		}
+		if (holes.empty()) {
+			return true;
+		}
+		const std::optional<geometry::Ring> ringLattice = toLattice(ring);
+		const std::optional<geometry::Ring> outerLattice = toLattice(outer);
+		if (!ringLattice.has_value() || !outerLattice.has_value()) {
+			return true;
+		}
+		const double			half = static_cast<double>(kFlushToleranceMm) * 0.5;
+		geometry::RegionPolygon region{.outer = takenInLattice(*outerLattice, half), .holes = {}};
+		for (const std::vector<glm::vec2>& hole : holes) {
+			if (std::optional<geometry::Ring> holeLattice = toLattice(hole)) {
+				std::ranges::reverse(*holeLattice);
+				region.holes.push_back(takenInLattice(*holeLattice, half));
+			}
+		}
+		return geometry::ringsInteriorOverlap(takenInLattice(*ringLattice, half), region);
+	}
+
 	std::vector<glm::vec2> takenIn(const std::vector<glm::vec2>& ring) {
 		const std::optional<geometry::Ring> lattice = toLattice(ring);
 		return lattice.has_value() ? toMeters(takenInLattice(*lattice, static_cast<double>(kFlushToleranceMm)), kUnitsPerMeter) : ring;
@@ -478,7 +559,7 @@ namespace construction {
 		if (chain.size() < 2 || halfThicknessMm <= 0 || chain[chain.size() - 2] == chain.back()) {
 			return {};
 		}
-		StandingWalls walls = wallSegmentsOf(world, piecesInReach(world, frame), WallsOf::Every);
+		StandingWalls walls = wallsJoinedTo(world, frame, chain);
 		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 			const geometry::Vec2i64 from = chain[index];
 			const geometry::Vec2i64 to = chain[index + 1];
@@ -487,26 +568,18 @@ namespace construction {
 				walls.ids.push_back(kInvalidSegment);
 			}
 		}
-		const std::size_t drawn = walls.segments.size() - 1;
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
-			const auto found = std::ranges::find(graph, drawn);
-			if (found == graph.end()) {
-				continue;
-			}
-			const auto							position = static_cast<std::size_t>(found - graph.begin());
-			const geometry::WallBands			bands = walls.bandsOf(graph);
-			std::vector<std::vector<glm::vec2>> outline;
-			if (!bands.bands[position].empty()) {
-				outline.push_back(millimetersToMeters(bands.bands[position]));
-			}
-			for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
-				if (std::ranges::find(bands.junctionSegments[junction], position) != bands.junctionSegments[junction].end()) {
-					outline.push_back(millimetersToMeters(bands.junctions[junction]));
-				}
-			}
-			return outline;
+		const std::size_t					drawn = walls.segments.size() - 1;
+		const geometry::WallBands			bands = wallBandsClearOfOpenings(walls.segments, walls.ids, walls.openings);
+		std::vector<std::vector<glm::vec2>> outline;
+		if (!bands.bands[drawn].empty()) {
+			outline.push_back(millimetersToMeters(bands.bands[drawn]));
 		}
-		return {};
+		for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
+			if (std::ranges::find(bands.junctionSegments[junction], drawn) != bands.junctionSegments[junction].end()) {
+				outline.push_back(millimetersToMeters(bands.junctions[junction]));
+			}
+		}
+		return outline;
 	}
 	std::optional<PlacementRefusal> bodyRefusal(
 		const ecs::PlacedItemIndex& items, const world::Frame& frame, const std::vector<std::vector<glm::vec2>>& wallRings,
@@ -647,12 +720,24 @@ namespace construction {
 			if (!std::ranges::all_of(removal.piece, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
 				continue;
 			}
-			std::vector<glm::vec2> piece;
-			piece.reserve(removal.piece.size());
-			for (const world::WorldPoint& point : removal.piece) {
-				piece.push_back(frame.meters(point));
+			const auto metersOf = [&frame](const world::PointRing& ring) {
+				std::vector<glm::vec2> meters;
+				meters.reserve(ring.size());
+				for (const world::WorldPoint& point : ring) {
+					meters.push_back(frame.meters(point));
+				}
+				return meters;
+			};
+			const std::vector<glm::vec2>		piece = metersOf(removal.piece);
+			std::vector<std::vector<glm::vec2>> holes;
+			holes.reserve(removal.pieceHoles.size());
+			for (const world::PointRing& hole : removal.pieceHoles) {
+				holes.push_back(metersOf(hole));
 			}
-			if (anyMeet({piece}, held.collider) || anyMeet({piece}, held.flat)) {
+			const auto meetsPiece = [&](const std::vector<glm::vec2>& ring) {
+				return ringMeetsRegion(ring, piece, holes);
+			};
+			if (std::ranges::any_of(held.collider, meetsPiece) || std::ranges::any_of(held.flat, meetsPiece)) {
 				return true;
 			}
 		}

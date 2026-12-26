@@ -166,6 +166,8 @@ namespace ecs {
 		uint32_t takenItem = 0;
 		/// The item itself, when the last take lifted one by its id.
 		EntityID takenUniqueItem = kInvalidEntity;
+		/// What it took is being carried off a site (AIDecisionSystem::carriesOff): his cargo, though no claim carries it.
+		bool carriesOff = false;
 		uint32_t takenQuantity = 0;
 		/// A take of the goal's item has completed and nothing since dropped it: the goods' claims follow what was lifted
 		/// and are not sized from the plan again.

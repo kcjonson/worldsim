@@ -26,6 +26,9 @@ namespace ecs {
 		/// The need's id as written (hunger), and its label (Hunger).
 		std::string name;
 		std::string	   label;
+		/// The label of the behavior that brings it (Eating); empty for a creature's own need, and for a behavior that gives
+		/// none.
+		std::string	   behaviorLabel;
 		NeedThresholds thresholds{};
 		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.
 		float drain = 0.0F;

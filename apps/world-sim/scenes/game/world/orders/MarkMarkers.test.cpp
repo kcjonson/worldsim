@@ -16,6 +16,7 @@ namespace world_sim {
 		EXPECT_EQ(markWaitReason(ecs::MarkWait::NeedsTool, ""), "Needs a tool");
 		EXPECT_EQ(markWaitReason(ecs::MarkWait::NotRipe, ""), "Not ripe");
 		EXPECT_EQ(markWaitReason(ecs::MarkWait::Unreachable, ""), "Can't reach");
+		EXPECT_EQ(markWaitReason(ecs::MarkWait::NoSpot, ""), "Nowhere to set it down");
 		EXPECT_EQ(markWaitReason(ecs::MarkWait::Unseen, ""), "Not seen");
 	}
 

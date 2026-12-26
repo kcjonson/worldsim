@@ -6,6 +6,7 @@
 // case guarding the overshoot/ping-pong regression that the step cap exists to prevent.
 
 #include "MovementSystem.h"
+#include "NavigationSystem.h"
 #include <construction/ConstructionPoints.test.h>
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
@@ -15,6 +16,7 @@
 #include "../components/Location.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Task.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
@@ -243,6 +245,67 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 	EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(entity)->point), glm::vec2(0.0F, 0.0F));
 	EXPECT_EQ(world->getComponent<FacingDirection>(entity)->direction, CardinalDirection::Down);
 	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active);
+}
+
+// A mover is held only when it is told to walk and gets nowhere: one walking very slowly, and one waiting for ground to
+// be meshed, keep their routes however long it takes.
+TEST_F(MovementTimeScaleTest, SlowWalkOrAWaitForGroundKeepsItsRoute) {
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const glm::vec2 goal{6.0F, 0.0F};
+	const EntityID	entity = createMover({0.0F, 0.0F}, goal, 0.02F);
+	NavPath			path;
+	path.waypoints = test::pointsFromLanding({goal});
+	path.valid = true;
+	world->addComponent<NavPath>(entity, path);
+	const auto keepsWalking = [&] { return world->getComponent<NavPath>(entity)->valid && world->getComponent<MovementTarget>(entity)->active; };
+
+	for (int i = 0; i < 1200; ++i) {
+		world->update(kDt);
+	}
+	EXPECT_TRUE(keepsWalking()) << "a minute's walk of 1.2 m";
+
+	// Nav with no ground meshed lets nobody take a step.
+	world->registerSystem<NavigationSystem>();
+	world->getComponent<MovementTarget>(entity)->speed = 2.0F;
+	const world::WorldPoint waitsAt = world->getComponent<Location>(entity)->point;
+	for (int i = 0; i < 1200; ++i) {
+		world->update(kDt);
+	}
+	EXPECT_EQ(world->getComponent<Location>(entity)->point, waitsAt);
+	EXPECT_TRUE(keepsWalking()) << "a minute's wait at the edge of meshed ground";
+}
+
+// Held on his way to a creature that walks on, he is held all the same and gives the route up. Sent after another creature,
+// he starts the count over.
+TEST_F(MovementTimeScaleTest, HeldOnTheWayToACreatureThatWalksOnHeGivesTheRouteUp) {
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const EntityID entity = createMover({0.0F, 0.0F}, {20.0F, 0.0F});
+	NavPath		   path;
+	path.waypoints = test::pointsFromLanding({{20.0F, 0.0F}});
+	path.valid = true;
+	world->addComponent<NavPath>(entity, path);
+	world->addComponent<Task>(entity, Task{});
+	Task& task = *world->getComponent<Task>(entity);
+	task.state = TaskState::Moving;
+	task.chain.stepTarget.identity = MoverKey{world->createEntity()};
+	const auto& walk = *world->getComponent<MovementTarget>(entity);
+	float		creatureX = 20.0F;
+	const auto	holdUntil = [&](auto&& until) {
+		 for (int i = 0; i < 600 && !until(); ++i) {
+			 creatureX += 0.1F;
+			 task.targetPosition = fromLanding(creatureX, 0.0F);
+			 world->update(kDt);
+			 ecs::setPosition(*world, entity, kLanding);
+		 }
+		 return until();
+	};
+
+	ASSERT_TRUE(holdUntil([&] { return walk.progress.looksHeld == 5; }));
+	task.chain.stepTarget.identity = MoverKey{world->createEntity()};
+	EXPECT_TRUE(holdUntil([&] { return walk.progress.looksHeld == 0; }));
+	EXPECT_TRUE(walk.active) << "stopped for what held him on the way to another creature";
+	EXPECT_TRUE(holdUntil([&] { return !walk.active; }));
+	EXPECT_FALSE(world->getComponent<NavPath>(entity)->valid);
 }
 
 // A single far waypoint is walked straight at it, arriving on it, at speed times dt a tick on bare ground and on

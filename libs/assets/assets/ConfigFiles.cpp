@@ -1,5 +1,7 @@
 #include "assets/ConfigFiles.h"
 
+#include "assets/NamedFiles.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -18,7 +20,13 @@ namespace assets {
 			base = base.parent_path();
 		}
 		for (const auto& entry : std::filesystem::recursive_directory_iterator(base, error)) {
-			if (entry.is_regular_file() && entry.path().extension() == ".xml") {
+			const bool isConfig = entry.is_regular_file() && entry.path().extension() == ".xml";
+			if ((isConfig || entry.is_directory()) && !systemEncodes(entry.path())) {
+				found.files.clear();
+				found.error = folder.generic_string() + ": a file or folder in it " + kUnencodableName;
+				return found;
+			}
+			if (isConfig) {
 				found.files.push_back(entry.path());
 			}
 		}

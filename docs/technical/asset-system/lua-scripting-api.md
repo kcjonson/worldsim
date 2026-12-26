@@ -24,6 +24,8 @@ Of Lua itself, this and nothing else:
 
 So a script can't read or write files, reach the operating system or the network, load other code (`require`, `load`, `dofile`), make a coroutine, or print. `error("...")` is how it says something: the message is reported against the asset. A script file is Lua source; compiled bytecode is refused. `getmetatable` answers for tables only, and `setmetatable` refuses a metatable with `__gc` or `__close`.
 
+The same seed gives the same result on every launch. `pairs` goes through text and number keys in an order that isn't theirs, but is the same each time (Lua by itself changes it at every launch, and `table.sort`'s with it; `cmake/vcpkg-overlay-ports/lua` takes that out). Tables and functions used as keys are the exception: their order comes from where they are in memory, so don't draw or call `math.random` in a `pairs` over them.
+
 The list is in `ScriptState.cpp`, with the reason for each thing left out. A new script need is an addition there.
 
 ## The limit
@@ -52,22 +54,24 @@ A script that fails, by running past a limit or any other way, is an error namin
 
 The load reports the error in the validation report, and the game stops there. For a def with age classes that is the first variant to fail. A script the load doesn't run fails later:
 
-- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen. The message names the def and says the log says why; the Lua error is only in the log. The asset manager's error count and a plain `asset-cli validate` don't show it.
+- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen, with the def, the variant, the script, and the Lua error. The asset manager's error count doesn't show it; the def's Bake view does.
 
 The others are only logged, when the thing is first drawn:
 
 - a generator without age classes whose def has a `<collision>` of its own, since the load runs one only for its collider
-- the other variants of a def without age classes, and any def's other detail levels and marks (`asset-cli validate --render-smoke` runs the levels)
+- the other variants of a def without age classes, and any def's other detail levels and marks
 - a cover no figure lies under in the item's `motion`
+
+`asset-cli` checks all of these but the last. A plain `validate` runs each ground script once, for its first variant; `validate --render-smoke` runs every variant of every script, at every level and with every mark. Each reports a def's first failure, with the script and the Lua error.
 
 What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. So the `table` functions refuse a table with a metatable, which could claim any length, and so does every call that reads a table (`asset` in a parts script, `cloth` in a cover). They also refuse one with gaps that Lua gives a length past 4,194,304, the most entries 64 MiB holds.
 
-Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), and a loop of calls that are each slow for one instruction. Two are easy to write by accident, on a table of a few hundred thousand entries:
+Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), a `table.sort` of a list made for it, and a loop of calls that are each slow for one instruction. The sort picks the same pivots each time, so a script can build a list on purpose that takes time in the square of its length, all in C where nothing is counted. Two of the slow loops are easy to write by accident, on a table of a few hundred thousand entries:
 
 - draining a queue with `table.remove(t, 1)`, which moves every entry down each time. Keep the index of the first one instead.
 - emptying a table with `next(t)` and `t[key] = nil`, which looks past every emptied entry each time. Walk it with `pairs`, or make a new table.
 
-A function that calls itself without end through `pcall`, `table.sort`, or `gsub` gets a "C stack overflow" error in a Release build, which its own `pcall` can catch. In a Debug build it overflows the real stack first, and the program crashes.
+A function that calls itself without end through `pcall`, `table.sort`, or `gsub` gets a "C stack overflow" error, which its own `pcall` can catch. It comes after 200 such calls, or 100 in a Debug build.
 
 ## Prelude
 

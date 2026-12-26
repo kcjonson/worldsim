@@ -108,7 +108,7 @@ namespace {
 		}
 
 		static Ring readIn(const world::Frame& frame, const ConstructionWorld& store, FoundationId floor) {
-			return *inFrame(frame, store, *store.get(floor));
+			return inFrame(frame, store, *store.get(floor))->outer;
 		}
 
 		// The rectangle `depthMm` deep on the outside of the edge `edge` of the counterclockwise `ring`.
@@ -271,7 +271,7 @@ TEST_F(LeastDistanceTest, AnExtensionLeavingOneMetreStepsIsTakenAndStaysTaken) {
 				continue;
 			}
 			ConstructionWorld  grown = store;
-			const CommitResult extension = grown.commitExtension(floor.id, frame, result.piece);
+			const CommitResult extension = grown.commitExtension(floor.id, frame, result.piece.outer);
 			ASSERT_TRUE(extension.ok());
 			const auto judgeOn = [&](FoundationId on, int& tally) {
 				for (const world::Frame& reading : {spot.own, spot.other}) {

@@ -5,7 +5,9 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/Ownership.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/WorkServices.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
@@ -29,6 +31,7 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID 
 		.missingTool = std::move(harvest.missingTool),
 		.station = station,
 		.choices = ecs::CraftMaterials(world),
+		.world = &world,
 	};
 	materials.obtainable.merge(ecs::collectColonyStock(world, registry));
 
@@ -87,7 +90,8 @@ bool isHaulSourceKnown(
 	const bool	  refills = ecs::unitsBelowMinimum(world, registry, destinationContainer, itemId) > 0;
 	const uint8_t rank = ecs::destinationRank(destination->getPriorityFor(itemDefName, itemDef->category), refills);
 	return std::ranges::any_of(stores, [&](const queries::KnownStorageContainer& stored) {
-		return stored.item == itemId && stored.storageContainer != destinationContainer && stored.priority < rank;
+		return stored.item == itemId && stored.storageContainer != destinationContainer &&
+			   ecs::mayPull(world, registry, stored.storageContainer, stored.priority, destinationContainer, rank, itemId);
 	});
 }
 
@@ -116,11 +120,19 @@ std::optional<UnobtainableItem>
 unobtainable(ObtainableMaterials& materials, const assets::RecipeDef& recipe, const assets::RecipeInput& input, uint32_t onlyMaterial) {
 	const auto&			  registry = assets::AssetRegistry::Get();
 	const std::string	  label = inputLabel(input, onlyMaterial);
+	const auto			  whose = [&](const std::string& tool) -> std::string {
+		if (tool.empty() || materials.world == nullptr) {
+			return {};
+		}
+		return toolOwnedOnce(*materials.world, materials.toolOwned, tool);
+	};
 	if (const uint32_t item = input.itemOf(onlyMaterial); item != 0) {
 		const std::string& name = registry.getDefName(item);
-		return isMaterialObtainable(materials, name, input.count)
-				   ? std::nullopt
-				   : std::optional(UnobtainableItem{.label = label, .missingTool = missingToolFor(materials, name), .tooFewOfOne = {}});
+		if (isMaterialObtainable(materials, name, input.count)) {
+			return std::nullopt;
+		}
+		const std::string& tool = missingToolFor(materials, name);
+		return UnobtainableItem{.label = label, .missingTool = tool, .tooFewOfOne = {}, .toolOwned = whose(tool)};
 	}
 	if (std::ranges::any_of(input.items, [&](uint32_t item) { return materials.choices.enough(materials.station, recipe, item); })) {
 		return std::nullopt;
@@ -136,6 +148,7 @@ unobtainable(ObtainableMaterials& materials, const assets::RecipeDef& recipe, co
 			missing.missingTool = missingToolFor(materials, registry.getDefName(item));
 		}
 	}
+	missing.toolOwned = whose(missing.missingTool);
 	return missing;
 }
 
@@ -158,7 +171,23 @@ std::string blockedReason(const std::vector<UnobtainableItem>& missing) {
 		return "no materials found nearby";
 	}
 	const auto tooFew = std::ranges::find_if(missing, [](const UnobtainableItem& input) { return !input.tooFewOfOne.empty(); });
-	return tooFew != missing.end() ? tooFewOfOneText(tooFew->tooFewOfOne) : "needs a tool";
+	if (tooFew != missing.end()) {
+		return tooFewOfOneText(tooFew->tooFewOfOne);
+	}
+	// All that is left are tool waits: each owner's clause once, then the bare words for a tool that isn't somebody's.
+	std::string waits;
+	bool		unowned = false;
+	for (const UnobtainableItem& input : missing) {
+		if (input.toolOwned.empty()) {
+			unowned = true;
+		} else if (waits.find(input.toolOwned) == std::string::npos) {
+			waits += (waits.empty() ? "" : ", ") + input.toolOwned;
+		}
+	}
+	if (unowned) {
+		waits += waits.empty() ? "needs a tool" : ", needs a tool";
+	}
+	return waits;
 }
 
 std::string tooFewOfOneText(const std::string& group) {
@@ -168,7 +197,59 @@ std::string tooFewOfOneText(const std::string& group) {
 }
 
 std::string missingToolText(const UnobtainableItem& item) {
-	return item.label + ": " + item.missingTool;
+	return item.label + ": " + (item.toolOwned.empty() ? item.missingTool : item.toolOwned);
+}
+
+std::string ownedText(const ecs::World& world, const std::string& label, const std::vector<ecs::EntityID>& owners) {
+	const auto* colonist = world.getComponent<ecs::Colonist>(owners.front());
+	const bool	oneOwner = colonist != nullptr && std::ranges::all_of(owners, [&](ecs::EntityID owner) { return owner == owners.front(); });
+	return (owners.size() == 1 ? "the only " : "every ") + label + " is " + (oneOwner ? colonist->name : "somebody") + "'s";
+}
+
+std::string toolOwnedText(ecs::World& world, const assets::AssetRegistry& registry, const std::string& toolType) {
+	// Only a definition with an item somewhere can have an owner to name.
+	std::unordered_set<uint32_t> tools;
+	std::unordered_set<uint32_t> sharedOnSomebody;
+	ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) {
+		const uint32_t item = registry.getDefNameId(stack.defName);
+		if (registry.getToolType(item) != toolType) {
+			return;
+		}
+		tools.insert(item);
+		if (world.hasComponent<ecs::ColonyMember>(stack.holder) && ecs::ownerOf(world, stack.uniqueItem) == ecs::kInvalidEntity) {
+			sharedOnSomebody.insert(item);
+		}
+	});
+
+	std::vector<ecs::EntityID> owners;
+	std::vector<uint32_t>		   unowned; // none known, or one of them shared
+	for (const uint32_t item : tools) {
+		const std::vector<ecs::EntityID> ofItem = ecs::ownersOfEveryKnown(world, registry, item);
+		if (ofItem.empty()) {
+			unowned.push_back(item);
+		}
+		owners.insert(owners.end(), ofItem.begin(), ofItem.end());
+	}
+	if (owners.empty()) {
+		return {};
+	}
+	// A shared tool of another definition makes "every Axe" untrue.
+	if (!unowned.empty()) {
+		const std::unordered_set<uint32_t> stock = ecs::collectColonyStock(world, registry);
+		if (std::ranges::any_of(unowned, [&](uint32_t item) { return stock.contains(item) || sharedOnSomebody.contains(item); })) {
+			return {};
+		}
+	}
+	return ownedText(world, toolType, owners);
+}
+
+const std::string&
+toolOwnedOnce(ecs::World& world, std::unordered_map<std::string, std::string>& answered, const std::string& toolType) {
+	const auto [answer, added] = answered.try_emplace(toolType);
+	if (added) {
+		answer->second = toolOwnedText(world, assets::AssetRegistry::Get(), toolType);
+	}
+	return answer->second;
 }
 
 std::string orderLabel(const ecs::CraftingJob& job) {

@@ -37,7 +37,7 @@
   <row id="construction" label="Construction" doing="doing construction">
     <row id="build" label="Build" doing="building">
       <row id="clear_site" label="Clear site" doing="clearing a site">
-        <match work="chop_marked harvest_marked mine_marked" root="build"/>
+        <match work="chop_marked harvest_marked mine_marked carry_off_marked" root="build"/>
       </row>
       <row id="raise_structures" label="Raise structures" doing="raising structures">
         <match work="build"/>

@@ -184,7 +184,8 @@ struct AbandonedCargo {
 
 /// One source a need's route request names: where the source is, where a route to it ends (beside the
 /// placed obstacle it lies in, or the source itself), and what the task takes from it (the Task fields
-/// of the same names).
+/// of the same names). Or one place a delivery may be put down at (DeliveryStands.h): the place, and the
+/// site's verdict key as its sourceKey.
 struct SourceChoice {
 	world::WorldPoint target;
 	world::WorldPoint goal;
@@ -199,8 +200,8 @@ struct SourceChoice {
 	EntityID uniqueItem = kInvalidEntity;
 };
 
-/// The sources a need's nearest-of route request names, nearest by straight line first; the route's
-/// answer picks one. Fixed capacity, the widest round (kWidestRound), so a task never needs the heap for
+/// The sources a need's nearest-of route request names, or a delivery's places, nearest by straight line first; the
+/// route's answer picks one. Fixed capacity, the widest round (kWidestRound), so a task never needs the heap for
 /// them.
 class SourceChoices {
   public:
@@ -296,8 +297,8 @@ struct Task {
 	// targetPosition is a stand point in an item's use area (rotatable-placed-items 12): he acts once his route ends
 	// there, not on coming within ActionSystem's reach of it, which could leave him outside the area.
 	bool standsInUseArea = false;
-	// The sources a need's route was asked for at once, until its answer picks one (the task holds the
-	// first meanwhile); empty once routed, and for every task with one target.
+	// The sources a need's route was asked for at once, or the places a delivery's was, until its answer picks one (the
+	// task holds the first meanwhile); empty once routed, and for every task with one target.
 	SourceChoices sourceChoices;
 
 	/// Target position to move to
@@ -369,6 +370,9 @@ struct Task {
 	/// the colonist's equipment, and food stays his as provisions. A material stays noted until a carry-in takes
 	/// it on or a decision finds nothing that takes it (task-claims.md, Cargo whose delivery ends).
 	std::vector<AbandonedCargo> abandoned;
+	/// The tools he lifted as goods for his work, which tells one from his equipment of the same kind when it is given away.
+	/// Survives clear(); the next lift drops from it one he no longer holds, or has kept to work with.
+	std::vector<EntityID> liftedTools;
 
 	/// Check if a task is currently assigned: a chain runs
 	[[nodiscard]] bool isActive() const { return chain.active(); }
@@ -426,7 +430,7 @@ struct Task {
 	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
 	/// goods are sized from its plan until a take rewrites them, so of those only what it holds is cargo: what it
 	/// was handed, what its takes lifted, and for a carry-in chain the amount it planned, which it carried from
-	/// its start.
+	/// its start. A load being carried off has no claim: all of it is.
 	void abandonCargo() {
 		if (suspended && suspended->instanceId == instanceId) {
 			return;
@@ -439,6 +443,9 @@ struct Task {
 			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
 			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
 				abandon(item, std::min(cargoOnClaims(claims, claim.target().goalId(), item), held));
+		}
+		if (chain.carriesOff) {
+			abandon(chain.takenItem, chain.takenQuantity);
 		}
 	}
 

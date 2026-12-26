@@ -1,6 +1,7 @@
 #include "scenes/game/world/selection/SelectionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "scenes/game/world/selection/SelectionPick.h"
+#include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include "scenes/game/world/HumanFigureFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
@@ -220,6 +221,14 @@ TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFlo
 	ASSERT_TRUE(construction.removeRemoval(removal.id));
 	clickAt({6.0F, 3.0F});
 	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "a cancelled removal is no longer there to pick";
+}
+
+TEST_F(SelectionVisibilityTest, TheOpenGroundOfACourtyardSelectsNoFoundation) {
+	(void)construction::test::floorRoundACourtyard(construction, construction::test::landingFrame());
+	clickAt({2.0F, 6.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
+	clickAt({6.0F, 6.0F});
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
 // A drawn thing (position, rotation, appearance) whose def has a capability and which holds no stack is a ground thing.
@@ -793,7 +802,7 @@ TEST_F(SelectionFigureTest, AFiguresOutlineIsHisShapeAtHisKeyAndBehindHim) {
 
 TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) {
 	// One that lies far round: of two dozen made together, some are turned nearly as far as any is.
-	ecs::Goods made = ecs::makeGoods(seen.world, "LongCoat", 24, "BlueDenim");
+	ecs::Goods made = ecs::makeGoods(seen.world, "LongCoat", 24, "MaterialOne");
 	ecs::Goods one = made.split(1);
 	const auto lies = [&] { return worldview::looseItem(seen.world, "LongCoat", {}, one.uniqueItems().front()); };
 	while (lies().turnRadians < 0.6F && !made.empty()) {

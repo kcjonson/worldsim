@@ -208,61 +208,9 @@ namespace assets {
 			return std::nullopt;
 		}
 
-		/// How many pairs of a filled shape's edges cross, or have an end of one inside the other, counting no further than
-		/// `most`. The sweep that fills it splits an edge at each, and at a crossing keeps a vertex.
-		std::size_t crossings(const cedar::LoadedSVGShape& shape, std::size_t most) {
-			struct Edge {
-				cedar::Vec2 start; ///< the end further left
-				cedar::Vec2 end;
-			};
-			std::vector<Edge> edges;
-			for (const cedar::VectorPath& path : shape.paths) {
-				const std::size_t count = path.vertices.size();
-				for (std::size_t index = 0; count >= 3 && index < count; ++index) {
-					Edge edge{path.vertices[index], path.vertices[(index + 1) % count]};
-					if (edge.end.x < edge.start.x) {
-						std::swap(edge.start, edge.end);
-					}
-					edges.push_back(edge);
-				}
-			}
-			std::ranges::sort(edges, {}, [](const Edge& edge) { return edge.start.x; });
-			const auto side = [](const Edge& edge, const cedar::Vec2& point) {
-				return (static_cast<double>(edge.end.x) - edge.start.x) * (static_cast<double>(point.y) - edge.start.y) -
-					   (static_cast<double>(edge.end.y) - edge.start.y) * (static_cast<double>(point.x) - edge.start.x);
-			};
-			// A corner two edges share splits neither.
-			const auto within = [](const Edge& edge, const cedar::Vec2& point, double pointSide) {
-				const auto [low, high] = std::minmax(edge.start.y, edge.end.y);
-				return pointSide == 0.0 && point.x >= edge.start.x && point.x <= edge.end.x && point.y >= low && point.y <= high && point != edge.start &&
-					   point != edge.end;
-			};
-			std::size_t found = 0;
-			for (std::size_t first = 0; first < edges.size(); ++first) {
-				const Edge& one = edges[first];
-				const auto [low, high] = std::minmax(one.start.y, one.end.y);
-				for (std::size_t second = first + 1; second < edges.size() && edges[second].start.x <= one.end.x; ++second) {
-					const Edge& other = edges[second];
-					if (std::max(other.start.y, other.end.y) < low || std::min(other.start.y, other.end.y) > high) {
-						continue;
-					}
-					const std::array<double, 2> ofOne = {side(one, other.start), side(one, other.end)};
-					if (ofOne[0] * ofOne[1] > 0.0) {
-						continue;
-					}
-					const std::array<double, 2> ofOther = {side(other, one.start), side(other, one.end)};
-					const bool					meets = (ofOne[0] * ofOne[1] < 0.0 && ofOther[0] * ofOther[1] < 0.0) || within(one, other.start, ofOne[0]) ||
-									   within(one, other.end, ofOne[1]) || within(other, one.start, ofOther[0]) || within(other, one.end, ofOther[1]);
-					if (meets && ++found > most) {
-						return found;
-					}
-				}
-			}
-			return found;
-		}
-
-		/// The first shape whose crossings take it past the limits, the drawing coming to `tally` without them.
-		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, const SvgLimits& limits, Tally tally) {
+		/// The first shape whose crossings take it past the limits, the drawing coming to `tally` without them, and with them
+		/// after.
+		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, const SvgLimits& limits, Tally& tally) {
 			for (const cedar::LoadedSVGShape& shape : shapes) {
 				if (!shape.hasFill) {
 					continue;
@@ -276,7 +224,7 @@ namespace assets {
 					 limits.mostVertices - tally.vertices,
 					 (limits.mostSweepSteps - tally.sweepSteps) / std::max<std::size_t>(points, 1)}
 				);
-				const std::size_t crossed = crossings(shape, room);
+				const std::size_t crossed = crossings(shape.paths, room);
 				if (crossed > room) {
 					return "an outline of " + std::to_string(points) + " points that crosses or touches itself more than " + std::to_string(room) +
 						   " times, the most that can be filled; draw it without the crossings";
@@ -320,6 +268,57 @@ namespace assets {
 		return std::nullopt;
 	}
 
+	std::size_t crossings(const std::vector<cedar::VectorPath>& paths, std::size_t most) {
+		struct Edge {
+			cedar::Vec2 start; ///< the end further left
+			cedar::Vec2 end;
+		};
+		std::vector<Edge> edges;
+		for (const cedar::VectorPath& path : paths) {
+			const std::size_t count = path.vertices.size();
+			for (std::size_t index = 0; count >= 3 && index < count; ++index) {
+				Edge edge{path.vertices[index], path.vertices[(index + 1) % count]};
+				if (edge.end.x < edge.start.x) {
+					std::swap(edge.start, edge.end);
+				}
+				edges.push_back(edge);
+			}
+		}
+		std::ranges::sort(edges, {}, [](const Edge& edge) { return edge.start.x; });
+		const auto side = [](const Edge& edge, const cedar::Vec2& point) {
+			return (static_cast<double>(edge.end.x) - edge.start.x) * (static_cast<double>(point.y) - edge.start.y) -
+				   (static_cast<double>(edge.end.y) - edge.start.y) * (static_cast<double>(point.x) - edge.start.x);
+		};
+		// A corner two edges share splits neither.
+		const auto within = [](const Edge& edge, const cedar::Vec2& point, double pointSide) {
+			const auto [low, high] = std::minmax(edge.start.y, edge.end.y);
+			return pointSide == 0.0 && point.x >= edge.start.x && point.x <= edge.end.x && point.y >= low && point.y <= high && point != edge.start &&
+				   point != edge.end;
+		};
+		std::size_t found = 0;
+		for (std::size_t first = 0; first < edges.size(); ++first) {
+			const Edge& one = edges[first];
+			const auto [low, high] = std::minmax(one.start.y, one.end.y);
+			for (std::size_t second = first + 1; second < edges.size() && edges[second].start.x <= one.end.x; ++second) {
+				const Edge& other = edges[second];
+				if (std::max(other.start.y, other.end.y) < low || std::min(other.start.y, other.end.y) > high) {
+					continue;
+				}
+				const std::array<double, 2> ofOne = {side(one, other.start), side(one, other.end)};
+				if (ofOne[0] * ofOne[1] > 0.0) {
+					continue;
+				}
+				const std::array<double, 2> ofOther = {side(other, one.start), side(other, one.end)};
+				const bool					meets = (ofOne[0] * ofOne[1] < 0.0 && ofOther[0] * ofOther[1] < 0.0) || within(one, other.start, ofOne[0]) ||
+								   within(one, other.end, ofOne[1]) || within(other, one.start, ofOther[0]) || within(other, one.end, ofOther[1]);
+				if (meets && ++found > most) {
+					return found;
+				}
+			}
+		}
+		return found;
+	}
+
 	BoundedSvg loadBoundedSvg(const BoundedSvgArgs& args) {
 		BoundedSvg out;
 		Tally	   tally;
@@ -332,6 +331,9 @@ namespace assets {
 		}
 		static_cast<void>(cedar::loadSVG(std::as_bytes(std::span(args.svg)), args.curveTolerance, out.shapes, args.name)); // false is no shapes
 		out.pastLimits = tangled(out.shapes, args.limits, tally);
+		if (args.limits.sweepSteps != nullptr) {
+			*args.limits.sweepSteps = tally.sweepSteps;
+		}
 		if (out.pastLimits.has_value()) {
 			out.shapes.clear();
 		}

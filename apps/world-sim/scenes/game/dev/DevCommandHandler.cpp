@@ -287,6 +287,7 @@ namespace world_sim {
 			 {DevParam::id("colonist").required(), DevParam::text("wear"), DevParam::text("for"), DevParam::text("off")}, &DevCommandHandler::devDress);
 		verb("outfit",
 			 {DevParam::text("name").required(), DevParam::text("slot"), DevParam::text("types"), DevParam::flag("delete")}, &DevCommandHandler::devOutfit);
+		verb("outfits", {}, &DevCommandHandler::devOutfits);
 		verb("condition",
 			 {DevParam::text("is"), DevParam::text("outfits"), DevParam::text("work"), DevParam::number("from", 0.0, 24.0), DevParam::number("to", 0.0, 24.0),
 			  DevParam::id("colonist"), DevParam::whole("delete")},
@@ -375,9 +376,12 @@ namespace world_sim {
 			if (!hasParam(cmd, "x")) {
 				return app::DevResponse{.body = visibilityJson(std::nullopt)};
 			}
-			return app::DevResponse{
-				.body = visibilityJson(glm::dvec2(std::strtod(param(cmd, "x").c_str(), nullptr), std::strtod(param(cmd, "y").c_str(), nullptr)))
-			};
+			const glm::dvec2 offset(std::strtod(param(cmd, "x").c_str(), nullptr), std::strtod(param(cmd, "y").c_str(), nullptr));
+			// The limit every dev coordinate's offset has.
+			if (const DevPoint asked = resolveDevCoordinate({.offsetMeters = offset}, {}); !asked.point) {
+				return badRequest(refuse("visibility: " + asked.error).message);
+			}
+			return app::DevResponse{.body = visibilityJson(offset)};
 		});
 
 		const auto view = [&](const char* what, void (DevCommandHandler::*serialize)(std::ostringstream&)) {
@@ -543,6 +547,12 @@ namespace world_sim {
 		// Accept on= (freebuild verb) or freebuild= (construction verb); truthy on 1/on/true/yes.
 		std::string value = hasParam(cmd, "on") ? param(cmd, "on") : param(cmd, "freebuild", "1");
 		const bool	on = devFlag(value);
+		if (on) {
+			if (const std::string refusal = freeBuildRefusal(*m_ctx.world, assets::AssetRegistry::Get(), m_ctx.drawing->world());
+				!refusal.empty()) {
+				return refuse("freebuild: " + refusal);
+			}
+		}
 		m_ctx.world->getSystem<ecs::ConstructionSystem>().setFreeBuild(on);
 		LOG_INFO(Game, "[DevAPI] free-build %s", on ? "ON" : "OFF");
 		m_ctx.ui->pushNotification("Dev", on ? "Free-build ON" : "Free-build OFF", sitka::ToastSeverity::Info);
@@ -1020,16 +1030,23 @@ namespace world_sim {
 			return std::nullopt;
 		}
 		const std::string_view unit(end);
+		double				   unitSeconds = 0.0;
 		if (unit.empty() || unit == "m" || unit == "M") {
-			return amount * ecs::kSimulationSecondsPerGameMinute;
+			unitSeconds = ecs::kSimulationSecondsPerGameMinute;
+		} else if (unit == "h" || unit == "H") {
+			unitSeconds = ecs::kSimulationSecondsPerGameHour;
+		} else if (unit == "d" || unit == "D") {
+			unitSeconds = solarDaySeconds;
+		} else {
+			return std::nullopt;
 		}
-		if (unit == "h" || unit == "H") {
-			return amount * ecs::kSimulationSecondsPerGameHour;
+		// Far past any test, and near enough that the clock still counts seconds. An endless day fails it too.
+		constexpr double kMostSkipSeconds = DevParam::kMostWhole * ecs::kSimulationSecondsPerGameDay;
+		const double	 seconds = amount * unitSeconds;
+		if (!(seconds <= kMostSkipSeconds)) {
+			return std::nullopt;
 		}
-		if ((unit == "d" || unit == "D") && std::isfinite(amount * solarDaySeconds)) {
-			return amount * solarDaySeconds;
-		}
-		return std::nullopt;
+		return seconds;
 	}
 
 	DevRefusal DevCommandHandler::devNeed(const DevCall& cmd) {
@@ -1174,6 +1191,11 @@ namespace world_sim {
 		}));
 	}
 
+	DevRefusal DevCommandHandler::devOutfits(const DevCall& /*cmd*/) {
+		m_ctx.ui->showOutfits();
+		return {};
+	}
+
 	DevRefusal DevCommandHandler::devCondition(const DevCall& cmd) {
 		if (m_ctx.entries == nullptr) {
 			return refuse("condition: no work table");
@@ -1246,7 +1268,7 @@ namespace world_sim {
 		if (hasParam(cmd, "skip")) {
 			skip = parseDuration(param(cmd, "skip"), timeSystem.solarDaySeconds());
 			if (!skip) {
-				return refuse("time: skip '" + param(cmd, "skip") + "' is not a number of minutes, hours (h) or solar days (d)");
+				return refuse("time: skip '" + param(cmd, "skip") + "' is not a number of minutes, hours (h) or solar days (d), a million 24 hour days at most");
 			}
 		}
 		if (hasParam(cmd, "set")) {
@@ -1679,6 +1701,11 @@ namespace world_sim {
 
 	DevRefusal DevCommandHandler::devComplete(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "id"));
+		if (const std::string refusal =
+				standingOnBlueprintRefusal(*m_ctx.world, assets::AssetRegistry::Get(), m_ctx.drawing->world(), id);
+			!refusal.empty()) {
+			return refuse("complete: " + refusal);
+		}
 		if (!m_ctx.world->isAlive(id) || !m_ctx.world->getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(id)) {
 			return refuse("complete: #" + param(cmd, "id") + " is no foundation, wall, door, or window waiting to be built");
 		}
@@ -2821,7 +2848,8 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"holes\":" << holesJson(foundation.holes)
+				<< ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
 				<< ",\"floorBearingDegrees\":" << construction::floorBearingDegrees(foundation.floorDirection);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint

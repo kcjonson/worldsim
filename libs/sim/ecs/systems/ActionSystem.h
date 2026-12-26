@@ -185,8 +185,8 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
-	/// Lays what somebody takes off to sleep on the ground as near them as it can lie, clear of the bed and of what else is
-	/// there (DropOrder::CloseFirst): it is beside them all night, where any other drop goes where a heap of it has room.
+	/// Lays what somebody takes off to sleep, or carries off a build site, on the ground as near them as it can lie, clear of
+	/// the bed and of what else is there (DropOrder::CloseFirst), where any other drop goes where a heap of it has room.
 	void setLayGearByCallback(DropResourceCallback callback) { m_onLayGearBy = std::move(callback); }
 
 	/// Where a packaged thing a creature sets down before it sleeps lands.
@@ -349,9 +349,8 @@ public:
 	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
 
 private:
-		/// How far outside a region's footprint a clear's surplus drops: past the edge by about a pile's width.
-	static constexpr float kClearDropMargin = 0.5F;
-
+	/// The same, laid by `lay`.
+	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity, const DropResourceCallback& lay);
 	/// The values every action this system starts takes from its entry.
 	const ActionEntries& actionEntries;
 	/// The action entries' need ids, and the chain library's (a `<need>` step's), in each creature's need list.
@@ -492,6 +491,11 @@ private:
 
 	/// The target a `go` walks to: its query's pick, or the option's target it names. Unresolved when there is none.
 	[[nodiscard]] ChainTarget goTarget(const ChainActor& actor, const assets::GoStep& step);
+	/// Aims the walk to `target`, a site that takes deliveries anywhere (DeliveryStands.h), at the stand nearest him, and
+	/// names every stand for its route to pick from (Task::sourceChoices), each under the site's own verdict key. A stand he
+	/// was held short of, which has a verdict itself, is left out; with none left he heads for the site's own place. Any
+	/// other target is left alone.
+	void chooseDeliveryStands(const ChainActor& actor, ChainTarget& target) const;
 
 	/// A `go` walked to `target`: the claims the `do` after it names are taken on it. False (logged) when they cannot be.
 	bool claimForGo(const ChainActor& actor, const ChainTarget& target);
@@ -754,8 +758,12 @@ private:
 	bool applyCraft(const struct Action& action, struct Inventory& inventory);
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
-	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped.
+	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped. A thing on the ground is an
+	/// entity, so it waits in `spawns` for makeSpawns.
 	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
+
+	/// Makes the things spawned on the ground this update, once its view loop is over.
+	void makeSpawns();
 
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
 	/// when the package is gone or already placed.
@@ -897,6 +905,11 @@ private:
 	std::vector<ActionEvent>	m_reportedActions;
 	/// The creatures a `<kill>` killed this update, destroyed as it ends.
 	std::vector<EntityID> killed;
+	struct GroundSpawn {
+		std::string		  def;
+		world::WorldPoint standing;
+	};
+	std::vector<GroundSpawn> spawns;
 	/// Each creature an action holds still (`holds="target"`), with the creature doing it, as this system last ran them.
 	std::vector<HeldTarget> held;
 

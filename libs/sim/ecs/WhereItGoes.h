@@ -40,8 +40,8 @@ namespace ecs {
 	[[nodiscard]] PutAwayPlace
 	whereItGoes(const World& world, EntityID colonist, EntityID item, float within, const ContainerReach& canReach = {});
 
-	/// Whether the storage container `container` takes `item` now: set down, set to take its kind, with room for it, and
-	/// shared or `colonist`'s.
+	/// Whether the storage container `container` takes `item` from `colonist` now: set down, set to take its kind, with room for
+	/// it, and shared, or theirs as `item` is.
 	[[nodiscard]] bool containerTakes(const World& world, EntityID colonist, EntityID container, EntityID item);
 
 } // namespace ecs

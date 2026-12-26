@@ -10,6 +10,7 @@
 #include "scenes/game/ui/dialogs/ColonistDetailsDialog.h"
 #include "scenes/game/ui/dialogs/ConditionsDialog.h"
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
+#include "scenes/game/ui/dialogs/OutfitsDialog.h"
 #include "scenes/game/ui/dialogs/PauseMenuDialog.h"
 #include "scenes/game/ui/dialogs/StorageConfigDialog.h"
 #include "scenes/game/ui/dialogs/WorkPrioritiesDialog.h"
@@ -90,6 +91,7 @@ namespace world_sim {
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
 			MarkOrderCallbacks	  markOrders;				///< A world thing's order button (Chop, Cancel chop) and its press
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; ///< Called when an item is given to a colonist, or shared
+			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; ///< Called when a colonist is told to wear a garment, or nobody
 			std::function<void(ecs::EntityID bed)> onCommunalChosen; ///< Called when a bed is set communal
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
 			std::function<void(assets::FoundationTool)>
@@ -178,6 +180,11 @@ namespace world_sim {
 		void			   showConditions(std::optional<ecs::EntityID> colonist = std::nullopt);
 		void			   hideConditions();
 		[[nodiscard]] bool isConditionsVisible() const;
+
+		// The colony's outfits, and what is in each.
+		void			   showOutfits();
+		void			   hideOutfits();
+		[[nodiscard]] bool isOutfitsVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
 		// The selected colonist's task list, over the info panel.
@@ -214,6 +221,7 @@ namespace world_sim {
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
 		std::unique_ptr<WorkPrioritiesDialog>  workPrioritiesDialog;
 		std::unique_ptr<ConditionsDialog>	   conditionsDialog;
+		std::unique_ptr<OutfitsDialog>		   outfitsDialog;
 		std::unique_ptr<PauseMenuDialog>	   pauseMenuDialog;
 
 		TimeModel			timeModel;

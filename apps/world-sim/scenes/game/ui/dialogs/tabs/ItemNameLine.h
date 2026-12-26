@@ -1,7 +1,7 @@
 #pragma once
 
-// ItemNameLine - an item's name on one line of the dossier's Inventory tab. What it is cuts off where the
-// room ends, so a long name never runs under its neighbours, and whose it is and how many stay whole after it.
+// ItemNameLine - an item's name on one line, as the dossier's Inventory tab and the storage dialog list it. What it
+// is cuts off where the room ends, so a long name never runs under its neighbours, and whose it is and how many stay whole after it.
 
 #include "TabStyles.h"
 

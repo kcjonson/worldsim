@@ -30,6 +30,8 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
+#include <nav/PlacedObstacle.h>
+#include <nav/globe/NavOutlines.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <world/rendering/PackagedLayout.h>
@@ -114,25 +116,30 @@ namespace world_sim {
 			return {.center = glm::vec2{covered.x, covered.y} + half, .half = half};
 		}
 
-		// The rings a drop could meet: those within `reach` of the line from `from` to `to`, which its walks and its spots are.
-		std::vector<std::vector<glm::vec2>>
-		ringsNear(const std::vector<std::vector<glm::vec2>>& rings, glm::vec2 from, glm::vec2 to, float reach) {
+		// Whether a drop could meet `ring`: it is within `reach` of the line from `from` to `to`, which the drop's walks and
+		// its spots are.
+		bool ringNear(const std::vector<glm::vec2>& ring, glm::vec2 from, glm::vec2 to, float reach) {
+			if (ring.empty()) {
+				return false;
+			}
 			const glm::vec2 along = to - from;
 			const float		lengthSquared = glm::dot(along, along);
+			glm::vec2		lowest = ring.front();
+			glm::vec2		highest = ring.front();
+			for (const glm::vec2 vertex : ring) {
+				lowest = glm::min(lowest, vertex);
+				highest = glm::max(highest, vertex);
+			}
+			const glm::vec2 middle = (lowest + highest) * 0.5F;
+			const float		part = lengthSquared > 0.0F ? std::clamp(glm::dot(middle - from, along) / lengthSquared, 0.0F, 1.0F) : 0.0F;
+			return glm::distance(middle, from + along * part) <= reach + glm::distance(lowest, highest) * 0.5F;
+		}
+
+		std::vector<std::vector<glm::vec2>>
+		ringsNear(const std::vector<std::vector<glm::vec2>>& rings, glm::vec2 from, glm::vec2 to, float reach) {
 			std::vector<std::vector<glm::vec2>> near;
 			std::ranges::copy_if(rings, std::back_inserter(near), [&](const std::vector<glm::vec2>& ring) {
-				if (ring.empty()) {
-					return false;
-				}
-				glm::vec2 lowest = ring.front();
-				glm::vec2 highest = ring.front();
-				for (const glm::vec2 vertex : ring) {
-					lowest = glm::min(lowest, vertex);
-					highest = glm::max(highest, vertex);
-				}
-				const glm::vec2 middle = (lowest + highest) * 0.5F;
-				const float		part = lengthSquared > 0.0F ? std::clamp(glm::dot(middle - from, along) / lengthSquared, 0.0F, 1.0F) : 0.0F;
-				return glm::distance(middle, from + along * part) <= reach + glm::distance(lowest, highest) * 0.5F;
+				return ringNear(ring, from, to, reach);
 			});
 			return near;
 		}
@@ -220,7 +227,8 @@ namespace world_sim {
 		  navigation(args.navigation),
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
-		  constructionSites(args.constructionSites) {
+		  constructionSites(args.constructionSites),
+		  sitesBeingCleared(args.sitesBeingCleared) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
@@ -549,22 +557,37 @@ namespace world_sim {
 
 	ecs::DropGround::AtBox
 	PlacementSystem::offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites, const DropReach& within) const {
-		std::vector<std::vector<glm::vec2>> rings;
+		struct Ground {
+			std::vector<glm::vec2>				outer;
+			std::vector<std::vector<glm::vec2>> holes;
+		};
+		std::vector<Ground> grounds;
+		const auto			metersOf = [&frame](const world::PointRing& points) {
+			 std::vector<glm::vec2> ring;
+			 ring.reserve(points.size());
+			 for (const world::WorldPoint& point : points) {
+				 ring.push_back(frame.meters(point));
+			 }
+			 return ring;
+		};
 		for (const ecs::FootprintBounds& site : sites) {
 			if (!std::ranges::all_of(site.ring, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
 				continue;
 			}
-			std::vector<glm::vec2>& ring = rings.emplace_back();
-			for (const world::WorldPoint& point : site.ring) {
-				ring.push_back(frame.meters(point));
+			std::vector<glm::vec2> outer = metersOf(site.ring);
+			if (!ringNear(outer, frame.meters(within.at), frame.meters(within.fallback), within.reach)) {
+				continue;
 			}
+			Ground& ground = grounds.emplace_back(Ground{.outer = std::move(outer), .holes = {}});
+			std::ranges::transform(site.holes, std::back_inserter(ground.holes), metersOf);
 		}
-		rings = ringsNear(rings, frame.meters(within.at), frame.meters(within.fallback), within.reach);
-		return [frame, rings = std::move(rings), items = placedItems()](world::WorldPoint point, const ecs::GroundBox& covered) {
+		return [frame, grounds = std::move(grounds), items = placedItems()](world::WorldPoint point, const ecs::GroundBox& covered) {
 			const glm::vec2				 center = frame.meters(point) + covered.center;
 			const std::vector<glm::vec2> box = boxAround(center, covered.half);
 			const auto					 meetsBox = [&box](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(box, ring); };
-			if (std::ranges::any_of(rings, meetsBox)) {
+			if (std::ranges::any_of(grounds, [&box](const Ground& ground) {
+					return construction::ringMeetsRegion(box, ground.outer, ground.holes);
+				})) {
 				return false;
 			}
 			if (items == nullptr) {
@@ -582,6 +605,21 @@ namespace world_sim {
 		};
 	}
 
+	bool PlacementSystem::nothingPlacedBlocks(world::WorldPoint point) const {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const float					 reach = nav::placedObstacleReachMeters(registry);
+		return placementExecutor != nullptr &&
+			   std::ranges::none_of(placementExecutor->placedNear(point, reach), [&](const assets::PlacementExecutor::PlacedHit& hit) {
+				   const auto* def = registry.getDefinition(hit.entity->defName);
+				   if (def == nullptr) {
+					   return false;
+				   }
+				   const assets::CollisionShape& collision = def->collisionFor(hit.entity->traits.ageClass);
+				   return collision.blocks() &&
+						  glm::length(world::Frame::at(point).meters(hit.point)) <= collision.reachMeters() * std::abs(hit.entity->scale);
+			   });
+	}
+
 	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
 		const std::string			   defName = goods.defName();
 		const uint32_t				   quantity = goods.quantity();
@@ -589,7 +627,15 @@ namespace world_sim {
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		const uint32_t				   cap = def != nullptr && def->itemProperties.has_value() ? def->itemProperties->stackSize : UINT32_MAX;
 
-		const std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
+		if (sitesBeingCleared && (fallback != at || order == ecs::DropOrder::WideFirst)) {
+			const std::vector<ecs::FootprintBounds> cleared = sitesBeingCleared();
+			std::erase_if(sites, [&](const ecs::FootprintBounds& site) {
+				return site.contains(at) &&
+					   std::ranges::any_of(cleared, [&site](const ecs::FootprintBounds& each) { return each.sameOutline(site); });
+			});
+		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);
 
@@ -601,18 +647,102 @@ namespace world_sim {
 		if (fallback != at) {
 			acrossFromSource = acrossBuiltWalls(fallback, within);
 		}
+		// The nav mesh still holds the trunk of a tree felled this frame, so its stump reads as an obstacle.
+		const bool atStump = fallback != at && navigation != nullptr && !navigation->isValidPosition(at) && navigation->isOnMesh(at) &&
+							 nothingPlacedBlocks(at);
 		const auto isGround = [&](world::WorldPoint point) {
 			return navigation != nullptr && (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point))) &&
-				   navigation->isValidPosition(point);
+				   (navigation->isValidPosition(point) || (atStump && point == at));
 		};
-		const ecs::PileDropPlan plan = ecs::resourcePileDrops(
-			cap, quantity, at, survey.dropped, survey.occupants,
-			{.isGround = isGround,
-			 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
-			 .offWalls = offWalls(frame, within),
-			 .offThings = offThings(frame, sites, within)},
-			fallback, ecs::DropSearch::Anywhere, order
-		);
+		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offTheThings = offThings(frame, sites, within);
+		const auto planned = [&](const std::vector<ecs::GroundOccupant>& occupants, ecs::DropGround::AtPoint ground,
+								 ecs::DropGround::AtBox offWhat, ecs::DropSearch until) {
+			return ecs::resourcePileDrops(
+				cap, quantity, at, survey.dropped, occupants,
+				{.isGround = std::move(ground),
+				 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
+				 .offWalls = offTheWalls,
+				 .offThings = std::move(offWhat)},
+				fallback, until, order
+			);
+		};
+		ecs::PileDropPlan plan = planned(survey.occupants, isGround, offTheThings, ecs::DropSearch::Anywhere);
+
+		// Whether water that can be waded lies under any of the ground covered, read at points no farther apart than
+		// the narrowest stream is likely to be.
+		const auto inFord = [&](world::WorldPoint point, const ecs::GroundBox& covered) {
+			constexpr float kSpacingMeters = 0.2F;
+			const glm::vec2 low = frame.meters(point) + covered.center - covered.half;
+			const glm::vec2 size = covered.half * 2.0F;
+			const int		columns = 1 + static_cast<int>(std::ceil(size.x / kSpacingMeters));
+			const int		rows = 1 + static_cast<int>(std::ceil(size.y / kSpacingMeters));
+			for (int column = 0; column <= columns; ++column) {
+				for (int row = 0; row <= rows; ++row) {
+					const glm::vec2	   along{static_cast<float>(column) / columns, static_cast<float>(row) / rows};
+					const std::int32_t triangle = navigation->navMesh().locate(frame.point(low + size * along).place());
+					if (triangle >= 0 && nav::globe::isInFord(navigation->navMesh(), triangle)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		const auto pileInFord = [&](std::size_t index, uint32_t units) {
+			return inFord(survey.occupants[index].position, survey.dropped.drawn(units));
+		};
+		const auto reachesFord = [&](const ecs::PileDropPlan& laid) {
+			return std::ranges::any_of(laid.spawns, [&](const auto& spawn) { return inFord(spawn.first, survey.dropped.drawn(spawn.second)); }) ||
+				   std::ranges::any_of(laid.topUps, [&](const auto& topUp) {
+					   return pileInFord(topUp.first, survey.occupants[topUp.first].quantity + topUp.second);
+				   });
+		};
+
+		// A plan that reaches into a stream gives way to one on the bank, where the dry ground is joined to where the
+		// goods are, holds them all with nothing lain on, and is at most two ring steps farther from `at`.
+		if (navigation != nullptr && reachesFord(plan)) {
+			std::vector<ecs::GroundOccupant> occupants = survey.occupants;
+			for (std::size_t index = 0; index < occupants.size(); ++index) {
+				if (occupants[index].sameDef && pileInFord(index, occupants[index].quantity)) {
+					occupants[index].sameDef = false; // still in the way, but not added to
+				}
+			}
+			const world::WorldPoint source = navigation->nearestPathablePoint(fallback).value_or(fallback);
+			// A stump, still a trunk in the mesh, is joined to nothing yet.
+			const auto joined = [&](world::WorldPoint point) {
+				return isGround(point) && ((atStump && point == at) || navigation->connected(source, point));
+			};
+			const auto				dry = [&](world::WorldPoint point, const ecs::GroundBox& covered) {
+				 return !inFord(point, covered) && offTheThings(point, covered);
+			};
+			const auto unitsIn = [](const ecs::PileDropPlan& laid) {
+				uint32_t units = 0;
+				for (const auto& [index, added] : laid.topUps) {
+					units += added;
+				}
+				for (const auto& [point, pileQuantity] : laid.spawns) {
+					units += pileQuantity;
+				}
+				return units;
+			};
+			// How far from `at` the plan's farthest pile lies.
+			const auto reachOf = [&](const ecs::PileDropPlan& laid) {
+				const glm::vec2 from = frame.meters(at);
+				float			farthest = 0.0F;
+				for (const auto& [index, added] : laid.topUps) {
+					farthest = std::max(farthest, glm::distance(from, frame.meters(survey.occupants[index].position)));
+				}
+				for (const auto& [point, pileQuantity] : laid.spawns) {
+					farthest = std::max(farthest, glm::distance(from, frame.meters(point)));
+				}
+				return farthest;
+			};
+			ecs::PileDropPlan onTheBank = planned(occupants, joined, dry, ecs::DropSearch::Clear);
+			if (unitsIn(onTheBank) == quantity &&
+				reachOf(onTheBank) <= reachOf(plan) + 2.0F * ecs::dropRingStep(survey.dropped.fullest)) {
+				plan = std::move(onTheBank);
+			}
+		}
 		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [index, added] : plan.topUps) {
 			ecs::layOnPile(*survey.stacks[index], goods.split(added));

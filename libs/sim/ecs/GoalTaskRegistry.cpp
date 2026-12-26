@@ -2,6 +2,7 @@
 
 #include "Ownership.h"
 #include "StoreOrDrop.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Packaged.h"
@@ -17,6 +18,7 @@
 #include <construction/StructureFrame.h>
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
+#include <polygon/Region.h>
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>
@@ -24,6 +26,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 
 namespace ecs {
 
@@ -61,8 +64,10 @@ namespace ecs {
 		const auto* config = world.getComponent<StorageConfiguration>(container);
 		const auto* inventory = world.getComponent<Inventory>(container);
 		const auto* def = assets::AssetRegistry::Get().getDefinitionById(itemDefNameId);
-		// A packaged storage container is being moved: it takes nothing until it is placed again.
-		if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container)) {
+		// A packaged storage container is being moved: it takes nothing until it is placed again. The colony stocks no
+		// container that is somebody's.
+		if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container) ||
+			ownerOf(world, container) != kInvalidEntity) {
 			return 0;
 		}
 		const std::string& item = def->defName;
@@ -74,7 +79,7 @@ namespace ecs {
 		return minimum > held ? std::min(minimum - held, inventory->addableCount(item)) : 0U;
 	}
 
-	FootprintBounds::FootprintBounds(const world::PointRing& footprintRing) {
+	FootprintBounds::FootprintBounds(const world::PointRing& footprintRing, std::span<const world::PointRing> footprintHoles) {
 		if (footprintRing.empty()) {
 			return;
 		}
@@ -84,24 +89,31 @@ namespace ecs {
 			std::ranges::reverse(ring);
 		}
 		frame = construction::ringFrame(ring);
-		millimeters = frame.millimeters(ring);
-		lowest = millimeters.front();
-		highest = millimeters.front();
-		for (const geometry::Vec2i64& corner : millimeters) {
+		millimeters.outer = frame.millimeters(ring);
+		holes.assign(footprintHoles.begin(), footprintHoles.end());
+		for (world::PointRing& hole : holes) {
+			if (geometry::windingOrder(frame.millimeters(hole)) == geometry::Winding::CounterClockwise) {
+				std::ranges::reverse(hole);
+			}
+			millimeters.holes.push_back(frame.millimeters(hole));
+		}
+		lowest = millimeters.outer.front();
+		highest = millimeters.outer.front();
+		for (const geometry::Vec2i64& corner : millimeters.outer) {
 			lowest = {std::min(lowest.x, corner.x), std::min(lowest.y, corner.y)};
 			highest = {std::max(highest.x, corner.x), std::max(highest.y, corner.y)};
 		}
 	}
 
 	bool FootprintBounds::contains(const world::WorldPoint& position) const {
-		if (millimeters.empty() || !frame.reaches(position)) {
+		if (millimeters.outer.empty() || !frame.reaches(position)) {
 			return false;
 		}
 		const geometry::Vec2i64 point = frame.millimeters(position);
 		if (point.x < lowest.x || point.x > highest.x || point.y < lowest.y || point.y > highest.y) {
 			return false;
 		}
-		return geometry::pointInPolygon(point, millimeters) != geometry::PointInPolygon::Outside;
+		return geometry::pointInRegion(point, millimeters) != geometry::PointInPolygon::Outside;
 	}
 
 	bool anyFootprintContains(std::span<const FootprintBounds> sites, const world::WorldPoint& position) {
@@ -109,7 +121,7 @@ namespace ecs {
 	}
 
 	world::WorldPoint FootprintBounds::interiorPoint() const {
-		if (millimeters.size() < 3) {
+		if (millimeters.outer.size() < 3) {
 			return frame.point(lowest);
 		}
 		const geometry::Vec2d inside = geometry::interiorPoint(millimeters);
@@ -118,33 +130,35 @@ namespace ecs {
 	}
 
 	world::WorldPoint FootprintBounds::nearestOutside(const world::WorldPoint& position, float margin) const {
-		if (millimeters.size() < 3 || !frame.reaches(position)) {
+		if (millimeters.outer.size() < 3 || !frame.reaches(position)) {
 			return position;
 		}
-		const geometry::Ring&	corners = millimeters;
 		const geometry::Vec2i64 point = frame.millimeters(position);
 		struct Edge {
 			double		distanceMm;
 			double		along;
+			const geometry::Ring* corners;
 			std::size_t start;
 		};
 		std::vector<Edge> edges;
-		edges.reserve(corners.size());
-		for (std::size_t index = 0; index < corners.size(); ++index) {
-			const geometry::SegmentPoint nearest = geometry::closestOnSegment(point, corners[index], corners[(index + 1) % corners.size()]);
-			edges.push_back({nearest.distanceMm, nearest.t, index});
+		edges.reserve(millimeters.outer.size());
+		for (const geometry::Ring& corners : geometry::RegionRings{millimeters}) {
+			for (std::size_t index = 0; index < corners.size(); ++index) {
+				const geometry::SegmentPoint nearest =
+					geometry::closestOnSegment(point, corners[index], corners[(index + 1) % corners.size()]);
+				edges.push_back({nearest.distanceMm, nearest.t, &corners, index});
+			}
 		}
-		std::sort(edges.begin(), edges.end(), [](const Edge& nearer, const Edge& farther) {
-			return nearer.distanceMm != farther.distanceMm ? nearer.distanceMm < farther.distanceMm : nearer.start < farther.start;
-		});
+		// Of two as near, the one that comes first in the outline, the holes after it.
+		std::ranges::stable_sort(edges, {}, &Edge::distanceMm);
 		const auto millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 		const double marginMm = static_cast<double>(margin) * millimetersPerMeter;
 		// Outside by less than the margin is pushed too: a pile dropped there would lie across the edge.
 		if (edges.front().distanceMm >= marginMm && !contains(position)) {
 			return position;
 		}
-		// The ring is counter-clockwise, so the outside lies to the right of each edge.
-		const auto outwardNormal = [&](std::size_t start) {
+		// The ring is counter-clockwise and its holes clockwise, so the outside lies to the right of each edge.
+		const auto outwardNormal = [](const geometry::Ring& corners, std::size_t start) {
 			const geometry::Vec2i64& from = corners[start];
 			const geometry::Vec2i64& to = corners[(start + 1) % corners.size()];
 			const double			 edgeX = static_cast<double>(to.x - from.x);
@@ -153,6 +167,7 @@ namespace ecs {
 			return glm::dvec2{edgeY / edgeLength, -edgeX / edgeLength};
 		};
 		const auto pastEdge = [&](const Edge& edge) {
+			const geometry::Ring&	 corners = *edge.corners;
 			const geometry::Vec2i64& from = corners[edge.start];
 			const geometry::Vec2i64& to = corners[(edge.start + 1) % corners.size()];
 			const double edgeX = static_cast<double>(to.x - from.x);
@@ -164,10 +179,10 @@ namespace ecs {
 			// its notch and a convex one diagonally.
 			const double edgeLength = std::sqrt(edgeX * edgeX + edgeY * edgeY);
 			const double alongMm = edge.along * edgeLength;
-			glm::dvec2	 push = outwardNormal(edge.start);
+			glm::dvec2	 push = outwardNormal(corners, edge.start);
 			if (alongMm <= 1.0 || edgeLength - alongMm <= 1.0) {
 				const std::size_t other = alongMm <= 1.0 ? (edge.start + corners.size() - 1) % corners.size() : (edge.start + 1) % corners.size();
-				const glm::dvec2  bisector = push + outwardNormal(other);
+				const glm::dvec2  bisector = push + outwardNormal(corners, other);
 				if (glm::length(bisector) > 1e-6) {
 					push = glm::normalize(bisector);
 				}
@@ -189,7 +204,7 @@ namespace ecs {
 		if (contains(at)) {
 			return true;
 		}
-		if (millimeters.size() < 3 || !frame.reaches(at)) {
+		if (millimeters.outer.size() < 3 || !frame.reaches(at)) {
 			return false;
 		}
 		// Rounded up: a box a millimetre too wide only costs a polygon test.
@@ -202,18 +217,25 @@ namespace ecs {
 		if (def == nullptr) {
 			return false;
 		}
-		std::vector<glm::vec2> footprint;
+		const auto metersOf = [](const geometry::Ring& corners) {
+			std::vector<glm::vec2> ringMeters;
+			ringMeters.reserve(corners.size());
+			for (const geometry::Vec2i64& corner : corners) {
+				const auto meters = geometry::dequantize(corner);
+				ringMeters.emplace_back(meters.x, meters.y);
+			}
+			return ringMeters;
+		};
+		std::vector<glm::vec2>				footprint;
+		std::vector<std::vector<glm::vec2>> footprintHoles;
 		for (const assets::CollisionShape& collider : nav::placedObstacleColliders(*def, placed.traits.ageClass)) {
 			const world::PointRing outline = nav::placedObstacleRing(at, placed, collider);
 			if (outline.empty()) {
 				continue;
 			}
 			if (footprint.empty()) {
-				footprint.reserve(millimeters.size());
-				for (const geometry::Vec2i64& corner : millimeters) {
-					const auto meters = geometry::dequantize(corner);
-					footprint.emplace_back(meters.x, meters.y);
-				}
+				footprint = metersOf(millimeters.outer);
+				std::ranges::transform(millimeters.holes, std::back_inserter(footprintHoles), metersOf);
 			}
 			std::vector<glm::vec2> body;
 			body.reserve(outline.size());
@@ -221,7 +243,7 @@ namespace ecs {
 				const auto meters = geometry::dequantize(frame.millimeters(corner));
 				body.emplace_back(meters.x, meters.y);
 			}
-			if (construction::ringsMeet(body, footprint)) {
+			if (construction::ringMeetsRegion(body, footprint, footprintHoles)) {
 				return true;
 			}
 		}

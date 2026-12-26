@@ -17,7 +17,7 @@
 #include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
 #include <construction/WallStand.h>
-#include <polygon/Polygon.h>
+#include <polygon/Region.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -67,32 +67,36 @@ namespace ecs {
 		MarkRegistry,			// One Marked goal per mark
 	};
 
-	/// A blueprint's footprint: the foundation's ring (CCW, no holes), held as world points and read in the frame at
-	/// its first vertex, with its bounding box in that frame's millimetres. contains() is the one definition of "inside
-	/// the footprint" for a point: the box, inclusive, then the ring, its boundary counted inside. overlappedBy() is the
-	/// one definition of a placed thing being on it.
+	/// A blueprint's footprint: the foundation's ring (CCW) and holes (CW), held as world points and read in the frame at
+	/// the ring's first vertex, with its bounding box in that frame's millimetres. contains() is the one definition of
+	/// "inside the footprint" for a point: the box, inclusive, then the ring less its holes, their outlines counted
+	/// inside. overlappedBy() is the one definition of a placed thing being on it.
 	struct FootprintBounds {
-		explicit FootprintBounds(const world::PointRing& footprintRing);
+		explicit FootprintBounds(const world::PointRing& footprintRing, std::span<const world::PointRing> footprintHoles = {});
 
-		world::PointRing  ring;
-		world::Frame	  frame; // at the ring's first corner
-		geometry::Ring	  millimeters; // ring in frame's millimetres
-		geometry::Vec2i64 lowest;	   // the box's corners in frame's millimetres
-		geometry::Vec2i64 highest;
+		world::PointRing			  ring;
+		std::vector<world::PointRing> holes;
+		world::Frame				  frame;	   // at the ring's first corner
+		geometry::RegionPolygon		  millimeters; // ring and holes in frame's millimetres
+		geometry::Vec2i64			  lowest;	   // the box's corners in frame's millimetres
+		geometry::Vec2i64			  highest;
 
 		[[nodiscard]] bool contains(const world::WorldPoint& position) const;
-		/// A point strictly inside the ring (an L's box centre can lie in its notch).
+		/// The same ground, corner for corner.
+		[[nodiscard]] bool sameOutline(const FootprintBounds& other) const { return ring == other.ring && holes == other.holes; }
+		/// A point strictly inside the footprint (an L's box centre can lie in its notch, a ring's in its hole).
 		[[nodiscard]] world::WorldPoint interiorPoint() const;
-		/// `position` itself when it lies outside and at least `margin` from the ring; else the point `margin` past
-		/// the ring's nearest edge, along the boundary's outward direction at the spot on it nearest `position`:
-		/// the edge's normal, or at a vertex the bisector of the two edges meeting there. When that point lands
-		/// back inside (a notch narrower than the margin), the next nearest edge is tried; when every one does,
+		/// `position` itself when it lies outside and at least `margin` from every ring; else the point `margin` past
+		/// the nearest edge, the outline's or a hole's, along the boundary's outward direction at the spot on it nearest
+		/// `position`: the edge's normal, or at a vertex the bisector of the two edges meeting there. When that point lands
+		/// back inside (a notch or a hole narrower than the margin), the next nearest edge is tried; when every one does,
 		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
 		[[nodiscard]] world::WorldPoint nearestOutside(const world::WorldPoint& position, float margin) const;
 
 		/// The placed thing `placed`, standing at `at`, is on the footprint: its position is inside, or one of its
-		/// colliders, as the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets the ring
-		/// (construction::ringsMeet). A thing with no collider is on it only when its position is.
+		/// colliders, as the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets it
+		/// (construction::ringMeetsRegion), so one in a hole is not. A thing with no collider is on it only when its
+		/// position is.
 		[[nodiscard]] bool
 		overlappedBy(const assets::AssetRegistry& registry, world::WorldPoint at, const assets::PlacedEntity& placed) const;
 	};
@@ -102,7 +106,7 @@ namespace ecs {
 		MarkTarget							   key;
 		assets::EntryHandle<assets::MarkEntry> kind;
 		/// Set while a region owns the mark (MarkRegistry): the ground it clears. The cut removes the thing whatever it
-		/// gives, ripe or regrowing, and what can't be carried off drops just outside this footprint.
+		/// gives, ripe or regrowing, and what can't be carried off drops where it stood.
 		std::optional<FootprintBounds> region;
 	};
 

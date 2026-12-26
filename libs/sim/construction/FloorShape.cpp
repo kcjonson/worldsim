@@ -44,6 +44,14 @@ namespace construction {
 			return hash;
 		}
 
+		std::uint64_t hashRings(std::uint64_t hash, const auto& outer, const auto& holes) {
+			hash = foundation::hashCombine(hashRing(hash, outer), holes.size());
+			for (const auto& hole : holes) {
+				hash = hashRing(hash, hole);
+			}
+			return hash;
+		}
+
 		geometry::Vec2i64 folded(const geometry::Vec2i64& direction) {
 			return direction.x < 0 || (direction.x == 0 && direction.y < 0) ? -direction : direction;
 		}
@@ -81,11 +89,15 @@ namespace construction {
 			}
 		};
 
-		// Whether two rings with disjoint interiors come within `reachMm` of each other: their outlines do not cross,
+		// Whether two floors with disjoint interiors come within `reachMm` of each other: their outlines do not cross,
 		// so the gap narrows to a corner of one, probed corner to edge both ways.
-		bool ringsWithin(const geometry::Ring& first, const geometry::Ring& second, std::int64_t reachMm) {
-			return std::any_of(first.begin(), first.end(), [&](const geometry::Vec2i64& point) { return geometry::vertexTouchesRing(point, second, reachMm); }) ||
-				   std::any_of(second.begin(), second.end(), [&](const geometry::Vec2i64& point) { return geometry::vertexTouchesRing(point, first, reachMm); });
+		bool floorsWithin(const geometry::RegionRings& first, const geometry::RegionRings& second, std::int64_t reachMm) {
+			const auto cornerWithin = [reachMm](const geometry::RegionRings& corners, const geometry::RegionRings& edges) {
+				return std::ranges::any_of(corners, [&](const geometry::Ring& ring) {
+					return std::ranges::any_of(ring, [&](const geometry::Vec2i64& point) { return geometry::vertexTouchesRegion(point, edges, reachMm); });
+				});
+			};
+			return cornerWithin(first, second) || cornerWithin(second, first);
 		}
 
 		// One stretch of a member's outline that lies along another member's.
@@ -102,10 +114,10 @@ namespace construction {
 				   geometry::withinDistanceOfSegment(first.to, first.from, second.to, kFoundationTouchToleranceMm);
 		}
 
-		// The stretches `ring` shares with each of `others` (a member's index and its ring), each stretch once and
+		// The stretches `ring` shares with each of `others` (a member's index and its rings), each stretch once and
 		// whole: consecutive edges along one other member, on one line, are one seam.
 		void appendSeams(
-			const geometry::Ring& ring, const std::vector<std::pair<std::size_t, const geometry::Ring*>>& others,
+			const geometry::Ring& ring, const std::vector<std::pair<std::size_t, const geometry::RegionPolygon*>>& others,
 			std::vector<std::array<geometry::Vec2i64, 2>>& seams
 		) {
 			const std::size_t	  count = ring.size();
@@ -118,10 +130,13 @@ namespace construction {
 				}
 				// The middle is rounded to the millimetre, so it is allowed the millimetre the rounding can move it.
 				const geometry::Vec2i64 middle{from.x + (to.x - from.x) / 2, from.y + (to.y - from.y) / 2};
-				for (const auto& [other, otherRing] : others) {
-					if (geometry::vertexTouchesRing(from, *otherRing, kFoundationTouchToleranceMm) &&
-						geometry::vertexTouchesRing(to, *otherRing, kFoundationTouchToleranceMm) &&
-						geometry::vertexTouchesRing(middle, *otherRing, kFoundationTouchToleranceMm + 1)) {
+				const auto liesAlong = [&](const geometry::Ring& other) {
+					return geometry::vertexTouchesRing(from, other, kFoundationTouchToleranceMm) &&
+						   geometry::vertexTouchesRing(to, other, kFoundationTouchToleranceMm) &&
+						   geometry::vertexTouchesRing(middle, other, kFoundationTouchToleranceMm + 1);
+				};
+				for (const auto& [other, otherRegion] : others) {
+					if (std::ranges::any_of(geometry::RegionRings(*otherRegion), liesAlong)) {
 						spans.push_back({.from = from, .to = to, .other = other, .edge = edge});
 						break;
 					}
@@ -254,7 +269,7 @@ namespace construction {
 				continue;
 			}
 			hash = foundation::hashCombine(hash, record.id);
-			hash = hashRing(hash, record.ring);
+			hash = hashRings(hash, record.ring, record.holes);
 			hash = foundation::hashCombine(hash, foundation::hashBytes(record.material.data(), record.material.size()));
 			hash = hashPoint(hash, record.floorDirection);
 		}
@@ -264,12 +279,12 @@ namespace construction {
 	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t faceReachMm) {
 		const world::Frame&			   frame = structure.frame;
 		std::vector<const Foundation*> built;
-		std::vector<geometry::Ring>	   outlines;
+		std::vector<geometry::RegionPolygon> outlines;
 		for (const Foundation& record : world.foundations()) {
 			if (record.state != FoundationState::Built || !structure.holdsFoundation(record.id)) {
 				continue;
 			}
-			if (std::optional<geometry::Ring> outline = inFrame(frame, world, record)) {
+			if (std::optional<geometry::RegionPolygon> outline = inFrame(frame, world, record)) {
 				built.push_back(&record);
 				outlines.push_back(std::move(*outline));
 			}
@@ -279,7 +294,7 @@ namespace construction {
 		std::sort(order.begin(), order.end(), [&built](std::size_t first, std::size_t second) { return built[first]->id < built[second]->id; });
 		{
 			std::vector<const Foundation*> sortedBuilt;
-			std::vector<geometry::Ring>	   sortedOutlines;
+			std::vector<geometry::RegionPolygon> sortedOutlines;
 			for (const std::size_t index : order) {
 				sortedBuilt.push_back(built[index]);
 				sortedOutlines.push_back(std::move(outlines[index]));
@@ -290,7 +305,7 @@ namespace construction {
 		const std::size_t count = built.size();
 		std::vector<Box>  boxes(count);
 		for (std::size_t index = 0; index < count; ++index) {
-			boxes[index].take(outlines[index]);
+			boxes[index].take(outlines[index].outer);
 		}
 
 		// Which touch, and the groups that makes.
@@ -307,7 +322,7 @@ namespace construction {
 		for (std::size_t first = 0; first < count; ++first) {
 			for (std::size_t second = first + 1; second < count; ++second) {
 				if (boxes[first].within(boxes[second], kFoundationTouchToleranceMm) &&
-					geometry::ringsTouch(outlines[first], outlines[second], kFoundationTouchToleranceMm)) {
+					geometry::regionsTouch(outlines[first], outlines[second], kFoundationTouchToleranceMm)) {
 					touching[first].push_back(second);
 					touching[second].push_back(first);
 					const std::size_t firstRoot = rootOf(first);
@@ -318,13 +333,18 @@ namespace construction {
 			}
 		}
 
-		// Each foundation's ring with its touching members' corners on it.
-		std::vector<geometry::Ring> rings(count);
+		// Each foundation's rings with its touching members' corners on them.
+		std::vector<geometry::RegionPolygon> regions = outlines;
 		for (std::size_t index = 0; index < count; ++index) {
-			rings[index] = outlines[index];
-			for (const std::size_t other : touching[index]) {
-				rings[index] = geometry::withPointsOnOutline(rings[index], outlines[other]);
-			}
+			const auto withCornersOf = [&](geometry::Ring& ring) {
+				for (const std::size_t other : touching[index]) {
+					for (const geometry::Ring& corners : geometry::RegionRings(outlines[other])) {
+						ring = geometry::withPointsOnOutline(ring, corners);
+					}
+				}
+			};
+			withCornersOf(regions[index].outer);
+			std::ranges::for_each(regions[index].holes, withCornersOf);
 		}
 
 		std::vector<FloorGroup>	 groups;
@@ -340,20 +360,26 @@ namespace construction {
 				groupOf[index] = groupOf[root];
 			}
 			groups[groupOf[index]].members.push_back(
-				{.id = built[index]->id, .ring = rings[index], .material = built[index]->material, .floorDirection = built[index]->floorDirection}
+				{.id = built[index]->id,
+				 .ring = regions[index].outer,
+				 .holes = regions[index].holes,
+				 .material = built[index]->material,
+				 .floorDirection = built[index]->floorDirection}
 			);
-			groupBoxes[groupOf[index]].take(rings[index]);
+			groupBoxes[groupOf[index]].take(regions[index].outer);
 		}
 
 		for (std::size_t index = 0; index < count; ++index) {
-			std::vector<std::pair<std::size_t, const geometry::Ring*>> later;
+			std::vector<std::pair<std::size_t, const geometry::RegionPolygon*>> later;
 			for (const std::size_t other : touching[index]) {
 				if (other > index) {
-					later.emplace_back(other, &rings[other]);
+					later.emplace_back(other, &regions[other]);
 				}
 			}
 			if (!later.empty()) {
-				appendSeams(rings[index], later, groups[groupOf[index]].seams);
+				for (const geometry::Ring& ring : geometry::RegionRings(regions[index])) {
+					appendSeams(ring, later, groups[groupOf[index]].seams);
+				}
 			}
 		}
 
@@ -362,7 +388,8 @@ namespace construction {
 			std::vector<std::vector<geometry::Ring>> fills;
 			fills.reserve(group.members.size());
 			for (const FloorMember& member : group.members) {
-				fills.push_back({member.ring});
+				std::vector<geometry::Ring>& fill = fills.emplace_back(member.holes);
+				fill.insert(fill.begin(), member.ring);
 			}
 			group.floor = geometry::unionOfFills(fills);
 			group.origin = group.members.front().ring.front();
@@ -377,7 +404,7 @@ namespace construction {
 					continue;
 				}
 				const bool inReach = std::any_of(group.members.begin(), group.members.end(), [&](const FloorMember& member) {
-					return ringsWithin(member.ring, outlines[index], faceReachMm);
+					return floorsWithin({member.ring, member.holes}, outlines[index], faceReachMm);
 				});
 				if (inReach) {
 					group.neighbours.push_back(outlines[index]);
@@ -388,13 +415,13 @@ namespace construction {
 			shapeHash = foundation::hashCombine(shapeHash, group.members.size());
 			for (const FloorMember& member : group.members) {
 				shapeHash = foundation::hashCombine(shapeHash, member.id);
-				shapeHash = hashRing(shapeHash, member.ring);
+				shapeHash = hashRings(shapeHash, member.ring, member.holes);
 				shapeHash = foundation::hashCombine(shapeHash, foundation::hashBytes(member.material.data(), member.material.size()));
 				shapeHash = hashPoint(shapeHash, member.floorDirection);
 			}
 			shapeHash = foundation::hashCombine(shapeHash, group.neighbours.size());
-			for (const geometry::Ring& neighbour : group.neighbours) {
-				shapeHash = hashRing(shapeHash, neighbour);
+			for (const geometry::RegionPolygon& neighbour : group.neighbours) {
+				shapeHash = hashRings(shapeHash, neighbour.outer, neighbour.holes);
 			}
 			group.shapeHash = shapeHash;
 		}

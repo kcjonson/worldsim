@@ -30,11 +30,13 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
     # Game scene UI - clothing slots, shared by the screens that set them
+    scenes/game/ui/clothing/ClothingFigure.cpp
     scenes/game/ui/clothing/ClothingSlotBoxes.cpp
     scenes/game/ui/clothing/ClothingSlotSidebar.cpp
     scenes/game/ui/clothing/ClothingTypeTree.cpp
     scenes/game/ui/clothing/ClothingTypes.cpp
     scenes/game/ui/clothing/CopyClothingMenu.cpp
+    scenes/game/ui/clothing/OutfitNames.cpp
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
@@ -43,6 +45,8 @@ add_library(world-sim-game STATIC
     scenes/game/ui/adapters/SelectionAdapter.cpp
     scenes/game/ui/adapters/TaskRowText.cpp
     scenes/game/ui/adapters/TimeAdapter.cpp
+    scenes/game/ui/adapters/WornByChoice.cpp
+    scenes/game/ui/adapters/WorkStallText.cpp
     # Game scene UI - models
     scenes/game/ui/models/ColonistListModel.cpp
     scenes/game/ui/models/GlobalTaskListModel.cpp
@@ -63,6 +67,8 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
     scenes/game/ui/dialogs/DialogSize.cpp
     scenes/game/ui/dialogs/EquippedModel.cpp
+    scenes/game/ui/dialogs/OutfitsDialog.cpp
+    scenes/game/ui/dialogs/OutfitsModel.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
@@ -134,6 +140,7 @@ add_library(world-sim-game STATIC
     scenes/landing/LandingSiteDetailsPanel.cpp
     scenes/loading/GameConfig.cpp
     scenes/loading/GameLoadingScene.cpp
+    scenes/loading/PlanetReader.cpp
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
     scenes/game/dev/ChunkMemoryJson.cpp
@@ -195,6 +202,10 @@ target_link_libraries(world-sim-game
 add_executable(world-sim Main.cpp)
 target_link_libraries(world-sim PRIVATE world-sim-game)
 salal_windows_manifest(world-sim)
+# UTF-8 as the process's code page, so an asset file's name in any language is a path the app can open.
+if(MSVC)
+    target_sources(world-sim PRIVATE ${CMAKE_SOURCE_DIR}/apps/asset-cli/asset-cli.manifest)
+endif()
 
 # The game's own passes' shaders (cedar's base shader is compiled in) are staged into
 # ${CMAKE_BINARY_DIR}/shaders by world-view-shaders and planet-view-shaders. findResource
@@ -219,6 +230,7 @@ add_dependencies(world-sim world-sim-shaders)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     add_executable(world-sim-tests
+        GameWorldState.test.cpp
         PlanetGrid.test.cpp
         UserSettings.test.cpp
         WorldGround.test.cpp
@@ -275,10 +287,12 @@ if(BUILD_TESTING)
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
         scenes/game/ui/adapters/TimeAdapter.test.cpp
+        scenes/game/ui/adapters/WornByChoice.test.cpp
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/ConditionsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/EquippedModel.test.cpp
+        scenes/game/ui/dialogs/OutfitsModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp
@@ -286,6 +300,7 @@ if(BUILD_TESTING)
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp
         scenes/loading/GameConfig.test.cpp
+        scenes/loading/PlanetReader.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
         )

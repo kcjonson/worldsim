@@ -30,6 +30,8 @@ namespace assets {
 					<garment fits="Human" wornIn="Neck" materialGroup="cloth"><color name="main"/>
 					<plate bone="torso" from="0" to="1" standOff="0.01"/></garment>)");
 				write("BagOfRags", "<assetType>simple</assetType><item/><placement><groups><group>cloth</group></groups></placement>");
+				// First by name of the group cloth's materials, after the colourless rags, and in no wardrobe row, so the two answers differ.
+				write("ClothStandIn", "<assetType>simple</assetType><item><color name=\"StandIn\">#20A050</color></item><placement><groups><group>cloth</group></groups></placement>");
 				load();
 				ASSERT_NE(registry.getDefinition("Human")->figure, nullptr);
 				ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
@@ -75,9 +77,9 @@ namespace assets {
 	} // namespace
 
 	TEST_F(FigureLookTest, AGarmentIsUsuallyMadeOfTheWardrobesFirstElseTheFirstMaterialOfItsGroup) {
-		EXPECT_EQ(usualMaterial(registry, "Shirt"), "RustLinen") << "the wardrobe's";
-		EXPECT_EQ(usualMaterial(registry, "Cape"), "BlueDenim") << "no row, and rags have no colour";
-		EXPECT_EQ(usualMaterial(registry, "BlueDenim"), "") << "no garment";
+		EXPECT_EQ(usualMaterial(registry, "Shirt"), "MaterialOne") << "the wardrobe's";
+		EXPECT_EQ(usualMaterial(registry, "Cape"), "ClothStandIn") << "no row, and rags have no colour";
+		EXPECT_EQ(usualMaterial(registry, "MaterialOne"), "") << "no garment";
 	}
 
 	TEST_F(FigureLookTest, AGarmentOfNoMaterialIsAColourNoClothHasAndLoggedOnceALoad) {
@@ -107,12 +109,12 @@ namespace assets {
 	// Two shirts of one cloth share a mesh, another cloth has its own, and one of nothing said is the usual cloth's.
 	TEST_F(FigureLookTest, AGarmentByItselfIsATemplateForEachMaterial) {
 		ASSERT_TRUE(loadShippedViewConfig());
-		const uint32_t rust = registry.garmentTemplate("Shirt", "RustLinen");
-		const uint32_t denim = registry.garmentTemplate("Shirt", "BlueDenim");
-		EXPECT_NE(rust, denim);
-		EXPECT_EQ(registry.garmentTemplate("Shirt", "BlueDenim"), denim);
-		EXPECT_EQ(registry.garmentTemplate("Shirt", ""), rust);
-		EXPECT_EQ(registry.templateId("Shirt", {}), rust);
+		const uint32_t one = registry.garmentTemplate("Shirt", "MaterialOne");
+		const uint32_t two = registry.garmentTemplate("Shirt", "MaterialTwo");
+		EXPECT_NE(one, two);
+		EXPECT_EQ(registry.garmentTemplate("Shirt", "MaterialTwo"), two);
+		EXPECT_EQ(registry.garmentTemplate("Shirt", ""), one);
+		EXPECT_EQ(registry.templateId("Shirt", {}), one);
 
 		const auto holds = [&](uint32_t id, const char* material) {
 			const cedar::TessellatedMesh* mesh = registry.getTemplate(id);
@@ -121,10 +123,10 @@ namespace assets {
 				return std::hypot(color.r - main.r, color.g - main.g, color.b - main.b) < 0.01F;
 			});
 		};
-		EXPECT_TRUE(holds(denim, "BlueDenim"));
-		EXPECT_FALSE(holds(denim, "RustLinen"));
+		EXPECT_TRUE(holds(two, "MaterialTwo"));
+		EXPECT_FALSE(holds(two, "MaterialOne"));
 		EXPECT_EQ(registry.getDefinition("Shirt")->detailLevels, registry.getDefinition("Human")->figure->detailLevels);
-		EXPECT_NE(registry.getSilhouette(denim), nullptr) << "for its outline and its hit area";
+		EXPECT_NE(registry.getSilhouette(two), nullptr) << "for its outline and its hit area";
 	}
 
 } // namespace assets

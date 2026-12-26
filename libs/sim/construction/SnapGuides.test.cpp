@@ -2,6 +2,7 @@
 // prototype's cases in its legacy mode (common lengths and rounding off). Expected points
 // are the prototype's outputs for the same inputs.
 
+#include "CourtyardFloor.test.h"
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "SnapTestFixtures.h"
@@ -479,6 +480,18 @@ TEST_F(SnapGuides, WallGuideUsesInsetCorners) {
 	expectPoint(result.guides[0].from, 11.145, 4.165);
 }
 
+TEST_F(SnapGuides, ACourtyardsCornersGiveGuides) {
+	construction::test::placeFloor(built.world, snap_test::landingFrame(), construction::test::courtyardFloor());
+	const SnapResult floor = snap({}, {4.05F, 1.5F});
+	EXPECT_EQ(floor.kind, SnapKind::GuideLine);
+	expectPoint(floor.guides[0].from, 4.0, 4.0);
+	expectPoint(floor.point, 4.0, 1.5);
+	const SnapResult wall = snapWall({}, {3.95F, 1.5F});
+	EXPECT_EQ(wall.kind, SnapKind::GuideLine);
+	expectPoint(wall.guides[0].from, 3.898, 3.898);
+	expectPoint(wall.point, 3.898, 1.5);
+}
+
 TEST_F(SnapGuides, WallGuideSquaresTJunction) {
 	built.addWall({millimeters(-2.0, 6.0), millimeters(10.0, 6.0)});
 	const SnapResult result = snapWall({kWorkedPoint0, kWorkedPoint1}, {3.580F, 5.8F});
@@ -951,7 +964,7 @@ TEST_F(SnapGuides, ABuildingBegunElsewhereIsLinedUpWith) {
 		ConstructionWorld  store;
 		const world::Frame its = world::Frame::at(drawing.point(geometry::Vec2i64{east, 0}));
 		ASSERT_TRUE(store.commitFoundation(its, rectangle(0.0, 0.0, 0.0, 8.0, 6.0), "Wood").ok());
-		const geometry::Ring house = *inFrame(drawing, store, store.foundations().front());
+		const geometry::Ring house = inFrame(drawing, store, store.foundations().front())->outer;
 		const float			 slope = static_cast<float>(house[1].y - house[0].y) / static_cast<float>(house[1].x - house[0].x);
 		const SnapEngine	 engine(snapping, store, drawing);
 		for (const auto& [corner, way] : {std::pair{0, -1.0F}, std::pair{1, 1.0F}}) {

@@ -199,6 +199,14 @@ namespace ecs {
 		});
 	}
 
+	uint32_t goodsOf(const Task& task, uint32_t item) {
+		uint32_t goods = cargoClaimed(task, item);
+		for (const AbandonedCargo& cargo : task.abandoned) {
+			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		}
+		return goods;
+	}
+
 	bool holdsOwnTool(
 		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
 	) {
@@ -212,11 +220,26 @@ namespace ecs {
 			})) {
 			return true;
 		}
-		uint32_t goods = cargoClaimed(task, item);
-		for (const AbandonedCargo& cargo : task.abandoned) {
-			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		return sharedQuantity(world, inventory, defName) > goodsOf(task, item);
+	}
+
+	EntityID
+	sharedToolToEquip(const World& world, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const std::string& toolType) {
+		const auto sharedTool = [&](const std::optional<ItemStack>& slot) {
+			return slot.has_value() && slot->uniqueItem != kInvalidEntity && mayTake(world, kInvalidEntity, slot->uniqueItem) &&
+				   registry.getToolType(registry.getDefNameId(slot->defName)) == toolType;
+		};
+		if (const auto onBelt = std::ranges::find_if(inventory.belt, sharedTool); onBelt != inventory.belt.end()) {
+			return (*onBelt)->uniqueItem;
 		}
-		return sharedQuantity(world, inventory, defName) > goods;
+		EntityID found = kInvalidEntity;
+		forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			if (sharedTool(stack) && sharedQuantity(world, inventory, stack.defName) > goodsOf(task, registry.getDefNameId(stack.defName))) {
+				found = stack.uniqueItem;
+			}
+			return found == kInvalidEntity;
+		});
+		return found;
 	}
 
 	uint32_t heldToolOf(
@@ -225,7 +248,8 @@ namespace ecs {
 		uint32_t held = 0;
 		forEachHeldStack(inventory, [&](const ItemStack& stack) {
 			const uint32_t item = registry.getDefNameId(stack.defName);
-			const bool	   his = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && mayTake(world, holder, stack.uniqueItem);
+			const bool	   his = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && mayTake(world, holder, stack.uniqueItem) &&
+								 (ownerOf(world, stack.uniqueItem) != kInvalidEntity || !ownsTool(world, holder, toolType));
 			held = his ? item : 0U;
 			return held == 0;
 		});

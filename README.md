@@ -113,6 +113,8 @@ cmake --build build --config Debug
 ./build/apps/world-sim/Debug/world-sim.exe
 ```
 
+A Debug build optimizes the geometry library (`libs/geometry`); configure with `-DWORLDSIM_OPTIMIZE_GEOMETRY=OFF` to step through it.
+
 The build generates the SDF font atlas (`fonts/Roboto-SDF.png`) automatically, so a fresh
 checkout needs no manual asset steps. On the multi-config Windows generator binaries land in
 a per-config subdirectory (`Debug/`, `RelWithDebInfo/`); on single-config (macOS/Linux)

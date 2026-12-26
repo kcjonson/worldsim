@@ -4,7 +4,7 @@
 
 #include <boolean/RingBoolean.h>
 #include <core/Vec2i64.h>
-#include <polygon/Polygon.h>
+#include <polygon/Region.h>
 
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
@@ -31,8 +31,9 @@
 // Invariant boundary. ConstructionWorld enforces only the STRUCTURAL/TOPOLOGY
 // invariants downstream consumers (face extraction, nav rasterization, band
 // generation, rendering) depend on:
-//   Foundations: each ring is simple, counter-clockwise, has non-degenerate
-//     area, and no two foundations overlap in their interiors.
+//   Foundations: each ring is simple and has non-degenerate area, the outer counter-clockwise and the holes
+//     clockwise, every hole clear inside the outer ring and of the others, and no two foundations overlap in
+//     their interiors. One can stand in another's hole.
 //   Walls: no zero-length segment, no X-crossing (two segment interiors
 //     properly crossing), valid vertex references, and a T-junction (an
 //     endpoint landing on another segment's interior) is pre-split into two
@@ -79,7 +80,8 @@ namespace construction {
 	};
 
 	// POD record, serialization-friendly (D4). `ringMillimeters` is its outline in its structure's frame, CCW and
-	// kept simple/non-degenerate by ConstructionWorld's invariants; `ring` is the same corners as places. `entity` is
+	// kept simple/non-degenerate by ConstructionWorld's invariants, and `holesMillimeters` the open ground it closes
+	// round, CW; `ring` and `holes` are the same corners as places. `entity` is
 	// the ECS mirror handle, set by the caller via setEntity once the gameplay
 	// entity is spawned; kInvalidEntity until then. `mergeTarget` marks a pending
 	// extension (an Add drawn onto a Built foundation): the built foundation it
@@ -96,6 +98,8 @@ namespace construction {
 		StructureId		  structure = kInvalidStructure;
 		geometry::Ring	  ringMillimeters;
 		world::PointRing  ring;
+		std::vector<geometry::Ring>	  holesMillimeters;
+		std::vector<world::PointRing> holes;
 		std::string		  material;
 		FoundationState	  state = FoundationState::Blueprint;
 		ecs::EntityID	  entity = ecs::kInvalidEntity;
@@ -104,17 +108,20 @@ namespace construction {
 		// version() when it was committed, so newer placements rank first for common
 		// lengths (D12). Edits in place and a merge keep it; an extension gets its own.
 		std::uint64_t placementOrder = 0;
+
+		[[nodiscard]] geometry::RegionRings region() const { return {ringMillimeters, holesMillimeters}; }
 	};
 
 	// Outcome of a commit or edit. Mirrors geometry's reject-don't-repair model:
 	// structural rejections map to the Structural* values, boolean-op rejections
 	// pass geometry::BooleanStatus through verbatim so callers get the precise
-	// reason (hole, split, pinch, disjoint, consumes, no-effect).
+	// reason (pinch, disjoint).
 	enum class CommitStatus {
 		Ok,
 		TooFewVertices,	   // ring has fewer than 3 vertices
 		NotSimple,		   // ring self-intersects (geometry::isSimple failed)
 		DegenerateArea,	   // zero signed area
+		HoleMisplaced,	   // a hole outside the outer ring, or one that meets it or another hole
 		OverlapsExisting,  // interior overlaps an already-committed foundation
 		UnknownFoundation, // edit referenced an id not in the store
 		TargetNotBuilt,	   // extension or removal: the target is still a blueprint (edit it in place instead)
@@ -125,8 +132,7 @@ namespace construction {
 		BooleanInvalidInput,
 		BooleanDisjoint,
 		BooleanPinchVertex,
-		BooleanResultHasHole,
-		ClosesRoundGround, // with the floors of its material it touches, it would close round open ground
+		NoOneOutline,	   // with the floors of its material it touches, it would meet itself at a corner
 		StructureTooLarge, // past a structure's reach (StructureFrame.h), of the one it is part of or one of its own, or with what it touches
 	};
 
@@ -171,13 +177,20 @@ namespace construction {
 		StructureId	   structure = kInvalidStructure;
 		geometry::Ring pieceMillimeters;   // the part taken off, CCW, in its structure's frame
 		geometry::Ring outlineMillimeters; // the target's outline once it is gone, CCW, the same
-		world::PointRing piece;			   // both as places
+		std::vector<geometry::Ring> pieceHolesMillimeters; // the holes of both, CW
+		std::vector<geometry::Ring> outlineHolesMillimeters;
+		world::PointRing piece; // all of them as places
 		world::PointRing outline;
+		std::vector<world::PointRing> pieceHoles;
+		std::vector<world::PointRing> outlineHoles;
 		ecs::EntityID  entity = ecs::kInvalidEntity;
 		// The built walls and openings this order put a demolition order on, and only those: cancelling it
 		// withdraws their orders where no work has started, and leaves one the player gave alone.
 		std::vector<SegmentId> wallsOrderedDown;
 		std::vector<OpeningId> openingsOrderedDown;
+
+		[[nodiscard]] geometry::RegionRings pieceRegion() const { return {pieceMillimeters, pieceHolesMillimeters}; }
+		[[nodiscard]] geometry::RegionRings outlineRegion() const { return {outlineMillimeters, outlineHolesMillimeters}; }
 	};
 
 	struct RemovalCommitResult {
@@ -337,10 +350,10 @@ namespace construction {
 
 	// What a floor would be with every floor it touches of its own material, once all of them are built.
 	struct JoinedOutline {
-		geometry::Ring ring;
-		bool		   withOthers = false;
-		bool		   closesRoundGround = false; // no one outline, whatever else is built
-		std::vector<FoundationId> others; // the floors it takes in
+		geometry::RegionPolygon	  region;
+		bool					  withOthers = false;
+		bool					  noOneOutline = false; // it would meet itself at a corner, whatever else is built
+		std::vector<FoundationId> others;				// the floors it takes in
 	};
 
 	// One structure and its pieces. An extension or a removal is in its target's, a wall in its foundation's, and any other
@@ -377,10 +390,10 @@ namespace construction {
 
 		// --- Editing (Modify / whole demolish) -----------------------------
 
-		// Replace the foundation's ring with `ring`, re-validating the
-		// structural invariants and overlap against every other foundation. The
-		// ring is left unchanged when the replacement is rejected.
-		CommitStatus reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::Ring& ring);
+		// Replace the foundation's outline and holes with `region`, re-validating the
+		// structural invariants and overlap against every other foundation. They
+		// are left unchanged when the replacement is rejected. The form that takes places leaves no hole.
+		CommitStatus reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::RegionRings& region);
 		CommitStatus reshapeFoundation(FoundationId id, const world::PointRing& ring);
 
 		// An addition to a BUILT foundation: the added region becomes its own
@@ -391,8 +404,8 @@ namespace construction {
 		// extension (one at a time, so merges never depend on order) or a pending
 		// removal (its outline is frozen until the removal completes), a ring that
 		// fails the structural invariants or overlaps another foundation, and a ring
-		// whose union with the target is not one simple hole-free outline, so the
-		// later merge cannot fail. The extension is exempt from the overlap check
+		// whose union with the target has no one outline, so the later merge cannot
+		// fail. The two can close round open ground, which is a hole once they are one. The extension is exempt from the overlap check
 		// against its own target: they share edges, and the booleans round to 1 mm.
 		CommitResult commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring);
 		CommitResult commitExtension(FoundationId target, const world::PointRing& ring);
@@ -431,14 +444,14 @@ namespace construction {
 		// that closes such a gap is taken.
 		[[nodiscard]] geometry::Ring fittedRectangle(const world::Frame& frame, geometry::Ring ring, bool turns) const;
 
-		// What a floor of `ring` and `material` would be once all is built and removed that is ordered. Both are in `frame`'s
-		// millimetres, and floors it doesn't reach are left out. `of` is the floor whose outline `ring` replaces, if any.
+		// What a floor of `region` and `material` would be once all is built and removed that is ordered. Both are in `frame`'s
+		// millimetres, and floors it doesn't reach are left out. `of` is the floor whose outline `region` replaces, if any.
 		[[nodiscard]] JoinedOutline joinedOutline(
-			const world::Frame& frame, const geometry::Ring& ring, const std::string& material, FoundationId of = kInvalidFoundation
+			const world::Frame& frame, const geometry::RegionRings& region, const std::string& material, FoundationId of = kInvalidFoundation
 		) const;
-		// Whether one structure's reach takes `ring` with everything it would touch.
-		[[nodiscard]] bool withinReach(const world::Frame& frame, const geometry::Ring& ring, FoundationId of = kInvalidFoundation) const {
-			return berthOf(frame, ring, of).has_value();
+		// Whether one structure's reach takes `region` with everything it would touch.
+		[[nodiscard]] bool withinReach(const world::Frame& frame, const geometry::RegionRings& region, FoundationId of = kInvalidFoundation) const {
+			return berthOf(frame, region, of).has_value();
 		}
 
 		// The unmerged extension attached to `target`, or kInvalidFoundation.
@@ -458,9 +471,9 @@ namespace construction {
 		// one with a pending extension or removal, and a piece or outline that fails
 		// the structural invariants (the outline judged against every other
 		// foundation). While the order is pending the target's ring is frozen (no
-		// extension, no second removal), so completing it cannot fail.
+		// extension, no second removal), so completing it cannot fail. The form that takes places takes no holes.
 		RemovalCommitResult
-		commitRemoval(FoundationId target, const world::Frame& frame, const geometry::Ring& piece, const geometry::Ring& outline);
+		commitRemoval(FoundationId target, const world::Frame& frame, const geometry::RegionRings& piece, const geometry::RegionRings& outline);
 		RemovalCommitResult commitRemoval(FoundationId target, const world::PointRing& piece, const world::PointRing& outline);
 
 		// The order's work is done: the target's ring becomes the stored outline and
@@ -540,8 +553,7 @@ namespace construction {
 
 		const std::vector<Foundation>& foundations() const { return foundations_; }
 
-		// Foundation area in square meters (geometry::signedAreaDoubled / 2,
-		// scaled out of mm^2). Zero for an unknown id.
+		// Foundation area in square meters, its holes left out. Zero for an unknown id.
 		float areaSquareMeters(FoundationId id) const;
 		// The area of the part a removal takes off, in square meters. Zero for an unknown id.
 		float removalAreaSquareMeters(RemovalId id) const;
@@ -613,8 +625,8 @@ namespace construction {
 		VertexId vertexAt(const world::WorldPoint& point) const;
 
 		// Binary searches: segments_ and vertices_ are in ascending id order. Ids only grow,
-		// every insert appends (findOrCreateVertex, splitSegmentAt and commitSegment, each
-		// asserting the order), and removal erases in place.
+		// every insert appends (findOrCreateVertex, splitSegmentAt, commitSegment and FloorMerge's
+		// linkStraight), excerpt and putBack keep the order, and removal erases in place.
 		const WallSegment* getSegment(SegmentId id) const;
 		const Vertex*	   getVertex(VertexId id) const;
 		const Opening*	   getOpening(OpeningId id) const;
@@ -699,10 +711,11 @@ namespace construction {
 		const Foundation* find(FoundationId id) const;
 
 		// The union of two floors that touch, each ring first given the other's corners on the line they share, which are
-		// within reach of it (the touch tolerance and a merge's rounding), and the outline left with no corner where it runs straight on but
+		// within reach of it (the touch tolerance and a merge's rounding), a hole that is only the gap between them there
+		// closed, and every ring of the outline left with no corner where it runs straight on but
 		// those it needs to touch each of `beside` still. All are in one frame's millimetres, and so is the result.
 		[[nodiscard]] static geometry::BooleanResult
-		unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added, const std::vector<geometry::Ring>& beside = {});
+		unionOfTouching(const geometry::RegionRings& floor, const geometry::RegionRings& added, const std::vector<geometry::RegionPolygon>& beside = {});
 
 		// mergeTouching's work (FloorMerge.cpp).
 		class WallJoiner;
@@ -730,10 +743,10 @@ namespace construction {
 
 		// Structural invariant gate shared by commit and the edit paths, worked in the ring's structure's frame.
 		// `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one
-		// edited in place, or an extension and its target). On success `ring` is
-		// left CCW-normalized.
+		// edited in place, or an extension and its target). On success the outer
+		// ring of `region` is left CCW, and its holes CW.
 		CommitStatus validateStructure(
-			geometry::Ring& ring, const world::Frame& frame, FoundationId ignore
+			geometry::RegionPolygon& region, const world::Frame& frame, FoundationId ignore
 		) const;
 
 		struct Structure {
@@ -744,27 +757,27 @@ namespace construction {
 		struct Berth {
 			StructureId	   structure = kInvalidStructure;
 			world::Frame   frame;
-			geometry::Ring points;
+			geometry::RegionPolygon region; // a wall's is its two ends
 			// The structures it would touch, to be made part of `structure`.
 			std::vector<StructureId> gathered;
 		};
-		// `points`, millimetres in `frame`, in structure `structure`; nullopt past its reach.
-		[[nodiscard]] std::optional<Berth> berthIn(StructureId structure, const world::Frame& frame, const geometry::Ring& points) const;
-		// The structure nearest `points` within kStructureJoinMillimeters whose reach takes them, else a new one;
-		// nullopt when they are too far apart for any.
-		[[nodiscard]] std::optional<Berth> berthNear(const world::Frame& frame, const geometry::Ring& points) const;
+		// `piece`, millimetres in `frame`, in structure `structure`; nullopt past its reach.
+		[[nodiscard]] std::optional<Berth> berthIn(StructureId structure, const world::Frame& frame, const geometry::RegionRings& piece) const;
+		// The structure nearest `piece` within kStructureJoinMillimeters whose reach takes it, else a new one;
+		// nullopt when it is too large for any.
+		[[nodiscard]] std::optional<Berth> berthNear(const world::Frame& frame, const geometry::RegionRings& piece) const;
 		// The floors within a metre of `ring`'s box, and perhaps some a little farther off, in ascending id.
 		[[nodiscard]] std::vector<const Foundation*> floorsNear(const world::Frame& frame, const geometry::Ring& ring) const;
 		// Where a floor goes: the oldest structure it touches, or that its own `of` is part of, when that one's reach takes it
 		// and the pieces of the others; where it touches none, as berthNear.
-		[[nodiscard]] std::optional<Berth> berthOf(const world::Frame& frame, const geometry::Ring& points, FoundationId of) const;
+		[[nodiscard]] std::optional<Berth> berthOf(const world::Frame& frame, const geometry::RegionRings& floor, FoundationId of) const;
 		// The berth's structure, begun now if it is a new one, with those it gathers made part of it.
 		StructureId settle(const Berth& berth);
 		// Structure `from`'s points in `into`'s millimetres, in the order of the store's; nullopt when some are past its reach.
 		struct MovedPieces {
-			std::vector<geometry::Ring> rings;
-			std::vector<geometry::Ring> removed;
-			std::vector<geometry::Ring> left;
+			std::vector<geometry::RegionPolygon> floors;
+			std::vector<geometry::RegionPolygon> removed;
+			std::vector<geometry::RegionPolygon> left;
 			std::vector<geometry::Ring> lines;
 			std::vector<geometry::Ring> corners;
 		};
@@ -772,12 +785,13 @@ namespace construction {
 		void									 moveStructure(StructureId from, StructureId into);
 		// Puts the walls on `floor` that new rounding left a hair over its edge back on it, a millimetre or two in.
 		void keepWallsOn(FoundationId floor);
-		// Gives `foundation` the ring `points`, in `frame`'s millimetres.
-		CommitStatus reshape(Foundation& foundation, const world::Frame& frame, const geometry::Ring& points);
+		// Gives `foundation` the outline and holes of `region`, in `frame`'s millimetres.
+		CommitStatus reshape(Foundation& foundation, const world::Frame& frame, const geometry::RegionRings& region);
 		// Drops each structure with no piece left.
 		void pruneStructures();
 
-		static void setRing(Foundation& foundation, const world::Frame& frame, geometry::Ring ring);
+		static void setRegion(Foundation& foundation, const world::Frame& frame, geometry::RegionPolygon region);
+		static void setRemoval(FloorRemoval& removal, const world::Frame& frame, geometry::RegionPolygon piece, geometry::RegionPolygon outline);
 
 		// Wall topology helpers.
 		WallSegment* findSegment(SegmentId id);
