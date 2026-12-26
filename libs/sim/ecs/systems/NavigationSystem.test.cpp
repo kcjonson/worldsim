@@ -247,9 +247,9 @@ namespace {
 	struct WateredGround {
 		MadeUpGround made{world::WorldGrid::active().planet()};
 
-		explicit WateredGround(const std::function<void(MadeUpGround&)>& pour, double meters = 600.0) {
+		explicit WateredGround(const std::function<void(MadeUpGround&)>& pour, double meters = 600.0, glm::vec2 middle = {0.0F, 0.0F}) {
 			pour(made);
-			made.stand(kLanding.place(), meters);
+			made.stand((kLanding + middle).place(), meters);
 			placeEveryChunk(made.keeper());
 		}
 	};
@@ -2803,9 +2803,10 @@ TEST_F(NavigationSystemTest, SameScenarioSameMeshAndPaths) {
 // --- Chunks loading and unloading ---------------------------------------------------
 
 namespace {
-	// A river along y = 6 m from far west to fordX metres east, on ground strewn with ponds: 4 m by 3 m, one every 10 m within
-	// fordX + 40 m of the landing along x, and across it as far as a band walked along the near bank sees (meshBand), so the
-	// mesh is fine everywhere a search to the far bank goes and the way round the river's end takes thousands of steps.
+	// A river along y = 6 m from far west to fordX metres east, on ground strewn with ponds: 4 m by 3 m, one every 10 m to
+	// 40 m past the ford, and west of the landing and across the river as far as a band walked along the near bank sees
+	// (meshBand), so the mesh is fine everywhere a search to the far bank goes and the way round the river's end takes
+	// thousands of steps.
 	void strewPonds(MadeUpGround& made, int fordX) {
 		constexpr double kRiverY = 6.0;
 		const double	 length = kRiverStretchMeters * std::ceil((fordX + 300.0) / kRiverStretchMeters);
@@ -2813,7 +2814,7 @@ namespace {
 		const int reach	 = (fordX + 40) / 10;
 		const int across = static_cast<int>(kColonistRange / 10.0F) + 1;
 		for (int j = -across; j <= across; ++j) {
-			for (int i = -reach; i <= reach; ++i) {
+			for (int i = -across; i <= reach; ++i) {
 				const double x = 10.0 * i + 5.0;
 				const double y = 10.0 * j + 5.0;
 				if (std::abs(y - kRiverY) >= 8.0) {
@@ -2862,7 +2863,7 @@ TEST_F(NavigationSystemTest, FarGoalIsRoutedRoundTheFord) {
 // one route slice of search: a route search has no step limit, so it carries on over the ticks it
 // needs and finds the way.
 TEST_F(NavigationSystemTest, FordFarAroundIsRoutedOverSeveralSlices) {
-	WateredGround ground{[](MadeUpGround& made) { strewPonds(made, 1000); }, 1150.0};
+	WateredGround ground{[](MadeUpGround& made) { strewPonds(made, 1000); }, 600.0, {500.0F, 0.0F}};
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
@@ -4026,17 +4027,18 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 // --- Nothing leaves ------------------------------------------------------------------
 
 // There is no cap on the placed obstacles the mesh holds and no way to trim it: the constructor
-// takes no budget. A mover walking the length of a 2.4 km strip of
-// placed obstacles leaves behind it every one it ever brought in, and the count only grows, tick by tick.
+// takes no budget. A mover walking the length of a 600 m strip of 2400
+// placed obstacles leaves behind it every one it ever brought in, and the count only grows, tick by tick. The strip is more
+// than twice as long as the range a mover keeps ground in (kMoverFarFloorMeters), so its start is far out of his.
 TEST_F(NavigationSystemTest, NothingIsRemovedHoweverMuchIsMeshed) {
 	static_assert(!std::is_constructible_v<NavigationSystem, std::size_t>, "the mesh takes no obstacle budget");
 	static_assert(![]<typename T>() { return requires { T::kDetailRingBudget; }; }.template operator()<NavigationSystem>(),
 				  "the mesh has no obstacle cap");
 	registerObstacle("Test_NavStripObstacle", 0.3F);
 	PlacementExecutor					executor(AssetRegistry::Get());
-	std::vector<glm::vec2>				obstacles; // four by four in every 16 m block of the row y in [0, 16)
-	for (float x = -960.0F; x < 1440.0F; x += 4.0F) {
-		for (float y = 2.0F; y < 16.0F; y += 4.0F) {
+	std::vector<glm::vec2>				obstacles; // one every 4 m, sixteen across, all within his sight as he passes
+	for (float x = -300.0F; x < 300.0F; x += 4.0F) {
+		for (float y = -22.0F; y < 42.0F; y += 4.0F) {
 			obstacles.push_back({x + 2.0F, y});
 		}
 	}
@@ -4049,13 +4051,13 @@ TEST_F(NavigationSystemTest, NothingIsRemovedHoweverMuchIsMeshed) {
 	sys.setGround(openLand());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
-	const EntityID mover = addColonist(world, {-950.0F, 8.0F}, "Walker");
+	const EntityID mover = addColonist(world, {-290.0F, 8.0F}, "Walker");
 	settle(sys);
 
 	const auto		  inMesh = [&](glm::vec2 t) { return sys.inSimArea(kLanding + t) && !meshClear(sys, t); };
 	std::vector<bool> was(obstacles.size());
 	std::size_t		  count = 0;
-	for (const Location& position = *world.getComponent<Location>(mover); world::offset(kLanding, position.point).x < 1430.0F;
+	for (const Location& position = *world.getComponent<Location>(mover); world::offset(kLanding, position.point).x < 290.0F;
 		 ecs::setPosition(world, mover, kLanding + (world::offset(kLanding, position.point) + glm::vec2{4.0F, 0.0F}))) {
 		world.update(0.016F);
 		std::size_t now = 0;
@@ -5304,6 +5306,8 @@ TEST_F(NavigationSystemTest, LongMoveOrderKeepsItsGroundWhileTheCameraWanders) {
 	world.addComponent<Colonist>(colonist, Colonist{"Walker"});
 	world.addComponent<AgentRadius>(colonist, AgentRadius{kAgentRadius, 1.0F});
 	const EntityID lookout = meshAround(world, {0.0F, 0.0F}, 200.0F);
+	constexpr double kLookMeters = 50.0; // each stop's chunks are made for it, and dropped at the next
+	ground.look(from, kLookMeters);
 	step(world, nav);
 	ground.load();
 	settle(nav);
@@ -5330,12 +5334,14 @@ TEST_F(NavigationSystemTest, LongMoveOrderKeepsItsGroundWhileTheCameraWanders) {
 
 	Location&						 position = *world.getComponent<Location>(colonist);
 	for (int tick = 0; tick < 12000 && glm::distance(world::offset(kLanding, position.point), to) > 0.3F; ++tick) {
-		// A stop in twenty, two to twelve kilometres east.
-		ground.look({2000.0F + 500.0F * static_cast<float>((tick / 20) % 20), 0.0F});
+		// A stop for every twenty metres he walks, two to twelve kilometres east.
+		ground.look({2000.0F + 700.0F * static_cast<float>((tick / 200) % 15), 0.0F}, kLookMeters);
 		ground.load();
 		world.update(0.05F);
 		ASSERT_TRUE(nav.inSimArea(fromLanding(world::offset(kLanding, position.point).x + 20.0F, 0.0F)) || glm::distance(world::offset(kLanding, position.point), to) < 20.0F)
 			<< "the ground ahead was dropped at tick " << tick;
+		// The mesh keeps what it has, so it can't show a hold let go.
+		ASSERT_TRUE(ground.isThere(world::offset(kLanding, position.point), GroundScope::Simulation)) << "his ground was let go at tick " << tick;
 	}
 	EXPECT_LT(glm::distance(world::offset(kLanding, position.point), to), 0.3F) << "never arrived";
 }
@@ -6806,20 +6812,21 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 		}
 	}
 
+	PlacementExecutor executor(AssetRegistry::Get());
+	placeObstacles(executor, "Test_NavCrowdWalkObstacle", obstacles);
+	World			  world;
+	NavigationSystem& sys  = world.registerSystem<NavigationSystem>();
+	TimeSystem&		  time = world.registerSystem<TimeSystem>(testPlanetClock());
+	sys.setGround(openLand());
+	sys.setPlacementData(&executor);
+	std::vector<EntityID> walkers;
+	for (int i = 0; i < kWalkers; ++i) {
+		walkers.push_back(addColonist(world, {r, kLane * static_cast<float>(i + 1)}, "Walker"));
+	}
+	settle(sys);
+
 	const auto walk = [&](GameSpeed speed, float distance) {
-		PlacementExecutor					executor(AssetRegistry::Get());
-		placeObstacles(executor, "Test_NavCrowdWalkObstacle", obstacles);
-		World			  world;
-		NavigationSystem& sys  = world.registerSystem<NavigationSystem>();
-		TimeSystem&		  time = world.registerSystem<TimeSystem>(testPlanetClock());
 		time.setSpeed(speed);
-		sys.setGround(openLand());
-		sys.setPlacementData(&executor);
-		std::vector<EntityID> walkers;
-		for (int i = 0; i < kWalkers; ++i) {
-			walkers.push_back(addColonist(world, {r, kLane * static_cast<float>(i + 1)}, "Walker"));
-		}
-		settle(sys);
 		const float stride = MovementTarget{}.speed * time.speedScale() * kTick;
 		for (int tick = 0; static_cast<float>(tick) * stride < distance; ++tick) {
 			for (const EntityID w : walkers) {
@@ -6835,7 +6842,8 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 			}
 		}
 	};
-	walk(GameSpeed::Normal, 2.0F * kSightBufferMeters);
+	walk(GameSpeed::Normal, 1.25F * kSightBufferMeters); // past the buffer, so on ground meshed as they go
+	ASSERT_FALSE(HasFailure());
 	walk(GameSpeed::VeryFast, 8.0F * kSightBufferMeters);
 }
 
