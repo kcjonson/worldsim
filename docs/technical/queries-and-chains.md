@@ -1053,7 +1053,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `slept`, `ate`, `worked`) rather than a thing |
 | `idle_place_distance` | item | 0 m and up | straight-line metres from the candidate to the place the creature idles about ([The place he idles about](#the-place-he-idles-about)); 0 while it has none |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and it is not the destination itself; 1 for any storage container when the destination is not one (a craft's station, a build site) |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and the destination's rule for the item names it rather than its category; for one somebody owns, 1 whatever the priorities and the rule (`ecs::mayPull`); 0 for the destination itself; 1 for any other storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1746,7 +1746,8 @@ per goal, item, and work entry to every colony member.
   in a card. Each placeholder is filled once, left to right, so a name put in is never read as a placeholder.
 - Work for a storage container is offered for each item its rules name and, for each of its category rules, each item
   of that category: a pickup for each item he remembers lying loose and a carry-in for each item carried; a withdraw
-  from another storage container for the items it names alone. A storage goal names every item its rules name and
+  from another storage container for the items it names alone, and out of one somebody owns for each shared item of the
+  category too. A storage goal names every item its rules name and
   every category its category rules take (`GoalTask::acceptedCategories`), so a Storage Box with the rules it starts
   with, one for raw materials and one for food, has loose goods of both hauled to it. A category rule's minimum and
   maximum hold for each item of the category on its own, as the storage container's rules read them for any item
@@ -2139,7 +2140,8 @@ storage container. `ecs::leavesMinimum`, asked of the goal the goods are for, is
 reads each storage container's stock of an item above the minimum its own rules set for it, one holding no more
 being no source, and its withdraw takes no more than stands above the minimum as it starts and again as it
 lands, so one raised since the pull was planned holds. A fetch for a craft or a build site, and a hungry
-colonist's, reads and takes everything held. Others' source claims count against the stock either way, so two
+colonist's, reads and takes everything held, and so does any pull out of a container somebody owns, all but what is
+somebody's own. Others' source claims count against the stock either way, so two
 pulls never drain a storage container below its minimum together. A withdraw left with nothing lifts nothing,
 and he goes on with what he already carries.
 
