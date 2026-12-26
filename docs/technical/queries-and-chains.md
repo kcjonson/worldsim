@@ -1930,8 +1930,10 @@ down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)). 
 target has room for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full
 storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or where the
-source stood for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
-the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
+source stood for a site clear ([Chain claims](./task-claims.md#chain-claims)). With no room for any of it, one-hand goods
+stay uncut, unless the thing is marked: a mark asks for it to go, so each cut gives all it would and what doesn't fit
+lies beside it. A cut checks its tool at the start. A creature's own food is provisions and its own tools equipment,
+never cargo, in every amount above
 ([Provisions and equipment](./task-claims.md#provisions-and-equipment)). An option whose amount is zero is not offered, and shows
 as NoRoom when the creature's own load is what stands in the way.
 
@@ -2535,6 +2537,11 @@ While what he is doing serves another need that is still urgent, no search is of
 sleeps until his energy is no longer urgent, looks for water until he is worn out again, and so on by turns of hours;
 without the rule the search took him out of bed at every decision and the bed took him back at the next. A sleeper who is
 no longer that tired is still woken by a critical thirst.
+
+Of two needs on one rung, the one he has set out to meet comes first until it is met, however near the other is met
+(`orderRank`). Sleep is met where he stands, so without this one tired on his way to far water would lie down, get up
+a little less tired, and turn to the water again, every few steps. A need on a higher rung still takes him off it, and it
+ends if no source is left to him or his way is lost. A search meets no need, so it holds nothing this way.
 
 A try of the search can come to nothing two ways: none of the points it draws will do, or no known way leads to the one
 that did, as when he is walled in (the draw takes walls as open, and only a route knows better). When no point will do he

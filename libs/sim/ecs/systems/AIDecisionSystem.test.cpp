@@ -5999,19 +5999,29 @@ namespace ecs::test {
 			EXPECT_LT(getNeeds(colonist)->get("energy").value, energy - 0.5F) << "test setup: he got tired on the way";
 			EXPECT_EQ(switches, 0);
 		}
-		// Either of the two that end it, from the middle of the walk.
-		for (const bool aboutToDrop : {true, false}) {
-			SCOPED_TRACE(aboutToDrop);
+		// Each thing that ends it, from the middle of the walk.
+		enum class Ends : uint8_t { AboutToDrop, WaterForgotten, WayLost, ThirstMet };
+		for (const Ends ends : {Ends::AboutToDrop, Ends::WaterForgotten, Ends::WayLost, Ends::ThirstMet}) {
+			SCOPED_TRACE(static_cast<int>(ends));
 			ASSERT_NO_FATAL_FAILURE(setOut(45.0F, 31.0F));
 			setNeedValue(colonist, "energy", 28.0F);
 			for (int tick = 0; tick < 5; ++tick) {
 				world->update(kTick);
 			}
 			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
-			if (aboutToDrop) {
-				setNeedValue(colonist, "energy", 5.0F);
-			} else {
-				world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + water, kWaterDefId);
+			switch (ends) {
+				case Ends::AboutToDrop:
+					setNeedValue(colonist, "energy", 5.0F);
+					break;
+				case Ends::WaterForgotten:
+					world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + water, kWaterDefId);
+					break;
+				case Ends::WayLost:
+					getTask(colonist)->navState = NavState::CantFindWayTo;
+					break;
+				case Ends::ThirstMet:
+					setNeedValue(colonist, "thirst", 100.0F);
+					break;
 			}
 			for (int tick = 0; tick < 10 && !running(colonist, "human/sleep"); ++tick) {
 				world->update(kTick);

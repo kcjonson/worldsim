@@ -87,7 +87,8 @@ namespace ecs {
 
 		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
 		// creature's idle rows rank in its order ahead of any score, one that searches for a need's source on that need's
-		// rung included. 0 for everything else.
+		// rung included. 1 for an option serving the need he has set out to meet, so he finishes it before another on its
+		// rung. 0 for everything else.
 		uint8_t orderRank = 0;
 
 		// A chain option's offer, by its index in the deciding colonist's chain offers (AIDecisionSystem::chainOffers),
