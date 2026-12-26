@@ -3264,6 +3264,36 @@ namespace ecs::test {
 		EXPECT_EQ(most, 7U) << "never past the maximum";
 	}
 
+	// A minimum is a level to refill at. Food he cut for a storage container all goes in, past its minimum and up to its
+	// maximum, and none of it is his own; the berries he had before are. Other goods he cut past the minimum go to a higher
+	// storage container that takes them.
+	TEST_F(ChainFlowTest, AllTheFoodCutForAStorageContainerGoesIn) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		for (const auto& [maximum, expected] : {std::pair{0U, 10U}, std::pair{80U, 10U}, std::pair{8U, 8U}}) {
+			SCOPED_TRACE(maximum);
+			const EntityID container = ruledStorageContainer(
+				{0.0F, 8.0F}, {StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = 6, .maxAmount = maximum}}
+			);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 2);
+			remember(colonist, {-3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+			ASSERT_TRUE(runUntil([&] { return stored(container, "Berry") >= 6; }));
+			runUntil([] { return false; }, 300);
+			EXPECT_EQ(stored(container, "Berry"), expected);
+			EXPECT_EQ(carried(colonist, "Berry"), 12U - expected);
+			world->destroyEntity(colonist);
+			world->destroyEntity(container);
+		}
+		registerHarvestable("FullStickBush", "Stick", 5, 5);
+		const EntityID low = ruledStorageContainer(
+			{0.0F, 8.0F}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 6}}
+		);
+		const EntityID high = ruledStorageContainer({0.0F, 12.0F}, storageBoxRules(StoragePriority::High));
+		remember(createColonist({0.0F, 0.0F}), {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		EXPECT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(high, "Stick") == 10; }));
+		EXPECT_EQ(stored(low, "Stick"), 6U);
+	}
+
 	// A Storage Box with the rules it starts with, one category rule for raw materials and one for food, has loose goods of
 	// both categories hauled to it, with no rule naming them.
 	TEST_F(ChainFlowTest, AStorageBoxStocksLooseGoodsOfEveryCategoryItsRulesTake) {

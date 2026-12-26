@@ -1727,15 +1727,21 @@ namespace ecs {
 		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
 		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
-		// root that needs none of it is no delivery.
+		// root that needs none of it is no delivery. Food cut for a storage container all goes in, past its minimum and up to
+		// its room and maximum: any left unclaimed would be his own (carriedAsOwn), where other goods find a storage container
+		// at his next decision.
 		if (cut) {
+			const bool allGoesIn = root->owner == GoalOwner::StorageGoalSystem &&
+								   carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item));
 			uint32_t accepted = std::numeric_limits<uint32_t>::max();
 			for (const Claim& claim : task.claims) {
-				if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
+				if (!allGoesIn && claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
 					accepted = claim.quantity();
 				}
 			}
-			carried = std::min({std::min(handed + progress.takenQuantity, heldUnits(actor, lifted.item)), accepted, need});
+			carried = std::min(
+				{handed + progress.takenQuantity, heldUnits(actor, lifted.item), accepted, allGoesIn ? wants(NeedBasis::Stock) : need}
+			);
 			if (carried == 0) {
 				endChain(actor, "the root needs none of what its cut landed");
 				return false;
