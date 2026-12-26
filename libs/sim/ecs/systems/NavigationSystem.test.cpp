@@ -4,6 +4,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "CollisionSystem.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "PlayerVisibilitySystem.h"
@@ -14,6 +15,7 @@
 #include "PlacedObstacleCollisionSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
+#include "WallCollisionSystem.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -4417,6 +4419,12 @@ namespace {
 			collision.setDetailSource(&nav);
 		}
 
+		// Built walls hold the walkers, and MovementSystem sees them.
+		void addWallCollision() {
+			world.getSystem<MovementSystem>().setConstructionWorld(&cw);
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+		}
+
 		EntityID walker(glm::vec2 from, glm::vec2 to) {
 			const EntityID colonist = spawnRecoverableColonist(world, from);
 			world.addComponent<Colonist>(colonist, Colonist{"Walker"});
@@ -4485,6 +4493,84 @@ TEST_F(NavigationSystemTest, GoalRingedByObstaclesHasNoKnownWay) {
 		rig.world.update(0.1F);
 		ASSERT_GT(glm::distance(world::offset(kLanding, position.point), goal), 3.0F) << "walked into the ring at tick " << i;
 	}
+}
+
+// A colonist's route runs through a built wall he has never seen. Held against it, he learns it is there and walks round it,
+// at the slowest and the fastest speed.
+TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
+	const glm::vec2 from{15.0F, 20.0F};
+	const glm::vec2 goal{25.0F, 20.0F};
+	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+		SCOPED_TRACE(static_cast<int>(speed));
+		WalkRig			rig({20.0F, 20.0F});
+		const SegmentId wall = buildWall(rig.cw, {20000, 16000}, {20000, 24000});
+		rig.start();
+		rig.addWallCollision();
+		rig.clock.setSpeed(speed);
+		const EntityID colonist = rig.walker(from, goal);
+		const Memory&  memory = *rig.world.getComponent<Memory>(colonist);
+		ASSERT_FALSE(memory.knowsSegment(wall));
+
+		const auto at = [&] { return world::offset(kLanding, rig.world.getComponent<Location>(colonist)->point); };
+		for (int i = 0; i < 1800 && glm::distance(at(), goal) > 0.2F; ++i) {
+			rig.world.update(1.0F / 60.0F);
+		}
+		EXPECT_TRUE(memory.knowsSegment(wall));
+		EXPECT_LT(glm::distance(at(), goal), 0.2F) << "stood at (" << at().x << ", " << at().y << ")";
+	}
+}
+
+// A mover nobody can shift stands in the only doorway, and the colonist knows the room: collision keeps him from the waypoint
+// past the door and there is nothing to learn. Paused he only waits. Walking, he asks for his route again and, held again,
+// gives it up as one with no known way. Once the doorway is free the same order is walked.
+TEST_F(NavigationSystemTest, HeldFromAWaypointWithNothingToLearnHeGivesTheRouteUp) {
+	WalkRig rig(kInside);
+	buildRoom(rig.cw, /*withOpening=*/true, /*pathableOpening=*/true);
+	rig.start();
+	rig.addWallCollision();
+	rig.world.registerSystem<CollisionSystem>();
+	const EntityID blocker = rig.world.createEntity();
+	ecs::setPosition(rig.world, blocker, kLanding + glm::vec2{2.0F, 0.0F});
+	rig.world.addComponent<AgentRadius>(blocker, AgentRadius{kAgentRadius, 0.0F});
+
+	const EntityID colonist = rig.walker(kOutside + glm::vec2{0.0F, -2.0F}, kInside);
+	Memory&		   memory = *rig.world.getComponent<Memory>(colonist);
+	for (const std::uint64_t wall : allSegmentIds(rig.cw)) {
+		memory.rememberSegment(wall);
+	}
+	for (const auto& opening : rig.cw.openings()) {
+		memory.rememberOpening(opening.id);
+	}
+	const std::uint64_t belief = memory.beliefVersion;
+	const Task&			task = *rig.world.getComponent<Task>(colonist);
+	const auto			walks = [&] { return rig.world.getComponent<MovementTarget>(colonist)->active; };
+	const auto			tick = [&](int count, auto&& until) {
+		 for (int i = 0; i < count && !until(); ++i) {
+			 rig.world.update(1.0F / 60.0F);
+		 }
+	};
+	const auto never = [] { return false; };
+
+	tick(120, never); // up against the blocker
+	ASSERT_TRUE(walks());
+	rig.clock.setSpeed(GameSpeed::Paused);
+	tick(1200, never);
+	EXPECT_TRUE(walks()) << "a pause counted as being held";
+	EXPECT_EQ(task.navState, NavState::Traveling);
+	rig.clock.setSpeed(GameSpeed::Normal);
+
+	const std::uint64_t asked = rig.nav.routeStats().requests;
+	tick(1200, [&] { return task.navState == NavState::CantFindWayTo; });
+	EXPECT_EQ(task.navState, NavState::CantFindWayTo);
+	EXPECT_FALSE(walks());
+	EXPECT_EQ(memory.beliefVersion, belief);
+	EXPECT_EQ(rig.nav.routeStats().requests - asked, 2U) << "asked again once, then answered no known way";
+	EXPECT_TRUE(rig.world.getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + kInside, 0)));
+
+	rig.world.destroyEntity(blocker);
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + kInside).has_value());
+	tick(1200, [&] { return task.state == TaskState::Arrived; });
+	EXPECT_EQ(task.state, TaskState::Arrived);
 }
 
 // Rows of obstacles are gone round, never through: a short one with a way round a few metres off, and one too

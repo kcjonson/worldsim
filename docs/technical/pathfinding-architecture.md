@@ -236,6 +236,8 @@ Truth navmesh constraint edges carry structure IDs. A path query takes the agent
 
 The plan-walk-see-replan loop is the classic **freespace assumption** from the D* family of planners: plan optimistically through unknown space, walk, let VisionSystem update memory, replan when newly-seen geometry cuts the current corridor. At colony scale a full replan on contradiction is fine; D* Lite-style incremental repair is the documented optimization if replan volume ever bites. The "colonist walks toward the new wall, sees it, re-routes" behavior is this loop working, with no special case.
 
+When sight misses what holds him, being held is the news. `MovementSystem` counts the metres a mover on a route is told to walk; about six of them without getting half a metre from where he is means he is held. He learns the built walls and openings his body touches, which re-plans as sight does. If he knew them all, his route is asked for again from there once, and held on that spot again it fails as no known way. Each time writes one warning.
+
 Believed reachability is optimistic by construction (unknown walls don't partition space), so Tier 1's answer splits in two: *unreachable in truth* (the pathfinder's no, used for goal validity the AI is allowed to know about, e.g. its own faction's built geometry) versus *no believed route* (the agent's no). The AI treats them differently: the latter triggers search or give-up, never a silent failure.
 
 ### Hard dependency: vision occlusion

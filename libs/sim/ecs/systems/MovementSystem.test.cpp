@@ -6,6 +6,7 @@
 // case guarding the overshoot/ping-pong regression that the step cap exists to prevent.
 
 #include "MovementSystem.h"
+#include "NavigationSystem.h"
 #include <construction/ConstructionPoints.test.h>
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
@@ -243,6 +244,34 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 	EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(entity)->point), glm::vec2(0.0F, 0.0F));
 	EXPECT_EQ(world->getComponent<FacingDirection>(entity)->direction, CardinalDirection::Down);
 	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active);
+}
+
+// A mover is held only when it is told to walk and gets nowhere: one walking very slowly, and one waiting for ground to
+// be meshed, keep their routes however long it takes.
+TEST_F(MovementTimeScaleTest, SlowWalkOrAWaitForGroundKeepsItsRoute) {
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const glm::vec2 goal{6.0F, 0.0F};
+	const EntityID	entity = createMover({0.0F, 0.0F}, goal, 0.02F);
+	NavPath			path;
+	path.waypoints = test::pointsFromLanding({goal});
+	path.valid = true;
+	world->addComponent<NavPath>(entity, path);
+	const auto keepsWalking = [&] { return world->getComponent<NavPath>(entity)->valid && world->getComponent<MovementTarget>(entity)->active; };
+
+	for (int i = 0; i < 1200; ++i) {
+		world->update(kDt);
+	}
+	EXPECT_TRUE(keepsWalking()) << "a minute's walk of 1.2 m";
+
+	// Nav with no ground meshed lets nobody take a step.
+	world->registerSystem<NavigationSystem>();
+	world->getComponent<MovementTarget>(entity)->speed = 2.0F;
+	const world::WorldPoint waitsAt = world->getComponent<Location>(entity)->point;
+	for (int i = 0; i < 1200; ++i) {
+		world->update(kDt);
+	}
+	EXPECT_EQ(world->getComponent<Location>(entity)->point, waitsAt);
+	EXPECT_TRUE(keepsWalking()) << "a minute's wait at the edge of meshed ground";
 }
 
 // A single far waypoint is walked straight at it, arriving on it, at speed times dt a tick on bare ground and on
