@@ -43,6 +43,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/adapters/SelectionAdapter.cpp
     scenes/game/ui/adapters/TaskRowText.cpp
     scenes/game/ui/adapters/TimeAdapter.cpp
+    scenes/game/ui/adapters/WorkStallText.cpp
     # Game scene UI - models
     scenes/game/ui/models/ColonistListModel.cpp
     scenes/game/ui/models/GlobalTaskListModel.cpp

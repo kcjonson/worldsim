@@ -769,13 +769,23 @@ namespace ecs {
 		const OpenWorkCount&				   count = counter.counted();
 		WorkStalls							   stalls(world, library, count);
 		std::vector<OpenWorkCounter::Shortage> notComing;
+		const auto							   someoneIdle = [&](assets::EntryHandle<assets::WorkRow> row) {
+			bool idle = false;
+			world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+				idle = !workPriorityOf(world, colonist, row).setting.forbidden && isIdle(world, library, colonist);
+				return !idle;
+			});
+			return idle;
+		};
 		for (const OpenWorkCounter::Shortage& each : shortages) {
 			bool comes = false;
 			for (std::size_t index = 0; index < count.work.size(); ++index) {
 				const OpenWork& work = count.work[index];
 				if (work.rootGoalId == each.root->id && work.item == each.item) {
 					const uint32_t units = work.goalId == each.root->id ? each.units : each.toCut;
-					waits[work.goalId].push_back({.item = each.item, .units = units, .reason = stalls.ofPiece(index)});
+					waits[work.goalId].push_back(
+						{.item = each.item, .units = units, .reason = stalls.ofPiece(index), .someoneIdle = someoneIdle(work.row)}
+					);
 					comes = true;
 				}
 			}

@@ -212,6 +212,8 @@ namespace ecs {
 		uint32_t units = 0;
 		/// None while no member knows of any to be had.
 		std::optional<WorkStallReason> reason;
+		/// Some colonist allowed the work that would bring it is out of work.
+		bool someoneIdle = false;
 	};
 	/// By goal; of a goal's items, those there are first.
 	using RefillWaits = std::unordered_map<uint64_t, std::vector<RefillWait>>;
