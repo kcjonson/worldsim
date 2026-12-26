@@ -374,6 +374,20 @@ namespace world_sim {
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
 			ASSERT_EQ(model.ownedItems().size(), 1U) << "one row for the two alike";
 			EXPECT_EQ(model.ownedItems().front().count, 2U);
+
+			// One that is hers already comes and goes: the shared count stays, and the rows alone have changed.
+			ecs::Goods another = ecs::makeGoods(world, kAxe, 1);
+			ecs::setOwner(world, another.uniqueItems().front(), ana);
+			ASSERT_TRUE(stored.addItem(std::move(another)).empty());
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			ASSERT_EQ(model.ownedItems().size(), 1U);
+			EXPECT_EQ(model.ownedItems().front().count, 3U);
+			removeItem(stored, kAxe, 1);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			ASSERT_EQ(model.ownedItems().size(), 1U);
+			EXPECT_EQ(model.ownedItems().front().count, 2U);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 0U);
+
 			for (const ecs::ItemStack& stack : stored.items) {
 				ecs::setOwner(world, stack.uniqueItem, ecs::kInvalidEntity);
 			}
@@ -415,7 +429,21 @@ namespace world_sim {
 			ObtainableMaterials materials = collectObtainableMaterials(world, ecs::kInvalidEntity);
 			assets::RecipeDef	recipe;
 			recipe.inputs = {{.defName = kWood, .count = 1, .group = {}, .items = {registry.getDefNameId(kWood)}}};
-			EXPECT_EQ(blockedReason(unobtainableInputs(materials, recipe, 0)), "the only Axe is Ana's");
+			std::vector<UnobtainableItem> missing = unobtainableInputs(materials, recipe, 0);
+			EXPECT_EQ(blockedReason(missing), "the only Axe is Ana's");
+			missing.push_back(missing.front());
+			missing.push_back({.label = kStone, .missingTool = "Pickaxe", .tooFewOfOne = {}});
+			EXPECT_EQ(blockedReason(missing), "the only Axe is Ana's, needs a tool") << "both waits, each once";
+
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Every Axe is Ana's");
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, stored.items.back().uniqueItem, bo);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Every Axe is somebody's");
 
 			// A shared one, and no one owns every axe.
 			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);

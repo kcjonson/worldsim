@@ -177,8 +177,20 @@ std::string blockedReason(const std::vector<UnobtainableItem>& missing) {
 	if (tooFew != missing.end()) {
 		return tooFewOfOneText(tooFew->tooFewOfOne);
 	}
-	const auto owned = std::ranges::find_if(missing, [](const UnobtainableItem& input) { return !input.toolOwned.empty(); });
-	return owned != missing.end() ? owned->toolOwned : "needs a tool";
+	// All that is left are tool waits: each owner's clause once, then the bare words for a tool that isn't somebody's.
+	std::string waits;
+	bool		unowned = false;
+	for (const UnobtainableItem& input : missing) {
+		if (input.toolOwned.empty()) {
+			unowned = true;
+		} else if (waits.find(input.toolOwned) == std::string::npos) {
+			waits += (waits.empty() ? "" : ", ") + input.toolOwned;
+		}
+	}
+	if (unowned) {
+		waits += waits.empty() ? "needs a tool" : ", needs a tool";
+	}
+	return waits;
 }
 
 std::string tooFewOfOneText(const std::string& group) {

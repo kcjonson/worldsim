@@ -113,8 +113,8 @@ unobtainableInputs(ObtainableMaterials& materials, const assets::RecipeDef& reci
 
 /// Why a recipe with these unobtainable inputs waits, as the station's panel and the dialog's queue
 /// say it after "Blocked: ": "no materials found nearby" when an input has no known source, "not enough of one
-/// cloth" when there is some and too little of each, and when a tool is all that is missing, "the only Axe is Ana's"
-/// if every one is somebody's and "needs a tool" if not; empty when nothing is.
+/// cloth" when there is some and too little of each, and when tools are all that is missing, "the only Axe is Ana's"
+/// for each that is all somebody's and "needs a tool" for any that isn't, both when both wait; empty when nothing is.
 [[nodiscard]] std::string blockedReason(const std::vector<UnobtainableItem>& missing);
 
 /// Why an input that takes any one item of `group` waits with some known: "not enough of one cloth".
