@@ -2100,7 +2100,7 @@ namespace ecs {
 		const assets::EntryHandle<assets::ChainEntry> chain = library->work[workIndex].chain.handle;
 		const assets::HaveStep*						  toolStep = assets::toolStepOf(*library, chain);
 		goals.forEachMarkedPlaceGroup(library->work[workIndex].mark->handle, [&](MarkedPlaceGroup group, const GoalTask& one) {
-			if (one.destinationEntity == kInvalidEntity && decision.memory.worldEntitiesOfDef(group.defNameId).empty()) {
+			if (one.destinationEntity == kInvalidEntity ? decision.memory.worldEntitiesOfDef(group.defNameId).empty() : decision.memory.knownCrates.empty()) {
 				return;
 			}
 			std::optional<std::size_t> tool;
@@ -2534,9 +2534,9 @@ namespace ecs {
 		// The query reads only a thing he remembers as what the work takes (QueryEvaluator's considerMarked).
 		const uint32_t taken = 1U << static_cast<uint32_t>(resolved.carriesOff ? assets::CapabilityType::Carryable : assets::CapabilityType::Harvestable);
 		const auto	   canTake = [&](const GoalTask& goal) {
-			// A crate, which its goal names, is for the work that looks for no source.
+			// A crate, which its goal names, is for the work that looks for no source, once he has seen it there.
 			if (goal.destinationEntity != kInvalidEntity) {
-				return !work.source.has_value();
+				return !work.source.has_value() && decision.memory.knowsCrate(goal.destinationEntity, std::get<PlaceKey>(goal.marked->key));
 			}
 			const KnownWorldEntity* known = decision.memory.getWorldEntity(std::get<PlaceKey>(goal.marked->key));
 			return known != nullptr && (known->capabilityMask & taken) != 0;
