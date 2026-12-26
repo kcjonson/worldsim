@@ -1600,7 +1600,7 @@ namespace ecs {
 		// longer hold (SourceReachMemo::keep). Recorded under the epoch as it stands now, however long the
 		// search took: the epoch moving during it says nothing of these targets for him. An answer asked
 		// under a belief he has since left says nothing of them as he believes now. A wander's drawn point is
-		// another point at every decision: nothing to remember.
+		// another point at every decision: only that he is shut in is remembered (SourceReachMemo::recordShutIn).
 		auto*	   memo	   = world->getComponent<SourceReachMemo>(entity);
 		const bool verdict = memo != nullptr && !walksToADrawnPlace(task) &&
 							 (why == RouteFailure::NoStandPoint || (why == RouteFailure::NoKnownWay && task.routeBeliefVersion == memory.beliefVersion));
@@ -1622,6 +1622,15 @@ namespace ecs {
 			*widening = std::min<std::uint8_t>(static_cast<std::uint8_t>(*widening + 1), kMaxRoundWidening);
 		}
 		task.sourceChoices.clear();
+		// A stroll's next points are drawn on his side of the walls.
+		if (memo != nullptr && why == RouteFailure::NoKnownWay && task.routeBeliefVersion == memory.beliefVersion && walksToADrawnPlace(task) &&
+			!task.chain.searches()) {
+			memo->recordShutIn(
+				world->getComponent<Location>(entity)->point,
+				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion},
+				m_tick
+			);
+		}
 		// Walls read open to the draw, so shut in by them he draws points well enough and finds no way to any.
 		if (task.chain.searches() && why != RouteFailure::SnapHeld) {
 			noteSearchMiss(task);

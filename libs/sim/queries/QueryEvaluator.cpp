@@ -2266,7 +2266,7 @@ namespace queries {
 					points.push_back(request.position + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance});
 				}
 				const world::WorldPoint point = points[static_cast<std::size_t>(index)];
-				if (!discFits(point)) {
+				if (!discFits(point) || (request.drawsInsideWalls && haveMesh && world.navigation->wallBlocksReach(request.position, point))) {
 					continue;
 				}
 				const QueryCandidate candidate =

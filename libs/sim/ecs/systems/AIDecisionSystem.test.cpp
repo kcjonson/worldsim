@@ -9133,6 +9133,28 @@ namespace ecs::test {
 			return colonist;
 		}
 
+		/// The points he set off for and the routes that failed, as he idles for `ticks`.
+		struct Strolls {
+			std::vector<glm::vec2> walked;
+			int					   failed = 0;
+		};
+		[[nodiscard]] Strolls strollsOver(EntityID colonist, int ticks) {
+			Strolls strolls;
+			for (int i = 0; i < ticks; ++i) {
+				const NavState before = getTask(colonist)->navState;
+				world->update(kTick);
+				const Task& task = *getTask(colonist);
+				strolls.failed += task.navState == NavState::CantFindWayTo && before != NavState::CantFindWayTo ? 1 : 0;
+				if (wandering(colonist) && followingRoute(colonist)) {
+					const glm::vec2 to = world::offset(kLanding, task.chain.stepTarget.position);
+					if (strolls.walked.empty() || strolls.walked.back() != to) {
+						strolls.walked.push_back(to);
+					}
+				}
+			}
+			return strolls;
+		}
+
 		void rememberWalls(EntityID colonist, const std::vector<construction::SegmentId>& walls) {
 			for (const auto id : walls) {
 				world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
@@ -13829,6 +13851,48 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_LE(glm::distance(world::offset(kLanding, atLocation.point), kWater), 1.0F) << "never arrived";
+	}
+
+	// Shut in a room by walls he knows, he strolls about inside it: the first point drawn past a wall fails its route, and
+	// none is drawn there again until he learns of a way out (WOR-1261).
+	TEST_F(AIDecisionWallTest, AColonistShutInARoomWandersInsideIt) {
+		constexpr float		   kHalf = 3.0F;
+		constexpr std::int64_t kCorner = 3000;
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-kCorner, -kCorner}, {kCorner, -kCorner}, {kCorner, kCorner}, {-kCorner, kCorner}}}, true);
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+
+		const Strolls shut = strollsOver(colonist, 600);
+		EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
+		EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
+		for (const glm::vec2 to : shut.walked) {
+			EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
+		}
+
+		const construction::OpeningId door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		EXPECT_TRUE(std::ranges::any_of(strollsOver(colonist, 600).walked, [&](glm::vec2 to) {
+			return std::max(std::abs(to.x), std::abs(to.y)) > kHalf;
+		})) << "with a door he wanders out";
+	}
+
+	// A room too small for any point a stroll's distance off: he stands in it, and asks for no route past its walls.
+	TEST_F(AIDecisionWallTest, AColonistShutInARoomTooSmallToStrollInStands) {
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-1000, -1000}, {1000, -1000}, {1000, 1000}, {-1000, 1000}}}, true);
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+
+		const Strolls shut = strollsOver(colonist, 600);
+		EXPECT_LE(shut.failed, 1);
+		EXPECT_TRUE(shut.walked.empty());
 	}
 
 	// A wander point 6 cm from a built wall's face, closer than the wall lets his disc stand: he walks to

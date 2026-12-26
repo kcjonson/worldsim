@@ -2486,7 +2486,10 @@ wanders.
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
-  leaves no verdict. A walk a chain ends with ends where the movement does, not within reach of its point.
+  leaves no verdict. Ground is labelled as if every wall were open, so only a route tells him he is shut in: once a
+  wander's finds no known way, his next points are drawn on his side of the built walls
+  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or he is past a wall from where
+  it failed. With none that fits he stands. A walk a chain ends with ends where the movement does, not within reach of its point.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 

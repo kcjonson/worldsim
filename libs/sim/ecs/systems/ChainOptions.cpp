@@ -3485,6 +3485,13 @@ namespace ecs {
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
 		request.decisionDraws = true;
+		// He is still shut in while no wall stands between him and where that was found.
+		if (offer.drawsPlace && !offer.searches() && decision.haveMesh) {
+			const std::optional<world::WorldPoint> shutInAt = decision.sourceReach.shutInAt(
+				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick
+			);
+			request.drawsInsideWalls = shutInAt.has_value() && !m_navSystem->wallBlocksReach(*shutInAt, decision.position);
+		}
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;
 			request.withinMeters = kWorkDistanceLimitMeters;
