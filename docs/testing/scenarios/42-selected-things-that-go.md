@@ -19,7 +19,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 6. The same with the wall (Demolish segment), then the floor (Demolish foundation).
 7. `/api/dev/foundation?pts=X,Y;X+3,Y;X+3,Y+2;X,Y+2&material=Wood&built=0`, click it, then `/api/dev/complete?id=<its entity>`: its panel stays, and Demolish foundation takes Cancel's place.
 8. Extend it: `/api/dev/foundation-modify?id=<its id>&pts=X+3,Y;X+5,Y;X+5,Y+2;X+3,Y+2`, click the extension (its panel reads "Extends"), and `/api/dev/complete?id=<the extension's entity>`: the panel turns to the foundation it merged into, its area 10 m².
-9. `/api/dev/kill?colonist=<id>` for the storage box of step 2, so he has nothing to haul. `/api/dev/package?def=StorageBox&at=<X+5>,<Y+4>&target=<X+2>,<Y+4>`, and click the crate: the panel reads "Packaged (ready to place)". Let time run: once he has set it up, the same panel reads "Placed", with Configure and Move.
+9. `/api/dev/kill?colonist=<id>` for the storage box of step 2, so he has nothing to haul. `/api/dev/package?def=StorageBox&at=<X+5>,<Y+4>&target=<X+2>,<Y+4>`, and click the crate: the panel reads "Packaged (waiting to be installed)". Let time run: once he has set it up, the same panel reads "Placed", with Configure and Move.
 10. `/api/dev/kill?colonist=<the box's id>`: the panel closes. Escape: the pause menu opens. Escape closes it.
 11. Steps 9 and 10 with `def=CraftingArea`: set up, the panel reads "Crafting Area", "Status: Idle", and Open Crafting Menu.
 12. Before the kill, queue a Primitive Axe from that menu: the panel reads "Crafting: Primitive Axe (0/1)" and "Primitive Axe x1" under Work Orders, in the names the dialog uses.

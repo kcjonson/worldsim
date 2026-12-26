@@ -301,6 +301,7 @@ namespace {
 				.onMainMenu = [this]() { owner->scenes().switchTo(world_sim::scenes::MainMenu.name); },
 				.onQuitGame = [this]() { owner->requestExit(); },
 				.onPlaceFurniture = [this]() { handlePlaceFurniture(); },
+				.onCancelInstall = [this]() { handleCancelInstall(); },
 				.onMoveFurniture = [this]() { handleMoveFurniture(); },
 				.onDemolishFoundation = [this]() { handleDemolishFoundation(); },
 				.onDemolishBuilding = [this]() { handleDemolishBuilding(); },
@@ -2246,6 +2247,16 @@ namespace {
 			// Begin relocation via PlacementSystem
 			orderTool.leave();
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
+		}
+
+		/// Cancel on a crate waiting to be installed: it stays a crate, and stays selected.
+		void handleCancelInstall() {
+			const auto* furnitureSel = std::get_if<world_sim::FurnitureSelection>(&m_selectionSystem->current());
+			if (furnitureSel == nullptr) {
+				LOG_WARNING(Game, "Cannot cancel an install: no furniture selected");
+				return;
+			}
+			m_placementSystem->cancelInstall(furnitureSel->entityId);
 		}
 
 		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the

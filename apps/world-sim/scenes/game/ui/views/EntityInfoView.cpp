@@ -161,6 +161,7 @@ namespace world_sim {
 		  modelCallbacks({
 			  .onOpenCraftingDialog = args.onOpenCraftingDialog,
 			  .onPlace = args.onPlace,
+			  .onCancelInstall = args.onCancelInstall,
 			  .onMoveFurniture = args.onMoveFurniture,
 			  .onOpenStorageConfig = args.onOpenStorageConfig,
 			  .queryResources = args.queryResources,

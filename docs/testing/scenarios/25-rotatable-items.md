@@ -230,6 +230,10 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 177. `spawn?def=StorageBox&at=<CX+8>,<CY-2>&n=1&scatter=0`: placed.
 178. `spawn?def=Workbench&at=<CX+8>,<CY-2.85>&n=1&scatter=0&turn=0`, its strip over the box: a 400 naming "Too close".
 179. `spawn?def=Workbench&at=<CX+8>,<CY-3.5>&n=1&scatter=0&turn=180`, its back to the box and its strip facing away: placed.
-180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place, as before.
+180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place and no Cancel.
 181. `ui/lint` reads `"count":0`.
-182. Exit the game.
+182. Click Place, then press E three times and click `<CX-3>,<CY+6>`: a see-through Shelf turned 45 waits there. Click the ghost: the Shelf's panel opens, reading "Packaged (waiting to be installed)", with Place and Cancel, and the outline is on the crate.
+183. Click Cancel: the ghost goes, the crate stays where it is, still selected, and the panel reads "Packaged (ready to place)" with no Cancel.
+184. Click Place, click `<CX-3>,<CY+6>` again, and `time?speed=1`. Once Bob is carrying the crate, click Cancel: he sets it down where he stands, still a crate, and nothing is installed at the spot.
+185. Click the crate, then Place, and click the spot once more: Bob carries it there and sets it up.
+186. Exit the game.

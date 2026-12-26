@@ -50,6 +50,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>	   onPriorities;	// opens the work table at the colonist's column
 			OpenCraftingDialogCallback			   onOpenCraftingDialog;
 			std::function<void()>				   onPlace;
+			std::function<void()>				   onCancelInstall;
 			std::function<void()>				   onMoveFurniture;
 			OpenStorageConfigCallback			   onOpenStorageConfig;
 			EntityInfoModel::ResourceQueryCallback queryResources;

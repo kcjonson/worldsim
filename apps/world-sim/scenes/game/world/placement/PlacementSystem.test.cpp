@@ -732,6 +732,39 @@ TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne
 	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
 }
 
+// Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
+// and can be placed again.
+TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
+	placement->cancel();
+	const world::WorldPoint lies = ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F});
+	const ecs::EntityID		item = seen.world.createEntity();
+	ecs::setPosition(seen.world, item, lies);
+	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{kBox, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{});
+	const ecs::Packaged& packaged = *seen.world.getComponent<ecs::Packaged>(item);
+	const auto			 place = [&] {
+		placement->beginRelocation(item, kBox);
+		hover({10.0F, kCreekY + 3.0F});
+		return release();
+	};
+	ASSERT_TRUE(place());
+	ASSERT_TRUE(packaged.targetPosition.has_value());
+
+	placement->beginRelocation(item, kBox);
+	placement->cancelInstall(item);
+	EXPECT_FALSE(placement->isActive());
+	EXPECT_FALSE(packaged.targetPosition.has_value());
+	EXPECT_FALSE(packaged.targetRotation.has_value());
+	EXPECT_EQ(seen.world.getComponent<ecs::Location>(item)->point, lies);
+
+	ASSERT_TRUE(place());
+	EXPECT_TRUE(packaged.targetPosition.has_value());
+
+	placement->selectBuildItem(kBox);
+	placement->cancelInstall(item);
+	EXPECT_TRUE(placement->isActive()) << "another item on the pointer stays there";
+}
+
 // A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target. The
 // click that places the new item sets none.
 TEST_F(PlacementFordTest, PickingAnItemDuringAMoveLeavesTheMovedOneAsEscapeDoes) {

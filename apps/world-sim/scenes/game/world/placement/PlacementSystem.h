@@ -102,6 +102,10 @@ class PlacementSystem {
 	/// Begin relocating an existing packaged entity, its ghost at the entity's own turn.
 	void beginRelocation(ecs::EntityID entityId, const std::string& defName);
 
+	/// Takes back the spot a packaged `entity` was to be installed at, and ends picking one for it: it stays a crate, to be
+	/// placed again. A colonist carrying it sets it down (AIDecisionSystem).
+	void cancelInstall(ecs::EntityID entity);
+
 	// --- Input Handling ---
 
 	/// The pointer moved, in the window's logical px. With a press held on the world the item stays where the

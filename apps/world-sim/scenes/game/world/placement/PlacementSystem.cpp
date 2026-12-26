@@ -302,6 +302,19 @@ namespace world_sim {
 		LOG_INFO(Game, "Placing entity '%s' (entity %u)", defName.c_str(), static_cast<uint32_t>(entityId));
 	}
 
+	void PlacementSystem::cancelInstall(ecs::EntityID entity) {
+		auto* packaged = ecsWorld->getComponent<ecs::Packaged>(entity);
+		if (packaged == nullptr) {
+			return;
+		}
+		if (relocatingEntityId == entity) {
+			cancel();
+		}
+		packaged->targetPosition.reset();
+		packaged->targetRotation.reset();
+		LOG_INFO(Game, "Cancelled the placement of entity %u", static_cast<uint32_t>(entity));
+	}
+
 	PlacementSystem::PointerState PlacementSystem::pointerState(world::WorldPoint pointer, bool freeform) const {
 		PointerState state{
 			.pointer = pointer, .freeform = freeform, .pressed = press.has_value(), .zoom = camera != nullptr ? camera->zoom() : 0.0F
