@@ -3002,7 +3002,7 @@ namespace ecs {
 		if (picksUp && gathering && carryRoom > 0) {
 			offer.topUpCarry = carryRoom;
 		}
-		// What the storage container's minimum still lacks beyond his goods toward it.
+		// What a minimum named for the item still lacks beyond his goods toward it: a category's is never cut for.
 		const uint32_t minimumLeft = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo) : 0U;
 		if (cuts || (leaves && !marked)) {
 			offer.cutRoom = {
@@ -3015,11 +3015,11 @@ namespace ecs {
 			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
 			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
 			// On his way he weighs every source for no less than he set out for, though others now cover it. Where that was all a
-			// small source had, he weighs them for all that is still wanted. A cut beside his haul brings no more than the
+			// small source had, he weighs them for what is still wanted. A cut beside his haul brings no more than the
 			// shortfall all the same.
 			uint32_t   need = offer.goal.quantity;
-			const bool forMinimum = minimumLeft > 0 || (refilling && setOutFor > 0);
-			need = std::min(need, std::max(forMinimum ? minimumLeft : need, setOutFor));
+			const bool forMinimum = offer.shortage > 0 || (refilling && setOutFor > 0);
+			need = std::min(need, std::max(forMinimum ? offer.shortage : need, setOutFor));
 			const auto* skills = resolved.cutSkill != nullptr ? world->getComponent<Skills>(decision.entity) : nullptr;
 			offer.supply = queries::SupplyReading{
 				.secondsPerMeter = decision.secondsPerMeter,
