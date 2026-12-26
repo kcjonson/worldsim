@@ -983,6 +983,8 @@ namespace {
 
 	class PlacementTrunkOnSiteTest : public PlacementUnbuiltSiteTest {
 	  protected:
+		explicit PlacementTrunkOnSiteTest(glm::vec2 trunkAt = {4.0F, 8.0F}) : cut(trunkAt) {}
+
 		void placeFlora() override {
 			assets::AssetDefinition trunk;
 			trunk.defName = kTrunk;
@@ -998,8 +1000,14 @@ namespace {
 		}
 
 		static constexpr const char* kTrunk = "Flora_StumpTestTree";
-		const glm::vec2				 cut{4.0F, 8.0F};
+		const glm::vec2				 cut;
 		const world::WorldPoint		 stump = pointFromLanding(cut);
+	};
+
+	// The trunk so near the creek that a pile at its stump is clear of the water by a few centimetres.
+	class PlacementTrunkByTheStreamTest : public PlacementTrunkOnSiteTest {
+	  protected:
+		PlacementTrunkByTheStreamTest() : PlacementTrunkOnSiteTest({14.0F, kCreekY - 0.9F}) {}
 	};
 
 } // namespace
@@ -1135,6 +1143,24 @@ TEST_F(PlacementTrunkOnSiteTest, WhatAFelledTreeGivesLiesAtItsStump) {
 	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), stump, pointFromLanding({4.8F, 8.0F}));
 	ASSERT_EQ(lying().size(), 1U);
 	EXPECT_LE(glm::distance(lying().front().first, cut), 0.001F) << "at (" << lying().front().first.x << ", " << lying().front().first.y << ")";
+}
+
+// More than one pile holds: only what would reach the water goes elsewhere.
+TEST_F(PlacementTrunkByTheStreamTest, TheFirstPileStaysAtTheStumpWhenTheRestWouldReachTheStream) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	ASSERT_TRUE(emptyPlacement.executor.removeEntity(stump.chunk(), stump, kTrunk));
+	ASSERT_FALSE(navigation->isValidPosition(stump)) << "the mesh has yet to hear of it";
+	const uint32_t stack = assets::AssetRegistry::Get().getDefinition("Wood")->itemProperties->stackSize;
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", stack * 4), stump, pointFromLanding(cut - glm::vec2{0.0F, 0.8F}));
+	bool atStump = false;
+	for (const auto& [pile, quantity] : lying()) {
+		atStump = atStump || glm::distance(pile, cut) < 0.001F;
+		EXPECT_GT(std::abs(pile.y - kCreekY), 0.85F) << "reaching the stream, at (" << pile.x << ", " << pile.y << ")";
+	}
+	EXPECT_TRUE(atStump);
 }
 
 // One that still stands (a part of its yield taken) keeps the goods out of its trunk.
