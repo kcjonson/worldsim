@@ -630,9 +630,9 @@ TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickPlac
 	EXPECT_EQ(lastToast(), "Wall placed: 2 segments (Wood)");
 }
 
-// A segment drawn across a wall, or along one, reads red with the reason the end of the chain would
-// skip it for, and its click places nothing.
-TEST_F(DrawingWallCloseTest, ASegmentAcrossOrAlongAWallIsRefusedAsDrawn) {
+// A segment drawn across a wall, along one, or onto one where the join could not be drawn, reads red with the
+// reason the end of the chain would skip it for, and its click places nothing.
+TEST_F(DrawingWallCloseTest, ASegmentAWallIsInTheWayOfIsRefusedAsDrawn) {
 	struct Case {
 		const char*					   name;
 		glm::vec2					   start;
@@ -640,7 +640,9 @@ TEST_F(DrawingWallCloseTest, ASegmentAcrossOrAlongAWallIsRefusedAsDrawn) {
 		construction::ValidationCode code;
 	};
 	for (const Case& round : {Case{"across", {0.0F, 1.5F}, {0.0F, -1.5F}, construction::ValidationCode::XCrossing},
-							  Case{"along", {-2.0F, 0.1F}, {2.0F, 0.1F}, construction::ValidationCode::WallsOverlap}}) {
+							  Case{"along", {-2.0F, 0.1F}, {2.0F, 0.1F}, construction::ValidationCode::WallsOverlap},
+							  Case{"onto it at 8 degrees", {-3.0F, 0.422F}, {0.0F, 0.0F}, construction::ValidationCode::AngleTooSharp},
+							  Case{"leaning over its end, 0.35 m from it", {3.65F, -1.767F}, {0.65F, 0.0F}, construction::ValidationCode::WallEndTooClose}}) {
 		SCOPED_TRACE(round.name);
 		const std::string reason = construction::validationReason(round.code);
 		placeFreeform({round.start});
