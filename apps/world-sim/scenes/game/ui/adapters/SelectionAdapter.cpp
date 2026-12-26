@@ -34,6 +34,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 
 #include <algorithm>
@@ -626,7 +627,14 @@ namespace world_sim {
 			(foundation != nullptr) ? world.getComponent<ecs::StructureBlueprint>(foundation->entity) : nullptr;
 
 		if (!built && blueprint != nullptr) {
-			pushBuildProgress(content, foundation->entity, *blueprint, buildPhaseLabel(blueprint->phase, blueprint->demolishing));
+			// Supplied, it waits only for what its marks have carried off.
+			const auto* marks = world.tryGetSystem<ecs::MarkSystem>();
+			const bool	carriedOff = blueprint->phase == ecs::StructureBlueprint::BuildPhase::AwaitingMaterials && blueprint->materialsComplete() &&
+									marks != nullptr && marks->registry().regionMarkCount(foundation->entity) > 0;
+			pushBuildProgress(
+				content, foundation->entity, *blueprint,
+				buildPhaseLabel(carriedOff ? ecs::StructureBlueprint::BuildPhase::Clearing : blueprint->phase, blueprint->demolishing)
+			);
 		}
 
 		if (built) {

@@ -1307,7 +1307,7 @@ namespace queries {
 			}
 			const std::optional<ecs::ClaimHolder> anyHolder = claims->useHolder(*candidate.claimTarget, reading.self);
 			// Only food, and anything read from a rung that bumps, is read by holder; any other holder of anything else takes it.
-			const bool							  food = reading.needs != 0 && isFood(evaluator.registry, candidate.defNameId, candidate.item);
+			const bool food = reading.needs != 0 && isFood(evaluator.registry, candidate.defNameId, candidate.item);
 			const std::optional<ecs::ClaimHolder> taker =
 				!food && !reading.bumps ? anyHolder
 					: claims->useHolderWhere(*candidate.claimTarget, reading.self, [this, food](const ecs::ClaimHolder& each) {

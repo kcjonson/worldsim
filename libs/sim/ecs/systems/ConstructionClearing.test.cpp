@@ -7,6 +7,8 @@
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
 #include "MarkSystem.h"
+#include "NavigationSystem.h"
+#include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "TimeSystem.h"
 #include <construction/ConstructionPoints.test.h>
@@ -1097,6 +1099,44 @@ namespace ecs::test {
 		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("clear_site"), workPriorityAt(5));
 		EXPECT_TRUE(runUntil([&] { return building(); }));
 		EXPECT_EQ(laid.size(), 1U);
+	}
+
+	// With no ground to set it down on, a thing's spot is looked for once, and again only when the structures or the mesh
+	// changed; the mesh made round a colonist gives it one.
+	TEST_F(FootprintClearingTest, GroundToSetAThingDownOnIsLookedForAgainOnlyOnceSomethingChanged) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		land.stand(kLanding.place(), 300.0);
+		placeEveryChunk(land.keeper());
+		placeNothingElsewhere(executor);
+		auto& navigation = world->registerSystem<NavigationSystem>();
+		navigation.setGround(&land.keeper());
+		navigation.setPlacementData(&executor);
+		navigation.setConstructionWorld(&topology);
+		const glm::vec2 at{5.0F, 4.0F};
+		pileAt(at, "Pebble");
+		deliverEverything();
+
+		ASSERT_TRUE(runUntil([&] { return siteMark(at, "Pebble") != nullptr; }, 100));
+		runUntil([] { return false; }, 300);
+		ASSERT_FALSE(siteMark(at, "Pebble")->setDownAt.has_value()) << "nothing is meshed";
+		EXPECT_EQ(construction->setDownSearches(), 1U);
+
+		ASSERT_TRUE(topology.commitFoundation(construction::test::landingFrame(), {{12000, 0}, {16000, 0}, {16000, 4000}, {12000, 4000}}, "wood").ok());
+		runUntil([] { return false; }, 300);
+		EXPECT_EQ(construction->setDownSearches(), 2U) << "the structures changed";
+
+		const EntityID colonist = createColonist({-3.0F, -3.0F}, {});
+		world->addComponent<AgentRadius>(colonist, AgentRadius{});
+		world->getComponent<Memory>(colonist)->sightRadius = 60.0F;
+		EXPECT_TRUE(runUntil([&] {
+			navigation.finishPendingBuilds();
+			const Mark* mark = siteMark(at, "Pebble");
+			return mark != nullptr && mark->setDownAt.has_value();
+		}, 300)) << "the mesh changed";
+		const std::uint64_t searches = construction->setDownSearches();
+		runUntil([] { return false; }, 300);
+		EXPECT_EQ(construction->setDownSearches(), searches);
 	}
 
 	// Two colonists and more than an armful: each trip takes what he can carry, and none of it is lost.

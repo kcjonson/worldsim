@@ -108,6 +108,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> foundations[0].progress increases toward 1.0
 ```
 
+   While it is `UnderConstruction`, put Wood in a builder's hands (`give?material=Wood&n=9&where=colonist&slot=hands&at=<his place>`)
+   and `teleport` him to the middle of the site: the Wood goes down outside the footprint, not on it.
+
 6. Keep Bob's needs up every ~2 real minutes:
 
 ```

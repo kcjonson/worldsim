@@ -30,6 +30,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
+#include <nav/PlacedObstacle.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <world/rendering/PackagedLayout.h>
@@ -225,7 +226,8 @@ namespace world_sim {
 		  navigation(args.navigation),
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
-		  constructionSites(args.constructionSites) {
+		  constructionSites(args.constructionSites),
+		  sitesBeingCleared(args.sitesBeingCleared) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
@@ -603,10 +605,11 @@ namespace world_sim {
 	}
 
 	bool PlacementSystem::nothingPlacedBlocks(world::WorldPoint point) const {
-		constexpr float kLargestReachMeters = 5.0F;
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const float					 reach = nav::placedObstacleReachMeters(registry);
 		return placementExecutor != nullptr &&
-			   std::ranges::none_of(placementExecutor->placedNear(point, kLargestReachMeters), [&](const assets::PlacementExecutor::PlacedHit& hit) {
-				   const auto* def = assets::AssetRegistry::Get().getDefinition(hit.entity->defName);
+			   std::ranges::none_of(placementExecutor->placedNear(point, reach), [&](const assets::PlacementExecutor::PlacedHit& hit) {
+				   const auto* def = registry.getDefinition(hit.entity->defName);
 				   if (def == nullptr) {
 					   return false;
 				   }
@@ -625,8 +628,12 @@ namespace world_sim {
 
 		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
 		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
-		if (fallback != at || order == ecs::DropOrder::WideFirst) {
-			std::erase_if(sites, [&at](const ecs::FootprintBounds& site) { return site.contains(at); });
+		if (sitesBeingCleared && (fallback != at || order == ecs::DropOrder::WideFirst)) {
+			const std::vector<ecs::FootprintBounds> cleared = sitesBeingCleared();
+			std::erase_if(sites, [&](const ecs::FootprintBounds& site) {
+				return site.contains(at) &&
+					   std::ranges::any_of(cleared, [&site](const ecs::FootprintBounds& each) { return each.sameOutline(site); });
+			});
 		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);

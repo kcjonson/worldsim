@@ -349,9 +349,9 @@ public:
 	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
 
 private:
-		/// The same, laid by `lay`.
-		uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity, const DropResourceCallback& lay);
-		/// The values every action this system starts takes from its entry.
+	/// The same, laid by `lay`.
+	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity, const DropResourceCallback& lay);
+	/// The values every action this system starts takes from its entry.
 	const ActionEntries& actionEntries;
 	/// The action entries' need ids, and the chain library's (a `<need>` step's), in each creature's need list.
 	NeedSlots actionNeedSlots;

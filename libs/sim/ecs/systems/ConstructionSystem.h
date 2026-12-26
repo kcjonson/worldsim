@@ -163,6 +163,9 @@ namespace ecs {
 		void			   setFreeBuild(bool on) { m_freeBuild = on; }
 		[[nodiscard]] bool freeBuild() const { return m_freeBuild; }
 
+		/// Times ground was looked for to set a site's loose thing down on, since construction. Tests read it.
+		[[nodiscard]] std::uint64_t setDownSearches() const { return setDownSearchCount; }
+
 		/// DEV/TEST ONLY. Drive a single blueprint entity straight to Built right now,
 		/// independent of the free-build flag: set delivered[] = required to satisfy the
 		/// manifest, set workDone = workTotal, flip phase to Complete, and
@@ -438,8 +441,12 @@ namespace ecs {
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		std::vector<FootprintBounds> sitesCompletedAtOnce;
 		static constexpr float		 kPileMoveMargin = 0.5F;
-		/// The topology version the marks' set-down spots were last found at.
+		/// The topology version the marks' set-down spots were last found at, and the nav mesh's, which counts for a thing
+		/// with no spot alone.
 		std::uint64_t setDownSpotsVersion = 0;
+		std::uint64_t setDownSpotsMeshEpoch = 0;
+		std::uint64_t setDownSearchCount = 0;
+		[[nodiscard]] std::uint64_t navMeshEpoch() const;
 
 		/// Parts of floors whose removal work opened this pass, cleared by clearRemovedParts
 		std::vector<FootprintBounds> partsOpeningForRemoval;
@@ -474,5 +481,10 @@ namespace ecs {
 	/// materials, or under construction), in the world's foundation order, then every part of a floor a
 	/// pending removal is taking off: the ground a drop keeps off and furniture is never set up on.
 	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
+
+	/// The footprints among those whose loose things are still used or carried off: a foundation clearing its ground or
+	/// awaiting materials. Goods may lie there; under construction, or on a part being taken off, nobody would fetch them.
+	[[nodiscard]] std::vector<FootprintBounds>
+	sitesBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
 
 } // namespace ecs

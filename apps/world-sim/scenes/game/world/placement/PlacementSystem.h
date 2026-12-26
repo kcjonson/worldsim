@@ -75,6 +75,8 @@ class PlacementSystem {
 		Callbacks						 callbacks;
 		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+		/// Those of them that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
+		std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	};
 
 	PlacementSystem() = default;
@@ -260,6 +262,7 @@ class PlacementSystem {
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
 	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;

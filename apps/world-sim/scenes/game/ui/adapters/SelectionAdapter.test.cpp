@@ -32,6 +32,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
@@ -44,6 +45,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -715,6 +717,25 @@ namespace world_sim {
 		panel = adaptFoundation(world, topology, {foundation}, actions, {});
 		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_foundation: Demolish foundation"});
 		EXPECT_EQ(textOf(panel, "Walls"), "none");
+	}
+
+	// With its materials all in and something on it still to be carried off, a site reads as one being cleared.
+	TEST_F(StructurePanelTest, ASuppliedSiteWithAThingToCarryOffReadsClearingSite) {
+		auto&		marks = world.registerSystem<ecs::MarkSystem>().registry();
+		auto*		blueprint = world.getComponent<ecs::StructureBlueprint>(foundationEntity);
+		const auto	state = [&] { return textOf(adaptFoundation(world, topology, {foundation}, {}, {}), "State"); };
+		blueprint->phase = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
+		blueprint->required = {{"Wood", 4}};
+		const ecs::RegionThing thing{.kind = {.index = 0}, .defNameId = 1, .position = ecs::test::fromLanding(2.0F, 2.0F)};
+		marks.keepRegion(
+			{.owner = foundationEntity, .rootGoalId = 0, .footprint = ecs::FootprintBounds{topology.get(foundation)->ring}},
+			std::span(&thing, 1), 0.0
+		);
+		EXPECT_EQ(state(), "Awaiting materials");
+		blueprint->delivered = blueprint->required;
+		EXPECT_EQ(state(), "Clearing site");
+		marks.dropRegion(foundationEntity);
+		EXPECT_EQ(state(), "Awaiting materials") << "until the pass that starts the work";
 	}
 
 	// The rooms on a foundation, and a room's floor, are the built floor under the room's area, whichever foundation its

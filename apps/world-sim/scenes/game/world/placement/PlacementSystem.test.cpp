@@ -30,8 +30,10 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
@@ -924,7 +926,8 @@ namespace {
 				.navigation = navigation,
 				.worldSeed = 7,
 				.callbacks = {},
-				.constructionSites = [this] { return constructionSites; }
+				.constructionSites = [this] { return constructionSites; },
+				.sitesBeingCleared = [this] { return constructionSites; }
 			});
 			placement->selectBuildItem(kBox);
 		}
@@ -1048,6 +1051,59 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::CloseFirst);
 	ASSERT_EQ(lying().size(), 4U) << "it tops up no pile on a site";
 	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
+}
+
+// Only a site that still has its loose things used or carried off takes goods: once building starts, or on a part of a floor
+// being taken up, they would lie there for good, so they go off it.
+TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMaterials) {
+	using Phase = ecs::StructureBlueprint::BuildPhase;
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	construction::ConstructionWorld topology;
+	const auto						floor =
+		topology.commitFoundation(construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 14000}, {2000, 14000}}), "wood");
+	ASSERT_TRUE(floor.ok());
+	const ecs::EntityID site = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
+	topology.setEntity(floor.id, site);
+	placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
+		.world = &seen.world,
+		.camera = &seen.camera,
+		.placementExecutor = &emptyPlacement.executor,
+		.navigation = navigation,
+		.worldSeed = 7,
+		.callbacks = {},
+		.constructionSites = [&topology] { return ecs::constructionSiteFootprints(topology); },
+		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); }
+	});
+	const glm::vec2 letGo{6.0F, 8.0F};
+	const auto		staysWhenLetGoOf = [&] {
+		 for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			 seen.world.destroyEntity(pile);
+		 }
+		 placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo));
+		 const auto piles = lying();
+		 EXPECT_EQ(piles.size(), 1U);
+		 const bool stays = !piles.empty() && glm::distance(piles.front().first, letGo) <= 0.001F;
+		 EXPECT_NE(stays, !piles.empty() && !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), pointFromLanding(piles.front().first)));
+		 return stays;
+	};
+	for (const auto& [phase, stays] : {std::pair{Phase::Clearing, true}, std::pair{Phase::AwaitingMaterials, true}, std::pair{Phase::UnderConstruction, false}}) {
+		seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = phase;
+		EXPECT_EQ(staysWhenLetGoOf(), stays) << "phase " << static_cast<int>(phase);
+	}
+
+	seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = Phase::Complete;
+	ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+	ASSERT_TRUE(topology
+					.commitRemoval(
+						floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
+						construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
+					)
+					.ok());
+	EXPECT_FALSE(staysWhenLetGoOf()) << "on a part being taken up";
 }
 
 // The nav mesh still holds a felled tree's trunk as its goods land: they lie at its stump all the same.

@@ -563,8 +563,9 @@ the site marks each thing on its footprint, and the marked cut (`cut_marked`) na
 ending with the chain. It removes the thing and brings nothing toward a need, so it has no in-flight, takes no cargo
 over, and is never a leg of a gathering. Each mark is its own goal, so two colonists never cut one thing, and several
 clear one site, each his own. What the clearer can't carry lies where the tree stood, on the site, and
-what he then lets go of lies where he stands. The game's planner lays goods on the footprint of a foundation not yet
-built only when they are cut or let go of there (`DropResourceCallback`); every other drop goes off it.
+what he then lets go of lies where he stands. The game's planner lays goods on a footprint only when they are cut or let
+go of there and the foundation is still clearing or awaiting materials (`sitesBeingCleared`, `DropResourceCallback`);
+every other drop goes off it, as does one on a foundation under construction, where nothing marks it any more.
 
 A loose pile on the footprint, or a placed thing that can be carried (a stone), is left for the deliveries while the
 blueprint still needs its material. Any other, and a thing somebody owns whatever it is, gets a Carry off mark, whose
@@ -579,7 +580,7 @@ does the work (`TakeSource::setsAside`) and stays its owner's.
 Where it goes down is `groundOffSites`: 0.5 m past the nearest edge that leads to ground off every unbuilt site and
 every floor being taken up, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
 the pile, off built floors and with no built wall between where there is such ground. It is found from the outlines and the
-nav mesh when a thing is first marked, and again when the structures change or while there was none.
+nav mesh when a thing is first marked, and again when the structures change or, where there was none, when the mesh does.
 
 A foundation is built on bare ground. As it enters construction (`ConstructionSystem::bareSites`),
 every placed static still on its footprint (the freestanding grass, a rock) leaves the placement index

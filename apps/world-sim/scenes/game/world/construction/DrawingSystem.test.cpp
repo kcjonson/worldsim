@@ -3865,8 +3865,8 @@ TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
 }
 
 // A blueprint waiting for materials holds what a 48 m2 floor needs. Cut to 48 m2, what it holds meets the
-// need, nothing drops, and the next construction pass moves it on to building and bares its site: a pile
-// lying on the floor is moved off it.
+// need, nothing drops, and the next construction pass moves it on to building: a pile on the ground the cut
+// gave back holds nothing up and stays where it lies.
 TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextPass) {
 	const construction::FoundationId target = blueprintFloor();
 	ecs::StructureBlueprint&		 site = siteOf(target);
@@ -3874,7 +3874,7 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	site.delivered = {{"Wood", requiredFor(48.0F)}};
 	ASSERT_FALSE(site.materialsComplete());
 	const ecs::EntityID pile = seen.world.createEntity();
-	ecs::setPosition(seen.world, pile, pointFromLanding(glm::vec2{2.0F, 6.0F}));
+	ecs::setPosition(seen.world, pile, pointFromLanding(glm::vec2{6.0F, 2.0F}));
 	seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{5});
 	seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{.defName = "Wood"});
 
@@ -3890,11 +3890,8 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 		constructionSystem.update(0.016F);
 	}
 	EXPECT_EQ(site.phase, ecs::StructureBlueprint::BuildPhase::UnderConstruction);
-	EXPECT_FALSE(seen.world.isAlive(pile)) << "the pile on the floor is moved off it";
-	ASSERT_EQ(drops.size(), 1U);
-	EXPECT_EQ(drops.front().quantity, 5U);
-	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
-	EXPECT_FALSE(footprint.contains(pointFromLanding(drops.front().at)));
+	EXPECT_TRUE(seen.world.isAlive(pile));
+	EXPECT_TRUE(drops.empty()) << "nothing is moved by itself";
 }
 
 // A cut on a floor being built keeps its goal tree, so the builders' claims on it stay good: the same

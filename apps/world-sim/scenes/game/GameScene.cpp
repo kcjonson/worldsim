@@ -416,7 +416,12 @@ namespace {
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.worldSeed = ground->worldSeed(),
 				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
-				.constructionSites = [this] { return constructionSites(); }
+				.constructionSites = [this] { return constructionSites(); },
+				.sitesBeingCleared =
+					[this] {
+						return m_drawingSystem ? ecs::sitesBeingCleared(*ecsWorld, m_drawingSystem->world())
+											   : std::vector<ecs::FootprintBounds>{};
+					}
 			});
 
 			// Initialize DrawingSystem (foundation tool). Sibling of PlacementSystem;
