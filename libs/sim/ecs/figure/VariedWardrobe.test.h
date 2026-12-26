@@ -39,8 +39,8 @@ namespace ecs::test {
 		replace(R"(<wear garment="Trousers" material="MaterialTwo"/>)", R"(<wear garment="Trousers" material="ClothD"/>)"); // Traveller's
 		replace(R"(<wear garment="Shirt" material="MaterialOne"/>)", R"(<wear garment="Shirt" material="ClothC"/>)");
 
-		const size_t start = text.find("<wardrobe>");
 		const size_t end = text.find("</wardrobe>");
+		const size_t start = text.rfind("<wardrobe>", end); // the outfits comment names it too
 		ASSERT_TRUE(start != std::string::npos && end != std::string::npos);
 		text.replace(start, end - start, R"(<wardrobe>
 			<start outfit="Settler" weight="5"/>
