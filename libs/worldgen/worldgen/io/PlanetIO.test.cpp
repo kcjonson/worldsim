@@ -5,11 +5,14 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <stop_token>
+#include <vector>
 
 namespace worldgen {
 namespace {
@@ -239,6 +242,38 @@ TEST_F(PlanetIOTest, CorruptedArrayByteFailsHashCheck) {
 	flipByteAt(filePath, static_cast<std::streamoff>(fileSize) - 10);
 
 	EXPECT_EQ(loadPlanet(filePath), nullptr);
+}
+
+TEST_F(PlanetIOTest, ReadReportsProgressToTheWholeFile) {
+	ASSERT_TRUE(savePlanet(makeTestWorld(), filePath));
+	std::vector<float> shares;
+	const PlanetRead read = readPlanet(filePath, {}, [&](float share) { shares.push_back(share); });
+	ASSERT_NE(read.world, nullptr) << read.problem;
+	EXPECT_EQ(shares.size(), 7u) << "one a field, each smaller than a piece";
+	EXPECT_TRUE(std::ranges::is_sorted(shares));
+	EXPECT_EQ(shares.back(), 1.0f);
+}
+
+TEST_F(PlanetIOTest, AStoppedReadEndsAtOnceWithNoWorldAndNoProblem) {
+	ASSERT_TRUE(savePlanet(makeTestWorld(), filePath));
+	std::stop_source stopping;
+	int				 pieces = 0;
+	const PlanetRead read = readPlanet(filePath, stopping.get_token(), [&](float) {
+		++pieces;
+		stopping.request_stop();
+	});
+	EXPECT_EQ(read.world, nullptr);
+	EXPECT_EQ(read.problem, "");
+	EXPECT_EQ(pieces, 1);
+}
+
+TEST_F(PlanetIOTest, ProblemNamesTheFileAndTheReason) {
+	ASSERT_TRUE(savePlanet(makeTestWorld(), filePath));
+	flipByteAt(filePath, static_cast<std::streamoff>(std::filesystem::file_size(filePath)) - 10);
+	const PlanetRead read = readPlanet(filePath);
+	EXPECT_EQ(read.world, nullptr);
+	EXPECT_NE(read.problem.find("planet.wspl"), std::string::npos) << read.problem;
+	EXPECT_NE(read.problem.find("is damaged"), std::string::npos) << read.problem;
 }
 
 TEST_F(PlanetIOTest, BadMagicReturnsNull) {

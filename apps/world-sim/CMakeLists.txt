@@ -134,6 +134,7 @@ add_library(world-sim-game STATIC
     scenes/landing/LandingSiteDetailsPanel.cpp
     scenes/loading/GameConfig.cpp
     scenes/loading/GameLoadingScene.cpp
+    scenes/loading/PlanetReader.cpp
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
     scenes/game/dev/ChunkMemoryJson.cpp
@@ -219,6 +220,7 @@ add_dependencies(world-sim world-sim-shaders)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     add_executable(world-sim-tests
+        GameWorldState.test.cpp
         PlanetGrid.test.cpp
         UserSettings.test.cpp
         WorldGround.test.cpp
@@ -286,6 +288,7 @@ if(BUILD_TESTING)
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp
         scenes/loading/GameConfig.test.cpp
+        scenes/loading/PlanetReader.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
         )
