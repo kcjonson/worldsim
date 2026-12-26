@@ -27,6 +27,7 @@ Each is Kevin's, with the date it was given.
 12. Other colonies can come to send trade caravans, which by design take days to get from one place to another. (2026-12-26)
 13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
 14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. A raiding party has an origin, a hostile colony. Feral humans and wolf packs have no colony and no story behind them, so requirement 11 is not about them, but a home can be a patch of wild land, not only a settlement. (2026-12-26)
+15. How others feel about the player's colony is a scale, not hostile or friendly, and probably belongs to each person, not to where they come from. A far group who hate the colony might send a party, or it might take a leader who does. If he is killed, the rest of his camp might be glad of it, "because that guy was a total jerk anyway". (2026-12-26; the scale is stated, the rest is how he leans)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -76,7 +77,19 @@ The examples show what the data has to be able to say. None is a decision that t
 - A group has a pace in kilometres a game day, set in its data. A loaded caravan at 25 km a day takes four days over 100 km. That is a pace for crossing country, stops and nights included; once real, its people walk as anyone does.
 - A group that turns back into a record out of sight carries on with its journey home. One from wild land is counted back into its land when it gets there, and its record ends.
 
-### 2.4 How a record comes to exist
+### 2.4 Feelings and leaders
+
+Colonists are already designed to have an opinion of each other, a score for each pair moved by what happens between them ([Mood](../design/game-systems/colonists/mood.md)). It isn't built. People in other colonies use the same score, for the people of their own colony and for the player's.
+
+- **An opinion can be of a colony as a whole**, for people who have heard of the player's but met nobody from it. An opinion of a person they have met counts ahead of it.
+- **Nothing is hostile by a flag.** A hostile colony, here and in 2.3, is one whose leader thinks badly enough of the player's to send raiders.
+- **A colony has a leader**, one of its people. The leader's opinion, with what the colony has and lacks, decides whether it sends a group and of what kind. When the leader dies another of its people takes over, whose opinions may be quite different, so a raid that costs a colony its leader can end the feud or make it worse.
+- **News changes opinions, and has to get home.** Whoever returns tells what happened. When nobody does, the colony knows only that they are overdue.
+- **Each person takes the news in their own way**, by what they thought of who it happened to. The death of a leader everyone disliked is good news. This is how the same event already gives different colonists different feelings ([Thoughts](../design/game-systems/colonists/thoughts.md)).
+
+Opinions in a record change only when news arrives, so they cost nothing between events.
+
+### 2.5 How a record comes to exist
 
 Two ways, making the same thing: when the planet is set up at the first landing, and when an event makes one during play. An event is data, as a [story moment](../design/features/game-start/story-moments.md) is, so a mod adds one with a file.
 
@@ -145,7 +158,7 @@ Whatever is built gets perf tests against main.
 
 ## 6. Open
 
-- **Does a home learn from who comes back?** Proposed: yes. A settlement remembers where the colony is and what its visitor saw, so a caravan or a raid can follow from somebody only glimpsed. Someone who never gets home tells it nothing.
+- **Feelings and leaders** (2.4) are written out from how Kevin leans in requirement 15. How a new leader is chosen, and what moves an opinion and by how much, are gameplay to design. Opinions have no spec of their own yet, and this needs one.
 - **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
 - **The band** in time and distance (requirement 8), after the measurements.
