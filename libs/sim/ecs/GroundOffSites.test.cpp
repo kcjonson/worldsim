@@ -126,6 +126,18 @@ namespace ecs::test {
 		EXPECT_FALSE(at->y < 0.0F && at->y > -3.0F && at->x < 8.0F) << "on the built floor, at (" << at->x << ", " << at->y << ")";
 	}
 
+	// The courtyard of a built floor is open ground.
+	TEST_F(GroundOffSitesTest, ItMayBeInABuiltFloorsCourtyard) {
+		construction::test::placeFloor(
+			topology, construction::test::landingFrame(), construction::test::courtyardFloor(), construction::FoundationState::Built
+		);
+		foundation({4.0F, 4.0F}, {6.0F, 10.0F});
+		const auto at = off({4.5F, 7.0F}); // nearer the floor on the other side
+		ASSERT_TRUE(at.has_value());
+		EXPECT_NEAR(at->x, 6.5F, 0.01F);
+		EXPECT_NEAR(at->y, 7.0F, 0.01F);
+	}
+
 	// Water along the near edge: the ground is the nearest a mover can stand on and walk to.
 	TEST_F(GroundOffSitesTest, ItIsNotInWaterNorOnGroundCutOff) {
 		foundation({0.0F, 0.0F}, {8.0F, 8.0F});

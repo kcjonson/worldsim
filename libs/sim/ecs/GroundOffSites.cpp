@@ -19,17 +19,16 @@ namespace ecs {
 		const NavigationSystem*				   navigation,
 		float								   margin
 	) {
-		const auto outlineOf = [](const world::PointRing& ring) { return FootprintBounds{ring}; };
 		std::vector<FootprintBounds> outlines;
 		for (const FootprintBounds& site : sites) {
 			if (site.frame.reaches(from)) {
-				outlines.push_back(outlineOf(site.ring));
+				outlines.push_back(FootprintBounds{site.ring});
 			}
 		}
 		std::vector<FootprintBounds> floors;
 		for (const construction::Foundation& foundation : constructionWorld.foundations()) {
 			if (foundation.state == construction::FoundationState::Built) {
-				if (FootprintBounds floor = outlineOf(foundation.ring); floor.frame.reaches(from)) {
+				if (FootprintBounds floor{foundation.ring, foundation.holes}; floor.frame.reaches(from)) {
 					floors.push_back(std::move(floor));
 				}
 			}
