@@ -50,6 +50,8 @@ Placing works the way the drawing tools do: it snaps by default, and holding **A
 
 The turn snaps whatever the drawing tools' Angle steps setting says: an item at a stray 3 degrees reads as a mistake, and an item has no rectangle tool to square it.
 
+After the click a thing to sleep on (a Sleeping Spot) keeps its ghost on the pointer at the same turn, so one can be placed for each colonist in a row. Anything else, and any crate, ends placement with its one click.
+
 **Esc** or right-click leaves placement. While placing, the key guide panel lists Q/E, drag to turn, and Alt.
 
 A placed item keeps its turn. Moving an item (relocating it) starts the ghost at the item's current turn. A crafted item waiting to be installed shows its ghost, with its use areas and clearance, at the chosen spot and turn until a colonist picks it up to install it there. A click on that ghost selects the item, the same as a click on its crate; the ghost is picked before furniture, piles, and structures under it, which another click on the spot reaches, and after a colonist, an animal, or a crafting station.

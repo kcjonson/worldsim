@@ -266,6 +266,10 @@ namespace world_sim {
 			} else {
 				// Spawning new entity
 				spawnEntity(defName, point, turnQuanta);
+				// The index sees it at its next refresh; a second click before then must not land on it.
+				if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+					items->items().hold(defName, point, assets::turnRadiansFromQuanta(turnQuanta), assets::AssetRegistry::Get());
+				}
 			}
 		}}};
 	}
@@ -278,9 +282,14 @@ namespace world_sim {
 			return;
 		}
 		const auto last = lastTurns.find(defName);
-		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0);
+		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0, afterPlacing(defName));
 		dropPress();
 		LOG_INFO(Game, "Selected '%s' for placement", defName.c_str());
+	}
+
+	AfterPlacing PlacementSystem::afterPlacing(const std::string& defName) {
+		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
+		return def != nullptr && def->capabilities.sleepable.has_value() ? AfterPlacing::PlaceAnother : AfterPlacing::Leave;
 	}
 
 	void PlacementSystem::beginRelocation(ecs::EntityID entityId, const std::string& defName) {
@@ -297,7 +306,7 @@ namespace world_sim {
 		if (const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entityId); rotation != nullptr) {
 			turnQuanta = assets::turnQuantaFromRadians(rotation->radians);
 		}
-		placementMode.selectItem(defName, turnQuanta);
+		placementMode.selectItem(defName, turnQuanta, AfterPlacing::Leave);
 		dropPress();
 		LOG_INFO(Game, "Placing entity '%s' (entity %u)", defName.c_str(), static_cast<uint32_t>(entityId));
 	}

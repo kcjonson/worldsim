@@ -94,8 +94,12 @@ class PlacementSystem {
 	// --- New Item Flow ---
 
 	/// Begin placing a new `defName` in place of whatever was being placed, its ghost at the turn last used for it this
-	/// game.
+	/// game. What a click leaves on the pointer is afterPlacing's.
 	void selectBuildItem(const std::string& defName);
+
+	/// Whether the ghost of a new `defName` stays on the pointer once one is placed: a thing to sleep on does, since each
+	/// colonist wants one; anything else ends placement.
+	[[nodiscard]] static AfterPlacing afterPlacing(const std::string& defName);
 
 	// --- Furniture Relocation Flow ---
 

@@ -20,8 +20,14 @@ enum class PlacementState {
 	Placing ///< Placing an item in the world
 };
 
+/// What a placement leaves on the pointer.
+enum class AfterPlacing {
+	Leave,		 ///< Nothing: placement ends
+	PlaceAnother ///< The same item's ghost at the same turn, until cancelled
+};
+
 /// State machine for world entity placement.
-/// Manages the flow: None -> Placing -> None
+/// Manages the flow: None -> Placing -> None, staying in Placing after each click with AfterPlacing::PlaceAnother
 class PlacementMode {
   public:
 	/// Called to place `defName` at `point`, turned `turnQuanta` (rotatable-placed-items 3).
@@ -55,7 +61,7 @@ class PlacementMode {
 	// --- State transitions ---
 
 	/// Select an item to place, its ghost starting at `turnQuanta` (transitions None -> Placing)
-	void selectItem(const std::string& defName, uint32_t turnQuanta);
+	void selectItem(const std::string& defName, uint32_t turnQuanta, AfterPlacing after);
 
 	/// Cancel placement and return to normal (transitions any -> None)
 	void cancel();
@@ -67,11 +73,12 @@ class PlacementMode {
 	void updateGhost(world::WorldPoint point, uint32_t turnQuanta, bool valid);
 
 	/// Attempt to place at current ghost position
-	/// Returns true if placement succeeded (transitions Placing -> None)
+	/// Returns true if placement succeeded (transitions Placing -> None, or stays Placing with AfterPlacing::PlaceAnother)
 	bool tryPlace();
 
   private:
 	PlacementState	 m_state = PlacementState::None;
+	AfterPlacing	 m_afterPlacing = AfterPlacing::Leave;
 	std::string		 m_selectedDefName;
 	world::WorldPoint m_ghostPosition;
 	uint32_t		 m_ghostTurnQuanta = 0;
