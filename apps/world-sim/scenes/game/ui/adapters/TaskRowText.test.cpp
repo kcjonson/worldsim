@@ -70,6 +70,12 @@ namespace world_sim::adapters {
 		EXPECT_EQ(taskRowText(facts).status, "Needs materials") << "a site's own status, whatever the goal's";
 		EXPECT_EQ(taskRowText(facts).detail, "Mara");
 		EXPECT_TRUE(taskRowText(facts).blocked);
+		facts.missingTool = "Axe";
+		EXPECT_EQ(taskRowText(facts).status, "Needs materials") << "Mara is bringing some";
+		facts.workers.clear();
+		EXPECT_EQ(taskRowText(facts).status, "Blocked: needs a tool");
+		EXPECT_EQ(taskRowText(facts).detail, "Axe");
+		facts.workers = "Mara";
 		facts.underConstruction = true;
 		EXPECT_EQ(taskRowText(facts).status, "Building");
 		EXPECT_EQ(taskRowText(facts).detail, "Mara (40%)");

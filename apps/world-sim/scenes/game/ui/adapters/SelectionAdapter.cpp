@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -644,6 +645,13 @@ namespace world_sim {
 				content, foundation->entity, *blueprint,
 				buildPhaseLabel(carriedOff ? ecs::StructureBlueprint::BuildPhase::Clearing : blueprint->phase, blueprint->demolishing)
 			);
+			std::vector<std::string> needingTool;
+			for (const auto& [label, tool] : adapters::toolsSiteAwaits(world, foundation->entity)) {
+				needingTool.push_back(label + ": " + tool);
+			}
+			if (!needingTool.empty()) {
+				content.slots.push_back(TextListSlot{.header = kMissingToolHeading, .items = std::move(needingTool)});
+			}
 		}
 
 		if (built) {

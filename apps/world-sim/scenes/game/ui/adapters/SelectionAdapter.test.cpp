@@ -734,14 +734,33 @@ namespace world_sim {
 		EXPECT_EQ(textOf(panel, "Walls"), "none");
 	}
 
-	// With its materials all in and something on it still to be carried off, a site reads as one being cleared.
+	// With its materials all in and something on it still to be carried off, a site reads as one being cleared, and names a
+	// thing nobody has the tool for.
 	TEST_F(StructurePanelTest, ASuppliedSiteWithAThingToCarryOffReadsClearingSite) {
 		auto&		marks = world.registerSystem<ecs::MarkSystem>().registry();
 		auto*		blueprint = world.getComponent<ecs::StructureBlueprint>(foundationEntity);
 		const auto	state = [&] { return textOf(adaptFoundation(world, topology, {foundation}, {}, {}), "State"); };
 		blueprint->phase = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
 		blueprint->required = {{"Wood", 4}};
-		const ecs::RegionThing thing{.kind = {.index = 0}, .defNameId = 1, .position = ecs::test::fromLanding(2.0F, 2.0F)};
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition tree;
+		tree.defName = "Test_SiteTree";
+		tree.label = "Oak Tree";
+		tree.capabilities.harvestable = assets::HarvestableCapability{};
+		tree.capabilities.harvestable->requiredToolType = "Axe";
+		registry.registerTestDefinition(std::move(tree));
+		const auto needingTool = [&] {
+			const PanelContent panel = adaptFoundation(world, topology, {foundation}, {}, {});
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* list = std::get_if<TextListSlot>(&slot); list != nullptr && list->header == kMissingToolHeading) {
+					return list->items;
+				}
+			}
+			return std::vector<std::string>{};
+		};
+		const ecs::RegionThing thing{
+			.kind = {.index = 0}, .defNameId = registry.getDefNameId("Test_SiteTree"), .position = ecs::test::fromLanding(2.0F, 2.0F)
+		};
 		marks.keepRegion(
 			{.owner = foundationEntity, .rootGoalId = 0, .footprint = ecs::FootprintBounds{topology.get(foundation)->ring}},
 			std::span(&thing, 1), 0.0
@@ -749,8 +768,12 @@ namespace world_sim {
 		EXPECT_EQ(state(), "Awaiting materials");
 		blueprint->delivered = blueprint->required;
 		EXPECT_EQ(state(), "Clearing site");
+		EXPECT_TRUE(needingTool().empty());
+		marks.setWait(ecs::placeKey(thing.position, thing.defNameId), ecs::MarkWait::NeedsTool);
+		EXPECT_EQ(needingTool(), std::vector<std::string>{"Oak Tree: Axe"});
 		marks.dropRegion(foundationEntity);
 		EXPECT_EQ(state(), "Awaiting materials") << "until the pass that starts the work";
+		registry.clearDefinitions();
 	}
 
 	// The rooms on a foundation, and a room's floor, are the built floor under the room's area, whichever foundation its

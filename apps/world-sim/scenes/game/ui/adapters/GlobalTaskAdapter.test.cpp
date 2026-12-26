@@ -25,6 +25,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/systems/ChainWiring.test.h>
@@ -648,7 +649,7 @@ namespace world_sim::adapters {
 		ecs::StructureBlueprint blueprint;
 		blueprint.required = {{"Test_TaskWood", 8}};
 		world.addComponent<ecs::StructureBlueprint>(site, blueprint);
-		rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
+		const uint64_t root = rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
 
 		auto rows = panel();
 		ASSERT_EQ(rows.size(), 2U) << "the cut and the build";
@@ -656,6 +657,23 @@ namespace world_sim::adapters {
 		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
 		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 8");
 		EXPECT_EQ(rows[1].status, "Needs materials");
+
+		// A tree on the site itself holds the build, whatever has been delivered.
+		auto&				   marks = world.registerSystem<ecs::MarkSystem>().registry();
+		const ecs::RegionThing tree{
+			.kind = {.index = 0}, .defNameId = assets::AssetRegistry::Get().getDefNameId("Test_TaskTree"), .position = world::test::origin()
+		};
+		const world::PointRing around{
+			ecs::test::fromLanding(-1.0F, -1.0F), ecs::test::fromLanding(1.0F, -1.0F), ecs::test::fromLanding(1.0F, 1.0F), ecs::test::fromLanding(-1.0F, 1.0F)
+		};
+		marks.keepRegion({.owner = site, .rootGoalId = root, .footprint = ecs::FootprintBounds{around}}, std::span(&tree, 1), 0.0);
+		marks.setWait(ecs::placeKey(tree.position, tree.defNameId), ecs::MarkWait::NeedsTool);
+		rows = panel();
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[1].status, "Blocked: needs a tool");
+		EXPECT_TRUE(rows[1].statusDetail.starts_with("Axe")) << rows[1].statusDetail;
+		marks.setWait(ecs::placeKey(tree.position, tree.defNameId), ecs::MarkWait::None);
+		EXPECT_EQ(panel()[1].status, "Needs materials");
 
 		giveAxe();
 		rows = panel();

@@ -17,6 +17,9 @@ namespace world_sim::adapters {
 			}
 			if (facts.buildSite) {
 				if (!facts.underConstruction) {
+					if (!working && !facts.missingTool.empty()) {
+						return {.status = "Blocked: needs a tool", .detail = facts.missingTool, .blocked = true};
+					}
 					return {.status = "Needs materials", .detail = facts.workers, .blocked = true};
 				}
 				if (working) {
