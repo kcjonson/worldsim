@@ -978,7 +978,8 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		}
 		return R"(<path data-color="main" d=")" + bars + R"("/>)";
 	};
-	// With as many upright bars on each drawing as it is still cut with.
+	// With as many upright bars on each drawing as it is still cut with, 12 on the finest. Each try cuts them all again.
+	constexpr int kTooManyBars = 14;
 	const auto finestOf = [&](const std::string& name, const std::string& wornIn, const std::string& slots, const std::vector<std::string>& sides) {
 		std::map<GarmentSlot, int> bars;
 		while (true) {
@@ -994,7 +995,7 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 				garment.drawings.push_back({
 					side + ".svg",
 					std::to_string(static_cast<int>(size.x)) + " " + std::to_string(static_cast<int>(size.y)),
-					uprightBars(size, bars.try_emplace(slot, 40).first->second),
+					uprightBars(size, bars.try_emplace(slot, kTooManyBars).first->second),
 				});
 			}
 			std::shared_ptr<const GarmentDef> cut = cutForHim(dressed, *loadTestGarment(folder.path(), garment, dressed.report));
@@ -1006,6 +1007,9 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 				}
 			}
 			if (whole) {
+				for (const auto& [slot, count] : bars) {
+					EXPECT_LT(count, kTooManyBars) << slotName(slot) << " may hold more";
+				}
 				return cut;
 			}
 		}
