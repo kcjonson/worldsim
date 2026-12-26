@@ -2,6 +2,7 @@
 
 #include "Ownership.h"
 #include "StoreOrDrop.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Packaged.h"
@@ -61,8 +62,10 @@ namespace ecs {
 		const auto* config = world.getComponent<StorageConfiguration>(container);
 		const auto* inventory = world.getComponent<Inventory>(container);
 		const auto* def = assets::AssetRegistry::Get().getDefinitionById(itemDefNameId);
-		// A packaged storage container is being moved: it takes nothing until it is placed again.
-		if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container)) {
+		// A packaged storage container is being moved: it takes nothing until it is placed again. The colony stocks no
+		// container that is somebody's.
+		if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container) ||
+			ownerOf(world, container) != kInvalidEntity) {
 			return 0;
 		}
 		const std::string& item = def->defName;
