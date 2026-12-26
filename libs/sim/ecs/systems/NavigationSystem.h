@@ -300,8 +300,9 @@ class NavigationSystem : public ISystem {
 	// Where a colonist at `from` stands to work a target at `target` (a placed entity, a structure),
 	// read from the nav mesh, nearest `from` first:
 	//  - a placed obstacle in the mesh stands at the target (its entity's position) or holds it: the spot
-	//    nearest `from`, on a circle the disc's radius out from the obstacle, that is ground walkable in
-	//    truth and in no placed obstacle.
+	//    nearest `from`, on a circle the disc's radius out from the obstacle, where the disc stands clear
+	//    (nearestPathablePoint's clearance) or within a disc's width of there, on the target's side of every
+	//    built wall as the next form reads it.
 	//  - the target is ground walkable in truth: the nearest point where the disc stands clear
 	//    (nearestPathablePoint's clearance), the target itself when it does, within a disc's width of it and
 	//    reached from it in a straight line that meets no built wall's body (its full thickness, round past a
@@ -312,9 +313,10 @@ class NavigationSystem : public ISystem {
 	//    every built band and blocked edge (nearestPathablePoint's clearance), each kept only while that
 	//    clears it within a disc's width of the straight-out spot. Both are asked of one route, whose
 	//    answer is the side he can get to.
-	//  - anything else on the mesh: the nearest point walkable in truth.
-	// Empty off meshed ground, and when no spot beside the obstacle, the band, or the floor target stands clear. Never a
-	// point inside a placed obstacle or a built wall.
+	//  - anything else on the mesh (water): the nearest point where the disc stands clear, within a disc's width of
+	//    the nearest ground walkable in truth, on the target's side of every built wall.
+	// Empty off meshed ground, and when no such spot stands clear. Never a point where the disc overlaps water, a placed
+	// obstacle, or a built wall.
 	[[nodiscard]] WorldStandPoints standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const;
 
 	// Whether a colonist on the ground labelled `label` (componentAt) has a spot to work `target` from, wherever on that
@@ -344,9 +346,14 @@ class NavigationSystem : public ISystem {
 	// route crosses, clear of water, placed obstacles and the mesh's edge, and of the BUILT-wall
 	// collision bands (the halfThickness + radius clearance WallCollisionSystem enforces, so the two
 	// systems never push a snapped colonist back and forth). `point` itself when it is such a point.
-	// nullopt off meshed ground, or when nowhere on the mesh holds the disc. Snaps a stranded colonist,
-	// and a move order clicked on water or a placed obstacle.
+	// nullopt off meshed ground, or when nowhere on the mesh holds the disc. Snaps a stranded colonist.
 	[[nodiscard]] std::optional<world::WorldPoint> nearestPathablePoint(world::WorldPoint point, float agentRadiusMeters) const;
+
+	// Where a mover of radius `agentRadiusMeters` at `from` is sent by an order to walk to `clicked`: `clicked` itself on
+	// any ground isValidPosition takes, a closed room's too, so an order he has no way to follow is told as one. Else
+	// (water, a placed obstacle) the nearest point where his disc stands clear on the ground he is on, and for a click in a
+	// placed obstacle, on its side of every built wall. nullopt off meshed ground, or when there is none nearer than he is.
+	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters) const;
 
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.

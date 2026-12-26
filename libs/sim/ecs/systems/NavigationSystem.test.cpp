@@ -7538,6 +7538,94 @@ TEST_F(NavigationSystemTest, FloorBetweenAWallAndANearPlacedObstacleHasNoStandPo
 	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + target, fromLanding(20.0F, 25.0F), kAgentRadius).empty());
 }
 
+// A placed obstacle whose edge is 0.15 m off a built wall's face, and one with a neighbour on the side it is asked from:
+// worked from where the disc fits, on the obstacle's side of the wall, wherever it is asked from (WOR-1259). One in a gap
+// between two walls that holds no disc has no stand point.
+TEST_F(NavigationSystemTest, APlacedObstacleByAWallIsWorkedFromItsOwnSideWhereTheDiscFits) {
+	registerObstacle("Test_NavObstacleAgainstAWall", 0.3F);
+	const glm::vec2 byWall{20.0F, 20.0F + 0.10F + 0.15F + 0.3F};
+	const glm::vec2 crowded{20.0F, 28.0F};
+	const glm::vec2 inGap{30.0F, 20.0F + 0.10F + 0.15F + 0.3F};
+	WalkRig			rig(byWall);
+	buildWall(rig.cw, {17000, 20000}, {33000, 20000});
+	buildWall(rig.cw, {27000, 20750}, {33000, 20750});
+	placeObstacles(rig.executor, "Test_NavObstacleAgainstAWall", {byWall, crowded, crowded + glm::vec2{0.0F, -1.2F}, inGap});
+	settle(rig.nav);
+	for (const glm::vec2 target : {byWall, crowded}) {
+		ASSERT_FALSE(rig.nav.isValidPosition(kLanding + target)) << "the obstacle is in";
+		for (int k = 0; k < 16; ++k) {
+			const float					 angle	= 6.2831853F * static_cast<float>(k) / 16.0F;
+			const glm::vec2				 from	= target + 5.0F * glm::vec2{std::cos(angle), std::sin(angle)};
+			const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + target, kLanding + from, kAgentRadius));
+			ASSERT_EQ(stands.size(), 1U) << "from (" << from.x << ", " << from.y << ")";
+			EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stands[0], kAgentRadius))
+				<< "from (" << from.x << ", " << from.y << ") at (" << stands[0].x << ", " << stands[0].y << ")";
+			EXPECT_FALSE(lineThroughWall(target, stands[0], 20.0F, 17.0F, 33.0F, 0.10F)) << "from (" << from.x << ", " << from.y << ")";
+			EXPECT_LT(glm::distance(stands[0], target), 1.7F) << "beside it";
+		}
+	}
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + inGap)) << "the obstacle is in";
+	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + inGap, fromLanding(30.0F, 25.0F), kAgentRadius).empty());
+	EXPECT_FALSE(rig.nav.hasStandPointOn(rig.nav.componentAt(fromLanding(30.0F, 25.0F)), kLanding + inGap, kAgentRadius));
+}
+
+// A move order clicked inside a placed obstacle by a wall goes to the obstacle's side of the wall, though ground past the
+// wall is nearer the click, in a closed room too; one clicked on walkable ground, in that room or not, goes where it was
+// clicked (WOR-1259).
+TEST_F(NavigationSystemTest, AMoveOrderInAPlacedObstacleStaysOnItsSideOfTheWall) {
+	registerObstacle("Test_NavClickedObstacle", 0.5F);
+	const glm::vec2 obstacleAt{20.0F, 20.0F + 0.10F + 0.02F + 0.5F};
+	const glm::vec2 clicked{20.0F, 20.0F + 0.10F + 0.05F};
+	WalkRig			rig(obstacleAt);
+	buildWall(rig.cw, {17000, 20000}, {23000, 20000});
+	placeObstacles(rig.executor, "Test_NavClickedObstacle", {obstacleAt});
+	settle(rig.nav);
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + clicked)) << "the click is in the obstacle";
+	const std::optional<glm::vec2> anySide = test::metersFromLanding(rig.nav.nearestPathablePoint(kLanding + clicked, kAgentRadius));
+	ASSERT_TRUE(anySide.has_value());
+	ASSERT_LT(anySide->y, 20.0F) << "test setup: the nearest ground of all is past the wall";
+
+	const auto expectOnItsSide = [&](glm::vec2 from) {
+		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(kLanding + clicked, kLanding + from, kAgentRadius);
+		ASSERT_TRUE(goal.has_value());
+		EXPECT_TRUE(rig.nav.discFitsAt(*goal, kAgentRadius));
+		EXPECT_GT(test::metersFromLanding(goal)->y, 20.0F) << "on the click's side of the wall";
+		EXPECT_LT(glm::distance(*test::metersFromLanding(goal), clicked), 2.0F);
+	};
+	expectOnItsSide({20.0F, 15.0F});
+	expectOnItsSide({20.0F, 25.0F});
+	expectOnItsSide(obstacleAt); // he stands in it himself
+
+	buildWall(rig.cw, {17000, 20000}, {17000, 26000});
+	buildWall(rig.cw, {23000, 20000}, {23000, 26000});
+	buildWall(rig.cw, {17000, 26000}, {23000, 26000});
+	settle(rig.nav);
+	expectOnItsSide({20.0F, 15.0F});
+	const world::WorldPoint inRoom = fromLanding(21.0F, 24.0F);
+	EXPECT_EQ(rig.nav.moveOrderPoint(inRoom, fromLanding(20.0F, 15.0F), kAgentRadius), std::optional<world::WorldPoint>(inRoom));
+	EXPECT_FALSE(rig.nav.moveOrderPoint(kLanding + kUnmeshed, fromLanding(20.0F, 15.0F), kAgentRadius).has_value()) << "off the mesh";
+}
+
+// A move order clicked on a river goes to the bank he is on, though the other is nearer the click (WOR-1259).
+TEST_F(NavigationSystemTest, AMoveOrderOnARiverStaysOnHisBank) {
+	WalkRig rig({100.0F, 256.0F}, riverLand());
+	settle(rig.nav);
+	const glm::vec2 north{100.0F, 246.0F};
+	const glm::vec2 south{100.0F, 266.0F};
+	ASSERT_FALSE(rig.nav.connected(kLanding + north, kLanding + south));
+	for (const float y : {254.5F, 257.5F}) {
+		const world::WorldPoint clicked = fromLanding(100.0F, y);
+		ASSERT_FALSE(rig.nav.isValidPosition(clicked)) << "the click is in the river";
+		for (const glm::vec2 from : {north, south}) {
+			const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(clicked, kLanding + from, kAgentRadius);
+			ASSERT_TRUE(goal.has_value());
+			EXPECT_TRUE(rig.nav.connected(*goal, kLanding + from)) << "on his bank";
+			EXPECT_TRUE(rig.nav.discFitsAt(*goal, kAgentRadius));
+			EXPECT_LT(glm::length(world::offset(clicked, *goal)), 6.0F) << "at the water";
+		}
+	}
+}
+
 // The same with the obstacle far enough off the wall for the disc to stand between them: a stand point on the
 // target's side, clear of both.
 TEST_F(NavigationSystemTest, FloorBetweenAWallAndAFarPlacedObstacleIsStoodBetweenThem) {
