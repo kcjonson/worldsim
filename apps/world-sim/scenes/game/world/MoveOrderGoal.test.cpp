@@ -2,13 +2,19 @@
 
 #include "scenes/game/world/CreekWorldFixture.test.h"
 
+#include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/PlaceRounding.test.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/VisionSystem.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 namespace {
 
@@ -125,6 +131,53 @@ TEST_F(MoveOrderGoalTest, UnseenGoalAcrossARiverBecomesTheNearBank) {
 
 TEST_F(MoveOrderGoalTest, UnseenGoalAcrossTheRiverHeStandsAtOrdersNothing) {
 	EXPECT_FALSE(goalOf(addColonist({0.0F, kNearBankY - 0.4F}), {0.0F, 200.0F}).has_value());
+}
+
+// A wall hides the ground behind it, open or water: a click past it goes to his own side of it, and from there orders
+// nothing, so the player is told there is no way.
+TEST_F(MoveOrderGoalTest, UnseenGoalPastAWallBecomesHisSideOfIt) {
+	assets::ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	const glm::vec2					from{60.0F, 0.0F};
+	constexpr float					kWallMeters = 12.0F; // from him to either wall, the river 3 m behind the second
+	construction::ConstructionWorld walls;
+	const auto						build = [&](geometry::Vec2i64 start, geometry::Vec2i64 end) {
+		 const construction::SegmentCommitResult wall = walls.commitSegment(
+			 construction::test::landingFrame(), start, end, "Wood", "Standard", construction::kInvalidFoundation, walls.version()
+		 );
+		 ASSERT_TRUE(wall.ok());
+		 for (const construction::SegmentId segment : wall.createdSegments) {
+			 walls.setSegmentState(segment, construction::FoundationState::Built);
+		 }
+	};
+	ASSERT_NO_FATAL_FAILURE(build({72000, -10000}, {72000, 10000}));
+	ASSERT_NO_FATAL_FAILURE(build({50000, 12000}, {70000, 12000}));
+	navigation.setConstructionWorld(&walls);
+	vision.setConstructionWorld(&walls);
+	visibility.setConstructionWorld(&walls);
+	vision.setUpdateInterval(1);
+
+	const ecs::EntityID looker = addColonist(from);
+	world.addComponent<ecs::Colonist>(looker, ecs::Colonist{"Test"});
+	ecs::joinColony(world, looker);
+	world.addComponent<ecs::Memory>(looker, ecs::Memory{});
+	world.getComponent<ecs::Memory>(looker)->owner = looker;
+	world.update(0.016F);
+	navigation.finishPendingBuilds();
+	world.update(0.016F);
+
+	for (const glm::vec2 way : {glm::vec2{1.0F, 0.0F}, glm::vec2{0.0F, 1.0F}}) {
+		SCOPED_TRACE(way.x);
+		const glm::vec2 clicked = from + way * 30.0F;
+		ASSERT_FALSE(visibility.isSeen(pointFromLanding(clicked)));
+		ASSERT_FALSE(visibility.isSeen(pointFromLanding(from + way * (kWallMeters + 1.0F)))) << "test setup: the wall hides what is behind it";
+		const std::optional<glm::vec2> goal = goalOf(looker, clicked);
+		ASSERT_TRUE(goal.has_value());
+		EXPECT_TRUE(visibility.isSeen(pointFromLanding(*goal)));
+		EXPECT_LT(glm::dot(*goal - from, way), kWallMeters);
+		EXPECT_GT(glm::dot(*goal - from, way), kWallMeters - 1.5F);
+		EXPECT_FALSE(goalOf(addColonist(*goal), clicked).has_value());
+	}
 }
 
 TEST_F(MoveOrderGoalTest, NothingSeenOnTheWayOrdersNothing) {
