@@ -5708,13 +5708,47 @@ TEST_F(DrawingOpeningSnapshotTest, ARestartedOpeningToolDoesNotRestOnTheLastOpen
 	}
 }
 
-// A colonist taking a bare floor down works on while a wall is drawn on it, and the wall is left when the floor goes.
-TEST_F(DrawingOpeningSnapshotTest, ADoorOnAWallWhoseFloorHasGoneIsJudged) {
+// A wall on a foundation ordered down would be left on bare ground: refused where the pointer shows it, at a click, on
+// edge fill, and at the end of a chain begun before the order. The order withdrawn, the wall goes in.
+TEST_F(DrawingOpeningSnapshotTest, AWallOnAFoundationOrderedDownIsRefused) {
 	const construction::FoundationId bare = builtFloor({{-10.0F, -15.0F}, {10.0F, -15.0F}, {10.0F, -5.0F}, {-10.0F, -5.0F}});
 	const ecs::EntityID site = seen.world.createEntity();
 	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
 	ASSERT_TRUE(drawing->world().setEntity(bare, site));
+	drawing->activateWallTool();
+	hover({1.0F, -10.0F});
+	ASSERT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
 	ASSERT_TRUE(drawing->demolishFoundation(bare).given);
+	hover({1.0F, -10.0F});
+	EXPECT_EQ(drawing->snapshot().verdict.reason, "being demolished") << "with the pointer held still";
+	click({1.0F, -10.0F});
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(lastToast(), "Invalid point: being demolished");
+	const glm::vec2 edge = seen.screenOf({0.0F, -14.9F});
+	drawing->handleClick(edge.x, edge.y, kViewportWidth, kViewportHeight, false, /*ctrl=*/true);
+	EXPECT_EQ(lastToast(), "Edge fill rejected: being demolished");
+
+	const auto order = [&](bool down) { seen.world.getComponent<ecs::StructureBlueprint>(site)->demolishing = down; };
+	order(false);
+	click({1.0F, -10.0F});
+	click({7.0F, -10.0F});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	order(true);
+	hover({7.0F, -7.0F});
+	EXPECT_EQ(drawing->snapshot().verdict.reason, "being demolished");
+	ASSERT_TRUE(drawing->finishChain());
+	EXPECT_EQ(lastToast(), "Can't build here: wall: being demolished");
+	EXPECT_TRUE(drawing->world().segmentsOnFoundation(bare).empty());
+
+	order(false);
+	click({1.0F, -10.0F});
+	click({7.0F, -10.0F});
+	ASSERT_TRUE(drawing->finishChain());
+	EXPECT_EQ(drawing->world().segmentsOnFoundation(bare).size(), 1U) << lastToast();
+}
+
+TEST_F(DrawingOpeningSnapshotTest, ADoorOnAWallWhoseFloorHasGoneIsJudged) {
+	const construction::FoundationId bare = builtFloor({{-10.0F, -15.0F}, {10.0F, -15.0F}, {10.0F, -5.0F}, {-10.0F, -5.0F}});
 	drawing->activateWallTool();
 	click({1.0F, -10.0F});
 	click({7.0F, -10.0F});

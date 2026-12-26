@@ -1696,6 +1696,11 @@ namespace world_sim {
 		return ecsWorld_->getComponent<ecs::StructureBlueprint>(foundation->entity);
 	}
 
+	bool DrawingSystem::foundationIsDemolishing(ec::FoundationId id) const {
+		const ecs::StructureBlueprint* blueprint = foundationBlueprint(id);
+		return blueprint != nullptr && blueprint->demolishing;
+	}
+
 	DrawingSystem::FoundationModifyOutcome
 	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract) {
 		// The two ends land on the target as the tool lands them, once, and the chain is judged in the target's
@@ -2225,7 +2230,7 @@ namespace world_sim {
 
 	bool DrawingSystem::wallHomeTakes(const WallHome& home, const WallPointCheck& check, const assets::ThicknessPreset& preset) const {
 		if (check.snap.closesShape() || check.host != home.foundation || !check.validation.ok() || !check.commitRefusal.empty() ||
-			!pointOnBuildableGround(check.snap.point)) {
+			foundationIsDemolishing(home.foundation) || !pointOnBuildableGround(check.snap.point)) {
 			return false;
 		}
 		if (home.points.empty()) {
@@ -2367,6 +2372,10 @@ namespace world_sim {
 		lastValidation_ = snapMemoValidation_;
 		wallCommitRefusal_ = snapMemoWallCommitRefusal_;
 		wallPointHost_ = snapMemoWallPointHost_;
+		// An order to take the foundation down moves no version, so it is read on every move, outside the memo.
+		if (preset != nullptr && lastValidation_.ok() && foundationIsDemolishing(points_.empty() ? wallPointHost_ : wallHost_)) {
+			lastValidation_ = {.code = construction::ValidationCode::BeingDemolished};
+		}
 		// Placed items move without the snap's inputs moving, so this is read on every move, outside the memo.
 		if (preset != nullptr && lastValidation_.ok() && !points_.empty()) {
 			std::vector<cedar::Vec2> chain = points_;
@@ -2488,6 +2497,18 @@ namespace world_sim {
 	void DrawingSystem::commitWallChain() {
 		const auto* preset = activePreset();
 		if (preset == nullptr || points_.size() < 2) {
+			clearWallChain();
+			lastValidation_ = {};
+			willClose_ = false;
+			pendingClose_ = {};
+			return;
+		}
+
+		// The order can come after the last point was judged.
+		if (foundationIsDemolishing(wallHost_)) {
+			if (callbacks_.onToast) {
+				callbacks_.onToast("Can't build here", "wall: " + ec::validationReason(ec::ValidationCode::BeingDemolished));
+			}
 			clearWallChain();
 			lastValidation_ = {};
 			willClose_ = false;
@@ -2847,6 +2868,12 @@ namespace world_sim {
 		if (host == ec::kInvalidFoundation) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("No foundation", "Ctrl+click an edge inside a foundation");
+			}
+			return false;
+		}
+		if (foundationIsDemolishing(host)) {
+			if (callbacks_.onToast) {
+				callbacks_.onToast("Edge fill rejected", ec::validationReason(ec::ValidationCode::BeingDemolished));
 			}
 			return false;
 		}

@@ -969,6 +969,9 @@ namespace world_sim {
 
 		void clearWallChain();
 
+		/// Whether `id` is marked for demolition: no wall goes on it.
+		[[nodiscard]] bool foundationIsDemolishing(construction::FoundationId id) const;
+
 		/// Resolve the active thickness preset for the active material, or nullptr if
 		/// the material has no wall presets (the wall tool can't commit then).
 		[[nodiscard]] const assets::ThicknessPreset* activePreset() const;
