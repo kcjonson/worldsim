@@ -114,25 +114,30 @@ namespace world_sim {
 			return {.center = glm::vec2{covered.x, covered.y} + half, .half = half};
 		}
 
-		// The rings a drop could meet: those within `reach` of the line from `from` to `to`, which its walks and its spots are.
-		std::vector<std::vector<glm::vec2>>
-		ringsNear(const std::vector<std::vector<glm::vec2>>& rings, glm::vec2 from, glm::vec2 to, float reach) {
+		// Whether a drop could meet `ring`: it is within `reach` of the line from `from` to `to`, which the drop's walks and
+		// its spots are.
+		bool ringNear(const std::vector<glm::vec2>& ring, glm::vec2 from, glm::vec2 to, float reach) {
+			if (ring.empty()) {
+				return false;
+			}
 			const glm::vec2 along = to - from;
 			const float		lengthSquared = glm::dot(along, along);
+			glm::vec2		lowest = ring.front();
+			glm::vec2		highest = ring.front();
+			for (const glm::vec2 vertex : ring) {
+				lowest = glm::min(lowest, vertex);
+				highest = glm::max(highest, vertex);
+			}
+			const glm::vec2 middle = (lowest + highest) * 0.5F;
+			const float		part = lengthSquared > 0.0F ? std::clamp(glm::dot(middle - from, along) / lengthSquared, 0.0F, 1.0F) : 0.0F;
+			return glm::distance(middle, from + along * part) <= reach + glm::distance(lowest, highest) * 0.5F;
+		}
+
+		std::vector<std::vector<glm::vec2>>
+		ringsNear(const std::vector<std::vector<glm::vec2>>& rings, glm::vec2 from, glm::vec2 to, float reach) {
 			std::vector<std::vector<glm::vec2>> near;
 			std::ranges::copy_if(rings, std::back_inserter(near), [&](const std::vector<glm::vec2>& ring) {
-				if (ring.empty()) {
-					return false;
-				}
-				glm::vec2 lowest = ring.front();
-				glm::vec2 highest = ring.front();
-				for (const glm::vec2 vertex : ring) {
-					lowest = glm::min(lowest, vertex);
-					highest = glm::max(highest, vertex);
-				}
-				const glm::vec2 middle = (lowest + highest) * 0.5F;
-				const float		part = lengthSquared > 0.0F ? std::clamp(glm::dot(middle - from, along) / lengthSquared, 0.0F, 1.0F) : 0.0F;
-				return glm::distance(middle, from + along * part) <= reach + glm::distance(lowest, highest) * 0.5F;
+				return ringNear(ring, from, to, reach);
 			});
 			return near;
 		}
@@ -549,22 +554,37 @@ namespace world_sim {
 
 	ecs::DropGround::AtBox
 	PlacementSystem::offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites, const DropReach& within) const {
-		std::vector<std::vector<glm::vec2>> rings;
+		struct Ground {
+			std::vector<glm::vec2>				outer;
+			std::vector<std::vector<glm::vec2>> holes;
+		};
+		std::vector<Ground> grounds;
+		const auto			metersOf = [&frame](const world::PointRing& points) {
+			 std::vector<glm::vec2> ring;
+			 ring.reserve(points.size());
+			 for (const world::WorldPoint& point : points) {
+				 ring.push_back(frame.meters(point));
+			 }
+			 return ring;
+		};
 		for (const ecs::FootprintBounds& site : sites) {
 			if (!std::ranges::all_of(site.ring, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
 				continue;
 			}
-			std::vector<glm::vec2>& ring = rings.emplace_back();
-			for (const world::WorldPoint& point : site.ring) {
-				ring.push_back(frame.meters(point));
+			std::vector<glm::vec2> outer = metersOf(site.ring);
+			if (!ringNear(outer, frame.meters(within.at), frame.meters(within.fallback), within.reach)) {
+				continue;
 			}
+			Ground& ground = grounds.emplace_back(Ground{.outer = std::move(outer), .holes = {}});
+			std::ranges::transform(site.holes, std::back_inserter(ground.holes), metersOf);
 		}
-		rings = ringsNear(rings, frame.meters(within.at), frame.meters(within.fallback), within.reach);
-		return [frame, rings = std::move(rings), items = placedItems()](world::WorldPoint point, const ecs::GroundBox& covered) {
+		return [frame, grounds = std::move(grounds), items = placedItems()](world::WorldPoint point, const ecs::GroundBox& covered) {
 			const glm::vec2				 center = frame.meters(point) + covered.center;
 			const std::vector<glm::vec2> box = boxAround(center, covered.half);
 			const auto					 meetsBox = [&box](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(box, ring); };
-			if (std::ranges::any_of(rings, meetsBox)) {
+			if (std::ranges::any_of(grounds, [&box](const Ground& ground) {
+					return construction::ringMeetsRegion(box, ground.outer, ground.holes);
+				})) {
 				return false;
 			}
 			if (items == nullptr) {

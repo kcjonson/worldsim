@@ -984,6 +984,48 @@ TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
 }
 
+// The open ground of a courtyard is no part of the site: what is dropped there stays there, whole.
+TEST_F(PlacementUnbuiltSiteTest, WhatIsPutDownInACourtyardStaysInIt) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	const geometry::Ring open{{5000, 9000}, {5000, 13000}, {9000, 13000}, {9000, 9000}};
+	constructionSites = {ecs::FootprintBounds{
+		construction::test::points(geometry::Ring{{2000, 6000}, {12000, 6000}, {12000, 16000}, {2000, 16000}}),
+		std::vector<world::PointRing>{construction::test::points(open)}
+	}};
+	const auto expectInTheCourtyard = [](glm::vec2 low, glm::vec2 high, const char* what) {
+		EXPECT_TRUE(low.x > 4.99F && low.y > 8.99F && high.x < 9.01F && high.y < 13.01F)
+			<< what << " from (" << low.x << ", " << low.y << ") to (" << high.x << ", " << high.y << ")";
+	};
+	for (const glm::vec2 at : {glm::vec2{7.0F, 11.0F}, glm::vec2{5.2F, 11.0F}, glm::vec2{8.8F, 9.3F}}) {
+		SCOPED_TRACE("at (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ")");
+		const glm::vec2 crate = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at))));
+		const glm::vec2 half{worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F};
+		expectInTheCourtyard(crate - half, crate + half, "crate");
+
+		placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at));
+		std::vector<ecs::EntityID> piles;
+		for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const cedar::Rect	   drawn = worldview::pileBounds(
+				 worldview::templateBounds(registry.getTemplate("Wood", {})),
+				 1.0F,
+				 worldview::pileItem(registry.getDefinition("Wood")),
+				 stack.quantity
+			 );
+			const glm::vec2 low = metersFromLanding(location.point) + glm::vec2{drawn.x, drawn.y};
+			expectInTheCourtyard(low, low + glm::vec2{drawn.width, drawn.height}, "wood");
+			piles.push_back(pile);
+		}
+		EXPECT_EQ(piles.size(), 1U);
+		for (const ecs::EntityID pile : piles) {
+			seen.world.destroyEntity(pile);
+		}
+	}
+}
+
 namespace {
 
 	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
