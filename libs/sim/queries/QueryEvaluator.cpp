@@ -20,6 +20,7 @@
 #include <ecs/components/Owner.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
 #include <ecs/components/Location.h>
@@ -717,6 +718,7 @@ namespace queries {
 				stamp = combined(stamp, goal.destination);
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationRank.value_or(0xFFU));
+				stamp = combined(stamp, uint64_t{takesByCategory(goal)});
 				if (goal.marked.has_value()) {
 					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
 					stamp = combined(
@@ -740,6 +742,15 @@ namespace queries {
 			});
 			stamp = combined(stamp, (readsOwner || !request.toolType.empty()) && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
 			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
+		}
+
+		/// The destination takes the goal's item by a category's rule, which `below_destination` reads (ecs::mayPull) and its
+		/// rank does not tell.
+		[[nodiscard]] bool takesByCategory(const QueryGoal& goal) const {
+			const auto*				 config = world.world != nullptr ? world.world->getComponent<ecs::StorageConfiguration>(goal.destination) : nullptr;
+			const auto*				 definition = config != nullptr ? evaluator.registry.getDefinitionById(goal.item) : nullptr;
+			const ecs::StorageRule* rule = definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
+			return rule != nullptr && rule->isWildcard();
 		}
 
 		/// The record kept for this creature and query, made only for an evaluation that walks, its definition
