@@ -4,20 +4,24 @@
 
 #include <construction/ConstructionWorld.h>
 
+#include <algorithm>
+#include <span>
+
 namespace ecs {
 
-	/// Whoever learns a wall learns the openings built in it, seen or not: one who knew the wall alone would take the room
-	/// behind it for sealed. An opening built later into a wall he knows is learned when he sees it. True the first time.
-	inline bool rememberWall(Memory& memory, const construction::ConstructionWorld& construction, construction::SegmentId wall) {
-		if (!memory.rememberSegment(wall)) {
-			return false;
+	/// Whoever sees or touches walls learns them and the openings built in them now, seen or not: one who knew a wall without
+	/// its door would take the room behind it for sealed. True when any of it was new to him.
+	inline bool rememberWalls(Memory& memory, const construction::ConstructionWorld& construction, std::span<const construction::SegmentId> walls) {
+		bool learned = false;
+		for (const construction::SegmentId wall : walls) {
+			learned = memory.rememberSegment(wall) || learned;
 		}
 		for (const construction::Opening& opening : construction.openings()) {
-			if (opening.segment == wall && opening.state == construction::FoundationState::Built) {
-				memory.rememberOpening(opening.id);
+			if (opening.state == construction::FoundationState::Built && !memory.knowsOpening(opening.id) && std::ranges::find(walls, opening.segment) != walls.end()) {
+				learned = memory.rememberOpening(opening.id) || learned;
 			}
 		}
-		return true;
+		return learned;
 	}
 
 } // namespace ecs

@@ -94,9 +94,9 @@ void MovementSystem::stall(EntityID entity, const Location& location, MovementTa
     if (constructionWorld != nullptr) {
         const BuiltWallsTouched touched = builtWallsTouched(*constructionWorld, location.point, radius);
         for (const construction::SegmentId wall : touched.walls) {
-            const bool isNew = memory != nullptr && rememberWall(*memory, *constructionWorld, wall);
+            const bool isNew = memory != nullptr && rememberWalls(*memory, *constructionWorld, {&wall, 1});
             learned = learned || isNew;
-            against += " wall " + std::to_string(wall) + (isNew ? " (new to them)" : "");
+            against += " wall " + std::to_string(wall) + (isNew ? " (it or a door in it new to them)" : "");
         }
         for (const construction::OpeningId opening : touched.openings) {
             const bool isNew = memory != nullptr && memory->rememberOpening(opening);

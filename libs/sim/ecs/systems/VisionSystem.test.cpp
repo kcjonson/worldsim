@@ -964,7 +964,7 @@ TEST_F(VisionSystemTest, OpaqueOpeningOnASlantedWallSeenHeadOnRemembered) {
 }
 
 // A wall learned by its end alone comes with the door in it, which he hasn't seen (WOR-1142): the player is shown no more for
-// it. A blueprint is no door, and one built into a wall he knows is learned when he sees it.
+// it. A blueprint is no door until it is built, and then he learns it by the wall's end too, though he knew the wall.
 TEST_F(VisionSystemTest, AWallLearnedByItsEndIsKnownWithItsDoor) {
 	ConstructionWorld cw;
 	const SegmentId north = buildWall(cw, {0, 0}, {6000, 0});
@@ -987,11 +987,17 @@ TEST_F(VisionSystemTest, AWallLearnedByItsEndIsKnownWithItsDoor) {
 	EXPECT_TRUE(sys.sightShape(observer)->openingsSeen->empty()) << "he sees no door, so the player is shown none";
 
 	ASSERT_TRUE(cw.setOpeningState(blueprint, FoundationState::Built));
+	const std::uint64_t belief = mem->beliefVersion;
 	tick(sys);
-	EXPECT_FALSE(mem->knowsOpening(blueprint)) << "built where he can't see it, in a wall he knew";
-	ecs::setPosition(world, observer, kLanding + glm::vec2{4.5F, -2.0F});
+	EXPECT_TRUE(mem->knowsOpening(blueprint)) << "built in a wall he knew, whose end he sees";
+	EXPECT_EQ(mem->beliefVersion, belief + 1);
+	EXPECT_TRUE(sys.sightShape(observer)->openingsSeen->empty());
+
+	const std::uint64_t builds = sys.polygonBuildCount();
+	ecs::setPosition(world, observer, kLanding + glm::vec2{-2.5F, 2.0F});
 	tick(sys);
-	EXPECT_TRUE(mem->knowsOpening(blueprint));
+	EXPECT_GT(sys.polygonBuildCount(), builds);
+	EXPECT_EQ(mem->beliefVersion, belief + 1) << "nothing new to learn";
 }
 
 // The inner wall seen through an open doorway comes with its door, out of sight to one side (WOR-1142).

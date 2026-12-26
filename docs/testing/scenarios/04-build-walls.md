@@ -213,7 +213,7 @@ blueprint that the colonist builds. Omitting it silently skips the scenario.
 `close=1` adds a closing segment between the last and first point. For a 4-corner polygon this
 produces 4 segments. For a 3-corner (triangle) footprint it produces 3.
 
-Step 27 shows Eve the ends of both north walls and neither door. A wall is known with the doors built in it, so she still finds her way in at steps 32 and 40; "no known way" to step 31's order is a fail.
+Step 27 shows Eve the ends of both north walls and neither door. Whoever sees any of a wall knows the doors built in it then, whether or not they knew the wall before, so she still finds her way in at steps 32 and 40; "no known way" to step 31's order is a fail.
 
 On-water and off-navmesh wall placements are refused with the same error as foundations; see
 [../regressions.md](../regressions.md).

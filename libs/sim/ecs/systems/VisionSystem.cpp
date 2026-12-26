@@ -658,9 +658,11 @@ namespace ecs {
 			}
 			const bool seen = backsHidden && geometry::globe::SightBodies::facesAway(edge) ? pointSeen(edge.a) || pointSeen(edge.b) : edgeSeen(edge);
 			if (seen) {
-				rememberWall(memory, *constructionWorld, wall);
 				entry.segmentsSeen.push_back(wall);
 			}
+		}
+		if (!entry.segmentsSeen.empty()) {
+			rememberWalls(memory, *constructionWorld, entry.segmentsSeen);
 		}
 
 		for (const auto& [opening, left, right] : wallSight.openingsWithin(entry.eye.globe(), radiusMm)) {
