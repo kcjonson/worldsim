@@ -2805,7 +2805,7 @@ namespace ecs {
 			++higherStorageReads;
 #endif
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
-			if (goal == nullptr || (stored && std::ranges::find(goal->acceptedDefNameIds, item) == goal->acceptedDefNameIds.end())) {
+			if (goal == nullptr || (stored && !isNamedByRule(*world, m_registry, goal->destinationEntity, item))) {
 				continue;
 			}
 			const auto level = m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item);

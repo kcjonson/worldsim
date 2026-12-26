@@ -2415,6 +2415,41 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
 	}
 
+	// Two shared axes are on him and one of them is for the storage container. Whichever is given to somebody else, he brings
+	// the one left; with that given away too there is nothing to bring.
+	TEST_F(EquipmentTest, OfTwoSharedAxesTheOneLeftIsBrought) {
+		for (const OwnTool where : {OwnTool::Pack, OwnTool::Hand}) {
+			for (const bool liftedFirst : {true, false}) {
+				SCOPED_TRACE(std::string(where == OwnTool::Pack ? "pack" : "hand") + (liftedFirst ? ", the lifted one first" : ", the other first"));
+				lifted.clear();
+				drops.clear();
+				ASSERT_NO_FATAL_FAILURE(beginDelivery(where));
+				std::vector<EntityID> axes;
+				forEachHeldStack(*world->getComponent<Inventory>(colonist), [&](const ItemStack& stack) {
+					axes.push_back(stack.uniqueItem);
+					return true;
+				});
+				ASSERT_EQ(axes.size(), 2U);
+				if ((axes[0] == lifted[0]) != liftedFirst) {
+					std::swap(axes[0], axes[1]);
+				}
+				const EntityID other = world->createEntity();
+				setOwner(*world, axes[0], other);
+				decide(colonist);
+				EXPECT_EQ(axesCarried(), 1U);
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), axeId), 1U);
+				EXPECT_TRUE(running(colonist, "haul_from_pile"));
+				setOwner(*world, axes[1], other);
+				decide(colonist);
+				EXPECT_EQ(axesCarried(), 0U);
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), axeId), 0U);
+				EXPECT_FALSE(running(colonist, "haul_from_pile"));
+				world->destroyEntity(colonist);
+				destroyWorldEntity(*world, container);
+			}
+		}
+	}
+
 	// A meal he has to fetch takes him off a tool delivery, and the take needs his hands: his own axe goes to his
 	// belt and the one he lifted to his pack, under its record. Fed, he carries it in.
 	TEST_F(EquipmentTest, AToolDeliveryAFetchedMealInterruptsIsResumed) {
@@ -3918,6 +3953,22 @@ namespace ecs::test {
 		ruledStorageContainer({10.0F, 0.0F}, storageBoxRules(StoragePriority::High));
 		remember(colonist, {10.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		EXPECT_GT(getTask(colonist)->chain.goal.quantity, 12U);
+	}
+
+	// Stone in somebody's own container may go to the category's box too, which gives that no claim on what shared storage holds.
+	TEST_F(CraftFromStorageTest, ARefillStaysAFullLoadWhileSomebodysOwnContainerIsEmptied) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID bench = storageHolding({4.0F, 0.0F}, "Stone", 10, {colonist}, StoragePriority::Low);
+		setMinimum(bench, "Stone", 12);
+		const EntityID shared = storageHolding({24.0F, 0.0F}, "Stone", 80, {colonist}, StoragePriority::Low);
+		ruledStorageContainer({10.0F, 0.0F}, storageBoxRules(StoragePriority::High));
+		remember(colonist, {10.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		const EntityID owner = createColonist({300.0F, 0.0F});
+		world->addComponent<PlayerControlled>(owner);
+		setOwner(*world, storageHolding({300.0F, 0.0F}, "Stone", 1, {colonist}), owner);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		ASSERT_EQ(getTask(colonist)->chain.source.entity(), shared);
 		EXPECT_GT(getTask(colonist)->chain.goal.quantity, 12U);
 	}
 
@@ -11175,6 +11226,24 @@ namespace ecs::test {
 				EXPECT_EQ(axesOn(feller), 1U);
 			}
 		}
+	}
+
+	// The axe he is carrying to a Shelf is no use to one who owns another: he sets it down and goes for his own.
+	TEST_F(FetchToolTest, AnOwnerCarryingASharedAxeInGoesForHisOwn) {
+		ruledStorageContainer({0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}});
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
+		remember(feller, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		const EntityID his = looseAxe({30.0F, 0.0F}, {feller});
+		setOwner(*world, his, feller);
+		const EntityID hauled = looseAxe({5.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) == 1U; }));
+		ASSERT_EQ(axesIn(feller), std::vector{hauled});
+		makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{his});
+		EXPECT_EQ(ownerOf(*world, hauled), kInvalidEntity);
 	}
 
 	// The axe in his load is anybody's to get until it is given to him, from that moment on. The shared one on his belt never was.

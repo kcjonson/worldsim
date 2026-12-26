@@ -2019,8 +2019,8 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   the walk by way of it, past the 2 km limit, or nowhere he knows of, he does without. He owns none again once it is
   destroyed, shared, or given away, and one given him on his way to a shared one turns him to it; given the very
   one he is on his way to, he walks on. He knows where one given him is, and where one of his is set down, seen or not. A two-hand
-  one of his bars him from nothing, as none is ever fetched. A shared one he already has on him, or in the pack he laid by to sleep, he still uses. One
-  that is somebody else's is never a candidate. The rule is the evaluator's, for any request naming a tool type (`ownsTool`,
+  one of his bars him from nothing, as none is ever fetched. A shared one he already has on him, or in the pack he laid by to sleep, he still uses,
+  but not one he is only hauling: he sets that down and goes for his own (`heldToolOf`). One that is somebody else's is never a candidate. The rule is the evaluator's, for any request naming a tool type (`ownsTool`,
   Ownership.h).
 - A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
   the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only

@@ -33,6 +33,10 @@ namespace ecs {
 	/// only while there are more than that, one that is somebody's always, as it is no part of the minimum.
 	[[nodiscard]] bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item);
 
+	/// Whether the rule that decides for `item` in `storageContainer` names it. Goods leave one shared container for another
+	/// only by such a rule: a category rule pulls nothing.
+	[[nodiscard]] bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item);
+
 	/// Whether work stocking `destination`, which ranks `destinationRank` for `item`, may pull it out of `source`, whose own
 	/// level for it is `sourceLevel`. From a shared one only what a rule of the destination names, and only from below its
 	/// rank. Out of one that is somebody's, whatever the levels and the rule: shared goods don't belong in it.

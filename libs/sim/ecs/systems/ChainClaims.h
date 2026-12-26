@@ -95,8 +95,9 @@ namespace ecs {
 		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
 	);
 
-	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may use; 0 for none. For a holder with none of
-	/// his own it is one he carries as goods, which he may keep as he lets the rest go.
+	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may keep to work with; 0 for none. One who owns
+	/// such a tool, wherever it lies, keeps his own alone (ownsTool); for another it may be one he carries as goods, kept as he
+	/// lets the rest go.
 	[[nodiscard]] uint32_t heldToolOf(
 		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
 	);

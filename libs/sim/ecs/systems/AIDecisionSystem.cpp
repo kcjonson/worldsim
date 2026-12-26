@@ -1712,10 +1712,52 @@ namespace ecs {
 		// New task needs hands - must handle carried item
 		const auto entityId = static_cast<unsigned long long>(entity);
 
+		// His own tools leave his hands before the goods do. With the belt and the pack full, a stack he hauls in the pack is
+		// set down to seat one; with none there he keeps hold of it.
+		const auto hisTool = [&](const ItemStack& held) {
+			const auto* definition = m_registry.getDefinition(held.defName);
+			return definition != nullptr && definition->category == assets::ItemCategory::Tool && !itemIsTwoHand(m_registry, held.defName) &&
+				   !mayTake(*world, kInvalidEntity, held.uniqueItem);
+		};
+		const auto setDownCargoStack = [&] {
+			const auto stack = std::ranges::find_if(inventory.items, [&](const ItemStack& each) {
+				return each.defName == item && mayTake(*world, kInvalidEntity, each.uniqueItem) && each.quantity <= taskCargo(task);
+			});
+			if (stack == inventory.items.end()) {
+				return false;
+			}
+			const uint32_t quantity = stack->quantity;
+			LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, set down %u x %s to keep his own tool", entityId, quantity, item.c_str());
+			ecs::storeOrDrop(
+				*world, inventory.takeFromSlot(static_cast<size_t>(stack - inventory.items.begin()), quantity), position, onDropResource,
+				[this](EntityID container) { storageContainerChanged(container); }
+			);
+			cargoGone(task, itemId, quantity);
+			return true;
+		};
+		for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {
+			while (hand->has_value() && hisTool(**hand)) {
+				if (inventory.beltHasFreeSlot()) {
+					[[maybe_unused]] const Goods left = inventory.stowToBelt(liftFrom(*hand, 1));
+					assert(left.empty());
+				} else if (!inventory.stowToBackpack(*hand) && !setDownCargoStack()) {
+					break;
+				}
+			}
+		}
+		const auto handWithGoods = [&]() -> std::optional<ItemStack>* {
+			for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {
+				if (hand->has_value() && (*hand)->defName == item && !hisTool(**hand)) {
+					return hand;
+				}
+			}
+			return nullptr;
+		};
+
 		// The goods may be in hands
 		if (task.chain.active() && !item.empty()) {
 			// Verify item is actually in hands before operating
-			if (!inventory.isHolding(item)) {
+			if (handWithGoods() == nullptr) {
 				keepGoods(); // goods in the pack ride along
 				return;
 			}
@@ -1727,14 +1769,13 @@ namespace ecs {
 				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
 				// then the backpack. A belt stow moves it from the hand to the belt. A tool the task
 				// carries for a root skips the belt: carried goods are counted in the hands and the pack
-				// (availableQuantity), so there it would be lost to its record and pass for his own. One he owns, and
-				// a tool beyond the task's cargo, is equipment and takes the belt.
+				// (availableQuantity), so there it would be lost to its record and pass for his own. A tool beyond
+				// the task's cargo is equipment and takes the belt.
 				const bool	   tool = assetDef != nullptr && assetDef->category == assets::ItemCategory::Tool;
 				const uint32_t cargo = taskCargo(task);
 				for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {
-					while (hand->has_value() && (*hand)->defName == item) {
-						const bool cargoTool =
-							tool && mayTake(*world, kInvalidEntity, (*hand)->uniqueItem) && sharedQuantity(*world, inventory, item) <= cargo;
+					while (hand->has_value() && (*hand)->defName == item && !hisTool(**hand)) {
+						const bool cargoTool = tool && sharedQuantity(*world, inventory, item) <= cargo;
 						if (!cargoTool && inventory.beltHasFreeSlot()) {
 							[[maybe_unused]] const Goods left = inventory.stowToBelt(liftFrom(*hand, 1));
 							assert(left.empty());
@@ -1746,7 +1787,7 @@ namespace ecs {
 						}
 					}
 				}
-				if (!inventory.isHolding(item)) {
+				if (handWithGoods() == nullptr) {
 					keepGoods();
 					return;
 				}
@@ -1758,8 +1799,8 @@ namespace ecs {
 
 			// Both hands are emptied before either is settled: a garment may go back in one.
 			std::vector<Goods> lifted;
-			while (inventory.isHolding(item)) {
-				lifted.push_back(inventory.putDown(item));
+			while (std::optional<ItemStack>* hand = handWithGoods()) {
+				lifted.push_back(handsRequired == 1 ? liftFrom(*hand, (*hand)->quantity) : inventory.putDown(item));
 			}
 			bool stayed = false;
 			for (Goods& goods : lifted) {
@@ -1890,20 +1931,14 @@ namespace ecs {
 		for (const EntityID item : others) {
 			const std::string name = world->getComponent<UniqueItem>(item)->defName;
 			const uint32_t	  itemId = m_registry.getDefNameId(name);
-			const bool		  inPack = std::ranges::any_of(inventory.items, [item](const ItemStack& stack) { return stack.uniqueItem == item; });
-			const bool		  onBelt =
-				std::ranges::any_of(inventory.belt, [item](const auto& slot) { return slot.has_value() && slot->uniqueItem == item; });
 			LOG_INFO(
 				Engine, "[AI] Entity %llu: set down item %llu, given to somebody else", static_cast<unsigned long long>(entity),
 				static_cast<unsigned long long>(item)
 			);
 			onDropResource(takeItem(inventory, item), position, position);
-			// A tool he lifts to haul rides in the pack, and one in his hand is his equipment while what else he has covers
-			// the haul; the belt is never cargo.
+			// One shared unit is as good as another, so a haul loses only what the rest he holds doesn't cover.
 			const uint32_t left = sharedQuantity(*world, inventory, name);
-			const auto	   cargoLost = [&](uint32_t cargo) {
-				return onBelt || cargo == 0 ? 0U : inPack ? 1U : cargo > left ? cargo - left : 0U;
-			};
+			const auto	   cargoLost = [left](uint32_t cargo) { return cargo - std::min(cargo, left); };
 			if (task.suspended && task.suspended->itemDefNameId == itemId) {
 				const uint32_t cargo = cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemId);
 				const uint32_t lost = cargoLost(cargo);

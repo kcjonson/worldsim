@@ -4009,6 +4009,57 @@ namespace ecs::test {
 		}
 	}
 
+	// With his belt full he never loses his own axe to what he hauls: it takes the last pack slot, or the slot of a load set
+	// down for it, and with neither it stays in his hand.
+	TEST_F(ChainInterruptionFixture, WithBeltAndPackFullHisOwnAxeStaysWithHim) {
+		struct Load {
+			const char* name;
+			const char* inPack;
+			const char* inOtherHand;
+			uint32_t	slots;
+			const char* hauled;
+			uint32_t	setDown;
+			bool		keptInHand;
+		};
+		for (const Load& load :
+			 {Load{"the last slot", nullptr, "Axe", 1, "Axe", 1, false}, Load{"the axe he hauls in the pack", "Axe", nullptr, 1, "Axe", 1, false},
+			  Load{"sticks he hauls in the pack", "Stick", nullptr, 1, "Stick", 3, false},
+			  Load{"other goods in the pack", "Berry", "Axe", 1, "Axe", 1, true}}) {
+			for (const bool ownInRight : {true, false}) {
+				SCOPED_TRACE(std::string(load.name) + ", his own in the " + (ownInRight ? "right" : "left") + " hand");
+				const EntityID colonist = createColonist({5.0F, 5.0F});
+				auto*		   inventory = world->getComponent<Inventory>(colonist);
+				inventory->belt[0] = ItemStack{"Knife", 1};
+				inventory->belt[1] = ItemStack{"Hammer", 1};
+				inventory->maxCapacity = load.slots;
+				if (load.inPack != nullptr) {
+					addItem(*world, *inventory, load.inPack, std::string(load.inPack) == "Stick" ? 3 : 1);
+				}
+				auto& ownHand = ownInRight ? inventory->rightHand : inventory->leftHand;
+				ownHand = stackOf(*world, "Axe");
+				const EntityID own = ownHand->uniqueItem;
+				setOwner(*world, own, colonist);
+				if (load.inOtherHand != nullptr) {
+					(ownInRight ? inventory->leftHand : inventory->rightHand) = stackOf(*world, load.inOtherHand);
+				}
+				Task*		   task = armMidHaulCarryingAxe(colonist);
+				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(load.hauled);
+				task->chain.goal.item = item;
+				ASSERT_TRUE(task->claims.push(Claim::inbound(900, item, load.setDown)));
+				ASSERT_TRUE(task->claims.push(Claim::inFlight(5, item, load.setDown)));
+				droppedTotal = 0;
+				interruptForHarvest(colonist, *task);
+
+				inventory = world->getComponent<Inventory>(colonist);
+				EXPECT_TRUE(holdsItem(*inventory, own));
+				EXPECT_EQ(inventory->isHolding("Axe"), load.keptInHand);
+				EXPECT_EQ(droppedTotal, load.setDown);
+				EXPECT_EQ(droppedDef, load.hauled);
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), item), 0U);
+			}
+		}
+	}
+
 	// One Stick in each hand: both units leave the hands, by belt, then pack, then ground.
 	TEST_F(ChainInterruptionFixture, StickPairBothStowToBeltWhenBeltFree) {
 		auto  colonist = createColonist({5.0F, 5.0F});

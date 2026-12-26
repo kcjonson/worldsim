@@ -237,7 +237,7 @@ To ask for one exact item, a caller gives its id, and gets that item or nothing.
 
 A query lists each owned item as a candidate of its own, apart from the shared ones beside it, and passes over somebody else's. A colonist's own thing is weighed with the rest: `<weigh fact="owned_by_self" by="20"/>` makes it worth a walk 20 points longer and no more. Work and low mood behaviors draw shared goods only. The fetch of a tool for a cut is the exception: one who owns a tool of the type goes for that alone, and a shared one is no candidate ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)).
 
-A thing given to somebody else while a colonist holds it in a hand, on the belt, or in the pack is the new owner's at once, but the holder sets it down only when awake and between actions, never asleep or in the middle of a swing. Until then nobody is sent to them for it. If it was cargo, the haul it was part of shrinks by it, or ends when nothing else is left to deliver. Things on a building's site are moved off it by the site itself, with nobody carrying them, and keep their owner.
+A thing given to somebody else while a colonist holds it in a hand, on the belt, or in the pack is the new owner's at once, but the holder sets it down only when awake and between actions, never asleep or in the middle of a swing. Until then nobody is sent to them for it. If it was cargo, the haul it was part of shrinks by it, or ends when nothing else is left to deliver. One shared tool is as good as another, so with a second of the kind on them they deliver that one. Things on a building's site are moved off it by the site itself, with nobody carrying them, and keep their owner.
 
 ### Mass, slots, and cost
 

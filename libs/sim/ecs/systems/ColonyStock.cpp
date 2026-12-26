@@ -55,6 +55,13 @@ namespace ecs {
 			   ) > 0;
 	}
 
+	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
+		const auto*		   config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto*		   definition = registry.getDefinitionById(item);
+		const StorageRule* rule = config != nullptr && definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
+		return rule != nullptr && !rule->isWildcard();
+	}
+
 	bool mayPull(
 		const World& world, const assets::AssetRegistry& registry, EntityID source, uint8_t sourceLevel, EntityID destination, uint8_t destinationRank,
 		uint32_t item
@@ -62,10 +69,7 @@ namespace ecs {
 		if (ownerOf(world, source) != kInvalidEntity) {
 			return true;
 		}
-		const auto*		   config = world.getComponent<StorageConfiguration>(destination);
-		const auto*		   definition = registry.getDefinitionById(item);
-		const StorageRule* rule = config != nullptr && definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
-		return sourceLevel < destinationRank && (rule == nullptr || !rule->isWildcard());
+		return sourceLevel < destinationRank && isNamedByRule(world, registry, destination, item);
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {
