@@ -23,6 +23,7 @@
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -97,6 +98,39 @@ namespace {
 			ecs::setPosition(world, e, kLanding + pos);
 			world.addComponent<AgentRadius>(e, AgentRadius{radius, 1.0F});
 			return e;
+		}
+
+		// Walking, pushing past each other, and held by the walls.
+		void addWalkingSystems(World& world, ConstructionWorld& cw, GameSpeed speed) {
+			world.registerSystem<TimeSystem>(testPlanetClock()).setSpeed(speed);
+			world.registerSystem<MovementSystem>();
+			world.registerSystem<PhysicsSystem>();
+			world.registerSystem<CollisionSystem>();
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+		}
+
+		EntityID spawnWalker(World& world, glm::vec2 from, const std::vector<glm::vec2>& way) {
+			const EntityID colonist = spawnAgent(world, from);
+			world.addComponent<Velocity>(colonist, Velocity{});
+			world.addComponent<MovementTarget>(colonist, MovementTarget{kLanding + way.back(), 2.0F, true});
+			NavPath route;
+			route.waypoints = test::pointsFromLanding(way);
+			route.valid = true;
+			world.addComponent<NavPath>(colonist, route);
+			return colonist;
+		}
+
+		// Runs until each has stopped, or for `frames`, and expects each to have stopped where he was going.
+		void expectAllArrive(World& world, const std::vector<EntityID>& walkers, int frames) {
+			constexpr float kSecondsPerFrame = 1.0F / 144.0F;
+			const auto		active = [&](EntityID walker) { return world.getComponent<MovementTarget>(walker)->active; };
+			for (int frame = 0; frame < frames && std::ranges::any_of(walkers, active); ++frame) {
+				world.update(kSecondsPerFrame);
+			}
+			for (const EntityID walker : walkers) {
+				EXPECT_FALSE(active(walker));
+				EXPECT_LT(metersApart(placeOf(world, walker), world.getComponent<MovementTarget>(walker)->target), 2.0F * MovementSystem::kArrivalMeters);
+			}
 		}
 	};
 
@@ -340,8 +374,6 @@ TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
 // Two who meet in a doorway too narrow for both abreast get past each other at every speed, rather than pushing until
 // both give up: dead centre, a little off it, and both making for one corner of their routes in it.
 TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
-	constexpr float kSecondsPerFrame = 1.0F / 144.0F;
-	constexpr int	kFrames = 800;
 	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
 		for (const auto& [aside, sharedCorner] : {std::pair{0.0F, false}, std::pair{0.004F, false}, std::pair{0.1F, true}}) {
 			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << ", " << aside << " m off centre, "
@@ -351,36 +383,37 @@ TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
 			ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 
 			World world;
-			world.registerSystem<TimeSystem>(testPlanetClock()).setSpeed(speed);
-			world.registerSystem<MovementSystem>();
-			world.registerSystem<PhysicsSystem>();
-			world.registerSystem<CollisionSystem>();
-			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
-			const std::vector<glm::vec2> corners(sharedCorner ? 1 : 0, glm::vec2{2.0F + aside, 0.0F});
-			const auto					 walk = [&](glm::vec2 from, glm::vec2 to) {
-				std::vector<glm::vec2> way = corners;
+			addWalkingSystems(world, cw, speed);
+			const auto walk = [&](glm::vec2 from, glm::vec2 to) {
+				std::vector<glm::vec2> way(sharedCorner ? 1 : 0, glm::vec2{2.0F + aside, 0.0F});
 				way.push_back(to);
-				const EntityID colonist = spawnAgent(world, from);
-				world.addComponent<Velocity>(colonist, Velocity{});
-				world.addComponent<MovementTarget>(colonist, MovementTarget{kLanding + to, 2.0F, true});
-				NavPath route;
-				route.waypoints = test::pointsFromLanding(way);
-				route.valid = true;
-				world.addComponent<NavPath>(colonist, route);
-				return colonist;
+				return spawnWalker(world, from, way);
 			};
 			const glm::vec2 north{2.0F, -3.0F};
 			const glm::vec2 south{2.0F + aside, 3.0F};
 			const EntityID	southward = walk(north, south);
 			const EntityID	northward = walk(south, north);
-			const auto		active = [&](EntityID colonist) { return world.getComponent<MovementTarget>(colonist)->active; };
-			for (int frame = 0; frame < kFrames && (active(southward) || active(northward)); ++frame) {
-				world.update(kSecondsPerFrame);
-			}
-			EXPECT_FALSE(active(southward) || active(northward));
-			EXPECT_LT(metersApart(placeOf(world, southward), kLanding + south), 2.0F * MovementSystem::kArrivalMeters);
-			EXPECT_LT(metersApart(placeOf(world, northward), kLanding + north), 2.0F * MovementSystem::kArrivalMeters);
+			expectAllArrive(world, {southward, northward}, 1200);
 		}
+	}
+}
+
+// One meeting three in a corridor too narrow to pass in is pushed back out of it by them, though his id is the lowest, and
+// all arrive: he doesn't hold the three off until everyone gives up.
+TEST_F(WallCollisionSystemTest, OneMeetingThreeInANarrowCorridorIsPushedBackOut) {
+	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast}) {
+		SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed));
+		ConstructionWorld cw;
+		buildWall(cw, {1450, -2000}, {1450, 2000}); // 0.9 m between the two walls' faces
+		buildWall(cw, {2550, -2000}, {2550, 2000});
+
+		World world;
+		addWalkingSystems(world, cw, speed);
+		std::vector<EntityID> walkers{spawnWalker(world, {2.0F, -2.5F}, {{2.0F, 2.3F}, {2.0F, 6.5F}})};
+		for (const float behind : {0.0F, 0.7F, 1.4F}) {
+			walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
+		}
+		expectAllArrive(world, walkers, 3000);
 	}
 }
 

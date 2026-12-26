@@ -6,7 +6,7 @@
 // position. Each frame it rebuilds a spatial hash of all AgentRadius entities
 // and runs two relaxation iterations: for each overlapping pair (A,B) it pushes
 // them apart by the penetration depth, split proportionally by inverse mass. Of two
-// walking into each other the higher id gives way, and the push is turned slightly aside, so they get past.
+// walking into each other the higher id takes slightly more, and the push is turned slightly aside, so they get past.
 //
 // Writes only through ecs::setPosition, each push made in a frame at the first of the pair. Reads Velocity but does NOT
 // write to it (no velocity feedback in P1; ORCA velocity avoidance is a later phase). Does NOT do wall / static
