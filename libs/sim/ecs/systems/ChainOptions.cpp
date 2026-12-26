@@ -612,6 +612,31 @@ namespace ecs {
 			}
 			return stamp;
 		}
+
+		/// As listOwnPack lists them.
+		uint64_t listPacks(
+			const World& world, const assets::AssetRegistry& registry, std::span<const LaidByAt> packs, std::vector<queries::KnownStorageContainer>& rows
+		) {
+			rows.clear();
+			uint64_t stamp = 0;
+			for (const LaidByAt& laidBy : packs) {
+				const auto* at = laidBy.where.has_value() && laidBy.where->place == ItemPlace::Pile ? world.getComponent<Location>(laidBy.where->holder) : nullptr;
+				if (at == nullptr) {
+					continue;
+				}
+				appendRows(
+					world, registry, world.getComponent<LaidByPack>(laidBy.pack)->goods,
+					{
+						.storageContainer = laidBy.where->holder,
+						.key = placeKey(at->point, registry.getDefNameId(world.getComponent<UniqueItem>(laidBy.pack)->defName)),
+						.position = at->point,
+					},
+					[](const assets::AssetDefinition&) { return uint8_t{0}; }, rows
+				);
+				stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
+			}
+			return rows.empty() ? 0 : stampOf(rows) ^ stamp;
+		}
 	} // namespace
 
 	uint64_t listStorageContainers(
@@ -642,34 +667,7 @@ namespace ecs {
 	uint64_t listOwnPack(
 		const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
 	) {
-		rows.clear();
-		const auto* change = world.getComponent<ClothesChange>(colonist);
-		if (change == nullptr) {
-			return 0;
-		}
-		uint64_t stamp = 0;
-		for (const ClothesStep& step : change->steps) {
-			const auto* laidBy = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
-			if (laidBy == nullptr || laidBy->colonist != colonist || laidBy->goods.items.empty() || !mayTake(world, colonist, step.item)) {
-				continue;
-			}
-			const std::optional<ItemWhere> where = findItem(world, step.item);
-			const auto* at = where.has_value() && where->place == ItemPlace::Pile ? world.getComponent<Location>(where->holder) : nullptr;
-			if (at == nullptr) {
-				continue;
-			}
-			appendRows(
-				world, registry, laidBy->goods,
-				{
-					.storageContainer = where->holder,
-					.key = placeKey(at->point, registry.getDefNameId(world.getComponent<UniqueItem>(step.item)->defName)),
-					.position = at->point,
-				},
-				[](const assets::AssetDefinition&) { return uint8_t{0}; }, rows
-			);
-			stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
-		}
-		return rows.empty() ? 0 : stampOf(rows) ^ stamp;
+		return listPacks(world, registry, laidByPacks(world, colonist), rows);
 	}
 
 	bool AIDecisionSystem::storageContainersCurrent() {
@@ -1029,8 +1027,14 @@ namespace ecs {
 		const float metersPerSecond = walker != nullptr && walker->speed > 0.0F ? walker->speed : MovementTarget{}.speed;
 		decision.secondsPerMeter = kClockRate / metersPerSecond;
 		decision.priorities = prioritiesOf(decision.entity);
-		decision.ownPackStamp = listOwnPack(*world, m_registry, decision.entity, decision.ownPack);
-		decision.dressed = withLaidByPacks(*world, decision.entity, decision.inventory);
+		std::vector<LaidByAt> packs = laidByPacks(*world, decision.entity);
+		decision.ownPackStamp = listPacks(*world, m_registry, packs, decision.ownPack);
+		// hasWayToPack, by the routes this decision keeps.
+		std::erase_if(packs, [&](const LaidByAt& laidBy) {
+			const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, laidBy.pack, laidBy.where);
+			return target.has_value() && !chainRouteEnd(decision, *target).has_value();
+		});
+		decision.dressed = withPacksOn(*world, decision.inventory, packs);
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -1488,7 +1492,7 @@ namespace ecs {
 		return !decision.garmentsToSettle.empty();
 	}
 
-	bool AIDecisionSystem::staysForSleep(const ChainDecision& decision, DecisionTrace& trace) {
+	std::optional<uint8_t> AIDecisionSystem::sleepRung(const ChainDecision& decision, const DecisionTrace& trace) const {
 		const Task&			   task = decision.currentTask;
 		std::optional<uint8_t> sleep = task.chain.active() && task.boundForSleep ? std::optional(task.rankedTier(m_rungs.idle)) : std::nullopt;
 		for (const EvaluatedOption& option : trace.options) {
@@ -1496,6 +1500,102 @@ namespace ecs {
 				sleep = std::min(sleep.value_or(option.tier), option.tier);
 			}
 		}
+		return sleep;
+	}
+
+	const EvaluatedOption* AIDecisionSystem::jobToDressFor(const ChainDecision& decision, DecisionTrace& trace, bool holdsOne) {
+		const EvaluatedOption* selected = trace.getSelected();
+		const ChainOffer*	   next = selected != nullptr ? &chainOffers[selected->chainOffer] : nullptr;
+		if (next != nullptr && next->kind == ChainEntryKind::Work && (holdsOne || isPutDownForWork(decision.currentTask, *next))) {
+			return selected;
+		}
+		if (next == nullptr || next->kind != ChainEntryKind::Change) {
+			return nullptr;
+		}
+		const std::optional<uint8_t> sleep = sleepRung(decision, trace);
+		if (!sleep.has_value() && !holdsOne) {
+			return nullptr;
+		}
+		for (std::size_t at = 0; at < trace.options.size(); ++at) {
+			const EvaluatedOption& option = trace.options[at];
+			if (option.status == OptionStatus::Available && option.tier < sleep.value_or(m_rungs.idle) &&
+				option.chainOffer < chainOffers.size() && chainOffers[option.chainOffer].kind == ChainEntryKind::Work && checkRow(decision, trace, at) == RowCheck::Takeable) {
+				return &trace.options[at];
+			}
+		}
+		return nullptr;
+	}
+
+	AIDecisionSystem::HeldJob AIDecisionSystem::heldBy(EntityID colonist, const EvaluatedOption& job) const {
+		const ChainOffer& offer = chainOffers[job.chainOffer];
+		const WorkChains& chains = workChains[offer.work.index];
+		HeldJob			  held{.colonist = colonist, .claims = {}};
+		const auto		  hold = [&](const Claim& claim) {
+			   [[maybe_unused]] const bool fits = held.claims.claims.push(claim);
+			   assert(fits && "a job's claims fit a task");
+		};
+		const auto holdTarget = [&](const ChainTarget& target, uint8_t kinds) {
+			constexpr uint8_t kShare = 1U << static_cast<unsigned>(assets::ClaimKind::SourceQuantity);
+			constexpr uint8_t kUse = 1U << static_cast<unsigned>(assets::ClaimKind::Use);
+			const std::optional<ClaimTarget> on = target.resolved() ? target.claimedTarget() : std::nullopt;
+			if ((kinds & (kShare | kUse)) == 0 || !on.has_value()) {
+				return;
+			}
+			if (target.uniqueItem != kInvalidEntity) {
+				hold(Claim::use(target.uniqueItem));
+				return;
+			}
+			const auto holdPlace = [&](const auto& place) {
+				hold((kinds & kShare) != 0 ? Claim::sourceQuantity(place, target.item, std::max(target.claimQuantity, 1U)) : Claim::use(place));
+			};
+			if (const PlaceKey* place = on->place()) {
+				holdPlace(*place);
+			} else if (const auto* entity = std::get_if<EntityID>(&*on)) {
+				holdPlace(*entity);
+			}
+		};
+		// What he carries nobody can take.
+		if (!offer.carriesIn) {
+			holdTarget(offer.source, chains.claimsOnSource);
+			holdTarget(offer.target, chains.claimsOnTarget);
+		}
+		const EntityID destination = offer.destination.entity();
+		if (const auto* spot = std::get_if<SpotIndex>(&offer.source.identity); spot != nullptr && destination != kInvalidEntity) {
+			hold(Claim::slot(destination, static_cast<uint16_t>(spot->value)));
+		} else if (chains.holdsDestinationSlot && destination != kInvalidEntity) {
+			hold(Claim::slot(destination));
+		}
+		// The goods it would bring, or another bringing as many would leave it nothing to do.
+		const bool	   cuts = offer.goal.expectedYield > 0;
+		const uint32_t brings = cuts ? offer.goal.expectedYield : offer.goal.quantity;
+		if (chains.bringsGoods && !offer.carriesIn && !offer.leavesGoods && offer.goal.item != 0 && brings > 0) {
+			hold(Claim::inFlight(offer.goal.rootGoalId, offer.goal.item, brings));
+			if (!cuts && destination != kInvalidEntity) {
+				hold(Claim::inbound(destination, offer.goal.item, brings));
+			}
+		}
+		held.claims.priorityTier = job.tier;
+		return held;
+	}
+
+	void AIDecisionSystem::holdJob(HeldJob held) {
+		held.claims.instanceId = held.claims.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		m_claims.append(held.colonist, held.claims);
+		heldJobs.push_back(std::move(held));
+	}
+
+	bool AIDecisionSystem::letGoOfHeldJob(EntityID colonist) {
+		const auto held = std::ranges::find(heldJobs, colonist, &HeldJob::colonist);
+		if (held == heldJobs.end()) {
+			return false;
+		}
+		m_claims.retire(held->claims.instanceId);
+		heldJobs.erase(held);
+		return true;
+	}
+
+	bool AIDecisionSystem::staysForSleep(const ChainDecision& decision, DecisionTrace& trace) {
+		const std::optional<uint8_t> sleep = sleepRung(decision, trace);
 		if (!sleep.has_value()) {
 			return false;
 		}
@@ -2123,9 +2223,13 @@ namespace ecs {
 		const bool			haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
 		const PlaceKey		verdict = verdictKeyOf(EntityKey{destination}, at);
 		const auto			isOnWorkForIt = [&](EntityID colonist) {
-			 const auto*	 task = world->getComponent<Task>(colonist);
-			 const GoalTask* root = task != nullptr && task->chain.active() ? GoalTaskRegistry::Get().getGoal(task->chain.goal.rootGoalId) : nullptr;
-			 return root != nullptr && root->destinationEntity == destination;
+			 const auto* task = world->getComponent<Task>(colonist);
+			 const auto	 isForIt = [&](uint64_t rootGoalId) {
+				 const GoalTask* root = GoalTaskRegistry::Get().getGoal(rootGoalId);
+				 return root != nullptr && root->destinationEntity == destination;
+			 };
+			 return task != nullptr && ((task->chain.active() && isForIt(task->chain.goal.rootGoalId)) ||
+										(task->suspended.has_value() && isForIt(task->suspended->rootGoalId)));
 		};
 		const auto standsBeside = [&](geometry::nav::ComponentLabel label, float radius) {
 			const auto asked = std::ranges::find_if(grounds, [&](const Ground& ground) { return ground.label == label && ground.radius == radius; });
@@ -2148,6 +2252,22 @@ namespace ecs {
 			listed.push_back(colonist);
 		}
 		std::ranges::sort(listed);
+	}
+
+	bool AIDecisionSystem::hasWayTo(EntityID colonist, const ChainTarget& target) const {
+		const auto* at = world->getComponent<Location>(colonist);
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh() || at == nullptr) {
+			return true;
+		}
+		const auto* reach = world->getComponent<SourceReachMemo>(colonist);
+		if (reach != nullptr && reach->hasVerdict(verdictKeyOf(target.identity, target.position))) {
+			return false;
+		}
+		const auto* radius = world->getComponent<AgentRadius>(colonist);
+		return target.position == at->point ||
+			   askRouteEnd(
+				   at->point, m_navSystem->componentAt(at->point), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters, target.position
+			   ).has_value();
 	}
 
 	bool AIDecisionSystem::someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const {

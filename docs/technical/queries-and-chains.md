@@ -2652,7 +2652,8 @@ player's order cuts in: they go as they are, the garment they had fetched stays 
 offered again after.
 
 Somebody who would only go back to bed isn't dressed first. While a sleep is on offer, or is what they are at, no step
-is offered unless there is work they can take that ranks above it. A step chosen for bed (`ClothesStep::beforeBed`) is the
+is offered unless there is work they can take that ranks above it, and that work is held for them while they dress
+([A job held while its colonist dresses](task-claims.md#a-job-held-while-its-colonist-dresses)). A step chosen for bed (`ClothesStep::beforeBed`) is the
 other way round: it is offered only when that sleep is what they would do next, on its rung and ahead of it, whatever work
 the sleep takes them from, and not once they are about to drop.
 
@@ -2701,7 +2702,8 @@ lying: they go as they are, and tired still, they go back to bed.
 - What is in the pack stays in it, as the `LaidByPack` on the pack's own item, and is back among their things once they
   wear the pack again. Only the goods of work set aside stay on them, so that work is still theirs.
 - Room for work, slots and weight both, is judged as if what is in the pack were on them (`ChainDecision::forWork`),
-  since they put it on before any work. Otherwise a haul they have room for only without it would get them up, and
+  since they put it on before any work. One there is no way to, by the verdict its step waits on, is left out: they go to
+  work without it. Were a pack beside the bed left out too, a haul they have room for only without it would get them up, and
   dressed they would have no room and go back to bed, all night long.
 - When the pack is theirs no longer (they died, left the colony, or it was given to somebody else), what was in it is
   put down beside it.

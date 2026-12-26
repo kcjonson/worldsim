@@ -629,8 +629,14 @@ namespace ecs {
 					continue;
 				}
 
+				const bool dressingForAJob = letGoOfHeldJob(entity);
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
+				// Filed as this decision ends, whichever way it does.
+				JobToHold toHold{.system = *this, .job = std::nullopt};
+				if (const EvaluatedOption* job = jobToDressFor(decision, *trace, dressingForAJob)) {
+					toHold.job = heldBy(entity, *job);
+				}
 				if (decision.searchDrewNothing) {
 					noteSearchMiss(task);
 				} else if (trace->needsWithNoSource == 0) {
@@ -874,6 +880,11 @@ namespace ecs {
 					requestDecision(task);
 					continue;
 				}
+				// Nothing to hold once they begin the job, or when they stay at what they would have put down for it.
+				if (selected != nullptr && chainOffers[selected->chainOffer].kind == ChainEntryKind::Work &&
+					(shouldSwitch || !dressingForAJob || isPutDownForWork(task, chainOffers[selected->chainOffer]))) {
+					toHold.job.reset();
+				}
 
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
@@ -962,6 +973,10 @@ namespace ecs {
 	void AIDecisionSystem::ensureClaimIndex() {
 		if (!m_claimsBuilt) {
 			m_claims.rebuild(*world);
+			std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
+			for (const HeldJob& job : heldJobs) {
+				m_claims.append(job.colonist, job.claims);
+			}
 			m_claimsBuilt = true;
 		}
 	}
@@ -2026,6 +2041,7 @@ namespace ecs {
 		}
 		// Direct control wins over an order, as over any task: the player drives him now.
 		dropOrder(entity, "the player took direct control");
+		letGoOfHeldJob(entity);
 		// Abandon the current task and its suspended record. Their claims go with them, so the work
 		// returns to the pool at once; the cargo they carried is settled like any abandoned cargo.
 		if (auto* task = world->getComponent<Task>(entity)) {
