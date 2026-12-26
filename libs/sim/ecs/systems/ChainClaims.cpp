@@ -34,15 +34,6 @@ namespace ecs {
 			});
 		}
 
-		/// The units of `item` among what the task carries for a root, or has given up carrying and not yet set down.
-		[[nodiscard]] uint32_t goodsOf(const Task& task, uint32_t item) {
-			uint32_t goods = cargoClaimed(task, item);
-			for (const AbandonedCargo& cargo : task.abandoned) {
-				goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
-			}
-			return goods;
-		}
-
 	} // namespace
 
 	uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
@@ -206,6 +197,14 @@ namespace ecs {
 		task.claims.eraseIf([](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.quantity() == 0;
 		});
+	}
+
+	uint32_t goodsOf(const Task& task, uint32_t item) {
+		uint32_t goods = cargoClaimed(task, item);
+		for (const AbandonedCargo& cargo : task.abandoned) {
+			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		}
+		return goods;
 	}
 
 	bool holdsOwnTool(

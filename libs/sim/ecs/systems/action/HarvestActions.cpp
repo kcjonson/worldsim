@@ -18,6 +18,7 @@
 #include "../../components/ResourceStack.h"
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
+#include "../../components/UniqueItem.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -127,7 +128,10 @@ namespace ecs {
 			  if (!source.asEquipment) {
 				  auto* task = world->getComponent<Task>(taker);
 				  if (task != nullptr && task->chain.entryKind == ChainEntryKind::Work && setDownWhenAbandoned(harvestRegistry.getDefinition(goods.defName()))) {
-					  std::erase_if(task->liftedTools, [&](EntityID tool) { return !holdsItem(inventory, tool); });
+					  const bool noneYet = goodsOf(*task, harvestRegistry.getDefNameId(goods.defName())) == 0;
+					  std::erase_if(task->liftedTools, [&](EntityID tool) {
+						  return !holdsItem(inventory, tool) || (noneYet && world->getComponent<UniqueItem>(tool)->defName == goods.defName());
+					  });
 					  task->liftedTools.insert(task->liftedTools.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
 				  }
 				  return inventory.addItem(std::move(goods));

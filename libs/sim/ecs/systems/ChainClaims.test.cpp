@@ -2446,6 +2446,24 @@ namespace ecs::test {
 		}
 	}
 
+	// An axe he once lifted for the storage container and kept for his own is no part of the haul he is on when it is given away.
+	TEST_F(EquipmentTest, AnAxeKeptFromAnEarlierHaulIsNoneOfTheNextOnes) {
+		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::None));
+		Task& task = *getTask(colonist);
+		setOwner(*world, lifted[0], colonist);
+		task.clear();
+		task.abandoned.clear();
+		looseAxe(kSecondPilePos);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_NO_FATAL_FAILURE(liftOnTheWay(kSecondPilePos, 1));
+		setOwner(*world, lifted[0], world->createEntity());
+		decide(colonist);
+		EXPECT_EQ(axesCarried(), 1U);
+		EXPECT_EQ(cargoClaimed(*getTask(colonist), axeId), 1U);
+		EXPECT_TRUE(running(colonist, "haul_from_pile"));
+	}
+
 	// A meal he has to fetch takes him off a tool delivery, and the take needs his hands: his own axe goes to his
 	// belt and the one he lifted to his pack, under its record. Fed, he carries it in.
 	TEST_F(EquipmentTest, AToolDeliveryAFetchedMealInterruptsIsResumed) {

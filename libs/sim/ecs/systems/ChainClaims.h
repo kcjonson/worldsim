@@ -88,6 +88,9 @@ namespace ecs {
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 
+	/// The units of `item` among what the task carries for a root, or has given up carrying and not yet set down.
+	[[nodiscard]] uint32_t goodsOf(const Task& task, uint32_t item);
+
 	/// Whether some of the tool `item` that `inventory` holds, in a hand, on the belt, or in the pack, is `holder`'s to work
 	/// with: one that belongs to him, or more shared ones than `task` carries for a root, or has given up carrying and not yet
 	/// set down. One given to somebody else is never his, though he has yet to put it down.
