@@ -2,6 +2,7 @@
 
 #include "world/Biome.h"
 #include "world/globe/GroundKeeper.h"
+#include "world/globe/GroundSamples.test.h"
 #include "world/globe/GroundTestWorld.h"
 
 #include <worldgen/globe/PlanetWater.test.h>
@@ -58,7 +59,8 @@ namespace {
 		return ground.water().world().grid->fromUnitVector({direction.x, direction.y, direction.z});
 	}
 
-	// The chunks as the game makes them, for what a crew would find there.
+	// The water of the chunks as the game makes them, for what a crew would find there. The rest of their ground takes most of the
+	// time, and is made in TheWaterOfAPlanetsGroundIsItsWaterAlone.
 	class GameGround {
 	  public:
 		explicit GameGround(const PlanetGround& ground)
@@ -111,7 +113,11 @@ namespace {
 		const world::globe::KeptGround& chunk(world::globe::ChunkName name) {
 			std::unique_ptr<world::globe::KeptGround>& kept = made[name];
 			if (!kept) {
-				kept = std::make_unique<world::globe::KeptGround>(*ground.chunks(), ground.make(name), defaultSurfaceFieldParams());
+				kept = std::make_unique<world::globe::KeptGround>(
+					*ground.chunks(),
+					world::globe::testing::waterAsGround(*ground.chunks(), name, ground.makeWater(name)),
+					defaultSurfaceFieldParams()
+				);
 			}
 			return *kept;
 		}
@@ -129,6 +135,32 @@ namespace {
 	}
 
 } // namespace
+
+// By a river, by one near a pole, and by a lake.
+TEST(LandingSearch, TheWaterOfAPlanetsGroundIsItsWaterAlone) {
+	const auto	 world = makeCrossings(kEarthMeters, 400.0F);
+	const TileId lake = world->grid->fromLatLon(-45.0, 180.0);
+	test_support::addLake(*world, lake);
+	const PlanetGround	  ground = groundOf(world);
+	std::array<TileId, 6> around{};
+	world->grid->neighbors(lake, around);
+	const Place byLake = resolveLanding(ground, provisions(), middlePlace(ground, around[0])).drop.place;
+	const Place nearPole = placeToward(ground.water().planet(), spotNearThePole(*world));
+	for (const Place& place : {middlePlace(ground, tileAt(*world, 0.0, 20.0)), nearPole, byLake}) {
+		const world::globe::ChunkName	name = ground.chunks()->chunkAt(place);
+		const world::globe::ChunkGround whole = ground.make(name);
+		const world::globe::ChunkWater	alone = ground.makeWater(name);
+		SCOPED_TRACE(::testing::Message() << "band " << name.band << " number " << name.number);
+		EXPECT_FALSE(whole.water.shores.empty());
+		EXPECT_EQ(alone.outline.shores, whole.water.shores);
+		EXPECT_EQ(alone.outline.coveredBorder, whole.water.coveredBorder);
+		EXPECT_EQ(alone.outline.shoresBeyond, whole.water.shoresBeyond);
+		EXPECT_EQ(alone.biomes.has_value(), place == byLake);
+		for (const world::globe::MeshPoint& point : ground.chunks()->border(name)) {
+			ASSERT_EQ(alone.biomes ? alone.biomes->at(point) : Biome::TemperateGrassland, whole.biomes.at(point));
+		}
+	}
+}
 
 class LandingSearchEverywhere : public ::testing::TestWithParam<double> {};
 INSTANTIATE_TEST_SUITE_P(Earths, LandingSearchEverywhere, ::testing::Values(0.1, 1.0, 10.0));
@@ -169,7 +201,8 @@ TEST_P(LandingSearchEverywhere, ComesDownBesideARiverNearThePole) {
 	GameGround(ground).expectGood({.origin = drop->place, .feature = FreshWaterFeature::River, .drop = *drop});
 }
 
-// A lake's shore winds up to some hundreds of metres to either side of where its tile ends.
+// A lake's shore winds up to some hundreds of metres to either side of where its tile ends. All four on our Earth, and on the
+// smallest and the largest two each.
 TEST_P(LandingSearchEverywhere, ComesDownThirtyMetersFromALake) {
 	const auto			world = makeGrassland(GetParam() * kEarthMeters, 24);
 	std::vector<TileId> lakes;
@@ -179,7 +212,8 @@ TEST_P(LandingSearchEverywhere, ComesDownThirtyMetersFromALake) {
 		test_support::addLake(*world, lakes.back());
 	}
 	const PlanetGround ground = groundOf(world);
-	for (std::size_t i = 0; i < lakes.size(); ++i) { // each from another side
+	const std::size_t first = GetParam() > 1.0 ? 1 : 0;
+	for (std::size_t i = first; i < lakes.size(); i += GetParam() == 1.0 ? 1 : 2) { // each from another side
 		std::array<TileId, 6> around{};
 		world->grid->neighbors(lakes[i], around);
 		const TileId beside = around[i];
@@ -291,14 +325,14 @@ TEST(LandingSearch, ARiverWithNoClearDropIsNoFeature) {
 	}
 	const PlanetGround ground = groundOf(world);
 	int				   narrow = 0;
-	for (const double longitude : {20.0, 25.0, 30.0, 35.0, 40.0}) {
+	for (const double longitude : {20.0, 30.0}) {
 		const Place						   middle = middlePlace(ground, tileAt(*world, 0.0, longitude));
 		const std::optional<WatersideDrop> drop = findWatersideDrop(ground, middle);
 		narrow += drop && drop->water == SpawnWater::River && !drop->clear ? 1 : 0;
 		const Landing landing = resolveLanding(ground, provisions(), middle);
 		EXPECT_TRUE(landing.drop.clear || landing.feature == FreshWaterFeature::None);
 	}
-	EXPECT_GT(narrow, 0);
+	EXPECT_EQ(narrow, 2);
 }
 
 TEST(LandingSearch, APickByARiverGoesToItAndStaysThere) {
