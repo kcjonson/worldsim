@@ -140,9 +140,10 @@ namespace world_sim {
 
 			StorageConfigDialogModel::UpdateType refresh() { return model.refresh(world, assets::AssetRegistry::Get()); }
 
-			/// The source line of the selected item's one rule.
+			/// The source line of the selected item's one rule; empty when it has none.
 			[[nodiscard]] std::string sourceLine() const {
-				return model.rulesForSelectedItem().size() == 1U ? sourceLineText(model.rulesForSelectedItem().front().source) : std::string{};
+				const std::vector<DisplayRule>& rules = model.rulesForSelectedItem();
+				return rules.size() == 1U && rules.front().hasSourceLine ? sourceLineText(rules.front().source) : std::string{};
 			}
 
 			ecs::World				 world;
@@ -405,6 +406,25 @@ namespace world_sim {
 			ecs::setOwner(world, container, ecs::kInvalidEntity);
 			(void)refresh();
 			EXPECT_EQ(model.containerName(), kStorageContainer);
+		}
+
+		// Only its owner stocks an owned container, so an unmet minimum there says and toasts nothing.
+		TEST_F(StorageConfigDialogModelTest, AnOwnedContainerHasNoSourceLineUntilItIsSharedAgain) {
+			selectWood(/*treeKnown=*/false);
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, container, bo);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
+			EXPECT_EQ(sourceLine(), "");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			ecs::setOwner(world, container, ecs::kInvalidEntity);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "No known source [X]");
+			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
 		}
 
 		// Every axe the colony knows of is Ana's: the source line, the toast and a recipe's reason say so.

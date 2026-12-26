@@ -82,7 +82,8 @@ struct DisplayRule {
 	uint32_t					   maxAmount;  // 0 = unlimited
 	bool						   isWildcard; // defName == "*"
 	assets::ItemCategory category;
-	ItemSource source; // A wildcard names no single item to source, so its is left known
+	ItemSource source;
+	bool	   hasSourceLine = false; // Not for a wildcard, which names no single item, nor in a container somebody owns
 
 	bool operator==(const DisplayRule&) const = default;
 };

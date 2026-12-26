@@ -126,7 +126,9 @@ namespace world_sim {
 				details.get()->setText(amounts);
 				// A wildcard names no single item to source, so it shows nothing.
 				source.get()->setVisible(!rule.isWildcard);
-				if (!rule.isWildcard && shown != rule.source) {
+				// With no line, the last text stays unpainted and keeps its room.
+				source.get()->setFade(rule.hasSourceLine ? 1.0F : 0.0F);
+				if (!rule.isWildcard && (rule.hasSourceLine || !shown) && shown != rule.source) {
 					shown = rule.source;
 					source.get()->setText(sourceLineText(*shown));
 					source.get()->setStyle(smallPrint(theme, sourceColor(shown->state)));

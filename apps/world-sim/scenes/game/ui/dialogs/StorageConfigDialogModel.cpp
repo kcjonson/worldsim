@@ -392,8 +392,9 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	newlyUnobtainable.clear();
 
 	const auto* config = world.getComponent<ecs::StorageConfiguration>(currentContainerId);
-	if (config == nullptr) {
-		// No rules => nothing configured can be unknown; drop any stale toast state.
+	// Only its owner stocks an owned container, so the colony's sources say nothing of it.
+	if (config == nullptr || ecs::ownerOf(world, currentContainerId) != ecs::kInvalidEntity) {
+		// Nothing here can be unknown; drop any stale toast state.
 		toastedReasons.clear();
 		return;
 	}
@@ -510,10 +511,10 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 		display.maxAmount = rule.maxAmount;
 		display.isWildcard = rule.isWildcard();
 		display.category = rule.category;
-		// Specific-item rules carry the source computed in updateKnownSources(); wildcards name no
-		// single item to source, so they keep the default (known) and render no affordance.
+		// Only what updateKnownSources() computed has a line.
 		if (const auto source = sourceByDefName.find(rule.defName); source != sourceByDefName.end()) {
 			display.source = source->second;
+			display.hasSourceLine = true;
 		}
 
 		// Create display label
