@@ -1945,8 +1945,9 @@ delivers what the creature holds and needs no free hands. Any option on a strict
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
 the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
 does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
-sets each tree's wood down at the stump and hauls it once no mark is left. A need, an order, or an episode
-leaves it to him unless its chain needs free hands. A
+sets each tree's wood down at the stump and hauls it once no mark is left. An armful no task
+of his is carrying also goes down when he sets out to search for a need's source, and before a critical need
+whose chain needs free hands; any other need, an order, or an episode leaves it to him. A
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession-carry_in),
