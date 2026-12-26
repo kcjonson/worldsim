@@ -1720,10 +1720,12 @@ namespace ecs {
 				   !mayTake(*world, kInvalidEntity, held.uniqueItem);
 		};
 		const auto setDownCargoStack = [&] {
+			const uint32_t cargo = taskCargo(task);
 			const auto stack = std::ranges::find_if(inventory.items, [&](const ItemStack& each) {
-				return each.defName == item && mayTake(*world, kInvalidEntity, each.uniqueItem) && each.quantity <= taskCargo(task);
+				return each.defName == item && mayTake(*world, kInvalidEntity, each.uniqueItem) &&
+					   (each.quantity <= cargo || !carriedAsOwn(m_registry.getDefinitionById(itemId)));
 			});
-			if (stack == inventory.items.end()) {
+			if (cargo == 0 || stack == inventory.items.end()) {
 				return false;
 			}
 			const uint32_t quantity = stack->quantity;
@@ -1732,7 +1734,7 @@ namespace ecs {
 				*world, inventory.takeFromSlot(static_cast<size_t>(stack - inventory.items.begin()), quantity), position, onDropResource,
 				[this](EntityID container) { storageContainerChanged(container); }
 			);
-			cargoGone(task, itemId, quantity);
+			cargoGone(task, itemId, std::min(quantity, cargo));
 			return true;
 		};
 		for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {

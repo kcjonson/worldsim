@@ -11228,22 +11228,34 @@ namespace ecs::test {
 		}
 	}
 
-	// The axe he is carrying to a Shelf is no use to one who owns another: he sets it down and goes for his own.
+	// The axe he is carrying to a Shelf is no use to one who owns another: he sets it down and goes for his own, and with that
+	// out of reach he carries on.
 	TEST_F(FetchToolTest, AnOwnerCarryingASharedAxeInGoesForHisOwn) {
-		ruledStorageContainer({0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}});
-		const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
-		remember(feller, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
-		const EntityID his = looseAxe({30.0F, 0.0F}, {feller});
-		setOwner(*world, his, feller);
-		const EntityID hauled = looseAxe({5.0F, 0.0F}, {feller});
-		ASSERT_TRUE(runLanding([&] { return axesOn(feller) == 1U; }));
-		ASSERT_EQ(axesIn(feller), std::vector{hauled});
-		makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
-		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
-		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
-		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
-		EXPECT_EQ(axesIn(feller), std::vector{his});
-		EXPECT_EQ(ownerOf(*world, hauled), kInvalidEntity);
+		for (const bool inReach : {true, false}) {
+			SCOPED_TRACE(inReach ? "in reach" : "out of reach");
+			startOver();
+			const EntityID shelf = ruledStorageContainer({0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}});
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
+			remember(feller, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			const EntityID his = looseAxe({inReach ? 30.0F : kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
+			setOwner(*world, his, feller);
+			const EntityID hauled = looseAxe({5.0F, 0.0F}, {feller});
+			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
+			ASSERT_TRUE(runStill([&] { return axesOn(feller) == 1U; }, 4000));
+			ASSERT_EQ(axesIn(feller), std::vector{hauled});
+			makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
+			if (!inReach) {
+				EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in") || fetching(feller); }));
+				EXPECT_EQ(axesIn(feller), std::vector{hauled});
+				EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") == 1U; }));
+				continue;
+			}
+			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+			EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{his});
+			EXPECT_EQ(ownerOf(*world, hauled), kInvalidEntity);
+		}
 	}
 
 	// The axe in his load is anybody's to get until it is given to him, from that moment on. The shared one on his belt never was.

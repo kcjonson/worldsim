@@ -50,7 +50,8 @@ namespace ecs {
 
 	/// storeOrDrop for `goods` lifted out of a hand of the colonist `holder` is on. A garment, whoever's it is, stays with
 	/// him instead, as handsCanBeFreed counts on: in the pack, whatever it weighs, where a counted stack goes in its place when no slot is free
-	/// (slotToMakeWay), or back in the hand when none can.
+	/// (slotToMakeWay), or back in the hand when none can. So does his own one-hand tool, but with no slot to be had it is set
+	/// down, still his.
 	void storeOrDropHeld(
 		World& world, Inventory& holder, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored = {}

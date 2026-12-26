@@ -81,7 +81,8 @@ namespace world_sim {
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
 
-	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's doesn't.
+	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's does all but
+	// the last, and a table's none.
 	TEST_F(SelectionAdapterTest, ABedsOrStorageContainersPanelChoosesItsOwner) {
 		assets::AssetRegistry&	registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition definition;

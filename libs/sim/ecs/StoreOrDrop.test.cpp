@@ -167,6 +167,28 @@ TEST_F(OwnClothesTest, ACountedStackMakesWayForTheirCoat) {
 	EXPECT_TRUE(uniqueItemFaults(world).empty());
 }
 
+// Their own axe keeps its place on them the same way; a shared one, or one no stack can make way
+// for, goes to the ground.
+TEST_F(OwnClothesTest, ACountedStackMakesWayForTheirOwnAxe) {
+	for (const bool own : {true, false}) {
+		for (const bool stackInPack : {true, false}) {
+			SCOPED_TRACE(std::string(own ? "own" : "shared") + (stackInPack ? ", sticks in the pack" : ", a shirt in the pack"));
+			dropped.clear();
+			held().rightHand.reset();
+			held().leftHand = stackOf(world, "Axe");
+			const EntityID axe = held().leftHand->uniqueItem;
+			setOwner(world, axe, own ? colonist : kInvalidEntity);
+			held().maxCapacity = 1;
+			held().items = {stackInPack ? ItemStack{"Stick", 1} : stackOf(world, "Coat")};
+			freeHands();
+			EXPECT_TRUE(held().hasHandsFree(2));
+			EXPECT_EQ(holdsItem(held(), axe), own && stackInPack);
+			EXPECT_EQ(held().getQuantity("Stick"), !own && stackInPack ? 1U : 0U);
+			EXPECT_EQ(std::ranges::count(dropped, "Axe"), own && stackInPack ? 0 : 1);
+		}
+	}
+}
+
 // With nothing that can make way the coat stays in the hand, and no armful is offered to lift.
 TEST_F(OwnClothesTest, WithNoRoomTheirCoatStaysInHandAndNoArmfulFits) {
 	const auto& registry = assets::AssetRegistry::Get();

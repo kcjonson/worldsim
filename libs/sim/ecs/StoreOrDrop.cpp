@@ -130,7 +130,9 @@ namespace ecs {
 	) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 def = registry.getDefinition(goods.defName());
-		if (def == nullptr || def->garment == nullptr) {
+		const bool ownTool = def != nullptr && def->category == assets::ItemCategory::Tool && !itemIsTwoHand(registry, goods.defName()) &&
+							 anyOwned(world, goods) && (holder.hasSpace() || slotToMakeWay(holder, registry).has_value());
+		if (!ownTool && (def == nullptr || def->garment == nullptr)) {
 			storeOrDrop(world, std::move(goods), position, drop, stored);
 			return;
 		}

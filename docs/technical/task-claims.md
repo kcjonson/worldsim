@@ -898,8 +898,9 @@ A one-hand item goes to the belt, else the pack, with one exception: a tool the 
 goes to the pack and never the belt, which nothing that counts carried goods reads, so there it would
 be lost to its record and pass for the colonist's own (a tool beyond the task's cargo is the
 colonist's own, and takes the belt). A tool that belongs to him is put away first: on the belt, else in the pack, else in
-the slot of a stack he hauls, which is set down to make room. With no such stack he keeps it in his hand; it is never
-dropped here. A two-hand armful, or one-hand goods with no belt or
+the slot of a stack he hauls, which is set down to make room. With no such stack he keeps it in his hand; a two-hand load he
+goes on to lift sends it to the pack in place of a counted stack (`storeOrDropHeld`), and to the ground, still his, only when the
+pack holds none. A two-hand armful, or one-hand goods with no belt or
 pack room, go through `storeOrDrop`: into a storage container within reach that takes them, else onto the ground as a
 pile, when the selected task's first action needs free hands. A carry-in delivers what the colonist
 holds, so it needs none: a switch from one carry-in to another (a site that starts wanting the wood an
