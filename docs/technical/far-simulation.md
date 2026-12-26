@@ -23,6 +23,9 @@ Each is Kevin's, with the date it was given.
 8. How long, and how far away, something a colonist has seen stays fully simulated is settled by tests. His first thought was that what is in the colonists' memory is simulated fully, for some band of time and distance. (2026-12-26)
 9. Things on the planet can be put there at the first landing ("there is a colony 100km to the east") or at any time during play ("a ship has crashed 150km to the NE"). They can be triggered narrative events. (2026-12-26)
 10. While the player's colonists are there, another colony keeps itself going: its people eat, sleep, haul, craft, and farm from standing orders generated with the place, and it plans nothing new. It grows only as a record. This is where to start; a colony that plans for itself would be a system of its own. (2026-12-26)
+11. Whoever turns up came from somewhere. "an event like "you see a strange figure in the distance" needs to have an origin and story behind it. that human like figure in the distance needs to be from somewhere, live somewhere, and probably go back there at some point." (2026-12-26)
+12. Other colonies can come to send trade caravans, which by design take days to get from one place to another. (2026-12-26)
+13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
 
 The player's own people are outside this document. A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -50,15 +53,24 @@ The far result has to be believable. It doesn't have to match what full simulati
 
 ### 2.2 People in records
 
-Proposed: each person in a record is someone, with a name, skills, health, and belongings, and no moment-to-moment life. The trader met twice is the same person. The cap on settlements and groups bounds the memory.
+Each person in a record is someone, with a name, skills, health, belongings, and a home, and no moment-to-moment life. Requirement 11 needs it: the figure in the distance is one of the people of a real place, and is the same person if they come again. The cap on settlements and groups bounds the memory.
 
-### 2.3 How a record comes to exist
+### 2.3 Journeys
+
+A journey has a home, a purpose, a destination, and a way back. Who and what goes on it leaves the home's totals when it sets out, and what comes back is added when it returns.
+
+- Someone who dies away from home doesn't come back to it, and the home is short of them and of what they carried.
+- A group has a pace in kilometres a game day, set in its data. A loaded caravan at 25 km a day takes four days over 100 km. That is a pace for crossing country, stops and nights included; once real, its people walk as anyone does.
+- A group that turns back into a record out of sight carries on with its journey, home included.
+
+### 2.4 How a record comes to exist
 
 Two ways, making the same thing: when the planet is set up at the first landing, and when an event makes one during play. An event is data, as a [story moment](../design/features/game-start/story-moments.md) is, so a mod adds one with a file.
 
 - **What is asked for** is a kind of thing, a distance, and a direction, each of which can be a range: a crashed ship, 100 to 200 km off, roughly north-east.
 - **Where it goes** is the nearest fitting place to that. It has to be on ground its kind can stand on, off ground a colonist has seen, and outside active ground, since nothing appears in view. If no place fits, the event doesn't happen.
 - **The words follow the place.** The text gives the distance and direction of the spot chosen, not of what was asked for.
+- **Who turns up has a home first.** An event that brings somebody picks a settlement that could have sent them, or puts one on the planet if none could. The person is one of its people, and the journey is made as if it had begun days earlier, so they are arriving now and their way home is already known.
 - **What the player knows is kept apart from what exists.** A record can be there with nobody aware of it. An event can tell the player about one it makes, or about one that was there all along. Being told gives a direction and a distance, and reveals no ground.
 - **The caps hold.** An event that would go past one doesn't happen.
 
@@ -120,10 +132,8 @@ Whatever is built gets perf tests against main.
 
 ## 6. Open
 
-- **How far is far.** A colonist walks 2 m in a real second at 1x, and the game clock runs 60 times faster than that. So 100 km is about 14 hours of play at 1x, or 1 hour 25 minutes at 10x, and 35 game days, without a stop. The nav mesh of a 100 km walk through forest would take about 4 GB and is never dropped ([World Coordinates](./world-coordinates.md), section 9). Either the distances are shorter, or the player's own long journeys need something quicker than walking every metre.
-- **How fast a record travels**: at the pace a colonist is seen to walk (100 km in 35 days), or by the game clock (100 km in 14 hours of walking).
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
 - **The band** in time and distance (requirement 8), after the measurements.
 - **The caps** on settlements and travelling groups.
-- **Named people in records** (2.2) and **what happens after the player's colonists leave** (4.4) are proposals.
+- **What happens to a colony after the player's colonists leave** (4.4) is a proposal.
 - **Bringing a deer to the player**, for hunting or an event. Kevin has put this off until it is known to be needed. A record that is given somewhere to go would do it.
