@@ -93,7 +93,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 40. Move it across the built wall at `70.5,14`: red with "A wall is in the way".
 41. Move it in front of the bench at `62,18.6`: red with "Too close".
 42. Move it to `62,19.6`, past the bench's clearance: no label, `valid` true.
-43. Move it to `62,19.4`: it slides to `62,19.15`, flush against the clearance's edge, and stays valid.
+43. At zoom 5 (the flush slide's reach is in screen pixels, 0.3 m there; a much closer zoom doesn't catch from here), move it to `62,19.4`: it slides to `62,19.15`, flush against the clearance's edge, and stays valid.
 44. Move it to `63.25,18`: it slides to `63.4,18`, flush beside the bench's body, and stays valid.
 45. Press Esc: placement ends.
 46. Pick Wall in the Build menu: the wall tool is active (`what=drawing` `tool` `wall`).
