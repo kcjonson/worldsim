@@ -771,7 +771,11 @@ TEST(AssetValidatorTest, TwoGroundDefsForOneSurfaceIsError) {
 	addGround(t, "GrassB", "<surface>Grass</surface>");
 
 	const ValidationReport r = AssetValidator::validate(t.root, "");
-	EXPECT_TRUE(hasMessageContaining(r, Severity::Error, "already paints this surface"));
+	const auto clash = std::ranges::find(r.issues, "Another ground def already paints this surface", &ValidationIssue::message);
+	ASSERT_NE(clash, r.issues.end());
+	for (const char* name : {"GrassA", "GrassB"}) {
+		EXPECT_NE(clash->context.find((t.root / name / name).string() + ".xml"), std::string::npos) << clash->context;
+	}
 }
 
 TEST(AssetValidatorTest, LandSurfacesWithoutGroundDefsAreErrorsOnceGroundContentExists) {
@@ -815,6 +819,9 @@ TEST(AssetValidatorTest, GroundDefsUseNoMoreLayerSizesThanTheBankHolds) {
 	const ValidationReport five = validateSizes({16, 32, 64, 128, 256});
 	EXPECT_EQ(five.errorCount(), 1);
 	EXPECT_TRUE(hasMessageContaining(five, Severity::Error, "5 layer sizes")) << "one more size than the tile shader holds";
+	for (const char* name : {"Grass.xml", "GrassMeadow.xml"}) {
+		EXPECT_NE(five.issues.front().context.find(name), std::string::npos) << five.issues.front().context;
+	}
 }
 
 TEST(AssetValidatorTest, GroundMacroIsFiniteNumbersInRange) {

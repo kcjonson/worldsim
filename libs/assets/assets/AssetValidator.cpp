@@ -135,19 +135,21 @@ namespace assets {
 			const pugi::xml_node&						  assetDef,
 			const std::string&							  defName,
 			const fs::path&								  assetFolder,
+			const std::string&							  file,
 			std::unordered_map<std::string, std::string>& surfaceToDef,
-			std::map<int, std::string>&					  layerSizes,
+			std::map<int, std::vector<std::string>>&	  layerSizes,
 			NamedFiles&									  files,
 			ValidationReport&							  report
 		) {
+			const std::string defInFile = defName + " in " + file;
 			const std::string surfaceName = assetDef.child("surface").text().as_string();
 			const auto		  surface = world::surfaceFromString(surfaceName);
 			if (!surface.has_value()) {
 				report.add(Severity::Error, defName, "surface", "Ground def needs a <surface> naming a world surface", surfaceName);
 			} else if (*surface == world::Surface::Water) {
 				report.add(Severity::Error, defName, "surface", "Water is not a land surface; ground tiles paint land only", surfaceName);
-			} else if (const auto claimed = surfaceToDef.emplace(surfaceName, defName); !claimed.second) {
-				report.add(Severity::Error, defName, "surface", "Another ground def already paints this surface", claimed.first->second + " and " + defName);
+			} else if (const auto claimed = surfaceToDef.emplace(surfaceName, defInFile); !claimed.second) {
+				report.add(Severity::Error, defName, "surface", "Another ground def already paints this surface", claimed.first->second + " and " + defInFile);
 			}
 
 			if (const pugi::xml_node speedNode = assetDef.child("speedModifier")) {
@@ -200,7 +202,7 @@ namespace assets {
 						std::to_string(layer.texels) + " px at " + std::to_string(pixelsPerMeter) + " px/m"
 					);
 				} else {
-					layerSizes.emplace(layer.texels, defName);
+					layerSizes[layer.texels].push_back(defInFile);
 				}
 			}
 
@@ -395,17 +397,16 @@ namespace assets {
 			// defName -> file it was first declared in, for duplicate detection.
 			std::unordered_map<std::string, std::string> defNameToFile;
 
-			// Surface name -> the ground def that paints it.
+			// Surface name -> the ground def that paints it, and its file.
 			std::unordered_map<std::string, std::string> groundSurfaceToDef;
 
-			// Ground layer size -> the first def baking layers of it.
-			std::map<int, std::string> groundLayerSizes;
+			// Ground layer size -> the defs baking layers of it, and their files.
+			std::map<int, std::vector<std::string>> groundLayerSizes;
 		};
 
 	} // namespace
 
 	static void validateFolder(const fs::path& assetsRoot, const fs::path& sharedScriptsPath, Library& library, ValidationReport& report) {
-
 		// Each filesystem probe gets its own error_code so a transient failure on
 		// one path can't poison traversal or later checks.
 		const auto pathExists = [](const fs::path& p) {
@@ -584,7 +585,7 @@ namespace assets {
 				}
 
 				if (isGroundRole(role)) {
-					validateGroundDef(assetDef, defName, assetFolder, library.groundSurfaceToDef, library.groundLayerSizes, files, report);
+					validateGroundDef(assetDef, defName, assetFolder, fileCtx, library.groundSurfaceToDef, library.groundLayerSizes, files, report);
 				} else {
 					for (const char* field : {"surface", "period", "pixelsPerMeter", "rotate", "macro", "seedGroup", "transition", "speedModifier"}) {
 						if (assetDef.child(field)) {
@@ -716,8 +717,13 @@ namespace assets {
 		// The bank keeps one texture array per layer size, and the tile shader samples at most kMaxGroundArrays.
 		if (library.groundLayerSizes.size() > static_cast<size_t>(kMaxGroundArrays)) {
 			std::string sizes;
-			for (const auto& [texels, defName] : library.groundLayerSizes) {
-				sizes += (sizes.empty() ? "" : ", ") + std::to_string(texels) + " px (" + defName + ")";
+			for (auto& [texels, defs] : library.groundLayerSizes) {
+				std::ranges::sort(defs); // the walk's order is each system's own
+				std::string listed;
+				for (const std::string& def : defs) {
+					listed += (listed.empty() ? "" : ", ") + def;
+				}
+				sizes += (sizes.empty() ? "" : "; ") + std::to_string(texels) + " px: " + listed;
 			}
 			report.add(
 				Severity::Error,
