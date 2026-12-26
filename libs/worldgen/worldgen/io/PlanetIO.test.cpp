@@ -11,6 +11,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <stop_token>
 #include <vector>
 
@@ -265,6 +266,41 @@ TEST_F(PlanetIOTest, AStoppedReadEndsAtOnceWithNoWorldAndNoProblem) {
 	EXPECT_EQ(read.world, nullptr);
 	EXPECT_EQ(read.problem, "");
 	EXPECT_EQ(pieces, 1);
+}
+
+// One field, elevation, of 8.46 MB: a full 8 MB piece and the rest.
+GeneratedWorld makeWorldWithAFieldOfTwoPieces() {
+	GeneratedWorld world = makeTestWorld();
+	world.params.gridSubdivision = 460;
+	world.validFields = static_cast<uint32_t>(WorldField::Elevation);
+	world.data.elevation.resize(10u * 460u * 460u + 2u);
+	std::iota(world.data.elevation.begin(), world.data.elevation.end(), 0.0f);
+	world.worldHash = computeWorldDataHash(world.validFields, world.data);
+	return world;
+}
+
+TEST_F(PlanetIOTest, AFieldOfTwoPiecesComesBackWhole) {
+	const GeneratedWorld world = makeWorldWithAFieldOfTwoPieces();
+	ASSERT_TRUE(savePlanet(world, filePath));
+	int				 pieces = 0;
+	const PlanetRead read = readPlanet(filePath, {}, [&](float) { ++pieces; });
+	ASSERT_NE(read.world, nullptr) << read.problem;
+	EXPECT_EQ(pieces, 2);
+	EXPECT_TRUE(read.world->data.elevation == world.data.elevation);
+}
+
+TEST_F(PlanetIOTest, AStopInTheMiddleOfAFieldEndsTheRead) {
+	ASSERT_TRUE(savePlanet(makeWorldWithAFieldOfTwoPieces(), filePath));
+	std::stop_source   stopping;
+	std::vector<float> shares;
+	const PlanetRead   read = readPlanet(filePath, stopping.get_token(), [&](float share) {
+		shares.push_back(share);
+		stopping.request_stop();
+	});
+	EXPECT_EQ(read.world, nullptr);
+	EXPECT_EQ(read.problem, "");
+	ASSERT_EQ(shares.size(), 1u);
+	EXPECT_LT(shares[0], 1.0f);
 }
 
 TEST_F(PlanetIOTest, ProblemNamesTheFileAndTheReason) {
