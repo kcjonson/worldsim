@@ -1041,6 +1041,7 @@ namespace {
 				if (goal.has_value()) {
 					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
+					moveOrderWatch.ordered(m_controlledColonist);
 				} else {
 					toastNoWay(m_controlledColonist);
 				}
@@ -1268,6 +1269,9 @@ namespace {
 			}
 			ecsWorld->update(dt);
 			ground->letGoOfLanding(); // the crew took holds of their own in that update
+			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
+				toastNoWay(m_controlledColonist);
+			}
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -2766,6 +2770,7 @@ namespace {
 		ecs::EntityID m_controlledColonist = 0;
 		world::WorldPoint m_moveMarkerWorld;
 		float		  m_moveMarkerTtl = 0.0F;
+		world_sim::MoveOrderWatch moveOrderWatch;
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		std::optional<worldgen::globe::Landing>							landingSite;

@@ -3,6 +3,8 @@
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Location.h>
+#include <ecs/components/PlayerControlled.h>
+#include <ecs/components/Task.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 
@@ -44,6 +46,19 @@ namespace world_sim {
 			}
 		}
 		return std::nullopt;
+	}
+
+	bool MoveOrderWatch::takeNoWay(ecs::World& world) {
+		if (waitingOn == ecs::kInvalidEntity) {
+			return false;
+		}
+		// Let go of, he decides for himself, and no route of his is the player's.
+		const auto* task = world.hasComponent<ecs::PlayerControlled>(waitingOn) ? world.getComponent<ecs::Task>(waitingOn) : nullptr;
+		if (task != nullptr && (task->navState == ecs::NavState::AwaitingRoute || task->navState == ecs::NavState::AwaitingMesh)) {
+			return false;
+		}
+		waitingOn = ecs::kInvalidEntity;
+		return task != nullptr && task->navState == ecs::NavState::CantFindWayTo;
 	}
 
 } // namespace world_sim

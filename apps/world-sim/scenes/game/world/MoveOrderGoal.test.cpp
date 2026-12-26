@@ -3,6 +3,8 @@
 #include "scenes/game/world/CreekWorldFixture.test.h"
 
 #include <ecs/PlaceRounding.test.h>
+#include <ecs/components/PlayerControlled.h>
+#include <ecs/components/Task.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/VisionSystem.h>
 
@@ -98,4 +100,38 @@ TEST_F(MoveOrderGoalTest, RevealOrdersTheClickedPoint) {
 	visibility.setRevealed(true);
 	const world::WorldPoint clicked = fromLanding(kSeenRadiusMeters * 3.0, 0.0);
 	EXPECT_EQ(world_sim::moveOrderGoal(world, colonist, clicked), std::optional(clicked));
+}
+
+TEST(MoveOrderWatch, TellsOnceWhenTheOrdersRouteComesBackAsNoWay) {
+	using ecs::NavState;
+	ecs::World			world;
+	const ecs::EntityID colonist = world.createEntity();
+	world.addComponent<ecs::PlayerControlled>(colonist, ecs::PlayerControlled{});
+	const auto nav = [&](NavState state) { world.getComponent<ecs::Task>(colonist)->navState = state; };
+	world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	world_sim::MoveOrderWatch watch;
+
+	nav(NavState::CantFindWayTo);
+	EXPECT_FALSE(watch.takeNoWay(world)) << "nothing was ordered";
+
+	for (int order = 0; order < 2; ++order) {
+		watch.ordered(colonist);
+		for (const NavState waiting : {NavState::AwaitingRoute, NavState::AwaitingMesh}) {
+			nav(waiting);
+			EXPECT_FALSE(watch.takeNoWay(world));
+		}
+		nav(NavState::CantFindWayTo);
+		EXPECT_TRUE(watch.takeNoWay(world));
+		EXPECT_FALSE(watch.takeNoWay(world)) << "told once an order";
+	}
+
+	watch.ordered(colonist);
+	nav(NavState::Traveling);
+	EXPECT_FALSE(watch.takeNoWay(world));
+	nav(NavState::CantFindWayTo);
+	EXPECT_FALSE(watch.takeNoWay(world)) << "the order was answered when he set off";
+
+	watch.ordered(colonist);
+	world.removeComponent<ecs::PlayerControlled>(colonist);
+	EXPECT_FALSE(watch.takeNoWay(world)) << "let go of, he fails his own routes";
 }
