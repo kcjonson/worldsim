@@ -10,6 +10,7 @@
 #include <assets/TurnQuanta.h>
 #include <assets/figure/FigureSlices.h>
 #include <assets/ViewConfig.h>
+#include <assets/ViewProjection.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/PlaceKey.h>
 #include <ecs/Wearing.h>
@@ -891,6 +892,22 @@ namespace worldview {
 		for (const assets::FigureSlice& slice : mine.drawn.mesh->slices) {
 			anchorY = std::max(anchorY, drawnKey(mine, slice));
 		}
+		std::optional<HeadEnd> lyingHead;
+		if (mine.drawn.key.clip->lying) {
+			// The origin is the ground under the head; what he lies on lifts the head up the screen from it.
+			const assets::FigurePose pose = figurePose(figureBuild(mine.drawn.key), *mine.drawn.look);
+			const glm::vec2			 centre = assets::projectToView(
+				 pose.joints[assets::kHeadJoint], assets::viewProjection(mine.drawn.key.viewpoint, assets::GameViewConfig::Get().config())
+			 );
+			// The head is from the hips the way opposite to the way he faces.
+			const float		turn = figureTurn(mine.drawn.key);
+			const glm::vec2 headward{std::sin(turn), -std::cos(turn)};
+			float			reach = std::numeric_limits<float>::lowest();
+			for (const cedar::Vec2& vertex : mine.drawn.mesh->mesh.vertices) {
+				reach = std::max(reach, glm::dot(glm::vec2{vertex.x, vertex.y} - centre, headward));
+			}
+			lyingHead = HeadEnd{.point = turned(centre + headward * reach, mine.rotation), .away = turned(headward, mine.rotation)};
+		}
 		return Placed{
 			.origin = frame.view.point(mine.position),
 			.position = mine.position,
@@ -898,6 +915,7 @@ namespace worldview {
 			.anchorY = anchorY,
 			.crown = turned(mine.drawn.mesh->crown, mine.rotation),
 			.paintsPastOutline = mine.drawn.mesh->paintsPastOutline,
+			.lyingHead = lyingHead,
 		};
 	}
 
