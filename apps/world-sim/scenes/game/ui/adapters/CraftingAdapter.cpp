@@ -90,8 +90,7 @@ bool isHaulSourceKnown(
 	const bool	  refills = ecs::unitsBelowMinimum(world, registry, destinationContainer, itemId) > 0;
 	const uint8_t rank = ecs::destinationRank(destination->getPriorityFor(itemDefName, itemDef->category), refills);
 	return std::ranges::any_of(stores, [&](const queries::KnownStorageContainer& stored) {
-		return stored.item == itemId && stored.storageContainer != destinationContainer &&
-			   ecs::mayPull(world, registry, stored.storageContainer, stored.priority, destinationContainer, rank, itemId);
+		return stored.item == itemId && stored.storageContainer != destinationContainer && stored.priority < rank;
 	});
 }
 
@@ -124,7 +123,11 @@ unobtainable(ObtainableMaterials& materials, const assets::RecipeDef& recipe, co
 		if (tool.empty() || materials.world == nullptr) {
 			return {};
 		}
-		return toolOwnedOnce(*materials.world, materials.toolOwned, tool);
+		const auto [answer, added] = materials.toolOwned.try_emplace(tool);
+		if (added) {
+			answer->second = toolOwnedText(*materials.world, registry, tool);
+		}
+		return answer->second;
 	};
 	if (const uint32_t item = input.itemOf(onlyMaterial); item != 0) {
 		const std::string& name = registry.getDefName(item);
@@ -241,15 +244,6 @@ std::string toolOwnedText(ecs::World& world, const assets::AssetRegistry& regist
 		}
 	}
 	return ownedText(world, toolType, owners);
-}
-
-const std::string&
-toolOwnedOnce(ecs::World& world, std::unordered_map<std::string, std::string>& answered, const std::string& toolType) {
-	const auto [answer, added] = answered.try_emplace(toolType);
-	if (added) {
-		answer->second = toolOwnedText(world, assets::AssetRegistry::Get(), toolType);
-	}
-	return answer->second;
 }
 
 std::string orderLabel(const ecs::CraftingJob& job) {

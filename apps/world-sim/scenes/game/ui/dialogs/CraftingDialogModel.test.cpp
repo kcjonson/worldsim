@@ -12,11 +12,9 @@
 #include <ecs/InventoryMass.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
-#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
-#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
@@ -492,14 +490,6 @@ namespace world_sim {
 			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
 			EXPECT_EQ(materialLineText(model.selectedDetails().materials[0]), "6x Wood [no Axe]");
 			EXPECT_EQ(queueBlocked(), "needs a tool");
-
-			// The only axe known turns out to be somebody's: the line says whose, on a Full refresh.
-			const ecs::EntityID ana = world.createEntity();
-			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{.name = "Ana"});
-			const ecs::EntityID storage = store(kAxe, 1);
-			ecs::setOwner(world, world.getComponent<ecs::Inventory>(storage)->items.back().uniqueItem, ana);
-			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
-			EXPECT_EQ(materialLineText(model.selectedDetails().materials[0]), "6x Wood [the only Axe is Ana's]");
 		}
 
 		/// A shirt takes six of any one cloth: Reed Cloth and Wool Cloth here.

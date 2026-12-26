@@ -36,7 +36,7 @@ namespace ecs {
 	/// place, last: just himself when he is on the foundation already, else the nearest point of its area, points round its
 	/// edges and its holes' (along a wall, its line), and `centre`. Each is where he stands to reach it (routeEndAt), on ground
 	/// joined to his, with no built wall between the two. A wall with no such place, being too short to have one clear of the
-	/// wall it leaves, has its ends; failing those, a site is stood beside at its centre on whichever side of a wall there is
+	/// wall it leaves, has its ends, stood close beside; failing those, a site is stood beside at its centre on whichever side of a wall there is
 	/// room. Without a mesh, the nearest point alone. Empty for a site that takes no deliveries anywhere, and when he can
 	/// stand at none.
 	[[nodiscard]] std::vector<world::WorldPoint> deliveryStands(

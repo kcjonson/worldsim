@@ -6585,6 +6585,38 @@ namespace ecs::test {
 		EXPECT_LT(stood.x, 9.0F);
 	}
 
+	// Held twice on the way to a place, he goes to another; held on the way to every one, he lets the site go.
+	TEST_F(ChainDeliveryTest, AHaulerHeldShortOfHisPlaceGoesToAnotherAndThenLetsTheSiteGo) {
+		const Root	   site = wallSite({8.0F, -1.0F}, {8.0F, 5.0F}, 2);
+		const EntityID hauler = createTester({0.0F, 0.0F});
+		pileAt(hauler, {2.0F, 0.0F}, "Stick", 2, 2);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return task(hauler).chain.goodsTaken && task(hauler).navState == NavState::Traveling; }, 10.0F));
+		const world::WorldPoint first = task(hauler).chain.stepTarget.position;
+		const glm::vec2			held{4.0F, 0.0F};
+		const auto				holdWhile = [&](const auto& isHeld) {
+			 if (position(hauler).x > held.x && isHeld()) {
+				 ecs::setPosition(*world, hauler, kLanding + held);
+			 }
+		};
+		EXPECT_TRUE(runUntil(
+			[&] {
+				holdWhile([&] { return world::distanceMeters(task(hauler).chain.stepTarget.position, first) < 0.1F; });
+				return position(hauler).x > 6.0F && task(hauler).chain.stepTarget.entity() == site.site;
+			},
+			60.0F
+		)) << "offered the same place for ever";
+		EXPECT_TRUE(runUntil(
+			[&] {
+				holdWhile([] { return true; });
+				return hasVerdict(hauler, verdictKeyOf(EntityKey{site.site}, fromLanding(8.0F, 2.0F))) && !running(hauler, "haul_from_pile") &&
+					   !running(hauler, "deliver_carried");
+			},
+			180.0F
+		)) << "the site was never given up";
+		EXPECT_EQ(deliveredTo(site, "Stick"), 0U);
+	}
+
 	// A floor round a courtyard: from the courtyard he delivers at its side, and the courtyard is no part of the floor.
 	TEST_F(ChainDeliveryTest, AFloorRoundACourtyardTakesADeliveryFromInsideIt) {
 		const Root	   site = foundationSite(construction::test::courtyardFloor(), {2.0F, 7.0F}, 2);
@@ -6648,7 +6680,9 @@ namespace ecs::test {
 		ecs::setPosition(*world, block, fromLanding(8.2F, 0.0F));
 		world->addComponent<Appearance>(block, Appearance{"Test_Block"});
 		settle();
-		EXPECT_LT(standsAsHeDelivers(hauler, site).x, 6.0F);
+		const glm::vec2 stood = standsAsHeDelivers(hauler, site);
+		EXPECT_LT(stood.x, 6.0F);
+		EXPECT_LT(glm::distance(stood, {6.0F, 0.0F}), 1.0F);
 	}
 
 	// A site nobody can get to is gone over once for the ground they stand on, not at every decision, and again once the

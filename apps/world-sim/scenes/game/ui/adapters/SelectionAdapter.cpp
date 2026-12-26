@@ -590,7 +590,7 @@ namespace world_sim {
 	} // namespace
 
 	PanelContent adaptFoundation(
-		ecs::World&							   world,
+		const ecs::World&							   world,
 		const construction::ConstructionWorld& constructionWorld,
 		const FoundationSelection&					   selection,
 		const FoundationActions&					   actions,
@@ -646,10 +646,8 @@ namespace world_sim {
 				buildPhaseLabel(carriedOff ? ecs::StructureBlueprint::BuildPhase::Clearing : blueprint->phase, blueprint->demolishing)
 			);
 			std::vector<std::string> needingTool;
-			std::unordered_map<std::string, std::string> toolOwned;
 			for (const auto& [label, tool] : adapters::toolsSiteAwaits(world, foundation->entity)) {
-				const std::string& owned = toolOwnedOnce(world, toolOwned, tool);
-				needingTool.push_back(label + ": " + (owned.empty() ? tool : owned));
+				needingTool.push_back(label + ": " + tool);
 			}
 			if (!needingTool.empty()) {
 				content.slots.push_back(TextListSlot{.header = kMissingToolHeading, .items = std::move(needingTool)});

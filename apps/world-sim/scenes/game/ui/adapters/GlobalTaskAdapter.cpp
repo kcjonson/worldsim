@@ -314,8 +314,7 @@ namespace world_sim::adapters {
 			const ecs::GoalTask&		 goal,
 			std::string					 missingTool,
 			std::span<const ecs::RefillWait> waits,
-			world::WorldPoint			 referencePosition,
-			std::unordered_map<std::string, std::string>& toolOwned
+			world::WorldPoint			 referencePosition
 		) {
 			GlobalTaskDisplayData data;
 			data.id = goal.id;
@@ -372,9 +371,6 @@ namespace world_sim::adapters {
 			if (goal.owner == ecs::GoalOwner::StorageGoalSystem) {
 				addWaits(facts, work, goal, waits);
 			}
-			if (!facts.missingTool.empty()) {
-				facts.toolOwned = toolOwnedOnce(world, toolOwned, facts.missingTool);
-			}
 			TaskRowText row = taskRowText(facts);
 			data.status = std::move(row.status);
 			data.statusDetail = std::move(row.detail);
@@ -404,7 +400,6 @@ namespace world_sim::adapters {
 			const ecs::ColonyHarvest		   harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
 			std::optional<std::unordered_set<uint32_t>> stock;
 			std::optional<ecs::RefillWaits>				waits;
-			std::unordered_map<std::string, std::string> toolOwned; // by tool type, for every row
 			for (ecs::GoalType type :
 				 {ecs::GoalType::Harvest,
 				  ecs::GoalType::Haul,
@@ -444,9 +439,7 @@ namespace world_sim::adapters {
 							continue;
 						}
 					}
-					result.push_back(
-						goalToDisplayData(world, registry, work, *goal, std::move(missingTool), waiting, referencePosition, toolOwned)
-					);
+					result.push_back(goalToDisplayData(world, registry, work, *goal, std::move(missingTool), waiting, referencePosition));
 				}
 			}
 			return result;

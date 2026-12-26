@@ -78,8 +78,6 @@ namespace world_sim::adapters {
 		facts.workers.clear();
 		EXPECT_EQ(taskRowText(facts).status, "Blocked: needs a tool");
 		EXPECT_EQ(taskRowText(facts).detail, "Axe");
-		facts.toolOwned = "the only Axe is Ana's";
-		EXPECT_EQ(taskRowText(facts).detail, "the only Axe is Ana's");
 		facts.workers = "Mara";
 		facts.underConstruction = true;
 		EXPECT_EQ(taskRowText(facts).status, "Building");

@@ -24,8 +24,7 @@ std::string workTimeText(float actionSeconds) {
 }
 
 std::string materialLineText(const MaterialRequirement& need) {
-	const std::string tool = need.toolOwned.empty() ? "no " + need.missingTool : need.toolOwned;
-	const std::string mark = need.obtainable ? "OK" : need.tooFewOfOne ? "too few" : need.missingTool.empty() ? "X" : tool;
+	const std::string mark = need.obtainable ? "OK" : need.tooFewOfOne ? "too few" : need.missingTool.empty() ? "X" : "no " + need.missingTool;
 	return std::format("{}x {} [{}]", need.required, need.label, mark);
 }
 
@@ -221,7 +220,6 @@ SelectedRecipeDetails CraftingDialogModel::detailsOf(
 		const auto missing = unobtainable(materials, *recipe, input, onlyMaterial);
 		mat.obtainable = !missing.has_value();
 		mat.missingTool = missing.has_value() ? missing->missingTool : std::string{};
-		mat.toolOwned = missing.has_value() ? missing->toolOwned : std::string{};
 		mat.tooFewOfOne = missing.has_value() && !missing->tooFewOfOne.empty();
 		details.materials.push_back(mat);
 	}
