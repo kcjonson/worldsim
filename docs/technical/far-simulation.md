@@ -29,6 +29,7 @@ Each is Kevin's, with the date it was given.
 14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. A raiding party has an origin, a hostile colony. Feral humans and wolf packs have no colony and no story behind them, so requirement 11 is not about them, but a home can be a patch of wild land, not only a settlement. (2026-12-26)
 15. How others feel about the player's colony is a scale, not hostile or friendly, and probably belongs to each person, not to where they come from. A far group who hate the colony might send a party, or it might take a leader who does. If he is killed, the rest of his camp might be glad of it, "because that guy was a total jerk anyway". (2026-12-26; the scale is stated, the rest is how he leans)
 16. "factions can contain settlements, settlements have a political structure and members, and there is a AI decision maker than can simulate or compute at any of the levels". (2026-12-26; offered as "maybe")
+17. Animals are simulated within a set distance of the colonists themselves, past what they can see, and not by what has been explored. He gave 1 km as an example. (2026-12-26; this replaces the memory idea in requirement 8 for animals)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -176,7 +177,7 @@ Whatever is built gets perf tests against main.
 - **Feelings and leaders** (2.4) are written out from how Kevin leans in requirement 15. How a new leader is chosen, and what moves an opinion and by how much, are gameplay to design. Opinions get a spec of their own (the epic "Spec: opinions, how people feel about each other and about other colonies").
 - **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
-- **The band** in time and distance (requirement 8), after the measurements.
+- **How far from a colonist animals are simulated** (requirement 17). It is a distance of its own, with a longer one for going back to being implied or a record, so that an animal on the line doesn't switch back and forth. Proposed to start: in at 128 m and out at 256 m, the distances a colonist's ground is already taken and kept at. 1 km is about 3 km² round each colonist, against 0.05 km² at 128 m, and needs ground made that far out. Animals walk only on the nav mesh, which reaches 46 m from a colonist and takes 435 to 490 MB for each square kilometre of forest, so at 1 km most would stand still or the mesh would take over 1 GB for each colonist.
 - **The caps** on settlements and travelling groups.
 - **What happens to a colony after the player's colonists leave** (4.4) is a proposal.
 - **Bringing a deer to the player**, for hunting or an event. Kevin has put this off until it is known to be needed. A record that is given somewhere to go would do it.
