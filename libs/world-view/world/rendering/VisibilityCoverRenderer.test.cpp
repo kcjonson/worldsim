@@ -1018,8 +1018,35 @@ namespace {
 			return told;
 		}
 
+		// A built wall through the points, in millimetres from the landing; its segments.
+		std::vector<construction::SegmentId> buildWall(std::span<const Vec2i64> points) {
+			std::vector<construction::SegmentId> segments;
+			for (std::size_t side = 0; side + 1 < points.size(); ++side) {
+				const auto built = walls.commitSegment(
+					world::Frame::at(kLanding), points[side], points[side + 1], "Wood", "Standard", construction::kInvalidFoundation, walls.version()
+				);
+				EXPECT_TRUE(built.ok());
+				for (const construction::SegmentId segment : built.createdSegments) {
+					walls.setSegmentState(segment, construction::FoundationState::Built);
+					segments.push_back(segment);
+				}
+			}
+			return segments;
+		}
+		void startWalls() {
+			const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((config / "construction").string()));
+			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(config, assets::kViewConfigFile));
+			vision.setConstructionWorld(&walls);
+			visibility.setConstructionWorld(&walls);
+			camera.setCenter(kLanding);
+			visibility.revealLanding(kLanding, 60.0F);
+		}
+
 		static constexpr int kSteps = 12;
 
+		construction::ConstructionWorld walls;
 		GLFWwindow* window = nullptr;
 		bool		ok = false;
 		std::string failure;
@@ -1073,30 +1100,12 @@ TEST_F(VisibilityCoverPixelsTest, SeenGroundIsDimWithATallBodyInSight) {
 // A room 6 m by 4 m whose south wall, drawn over the floor behind it, has a window: the wall is lit or dark as one, from
 // its foot to the top it is drawn at, by who sees it from which side, and the window is lit from inside too.
 TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
-	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
-	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((config / "construction").string()));
-	ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(config, assets::kViewConfigFile));
-	construction::ConstructionWorld walls;
-	const std::array<Vec2i64, 5>	corners{{{-3000, 0}, {3000, 0}, {3000, -4000}, {-3000, -4000}, {-3000, 0}}};
-	for (std::size_t side = 0; side + 1 < corners.size(); ++side) {
-		const auto built = walls.commitSegment(
-			world::Frame::at(kLanding), corners[side], corners[side + 1], "Wood", "Standard", construction::kInvalidFoundation, walls.version()
-		);
-		ASSERT_TRUE(built.ok());
-		for (const construction::SegmentId segment : built.createdSegments) {
-			walls.setSegmentState(segment, construction::FoundationState::Built);
-		}
-		if (side == 0) {
-			const construction::OpeningId window = walls.addOpening(built.createdSegments.front(), 0.5F, "Window", "Wood", "Regular");
-			ASSERT_TRUE(walls.setOpeningState(window, construction::FoundationState::Built));
-		}
-	}
-	vision.setConstructionWorld(&walls);
-	visibility.setConstructionWorld(&walls);
+	startWalls();
+	const std::vector<construction::SegmentId> built =
+		buildWall(std::array<Vec2i64, 5>{{{-3000, 0}, {3000, 0}, {3000, -4000}, {-3000, -4000}, {-3000, 0}}});
+	const construction::OpeningId window = walls.addOpening(built.front(), 0.5F, "Window", "Wood", "Regular");
+	ASSERT_TRUE(walls.setOpeningState(window, construction::FoundationState::Built));
 	constexpr float kScale = 60.0F;
-	camera.setCenter(kLanding);
-	visibility.revealLanding(kLanding, 60.0F);
 	std::vector<std::uint8_t> pixels;
 	const auto				  draw = [&] {
 		   world.update(0.016F);
@@ -1140,6 +1149,71 @@ TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
 	world.destroyEntity(outside);
 	draw();
 	EXPECT_EQ(lightAt({1.0F, -0.45F}), dim) << "with nobody left to see it";
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// Rooms turned to the screen, with sharp corners, and with a wall ending on another, seen from inside and all round: no
+// pixel of their walls is dark, at a corner, along a foot, or where two pieces meet.
+TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
+	startWalls();
+	struct Plan {
+		const char*						  name;
+		std::vector<std::vector<Vec2i64>> walls;
+		std::vector<glm::vec2>			  inside;
+	};
+	const auto turnedRoom = [](double degrees) {
+		const double		 angle = degrees * std::numbers::pi / 180.0;
+		std::vector<Vec2i64> room;
+		for (const glm::dvec2 corner : {glm::dvec2{-2000, -1500}, {2000, -1500}, {2000, 1500}, {-2000, 1500}, {-2000, -1500}}) {
+			room.emplace_back(
+				std::llround(corner.x * std::cos(angle) - corner.y * std::sin(angle)), std::llround(corner.x * std::sin(angle) + corner.y * std::cos(angle))
+			);
+		}
+		return room;
+	};
+	std::vector<Plan> plans;
+	for (const double degrees : {0.0, 7.0, 13.0, 20.0, 45.0, 88.0}) {
+		plans.push_back({.name = "a room", .walls = {turnedRoom(degrees)}, .inside = {{0.0F, 0.0F}}});
+	}
+	plans.push_back({.name = "a triangle", .walls = {{{-2200, -1500}, {2200, -1500}, {0, 2300}, {-2200, -1500}}}, .inside = {{0.0F, 0.0F}}});
+	plans.push_back({.name = "a triangle point up", .walls = {{{-2200, 1500}, {2200, 1500}, {0, -2300}, {-2200, 1500}}}, .inside = {{0.0F, 0.0F}}});
+	plans.push_back({.name = "a sharp triangle", .walls = {{{-2600, 300}, {2400, 1500}, {2000, -1500}, {-2600, 300}}}, .inside = {{1.0F, 0.0F}}});
+	plans.push_back(
+		{.name = "two rooms", .walls = {{{-2500, -1500}, {2500, -1500}, {2500, 1500}, {-2500, 1500}, {-2500, -1500}}, {{300, -1500}, {-300, 1500}}}, .inside = {{-1.2F, 0.0F}, {1.2F, 0.0F}}}
+	);
+	for (const glm::vec2 round : {glm::vec2{6.0F, 6.0F}, {-6.0F, 6.0F}, {6.0F, -6.0F}, {-6.0F, -6.0F}, {0.0F, 7.0F}, {0.0F, -7.0F}, {7.0F, 0.0F}, {-7.0F, 0.0F}}) {
+		addColonist(round);
+	}
+	constexpr float kScale = 80.0F;
+	for (const Plan& plan : plans) {
+		std::vector<ecs::EntityID> insiders;
+		for (const std::vector<Vec2i64>& wall : plan.walls) {
+			buildWall(wall);
+		}
+		for (const glm::vec2 at : plan.inside) {
+			insiders.push_back(addColonist(at));
+		}
+		world.update(0.016F);
+		world.update(0.016F);
+		const std::vector<std::uint8_t> pixels = drawn(kScale);
+		int								dark = 0;
+		for (int y = 0; y < kSide; ++y) {
+			for (int x = 0; x < kSide; ++x) {
+				const int light = pixels[(static_cast<std::size_t>(kSide - 1 - y) * kSide + static_cast<std::size_t>(x)) * 4];
+				if (light < 253 && dark++ < 4) {
+					ADD_FAILURE() << plan.name << " from " << plan.walls[0][0].x << ", " << plan.walls[0][0].y << ": light " << light << " at " << (x - kSide / 2) / kScale << ", "
+								  << (y - kSide / 2) / kScale;
+				}
+			}
+		}
+		EXPECT_EQ(dark, 0) << plan.name << " from " << plan.walls[0][0].x << ", " << plan.walls[0][0].y;
+		for (const ecs::EntityID insider : insiders) {
+			world.destroyEntity(insider);
+		}
+		while (!walls.segments().empty()) {
+			ASSERT_TRUE(walls.removeSegment(walls.segments().back().id));
+		}
+	}
 	assets::ConstructionRegistry::Get().clear();
 }
 

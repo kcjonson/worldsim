@@ -143,6 +143,8 @@ namespace worldview {
 	// How far off a wall's side the ground that lights it is read. A colonist opposite a wall's end sees the ground beside
 	// both its sides but neither side, so read right at the side the wall would go dark as he walks round its end.
 	constexpr double kWallGroundMm = 150.0;
+	// How clear of every other wall that ground is: footprints and bright shapes are rounded to the millimetre.
+	constexpr double kWallGroundClearMm = 10.0;
 	// How far past a wall's far side he walks while the side he can no longer see goes dark.
 	constexpr double kWallTurnedMm = 150.0;
 	// How far a lit wall's top fades into the top of a wall that isn't, past where they meet.
@@ -167,9 +169,10 @@ namespace worldview {
 
 	// Where how dark a stretch of one side of a wall is drawn is read.
 	struct WallReading {
-		glm::dvec2 ground{0.0};		 // beside the side, kWallGroundMm off it
+		glm::dvec2 ground{0.0};		 // beside the side
 		glm::dvec2 outward{1.0, 0.0}; // the side's
 		double	   thicknessMm = 0.0;
+		double	   offMm = kWallGroundMm; // the ground's from the side
 
 		// How much of the side the wall itself hides from `eye`: none until he is past the plane of its far side.
 		[[nodiscard]] double hiddenFrom(glm::dvec2 eye) const;
@@ -225,6 +228,7 @@ namespace worldview {
 			bool					  isBand = false;
 			std::vector<Station>	  stations;
 			std::vector<OpeningAlong> openings;
+			std::vector<std::size_t>  nearby; // the walls whose footprints the ground read beside this one can lie in
 			std::size_t				  firstReading = 0;
 			std::size_t				  lastReading = 0;
 
@@ -241,6 +245,9 @@ namespace worldview {
 		struct Tops;
 
 		void measure(Wall& wall, std::span<const WallOpening> openings);
+		// A reading beside a side at `onSide`, or as little along it, by `least` to `most`, as clears the walls near: at an
+		// inner corner the ground straight off the end of one wall lies in the other. Closer in where no place is clear.
+		std::size_t readBeside(const Wall& wall, glm::dvec2 onSide, glm::dvec2 outward, double least, double most);
 
 		std::vector<Wall>		 walls;
 		std::vector<Joint>		 joints;

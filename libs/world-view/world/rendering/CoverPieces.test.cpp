@@ -1411,13 +1411,17 @@ TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
 	EXPECT_NEAR(paintedAt(fromSouth, {4100.0, -1200.0}).value_or(-1.0), 0.5, 0.01) << "300 mm on, half the fade";
 	EXPECT_EQ(paintedAt(fromSouth, {4100.0, -2000.0}), 1.0) << "the top of the wall he sees nothing of";
 	EXPECT_FALSE(paintedAt(fromSouth, {2000.0, -870.0}).has_value()) << "past the top's far edge, which leans in by 40 mm";
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, 201.0}), 0.0) << "over the edge of the lit ground at its foot";
 	EXPECT_FALSE(paintedAt(fromSouth, {2000.0, 210.0}).has_value()) << "the ground before it";
+	EXPECT_EQ(paintedAt(fromSouth, {5.0, -800.0}), 0.0) << "its top, to the wall's open end";
+	EXPECT_EQ(paintedAt(fromSouth, {5.0, -600.0}), 0.0) << "and its face";
 
 	const std::vector<ValueTriangle> fromNorth = drawnWalls(walls, {north});
 	EXPECT_EQ(paintedAt(fromNorth, {2000.0, -800.0}), 0.0) << "its top";
 	for (const double up : {190.0, 100.0, -300.0, -650.0}) {
 		EXPECT_EQ(paintedAt(fromNorth, {2000.0, up}), 1.0) << "the face he is behind, over dark ground and lit alike, at " << up;
 	}
+	EXPECT_FALSE(paintedAt(fromNorth, {2000.0, 201.0}).has_value()) << "and nothing dark on the ground at its foot";
 	EXPECT_EQ(paintedAt(drawnWalls(walls, {north, south}), {2000.0, -300.0}), 0.0) << "seen by one of two";
 	EXPECT_EQ(paintedAt(drawnWalls(walls, {}), {2000.0, -800.0}), 1.0) << "seen by nobody";
 }
@@ -1434,6 +1438,69 @@ TEST(CoverPieces, AnInnerCornerIsCoveredWhole) {
 	for (double up = 190.0; up > -730.0; up -= 40.0) {
 		for (const double along : {3990.0, 4002.0, 4020.0, 4035.0, 4050.0}) {
 			EXPECT_EQ(paintedAt(pieces, {along, up}), 0.0) << along << ", " << up;
+		}
+	}
+}
+
+// The ground that lights the two faces of an inner corner is read in the room, never in the other wall, whatever the angle
+// between them and however the room is turned; and beside a short wall with a sharp corner at each end.
+TEST(CoverPieces, AnInnerCornersFacesAreLitByTheGroundInTheRoom) {
+	const auto turned = [](glm::dvec2 point, double degrees) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		return glm::dvec2(point.x * std::cos(angle) - point.y * std::sin(angle), point.x * std::sin(angle) + point.y * std::cos(angle));
+	};
+	const auto roundedRing = [&](const std::vector<glm::dvec2>& corners, double turn) {
+		geometry::Ring ring;
+		for (const glm::dvec2 corner : corners) {
+			const glm::dvec2 at = turned(corner, turn);
+			ring.emplace_back(std::llround(at.x), std::llround(at.y));
+		}
+		return ring;
+	};
+	struct Case {
+		double between; // degrees
+		double length;	// of the first wall
+		double turn;
+	};
+	for (const Case& room : {Case{90, 4000, 0}, {90, 4000, 7}, {90, 4000, 13}, {90, 4000, 20}, {60, 4000, 0}, {35, 4000, 20}, {20, 4000, 0}, {135, 4000, 10}, {45, 300, 0}}) {
+		// The first wall lies along the top of the room, and a wall goes down from each of its ends.
+		const double			   half = room.length * 0.5;
+		const double			   down = room.between < 90.0 ? std::min(4000.0, half / std::cos(room.between * std::numbers::pi / 180.0)) : 4000.0;
+		const auto				   rightWay = turned({-1.0, 0.0}, -room.between);
+		const auto				   rightOut = turned({0.0, -1.0}, 180.0 - room.between);
+		const glm::dvec2		   right{half, 0.0};
+		const auto				   mirrored = [](std::vector<glm::dvec2> corners) {
+			for (glm::dvec2& corner : corners) {
+				corner.x = -corner.x;
+			}
+			return corners;
+		};
+		const std::vector<glm::dvec2> side{right, right + rightWay * down, right + rightWay * down + rightOut * 200.0, right + rightOut * 200.0};
+		const std::vector<glm::dvec2> joint{right, right + glm::dvec2{0.0, -200.0}, right + rightOut * 200.0};
+		const std::vector<worldview::SeenWall> walls = {
+			{.footprint = roundedRing({{-half, 0.0}, {half, 0.0}, {half, -200.0}, {-half, -200.0}}, room.turn), .openings = {}},
+			{.footprint = roundedRing(joint, room.turn), .openings = {}},
+			{.footprint = roundedRing(side, room.turn), .openings = {}},
+			{.footprint = roundedRing(mirrored(joint), room.turn), .openings = {}},
+			{.footprint = roundedRing(mirrored(side), room.turn), .openings = {}},
+		};
+		const glm::dvec2				bottom = right + rightWay * (room.between < 90.0 ? down : 2.0 * down);
+		const geometry::Ring			inTheRoom = roundedRing({right, bottom, mirrored({bottom})[0], -right}, room.turn);
+		const worldview::StandingWalls	standing(walls);
+		const std::array<std::pair<std::size_t, glm::dvec2>, 3> inwards{{{0, {0.0, 1.0}}, {2, -rightOut}, {4, {rightOut.x, -rightOut.y}}}};
+		for (const auto& [wall, inward] : inwards) {
+			int read = 0;
+			const auto [first, last] = standing.readingsOf(wall);
+			for (const worldview::WallReading& reading : std::span(standing.readings()).subspan(first, last - first)) {
+				if (glm::dot(reading.outward, turned(inward, room.turn)) < 0.99) {
+					continue;
+				}
+				++read;
+				EXPECT_TRUE(geometry::pointInPolygon({std::llround(reading.ground.x), std::llround(reading.ground.y)}, inTheRoom) == geometry::PointInPolygon::Inside)
+					<< room.between << " degrees, turned by " << room.turn << ", wall " << wall << " at " << reading.ground.x << ", " << reading.ground.y;
+				EXPECT_NEAR(reading.hiddenFrom(reading.ground), 0.0, 1e-9) << "to someone standing there";
+			}
+			EXPECT_GE(read, 2);
 		}
 	}
 }

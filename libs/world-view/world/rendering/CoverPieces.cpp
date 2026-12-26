@@ -158,9 +158,34 @@ namespace worldview {
 		// Two footprints this near meet: their corners are rounded to the millimetre.
 		constexpr double kWallsMeetMm = 20.0;
 
+		// How far a lit side runs over the lit ground at its foot, and a wall into the next it joins: their edges there are
+		// rounded to the millimetre apart.
+		constexpr double kPiecesOverMm = 2.0;
+
+		// What a side runs over at its foot: nothing where it is dark.
+		std::array<glm::dvec2, 4> overFoot(glm::dvec2 from, glm::dvec2 to, glm::dvec2 outward, double fromValue, double toValue) {
+			return {from, to, to + outward * (kPiecesOverMm * (1.0 - toValue)), from + outward * (kPiecesOverMm * (1.0 - fromValue))};
+		}
+
 		glm::dvec2 whereLinesMeet(glm::dvec2 first, glm::dvec2 firstAlong, glm::dvec2 second, glm::dvec2 secondAlong) {
 			const double facing = crossOf(firstAlong, secondAlong);
 			return std::abs(facing) < 1e-6 ? second : first + firstAlong * (crossOf(second - first, secondAlong) / facing);
+		}
+
+		// Moves an edge of a piece over what is past it, each end on along the side that comes to it from `beforeFrom` or
+		// `beforeTo`, so that the side stays on its line, and straight across where the side runs nearly along the edge.
+		void movePastEdge(glm::dvec2& from, glm::dvec2& to, glm::dvec2 beforeFrom, glm::dvec2 beforeTo) {
+			constexpr double kLeastFacing = 0.2;
+			const glm::dvec2 across = leftOf(glm::normalize(to - from));
+			const auto		 past = [&across](glm::dvec2 end, glm::dvec2 before) {
+				  const glm::dvec2 along = glm::normalize(end - before);
+				  const double	   facing = glm::dot(along, across);
+				  const double	   share = std::min(std::abs(facing) / kLeastFacing, 1.0);
+				  return along * (kPiecesOverMm / std::max(std::abs(facing), kLeastFacing)) +
+						 across * (std::copysign(kPiecesOverMm, facing) * (1.0 - share));
+			};
+			from += past(from, beforeFrom);
+			to += past(to, beforeTo);
 		}
 
 		// Four corners of a wall's drawn side or top, and how near the viewer the stretch of wall it is of stands.
@@ -612,7 +637,7 @@ namespace worldview {
 	}
 
 	double WallReading::hiddenFrom(glm::dvec2 eye) const {
-		const double behind = glm::dot(ground - eye, outward) - kWallGroundMm;
+		const double behind = glm::dot(ground - eye, outward) - offMm;
 		return std::clamp((behind - thicknessMm) / kWallTurnedMm, 0.0, 1.0);
 	}
 
@@ -629,7 +654,8 @@ namespace worldview {
 	}
 
 	bool StandingWalls::Wall::isAcross(const Side& side) const {
-		return std::abs(glm::dot(side.along(), axis)) < 0.01;
+		// Over the thickness of a wall the rounding of its corners to the millimetre turns its end by up to 0.02.
+		return std::abs(glm::dot(side.along(), axis)) < 0.05;
 	}
 
 	StandingWalls::StandingWalls(std::span<const SeenWall> seen)
@@ -655,11 +681,27 @@ namespace worldview {
 				walls[index].sides.clear();
 			}
 		}
+		std::vector<std::pair<glm::dvec2, glm::dvec2>> boxes;
+		for (const Wall& wall : walls) {
+			auto& [low, high] = boxes.emplace_back(glm::dvec2(std::numeric_limits<double>::max()), glm::dvec2(std::numeric_limits<double>::lowest()));
+			for (const Side& side : wall.sides) {
+				low = glm::min(low, side.from);
+				high = glm::max(high, side.from);
+			}
+		}
+		constexpr double kNearMm = kWallGroundMm + 2.0 * kWallGroundClearMm;
 		for (std::size_t index = 0; index < walls.size(); ++index) {
+			const auto& [low, high] = boxes[index];
+			for (std::size_t other = 0; other < walls.size(); ++other) {
+				if (other != index && boxes[other].first.x <= high.x + kNearMm && boxes[other].second.x >= low.x - kNearMm &&
+					boxes[other].first.y <= high.y + kNearMm && boxes[other].second.y >= low.y - kNearMm) {
+					walls[index].nearby.push_back(other);
+				}
+			}
 			for (Side& side : walls[index].sides) {
 				const glm::dvec2 at = side.middle();
-				for (std::size_t other = 0; other < walls.size(); ++other) {
-					if (other != index && std::ranges::any_of(walls[other].sides, [at](const Side& near) {
+				for (const std::size_t other : walls[index].nearby) {
+					if (std::ranges::any_of(walls[other].sides, [at](const Side& near) {
 							return distanceToSegment(at, near.from, near.to) <= kWallsMeetMm;
 						})) {
 						side.joined = true;
@@ -677,6 +719,58 @@ namespace worldview {
 		}
 	}
 
+	std::size_t StandingWalls::readBeside(const Wall& wall, glm::dvec2 onSide, glm::dvec2 outward, double least, double most) {
+		const glm::dvec2					   along = leftOf(outward);
+		std::vector<std::pair<double, double>> taken;
+		const auto							   isTaken = [&taken](double at) {
+			return std::ranges::any_of(taken, [at](const auto& stretch) { return at > stretch.first && at < stretch.second; });
+		};
+		double off = kWallGroundMm;
+		double at = 0.0;
+		for (; off > kWallGroundClearMm; off *= 0.5) {
+			const glm::dvec2 ground = onSide + outward * off;
+			taken.clear();
+			for (const std::size_t other : wall.nearby) {
+				double from = std::numeric_limits<double>::lowest();
+				double to = std::numeric_limits<double>::max();
+				for (const Side& side : walls[other].sides) {
+					const double past = glm::dot(ground - side.from, side.outward) - kWallGroundClearMm;
+					const double pace = glm::dot(along, side.outward);
+					if (std::abs(pace) < 1e-9) {
+						to = past < 0.0 ? to : from;
+					} else if (pace > 0.0) {
+						to = std::min(to, -past / pace);
+					} else {
+						from = std::max(from, -past / pace);
+					}
+				}
+				if (from < to) {
+					taken.emplace_back(from, to);
+				}
+			}
+			std::optional<double> clear;
+			const auto			  offer = [&](double place) {
+				   if (place >= least && place <= most && (!clear.has_value() || std::abs(place) < std::abs(*clear)) && !isTaken(place)) {
+					   clear = place;
+				   }
+			};
+			offer(0.0);
+			for (const auto& [from, to] : taken) {
+				offer(from);
+				offer(to);
+			}
+			if (clear.has_value()) {
+				at = *clear;
+				break;
+			}
+		}
+		const glm::dvec2 size = wall.high - wall.low;
+		allReadings.push_back(
+			{.ground = onSide + along * at + outward * off, .outward = outward, .thicknessMm = std::min(size.x, size.y), .offMm = off}
+		);
+		return allReadings.size() - 1;
+	}
+
 	void StandingWalls::measure(Wall& wall, std::span<const WallOpening> openings) {
 		wall.axis = std::ranges::max_element(wall.sides, {}, [](const Side& side) { return glm::length(side.to - side.from); })->along();
 		// A junction runs the way of the wall that goes on through it.
@@ -692,14 +786,10 @@ namespace worldview {
 		}
 		wall.isBand = wall.sides.size() == 4 && std::ranges::all_of(wall.sides, [&](const Side& side) { return !side.joined || wall.isAcross(side); });
 
-		const glm::dvec2 size = wall.high - wall.low;
-		const auto		 readBeside = [&](glm::dvec2 onSide, glm::dvec2 outward) {
-			  allReadings.push_back({.ground = onSide + outward * kWallGroundMm, .outward = outward, .thicknessMm = std::min(size.x, size.y)});
-			  return allReadings.size() - 1;
-		};
 		for (Side& side : wall.sides) {
 			if (!side.joined && (!wall.isBand || wall.isAcross(side))) {
-				side.reading = readBeside(side.middle(), side.outward);
+				const double half = glm::distance(side.from, side.to) * 0.5;
+				side.reading = readBeside(wall, side.middle(), side.outward, -half, half);
 			}
 		}
 
@@ -720,8 +810,12 @@ namespace worldview {
 		const auto addStation = [&](double along) {
 			Station station{.along = along};
 			if (wall.isBand) {
+				// The way along a side is to the left of its outward: with the axis on the low side, against it on the high.
+				const double toLow = wall.low.x - along;
+				const double toHigh = wall.high.x - along;
 				station.readings = {
-					readBeside(wall.place(along, wall.low.y), -leftOf(wall.axis)), readBeside(wall.place(along, wall.high.y), leftOf(wall.axis))
+					readBeside(wall, wall.place(along, wall.low.y), -leftOf(wall.axis), toLow, toHigh),
+					readBeside(wall, wall.place(along, wall.high.y), leftOf(wall.axis), -toHigh, -toLow)
 				};
 			}
 			wall.stations.push_back(station);
@@ -792,9 +886,16 @@ namespace worldview {
 			}
 		}
 
-		std::vector<WallQuad> quads;
+		thread_local std::vector<WallQuad> quads;
+		quads.clear();
 		const auto			  appendQuad = [&](glm::dvec2 stands, const std::array<glm::dvec2, 4>& corners, const std::array<double, 4>& values) {
 			   quads.push_back({.nearness = -glm::dot(stands, lift), .corners = corners, .values = values});
+		};
+		const auto appendSide = [&](glm::dvec2 stands, const std::array<glm::dvec2, 4>& corners, glm::dvec2 outward, double value) {
+			appendQuad(stands, corners, {value, value, value, value});
+			if (value < 1.0) {
+				appendQuad(stands, overFoot(corners[0], corners[1], outward, value, value), {value, value, value, value});
+			}
 		};
 		// A side, its foot and then its top, shows where its top is drawn inward of its foot.
 		const auto shows = [](const std::array<glm::dvec2, 4>& corners, glm::dvec2 outward) {
@@ -807,17 +908,17 @@ namespace worldview {
 			}
 			if (wall.isBand) {
 				const double lean = taperFraction * (wall.high.y - wall.low.y);
-				double		 topStart = wall.low.x;
-				double		 topEnd = wall.high.x;
+				bool		 startJoined = false;
+				bool		 endJoined = false;
 				for (const Side& side : wall.sides) {
-					if (wall.isAcross(side) && !side.joined) {
-						(glm::dot(side.outward, wall.axis) < 0.0 ? topStart : topEnd) += glm::dot(side.outward, wall.axis) < 0.0 ? lean : -lean;
+					if (side.joined) {
+						(glm::dot(side.outward, wall.axis) < 0.0 ? startJoined : endJoined) = true;
 					}
 				}
 				const std::array sideAcross{wall.low.y, wall.high.y};
 				const std::array topAcross{wall.low.y + lean, wall.high.y - lean};
 				const auto		 top = [&](double along, std::size_t side) {
-					  return wall.place(std::clamp(along, topStart, topEnd), topAcross[side]) + lift;
+					  return wall.place(along, topAcross[side]) + lift;
 				};
 				const double middleAcross = (wall.low.y + wall.high.y) * 0.5;
 				for (std::size_t next = 1; next < wall.stations.size(); ++next) {
@@ -827,25 +928,41 @@ namespace worldview {
 					const glm::dvec2 stands = wall.place(middleAlong, middleAcross);
 					const double	 topFrom = tops[index].darkness[next - 1];
 					const double	 topTo = tops[index].darkness[next];
-					appendQuad(stands, {top(from.along, 0), top(to.along, 0), top(to.along, 1), top(from.along, 1)}, {topFrom, topTo, topTo, topFrom});
+					// From start to end and back again; what is drawn of it.
+					const auto appendStretch = [&](std::array<glm::dvec2, 4> part, double fromValue, double toValue) {
+						if (startJoined && next == 1) {
+							movePastEdge(part[0], part[3], part[1], part[2]);
+						}
+						if (endJoined && next + 1 == wall.stations.size()) {
+							movePastEdge(part[1], part[2], part[0], part[3]);
+						}
+						appendQuad(stands, part, {fromValue, toValue, toValue, fromValue});
+						return part;
+					};
+					appendStretch({top(from.along, 0), top(to.along, 0), top(to.along, 1), top(from.along, 1)}, topFrom, topTo);
 					const auto opening = std::ranges::find_if(wall.openings, [middleAlong](const OpeningAlong& cut) {
 						return middleAlong > cut.from && middleAlong < cut.to;
 					});
 					for (const std::size_t side : {std::size_t{0}, std::size_t{1}}) {
+						const glm::dvec2 outward = leftOf(wall.axis) * (side == 0 ? -1.0 : 1.0);
 						const std::array corners{
 							wall.place(from.along, sideAcross[side]), wall.place(to.along, sideAcross[side]), top(to.along, side), top(from.along, side)
 						};
-						if (!shows(corners, leftOf(wall.axis) * (side == 0 ? -1.0 : 1.0))) {
+						if (!shows(corners, outward)) {
 							continue;
 						}
 						const auto between = [&](double low, double high, double fromValue, double toValue) {
-							if (high > low) {
-								appendQuad(
-									stands,
-									{glm::mix(corners[0], corners[3], low), glm::mix(corners[1], corners[2], low), glm::mix(corners[1], corners[2], high),
-									 glm::mix(corners[0], corners[3], high)},
-									{fromValue, toValue, toValue, fromValue}
-								);
+							if (high <= low) {
+								return;
+							}
+							const std::array<glm::dvec2, 4> part = appendStretch(
+								{glm::mix(corners[0], corners[3], low), glm::mix(corners[1], corners[2], low), glm::mix(corners[1], corners[2], high),
+								 glm::mix(corners[0], corners[3], high)},
+								fromValue,
+								toValue
+							);
+							if (low <= 0.0 && std::min(fromValue, toValue) < 1.0) {
+								appendQuad(stands, overFoot(part[0], part[1], outward, fromValue, toValue), {fromValue, toValue, toValue, fromValue});
 							}
 						};
 						const double fromValue = darkness[from.readings[side]];
@@ -872,7 +989,7 @@ namespace worldview {
 					const std::array corners{wall.place(along, sideAcross[0]), wall.place(along, sideAcross[1]), top(along, 1), top(along, 0)};
 					if (shows(corners, side.outward)) {
 						const double value = darkness[side.reading];
-						appendQuad(side.middle(), corners, {value, value, value, value});
+						appendSide(side.middle(), corners, side.outward, value);
 					}
 				}
 				continue;
@@ -901,7 +1018,7 @@ namespace worldview {
 						const bool		 isItsFoot = glm::distance(foot, band.place(end.along, side == 0 ? band.low.y : band.high.y)) <= kWallsMeetMm;
 						const std::array corners{foot, foot, meet + lift, ownTop + lift};
 						// Its own top lies in from its foot alone, across it.
-						if (isItsFoot && std::abs(glm::dot(ownTop - foot, band.axis)) < 1.0 && shows(corners, outward)) {
+						if (isItsFoot && std::abs(glm::dot(ownTop - foot, band.axis)) < lean * 0.5 && shows(corners, outward)) {
 							const double value = darkness[end.readings[side]];
 							appendQuad(middle, corners, {value, value, value, value});
 						}
@@ -957,7 +1074,7 @@ namespace worldview {
 				const std::array corners{side.from, side.to, ends[corner] + lift, starts[corner] + lift};
 				if (shows(corners, side.outward)) {
 					const double value = darkness[side.reading];
-					appendQuad(middle, corners, {value, value, value, value});
+					appendSide(middle, corners, side.outward, value);
 				}
 			}
 		}
