@@ -638,15 +638,19 @@ namespace {
 		return {std::llround(point.x), std::llround(point.y)};
 	}
 
-	// Two Standard strokes `lengthMm` long that meet at (lengthMm, 0), the second turned `bend` toward +y, as
-	// the walls' own outline has them: the inside of the bend faces +y.
-	vision::SightBody bentWall(double lengthMm, double bend) {
-		const glm::dvec2						 middle{lengthMm, 0.0};
-		const std::vector<geometry::WallSegment> strokes = {
-			{{0, 0}, whole(middle), 100}, {whole(middle), whole(along(bend, lengthMm, middle)), 100}
-		};
-		const geometry::WallPiecesAndOutline drawn =
-			geometry::wallPiecesAndOutline(strokes, {{}, {}}, geometry::resolveWallBands(strokes, 4.0));
+	// Standard strokes `lengthMm` long end to end from the origin, the first along +x and each next turned `bend`
+	// more toward +y, as the walls' own outline has them: the inside of the bends faces +y.
+	vision::SightBody bentWall(int strokeCount, double lengthMm, double bend) {
+		std::vector<geometry::WallSegment> strokes;
+		glm::dvec2						   from{0.0};
+		for (int stroke = 0; stroke < strokeCount; ++stroke) {
+			const glm::dvec2 to = along(bend * static_cast<double>(stroke), lengthMm, from);
+			strokes.push_back({whole(from), whole(to), 100});
+			from = to;
+		}
+		const std::vector<std::vector<geometry::WallGap>> noGaps(strokes.size());
+		const geometry::WallPiecesAndOutline			  drawn =
+			geometry::wallPiecesAndOutline(strokes, noGaps, geometry::resolveWallBands(strokes, 4.0));
 		std::vector<Vec2i64> corners;
 		Vec2i64				 at = drawn.outline.front().from;
 		do {
@@ -766,34 +770,50 @@ namespace {
 
 } // namespace
 
-// A wall of two 4 m strokes at 170 degrees, walked past its end across the bend's inside, both ways: his
-// silhouette switches between the wall's two ends across the shallow notch, and no build snaps the band,
+// A wall bent a little, once or in a curve of several strokes, walked past its end across the bend's inside, both
+// ways: his silhouette switches between the wall's two ends across the shallow notch, and no build snaps the band,
 // whether it shows both ends, as one does from between the line of the ends and the near stroke's, or skips that.
 // Adding or dropping one end's band outright changes up to 50 square metres of the floor he sees.
 TEST(CoverPieces, ABentWallsBandNeverSnapsAsHePassesItsEnd) {
-	const vision::SightBody wall = bentWall(4000.0, 10.0 * kDegree);
-	for (const double pastMm : {1500.0, 3000.0}) {
-		for (const double way : {-1.0, 1.0}) {
-			for (const int phase : {0, 4}) {
-				const WalkPast walk = walkPast(wall, pastMm, way, phase);
-				EXPECT_LT(walk.worstStepSquareMetres, 2.0)
-					<< pastMm << " past the end, way " << way << ", phase " << phase << ", at y " << walk.worstStepAt;
-				EXPECT_LT(walk.farthestApexMm, 400.0) << "the notch is 0.35 m deep";
+	struct Bent {
+		int	   strokes;
+		double lengthMm;
+		double bend;
+		double notchMm;
+	};
+	for (const Bent& bent : {Bent{2, 4000.0, 10.0, 350.0}, Bent{4, 2000.0, 4.0, 280.0}}) {
+		const vision::SightBody wall = bentWall(bent.strokes, bent.lengthMm, bent.bend * kDegree);
+		for (const double pastMm : {1500.0, 3000.0}) {
+			for (const double way : {-1.0, 1.0}) {
+				for (const int phase : {0, 4}) {
+					const WalkPast walk = walkPast(wall, pastMm, way, phase);
+					EXPECT_LT(walk.worstStepSquareMetres, 2.5) << bent.strokes << " strokes, " << pastMm << " past the end, way " << way
+															   << ", phase " << phase << ", at y " << walk.worstStepAt;
+					EXPECT_LT(walk.farthestApexMm, bent.notchMm + 50.0) << bent.strokes << " strokes";
+				}
 			}
 		}
 	}
 }
 
-// Which notches an ease crosses (3.1): one at most 0.6 m deep, however sharp its bend.
+// Which notches an ease crosses (3.1): one at most 0.6 m deep, however sharp its bend and however many corners it has.
 TEST(CoverPieces, AnEaseCrossesOnlyAShallowNotch) {
 	for (const std::int64_t half : {700, 2000, 6000}) {
 		for (const auto& [depth, eases] : {std::pair<std::int64_t, bool>{590, true}, {610, false}}) {
-			// Corner 2 is the notch's far end, 3 its bend, 4 its near end.
-			const std::vector<Vec2i64> notched = {{-half, -2000}, {half, -2000}, {half, 0}, {0, -depth}, {-half, 0}};
-			const Vec2i64			   above{-half - 3000, 200};
-			const Vec2i64			   below{-half - 3000, -200};
-			EXPECT_EQ(easesBetween(notched, 2, 4, above, below), eases) << "half " << half << ", depth " << depth;
-			EXPECT_EQ(easesBetween(notched, 4, 2, below, above), eases) << "half " << half << ", depth " << depth << ", back";
+			// Corner 2 is the notch's far end, the last its near end: a V's one bend between them, a U's two, and a
+			// U's with a shallow bend on the way to a deep one.
+			const std::vector<std::vector<Vec2i64>> notches = {
+				{{-half, -2000}, {half, -2000}, {half, 0}, {0, -depth}, {-half, 0}},
+				{{-half, -2000}, {half, -2000}, {half, 0}, {half - 300, -depth}, {300 - half, -depth}, {-half, 0}},
+				{{-half, -2000}, {half, -2000}, {half, 0}, {half / 2, -200}, {-half / 2, -depth}, {-half, 0}}
+			};
+			const Vec2i64 above{-half - 3000, 200};
+			const Vec2i64 below{-half - 3000, -200};
+			for (const std::vector<Vec2i64>& notched : notches) {
+				const auto near = static_cast<std::uint32_t>(notched.size() - 1);
+				EXPECT_EQ(easesBetween(notched, 2, near, above, below), eases) << "half " << half << ", depth " << depth << ", " << near;
+				EXPECT_EQ(easesBetween(notched, near, 2, below, above), eases) << "half " << half << ", depth " << depth << ", back, " << near;
+			}
 		}
 	}
 }

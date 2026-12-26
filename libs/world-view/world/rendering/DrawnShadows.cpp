@@ -18,8 +18,9 @@ namespace worldview {
 		constexpr std::size_t kDueBodyLeastPieces = 8;
 		// How far a running ease's apex may lie off a face near a new build's corner to be taken up.
 		constexpr double kEaseFaceSlackMm = 2.0;
-		// How deep a notch an ease may cross, its bend's distance from the straight line the apex takes, which is
-		// also the farthest that apex comes off the wall: half shadowEdgeWidthMm's start value (3.1).
+		// How deep a notch a new build may take up an ease across, its corners' distance from the straight line to
+		// the build's corner: half shadowEdgeWidthMm's start value (3.1). An apex can come farther off the wall
+		// than this where the followed corner switched across a deeper notch between builds.
 		constexpr double kEaseNotchMostMm = 600.0;
 		// How far two builds' roundings of one body may put its centre or its diameter apart.
 		constexpr double kSameBodyMm = 3.0;
@@ -47,34 +48,36 @@ namespace worldview {
 			return into.x * onward.y - into.y * onward.x > 0.0;
 		}
 
-		// Whether `apex` lies on one of the two faces (vision::Face, a whole straight side of the outline)
-		// that meet at `corner`, or on the face beyond one of those across a convex corner, as a wall's end
-		// cap is, or across a notch no deeper than kEaseNotchMostMm, as a wall bent a little has. Across a
-		// convex corner the chord is not measured, and an L's from one arm's end round its outer corner to
-		// the other's crosses the notch; no walk between two builds switches between those two corners.
+		// Whether an ease may run from `apex` to `corner`: walking the outline's faces (vision::Face, a whole
+		// straight side of it) from the corner, either way, `apex` is on one, and every corner passed before it
+		// lies within kEaseNotchMostMm of the straight line between the two. The first passed isn't measured
+		// where it is convex, as a rock's is: there the line runs through the body. An L's outer corner is let
+		// by too, though the line from one arm's end to the other's crosses the notch; no walk between two
+		// builds switches between those two corners.
 		bool onFaceNear(const vision::SightBody& body, std::uint32_t corner, glm::dvec2 apex) {
 			const geometry::Vec2i64 point = body.edges[corner].a;
-			for (const vision::Face& meeting : body.faces) {
-				if (meeting.from != point && meeting.to != point) {
-					continue;
-				}
-				if (onFace(apex, meeting)) {
-					return true;
-				}
-				const bool ending = meeting.to == point;
-				for (const vision::Face& beyond : body.faces) {
-					const bool joined = ending ? beyond.to == meeting.from : beyond.from == meeting.to;
-					if (!joined || !onFace(apex, beyond)) {
-						continue;
-					}
-					const glm::dvec2 bend = toDouble(ending ? meeting.from : meeting.to);
-					if ((ending ? convexBetween(beyond, meeting) : convexBetween(meeting, beyond)) ||
-						distanceToSegment(bend, apex, toDouble(point)) <= kEaseNotchMostMm) {
-						return true;
-					}
-				}
-			}
-			return false;
+			const auto				reaches = [&](const vision::Face& meeting, bool onward) {
+				 const vision::Face* face = &meeting;
+				 for (std::size_t passed = 0; passed < body.faces.size(); ++passed) {
+					 if (onFace(apex, *face)) {
+						 return true;
+					 }
+					 const geometry::Vec2i64 bend = onward ? face->to : face->from;
+					 const auto beyond = std::ranges::find(body.faces, bend, onward ? &vision::Face::from : &vision::Face::to);
+					 if (beyond == body.faces.end()) {
+						 return false;
+					 }
+					 const bool convex = onward ? convexBetween(*face, *beyond) : convexBetween(*beyond, *face);
+					 if (!(passed == 0 && convex) && distanceToSegment(toDouble(bend), apex, toDouble(point)) > kEaseNotchMostMm) {
+						 return false;
+					 }
+					 face = &*beyond;
+				 }
+				 return false;
+			};
+			return std::ranges::any_of(body.faces, [&](const vision::Face& meeting) {
+				return (meeting.from == point && reaches(meeting, true)) || (meeting.to == point && reaches(meeting, false));
+			});
 		}
 
 	} // namespace

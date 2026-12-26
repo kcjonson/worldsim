@@ -2,8 +2,8 @@
 
 // One colonist's drawn shadows (sight-softening.md 3.3, 7.3), in millimetres from his last build's eye, over the bodies
 // of that build: a triangle and two fins per soft body, and a band and a fin per shadow edge. The
-// band's apex eases along a body face over shadowCornerEaseMm of his walk when the corner it is
-// followed to changes (3.1, the corner switch).
+// band's apex eases straight from its old corner to the new one over shadowCornerEaseMm of his walk when
+// the corner it is followed to changes: along a body face, or across a corner or a notch (3.1, the corner switch).
 //
 // The soft bodies are kept in kSoftRings rings by distance from him, each built whole from where he
 // stands and uploaded as one mesh set. A ring falls due when he has walked softShadowRebuildPercent of
