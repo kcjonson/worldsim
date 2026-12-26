@@ -35,67 +35,111 @@ namespace construction {
 		// would run along the other edge.
 		constexpr double kVertexToleranceMm = 1.0;
 
-		/// The unit normal of `edge` pointing into the footprint, zero for an edge of no length.
-		geometry::Vec2d inwardNormal(
-			const geometry::Ring& ring, const std::vector<double>& edgeLengths, std::size_t edge, double interiorSide
-		) {
-			if (edgeLengths[edge] == 0.0) {
-				return {0.0, 0.0};
+		/// One ring of a footprint, with what its spots are laid by.
+		struct SpottedRing {
+			const geometry::Ring* corners = nullptr;
+			std::vector<double>	  edgeLengths;
+			double				  perimeterMm = 0.0;
+			double				  interiorSide = 1.0; // 1 with the footprint to the left of its edges, -1 to the right
+			int					  spots = 0;
+		};
+
+		/// The rings of a footprint with `count` spots shared out among them. Each goes where it leaves the widest
+		/// spacing, so no two on one ring are nearer than they have to be.
+		std::vector<SpottedRing> spottedRings(const geometry::RegionRings& footprint, int count) {
+			std::vector<SpottedRing> rings;
+			rings.reserve(footprint.size());
+			for (const geometry::Ring& corners : footprint) {
+				SpottedRing& ring = rings.emplace_back();
+				ring.corners = &corners;
+				ring.edgeLengths.resize(corners.size());
+				for (std::size_t index = 0; index < corners.size(); ++index) {
+					ring.edgeLengths[index] = geometry::length(toDouble(corners[(index + 1) % corners.size()]) - toDouble(corners[index]));
+					ring.perimeterMm += ring.edgeLengths[index];
+				}
+				const bool clockwise = geometry::windingOrder(corners) == geometry::Winding::Clockwise;
+				const bool hole = rings.size() > 1;
+				ring.interiorSide = clockwise == hole ? 1.0 : -1.0;
 			}
-			const geometry::Vec2d edgeVector = toDouble(ring[(edge + 1) % ring.size()]) - toDouble(ring[edge]);
-			return geometry::Vec2d{-edgeVector.y, edgeVector.x} * (interiorSide / edgeLengths[edge]);
+			for (int spot = 0; spot < count; ++spot) {
+				const auto spacing = [](const SpottedRing& ring) {
+					return ring.perimeterMm / static_cast<double>(ring.spots + 1);
+				};
+				++std::ranges::max_element(rings, {}, spacing)->spots;
+			}
+			return rings;
 		}
 
-		/// True when the inset from `onRing` to `inset` stays in the footprint: it ends strictly inside
-		/// the ring and passes through no edge but the one or two it leaves from.
+		/// The unit normal of `edge` pointing into the footprint, zero for an edge of no length.
+		geometry::Vec2d inwardNormal(const SpottedRing& ring, std::size_t edge) {
+			if (ring.edgeLengths[edge] == 0.0) {
+				return {0.0, 0.0};
+			}
+			const geometry::Ring& corners = *ring.corners;
+			const geometry::Vec2d edgeVector = toDouble(corners[(edge + 1) % corners.size()]) - toDouble(corners[edge]);
+			return geometry::Vec2d{-edgeVector.y, edgeVector.x} * (ring.interiorSide / ring.edgeLengths[edge]);
+		}
+
+		/// True when the inset from `onRing`, on `fromRing`, to `inset` stays in the footprint: it ends strictly
+		/// inside and passes through no edge but the one or two it leaves from.
 		bool insetStaysInside(
-			const geometry::Ring&	ring,
-			std::size_t				fromEdge,
-			std::size_t				otherFromEdge,
-			const geometry::Vec2d&	onRing,
-			const geometry::Vec2d&	inset
+			const geometry::RegionRings& footprint,
+			const geometry::Ring*		 fromRing,
+			std::size_t					 fromEdge,
+			std::size_t					 otherFromEdge,
+			const geometry::Vec2d&		 onRing,
+			const geometry::Vec2d&		 inset
 		) {
 			const geometry::Vec2i64 insetMm{
 				geometry::roundHalfUp(inset.x), geometry::roundHalfUp(inset.y)
 			};
-			if (geometry::pointInPolygon(insetMm, ring) != geometry::PointInPolygon::Inside) {
+			if (geometry::pointInRegion(insetMm, footprint) != geometry::PointInPolygon::Inside) {
 				return false;
 			}
 			// Parameters along the probe within this of its start are an edge it leaves from (or the
 			// neighbour sharing a vertex it sits on); within this of its end, the probe only touches.
 			constexpr double	  kProbeTolerance = 1e-9;
 			const geometry::Vec2d probe = inset - onRing;
-			const std::size_t	  vertexCount = ring.size();
-			for (std::size_t edge = 0; edge < vertexCount; ++edge) {
-				if (edge == fromEdge || edge == otherFromEdge) {
-					continue;
-				}
-				const geometry::Vec2d edgeStart = toDouble(ring[edge]);
-				const geometry::Vec2d edgeVector = toDouble(ring[(edge + 1) % vertexCount]) - edgeStart;
-				const double		  denominator = crossProduct(probe, edgeVector);
-				if (denominator == 0.0) {
-					continue;
-				}
-				const geometry::Vec2d startOffset = edgeStart - onRing;
-				const double		  alongProbe = crossProduct(startOffset, edgeVector) / denominator;
-				const double		  alongEdge = crossProduct(startOffset, probe) / denominator;
-				if (alongProbe > kProbeTolerance && alongProbe < 1.0 - kProbeTolerance && alongEdge >= 0.0 && alongEdge <= 1.0) {
-					return false;
+			for (const geometry::Ring& ring : footprint) {
+				const std::size_t vertexCount = ring.size();
+				for (std::size_t edge = 0; edge < vertexCount; ++edge) {
+					if (&ring == fromRing && (edge == fromEdge || edge == otherFromEdge)) {
+						continue;
+					}
+					const geometry::Vec2d edgeStart = toDouble(ring[edge]);
+					const geometry::Vec2d edgeVector = toDouble(ring[(edge + 1) % vertexCount]) - edgeStart;
+					const double		  denominator = crossProduct(probe, edgeVector);
+					if (denominator == 0.0) {
+						continue;
+					}
+					const geometry::Vec2d startOffset = edgeStart - onRing;
+					const double		  alongProbe = crossProduct(startOffset, edgeVector) / denominator;
+					const double		  alongEdge = crossProduct(startOffset, probe) / denominator;
+					if (alongProbe > kProbeTolerance && alongProbe < 1.0 - kProbeTolerance && alongEdge >= 0.0 && alongEdge <= 1.0) {
+						return false;
+					}
 				}
 			}
 			return true;
 		}
 
+		std::vector<geometry::Ring> ringsIn(const world::Frame& frame, std::span<const world::PointRing> rings) {
+			std::vector<geometry::Ring> moved;
+			moved.reserve(rings.size());
+			for (const world::PointRing& ring : rings) {
+				moved.push_back(frame.millimeters(ring));
+			}
+			return moved;
+		}
+
 	} // namespace
 
-	double ringPerimeterMeters(const geometry::Ring& ring) {
-		const std::size_t vertexCount = ring.size();
-		if (vertexCount < 2) {
-			return 0.0;
-		}
+	double ringPerimeterMeters(const geometry::RegionRings& footprint) {
 		double perimeterMm = 0.0;
-		for (std::size_t index = 0; index < vertexCount; ++index) {
-			perimeterMm += geometry::length(toDouble(ring[(index + 1) % vertexCount]) - toDouble(ring[index]));
+		for (const geometry::Ring& ring : footprint) {
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				perimeterMm += geometry::length(toDouble(ring[(index + 1) % ring.size()]) - toDouble(ring[index]));
+			}
 		}
 		return perimeterMm / static_cast<double>(geometry::kMillimetersPerMeter);
 	}
@@ -109,75 +153,73 @@ namespace construction {
 		return static_cast<int>(std::fmax(count, 1.0));
 	}
 
-	std::vector<glm::vec2> builderSpots(const geometry::Ring& ring, int count, float insetMeters) {
-		const std::size_t vertexCount = ring.size();
+	std::vector<glm::vec2> builderSpots(const geometry::RegionRings& footprint, int count, float insetMeters) {
 		std::vector<glm::vec2> spots;
-		if (vertexCount < 3 || count < 1) {
+		if (footprint.outer().size() < 3 || count < 1) {
 			return spots;
 		}
-
-		std::vector<double> edgeLengths(vertexCount);
-		double				perimeterMm = 0.0;
-		for (std::size_t index = 0; index < vertexCount; ++index) {
-			edgeLengths[index] = geometry::length(toDouble(ring[(index + 1) % vertexCount]) - toDouble(ring[index]));
-			perimeterMm += edgeLengths[index];
-		}
-		if (perimeterMm <= 0.0) {
-			return spots;
-		}
-
-		// The interior lies left of each edge on a counter-clockwise ring, right of it on a clockwise one.
-		const double interiorSide = geometry::windingOrder(ring) == geometry::Winding::Clockwise ? -1.0 : 1.0;
 		const double millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 		const double insetMm = static_cast<double>(insetMeters) * millimetersPerMeter;
 
 		spots.reserve(static_cast<std::size_t>(count));
-		std::size_t edge = 0;
-		double		edgeStartArc = 0.0;
-		for (int spot = 0; spot < count; ++spot) {
-			const double arc = (static_cast<double>(spot) + 0.5) * perimeterMm / static_cast<double>(count);
-			while (edge + 1 < vertexCount && (edgeLengths[edge] == 0.0 || arc >= edgeStartArc + edgeLengths[edge])) {
-				edgeStartArc += edgeLengths[edge];
-				++edge;
-			}
-			const geometry::Vec2d edgeStart = toDouble(ring[edge]);
-			const geometry::Vec2d edgeVector = toDouble(ring[(edge + 1) % vertexCount]) - edgeStart;
-			if (edgeLengths[edge] == 0.0) {
+		for (const SpottedRing& ring : spottedRings(footprint, count)) {
+			if (ring.perimeterMm <= 0.0) {
 				continue;
 			}
-			const double		  along = std::clamp((arc - edgeStartArc) / edgeLengths[edge], 0.0, 1.0);
-			const geometry::Vec2d onRing = edgeStart + edgeVector * along;
-
-			// A spot at a vertex leaves along the sum of its two edges' inward normals, which bisects the
-			// interior angle whether the corner is convex or reflex, and is the shared normal at a vertex
-			// the ring runs straight through.
-			std::size_t fromEdge = edge;
-			std::size_t otherFromEdge = edge;
-			if (along * edgeLengths[edge] <= kVertexToleranceMm) {
-				fromEdge = (edge + vertexCount - 1) % vertexCount;
-			} else if ((1.0 - along) * edgeLengths[edge] <= kVertexToleranceMm) {
-				otherFromEdge = (edge + 1) % vertexCount;
-			}
-			const geometry::Vec2d direction = inwardNormal(ring, edgeLengths, fromEdge, interiorSide) +
-											  inwardNormal(ring, edgeLengths, otherFromEdge, interiorSide);
-			const double		  directionLength = geometry::length(direction);
-
-			geometry::Vec2d standing = onRing;
-			if (insetMm > 0.0 && directionLength > 0.0) {
-				const geometry::Vec2d inset = onRing + direction * (insetMm / directionLength);
-				if (insetStaysInside(ring, fromEdge, otherFromEdge, onRing, inset)) {
-					standing = inset;
+			const geometry::Ring&	   corners = *ring.corners;
+			const std::vector<double>& edgeLengths = ring.edgeLengths;
+			const std::size_t		   vertexCount = corners.size();
+			std::size_t				   edge = 0;
+			double					   edgeStartArc = 0.0;
+			for (int spot = 0; spot < ring.spots; ++spot) {
+				const double arc = (static_cast<double>(spot) + 0.5) * ring.perimeterMm / static_cast<double>(ring.spots);
+				while (edge + 1 < vertexCount && (edgeLengths[edge] == 0.0 || arc >= edgeStartArc + edgeLengths[edge])) {
+					edgeStartArc += edgeLengths[edge];
+					++edge;
 				}
+				const geometry::Vec2d edgeStart = toDouble(corners[edge]);
+				const geometry::Vec2d edgeVector = toDouble(corners[(edge + 1) % vertexCount]) - edgeStart;
+				if (edgeLengths[edge] == 0.0) {
+					continue;
+				}
+				const double		  along = std::clamp((arc - edgeStartArc) / edgeLengths[edge], 0.0, 1.0);
+				const geometry::Vec2d onRing = edgeStart + edgeVector * along;
+
+				// A spot at a vertex leaves along the sum of its two edges' inward normals, which bisects the
+				// interior angle whether the corner is convex or reflex, and is the shared normal at a vertex
+				// the ring runs straight through.
+				std::size_t fromEdge = edge;
+				std::size_t otherFromEdge = edge;
+				if (along * edgeLengths[edge] <= kVertexToleranceMm) {
+					fromEdge = (edge + vertexCount - 1) % vertexCount;
+				} else if ((1.0 - along) * edgeLengths[edge] <= kVertexToleranceMm) {
+					otherFromEdge = (edge + 1) % vertexCount;
+				}
+				const geometry::Vec2d direction = inwardNormal(ring, fromEdge) + inwardNormal(ring, otherFromEdge);
+				const double		  directionLength = geometry::length(direction);
+
+				geometry::Vec2d standing = onRing;
+				if (insetMm > 0.0 && directionLength > 0.0) {
+					const geometry::Vec2d inset = onRing + direction * (insetMm / directionLength);
+					if (insetStaysInside(footprint, ring.corners, fromEdge, otherFromEdge, onRing, inset)) {
+						standing = inset;
+					}
+				}
+				spots.push_back(
+					{static_cast<float>(standing.x / millimetersPerMeter), static_cast<float>(standing.y / millimetersPerMeter)}
+				);
 			}
-			spots.push_back({static_cast<float>(standing.x / millimetersPerMeter), static_cast<float>(standing.y / millimetersPerMeter)});
 		}
 		return spots;
 	}
 
-	std::vector<world::WorldPoint> builderSpots(const world::PointRing& ring, int count, float insetMeters) {
-		const world::Frame			   frame = ringFrame(ring);
-		std::vector<world::WorldPoint> spots;
-		for (const glm::vec2 spot : builderSpots(frame.millimeters(ring), count, insetMeters)) {
+	std::vector<world::WorldPoint>
+	builderSpots(const world::PointRing& outline, int count, float insetMeters, std::span<const world::PointRing> holes) {
+		const world::Frame				  frame = ringFrame(outline);
+		const geometry::Ring			  outer = frame.millimeters(outline);
+		const std::vector<geometry::Ring> holeRings = ringsIn(frame, holes);
+		std::vector<world::WorldPoint>	  spots;
+		for (const glm::vec2 spot : builderSpots(geometry::RegionRings{outer, holeRings}, count, insetMeters)) {
 			spots.push_back(frame.point(geometry::quantize(spot)));
 		}
 		return spots;
@@ -198,7 +240,8 @@ namespace construction {
 		std::size_t						   spot,
 		const world::WorldPoint&		   stand,
 		const world::PointRing*			   outline,
-		float							   minimumSpacingMeters
+		float							   minimumSpacingMeters,
+		std::span<const world::PointRing>  holes
 	) {
 		if (spot >= spots.size()) {
 			return false;
@@ -213,15 +256,19 @@ namespace construction {
 		if (!frame.reaches(stand)) {
 			return false;
 		}
-		const geometry::Vec2i64 standMillimeters = frame.millimeters(stand);
-		const geometry::Ring	ring = frame.millimeters(*outline);
-		if (geometry::pointInPolygon(standMillimeters, ring) != geometry::PointInPolygon::Outside) {
+		const geometry::Vec2i64			  standMillimeters = frame.millimeters(stand);
+		const geometry::Ring			  outer = frame.millimeters(*outline);
+		const std::vector<geometry::Ring> holeRings = ringsIn(frame, holes);
+		const geometry::RegionRings		  floor{outer, holeRings};
+		if (geometry::pointInRegion(standMillimeters, floor) != geometry::PointInPolygon::Outside) {
 			return true;
 		}
 		double offEdgeMillimeters = std::numeric_limits<double>::max();
-		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
-			const geometry::Vec2i64& next = ring[(corner + 1) % ring.size()];
-			offEdgeMillimeters = std::min(offEdgeMillimeters, geometry::distanceToSegment(standMillimeters, ring[corner], next));
+		for (const geometry::Ring& ring : floor) {
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				const geometry::Vec2i64& next = ring[(corner + 1) % ring.size()];
+				offEdgeMillimeters = std::min(offEdgeMillimeters, geometry::distanceToSegment(standMillimeters, ring[corner], next));
+			}
 		}
 		return offEdgeMillimeters <= 0.5 * static_cast<double>(minimumSpacingMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
 	}

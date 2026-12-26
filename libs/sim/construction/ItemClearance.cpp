@@ -94,8 +94,9 @@ namespace construction {
 			return out;
 		}
 
-		// `ring` (counter-clockwise, micrometres) with every edge moved inward by `inset`: each corner where its two moved
-		// edges cross, the miter held to kMiterLimit insets. Nothing when the result is not a simple ring.
+		// `ring` (micrometres) with every edge moved left by `inset`, inward where it winds counter-clockwise and outward
+		// where clockwise: each corner where its two moved edges cross, the miter held to kMiterLimit insets. Nothing when
+		// the result is not a simple ring.
 		std::optional<geometry::Ring> insetBy(const geometry::Ring& ring, double inset) {
 			const std::size_t		count = ring.size();
 			std::vector<glm::dvec2> inward(count);
@@ -121,14 +122,14 @@ namespace construction {
 					out.push_back(moved);
 				}
 			}
-			if (out.size() < 3 || geometry::windingOrder(out) != geometry::Winding::CounterClockwise || !geometry::isSimple(out).pass) {
+			if (out.size() < 3 || geometry::windingOrder(out) != geometry::windingOrder(ring) || !geometry::isSimple(out).pass) {
 				return std::nullopt;
 			}
 			return out;
 		}
 
-		// The ring taken in by `insetMm`, by half of that where a part is too narrow for all of it, and as it is where too
-		// narrow for that: such a ring meets what touches it.
+		// The ring taken in (a clockwise one, a hole, let out) by `insetMm`, by half of that where a part is too narrow for
+		// all of it, and as it is where too narrow for that: such a ring meets what touches it.
 		geometry::Ring takenInLattice(const geometry::Ring& ring, double insetMm) {
 			for (const double inset : {insetMm * kUnitsPerMillimeter, insetMm * kUnitsPerMillimeter * 0.5}) {
 				if (std::optional<geometry::Ring> taken = insetBy(ring, inset)) {
@@ -436,6 +437,33 @@ namespace construction {
 		return geometry::ringsInteriorOverlap(takenInLattice(*firstLattice, half), takenInLattice(*secondLattice, half));
 	}
 
+	bool ringMeetsRegion(
+		const std::vector<glm::vec2>&			   ring,
+		const std::vector<glm::vec2>&			   outer,
+		const std::vector<std::vector<glm::vec2>>& holes
+	) {
+		if (!ringsMeet(ring, outer)) {
+			return false;
+		}
+		if (holes.empty()) {
+			return true;
+		}
+		const std::optional<geometry::Ring> ringLattice = toLattice(ring);
+		const std::optional<geometry::Ring> outerLattice = toLattice(outer);
+		if (!ringLattice.has_value() || !outerLattice.has_value()) {
+			return true;
+		}
+		const double			half = static_cast<double>(kFlushToleranceMm) * 0.5;
+		geometry::RegionPolygon region{.outer = takenInLattice(*outerLattice, half), .holes = {}};
+		for (const std::vector<glm::vec2>& hole : holes) {
+			if (std::optional<geometry::Ring> holeLattice = toLattice(hole)) {
+				std::ranges::reverse(*holeLattice);
+				region.holes.push_back(takenInLattice(*holeLattice, half));
+			}
+		}
+		return geometry::ringsInteriorOverlap(takenInLattice(*ringLattice, half), region);
+	}
+
 	std::vector<glm::vec2> takenIn(const std::vector<glm::vec2>& ring) {
 		const std::optional<geometry::Ring> lattice = toLattice(ring);
 		return lattice.has_value() ? toMeters(takenInLattice(*lattice, static_cast<double>(kFlushToleranceMm)), kUnitsPerMeter) : ring;
@@ -647,12 +675,24 @@ namespace construction {
 			if (!std::ranges::all_of(removal.piece, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
 				continue;
 			}
-			std::vector<glm::vec2> piece;
-			piece.reserve(removal.piece.size());
-			for (const world::WorldPoint& point : removal.piece) {
-				piece.push_back(frame.meters(point));
+			const auto metersOf = [&frame](const world::PointRing& ring) {
+				std::vector<glm::vec2> meters;
+				meters.reserve(ring.size());
+				for (const world::WorldPoint& point : ring) {
+					meters.push_back(frame.meters(point));
+				}
+				return meters;
+			};
+			const std::vector<glm::vec2>		piece = metersOf(removal.piece);
+			std::vector<std::vector<glm::vec2>> holes;
+			holes.reserve(removal.pieceHoles.size());
+			for (const world::PointRing& hole : removal.pieceHoles) {
+				holes.push_back(metersOf(hole));
 			}
-			if (anyMeet({piece}, held.collider) || anyMeet({piece}, held.flat)) {
+			const auto meetsPiece = [&](const std::vector<glm::vec2>& ring) {
+				return ringMeetsRegion(ring, piece, holes);
+			};
+			if (std::ranges::any_of(held.collider, meetsPiece) || std::ranges::any_of(held.flat, meetsPiece)) {
 				return true;
 			}
 		}

@@ -1,5 +1,8 @@
 #include "BuilderSpots.h"
 
+#include "ConstructionPoints.test.h"
+#include "CourtyardFloor.test.h"
+
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
@@ -255,4 +258,71 @@ TEST(BuilderSpotsTests, ASpotAtASharpCornerStaysOnTheRing) {
 	}
 	EXPECT_TRUE(anyOnRing) << "spots near the sharp corner cannot inset";
 	EXPECT_TRUE(anyInset) << "spots by the wide end still inset";
+}
+
+TEST(BuilderSpotsTests, AFloorRoundACourtyardHasItsSpotsOnTheFloorAnInsetFromEveryEdge) {
+	const Ring outline = construction::test::kCourtyardOutline;
+	const Ring open = construction::test::kCourtyardOpen;
+	for (const Ring& outer : {outline, reversed(outline)}) {
+		for (const Ring& hole : {open, reversed(open)}) {
+			const geometry::RegionPolygon floor{outer, {hole}};
+			EXPECT_DOUBLE_EQ(ringPerimeterMeters(floor), 64.0);
+			for (const int count : {1, 2, 13, 40}) {
+				const auto spots = builderSpots(floor, count, kInsetMeters);
+				ASSERT_EQ(spots.size(), static_cast<std::size_t>(count));
+				int byTheCourtyard = 0;
+				for (const glm::vec2 spot : spots) {
+					EXPECT_EQ(geometry::pointInRegion(geometry::quantize({spot.x, spot.y}), floor), geometry::PointInPolygon::Inside)
+						<< spot.x << ", " << spot.y << " of " << count;
+					// Along a corner's bisector it is an inset from the corner, less from each side.
+					EXPECT_GE(metersToRing(outer, spot), kInsetMeters / std::sqrt(2.0) - 1e-3);
+					EXPECT_GE(metersToRing(hole, spot), kInsetMeters - 1e-3);
+					byTheCourtyard += metersToRing(hole, spot) < 1.0 ? 1 : 0;
+				}
+				EXPECT_EQ(byTheCourtyard, count == 1 || count == 2 ? 0 : count / 4) << "a quarter of the edge is the courtyard's";
+			}
+		}
+	}
+}
+
+// Floor too thin for the inset between the outline and a hole: a spot stays on its ring rather than cross into the hole,
+// or out over the edge past it. By a corner of the strip there is room along the bisector.
+TEST(BuilderSpotsTests, AStripBesideAHoleKeepsItsSpotsOnTheRing) {
+	const geometry::RegionPolygon floor{
+		{{0, 0}, {10000, 0}, {10000, 4000}, {0, 4000}}, {{{400, 400}, {400, 3600}, {9600, 3600}, {9600, 400}}}
+	};
+	int onARing = 0;
+	for (const glm::vec2 spot : builderSpots(floor, 40, kInsetMeters)) {
+		const bool onRing = std::min(metersToRing(floor.outer, spot), metersToRing(floor.holes.front(), spot)) < 1e-3;
+		onARing += onRing ? 1 : 0;
+		EXPECT_TRUE(onRing || geometry::pointInRegion(geometry::quantize({spot.x, spot.y}), floor) == geometry::PointInPolygon::Inside)
+			<< spot.x << ", " << spot.y;
+	}
+	EXPECT_GE(onARing, 32) << "all but one at each corner of the two rings";
+}
+
+// The stored form, wherever it is on the planet: a lone builder serves from the floor or a step off its edge, the
+// courtyard's as any other, and not from the middle of the courtyard.
+TEST(BuilderSpotsTests, ALoneSpotIsNotServedFromTheMiddleOfTheCourtyard) {
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		SCOPED_TRACE(place.name);
+		const world::Frame					 frame = world::Frame::at(construction::test::buildableAt(place));
+		construction::ConstructionWorld		 store;
+		const construction::Foundation&		 floor = *store.get(construction::test::floorRoundACourtyard(store, frame));
+		const std::vector<world::WorldPoint> many = builderSpots(floor.ring, 13, kInsetMeters, floor.holes);
+		ASSERT_EQ(many.size(), 13U);
+		for (const world::WorldPoint& spot : many) {
+			EXPECT_TRUE(store.isOnFoundation(floor.id, spot));
+		}
+		const std::vector<world::WorldPoint> lone = builderSpots(floor.ring, 1, kInsetMeters, floor.holes);
+		const auto							 serves = [&](std::int64_t x, std::int64_t y) {
+			  return construction::standServesBuilderSpot(lone, 0, frame.point(geometry::Vec2i64{x, y}), &floor.ring, 1.0F, floor.holes);
+		};
+		EXPECT_TRUE(serves(2000, 6000)) << "on the floor";
+		EXPECT_TRUE(serves(4400, 6000)) << "in the courtyard, a step from its edge";
+		EXPECT_FALSE(serves(4600, 6000));
+		EXPECT_FALSE(serves(6000, 6000)) << "the middle of the courtyard";
+		EXPECT_TRUE(serves(-400, 6000));
+		EXPECT_FALSE(serves(-600, 6000));
+	}
 }

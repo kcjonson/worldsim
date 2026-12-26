@@ -1,5 +1,6 @@
 #include "ConstructionSystem.h"
 #include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
@@ -166,6 +167,44 @@ TEST(FootprintBoundsTests, NearestOutsideTakesAPointJustOutsideTheMarginOut) {
 	EXPECT_NEAR(out.x, 8.5F, kPlaceRoundingMeters);
 	EXPECT_NEAR(out.y, 4.0F, kPlaceRoundingMeters);
 	EXPECT_EQ(footprint.bounds.nearestOutside(fromLanding(8.6F, 4.0F), 0.5F), fromLanding(8.6F, 4.0F));
+}
+
+// A courtyard is not footprint, and out of the floor its edge is as near a way as the outline's, wherever it stands.
+TEST(FootprintBoundsTests, ACourtyardIsOutsideTheFootprintAndAWayOutOfIt) {
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		SCOPED_TRACE(place.name);
+		const world::Frame	   frame = world::Frame::at(construction::test::buildableAt(place));
+		const world::PointRing outline = frame.ring(construction::test::kCourtyardOutline);
+		const FootprintBounds  footprint{outline, std::vector<world::PointRing>{frame.ring(construction::test::kCourtyardOpen)}};
+		const auto			   at = [&](double x, double y) {
+			return frame.point(glm::dvec2(x, y));
+		};
+		EXPECT_TRUE(footprint.contains(at(2.0, 6.0)));
+		EXPECT_TRUE(footprint.contains(at(3.99, 6.0)));
+		EXPECT_FALSE(footprint.contains(at(4.01, 6.0)));
+		EXPECT_FALSE(footprint.contains(at(6.0, 6.0)));
+		EXPECT_TRUE(footprint.contains(footprint.interiorPoint()));
+
+		const auto expectOut = [&](glm::dvec2 from, glm::dvec2 to) {
+			EXPECT_LE(world::distanceMeters(footprint.nearestOutside(frame.point(from), 0.5F), frame.point(to)), kPlaceRoundingMeters)
+				<< "from " << from.x << ", " << from.y;
+		};
+		expectOut({3.0, 6.0}, {4.5, 6.0});
+		expectOut({1.0, 6.0}, {-0.5, 6.0});
+		expectOut({4.1, 6.0}, {4.5, 6.0});
+		expectOut({6.0, 9.0}, {6.0, 7.5});
+		expectOut({6.0, 6.0}, {6.0, 6.0});
+
+		// Across a hole narrower than the margin is floor again, so the way out is past the outline.
+		const FootprintBounds slotted{
+			outline, std::vector<world::PointRing>{frame.ring({{5850, 5850}, {5850, 6150}, {6150, 6150}, {6150, 5850}})}
+		};
+		EXPECT_LE(world::distanceMeters(slotted.nearestOutside(at(5.5, 6.0), 0.5F), at(-0.5, 6.0)), kPlaceRoundingMeters);
+
+		EXPECT_TRUE(footprint.sameOutline(footprint));
+		EXPECT_FALSE(footprint.sameOutline(slotted));
+		EXPECT_FALSE(footprint.sameOutline(FootprintBounds{outline}));
+	}
 }
 
 // Out of a long diagonal strip, a point goes across the strip's near side, not to its bounding box's edge.
@@ -1459,6 +1498,31 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryKeepsTheUmbrellaAndItsSpot
 	EXPECT_TRUE(anyOnTheAddedHalf) << "the spots are placed round the new ring";
 }
 
+// 12 m square round a 4 m courtyard: the count is by the floor's 128 m2, and no spot is in the courtyard.
+TEST_F(BuilderSpotEmissionTest, AFloorRoundACourtyardHasNoSpotInIt) {
+	const cw::CommitResult floor =
+		topology.commitFoundation(construction::test::landingFrame(), construction::test::kCourtyardOutline, "wood");
+	ASSERT_TRUE(floor.ok());
+	ASSERT_EQ(
+		topology.reshapeFoundation(
+			floor.id,
+			construction::test::landingFrame(),
+			geometry::RegionPolygon{construction::test::kCourtyardOutline, {construction::test::kCourtyardOpen}}
+		),
+		cw::CommitStatus::Ok
+	);
+	const EntityID blueprint = createBlueprint(StructureKind::Foundation, floor.id);
+	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
+	refresh();
+	const GoalTask* umbrella = GoalTaskRegistry::Get().getGoalByDestination(blueprint);
+	ASSERT_NE(umbrella, nullptr);
+	ASSERT_EQ(umbrella->status, GoalStatus::Available);
+	EXPECT_EQ(umbrella->builderSpots.size(), 13U) << "base 1 + floor(128 * 0.1)";
+	for (const world::WorldPoint& spot : umbrella->builderSpots) {
+		EXPECT_TRUE(topology.isOnFoundation(floor.id, spot));
+	}
+}
+
 // A cut on a foundation being built, its umbrella Available with three spots on 20 m2: the umbrella keeps
 // its identity, moves to the new site, and takes the spots of the 10 m2 ring left, all on it; the spots
 // do not move again while it stays Available.
@@ -1568,4 +1632,35 @@ TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePa
 	ASSERT_EQ(withRemoval.size(), 2U);
 	EXPECT_TRUE(anyFootprintContains(withRemoval, fromLanding(13.5F, 1.0F))) << "the part being removed";
 	EXPECT_FALSE(anyFootprintContains(withRemoval, fromLanding(12.0F, 2.0F))) << "the floor that stays";
+}
+
+// A part being removed with the courtyard in it: the open ground is no site, and a wall by the courtyard, on what
+// goes, holds the work until it is down.
+TEST_F(OpeningHostGateTest, ARemovalRoundACourtyardWaitsOnTheWallBesideIt) {
+	const cw::FoundationId floor = construction::test::floorRoundACourtyard(topology, construction::test::landingFrame());
+	const cw::SegmentId	   beside =
+		topology.commitSegment(construction::test::landingFrame(), {4000, 3000}, {8000, 3000}, "wood", "thin", floor, topology.version())
+			.id;
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		floor,
+		construction::test::landingFrame(),
+		geometry::RegionPolygon{construction::test::boxRing({2000, 0}, {12000, 12000}), {construction::test::kCourtyardOpen}},
+		construction::test::boxRing({0, 0}, {2000, 12000})
+	);
+	ASSERT_TRUE(removal.ok());
+	const std::vector<FootprintBounds> sites = constructionSiteFootprints(topology);
+	ASSERT_EQ(sites.size(), 1U);
+	EXPECT_TRUE(anyFootprintContains(sites, fromLanding(10.0F, 6.0F)));
+	EXPECT_FALSE(anyFootprintContains(sites, fromLanding(6.0F, 6.0F))) << "the courtyard";
+
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {10.0F, 6.0F});
+	refresh();
+	const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, GoalStatus::Blocked);
+	ASSERT_TRUE(topology.removeSegment(beside));
+	refresh();
+	goal = GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, GoalStatus::Available);
 }

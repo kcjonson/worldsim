@@ -2,15 +2,15 @@
 // marks what stands on it (MarkRegistry, its region's marks), AIDecisionSystem picks the marked work, ActionSystem cuts and
 // removes the thing from the index. Movement is skipped: a colonist arrives the moment it takes a task.
 
-
 #include "AIDecisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
-#include "ShippedPriorityConfig.test.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
 #include "MarkSystem.h"
+#include "ShippedPriorityConfig.test.h"
 #include "TimeSystem.h"
+#include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
@@ -326,6 +326,19 @@ namespace ecs::test {
 				structure.graphId = foundation.id;
 			}
 
+			/// The site made a 12 m square floor round a 4 m courtyard.
+			void openACourtyard() {
+				reshapeSite(construction::test::kCourtyardOutline);
+				ASSERT_EQ(
+					topology.reshapeFoundation(
+						world->getComponent<Structure>(site)->graphId,
+						construction::test::landingFrame(),
+						geometry::RegionPolygon{construction::test::kCourtyardOutline, {construction::test::kCourtyardOpen}}
+					),
+					construction::CommitStatus::Ok
+				);
+			}
+
 			StructureBlueprint::BuildPhase phase() { return world->getComponent<StructureBlueprint>(site)->phase; }
 
 			/// He runs the shipped marked cut.
@@ -472,6 +485,26 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
 		EXPECT_FALSE(stands(overTheEdge));
 		EXPECT_TRUE(stands(clearOfTheEdge));
+	}
+
+	// A tree in the courtyard of the floor to be is not on the site and stays; one there with its trunk over the edge goes.
+	TEST_F(FootprintClearingTest, ATreeInTheCourtyardStaysAndATrunkOverItsEdgeIsCleared) {
+		giveTreesTrunks();
+		openACourtyard();
+		const glm::vec2 inTheCourtyard{6.0F, 6.0F};
+		const glm::vec2 clearOfItsEdge{4.27F, 7.0F};
+		const glm::vec2 overItsEdge{4.1F, 5.0F};
+		placeAroundTheSite({placed(kTree, inTheCourtyard), placed(kTree, clearOfItsEdge), placed(kTree, overItsEdge)});
+		createColonist({9.0F, 3.0F}, {inTheCourtyard, clearOfItsEdge, overItsEdge});
+
+		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() > 0; }));
+		EXPECT_NE(siteMark(overItsEdge), nullptr);
+		EXPECT_EQ(siteMark(clearOfItsEdge), nullptr);
+		EXPECT_EQ(siteMark(inTheCourtyard), nullptr);
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
+		EXPECT_FALSE(stands(overItsEdge));
+		EXPECT_TRUE(stands(clearOfItsEdge));
+		EXPECT_TRUE(stands(inTheCourtyard));
 	}
 
 	// Something on the site that is not harvestable is no clear work and does not hold the site, but goes as building
@@ -891,6 +924,33 @@ namespace ecs::test {
 		EXPECT_EQ(drops.front().quantity, 7U);
 		EXPECT_GT(drops.front().at.x, 8.0F) << "out past the nearest edge";
 		EXPECT_EQ(drops.front().fallback, fromLanding(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
+	}
+	// Beside a courtyard the nearest way off the floor is into it; a pile lying there is not on the footprint.
+	TEST_F(FootprintClearingTest, APileBesideACourtyardIsMovedIntoItAndOneInItStays) {
+		openACourtyard();
+		std::vector<glm::vec2> drops;
+		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
+			drops.push_back(world::offset(kLanding, at));
+		}));
+		placeBareChunk({4.0F, 4.0F});
+		const auto pileAt = [&](world::WorldPoint at) {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, at);
+			world->addComponent<Appearance>(pile, Appearance{"Berry", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Berry"), at, 7);
+			return pile;
+		};
+		const EntityID beside = pileAt(fromLanding(3.0F, 6.0F));
+		const EntityID within = pileAt(fromLanding(6.0F, 6.0F));
+		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+		EXPECT_FALSE(world->isAlive(beside));
+		EXPECT_TRUE(world->isAlive(within));
+		ASSERT_EQ(drops.size(), 1U);
+		EXPECT_GT(drops.front().x, 4.0F);
+		EXPECT_LT(drops.front().x, 5.0F);
+		EXPECT_NEAR(drops.front().y, 6.0F, kPlaceRoundingMeters);
 	}
 
 	// An item that is its own thing is the same one after its pile is moved, and still its owner's.

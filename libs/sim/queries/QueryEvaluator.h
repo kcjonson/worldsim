@@ -97,6 +97,8 @@ namespace queries {
 		std::span<const world::WorldPoint> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
 		const world::PointRing* outline = nullptr;
+		/// The holes in it.
+		std::span<const world::PointRing> outlineHoles;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
 		/// The thing or creature a Marked goal works (`<from goal="marked"/>`); none for any other goal.
