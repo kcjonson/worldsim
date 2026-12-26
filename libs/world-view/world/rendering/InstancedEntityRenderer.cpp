@@ -229,7 +229,12 @@ namespace worldview {
 			slot.state = SlotState::Requested;
 		}
 		if (slot.state == SlotState::Requested) {
-			levelBuilder.want({.templateId = templateId, .level = level, .generation = assets::AssetRegistry::Get().generation(), .revision = templateRevision(levelsOf(templateId))});
+			levelBuilder.want(
+				{.templateId = templateId,
+				 .level = level,
+				 .generation = assets::AssetRegistry::Get().generation(),
+				 .revision = templateRevision(levelsOf(templateId))}
+			);
 		}
 	}
 

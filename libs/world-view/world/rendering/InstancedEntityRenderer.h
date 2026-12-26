@@ -326,8 +326,9 @@ class InstancedEntityRenderer {
 	/// Releases the non-reference levels not drawn for kEvictAfterFrames, and counts the rest.
 	void evictStale();
 
-	/// Follows a registry clear (every view and template level dropped) and a view config change (each view rebuilt, drawing its old one
-	/// meanwhile; each parts template re-uploaded from the registry, its finer levels built again). Idempotent.
+	/// Follows a registry clear (every view and template level dropped) and a view config change (each view rebuilt,
+	/// drawing its old one meanwhile; each parts template re-uploaded from the registry, its finer levels built again).
+	/// Idempotent.
 	void followSources();
 
 	/// Wants the replacement of every view drawn under an older view config revision, from the view builder.
