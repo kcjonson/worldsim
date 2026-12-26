@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-25, steps 1 to 21, 31 to 38, 40 to 43, 56, 57, 59 to 62, 73, 74, and 78 to 81 on the round planet. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, in the game by dev verbs, state readbacks, and screenshots: steps 1 to 20 as setup; 12 and 13 with the game running, with the game's own pause, and with the app paused; 23 to 32, 40 and 41, 44 and 45 (tired), 49, 51 to 53, 55, 56, 59 to 62 with Rin and Clementine pinned, 69 to 71, 73 to 76, the binge (79 to 81) with Berries, 82 to 92 with Mushroom Stew, 98 and 99, 105 to 108 and 114 with Rin and Ada pinned, and 115, 119 to 122 (lint at 100%); 73 to 77 again on a fresh game, where the roll weighed `human/hoard` (2.58 at mood 19.8, 8.8 m from the Storage Box) and drew it. Step 108 ran out its hours after five bursts. Every other step was last run on 2026-12-12, before these edits
+**Last verified:** 2026-12-25, steps 1 to 132 and 134 to 137 on the round planet. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, in the game by dev verbs, state readbacks, and screenshots: steps 1 to 20 as setup; 12 and 13 with the game running, with the game's own pause, and with the app paused; 23 to 32, 40 and 41, 44 and 45 (tired), 49, 51 to 53, 55, 56, 59 to 62 with Rin and Clementine pinned, 69 to 71, 73 to 76, the binge (79 to 81) with Berries, 82 to 92 with Mushroom Stew, 98 and 99, 105 to 108 and 114 with Rin and Ada pinned, and 115, 119 to 122 (lint at 100%); 73 to 77 again on a fresh game, where the roll weighed `human/hoard` (2.58 at mood 19.8, 8.8 m from the Storage Box) and drew it. Step 108 ran out its hours after five bursts. Every other step was last run on 2026-12-12, before these edits
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -29,8 +29,8 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 
 - **Thoughts last a game day.** A section that comes after a long skip lowers his mood again first. "Lower his mood"
   is `bottled_up` 30 times, then `/api/dev/time?skip=12h`: his mood reads about 38, band Low, under his roll line (45
-  at Sanity 10). "Lower his mood under 25" adds `accident_in_public` and `slept_on_ground` before a 14 h skip: about
-  18. Any relief he gets ends the whole `bottled_up` stack.
+  at Sanity 10). "Lower his mood under 25" adds `accident_in_public` and `slept_on_ground` before a 16 h skip: about
+  20. Any relief he gets ends the whole `bottled_up` stack.
 - **A skip moves the clock only.** `/api/dev/time?skip=` ages thoughts and moves his mood, and nothing he is doing
   advances: a sleeper stays asleep at the energy he had. To let an act run, use `speed=` and wait.
 - **Cooldowns.** After an episode ends he rolls nothing until its cooldown passes (a day at most), whichever behavior
@@ -39,6 +39,7 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
   than 1 m off it (a shell loop polling once a real second does it). Selecting someone else does not undo it, as Draft
   would; read a pinned colonist's state and thoughts in `what=colonists`, or select him. Pin only the colonist on the
   receiving end: a teleport is refused for a colonist in an episode, and teleporting restarts what he is doing.
+  After a teleport, let a few seconds run before `episode`; a colonist has not looked round a new place while paused.
 - **Waking a sleeper.** `/api/dev/need?colonist=<id>&need=energy&value=100`, select him, and press Draft twice: the
   first press wakes and takes him, the second lets him go.
 - **Pressing a toast.** A toast stays 8 real seconds, and the stack closes up as older ones go, so read its place from
@@ -109,7 +110,7 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 49. `/api/dev/spawn?def=Flora_TreeOak&at=<x+1>,<y>&n=1&scatter=0`, teleport Bob under its canopy beside the trunk, `/api/dev/episode?colonist=ID&behavior=human/oversleep`, and zoom in: the orange marker shows over his head, above the canopy.
 50. Spawn Rin beside Bob (`/api/dev/colonist?at=<x+2>,<y>&name=Rin`), who stays Content.
 51. `/api/dev/time?skip=25h`, past the cooldowns his episodes left.
-52. Lower Bob's mood under 25 (Preconditions): `what=colonists` reads about 18.
+52. Lower Bob's mood under 25 (Preconditions): `what=colonists` reads about 20.
 53. `/api/dev/time?speed=3`: within a few real minutes `what=colonists` shows an episode Bob rolled himself, its label on his card with the badge, and his `lastRoll` lists what it weighed, while Rin's `episode` stays null; set `speed=1`.
 
 ### The social episodes
@@ -164,11 +165,11 @@ food plants (a Berry bush or any other) within about 20 m of the Storage Box, an
 92. While she is on her way, `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: Bob takes the last Mushroom Stew, and Wren turns for other food she knows, or goes without; `what=storage` reads no Mushroom Stew, and once Bob's episode is over, Wren's Log has "Bob ate the last of it. Annoyed. -2 mood, 6 hours".
 93. `/api/dev/give?material=Wood&n=30&where=storage&at=<x+4>,<y>`.
 94. Pin Rin 3 m from the Storage Box, within sight of it.
-95. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile`: his card reads "Making a mess", the toast "Bob" over "Making a mess of the stores" as he takes; he takes a packful of Wood, walks 2 to 6 m, and drops it in a loose pile.
+95. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile`: his card reads "Making a mess", the toast "Bob" over "Making a mess of the stores" as he takes; he takes a packful of one kind of goods from the box (Wood, or the Small Stone haulers have put there), walks 2 to 6 m, and drops it in a loose pile.
 96. As the pile lands, Rin's Log has "Watched Bob trash the stores. Annoyed. -4 mood, 12 hours"; once it is over, Bob's has "Let off steam. Relieved. +8 mood, 12 hours".
 97. Unpin Rin: within a few game minutes a colonist hauls the scattered pile back to storage.
-98. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile` once more, and watch `what=colonists`: the moment Wood shows in his pack, `/api/dev/time?speed=0`.
-99. `/api/dev/need?colonist=ID&need=energy&value=5`, then `/api/dev/time?speed=1`: the episode ends, the Wood goes down in a pile where he stands (his pack holds none), he lies down to sleep, nobody gets "Watched Bob trash the stores", and he has no relief.
+98. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile` once more, and watch `what=colonists`: the moment goods show in his pack, `/api/dev/time?speed=0`.
+99. `/api/dev/need?colonist=ID&need=energy&value=5`, then `/api/dev/time?speed=1`: the episode ends, what he holds goes down in a pile where he stands (his pack holds none; a hauler may soon take it back to the box), he lies down to sleep, nobody gets "Watched Bob trash the stores", and he has no relief.
 100. Spawn a Workbench 3 m from Bob.
 101. `/api/dev/need?colonist=ID&need=bladder&value=50`.
 102. `/api/dev/episode?colonist=ID&behavior=human/relieve_on_station`: his task line and the toast read "Fouling the Workbench", his card "Fouling a station"; he relieves himself at its foot for 5 game minutes, and a bio pile stays there; his Log has "Petty revenge" after a "Left a present by the Workbench" block.

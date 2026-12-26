@@ -1,7 +1,7 @@
 # Scenario 40: Colonists sit
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (Debug): steps 1 to 14 by dev verbs, the look read from screenshots at zoom 15 and zoom 3. Step 13 was read from frames half a second apart, too few to catch a single wrong frame
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo): steps 2 to 17 by dev verbs, the look read from screenshots at zoom 15 and zoom 3; step 1 not run. Step 13 was read from frames too far apart to catch a single wrong frame  
 
 A colonist who eats with a free chair he has seen in reach sits on it to eat: on the seat, turned with the
 chair, in front of its back when the back is away from you and behind it when it is toward you, his feet on

@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo), steps 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third, by injected mouse and keys, dev verbs for the setup, `/api/state`, and the log
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -24,7 +24,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 11. Build, Foundation: a rectangle from -18.5,-33.5 to -16,-31. In the table, Cid: Crafting off, Construction on, and Build sites on. He carries 13 Wood from the box to the site and builds the floor.
 12. Ann fells the next tree and Bob fills the box again behind the builder.
 13. `/api/dev/storage?at=-20,-28&item=SmallStone&max=4`, and `/api/dev/give?material=SmallStone&n=4&where=loose&at=-12,-26`. As soon as Bob has the stones (`inventory` in `/api/state?what=colonists`), `/api/dev/give?material=SmallStone&n=4&where=storage&at=-20,-28`: the box is full when he gets there. He sets his four down beside it and goes on with none on him.
-14. In the table, switch Ann's Hauling on. Two `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0`, at -30,-24 and -33,-24. Orders, Harvest, and drag over both. Nothing takes sticks, so she sets each bush's down beside it, a pile by each, and goes on with none on her. Switch her Hauling off.
+14. In the table, switch Ann's Hauling on. Two `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0`, at -30,-30 and -33,-30. Orders, Harvest, and drag over both. Nothing takes sticks, so she sets each bush's down beside it, a pile by each, and goes on with none on her. Switch her Hauling off.
 15. Queue 30 more chairs, Cid back on Crafting, and leave their needs alone for two days. They sleep, eat, and drink by themselves. Idle, nobody is off by himself: in `what=colonists` `idlesAbout` is, once he has slept, mostly where he last did, he is within 10 m of it nearly always, and Bob is never over 30 m from the box. The logs are picked up within an hour or so of falling, unless Bob is asleep.
 
 From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -21.5,-31.5, and the rule and the roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
@@ -34,7 +34,7 @@ From nothing, in a fresh launch with nobody holding an axe: the same setup witho
 18. Ann fetches the axe untold and fells a tree with it.
 19. Cid starts on the chairs with the first logs. Bob fills the box, and Cid draws on it.
 
-Thirsty with no water known, in a fresh launch at `speed=1`: `/api/dev/colonist?n=1&name=Ann&at=-250,-250`, a `def=CraftingArea` at -246,-250, and with `/api/dev/give?where=loose`, 2 `SmallStone` at -248,-247, 1 `Stick` at -250,-247, and 1 `PlantFiber` at -249,-248. `/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=-246,-250`.
+Thirsty with no water known, in a fresh launch at `speed=1`: `/api/dev/colonist?n=1&name=Ann&at=-350,-250`, a `def=CraftingArea` at -346,-250, and with `/api/dev/give?where=loose`, 2 `SmallStone` at -348,-247, 1 `Stick` at -350,-247, and 1 `PlantFiber` at -349,-248. `/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=-346,-250`.
 
 20. While Ann is making the axe, set her Thirst to 20. She leaves it at once and walks about, turn after turn. Her card reads "Seeking food/water" inside its tile, her panel "Looking for food or water", and in `what=colonists` `needsWithNoSource` is `["thirst"]`. She does no work while she knows of no water.
-21. Teleport her to 100,240. She sees the river, walks straight to it, and drinks, and `needsWithNoSource` is empty from the moment she sees it.
+21. Teleport her to -20,-40, a few metres from the river. She sees the river, walks straight to it, and drinks, and `needsWithNoSource` is empty from the moment she sees it.

@@ -1,7 +1,7 @@
 # Scenario 57: The poles
 
 **Status:** ready  
-**Last verified:** 2026-12-25, every step on RelWithDebInfo with injected input
+**Last verified:** 2026-12-25, every step on RelWithDebInfo with injected input. Steps 7, 12, 14, and 15 again on the round planet, 2026-12-25.
 
 The Polar Rock stands at each exact pole, the pan stops there, and nothing is built within 50 km. Spec: [World coordinates, 7.3 and 8.2](../../technical/world-coordinates.md).
 

@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, steps 1 to 20, and 25 at speed 1. 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03
+**Last verified:** 2026-12-25, on the round planet, steps 1 to 25. 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them has or could get reads as blocked with the tool's name, here

@@ -1,7 +1,7 @@
 # Scenario 44: The work table
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo): 40 and 48 to 51 at the default size; before that 43 and 47; before that 44 to 46 with colonists fetching their tools; before that 42, and what changed in 30, 31, 33, and 36; steps 30 to 41 with the hovers, search, and filters in, with 3 and 12 colonists; before them steps 18 to 29, and 1, 4 to 10, 14, and 16 (sideways) again with the numbers in, with 3 and 12 colonists; the rest before the numbers, with 3, 12, and 24. By injected mouse and keys, `/api/ui/tree`, `/api/state`, and screenshots
+**Last verified:** 2026-12-25 (RelWithDebInfo), steps 1 to 51, on the round planet. By injected mouse and keys, `/api/ui/tree`, `/api/state`, and screenshots
 
 The player sets who does what in one table: a row per kind of work, a column per colonist, Everyone first. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -9,7 +9,7 @@ The player sets who does what in one table: a row per kind of work, a column per
 
 ## Steps
 
-Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) and resize its window to 1280 by 720, its smallest; the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). `/api/dev/colonist?n=1&name=Ann&at=<x,y>` and the same for Cid, on open ground by Bob. The crew lands east of the river and the places below are west of it, so in every fresh launch first teleport Bob across: `/api/dev/teleport?colonist=<bob>&to=-23,-29`. A cell is `cell_<row>_<colonist id>`, or `cell_<row>_everyone`. A step that opens the table expects `/api/ui/lint` to have nothing under `root/work_priorities`.
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) and resize its window to 1280 by 720, its smallest; the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). `/api/dev/colonist?n=1&name=Ann&at=<x,y>` and the same for Cid, on open ground by Bob. The crew lands south of the river and the places below are north of it, so in every fresh launch first teleport Bob across: `/api/dev/teleport?colonist=<bob>&to=-23,-29`. A cell is `cell_<row>_<colonist id>`, or `cell_<row>_everyone`. A step that opens the table expects `/api/ui/lint` to have nothing under `root/work_priorities`.
 
 1. Press P: the table opens in Simple, a check in every cell, Everyone then the three colonists. Only the six top rows are listed. P again closes it. Open it, tick Show all work, and leave it ticked to step 17: every row is there, and the table keeps its size.
 2. The bottom bar's Work opens it. Escape closes it.
@@ -25,7 +25,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) and 
 12. The arrow by Ann's name, Copy to Bob: his column is hers. Copy to Everyone: every column is.
 13. Click Bob's head: his dossier opens over the table. Arrows, X, and P do nothing to the table under it. Escape goes back to the table, and P closes it.
 14. P again. Simple: set Everyone's Mine to a cross, then Cid's on, so Everyone shows `~` there. With the table open, `/api/dev/kill?colonist=<Cid's id>`: his column goes, the table keeps its size, and Everyone's Mine is a cross.
-15. With the table open, add colonists until there are 24: a column each at the right, as Everyone's cells show, Mine a cross in each, and the table keeps its size. The right edge fades where there are more. Lint has nothing under `root/work_priorities` (the colonist list on the left runs over at 24).
+15. With the table open, add colonists until there are 24: a column each at the right, as Everyone's cells show, Mine a cross in each, and the table keeps its size. The right edge fades where there are more. Lint has nothing under `root/work_priorities`.
 16. Roll the wheel over the cells, the names, and the row labels: the rows move, the names stay. With Shift held, over each of the three: the columns move sideways with their names, the row labels stay, and an edge with more past it fades. (Injected, send a `move` there before the `scroll`, and `keydown,shift` and `keyup,shift` round it.) Click a cell now: that cell changes and no other. Lint as in step 15.
 17. Close it, leave 12 colonists, and set Interface size to 120% (Menu, Settings): open it, and the rows scroll, as do the columns sideways. Again at 1920 by 1080, then set it back to 100%.
 
@@ -67,7 +67,7 @@ A fresh launch, 1280 by 720, time stopped: Ann at -20,-28 and Cid at -13,-27 bes
 44. As in step 30, with the time stopped after the six hours, only Ann allowed Fell trees, and one tree marked. Put an axe on a Shelf (`/api/dev/give?where=storage`): she goes for it, her Fell trees cell is no longer dimmed, and its hover says "Axe, could get one". The same with one lying where she sees it instead. Neither hover says where it is. Once she has it: "Axe, has one".
 45. With Ann and Eve both allowed and idle for want of an axe, drop one beside them: one goes for it and "could get one"; the other's cell stays dimmed with "Axe, has none", and her head says "Idle: has no Axe". It stays so once the first holds it, or if it is given to somebody who may not fell.
 46. Six hours without an axe again, then one dropped far from Ann beside a colonist who only hauls. While he carries it to the Shelf, "Axe, could get one" is his (never "has one"), Ann's is "Axe, has none" with "Why not", "Has no Axe", her head says "Idle: has no Axe", and the row "Missing Axe".
-47. On a fresh launch with nobody holding an axe, allow Ann only Clear site and Bob nothing. Order a wood foundation over a spawned `Flora_TreeOak` (-16,-14) and let six hours go by: "Idle: has no Axe" on her head, and "Has no Axe" on her Clear site. Order one over a `Basalt` (15,-3) and an oak (16.2,-2) on the far bank: no change while nobody has seen them, as they aren't open work. `/api/dev/teleport` her to 22,-3 for a second and back to -14,-10: once she wanders again her Clear site says "Has no Axe" still, and her head "Idle: nothing allowed within reach".
+47. On a fresh launch with nobody holding an axe, allow Ann only Clear site and Bob nothing. Order a wood foundation over a spawned `Flora_TreeOak` (-18,-33) and let six hours go by: "Idle: has no Axe" on her head, and "Has no Axe" on her Clear site. Order one over a `Basalt` (-30,12) and an oak (-28,13) on the far bank: no change while nobody has seen them, as they aren't open work. With time stopped, `/api/dev/teleport` her to -24,13 for a second and back to -20,-30: once she wanders again her Clear site says "Has no Axe" still, and her head "Idle: nothing allowed within reach".
 
 ## What a newcomer starts with
 
