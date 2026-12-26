@@ -7,6 +7,8 @@
 #include "world/rendering/DrawnShadows.h"
 #include "world/rendering/VisibilityCoverRenderer.h"
 
+#include <offset/WallOffset.h>
+#include <visibility/Visibility.h>
 #include <vision/globe/LaidGround.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -17,6 +19,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -627,6 +630,172 @@ TEST(CoverPieces, ACornerSwitchOnAManySidedRingNeverSnaps) {
 		lastFollowed = edge.followedCorner;
 	}
 	EXPECT_GE(switches, 3) << "the walk crosses several faces' lines";
+}
+
+namespace {
+
+	Vec2i64 whole(glm::dvec2 point) {
+		return {std::llround(point.x), std::llround(point.y)};
+	}
+
+	// Two Standard strokes `lengthMm` long that meet at (lengthMm, 0), the second turned `bend` toward +y, as
+	// the walls' own outline has them: the inside of the bend faces +y.
+	vision::SightBody bentWall(double lengthMm, double bend) {
+		const glm::dvec2						 middle{lengthMm, 0.0};
+		const std::vector<geometry::WallSegment> strokes = {
+			{{0, 0}, whole(middle), 100}, {whole(middle), whole(along(bend, lengthMm, middle)), 100}
+		};
+		const geometry::WallPiecesAndOutline drawn =
+			geometry::wallPiecesAndOutline(strokes, {{}, {}}, geometry::resolveWallBands(strokes, 4.0));
+		std::vector<Vec2i64> corners;
+		Vec2i64				 at = drawn.outline.front().from;
+		do {
+			corners.push_back(at);
+			at = std::ranges::find(drawn.outline, at, &geometry::OutlineEdge::from)->to;
+		} while (at != corners.front() && corners.size() <= drawn.outline.size());
+		return bodyOf(corners, vision::BodyKind::Opaque, 0);
+	}
+
+	// Whether the straight line from `eye` to `point` crosses none of the body's edges.
+	bool isOpen(const vision::SightBody& body, glm::dvec2 eye, glm::dvec2 point) {
+		const auto turn = [](glm::dvec2 first, glm::dvec2 second) { return first.x * second.y - first.y * second.x; };
+		return std::ranges::none_of(body.edges, [&](const geometry::OccluderSegment& edge) {
+			const glm::dvec2 from(edge.a.x, edge.a.y);
+			const glm::dvec2 to(edge.b.x, edge.b.y);
+			return turn(point - eye, from - eye) * turn(point - eye, to - eye) < 0.0 &&
+				   turn(to - from, eye - from) * turn(to - from, point - from) < 0.0;
+		});
+	}
+
+	double distanceToBody(const vision::SightBody& body, glm::dvec2 point) {
+		double least = 1e9;
+		for (const geometry::OccluderSegment& edge : body.edges) {
+			const glm::dvec2 from(edge.a.x, edge.a.y);
+			const glm::dvec2 way = glm::dvec2(edge.b.x, edge.b.y) - from;
+			const double	 share = std::clamp(glm::dot(point - from, way) / glm::dot(way, way), 0.0, 1.0);
+			least = std::min(least, glm::length(point - from - share * way));
+		}
+		return least;
+	}
+
+	struct WalkPast {
+		double worstStepSquareMetres = 0.0; // the floor in sight that a new build darkens or clears at once, by its value
+		double worstStepAt = 0.0;			// where he was
+		double farthestApexMm = 0.0;		// off the wall
+	};
+
+	// Walks an eye across the line of the first stroke, `pastMm` past the wall's end, a frame every 33 mm and a build
+	// every 15 frames from its own polygon and tags. Only the bands lit on the side of the bend are read.
+	WalkPast walkPast(const vision::SightBody& wall, double pastMm, double way, int phase) {
+		const std::vector<vision::SightBody> bodies = {wall};
+		const vision::SightTunables			 tunables;
+		constexpr double					 kStepMm = 33.0;
+		constexpr std::int64_t				 kLeadMm = 670;
+		Drawn								 drawn;
+		std::vector<vision::ShadowEdge>		 edges;
+		std::uint64_t						 revision = 0;
+		Vec2i64								 buildEye{0, 0};
+		std::vector<glm::dvec2>				 lastApices;
+		WalkPast							 result;
+		for (int frame = 0; frame < 90; ++frame) {
+			const glm::dvec2 eye{-pastMm, way * (kStepMm * static_cast<double>(frame) - 1485.0)};
+			const bool		 rebuilt = frame == 0 || (frame + phase) % 15 == 0;
+			if (rebuilt) {
+				buildEye = whole(eye);
+				edges = vision::tagShadowEdges(geometry::computeVisibilityPolygon(buildEye, 30800, wall.edges), buildEye, bodies);
+				++revision;
+			}
+			const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = kLeadMm, .reachMm = 30800, .eyeCentre = buildEye};
+			drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables);
+			std::vector<glm::dvec2> apices;
+			for (const worldview::DrawnShadows::EdgeDrawn& edge : drawn.shadows.edges()) {
+				if (edge.band.litTurn == 1) {
+					apices.push_back(drawn.told(edge.band.apex));
+					result.farthestApexMm = std::max(result.farthestApexMm, distanceToBody(wall, apices.back()));
+				}
+			}
+			if (rebuilt && frame > 0) {
+				// Both from where he stands now, so his own step is not counted.
+				const auto bandsFrom = [&](const std::vector<glm::dvec2>& corners) {
+					std::vector<ValueTriangle> pieces;
+					for (const glm::dvec2& corner : corners) {
+						const worldview::ShadowBand band =
+							worldview::shadowBandAt(eye, corner, 1, static_cast<double>(kLeadMm), tunables);
+						worldview::appendShadowBand(band, 60000.0, pieces);
+					}
+					return pieces;
+				};
+				const std::vector<ValueTriangle> now = bandsFrom(apices);
+				const std::vector<ValueTriangle> before = bandsFrom(lastApices);
+				double							 changed = 0.0;
+				for (double x = 50.0; x < 16000.0; x += 200.0) {
+					for (double y = -1000.0; y < 6000.0; y += 100.0) {
+						if (isOpen(wall, eye, {x, y})) {
+							changed += 0.02 * std::abs(valueOrZero(now, {x, y}) - valueOrZero(before, {x, y}));
+						}
+					}
+				}
+				if (changed > result.worstStepSquareMetres) {
+					result.worstStepSquareMetres = changed;
+					result.worstStepAt = eye.y;
+				}
+			}
+			lastApices = apices;
+		}
+		return result;
+	}
+
+	// Whether a build whose edge is at corner `to` takes up the band drawn at corner `from`, rather than starting at `to`.
+	bool easesBetween(const std::vector<Vec2i64>& corners, std::uint32_t from, std::uint32_t to, Vec2i64 fromEye, Vec2i64 toEye) {
+		const std::vector<vision::SightBody> bodies = {bodyOf(corners, vision::BodyKind::Opaque, 0)};
+		const vision::SightTunables			 tunables;
+		Drawn								 drawn;
+		const auto							 build = [&](std::uint32_t corner, std::uint64_t revision, Vec2i64 eye) {
+			 const std::vector<vision::ShadowEdge> edges = {{.body = 0, .corner = corner, .litTurn = 1}};
+			 const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eye};
+			 drawn.step(sight, revision, glm::dvec2(eye.x, eye.y), 0.0, tunables);
+			 EXPECT_EQ(drawn.shadows.edges()[0].followedCorner, corner);
+		};
+		build(from, 1, fromEye);
+		build(to, 2, toEye);
+		const bool	  eases = drawn.shadows.edges()[0].ease < 1.0;
+		const Vec2i64 start = corners[eases ? from : to];
+		EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(start.x, start.y)));
+		return eases;
+	}
+
+} // namespace
+
+// A wall of two 4 m strokes at 170 degrees, walked past its end across the bend's inside, both ways: his
+// silhouette switches between the wall's two ends across the shallow notch, and no build snaps the band,
+// whether it shows both ends, as one does from between the line of the ends and the near stroke's, or skips that.
+// Adding or dropping one end's band outright changes up to 50 square metres of the floor he sees.
+TEST(CoverPieces, ABentWallsBandNeverSnapsAsHePassesItsEnd) {
+	const vision::SightBody wall = bentWall(4000.0, 10.0 * kDegree);
+	for (const double pastMm : {1500.0, 3000.0}) {
+		for (const double way : {-1.0, 1.0}) {
+			for (const int phase : {0, 4}) {
+				const WalkPast walk = walkPast(wall, pastMm, way, phase);
+				EXPECT_LT(walk.worstStepSquareMetres, 2.0)
+					<< pastMm << " past the end, way " << way << ", phase " << phase << ", at y " << walk.worstStepAt;
+				EXPECT_LT(walk.farthestApexMm, 400.0) << "the notch is 0.35 m deep";
+			}
+		}
+	}
+}
+
+// Which notches an ease crosses (3.1): one at most 0.6 m deep, however sharp its bend.
+TEST(CoverPieces, AnEaseCrossesOnlyAShallowNotch) {
+	for (const std::int64_t half : {700, 2000, 6000}) {
+		for (const auto& [depth, eases] : {std::pair<std::int64_t, bool>{590, true}, {610, false}}) {
+			// Corner 2 is the notch's far end, 3 its bend, 4 its near end.
+			const std::vector<Vec2i64> notched = {{-half, -2000}, {half, -2000}, {half, 0}, {0, -depth}, {-half, 0}};
+			const Vec2i64			   above{-half - 3000, 200};
+			const Vec2i64			   below{-half - 3000, -200};
+			EXPECT_EQ(easesBetween(notched, 2, 4, above, below), eases) << "half " << half << ", depth " << depth;
+			EXPECT_EQ(easesBetween(notched, 4, 2, below, above), eases) << "half " << half << ", depth " << depth << ", back";
+		}
+	}
 }
 
 // The drawn shadows reach no farther than the least of drawnShadowReachMm and his bright shape.

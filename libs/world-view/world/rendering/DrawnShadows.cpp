@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <tuple>
 
 namespace worldview {
 
@@ -19,6 +18,9 @@ namespace worldview {
 		constexpr std::size_t kDueBodyLeastPieces = 8;
 		// How far a running ease's apex may lie off a face near a new build's corner to be taken up.
 		constexpr double kEaseFaceSlackMm = 2.0;
+		// How deep a notch an ease may cross, its bend's distance from the straight line the apex takes, which is
+		// also the farthest that apex comes off the wall: half shadowEdgeWidthMm's start value (3.1).
+		constexpr double kEaseNotchMostMm = 600.0;
 		// How far two builds' roundings of one body may put its centre or its diameter apart.
 		constexpr double kSameBodyMm = 3.0;
 
@@ -38,7 +40,7 @@ namespace worldview {
 		}
 
 		// Whether `first` turns left into `second` at their shared corner: with the solid on the left of
-		// the outline, a convex corner, so a straight line from one face to the other runs through the body.
+		// the outline, a convex corner.
 		bool convexBetween(const vision::Face& first, const vision::Face& second) {
 			const glm::dvec2 into = toDouble(first.to) - toDouble(first.from);
 			const glm::dvec2 onward = toDouble(second.to) - toDouble(second.from);
@@ -47,8 +49,9 @@ namespace worldview {
 
 		// Whether `apex` lies on one of the two faces (vision::Face, a whole straight side of the outline)
 		// that meet at `corner`, or on the face beyond one of those across a convex corner, as a wall's end
-		// cap is: the ease runs along a face or through the body, never across a notch's open ground,
-		// whose inner corner is reflex.
+		// cap is, or across a notch no deeper than kEaseNotchMostMm, as a wall bent a little has. Across a
+		// convex corner the chord is not measured, and an L's from one arm's end round its outer corner to
+		// the other's crosses the notch; no walk between two builds switches between those two corners.
 		bool onFaceNear(const vision::SightBody& body, std::uint32_t corner, glm::dvec2 apex) {
 			const geometry::Vec2i64 point = body.edges[corner].a;
 			for (const vision::Face& meeting : body.faces) {
@@ -61,7 +64,12 @@ namespace worldview {
 				const bool ending = meeting.to == point;
 				for (const vision::Face& beyond : body.faces) {
 					const bool joined = ending ? beyond.to == meeting.from : beyond.from == meeting.to;
-					if (joined && (ending ? convexBetween(beyond, meeting) : convexBetween(meeting, beyond)) && onFace(apex, beyond)) {
+					if (!joined || !onFace(apex, beyond)) {
+						continue;
+					}
+					const glm::dvec2 bend = toDouble(ending ? meeting.from : meeting.to);
+					if ((ending ? convexBetween(beyond, meeting) : convexBetween(meeting, beyond)) ||
+						distanceToSegment(bend, apex, toDouble(point)) <= kEaseNotchMostMm) {
 						return true;
 					}
 				}
@@ -114,37 +122,33 @@ namespace worldview {
 		const std::vector<CornerEase>& running = eases;
 		std::vector<CornerEase>		   next;
 		next.reserve(bodies.shadowEdges->size());
-		// Every new edge and running ease that may pair: the same body and lit side, the apex or the
-		// corner it eases to on a face within two of the new corner, nearest first. A wall body's id names
-		// it only until the walls change, so where it is and how large say the body is the same,
-		// and the faces say the ease is this edge's and not a far corner's.
-		std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
-		for (std::size_t index = 0; index < bodies.shadowEdges->size(); ++index) {
-			const vision::ShadowEdge& edge = (*bodies.shadowEdges)[index];
-			const vision::SightBody&  body = (*bodies.bodies)[edge.body];
-			const glm::dvec2		  corner = toDouble(body.edges[edge.corner].a);
-			next.push_back({.source = body.source, .extent = extentOf(body), .litTurn = edge.litTurn});
-			for (std::size_t old = 0; old < running.size(); ++old) {
-				const CornerEase& ease = running[old];
-				if (!ease.started || ease.source != body.source || !isSame(ease.extent, next.back().extent) || ease.litTurn != edge.litTurn ||
+		// Each new edge takes up a running ease of the same body and lit side whose apex, or the corner it
+		// eases to, is near the new corner (onFaceNear). A wall body's id names it only until the walls
+		// change, so where it is and how large say the body is the same, and the faces say the ease
+		// is this edge's and not a far corner's. Of several, one easing to this very corner, the farthest
+		// from it first, since its band covers the nearer ones'; else the nearest. Two edges may take the
+		// same one, as where both ends of a bent wall come to show and only one did.
+		for (const vision::ShadowEdge& edge : *bodies.shadowEdges) {
+			const vision::SightBody& body = (*bodies.bodies)[edge.body];
+			const glm::dvec2		 corner = toDouble(body.edges[edge.corner].a);
+			const Extent			 extent = extentOf(body);
+			CornerEase&				 taken = next.emplace_back(CornerEase{.source = body.source, .extent = extent, .litTurn = edge.litTurn});
+			double					 best = std::numeric_limits<double>::infinity();
+			for (const CornerEase& ease : running) {
+				if (!ease.started || ease.source != body.source || !isSame(ease.extent, extent) || ease.litTurn != edge.litTurn ||
 					!(onFaceNear(body, edge.corner, ease.apex) || onFaceNear(body, edge.corner, ease.target))) {
 					continue;
 				}
-				pairs.emplace_back(glm::length(ease.apex - corner), index, old);
+				const double distance = glm::length(ease.apex - corner);
+				const bool	 easesHere =
+					glm::length(ease.target - corner) <= kEaseFaceSlackMm && onFaceNear(body, edge.corner, ease.from);
+				const double rank = easesHere ? -distance : distance;
+				if (rank < best) {
+					best = rank;
+					taken = ease;
+					taken.extent = extent;
+				}
 			}
-		}
-		std::ranges::sort(pairs);
-		std::vector<bool> taken(running.size(), false);
-		std::vector<bool> given(next.size(), false);
-		for (const auto& [distance, index, old] : pairs) {
-			if (taken[old] || given[index]) {
-				continue;
-			}
-			taken[old] = true;
-			given[index] = true;
-			const Extent extent = next[index].extent;
-			next[index] = running[old];
-			next[index].extent = extent;
 		}
 		eases = std::move(next);
 	}
