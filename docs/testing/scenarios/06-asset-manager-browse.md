@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), steps 1 to 73 by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did). 2026-12-23 (RelWithDebInfo): steps 74 to 77 by injected input, all pass. Step 79: the lint at both sizes, though the window stopped at its smallest size, 1582 by 891; the small size was run before the garment pages changed. Steps 74 to 78 once more with the clothing slots (step 78: Human opens, not his controls), the lint at the full size. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark
+**Last verified:** 2026-12-22 (Debug), steps 1 to 73 by injected input, the look read from screenshots. 2026-12-23 (RelWithDebInfo): steps 74 to 77 by injected input, all pass. Step 79: the lint at both sizes, though the window stopped at its smallest size, 1582 by 891; the small size was run before the garment pages changed. Steps 74 to 78 once more with the clothing slots (step 78: Human opens, not his controls), the lint at the full size. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark. 2026-12-26 (Debug): steps 2, 9 (a mistake in `rendering.xml`), 11 with its wheel, 13, 17, 26, 27, and 35, and the wheel in the tree and the right columns
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -18,17 +18,17 @@ Launch `asset-manager`; the dev server is on its usual port.
 5. Pick a procedural asset: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
 6. Pick Groundcover_Grass, whose XML is long: the top bar keeps its height with search and Reload inside it, and `/api/ui/lint` is `"count":0`.
 7. Type part of a name in search: the tree narrows to matching assets. Type `zzz`: the tree reads `No assets match` and `/api/ui/lint` is `"count":0`, on World and after clicking Sandbox. Click World and empty the search: the whole tree is back.
-8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too with Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after), since its lines don't wrap.
-9. Click Reload: the summary and tree rebuild, the selection kept when it still exists. Select TestPartsBox, change `heightRatio` in `assets/config/rendering/view.xml` to 0.7 and click Reload: the box's front is drawn twice as tall. Put it back and click Reload.
+8. Scroll the XML well and the tree (an injected `scroll` goes where the pointer last moved, so send `ev=move,x,y` first): both scroll on their own, the XML sideways too with Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after), since its lines don't wrap.
+9. Click Reload: the summary and tree rebuild, the selection kept when it still exists. Select TestPartsBox, change `heightRatio` in `assets/config/rendering/view.xml` to 0.7 and click Reload: the box's front is drawn twice as tall. Put it back and click Reload. Change the first `lineWidth` in `assets/config/construction/rendering.xml` to `thick` and click Reload: the summary turns red with `1 error`, and LIBRARY at the top of the tree names the file, `lineWidth`, and `thick`. Put it back and click Reload: `0 errors`.
 10. Close asset-manager, delete `%LOCALAPPDATA%\kcjonson\world-sim\cache\ground\` (the game's ground bake cache, which asset-manager shares) and launch it again. Select Ground_Grass and pick Bake: the log says `no bake of Ground_Grass under its current key`, the status counts through generating and baking the variants, then the pane shows the mips, the zoom strip and the report; the log's `Ground bake Ground_Grass` line gives the time and the paths, render and filter split.
-11. Close and relaunch, open Ground_Grass's Bake again: it shows at once, and the log line says `from the cache`.
+11. Close and relaunch, open Ground_Grass's Bake again: it shows at once, and the log line says `from the cache`. Scroll with the pointer over the first mip, then over the empty space right of the small ones: the pane scrolls both times.
 12. Add a comment line to `assets/shared/scripts/ground_grass.lua`, click Reload: the log says there's no bake of Ground_Grass under its current key, and it bakes again; the cache folder now holds two `Ground_Grass-` files. Take the comment out and click Reload: Ground_Grass's Bake shows at once, from the first file. Keep the file's line endings when editing (a Windows checkout with `core.autocrlf` has CRLF): the key hashes the script's bytes, so an editor that rewrites them as LF makes a third key and a fresh bake.
 
 ## Parts items
 
 Preconditions: asset-manager running with World selected and the search box empty. `TestPartsAreas` (`assets/world/misc`) has three named use areas, `front` an XML rect, `side` drawn, and `back` two separate circles, and a clearance of a 0.1 m margin and a drawn apron clear of it; `TestPartsBox` has detail levels 8, 24 and 80 px/m with corner dots only at 80; the Workbench is under Sandbox.
 
-13. Type `TestParts` in search: the tree shows TestPartsAreas and TestPartsBox, the box's row drawn front-down.
+13. Type `TestParts` in search: the tree shows TestPartsAreas, TestPartsBox, TestPartsCrate, and TestPartsStation, the box's row drawn front-down.
 14. Click TestPartsBox: the badge reads PARTS, in grey, and the pane shows the turn controls, the level picker at 80 px/m, the overlay toggles, a large view, and 24 small views labelled 0 to 345.
 15. Click `8 px/m`: the corner dots go from the large view and every small one, and the right column reads `level  8 px/m`.
 16. Click `80 px/m`: the corner dots come back and the right column reads `level  80 px/m, the finest`.
@@ -42,7 +42,7 @@ Preconditions: asset-manager running with World selected and the search box empt
 24. Click the Clearance checkbox, then press Right: the turn stays 271.00.
 25. Click the small view labelled 90: the entry reads 90.00 and the large view matches it.
 26. Untick Use areas: the blue areas go from the large view and every small one.
-27. Tick Footprints: the box's footprint is outlined in violet.
+27. Tick Footprints and untick Collider, whose cyan line lies over the same outline: the box's footprint is outlined in violet.
 28. Read the right column's USE AREAS AND CLEARANCE - METRES, each shape on a line of its own: `front` reads `rect (-0.6,0.4) to (0.6,1.2)`, `side` reads `drawing side-use.svg over ...`, `back` two `circle` lines, and `clearance` reads `margin 0.1` and `drawing clear.svg over ...`.
 29. Read DRAWINGS: `clear.svg` and `side-use.svg` each with what it maps onto, its size in metres, and `ok` with its proportions in green.
 30. Read VALIDATION: `box` and `item` read `no issues`.
@@ -50,7 +50,7 @@ Preconditions: asset-manager running with World selected and the search box empt
 32. Put `clear.svg` back and click Reload: the apron is a trapezoid again.
 33. Type `CraftingArea` in search and click it: the right column has PARTS - METRES, with one `part` row reading `patch`.
 34. Read the patch's rows: `footprint` reads `round (0,0) radius 0.75, 24 sides` and `1.487 x 1.487 across`, `height` reads `bottom 0, top 0, flat`, `outline` reads `none`, `place` reads `x 0, y 0`, and `top` reads `patch-top.svg, 1.487 x 1.487`, with no face rows under it.
-35. Clear the search, click Sandbox, then Workbench: the level picker offers 8, 24 and 60 px/m with 60 picked, and the vise and toolbox stand on the worktop in every small view.
+35. Clear the search, click Sandbox, then Workbench: the level picker offers 8, 24, 48, and 60 px/m with 60 picked, and the vise and toolbox stand on the worktop in every small view.
 36. Read PARTS - METRES: four `part` rows, `carcass`, `worktop`, `vise` and `toolbox`, each followed by `footprint`, `height`, one `place`, `top`, and the faces `back`, `right`, `front` and `left`.
 37. Read the carcass's rows: `footprint` reads `rect (-1.42,-0.42) to (1.42,0.42)` and `2.84 x 0.84 across`, `height` reads `bottom 0, top 0.72`, `place` reads `x 0, y 0`, `top` reads `plain #9A6A3F, 2.84 x 0.84` with a brown swatch after it, and `front` reads `carcass-front.svg, 2.84 x 0.72`.
 38. Read the worktop's `back` and `front`, `plain #B38654, 3 x 0.08`, and the vise's `place`, `x 1.18, y 0.39`: every value in the list starts at the same x.

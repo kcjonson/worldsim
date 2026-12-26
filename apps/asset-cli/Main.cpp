@@ -13,6 +13,7 @@
 #include "assets/GroundLayer.h"
 #include "assets/IAssetGenerator.h"
 #include "assets/SourceAssets.h"
+#include "assets/ViewConfig.h"
 
 #include "BaseShader.h"
 #include <cedar/backend/gl/GLBackend.h>
@@ -100,7 +101,8 @@ namespace {
 		"is read on top of them, so its defs may refer to the game's, and only the problems it brings are\n"
 		"reported. A defName the game has already is one of them. A folder inside assets/world gets the problems\n"
 		"of its own defs and files. One elsewhere in assets/, such as sandbox, is a library of its own and is\n"
-		"read without the game's. Each folder given is checked apart from the others. The figure a garment fits\n"
+		"read without the game's. In another copy of the game's assets, a folder is checked the same way with\n"
+		"that copy. Each folder given is checked apart from the others. The figure a garment fits\n"
 		"and the garments a figure's outfits name are checked, but not every reference is, what a harvest or a\n"
 		"hunt yields among them, so a pass doesn't mean every reference resolves.\n"
 		"\n"
@@ -768,10 +770,11 @@ namespace {
 		};
 
 		explicit FolderChecker(std::filesystem::path assets)
-			: root(std::move(assets)),
-			  game(std::filesystem::weakly_canonical(root / "world")) {}
+			: ownRoot(std::move(assets)) {}
 
 		Checked check(const std::filesystem::path& folder, bool renderSmoke) {
+			root = assetsOf(folder);
+			game = std::filesystem::weakly_canonical(root / "world");
 			const With				 with = readWith(folder);
 			const auto				 isOwn = [&](const AssetDefinition& def) { return with == With::Itself || holds(folder, def.baseFolder); };
 			ValidationReport		 own; // what the load doesn't check
@@ -797,8 +800,10 @@ namespace {
 
 			// A load that stopped leaves what it had found in the registry.
 			ValidationReport report = AssetRegistry::Get().getValidationReport();
-			if (with != With::Itself) {
-				keepFolders(report, folder, names, with == With::GameUnder && stopped.empty());
+			if (with == With::GameUnder && stopped.empty()) {
+				dropGames(report);
+			} else if (with != With::Itself) {
+				keepFolders(report, folder, names);
 			}
 			if (names.empty() && report.errorCount() == 0 && stopped.empty()) {
 				report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
@@ -820,6 +825,20 @@ namespace {
 			Game,	   // it is part of the game's definitions
 			GameUnder, // the game's definitions, and it on top
 		};
+
+		// The assets/ folder a folder is checked with: the one it is or lies in, whichever copy of the game's that is, else the
+		// tool's own. The view config tells one from a mod with a world folder: only the game has it.
+		std::filesystem::path assetsOf(const std::filesystem::path& folder) const {
+			std::error_code error;
+			for (std::filesystem::path each = folder; each != each.parent_path(); each = each.parent_path()) {
+				if (std::filesystem::is_directory(each / "world", error) &&
+					std::filesystem::is_regular_file(each / "config" / assets::kViewConfigFile, error)) {
+					return each;
+				}
+			}
+			return ownRoot;
+		}
+
 		With readWith(const std::filesystem::path& folder) const {
 			if (holds(folder, game)) {
 				return With::Itself;
@@ -839,24 +858,29 @@ namespace {
 			}
 		}
 
-		// Leaves a load's issues that are the folder's: of its defs (`names`) and its files. With `orBrought`, one of the
-		// game's own defs or of the whole library is too, unless the game has it without the folder.
-		void keepFolders(ValidationReport& report, const std::filesystem::path& folder, const std::vector<std::string>& names, bool orBrought) {
-			const auto isOfOthers = [&](const assets::ValidationIssue& issue) {
+		// Leaves the issues of a folder's defs (`names`) and its files.
+		static void keepFolders(ValidationReport& report, const std::filesystem::path& folder, const std::vector<std::string>& names) {
+			std::erase_if(report.issues, [&](const assets::ValidationIssue& issue) {
 				return !std::ranges::binary_search(names, issue.defName) && !namesFileIn(folder, issue.context);
-			};
-			if (orBrought && std::ranges::any_of(report.issues, isOfOthers)) {
-				load(game, {});
-				const std::vector<assets::ValidationIssue>& games = AssetRegistry::Get().getValidationReport().issues;
-				std::erase_if(report.issues, [&](const assets::ValidationIssue& issue) {
-					return isOfOthers(issue) && std::ranges::any_of(games, [&](const assets::ValidationIssue& known) {
-						return known.defName == issue.defName && known.field == issue.field && known.message == issue.message &&
-							   known.context == issue.context;
-					});
-				});
+			});
+		}
+
+		// Leaves what the game doesn't have by itself, one of its own defs' problems that the folder on top brings included.
+		// Each of the game's is taken off once: the folder can have one that reads the same.
+		void dropGames(ValidationReport& report) {
+			if (report.issues.empty()) {
 				return;
 			}
-			std::erase_if(report.issues, isOfOthers);
+			load(game, {});
+			for (const assets::ValidationIssue& known : AssetRegistry::Get().getValidationReport().issues) {
+				const auto found = std::ranges::find_if(report.issues, [&known](const assets::ValidationIssue& issue) {
+					return known.defName == issue.defName && known.field == issue.field && known.message == issue.message &&
+						   known.context == issue.context;
+				});
+				if (found != report.issues.end()) {
+					report.issues.erase(found);
+				}
+			}
 		}
 
 		// Whether an issue's context, which can name two files, names the folder or something in it.
@@ -892,8 +916,9 @@ namespace {
 			registry.checkDetailLevels(report, isOwn);
 		}
 
-		std::filesystem::path									root; // assets/
-		std::filesystem::path									game; // the game's own definitions
+		std::filesystem::path									ownRoot; // the tool's own assets/
+		std::filesystem::path									root;	 // assets/ of the folder being checked
+		std::filesystem::path									game;	 // the game's own definitions there
 		std::pair<std::filesystem::path, std::filesystem::path> loaded;
 	};
 

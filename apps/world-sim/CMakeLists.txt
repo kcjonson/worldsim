@@ -196,6 +196,10 @@ target_link_libraries(world-sim-game
 add_executable(world-sim Main.cpp)
 target_link_libraries(world-sim PRIVATE world-sim-game)
 salal_windows_manifest(world-sim)
+# UTF-8 as the process's code page, so an asset file's name in any language is a path the app can open.
+if(MSVC)
+    target_sources(world-sim PRIVATE ${CMAKE_SOURCE_DIR}/apps/asset-cli/asset-cli.manifest)
+endif()
 
 # The game's own passes' shaders (cedar's base shader is compiled in) are staged into
 # ${CMAKE_BINARY_DIR}/shaders by world-view-shaders and planet-view-shaders. findResource

@@ -25,8 +25,9 @@ namespace world::globe {
 	inline constexpr std::int64_t kShoresBeyondMeters = 7;
 
 	// How far past a chunk's border it knows the biomes. The next chunk's plants are chosen by them, and those that a
-	// relationship reaches have a say in what grows here: the farthest is 15 m, from one BigRock to another. Where it reaches a
-	// plant that clumps, the clump's own biome is read up to sqrt(2) times its radius further, and that comes to 7.2 m at most.
+	// relationship or a spacing reaches have a say in what grows here: the farthest is 18 m, from one BigRock to another. Where
+	// it reaches a plant that clumps, the clump's own biome is read up to sqrt(2) times its radius further, and that comes to
+	// 7.2 m at most. PlantPlacement works out by itself the biomes that lie further.
 	inline constexpr std::int64_t kBiomesBeyondMeters = 20;
 
 	// Past those, as how far a point is from the sea goes by the points round it.

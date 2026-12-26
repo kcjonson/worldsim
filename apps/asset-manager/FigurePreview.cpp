@@ -218,6 +218,7 @@ namespace asset_manager {
 			// Room on the right for the scrollbar.
 			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = {0.0F, kGap, 0.0F, 0.0F}},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto,
 		});
 		buildFacts(facts);
 		changed();

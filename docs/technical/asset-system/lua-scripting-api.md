@@ -54,7 +54,7 @@ A script that fails, by running past a limit or any other way, is an error namin
 
 The load reports the error in the validation report, and the game stops there. For a def with age classes that is the first variant to fail. A script the load doesn't run fails later:
 
-- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen, with the def, the variant, the script, and the Lua error.
+- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen, with the def, the variant, the script, and the Lua error. The asset manager's error count doesn't show it; the def's Bake view does.
 
 The others are only logged, when the thing is first drawn:
 
@@ -66,7 +66,7 @@ The others are only logged, when the thing is first drawn:
 
 What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. So the `table` functions refuse a table with a metatable, which could claim any length, and so does every call that reads a table (`asset` in a parts script, `cloth` in a cover). They also refuse one with gaps that Lua gives a length past 4,194,304, the most entries 64 MiB holds.
 
-Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), and a loop of calls that are each slow for one instruction. Two are easy to write by accident, on a table of a few hundred thousand entries:
+Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), a `table.sort` of a list made for it, and a loop of calls that are each slow for one instruction. The sort picks the same pivots each time, so a script can build a list on purpose that takes time in the square of its length, all in C where nothing is counted. Two of the slow loops are easy to write by accident, on a table of a few hundred thousand entries:
 
 - draining a queue with `table.remove(t, 1)`, which moves every entry down each time. Keep the index of the first one instead.
 - emptying a table with `next(t)` and `t[key] = nil`, which looks past every emptied entry each time. Walk it with `pairs`, or make a new table.

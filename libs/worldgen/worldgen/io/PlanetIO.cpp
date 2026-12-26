@@ -76,8 +76,8 @@ struct Reader {
 	bool good() const { return static_cast<bool>(in); }
 };
 
-// For a log line. path::string() throws on Windows for a name outside the code page, a user's own among them,
-// and u8string() for one that isn't valid Unicode.
+// For a log line, and the problem the player reads. path::string() throws on Windows for a name outside the code
+// page, a user's own among them, and u8string() for one that isn't valid Unicode.
 std::string pathText(const std::filesystem::path& path) {
 	try {
 		const std::u8string text = path.u8string();
