@@ -47,7 +47,7 @@ namespace world_sim::test {
 			colonist = world.createEntity();
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 			world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
-			ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .material = "BlueDenim"}}});
+			ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .material = "MaterialTwo"}}});
 			shirt = carried().worn.front().uniqueItem;
 		}
 
@@ -85,7 +85,7 @@ namespace world_sim::test {
 
 		EXPECT_EQ(wearGarmentItem(world, colonist, shirt), "");
 		EXPECT_EQ(ecs::wornItems(carried()), std::vector<ecs::EntityID>{shirt});
-		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(shirt)->material, "BlueDenim");
+		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(shirt)->material, "MaterialTwo");
 		EXPECT_TRUE(ecs::uniqueItemFaults(world).empty());
 	}
 
@@ -135,19 +135,23 @@ namespace world_sim::test {
 			return assets::garmentColors(registry, garment.defName, world.getComponent<ecs::UniqueItem>(garment.uniqueItem)->material).front().toVec4();
 		};
 		EXPECT_EQ(colorOf(carried().worn.front()), teal);
-		ASSERT_EQ(carried().items.size(), 1U) << "the denim one is in the pack";
+		ASSERT_EQ(carried().items.size(), 1U) << "the first one is in the pack";
 		EXPECT_EQ(carried().items.front().uniqueItem, shirt);
-		EXPECT_EQ(colorOf(carried().items.front()), registry.getDefinition("BlueDenim")->itemProperties->color->value.toVec4()) << "one Shirt, two cloths";
+		EXPECT_EQ(colorOf(carried().items.front()), registry.getDefinition("MaterialTwo")->itemProperties->color->value.toVec4()) << "one Shirt, two cloths";
 	}
 
 	TEST_F(GarmentMovesTest, ANewGarmentIsMadeOfItsOwnGroupOrNothingIsMade) {
 		EXPECT_EQ(wearNewGarment(world, colonist, "Boots", ""), "");
-		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(carried().worn.back().uniqueItem)->material, "Leather") << "what they usually are";
-		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "Leather"), "Shirt is made of a material of the group cloth, and Leather is none");
-		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "Lether"), "unknown asset 'Lether'");
-		EXPECT_EQ(wearNewGarment(world, colonist, "Leather", ""), "'Leather' is no garment");
+		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(carried().worn.back().uniqueItem)->material, "MaterialTwo") << "what they usually are";
+		assets::AssetDefinition hide; // a material of another group than a shirt's
+		hide.defName = "StandInHide";
+		hide.placement.groups = {"leather"};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(hide));
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "StandInHide"), "Shirt is made of a material of the group cloth, and StandInHide is none");
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "Materal"), "unknown asset 'Materal'");
+		EXPECT_EQ(wearNewGarment(world, colonist, "MaterialOne", ""), "'MaterialOne' is no garment");
 		ASSERT_EQ(addItem(world, carried(), "Boots", carried().freeSlots()), carried().maxCapacity);
-		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "RustLinen"), "their pack has no room for what comes off");
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "MaterialOne"), "their pack has no room for what comes off");
 		EXPECT_EQ(carried().worn.front().uniqueItem, shirt);
 		EXPECT_TRUE(ecs::uniqueItemFaults(world).empty());
 	}

@@ -181,7 +181,7 @@ namespace world_sim::test {
 	// fill a slot and start another.
 	TEST_F(ColonistDetailsBelongingsTest, EachUniqueItemIsARowOfItsOwn) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const auto& [name, label, stackSize] : {std::tuple{"Leather", "Leather", 40U}, std::tuple{"Berry", "Berry", 2U}}) {
+		for (const auto& [name, label, stackSize] : {std::tuple{"MaterialOne", "Material One", 40U}, std::tuple{"Berry", "Berry", 2U}}) {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = label;
@@ -189,11 +189,11 @@ namespace world_sim::test {
 			definition.itemProperties->stackSize = stackSize;
 			registry.registerTestDefinition(std::move(definition));
 		}
-		ecs::Goods coats = ecs::makeGoods(world, "LongCoat", 1, "Leather");
+		ecs::Goods coats = ecs::makeGoods(world, "LongCoat", 1, "MaterialOne");
 		ecs::setOwner(world, coats.uniqueItems().front(), colonist);
 		const ecs::EntityID bob = world.createEntity();
 		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
-		ecs::Goods bobs = ecs::makeGoods(world, "LongCoat", 1, "Leather");
+		ecs::Goods bobs = ecs::makeGoods(world, "LongCoat", 1, "MaterialOne");
 		ecs::setOwner(world, bobs.uniqueItems().front(), bob);
 		coats.join(std::move(bobs));
 		coats.join(ecs::makeGoods(world, "LongCoat", 1));
@@ -206,7 +206,7 @@ namespace world_sim::test {
 		for (const CarriedItem& item : model.inventory().packStacks) {
 			rows.push_back(item.name.kind + item.name.owner + " x" + std::to_string(item.quantity));
 		}
-		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather x1", "Long Coat, Leather(Bob's) x1", "Long Coat x1", "Berry x2", "Berry x1"}));
+		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Material One x1", "Long Coat, Material One(Bob's) x1", "Long Coat x1", "Berry x2", "Berry x1"}));
 	}
 
 	// The slots are the inventory's own, the weight is everything in the hands, on the belt, and in the pack, and a thing

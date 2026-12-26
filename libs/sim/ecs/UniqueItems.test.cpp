@@ -86,9 +86,9 @@ namespace ecs::test {
 	// Two coats of different cloth, through every place a colonist has: each keeps a slot, its id, and its cloth.
 	TEST_F(UniqueItemsTest, TwoCoatsNeverMergeAndKeepWhatTheyAreMadeOf) {
 		Goods coats = makeGoods(world, "Coat", 1, "WovenCloth");
-		coats.join(makeGoods(world, "Coat", 1, "Leather"));
+		coats.join(makeGoods(world, "Coat", 1, "MaterialOne"));
 		const EntityID woven = coats.uniqueItems()[0];
-		const EntityID leather = coats.uniqueItems()[1];
+		const EntityID made = coats.uniqueItems()[1];
 		EXPECT_TRUE(uniqueItemFaults(world, coats.uniqueItems()).empty()) << "on their way";
 		EXPECT_EQ(uniqueItemFaults(world).size(), 2U) << "in no place";
 
@@ -98,25 +98,25 @@ namespace ecs::test {
 		const std::vector<ItemStack> rows = carried().getAllItems();
 		ASSERT_EQ(rows.size(), 2U) << "a row each";
 		EXPECT_EQ(rows[0].uniqueItem, woven);
-		EXPECT_EQ(rows[1].uniqueItem, leather);
+		EXPECT_EQ(rows[1].uniqueItem, made);
 		EXPECT_EQ(carried().getQuantity("Coat"), 2U);
 
 		coats = carried().removeItem("Coat", 1);
-		EXPECT_EQ(coats.uniqueItems().front(), leather) << "the last slot goes first";
+		EXPECT_EQ(coats.uniqueItems().front(), made) << "the last slot goes first";
 		coats = carried().pickUp(std::move(coats));
-		EXPECT_EQ(carried().rightHand->uniqueItem, leather);
+		EXPECT_EQ(carried().rightHand->uniqueItem, made);
 		stowHeldOneHandItemsToFreeHands(carried(), assets::AssetRegistry::Get(), [](Goods&&) { FAIL(); });
 		ASSERT_TRUE(carried().belt[0].has_value());
-		EXPECT_EQ(carried().belt[0]->uniqueItem, leather);
+		EXPECT_EQ(carried().belt[0]->uniqueItem, made);
 		EXPECT_TRUE(uniqueItemFaults(world).empty());
 
 		// Side by side on the ground, and one never laid on the other.
 		const EntityID first = pileOf(liftFrom(carried().belt[0], 1));
 		const EntityID second = pileOf(carried().removeItem("Coat", 1));
-		EXPECT_EQ(world.getComponent<ResourceStack>(first)->uniqueItem, leather);
+		EXPECT_EQ(world.getComponent<ResourceStack>(first)->uniqueItem, made);
 		EXPECT_EQ(world.getComponent<ResourceStack>(second)->uniqueItem, woven);
 		EXPECT_TRUE(uniqueItemFaults(world).empty());
-		EXPECT_EQ(materialOf(leather), "Leather");
+		EXPECT_EQ(materialOf(made), "MaterialOne");
 		EXPECT_EQ(materialOf(woven), "WovenCloth");
 
 		// One to each hand, belt slot, and pack slot, and the pack gives before the hands.
