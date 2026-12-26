@@ -10,6 +10,7 @@
 
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
+#include "../ItemCounts.test.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -18,6 +19,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
+#include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/Skills.h"
 #include "../components/Structure.h"
@@ -27,6 +29,7 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
@@ -746,6 +749,64 @@ namespace ecs::test {
 		world->update(0.0F);
 		EXPECT_EQ(statusOf(door), GoalStatus::Available);
 		EXPECT_EQ(statusOf(supplied), GoalStatus::Blocked) << "every site was gone over";
+	}
+
+	// So is a foundation as the last of its materials is put down on it, what lay in the way moved off it at that update.
+	TEST_F(WallBandHoldTest, AFoundationIsOnOfferTheUpdateAfterItsLastMaterialIsDelivered) {
+		assets::AssetDefinition plank;
+		plank.defName = "Test_Plank";
+		plank.capabilities.carryable = assets::CarryableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(plank));
+		auto& sites = world->registerSystem<ConstructionSystem>();
+		sites.setConstructionWorld(&construction);
+		sites.setPackagedSetDownCallback([](world::WorldPoint at) { return at; });
+		const auto foundation = [&](int64_t west) {
+			const auto placed = construction.commitFoundation(
+				construction::test::landingFrame(), {{west, 0}, {west + 4000, 0}, {west + 4000, 4000}, {west, 4000}}, "Wood"
+			);
+			EXPECT_TRUE(placed.ok());
+			const EntityID site = createBlueprint(10.0F, {static_cast<float>(west) / 1000.0F + 2.0F, 2.0F});
+			world->addComponent<Structure>(site, Structure{.kind = StructureKind::Foundation, .graphId = placed.id});
+			world->getComponent<StructureBlueprint>(site)->phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
+			world->getComponent<StructureBlueprint>(site)->required = {{"Test_Plank", 3}};
+			return site;
+		};
+		const EntityID site = foundation(0);
+		const EntityID other = foundation(20000);
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, fromLanding(1.0F, 2.0F));
+		world->addComponent<Packaged>(crate, Packaged{});
+		const auto statusOf = [](EntityID each) { return GoalTaskRegistry::Get().getGoalByDestination(each)->status; };
+		for (int poll = 0; poll < 30; ++poll) {
+			world->update(0.0F);
+		}
+		ASSERT_EQ(statusOf(site), GoalStatus::Blocked);
+
+		const EntityID hauler = createBuilder(0.0F, {2.0F, 2.0F});
+		addItem(*world->getComponent<Inventory>(hauler), "Test_Plank", 3);
+		Action		put = Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("deposit")));
+		PutReceiver receiver;
+		receiver.itemDefName = "Test_Plank";
+		receiver.quantity = 3;
+		receiver.receiverEntityId = static_cast<uint64_t>(site);
+		put.targetPosition = fromLanding(2.0F, 2.0F);
+		put.rowTarget = receiver;
+		wireShippedChains();
+		ASSERT_EQ(ecs::testing::startChainAt(*world, ecs::testing::shippedEntries(), hauler, "carry_in", 1), ChainRun::Running);
+		*world->getComponent<Action>(hauler) = put;
+		world->getComponent<StructureBlueprint>(other)->recordDelivery("Test_Plank", 3);
+		for (int tick = 0; tick < 20 && !world->getComponent<StructureBlueprint>(site)->materialsComplete(); ++tick) {
+			ASSERT_EQ(statusOf(site), GoalStatus::Blocked);
+			world->update(0.5F);
+		}
+		ASSERT_TRUE(world->getComponent<StructureBlueprint>(site)->materialsComplete());
+		ASSERT_EQ(statusOf(site), GoalStatus::Blocked) << "a poll came first";
+		world->update(0.0F);
+		EXPECT_EQ(statusOf(site), GoalStatus::Available);
+		EXPECT_EQ(phaseOf(site), StructureBlueprint::BuildPhase::UnderConstruction);
+		EXPECT_LT(world::offset(kLanding, world->getComponent<ecs::Location>(crate)->point).x, 0.0F) << "built over";
+		EXPECT_EQ(statusOf(other), GoalStatus::Blocked) << "every site was gone over";
+		assets::AssetRegistry::Get().clearDefinitions();
 	}
 
 	// A builder the closing wall would shut in holds it: his work ends, so he decides again and goes to the

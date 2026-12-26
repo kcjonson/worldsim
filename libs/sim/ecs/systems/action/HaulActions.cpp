@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../ConstructionSystem.h"
 #include "../CraftMaterials.h"
 
 #include "../../ColonyClothing.h"
@@ -124,6 +125,9 @@ namespace ecs {
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
 			const uint32_t recorded = blueprint->recordDelivery(receiver.itemDefName, carried);
 			spend(*world, removeShared(*world, inventory, receiver.itemDefName, recorded));
+			if (auto* sites = world->tryGetSystem<ConstructionSystem>(); sites != nullptr && recorded > 0 && blueprint->materialsComplete()) {
+				sites->materialsDelivered(storageEntity);
+			}
 			LOG_INFO(
 				Engine,
 				"[Action] Delivered %u x %s to build site %llu (recorded on manifest)",

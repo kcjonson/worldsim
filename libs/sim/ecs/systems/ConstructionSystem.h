@@ -201,6 +201,10 @@ namespace ecs {
 		/// before anyone decides. The rest wait for the poll, which keeps its frame.
 		void structureBuilt() { structureCompleted = true; }
 
+		/// The last of `site`'s materials is in: at the next update, before anyone decides, its building is on offer, a
+		/// foundation's ground bared for it. The rest wait for the poll, as above.
+		void materialsDelivered(EntityID site) { suppliedSites.push_back(site); }
+
 		/// Drop every construction goal a blueprint owns (the umbrella and its phase
 		/// children). The next tick rebuilds the tree from the blueprint's current
 		/// footprint, manifest, and position; used when a foundation is reshaped in place.
@@ -246,6 +250,8 @@ namespace ecs {
 		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
 		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.
 		void openHostedSites();
+		/// keepSiteGoals for each site whose last material came in since the last update.
+		void startSuppliedSites();
 
 		/// The foundation's footprint, its ring and holes: what the clear gate, the site's marks, and baring the ground
 		/// all measure against (FootprintBounds::overlappedBy).
@@ -457,6 +463,7 @@ namespace ecs {
 
 		bool				  structureCompleted = false;
 		std::vector<EntityID> sitesAwaitingHost;
+		std::vector<EntityID> suppliedSites;
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
 		int					 m_frameCounter = 0;

@@ -109,10 +109,14 @@ namespace ecs {
 				structureCompleted = false;
 				openHostedSites();
 			}
+			if (!suppliedSites.empty()) {
+				startSuppliedSites();
+			}
 			return;
 		}
 		m_frameCounter = 0;
 		structureCompleted = false;
+		suppliedSites.clear();
 		sitesAwaitingHost.clear();
 
 		auto& registry = GoalTaskRegistry::Get();
@@ -161,6 +165,18 @@ namespace ecs {
 				keepSiteGoals(site, *structure, *blueprint, supply);
 			}
 		}
+	}
+
+	void ConstructionSystem::startSuppliedSites() {
+		ColonySupply supply(*world);
+		for (const EntityID site : std::exchange(suppliedSites, {})) {
+			const auto* structure = world->getComponent<Structure>(site);
+			auto*		blueprint = world->getComponent<StructureBlueprint>(site);
+			if (structure != nullptr && blueprint != nullptr && !blueprint->demolishing) {
+				keepSiteGoals(site, *structure, *blueprint, supply);
+			}
+		}
+		bareSites();
 	}
 
 	bool ConstructionSystem::awaitsHost(const Structure& structure) const {
