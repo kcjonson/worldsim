@@ -584,18 +584,16 @@ nav mesh when a thing is first marked, and again when the structures change or, 
 
 A foundation is built on bare ground. As it enters construction (`ConstructionSystem::bareSites`),
 every placed static still on its footprint (the freestanding grass, a rock) leaves the placement index
-with nothing to show for it; what could be carried is gone by then. A packaged item lying on the footprint is set
-down just outside by the rule a colonist setting one down uses (walkable ground off every unbuilt
-footprint), its placement, if it has one, unchanged. The move decides "on the footprint" from the item's
-position, while the app's set-down rule tests the packaged footprint centre (the position less 0.375 m
-in y), so an item whose position lies up to 0.375 m outside an edge on the +y side is left in place.
-Three are left where they are: one a colonist
-carries (its position is where it was picked up), one a colonist's placing chain is on its way to
-fetch (moving it would leave his pickup at the old spot; he carries it off, and once he is carrying it he
-sets it down off the site if he drops the job; if he drops the job before picking it up it is set down off the
-site then), and one whose placement is on the footprint (it is installed there). None of that
-is work for a colonist and none of it holds the site back. A foundation the dev tools complete at once is bared the same way, trees
-and bushes included, and what could be carried is set down beside it, since nobody worked it.
+with nothing to show for it; what could be carried is gone by then. A foundation the dev tools complete at once is bared
+the same way, trees and bushes included, and what could be carried, crates too, is set down beside it, since nobody worked it.
+
+A packaged item lying on the footprint is carried off by `carry_off_crate`, which holds Use(target) until it is lifted, as
+its placement does, so the two never fetch it at once. It is set down by the rule a colonist setting one down uses
+(walkable ground off every unbuilt footprint), whether he gets there or loses the job on the way, its placement, if it has
+one, unchanged. "On the footprint" is read from the item's position, while the app's set-down rule keeps its whole ground
+off (a box north of the position), so an item whose position lies just outside an edge on the +y side is left in place.
+Two are left where they are: one a colonist carries for another job, and one whose placement is on the footprint (it is
+installed there).
 
 The footprint here is the foundation's ring (`FootprintBounds`), as it is for the clear gate, the
 site's marks, and the drop planner. A point is on the footprint when it is inside the ring

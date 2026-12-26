@@ -2400,7 +2400,8 @@ completion is cleared.
 
 A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
 spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
-carries, or one with no spot, offers nothing, and a thing the creature carries puts the option on `committed_work` and
+carries, or one with no spot, offers nothing (for a crate marked to be carried off, whose work is `carry_off_crate`, the
+spot is the ground its mark names, with no turn), and a thing the creature carries puts the option on `committed_work` and
 reads its entry's `carrying` text. The install puts it down at that destination, position and turn together. A work
 chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option
 names. The target an option of work names itself, with no query to pass over what claims take, shows Reserved while
