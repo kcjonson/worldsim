@@ -4,6 +4,12 @@
 #include "Dressing.test.h"
 #include "PlacedItemSystem.h"
 
+#include <outfits/ClothingConditions.h>
+#include <outfits/ColonyOutfits.h>
+#include <outfits/OutfitWeights.h>
+
+#include <assets/figure/GarmentTypes.h>
+
 using ecs::test::DressingTest;
 using ecs::test::kLanding;
 
@@ -1074,11 +1080,28 @@ namespace ecs {
 				ToBedTest::SetUp();
 				makeBed({5.0F, 0.0F});
 				setNeed(ada, "energy", 22.0F);
+				beforeBed();
 				fallAsleep();
 				bo = createColonist({8.0F, 4.0F});
 				runFrames(5);
 				treeToChop(ada, kTree);
 				remember(bo, kTree, "Tree", assets::CapabilityType::Harvestable);
+			}
+
+			virtual void beforeBed() {}
+
+			/// Until she is at the tree, with neither her in bed again nor Bo at it on the way.
+			void expectSheGetsToIt() {
+				bool boWorked = false;
+				bool backToBed = false;
+				ASSERT_TRUE(runUntil([&] {
+					boWorked = boWorked || works(bo);
+					backToBed = backToBed || world->getComponent<Task>(ada)->boundForSleep;
+					return works(ada) || boWorked || backToBed;
+				}));
+				EXPECT_FALSE(boWorked);
+				EXPECT_FALSE(backToBed);
+				EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
 			}
 
 			[[nodiscard]] bool works(EntityID colonist) {
@@ -1093,17 +1116,48 @@ namespace ecs {
 		// The tree she gets up for is hers while she puts her pack on.
 		TEST_F(OneTreeForTwoTest, TheOneWhoGetsUpForItKeepsItWhileSheDresses) {
 			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
-			bool boWorked = false;
-			bool backToBed = false;
-			ASSERT_TRUE(runUntil([&] {
-				boWorked = boWorked || works(bo);
-				backToBed = backToBed || world->getComponent<Task>(ada)->boundForSleep;
-				return works(ada) || boWorked || backToBed;
-			}));
-			EXPECT_FALSE(boWorked);
-			EXPECT_FALSE(backToBed);
-			EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
+			expectSheGetsToIt();
 			EXPECT_EQ(whereIs(armour).place, ItemPlace::Worn);
+		}
+
+		/// She sleeps in a nightshirt.
+		class OneTreeInANightshirtTest : public OneTreeForTwoTest {
+		  protected:
+			void beforeBed() override {
+				using assets::ClothingSlot;
+				registerGarment("Nightshirt", {ClothingSlot::Tops, ClothingSlot::Bottoms}).everyday = false;
+				definitions = outfits::loadClothingConditions(testing::repoConfig() / "outfits" / "conditions", testing::shippedVocabulary(), {}).conditions;
+				weights = outfits::loadOutfitWeights(testing::repoConfig() / "outfits" / "weights.xml").weights;
+				setUpColonyOutfits(*world, definitions);
+				ai->setClothesRules(testing::shippedVocabulary(), weights);
+				wearing(ada, "Trousers");
+				nightshirt = store(ada, "Nightshirt");
+				setOwner(*world, nightshirt, ada);
+				outfits::ColonyOutfits& colony = *colonyOutfits(*world);
+				const outfits::OutfitId night = colony.createOutfit("Night");
+				for (const ClothingSlot slot : {ClothingSlot::Tops, ClothingSlot::Bottoms}) {
+					outfits::TypeTicks ticks;
+					ticks.set({.branches = {}, .garment = "Nightshirt"}, true, assets::garmentTypes(assets::AssetRegistry::Get(), slot));
+					colony.setSlot(night, slot, ticks);
+				}
+				outfits::TriggeringCondition asleep;
+				asleep.definition = "sleep";
+				asleep.outfits = {night};
+				colony.addCondition(std::move(asleep));
+			}
+
+			outfits::ClothingConditions definitions;
+			outfits::OutfitWeights		weights;
+			EntityID					nightshirt = kInvalidEntity;
+		};
+
+		// The day's clothes are chosen once her pack is on, with nothing under way, and it is still hers.
+		TEST_F(OneTreeInANightshirtTest, SheKeepsItWhileSheChangesIntoTheDaysClothesToo) {
+			ASSERT_EQ(whereIs(nightshirt).place, ItemPlace::Worn);
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			expectSheGetsToIt();
+			EXPECT_NE(whereIs(nightshirt).place, ItemPlace::Worn);
+			EXPECT_EQ(whereIs(shirt).place, ItemPlace::Worn);
 		}
 
 		// Hunger takes her from it halfway dressed, and the tree is anybody's again.

@@ -632,8 +632,10 @@ namespace ecs {
 				const bool dressingForAJob = letGoOfHeldJob(entity);
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
+				// Filed as this decision ends, whichever way it does.
+				JobToHold toHold{.system = *this, .job = std::nullopt};
 				if (const EvaluatedOption* job = jobToDressFor(decision, *trace, dressingForAJob)) {
-					holdJob(entity, *job);
+					toHold.job = heldBy(entity, *job);
 				}
 				if (decision.searchDrewNothing) {
 					noteSearchMiss(task);
@@ -874,10 +876,14 @@ namespace ecs {
 					(chooseClothes(decision, *trace, selected, shouldSwitch) || (leavesForWork && isChanging(*world, entity)))) {
 					if (leavesForWork) {
 						standStill(entity, task, movementTarget);
-						holdJob(entity, *selected);
 					}
 					requestDecision(task);
 					continue;
+				}
+				// They begin the job now, or go on with something they were not dressing for it in the middle of.
+				if (selected != nullptr && chainOffers[selected->chainOffer].kind == ChainEntryKind::Work &&
+					(shouldSwitch || !dressingForAJob || isPutDownForWork(task, chainOffers[selected->chainOffer]))) {
+					toHold.job.reset();
 				}
 
 				if (shouldSwitch) {

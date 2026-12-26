@@ -978,10 +978,13 @@ thing takes nothing from anyone; only a mood episode takes a target from another
 
 ### A job held while its colonist dresses
 
-Somebody who gets out of bed for a job first puts on what they laid by, and holds the job meanwhile, or another would take
-it and they would go back to bed. At each decision that selects a step of their change of clothes while they could go back
-to sleep, `AIDecisionSystem::holdJob` files what the best job they could take would claim (its source, its slot, and the
-goods it would bring) under an instance id of its own. No task has those claims, so every rebuild of the index adds them
+Somebody who puts down a need, an order, or a mood episode for a job changes, and puts on what they laid by to sleep, before
+they begin it, and holds the job meanwhile, or another would take it and, out of bed for it, they would lie down again. The
+hold begins at a decision that puts something down for work and finds clothes to change first, or that selects a step of
+their change while they could go back to sleep. Each later one that selects a step, or work they still don't begin, files it
+again: the day's clothes are chosen once the pack is back on, with the job selected and nothing under way. As such a
+decision ends, whichever way it does (`JobToHold`), `AIDecisionSystem::holdJob` files what the work selected, or else the
+best job they could take, would claim (its source, its slot, and the goods it would bring) under an instance id of its own. No task has those claims, so every rebuild of the index adds them
 again, and nobody bumps them. The hold lasts until their own next decision, which reads the job as free and files it again
 or doesn't: it ends with an urgent need, a player's order, a job that is gone, or the job's own start, and it goes with a
 colonist who dies or whom the player takes control of. The tool the job may have to fetch is not held.

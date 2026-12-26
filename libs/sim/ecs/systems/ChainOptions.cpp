@@ -1501,7 +1501,11 @@ namespace ecs {
 
 	const EvaluatedOption* AIDecisionSystem::jobToDressFor(const ChainDecision& decision, DecisionTrace& trace, bool holdsOne) {
 		const EvaluatedOption* selected = trace.getSelected();
-		if (selected == nullptr || chainOffers[selected->chainOffer].kind != ChainEntryKind::Change) {
+		const ChainOffer*	   next = selected != nullptr ? &chainOffers[selected->chainOffer] : nullptr;
+		if (next != nullptr && next->kind == ChainEntryKind::Work && (holdsOne || isPutDownForWork(decision.currentTask, *next))) {
+			return selected;
+		}
+		if (next == nullptr || next->kind != ChainEntryKind::Change) {
 			return nullptr;
 		}
 		const std::optional<uint8_t> sleep = sleepRung(decision, trace);
@@ -1518,7 +1522,7 @@ namespace ecs {
 		return nullptr;
 	}
 
-	void AIDecisionSystem::holdJob(EntityID colonist, const EvaluatedOption& job) {
+	AIDecisionSystem::HeldJob AIDecisionSystem::heldBy(EntityID colonist, const EvaluatedOption& job) const {
 		const ChainOffer& offer = chainOffers[job.chainOffer];
 		const WorkChains& chains = workChains[offer.work.index];
 		HeldJob			  held{.colonist = colonist, .claims = {}};
@@ -1566,9 +1570,13 @@ namespace ecs {
 				hold(Claim::inbound(destination, offer.goal.item, brings));
 			}
 		}
-		held.claims.instanceId = held.claims.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
 		held.claims.priorityTier = job.tier;
-		m_claims.append(colonist, held.claims);
+		return held;
+	}
+
+	void AIDecisionSystem::holdJob(HeldJob held) {
+		held.claims.instanceId = held.claims.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		m_claims.append(held.colonist, held.claims);
 		heldJobs.push_back(std::move(held));
 	}
 

@@ -1118,12 +1118,29 @@ private:
 	[[nodiscard]] bool staysForSleep(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The best rung of the sleep he is at, or bound for, and those among the options in `trace`; none without one.
 	[[nodiscard]] std::optional<uint8_t> sleepRung(const ChainDecision& decision, const struct DecisionTrace& trace) const;
-	/// With a step of his change of clothes selected in `trace`: the job that keeps him from going back to sleep, the first he
-	/// could take. None for somebody with no sleep to go back to, unless he `holdsOne` already.
+	/// A job held for somebody dressing for it (holdJob): its claims, as a task of their own, which each rebuild adds.
+	struct HeldJob {
+		EntityID colonist = kInvalidEntity;
+		Task	 claims;
+	};
+	/// Holds `job`, if any, when it goes out of scope.
+	struct JobToHold {
+		AIDecisionSystem&	   system;
+		std::optional<HeldJob> job;
+		~JobToHold() {
+			if (job.has_value()) {
+				system.holdJob(std::move(*job));
+			}
+		}
+	};
+	/// The job he would dress for before he begins it. With a step of his change of clothes selected in `trace`, the one
+	/// that keeps him from going back to sleep, the first he could take: none for somebody with no sleep to go back to,
+	/// unless he `holdsOne` already. With work selected, that work, if he `holdsOne` or puts something down for it.
 	[[nodiscard]] const EvaluatedOption* jobToDressFor(const ChainDecision& decision, struct DecisionTrace& trace, bool holdsOne);
-	/// Nobody else is offered `job`, an option of this decision, until `colonist` next decides (task-claims.md, A job held
-	/// while its colonist dresses): it is held by what its chain would claim, less the tool it may fetch.
-	void holdJob(EntityID colonist, const EvaluatedOption& job);
+	/// `job`, an option of this decision, as `colonist` holds it: what its chain would claim, less the tool it may fetch.
+	[[nodiscard]] HeldJob heldBy(EntityID colonist, const EvaluatedOption& job) const;
+	/// Nobody else is offered the job until its colonist next decides (task-claims.md, A job held while its colonist dresses).
+	void holdJob(HeldJob held);
 	/// His own decision reads the job he held as free. True when there was one.
 	bool letGoOfHeldJob(EntityID colonist);
 	/// What a step of his change of clothes comes to at this decision, and why it is over when it could not be done.
@@ -1763,11 +1780,6 @@ private:
 	/// each acceptance in it.
 	ClaimIndex m_claims;
 	bool	   m_claimsBuilt = false;
-	/// A job held for somebody dressing for it (holdJob): its claims, as a task of their own, which each rebuild adds.
-	struct HeldJob {
-		EntityID colonist = kInvalidEntity;
-		Task	 claims;
-	};
 	std::vector<HeldJob> heldJobs;
 #ifdef DEVELOPMENT_BUILD
 	/// The validator's fresh rebuild, kept so it reuses its storage.
