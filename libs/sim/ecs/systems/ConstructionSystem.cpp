@@ -205,15 +205,15 @@ namespace ecs {
 		const uint64_t graphId = structure.graphId;
 
 		// A demolishing blueprint is owned by the Deconstruct path: drop any leftover Build
-		// goals and drive its Deconstruct goal (gated by the cascade order). Keep it OUT of the
-		// stale set so the cleanup pass doesn't tear down the Deconstruct goal we just emitted.
+		// goals and drive its Deconstruct goal (gated by the cascade order). Return true so update()
+		// doesn't tear down the Deconstruct goal we just emitted.
 		if (blueprint.demolishing) {
 			decideDeconstruct(entity, structure, blueprint);
 			return true;
 		}
 
-		// A completed blueprint emits nothing; leave it in the stale set so the cleanup pass
-		// below drops any lingering goals (the Build goal never self-retires via delivery).
+		// A completed blueprint emits nothing; return false so update() drops any lingering goals
+		// (the Build goal never self-retires via delivery).
 		// Completion itself is flipped by ActionSystem's callback.
 		if (blueprint.phase == StructureBlueprint::BuildPhase::Complete) {
 			return false;
@@ -221,8 +221,8 @@ namespace ecs {
 
 		// DEV/TEST free-build: drive every non-Complete blueprint straight to Built, skipping
 		// clear/haul/build entirely. Inert unless the flag is set, so normal play is untouched.
-		// The entity is left in the stale set so its leftover goals are dropped by the cleanup
-		// pass below; completion fires the SAME callback a normal build uses.
+		// Returning false has update() drop its leftover goals; completion fires the SAME callback
+		// a normal build uses.
 		if (m_freeBuild) {
 			completeBlueprintNow(entity, blueprint);
 			return false;

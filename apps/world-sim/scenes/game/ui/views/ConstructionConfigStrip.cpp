@@ -290,10 +290,15 @@ namespace world_sim {
 				card->show(kFoundationToolCards[index].detail, status.foundationTool == kFoundationToolCards[index].tool);
 			}
 		}
+		// The foundation tools offer no material they would refuse.
+		std::vector<std::pair<std::string, float>> offeredMaterials = materials;
+		if (status.foundationTool.has_value()) {
+			std::erase_if(offeredMaterials, [](const auto& material) { return !foundationMaterialRefusal(material.first).empty(); });
+		}
 		// Modify keeps the foundation's material, so there's nothing to pick.
-		materialRow->setVisible(!status.modify && !materials.empty());
+		materialRow->setVisible(!status.modify && !offeredMaterials.empty());
 		materialRow->reconcileChildren(
-			materials,
+			offeredMaterials,
 			[](const std::pair<std::string, float>& material) { return material.first; },
 			[&](const std::pair<std::string, float>& material) -> sitka::Ref<sitka::Component> {
 				return materialRow->addChild<StripCard>({

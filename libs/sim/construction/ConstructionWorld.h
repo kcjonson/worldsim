@@ -625,8 +625,8 @@ namespace construction {
 		VertexId vertexAt(const world::WorldPoint& point) const;
 
 		// Binary searches: segments_ and vertices_ are in ascending id order. Ids only grow,
-		// every insert appends (findOrCreateVertex, splitSegmentAt and commitSegment, each
-		// asserting the order), and removal erases in place.
+		// every insert appends (findOrCreateVertex, splitSegmentAt, commitSegment and FloorMerge's
+		// linkStraight), excerpt and putBack keep the order, and removal erases in place.
 		const WallSegment* getSegment(SegmentId id) const;
 		const Vertex*	   getVertex(VertexId id) const;
 		const Opening*	   getOpening(OpeningId id) const;

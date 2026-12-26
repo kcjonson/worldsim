@@ -792,9 +792,8 @@ namespace construction {
 
 		// Break the new segment at every existing vertex resting on its interior
 		// (a wall drawn through a junction or past a wall's end joins there).
-		// Endpoints a/b coinciding with existing vertices are ordinary joins,
-		// handled in the mutation phase by findOrCreateVertex, not added as
-		// interior breaks.
+		// Endpoints a/b on existing vertices are ordinary joins, not interior
+		// breaks.
 		std::vector<geometry::Vec2i64>		  breakPoints{a, b};
 		std::map<geometry::Vec2i64, VertexId> standing;	 // the vertex already at a break point
 		std::set<SegmentId>					  mayConnect; // the walls that can join two break points
@@ -849,7 +848,7 @@ namespace construction {
 			}
 		}
 
-		const auto spanBetween = [](const geometry::Vec2i64& u, const geometry::Vec2i64& w) { return std::pair(std::min(u, w), std::max(u, w)); };
+		const auto spanBetween = [](const geometry::Vec2i64& from, const geometry::Vec2i64& to) { return std::pair(std::min(from, to), std::max(from, to)); };
 		std::set<std::pair<geometry::Vec2i64, geometry::Vec2i64>> connected;
 		for (const SegmentId id : mayConnect) {
 			const WallSegment*		s = getSegment(id);

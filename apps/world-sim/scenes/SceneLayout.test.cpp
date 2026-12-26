@@ -429,6 +429,39 @@ namespace world_sim::testing {
 			}
 		};
 
+		// The shipped construction config with `addition` put into materials.xml before its first `anchor`, loaded while
+		// this lives.
+		struct ShippedConstructionWith {
+			std::filesystem::path	 folder = test_support::repoRoot() / "assets" / "config" / "construction";
+			test_support::TempFolder temporary{"hud-construction-config"};
+			bool					 loaded = false;
+
+			ShippedConstructionWith(std::string_view anchor, std::string_view addition) {
+				std::ifstream	  shipped(folder / "materials.xml");
+				std::string		  materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+				const std::size_t before = materials.find(anchor);
+				if (before == std::string::npos) {
+					return;
+				}
+				materials.insert(before, addition);
+				std::ofstream(temporary.path() / "materials.xml") << materials;
+				assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+				registry.clear();
+				loaded = registry.loadMaterials((temporary.path() / "materials.xml").string()) &&
+						 registry.loadConstraints((folder / "constraints.xml").string()) &&
+						 registry.loadSnapping((folder / "snapping.xml").string());
+				registry.loadRendering((folder / "rendering.xml").string());
+			}
+
+			~ShippedConstructionWith() {
+				assets::ConstructionRegistry::Get().clear();
+				assets::ConstructionRegistry::Get().load(folder.string());
+			}
+
+			ShippedConstructionWith(const ShippedConstructionWith&) = delete;
+			ShippedConstructionWith& operator=(const ShippedConstructionWith&) = delete;
+		};
+
 		class SceneLayout : public SceneTest {
 		  protected:
 			void SetUp() override {
@@ -1164,19 +1197,38 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("toast_stack"), nullptr);
 	}
 
-	// The foundation tools' strip carries the tool picker beside the material cards.
+	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
+	// <Wall> has no floor, so only the wall tool offers it.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachFoundationToolOn) {
+		const ShippedConstructionWith config("</Wall>", R"(<Material name="Material One">
+			<costRatePerSquareMeter>2.0</costRatePerSquareMeter><workRatePerSquareMeter>540.0</workRatePerSquareMeter><hp>40.0</hp>
+			<flammability>0.8</flammability><beauty>1.0</beauty><speedModifier>1.0</speedModifier>
+			<pattern><palette><color>#808080FF</color></palette></pattern>
+			<Preset name="Standard"><thicknessMeters>0.20</thicknessMeters><workMultiplier>6.0</workMultiplier>
+				<costMultiplier>1.0</costMultiplier><hpMultiplier>1.0</hpMultiplier><insulation>0.4</insulation></Preset>
+		</Material>)");
+		ASSERT_TRUE(config.loaded);
+		ASSERT_NE(assets::ConstructionRegistry::Get().getWallMaterial("Material One"), nullptr);
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateRectangleTool(); });
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
 		ASSERT_NE(shown("config_strip_tool_Rectangle"), nullptr);
+		EXPECT_NE(shown("config_strip_card_Wood"), nullptr);
+		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		scene.drawing().activateFoundationTool();
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
+		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
+		scene.drawing().activateWallTool();
+		frame();
+		EXPECT_NE(shown("config_strip_card_Material One"), nullptr);
+		scene.drawing().activateRectangleTool();
+		frame();
+		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 	}
 
 	// A card fires the pick with its tool, and the picked card follows the tool on.
@@ -1225,28 +1277,8 @@ namespace world_sim::testing {
 	// picked from the strip, where the tool still holds the wall, and is enabled with no wall under the tool. No shipped
 	// preset is over a shipped wall, so the config here has one more, 0.25 m, over the Standard wall's 0.20 m.
 	TEST_F(SceneLayout, AnOpeningThicknessTheWallCannotTakeIsDisabledOnThatWallAndPickedFromTheStrip) {
-		const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
-		struct ShippedConfigAgain {
-			std::filesystem::path folder;
-			~ShippedConfigAgain() {
-				assets::ConstructionRegistry::Get().clear();
-				assets::ConstructionRegistry::Get().load(folder.string());
-			}
-		};
-		const ShippedConfigAgain shippedAgain{folder};
-		std::ifstream			 shipped(folder / "materials.xml");
-		std::string				 materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
-		const std::size_t		 firstType = materials.find("<Type");
-		ASSERT_NE(firstType, std::string::npos);
-		materials.insert(firstType, "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
-		const test_support::TempFolder temporary("strip-opening-thickness");
-		std::ofstream(temporary.path() / "materials.xml") << materials;
-		assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
-		registry.clear();
-		ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
-		ASSERT_TRUE(registry.loadConstraints((folder / "constraints.xml").string()));
-		ASSERT_TRUE(registry.loadSnapping((folder / "snapping.xml").string()));
-		registry.loadRendering((folder / "rendering.xml").string());
+		const ShippedConstructionWith config("<Type", "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
+		ASSERT_TRUE(config.loaded);
 
 		HudScene& scene = openHud([](HudScene& opened) {
 			construction::ConstructionWorld& built = opened.drawing().world();
