@@ -30,7 +30,7 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID 
 		.station = station,
 		.choices = ecs::CraftMaterials(world),
 	};
-	materials.obtainable.merge(ecs::collectColonyStock(world, registry));
+	materials.obtainable.merge(ecs::collectColonyStock(world, registry, ecs::collectKnownGone(world)));
 
 	const auto*	   craft = ecs::GoalTaskRegistry::Get().getGoalByDestination(station);
 	const uint64_t root = craft != nullptr ? craft->id : 0U;

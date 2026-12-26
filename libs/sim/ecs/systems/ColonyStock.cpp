@@ -96,16 +96,20 @@ namespace ecs {
 		if (!assets::AssetRegistry::Get().hasCapability(defNameId, assets::CapabilityType::Carryable)) {
 			return;
 		}
-		memory.noteGone(placeKey(at, defNameId));
-		for (auto [holder, held, member] : colonyMemories(world)) {
-			std::erase_if(held.knownGone, [&](const PlaceKey& key) {
-				for (auto [colonist, other, otherMember] : colonyMemories(world)) {
-					if (other.getWorldEntity(key) != nullptr) {
-						return false;
-					}
+		const auto remembered = [&](const PlaceKey& key) {
+			for (auto [colonist, other, member] : colonyMemories(world)) {
+				if (other.getWorldEntity(key) != nullptr) {
+					return true;
 				}
-				return true;
-			});
+			}
+			return false;
+		};
+		// Swept before the new one is noted, or at the cap one of no use would push out one that is.
+		for (auto [holder, held, member] : colonyMemories(world)) {
+			std::erase_if(held.knownGone, [&](const PlaceKey& key) { return !remembered(key); });
+		}
+		if (const PlaceKey key = placeKey(at, defNameId); remembered(key)) {
+			memory.noteGone(key);
 		}
 	}
 
@@ -178,8 +182,8 @@ namespace ecs {
 		return anyShared ? std::vector<EntityID>{} : owners;
 	}
 
-	std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry) {
-		std::unordered_set<uint32_t> stock = collectLooseSources(world);
+	std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry, const std::unordered_set<PlaceKey>& knownGone) {
+		std::unordered_set<uint32_t> stock = collectLooseSources(world, knownGone);
 		for (const queries::KnownStorageContainer& stored : collectReachableStores(world, registry)) {
 			// Only what can be carried is fetched.
 			if (registry.hasCapability(stored.item, assets::CapabilityType::Carryable)) {

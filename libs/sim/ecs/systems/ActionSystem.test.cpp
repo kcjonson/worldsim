@@ -2792,6 +2792,28 @@ TEST_F(LoosePileHaulTest, WhoeverTakesTheLastOfAPileKnowsItIsGone) {
 	forgetGone(*world, *world->getComponent<Memory>(ann), kLanding + pilePos, woodId);
 	EXPECT_TRUE(world->getComponent<Memory>(ann)->knownGone.empty());
 	EXPECT_TRUE(world->getComponent<Memory>(bob)->knownGone.empty()) << "nobody remembers it any more";
+
+	// With as many places noted as he keeps, one nobody else remembers drops none of them, and makes room if noted before.
+	const auto placeOf = [](size_t index) { return kLanding + glm::vec2{static_cast<float>(index), 20.0F}; };
+	const auto rememberedBy = [&](EntityID who, size_t index) {
+		world->getComponent<Memory>(who)->rememberWorldEntity(placeOf(index), woodId, registry.getCapabilityMask(woodId));
+	};
+	std::vector<PlaceKey> noted;
+	for (size_t index = 0; index < Memory::kMaxKnownGone; ++index) {
+		rememberedBy(ann, index);
+		forgetGone(*world, *world->getComponent<Memory>(bob), placeOf(index), woodId);
+		noted.push_back(placeKey(placeOf(index), woodId));
+	}
+	ASSERT_EQ(world->getComponent<Memory>(bob)->knownGone, noted);
+	forgetGone(*world, *world->getComponent<Memory>(bob), placeOf(100), woodId);
+	EXPECT_EQ(world->getComponent<Memory>(bob)->knownGone, noted);
+
+	world->getComponent<Memory>(ann)->forgetWorldEntity(placeOf(5), woodId);
+	rememberedBy(ann, 101);
+	forgetGone(*world, *world->getComponent<Memory>(bob), placeOf(101), woodId);
+	noted.erase(noted.begin() + 5);
+	noted.push_back(placeKey(placeOf(101), woodId));
+	EXPECT_EQ(world->getComponent<Memory>(bob)->knownGone, noted);
 }
 
 // Two Wood piles in one 0.1 m cell share the world key a colonist remembers that spot by. Both stay

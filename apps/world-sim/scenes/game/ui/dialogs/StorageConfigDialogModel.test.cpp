@@ -293,8 +293,10 @@ namespace world_sim {
 			model.setMinAmount(10);
 			ASSERT_TRUE(model.addRule(world));
 			remember(kStone);
+			world.getComponent<ecs::Inventory>(container)->items.clear();
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "Source known [OK]");
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kStone, 1)) << "crafting says the same";
 			const ecs::EntityID taker = world.createEntity();
 			world.addComponent<ecs::Memory>(taker);
 			ecs::joinColony(world, taker);
@@ -304,6 +306,7 @@ namespace world_sim {
 			);
 			(void)refresh();
 			EXPECT_NE(sourceLine(), "Source known [OK]");
+			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kStone, 1)) << "crafting says the same";
 		}
 
 		// Nobody cuts or hauls for a container that takes no more, so with no axe about it neither asks for one nor warns.
