@@ -127,7 +127,9 @@ namespace assets::globe::test_support {
 			);
 		}
 		PlantWorld(const geometry::globe::Planet& planet, worldgen::Biome biome)
-			: PlantWorld(planet, world::globe::test_support::makeUniform(planet, biome)) {}
+			: PlantWorld(planet, world::globe::test_support::makeUniform(planet, biome)) {
+			onlyBiome = biome;
+		}
 
 		// The ground of one chunk, kept with what is asked of it.
 		struct Ground {
@@ -137,6 +139,9 @@ namespace assets::globe::test_support {
 						  {.chunks = of.allChunks, .planet = of.biomes, .water = of.water, .name = name, .wadedWater = of.wadedWater}
 					  )
 				  ),
+				  answers(of.allChunks, ground, of.field) {}
+			Ground(const PlantWorld& of, world::globe::ChunkGround made)
+				: ground(std::move(made)),
 				  answers(of.allChunks, ground, of.field) {}
 			world::globe::ChunkGround	ground;
 			world::globe::GroundAnswers answers;
@@ -175,8 +180,29 @@ namespace assets::globe::test_support {
 			};
 		}
 		std::vector<PlacedPlant> place(world::globe::ChunkName name) const {
+			// Dry ground of one biome is asked for no more than that, and the whole of it takes most of the time.
+			if (onlyBiome && water.empty() && wadedWater.empty() && !readsSurfaces()) {
+				const world::globe::MeshWindow known = allChunks.window(name, world::globe::kBiomesBeyondMeters);
+				const Ground				   on(
+					  *this,
+					  world::globe::ChunkGround{
+						  .name = name, .points = allChunks.window(name), .amounts = {}, .biomes = {known, known, {*onlyBiome}}
+					  }
+				  );
+				return placement->place(argsOf(on));
+			}
+			return placeOnWhole(name);
+		}
+		std::vector<PlacedPlant> placeOnWhole(world::globe::ChunkName name) const {
 			const Ground on(*this, name);
 			return placement->place(argsOf(on));
+		}
+		// Whether any plant goes by the kind of ground near it.
+		bool readsSurfaces() const {
+			return std::ranges::any_of(spawnOrder, [](const std::string& defName) {
+				const AssetDefinition* def = AssetRegistry::Get().getDefinition(defName);
+				return def != nullptr && !std::ranges::all_of(def->placement.biomes, &std::string::empty, &BiomePlacement::nearTileType);
+			});
 		}
 
 		// All spots of a kind in a chunk, whether anything grows there or not.
@@ -195,6 +221,7 @@ namespace assets::globe::test_support {
 
 		geometry::globe::Planet					  round;
 		worldgen::globe::PlanetBiomes			  biomes;
+		std::optional<worldgen::Biome>			  onlyBiome;
 		world::globe::GroundChunks				  allChunks;
 		world::SurfaceFieldParams				  field;
 		std::vector<geometry::globe::GroundPatch> water;

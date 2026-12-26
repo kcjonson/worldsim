@@ -149,8 +149,8 @@ namespace {
 				++floodSize[static_cast<std::size_t>(f)];
 			}
 		}
-		std::map<std::int32_t, ComponentLabel> ours;
-		std::map<ComponentLabel, std::int32_t> theirs;
+		std::vector<ComponentLabel> ours(floodSize.size(), kNoComponent); // by flood component
+		std::set<ComponentLabel>	seen;
 		for (std::int32_t t = 0; t < slots; ++t) {
 			const std::int32_t	 f = flood[static_cast<std::size_t>(t)];
 			const ComponentLabel l = comps.label(t);
@@ -163,15 +163,16 @@ namespace {
 			if (l == kNoComponent) {
 				return ::testing::AssertionFailure() << "passable triangle " << t << " has no label";
 			}
-			const auto [o, newOurs]	  = ours.emplace(f, l);
-			const auto [r, newTheirs] = theirs.emplace(l, f);
-			if (o->second != l || r->second != f) {
+			ComponentLabel& known = ours[static_cast<std::size_t>(f)];
+			const bool		isNew = known == kNoComponent;
+			known				  = isNew ? l : known;
+			if (known != l || (isNew && !seen.insert(l).second)) {
 				return ::testing::AssertionFailure() << "triangle " << t << ": label " << l << " and flood component " << f << " disagree";
 			}
 		}
-		for (const auto& [f, l] : ours) {
-			if (comps.componentSize(l) != floodSize[static_cast<std::size_t>(f)]) {
-				return ::testing::AssertionFailure() << "label " << l << " counts " << comps.componentSize(l) << ", the flood " << floodSize[static_cast<std::size_t>(f)];
+		for (std::size_t f = 0; f < ours.size(); ++f) {
+			if (comps.componentSize(ours[f]) != floodSize[f]) {
+				return ::testing::AssertionFailure() << "label " << ours[f] << " counts " << comps.componentSize(ours[f]) << ", the flood " << floodSize[f];
 			}
 		}
 		return ::testing::AssertionSuccess();
@@ -189,13 +190,13 @@ namespace {
 
 	Snapshot snapshot(const PatchableMesh& mesh) {
 		Snapshot s;
+		s.tris.reserve(mesh.triangles().size());
+		s.live.reserve(mesh.triangles().size());
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
 			s.tris.push_back(mesh.triangles()[static_cast<std::size_t>(t)]);
 			s.live.push_back(mesh.triangleLive(t) ? 1 : 0);
 		}
-		for (std::size_t v = 0; v < mesh.vertices().size(); ++v) {
-			s.verts.push_back(mesh.vertices()[v]);
-		}
+		s.verts = mesh.vertices();
 		return s;
 	}
 
@@ -244,20 +245,24 @@ namespace {
 				freed.push_back(c.id);
 			}
 		}
-		std::map<std::int32_t, std::int32_t> wasOf; // after component -> a before component in it
+		std::vector<std::int32_t> wasOf(afterFlood.size(), -1); // by after component, a before component in it
 		auto joins = [&](std::int32_t at, std::int32_t was) {
 			if (at < 0 || afterFlood[static_cast<std::size_t>(at)] < 0) {
 				return false;
 			}
-			const auto [it, fresh] = wasOf.emplace(afterFlood[static_cast<std::size_t>(at)], was);
-			return !fresh && it->second != was;
+			std::int32_t& known = wasOf[static_cast<std::size_t>(afterFlood[static_cast<std::size_t>(at)])];
+			known				= known < 0 ? was : known;
+			return known != was;
 		};
+		std::size_t nextFreed = 0; // they ascend, as reportsCover has it
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(before.tris.size()); ++t) {
+			const bool isFreed = nextFreed < freed.size() && freed[nextFreed] == t;
+			nextFreed += isFreed ? 1 : 0;
 			const std::int32_t was = before.live[static_cast<std::size_t>(t)] != 0 ? beforeFlood[static_cast<std::size_t>(t)] : -1;
 			if (was < 0) {
 				continue;
 			}
-			if (!std::binary_search(freed.begin(), freed.end(), t)) {
+			if (!isFreed) {
 				if (joins(t, was)) {
 					return true;
 				}
@@ -310,11 +315,6 @@ namespace {
 		return false;
 	}
 
-	std::uint8_t whyOf(const PatchReport& r, std::int32_t t) {
-		const auto it = std::lower_bound(r.changes.begin(), r.changes.end(), t, [](const ChangedTriangle& c, std::int32_t id) { return c.id < id; });
-		return it != r.changes.end() && it->id == t ? it->why : 0;
-	}
-
 	// Every id whose triangle, liveness, or neighbours changed is in the patch report with
 	// the right reason; every width the refresh changed is in its report.
 	::testing::AssertionResult reportsCover(const Snapshot& before, const PatchableMesh& mesh, const PatchReport& patch, const Snapshot& patched,
@@ -324,11 +324,13 @@ namespace {
 				return ::testing::AssertionFailure() << "patch changes not ascending and unique";
 			}
 		}
+		std::size_t nextChange = 0;
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(patched.tris.size()); ++t) {
+			const bool		   isNamed = nextChange < patch.changes.size() && patch.changes[nextChange].id == t;
 			const std::size_t  i	   = static_cast<std::size_t>(t);
 			const bool		   wasLive = i < before.live.size() && before.live[i] != 0;
 			const bool		   isLive  = patched.live[i] != 0;
-			const std::uint8_t why	   = whyOf(patch, t);
+			const std::uint8_t why	   = isNamed ? patch.changes[nextChange++].why : std::uint8_t{0};
 			if (wasLive && !isLive && (why & kTriangleFreed) == 0) {
 				return ::testing::AssertionFailure() << "triangle " << t << " went without kTriangleFreed";
 			}
@@ -460,6 +462,7 @@ namespace {
 		patch(mesh, adding(base));
 		mesh.refreshWidths();
 		std::vector<std::int32_t>		   flood  = floodComponents(mesh);
+		Snapshot						   before = snapshot(mesh); // its widths go unread, so it is the last step's
 		RingId							   second = kNoRing;
 		std::map<RingId, NavInputPolygon> placed;
 		for (int step = 0; step < steps; ++step) {
@@ -491,11 +494,10 @@ namespace {
 				it->second.ring = translated(it->second.ring, {between(rng, -12, 12), between(rng, -12, 12)});
 				edits.moves.push_back({it->first, it->second.ring});
 			}
-			const Snapshot					before		= snapshot(mesh);
 			const std::uint64_t	 epoch	 = mesh.components().epoch();
 			const PatchReport	 report	 = patch(mesh, edits);
 			const ComponentUpkeep upkeep = mesh.components().lastUpkeep();
-			const Snapshot		 patched = snapshot(mesh);
+			Snapshot			 patched = snapshot(mesh);
 			const PatchReport	 refresh = mesh.refreshWidths();
 			totals.add(upkeep);
 			for (std::size_t i = 0; i < report.added.size(); ++i) {
@@ -510,6 +512,7 @@ namespace {
 			ASSERT_TRUE(reportsCover(before, mesh, report, patched, refresh)) << "seed " << seed << " step " << step;
 			const bool opened = wayOpened(before, flood, patched, mesh, afterFlood, report);
 			flood			  = std::move(afterFlood);
+			before			  = std::move(patched);
 			if (opened) {
 				++totals.opened;
 				ASSERT_NE(mesh.components().epoch(), epoch) << "seed " << seed << " step " << step << ": places unconnected before are connected now";

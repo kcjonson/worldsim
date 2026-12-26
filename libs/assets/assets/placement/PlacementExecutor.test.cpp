@@ -14,6 +14,7 @@
 #include <world/generation/GroveShape.h>
 #include <world/globe/MadeUpGround.h>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -878,14 +879,23 @@ TEST(PlacementExecutorTests, ABorderCountsThePlantsThatARelationshipLifts) {
 			}
 		}
 	}
+	// In metres on flat ground, which over a few of them is a millimetre off at most and tells who is worth measuring.
+	const geometry::globe::Frame frame = land.allChunks.frame(chunk);
+	std::vector<glm::dvec2>		 flat;
+	std::ranges::transform(standing, std::back_inserter(flat), [&](const Standing& each) { return frame.toMeters(each.place); });
 	std::size_t liftedOverABorder = 0; // kept off by such plants of a neighbour alone
 	for (const auto& spot : land.spots("Lift_Shy", chunk)) {
 		if (spot.chance >= static_cast<double>(kShyChance)) {
 			continue;
 		}
-		bool isKeptOff = false;
-		bool isLiftedOverABorder = true;
-		for (const Standing& each : standing) {
+		const glm::dvec2 at = frame.toMeters(spot.place);
+		bool			 isKeptOff = false;
+		bool			 isLiftedOverABorder = true;
+		for (std::size_t i = 0; i < standing.size(); ++i) {
+			const Standing& each = standing[i];
+			if (glm::length(flat[i] - at) > static_cast<double>(kReach) + 1.0) {
+				continue;
+			}
 			if (geometry::globe::groundDistanceMeters(planet, spot.place, each.place) <= static_cast<double>(kReach)) {
 				isKeptOff = true;
 				isLiftedOverABorder = isLiftedOverABorder && each.wasLifted && each.isNeighbours;
