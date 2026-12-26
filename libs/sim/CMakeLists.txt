@@ -279,9 +279,8 @@ if(BUILD_TESTING)
         # TIMEOUT is per shard, and it is the only hang guard: the navigation waits block in
         # NavigationSystem::finishPendingBuilds until every build lands, with no wall-clock
         # budget of their own.
-        # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): all of it took 5080 and
-        # 6330 s before the land was shared. By a local run's times the slowest of these shards has
-        # 12% of it: under 760 s in the slower run, doubled 1520, and 3800 s is 2.5x that.
+        # Calibration (2026-12-26, Debug, Windows CI, ctest -j4, before the land was shared): the
+        # slowest even shard took 1098 s of about 7420. Doubled 2196, and 5500 s is 2.5x that.
         # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
         set(simTestsShard 0)
         function(add_sim_tests_shards count filter)
@@ -291,7 +290,7 @@ if(BUILD_TESTING)
                 worldsim_add_test(${name} sim-tests)
                 worldsim_test_data(${name} assets/config)
                 set_tests_properties(${name} PROPERTIES
-                    TIMEOUT 3800
+                    TIMEOUT 5500
                     ENVIRONMENT "GTEST_FILTER=${filter};GTEST_TOTAL_SHARDS=${count};GTEST_SHARD_INDEX=${index}")
                 math(EXPR simTestsShard "${simTestsShard} + 1")
             endforeach()
