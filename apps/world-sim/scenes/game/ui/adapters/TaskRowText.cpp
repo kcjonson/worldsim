@@ -42,7 +42,7 @@ namespace world_sim::adapters {
 				return {.status = "Working", .detail = facts.workers};
 			}
 			if (!facts.missingTool.empty()) {
-				return {.status = "Blocked: needs a tool", .detail = facts.missingTool, .blocked = true};
+				return {.status = "Blocked: needs a tool", .detail = facts.toolOwned.empty() ? facts.missingTool : facts.toolOwned, .blocked = true};
 			}
 			if (!facts.waitsOn.empty()) {
 				return {.status = std::format("Waiting ({})", facts.waitsOn), .blocked = true};
