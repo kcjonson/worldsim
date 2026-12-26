@@ -11,6 +11,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
@@ -28,6 +29,7 @@
 #include <ecs/components/Needs.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
+#include <outfits/ClothingConditions.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
@@ -236,6 +238,19 @@ namespace world_sim {
 		const ecs::EntityID carcass = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(carcass), ecs::makeGoods(world, "Carcass", 1));
 		EXPECT_FALSE(choiceOf(carcass, "Carcass").has_value()) << "only clothes and tools are anybody's";
+		const outfits::ClothingConditions conditions;
+		ecs::setUpColonyOutfits(world, conditions);
+		const auto hasWornBy = [&](ecs::EntityID entity, const char* defName) {
+			const PanelContent panel = adaptResourcePile(
+				world, registry, ResourcePileSelection{.entityId = entity, .defName = defName, .point = {}}, give, [](ecs::EntityID, ecs::EntityID) {}
+			);
+			return std::ranges::any_of(panel.slots, [](const InfoSlot& slot) {
+				const auto* choice = std::get_if<ChoiceSlot>(&slot);
+				return choice != nullptr && choice->label == "Worn by";
+			});
+		};
+		EXPECT_TRUE(hasWornBy(pile, "Shirt"));
+		EXPECT_FALSE(hasWornBy(axe, "Axe"));
 		registry.clearDefinitions();
 	}
 
