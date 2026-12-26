@@ -453,6 +453,22 @@ namespace world_sim {
 		EXPECT_TRUE(hasSlot(panel, "Cancel")) << "until the floor's teardown begins";
 		EXPECT_EQ(textOf(adaptFoundation(world, topology, {floor.id}, actions, {}), "Removal"), "16.0 m\xC2\xB2 (removing floor)");
 
+		// A part that leaves a hole waits on the wall over the hole.
+		const auto ringed = topology.commitFoundation(construction::test::landingFrame(), {{20000, 0}, {32000, 0}, {32000, 12000}, {20000, 12000}}, "Wood");
+		ASSERT_TRUE(ringed.ok());
+		ASSERT_TRUE(topology.setState(ringed.id, construction::FoundationState::Built));
+		ASSERT_TRUE(
+			topology.commitSegment(construction::test::landingFrame(), {24500, 6000}, {27500, 6000}, "Wood", "Standard", ringed.id, topology.version()).ok()
+		);
+		ASSERT_TRUE(topology
+						.commitRemoval(
+							ringed.id, construction::test::landingFrame(),
+							geometry::RegionPolygon{{{24000, 4000}, {28000, 4000}, {28000, 8000}, {24000, 8000}}, {}},
+							geometry::RegionPolygon{{{20000, 0}, {32000, 0}, {32000, 12000}, {20000, 12000}}, {{{24000, 4000}, {24000, 8000}, {28000, 8000}, {28000, 4000}}}}
+						)
+						.ok());
+		EXPECT_EQ(textOf(adaptFoundation(world, topology, {ringed.id}, actions, {}), "Removal"), "16.0 m\xC2\xB2 (waiting on walls)");
+
 		world.getComponent<ecs::StructureBlueprint>(orderEntity)->teardownBegun = true;
 		world.getComponent<ecs::StructureBlueprint>(orderEntity)->workDone = 5.0F;
 		panel = adaptFloorRemoval(world, topology, selection, cancel);
@@ -753,6 +769,21 @@ namespace world_sim {
 		EXPECT_EQ(textOf(adaptRoom(world, topology, spurRooms[1]), "Floor material"), "(none)") << "it only shares an edge with the floor";
 		EXPECT_EQ(textOf(adaptFoundation(world, topology, {spurFloor}, actions, spurRooms), "Rooms"), "1")
 			<< "the spur room counts, the room beside it does not";
+
+		// The open ground in a courtyard is no floor of a room there.
+		const construction::FoundationId courtyard = commitFoundation({{50.0F, 0.0F}, {62.0F, 0.0F}, {62.0F, 12.0F}, {50.0F, 12.0F}});
+		ASSERT_EQ(
+			topology.reshapeFoundation(
+				courtyard, construction::test::landingFrame(),
+				geometry::RegionPolygon{{{50000, 0}, {62000, 0}, {62000, 12000}, {50000, 12000}}, {{{54000, 4000}, {54000, 8000}, {58000, 8000}, {58000, 4000}}}}
+			),
+			construction::CommitStatus::Ok
+		);
+		ASSERT_TRUE(topology.setState(courtyard, construction::FoundationState::Built));
+		const geometry::Ring inCourtyard{{54000, 4000}, {58000, 4000}, {58000, 8000}, {54000, 8000}};
+		const std::vector<ecs::RoomDetectionSystem::RoomRecord> open{roomRecord(8, inCourtyard, {})};
+		EXPECT_EQ(textOf(adaptFoundation(world, topology, {courtyard}, actions, open), "Rooms"), "0");
+		EXPECT_EQ(textOf(adaptRoom(world, topology, open[0]), "Floor material"), "(none)");
 	}
 
 	// A room reads its walls' material and the built openings in them, counted by type.

@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ecs {
@@ -86,7 +87,8 @@ namespace ecs {
 			index->value,
 			spot.goal,
 			foundation != nullptr ? &foundation->ring : nullptr,
-			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
+			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters,
+			foundation != nullptr ? std::span<const world::PointRing>(foundation->holes) : std::span<const world::PointRing>{}
 		);
 	}
 

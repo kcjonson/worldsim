@@ -455,7 +455,7 @@ namespace world_sim {
 		// The walls that still reach over the part a removal takes off: what its floor work waits on.
 		std::vector<construction::SegmentId>
 		wallsOverPart(const construction::ConstructionWorld& constructionWorld, const construction::FloorRemoval& removal) {
-			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline);
+			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline, removal.outlineHoles);
 		}
 
 		constexpr float kPercentPerFraction = 100.0F;
@@ -568,6 +568,11 @@ namespace world_sim {
 			rooms.reserve(record.holes.size());
 			for (const geometry::Ring& hole : record.holes) {
 				rooms.push_back({hole});
+			}
+			for (const world::PointRing& hole : foundation.holes) {
+				if (std::optional<geometry::Ring> open = construction::inFrame(record.frame, hole)) {
+					rooms.push_back({std::move(*open)});
+				}
 			}
 			return std::ranges::any_of(geometry::regionOfFills({{*outline}, {record.ring}}, rooms), isMoreThanAnEdge);
 		}

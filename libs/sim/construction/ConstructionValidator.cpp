@@ -1577,10 +1577,6 @@ namespace construction {
 		return {};
 	}
 
-	std::vector<SegmentId> wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const world::PointRing& outline) {
-		return wallsOutsideOutline(world, host, outline, {});
-	}
-
 	std::vector<SegmentId> wallsOutsideOutline(
 		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
 	) {

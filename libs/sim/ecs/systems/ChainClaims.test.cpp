@@ -6746,6 +6746,25 @@ namespace ecs::test {
 		actions->update(0.25F);
 		actions->update(0.25F);
 		EXPECT_FALSE(working(builder)) << "0.6 m off the edge";
+
+		// A floor round a courtyard, 4 m each way, and the builder in the middle of it: neither at work there nor offered it.
+		ASSERT_EQ(
+			topology.reshapeFoundation(
+				foundation, construction::test::landingFrame(),
+				geometry::RegionPolygon{ring({-6.0F, -2.0F}, {6.0F, 10.0F}), {ring({-2.0F, 2.0F}, {2.0F, 6.0F})}}
+			),
+			construction::CommitStatus::Ok
+		);
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {fromLanding(0.0F, 4.0F)};
+		decide(builder);
+		EXPECT_FALSE(running(builder, "build")) << "its spot is in the courtyard";
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {fromLanding(0.0F, 8.0F)};
+		startBuilding({builder});
+		ecs::setPosition(*world, builder, fromLanding(0.0F, 4.0F));
+		getTask(builder)->chain.source.goal = fromLanding(0.0F, 4.0F);
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(builder)) << "he stands in the courtyard";
 	}
 
 	// A lone spot whose only stand point lies 2 m off the floor is not offered, and the colonist, deciding and

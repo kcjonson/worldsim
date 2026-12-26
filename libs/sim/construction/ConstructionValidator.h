@@ -194,11 +194,9 @@ namespace construction {
 		const geometry::RegionRings& region
 	);
 
-	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline`, in the
-	// world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
+	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline` and off its `holes`, in
+	// the world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
 	// the outline's first point.
-	[[nodiscard]] std::vector<SegmentId>
-	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const world::PointRing& outline);
 	[[nodiscard]] std::vector<SegmentId> wallsOutsideOutline(
 		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
 	);

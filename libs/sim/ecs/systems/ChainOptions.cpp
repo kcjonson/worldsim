@@ -561,6 +561,7 @@ namespace ecs {
 			.item = item,
 			.builderSpots = goal.builderSpots,
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
+			.outlineHoles = foundation != nullptr ? std::span<const world::PointRing>(foundation->holes) : std::span<const world::PointRing>{},
 			.wallStands = goal.wallStands,
 			.marked = goal.marked.has_value() ? std::optional<MarkTarget>(goal.marked->key) : std::nullopt,
 			.markedClears = goal.marked.has_value() && goal.marked->region.has_value(),
