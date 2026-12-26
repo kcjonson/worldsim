@@ -35,6 +35,7 @@ Each is Kevin's, with the date it was given.
 20. Something that isn't visible, for any reason, doesn't need an update every frame. (2026-12-26)
 21. Hunting skill decides how well a hunter finds an animal he can't see. "a really really good hunter would be able to follow it to its current location even if he can't see it and a really crappy hunter might set off in the wrong direction to search for it and everything in between." (2026-12-26)
 22. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26)
+23. A hunter guesses only after going to the last known location. "maybe at extremely high skill levels the hunter could skip that?" (2026-12-26; the second part is offered as "maybe")
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -164,9 +165,9 @@ Proposed, from requirement 20. The mesh follows from where a mover is, and how o
 
 What is built: a colonist takes a hunt if he saw the animal in the last 30 game minutes, walks to where he last saw it, and follows it while it is in sight. If he gets there and can't see it, he forgets that sighting and gives up. The mark stays, and any colonist who sees the animal can take the hunt.
 
-Proposed, from requirements 21 and 22, in place of giving up at once:
+Proposed, from requirements 21 to 23, in place of giving up at once:
 
-1. He looks round from the last known spot.
+1. He goes to the last known spot first, and looks round from there. Only a hunter in about the top tenth of the skill's range skips this, and makes his first guess from where he stands when he takes the hunt.
 2. He guesses where the animal is now. The guess is its real place, moved by an error in any direction. Skill sets how large the error can be, and the longer since he saw it, the larger it gets.
 3. He walks to the guess, looking as he goes. If he sees the animal, the hunt goes on as usual.
 4. If he gets there and doesn't, he guesses again, until he reaches the limit.
@@ -178,7 +179,7 @@ Proposed, from requirements 21 and 22, in place of giving up at once:
 | Middle | half | heads roughly the right way, and may need a few guesses |
 | Lowest | twice | may set off the wrong way entirely |
 
-Skill slides between these with no steps. The numbers are guesses to tune in play, as is the limit of 30 game minutes of searching.
+The error slides between these with no steps; skipping the last known spot is the one thing that starts at a set skill. The numbers are guesses to tune in play, as is the limit of 30 game minutes of searching.
 
 - **A guess sticks** until he has walked to it. He can't stand and guess again for a better one.
 - An urgent need ends the search, as it ends other work.
