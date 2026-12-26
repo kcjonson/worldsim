@@ -1550,7 +1550,7 @@ namespace ecs {
 			for (const Place& corner : outline) {
 				extent2 = std::max(extent2, dist2(centre, around.meters(corner)));
 			}
-			return PlacedObstacle{centre, std::sqrt(extent2)};
+			return PlacedObstacle{id, centre, std::sqrt(extent2)};
 		};
 		if (const std::optional<gnav::RingId> standing = feed != nullptr ? feed->ringAt(point.place()) : std::nullopt) {
 			return obstacleOf(*standing);
@@ -1623,7 +1623,8 @@ namespace ecs {
 		}
 		// Round the collider at the disc's radius out from it, nearest the colonist first, each pushed clear of what else
 		// stands there by no more than a disc's width.
-		const float								 standOff = collider->extent + agentRadiusMeters + 0.05F;
+		const float								 clearance = agentRadiusMeters + 0.05F;
+		const float								 standOff = collider->extent + clearance;
 		constexpr int							 kSpots	  = 32;
 		std::array<std::pair<float, glm::vec2>, kSpots> spots;
 		for (int k = 0; k < kSpots; ++k) {
@@ -1640,6 +1641,28 @@ namespace ecs {
 				stands.push(*clear);
 				return stands;
 			}
+		}
+		// The whole circle is past the walls or taken: against one of its sides, so nothing stands between him and it.
+		const std::vector<Place>& outline	= mesh.outline(collider->ring).ring;
+		const auto				  isAgainst = [&](glm::vec2 point) {
+			   for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+				   const glm::vec2 side = closestOnSegment(point, around.meters(outline[corner]), around.meters(outline[(corner + 1) % outline.size()]));
+				   if (dist2(point, side) <= clearance * clearance) {
+					   return true;
+				   }
+			   }
+			   return false;
+		};
+		const float					   reach  = glm::length(collider->centre) + standOff;
+		const std::optional<glm::vec2> beside = nearestStandableWhere(
+			around, target, agentRadiusMeters, near, reach * reach, kAnyFace,
+			[&](glm::vec2 point) {
+				return standable(point) && isAgainst(point) && onTargetsSide(point, near) &&
+					   (!on.has_value() || mesh.components().label(around.locate(point)) == *on);
+			}
+		);
+		if (beside.has_value()) {
+			stands.push(*beside);
 		}
 		return stands;
 	}

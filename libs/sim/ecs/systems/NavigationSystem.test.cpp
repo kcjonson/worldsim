@@ -7602,6 +7602,65 @@ TEST_F(NavigationSystemTest, APlacedObstacleByAWallIsWorkedFromItsOwnSideWhereTh
 	EXPECT_FALSE(rig.nav.hasStandPointOn(rig.nav.componentAt(fromLanding(30.0F, 25.0F)), kLanding + inGap, kAgentRadius));
 }
 
+// A long placed obstacle in a narrow room, every spot a disc out from its farthest corner past the walls: worked from
+// beside one of its long sides, in the room, wherever it is asked from (WOR-1259). In a room too narrow for the disc beside
+// it there is no stand point.
+TEST_F(NavigationSystemTest, ALongPlacedObstacleInANarrowRoomIsWorkedFromBesideItsLongSide) {
+	AssetDefinition obstacle;
+	obstacle.defName = "Test_NavLongObstacle";
+	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .halfExtentsMeters = {5.0F, 0.3F}});
+	AssetRegistry::Get().registerTestDefinition(obstacle);
+	const glm::vec2 roomy{20.0F, 20.0F};
+	const glm::vec2 tight{20.0F, 30.0F};
+	WalkRig			rig(roomy);
+	const auto		buildRoom = [&](glm::vec2 middle, float halfWide) {
+		 const auto corner = [&](float x, float y) { return Vec2i64{std::llround((middle.x + x) * 1000.0F), std::llround((middle.y + y) * 1000.0F)}; };
+		 buildWall(rig.cw, corner(-5.15F, -halfWide), corner(5.15F, -halfWide));
+		 buildWall(rig.cw, corner(5.15F, -halfWide), corner(5.15F, halfWide));
+		 buildWall(rig.cw, corner(5.15F, halfWide), corner(-5.15F, halfWide));
+		 buildWall(rig.cw, corner(-5.15F, halfWide), corner(-5.15F, -halfWide));
+	};
+	buildRoom(roomy, 1.1F);
+	buildRoom(tight, 0.8F);
+	placeObstacles(rig.executor, "Test_NavLongObstacle", {roomy, tight});
+	settle(rig.nav);
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + roomy)) << "the obstacle is in";
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + tight)) << "the obstacle is in";
+	for (const glm::vec2 from : {roomy + glm::vec2{0.0F, 0.65F}, roomy + glm::vec2{0.0F, -5.0F}, roomy + glm::vec2{-8.0F, 0.0F}}) {
+		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + roomy, kLanding + from, kAgentRadius));
+		ASSERT_EQ(stands.size(), 1U) << "from (" << from.x << ", " << from.y << ")";
+		EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stands[0], kAgentRadius));
+		const glm::vec2 off = glm::abs(stands[0] - roomy);
+		EXPECT_LT(off.x, 5.05F) << "in the room";
+		EXPECT_LT(off.y, 1.0F) << "in the room";
+		EXPECT_GE(off.y, 0.3F + kAgentRadius) << "beside a long side";
+	}
+	EXPECT_TRUE(rig.nav.hasStandPointOn(rig.nav.componentAt(kLanding + (roomy + glm::vec2{0.0F, 0.65F})), kLanding + roomy, kAgentRadius));
+	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + tight, fromLanding(20.0F, 36.0F), kAgentRadius).empty());
+}
+
+// A target in water is worked from the ground nearest it, on its side of every wall: a wall along the shore leaves no
+// stand point behind it (WOR-1259).
+TEST_F(NavigationSystemTest, ATargetInWaterIsWorkedFromTheNearestGround) {
+	const float shoreX = kPond.x - kPondShoreMeters;
+	WalkRig		rig(kPond, pondLand());
+	settle(rig.nav);
+	for (const float out : {0.5F, 5.0F}) {
+		const glm::vec2 target{shoreX + out, kPond.y};
+		ASSERT_FALSE(rig.nav.isOnMesh(kLanding + target)) << "in the water";
+		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + target, fromLanding(20.0F, 40.0F), kAgentRadius));
+		ASSERT_EQ(stands.size(), 1U) << out << " m out";
+		EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stands[0], kAgentRadius));
+		EXPECT_LT(stands[0].x, shoreX);
+		EXPECT_LE(glm::distance(stands[0], target), out + 2.0F * kAgentRadius + 0.05F) << "at the shore";
+	}
+
+	const auto shoreMm = static_cast<std::int64_t>(std::llround(shoreX * 1000.0F));
+	buildWall(rig.cw, {shoreMm - 250, 35000}, {shoreMm - 250, 45000});
+	settle(rig.nav);
+	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + glm::vec2{shoreX + 0.5F, kPond.y}, fromLanding(20.0F, 40.0F), kAgentRadius).empty());
+}
+
 // A move order clicked inside a placed obstacle by a wall goes to the obstacle's side of the wall, though ground past the
 // wall is nearer the click, in a closed room too; one clicked on walkable ground, in that room or not, goes where it was
 // clicked (WOR-1259).

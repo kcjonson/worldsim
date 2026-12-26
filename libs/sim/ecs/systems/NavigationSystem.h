@@ -302,7 +302,8 @@ class NavigationSystem : public ISystem {
 	//  - a placed obstacle in the mesh stands at the target (its entity's position) or holds it: the spot
 	//    nearest `from`, on a circle the disc's radius out from the obstacle, where the disc stands clear
 	//    (nearestPathablePoint's clearance) or within a disc's width of there, on the target's side of every
-	//    built wall as the next form reads it.
+	//    built wall as the next form reads it. With none (a long obstacle in a narrow room), the nearest point
+	//    to the target on its side of the walls where the disc stands clear against the obstacle's outline.
 	//  - the target is ground walkable in truth: the nearest point where the disc stands clear
 	//    (nearestPathablePoint's clearance), the target itself when it does, within a disc's width of it and
 	//    reached from it in a straight line that meets no built wall's body (its full thickness, round past a
@@ -464,8 +465,9 @@ class NavigationSystem : public ISystem {
 	// A placed obstacle in the nav mesh: its outline's centre, in metres from the point it was asked at,
 	// and the distance from there to its farthest corner.
 	struct PlacedObstacle {
-		glm::vec2 centre{0.0F, 0.0F};
-		float	  extent = 0.0F;
+		geometry::nav::RingId ring = geometry::nav::kNoRing;
+		glm::vec2			  centre{0.0F, 0.0F};
+		float				  extent = 0.0F;
 	};
 	// The placed obstacle in the nav mesh whose entity stands exactly at `point`, else the one whose outline holds it (the
 	// nearest centre when several do), else none. Read from the mesh, so it holds after the chunk's placement data unloads.
