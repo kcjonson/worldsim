@@ -26,6 +26,7 @@ Each is Kevin's, with the date it was given.
 11. Whoever turns up came from somewhere. "an event like "you see a strange figure in the distance" needs to have an origin and story behind it. that human like figure in the distance needs to be from somewhere, live somewhere, and probably go back there at some point." (2026-12-26)
 12. Other colonies can come to send trade caravans, which by design take days to get from one place to another. (2026-12-26)
 13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
+14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. (2026-12-26)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -58,6 +59,19 @@ Each person in a record is someone, with a name, skills, health, belongings, and
 ### 2.3 Journeys
 
 A journey has a home, a purpose, a destination, and a way back. Who and what goes on it leaves the home's totals when it sets out, and what comes back is added when it returns.
+
+There is one kind of travelling group, and the code knows nothing of traders or wolves. What a group is comes from its data: who can be in it, what sort of home it has, why it sets out, what its members do on arrival, and what makes them turn back. What they do on arrival is behaviors, the same data that drives colonists ([Queries and Chains](./queries-and-chains.md)).
+
+| Example | Home | Sets out because | Turns back when |
+|---|---|---|---|
+| Trade caravan | a settlement | it has goods to sell | it has traded |
+| Raiding party | a settlement or camp | it wants what the colony has | it has it, or has lost too many |
+| Feral humans | a patch of wild land | they are hungry, or were disturbed | they have eaten, or are driven off |
+| Wolf pack | a patch of wild land | it is hungry | it has eaten, or is driven off |
+
+The examples show what the data has to be able to say. None is a decision that the game has them.
+
+- A home is a settlement or a patch of land. A pack from the land is taken out of the numbers the land implies there, which makes that place a record from then on: kill the pack, and there are fewer wolves where it came from.
 
 - Someone who dies away from home doesn't come back to it, and the home is short of them and of what they carried.
 - A group has a pace in kilometres a game day, set in its data. A loaded caravan at 25 km a day takes four days over 100 km. That is a pace for crossing country, stops and nights included; once real, its people walk as anyone does.
@@ -132,6 +146,8 @@ Whatever is built gets perf tests against main.
 
 ## 6. Open
 
+- **Does a home learn from who comes back?** Proposed: yes. A settlement remembers where the colony is and what its visitor saw, so a caravan or a raid can follow from somebody only glimpsed. Someone who never gets home tells it nothing.
+- **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
 - **The band** in time and distance (requirement 8), after the measurements.
 - **The caps** on settlements and travelling groups.
