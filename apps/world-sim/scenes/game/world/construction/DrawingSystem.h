@@ -246,7 +246,7 @@ namespace world_sim {
 
 		/// A foundation tool left on with nothing placed switches to the one the Drawing Settings
 		/// now hold (a preset pressed over the paused game); one with a point or a pressed
-		/// corner keeps its shape and its tool.
+		/// corner keeps its shape and its tool until that shape ends.
 		void followFoundationToolSetting();
 
 		/// Activate the wall tool (from the Build menu). Enters Drawing in wall mode.
@@ -968,6 +968,9 @@ namespace world_sim {
 		const WallPointCheck* showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset);
 
 		void clearWallChain();
+
+		/// Drop the polygon in progress, committed or cancelled, and follow the foundation tool setting.
+		void endFoundationShape();
 
 		/// Whether `id` is marked for demolition: no wall goes on it.
 		[[nodiscard]] bool foundationIsDemolishing(construction::FoundationId id) const;

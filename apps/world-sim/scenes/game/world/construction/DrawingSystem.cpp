@@ -772,17 +772,22 @@ namespace world_sim {
 		if (!points_.empty()) {
 			// Esc / right-click with points in progress: discard the shape, stay in
 			// the tool (matches the design: a second Esc, now empty, exits).
-			points_.clear();
-			lastValidation_ = {};
-			willClose_ = false;
-			pendingClose_ = {};
-			modifyPreview_ = {};
-			clearRectangle();
+			endFoundationShape();
 			return true;
 		}
 		// Nothing in progress: exit the tool.
 		deactivate();
 		return true;
+	}
+
+	void DrawingSystem::endFoundationShape() {
+		points_.clear();
+		lastValidation_ = {};
+		willClose_ = false;
+		pendingClose_ = {};
+		modifyPreview_ = {};
+		clearRectangle();
+		followFoundationToolSetting();
 	}
 
 	bool DrawingSystem::rightClick() {
@@ -835,6 +840,7 @@ namespace world_sim {
 			// only point.
 			clearWallChain();
 			clearRectangle();
+			followFoundationToolSetting();
 		}
 		return true;
 	}
@@ -1222,12 +1228,8 @@ namespace world_sim {
 			callbacks_.onToast("Foundation placed", activeMaterial_ + " blueprint");
 		}
 
-		// Stay in the tool, ready for the next shape.
-		points_.clear();
-		lastValidation_ = {};
-		willClose_ = false;
-		pendingClose_ = {};
-		clearRectangle();
+		// Ready for the next shape.
+		endFoundationShape();
 	}
 
 	std::vector<cedar::Vec2> DrawingSystem::closingShape() const {

@@ -548,7 +548,7 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **The prototype's three presets, as they behave there**, from the owner: "whatever we had in the html/js demo I approved. we want the same behavior." and "Add the presets". Of snapping he also said "no key to toggle, just hold to disable", so the presets add no key.
 - **One-shot, with no highlight**, chosen in the build, not by the owner, as in the prototype: a preset is a shortcut to a set of switches, not a mode, so nothing remembers which was pressed.
 - **The tool a preset sets is a saved setting**, chosen in the build, not by the owner, over a tool remembered within one game: the preset changes the tool from Settings, where no game may be running, so the tool lives with the other Drawing Settings, and the tool last picked persists between games and launches.
-- **A shape in progress survives a preset**, chosen in the build, not by the owner, over the prototype, where a preset press drops it: here Settings is a full screen that hides the game and holds it paused underneath, so the shape is kept with its tool, and the preset's tool opens at the next Build > Foundation.
+- **A shape in progress survives a preset**, chosen in the build, not by the owner, over the prototype, where a preset press drops it: here Settings is a full screen that hides the game and holds it paused underneath, so the shape is kept with its tool, and the preset's tool comes on when that shape is placed or dropped.
 
 ## Addendum: playtest decisions, 2026-11-30
 

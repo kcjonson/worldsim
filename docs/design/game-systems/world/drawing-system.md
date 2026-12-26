@@ -303,7 +303,7 @@ Three preset buttons lead the pane, under its heading and above the first switch
 - **Freeform**: Freeform, every helper off.
 - **Freeform with helpers**: Freeform, every helper on.
 
-Each sets the eight helpers, turns Round lengths on, and makes its mode the one every polygon use opens in, a use left in Paint included. It leaves Show key guide as it is. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A tool left on in the paused game with nothing placed takes the preset's mode on returning to it; one with a point, a corner, or a chain placed keeps its shape and its mode, and the preset's mode opens next time.
+Each sets the eight helpers, turns Round lengths on, and makes its mode the one every polygon use opens in, a use left in Paint included. It leaves Show key guide as it is. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A tool left on in the paused game with nothing placed takes the preset's mode on returning to it; one with a point, a corner, or a chain placed keeps its shape and its mode until that shape is placed or dropped, then takes the preset's mode.
 
 ### Settings
 

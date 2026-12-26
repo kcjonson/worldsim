@@ -4429,6 +4429,49 @@ TEST_F(DrawingFoundationPickTest, AToolWithNothingPlacedFollowsTheSettingAndOneW
 	EXPECT_TRUE(drawing->status().wall) << "only a foundation tool follows";
 }
 
+// The tool that kept its shape takes the setting's once the shape ends, however it ends.
+TEST_F(DrawingFoundationPickTest, AToolWhoseShapeEndsFollowsTheSetting) {
+	const auto placeCorner = [&](glm::vec2 meters) {
+		const glm::vec2 corner = seen.screenOf(meters);
+		drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+		drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+	};
+	const auto cancel = [&] { drawing->cancel(); };
+	const auto removePoint = [&] { drawing->removeLastPoint(); };
+	const std::vector<std::tuple<const char*, assets::FoundationTool, std::function<void()>>> ends{
+		{"a freeform shape committed", assets::FoundationTool::Freeform, [&] {
+			 place({{6.0F, 0.0F}, {6.0F, 6.0F}, {0.0F, 6.0F}});
+			 click({0.0F, 0.0F});
+			 EXPECT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
+		 }},
+		{"a rectangle committed", assets::FoundationTool::Rectangle, [&] {
+			 placeCorner({-4.0F, -4.0F});
+			 EXPECT_EQ(drawing->world().foundations().size(), 2U) << lastToast();
+		 }},
+		{"a freeform shape cancelled", assets::FoundationTool::Freeform, cancel},
+		{"a rectangle's corner cancelled", assets::FoundationTool::Rectangle, cancel},
+		{"a freeform shape's last point removed", assets::FoundationTool::Freeform, removePoint},
+		{"a rectangle's corner removed", assets::FoundationTool::Rectangle, removePoint},
+	};
+	for (const auto& [what, tool, end] : ends) {
+		SCOPED_TRACE(what);
+		const bool freeform = tool == assets::FoundationTool::Freeform;
+		drawing->pickFoundationTool(tool);
+		if (freeform) {
+			place({{0.0F, 0.0F}});
+		} else {
+			placeCorner({-10.0F, -10.0F});
+		}
+		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+		const assets::FoundationTool set = freeform ? assets::FoundationTool::Rectangle : assets::FoundationTool::Freeform;
+		foundationToolSetting() = set;
+		end();
+		EXPECT_EQ(drawing->status().pointCount, 0);
+		EXPECT_EQ(drawing->status().foundationTool, set);
+		drawing->deactivate();
+	}
+}
+
 // Switching tools drops the shape in progress, as the prototype's tool buttons do; picking the
 // tool already on keeps it.
 TEST_F(DrawingFoundationPickTest, ThePickerSwitchesToolsAndDropsTheShapeInProgress) {
