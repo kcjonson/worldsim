@@ -629,8 +629,12 @@ namespace ecs {
 					continue;
 				}
 
+				const bool dressingForAJob = letGoOfHeldJob(entity);
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
+				if (const EvaluatedOption* job = jobToDressFor(decision, *trace, dressingForAJob)) {
+					holdJob(entity, *job);
+				}
 				if (decision.searchDrewNothing) {
 					noteSearchMiss(task);
 				} else if (trace->needsWithNoSource == 0) {
@@ -870,6 +874,7 @@ namespace ecs {
 					(chooseClothes(decision, *trace, selected, shouldSwitch) || (leavesForWork && isChanging(*world, entity)))) {
 					if (leavesForWork) {
 						standStill(entity, task, movementTarget);
+						holdJob(entity, *selected);
 					}
 					requestDecision(task);
 					continue;
@@ -962,6 +967,10 @@ namespace ecs {
 	void AIDecisionSystem::ensureClaimIndex() {
 		if (!m_claimsBuilt) {
 			m_claims.rebuild(*world);
+			std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
+			for (const HeldJob& job : heldJobs) {
+				m_claims.append(job.colonist, job.claims);
+			}
 			m_claimsBuilt = true;
 		}
 	}
@@ -2026,6 +2035,7 @@ namespace ecs {
 		}
 		// Direct control wins over an order, as over any task: the player drives him now.
 		dropOrder(entity, "the player took direct control");
+		letGoOfHeldJob(entity);
 		// Abandon the current task and its suspended record. Their claims go with them, so the work
 		// returns to the pool at once; the cargo they carried is settled like any abandoned cargo.
 		if (auto* task = world->getComponent<Task>(entity)) {

@@ -2642,7 +2642,8 @@ player's order cuts in: they go as they are, the garment they had fetched stays 
 offered again after.
 
 Somebody who would only go back to bed isn't dressed first. While a sleep is on offer, or is what they are at, no step
-is offered unless there is work they can take that ranks above it. A step chosen for bed (`ClothesStep::beforeBed`) is the
+is offered unless there is work they can take that ranks above it, and that work is held for them while they dress
+([A job held while its colonist dresses](task-claims.md#a-job-held-while-its-colonist-dresses)). A step chosen for bed (`ClothesStep::beforeBed`) is the
 other way round: it is offered only when that sleep is what they would do next, on its rung and ahead of it, whatever work
 the sleep takes them from, and not once they are about to drop.
 

@@ -1116,6 +1116,16 @@ private:
 	/// He sleeps, or sleep is among the options in `trace`, and no work he could take ranks above it: he stays as he is, or
 	/// would put on what he takes off again for bed.
 	[[nodiscard]] bool staysForSleep(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// The best rung of the sleep he is at, or bound for, and those among the options in `trace`; none without one.
+	[[nodiscard]] std::optional<uint8_t> sleepRung(const ChainDecision& decision, const struct DecisionTrace& trace) const;
+	/// With a step of his change of clothes selected in `trace`: the job that keeps him from going back to sleep, the first he
+	/// could take. None for somebody with no sleep to go back to, unless he `holdsOne` already.
+	[[nodiscard]] const EvaluatedOption* jobToDressFor(const ChainDecision& decision, struct DecisionTrace& trace, bool holdsOne);
+	/// Nobody else is offered `job`, an option of this decision, until `colonist` next decides (task-claims.md, A job held
+	/// while its colonist dresses): it is held by what its chain would claim, less the tool it may fetch.
+	void holdJob(EntityID colonist, const EvaluatedOption& job);
+	/// His own decision reads the job he held as free. True when there was one.
+	bool letGoOfHeldJob(EntityID colonist);
 	/// What a step of his change of clothes comes to at this decision, and why it is over when it could not be done.
 	struct StepOutlook {
 		enum class Kind : uint8_t { Offered, NotNow, Over };
@@ -1753,6 +1763,12 @@ private:
 	/// each acceptance in it.
 	ClaimIndex m_claims;
 	bool	   m_claimsBuilt = false;
+	/// A job held for somebody dressing for it (holdJob): its claims, as a task of their own, which each rebuild adds.
+	struct HeldJob {
+		EntityID colonist = kInvalidEntity;
+		Task	 claims;
+	};
+	std::vector<HeldJob> heldJobs;
 #ifdef DEVELOPMENT_BUILD
 	/// The validator's fresh rebuild, kept so it reuses its storage.
 	ClaimIndex m_claimsCheck;

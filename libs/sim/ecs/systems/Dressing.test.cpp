@@ -1066,6 +1066,65 @@ namespace ecs {
 			expectNothingLostOrDoubled("the haul done");
 		}
 
+		/// Ada asleep with her pack beside her, too rested to be kept from work, and Bo up with nothing to do as a tree that both
+		/// know of is marked for chopping.
+		class OneTreeForTwoTest : public ToBedTest {
+		  protected:
+			void SetUp() override {
+				ToBedTest::SetUp();
+				makeBed({5.0F, 0.0F});
+				setNeed(ada, "energy", 22.0F);
+				fallAsleep();
+				bo = createColonist({8.0F, 4.0F});
+				runFrames(5);
+				treeToChop(ada, kTree);
+				remember(bo, kTree, "Tree", assets::CapabilityType::Harvestable);
+			}
+
+			[[nodiscard]] bool works(EntityID colonist) {
+				const Task& task = *world->getComponent<Task>(colonist);
+				return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work;
+			}
+
+			static constexpr glm::vec2 kTree{9.0F, 3.0F};
+			EntityID				   bo = kInvalidEntity;
+		};
+
+		// The tree she gets up for is hers while she puts her pack on.
+		TEST_F(OneTreeForTwoTest, TheOneWhoGetsUpForItKeepsItWhileSheDresses) {
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			bool boWorked = false;
+			bool backToBed = false;
+			ASSERT_TRUE(runUntil([&] {
+				boWorked = boWorked || works(bo);
+				backToBed = backToBed || world->getComponent<Task>(ada)->boundForSleep;
+				return works(ada) || boWorked || backToBed;
+			}));
+			EXPECT_FALSE(boWorked);
+			EXPECT_FALSE(backToBed);
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
+			EXPECT_EQ(whereIs(armour).place, ItemPlace::Worn);
+		}
+
+		// Hunger takes her from it halfway dressed, and the tree is anybody's again.
+		TEST_F(OneTreeForTwoTest, ANeedThatTakesHerFromItLeavesItToTheOther) {
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			runFrames(5);
+			ASSERT_FALSE(works(bo));
+			setNeed(ada, "hunger", 5.0F);
+			ASSERT_TRUE(runUntil([&] { return works(bo); }));
+			EXPECT_FALSE(works(ada));
+		}
+
+		// So it is once the player steers her.
+		TEST_F(OneTreeForTwoTest, TakingControlOfHerLeavesItToTheOther) {
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			runFrames(5);
+			ASSERT_FALSE(works(bo));
+			ASSERT_EQ(ai->enterControl(ada), AIDecisionSystem::OrderRefusal::None);
+			EXPECT_TRUE(runUntil([&] { return works(bo); }, 120));
+		}
+
 		/// ToBedTest with beds that stand in the world, where whose they are is read.
 		class ToWhoseBedTest : public ToBedTest {
 		  protected:

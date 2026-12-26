@@ -1488,7 +1488,7 @@ namespace ecs {
 		return !decision.garmentsToSettle.empty();
 	}
 
-	bool AIDecisionSystem::staysForSleep(const ChainDecision& decision, DecisionTrace& trace) {
+	std::optional<uint8_t> AIDecisionSystem::sleepRung(const ChainDecision& decision, const DecisionTrace& trace) const {
 		const Task&			   task = decision.currentTask;
 		std::optional<uint8_t> sleep = task.chain.active() && task.boundForSleep ? std::optional(task.rankedTier(m_rungs.idle)) : std::nullopt;
 		for (const EvaluatedOption& option : trace.options) {
@@ -1496,6 +1496,94 @@ namespace ecs {
 				sleep = std::min(sleep.value_or(option.tier), option.tier);
 			}
 		}
+		return sleep;
+	}
+
+	const EvaluatedOption* AIDecisionSystem::jobToDressFor(const ChainDecision& decision, DecisionTrace& trace, bool holdsOne) {
+		const EvaluatedOption* selected = trace.getSelected();
+		if (selected == nullptr || chainOffers[selected->chainOffer].kind != ChainEntryKind::Change) {
+			return nullptr;
+		}
+		const std::optional<uint8_t> sleep = sleepRung(decision, trace);
+		if (!sleep.has_value() && !holdsOne) {
+			return nullptr;
+		}
+		for (std::size_t at = 0; at < trace.options.size(); ++at) {
+			const EvaluatedOption& option = trace.options[at];
+			if (option.status == OptionStatus::Available && option.tier < sleep.value_or(m_rungs.idle) &&
+				option.chainOffer < chainOffers.size() && chainOffers[option.chainOffer].kind == ChainEntryKind::Work && checkRow(decision, trace, at) == RowCheck::Takeable) {
+				return &trace.options[at];
+			}
+		}
+		return nullptr;
+	}
+
+	void AIDecisionSystem::holdJob(EntityID colonist, const EvaluatedOption& job) {
+		const ChainOffer& offer = chainOffers[job.chainOffer];
+		const WorkChains& chains = workChains[offer.work.index];
+		HeldJob			  held{.colonist = colonist, .claims = {}};
+		const auto		  hold = [&](const Claim& claim) {
+			   [[maybe_unused]] const bool fits = held.claims.claims.push(claim);
+			   assert(fits && "a job's claims fit a task");
+		};
+		const auto holdTarget = [&](const ChainTarget& target, uint8_t kinds) {
+			constexpr uint8_t kShare = 1U << static_cast<unsigned>(assets::ClaimKind::SourceQuantity);
+			constexpr uint8_t kUse = 1U << static_cast<unsigned>(assets::ClaimKind::Use);
+			const std::optional<ClaimTarget> on = target.resolved() ? target.claimedTarget() : std::nullopt;
+			if ((kinds & (kShare | kUse)) == 0 || !on.has_value()) {
+				return;
+			}
+			if (target.uniqueItem != kInvalidEntity) {
+				hold(Claim::use(target.uniqueItem));
+				return;
+			}
+			const auto holdPlace = [&](const auto& place) {
+				hold((kinds & kShare) != 0 ? Claim::sourceQuantity(place, target.item, std::max(target.claimQuantity, 1U)) : Claim::use(place));
+			};
+			if (const PlaceKey* place = on->place()) {
+				holdPlace(*place);
+			} else if (const auto* entity = std::get_if<EntityID>(&*on)) {
+				holdPlace(*entity);
+			}
+		};
+		// What he carries nobody can take.
+		if (!offer.carriesIn) {
+			holdTarget(offer.source, chains.claimsOnSource);
+			holdTarget(offer.target, chains.claimsOnTarget);
+		}
+		const EntityID destination = offer.destination.entity();
+		if (const auto* spot = std::get_if<SpotIndex>(&offer.source.identity); spot != nullptr && destination != kInvalidEntity) {
+			hold(Claim::slot(destination, static_cast<uint16_t>(spot->value)));
+		} else if (chains.holdsDestinationSlot && destination != kInvalidEntity) {
+			hold(Claim::slot(destination));
+		}
+		// The goods it would bring, or another bringing as many would leave it nothing to do.
+		const bool	   cuts = offer.goal.expectedYield > 0;
+		const uint32_t brings = cuts ? offer.goal.expectedYield : offer.goal.quantity;
+		if (chains.bringsGoods && !offer.carriesIn && !offer.leavesGoods && offer.goal.item != 0 && brings > 0) {
+			hold(Claim::inFlight(offer.goal.rootGoalId, offer.goal.item, brings));
+			if (!cuts && destination != kInvalidEntity) {
+				hold(Claim::inbound(destination, offer.goal.item, brings));
+			}
+		}
+		held.claims.instanceId = held.claims.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		held.claims.priorityTier = job.tier;
+		m_claims.append(colonist, held.claims);
+		heldJobs.push_back(std::move(held));
+	}
+
+	bool AIDecisionSystem::letGoOfHeldJob(EntityID colonist) {
+		const auto held = std::ranges::find(heldJobs, colonist, &HeldJob::colonist);
+		if (held == heldJobs.end()) {
+			return false;
+		}
+		m_claims.retire(held->claims.instanceId);
+		heldJobs.erase(held);
+		return true;
+	}
+
+	bool AIDecisionSystem::staysForSleep(const ChainDecision& decision, DecisionTrace& trace) {
+		const std::optional<uint8_t> sleep = sleepRung(decision, trace);
 		if (!sleep.has_value()) {
 			return false;
 		}
