@@ -77,14 +77,17 @@
 //   PlanetOrbit          — recomputed via derivePlanetOrbit(params, derived, orbitalAlignment)
 //   SphereGrid           — reconstructed from gridSubdivision
 //
-// Integrity: loadPlanet recomputes the FNV-1a hash over the loaded valid
+// Integrity: readPlanet recomputes the FNV-1a hash over the loaded valid
 // arrays (same field order and algorithm as PlanetGenerator's worldHash)
 // and rejects the file if it differs from the stored worldHash.
 
 #include "worldgen/data/GeneratedWorld.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <stop_token>
+#include <string>
 
 namespace worldgen {
 
@@ -94,9 +97,21 @@ namespace worldgen {
 // Returns false (with LOG_ERROR) on any I/O failure.
 bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path);
 
-// Load a planet file written by savePlanet. Returns nullptr (with LOG_ERROR)
-// on missing file, bad magic, unsupported version, params that fail
-// PlanetParams::validate(), structural mismatch, truncation, or hash mismatch.
+struct PlanetRead {
+	std::shared_ptr<const GeneratedWorld> world;
+	// Why there is no world, naming the file, for the player to read. Empty when the read was stopped.
+	std::string problem;
+};
+
+// Read a planet file written by savePlanet. The problem is a missing file, bad magic, unsupported version,
+// params that fail PlanetParams::validate(), structural mismatch, truncation, or hash mismatch. A stop is
+// answered within a few milliseconds of reading, plus giving the memory back. onProgress has the share of the
+// file read and checked, 0 to 1, on the calling thread.
+PlanetRead readPlanet(
+	const std::filesystem::path& path, const std::stop_token& stop = {}, const std::function<void(float)>& onProgress = {}
+);
+
+// readPlanet to its end, the problem logged. Returns nullptr when there is one.
 std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& path);
 
 } // namespace worldgen

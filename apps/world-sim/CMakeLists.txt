@@ -134,6 +134,7 @@ add_library(world-sim-game STATIC
     scenes/landing/LandingSiteDetailsPanel.cpp
     scenes/loading/GameConfig.cpp
     scenes/loading/GameLoadingScene.cpp
+    scenes/loading/PlanetReader.cpp
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
     scenes/game/dev/ChunkMemoryJson.cpp
@@ -286,6 +287,7 @@ if(BUILD_TESTING)
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp
         scenes/loading/GameConfig.test.cpp
+        scenes/loading/PlanetReader.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
         )
