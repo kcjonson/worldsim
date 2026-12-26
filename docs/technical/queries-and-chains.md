@@ -1733,7 +1733,8 @@ per goal, item, and work entry to every colony member.
 - The other statuses' texts: `noRoom` when its take has no room to carry what it lifts, `noRoomForCut` when every
   source a gathering's cut knows gives more than his carry has left while he gathers (his carry asked first), and
   `noContainerRoomForCut` when every one gives more than the storage container has room for; each of the two left out
-  reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it.
+  reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it. A cut's
+  shows only to a colonist who knows a thing he may cut for the item and has, or could get, the tool for it.
   `regrowing` is its text while every source it knows regrows; left out, `label`. A Reserved row reads `label` with
   its holder after it, and a no-source row reads `label`. A craft's `awaiting` is its text while its station's store
   lacks an input of the job, and `unexplored` while the room to stand at the station is on ground nobody has seen; each

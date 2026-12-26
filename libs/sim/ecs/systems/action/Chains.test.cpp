@@ -5038,24 +5038,26 @@ namespace ecs::test {
 		EXPECT_EQ(cut->gatheringRank, kGatheringRankTopUp);
 	}
 
-	// A gathering's pickup with no room to carry shows no room only when he knows a pile of the item; knowing none, it
-	// leaves no row.
-	TEST_F(ChainGatheringTest, APickupWithNoRoomShowsNoRoomOnlyWhenHeKnowsAPile) {
+	// A gathering's pickup or cut with no room to carry shows no room only when he knows a pile of the item, or a thing he
+	// could cut for it; knowing none, it leaves no row.
+	TEST_F(ChainGatheringTest, APickupOrACutWithNoRoomShowsNoRoomOnlyWhenHeKnowsASource) {
 		const EntityID colonist = createTester();
 		inventory(colonist).carryCapacityKg = 0.0F;
 		const Root site = gatheringSite("Pebble", 4, {10.0F, 0.0F});
 		world->update(kTick);
 		EXPECT_TRUE(optionsOf(colonist, "gather_pile", site.goal).empty()) << "a row for a pile he does not know";
-		const std::vector<EvaluatedOption> cuts = optionsOf(colonist, "gather_cut", site.goal);
-		ASSERT_EQ(cuts.size(), 1U) << "a cut's no-room row is asked before any source";
-		EXPECT_EQ(cuts.front().status, OptionStatus::NoRoom);
+		EXPECT_TRUE(optionsOf(colonist, "gather_cut", site.goal).empty()) << "a row for a rock he does not know";
+		remember(colonist, {4.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
 		pileAt(colonist, {3.0F, 0.0F}, "Pebble", 5, 5);
 		decideAtOnce(colonist);
 		world->update(kTick);
-		const std::vector<EvaluatedOption> known = optionsOf(colonist, "gather_pile", site.goal);
-		ASSERT_EQ(known.size(), 1U);
-		EXPECT_EQ(known.front().status, OptionStatus::NoRoom);
-		EXPECT_FALSE(known.front().targetPosition.has_value()) << "the no-room row named a source";
+		for (const char* work : {"gather_pile", "gather_cut"}) {
+			SCOPED_TRACE(work);
+			const std::vector<EvaluatedOption> known = optionsOf(colonist, work, site.goal);
+			ASSERT_EQ(known.size(), 1U);
+			EXPECT_EQ(known.front().status, OptionStatus::NoRoom);
+			EXPECT_FALSE(known.front().targetPosition.has_value()) << "the no-room row named a source";
+		}
 	}
 
 	// A need that interrupts a gathering keeps its goods as a chain's suspended record; with no further cut known, the
@@ -5547,6 +5549,7 @@ namespace ecs::test {
 		remember(offered, {2.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
 		const EntityID empty = createTester({0.0F, 5.0F});
 		inventory(empty).carryCapacityKg = 0.0F;
+		remember(empty, {2.0F, 5.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
 		const EntityID full = createTester({0.0F, 10.0F});
 		world->getComponent<MovementTarget>(full)->speed = 0.0F;
 		inventory(full).carryCapacityKg = 10.0F;
