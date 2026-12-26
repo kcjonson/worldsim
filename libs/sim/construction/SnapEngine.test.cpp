@@ -998,11 +998,11 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 	const assets::ThicknessPreset  standard = presetOfHalfThickness(kHalfThicknessMm);
 
 	{
-		// 0.6 m from the bottom edge, square at it: the angle step's end 0.09 m from the edge goes to 0.102 m,
-		// 0.498 m from the start, and the wall is refused as under the 0.5 m shortest segment.
+		// 0.59 m from the bottom edge, square at it: the angle step's end 0.09 m from the edge goes to 0.102 m,
+		// 0.488 m from the start, and the wall is refused as under the 0.5 m shortest segment.
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
-		const Vec2			 start{2.0F, 0.6F};
+		const Vec2			 start{2.0F, 0.59F};
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, {2.0F, 0.09F}, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
 		EXPECT_EQ(result.kind, SnapKind::Edge);
@@ -2770,7 +2770,7 @@ class OpeningSnapAtCorners : public ::testing::Test {
 		const OpeningSnap nearest = engine.snapOpening({x0 + 0.05F, y - 0.1F}, 0.9F);
 		ASSERT_TRUE(nearest.valid) << label;
 		EXPECT_NEAR(static_cast<double>(nearest.t) * static_cast<double>(length) - half - trimV0, margin, 2e-3) << label;
-		const float closer = nearest.t - 0.002F / length;
+		const float closer = nearest.t - 0.005F / length;
 		EXPECT_EQ(validator.validateOpening(segment, closer, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall) << label;
 	}
 

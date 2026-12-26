@@ -9,6 +9,7 @@
 #include <construction/BuildableGround.h>
 #include <construction/BuilderSpots.h>
 #include <construction/ItemClearance.h>
+#include <construction/LeastDistance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
 #include <construction/StructureFrame.h>
@@ -1941,7 +1942,7 @@ namespace world_sim {
 		// close, so it takes the corner.
 		const double cornerCatchMm = std::max(
 			static_cast<double>(snapping.vertexSnapRadiusMeters) * mmPerMeter,
-			static_cast<double>(ConstructionRegistry::Get().constraints().minVertexSpacingMm)
+			static_cast<double>(ec::leastMeasuredMm(ConstructionRegistry::Get().constraints().minVertexSpacingMm))
 		);
 		const double edgeCatchMm = static_cast<double>(snapping.edgeSnapRadiusMeters) * mmPerMeter;
 		return geometry::attachPoint(

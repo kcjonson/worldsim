@@ -262,6 +262,53 @@ TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	EXPECT_EQ(refusal(kBox, {10.0F, 20.9F}), PlacementRefusal::WallInTheWay) << "a body across the wall";
 }
 
+// A box backed onto a wall's face, and a wall drawn along the edge of a bench's clearance, are taken however the wall is
+// turned: its corners are rounded where it stands and again in the item's own frame. 5 mm nearer is refused.
+TEST_F(ItemClearanceTest, AWallFlushWithAnItemIsTakenAtAnyTurn) {
+	std::mt19937 seeded(1665);
+	const auto	 between = [&seeded](double low, double high) {
+		  return low + (high - low) * static_cast<double>(seeded()) / static_cast<double>(std::mt19937::max());
+	};
+	int refused = 0;
+	int taken = 0;
+	for (int spot = 0; spot < 200; ++spot) {
+		const double	 turn = between(0.0, 2.0 * std::numbers::pi);
+		const glm::dvec2 middle{between(-300.0, 300.0), between(-300.0, 300.0)};
+		const glm::dvec2 along{std::cos(turn), std::sin(turn)};
+		const glm::dvec2 across{-along.y, along.x};
+		const auto		 onGrid = [](glm::dvec2 meters) { return geometry::Vec2i64{std::llround(meters.x * 1000.0), std::llround(meters.y * 1000.0)}; };
+
+		walls = ConstructionWorld{};
+		ASSERT_TRUE(walls
+						.commitSegment(
+							landing, onGrid(middle - along * 2.0), onGrid(middle + along * 2.0), "Wood", "Standard", kInvalidFoundation, 0
+						)
+						.ok());
+		for (const double nearer : {0.0, 0.005}) {
+			// The placement tool judges in the frame at the item.
+			const world::WorldPoint place = landing.point(middle + across * (0.1 + 0.3 - nearer));
+			const world::Frame		frame = world::Frame::at(place);
+			const glm::vec2			arm = frame.meters(landing.point(middle + across * 0.4 + along * 50.0));
+			const auto outlines =
+				ecs::placedOutlines(items.outlinesOf(kBox, AssetRegistry::Get()), frame.meters(place), std::atan2(arm.y, arm.x));
+			const bool free = !bodyRefusal(items, frame, wallOutlines(walls, frame), outlines, ecs::kInvalidEntity).has_value();
+			(nearer == 0.0 ? refused : taken) += free == (nearer == 0.0) ? 0 : 1;
+		}
+
+		const ecs::EntityID bench = install(kBench, glm::vec2(middle), static_cast<float>(turn));
+		walls = ConstructionWorld{};
+		for (const double nearer : {0.0, 0.005}) {
+			const glm::dvec2	 face = middle + across * (0.85 + 0.1 - nearer);
+			const geometry::Ring line{onGrid(face - along * 2.0), onGrid(face + along * 2.0)};
+			const bool			 free = !wallMeetsItems(items, landing, drawnWallOutline(walls, landing, line, 100));
+			(nearer == 0.0 ? refused : taken) += free == (nearer == 0.0) ? 0 : 1;
+		}
+		world.destroyEntity(bench);
+	}
+	EXPECT_EQ(refused, 0);
+	EXPECT_EQ(taken, 0);
+}
+
 // Two foundations meeting along x = 4 m, three Standard walls on each, the top walls ending 0.204 m apart across the
 // seam: the gap between them is wall (SeamClosure.h's fill), so a peg 0.15 m square in it, clear of both bands, meets
 // the wall. With the east top wall gone nothing closes there and the peg stands.

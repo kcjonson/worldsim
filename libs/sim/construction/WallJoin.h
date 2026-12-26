@@ -16,11 +16,14 @@
 // The validator, the commit, and the tools' pre-checks all read this file; nothing else decides it.
 
 #include "ConstructionWorld.h"
+#include "StructureFrame.h"
 
+#include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <world/coordinates/Frame.h>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace construction {
@@ -78,6 +81,30 @@ namespace construction {
 	// is a vertex (it joins there), the wall whose drawn line it is exactly on, else the one wall it rests on. An
 	// end resting on two walls is near their meeting and joins neither, so the walls' bands decide.
 	SegmentId wallUnderEnd(const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& end);
+
+	// A wall end whose square cap comes to another wall's face, short of it or into it by no more than
+	// kLeastDistanceSlackMm, is meant to join it. Touching a face without a join is never drawn: the snapping carries the
+	// end on to `offsetMillimeters` from the start of that wall's drawn line, and the validator refuses one left there.
+	struct FaceMeeting {
+		SegmentId		wall = kInvalidSegment;
+		geometry::Vec2d offsetMillimeters;
+	};
+
+	// Whether the cap at `end` of a wall from `from`, `halfThicknessMm` to each side, comes to the face of the wall
+	// `other`, itself `otherHalfThicknessMm`: where the wall carried on meets that wall's drawn line, as millimetres from
+	// `other.lineStart`, or the wall's own end where the cap only half covers it. Nothing where the cap clears the wall, or
+	// the two would meet more sharply than walls may join. `from` equal to `end` is a wall not begun, taken as square to the
+	// other.
+	std::optional<geometry::Vec2d> meetsFace(
+		const geometry::Vec2i64& from, const geometry::Vec2i64& end, std::int64_t halfThicknessMm, const WallInFrame& other,
+		std::int64_t otherHalfThicknessMm
+	);
+
+	// The nearest such wall on `host`; none when `end` joins a wall as it is.
+	std::optional<FaceMeeting> faceUnderEnd(
+		const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& from, const geometry::Vec2i64& end,
+		std::int64_t halfThicknessMm, FoundationId host
+	);
 
 	// How the wall from `start` to `end` meets the wall from `otherStart` to `otherEnd`, the two alone.
 	WallContact

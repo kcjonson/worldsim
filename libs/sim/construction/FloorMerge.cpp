@@ -2058,6 +2058,7 @@ namespace construction {
 				}
 				joined.ring = std::move(merged.ring);
 				joined.withOthers = true;
+				joined.others.push_back(floor);
 				grew = true;
 				taken.insert(floor);
 			}
