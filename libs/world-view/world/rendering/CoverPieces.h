@@ -197,14 +197,16 @@ namespace worldview {
 
 	  private:
 		static constexpr std::size_t kNoReading = static_cast<std::size_t>(-1);
+		static constexpr std::size_t kNoWall = static_cast<std::size_t>(-1);
 
 		struct Side {
 			glm::dvec2	from{0.0};
 			glm::dvec2	to{0.0};
 			glm::dvec2	outward{0.0};
-			bool		joined = false;
+			std::size_t against = kNoWall; // the wall it is joined to
 			std::size_t reading = kNoReading; // where the side has one darkness all along
 
+			[[nodiscard]] bool		 joined() const { return against != kNoWall; }
 			[[nodiscard]] glm::dvec2 middle() const { return (from + to) * 0.5; }
 			[[nodiscard]] glm::dvec2 along() const;
 		};
@@ -218,6 +220,13 @@ namespace worldview {
 			double sill = 0.0;
 			double head = 1.0;
 		};
+		// An end of a band against a thinner one, which it stands out past on either side.
+		struct Step {
+			bool					   atHigh = false; // which end
+			std::size_t				   against = kNoWall;
+			std::array<double, 2>	   across{}; // the thinner band's sides
+			std::array<std::size_t, 2> readings{kNoReading, kNoReading};
+		};
 		// A convex footprint measured along its axis.
 		struct Wall {
 			std::vector<Side> sides;
@@ -228,6 +237,7 @@ namespace worldview {
 			bool					  isBand = false;
 			std::vector<Station>	  stations;
 			std::vector<OpeningAlong> openings;
+			std::vector<Step>		  steps;
 			std::vector<std::size_t>  nearby; // the walls whose footprints the ground read beside this one can lie in
 			std::size_t				  firstReading = 0;
 			std::size_t				  lastReading = 0;
@@ -236,6 +246,7 @@ namespace worldview {
 			[[nodiscard]] glm::dvec2 place(double along, double across) const;
 			[[nodiscard]] glm::dvec2 middle() const { return place((low.x + high.x) * 0.5, (low.y + high.y) * 0.5); }
 			[[nodiscard]] bool		 isAcross(const Side& side) const;
+			[[nodiscard]] double	 thickness() const { return high.y - low.y; } // of a band
 		};
 		struct Joint {
 			std::size_t first = 0;
@@ -244,7 +255,9 @@ namespace worldview {
 		};
 		struct Tops;
 
-		void measure(Wall& wall, std::span<const WallOpening> openings);
+		static void shape(Wall& wall);
+		void		measure(Wall& wall, std::span<const WallOpening> openings);
+		void		measureSteps(Wall& wall);
 		// A reading beside a side at `onSide`, or as little along it, by `least` to `most`, as clears the walls near: at an
 		// inner corner the ground straight off the end of one wall lies in the other. Closer in where no place is clear.
 		std::size_t readBeside(const Wall& wall, glm::dvec2 onSide, glm::dvec2 outward, double least, double most);

@@ -1019,11 +1019,11 @@ namespace {
 		}
 
 		// A built wall through the points, in millimetres from the landing; its segments.
-		std::vector<construction::SegmentId> buildWall(std::span<const Vec2i64> points) {
+		std::vector<construction::SegmentId> buildWall(std::span<const Vec2i64> points, const std::string& thickness = "Standard") {
 			std::vector<construction::SegmentId> segments;
 			for (std::size_t side = 0; side + 1 < points.size(); ++side) {
 				const auto built = walls.commitSegment(
-					world::Frame::at(kLanding), points[side], points[side + 1], "Wood", "Standard", construction::kInvalidFoundation, walls.version()
+					world::Frame::at(kLanding), points[side], points[side + 1], "Wood", thickness, construction::kInvalidFoundation, walls.version()
 				);
 				EXPECT_TRUE(built.ok());
 				for (const construction::SegmentId segment : built.createdSegments) {
@@ -1157,14 +1157,15 @@ TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
-// Rooms turned to the screen, with sharp corners, and with a wall ending on another, seen from inside and all round, full height and short:
-// no pixel of their walls is dark, at a corner, along a foot, or where two pieces meet.
+// Rooms turned to the screen, with sharp corners, and with a wall ending on another, and thick walls meeting thin ones, seen from
+// inside and all round, full height and short: no pixel of their walls is dark, at a corner, along a foot, or where two pieces meet.
 TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 	startWalls();
 	struct Plan {
 		const char*						  name;
 		std::vector<std::vector<Vec2i64>> walls;
 		std::vector<glm::vec2>			  inside;
+		std::vector<std::string>		  thicknesses = {}; // Standard where it names none
 	};
 	const auto turnedRoom = [](double degrees) {
 		const double		 angle = degrees * std::numbers::pi / 180.0;
@@ -1192,14 +1193,38 @@ TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 			 .inside = {{-1.8F, 0.0F}, {1.8F, 0.0F}}}
 		);
 	}
+	const auto turnedWall = [](std::vector<Vec2i64> wall, double degrees) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		for (Vec2i64& point : wall) {
+			const glm::dvec2 at(static_cast<double>(point.x), static_cast<double>(point.y));
+			point = {std::llround(at.x * std::cos(angle) - at.y * std::sin(angle)), std::llround(at.x * std::sin(angle) + at.y * std::cos(angle))};
+		}
+		return wall;
+	};
+	for (const double degrees : {0.0, 20.0, 90.0, 110.0, 160.0, 180.0, 255.0}) {
+		const auto mixed = [&](const char* name, std::vector<Vec2i64> heavy, std::vector<Vec2i64> light) {
+			plans.push_back(
+				{.name = name,
+				 .walls = {turnedWall(std::move(heavy), degrees), turnedWall(std::move(light), degrees)},
+				 .inside = {},
+				 .thicknesses = {"Heavy", "Light"}}
+			);
+		};
+		mixed("thick straight into thin", {{-2000, 0}, {0, 0}}, {{0, 0}, {2000, 0}});
+		mixed("thick bending a little into thin", {{-2000, 0}, {0, 0}}, {{0, 0}, {1992, 174}});
+		mixed("thick bending into thin", {{-2000, 0}, {0, 0}}, {{0, 0}, {1956, 416}});
+		mixed("a thick and a thin corner", {{-2000, 0}, {0, 0}}, {{0, 0}, {0, 2000}});
+		mixed("a thick wall on a thin", {{0, 0}, {0, 2000}}, {{-2000, 0}, {2000, 0}});
+		mixed("a thin wall on a thick", {{-2000, 0}, {2000, 0}}, {{0, 0}, {0, 2000}});
+	}
 	for (const glm::vec2 round : {glm::vec2{6.0F, 6.0F}, {-6.0F, 6.0F}, {6.0F, -6.0F}, {-6.0F, -6.0F}, {0.0F, 7.0F}, {0.0F, -7.0F}, {7.0F, 0.0F}, {-7.0F, 0.0F}}) {
 		addColonist(round);
 	}
 	constexpr float kScale = 80.0F;
 	for (const Plan& plan : plans) {
 		std::vector<ecs::EntityID> insiders;
-		for (const std::vector<Vec2i64>& wall : plan.walls) {
-			buildWall(wall);
+		for (std::size_t wall = 0; wall < plan.walls.size(); ++wall) {
+			buildWall(plan.walls[wall], wall < plan.thicknesses.size() ? plan.thicknesses[wall] : "Standard");
 		}
 		for (const glm::vec2 at : plan.inside) {
 			insiders.push_back(addColonist(at));

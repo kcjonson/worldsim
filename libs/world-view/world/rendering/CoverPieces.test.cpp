@@ -1442,6 +1442,22 @@ TEST(CoverPieces, AnInnerCornerIsCoveredWhole) {
 	}
 }
 
+// Where a wall bends a little into the next, the end of each face at the bend is as dark as its own wall's.
+TEST(CoverPieces, EachFaceAtASlightBendKeepsItsOwnDarkness) {
+	const std::vector<worldview::SeenWall> walls = {
+		{.footprint = {{-4000, -300}, {0, -300}, {0, 0}, {-4000, 0}}, .openings = {}},
+		{.footprint = {{0, 0}, {0, -300}, {127, -272}}, .openings = {}},
+		{.footprint = {{0, 0}, {127, -272}, {3752, 1418}, {3625, 1690}}, .openings = {}},
+	};
+	// Before the first wall, and past the back of the second.
+	const Viewer					 viewer{.eye = {3000.0, 700.0}, .bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {viewer});
+	EXPECT_EQ(paintedAt(pieces, {-1000.0, -500.0}), 0.0) << "the first wall's face";
+	EXPECT_EQ(paintedAt(pieces, {11.5, -940.0}), 0.0) << "its end";
+	EXPECT_EQ(paintedAt(pieces, {18.0, -940.0}), 1.0) << "the end of the second's";
+	EXPECT_EQ(paintedAt(pieces, {1000.0, 0.0}), 1.0) << "the second's face";
+}
+
 // The ground that lights the two faces of an inner corner is read in the room, never in the other wall, whatever the angle
 // between them and however the room is turned; and beside a short wall with a sharp corner at each end.
 TEST(CoverPieces, AnInnerCornersFacesAreLitByTheGroundInTheRoom) {
