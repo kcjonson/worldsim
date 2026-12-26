@@ -35,7 +35,7 @@ namespace world_sim::adapters {
 		std::string tooFewOfOne;		 // NoSource with some known: why, "not enough of one cloth"
 		bool  nowhereToStand = false;	 // goal status NowhereToStand: its item has no room in any use area
 		bool  allSourcesClaimed = false;
-		std::string missingTool;		 // the tool type a cut waits on, or a site to be cleared; "" when a colonist could cut it
+		std::string missingTool;		 // the tool type a cut waits on, "" when a colonist could cut for it
 		std::string waitsOn;			 // why nobody takes up a storage container's short goods, "" when nothing keeps them from it
 		float distance = 0.0F;					   // meters from the reference point
 		std::optional<CraftMaterials> materials; // a blocked craft's
