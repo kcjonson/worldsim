@@ -223,6 +223,46 @@ TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {
 	EXPECT_EQ(refusal(points({{40.0, 1.0}, {49.0, 1.0}}), construction::kInvalidFoundation), "") << "freestanding";
 }
 
+TEST_F(DevWorldRefusalTest, ABlueprintIsNotFinishedOverATreeStillStandingOnIt) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	construction::ConstructionWorld constructionWorld;
+	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
+	ASSERT_TRUE(commit.ok());
+	const world::Frame frame = constructionWorld.structureFrame(constructionWorld.get(commit.id)->structure);
+	const auto			span = constructionWorld.commitSegment(
+		 frame, frame.millimeters(ecs::test::fromLanding(1.0, 5.0)), frame.millimeters(ecs::test::fromLanding(9.0, 5.0)), "Wood",
+		 "Standard", commit.id, constructionWorld.version()
+	 );
+	ASSERT_TRUE(span.ok());
+	ASSERT_EQ(span.createdSegments.size(), 1U);
+
+	const ecs::EntityID foundation = world.createEntity();
+	world.addComponent<ecs::Structure>(foundation, ecs::Structure{ecs::StructureKind::Foundation, commit.id});
+	world.addComponent<ecs::StructureBlueprint>(foundation, ecs::StructureBlueprint{});
+	const ecs::EntityID wall = world.createEntity();
+	world.addComponent<ecs::Structure>(wall, ecs::Structure{ecs::StructureKind::Wall, span.createdSegments.front()});
+	world.addComponent<ecs::StructureBlueprint>(wall, ecs::StructureBlueprint{});
+
+	const auto refusal = [&](ecs::EntityID entity) {
+		return world_sim::standingOnBlueprintRefusal(world, assets::AssetRegistry::Get(), constructionWorld, entity);
+	};
+	const auto freeBuild = [&] { return world_sim::freeBuildRefusal(world, assets::AssetRegistry::Get(), constructionWorld); };
+	EXPECT_EQ(freeBuild(), "");
+
+	stand(world, kTree, 5.0, 5.0);
+	EXPECT_NE(refusal(foundation).find(kTree), std::string::npos);
+	EXPECT_NE(refusal(wall).find(kTree), std::string::npos);
+	EXPECT_NE(freeBuild().find(kTree), std::string::npos);
+
+	for (const ecs::EntityID entity : {foundation, wall}) {
+		world.getComponent<ecs::StructureBlueprint>(entity)->phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		EXPECT_EQ(refusal(entity), "") << "already built";
+	}
+	EXPECT_EQ(freeBuild(), "");
+}
+
 TEST_F(DevWorldRefusalTest, AChainAskedForFlushStandsWhereTheWallToolPutsIt) {
 	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
 	ASSERT_NE(preset, nullptr);

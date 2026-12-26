@@ -51,6 +51,20 @@ namespace world_sim {
 		bool								  skipsClearing
 	);
 
+	/// The complete verb's: what stands on the ground blueprint `entity` would be built over, a foundation's outline or
+	/// a wall's band. Finishing skips the clearing, so a tree counts. Empty for anything not waiting to be built.
+	std::string standingOnBlueprintRefusal(
+		const ecs::World&					   world,
+		const assets::AssetRegistry&		   registry,
+		const construction::ConstructionWorld& constructionWorld,
+		ecs::EntityID						   entity
+	);
+
+	/// The freebuild verb's: standingOnBlueprintRefusal over every blueprint, all of which free build finishes.
+	std::string freeBuildRefusal(
+		const ecs::World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld& constructionWorld
+	);
+
 	/// Whether foundation `host` will clear its ground before a wall on it is built: only a blueprint does, until its own
 	/// building starts. A wall never clears any, so not on a built foundation, and not standing free (host 0).
 	bool hostClearsItsGround(const ecs::World& world, construction::FoundationId host);
