@@ -28,6 +28,7 @@ Each is Kevin's, with the date it was given.
 13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
 14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. A raiding party has an origin, a hostile colony. Feral humans and wolf packs have no colony and no story behind them, so requirement 11 is not about them, but a home can be a patch of wild land, not only a settlement. (2026-12-26)
 15. How others feel about the player's colony is a scale, not hostile or friendly, and probably belongs to each person, not to where they come from. A far group who hate the colony might send a party, or it might take a leader who does. If he is killed, the rest of his camp might be glad of it, "because that guy was a total jerk anyway". (2026-12-26; the scale is stated, the rest is how he leans)
+16. "factions can contain settlements, settlements have a political structure and members, and there is a AI decision maker than can simulate or compute at any of the levels". (2026-12-26; offered as "maybe")
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -83,13 +84,27 @@ Colonists are already designed to have an opinion of each other, a score for eac
 
 - **An opinion can be of a colony as a whole**, for people who have heard of the player's but met nobody from it. An opinion of a person they have met counts ahead of it.
 - **Nothing is hostile by a flag.** A hostile colony, here and in 2.3, is one whose leader thinks badly enough of the player's to send raiders.
-- **A colony has a leader**, one of its people. The leader's opinion, with what the colony has and lacks, decides whether it sends a group and of what kind. When the leader dies another of its people takes over, whose opinions may be quite different, so a raid that costs a colony its leader can end the feud or make it worse.
+- **A colony has a leader**, one of its people, in the simplest political structure (2.5). The leader's opinion, with what the colony has and lacks, decides whether it sends a group and of what kind. When the leader dies another of its people takes over, whose opinions may be quite different, so a raid that costs a colony its leader can end the feud or make it worse.
 - **News changes opinions, and has to get home.** Whoever returns tells what happened. When nobody does, the colony knows only that they are overdue.
 - **Each person takes the news in their own way**, by what they thought of who it happened to. The death of a leader everyone disliked is good news. This is how the same event already gives different colonists different feelings ([Thoughts](../design/game-systems/colonists/thoughts.md)).
 
 Opinions in a record change only when news arrives, so they cost nothing between events.
 
-### 2.5 How a record comes to exist
+### 2.5 Factions, settlements, and who decides
+
+| Level | Holds | Decides | When, to start with |
+|---|---|---|---|
+| Faction | its settlements | where its settlements stand with other factions, and what they do together | every few days |
+| Settlement | its people, goods, buildings, and political structure | what is made, who is sent out and why | once a day |
+| Person | needs, skills, opinions, belongings | what to do next | only while real, as colonists do now |
+
+- **Each person belongs to one settlement at most, and each settlement to one faction.** A faction can have a single settlement. Wolves, feral humans, and a colonist who has left belong to none.
+- **The player's colony is a settlement in the player's faction**, by the same rules. The one difference is that the player makes its decisions.
+- **Every level decides the same way**: it weighs the options its data offers against what it knows, as a colonist's decision does now ([Queries and Chains](./queries-and-chains.md)). The levels differ in what they can choose from and how often they choose.
+- **A higher level doesn't need the lower one to be running.** A settlement decides from its totals while it is a record, and from what is really there while it is real. So it makes the same sort of choice in both, and a faction can decide with every one of its settlements far away.
+- **A political structure says whose opinion counts.** The simplest is one leader. Others, such as a council, are data. A decision reads the opinions of the people the structure names, so a faction or a settlement has no feelings of its own to keep in step with theirs.
+
+### 2.6 How a record comes to exist
 
 Two ways, making the same thing: when the planet is set up at the first landing, and when an event makes one during play. An event is data, as a [story moment](../design/features/game-start/story-moments.md) is, so a mod adds one with a file.
 
@@ -141,7 +156,7 @@ The simulation assumes one colony. Read on main, 2026-12-26:
 - The colony's stock counts what every `ColonyMember` holds.
 - The player's roster, work table, and seen area are all read from the same tag, so another colony's people would show in the player's lists and reveal ground.
 
-Which colony something belongs to has to be known everywhere before a second one can exist. That is work of its own, ahead of this section, and nothing else in this document needs it.
+Which settlement something belongs to (2.5) has to be known everywhere before a second one can exist. The empty tag becomes membership of a settlement, and work, stock, and lists are kept for each. That is work of its own, ahead of this section, and nothing else in this document needs it.
 
 ## 5. Cost
 
@@ -158,7 +173,7 @@ Whatever is built gets perf tests against main.
 
 ## 6. Open
 
-- **Feelings and leaders** (2.4) are written out from how Kevin leans in requirement 15. How a new leader is chosen, and what moves an opinion and by how much, are gameplay to design. Opinions have no spec of their own yet, and this needs one.
+- **Feelings and leaders** (2.4) are written out from how Kevin leans in requirement 15. How a new leader is chosen, and what moves an opinion and by how much, are gameplay to design. Opinions get a spec of their own (the epic "Spec: opinions, how people feel about each other and about other colonies").
 - **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
 - **The band** in time and distance (requirement 8), after the measurements.
