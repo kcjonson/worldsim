@@ -1070,41 +1070,76 @@ TEST_F(VisibilityCoverPixelsTest, SeenGroundIsDimWithATallBodyInSight) {
 	EXPECT_EQ(lightAt(shadowed, {-5.0F, 0.0F}), 255) << "the other way";
 }
 
-// A wall he sees from the south is lit up to the top it is drawn at, and the ground behind it is as dim as before.
-TEST_F(VisibilityCoverPixelsTest, ASeenWallIsLitAsHighAsItIsDrawn) {
+// A room 6 m by 4 m whose south wall, drawn over the floor behind it, has a window: the wall is lit or dark as one, from
+// its foot to the top it is drawn at, by who sees it from which side, and the window is lit from inside too.
+TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
 	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	assets::ConstructionRegistry::Get().clear();
 	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((config / "construction").string()));
 	ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(config, assets::kViewConfigFile));
 	construction::ConstructionWorld walls;
-	const auto						built = walls.commitSegment(
-		 world::Frame::at(kLanding), {-3000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, walls.version()
-	 );
-	ASSERT_TRUE(built.ok());
-	for (const construction::SegmentId segment : built.createdSegments) {
-		walls.setSegmentState(segment, construction::FoundationState::Built);
+	const std::array<Vec2i64, 5>	corners{{{-3000, 0}, {3000, 0}, {3000, -4000}, {-3000, -4000}, {-3000, 0}}};
+	for (std::size_t side = 0; side + 1 < corners.size(); ++side) {
+		const auto built = walls.commitSegment(
+			world::Frame::at(kLanding), corners[side], corners[side + 1], "Wood", "Standard", construction::kInvalidFoundation, walls.version()
+		);
+		ASSERT_TRUE(built.ok());
+		for (const construction::SegmentId segment : built.createdSegments) {
+			walls.setSegmentState(segment, construction::FoundationState::Built);
+		}
+		if (side == 0) {
+			const construction::OpeningId window = walls.addOpening(built.createdSegments.front(), 0.5F, "Window", "Wood", "Regular");
+			ASSERT_TRUE(walls.setOpeningState(window, construction::FoundationState::Built));
+		}
 	}
 	vision.setConstructionWorld(&walls);
 	visibility.setConstructionWorld(&walls);
 	constexpr float kScale = 60.0F;
 	camera.setCenter(kLanding);
 	visibility.revealLanding(kLanding, 60.0F);
-	addColonist({0.0F, 3.0F});
-	world.update(0.016F);
-	world.update(0.016F);
-	const std::vector<std::uint8_t> pixels = drawn(kScale);
-	const auto						lightAt = [&pixels](glm::vec2 meters) {
-		 const glm::ivec2 at(glm::vec2(kSide * 0.5F) + meters * kScale);
-		 return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+	std::vector<std::uint8_t> pixels;
+	const auto				  draw = [&] {
+		   world.update(0.016F);
+		   world.update(0.016F);
+		   pixels = drawn(kScale);
 	};
-	EXPECT_EQ(cover->tintShape().wallGroups, 1U);
-	EXPECT_EQ(lightAt({0.0F, 1.0F}), 255) << "the ground he stands on";
-	EXPECT_EQ(lightAt({0.0F, 0.0F}), 255) << "the wall's foot";
-	EXPECT_EQ(lightAt({0.0F, -0.5F}), 255) << "its face";
-	EXPECT_EQ(lightAt({0.0F, -0.87F}), 255) << "its top";
-	const int dim = lightAt({0.0F, -3.0F});
-	EXPECT_LT(dim, 200);
-	EXPECT_EQ(lightAt({0.0F, -1.0F}), dim) << "the ground just past its top";
+	const auto lightAt = [&pixels](glm::vec2 meters) {
+		const glm::ivec2 at(glm::vec2(kSide * 0.5F) + meters * kScale);
+		return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+	};
+	constexpr std::array kUpTheFace{0.0F, -0.2F, -0.45F, -0.7F};
+
+	const ecs::EntityID inside = addColonist({0.0F, -2.0F});
+	draw();
+	const int dim = lightAt({3.8F, 1.0F});
+	ASSERT_LT(dim, 200) << "the ground beside the house";
+	EXPECT_EQ(cover->tintShape().walls, 8U) << "four walls and four corners";
+	EXPECT_EQ(lightAt({1.0F, -1.2F}), 255) << "the floor";
+	EXPECT_EQ(lightAt({1.0F, -0.87F}), 255) << "the wall's top";
+	for (const float up : kUpTheFace) {
+		EXPECT_EQ(lightAt({1.0F, up}), dim) << "its face, from inside alone, at " << up;
+	}
+	EXPECT_EQ(lightAt({0.0F, -0.45F}), 255) << "the window's glass";
+	EXPECT_EQ(lightAt({0.0F, 0.0F}), dim) << "the wall under it";
+	EXPECT_EQ(lightAt({0.0F, 0.6F}), 255) << "the ground seen through it";
+
+	const ecs::EntityID outside = addColonist({0.0F, 3.0F});
+	draw();
+	for (const float up : kUpTheFace) {
+		EXPECT_EQ(lightAt({1.0F, up}), 255) << "its face, from both sides, at " << up;
+	}
+
+	world.destroyEntity(inside);
+	draw();
+	for (const float up : kUpTheFace) {
+		EXPECT_EQ(lightAt({1.0F, up}), 255) << "its face, from outside alone, at " << up;
+	}
+	EXPECT_EQ(lightAt({1.0F, -0.87F}), 255) << "its top";
+	EXPECT_EQ(lightAt({1.0F, -1.2F}), dim) << "the floor just past its top";
+
+	world.destroyEntity(outside);
+	draw();
+	EXPECT_EQ(lightAt({1.0F, -0.45F}), dim) << "with nobody left to see it";
 	assets::ConstructionRegistry::Get().clear();
 }
 

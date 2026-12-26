@@ -63,13 +63,27 @@ namespace ecs {
 		std::vector<geometry::nav::NavInputPolygon> rings;
 		std::vector<geometry::nav::DoorPortal>		portals;
 		std::vector<nav::WallJunction>				junctions;
+		std::unordered_map<construction::SegmentId, std::vector<WallFootprint::Opening>> openingsBySegment;
 		for (const construction::StructureGroup& structure : constructionWorld->structures()) {
+			const std::size_t firstPortal = portals.size();
 			nav::extractWalls(*constructionWorld, structure, assets::ConstructionRegistry::Get(), rings, portals, &junctions);
 			for (std::size_t index = footprints.size(); index < rings.size(); ++index) {
-				Footprint& footprint = footprints.emplace_back();
-				std::ranges::transform(rings[index].ring, std::back_inserter(footprint), [&](const Vec2i64& corner) {
+				std::ranges::transform(rings[index].ring, std::back_inserter(footprints.emplace_back().corners), [&](const Vec2i64& corner) {
 					return structure.frame.globe().toPlace(corner);
 				});
+			}
+			for (const geometry::nav::DoorPortal& portal : std::span(portals).subspan(firstPortal)) {
+				const construction::Opening* opening = constructionWorld->getOpening(static_cast<construction::OpeningId>(portal.openingId));
+				const assets::OpeningTypeDef* type = opening != nullptr ? assets::ConstructionRegistry::Get().getOpeningType(opening->type) : nullptr;
+				// A window comes with every structure, whichever its wall is of.
+				if (type != nullptr && type->transparentToSight && structure.holdsWall(opening->segment)) {
+					openingsBySegment[opening->segment].push_back(
+						{.from = structure.frame.globe().toPlace(portal.a),
+						 .to = structure.frame.globe().toPlace(portal.b),
+						 .sillMm = type->sillMm,
+						 .headMm = type->headMm}
+					);
+				}
 			}
 		}
 		// A junction joins the record once any wall meeting at it is seen, not only the one it is tagged with.
@@ -85,7 +99,11 @@ namespace ecs {
 					footprintsBySegment[wall].push_back(index);
 				}
 			} else if (ring.provenanceId > 0) {
-				footprintsBySegment[static_cast<construction::SegmentId>(ring.provenanceId)].push_back(index);
+				const auto wall = static_cast<construction::SegmentId>(ring.provenanceId);
+				footprintsBySegment[wall].push_back(index);
+				if (const auto found = openingsBySegment.find(wall); found != openingsBySegment.end()) {
+					footprints[index].openings = found->second;
+				}
 			}
 			if (ring.openingId >= 0) {
 				footprintsByOpening[static_cast<construction::OpeningId>(ring.openingId)].push_back(index);
@@ -124,7 +142,7 @@ namespace ecs {
 		}
 		refreshFootprints();
 		for (const std::size_t index : footprintsSeen(shape)) {
-			enterFootprint(footprints[index]);
+			enterFootprint(footprints[index].corners);
 		}
 	}
 
@@ -276,7 +294,8 @@ namespace ecs {
 								  .offsets		   = drawnOffsets.value_or(vision::SideOffsets{}),
 								  .hasOffsets	   = drawnOffsets.has_value(),
 								  .sightMm		   = sightMm,
-								  .rimEaseMm	   = vision->sightTunables().rimEaseMm
+								  .rimEaseMm	   = vision->sightTunables().rimEaseMm,
+								  .footprints	   = footprintVersion
 		};
 		if (cache.valid && cache.key == key) {
 			return cache.drawn ? &cache.shape : nullptr;
@@ -347,13 +366,8 @@ namespace ecs {
 			cache.wallsPolygon	  = shape->polygonRevision;
 			cache.wallsFootprints = footprintVersion;
 			++drawn.wallsRevision;
-			drawn.walls.clear();
-			for (const std::size_t index : footprintsSeen(*shape)) {
-				geometry::Ring& ring = drawn.walls.emplace_back();
-				std::ranges::transform(footprints[index], std::back_inserter(ring), [&](const geometry::globe::Place& corner) {
-					return frame.globe().toMillimeters(corner);
-				});
-			}
+			const std::set<std::size_t> walls = footprintsSeen(*shape);
+			drawn.walls.assign(walls.begin(), walls.end());
 		}
 		vision::tagRimSides(
 			drawn.outline, {0, 0}, bodies.has_value() ? std::span<const vision::SightBody>(*bodies->bodies) : std::span<const vision::SightBody>{}, rings, drawn.rim

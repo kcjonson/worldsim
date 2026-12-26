@@ -8,6 +8,7 @@
 // with partial coverage (docs/masks.md). Nothing is rendered to a texture, and nothing drawn is read
 // by the sim.
 
+#include "CoverPieces.h"
 #include "DrawnShadows.h"
 #include "SeenFeather.h"
 #include "WallView.h"
@@ -119,14 +120,12 @@ namespace worldview {
 			const geometry::Ring*				 bright = nullptr;
 			std::span<const cedar::Vec2>		 brightOnScreen; // as the frame drew it
 			const std::vector<geometry::Ring>*	 bodies = nullptr; // the solid things he sees, lit whole (DrawnShape::bodies)
-			const std::vector<ValueTriangle>*	 walls = nullptr;  // what is drawn of the walls he sees (appendSeenWalls)
 			const std::vector<bool>*			 rim = nullptr;	 // one a side of `bright`
 			std::size_t							 rimSides = 0;
 			const std::vector<ValueTriangle>*	 feather = nullptr;
 			const DrawnShadows*					 shadows = nullptr;
 			// The feather and bands in `frame`, and the soft triangles, a mesh set a ring, each in a frame of its own, as uploaded.
 			const std::vector<cedar::InstancedMeshHandle>*										 followMeshes = nullptr;
-			const std::vector<cedar::InstancedMeshHandle>*										 wallMeshes = nullptr;
 			const std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings>* softMeshes = nullptr;
 			const std::array<world::Frame, DrawnShadows::kSoftRings>*							 softFrames = nullptr;
 			std::int64_t																		 rimMovedMm = 0; // the most any side of the eased rim moved since the last frame
@@ -142,7 +141,8 @@ namespace worldview {
 			std::size_t bandPieces		= 0;
 			std::size_t featherRebuilds = 0; // colonists whose feather or bands were built this frame
 			std::size_t bandRebuilds	= 0;
-			std::size_t wallRebuilds	= 0; // colonists whose seen walls were built this frame
+			std::size_t wallReadings	= 0; // places beside walls whose darkness was worked out this frame, over every colonist
+			std::size_t wallPieces		= 0; // built this frame
 			std::size_t softRingsBuilt	= 0; // colonists' rings of soft bodies built this frame
 			std::size_t softRingsDue	= 0; // rings due, built or carried over
 			std::size_t softBodiesBuilt = 0; // soft bodies those rings built
@@ -161,12 +161,12 @@ namespace worldview {
 		};
 
 		// How the last frame's tint was composed (7.5): one group a colonist in view, each darkened in, and
-		// every piece in it lightened in and clipped to its colonist's bright shape; and one more, darkened in, for a colonist
-		// who sees walls.
+		// every piece in it lightened in and clipped to its colonist's bright shape; and over them all what is drawn of the
+		// walls the colonists see, in place of what is under it.
 		struct TintShape {
 			std::size_t groups						   = 0;
 			std::size_t bodies						   = 0; // the solid things lit whole
-			std::size_t wallGroups					   = 0;
+			std::size_t walls						   = 0;
 			bool		everyGroupDarkens			   = true;
 			bool		everyPieceInsideItsBrightShape = true;
 		};
@@ -209,11 +209,10 @@ namespace worldview {
 			bool					  featherBuilt = false;
 			std::int64_t			  featherWidthMm = 0;
 			std::vector<ValueTriangle> featherPieces;
-			std::vector<geometry::Ring>	  walls;
+			std::vector<std::size_t>	  walls; // DrawnShape::walls
 			std::uint64_t				  wallsRevision = 0;
-			glm::dvec2					  wallLift{0.0};
-			std::vector<ValueTriangle>	  wallPieces;
-			std::vector<cedar::InstancedMeshHandle>										  wallMeshes;
+			std::vector<double>			  wallDarkness; // at each reading of his walls, in their order
+			std::uint64_t				  wallDarknessOf = 0; // seenWallsMade when they were read
 			std::vector<cedar::InstancedMeshHandle>										  followMeshes; // his feather and bands
 			std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings> softMeshes;
 			std::array<world::Frame, DrawnShadows::kSoftRings>							  softFrames;
@@ -226,6 +225,19 @@ namespace worldview {
 			bool			  featherChanged = false;
 			bool			  hasBodies = false;
 			bool			  wallsChanged = false;
+			bool			  moved = false;
+		};
+		// What is drawn of the walls any colonist in view sees, each wall once, over every colonist's part of the tint.
+		struct SeenWalls {
+			std::vector<std::size_t>				footprints; // PlayerVisibilitySystem::wallFootprints() of `version`, ascending
+			std::uint64_t							version = 0;
+			std::vector<ecs::EntityID>				colonists; // whose sight they were last drawn by
+			world::WorldPoint						place;	   // on the first of them
+			world::Frame							frame;	   // at it
+			StandingWalls							standing;
+			WallLook								look = WallLook::ShortWalls;
+			glm::dvec2								lift{0.0};
+			std::vector<cedar::InstancedMeshHandle> meshes;
 		};
 		struct DueBody {
 			DrawnShadows::Due due;
@@ -240,6 +252,7 @@ namespace worldview {
 			std::uint64_t							frameNumber = 0;
 		};
 
+		void updateWalls(const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook);
 		void updateBlocks(const vision::globe::SeenArea& seen);
 		void retire(std::vector<cedar::InstancedMeshHandle>& uploaded);
 		void uploadPieces(std::span<const ValueTriangle> pieces, std::vector<cedar::InstancedMeshHandle>& into);
@@ -263,12 +276,16 @@ namespace worldview {
 		TintShape										   frameTint;
 		std::map<ecs::EntityID, ColonistState>			   states;
 		SeenFeather										   feather;
+		SeenWalls										   seenWalls;
+		std::uint64_t									   seenWallsMade = 0; // how many times
 		std::vector<geometry::globe::FlatTriangle>		   triangles;
 		std::vector<geometry::globe::SpaceBox>			   changed;
 		// Replaced meshes, by the frame they were replaced, until the GPU is surely done with them.
 		std::deque<std::pair<std::uint64_t, std::vector<cedar::InstancedMeshHandle>>> retired;
 		// Reused each frame.
 		std::vector<InView>					inView;
+		std::vector<std::size_t>			wallScratch;
+		std::vector<double>					darknessScratch;
 		std::vector<DrawnShadows::Due>		dueOfOne;
 		std::vector<DueBody>				due;
 		std::vector<ValueTriangle>			pieceScratch;

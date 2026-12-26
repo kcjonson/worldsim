@@ -1353,40 +1353,123 @@ TEST(CoverPieces, AnEaseNeverCrossesAUsNotch) {
 	expectNoEaseAcrossTheNotch(corners, 7, 2, {12000.0, 6300.0}, {12000.0, 5700.0});
 }
 
-// A wall 4 m long and 200 mm thick with a corner at its east end and a wall north from there, standing 900 mm up the
-// screen, and ground in sight on one side only: the wall is lit where it shows its lit side and on top, and fades along
-// the top of the wall nobody sees; nothing past what is drawn of it is lit.
-TEST(CoverPieces, ASeenWallIsLitAsTheGroundBesideIt) {
-	const std::vector<geometry::Ring> footprints = {
-		{{0, 0}, {4000, 0}, {4000, 200}, {0, 200}},
-		{{4000, 0}, {4200, 0}, {4200, 200}, {4000, 200}},
-		{{4000, -4000}, {4200, -4000}, {4200, 0}, {4000, 0}},
+namespace {
+
+	constexpr glm::dvec2 kWallLift{0.0, -900.0};
+	constexpr double	 kWallTaper = 0.2;
+
+	// Someone who sees the walls: where he stands and the ground bright to him.
+	struct Viewer {
+		glm::dvec2	   eye{0.0};
+		geometry::Ring bright;
 	};
-	const glm::dvec2	 lift{0.0, -900.0};
-	constexpr double	 kTaper = 0.2;
-	const geometry::Ring south = {{-9000, 200}, {9000, 200}, {9000, 9000}, {-9000, 9000}};
-	const geometry::Ring north = {{-9000, -9000}, {4000, -9000}, {4000, 0}, {-9000, 0}};
 
-	std::vector<ValueTriangle> fromSouth;
-	worldview::appendSeenWalls(footprints, {.bright = south, .rim = {}, .featherMm = 1500.0, .bands = {}}, lift, kTaper, fromSouth);
-	EXPECT_EQ(valueAt(fromSouth, {2000.0, 190.0}), 0.0) << "the foot of its face";
-	EXPECT_EQ(valueAt(fromSouth, {2000.0, -600.0}), 0.0) << "high on its face";
-	EXPECT_EQ(valueAt(fromSouth, {2000.0, -800.0}), 0.0) << "its top";
-	EXPECT_EQ(valueAt(fromSouth, {4100.0, -800.0}), 0.0) << "the corner's top";
-	EXPECT_NEAR(valueAt(fromSouth, {4100.0, -1200.0}).value_or(-1.0), 0.5, 0.01) << "300 mm on, half the fade";
-	EXPECT_EQ(valueAt(fromSouth, {4100.0, -2000.0}).value_or(1.0), 1.0) << "the top of the wall he sees nothing of";
-	EXPECT_FALSE(valueAt(fromSouth, {2000.0, -870.0}).has_value()) << "past the top's far edge, which leans in by 40 mm";
-	EXPECT_FALSE(valueAt(fromSouth, {2000.0, 210.0}).has_value()) << "the ground before it";
+	std::vector<ValueTriangle> drawnWalls(const std::vector<worldview::SeenWall>& seen, const std::vector<Viewer>& viewers) {
+		const worldview::StandingWalls walls(seen);
+		std::vector<double>			   darkness(walls.readings().size(), 1.0);
+		for (const Viewer& viewer : viewers) {
+			const worldview::DrawnGround ground{.bright = viewer.bright, .rim = {}, .featherMm = 1500.0, .bands = {}};
+			for (std::size_t index = 0; index < darkness.size(); ++index) {
+				const worldview::WallReading& reading = walls.readings()[index];
+				darkness[index] = std::min(darkness[index], std::max(reading.hiddenFrom(viewer.eye), ground.darknessAt(reading.ground)));
+			}
+		}
+		std::vector<ValueTriangle> pieces;
+		walls.append(darkness, kWallLift, kWallTaper, pieces);
+		return pieces;
+	}
 
-	std::vector<ValueTriangle> fromNorth;
-	worldview::appendSeenWalls(footprints, {.bright = north, .rim = {}, .featherMm = 1500.0, .bands = {}}, lift, kTaper, fromNorth);
-	EXPECT_EQ(valueAt(fromNorth, {2000.0, -800.0}), 0.0) << "its top";
-	EXPECT_EQ(valueAt(fromNorth, {2000.0, -300.0}).value_or(1.0), 1.0) << "the side that shows is not the one he sees";
+	// The value the last piece painted over the point leaves there, or nothing when none covers it.
+	std::optional<double> paintedAt(const std::vector<ValueTriangle>& pieces, glm::dvec2 point) {
+		for (std::size_t index = pieces.size(); index-- > 0;) {
+			if (const std::optional<double> value = valueAt({pieces[index]}, point)) {
+				return value;
+			}
+		}
+		return std::nullopt;
+	}
 
-	const geometry::Ring	   far = {{20000, 0}, {30000, 0}, {30000, 9000}};
-	std::vector<ValueTriangle> unseen;
-	worldview::appendSeenWalls(footprints, {.bright = far, .rim = {}, .featherMm = 1500.0, .bands = {}}, lift, kTaper, unseen);
-	EXPECT_TRUE(unseen.empty());
+} // namespace
+
+// A wall 4 m long and 200 mm thick with a corner at its east end and a wall north from there, standing 900 mm up the
+// screen, and ground in sight on one side only: its face and its top are each lit or dark whole, and light fades along the
+// top of the wall nobody sees; nothing past what is drawn of it is covered.
+TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
+	const std::vector<worldview::SeenWall> walls = {
+		{.footprint = {{0, 0}, {4000, 0}, {4000, 200}, {0, 200}}, .openings = {}},
+		{.footprint = {{4000, 0}, {4200, 0}, {4200, 200}, {4000, 200}}, .openings = {}},
+		{.footprint = {{4000, -4000}, {4200, -4000}, {4200, 0}, {4000, 0}}, .openings = {}},
+	};
+	const Viewer south{.eye = {2000.0, 3000.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 9000}, {-9000, 9000}}};
+	const Viewer north{.eye = {2000.0, -3000.0}, .bright = {{-9000, -9000}, {4000, -9000}, {4000, 0}, {-9000, 0}}};
+
+	const std::vector<ValueTriangle> fromSouth = drawnWalls(walls, {south});
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, 190.0}), 0.0) << "the foot of its face";
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, -600.0}), 0.0) << "high on its face";
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, -800.0}), 0.0) << "its top";
+	EXPECT_EQ(paintedAt(fromSouth, {4100.0, -800.0}), 0.0) << "the corner's top";
+	EXPECT_NEAR(paintedAt(fromSouth, {4100.0, -1200.0}).value_or(-1.0), 0.5, 0.01) << "300 mm on, half the fade";
+	EXPECT_EQ(paintedAt(fromSouth, {4100.0, -2000.0}), 1.0) << "the top of the wall he sees nothing of";
+	EXPECT_FALSE(paintedAt(fromSouth, {2000.0, -870.0}).has_value()) << "past the top's far edge, which leans in by 40 mm";
+	EXPECT_FALSE(paintedAt(fromSouth, {2000.0, 210.0}).has_value()) << "the ground before it";
+
+	const std::vector<ValueTriangle> fromNorth = drawnWalls(walls, {north});
+	EXPECT_EQ(paintedAt(fromNorth, {2000.0, -800.0}), 0.0) << "its top";
+	for (const double up : {190.0, 100.0, -300.0, -650.0}) {
+		EXPECT_EQ(paintedAt(fromNorth, {2000.0, up}), 1.0) << "the face he is behind, over dark ground and lit alike, at " << up;
+	}
+	EXPECT_EQ(paintedAt(drawnWalls(walls, {north, south}), {2000.0, -300.0}), 0.0) << "seen by one of two";
+	EXPECT_EQ(paintedAt(drawnWalls(walls, {}), {2000.0, -800.0}), 1.0) << "seen by nobody";
+}
+
+// From inside, only the glass of a window is lit on a wall's face, and a doorway down to the ground, though the ground
+// before them is bright too.
+TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
+	const std::vector<worldview::WallOpening> openings = {
+		{.from = {1000.0, 100.0}, .to = {1600.0, 100.0}, .sill = 0.4, .head = 0.8},
+		{.from = {3300.0, 100.0}, .to = {2400.0, 100.0}, .sill = 0.0, .head = 0.8},
+	};
+	// The bright shape goes out through both openings, wider the farther out.
+	const Viewer inside{
+		.eye = {2000.0, -3000.0},
+		.bright = {{-9000, -9000}, {9000, -9000}, {9000, 0}, {3300, 0}, {5000, 9000}, {2400, 9000}, {2400, 0}, {1600, 0}, {1600, 9000}, {-1000, 9000}, {1000, 0}, {-9000, 0}},
+	};
+	const std::vector<ValueTriangle> pieces = drawnWalls({{.footprint = {{0, 0}, {5000, 0}, {5000, 200}, {0, 200}}, .openings = openings}}, {inside});
+	const auto						 onFace = [&pieces](double along, double share) {
+		  return paintedAt(pieces, {along, 200.0 + share * (-900.0 - 40.0)});
+	};
+	EXPECT_EQ(onFace(1300.0, 0.6), 0.0) << "the glass";
+	EXPECT_EQ(onFace(1010.0, 0.42), 0.0) << "to its lower corner";
+	EXPECT_EQ(onFace(1590.0, 0.78), 0.0) << "and its upper one";
+	EXPECT_EQ(onFace(1300.0, 0.38), 1.0) << "the wall under it, which the ground before it does not light";
+	EXPECT_EQ(onFace(1300.0, 0.82), 1.0) << "the wall over it";
+	EXPECT_EQ(onFace(990.0, 0.6), 1.0) << "beside it";
+	EXPECT_EQ(onFace(2850.0, 0.01), 0.0) << "the doorway at the ground";
+	EXPECT_EQ(onFace(2850.0, 0.78), 0.0) << "and at its head";
+	EXPECT_EQ(onFace(2850.0, 0.82), 1.0) << "the wall over it";
+	EXPECT_EQ(onFace(3310.0, 0.3), 1.0) << "past its jamb";
+}
+
+// A wall in front, given first: its dark face is painted over the foot of the lit one behind it.
+TEST(CoverPieces, ANearerWallIsPaintedOverAFartherOne) {
+	const Viewer between{.eye = {2000.0, 450.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 700}, {-9000, 700}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(
+		{{.footprint = {{0, 700}, {4000, 700}, {4000, 900}, {0, 900}}, .openings = {}}, {.footprint = {{0, 0}, {4000, 0}, {4000, 200}, {0, 200}}, .openings = {}}},
+		{between}
+	);
+	EXPECT_EQ(paintedAt(pieces, {2000.0, -300.0}), 0.0) << "the farther one's face";
+	EXPECT_EQ(paintedAt(pieces, {2000.0, -100.0}), 0.0) << "the nearer one's top";
+	EXPECT_EQ(paintedAt(pieces, {2000.0, 100.0}), 1.0) << "the nearer one's face";
+}
+
+// A side stays as lit as its ground until he is past the wall's far side, and goes dark over the next 150 mm he walks.
+TEST(CoverPieces, ASideGoesDarkAsHeWalksRoundBehindIt) {
+	const worldview::WallReading reading{.ground = {0.0, 350.0}, .outward = {0.0, 1.0}, .thicknessMm = 200.0};
+	EXPECT_EQ(reading.hiddenFrom({9000.0, 3000.0}), 0.0);
+	EXPECT_EQ(reading.hiddenFrom({9000.0, 100.0}), 0.0) << "level with the wall";
+	EXPECT_EQ(reading.hiddenFrom({9000.0, 0.0}), 0.0) << "level with its far side";
+	EXPECT_NEAR(reading.hiddenFrom({9000.0, -75.0}), 0.5, 1e-9);
+	EXPECT_EQ(reading.hiddenFrom({9000.0, -150.0}), 1.0);
 }
 
 // The ground beside a wall goes dark by the same fades the ground does: the feather in from the rim, and a shadow's fin.

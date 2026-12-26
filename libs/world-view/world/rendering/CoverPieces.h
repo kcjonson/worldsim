@@ -143,18 +143,109 @@ namespace worldview {
 	// How far off a wall's side the ground that lights it is read. A colonist opposite a wall's end sees the ground beside
 	// both its sides but neither side, so read right at the side the wall would go dark as he walks round its end.
 	constexpr double kWallGroundMm = 150.0;
+	// How far past a wall's far side he walks while the side he can no longer see goes dark.
+	constexpr double kWallTurnedMm = 150.0;
 	// How far a lit wall's top fades into the top of a wall that isn't, past where they meet.
 	constexpr double kWallTopFadeMm = 600.0;
-	// How long a stretch of wall has one linear value.
+	// The longest stretch of wall with one linear value.
 	constexpr double kWallStretchMm = 200.0;
 
-	// The walls a colonist sees, as drawn (7.5): `footprints` are convex, each standing up by `lift` with its free sides
-	// leaning in by `taperFraction` of its thickness. A side is as dark as the ground beside it, the top as the lighter of
-	// its sides, and where walls meet a lit top fades into a dark one. Only what is drawn of the walls is covered, never the
-	// ground behind them.
-	void appendSeenWalls(
-		std::span<const geometry::Ring> footprints, const DrawnGround& ground, glm::dvec2 lift, double taperFraction, std::vector<ValueTriangle>& out
-	);
+	// A door or window in a wall: where it ends on the wall's middle line, and the shares of the wall's height it is drawn
+	// between.
+	struct WallOpening {
+		glm::dvec2 from{0.0};
+		glm::dvec2 to{0.0};
+		double	   sill = 0.0;
+		double	   head = 1.0;
+	};
+
+	// A convex footprint, and the openings of the wall it is part of.
+	struct SeenWall {
+		geometry::Ring			 footprint;
+		std::vector<WallOpening> openings;
+	};
+
+	// Where how dark a stretch of one side of a wall is drawn is read.
+	struct WallReading {
+		glm::dvec2 ground{0.0};		 // beside the side, kWallGroundMm off it
+		glm::dvec2 outward{1.0, 0.0}; // the side's
+		double	   thicknessMm = 0.0;
+
+		// How much of the side the wall itself hides from `eye`: none until he is past the plane of its far side.
+		[[nodiscard]] double hiddenFrom(glm::dvec2 eye) const;
+	};
+
+	// The walls the colonists see, as drawn (7.5). A side is as dark as the ground beside it to whoever sees it best, and dark
+	// to a colonist behind it whatever ground he sees past it; the top is as dark as the lighter of its sides, and where walls
+	// meet a lit top fades into a dark one. A door or window has the lighter of the two sides, since sight passes through it.
+	class StandingWalls {
+	  public:
+		StandingWalls() = default;
+		explicit StandingWalls(std::span<const SeenWall> seen);
+
+		[[nodiscard]] const std::vector<WallReading>& readings() const { return allReadings; }
+		// Which readings are those of a wall, by its place in what the walls were made of.
+		[[nodiscard]] std::pair<std::size_t, std::size_t> readingsOf(std::size_t wall) const { return {walls[wall].firstReading, walls[wall].lastReading}; }
+
+		// What is drawn of the walls standing up by `lift`, their free sides leaning in by `taperFraction` of their thickness,
+		// for a darkness at each reading: every point of it, dark ones too, and the ground behind it never. The nearer to the
+		// viewer the later, so that each is painted over those behind it.
+		void append(std::span<const double> darkness, glm::dvec2 lift, double taperFraction, std::vector<ValueTriangle>& out) const;
+
+	  private:
+		static constexpr std::size_t kNoReading = static_cast<std::size_t>(-1);
+
+		struct Side {
+			glm::dvec2	from{0.0};
+			glm::dvec2	to{0.0};
+			glm::dvec2	outward{0.0};
+			bool		joined = false;
+			std::size_t reading = kNoReading; // where the side has one darkness all along
+
+			[[nodiscard]] glm::dvec2 middle() const { return (from + to) * 0.5; }
+			[[nodiscard]] glm::dvec2 along() const;
+		};
+		struct Station {
+			double					   along = 0.0;
+			std::array<std::size_t, 2> readings{kNoReading, kNoReading}; // of a band's long sides, at `low` and `high`
+		};
+		struct OpeningAlong {
+			double from = 0.0;
+			double to = 0.0;
+			double sill = 0.0;
+			double head = 1.0;
+		};
+		// A convex footprint measured along its axis.
+		struct Wall {
+			std::vector<Side> sides;
+			glm::dvec2		  axis{1.0, 0.0};
+			glm::dvec2		  low{0.0}; // along the axis and across it
+			glm::dvec2		  high{0.0};
+			// A band, joined at its ends alone, or a junction.
+			bool					  isBand = false;
+			std::vector<Station>	  stations;
+			std::vector<OpeningAlong> openings;
+			std::size_t				  firstReading = 0;
+			std::size_t				  lastReading = 0;
+
+			[[nodiscard]] double	 alongOf(glm::dvec2 point) const;
+			[[nodiscard]] glm::dvec2 place(double along, double across) const;
+			[[nodiscard]] glm::dvec2 middle() const { return place((low.x + high.x) * 0.5, (low.y + high.y) * 0.5); }
+			[[nodiscard]] bool		 isAcross(const Side& side) const;
+		};
+		struct Joint {
+			std::size_t first = 0;
+			std::size_t second = 0;
+			glm::dvec2	at{0.0};
+		};
+		struct Tops;
+
+		void measure(Wall& wall, std::span<const WallOpening> openings);
+
+		std::vector<Wall>		 walls;
+		std::vector<Joint>		 joints;
+		std::vector<WallReading> allReadings;
+	};
 
 	// The corner of the body's outline that his shadow side runs past from `eyeMm`, followed from the
 	// build's corner `buildCorner` along the outline toward whichever neighbour lies on the lit side of

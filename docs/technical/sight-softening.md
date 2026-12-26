@@ -528,7 +528,7 @@ Primitives::drawRect({.bounds = view, .style = {.fill = kUnseenColor}, .mask = u
 
 Layers are listed top first and composited bottom up, as CSS does. Below the top, the hard layers are the view less the union of the record's meshes and the pending shapes, 0 or 1 at each pixel. The top layer is the partial coverage, its children combined by `lighten`, the greatest at each pixel, so the record's pieces and the pending pieces overlapping draw no darker than either. It is added by `MaskComposite::Add`, which is source over: where the layers under it are 1 the result is 1, and where they are 0 it is the partial coverage, so between a binary layer and any other source over is the greater of the two, and nothing is darkened twice.
 
-The tint's mask is one partial layer: the view at 1, then one group a colonist, combined with what is under it by `darken`, which isolates it. A colonist's group holds his bright shape at 0, the opaque placed bodies he sees at 0 too (his sight ends at their near faces, and without this one he stands beside would be dark), and over them his feather pieces and drawn shadows, combined among themselves by `lighten`, each piece carrying a hard mask of his bright shape:
+The tint's mask is one partial layer: the view at 1, then one group a colonist, combined with what is under it by `darken`, which isolates it, and last what is drawn of the walls they see. A colonist's group holds his bright shape at 0, the opaque placed bodies he sees at 0 too (his sight ends at their near faces, and without this one he stands beside would be dark), and over them his feather pieces and drawn shadows, combined among themselves by `lighten`, each piece carrying a hard mask of his bright shape:
 
 ```cpp
 std::vector<MaskElement> tint = {{.points = viewCorners, .paint = MaskPaint::solid(1.0F)}};
@@ -549,13 +549,9 @@ for (const ColonistCover& cover : frameColonists) {
         }
     }
     tint.push_back(std::move(group));
-    if (!cover.wallMeshes->empty()) {
-        MaskElement walls{.blend = MixBlendMode::Darken};
-        for (const InstancedMeshHandle& mesh : *cover.wallMeshes) { // what is drawn of the walls he sees
-            walls.children.push_back({.mesh = {mesh, followCamera}, .blend = MixBlendMode::Lighten});
-        }
-        tint.push_back(std::move(walls));
-    }
+}
+for (const InstancedMeshHandle& mesh : seenWalls.meshes) { // what is drawn of the walls they see
+    tint.push_back({.mesh = {mesh, wallCamera}});
 }
 const std::array<MaskLayer, 1> tintMask = {{{.image = MaskImage::svgMask(tint)}}};
 Primitives::drawRect({.bounds = view, .style = {.fill = {0.0F, 0.0F, 0.0F, kSeenDimAlpha}}, .mask = tintMask, .key = kCoverTintKey});
@@ -565,12 +561,14 @@ A shape's `mask`, a draw's `mask`, and a polygon's points are spans, read during
 
 In SVG terms each piece is an element inside the group with its own mask, so it paints only inside the bright shape. Without that clip a fin or a triangle reaching past the bright shape would put a value under 1 in the group where it holds nothing else, and `darken` against the view's 1 would take that value, lightening ground the sim has out of sight. With it the group covers only the bright shape: outside, the group is empty and the view's 1 stands; inside, it is the greatest of his pieces over 0, his darkness, and `darken` takes the least of that and what the colonists before him left.
 
-**Seen walls.** His sight ends at a wall's near face too, so a tint of the ground alone darkens a wall's footprint and whatever is drawn over it, a tree's crown among it, in a hard strip. `appendSeenWalls` (`CoverPieces`) covers what is drawn of each wall, door, and junction he sees some of (`DrawnShape::walls`, the footprints of player-visibility.md 3.3): its top, up the screen by the height the wall view draws, and its sides that show. It gives each a value every `kWallStretchMm` along the wall:
+**Seen walls.** Sight is worked out on the plan and the tint goes over the finished picture, so the ground's darkness is wrong wherever a wall is drawn over it: a face is drawn up the screen from the wall's foot, its lower part over the footprint, where nobody's sight reaches, and the rest over the floor behind it, which may be lit. So what is drawn of each wall, door, and junction any colonist sees some of (`DrawnShape::walls`, the footprints of player-visibility.md 3.3) has a darkness of its own, which takes the place of the ground's. `StandingWalls` (`CoverPieces`) covers the sides that show and the top, up the screen by the height the wall view draws, with a value at least every `kWallStretchMm` along the wall and the same from foot to top:
 
-- A side has the darkness of the ground `kWallGroundMm` (150 mm) off it: 1 outside his bright shape, and inside it the greatest of his feather and his shadow bands. So the side nobody sees stays dark, and a long wall fades where the ground beside it does. Read right at the side, a wall would go dark as he passes its end, where he sees neither side of it. A soft body's shadow is left out: a trunk's darkens the ground by a few hundredths at most.
+- A side has the darkness of the ground `kWallGroundMm` (150 mm) off it: 1 outside a colonist's bright shape, and inside it the greatest of his feather and his shadow bands, the least of these over the colonists. So a long wall fades where the ground beside it does. Read right at the side, a wall would go dark as he passes its end, where he sees neither side of it. A soft body's shadow is left out: a trunk's darkens the ground by a few hundredths at most.
+- A colonist behind a side lights none of it, whatever ground he sees past it through a window: once he is past the wall's far side it goes dark to him over `kWallTurnedMm` (150 mm) of his walk.
+- A door or window that sight passes through has the lesser darkness of the wall's two sides, between its sill and its head as the wall view draws them (up to the top with short walls, which draw no head). So from inside, a face is dark but for its glass and its doorways, and the light on the ground outside starts under them.
 - The top has the lesser of its two sides' darkness, and where walls meet a lit top fades into a dark one over `kWallTopFadeMm` (600 mm).
 
-These pieces are a group of their own, darkened in, so they light a wall and never darken anything, and they lie within what is drawn of the wall, so no ground behind it is lit. They are built when his feather or bands are, and when the walls he sees or the wall view changes. The sim reads none of it.
+These pieces are painted last in the tint's mask by the `Normal` blend, which replaces, one mesh over every colonist, ordered so that a wall nearer the viewer is painted over one behind it. They lie within what is drawn of the walls, so no ground behind them changes. Whatever stands in front of a wall, a tree's crown or a colonist, takes the wall's darkness where it is drawn over it. A colonist's readings are worked out again when he moves or his bands or walls change, and the mesh is built and uploaded again when any reading, the seen walls, or the wall view does. The sim reads none of it.
 
 ### 7.6 Masks with partial coverage (salal)
 
