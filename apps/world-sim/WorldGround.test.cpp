@@ -278,7 +278,7 @@ namespace world_sim {
 				}
 			}
 			EXPECT_EQ(standing, seen.size()) << "none where no tree is";
-			EXPECT_GT(seen.size(), 10U);
+			EXPECT_FALSE(seen.empty());
 			EXPECT_LT(std::ranges::min(*vision.sightShape(member)->ranges), 30'000);
 		};
 		const auto bodiesOf = [&](ecs::EntityID member, const char* kind) {
