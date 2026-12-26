@@ -1,7 +1,7 @@
 # Scenario 59: Outfits screen
 
 **Status:** ready  
-**Last verified:** 2026-12-26 (RelWithDebInfo), by injected input, the look read from screenshots. Step 10 at 120% only, not at 1280 by 720; in step 11 the condition and the assignment were made with dev verbs
+**Last verified:** 2026-12-26, every step (Debug), by injected input, the look read from screenshots
 
 The colony's outfits: made, named, ticked slot by slot, copied, and deleted ([Outfits](../../design/game-systems/colonists/clothing/screens.md#outfits)). Where the player opens it from isn't settled, so a dev verb does.
 
@@ -16,7 +16,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 3. Press Footwear: the sidebar has its tree, Nothing first. Check Boots: the slot says Boots, and the dummy has them on.
 4. Press Outerwear and check Jackets: the dummy wears one. Check Nothing too: "Jackets, Nothing". Uncheck Jackets: "Nothing", and the dummy has no jacket. Uncheck Nothing: a dash. Check Jackets again.
 5. Press Copy: "Logging copy" is open with the same slots. Type "logging": the field's edge is red. Press a slot: it is "Logging copy" again.
-6. Press the name, Ctrl+A, type "Hauling", and press Logging in the list: both are there, by name, and Logging is open. Press Hauling, and uncheck Boots in Footwear: Logging still has them.
+6. Press the name, Ctrl+A, type "Hauling", and press Logging in the list, sending the pointer `down` and `up` in separate requests: Logging opens on the first try, and both are there, by name. Press Hauling, and uncheck Boots in Footwear: Logging still has them.
 7. Press Delete: Hauling is gone, and Logging is open.
 8. Escape, then `/api/dev/outfits`: Logging is as it was. Tab goes through the list, New outfit, the name, Copy, Delete, the two columns of slots, and the tree. Up and Down go along a column and the tree.
 9. `/api/dev/outfit?name=Outfit <n>` for 1 to 40, and open the screen again: the dialog is inside the window, the list scrolls with New outfit under it, and a new outfit is in view as it is made.
