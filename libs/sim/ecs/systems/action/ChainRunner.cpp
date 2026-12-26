@@ -596,8 +596,13 @@ namespace ecs {
 			.label = navigation != nullptr ? navigation->componentAt(actor.position) : geometry::nav::kNoComponent,
 			.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
 		};
-		const std::vector<world::WorldPoint> stands =
+		std::vector<world::WorldPoint> stands =
 			deliveryStands(*world, constructionWorld, navigation, target.entity(), target.position, who, SourceChoices::kCapacity);
+		// One he was held short of has a verdict of its own. With none left he heads for the site's own place, whose verdict is
+		// the site's.
+		if (const auto* reach = world->getComponent<SourceReachMemo>(actor.entity)) {
+			std::erase_if(stands, [&](const world::WorldPoint& stand) { return reach->hasVerdict(verdictKeyOf(target.identity, stand)); });
+		}
 		if (stands.empty()) {
 			return;
 		}

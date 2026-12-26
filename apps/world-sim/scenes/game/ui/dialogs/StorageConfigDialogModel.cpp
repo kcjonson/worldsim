@@ -433,11 +433,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		}
 		const std::string& tool = harvest->missingToolFor(item);
 		if (!tool.empty()) {
-			const auto [answer, added] = toolOwned.try_emplace(tool);
-			if (added) {
-				answer->second = toolOwnedText(world, registry, tool);
-			}
-			return {.state = SourceState::NeedsTool, .missingTool = tool, .owned = answer->second};
+			return {.state = SourceState::NeedsTool, .missingTool = tool, .owned = toolOwnedOnce(world, toolOwned, tool)};
 		}
 		const std::vector<ecs::EntityID> owners = ecs::ownersOfEveryKnown(world, registry, item);
 		return owners.empty() ? ItemSource{.state = SourceState::Unknown}

@@ -10,6 +10,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
@@ -672,6 +673,21 @@ namespace world_sim::adapters {
 		ASSERT_EQ(rows.size(), 2U);
 		EXPECT_EQ(rows[1].status, "Blocked: needs a tool");
 		EXPECT_TRUE(rows[1].statusDetail.starts_with("Axe")) << rows[1].statusDetail;
+		// With the only axe known somebody else's, the cut and the site say whose it is in place of the tool's name.
+		const ecs::EntityID ana = world.createEntity();
+		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{.name = "Ana"});
+		ecs::Inventory& hers = world.addComponent<ecs::Inventory>(ana, ecs::Inventory::createForColonist());
+		ecs::joinColony(world, ana);
+		ASSERT_EQ(addItem(world, hers, "Test_TaskAxe", 1), 1U);
+		std::vector<ecs::EntityID> axes;
+		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) { axes.push_back(stack.uniqueItem); });
+		ASSERT_EQ(axes.size(), 1U);
+		ecs::setOwner(world, axes.front(), ana);
+		rows = panel();
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[0].statusDetail, "the only Axe is Ana's; needs 8");
+		EXPECT_TRUE(rows[1].statusDetail.starts_with("the only Axe is Ana's")) << rows[1].statusDetail;
+
 		marks.setWait(ecs::placeKey(tree.position, tree.defNameId), ecs::MarkWait::None);
 		EXPECT_EQ(panel()[1].status, "Needs materials");
 

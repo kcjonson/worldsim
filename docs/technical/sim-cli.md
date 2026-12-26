@@ -733,9 +733,9 @@ wait until="storage[container].inventory.Wood >= 30" timeout=6h
 ```
 
 Stowing or dropping a load on interruption happens inside the chain-interruption handler, not as a
-task, so it adds no history record and the record after the haul is the hunger task. Today the colonist
-eats while still holding a two-hand armful (WOR-609); this script deliberately asserts nothing about
-the load, so it holds before and after that fix.
+task, so it adds no history record and the record after the haul is the hunger task. Hunger at 5
+is critical, so the colonist puts a two-hand armful down before eating, in a storage container within
+reach that takes it, else on the ground; this script asserts nothing about the load.
 
 ### Manual scenarios and the survival matrix
 
