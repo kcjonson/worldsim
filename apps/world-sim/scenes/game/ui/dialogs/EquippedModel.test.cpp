@@ -97,22 +97,22 @@ namespace world_sim::test {
 
 	TEST_F(EquippedModelTest, TheTabIsReadWhenTheirClothesChangeOrThePlayerActsAndElseOnAnInterval) {
 		EXPECT_TRUE(refresh());
-		EXPECT_EQ(model.equipped().person, (EquippedPerson{.defName = "Human", .body = std::nullopt, .worn = ecs::WornLooks{}}));
+		EXPECT_EQ(model.equipped().person, (ClothingPerson{.defName = "Human", .body = std::nullopt, .worn = ecs::WornLooks{}}));
 		EXPECT_EQ(box(Slot::Outerwear), "Nothing | Auto");
 		EXPECT_FALSE(refresh());
 
 		const ecs::Body body{.height = 1.6F, .girth = 0.8F, .skin = 2, .hairColor = 1, .hairStyle = "Bob"};
 		world.addComponent<ecs::Body>(ada, body);
-		const ecs::WornLooks worn{{{.defName = "LongCoat", .material = "BrownWool"}}};
+		const ecs::WornLooks worn{{{.defName = "LongCoat", .material = "MaterialOne"}}};
 		ecs::dressIn(world, ada, worn);
 		EXPECT_TRUE(refresh()) << "at once";
-		EXPECT_EQ(model.equipped().person, (EquippedPerson{.defName = "Human", .body = body, .worn = worn}));
-		EXPECT_EQ(box(Slot::Outerwear), "Long Coat, Brown Wool | Auto") << "two coats are told apart by their cloth";
+		EXPECT_EQ(model.equipped().person, (ClothingPerson{.defName = "Human", .body = body, .worn = worn}));
+		EXPECT_EQ(box(Slot::Outerwear), "Long Coat, Material One | Auto") << "two coats are told apart by their cloth";
 
 		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(ada)).front(), bob);
 		EXPECT_FALSE(refresh());
 		EXPECT_TRUE(refresh(EquippedModel::kRefreshInterval));
-		EXPECT_EQ(box(Slot::Outerwear), "Long Coat, Brown Wool (Bob's) | Auto");
+		EXPECT_EQ(box(Slot::Outerwear), "Long Coat, Material One (Bob's) | Auto");
 		EXPECT_FALSE(refresh(EquippedModel::kRefreshInterval)) << "read, and the same";
 
 		model.choose(0);
@@ -164,12 +164,12 @@ namespace world_sim::test {
 		model.tick(std::nullopt, false);
 		EXPECT_EQ(box(Slot::Outerwear), "Nothing | Jackets");
 
-		ecs::Goods coat = ecs::makeGoods(world, "LongCoat", 1, "BrownWool");
+		ecs::Goods coat = ecs::makeGoods(world, "LongCoat", 1, "MaterialOne");
 		colony().tellToWear(ada, {.item = coat.uniqueItems().front(), .slots = {Slot::Outerwear}});
 		model.invalidate();
 		EXPECT_EQ(box(Slot::Outerwear), "Nothing | Told to wear");
 		EXPECT_EQ(sidebar().choices, (std::vector<std::string>{"Winter: Coats", "Only these", "Told to wear"}));
-		EXPECT_EQ(sidebar().detail, "Long Coat, Brown Wool");
+		EXPECT_EQ(sidebar().detail, "Long Coat, Material One");
 		EXPECT_EQ(sidebar().chosen, 2);
 
 		model.choose(0);
@@ -222,9 +222,9 @@ namespace world_sim::test {
 		EXPECT_EQ(box(Slot::Outerwear), "! Nothing | Winter");
 		EXPECT_EQ(sidebar().text, "Nothing");
 
-		ecs::dressIn(world, ada, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "OliveTwill"}}});
+		ecs::dressIn(world, ada, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "MaterialTwo"}}});
 		answer(Slot::Outerwear, {.askedBy = assigned, .why = outfits::WhyNot::TooFar});
-		EXPECT_EQ(box(Slot::Outerwear), "! Padded Jacket, Olive Twill | Winter");
+		EXPECT_EQ(box(Slot::Outerwear), "! Padded Jacket, Material Two | Winter");
 		EXPECT_EQ(sidebar().issue, "no coats close enough");
 
 		model.choose(1);
@@ -236,10 +236,10 @@ namespace world_sim::test {
 		model.select(Slot::Outerwear);
 		model.choose(1);
 		model.tick(outfits::TypePath{}, false);
-		ecs::dressIn(world, ada, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "OliveTwill"}}});
+		ecs::dressIn(world, ada, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "MaterialTwo"}}});
 		const outfits::AskedBy byHand{.from = outfits::AskedFrom::Hand, .condition = {}};
 		answer(Slot::Outerwear, {.askedBy = byHand, .why = outfits::WhyNot::RatherAnother});
-		EXPECT_EQ(box(Slot::Outerwear), "! Padded Jacket, Olive Twill | Nothing");
+		EXPECT_EQ(box(Slot::Outerwear), "! Padded Jacket, Material Two | Nothing");
 		EXPECT_EQ(sidebar().issue, "would rather wear something else");
 
 		answer(Slot::Outerwear, {.askedBy = byHand, .why = outfits::WhyNot::NoneInColony});

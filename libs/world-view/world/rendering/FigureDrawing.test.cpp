@@ -51,6 +51,7 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -67,6 +68,15 @@ namespace {
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
+			// Colours no shipped material has, to tell one garment's cloth from the others'.
+			for (const auto& [name, group, color] :
+				 {std::tuple{"StandInGreen", "cloth", "#20A050"}, std::tuple{"StandInViolet", "cloth", "#7030B0"},
+				  std::tuple{"StandInMetal", "metal", "#D0B020"}}) {
+				std::filesystem::create_directories(temporary.path() / name);
+				std::ofstream(temporary.path() / name / (std::string(name) + ".xml"))
+					<< "<AssetDefinitions><AssetDef><defName>" << name << "</defName><assetType>simple</assetType><item><color name=\"" << name
+					<< "\">" << color << "</color></item><placement><groups><group>" << group << "</group></groups></placement></AssetDef></AssetDefinitions>";
+			}
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
 			std::filesystem::copy(repo / "world" / "stations" / "Workbench", temporary.path() / "Workbench");
@@ -376,11 +386,11 @@ TEST_F(FigureDrawingTest, WhatAnOutfitsGarmentIsMadeOfIsDrawn) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
-	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "Rust Linen, the first the wardrobe lists";
+	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "Material One, the first the wardrobe lists";
 
-	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"BlueDenim\"/>");
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"StandInGreen\"/>");
 	const assets::EntitySprite& worn = frame();
-	EXPECT_TRUE(drawnIn(worn, "#3F6A8C"));
+	EXPECT_TRUE(drawnIn(worn, "#20A050"));
 	EXPECT_FALSE(drawnIn(worn, "#C8623F"));
 }
 
@@ -445,9 +455,10 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		  });
 	};
-	const ecs::WornLooks coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
-	ecs::WornLooks		navy = coat;
-	navy.garments.back().material = "NavyTwill";
+	ecs::WornLooks coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
+	coat.garments.back().material = "StandInViolet";
+	ecs::WornLooks green = coat;
+	green.garments.back().material = "StandInGreen";
 	const ecs::EntityID first = add({3.0F, 0.0F});
 	const ecs::EntityID alike = add({6.0F, 0.0F});
 	const ecs::EntityID other = add({9.0F, 0.0F});
@@ -458,28 +469,29 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	};
 	dressed(first, coat);
 	dressed(alike, coat);
-	dressed(other, navy);
+	dressed(other, green);
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().people, 3U) << "the def's first outfit, the coat, and the coat of another cloth";
 	ASSERT_EQ(render.getRenderData().size(), 4U);
-	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat is Brown Wool";
-	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
-	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#465068"));
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#7030B0")) << "the Long Coat is violet";
+	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#7030B0"));
+	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#20A050"));
 
 	for (const ecs::WornLooks::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
-		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1, garment.material))) {
+		const std::string material = garment.defName == "Breastplate" ? "StandInMetal" : garment.material; // one nothing else is of
+		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1, material))) {
 			ecs::spend(world, std::move(off));
 		}
 	}
 	static_cast<void>(settled());
-	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#9AA4AC")) << "the Breastplate's steel";
-	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "the other still in his coat";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#D0B020")) << "the Breastplate's stand-in";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#7030B0")) << "the other still in his coat";
 
 	for (const ecs::EntityID garment : ecs::wornItems(*world.getComponent<ecs::Inventory>(alike))) {
 		ecs::spend(world, ecs::takeOff(world, alike, garment));
 	}
 	static_cast<void>(settled());
-	EXPECT_FALSE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "bare once it is off";
+	EXPECT_FALSE(drawnIn(render.getRenderData()[2], "#7030B0")) << "bare once it is off";
 }
 
 // A figure with a mesh to draw meanwhile never makes a frame wait: all of them keep the ones they hold, whole, and draw
@@ -526,7 +538,7 @@ TEST_F(FigureDrawingTest, ABuildUnderWayWhenItsFigureOrItsDefsGoIsNotDrawn) {
 		render.setScreenDensity(24.0F);
 	};
 	closerThenBack();
-	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"BlueDenim\"/>");
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"StandInGreen\"/>");
 	static_cast<void>(frame());
 	EXPECT_EQ(render.figureCounters().meshesWaited, 2U);
 	const uint64_t afterReload = render.figureCounters().meshBuildsTotal;

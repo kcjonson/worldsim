@@ -1559,7 +1559,7 @@ namespace world_sim::testing {
 		const auto choicesTop = [this] { return shown("slot_choices")->screenBounds().y; };
 		const float before = choicesTop();
 		const ecs::EntityID owner = scene.addColonist("Bartholomew-Maximilian");
-		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "CharcoalWool"}}});
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "MaterialOne"}}});
 		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), owner);
 		outfits::BySlot<outfits::SlotAnswer> answers;
 		answers[static_cast<std::size_t>(assets::ClothingSlot::Outerwear)].notWorn = outfits::NotWorn{
@@ -1978,6 +1978,182 @@ namespace world_sim::testing {
 		clickAt({dialogPanel("conditions").get()->screenBounds().x + 40.0F, dialogPanel("conditions").get()->screenBounds().y + 12.0F});
 		press(row + "_undo");
 		EXPECT_FALSE(colony.conditionsOf(ada).front().outfits.empty());
+	}
+
+	// The whole way through it: an outfit made and named, two slots ticked, copied, the copy renamed, and deleted.
+	TEST_F(SceneLayout, AnOutfitIsMadeTickedCopiedAndDeleted) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		EXPECT_NE(shown("outfits_none"), nullptr);
+		EXPECT_EQ(shown("outfit_open"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+		const cedar::Vec2 held = dialogPanel("outfits").get()->getSize();
+		const auto		  type = [this](const std::string& letters) {
+			   for (const char letter : letters) {
+				   platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+			   }
+			   frame();
+		};
+		const auto key = [this](sitka::Key pressed) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+		};
+		const auto names = [&colony] {
+			std::vector<std::string> all;
+			for (const outfits::Outfit& each : colony.outfits()) {
+				all.push_back(each.name);
+			}
+			return all;
+		};
+		using Names = std::vector<std::string>;
+
+		press("outfit_new");
+		frame();
+		EXPECT_EQ(names(), Names{"New outfit"});
+		type("Logging");
+		key(sitka::Key::Enter);
+		EXPECT_EQ(names(), Names{"Logging"});
+		press("slot_Footwear");
+		frame();
+		press("type_Boots_box");
+		press("slot_Outerwear");
+		frame();
+		press("type_Jackets_box");
+		frame();
+		const auto ticked = [&](std::size_t outfit, assets::ClothingSlot slot) {
+			return !colony.outfits()[outfit].slots[static_cast<std::size_t>(slot)].noneTicked();
+		};
+		EXPECT_TRUE(ticked(0, assets::ClothingSlot::Footwear));
+		EXPECT_TRUE(ticked(0, assets::ClothingSlot::Outerwear));
+		EXPECT_FALSE(ticked(0, assets::ClothingSlot::Tops));
+
+		// Named by going elsewhere, and by closing the dialog.
+		press("outfit_copy");
+		frame();
+		EXPECT_EQ(names(), (Names{"Logging", "Logging copy"}));
+		type("logging");
+		press("slot_Tops");
+		frame();
+		EXPECT_EQ(names(), (Names{"Logging", "Logging copy"})) << "a name another has";
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging copy");
+		press("outfit_name");
+		type(" two");
+		key(sitka::Key::Escape);
+		EXPECT_FALSE(scene.hud().isOutfitsVisible());
+		EXPECT_EQ(names(), (Names{"Logging", "Logging copy two"}));
+
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging copy two");
+		EXPECT_EQ(dialogPanel("outfits").get()->getSize(), held);
+		EXPECT_TRUE(ticked(1, assets::ClothingSlot::Footwear));
+		press("outfit_delete");
+		frame();
+		EXPECT_EQ(names(), Names{"Logging"});
+		press("outfit_delete");
+		frame();
+		EXPECT_NE(shown("outfits_none"), nullptr);
+		EXPECT_EQ(dialogPanel("outfits").get()->getSize(), held);
+	}
+
+	// Held down for a while, a press just after a name is typed does what it would have: taking the name re-sorts the list,
+	// which waits for the release.
+	TEST_F(SceneLayout, APressHeldRightAfterANameIsTypedStillLands) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.createOutfit("Alpha");
+		const outfits::OutfitId logging = colony.createOutfit("Logging");
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		const auto nameAndHold = [this](const std::string& name, const std::string& id) {
+			for (const char letter : name) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+			}
+			frame();
+			const cedar::Rect box = shown(id)->screenBounds();
+			const cedar::Vec2 place = cedar::Vec2{box.x + (box.width / 2.0F), box.y + (box.height / 2.0F)} * app->uiLayoutScale();
+			using Type = sitka::InputEvent::Type;
+			platform->push({.type = Type::PointerMove, .position = place});
+			platform->push({.type = Type::PointerDown, .position = place});
+			frame();
+			frame();
+			platform->push({.type = Type::PointerUp, .position = place});
+			frame();
+			frame();
+		};
+		const auto names = [&colony] {
+			std::vector<std::string> all;
+			for (const outfits::Outfit& each : colony.outfits()) {
+				all.push_back(each.name);
+			}
+			return all;
+		};
+		using Names = std::vector<std::string>;
+
+		press("outfit_new");
+		frame();
+		nameAndHold("Combat", "outfit_" + std::to_string(static_cast<std::uint32_t>(logging)));
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat"}));
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging");
+		std::vector<std::string> listed;
+		for (const sitka::Text* row : textsUnder(*shown("outfits_rows"))) {
+			if (!row->getText().empty()) {
+				listed.push_back(row->getText());
+			}
+		}
+		EXPECT_EQ(listed, (Names{"Alpha", "Combat", "Logging"})) << "caught up on the release";
+
+		press("outfit_new");
+		frame();
+		nameAndHold("Digging", "outfit_copy");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Digging copy"}));
+		nameAndHold("Felling", "outfit_new");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Felling", "New outfit"}));
+		nameAndHold("Hauling", "outfit_delete");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Felling"}));
+	}
+
+	// More outfits than there is room for, one with the longest name: the list scrolls, nothing else does, and a new one is
+	// in view.
+	TEST_F(SceneLayout, TheOutfitsScreenHoldsTogetherFull) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			outfits::ColonyOutfits& colony = *ecs::colonyOutfits(opened.ecsWorld());
+			const outfits::OutfitId longest = colony.createOutfit(std::string(28, 'W'));
+			for (int index = 0; index < 60; ++index) {
+				colony.createOutfit(std::format("Outfit {}", index));
+			}
+			for (std::size_t slot = 0; slot < assets::kClothingSlotNames.size(); ++slot) {
+				colony.setSlot(
+					longest, static_cast<assets::ClothingSlot>(slot), outfits::TypeTicks::startOf(static_cast<assets::ClothingSlot>(slot))
+				);
+			}
+			opened.hud().showOutfits();
+		});
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({{.id = "outfits_rows"}}), "");
+		const outfits::OutfitId longest = ecs::colonyOutfits(scene.ecsWorld())->outfits().front().id;
+		press("outfit_new");
+		frame();
+		const auto inView = [this](outfits::OutfitId id) {
+			const cedar::Rect row = shown("outfit_" + std::to_string(static_cast<std::uint32_t>(id)))->screenBounds();
+			const cedar::Rect list = shown("outfits_rows")->screenBounds();
+			return row.y >= list.y && row.y + row.height <= list.y + list.height;
+		};
+		EXPECT_TRUE(inView(ecs::colonyOutfits(scene.ecsWorld())->outfits().back().id));
+		shown("outfits_rows")->scrollTo({0.0F, 100000.0F});
+		frame();
+		ASSERT_TRUE(inView(longest));
+		press("outfit_" + std::to_string(static_cast<std::uint32_t>(longest)));
+		frame();
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), std::string(28, 'W'));
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	// Whatever was open over their list goes with them, so nothing in it is done to the colony's.

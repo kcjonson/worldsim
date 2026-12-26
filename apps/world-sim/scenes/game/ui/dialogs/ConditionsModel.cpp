@@ -1,5 +1,7 @@
 #include "ConditionsModel.h"
 
+#include "scenes/game/ui/clothing/OutfitNames.h"
+
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
@@ -231,10 +233,9 @@ namespace world_sim {
 			triggered = found->outfits;
 		}
 		std::vector<OutfitChoice> choices;
-		for (const outfits::Outfit& each : colony->outfits()) {
-			choices.push_back({.id = each.id, .name = each.name, .ticked = std::ranges::find(triggered, each.id) != triggered.end()});
+		for (const outfits::Outfit* each : outfitsByName(*colony)) {
+			choices.push_back({.id = each->id, .name = each->name, .ticked = std::ranges::find(triggered, each->id) != triggered.end()});
 		}
-		std::ranges::stable_sort(choices, {}, [](const OutfitChoice& choice) { return lowerCase(choice.name); });
 		return choices;
 	}
 
@@ -253,14 +254,12 @@ namespace world_sim {
 	}
 
 	bool ConditionsModel::canName(std::string_view name) const {
-		const std::string wanted = lowerCase(trimmed(name));
-		return !wanted.empty() &&
-			   std::ranges::none_of(colony->outfits(), [&](const outfits::Outfit& each) { return lowerCase(each.name) == wanted; });
+		return canNameOutfit(*colony, name);
 	}
 
 	void ConditionsModel::addNewOutfit(ConditionId id, const std::string& name) {
 		if (canName(name)) {
-			tick(id, colony->createOutfit(std::string(trimmed(name))), true);
+			tick(id, colony->createOutfit(outfitName(name)), true);
 		}
 	}
 

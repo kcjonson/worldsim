@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Slate Cotton - cloth the crew brought, met only as the clothes they land in.
+<!-- Material One - a stand-in material: what settlers' shirts, coats, jackets, and underclothes are of.
      Nothing makes it yet, so it has no category and no carryable: storage doesn't list it and nobody hauls it. -->
 <AssetDefinitions>
   <AssetDef>
-    <defName>SlateCotton</defName>
-    <label>Slate Cotton</label>
+    <defName>MaterialOne</defName>
+    <label>Material One</label>
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/bolt.lua</scriptPath>
@@ -12,8 +12,8 @@
     <item>
       <stackSize>10</stackSize>
       <mass>0.4</mass>
-      <!-- What is made of it is this colour, which an outfit can ask for by its name. -->
-      <color name="Slate">#5F8291</color>
+      <!-- What is made of it is this colour. -->
+      <color name="Rust">#C8623F</color>
     </item>
     <placement>
       <groups>

@@ -172,6 +172,7 @@ namespace world_sim {
 			  .onCancelRemoval = args.onCancelRemoval,
 			  .markOrders = args.markOrders,
 			  .onOwnerChosen = args.onOwnerChosen,
+			  .onWearerChosen = args.onWearerChosen,
 			  .onCommunalChosen = args.onCommunalChosen,
 		  }),
 		  onClose(args.onClose),

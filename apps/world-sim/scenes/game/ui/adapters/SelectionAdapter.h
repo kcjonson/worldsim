@@ -6,6 +6,7 @@
 // into generic slot descriptions that EntityInfoView can render.
 // This decouples the panel from specific data sources.
 
+#include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/ui/components/InfoSlot.h"
 #include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
@@ -71,12 +72,13 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,
 /// and total mass when the item has itemProperties. Read live from the entity's
 /// ResourceStack so the panel tracks a colonist hauling from it. A garment or a tool that
-/// is its own thing has an Owner choice too: Shared, or one of the colony's colonists.
+/// is its own thing has an Owner choice too: Shared, or one of the colony's colonists. A garment has a Worn by choice too.
 [[nodiscard]] PanelContent adaptResourcePile(
 	const ecs::World& world,
 	const assets::AssetRegistry& registry,
 	const ResourcePileSelection& selection,
-	const OwnerChosenCallback& onOwnerChosen = {}
+	const OwnerChosenCallback& onOwnerChosen = {},
+	const WearerChosenCallback& onWearerChosen = {}
 );
 
 /// Convert a loose ground thing (a bio pile) into panel content: its label.

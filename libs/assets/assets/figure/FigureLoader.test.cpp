@@ -622,12 +622,18 @@ TEST_F(FigureLoaderTest, TheRegistryCutsAGarmentsDrawings) {
 TEST_F(FigureLoaderTest, AWardrobesStartsAndMaterialsAreChecked) {
 	const std::shared_ptr<const FigureDef> figure = load();
 	ASSERT_NE(figure, nullptr);
-	ASSERT_EQ(figure->wardrobe.starts.size(), 4U);
+	ASSERT_EQ(figure->wardrobe.starts.size(), 1U);
 	EXPECT_EQ(figure->wardrobe.starts[0].outfit, "Settler");
-	EXPECT_FLOAT_EQ(figure->wardrobe.starts[0].weight, 5.0F);
+	EXPECT_FLOAT_EQ(figure->wardrobe.starts[0].weight, 1.0F);
 	ASSERT_FALSE(figure->wardrobe.materials.empty());
 	EXPECT_EQ(figure->wardrobe.materials[0].garment, "Shirt");
-	EXPECT_EQ(figure->wardrobe.materials[0].values.size(), 8U);
+	edit("Human.xml", "<materials garment=\"Shirt\" values=\"MaterialOne\"/>", "<materials garment=\"Shirt\" values=\"MaterialOne MaterialTwo\"/>");
+	edit("Human.xml", "<start outfit=\"Settler\" weight=\"1\"/>", "<start outfit=\"Settler\" weight=\"5\"/><start outfit=\"Coat\" weight=\"2\"/>");
+	const std::shared_ptr<const FigureDef> several = load();
+	ASSERT_NE(several, nullptr);
+	ASSERT_EQ(several->wardrobe.starts.size(), 2U);
+	EXPECT_FLOAT_EQ(several->wardrobe.starts[0].weight, 5.0F);
+	EXPECT_EQ(several->wardrobe.materials[0].values, (std::vector<std::string>{"MaterialOne", "MaterialTwo"}));
 
 	edit("Human.xml", "<start outfit=\"Coat\" weight=\"2\"/>", "<start outfit=\"Cape\" weight=\"2\"/>");
 	expectProblem("<start outfit=\"Cape\"> is none of the figure's outfits");
@@ -636,13 +642,13 @@ TEST_F(FigureLoaderTest, AWardrobesStartsAndMaterialsAreChecked) {
 	expectProblem("'weight' is above 0");
 
 	edit("Human.xml", "<start outfit=\"Coat\" weight=\"0\"/>", "<start outfit=\"Coat\" weight=\"2\"/>");
-	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"BrownWool CharcoalWool MossWool\"/>", "<materials garment=\"LongCoat\" values=\"\"/>");
+	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"MaterialOne\"/>", "<materials garment=\"LongCoat\" values=\"\"/>");
 	report = {};
 	expectProblem("<materials garment=\"LongCoat\"> has 'values', one item or more");
-	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"\"/>", "<materials garment=\"Shirt\" values=\"BrownWool\"/>");
+	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"\"/>", "<materials garment=\"Shirt\" values=\"HideA\"/>");
 	report = {};
 	expectProblem("<materials garment=\"Shirt\"> is there twice");
-	edit("Human.xml", "<materials garment=\"Shirt\" values=\"BrownWool\"/>", "<materials garment=\"LongCoat\" values=\"BrownWool\"/>");
+	edit("Human.xml", "<materials garment=\"Shirt\" values=\"HideA\"/>", "<materials garment=\"LongCoat\" values=\"HideA\"/>");
 	edit("Human.xml", "</wardrobe>", "</wardrobe><wardrobe/>");
 	report = {};
 	expectProblem("<figure> has one <wardrobe> at most");

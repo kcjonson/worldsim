@@ -8,6 +8,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/figure/VariedWardrobe.test.h>
 #include <ecs/figure/WornRoll.h>
 
 #include <gtest/gtest.h>
@@ -30,6 +31,7 @@ namespace world_sim::test {
 		std::filesystem::copy(assets / "creatures" / "Human", folder.path() / "Human");
 		std::filesystem::copy(assets / "garments", folder.path() / "garments", std::filesystem::copy_options::recursive);
 		std::filesystem::copy(assets / "materials", folder.path() / "materials", std::filesystem::copy_options::recursive);
+		ecs::test::writeVariedWardrobe(folder.path()); // so that one place's looks are not another's
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.clear();
 		registry.loadDefinitionsFromFolder(folder.path().string(), assets::AssetChecks::Authoring);
