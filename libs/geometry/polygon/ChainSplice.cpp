@@ -538,10 +538,14 @@ namespace geometry {
 		// Clear of the other rings, each is whole on one side of the chain.
 		std::vector<Ring> outlineHoles;
 		std::vector<Ring> pieceHoles;
+		std::size_t		  ownPlace = 0; // of the chain's own hole among those left in the outline
 		for (const std::size_t ringIndex : others) {
 			if (ringIndex != 0) {
 				const bool inPiece = cut && pointInPolygon(region[ringIndex].front(), splice.piece) != PointInPolygon::Outside;
 				(inPiece ? pieceHoles : outlineHoles).push_back(region[ringIndex]);
+			}
+			if (ringIndex < *ownRing) {
+				ownPlace = outlineHoles.size();
 			}
 		}
 		if (cut && !fromHole && !region.holes().empty() &&
@@ -551,7 +555,7 @@ namespace geometry {
 		}
 		simplifyRing(splice.outline, kCollinearToleranceMm);
 		if (fromHole) {
-			outlineHoles.insert(outlineHoles.begin() + static_cast<std::ptrdiff_t>(*ownRing - 1), clockwise(std::move(splice.outline)));
+			outlineHoles.insert(outlineHoles.begin() + static_cast<std::ptrdiff_t>(ownPlace), clockwise(std::move(splice.outline)));
 			splice.outline = region.outer();
 		}
 		result.outline = {std::move(splice.outline), std::move(outlineHoles)};

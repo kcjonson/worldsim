@@ -399,6 +399,60 @@ TEST(ChainSplice, AChainOnAnyRingOfARegionAddsOrTakesOffOnePieceOfIt) {
 	}
 }
 
+// A chain from one hole round another that it does not touch: the piece takes the one it goes round, and the rest stay
+// in the outline in the region's order, wherever each is stored.
+TEST(ChainSplice, AChainFromAHoleRoundAnotherTakesThatOneWithThePiece) {
+	const std::vector<Vec2d> own{{4000, 4000}, {4000, 6000}, {6000, 6000}, {6000, 4000}};
+	const std::vector<Vec2d> inside{{10000, 4000}, {10000, 6000}, {12000, 6000}, {12000, 4000}};
+	const std::vector<Vec2d> beside{{4000, 9000}, {4000, 10000}, {5000, 10000}, {5000, 9000}};
+	const std::vector<Vec2d> round{
+		{6000, 4500}, {8000, 4500}, {8000, 3000}, {14000, 3000}, {14000, 8000}, {8000, 8000}, {8000, 5500}, {6000, 5500}
+	};
+	const std::vector<std::vector<std::vector<Vec2d>>> orders{
+		{own, inside},
+		{inside, own},
+		{own, inside, beside},
+		{own, beside, inside},
+		{inside, own, beside},
+		{inside, beside, own},
+		{beside, own, inside},
+		{beside, inside, own},
+	};
+	for (const double degrees : {0.0, 17.3}) {
+		for (std::size_t order = 0; order < orders.size(); ++order) {
+			for (const bool backwards : {false, true}) {
+				SCOPED_TRACE("order " + std::to_string(order) + ", " + std::to_string(degrees) + " degrees" + (backwards ? ", backwards" : ""));
+				RegionPolygon		region{turned({{0, 0}, {20000, 0}, {20000, 12000}, {0, 12000}}, degrees), {}};
+				std::vector<double> leftHoleAreas;
+				double				holeArea = 0.0;
+				for (const auto& hole : orders[order]) {
+					region.holes.push_back(turned(hole, degrees));
+					holeArea += hole == beside ? 1.0 : 4.0;
+					if (hole != inside) {
+						leftHoleAreas.push_back(hole == own ? -36.0 : -1.0);
+					}
+				}
+				Ring chain = turned(round, degrees);
+				if (backwards) {
+					std::reverse(chain.begin(), chain.end());
+				}
+				const geometry::RegionSplice result = geometry::spliceChain(region, chain);
+				ASSERT_EQ(result.status, ChainSpliceStatus::Ok);
+				EXPECT_EQ(result.side, ChainSide::Inside);
+				EXPECT_EQ(result.outline.outer, region.outer);
+				ASSERT_EQ(result.outline.holes.size(), leftHoleAreas.size());
+				for (std::size_t index = 0; index < leftHoleAreas.size(); ++index) {
+					EXPECT_NEAR(geometry::signedAreaSquareMeters(result.outline.holes[index]), leftHoleAreas[index], 0.03);
+				}
+				EXPECT_EQ(result.piece.holes, (std::vector<Ring>{turned(inside, degrees)}));
+				EXPECT_NEAR(geometry::regionAreaSquareMeters(result.piece), 28.0, 0.03);
+				EXPECT_NEAR(geometry::regionAreaSquareMeters(result.outline), 240.0 - holeArea - 28.0, 0.03);
+				EXPECT_FALSE(geometry::ringsInteriorOverlap(result.outline, result.piece));
+			}
+		}
+	}
+}
+
 TEST(ChainSplice, AChainOnARegionIsRefusedWhereItMakesNoOnePiece) {
 	struct Case {
 		const char*		   name;
