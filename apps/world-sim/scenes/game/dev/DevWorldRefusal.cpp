@@ -227,34 +227,51 @@ namespace world_sim {
 			return chain;
 		}
 		const world::Frame&	   frame = constructionWorld.structureFrame(floor->structure);
-		const geometry::Ring&  ring = floor->ringMillimeters;
+		const geometry::RegionRings region = floor->region();
 		const double		   flushMillimeters = static_cast<double>(halfThicknessMm + construction::snap_guides::kFlushInsetSafetyMm);
 		for (world::WorldPoint& place : chain) {
 			const std::optional<geometry::Vec2i64> end = construction::inFrame(frame, place);
 			if (!end) {
 				continue;
 			}
-			std::vector<std::size_t> edges;
-			geometry::Vec2d			 toFlush{0.0, 0.0};
-			for (std::size_t index = 0; index < ring.size(); ++index) {
-				const geometry::Vec2d along = world::differenceMillimeters(ring[index], ring[(index + 1) % ring.size()]);
-				const geometry::Vec2d from = world::differenceMillimeters(ring[index], *end);
-				const double		  length = std::hypot(along.x, along.y);
-				const double		  way = (from.x * along.x + from.y * along.y) / length;
-				const double		  off = (along.x * from.y - along.y * from.x) / length;
-				if (way < 0.0 || way > length || std::abs(std::abs(off) - static_cast<double>(halfThicknessMm)) > kOffFlushMillimeters) {
-					continue;
+			for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+				const geometry::Ring&	 ring = region[ringIndex];
+				std::vector<std::size_t> edges;
+				bool					 besideAnEdge = false;
+				geometry::Vec2d			 toFlush{0.0, 0.0};
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const geometry::Vec2d along = world::differenceMillimeters(ring[index], ring[(index + 1) % ring.size()]);
+					const geometry::Vec2d from = world::differenceMillimeters(ring[index], *end);
+					const double		  length = std::hypot(along.x, along.y);
+					const double		  way = (from.x * along.x + from.y * along.y) / length;
+					const double		  off = (along.x * from.y - along.y * from.x) / length;
+					if (std::abs(std::abs(off) - static_cast<double>(halfThicknessMm)) > kOffFlushMillimeters) {
+						continue;
+					}
+					const double past = std::max(-way, way - length);
+					if (past > 0.0) {
+						// Where the floor turns outward, as at a courtyard's corner, the flush lines meet past both edges' ends.
+						if (off > 0.0 && past <= static_cast<double>(halfThicknessMm) + kOffFlushMillimeters) {
+							edges.push_back(index);
+						}
+						continue;
+					}
+					edges.push_back(index);
+					besideAnEdge = true;
+					const double move = std::copysign(flushMillimeters, off) - off;
+					toFlush = {-along.y / length * move, along.x / length * move};
 				}
-				edges.push_back(index);
-				const double move = std::copysign(flushMillimeters, off) - off;
-				toFlush = {-along.y / length * move, along.x / length * move};
-			}
-			if (edges.size() == 1) {
-				place = frame.point(world::rounded(*end, toFlush));
-			} else if (edges.size() == 2) {
-				const bool atSecond = edges[1] == edges[0] + 1;
-				if (atSecond || (edges[0] == 0 && edges[1] + 1 == ring.size())) {
-					place = frame.point(construction::outerFaceFlushCorner(ring, atSecond ? edges[1] : 0, halfThicknessMm));
+				if (edges.size() == 1 && besideAnEdge) {
+					place = frame.point(world::rounded(*end, toFlush));
+				} else if (edges.size() == 2) {
+					const bool atSecond = edges[1] == edges[0] + 1;
+					if (atSecond || (edges[0] == 0 && edges[1] + 1 == ring.size())) {
+						place =
+							frame.point(construction::outerFaceFlushCorner(region, ringIndex, atSecond ? edges[1] : 0, halfThicknessMm));
+					}
+				}
+				if (besideAnEdge || edges.size() == 2) {
+					break;
 				}
 			}
 		}

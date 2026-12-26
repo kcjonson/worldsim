@@ -5,6 +5,7 @@
 #include <assets/PartsAsset.h>
 #include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/CourtyardFloor.test.h>
 #include <construction/SnapEngine.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
@@ -250,6 +251,31 @@ TEST_F(DevWorldRefusalTest, AChainAskedForFlushStandsWhereTheWallToolPutsIt) {
 
 	const std::vector<world::WorldPoint> inset = points({{1.0, 1.0}, {9.0, 1.0}});
 	EXPECT_EQ(world_sim::flushWithHost(constructionWorld, inset, preset->halfThicknessMm, commit.id), inset);
+}
+
+// The same round a courtyard, whose walls stand outside its corners.
+TEST_F(DevWorldRefusalTest, AChainAskedForFlushWithACourtyardStandsOnTheFloor) {
+	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(preset, nullptr);
+	construction::ConstructionWorld	 constructionWorld;
+	const world::Frame&				 frame = construction::test::landingFrame();
+	const construction::FoundationId host = construction::test::placeFloor(constructionWorld, frame, construction::test::courtyardFloor());
+	const construction::Foundation&	 floor = *constructionWorld.get(host);
+	const world::Frame&				 stored = constructionWorld.structureFrame(floor.structure);
+	const auto						 half = static_cast<double>(preset->halfThicknessMm) / 1000.0;
+	std::vector<world::WorldPoint>	 chain;
+	for (const world::WorldPoint& corner : floor.holes.front()) {
+		const glm::dvec2 meters = ecs::test::metersFromLanding(corner);
+		chain.push_back(
+			ecs::test::fromLanding(meters.x < 6.0 ? meters.x - half : meters.x + half, meters.y < 7.0 ? meters.y - half : meters.y + half)
+		);
+	}
+	chain = world_sim::flushWithHost(constructionWorld, chain, preset->halfThicknessMm, host);
+	for (std::size_t index = 0; index < chain.size(); ++index) {
+		EXPECT_EQ(stored.millimeters(chain[index]), construction::outerFaceFlushCorner(floor.region(), 1, index, preset->halfThicknessMm));
+	}
+	chain.push_back(chain.front());
+	EXPECT_EQ(world_sim::wallHostRefusal(constructionWorld, chain, *preset, host), "");
 }
 
 TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {
