@@ -2400,6 +2400,67 @@ namespace {
 			);
 		}
 
+		[[nodiscard]] static const ecs::GoalTask* goalOn(ecs::EntityID entity) {
+			return ecs::GoalTaskRegistry::Get().getGoalByDestination(entity);
+		}
+
+		// A colonist at `structure` taking it down on the shipped deconstruct chain, as his teardown option starts it.
+		// The action system's finish drops the salvage and removes the topology, as the scene's does.
+		// Returns the colonist; actions() runs him.
+		ecs::EntityID teardownBy(ecs::EntityID structure) {
+			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+			auto& registered = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+			ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), shippedChains());
+			registered.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
+				const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+				for (const auto& [defName, quantity] : seen.world.getComponent<ecs::StructureBlueprint>(entity)->salvage(refundPercent)) {
+					drops.push_back({defName, quantity, world::offset(world::test::origin(), seen.world.getComponent<ecs::Location>(entity)->point)});
+				}
+				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
+				if (structure->kind == ecs::StructureKind::Wall) {
+					drawing->world().removeSegment(structure->graphId);
+				} else if (structure->kind == ecs::StructureKind::Opening) {
+					drawing->world().removeOpening(structure->graphId);
+				}
+			});
+
+			const glm::vec2		at = world::offset(world::test::origin(), seen.world.getComponent<ecs::Location>(structure)->point);
+			const ecs::EntityID colonist = seen.world.createEntity();
+			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
+			ecs::setPosition(seen.world, colonist, pointFromLanding(at));
+			seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			seen.world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
+			seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+			seen.world.addComponent<ecs::Task>(colonist, ecs::Task{});
+			seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
+			ecs::ChainTarget destination;
+			destination.identity = ecs::EntityKey{structure};
+			destination.position = pointFromLanding(at);
+			destination.goal = pointFromLanding(at);
+			const ecs::GoalTask* goal = goalOn(structure);
+			EXPECT_EQ(
+				ecs::testing::startChainAt(
+					seen.world, ecs::testing::shippedEntries(), colonist, "deconstruct", 0,
+					{.destination = destination,
+					 .goal = {.goalId = goal != nullptr ? goal->id : 0U},
+					 .entryKind = ecs::ChainEntryKind::Work,
+					 .work = ecs::testing::shippedEntries().findWork("deconstruct")}
+				),
+				ecs::ChainRun::Running
+			);
+			seen.world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+			return colonist;
+		}
+		ecs::ActionSystem& actions() { return seen.world.getSystem<ecs::ActionSystem>(); }
+
+		// The shipped chains, wired once for every test: they outlive each test's world, whose actions read them.
+		static ecs::testing::WiredChains& shippedChains() {
+			static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
+			);
+			return chains;
+		}
+
 		std::vector<Drop> drops;
 	};
 
@@ -2534,9 +2595,14 @@ TEST_F(DrawingMergeTest, ThePiecesOfASplitWallKeepItsOrderAndItsDamage) {
 		healthOf(down).hp = healthOf(down).maxHp * 0.25F;
 		if (ordered) {
 			ASSERT_TRUE(drawing->demolishWall(down).given);
-			site(down).teardownBegun = true;
-			site(down).workDone = work * 0.5F;
+			teardownBy(drawing->world().getSegment(down)->entity);
+			for (int tick = 0; tick < 2000 && site(down).workDone > work * 0.5F; ++tick) {
+				actions().update(0.1F);
+			}
+			ASSERT_TRUE(site(down).teardownBegun);
+			ASSERT_GT(site(down).workDone, 0.0F);
 		}
+		const float workLeft = site(down).workDone;
 		wall(east, {5.102F, 3.0F}, {9.898F, 3.0F});
 		drawing->mergeTouchingFloors();
 		const std::vector<construction::SegmentId> pieces = between();
@@ -2548,7 +2614,7 @@ TEST_F(DrawingMergeTest, ThePiecesOfASplitWallKeepItsOrderAndItsDamage) {
 			EXPECT_NEAR(healthOf(piece).hp, healthOf(piece).maxHp * 0.25F, 0.01F);
 			left += site(piece).workDone;
 		}
-		EXPECT_NEAR(left, ordered ? work * 0.5F : work, work * 0.05F);
+		EXPECT_NEAR(left, workLeft, work * 0.05F);
 	}
 }
 
@@ -2823,11 +2889,15 @@ TEST_F(DrawingCutTest, ACancelledOrderHasNothingLeftToFinishOrSalvage) {
 	const construction::FoundationId target = builtSite();
 	const auto						 outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	const ecs::EntityID colonist = teardownBy(outcome.entity);
+	actions().update(0.1F);
 	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
-	order->workDone = order->workTotal / 2.0F;
-	order->teardownBegun = true;
+	ASSERT_TRUE(order->teardownBegun);
+	ASSERT_LT(order->workDone, order->workTotal);
 
 	EXPECT_EQ(drawing->cancelRemoval(target), outcome.entity);
+	actions().update(0.1F);
+	EXPECT_FALSE(seen.world.getComponent<ecs::Action>(colonist)->isActive());
 	order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 	EXPECT_TRUE(order->salvage(refundPercent).empty());
@@ -3436,65 +3506,6 @@ namespace {
 		[[nodiscard]] ecs::EntityID wallEntity(construction::SegmentId id) const { return drawing->world().getSegment(id)->entity; }
 		[[nodiscard]] ecs::EntityID openingEntity(construction::OpeningId id) const { return drawing->world().getOpening(id)->entity; }
 		bool demolishing(ecs::EntityID entity) { return blueprintOf(entity).demolishing; }
-		[[nodiscard]] static const ecs::GoalTask* goalOn(ecs::EntityID entity) {
-			return ecs::GoalTaskRegistry::Get().getGoalByDestination(entity);
-		}
-
-		// A colonist at `structure` taking it down on the shipped deconstruct chain, as his teardown option starts it.
-		// The action system's finish drops the salvage and removes the topology, as the scene's does.
-		ecs::ActionSystem& teardownBy(ecs::EntityID structure) {
-			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			auto& actions = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
-			ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), shippedChains());
-			actions.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
-				const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
-				for (const auto& [defName, quantity] : seen.world.getComponent<ecs::StructureBlueprint>(entity)->salvage(refundPercent)) {
-					drops.push_back({defName, quantity, world::offset(world::test::origin(), seen.world.getComponent<ecs::Location>(entity)->point)});
-				}
-				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
-				if (structure->kind == ecs::StructureKind::Wall) {
-					drawing->world().removeSegment(structure->graphId);
-				} else if (structure->kind == ecs::StructureKind::Opening) {
-					drawing->world().removeOpening(structure->graphId);
-				}
-			});
-
-			const glm::vec2		at = world::offset(world::test::origin(), seen.world.getComponent<ecs::Location>(structure)->point);
-			const ecs::EntityID colonist = seen.world.createEntity();
-			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
-			ecs::setPosition(seen.world, colonist, pointFromLanding(at));
-			seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-			seen.world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
-			seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
-			seen.world.addComponent<ecs::Task>(colonist, ecs::Task{});
-			seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
-			ecs::ChainTarget destination;
-			destination.identity = ecs::EntityKey{structure};
-			destination.position = pointFromLanding(at);
-			destination.goal = pointFromLanding(at);
-			const ecs::GoalTask* goal = goalOn(structure);
-			EXPECT_EQ(
-				ecs::testing::startChainAt(
-					seen.world, ecs::testing::shippedEntries(), colonist, "deconstruct", 0,
-					{.destination = destination,
-					 .goal = {.goalId = goal != nullptr ? goal->id : 0U},
-					 .entryKind = ecs::ChainEntryKind::Work,
-					 .work = ecs::testing::shippedEntries().findWork("deconstruct")}
-				),
-				ecs::ChainRun::Running
-			);
-			seen.world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
-			return actions;
-		}
-
-		// The shipped chains, wired once for every test: they outlive each test's world, whose actions read them.
-		static ecs::testing::WiredChains& shippedChains() {
-			static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
-			);
-			return chains;
-		}
-
 		construction::FoundationId target = construction::kInvalidFoundation;
 		construction::SegmentId	   inCut = construction::kInvalidSegment;
 		construction::SegmentId	   straddling = construction::kInvalidSegment;
@@ -3556,8 +3567,9 @@ TEST_F(DrawingRemovalCancelTest, ThePlayersCancelIsRefusedOnceTheFloorIsBeingTak
 		ASSERT_TRUE(drawing->world().removeSegment(wall));
 	}
 	EXPECT_TRUE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal));
-	blueprintOf(order).workDone -= 1.0F;
-	blueprintOf(order).teardownBegun = true;
+	teardownBy(order);
+	actions().update(0.1F);
+	ASSERT_TRUE(blueprintOf(order).teardownBegun);
 	EXPECT_FALSE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal));
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), ecs::kInvalidEntity);
 	EXPECT_NE(drawing->world().getRemoval(removal), nullptr);
@@ -3659,14 +3671,20 @@ TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsIts
 // it and every other wall stay built with no order, and he lets it go.
 TEST_F(DrawingRemovalCancelTest, AWallStartedWhilePausedStaysWhenTheRemovalIsCancelled) {
 	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
-	auto&		actions = teardownBy(wallEntity(inCut));
-	actions.update(0.0F);
+	const ecs::EntityID colonist = teardownBy(wallEntity(inCut));
+	actions().update(0.0F);
+	const auto& action = *seen.world.getComponent<ecs::Action>(colonist);
+	ASSERT_TRUE(action.isActive());
+	ASSERT_TRUE(action.hasWorkedBlueprint());
+	ASSERT_EQ(static_cast<ecs::EntityID>(action.workedBlueprint().targetEntityId), wallEntity(inCut));
 	ASSERT_FALSE(blueprintOf(wallEntity(inCut)).teardownBegun);
 
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
 	for (int tick = 0; tick < 30; ++tick) {
-		actions.update(0.1F);
+		actions().update(0.1F);
 	}
+	EXPECT_FALSE(seen.world.getComponent<ecs::Action>(colonist)->isActive());
+	EXPECT_FALSE(seen.world.getComponent<ecs::Task>(colonist)->isActive());
 	runConstruction(30);
 	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
 		EXPECT_FALSE(demolishing(entity));
@@ -3686,8 +3704,8 @@ TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOne
 	const auto salvage = blueprintOf(wallEntity(inCut)).salvage(refundPercent);
 	ASSERT_EQ(salvage.size(), 1U);
 	ASSERT_LT(salvage.front().second, 7U);
-	auto& actions = teardownBy(wallEntity(inCut));
-	actions.update(0.1F);
+	teardownBy(wallEntity(inCut));
+	actions().update(0.1F);
 	ASSERT_TRUE(blueprintOf(wallEntity(inCut)).teardownBegun);
 
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
@@ -3697,7 +3715,7 @@ TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOne
 	EXPECT_FALSE(demolishing(openingEntity(door)));
 
 	for (int tick = 0; tick < 2000 && drawing->world().getSegment(inCut) != nullptr; ++tick) {
-		actions.update(0.1F);
+		actions().update(0.1F);
 	}
 	EXPECT_EQ(drawing->world().getSegment(inCut), nullptr);
 	ASSERT_EQ(drops.size(), 1U) << "once, and not the whole manifest";
@@ -3711,9 +3729,9 @@ TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOne
 // A door already being taken out of a wall nobody has started on: the door finishes and the wall stays, whole where the
 // door was.
 TEST_F(DrawingRemovalCancelTest, ADoorAlreadyComingOutFinishesAndItsUntouchedWallStays) {
-	ecs::StructureBlueprint& doorway = blueprintOf(openingEntity(door));
-	doorway.workDone = doorway.workTotal / 2.0F;
-	doorway.teardownBegun = true;
+	teardownBy(openingEntity(door));
+	actions().update(0.1F);
+	ASSERT_TRUE(blueprintOf(openingEntity(door)).teardownBegun);
 
 	drawing->cancelRemovalForPlayer(removal);
 	runConstruction(30);
@@ -3722,7 +3740,9 @@ TEST_F(DrawingRemovalCancelTest, ADoorAlreadyComingOutFinishesAndItsUntouchedWal
 	EXPECT_EQ(goalOn(openingEntity(door))->status, ecs::GoalStatus::Available);
 	EXPECT_FALSE(demolishing(wallEntity(straddling)));
 
-	blueprintOf(openingEntity(door)).workDone = 0.0F;
+	for (int tick = 0; tick < 2000 && drawing->world().getOpening(door) != nullptr; ++tick) {
+		actions().update(0.1F);
+	}
 	runConstruction(30);
 	EXPECT_EQ(drawing->world().getOpening(door), nullptr);
 	ASSERT_NE(drawing->world().getSegment(straddling), nullptr);
