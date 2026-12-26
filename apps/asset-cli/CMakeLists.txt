@@ -46,10 +46,18 @@ if(BUILD_TESTING)
     worldsim_test_data(asset-cli-validate-missing-folder assets)
 
     # Plain validate runs each ground def's script, which the load doesn't, and names the file and the Lua reason.
-    worldsim_add_test(asset-cli-validate-ground-script asset-cli validate ${CMAKE_CURRENT_SOURCE_DIR}/test-data)
+    worldsim_add_test(asset-cli-validate-ground-script asset-cli validate ${CMAKE_CURRENT_SOURCE_DIR}/test-data/broken-ground)
     set_tests_properties(asset-cli-validate-ground-script PROPERTIES
         PASS_REGULAR_EXPRESSION "BrokenGround generator: variant 0: [^\n]*broken\\.lua:1: no stones left")
     worldsim_test_data(asset-cli-validate-ground-script assets apps/asset-cli/test-data)
+
+    # A creature's def names a motion file in bytes that aren't UTF-8, which on Windows can't be a path: an error of that
+    # name, and the folder's check goes on.
+    worldsim_add_test(asset-cli-validate-bad-file-name asset-cli validate ${CMAKE_CURRENT_SOURCE_DIR}/test-data/bad-file-name)
+    set_tests_properties(asset-cli-validate-bad-file-name PROPERTIES
+        PASS_REGULAR_EXPRESSION "/bad-file-name \\(1 definition\\)"
+        FAIL_REGULAR_EXPRESSION "stopped partway")
+    worldsim_test_data(asset-cli-validate-bad-file-name assets apps/asset-cli/test-data)
 
     # The exit codes, which ctest ignores in a test with a PASS_REGULAR_EXPRESSION: a folder that isn't there, and an
     # error in one that is (it has no definitions).

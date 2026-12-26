@@ -47,8 +47,8 @@ class LuaEngine {
 	LuaEngine& operator=(LuaEngine&&) noexcept;
 
 	/// The prelude: every .lua file directly in dir, sorted by file name. No files, and no error, when dir is
-	/// empty or missing. A dir that is not a folder, or any filesystem error while listing it, sets error
-	/// (naming the path) and leaves files empty. The ground bake cache keys these files, so it reads the
+	/// empty or missing. A dir that is not a folder, any filesystem error while listing it, or a script whose
+	/// name can't be text (systemEncodes) sets error (naming the path) and leaves files empty. The ground bake cache keys these files, so it reads the
 	/// same list the engine runs.
 	[[nodiscard]] static PreludeFiles preludeFiles(const std::filesystem::path& dir);
 
