@@ -97,6 +97,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    `?what=marks` lists the bush with the foundation in its `"regions"`, the phase stays `AwaitingMaterials`, a colonist
    cuts it ("Clearing Berry Bush from build site"), and the bush is gone before the phase moves on.
 
+   On a foundation 8 m or more across with Wood lying outside it, each colonist puts his Wood down just inside the edge
+   he comes to, not at the middle (`?what=colonists`, his place as his action reads "deposit").
+
 5. Phase moves to `UnderConstruction` once materials are delivered. Bob builds:
 
 ```

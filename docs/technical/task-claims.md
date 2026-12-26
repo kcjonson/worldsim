@@ -690,6 +690,21 @@ where its guards let it start), so no colonist selects it again and no builder s
 builder walking there is not held to it against lower rungs either (`AIDecisionSystem::workRefused`). A
 builder carries nothing for a build, so nothing is stowed or dropped.
 
+#### Where a delivery is put down
+
+Materials for a foundation or a wall still to be built go down anywhere in its area, at the place nearest by walk
+that the colonist can get to (`DeliveryStands.h`). A colonist already on the foundation puts them down where he
+stands. Otherwise, as he sets out, he takes the nearest point of the area by straight line, up to 30 points round a
+foundation's edges and its holes', half a metre in (along a wall, its line, half a metre in from each end), and the
+site's own place, and asks one route for all of them (`Task::sourceChoices`): it ends at the first it reaches. Each
+place is where his disc stands clear beside the point, on the point's side of every built wall, and points on ground
+not joined to his are left out. So a middle he can't reach doesn't close the site, nobody hands goods through a
+finished wall, and two haulers each go to their own side. A hole is no part of the area.
+
+The site is offered while one of these can be stood at. A route that fails for all of them puts its verdict on the
+site; one that fails later, for the place chosen, puts it on that place alone, and his next decision asks for the
+rest. An opening takes its materials at its own place, below; so do storage containers and stations at theirs.
+
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
 the band, where no route ends: its delivery, its Build, and a Deconstruct of it or of the wall are routed
 to a stand point beside the wall (`NavigationSystem::standPointsBeside`): one on each side, straight out from

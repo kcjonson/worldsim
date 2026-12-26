@@ -21,6 +21,7 @@
 #include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
 #include "../../components/LaidByPack.h"
+#include "../../components/Location.h"
 #include "../../components/LowMood.h"
 #include "../../components/Memory.h"
 #include "../../components/Mood.h"
@@ -34,12 +35,12 @@
 #include "../../components/Task.h"
 #include "../../components/Thoughts.h"
 #include "../../components/Traits.h"
-#include "../../components/Location.h"
 #include "../../components/Transform.h"
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
 #include "../ColonyStock.h"
+#include "../DeliveryStands.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
 #include "../PlacedItemSystem.h"
@@ -584,6 +585,30 @@ namespace ecs {
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
 	}
 
+	void ActionSystem::chooseDeliveryStands(const ChainActor& actor, ChainTarget& target) const {
+		if (!takesDeliveriesAnywhere(*world, target.entity())) {
+			return;
+		}
+		const auto*		navigation = world->tryGetSystem<NavigationSystem>();
+		const auto*		radius = world->getComponent<AgentRadius>(actor.entity);
+		const Deliverer who{
+			.position = actor.position,
+			.label = navigation != nullptr ? navigation->componentAt(actor.position) : geometry::nav::kNoComponent,
+			.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+		};
+		const std::vector<world::WorldPoint> stands =
+			deliveryStands(*world, constructionWorld, navigation, target.entity(), target.position, who, SourceChoices::kCapacity);
+		if (stands.empty()) {
+			return;
+		}
+		const PlaceKey site = verdictKeyOf(target.identity, target.position);
+		for (const world::WorldPoint& stand : stands) {
+			actor.task.sourceChoices.push({.target = stand, .goal = stand, .sourceKey = site});
+		}
+		target.position = stands.front();
+		target.goal = stands.front();
+	}
+
 	ChainRun ActionSystem::runSteps(const ChainActor& actor, const ChainTarget* given) {
 		constexpr uint32_t kUnseenSpellsAnUpdate = 3;
 		Task&			   task = actor.task;
@@ -658,6 +683,10 @@ namespace ecs {
 						target.kind() == ChainTarget::Kind::Mover ? sightedAt(actor, target.entity()) : std::nullopt) {
 					target.goal = target.goal + world::offsetExact(target.position, *at);
 					target.position = *at;
+				}
+				task.sourceChoices.clear();
+				if (go->to == assets::StepTarget::Destination) {
+					chooseDeliveryStands(actor, target);
 				}
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;

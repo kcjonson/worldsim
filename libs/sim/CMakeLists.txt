@@ -42,6 +42,7 @@ add_library(sim
     ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
+    ecs/systems/DeliveryStands.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
     ecs/systems/PlayerVisibilitySystem.cpp
     ecs/systems/NavigationSystem.cpp

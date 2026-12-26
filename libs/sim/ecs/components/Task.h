@@ -184,7 +184,8 @@ struct AbandonedCargo {
 
 /// One source a need's route request names: where the source is, where a route to it ends (beside the
 /// placed obstacle it lies in, or the source itself), and what the task takes from it (the Task fields
-/// of the same names).
+/// of the same names). Or one place a delivery may be put down at (DeliveryStands.h): the place, and the
+/// site's verdict key as its sourceKey.
 struct SourceChoice {
 	world::WorldPoint target;
 	world::WorldPoint goal;
@@ -199,8 +200,8 @@ struct SourceChoice {
 	EntityID uniqueItem = kInvalidEntity;
 };
 
-/// The sources a need's nearest-of route request names, nearest by straight line first; the route's
-/// answer picks one. Fixed capacity, the widest round (kWidestRound), so a task never needs the heap for
+/// The sources a need's nearest-of route request names, or a delivery's places, nearest by straight line first; the
+/// route's answer picks one. Fixed capacity, the widest round (kWidestRound), so a task never needs the heap for
 /// them.
 class SourceChoices {
   public:
@@ -296,8 +297,8 @@ struct Task {
 	// targetPosition is a stand point in an item's use area (rotatable-placed-items 12): he acts once his route ends
 	// there, not on coming within ActionSystem's reach of it, which could leave him outside the area.
 	bool standsInUseArea = false;
-	// The sources a need's route was asked for at once, until its answer picks one (the task holds the
-	// first meanwhile); empty once routed, and for every task with one target.
+	// The sources a need's route was asked for at once, or the places a delivery's was, until its answer picks one (the
+	// task holds the first meanwhile); empty once routed, and for every task with one target.
 	SourceChoices sourceChoices;
 
 	/// Target position to move to

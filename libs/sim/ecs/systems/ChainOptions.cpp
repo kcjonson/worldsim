@@ -9,6 +9,7 @@
 #include "ChainClaims.h"
 #include "ColonyStock.h"
 #include "CraftMaterials.h"
+#include "DeliveryStands.h"
 #include "GoalSystemHelpers.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
@@ -3701,9 +3702,11 @@ namespace ecs {
 		// A structure is worked from the nearest point a creature stands on, its own place where that is walkable (a
 		// built wall's line reads as clear ground, and the route asked for it ends beside the wall); with none, it is no
 		// source. That point is the target from here on: reach-tested, its route verdict kept, and its route asked, as
-		// any target there. Its distance is its own place's.
+		// any target there. Its distance is its own place's. A site that takes deliveries anywhere is not snapped: its
+		// stands are found as it is walked to.
 		const bool structure = first.kind() == ChainTarget::Kind::Entity && first.entity() != kInvalidEntity &&
-							   world->isAlive(first.entity()) && world->hasComponent<StructureBlueprint>(first.entity());
+							   world->isAlive(first.entity()) && world->hasComponent<StructureBlueprint>(first.entity()) &&
+							   !takesDeliveriesAnywhere(*world, first.entity());
 		std::optional<world::WorldPoint> structurePlace;
 		if (structure && decision.haveMesh) {
 			structurePlace = first.position;
@@ -3763,7 +3766,24 @@ namespace ecs {
 		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
 		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
 		// every frame, asks nav nothing.
-		const std::optional<world::WorldPoint> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : chainRouteEnd(decision, first);
+		// A site that takes deliveries anywhere is reached when any stand of it is.
+		const auto routeEnd = [&](const ChainTarget& target) {
+			const std::optional<world::WorldPoint> own = chainRouteEnd(decision, target);
+			if (own.has_value() || !decision.haveMesh || decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+				return own;
+			}
+			const std::vector<world::WorldPoint> stands = deliveryStands(
+				*world,
+				m_constructionWorld,
+				m_navSystem,
+				target.entity(),
+				target.position,
+				{.position = decision.position, .label = decision.hisLabel, .radiusMeters = decision.agentRadius},
+				1
+			);
+			return stands.empty() ? std::nullopt : std::optional(stands.front());
+		};
+		const std::optional<world::WorldPoint> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : routeEnd(first);
 		if (!end.has_value()) {
 			return;
 		}
@@ -3771,7 +3791,7 @@ namespace ecs {
 		const bool walksToDestination = !offer.work.valid() || workChains[offer.work.index].walksToDestination;
 		if (walksToDestination && offer.destination.resolved() &&
 			!destinationReachable(offer.destination.position, first.position, [&](world::WorldPoint) {
-				return chainRouteEnd(decision, offer.destination).has_value();
+				return routeEnd(offer.destination).has_value();
 			})) {
 			return;
 		}
@@ -4050,6 +4070,13 @@ namespace ecs {
 			return false;
 		}
 		const SourceChoice& choice = task.sourceChoices[index];
+		// Another stand at the one site he delivers to: his claims are on the site, not on where he stands.
+		if (task.chain.stepTarget.kind() == ChainTarget::Kind::Entity) {
+			task.chain.stepTarget.position = choice.target;
+			task.chain.stepTarget.goal = choice.goal;
+			task.targetPosition = choice.goal;
+			return true;
+		}
 		ChainTarget			target;
 		target.identity =
 			choice.storageId != 0

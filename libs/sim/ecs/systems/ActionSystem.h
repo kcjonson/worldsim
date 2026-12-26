@@ -492,6 +492,10 @@ private:
 
 	/// The target a `go` walks to: its query's pick, or the option's target it names. Unresolved when there is none.
 	[[nodiscard]] ChainTarget goTarget(const ChainActor& actor, const assets::GoStep& step);
+	/// Aims the walk to `target`, a site that takes deliveries anywhere (DeliveryStands.h), at the stand nearest him, and
+	/// names every stand for its route to pick from (Task::sourceChoices), each under the site's own verdict key. Any other
+	/// target is left alone.
+	void chooseDeliveryStands(const ChainActor& actor, ChainTarget& target) const;
 
 	/// A `go` walked to `target`: the claims the `do` after it names are taken on it. False (logged) when they cannot be.
 	bool claimForGo(const ChainActor& actor, const ChainTarget& target);
