@@ -1,5 +1,7 @@
 #include "PlacementSystem.h"
 
+#include "PendingInstall.h"
+
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
@@ -1059,15 +1061,12 @@ namespace world_sim {
 		// (Skip items already being carried - they'll be placed shortly)
 		if (ecsWorld != nullptr) {
 			for (auto [entity, packaged, appearance] : ecsWorld->view<ecs::Packaged, ecs::Appearance>()) {
-				if (packaged.targetPosition.has_value() && !packaged.beingCarried) {
-					const auto& target = packaged.targetPosition.value();
-					const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entity);
-					const float turn = packaged.targetRotation.value_or(rotation != nullptr ? rotation->radians : 0.0F);
+				if (const std::optional<PendingInstall> install = pendingInstall(*ecsWorld, entity, packaged)) {
 					ghostRenderer.render(
 						itemViews,
 						appearance.defName,
-						target,
-						assets::turnQuantaFromRadians(turn),
+						install->point,
+						install->turnQuanta,
 						*camera,
 						viewportW,
 						viewportH,

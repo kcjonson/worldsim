@@ -530,6 +530,52 @@ TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	EXPECT_EQ(clickAt(crate), 0U);
 }
 
+// The ghost at the spot a crate waits to be installed at picks the crate's item, on the shape it is drawn there at its
+// target's turn; carried, the ghost is gone and so is the pick.
+TEST_F(SelectionPartsTest, TheGhostOfAnItemWaitingToBeInstalledPicksIt) {
+	const glm::vec2		crateAt{5.0F, 5.0F};
+	const glm::vec2		ghostAt{9.0F, 5.0F};
+	const ecs::EntityID box = addBox(crateAt, 0.0);
+	seen.world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
+	ASSERT_EQ(clickAt(ghostAt), 0U) << "no spot chosen yet";
+
+	auto& packaged = *seen.world.getComponent<ecs::Packaged>(box);
+	packaged.targetPosition = ecs::test::pointFromLanding(ghostAt);
+	packaged.targetRotation = assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(35.0));
+	EXPECT_EQ(clickAt(ghostAt), box);
+	const auto* furniture = std::get_if<world_sim::FurnitureSelection>(&selection->current());
+	ASSERT_NE(furniture, nullptr);
+	EXPECT_TRUE(furniture->isPackaged) << "the panel its crate opens";
+	EXPECT_EQ(furniture->point, ecs::test::pointFromLanding(crateAt));
+	EXPECT_EQ(clickAt(worldview::packagedFootprintCenter(crateAt)), box) << "its crate still picks it";
+
+	const glm::vec2 squareCorner{0.58F, 0.28F}; // inside the box at its own turn, 0
+	ASSERT_TRUE(inHitRegion(ghostAt, 0.0, ghostAt + squareCorner));
+	ASSERT_FALSE(inHitRegion(ghostAt, 35.0, ghostAt + squareCorner));
+	EXPECT_EQ(clickAt(ghostAt + squareCorner), 0U) << "at the target's turn";
+
+	packaged.beingCarried = true;
+	EXPECT_EQ(clickAt(ghostAt), 0U);
+}
+
+// A ghost draws over what lies under it, so it is picked first, and another click on the spot reaches the thing under it.
+TEST_F(SelectionPartsTest, AGhostOverAnotherCrateIsPickedFirst) {
+	const glm::vec2		at{5.0F, 5.0F};
+	const ecs::EntityID under = addBox(at, 0.0);
+	seen.world.addComponent<ecs::Packaged>(under, ecs::Packaged{});
+	const glm::vec2 click = worldview::packagedFootprintCenter(at);
+	ASSERT_EQ(clickAt(click), under);
+	const ecs::EntityID waiting = addBox({9.0F, 5.0F}, 0.0);
+	seen.world.addComponent<ecs::Packaged>(waiting, ecs::Packaged{.targetPosition = ecs::test::pointFromLanding(click)});
+	EXPECT_EQ(clickAt(click), waiting);
+
+	const glm::vec2 screen = seen.screenOf(click);
+	selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+	const auto* second = std::get_if<world_sim::FurnitureSelection>(&selection->current());
+	ASSERT_NE(second, nullptr);
+	EXPECT_EQ(second->entityId, under);
+}
+
 // A station on the ground in its crate is crated furniture, to be placed, and not picked while carried; installed, it is
 // a station.
 TEST_F(SelectionPartsTest, ACratedStationIsPickedAsCratedFurnitureAndAnInstalledOneAsAStation) {

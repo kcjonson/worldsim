@@ -52,7 +52,7 @@ The turn snaps whatever the drawing tools' Angle steps setting says: an item at 
 
 **Esc** or right-click leaves placement. While placing, the key guide panel lists Q/E, drag to turn, and Alt.
 
-A placed item keeps its turn. Moving an item (relocating it) starts the ghost at the item's current turn. A crafted item waiting to be installed shows its ghost, with its use areas and clearance, at the chosen spot and turn until a colonist installs it there.
+A placed item keeps its turn. Moving an item (relocating it) starts the ghost at the item's current turn. A crafted item waiting to be installed shows its ghost, with its use areas and clearance, at the chosen spot and turn until a colonist picks it up to install it there. A click on that ghost selects the item, the same as a click on its crate; the ghost is picked before furniture, piles, and structures under it, which another click on the spot reaches, and after a colonist, an animal, or a crafting station.
 
 ## The art contract
 
