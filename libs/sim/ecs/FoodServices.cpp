@@ -181,14 +181,23 @@ namespace ecs {
 			}
 			if (!freed) {
 				// What is left is his own: a heavy thing on the belt weighs nothing as cargo.
-				const auto heavy = std::find_if(inventory.items.rbegin(), inventory.items.rend(), [&](const ItemStack& stack) {
+				const auto isHeavy = [&](const ItemStack& stack) {
 					return movable(stack) && !isTool(stack.defName) && registry.getItemMassKg(stack.defName) > 0.0F;
-				});
-				if (heavy == inventory.items.rend() || !inventory.beltHasFreeSlot()) {
+				};
+				if (!inventory.beltHasFreeSlot()) {
 					return;
 				}
-				[[maybe_unused]] const Goods left =
-					inventory.stowToBelt(inventory.takeFromSlot(static_cast<size_t>(std::next(heavy).base() - inventory.items.begin()), 1));
+				Goods heavy;
+				if (const auto packed = std::find_if(inventory.items.rbegin(), inventory.items.rend(), isHeavy); packed != inventory.items.rend()) {
+					heavy = inventory.takeFromSlot(static_cast<size_t>(std::next(packed).base() - inventory.items.begin()), 1);
+				} else if (inventory.leftHand.has_value() && isHeavy(*inventory.leftHand)) {
+					heavy = liftFrom(inventory.leftHand, 1);
+				} else if (inventory.rightHand.has_value() && isHeavy(*inventory.rightHand)) {
+					heavy = liftFrom(inventory.rightHand, 1);
+				} else {
+					return;
+				}
+				[[maybe_unused]] const Goods left = inventory.stowToBelt(std::move(heavy));
 			}
 		}
 	}

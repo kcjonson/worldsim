@@ -296,6 +296,24 @@ namespace ecs::test {
 		EXPECT_EQ(pickupUnitsThatFit(pack, registry, "Berry", carriedCargoMassKg(pack, registry)), 1U);
 	}
 
+	TEST_F(OwnershipTest, AHeavyGarmentInAHandMovesToTheBeltToEat) {
+		for (std::optional<ItemStack> Inventory::* const hand : {&Inventory::leftHand, &Inventory::rightHand}) {
+			Inventory pack;
+			packShirt(pack, ana);
+			const EntityID hers = pack.items.back().uniqueItem;
+			pack.*hand = std::move(pack.items.back());
+			pack.items.clear();
+			pack.carryCapacityKg = carriedCargoMassKg(pack, assets::AssetRegistry::Get());
+			makeRoomToEat(world, pack, Task{}, "Berry", 1, kLanding, [&](Goods goods, world::WorldPoint, world::WorldPoint) {
+				ADD_FAILURE() << "put down";
+				spend(world, std::move(goods));
+			});
+			EXPECT_FALSE((pack.*hand).has_value());
+			ASSERT_TRUE(pack.belt[0].has_value());
+			EXPECT_EQ(pack.belt[0]->uniqueItem, hers);
+		}
+	}
+
 	// She goes, and what she has on her goes with her, her clothes included; what she left behind is the colony's, and so is
 	// the crate she sets down as she goes.
 	TEST_F(OwnershipTest, WhatAColonistLeavesBehindIsShared) {
