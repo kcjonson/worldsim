@@ -1061,7 +1061,7 @@ namespace worldview {
 				flushRuns(); // draw the open runs behind this figure
 				flushAnim();
 				const cedar::Primitives::IndexRange range = figureRange(upright);
-				const cedar::InstanceData			instance(item.position, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				const cedar::InstanceData			instance(item.position, upright.rotation, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 				cedar::Primitives::drawInstanced(figureHandle(*upright.figureMesh, levelStats), &instance, 1, camera, range);
 				stats.entities++;
 				stats.uprightDrawCalls++;

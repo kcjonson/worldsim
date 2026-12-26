@@ -130,6 +130,7 @@ namespace worldview {
 		struct Placed {
 			world::WorldPoint origin;	  ///< its mesh's origin on the ground
 			glm::vec2		  position{0.0F}; ///< the same in the frame's view, as its record has it
+			float			  rotation = 0.0F; ///< what its record draws the mesh and its shape turned by, in radians
 			float			  anchorY = 0.0F; ///< its record's depth key; seated in an item, its front-most slice's
 			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
 			bool			  paintsPastOutline = false; ///< its mesh would hide an outline drawn behind it (FigureMesh)
@@ -137,7 +138,8 @@ namespace worldview {
 		/// None for an entity the last frame drew no figure for.
 		[[nodiscard]] std::optional<Placed> placed(ecs::EntityID entity) const;
 
-		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin:
+		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin before
+		/// Placed::rotation:
 		/// whether a point of the world is on it (inside one of the convex polygons, and for a figure seated in an
 		/// item not where a strip of the item is drawn over him; or on a sprite of what he carries), and their union
 		/// in millimetres, which the selection outline is: the outline is his own and leaves out what he carries. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
@@ -146,7 +148,7 @@ namespace worldview {
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
 
 		/// The outline of a figure seated in an item, a piece a slice: the open lines of outlineOf that lie on the
-		/// slice's own parts, in view metres from its origin, and the slice's depth key, ascending. Empty for a figure
+		/// slice's own parts, in view metres from its origin before Placed::rotation, and the slice's depth key, ascending. Empty for a figure
 		/// drawn as one record, whose outline is outlineOf's rings.
 		struct OutlinePiece {
 			float								anchorY = 0.0F;
@@ -222,6 +224,8 @@ namespace worldview {
 			bool									  atPosePoint = false;
 			std::optional<float>					  restingKey;
 			glm::vec2								  position{0.0F};
+			float									  itemRest = 0.0F; ///< StandingView::itemRest of the item he is on or in; 0 on none
+			float									  rotation = 0.0F; ///< what the mesh he draws is drawn turned by
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
 			/// The y of the item it sat in last, in the frame's metres, and the depth key of each slice of its mesh as
