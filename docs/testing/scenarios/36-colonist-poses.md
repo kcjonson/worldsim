@@ -1,7 +1,7 @@
 # Scenario 36: Colonist poses
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet: steps 5 to 11, 13 to 24, 26 to 31, 33 to 39 pass; 25 fails (figure meshes
+**Last verified:** 2026-12-25, a later build on the round planet: step 25's counters now pass (a bed sleeper, the camera panned: no figure mesh rebuilt; its other bed turns not rerun). Earlier that day: steps 5 to 11, 13 to 24, 26 to 31, 33 to 39 pass; 25 fails (figure meshes
 are rebuilt when only the camera moves with a bed sleeper); 1 to 4 not run, 12 and 32 not judged. Before that,
 2026-12-20, steps 1 to 11, 13 to 25, 28 to 31, 33 to 35, and 37 to 40 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 32 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker). Steps 21 to 27 again on 2026-12-21 for the scripted blanket, with eleven sleepers at bed turns 0, 90, 135, 180, and 270 and zooms 3, 6, and 15, and steps 25 to 27's counters and live edit once more that day after a cover's script came to be kept between runs and run one a frame. Steps 1 to 4 again on 2026-12-22 (Debug), when the asset manager got its figure preview: pass
 

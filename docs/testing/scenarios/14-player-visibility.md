@@ -1,7 +1,7 @@
 # Scenario 14: player visibility
 
 **Status:** draft  
-**Last verified:** 2026-12-25, steps 1 to 57, on the round planet. Passed: 1 to 7, 10 to 12, 14 to 16, 18, 19, 22 to 25, 27, 29 to 57. Failed: 8, 9, 13 and 26 (trees were not sight bodies, so no trunk triangles and no forest depth), and 17 and 20 (with the TestTallBox standing, the dimming drew nothing). The flat-map build passed both. 21 was judged by `visibility`'s `seenSquareMeters` only. At step 28 no triangle showed by eye.
+**Last verified:** 2026-12-25, a later build on the round planet: steps 1, 8, 9, 13, 16 to 21, 23, 26, 27 and 29 to 33 now pass. Earlier that day, steps 1 to 57, on the round planet. Passed: 1 to 7, 10 to 12, 14 to 16, 18, 19, 22 to 25, 27, 29 to 57. Failed: 8, 9, 13 and 26 (trees were not sight bodies, so no trunk triangles and no forest depth), and 17 and 20 (with the TestTallBox standing, the dimming drew nothing). The flat-map build passed both. 21 was judged by `visibility`'s `seenSquareMeters` only. At step 28 no triangle showed by eye.
 
 Colonists reveal the ground: bright in sight, tinted once seen, black never seen, with soft edges, faint triangles behind trunks, and soft-sided shadows behind walls and tall bodies; colonists see over anything lower than their eyes, a BigRock included. Specs: [player-visibility.md](../../technical/player-visibility.md), [sight-softening.md](../../technical/sight-softening.md).
 
