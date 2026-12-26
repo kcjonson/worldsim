@@ -724,7 +724,8 @@ namespace world_sim::testing {
 				});
 			}
 
-			// What of the drawing tools' strip is under the selected entity's panel or the zoom column, at every window size and interface size.
+			// What of the drawing tools' strip is under the selected entity's panel or the zoom column, at every window size and
+			// interface size.
 			[[nodiscard]] std::string configStripCrowding() {
 				return everywhere([this](const WindowSize& window) {
 					(void)app::lintAt(*app, *platform, window.width, window.height);
@@ -1938,7 +1939,8 @@ namespace world_sim::testing {
 		for (const char* name : {"Winter", "Summer", "Pyjamas"}) {
 			colony.createOutfit(name);
 		}
-		const std::string row = "condition_" + std::to_string(static_cast<std::uint32_t>(*colony.addCondition(ada, {.definition = "sleep"})));
+		const std::string row =
+			"condition_" + std::to_string(static_cast<std::uint32_t>(*colony.addCondition(ada, {.definition = "sleep"})));
 		hud.showConditions(ada);
 		frame();
 		frame();
@@ -3592,7 +3594,8 @@ namespace world_sim::testing {
 	}
 
 	// With every helper on (the tallest legend) and the task list open over the entity panel, for each tool, open and
-	// collapsed: the HUD lints clean and the key guide meets nothing round it.
+	// collapsed: the HUD lints clean and the key guide meets nothing round it. The strip's cards stay clear of the selected
+	// entity's panel, and go back to a centred strip's start once nothing is selected.
 	TEST_F(SceneLayout, TheKeyGuideHoldsTogetherOpenAndCollapsedWithEachTool) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawingSettings = everyHelperOn(); });
 		scene.hud().toggleTaskList();
@@ -3612,6 +3615,23 @@ namespace world_sim::testing {
 				EXPECT_EQ(keyGuideCrowding(), "") << tool.name << (collapsed ? ", collapsed" : ", open");
 			}
 		}
+
+		const auto cardsStart = [this] {
+			(void)app::lintAt(*app, *platform, 1600, 1000);
+			for (const sitka::Component* part : childrenOf(*shown("construction_config_strip"))) {
+				if (part->isShown()) {
+					return part->screenBounds().x;
+				}
+			}
+			return 0.0F;
+		};
+		app->setUiScale(1.2F);
+		const float moved = cardsStart();
+		// The strip is 60% of the canvas, centred, and its cards start its padding in.
+		const float centred = (app->scenes().top()->ui().getCanvas().x * 0.2F) + 12.0F;
+		EXPECT_GT(moved, centred + kOverlapTolerance);
+		scene.selection = NoSelection{};
+		EXPECT_NEAR(cardsStart(), centred, kOverlapTolerance);
 	}
 
 	TEST_F(SceneLayout, TheKeyGuideShowsOnlyWhileAToolIsOnAndTheSettingIs) {

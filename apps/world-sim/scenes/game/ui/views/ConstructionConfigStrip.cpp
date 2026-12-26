@@ -153,7 +153,10 @@ namespace world_sim {
 	void ConstructionConfigStrip::onMount() {
 		const sitka::Theme& theme = getContext()->getTheme();
 		const sitka::Size	 spec = getSizeSpec();
-		setSize({spec.width.isAuto() ? sitka::percent(kWidthShare * 100.0F) : spec.width, spec.height.isAuto() ? sitka::Length(kHeight) : spec.height});
+		setSize(
+			{spec.width.isAuto() ? sitka::percent(kWidthShare * 100.0F) : spec.width,
+			 spec.height.isAuto() ? sitka::Length(kHeight) : spec.height}
+		);
 		sitka::Layout row = getLayout();
 		row.display = sitka::Display::Flex;
 		row.flexDirection = sitka::FlexDirection::Row;
@@ -279,7 +282,10 @@ namespace world_sim {
 			return;
 		}
 		cardsMoved = move;
-		setSize({move > 0.0F ? sitka::Length((viewportWidth * kWidthShare) + (move * 2.0F)) : sitka::percent(kWidthShare * 100.0F), getSizeSpec().height});
+		setSize(
+			{move > 0.0F ? sitka::Length((viewportWidth * kWidthShare) + (move * 2.0F)) : sitka::percent(kWidthShare * 100.0F),
+			 getSizeSpec().height}
+		);
 		sitka::Layout row = getLayout();
 		row.padding = {0.0F, kPadding, 0.0F, kPadding + (move * 2.0F)};
 		setLayout(row);
