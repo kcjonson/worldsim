@@ -330,7 +330,8 @@ namespace world_sim {
 		const ecs::World&			 world,
 		const assets::AssetRegistry& registry,
 		const ResourcePileSelection& selection,
-		const OwnerChosenCallback&	 onOwnerChosen
+		const OwnerChosenCallback&	 onOwnerChosen,
+		const WearerChosenCallback&	 onWearerChosen
 	) {
 		PanelContent content;
 		const auto*	 def = registry.getDefinition(selection.defName);
@@ -341,6 +342,11 @@ namespace world_sim {
 		content.slots.push_back(TextSlot{"Quantity", std::to_string(quantity)});
 		if (stack != nullptr && stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
 			content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
+		}
+		if (stack != nullptr && onWearerChosen) {
+			if (std::optional<ChoiceSlot> wornBy = wornByChoice(world, registry, stack->uniqueItem, onWearerChosen)) {
+				content.slots.push_back(std::move(*wornBy));
+			}
 		}
 
 		if (def != nullptr && def->itemProperties.has_value()) {
