@@ -231,7 +231,8 @@ namespace worldview {
 		struct SeenWalls {
 			std::vector<std::size_t>				footprints; // PlayerVisibilitySystem::wallFootprints() of `version`, ascending
 			std::uint64_t							version = 0;
-			std::vector<ecs::EntityID>				colonists; // whose sight they were last drawn by
+			std::vector<ecs::EntityID>				colonists; // by whose sight `darkness` is
+			std::vector<double>						darkness;  // at each reading, as last drawn
 			world::WorldPoint						place;	   // on the first of them
 			world::Frame							frame;	   // at it
 			StandingWalls							standing;

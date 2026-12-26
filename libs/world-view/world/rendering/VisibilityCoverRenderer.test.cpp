@@ -1132,6 +1132,11 @@ TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
 	EXPECT_EQ(lightAt({0.0F, 0.0F}), dim) << "the wall under it";
 	EXPECT_EQ(lightAt({0.0F, 0.6F}), 255) << "the ground seen through it";
 
+	ecs::setPosition(world, inside, kLanding + glm::vec2(0.05F, -2.0F));
+	draw();
+	EXPECT_GT(cover->counts().wallReadings, 0U) << "a step, which leaves every wall as lit as it was,";
+	EXPECT_EQ(cover->counts().wallPieces, 0U) << "builds none of them again";
+
 	const ecs::EntityID outside = addColonist({0.0F, 3.0F});
 	draw();
 	for (const float up : kUpTheFace) {

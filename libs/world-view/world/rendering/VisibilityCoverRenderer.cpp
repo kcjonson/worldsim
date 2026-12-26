@@ -542,7 +542,8 @@ namespace worldview {
 	}
 
 	// The walls the colonists in view see, each reading the least any of them gives it. A colonist's own are worked out
-	// again when he moves or what he sees does, and the pieces built again when any reading or how the walls are drawn has.
+	// again when he moves or what he sees does, and the pieces built again only when that changes a reading or the walls are
+	// drawn otherwise.
 	void VisibilityCoverRenderer::updateWalls(
 		const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook
 	) {
@@ -633,7 +634,6 @@ namespace worldview {
 		if (!changedDarkness && glm::distance(seenWalls.lift, lift) <= 1.0) {
 			return;
 		}
-		seenWalls.lift = lift;
 		seenWalls.colonists.clear();
 		darknessScratch.assign(seenWalls.standing.readings().size(), 1.0);
 		for (const InView& colonist : inView) {
@@ -647,8 +647,13 @@ namespace worldview {
 				}
 			}
 		}
+		if (!otherWalls && darknessScratch == seenWalls.darkness && glm::distance(seenWalls.lift, lift) <= 1.0) {
+			return;
+		}
+		seenWalls.lift = lift;
+		std::swap(seenWalls.darkness, darknessScratch);
 		pieceScratch.clear();
-		seenWalls.standing.append(darknessScratch, lift, static_cast<double>(viewConfig.walls.taperFraction), pieceScratch);
+		seenWalls.standing.append(seenWalls.darkness, lift, static_cast<double>(viewConfig.walls.taperFraction), pieceScratch);
 		uploadPieces(pieceScratch, seenWalls.meshes);
 		frameCounts.wallPieces = pieceScratch.size();
 		frameCounts.piecesBuilt += pieceScratch.size();
