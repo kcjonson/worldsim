@@ -303,7 +303,8 @@ class NavigationSystem : public ISystem {
 	//    nearest `from`, on a circle the disc's radius out from the obstacle, where the disc stands clear
 	//    (nearestPathablePoint's clearance) or within a disc's width of there, on the target's side of every
 	//    built wall as the next form reads it. With none (a long obstacle in a narrow room), the nearest point
-	//    to the target on its side of the walls where the disc stands clear against the obstacle's outline.
+	//    to the target on its side of the walls where the disc stands clear against the obstacle's outline, and
+	//    the nearest such point across the obstacle from it, which may part the room. Both are asked of one route.
 	//  - the target is ground walkable in truth: the nearest point where the disc stands clear
 	//    (nearestPathablePoint's clearance), the target itself when it does, within a disc's width of it and
 	//    reached from it in a straight line that meets no built wall's body (its full thickness, round past a

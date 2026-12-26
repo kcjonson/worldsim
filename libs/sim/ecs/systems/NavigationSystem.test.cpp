@@ -7603,8 +7603,9 @@ TEST_F(NavigationSystemTest, APlacedObstacleByAWallIsWorkedFromItsOwnSideWhereTh
 }
 
 // A long placed obstacle in a narrow room, every spot a disc out from its farthest corner past the walls: worked from
-// beside one of its long sides, in the room, wherever it is asked from (WOR-1259). In a room too narrow for the disc beside
-// it there is no stand point.
+// beside either of its long sides, in the room, wherever it is asked from, so a colonist on either side of it, whom it keeps
+// from the other, has a way there (WOR-1259). In a room too narrow for the disc beside it there is
+// no stand point.
 TEST_F(NavigationSystemTest, ALongPlacedObstacleInANarrowRoomIsWorkedFromBesideItsLongSide) {
 	AssetDefinition obstacle;
 	obstacle.defName = "Test_NavLongObstacle";
@@ -7628,12 +7629,22 @@ TEST_F(NavigationSystemTest, ALongPlacedObstacleInANarrowRoomIsWorkedFromBesideI
 	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + tight)) << "the obstacle is in";
 	for (const glm::vec2 from : {roomy + glm::vec2{0.0F, 0.65F}, roomy + glm::vec2{0.0F, -5.0F}, roomy + glm::vec2{-8.0F, 0.0F}}) {
 		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + roomy, kLanding + from, kAgentRadius));
-		ASSERT_EQ(stands.size(), 1U) << "from (" << from.x << ", " << from.y << ")";
-		EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stands[0], kAgentRadius));
-		const glm::vec2 off = glm::abs(stands[0] - roomy);
-		EXPECT_LT(off.x, 5.05F) << "in the room";
-		EXPECT_LT(off.y, 1.0F) << "in the room";
-		EXPECT_GE(off.y, 0.3F + kAgentRadius) << "beside a long side";
+		ASSERT_EQ(stands.size(), 2U) << "from (" << from.x << ", " << from.y << ")";
+		EXPECT_LT((stands[0].y - roomy.y) * (stands[1].y - roomy.y), 0.0F) << "one each side";
+		EXPECT_LE(glm::distance(stands[0], from), glm::distance(stands[1], from));
+		for (const glm::vec2 stand : stands) {
+			EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stand, kAgentRadius));
+			const glm::vec2 off = glm::abs(stand - roomy);
+			EXPECT_LT(off.x, 5.05F) << "in the room";
+			EXPECT_LT(off.y, 1.0F) << "in the room";
+			EXPECT_GE(off.y, 0.3F + kAgentRadius) << "beside a long side";
+		}
+	}
+	for (const float side : {-0.65F, 0.65F}) {
+		const glm::vec2 from = roomy + glm::vec2{2.0F, side};
+		EXPECT_FALSE(routeBetween(rig.nav, from, roomy + glm::vec2{2.0F, -side}).has_value()) << "the obstacle parts the room";
+		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + roomy, kLanding + from, kAgentRadius));
+		EXPECT_TRUE(routeBetween(rig.nav, from, stands[0]).has_value()) << "from side " << side;
 	}
 	EXPECT_TRUE(rig.nav.hasStandPointOn(rig.nav.componentAt(kLanding + (roomy + glm::vec2{0.0F, 0.65F})), kLanding + roomy, kAgentRadius));
 	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + tight, fromLanding(20.0F, 36.0F), kAgentRadius).empty());

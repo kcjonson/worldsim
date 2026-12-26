@@ -1644,25 +1644,36 @@ namespace ecs {
 		}
 		// The whole circle is past the walls or taken: against one of its sides, so nothing stands between him and it.
 		const std::vector<Place>& outline	= mesh.outline(collider->ring).ring;
-		const auto				  isAgainst = [&](glm::vec2 point) {
+		const auto				  onOutline = [&](glm::vec2 point) {
+			   glm::vec2 nearest = around.meters(outline.front());
 			   for (std::size_t corner = 0; corner < outline.size(); ++corner) {
 				   const glm::vec2 side = closestOnSegment(point, around.meters(outline[corner]), around.meters(outline[(corner + 1) % outline.size()]));
-				   if (dist2(point, side) <= clearance * clearance) {
-					   return true;
-				   }
+				   nearest				= dist2(point, side) < dist2(point, nearest) ? side : nearest;
 			   }
-			   return false;
+			   return nearest;
 		};
-		const float					   reach  = glm::length(collider->centre) + standOff;
-		const std::optional<glm::vec2> beside = nearestStandableWhere(
-			around, target, agentRadiusMeters, near, reach * reach, kAnyFace,
-			[&](glm::vec2 point) {
-				return standable(point) && isAgainst(point) && onTargetsSide(point, near) &&
-					   (!on.has_value() || mesh.components().label(around.locate(point)) == *on);
+		const float reach	= glm::length(collider->centre) + standOff;
+		const auto	against = [&](auto&& accept) {
+			 return nearestStandableWhere(around, target, agentRadiusMeters, near, reach * reach, kAnyFace, [&](glm::vec2 point) {
+				 return accept(point) && standable(point) && dist2(point, onOutline(point)) <= clearance * clearance && onTargetsSide(point, near) &&
+						(!on.has_value() || mesh.components().label(around.locate(point)) == *on);
+			 });
+		};
+		const std::optional<glm::vec2> beside = against([](glm::vec2) { return true; });
+		if (!beside.has_value()) {
+			return stands;
+		}
+		stands.push(*beside);
+		if (!on.has_value()) {
+			// It may part the room for a body his width, so one on its far side too.
+			const glm::vec2				   outward = *beside - onOutline(*beside);
+			const std::optional<glm::vec2> across  = against([&](glm::vec2 point) { return glm::dot(point - target, outward) < 0.0F; });
+			if (across.has_value()) {
+				stands.push(*across);
+				if (dist2(*across, from) < dist2(*beside, from)) {
+					std::swap(stands.points[0], stands.points[1]);
+				}
 			}
-		);
-		if (beside.has_value()) {
-			stands.push(*beside);
 		}
 		return stands;
 	}
