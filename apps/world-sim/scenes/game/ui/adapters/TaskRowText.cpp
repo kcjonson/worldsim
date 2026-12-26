@@ -9,6 +9,11 @@ namespace world_sim::adapters {
 
 		constexpr float kFarDistance = 50.0F;
 
+		/// The tool a row waits on, or whose every one of them is.
+		const std::string& toolDetail(const TaskRowFacts& facts) {
+			return facts.toolOwned.empty() ? facts.missingTool : facts.toolOwned;
+		}
+
 		/// The status, its flags, and the status's own part of the detail.
 		TaskRowText rowStatus(const TaskRowFacts& facts) {
 			const bool working = !facts.workers.empty();
@@ -17,6 +22,9 @@ namespace world_sim::adapters {
 			}
 			if (facts.buildSite) {
 				if (!facts.underConstruction) {
+					if (!working && !facts.missingTool.empty()) {
+						return {.status = "Blocked: needs a tool", .detail = toolDetail(facts), .blocked = true};
+					}
 					return {.status = "Needs materials", .detail = facts.workers, .blocked = true};
 				}
 				if (working) {
@@ -42,7 +50,7 @@ namespace world_sim::adapters {
 				return {.status = "Working", .detail = facts.workers};
 			}
 			if (!facts.missingTool.empty()) {
-				return {.status = "Blocked: needs a tool", .detail = facts.missingTool, .blocked = true};
+				return {.status = "Blocked: needs a tool", .detail = toolDetail(facts), .blocked = true};
 			}
 			if (!facts.waitsOn.empty()) {
 				return {.status = std::format("Waiting ({})", facts.waitsOn), .blocked = true};
