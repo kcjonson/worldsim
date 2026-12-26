@@ -880,7 +880,7 @@ namespace ecs {
 					requestDecision(task);
 					continue;
 				}
-				// They begin the job now, or go on with something they were not dressing for it in the middle of.
+				// Nothing to hold once they begin the job, or when they stay at what they would have put down for it.
 				if (selected != nullptr && chainOffers[selected->chainOffer].kind == ChainEntryKind::Work &&
 					(shouldSwitch || !dressingForAJob || isPutDownForWork(task, chainOffers[selected->chainOffer]))) {
 					toHold.job.reset();

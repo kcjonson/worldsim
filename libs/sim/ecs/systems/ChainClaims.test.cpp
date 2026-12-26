@@ -4326,8 +4326,8 @@ namespace ecs::test {
 		EXPECT_EQ(stored(west, "ReedCloth"), 0U);
 	}
 
-	/// Places too far apart for anybody at one to bring the next anything, and cloth half way that both can fetch. The two
-	/// orders the benches farther off are set up in are the orders they are read in.
+	/// Benches too far apart for anybody at one to bring the next anything, and cloth half way that both can fetch. The
+	/// parameter turns round the order the benches are set up in, which is the order they are read in.
 	class SharedClothTest : public ClothCraftTest, public ::testing::WithParamInterface<bool> {
 	  protected:
 		static constexpr float kApart = 1.5F * kWorkDistanceLimitMeters;
