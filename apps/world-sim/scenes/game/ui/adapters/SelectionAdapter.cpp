@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -47,10 +48,10 @@ namespace world_sim {
 
 	namespace {
 		// Format task description
-		std::string formatTask(const ecs::Task& task) {
+		std::string formatTask(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			// A reason with no task is the hold with no option ("Waiting for the area to settle").
-			if (!task.reason.empty()) {
-				return task.reason;
+			if (std::string text = adapters::taskText(world, colonist, task); !text.empty()) {
+				return text;
 			}
 			return task.isActive() ? ecs::kRunningChainLabel : "No task";
 		}
@@ -85,7 +86,7 @@ namespace world_sim {
 		if (data.controlled) {
 			data.currentTask = "Controlled";
 		} else if (auto* task = world.getComponent<ecs::Task>(entityId)) {
-			data.currentTask = formatTask(*task);
+			data.currentTask = formatTask(world, entityId, *task);
 			// An episode in bursts reads how many have landed beside its label once the first has ("Venting to Rin, 2 of 6").
 			const auto* episode = world.getComponent<ecs::LowMoodEpisode>(entityId);
 			if (episode != nullptr && episode->bursts > 0 && episode->landed > 0 && task->chain.active() &&
@@ -378,7 +379,10 @@ namespace world_sim {
 		const auto* task = world.getComponent<ecs::Task>(selection.entityId);
 		std::string activity = "Out of sight";
 		if (inSight) {
-			activity = task != nullptr && !task->reason.empty() ? task->reason : "Standing";
+			activity = task != nullptr ? adapters::taskText(world, selection.entityId, *task) : std::string{};
+			if (activity.empty()) {
+				activity = "Standing";
+			}
 		}
 		content.slots.push_back(TextSlot{"Activity", activity});
 		if (markButton.has_value()) {
@@ -586,7 +590,7 @@ namespace world_sim {
 	} // namespace
 
 	PanelContent adaptFoundation(
-		const ecs::World&							   world,
+		ecs::World&							   world,
 		const construction::ConstructionWorld& constructionWorld,
 		const FoundationSelection&					   selection,
 		const FoundationActions&					   actions,
@@ -641,6 +645,15 @@ namespace world_sim {
 				content, foundation->entity, *blueprint,
 				buildPhaseLabel(carriedOff ? ecs::StructureBlueprint::BuildPhase::Clearing : blueprint->phase, blueprint->demolishing)
 			);
+			std::vector<std::string> needingTool;
+			std::unordered_map<std::string, std::string> toolOwned;
+			for (const auto& [label, tool] : adapters::toolsSiteAwaits(world, foundation->entity)) {
+				const std::string& owned = toolOwnedOnce(world, toolOwned, tool);
+				needingTool.push_back(label + ": " + (owned.empty() ? tool : owned));
+			}
+			if (!needingTool.empty()) {
+				content.slots.push_back(TextListSlot{.header = kMissingToolHeading, .items = std::move(needingTool)});
+			}
 		}
 
 		if (built) {

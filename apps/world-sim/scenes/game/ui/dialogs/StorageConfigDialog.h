@@ -1,7 +1,8 @@
 #pragma once
 
 // StorageConfigDialog - a storage container's rules, a modal sitka::Dialog in three columns: the items it
-// can hold, grouped by category (expand and collapse, with counts), a form for a new rule (priority, min
+// can hold, grouped by category (expand and collapse, with counts, and under an item a read-only row for
+// each owned one in it), a form for a new rule (priority, min
 // and max, and the add buttons), and the selected item's rules, each with a delete. A change takes
 // effect at once; there is no Apply. It is as wide as its columns and as tall as the taller of the item
 // list with every category open and the form, measured when it opens and held until it closes. The game
@@ -55,6 +56,7 @@ namespace world_sim {
 		void update(ecs::World& world, const assets::AssetRegistry& registry);
 
 	  private:
+		[[nodiscard]] std::string title() const;
 		void build(sitka::Dialog& shown);
 		void showItems();
 		void showForm(const AvailableItem* item);
@@ -74,6 +76,7 @@ namespace world_sim {
 		std::function<void(const std::string& title, const std::string& message)> onNotify;
 
 		StorageConfigDialogModel model;
+		std::string				 titledName; // the container's name the dialog's title has
 		ecs::World*				 world = nullptr; // from update, for the controls' handlers
 		std::vector<int>		 expandedCategories;
 		bool					 fresh = false; // opened or moved, so everything shows after the next refresh

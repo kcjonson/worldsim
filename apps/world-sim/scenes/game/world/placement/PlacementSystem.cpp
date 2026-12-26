@@ -708,7 +708,10 @@ namespace world_sim {
 				}
 			}
 			const world::WorldPoint source = navigation->nearestPathablePoint(fallback).value_or(fallback);
-			const auto				joined = [&](world::WorldPoint point) { return isGround(point) && navigation->connected(source, point); };
+			// A stump, still a trunk in the mesh, is joined to nothing yet.
+			const auto joined = [&](world::WorldPoint point) {
+				return isGround(point) && ((atStump && point == at) || navigation->connected(source, point));
+			};
 			const auto				dry = [&](world::WorldPoint point, const ecs::GroundBox& covered) {
 				 return !inFord(point, covered) && offTheThings(point, covered);
 			};

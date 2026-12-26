@@ -80,6 +80,11 @@ namespace world_sim::adapters {
 		return label.empty() ? nullptr : &label;
 	}
 
+	std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task) {
+		const std::string* label = task.chain.entryKind == ecs::ChainEntryKind::Need ? servedBehaviorLabel(world, creature, task) : nullptr;
+		return label != nullptr ? *label : task.reason;
+	}
+
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
 		// The card reads "Idle" for an empty label (ColonistListItem).
 		if (ecs::standsIdle(world, colonist)) {

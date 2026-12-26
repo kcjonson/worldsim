@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- common/wandering. See /docs/technical/queries-and-chains.md (The human behaviors, Idle and player orders). -->
 <behavior id="wandering" label="Wandering">
-  <idle chain="wander" label="All needs satisfied" card="Wandering"/>
+  <idle chain="wander" label="Wandering" card="Wandering"/>
 
   <chain id="wander">
     <go query="wander_point"/>

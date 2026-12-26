@@ -4,6 +4,7 @@
 #include "ColonistDetailsModel.h"
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
+#include "scenes/game/ui/adapters/SelectionAdapter.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
@@ -130,12 +131,12 @@ namespace world_sim::test {
 		ecs::EntityID			   colonist{};
 	};
 
-	// On a need's chain the task line and the card read the label of the behavior it belongs to, on the walk as at the spot.
+	// On a need's chain the task line, the info panel, and the card read the label of the behavior it belongs to, on the walk as at the spot.
 	TEST_F(ColonistDetailsBelongingsTest, ANeedsChainReadsItsBehaviorsLabelForEveryShippedNeed) {
 		const std::vector<std::pair<std::string, std::string>> expected = {
 			{"hunger", "Eating"},			{"thirst", "Drinking"}, {"energy", "Sleeping"},
 			{"bladder", "Relieving self"},	{"digestion", "Relieving self"}, {"hygiene", "Washing"},
-			{"recreation", "Enjoying nature"}, {"temperature", "Temperature"},
+			{"recreation", "Enjoying nature"}, {"temperature", "Getting comfortable"},
 		};
 		const ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
 		ASSERT_EQ(needs.all().size(), expected.size()) << "a shipped need is missing here";
@@ -150,6 +151,7 @@ namespace world_sim::test {
 				world.getComponent<ecs::Task>(colonist)->state = state;
 				refresh();
 				EXPECT_EQ(model.bio().currentTask, label) << need;
+				EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, label) << need;
 			}
 			EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, label) << need;
 		}

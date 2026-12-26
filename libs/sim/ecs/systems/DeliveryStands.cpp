@@ -168,7 +168,7 @@ namespace ecs {
 		}
 		if (stands.empty()) {
 			for (const world::WorldPoint& end : area.ends) {
-				if (const std::optional<world::WorldPoint> stand = standOnItsSide(*navigation, who, end); stand.has_value() && stands.size() < most) {
+				if (const std::optional<world::WorldPoint> stand = standAt(*navigation, who, end); stand.has_value() && stands.size() < most) {
 					stands.push_back(*stand);
 				}
 			}
