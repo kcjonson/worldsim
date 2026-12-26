@@ -886,6 +886,28 @@ namespace worldview {
 					lean = std::max(lean, taperFraction * (walls[joint.second].high.y - walls[joint.second].low.y));
 				}
 			}
+			const glm::dvec2 middle = wall.middle();
+			// From the foot of an inner corner up to the end of a wall's own top and to where the two walls' tops meet.
+			const auto appendFaceEnd = [&](glm::dvec2 foot, glm::dvec2 ownTop, glm::dvec2 meet) {
+				for (const Joint& joint : joints) {
+					const Wall& band = walls[joint.second];
+					if (joint.first != index || !band.isBand) {
+						continue;
+					}
+					const double   along = band.alongOf(foot);
+					const Station& end = std::abs(along - band.low.x) < std::abs(along - band.high.x) ? band.stations.front() : band.stations.back();
+					for (const std::size_t side : {std::size_t{0}, std::size_t{1}}) {
+						const glm::dvec2 outward = leftOf(band.axis) * (side == 0 ? -1.0 : 1.0);
+						const bool		 isItsFoot = glm::distance(foot, band.place(end.along, side == 0 ? band.low.y : band.high.y)) <= kWallsMeetMm;
+						const std::array corners{foot, foot, meet + lift, ownTop + lift};
+						// Its own top lies in from its foot alone, across it.
+						if (isItsFoot && std::abs(glm::dot(ownTop - foot, band.axis)) < 1.0 && shows(corners, outward)) {
+							const double value = darkness[end.readings[side]];
+							appendQuad(middle, corners, {value, value, value, value});
+						}
+					}
+				}
+			};
 			const std::size_t		count = wall.sides.size();
 			std::vector<glm::dvec2> cap;
 			std::vector<glm::dvec2> starts(count); // of each side's top
@@ -906,15 +928,19 @@ namespace worldview {
 				);
 				ends[before] = starts[corner] = meet;
 				if (inner) {
-					cap.push_back(whereLinesMeet(arriving.from, arriving.along(), inward(leaving), leaving.along()));
+					const glm::dvec2 onArriving = whereLinesMeet(arriving.from, arriving.along(), inward(leaving), leaving.along());
+					const glm::dvec2 onLeaving = whereLinesMeet(inward(arriving), arriving.along(), leaving.from, leaving.along());
+					cap.push_back(onArriving);
 					cap.push_back(meet);
-					cap.push_back(whereLinesMeet(inward(arriving), arriving.along(), leaving.from, leaving.along()));
+					cap.push_back(onLeaving);
+					// The faces of the two walls there run on past their ends to the line they meet in.
+					appendFaceEnd(leaving.from, onArriving, meet);
+					appendFaceEnd(leaving.from, onLeaving, meet);
 				} else {
 					cap.push_back(meet);
 				}
 			}
-			const glm::dvec2 middle = wall.middle();
-			const auto		 topAt = [&](glm::dvec2 point) {
+			const auto topAt = [&](glm::dvec2 point) {
 				  return tops[index].at(wall.alongOf(point));
 			};
 			for (std::size_t corner = 0; corner < cap.size(); ++corner) {

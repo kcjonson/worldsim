@@ -1422,6 +1422,22 @@ TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
 	EXPECT_EQ(paintedAt(drawnWalls(walls, {}), {2000.0, -800.0}), 1.0) << "seen by nobody";
 }
 
+// The two walls of an inner corner lean apart, and their faces are covered to the line where they meet.
+TEST(CoverPieces, AnInnerCornerIsCoveredWhole) {
+	const std::vector<worldview::SeenWall> walls = {
+		{.footprint = {{0, 0}, {4000, 0}, {4000, 200}, {0, 200}}, .openings = {}},
+		{.footprint = {{4000, 0}, {4200, 0}, {4200, 200}, {4000, 200}}, .openings = {}},
+		{.footprint = {{4000, 200}, {4200, 200}, {4200, 4000}, {4000, 4000}}, .openings = {}},
+	};
+	const Viewer					 inside{.eye = {2000.0, 2000.0}, .bright = {{-9000, 200}, {4000, 200}, {4000, 9000}, {-9000, 9000}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {inside});
+	for (double up = 190.0; up > -730.0; up -= 40.0) {
+		for (const double along : {3990.0, 4002.0, 4020.0, 4035.0, 4050.0}) {
+			EXPECT_EQ(paintedAt(pieces, {along, up}), 0.0) << along << ", " << up;
+		}
+	}
+}
+
 // From inside, only the glass of a window is lit on a wall's face, and a doorway down to the ground, though the ground
 // before them is bright too.
 TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
