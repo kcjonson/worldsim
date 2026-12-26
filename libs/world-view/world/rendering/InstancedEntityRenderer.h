@@ -188,16 +188,18 @@ class InstancedEntityRenderer {
 	};
 	std::vector<TemplateLevels> templateLevels;
 
-	// The view config revision is part of a template level's key, and with the registry generation part of a view's: a
+	// The view config revision and the registry generation are part of a template level's key and of a view's: a
 	// mesh built before a config change or a clear is not the one wanted after it.
 	struct TemplateLevelKey {
 		uint32_t templateId = 0;
 		uint8_t	 level = 0;
+		uint64_t generation = 0;
 		uint64_t revision = 0;
 		bool	 operator==(const TemplateLevelKey&) const = default;
 		struct Hash {
 			size_t operator()(const TemplateLevelKey& key) const {
-				return std::hash<uint64_t>{}((static_cast<uint64_t>(key.templateId) << 8U) ^ key.level ^ (key.revision << 48U));
+				return std::hash<uint64_t>{}((static_cast<uint64_t>(key.templateId) << 8U) ^ key.level ^ (key.generation << 56U) ^
+											 (key.revision << 48U));
 			}
 		};
 	};
@@ -324,7 +326,7 @@ class InstancedEntityRenderer {
 	/// Releases the non-reference levels not drawn for kEvictAfterFrames, and counts the rest.
 	void evictStale();
 
-	/// Follows a registry clear (every view dropped) and a view config change (each view rebuilt, drawing its old one
+	/// Follows a registry clear (every view and template level dropped) and a view config change (each view rebuilt, drawing its old one
 	/// meanwhile; each parts template re-uploaded from the registry, its finer levels built again). Idempotent.
 	void followSources();
 
