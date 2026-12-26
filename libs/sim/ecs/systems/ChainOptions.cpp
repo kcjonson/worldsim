@@ -547,6 +547,11 @@ namespace ecs {
 			   sameChainTarget(progress.destination, offer.destination);
 	}
 
+	NeedMask needsSeenTo(const Task& task) {
+		const bool meets = task.chain.active() && !task.chain.searches() && task.navState != NavState::CantFindWayTo;
+		return meets ? task.chain.needs : NeedMask{0};
+	}
+
 	queries::QueryGoal queryGoalOf(
 		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
 		bool refills
@@ -1320,8 +1325,7 @@ namespace ecs {
 		}
 		unknown = static_cast<NeedMask>(unknown & ~known);
 		const Task& task = decision.currentTask;
-		const bool	seesToANeed = task.chain.active() && !task.chain.searches() && task.navState != NavState::CantFindWayTo;
-		const auto	urgentServed = static_cast<NeedMask>(seesToANeed ? task.chain.needs & task.urgentNeedsAtDecision : 0);
+		const auto	urgentServed = static_cast<NeedMask>(needsSeenTo(task) & task.urgentNeedsAtDecision);
 		const bool	givenUp = m_elapsedTime < task.searchAgainAt;
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			NeedMask	missing = 0;
@@ -2443,7 +2447,8 @@ namespace ecs {
 		const WorkChains&		 resolved = workChains[workIndex];
 		const bool				 offered = goal.status == GoalStatus::Available ||
 								 ((resolved.bringsGoods || resolved.crafts) && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
-		if (!offered) {
+		// Work that goes first is none of his while he has goods to deliver, in hand or put aside for a need.
+		if (!offered || (work.goesFirst && (taskCargo(decision.currentTask) > 0 || decision.currentTask.suspended.has_value()))) {
 			return;
 		}
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -2469,6 +2474,8 @@ namespace ecs {
 					 .item = item,
 					 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
 				);
+				// What he carries is still offered with its row off, but no longer goes first.
+				chainOffers[option.chainOffer].goesFirst = work.goesFirst && !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
 				if (decision.priorities != nullptr) {
 					option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
 				}
@@ -2686,7 +2693,14 @@ namespace ecs {
 			for (; at < supplyLegs.size() && supplyLegs[at].root == cheapest.root && supplyLegs[at].item == cheapest.item; ++at) {
 				const bool		 taken = at == first && worthIt;
 				EvaluatedOption& option = trace.options[supplyLegs[at].option];
-				option.gatheringRank = gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken});
+				// Setting out, a cut whose row he puts before every cheaper source's is weighed against them by score, as any two
+				// kinds of work are.
+				const auto cheaperLegs = std::span(supplyLegs).subspan(first, at - first);
+				const bool putFirst = !gathering && supplyLegs[at].cuts && std::ranges::all_of(cheaperLegs, [&](const SupplyLeg& cheaper) {
+					return option.workPriorityBonus > trace.options[cheaper.option].workPriorityBonus;
+				});
+				option.gatheringRank =
+					gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken && !putFirst});
 			}
 			first = at;
 		}
@@ -2784,8 +2798,7 @@ namespace ecs {
 		const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row
 	) {
 		const float points = workPriorityPoints(decision.priorities->settings[row.index]);
-		// On his way to a source he turns to another for the same goods only for a cheaper trip, never for a better number, or
-		// two colonists would go on taking up what the other lets go of: each covers the shortfall the other set out for.
+		// On his way to a source he turns to another for the same goods only for a cheaper trip, never for a better number.
 		const ChainProgress& running = decision.currentTask.chain;
 		const bool onHisWay = running.active() && running.row.valid() && !running.goodsTaken && !running.goal.carried;
 		if (!onHisWay || offer.goal.carried || running.goal.item == 0 || running.goal.rootGoalId != offer.goal.rootGoalId ||
@@ -2842,8 +2855,22 @@ namespace ecs {
 		const assets::WorkEntry& work = library->work[workIndex];
 		const NeedBasis			 basis = goal.type == GoalType::Harvest ? harvestBasis(root) : NeedBasis::Stock;
 		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
-		const uint32_t rootLeft = item != 0 ? rootAvailable(m_needs.get(*world, root.id, item, basis), m_claims, root.id, item, self)
-											: std::numeric_limits<uint32_t>::max();
+		// What he set out to fetch or cut of these goods for this root, and has yet to take. Others' claims lower what is wanted;
+		// they never lower what the work he is on is for, nor what his choices are priced for, below that, or colonists filling
+		// one shortage would go on taking up what each other let go of.
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool			 onHisWay = item != 0 && running.active() && running.entryKind == ChainEntryKind::Work && !running.goodsTaken &&
+							   !running.goal.carried && running.goal.rootGoalId == root.id && running.goal.item == item;
+		const uint32_t setOutFor = onHisWay ? promisedBeyondCargo(decision.currentTask, root.id, item) : 0U;
+		const uint32_t underWay = running.work.valid() && running.work.index == workIndex ? setOutFor : 0U;
+		uint32_t	   rootLeft = std::numeric_limits<uint32_t>::max();
+		if (item != 0) {
+			const uint32_t need = m_needs.get(*world, root.id, item, basis);
+			rootLeft = rootAvailable(need, m_claims, root.id, item, self);
+			if (underWay > 0) {
+				rootLeft = std::max(rootLeft, std::min(need, underWay + claimedCargo(decision.currentTask, root.id, item)));
+			}
+		}
 		if (rootLeft == 0 || switchedOff(decision, workIndex, goal, root, item)) {
 			return;
 		}
@@ -2871,7 +2898,7 @@ namespace ecs {
 		const uint32_t load = resolved.carriesOff ? liftForWork(decision, goal.destinationDefNameId) : 1U;
 		uint32_t	   wanted = item != 0 ? netOfOwnCargo(rootLeft, cargo) : std::max(load, 1U);
 		if (resolved.cutsSource && !marked) {
-			const uint32_t toCut = stillToCut(decision, root, item, leaves);
+			const uint32_t toCut = std::max(stillToCut(decision, root, item, leaves), underWay);
 			if (toCut == 0) {
 				return;
 			}
@@ -2931,33 +2958,28 @@ namespace ecs {
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
 		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
-		// A storage container short of its minimum ranks above every one that is not (destinationRank). Work begun for that keeps
-		// its rank, and its size while it keeps its source, though others fill the storage container meanwhile, so nobody turns
-		// back halfway.
-		uint32_t			 shortage = 0;
-		uint32_t			 refillUnderWay = 0;
-		bool				 restGoesHigher = false;
-		uint32_t			 mostCarriedIn = std::numeric_limits<uint32_t>::max();
-		const ChainProgress& running = decision.currentTask.chain;
-		const bool			 refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
+		// A storage container short of its minimum ranks above every one that is not. Work begun for that keeps its rank though
+		// others fill the storage container meanwhile.
+		uint32_t   mostCarriedIn = std::numeric_limits<uint32_t>::max();
+		const bool refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
 		if (toContainer) {
 			const uint32_t left = refillLeft(*world, m_registry, m_claims, self, root, item);
 			const bool	   atIt = refilling && (work.sourceCarried || running.work == offer.work);
 			offer.goal.refills = atIt || left > 0;
-			shortage = netOfOwnCargo(left, cargo);
-			refillUnderWay = atIt && !running.goodsTaken ? running.goal.quantity : 0U;
+			offer.shortage = netOfOwnCargo(left, cargo);
 			// What a load brings past the minimum belongs to a higher storage container that takes it. Goods fetched for this one
-			// are put down here all the same.
-			if (offer.goal.refills && !(work.sourceCarried && atIt) && higherStorageTakes(root, item, resolved.withdraws, self)) {
+			// are put down here all the same, and so is food, of which his cargo is only what was fetched for it (cargoToward).
+			const bool fetchedForIt = work.sourceCarried && (atIt || carriedAsOwn(m_registry.getDefinitionById(item)));
+			if (offer.goal.refills && !fetchedForIt && higherStorageTakes(root, item, resolved.withdraws, self)) {
 				if (work.sourceCarried) {
 					mostCarriedIn = left;
 				} else {
 					// His sources are weighed for the load he is on; the one picked is sized once it is known.
-					const uint32_t refill = std::max(shortage, refillUnderWay);
+					const uint32_t refill = std::max(offer.shortage, underWay);
 					if (refill == 0) {
 						return;
 					}
-					restGoesHigher = true;
+					offer.restGoesHigher = true;
 					offer.goal.quantity = std::min(offer.goal.quantity, refill);
 				}
 			}
@@ -2992,7 +3014,7 @@ namespace ecs {
 		if (picksUp && gathering && carryRoom > 0) {
 			offer.topUpCarry = carryRoom;
 		}
-		// What the storage container's minimum still lacks beyond his goods toward it.
+		// What a minimum named for the item still lacks beyond his goods toward it: a category's is never cut for.
 		const uint32_t minimumLeft = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo) : 0U;
 		if (cuts || (leaves && !marked)) {
 			offer.cutRoom = {
@@ -3004,16 +3026,12 @@ namespace ecs {
 		if (weighsSources) {
 			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
 			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
-			uint32_t	   need = offer.goal.quantity;
-			const uint32_t promised = minimumLeft > 0 || refilling ? promisedBeyondCargo(decision.currentTask, root.id, item) : 0U;
-			if (minimumLeft > 0 || promised > 0) {
-				// Others' promises lower the shortfall, to nothing at times. The trip he is on stays priced for what it promised, and a pile beside it
-				// for as much, or two colonists would go on repricing each other's trips and turning back. Any other cut brings no
-				// more than the shortfall, whatever his pile was to give.
-				const uint32_t pricedFor = std::max(minimumLeft, promised);
-				const bool	   onACut = decision.currentTask.chain.goal.expectedYield > 0;
-				need = cuts && onACut ? pricedFor : std::min(need, pricedFor);
-			}
+			// On his way he weighs every source for no less than he set out for, though others now cover it. Where that was all a
+			// small source had, he weighs them for what is still wanted. A cut beside his haul brings no more than the
+			// shortfall all the same.
+			uint32_t   need = offer.goal.quantity;
+			const bool forMinimum = offer.shortage > 0 || (refilling && setOutFor > 0);
+			need = std::min(need, std::max(forMinimum ? offer.shortage : need, setOutFor));
 			const auto* skills = resolved.cutSkill != nullptr ? world->getComponent<Skills>(decision.entity) : nullptr;
 			offer.supply = queries::SupplyReading{
 				.secondsPerMeter = decision.secondsPerMeter,
@@ -3058,8 +3076,8 @@ namespace ecs {
 		const std::optional<assets::WorkRoot> rootKind = workRootOf(root);
 		const WorkChains::Texts& texts = resolved.texts[rootKind.has_value() ? static_cast<std::size_t>(*rootKind) : assets::kWorkRootKinds];
 		readAs(option, carriesThing ? resolved.carrying : texts.label);
-		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
-		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
+		// Work whose root is a craft or a build is committed.
+		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build ? m_rungs.committedWork : work.rung;
 		// A no-room row names no source and no holder: the want of room is his, whichever source he would take.
 		const auto noRoom = [](EvaluatedOption& row, const WorkChains::Text& text) {
 			row.status = OptionStatus::NoRoom;
@@ -3068,8 +3086,18 @@ namespace ecs {
 			row.reservedBy = kInvalidEntity;
 			readAs(row, text);
 		};
-		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked, and so is a
-		// thing to carry off.
+		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked, to a colonist
+		// who knows a thing he could cut for it with room; to any other it is no work of his, whatever he carries. A thing to
+		// carry off is shown so too.
+		if (cuts && carryRoom == 0) {
+			lookForTools(decision, offer);
+			const bool couldCut = std::ranges::any_of(m_registry.harvestablesYielding(item), [&](uint32_t definition) {
+				return !decision.memory.worldEntitiesOfDef(definition).empty() && mayCut(decision, offer, definition).admits;
+			});
+			if (!couldCut) {
+				return;
+			}
+		}
 		if ((cuts && carryRoom == 0) || load == 0) {
 			noRoom(option, texts.noRoom);
 			fileChainOffer(std::move(offer), option, goal.id);
@@ -3143,22 +3171,16 @@ namespace ecs {
 			chainOffers.pop_back();
 			return;
 		}
-		// Out of a storage container of a higher level comes the shortage alone, full as that one may be: what lies past a
-		// minimum belongs with the higher of the two.
-		if (ChainOffer& offered = chainOffers.back(); offered.goal.refills && !work.sourceCarried && offered.source.resolved()) {
-			const bool fromHigher = resolved.withdraws && offered.source.kind() == ChainTarget::Kind::StorageContainer &&
-									m_storageContainerRooms.priority(*world, m_registry, offered.source.entity(), item) >
-										m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
-			if (restGoesHigher || fromHigher) {
-				// The load he set out for is from the source he is on: any other gives the shortage, as if he set out now.
-				const uint32_t refill = sameChainTarget(running.source, offered.source) ? std::max(shortage, refillUnderWay) : shortage;
-				if (refill == 0) {
-					trace.options.pop_back();
-					chainOffers.pop_back();
-					return;
-				}
-				offered.goal.quantity = std::min(offered.goal.quantity, refill);
+		if (ChainOffer& offered = chainOffers.back(); toContainer && !work.sourceCarried && offered.source.resolved()) {
+			// The load he set out for is from the source he is on: any other gives what it would were he to set out now.
+			const uint32_t most = mostForRefill(offered, offered.source);
+			const uint32_t load = underWay > 0 && sameChainTarget(running.source, offered.source) ? std::max(most, underWay) : most;
+			if (load == 0) {
+				trace.options.pop_back();
+				chainOffers.pop_back();
+				return;
 			}
+			offered.goal.quantity = std::min(offered.goal.quantity, load);
 		}
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
@@ -3174,6 +3196,24 @@ namespace ecs {
 		if (chainOffers.back().heldAhead.has_value()) {
 			trace.options.push_back(heldRow());
 		}
+	}
+
+	uint32_t AIDecisionSystem::mostForRefill(const ChainOffer& offer, const ChainTarget& source) {
+		// What lies past a minimum belongs with the higher of the two.
+		const auto level = [&](EntityID container) { return m_storageContainerRooms.priority(*world, m_registry, container, offer.goal.item); };
+		const bool boundToShortage =
+			offer.goal.refills && (offer.restGoesHigher || (source.kind() == ChainTarget::Kind::StorageContainer &&
+															level(source.entity()) > level(offer.destination.entity())));
+		return boundToShortage ? offer.shortage : std::numeric_limits<uint32_t>::max();
+	}
+
+	bool AIDecisionSystem::turnsFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& kept, const queries::QueryCandidate& other) {
+		if (!kept.trip.has_value() || !other.trip.has_value()) {
+			return true;
+		}
+		const float margin = keepMarginMeters() * decision.secondsPerMeter;
+		const auto	cost = [](const queries::SupplyTrip& trip, float nearer) { return tripCostSeconds(trip, nearer) - trip.favoredSeconds; };
+		return cost(*other.trip, 0.0F) < cost(*kept.trip, margin) && mostForRefill(offer, chainTargetOf(other)) > 0;
 	}
 
 	void AIDecisionSystem::offerCraft(
@@ -3287,7 +3327,25 @@ namespace ecs {
 		if (!decision.haveMesh || target.position == here) {
 			return target.position;
 		}
-		return routeEndFor(here, decision.hisLabel, decision.agentRadius, target.position);
+		const std::optional<world::WorldPoint> end = routeEndFor(here, decision.hisLabel, decision.agentRadius, target.position);
+		// A packaged thing or its spot he once found no way to is offered again only when a route, asked while he does other
+		// work and no oftener than its verdict lapses, finds one: he would lift the thing only to set it down.
+		const auto failed = std::ranges::find(decision.sourceReach.failedInstalls, verdictKeyOf(target.identity, target.position), &decltype(SourceReachMemo::failedInstalls)::value_type::first);
+		if (failed == decision.sourceReach.failedInstalls.end() || !end.has_value()) {
+			return end;
+		}
+		const std::optional<NavigationSystem::RouteAnswer> answer = m_navSystem->takeRouteAnswer(failed->second.first);
+		// An answer under a belief he has left since says nothing, and the route is asked again.
+		const bool wayFound = answer.has_value() && answer->outcome == nav::RouteOutcome::Routed && failed->second.second == decision.memory.beliefVersion;
+		if (wayFound) {
+			decision.sourceReach.failedInstalls.erase(failed);
+		} else if (answer.has_value() && failed->second.second == decision.memory.beliefVersion) {
+			// Under the epoch it was searched in, so one that is already out of date lapses.
+			decision.sourceReach.recordVerdict(failed->first, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);
+		} else if (!m_navSystem->routeTicketLive(failed->second.first)) {
+			failed->second = {m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings}), decision.memory.beliefVersion};
+		}
+		return wayFound ? end : std::nullopt;
 	}
 
 	float AIDecisionSystem::metersWorth(float points) {
@@ -3398,6 +3456,24 @@ namespace ecs {
 		return found != toolsToGet.end() && (found->carried || found->source.resolved()) ? &*found : nullptr;
 	}
 
+	queries::GateAnswer AIDecisionSystem::mayCut(const ChainDecision& decision, const ChainOffer& offer, uint32_t definition) const {
+		const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
+		const ToolToGet*			   tool = toolFirst(decision, offer.chain, source);
+		if (tool == nullptr && !holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, source)) {
+			return false;
+		}
+		if (decision.priorities != nullptr) {
+			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+			const GoalTask&			goal = *goals.getGoal(offer.goal.goalId);
+			const GoalTask&			root = *goals.getGoal(offer.goal.rootGoalId);
+			const auto				row = workRowOf({.work = offer.work, .goal = goal, .root = root, .item = offer.goal.item, .source = definition});
+			if (decision.priorities->settings[row.index].forbidden) {
+				return false;
+			}
+		}
+		return {true, tool != nullptr ? &tool->through : nullptr};
+	}
+
 	queries::QueryWorld AIDecisionSystem::queryWorldOf(const ChainDecision& decision) {
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
@@ -3464,34 +3540,28 @@ namespace ecs {
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
 		request.decisionDraws = true;
+		// He is still shut in while no wall stands between him and where that was found.
+		if (offer.drawsPlace && !offer.searches() && decision.haveMesh) {
+			const std::optional<world::WorldPoint> shutInAt = decision.sourceReach.shutInAt(
+				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick
+			);
+			request.drawsInsideWalls = shutInAt.has_value() && !m_navSystem->wallBlocksWalking(*shutInAt, decision.position);
+		}
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;
 			request.withinMeters = kWorkDistanceLimitMeters;
 		}
-		// The source a work entry's take cuts is none of a creature's without the tool its cut needs, held or, for a chain that
-		// fetches it, to be got on the way. Nor is one the player switched that kind of cut off for him, nor one whose cut his
+		// The source a work entry's take cuts is none of a creature's that may not cut it (mayCut), nor is one whose cut his
 		// carry or the storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and
 		// the most a cut gives.
-		const auto cutSwitchedOff = [&](uint32_t definition) {
-			if (decision.priorities == nullptr) {
-				return false;
-			}
-			const GoalTask& root = *GoalTaskRegistry::Get().getGoal(offer.goal.rootGoalId);
-			const auto		row = workRowOf({.work = offer.work, .goal = *goal, .root = root, .item = offer.goal.item, .source = definition});
-			return decision.priorities->settings[row.index].forbidden;
-		};
 		const auto cuttable = [&](uint32_t definition) -> queries::GateAnswer {
 			const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
 			if (source == nullptr || !source->capabilities.harvestable.has_value()) {
 				return true;
 			}
-			const ToolToGet* tool = toolFirst(decision, offer.chain, source);
-			if ((tool == nullptr && !holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, source)) || cutSwitchedOff(definition)) {
-				return false;
-			}
-			const queries::GateAnswer takes{true, tool != nullptr ? &tool->through : nullptr};
+			const queries::GateAnswer takes = mayCut(decision, offer, definition);
 			const uint32_t			  unbounded = std::numeric_limits<uint32_t>::max();
-			if (offer.cutRoom.carry == unbounded && offer.cutRoom.container == unbounded) {
+			if (!takes.admits || (offer.cutRoom.carry == unbounded && offer.cutRoom.container == unbounded)) {
 				return takes;
 			}
 			const uint32_t most = source->capabilities.harvestable->amountMax;
@@ -3513,8 +3583,9 @@ namespace ecs {
 			const uint32_t carry = offer.cutRoom.carry < offer.goal.quantity ? offer.cutRoom.carry : unbounded;
 			const uint32_t container = offer.cutRoom.container < offer.cutRoom.asks ? offer.cutRoom.container : unbounded;
 			request.gateStamp = ((uint64_t{carry} << 32U) | container) ^ lookForTools(decision, offer);
-			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin.
-			request.keepMarginMeters = keepMarginMeters();
+			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin, and outright while
+			// no other could give him anything (turnsFor).
+			request.keepMarginMeters = mostForRefill(offer, {}) > 0 ? keepMarginMeters() : 0.0F;
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
@@ -3566,12 +3637,24 @@ namespace ecs {
 				heldSpot != nullptr ? std::optional(static_cast<uint16_t>(heldSpot->value)) : std::nullopt;
 			const uint8_t	  kinds = workChains[offer.work.index].claimsOnSource;
 			const WorkChains& resolved = workChains[offer.work.index];
-			// A pickup's or a withdraw's source is picked afresh at each decision; a cut's source he heads for holds by the
-			// in-progress margin (askChainQuery); a builder spot is kept while it serves.
-			const bool				   picksAfresh = resolved.fetches && !resolved.cutsSource;
-			const queries::QueryResult picked = askChainQuery(
-				decision, offer, option, work->source->handle, kinds, 0, picksAfresh ? std::nullopt : keptKey(running.source), keptSpot, std::nullopt
-			);
+			// The source he heads for holds by the in-progress margin: a cut's in its query (askChainQuery), a pickup's or a
+			// withdraw's here (turnsFor), so its query is asked again only when it picks another. A builder spot is kept while it
+			// serves.
+			const std::optional<PlaceKey> heading = keptKey(running.source);
+			const bool					  fetches = resolved.fetches && !resolved.cutsSource;
+			const auto					  ask = [&](std::optional<PlaceKey> keep) {
+				   return askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keep, keptSpot, std::nullopt);
+			};
+			queries::QueryResult picked = ask(fetches ? std::nullopt : heading);
+			if (fetches && heading.has_value() && !running.goodsTaken && picked.target() != nullptr &&
+				!sameChainTarget(chainTargetOf(*picked.target()), running.source)) {
+				const queries::QueryCandidate other = *picked.target();
+				picked = ask(heading);
+				const queries::QueryCandidate* kept = picked.target();
+				if (kept == nullptr || !sameChainTarget(chainTargetOf(*kept), running.source) || turnsFor(decision, offer, *kept, other)) {
+					picked = ask(std::nullopt);
+				}
+			}
 			// A query that cannot answer names no source either: its row would name none.
 			offer.knowsNoSource = (resolved.cutsSource || resolved.fetches) &&
 								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded ||

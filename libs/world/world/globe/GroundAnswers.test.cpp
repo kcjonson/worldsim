@@ -129,15 +129,12 @@ TEST(GroundAnswers, WaterIsWhereItsOutlineIs) {
 		// It winds along a side, and so over it again and again.
 		const std::vector<GroundPatch> river =
 			test_support::makeRiver({.planet = planet, .middle = chunks.mesh().place(border[border.size() / 8]), .heading = 0.0});
-		const auto make = [&](ChunkName of) {
-			return makeChunkGround({.chunks = chunks, .planet = biomes, .water = river, .name = of});
-		};
-		const ChunkGround						ground = make(name);
+		const ChunkGround						ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = river, .name = name});
 		const GroundAnswers						answers(chunks, ground, kField);
 		std::vector<geometry::globe::ShoreLink> all = ground.water.shores;
 		for (const ChunkName near : chunks.neighbours(name)) {
-			const ChunkGround theirs = make(near);
-			all.insert(all.end(), theirs.water.shores.begin(), theirs.water.shores.end());
+			const ChunkWater theirs = makeChunkWater({.chunks = chunks, .planet = biomes, .water = river, .name = near});
+			all.insert(all.end(), theirs.outline.shores.begin(), theirs.outline.shores.end());
 		}
 		std::vector<Place>						places = placesIn(chunks, name, 300, random);
 		std::vector<geometry::globe::ShoreLink> some;
@@ -540,8 +537,9 @@ TEST(ShorePoints, AreEvenlySpacedOnLandAlongEveryShore) {
 		std::vector<geometry::globe::ShoreLink> shores;
 		std::vector<Place>						all;
 		for (const ChunkName each : names) {
+			ChunkWater		   water = makeChunkWater({.chunks = chunks, .planet = biomes, .water = river, .name = each});
 			const ChunkGround& ground =
-				grounds.emplace(each, makeChunkGround({.chunks = chunks, .planet = biomes, .water = river, .name = each})).first->second;
+				grounds.emplace(each, world::globe::testing::waterAsGround(chunks, each, std::move(water))).first->second;
 			answers.emplace(std::piecewise_construct, std::forward_as_tuple(each), std::forward_as_tuple(chunks, ground, kField));
 			shores.insert(shores.end(), ground.water.shores.begin(), ground.water.shores.end());
 			const std::vector<Place> theirs = answers.at(each).shorePointsNear(frame.origin(), 5'000.0);

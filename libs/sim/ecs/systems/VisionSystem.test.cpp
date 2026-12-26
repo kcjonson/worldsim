@@ -6,6 +6,7 @@
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -963,15 +964,12 @@ TEST_F(VisionSystemTest, OpaqueOpeningOnASlantedWallSeenHeadOnRemembered) {
 	EXPECT_TRUE(mem->knowsOpening(shutter));
 }
 
-// A wall learned by its end alone comes with the door in it, which he hasn't seen (WOR-1142): the player is shown no more for
-// it. A blueprint is no door until it is built, and then he learns it by the wall's end too, though he knew the wall.
-TEST_F(VisionSystemTest, AWallLearnedByItsEndIsKnownWithItsDoor) {
+// Seeing a wall's end doesn't teach him the door in it: a door is known only once he has seen the door.
+TEST_F(VisionSystemTest, AWallSeenByItsEndDoesNotTeachItsDoor) {
 	ConstructionWorld cw;
 	const SegmentId north = buildWall(cw, {0, 0}, {6000, 0});
 	buildWall(cw, {0, 0}, {0, 4000});
-	const OpeningId door	  = addBuiltOpening(cw, north, 0.25F, "Door");
-	const OpeningId blueprint = cw.addOpening(north, 0.75F, "Door", "Wood", "Regular");
-	ASSERT_NE(blueprint, kInvalidOpening);
+	const OpeningId door = addBuiltOpening(cw, north, 0.25F, "Door");
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
@@ -982,43 +980,11 @@ TEST_F(VisionSystemTest, AWallLearnedByItsEndIsKnownWithItsDoor) {
 	const Memory* mem = world.getComponent<Memory>(observer);
 	ASSERT_NE(mem, nullptr);
 	ASSERT_TRUE(mem->knowsSegment(north));
+	EXPECT_FALSE(mem->knowsOpening(door));
+
+	ecs::setPosition(world, observer, kLanding + glm::vec2{1.5F, -2.0F}); // facing the door
+	tick(sys);
 	EXPECT_TRUE(mem->knowsOpening(door));
-	EXPECT_FALSE(mem->knowsOpening(blueprint)) << "not built";
-	EXPECT_TRUE(sys.sightShape(observer)->openingsSeen->empty()) << "he sees no door, so the player is shown none";
-
-	ASSERT_TRUE(cw.setOpeningState(blueprint, FoundationState::Built));
-	const std::uint64_t belief = mem->beliefVersion;
-	tick(sys);
-	EXPECT_TRUE(mem->knowsOpening(blueprint)) << "built in a wall he knew, whose end he sees";
-	EXPECT_EQ(mem->beliefVersion, belief + 1);
-	EXPECT_TRUE(sys.sightShape(observer)->openingsSeen->empty());
-
-	const std::uint64_t builds = sys.polygonBuildCount();
-	ecs::setPosition(world, observer, kLanding + glm::vec2{-2.5F, 2.0F});
-	tick(sys);
-	EXPECT_GT(sys.polygonBuildCount(), builds);
-	EXPECT_EQ(mem->beliefVersion, belief + 1) << "nothing new to learn";
-}
-
-// The inner wall seen through an open doorway comes with its door, out of sight to one side (WOR-1142).
-TEST_F(VisionSystemTest, AWallSeenThroughADoorwayIsKnownWithItsDoor) {
-	ConstructionWorld cw;
-	const SegmentId outer = buildWall(cw, {0, 0}, {6000, 0});
-	const SegmentId inner = buildWall(cw, {0, 3000}, {6000, 3000});
-	addBuiltOpening(cw, outer, 0.5F, "Door");
-	const OpeningId innerDoor = addBuiltOpening(cw, inner, 0.85F, "Door");
-
-	World		  world;
-	world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setConstructionWorld(&cw);
-	const EntityID observer = spawnObserver(world, {3.0F, -2.0F});
-	tick(sys);
-	const Memory* mem = world.getComponent<Memory>(observer);
-	ASSERT_NE(mem, nullptr);
-	ASSERT_TRUE(mem->knowsSegment(inner));
-	EXPECT_TRUE(mem->knowsOpening(innerDoor));
-	EXPECT_FALSE(std::ranges::count(*sys.sightShape(observer)->openingsSeen, innerDoor) > 0) << "he doesn't see it";
 }
 
 // Openings on a wall hidden behind another are not seen through it, by either face: a door
@@ -1494,6 +1460,45 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	EXPECT_FALSE(remembers(world, observer, pilePos)) << "a pile gone from in view is forgotten";
 	EXPECT_TRUE(remembers(world, observer, containerPos));
 	EXPECT_TRUE(remembers(world, observer, placedPos));
+}
+
+// A colonist who looks where he remembers a pile and sees it gone knows it is gone while another still remembers it, and no
+// longer once something lies there again in his sight.
+TEST_F(VisionSystemTest, WhoeverSeesAPileGoneKnowsItIsGone) {
+	AssetRegistry&	  reg = AssetRegistry::Get();
+	const uint32_t	  target = reg.registerSyntheticDefinition("Test_VisionPile", static_cast<uint16_t>(1U << static_cast<unsigned>(CapabilityType::Carryable)));
+	const auto		  spawnPile = [&](World& world, glm::vec2 at) {
+		const EntityID pile = spawnTarget(world, at);
+		world.getComponent<Appearance>(pile)->defName = "Test_VisionPile";
+		return pile;
+	};
+	PlacementExecutor executor(reg);
+	placeTargets(executor, {{6.0F, 6.0F}}); // a live index for the chunk the pile lies in
+
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+
+	const glm::vec2 pilePos{3.0F, 1.0F};
+	const EntityID	pile = spawnPile(world, pilePos);
+	const EntityID	bob = spawnObserver(world, {0.5F, 0.5F});
+	const EntityID	ann = spawnObserver(world, {0.5F, 90.0F});
+	joinColony(world, bob);
+	joinColony(world, ann);
+	world.getComponent<Memory>(ann)->rememberWorldEntity(kLanding + pilePos, target, reg.getCapabilityMask(target));
+	tick(sys);
+	ASSERT_TRUE(world.getComponent<Memory>(bob)->knowsWorldEntity(kLanding + pilePos, target));
+
+	world.destroyEntity(pile);
+	tick(sys);
+	EXPECT_EQ(world.getComponent<Memory>(bob)->knownGone, std::vector<ecs::PlaceKey>{ecs::placeKey(kLanding + pilePos, target)});
+	EXPECT_TRUE(world.getComponent<Memory>(ann)->knowsWorldEntity(kLanding + pilePos, target)) << "she hasn't looked";
+
+	spawnPile(world, pilePos);
+	tick(sys);
+	EXPECT_TRUE(world.getComponent<Memory>(bob)->knownGone.empty());
 }
 
 // A crated item is used for nothing (a crated bed is no bed), so it is not remembered; one the player

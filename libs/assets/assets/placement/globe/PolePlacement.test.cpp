@@ -5,6 +5,7 @@
 #include "assets/AssetRegistry.h"
 
 #include <globe/Frame.h>
+#include <world/Biome.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
@@ -68,7 +69,8 @@ namespace assets::globe {
 	TEST_P(PolePlacementTests, OneStandsAtTheExactPole) {
 		for (const worldgen::Biome biome : {worldgen::Biome::TemperateGrassland, worldgen::Biome::Ocean, worldgen::Biome::Lake}) {
 			const PlantWorld on(planet, biome);
-			std::size_t		 count = 0;
+			EXPECT_EQ(on.groundOf(on.allChunks.chunkAt(pole)).answers.isInsideWater(pole), world::isBiomeWater(biome));
+			std::size_t count = 0;
 			for (const ChunkName chunk : chunksRound(on, pole)) {
 				for (const PlacedPlant& plant : on.place(chunk)) {
 					ASSERT_EQ(on.placement->kinds()[plant.kind], defName());

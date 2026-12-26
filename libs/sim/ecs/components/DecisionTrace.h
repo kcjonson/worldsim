@@ -73,9 +73,20 @@ namespace ecs {
 		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
 		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
 		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
-		// everything else in the tier (AIDecisionSystem::rankGatheringLegs), but for a haul into storage of the tool
+		// everything else in the tier (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the cheaper
+		// ones' stays at 0), but for a haul into storage of the tool
 		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
+
+		// While work that goes first (a work entry's `goesFirst`) is offered on the tier: 3 for the thing already in his hands,
+		// else 1; 2 for what still comes before one not lifted yet (work the player ranks above it that also outscores it, and a
+		// carry-in of goods he holds); and 0 for everything else, and for everything while there is none.
+		// See rankWhatGoesFirst in AIDecisionSystem.cpp.
+		uint8_t leadRank = 0;
+
+		// Work filling a storage container short of its minimum (ChainGoal::refills): before the rest of its tier whatever the
+		// scores, so no level, number, or distance puts a full one first (storage-system.md, Minimums).
+		bool fillsMinimum = false;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
 		// breaks a tie of score, so a chain several needs name wins over its sibling chains only where they are otherwise
@@ -87,7 +98,8 @@ namespace ecs {
 
 		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
 		// creature's idle rows rank in its order ahead of any score, one that searches for a need's source on that need's
-		// rung included. 0 for everything else.
+		// rung included. 1 for an option serving the need he has set out to meet, so he finishes it before another on its
+		// rung. 0 for everything else.
 		uint8_t orderRank = 0;
 
 		// A chain option's offer, by its index in the deciding colonist's chain offers (AIDecisionSystem::chainOffers),
@@ -122,7 +134,7 @@ namespace ecs {
 		int16_t taskAgeBonus = 0;	   // Old unclaimed tasks rise within their tier (0 to +100)
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
-		// Work stocking a storage container only (ChainOffer::stocks): destination storage container priority rank (0..3) *
+		// Work stocking a storage container only (ChainOffer::stocks): destination storage container's level (0..3) *
 		// weight. Orders stocking work WITHIN its rung so a higher-priority destination storage container wins even when
 		// farther. Weighted to dominate distanceFactor; 0 for every non-stocking option. Never crosses
 		// a tier (tier is compared first).
@@ -179,7 +191,7 @@ namespace ecs {
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
-		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
+		/// the higher gathering rank, then the higher lead rank, then filling a minimum, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
 		/// then, between two options serving needs, the one shown by the need earlier in the creature's need list (the human
 		/// drinks before a tied wash, whatever the two chains' places in the library); then tiebreakId ascending (a
@@ -201,6 +213,12 @@ namespace ecs {
 			}
 			if (a.gatheringRank != b.gatheringRank) {
 				return a.gatheringRank > b.gatheringRank;
+			}
+			if (a.leadRank != b.leadRank) {
+				return a.leadRank > b.leadRank;
+			}
+			if (a.fillsMinimum != b.fillsMinimum) {
+				return a.fillsMinimum;
 			}
 			if (a.score != b.score) {
 				return a.score > b.score;

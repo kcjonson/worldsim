@@ -142,6 +142,11 @@ namespace ecs {
 		/// entity, and one moved since is not known where it lies now. Vision drops one that is no longer a crate.
 		std::unordered_map<EntityID, PlaceKey> knownCrates;
 
+		/// Places he knows to be bare, having taken the last of what lay there or seen it gone, while somebody else in the
+		/// colony still remembers it there (ecs::forgetGone); oldest first, at most kMaxKnownGone. No other colonist learns of it.
+		std::vector<PlaceKey>	knownGone;
+		static constexpr size_t kMaxKnownGone = 64;
+
 		// --- Capability Index (for O(1) capability queries) ---
 
 		/// Per-capability sets of entity keys
@@ -272,6 +277,8 @@ namespace ecs {
 				return false; // Already known
 			}
 
+			std::erase(knownGone, key);
+
 			// Evict oldest entries if at capacity
 			while (knownWorldEntities.size() >= kMaxWorldEntities && lru.head != kLruNull) {
 				evictOldest();
@@ -373,8 +380,18 @@ namespace ecs {
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
 
+		/// Know the place `key` names to be bare; past kMaxKnownGone the place noted longest ago is dropped.
+		void noteGone(PlaceKey key) {
+			std::erase(knownGone, key);
+			if (knownGone.size() == kMaxKnownGone) {
+				knownGone.erase(knownGone.begin());
+			}
+			knownGone.push_back(key);
+		}
+
 		/// Clear all memory
 		void clear() {
+			knownGone.clear();
 			knownWorldEntities.clear();
 			worldEntityChanges.recordAll();
 			storageChanged();

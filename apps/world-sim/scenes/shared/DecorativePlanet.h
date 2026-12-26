@@ -1,8 +1,8 @@
 #pragma once
 
-// DecorativePlanet - non-interactive planet backdrop for the pre-game scenes
-// (main menu, world creator). Loads the shipped quickstart planet at most once
-// per session on a background thread, then renders a slowly spinning GlobeView
+// DecorativePlanet - non-interactive planet backdrop for the main menu.
+// Takes the shipped quickstart planet from the run's one reader
+// of it, reading in the background, then renders a slowly spinning GlobeView
 // docked at a caller-given rect with a backdrop -> transparent scrim so
 // foreground text stays legible over the disc. Fades in when the first
 // colorizer bake lands; skips silently (starfield only) when the planet file
@@ -19,6 +19,7 @@ namespace world_sim {
 
 class DecorativePlanet {
   public:
+	DecorativePlanet();
 	void update(float dt);
 	// `backdrop` is the scrim's colour, the scene's clear colour.
 	void render(const cedar::Rect& rect, const cedar::Viewport& window, cedar::Color backdrop);

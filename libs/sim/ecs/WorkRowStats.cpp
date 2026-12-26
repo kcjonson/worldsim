@@ -626,12 +626,15 @@ namespace ecs {
 			}
 
 			/// Shared units of `item` lying in the piles the colony remembers, less what is already spoken for and what somebody
-			/// is on their way for by its id. A pile gone since it was seen is one unit: the colony still believes in it, and
-			/// somebody will go to look.
+			/// is on their way for by its id. A pile gone since it was seen is one unit, as the colony still believes in it and
+			/// somebody will go to look, but none once a member knows it is gone.
 			[[nodiscard]] uint32_t& looseUnits(uint32_t item) {
 				const auto [found, asked] = loose.try_emplace(item, 0U);
 				if (asked && std::ranges::binary_search(looseItems(), item)) {
 					auto*						 actions = world.tryGetSystem<ActionSystem>();
+					if (!knownGone.has_value()) {
+						knownGone = collectKnownGone(world);
+					}
 					std::unordered_set<PlaceKey> read;
 					for (auto [colonist, memory, member] : colonyMemories(world)) {
 						for (const PlaceKey key : memory.worldEntitiesOfDef(item)) {
@@ -641,7 +644,7 @@ namespace ecs {
 							++count.reads.piles;
 							const world::WorldPoint at = memory.getWorldEntity(key)->position;
 							if (actions == nullptr || actions->loosePiles().any(world, item, at) == kInvalidEntity) {
-								++found->second;
+								found->second += knownGone->contains(key) ? 0U : 1U;
 							} else if (const EntityID pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById); pile != kInvalidEntity) {
 								found->second += world.getComponent<ResourceStack>(pile)->quantity;
 							}
@@ -718,6 +721,7 @@ namespace ecs {
 			std::unordered_map<uint32_t, std::vector<Stored>>			stored;
 			std::unordered_map<uint32_t, uint32_t>						loose;
 			std::optional<std::vector<uint32_t>>						looseKnown;
+			std::optional<std::unordered_set<PlaceKey>>				knownGone;
 			std::unordered_map<uint32_t, uint32_t>						sources;
 		};
 

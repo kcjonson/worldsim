@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../RandomDraw.h"
 #include "../ThoughtTypes.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -316,7 +317,7 @@ namespace ecs {
 			return;
 		}
 		const double chance = episodeChance(episodes.roll, mood->value, episodeShift(*world, entity, episodes.shift));
-		if (chance <= 0.0 || std::uniform_real_distribution<double>(0.0, 1.0)(m_rollRng) >= chance) {
+		if (chance <= 0.0 || drawUnit(m_rollRng) >= chance) {
 			return;
 		}
 		ChainTarget													  drawn;
@@ -331,7 +332,7 @@ namespace ecs {
 		// He has learned nothing yet: each affinity is his baseline.
 		MoodTendencies started;
 		started.lastAtOrAbove.fill(now);
-		const double firstHourIn = std::uniform_real_distribution<double>(0.0, kSimulationSecondsPerGameHour)(m_rollRng);
+		const double firstHourIn = drawUnit(m_rollRng) * kSimulationSecondsPerGameHour;
 		started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
 		return world->addComponent<MoodTendencies>(entity, std::move(started));
 	}
@@ -616,7 +617,7 @@ namespace ecs {
 		for (const LowMoodCandidate& candidate : lowMoodCandidates) {
 			total += candidate.weight;
 		}
-		double drawnWeight = std::uniform_real_distribution<double>(0.0, total)(m_rollRng);
+		double drawnWeight = drawUnit(m_rollRng) * total;
 		for (const LowMoodCandidate& candidate : lowMoodCandidates) {
 			if (drawnWeight < candidate.weight || &candidate == &lowMoodCandidates.back()) {
 				drawn = candidate.target;

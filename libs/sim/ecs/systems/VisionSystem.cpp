@@ -1,11 +1,11 @@
 #include "VisionSystem.h"
 
+#include "ColonyStock.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
-#include "../WallMemory.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -658,11 +658,9 @@ namespace ecs {
 			}
 			const bool seen = backsHidden && geometry::globe::SightBodies::facesAway(edge) ? pointSeen(edge.a) || pointSeen(edge.b) : edgeSeen(edge);
 			if (seen) {
+				memory.rememberSegment(wall);
 				entry.segmentsSeen.push_back(wall);
 			}
-		}
-		if (!entry.segmentsSeen.empty()) {
-			rememberWalls(memory, *constructionWorld, entry.segmentsSeen);
 		}
 
 		for (const auto& [opening, left, right] : wallSight.openingsWithin(entry.eye.globe(), radiusMm)) {
@@ -899,7 +897,7 @@ namespace ecs {
 
 		for (const StaleCandidate& candidate : stale) {
 			if (!candidate.seen) {
-				memory.forgetWorldEntity(candidate.position, candidate.defNameId);
+				forgetGone(*world, memory, candidate.position, candidate.defNameId);
 			}
 		}
 
