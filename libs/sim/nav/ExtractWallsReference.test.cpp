@@ -813,12 +813,12 @@ namespace {
 			EXPECT_EQ(opening, !world.openings().empty());
 			EXPECT_EQ(output.portals.size(), world.openings().size());
 			if (layout.name == "RoomDoorIntoCornerTrim") {
-				const construction::OpeningGaps gaps = construction::openingGaps(world, world.segments().front(), {});
+				const construction::OpeningGaps gaps = construction::openingGapsBySegment(world, {}).at(world.segments().front().id);
 				ASSERT_EQ(gaps.gaps.size(), 1u);
 				EXPECT_LT(gaps.gaps.front().fromMm, bands.trimAtA.front()) << "the door reaches into the corner trim";
 			}
 			if (layout.name == "RoomDoorJambBesideTrimEnd") {
-				const construction::OpeningGaps gaps = construction::openingGaps(world, world.segments().front(), {});
+				const construction::OpeningGaps gaps = construction::openingGapsBySegment(world, {}).at(world.segments().front().id);
 				ASSERT_EQ(gaps.gaps.size(), 1u);
 				const std::int64_t sliver = gaps.gaps.front().fromMm - bands.trimAtA.front();
 				EXPECT_GT(sliver, 0) << "the door's jamb lies past the corner trim";

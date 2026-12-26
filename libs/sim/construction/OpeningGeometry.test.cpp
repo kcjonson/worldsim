@@ -360,7 +360,7 @@ TEST_F(OpeningRangeTest, FootprintsAndGapShareOneSpanAtAWallsEnd) {
 	ASSERT_NE(atTheEnd, kInvalidOpening);
 
 	// The door's 0.9 m about 0.2 m would start 0.25 m before the wall; the window's 0.6 m about 3.8 m ends 0.1 m past it.
-	const OpeningGaps gaps = openingGaps(world, *world.getSegment(standard), {});
+	const OpeningGaps gaps = openingGapsBySegment(world, {}).at(standard);
 	ASSERT_EQ(gaps.gaps.size(), 2U);
 	EXPECT_EQ(gaps.gaps[0].fromMm, 0);
 	EXPECT_EQ(gaps.gaps[0].toMm, 650);
