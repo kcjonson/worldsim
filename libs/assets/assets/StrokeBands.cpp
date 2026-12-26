@@ -160,26 +160,48 @@ namespace assets {
 		// cos(half the turn) offsets long, 2 / |sum|. A ring that doubles back on itself has none and goes an offset
 		// along its last edge's normal.
 		std::vector<glm::vec2> normals(count);
-		std::vector<glm::vec2> mitres(count);
+		// Per vertex, a ring point's lines in turn: the way it lies from its ring point, in its line's offsets.
+		std::vector<glm::vec2> mitres(count * lines);
 		for (std::size_t index = 0; index < count; ++index) {
 			const glm::vec2 along = glm::normalize(points[(index + 1) % count] - points[index]);
 			normals[index] = {-along.y, along.x};
-		}
-		for (std::size_t index = 0; index < count; ++index) {
-			const glm::vec2 incoming = normals[(index + count - 1) % count];
-			const glm::vec2 sum = incoming + normals[index];
-			const float		length = glm::length(sum);
-			mitres[index] = length > 1.0e-6F ? sum * (std::min(kFeatherMitreLimit, 2.0F / length) / length) : incoming;
 		}
 		// Where the mitres alone put each vertex, and where it is drawn.
 		std::vector<glm::vec2> mitred(count * lines);
 		std::vector<float>	   coverages(count * lines);
 		float				   peak = 0.0F;
+		// The vertex the edge that leaves a ring point starts each line from: the one the edge before it ends on, but on
+		// the outer lines of a corner sharper than the mitre limit. Those are cut square, an offset past the point across
+		// the bisector, so each edge's meets the cut in a vertex of its own. The inner lines have one vertex, held at the
+		// limit.
+		std::vector<std::size_t> leaving(count * lines);
 		for (std::size_t index = 0; index < count; ++index) {
+			const glm::vec2 incoming = normals[(index + count - 1) % count];
+			const glm::vec2 sum = incoming + normals[index];
+			const float		length = glm::length(sum);
+			const glm::vec2 mitre = length > 1.0e-6F ? sum * (std::min(kFeatherMitreLimit, 2.0F / length) / length) : incoming;
+			const bool		cutSquare = length > 1.0e-6F && 2.0F / length > kFeatherMitreLimit;
+			// Normals are to the left, so a left turn's outer lines are those to the right.
+			const float outerSide = crossOf(incoming, normals[index]) > 0.0F ? -1.0F : 1.0F;
 			for (std::size_t line = 0; line < lines; ++line) {
-				mitred[index * lines + line] = points[index] + mitres[index] * profile.lines[line].offset;
-				coverages[index * lines + line] = profile.lines[line].coverage;
+				const std::size_t vertex = index * lines + line;
+				const float		  offset = profile.lines[line].offset;
+				mitres[vertex] = mitre;
+				leaving[vertex] = vertex;
+				coverages[vertex] = profile.lines[line].coverage;
 				peak = std::max(peak, profile.lines[line].coverage);
+				if (cutSquare && offset * outerSide > 0.0F) {
+					const auto toCut = [&](glm::vec2 normal) {
+						const glm::vec2 across = normal + sum / length;
+						return across * (2.0F / glm::dot(across, across));
+					};
+					mitres[vertex] = toCut(incoming);
+					leaving[vertex] = mitred.size();
+					mitres.push_back(toCut(normals[index]));
+					mitred.push_back(points[index] + mitres.back() * offset);
+					coverages.push_back(coverages[vertex]);
+				}
+				mitred[vertex] = points[index] + mitres[vertex] * offset;
 			}
 		}
 		std::vector<glm::vec2> placed = mitred;
@@ -209,7 +231,7 @@ namespace assets {
 		// edge either side, and one further off is dropped, its line falling to the next way or staying as it fell.
 		const auto turnedBack = [&](std::size_t index, std::size_t line) {
 			const std::size_t next = (index + 1) % count;
-			return glm::dot(mitred[next * lines + line] - mitred[index * lines + line], points[next] - points[index]) <= 0.0F;
+			return glm::dot(mitred[next * lines + line] - mitred[leaving[index * lines + line]], points[next] - points[index]) <= 0.0F;
 		};
 		const auto withinReach = [&](glm::vec2 point, std::size_t index, std::size_t line) {
 			const float		  limit = kFeatherMitreLimit * std::abs(profile.lines[line].offset);
@@ -239,7 +261,7 @@ namespace assets {
 			const glm::vec2				   after = points[following] - points[next];
 			const std::optional<glm::vec2> at =
 				meetOf(points[index] + normals[previous] * offset, before, points[next] + normals[next] * offset, after);
-			if (!at.has_value() || glm::dot(*at - mitred[previous * lines + line], before) <= 0.0F ||
+			if (!at.has_value() || glm::dot(*at - mitred[leaving[previous * lines + line]], before) <= 0.0F ||
 				glm::dot(mitred[following * lines + line] - *at, after) <= 0.0F || !withinReach(*at, index, line)) {
 				return std::nullopt;
 			}
@@ -253,7 +275,7 @@ namespace assets {
 		};
 		std::vector<ApexTriangle> apexTriangles;
 		// How far along its mitre a vertex moved to where two mitres meet lies: a vertex two edges move takes the nearer.
-		std::vector<float> reach(count * lines, std::numeric_limits<float>::max());
+		std::vector<float> reach(mitred.size(), std::numeric_limits<float>::max());
 		for (const bool wholeLines : {true, false}) {
 			for (std::size_t index = 0; index < count; ++index) {
 				const std::size_t next = (index + 1) % count;
@@ -261,7 +283,7 @@ namespace assets {
 					if ((profile.lines[line].coverage >= peak) != wholeLines || !turnedBack(index, line)) {
 						continue;
 					}
-					const std::size_t first = index * lines + line;
+					const std::size_t first = leaving[index * lines + line];
 					const std::size_t second = next * lines + line;
 					if (const std::optional<glm::vec2> at = neighboursMeet(index, line)) {
 						placed[first] = *at;
@@ -270,12 +292,12 @@ namespace assets {
 					}
 					const float		offset = profile.lines[line].offset;
 					const glm::vec2 between = points[next] - points[index];
-					const float		turn = crossOf(mitres[index], mitres[next]);
+					const float		turn = crossOf(mitres[first], mitres[second]);
 					if (std::abs(turn) <= 1.0e-9F) {
 						continue;
 					}
-					const float alongFirst = crossOf(between, mitres[next]) / turn;
-					const float alongSecond = crossOf(between, mitres[index]) / turn;
+					const float alongFirst = crossOf(between, mitres[second]) / turn;
+					const float alongSecond = crossOf(between, mitres[first]) / turn;
 					if (!(alongFirst / offset > 0.0F) || !(alongSecond / offset > 0.0F)) {
 						continue;
 					}
@@ -283,7 +305,7 @@ namespace assets {
 					// held at the limit lies flatter than its bisector would and can meet the other a little past the
 					// line (under twice as far along it), still over the short edge and no further from it than the
 					// offset, or beyond the edge's other end within that end's own mitre.
-					const glm::vec2 apex = points[index] + mitres[index] * alongFirst;
+					const glm::vec2 apex = points[index] + mitres[first] * alongFirst;
 					if (!withinReach(apex, index, line)) {
 						continue;
 					}
@@ -295,8 +317,8 @@ namespace assets {
 							apexTriangles.push_back({index, line, apex, coverage});
 							continue;
 						}
-						placed[first] = placed[index * lines + inner];
-						coverages[first] = coverages[index * lines + inner];
+						placed[first] = placed[leaving[index * lines + inner]];
+						coverages[first] = coverages[leaving[index * lines + inner]];
 						placed[second] = placed[next * lines + inner];
 						coverages[second] = coverages[next * lines + inner];
 						continue;
@@ -316,13 +338,13 @@ namespace assets {
 		}
 
 		assert(
-			base + count * lines + apexTriangles.size() <= std::numeric_limits<std::uint16_t>::max() &&
+			base + placed.size() + apexTriangles.size() <= std::numeric_limits<std::uint16_t>::max() &&
 			"a stroke's mesh is indexed in 16 bits"
 		);
 		// Vertices moved to one place are one vertex to the triangles, so a join stays shared.
-		std::vector<std::uint16_t>						 shared(count * lines);
+		std::vector<std::uint16_t>						 shared(placed.size());
 		std::map<std::pair<float, float>, std::uint16_t> byPlace;
-		for (std::size_t vertex = 0; vertex < count * lines; ++vertex) {
+		for (std::size_t vertex = 0; vertex < placed.size(); ++vertex) {
 			out.vertices.push_back(placed[vertex]);
 			out.colors.push_back(covered(color, coverages[vertex]));
 			const bool moved = placed[vertex] != mitred[vertex];
@@ -344,9 +366,9 @@ namespace assets {
 			const std::size_t next = (index + 1) % count;
 			edge = ringPoint[index];
 			for (std::size_t line = 0; line + 1 < lines; ++line) {
-				const std::uint16_t nearFirst = shared[index * lines + line];
+				const std::uint16_t nearFirst = shared[leaving[index * lines + line]];
 				const std::uint16_t nearSecond = shared[next * lines + line];
-				const std::uint16_t farFirst = shared[index * lines + line + 1];
+				const std::uint16_t farFirst = shared[leaving[index * lines + line + 1]];
 				const std::uint16_t farSecond = shared[next * lines + line + 1];
 				const auto			ownApex = std::find_if(apexTriangles.begin(), apexTriangles.end(), [&](const ApexTriangle& candidate) {
 					 return candidate.index == index && (candidate.line == line || candidate.line == line + 1);
@@ -364,6 +386,14 @@ namespace assets {
 				} else {
 					triangle(nearFirst, nearSecond, apex);
 				}
+			}
+			// The square cut at the edge's far end, between its lines' ends and the next edge's starts: nothing where the
+			// corner is mitred and the two are one.
+			for (std::size_t line = 0; line + 1 < lines; ++line) {
+				const std::size_t near = next * lines + line;
+				const std::size_t far = near + 1;
+				triangle(shared[near], shared[leaving[near]], shared[leaving[far]]);
+				triangle(shared[near], shared[leaving[far]], shared[far]);
 			}
 		}
 	}

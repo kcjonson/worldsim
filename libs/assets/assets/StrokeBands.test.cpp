@@ -11,8 +11,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -52,6 +54,28 @@ namespace {
 		return std::abs(doubled) * 0.5;
 	}
 
+	// The area inside the ring through the vertices at `corners`.
+	double areaThrough(const cedar::TessellatedMesh& mesh, std::initializer_list<std::size_t> corners) {
+		cedar::TessellatedMesh ring;
+		for (const std::size_t corner : corners) {
+			ring.vertices.push_back(mesh.vertices[corner]);
+		}
+		return ringArea(ring, 0, 1, ring.vertices.size());
+	}
+
+	// How many edges only one triangle has are not clear at both ends.
+	std::size_t rimEdgesNotClear(const cedar::TessellatedMesh& mesh) {
+		std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
+		for (std::size_t corner = 0; corner < mesh.indices.size(); corner += 3) {
+			for (std::size_t side = 0; side < 3; ++side) {
+				++uses[std::minmax({mesh.indices[corner + side], mesh.indices[corner + (side + 1) % 3]})];
+			}
+		}
+		return static_cast<std::size_t>(std::count_if(uses.begin(), uses.end(), [&](const auto& use) {
+			return use.second == 1 && std::max(mesh.colors[use.first.first].a, mesh.colors[use.first.second].a) > 0.0F;
+		}));
+	}
+
 	// What a stroke's triangles cover: their areas summed, how many turn each way, and the least of them.
 	struct Drawn {
 		double		covered = 0.0;
@@ -73,8 +97,9 @@ namespace {
 
 	// How far past the reach 7.9 allows a closed stroke's furthest vertex lies: its distance from the ring less
 	// kFeatherMitreLimit times its line's offset, so at most nothing. The vertices are each ring point's lines in turn,
-	// then any ramp apexes. An apex is its own ramp line's; a closed stroke's ramp lines are its profile's first and
-	// last, the same distance out, so the last line's offset is every apex's.
+	// then a sharp corner's second ones, then any ramp apexes. An apex is its own ramp line's; a closed stroke's ramp
+	// lines are its profile's first and last, the same distance out, so the last line's offset is every apex's, and the
+	// most a second vertex's can be.
 	float pastItsReach(std::span<const glm::vec2> ring, float width, float feather, const cedar::TessellatedMesh& mesh) {
 		const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, feather);
 		float				 past = -1.0e9F;
@@ -168,32 +193,15 @@ namespace {
 				EXPECT_FLOAT_EQ(mesh.colors[vertex].a, color.a * profile.lines[vertex % lines].coverage) << width << " vertex " << vertex;
 			}
 
-			std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
-			double												   covered = 0.0;
-			int													   turned = 0;
-			for (std::size_t corner = 0; corner < mesh.indices.size(); corner += 3) {
-				for (std::size_t side = 0; side < 3; ++side) {
-					const std::uint16_t from = mesh.indices[corner + side];
-					const std::uint16_t to = mesh.indices[corner + (side + 1) % 3];
-					++uses[{std::min(from, to), std::max(from, to)}];
-				}
-				const double area = signedArea(mesh, corner);
-				covered += std::abs(area);
-				turned += area > 0.0 ? 1 : -1;
-			}
-			EXPECT_EQ(static_cast<std::size_t>(std::abs(turned)), mesh.indices.size() / 3) << width << ": a triangle is turned over";
+			const Drawn drawn = drawnOf(mesh);
+			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << width << ": a triangle is turned over";
 			EXPECT_NEAR(
-				covered,
+				drawn.covered,
 				std::abs(ringArea(mesh, 0, lines, mesh.vertices.size()) - ringArea(mesh, lines - 1, lines, mesh.vertices.size())),
 				1.0e-5
 			) << width
 			  << ": drawn twice somewhere";
-			for (const auto& [edge, count] : uses) {
-				if (count == 1) {
-					EXPECT_FLOAT_EQ(mesh.colors[edge.first].a, 0.0F) << width;
-					EXPECT_FLOAT_EQ(mesh.colors[edge.second].a, 0.0F) << width;
-				}
-			}
+			EXPECT_EQ(rimEdgesNotClear(mesh), 0U) << width;
 			// The colour is the stroke's at every vertex, its alpha the stroke's times the coverage, whole on the ring.
 			float peak = 0.0F;
 			for (const cedar::Color& vertex : mesh.colors) {
@@ -204,17 +212,34 @@ namespace {
 			EXPECT_NEAR(peak, color.a * std::min(1.0F, width / kFeather), kTolerance) << width;
 		}
 
-		// A corner sharper than the mitre limit's is cut short: no vertex further from its ring point than the limit
-		// times its line's offset.
+		// What a light wall's junction leaves of a heavy wall, 300 mm long and 5 wide, under the walls' outline: its point
+		// of about a degree draws no spike.
+		const std::vector<glm::vec2> leftover{{0.0F, 0.0F}, {0.3F, 0.0F}, {0.3F, 0.005F}};
+		cedar::TessellatedMesh	 thin;
+		appendFeatheredClosedStroke(leftover, color, 0.03F, 0.01F, thin);
+		float past = 0.0F;
+		for (const glm::vec2 vertex : thin.vertices) {
+			past = std::max(past, -vertex.x);
+		}
+		EXPECT_NEAR(past, 0.02F, 5.0e-4F) << "half the stroke and half the feather past the point";
+		EXPECT_EQ(rimEdgesNotClear(thin), 0U);
+
+		// A corner sharper than the mitre limit's is cut square, each outer line its own offset past the ring point: the
+		// stroke is as wide there as along the edges, clear at its rim, and drawn once.
 		const std::vector<glm::vec2> spike{{0.0F, 0.0F}, {10.0F, 0.0F}, {0.0F, 0.5F}};
 		cedar::TessellatedMesh	 mesh;
 		appendFeatheredClosedStroke(spike, color, 0.2F, 0.1F, mesh);
-		ASSERT_EQ(mesh.vertices.size(), 12U);
-		for (std::size_t point = 0; point < spike.size(); ++point) {
-			for (std::size_t line = 0; line < 4; ++line) {
-				EXPECT_LE(glm::distance(mesh.vertices[point * 4 + line], spike[point]), kFeatherMitreLimit * 0.15F + kTolerance);
-			}
+		ASSERT_EQ(mesh.vertices.size(), 14U) << "the two outer lines have a vertex for each edge at the sharp corner";
+		const glm::vec2 outward = glm::normalize(glm::vec2{1.0F, 0.0F} + glm::normalize(spike[1] - spike[2]));
+		for (const auto& [arriving, leaving, offset] : {std::tuple{4U, 12U, 0.15F}, std::tuple{5U, 13U, 0.05F}}) {
+			EXPECT_NEAR(glm::dot(mesh.vertices[arriving] - spike[1], outward), offset, kTolerance);
+			EXPECT_NEAR(glm::dot(mesh.vertices[leaving] - spike[1], outward), offset, kTolerance);
+			EXPECT_NEAR(mesh.vertices[arriving].y, -offset, kTolerance);
 		}
+		const Drawn drawn = drawnOf(mesh);
+		EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
+		EXPECT_NEAR(drawn.covered, areaThrough(mesh, {0, 4, 12, 8}) - areaThrough(mesh, {3, 7, 11}), 1.0e-5);
+		EXPECT_EQ(rimEdgesNotClear(mesh), 0U);
 	}
 
 	// An edge shorter than its two mitres reach along it would turn a line of the stroke back on itself, and its
@@ -279,8 +304,8 @@ namespace {
 			EXPECT_LE(pastItsReach(wedge, 0.2F, 0.1F, mesh), kTolerance);
 		}
 
-		// A narrow ring with one end cut at a slant: the end's edge turns 165 degrees from one long side, so that mitre
-		// is held at the limit and lies flatter than its bisector would, and 15 from the other. Under a stroke 0.3 wide
+		// A narrow ring with one end cut at a slant: the end's edge turns 165 degrees from one long side, so the
+		// inner lines' mitre there is held at the limit and lies flatter than its bisector would, and 15 from the other. Under a stroke 0.3 wide
 		// the end is 4.065 offsets of the line 0.1 in: short enough to turn that line back (under 4.097) and long enough
 		// (over 4.034) that its two mitres meet past the line, 1.0076 of the offset along the held one. They meet on the
 		// ring's centre line all the same, and both the line's ends go there: nothing is turned over, and the stroke is
@@ -291,10 +316,10 @@ namespace {
 			const std::vector<glm::vec2> ring{{0.0F, 0.0F}, corner, slanted, {0.0F, slanted.y}};
 			cedar::TessellatedMesh	 mesh;
 			appendFeatheredClosedStroke(ring, color, 0.3F, 0.1F, mesh);
-			ASSERT_EQ(mesh.vertices.size(), ring.size() * 4);
+			ASSERT_EQ(mesh.vertices.size(), ring.size() * 4 + 2) << "the end's sharp corner is cut square";
 			const Drawn drawn = drawnOf(mesh);
 			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
-			EXPECT_NEAR(drawn.covered, ringArea(mesh, 0, 4, 16), 1.0e-4);
+			EXPECT_NEAR(drawn.covered, areaThrough(mesh, {0, 4, 16, 8, 12}), 1.0e-4);
 			EXPECT_LE(pastItsReach(ring, 0.3F, 0.1F, mesh), kTolerance);
 			for (const std::size_t point : {std::size_t{1}, std::size_t{2}}) {
 				EXPECT_NEAR(glm::distance(mesh.vertices[point * 4 + 2], glm::vec2{3.60043F, slanted.y * 0.5F}), 0.0F, 1.0e-4F);
