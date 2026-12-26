@@ -746,7 +746,7 @@ the share of the source it claims follows; a cut makes room for the meal and tak
 open-ended action: a unit every 120 game seconds, the first edible unit he carries by name, out of the pack and then
 the hands, until hunger reaches 95 or he carries no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
 down is not his food (Scatter's packful is the episode's, never his meal): the `have` does not count it, and neither
-does `carried_food`, a condition term for the number of edible units in the creature's pack. The `eat` action's
+does `carried_food`, a condition term for the number of edible units in the creature's pack and hands. The `eat` action's
 Digestion effect is why `human/relieving` brings Digestion.
 
 A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack and the hands, `(harvest)`
@@ -2484,7 +2484,7 @@ wanders.
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
   leaves no verdict. A walk a chain ends with ends where the movement does, not within reach of its point.
-- `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while the pack holds
+- `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
 ### The place he idles about
@@ -3855,7 +3855,7 @@ The owner, replacing the 2026-11-17 line that relief is decided when the colonis
 Made in building the eating chains, each matching what colonists did before:
 
 - 2026-12-03: A `<satisfiedBy>` row whose chain acts before it walks with an action that consumes applies only while the creature holds a unit it would use up.
-- 2026-12-03: `carried_food` counts the edible units in the pack, what `<consume>` takes from.
+- 2026-12-03: `carried_food` counts the edible units he carries, what `<consume>` takes from.
 - 2026-12-03: A meal is sized at each decision that keeps its chain, and its source claim follows.
 - 2026-12-03: An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`, `noSource`).
 - 2026-12-03: An idle row whose first query draws nothing from the generator is resolved at each decision; one that draws waits for the selection to reach it.
