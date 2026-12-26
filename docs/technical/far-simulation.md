@@ -27,7 +27,7 @@ Each is Kevin's, with the date it was given.
 12. Other colonies can come to send trade caravans, which by design take days to get from one place to another. (2026-12-26)
 13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
 
-The player's own people are outside this document. A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
+The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
 ## 2. Three states
 
