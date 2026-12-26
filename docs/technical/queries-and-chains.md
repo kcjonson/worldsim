@@ -1998,6 +1998,7 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
     <query id="tool_to_get">
       <from pile="tool"/>
       <from container="tool"/>
+      <prefer fact="owned_by_self" below="1"/>
       <weigh fact="distance" by="-1"/>
     </query>
 
@@ -2006,16 +2007,16 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
   sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`) and keeps
   the answer, which is both what the source query's gate says of those sources and what the option's first target is.
-- He goes for the tool nearest him, and the source is the best one by way of it. The best tool and source together is not
+- He goes for his own tool, or the shared one nearest him, and the source is the best one by way of it. The best tool and source together is not
   searched for.
 - The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
   the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
-- He goes for a shared tool only. One on the ground or in storage that has an owner
-  ([Owner and material](./physical-stack-inventory.md#owner-and-material)) is no candidate, his own included, which he
-  can't go back for yet (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it").
+- His own tool ([Owner and material](./physical-stack-inventory.md#owner-and-material)), on the ground or in storage, comes
+  before any shared one, however near that is. With his own past the 2 km limit, or nowhere he knows of, a shared one will
+  do. One that is somebody else's is never a candidate.
 - A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
   the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only
   carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
@@ -2033,6 +2034,9 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
   again.
 - A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
+- A shared tool he takes becomes his, the same thing with the same id, unless he owns one of its type already, wherever
+  that lies. So does a shared one he holds as he starts a cut that needs it, if it is none of his goods
+  (`ownToolEquipped`, Ownership.h). Hauling one or having made one doesn't make it his.
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
   chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
   with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
@@ -2897,7 +2901,7 @@ whatever code they drive.
     `PileIndexMissTakesNothingFromANeighbour`).
 37. A craft keeps its completion rules ([Craft completion](#craft-completion))
     (`CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal`, `CraftWhoseInputsLeftTheStationMakesNothing`,
-    `CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged`, `CraftToolOutputStillRoutesToColonistInventory`).
+    `CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged`, `CraftedToolsAreSetDownByTheStation`).
 38. A placement fetches only what it lacks and keeps a held tool
     (`PlacePackagedWithoutPickupKeepsHeldTool`, `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`,
     `ReselectingAPlacementWhileCarryingGoesStraightToTheSpot`,

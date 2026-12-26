@@ -1009,15 +1009,18 @@ namespace queries {
 
 		[[nodiscard]] ecs::ItemsClaimed claimedByOthers() const { return {.index = world.claims, .self = request.claims.self}; }
 
+		/// Whose own things the request may take beside shared ones; kInvalidEntity for shared ones alone. A tool is for the
+		/// creature himself, whatever the work it is for.
+		[[nodiscard]] ecs::EntityID taker() const { return request.sharedOnly && request.toolType.empty() ? ecs::kInvalidEntity : request.creature; }
+
 		/// The pile a remembered carryable thing is, as the creature may take it: his own before a shared one, then one another
 		/// has claimed by its id, or somebody else's when nothing there is his to take. kInvalidEntity when none stands there.
 		[[nodiscard]] ecs::EntityID pileOf(const QueryCandidate& candidate) const {
 			if (candidate.kind() != CandidateKind::Thing || world.piles == nullptr || world.world == nullptr) {
 				return ecs::kInvalidEntity;
 			}
-			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
 			for (const ecs::ItemsClaimed& claimed : {claimedByOthers(), ecs::ItemsClaimed{}}) {
-				const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker, claimed);
+				const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker(), claimed);
 				if (pile != ecs::kInvalidEntity) {
 					return pile;
 				}
@@ -1096,7 +1099,7 @@ namespace queries {
 		/// The rows of the creature's laid-by pack this request may take from: their own tools are theirs to work with, but
 		/// nothing else in it is the colony's.
 		[[nodiscard]] std::span<const KnownStorageContainer> ownPack() const {
-			return !request.sharedOnly || !request.toolType.empty() ? world.ownPack : std::span<const KnownStorageContainer>{};
+			return taker() != ecs::kInvalidEntity ? world.ownPack : std::span<const KnownStorageContainer>{};
 		}
 
 		/// Each row a `<from container>` row reads.
@@ -1308,10 +1311,7 @@ namespace queries {
 			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
 			candidate.wanted = 1;
 			candidate.left = 1;
-			const std::span<const KnownStorageContainer> inPack = ownPack();
-			const bool	theirs = std::ranges::find(inPack, candidate.uniqueItem, &KnownStorageContainer::uniqueItem) != inPack.end();
-			const ecs::EntityID taker = request.sharedOnly && !theirs ? ecs::kInvalidEntity : request.creature;
-			if (world.world == nullptr || !ecs::mayTake(*world.world, taker, candidate.uniqueItem)) {
+			if (world.world == nullptr || !ecs::mayTake(*world.world, taker(), candidate.uniqueItem)) {
 				return PassOverReason::Owned;
 			}
 			holder = world.claims != nullptr ? world.claims->useHolder(*candidate.claimTarget, request.claims.self) : std::nullopt;

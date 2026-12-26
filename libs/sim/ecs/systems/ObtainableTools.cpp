@@ -11,6 +11,7 @@
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
 #include "../Ownership.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
@@ -33,18 +34,24 @@ namespace ecs {
 		if (!world.hasComponent<Inventory>(colonist)) {
 			return false;
 		}
-		if (const Kind* kind = kindOf(toolType); hasOwn(toolType, colonist) || (kind != nullptr && !kind->anybodys.empty())) {
+		if (const Kind* kind = kindOf(toolType); hasOwn(toolType, colonist) || (kind != nullptr && (!kind->anybodys.empty() || kind->storesOneOf(colonist)))) {
 			return true;
 		}
 		return std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
-			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && knowsLoose(item, memory);
+			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && knowsLoose(item, colonist, memory);
 		});
 	}
 
-	bool ObtainableTools::knowsLoose(uint32_t item, const Memory& memory) {
+	bool ObtainableTools::Kind::storesOneOf(EntityID colonist) const {
+		return std::ranges::find(stored, colonist, &Stored::owner) != stored.end();
+	}
+
+	bool ObtainableTools::knowsLoose(uint32_t item, EntityID colonist, const Memory& memory) {
 		const auto* actions = world.tryGetSystem<ActionSystem>();
 		return std::ranges::any_of(memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
-			return actions == nullptr || actions->loosePiles().mayHoldShared(world, item, placeKeyCentre(key));
+			const world::WorldPoint at = placeKeyCentre(key);
+			return actions == nullptr || actions->loosePiles().find(world, item, at, colonist) != kInvalidEntity ||
+				   actions->loosePiles().any(world, item, at) == kInvalidEntity;
 		});
 	}
 
@@ -68,9 +75,11 @@ namespace ecs {
 		const std::optional<Inventory> dressed = withLaidByPacks(world, colonist, inventory);
 		const auto					   fits = [&](uint32_t item) { return roomForTool(dressed.has_value() ? *dressed : inventory, registry, item); };
 		const Kind* kind = kindOf(toolType);
-		return (kind != nullptr && std::ranges::any_of(kind->anybodys, fits)) ||
+		return (kind != nullptr && (std::ranges::any_of(kind->anybodys, fits) || std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
+				   return stored.owner == colonist && fits(stored.item);
+			   }))) ||
 			   std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
-				   return registry.getToolType(item) == toolType && fits(item) && knowsLoose(item, memory);
+				   return registry.getToolType(item) == toolType && fits(item) && knowsLoose(item, colonist, memory);
 			   });
 	}
 
@@ -82,21 +91,30 @@ namespace ecs {
 			heldToolOf(world, colonist, *world.getComponent<Inventory>(colonist), registry, toolType) != 0) {
 			return false;
 		}
-		const auto claimed = [&](const ClaimTarget& source, uint32_t item) {
-			return decisions->claimIndex().sourceClaimed(source, item, ClaimExclusion::of(*task));
-		};
+		const ItemsClaimed byId{.index = &decisions->claimIndex(), .self = ClaimExclusion::of(*task)};
+		const auto		   claimed = [&](const ClaimTarget& source, uint32_t item) { return byId.index->sourceClaimed(source, item, byId.self); };
 		if (const Kind* kind = kindOf(toolType); kind != nullptr && std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
-				return stored.quantity > claimed(ClaimTarget::entity(stored.storageContainer), stored.item);
+				if (stored.owner != kInvalidEntity) {
+					return stored.owner == colonist && !byId.holderOf(stored.uniqueItem).has_value();
+				}
+				const Inventory* store = goodsAt(world, stored.storageContainer);
+				return store != nullptr && sharedQuantity(world, *store, registry.getDefName(stored.item), byId) >
+											   claimed(ClaimTarget::entity(stored.storageContainer), stored.item);
 			})) {
 			return false;
 		}
 		return std::ranges::none_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
 			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) &&
 				   std::ranges::any_of(memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
-					   if (!actions->loosePiles().mayHoldShared(world, item, placeKeyCentre(key))) {
+					   const world::WorldPoint at = placeKeyCentre(key);
+					   const EntityID		   found = actions->loosePiles().find(world, item, at, colonist, byId);
+					   if (found == kInvalidEntity && actions->loosePiles().any(world, item, at) != kInvalidEntity) {
 						   return false;
 					   }
-					   const auto*	  pile = world.getComponent<ResourceStack>(actions->loosePiles().find(world, item, placeKeyCentre(key)));
+					   if (found != kInvalidEntity && ownerOf(world, found) == colonist) {
+						   return true;
+					   }
+					   const auto*	  pile = world.getComponent<ResourceStack>(found);
 					   const uint32_t taken = claimed(ClaimTarget::worldKey(key), item);
 					   // One gone since he saw it is there for all he knows, until somebody claims it.
 					   return sourceAvailability(pile != nullptr ? std::optional(pile->quantity) : std::nullopt, taken, taken, 1).left > 0;
@@ -141,10 +159,12 @@ namespace ecs {
 			stores = listed;
 		}
 		for (const queries::KnownStorageContainer& stored : stores) {
-			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0 && stored.owner == kInvalidEntity) {
-				isAnybodys(stored.item);
+			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0) {
+				if (stored.owner == kInvalidEntity) {
+					isAnybodys(stored.item);
+				}
 				if (Kind* kind = itemIsTwoHand(registry, stored.item) ? nullptr : kindFor(stored.item); kind != nullptr) {
-					kind->stored.push_back({stored.storageContainer, stored.item, stored.quantity});
+					kind->stored.push_back({.storageContainer = stored.storageContainer, .item = stored.item, .uniqueItem = stored.uniqueItem, .owner = stored.owner});
 				}
 			}
 		}
@@ -160,7 +180,8 @@ namespace ecs {
 												(task == nullptr || holdsOwnTool(world, holder, inventory, *task, registry, item))) {
 					kind->holders.push_back(holder);
 				}
-				if (task != nullptr && cargoClaimed(*task, item) > 0 && mayTake(world, kInvalidEntity, stack.uniqueItem)) {
+				// One on the belt is never goods, though his task still claims to carry one given away since.
+				if (task != nullptr && cargoClaimed(*task, item) > 0 && sharedQuantity(world, inventory, stack.defName) > 0) {
 					isAnybodys(item);
 				}
 				return true;
