@@ -576,7 +576,9 @@ namespace ecs {
 			constraints.builderCapPerSquareMeter,
 			constraints.builderSpotMinSpacingMeters
 		);
-		return construction::builderSpots(foundation->ring, count, kBuilderSpotInsetMeters, foundation->holes);
+		return construction::builderSpots(
+			foundation->ring, count, kBuilderSpotInsetMeters, constraints.builderSpotMinSpacingMeters, foundation->holes
+		);
 	}
 
 	std::vector<construction::WallStand> ConstructionSystem::wallStandsFor(const Structure& structure) const {

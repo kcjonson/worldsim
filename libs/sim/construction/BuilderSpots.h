@@ -23,14 +23,13 @@ namespace construction {
 	inline constexpr int kMaxBuilderSpots = 1000;
 
 	/// `capBase + floor(area * capPerSquareMeter)`, capped at `floor(perimeter / minSpacingMeters)` so
-	/// spots spread round a ring are at least that far apart (round several, by at most one spot too many
-	/// for each hole), and at kMaxBuilderSpots, and never
-	/// below 1. `areaSquareMeters` is taken as its absolute value.
+	/// spots spread round a ring are at least that far apart, and at kMaxBuilderSpots, and never
+	/// below 1. A floor with holes can have room for fewer (builderSpots). `areaSquareMeters` is taken as its absolute value.
 	[[nodiscard]] int builderSpotCount(
 		double areaSquareMeters, double perimeterMeters, int capBase, float capPerSquareMeter, float minSpacingMeters
 	);
 
-	/// `count` points in metres, measured in the frame the footprint's millimetres are in. Each ring, the outer and
+	/// Up to `count` points in metres, measured in the frame the footprint's millimetres are in. Each ring, the outer and
 	/// the holes, takes its share of them by its perimeter, the outer's first, spaced evenly by arc length round it:
 	/// spot k of a ring sits on it `(k + 0.5) * perimeter / its count` from its first vertex, then `insetMeters` into
 	/// the footprint along that edge's inward normal, whichever way the ring winds. A spot within a
@@ -39,13 +38,22 @@ namespace construction {
 	/// footprint, or would cross another edge of any ring on the way (a strip thinner than twice the inset, a spot
 	/// just short of a sharp corner), stays on the ring. A spot on an edge near a convex corner keeps
 	/// its inset from its own edge and can be much closer than that to the adjacent one; the spot is
-	/// only a candidate, and the nav mesh decides where the builder stands. Empty for an outer ring of fewer
-	/// than three vertices or a count below 1.
-	[[nodiscard]] std::vector<glm::vec2> builderSpots(const geometry::RegionRings& footprint, int count, float insetMeters);
+	/// only a candidate, and the nav mesh decides where the builder stands.
+	/// Without holes there are always `count`. With them, the insets from two rings can meet on the floor between, so
+	/// a spot nearer than `minSpacingMeters` to one before it goes to the clearest place on its own share of the ring,
+	/// and is left out when that is too near as well; the first always stands.
+	/// Empty for an outer ring of fewer than three vertices or a count below 1.
+	[[nodiscard]] std::vector<glm::vec2>
+	builderSpots(const geometry::RegionRings& footprint, int count, float insetMeters, float minSpacingMeters);
 
 	/// A stored outline's spots: builderSpots worked in the frame at its first vertex (rule 12), each to the millimetre.
-	[[nodiscard]] std::vector<world::WorldPoint>
-	builderSpots(const world::PointRing& outline, int count, float insetMeters, std::span<const world::PointRing> holes = {});
+	[[nodiscard]] std::vector<world::WorldPoint> builderSpots(
+		const world::PointRing&			  outline,
+		int								  count,
+		float							  insetMeters,
+		float							  minSpacingMeters,
+		std::span<const world::PointRing> holes = {}
+	);
 
 	/// How far from spot `spot` of `spots` a builder may stand and still work from it: half the way to the
 	/// nearest other spot, so two spots never share a stand point; with one spot, any distance.

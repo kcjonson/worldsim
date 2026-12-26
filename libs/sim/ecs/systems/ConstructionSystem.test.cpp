@@ -18,7 +18,9 @@
 #include <ecs/EntityPosition.h>
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 
+#include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 
 #include <core/Vec2i64.h>
@@ -1520,6 +1522,34 @@ TEST_F(BuilderSpotEmissionTest, AFloorRoundACourtyardHasNoSpotInIt) {
 	EXPECT_EQ(umbrella->builderSpots.size(), 13U) << "base 1 + floor(128 * 0.1)";
 	for (const world::WorldPoint& spot : umbrella->builderSpots) {
 		EXPECT_TRUE(topology.isOnFoundation(floor.id, spot));
+	}
+}
+
+// On a narrow band round a courtyard the spots off the outer edge and off the courtyard's lie along the same middle: they
+// keep their spacing, so that each has ground a builder may stand on.
+TEST_F(BuilderSpotEmissionTest, ANarrowFloorRoundACourtyardKeepsItsSpotsApart) {
+	const world::Frame&	   frame = construction::test::landingFrame();
+	const geometry::Ring   outline = construction::test::boxRing({0, 0}, {20000, 20000});
+	const cw::CommitResult floor = topology.commitFoundation(frame, outline, "wood");
+	ASSERT_TRUE(floor.ok());
+	const EntityID blueprint = createBlueprint(StructureKind::Foundation, floor.id);
+	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
+	refresh();
+	const float spacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
+	for (const std::int64_t band : {1000, 1200, 1700, 2500}) {
+		SCOPED_TRACE(band);
+		geometry::Ring open = construction::test::boxRing({band, band}, {20000 - band, 20000 - band});
+		std::ranges::reverse(open);
+		ASSERT_EQ(topology.reshapeFoundation(floor.id, frame, geometry::RegionPolygon{outline, {open}}), cw::CommitStatus::Ok);
+		construction->followReshapedFoundation(blueprint);
+		const cw::Foundation&				  placed = *topology.get(floor.id);
+		const std::vector<world::WorldPoint>& spots = GoalTaskRegistry::Get().getGoalByDestination(blueprint)->builderSpots;
+		EXPECT_EQ(spots.size(), 1U + static_cast<std::size_t>(geometry::regionAreaSquareMeters(placed.region()) / 10.0));
+		for (std::size_t spot = 0; spot < spots.size(); ++spot) {
+			EXPECT_GE(cw::builderSpotSlack(spots, spot), 0.5F * spacing - 0.001F) << "spot " << spot;
+			EXPECT_TRUE(topology.isOnFoundation(floor.id, spots[spot]));
+			EXPECT_TRUE(cw::standServesBuilderSpot(spots, spot, spots[spot], &placed.ring, spacing, placed.holes)) << "spot " << spot;
+		}
 	}
 }
 

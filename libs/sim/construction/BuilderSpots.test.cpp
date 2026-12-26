@@ -29,6 +29,7 @@ using geometry::Ring;
 namespace {
 
 	constexpr float kInsetMeters = 0.5F;
+	constexpr float kSpacingMeters = 1.0F;
 
 	Ring reversed(Ring ring) {
 		std::reverse(ring.begin(), ring.end());
@@ -97,6 +98,15 @@ namespace {
 		return glm::length(position - pointAtArc(ring, arcOf(ring, position)));
 	}
 
+	void expectApart(const std::vector<glm::vec2>& spots) {
+		for (std::size_t spot = 0; spot < spots.size(); ++spot) {
+			for (std::size_t other = 0; other < spot; ++other) {
+				EXPECT_GE(glm::distance(spots[spot], spots[other]), kSpacingMeters - 1e-3F)
+					<< other << " and " << spot << " of " << spots.size();
+			}
+		}
+	}
+
 	/// Inside or on the ring, allowing the float metres a spot is stored in to round a boundary spot
 	/// a fraction of a millimetre outside.
 	bool insideOrOn(const Ring& ring, glm::vec2 spot) {
@@ -145,8 +155,8 @@ TEST(BuilderSpotCountTests, NeverZero) {
 }
 
 TEST(BuilderSpotsTests, ARingOfTooFewVerticesOrNoCountHasNoSpots) {
-	EXPECT_TRUE(builderSpots(Ring{{0, 0}, {1000, 0}}, 3, kInsetMeters).empty());
-	EXPECT_TRUE(builderSpots(rectangle(), 0, kInsetMeters).empty());
+	EXPECT_TRUE(builderSpots(Ring{{0, 0}, {1000, 0}}, 3, kInsetMeters, kSpacingMeters).empty());
+	EXPECT_TRUE(builderSpots(rectangle(), 0, kInsetMeters, kSpacingMeters).empty());
 }
 
 TEST(BuilderSpotsTests, PerimeterClosesTheRing) {
@@ -158,7 +168,7 @@ TEST(BuilderSpotsTests, OnTheRingConsecutiveSpotsAreAnEvenArcApart) {
 	for (const auto& [name, ring] : shapes()) {
 		const double perimeter = ringPerimeterMeters(ring);
 		for (int count : {1, 3, 7, 12}) {
-			const auto spots = builderSpots(ring, count, 0.0F);
+			const auto spots = builderSpots(ring, count, 0.0F, kSpacingMeters);
 			ASSERT_EQ(spots.size(), static_cast<std::size_t>(count)) << name;
 			for (int spot = 0; spot < count; ++spot) {
 				const double arc = arcOf(ring, {spots[spot].x, spots[spot].y});
@@ -172,7 +182,7 @@ TEST(BuilderSpotsTests, EverySpotIsInsideOrOnTheRingAndAnInsetFromItsArcPoint) {
 	for (const auto& [name, ring] : shapes()) {
 		const double perimeter = ringPerimeterMeters(ring);
 		for (int count : {1, 3, 7, 12, 25}) {
-			const auto spots = builderSpots(ring, count, kInsetMeters);
+			const auto spots = builderSpots(ring, count, kInsetMeters, kSpacingMeters);
 			ASSERT_EQ(spots.size(), static_cast<std::size_t>(count)) << name;
 			for (int spot = 0; spot < count; ++spot) {
 				EXPECT_TRUE(insideOrOn(ring, spots[spot])) << name << " spot " << spot << " of " << count;
@@ -188,7 +198,7 @@ TEST(BuilderSpotsTests, EverySpotIsInsideOrOnTheRingAndAnInsetFromItsArcPoint) {
 
 TEST(BuilderSpotsTests, ARectangleInsetsEverySpotWhicheverWayItWinds) {
 	for (const Ring& ring : {rectangle(), reversed(rectangle())}) {
-		for (const glm::vec2 spot : builderSpots(ring, 12, kInsetMeters)) {
+		for (const glm::vec2 spot : builderSpots(ring, 12, kInsetMeters, kSpacingMeters)) {
 			EXPECT_EQ(geometry::pointInPolygon(geometry::quantize({spot.x, spot.y}), ring), geometry::PointInPolygon::Inside);
 			EXPECT_NEAR(metersToRing(ring, {spot.x, spot.y}), kInsetMeters, 1e-3);
 		}
@@ -212,7 +222,7 @@ TEST(BuilderSpotsTests, ASpotOnACornerInsetsIntoTheFootprintOrStaysOnItsRingPoin
 	};
 	for (const auto& [name, ring, count] : cases) {
 		const double perimeter = ringPerimeterMeters(ring);
-		const auto	 spots = builderSpots(ring, count, kInsetMeters);
+		const auto	 spots = builderSpots(ring, count, kInsetMeters, kSpacingMeters);
 		ASSERT_EQ(spots.size(), static_cast<std::size_t>(count)) << name;
 		bool anyAtVertex = false;
 		for (int spot = 0; spot < count; ++spot) {
@@ -238,7 +248,7 @@ TEST(BuilderSpotsTests, ASpotOnACornerInsetsIntoTheFootprintOrStaysOnItsRingPoin
 
 TEST(BuilderSpotsTests, AStripThinnerThanTheInsetKeepsItsLongEdgeSpotsOnTheRing) {
 	const Ring ring = thinStrip();
-	for (const glm::vec2 spot : builderSpots(ring, 10, kInsetMeters)) {
+	for (const glm::vec2 spot : builderSpots(ring, 10, kInsetMeters, kSpacingMeters)) {
 		EXPECT_LT(metersToRing(ring, {spot.x, spot.y}), 1e-3) << "an inset across a 0.4 m strip would leave it";
 	}
 }
@@ -247,7 +257,7 @@ TEST(BuilderSpotsTests, ASpotAtASharpCornerStaysOnTheRing) {
 	// Toward the 8.5 degree corner at (10, 0) the triangle is thinner than the inset, so an inset from
 	// either edge there crosses the other.
 	const Ring ring = sharpTriangle();
-	const auto spots = builderSpots(ring, 8, kInsetMeters);
+	const auto spots = builderSpots(ring, 8, kInsetMeters, kSpacingMeters);
 	ASSERT_EQ(spots.size(), 8U);
 	bool anyOnRing = false;
 	bool anyInset = false;
@@ -267,8 +277,8 @@ TEST(BuilderSpotsTests, AFloorRoundACourtyardHasItsSpotsOnTheFloorAnInsetFromEve
 		for (const Ring& hole : {open, reversed(open)}) {
 			const geometry::RegionPolygon floor{outer, {hole}};
 			EXPECT_DOUBLE_EQ(ringPerimeterMeters(floor), 64.0);
-			for (const int count : {1, 2, 13, 40}) {
-				const auto spots = builderSpots(floor, count, kInsetMeters);
+			for (const int count : {1, 2, 13, 20}) {
+				const auto spots = builderSpots(floor, count, kInsetMeters, kSpacingMeters);
 				ASSERT_EQ(spots.size(), static_cast<std::size_t>(count));
 				int byTheCourtyard = 0;
 				for (const glm::vec2 spot : spots) {
@@ -285,20 +295,49 @@ TEST(BuilderSpotsTests, AFloorRoundACourtyardHasItsSpotsOnTheFloorAnInsetFromEve
 	}
 }
 
+// However many are asked for and however narrow the floor, no two are nearer than the least spacing and one always stands.
+TEST(BuilderSpotsTests, SpotsRoundAHoleKeepTheirSpacing) {
+	for (const std::int64_t band : {1000, 1200, 1500, 2000, 4000}) {
+		for (const std::int64_t side : {5000, 9000, 20000}) {
+			if (side <= 2 * band) {
+				continue;
+			}
+			geometry::RegionPolygon floor{
+				construction::test::boxRing({0, 0}, {side, side}), {construction::test::boxRing({band, band}, {side - band, side - band})}
+			};
+			std::ranges::reverse(floor.holes.front());
+			for (const int count : {1, 2, 8, 25, 200}) {
+				SCOPED_TRACE(std::to_string(band) + " mm round " + std::to_string(side) + " mm, " + std::to_string(count));
+				const auto spots = builderSpots(floor, count, kInsetMeters, kSpacingMeters);
+				EXPECT_GE(spots.size(), 1U);
+				EXPECT_LE(spots.size(), static_cast<std::size_t>(count));
+				expectApart(spots);
+				for (const glm::vec2 spot : spots) {
+					EXPECT_NE(geometry::pointInRegion(geometry::quantize({spot.x, spot.y}), floor), geometry::PointInPolygon::Outside);
+				}
+			}
+		}
+	}
+}
+
 // Floor too thin for the inset between the outline and a hole: a spot stays on its ring rather than cross into the hole,
 // or out over the edge past it. By a corner of the strip there is room along the bisector.
 TEST(BuilderSpotsTests, AStripBesideAHoleKeepsItsSpotsOnTheRing) {
 	const geometry::RegionPolygon floor{
 		{{0, 0}, {10000, 0}, {10000, 4000}, {0, 4000}}, {{{400, 400}, {400, 3600}, {9600, 3600}, {9600, 400}}}
 	};
-	int onARing = 0;
-	for (const glm::vec2 spot : builderSpots(floor, 40, kInsetMeters)) {
+	const auto spots = builderSpots(floor, 40, kInsetMeters, kSpacingMeters);
+	EXPECT_LT(spots.size(), 40U) << "no room for so many on 26 m of strip";
+	EXPECT_GE(spots.size(), 20U);
+	std::size_t onARing = 0;
+	for (const glm::vec2 spot : spots) {
 		const bool onRing = std::min(metersToRing(floor.outer, spot), metersToRing(floor.holes.front(), spot)) < 1e-3;
 		onARing += onRing ? 1 : 0;
 		EXPECT_TRUE(onRing || geometry::pointInRegion(geometry::quantize({spot.x, spot.y}), floor) == geometry::PointInPolygon::Inside)
 			<< spot.x << ", " << spot.y;
 	}
-	EXPECT_GE(onARing, 32) << "all but one at each corner of the two rings";
+	EXPECT_GE(onARing + 8, spots.size()) << "all but one at each corner of the two rings";
+	expectApart(spots);
 }
 
 // The stored form, wherever it is on the planet: a lone builder serves from the floor or a step off its edge, the
@@ -309,12 +348,12 @@ TEST(BuilderSpotsTests, ALoneSpotIsNotServedFromTheMiddleOfTheCourtyard) {
 		const world::Frame					 frame = world::Frame::at(construction::test::buildableAt(place));
 		construction::ConstructionWorld		 store;
 		const construction::Foundation&		 floor = *store.get(construction::test::floorRoundACourtyard(store, frame));
-		const std::vector<world::WorldPoint> many = builderSpots(floor.ring, 13, kInsetMeters, floor.holes);
+		const std::vector<world::WorldPoint> many = builderSpots(floor.ring, 13, kInsetMeters, kSpacingMeters, floor.holes);
 		ASSERT_EQ(many.size(), 13U);
 		for (const world::WorldPoint& spot : many) {
 			EXPECT_TRUE(store.isOnFoundation(floor.id, spot));
 		}
-		const std::vector<world::WorldPoint> lone = builderSpots(floor.ring, 1, kInsetMeters, floor.holes);
+		const std::vector<world::WorldPoint> lone = builderSpots(floor.ring, 1, kInsetMeters, kSpacingMeters, floor.holes);
 		const auto							 serves = [&](std::int64_t x, std::int64_t y) {
 			  return construction::standServesBuilderSpot(lone, 0, frame.point(geometry::Vec2i64{x, y}), &floor.ring, 1.0F, floor.holes);
 		};
