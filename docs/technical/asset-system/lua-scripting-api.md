@@ -52,13 +52,15 @@ A script that fails, by running past a limit or any other way, is an error namin
 
 The load reports the error in the validation report, and the game stops there. For a def with age classes that is the first variant to fail. A script the load doesn't run fails later:
 
-- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen. The message names the def and says the log says why; the Lua error is only in the log. The asset manager's error count and a plain `asset-cli validate` don't show it.
+- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen, with the def, the variant, the script, and the Lua error.
 
 The others are only logged, when the thing is first drawn:
 
 - a generator without age classes whose def has a `<collision>` of its own, since the load runs one only for its collider
-- the other variants of a def without age classes, and any def's other detail levels and marks (`asset-cli validate --render-smoke` runs the levels)
+- the other variants of a def without age classes, and any def's other detail levels and marks
 - a cover no figure lies under in the item's `motion`
+
+`asset-cli` checks all of these but the last. A plain `validate` runs each ground script once, for its first variant; `validate --render-smoke` runs every variant of every script, at every level and with every mark. Each reports a def's first failure, with the script and the Lua error.
 
 What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. So the `table` functions refuse a table with a metatable, which could claim any length, and so does every call that reads a table (`asset` in a parts script, `cloth` in a cover). They also refuse one with gaps that Lua gives a length past 4,194,304, the most entries 64 MiB holds.
 

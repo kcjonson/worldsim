@@ -45,6 +45,12 @@ if(BUILD_TESTING)
     set_tests_properties(asset-cli-validate-missing-folder PROPERTIES PASS_REGULAR_EXPRESSION "error: no such folder: ")
     worldsim_test_data(asset-cli-validate-missing-folder assets)
 
+    # Plain validate runs each ground def's script, which the load doesn't, and names the file and the Lua reason.
+    worldsim_add_test(asset-cli-validate-ground-script asset-cli validate ${CMAKE_CURRENT_SOURCE_DIR}/test-data)
+    set_tests_properties(asset-cli-validate-ground-script PROPERTIES
+        PASS_REGULAR_EXPRESSION "BrokenGround generator: variant 0: [^\n]*broken\\.lua:1: no stones left")
+    worldsim_test_data(asset-cli-validate-ground-script assets apps/asset-cli/test-data)
+
     # The exit codes, which ctest ignores in a test with a PASS_REGULAR_EXPRESSION: a folder that isn't there, and an
     # error in one that is (it has no definitions).
     worldsim_add_test(asset-cli-validate-missing-folder-exit asset-cli validate ${CMAKE_SOURCE_DIR}/assets/no-such-folder)

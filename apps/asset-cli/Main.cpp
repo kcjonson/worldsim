@@ -10,6 +10,8 @@
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRenderer.h"
 #include "assets/AssetValidator.h"
+#include "assets/GroundLayer.h"
+#include "assets/IAssetGenerator.h"
 #include "assets/SourceAssets.h"
 
 #include "BaseShader.h"
@@ -22,6 +24,8 @@
 #include <cedar/vector/Types.h>
 #include "world/rendering/GlVersion.h"
 #include "world/rendering/GroundTileBaker.h"
+
+#include <threading/TaskPool.h>
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
@@ -705,6 +709,44 @@ namespace {
 		return kOk;
 	}
 
+	// Runs each ground def's script at the seeds the game's ground bake gives its variants: the first, or every one. The
+	// load runs none: the bake does, after it, and stops the game at one that fails.
+	void checkGroundScripts(ValidationReport& report, bool everyVariant) {
+		struct Run {
+			std::string defName;
+			uint32_t	variant = 0;
+			std::string error;
+		};
+		AssetRegistry&	 registry = AssetRegistry::Get();
+		std::vector<Run> runs;
+		for (const std::string& name : sortedDefNames()) {
+			const AssetDefinition* def = registry.getDefinition(name);
+			// The load has reported a script that isn't there, and a variant count the bake refuses.
+			if (def->role != assets::AssetRole::Ground || def->assetType != AssetType::Procedural || registry.scriptMissing(*def) ||
+				!assets::groundVariantCountSupported(def->variantCount)) {
+				continue;
+			}
+			for (uint32_t variant = 0; variant < (everyVariant ? def->variantCount : 1U); ++variant) {
+				runs.push_back({.defName = name, .variant = variant, .error = {}});
+			}
+		}
+		foundation::TaskPool pool;
+		pool.parallelFor(0, runs.size(), 1, [&](size_t first, size_t last) {
+			for (size_t i = first; i < last; ++i) {
+				const AssetDefinition& def = *registry.getDefinition(runs[i].defName);
+				assets::GeneratedAsset drawn;
+				registry.generateAsset(def.defName, worldview::GroundTileBaker::variantSeed(def, runs[i].variant), drawn, {}, &runs[i].error);
+			}
+		});
+		std::string failed; // each def's first failure is enough
+		for (const Run& run : runs) {
+			if (!run.error.empty() && run.defName != failed) {
+				report.add(Severity::Error, run.defName, "generator", "variant " + std::to_string(run.variant) + ": " + run.error, "");
+				failed = run.defName;
+			}
+		}
+	}
+
 	int cmdValidate(const std::vector<std::string>& args) {
 		const bool asJson = hasFlag(args, "--json");
 		const bool renderSmoke = hasFlag(args, "--render-smoke");
@@ -741,12 +783,18 @@ namespace {
 					report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
 				}
 
+				checkGroundScripts(report, renderSmoke);
+
 				// Optional smoke pass: confirm every asset produces geometry (CPU; covers
 				// missing SVGs, generator failures, and empty output). No GL required.
 				if (renderSmoke) {
+					AssetRegistry::Get().checkGeneratorRuns(report);
 					for (const auto& name : sortedDefNames()) {
+						const bool generatorFailed = std::ranges::any_of(report.issues, [&name](const assets::ValidationIssue& issue) {
+							return issue.defName == name && issue.field == "generator" && issue.severity == Severity::Error;
+						});
 						std::vector<cedar::TessellatedMesh> meshes;
-						if (!AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
+						if (!generatorFailed && !AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
 							report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
 						}
 					}

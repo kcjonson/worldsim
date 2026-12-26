@@ -498,16 +498,22 @@ namespace assets {
 
 		/// The SVG of an SVG ground def's variant that `seed` picks (seed modulo their count), read as the paths a
 		/// generator draws. Logs and returns false when the file can't be read or breaks a ground SVG rule, which
-		/// the validator reports too.
-		bool readGroundSvgVariant(const AssetDefinition& def, uint32_t seed, GeneratedAsset& out) {
+		/// the validator reports too; `error`, when given, receives the first reason.
+		bool readGroundSvgVariant(const AssetDefinition& def, uint32_t seed, GeneratedAsset& out, std::string* error) {
+			const auto fail = [&def, error](const std::string& reason) {
+				LOG_ERROR(Engine, "Ground AssetDef '%s' %s", def.defName.c_str(), reason.c_str());
+				if (error != nullptr && error->empty()) {
+					*error = reason;
+				}
+			};
 			if (def.svgPaths.empty()) {
-				LOG_ERROR(Engine, "Ground AssetDef '%s' is an SVG def with no <svgPath>", def.defName.c_str());
+				fail("is an SVG def with no <svgPath>");
 				return false;
 			}
 			const std::string file = def.resolvePath(def.svgPaths[seed % def.svgPaths.size()]).string();
 			const std::optional<std::string> bytes = readSvgFile(file);
 			if (!bytes.has_value()) {
-				LOG_ERROR(Engine, "Ground AssetDef '%s' can't read its SVG %s", def.defName.c_str(), file.c_str());
+				fail("can't read its SVG " + file);
 				return false;
 			}
 			std::vector<std::string> issues;
@@ -519,7 +525,7 @@ namespace assets {
 				issues
 			);
 			for (const std::string& issue : issues) {
-				LOG_ERROR(Engine, "Ground AssetDef '%s' %s: %s", def.defName.c_str(), file.c_str(), issue.c_str());
+				fail(file + ": " + issue);
 			}
 			return issues.empty();
 		}
@@ -3033,6 +3039,77 @@ namespace assets {
 		}
 	}
 
+	void AssetRegistry::checkGeneratorRuns(ValidationReport& report) {
+		struct Job {
+			const AssetDefinition* def = nullptr;
+			TreeTraits			   traits;
+			uint8_t				   level = 0;
+			std::string			   mark;
+			size_t				   defIndex = 0; // in defs
+			BuiltTemplate		   built;
+		};
+		std::vector<const AssetDefinition*> defs;
+		for (const auto& [name, def] : definitions) {
+			if (def.assetType == AssetType::Procedural && def.role != AssetRole::Ground && !scriptMissing(def)) {
+				defs.push_back(&def);
+			}
+		}
+		std::sort(defs.begin(), defs.end(), [](const AssetDefinition* a, const AssetDefinition* b) { return a->defName < b->defName; });
+
+		std::vector<Job> jobs;
+		for (size_t defIndex = 0; defIndex < defs.size(); ++defIndex) {
+			const AssetDefinition& def = *defs[defIndex];
+			if (def.role == AssetRole::Groundcover) {
+				for (uint16_t seed = 0; seed < std::max<uint32_t>(def.variantCount, 1U); ++seed) {
+					jobs.push_back({.def = &def, .traits = {.ageClass = 0, .variant = seed}, .defIndex = defIndex});
+				}
+				continue;
+			}
+			std::vector<std::string> marks = def.marks;
+			if (def.ageClasses.empty() && def.detailLevels.empty()) {
+				marks.insert(marks.begin(), std::string());
+			}
+			for (const std::string& mark : marks) {
+				for (size_t ageClass = 0; ageClass < std::max<size_t>(def.ageClasses.size(), 1); ++ageClass) {
+					const uint32_t variants = def.ageClasses.empty() ? std::max<uint32_t>(def.variantCount, 1U) : def.ageClasses[ageClass].variants;
+					for (uint16_t variant = 0; variant < variants; ++variant) {
+						for (size_t level = 0; level < std::max<size_t>(def.detailLevels.size(), 1); ++level) {
+							jobs.push_back(
+								{.def = &def,
+								 .traits = {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant},
+								 .level = static_cast<uint8_t>(level),
+								 .mark = mark,
+								 .defIndex = defIndex}
+							);
+						}
+					}
+				}
+			}
+		}
+		foundation::TaskPool	  pool;
+		const std::vector<size_t> firstFailing = buildToFirstFailure(pool, jobs, defs.size(), [this](const Job& job) {
+			if (job.def->role != AssetRole::Groundcover) {
+				return buildTemplate(*job.def, job.traits, job.level, job.mark);
+			}
+			// As GroundcoverRenderer builds a tuft: the variant is the seed.
+			BuiltTemplate  tuft;
+			GeneratedAsset drawn;
+			std::string	   reason;
+			if (!generateAsset(job.def->defName, job.traits.variant, drawn, {}, &reason)) {
+				tuft.error = "Failed to generate " + describeTemplate(*job.def, job.traits, 0) + ": " + reason;
+			}
+			return tuft;
+		});
+		for (const size_t failing : firstFailing) {
+			if (failing < jobs.size()) {
+				const Job& job = jobs[failing];
+				report.add(
+					Severity::Error, job.def->defName, "generator", (job.mark.empty() ? "" : "Under the mark '" + job.mark + "': ") + job.built.error, ""
+				);
+			}
+		}
+	}
+
 	void AssetRegistry::overrideGeneratorParams(const std::string& defName, const std::vector<std::pair<std::string, std::string>>& params) {
 		const auto found = definitions.find(defName);
 		if (found == definitions.end()) {
@@ -3346,11 +3423,19 @@ namespace assets {
 		return generator->generate(ctx, def->params, outAsset) || refuse("the generator '" + def->generatorName + "' failed");
 	}
 
-	bool AssetRegistry::buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark) {
+	bool AssetRegistry::buildPaths(
+		const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark, std::string* error
+	) {
 		outPaths = {};
+		if (error != nullptr) {
+			error->clear();
+		}
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
 			LOG_ERROR(Engine, "buildPaths: definition not found: %s", defName.c_str());
+			if (error != nullptr) {
+				*error = "no def has the name";
+			}
 			return false;
 		}
 		const auto					 start = std::chrono::steady_clock::now();
@@ -3358,8 +3443,8 @@ namespace assets {
 			std::isinf(maxPixelsPerMeter) ? std::nullopt : std::optional<uint8_t>(detailLevelFor(def->detailLevels, maxPixelsPerMeter));
 		GeneratedAsset asset;
 		const bool drawn = def->role == AssetRole::Ground && def->assetType == AssetType::Simple
-							   ? readGroundSvgVariant(*def, seed, asset)
-							   : generateAsset(defName, seed, asset, {}, nullptr, level, def->drawsMark(mark) ? mark : std::string_view{});
+							   ? readGroundSvgVariant(*def, seed, asset, error)
+							   : generateAsset(defName, seed, asset, {}, error, level, def->drawsMark(mark) ? mark : std::string_view{});
 		if (!drawn) {
 			return false;
 		}

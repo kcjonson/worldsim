@@ -328,10 +328,16 @@ namespace assets {
 		/// (a fresh Lua state for a script) or reads its own SVG, and touches no cache.
 		/// @param maxPixelsPerMeter The finest density meshesAt will be asked for; paths that need
 		///        more aren't tessellated.
+		/// @param error When given, receives why it returned false
 		/// @return false when the def is neither procedural nor a ground tile, its generator fails, or
 		///         its SVG breaks a ground SVG rule (logged)
 		bool buildPaths(
-			const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter = kFullDetail, std::string_view mark = {}
+			const std::string& defName,
+			uint32_t		   seed,
+			TessellatedPaths&  outPaths,
+			float			   maxPixelsPerMeter = kFullDetail,
+			std::string_view   mark = {},
+			std::string*	   error = nullptr
 		);
 
 		/// Adds an error to `report` for each age class of a procedural def whose generator emits a
@@ -348,6 +354,12 @@ namespace assets {
 		/// differs from the reference level's, or whose reach is past kLevelReachMargin times the
 		/// reference level's. For the render smoke, not for load.
 		void checkDetailLevels(ValidationReport& report);
+
+		/// Runs each procedural def's generator for what neither the load nor checkDetailLevels runs it for, in parallel: every
+		/// variant of a def without <ageClasses> or <detailLevels>, every kind of mark a def draws at each of its levels, and
+		/// each groundcover seed. Adds an error to `report` for a def's first that fails. Ground defs aren't run: their seeds
+		/// are the ground tile baker's. For the render smoke, not for load.
+		void checkGeneratorRuns(ValidationReport& report);
 
 		/// Writes `params` over a def's generator params, as if its XML said so, and drops every built
 		/// template, silhouette and motion so nothing built from the old params is drawn (template ids
