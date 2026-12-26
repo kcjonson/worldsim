@@ -144,14 +144,6 @@ namespace ecs {
 			  return goods;
 		};
 
-		// A pickup takes the item itself (source and item are one def, a pile or a loose stone), and the player marks no such
-		// thing. A mark asks for the thing to go, so a cut on one gives all it would whatever room he has, as does a cut whose
-		// goods are left: refused for want of room, it would be cut again and again for nothing.
-		const bool	   cut = source.sourceDefName != source.itemDefName;
-		auto*		   marks = cut && world != nullptr ? world->tryGetSystem<MarkSystem>() : nullptr;
-		const PlaceKey sourceKey = placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName));
-		const bool	   givesAll = source.leavesGoods || (marks != nullptr && marks->registry().marked(sourceKey));
-
 		const ItemsClaimed claimed = claimedItems();
 		uint32_t		   added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
@@ -258,6 +250,14 @@ namespace ecs {
 			);
 			return added > 0;
 		}
+
+		// A pickup takes the item itself (source and item are one def, a pile or a loose stone), and the player marks no such
+		// thing. A mark asks for the thing to go, so a cut on one gives all it would whatever room he has, as does a cut whose
+		// goods are left: refused for want of room, it would be cut again and again for nothing.
+		const bool	   cut = source.sourceDefName != source.itemDefName;
+		auto*		   marks = cut && world != nullptr ? world->tryGetSystem<MarkSystem>() : nullptr;
+		const PlaceKey sourceKey = placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName));
+		const bool	   givesAll = source.leavesGoods || (marks != nullptr && marks->registry().marked(sourceKey));
 
 		// A loose ground pile: one world entity whose Appearance defName IS the material and
 		// which carries a per-entity ResourceStack (the haulable remainder a fell left behind).
