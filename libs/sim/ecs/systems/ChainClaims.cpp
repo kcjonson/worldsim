@@ -34,6 +34,15 @@ namespace ecs {
 			});
 		}
 
+		/// The units of `item` among what the task carries for a root, or has given up carrying and not yet set down.
+		[[nodiscard]] uint32_t goodsOf(const Task& task, uint32_t item) {
+			uint32_t goods = cargoClaimed(task, item);
+			for (const AbandonedCargo& cargo : task.abandoned) {
+				goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+			}
+			return goods;
+		}
+
 	} // namespace
 
 	uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
@@ -212,11 +221,26 @@ namespace ecs {
 			})) {
 			return true;
 		}
-		uint32_t goods = cargoClaimed(task, item);
-		for (const AbandonedCargo& cargo : task.abandoned) {
-			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		return sharedQuantity(world, inventory, defName) > goodsOf(task, item);
+	}
+
+	EntityID
+	sharedToolToEquip(const World& world, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const std::string& toolType) {
+		const auto sharedTool = [&](const std::optional<ItemStack>& slot) {
+			return slot.has_value() && slot->uniqueItem != kInvalidEntity && mayTake(world, kInvalidEntity, slot->uniqueItem) &&
+				   registry.getToolType(registry.getDefNameId(slot->defName)) == toolType;
+		};
+		if (const auto onBelt = std::ranges::find_if(inventory.belt, sharedTool); onBelt != inventory.belt.end()) {
+			return (*onBelt)->uniqueItem;
 		}
-		return sharedQuantity(world, inventory, defName) > goods;
+		EntityID found = kInvalidEntity;
+		forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			if (sharedTool(stack) && sharedQuantity(world, inventory, stack.defName) > goodsOf(task, registry.getDefNameId(stack.defName))) {
+				found = stack.uniqueItem;
+			}
+			return found == kInvalidEntity;
+		});
+		return found;
 	}
 
 	uint32_t heldToolOf(

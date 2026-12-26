@@ -107,6 +107,11 @@ namespace ecs {
 		const assets::AssetDefinition* definition
 	);
 
+	/// The shared tool of `toolType` its holder works with, which is none of his goods (holdsOwnTool): one on his belt, then in a
+	/// hand, then in his pack. kInvalidEntity when there is none.
+	[[nodiscard]] EntityID
+	sharedToolToEquip(const World& world, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const std::string& toolType);
+
 	/// `task`, just accepted, carries on what its claims name of the cargo the task before it abandoned (a
 	/// handed-over gathering, an adopted record): that much is abandoned no longer.
 	void carryAbandonedOn(Task& task);

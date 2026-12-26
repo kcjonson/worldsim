@@ -1564,7 +1564,7 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
-		// A tool taken for the cut is his from here on, and none of the goods the chain carries.
+		// A tool taken for the cut is equipment, and none of the goods the chain carries.
 		if (toolFetchOf(*chainWiring.library, progress) != nullptr) {
 			if (lifted.quantity == 0) {
 				endChain(actor, "there was no tool to take");

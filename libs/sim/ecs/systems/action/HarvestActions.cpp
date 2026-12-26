@@ -122,7 +122,15 @@ namespace ecs {
 								 : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
 		const auto	   seat = [&](Goods goods) {
-			  return source.asEquipment ? ecs::seatOneHandItem(inventory, std::move(goods)) : inventory.addItem(std::move(goods));
+			  if (!source.asEquipment) {
+				  return inventory.addItem(std::move(goods));
+			  }
+			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
+			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
+			  if (goods.empty()) {
+				  ownToolEquipped(*world, taker, item);
+			  }
+			  return goods;
 		};
 
 		const ItemsClaimed claimed = claimedItems();
