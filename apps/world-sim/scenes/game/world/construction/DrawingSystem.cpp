@@ -2314,6 +2314,10 @@ namespace world_sim {
 			for (const WallHome* home : order) {
 				checks.push_back(checkWallPoint(home->points, pointer, freeform, preset, home->foundation));
 				closesAsked.insert(closesAsked.end(), checks.back().closesAsked.begin(), checks.back().closesAsked.end());
+				// The ground wallHomeTakes reads: the wall to the point.
+				const cedar::Vec2 last = home->points.back();
+				const cedar::Vec2 point = checks.back().snap.point;
+				closesAsked.push_back({.from = last, .to = point, .buildable = placementRefusal({last, point}).empty()});
 				if (preset != nullptr && wallHomeTakes(*home, checks.back(), *preset)) {
 					taker = checks.size() - 1;
 					break;

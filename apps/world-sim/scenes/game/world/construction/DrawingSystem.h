@@ -768,7 +768,8 @@ namespace world_sim {
 		/// builds) or at the last pair's (AtTheLastPairsRefusal: a move asks only why its point is
 		/// refused); the counts then cover what was found by then.
 		enum class WallCommitStop { Never, AtTheLastPairsRefusal, AtAnyRefusal };
-		/// A closing wall whose ground a commit read, and what the ground answered.
+		/// A wall whose ground a verdict read (a chain's closing wall, or the one to a home's next point), and what
+		/// the ground answered.
 		struct CloseGround {
 			cedar::Vec2 from;
 			cedar::Vec2 to;
@@ -1170,7 +1171,7 @@ namespace world_sim {
 			SnapMemoKey				   key;
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
-			std::vector<CloseGround>   closesAsked; // the ground every home's check read on the way to the choice
+			std::vector<CloseGround>   closesAsked; // the ground every home's check and wallHomeTakes read on the way to the choice
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 
