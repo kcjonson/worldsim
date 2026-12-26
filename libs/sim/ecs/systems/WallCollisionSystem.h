@@ -19,11 +19,20 @@
 
 #include "../ISystem.h"
 
-namespace construction {
-	class ConstructionWorld;
-}
+#include <construction/ConstructionWorld.h>
+#include <world/coordinates/WorldPoint.h>
+
+#include <vector>
 
 namespace ecs {
+
+// The built walls a disc of `radiusMeters` at `point` overlaps, and the built openings in them it overlaps.
+struct BuiltWallsTouched {
+	std::vector<construction::SegmentId> walls;
+	std::vector<construction::OpeningId> openings;
+};
+[[nodiscard]] BuiltWallsTouched
+builtWallsTouched(const construction::ConstructionWorld& world, world::WorldPoint point, float radiusMeters);
 
 class WallCollisionSystem : public ISystem {
   public:

@@ -57,7 +57,44 @@ namespace {
 		return reached;
 	}
 
+	// The centreline span [from, to], in shares of the wall's length, an opening of `type` leaves open: the same clear
+	// width NavInputBuilder cuts the band at, so the collision gap matches the navmesh gap the path was solved against.
+	std::pair<float, float> openSpan(const cons::Opening& opening, const assets::OpeningTypeDef& type, float wallLengthMm) {
+		const float halfExtent = (static_cast<float>(type.widthMm) * 0.5F) / wallLengthMm;
+		return {std::clamp(opening.t - halfExtent, 0.0F, 1.0F), std::clamp(opening.t + halfExtent, 0.0F, 1.0F)};
+	}
+
 } // namespace
+
+BuiltWallsTouched builtWallsTouched(const cons::ConstructionWorld& world, world::WorldPoint point, float radiusMeters) {
+	BuiltWallsTouched	touched;
+	const world::Frame	frame = world::Frame::at(point);
+	const glm::vec2		at = frame.meters(point);
+	for (const cons::WallSegment& wall : world.segments()) {
+		if (wall.state != cons::FoundationState::Built) {
+			continue;
+		}
+		const std::optional<cons::WallBand> band = cons::wallBand(world, frame, wall);
+		if (!band.has_value() || !band->overlaps(at, radiusMeters)) {
+			continue;
+		}
+		touched.walls.push_back(wall.id);
+		const glm::vec2 run = band->end - band->start;
+		const float		lengthMm = glm::length(run) * kMillimetersPerMeter;
+		for (const cons::Opening& opening : world.openings()) {
+			const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
+			if (opening.segment != wall.id || opening.state != cons::FoundationState::Built || type == nullptr || lengthMm <= 0.0F) {
+				continue;
+			}
+			const auto [from, to] = openSpan(opening, *type, lengthMm);
+			const cons::WallBand gap{band->start + run * from, band->start + run * to, band->halfThicknessMeters, true, true};
+			if (gap.overlaps(at, radiusMeters)) {
+				touched.openings.push_back(opening.id);
+			}
+		}
+	}
+	return touched;
+}
 
 void WallCollisionSystem::update(float /*deltaTime*/) {
 	if (m_construction == nullptr) {
@@ -90,9 +127,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 
 		// Precompute this segment's door gaps ONCE here, not per agent: the
 		// centerline span [t0,t1] of every BUILT, PATHABLE opening. Windows
-		// (non-pathable) and blueprint openings leave the band solid. The span uses
-		// the same clear-width formula NavInputBuilder cuts the band at, so the
-		// collision gap matches the navmesh gap the path was solved against.
+		// (non-pathable) and blueprint openings leave the band solid.
 		const float segLengthMm = metersApart(band.start, band.end) * kMillimetersPerMeter;
 		if (segLengthMm > 0.0F) {
 			for (const cons::Opening& op : m_construction->openings()) {
@@ -103,9 +138,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 				if (type == nullptr || !type->pathable) {
 					continue;
 				}
-				const float halfExtent = (static_cast<float>(type->widthMm) * 0.5F) / segLengthMm;
-				band.doorSpans.emplace_back(std::clamp(op.t - halfExtent, 0.0F, 1.0F),
-											std::clamp(op.t + halfExtent, 0.0F, 1.0F));
+				band.doorSpans.push_back(openSpan(op, *type, segLengthMm));
 			}
 		}
 		bands.push_back(std::move(band));

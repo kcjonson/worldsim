@@ -24,6 +24,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -333,6 +334,31 @@ TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
 			EXPECT_LT(glm::distance(stoodAt, goal), MovementSystem::kArrivalMeters);
 		}
 	}
+}
+
+// What a body is against: a wall it touches, with the built opening of it that it touches too, and no wall or opening
+// farther off or still a blueprint.
+TEST_F(WallCollisionSystemTest, WallsAndOpeningsTouchedAreThoseTheBodyReaches) {
+	ConstructionWorld cw;
+	const SegmentId	  wall = buildWall(cw, {0, 0}, {4000, 0});
+	const OpeningId	  door = cw.addOpening(wall, 0.25F, "Door", "Wood", "Regular");
+	const OpeningId	  planned = cw.addOpening(wall, 0.75F, "Door", "Wood", "Regular");
+	ASSERT_NE(door, kInvalidOpening);
+	ASSERT_NE(planned, kInvalidOpening);
+	ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+
+	const float beside = standardHalfThicknessMeters() + 0.3F;
+	const auto	touched = [&](glm::vec2 at) { return builtWallsTouched(cw, kLanding + at, 0.35F); };
+
+	const BuiltWallsTouched atTheDoor = touched({1.0F, beside});
+	EXPECT_EQ(atTheDoor.walls, std::vector<SegmentId>{wall});
+	EXPECT_EQ(atTheDoor.openings, std::vector<OpeningId>{door});
+
+	const BuiltWallsTouched atThePlannedDoor = touched({3.0F, beside});
+	EXPECT_EQ(atThePlannedDoor.walls, std::vector<SegmentId>{wall});
+	EXPECT_TRUE(atThePlannedDoor.openings.empty());
+
+	EXPECT_TRUE(touched({1.0F, beside + 0.1F}).walls.empty());
 }
 
 // update() with no construction world wired is a safe no-op.
