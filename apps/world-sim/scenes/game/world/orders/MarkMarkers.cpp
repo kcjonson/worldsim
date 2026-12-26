@@ -6,6 +6,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
@@ -88,6 +89,15 @@ namespace world_sim {
 
 		[[nodiscard]] std::string badgeId(const ecs::PlaceKey& key) {
 			return "mark-badge-" + cellText(key) + "-" + std::to_string(key.defNameId);
+		}
+
+		// Whether `crate` still lies, packaged, where it was marked. Its mark stays while it is carried, and until its site
+		// next looks once it is set down elsewhere, installed, or gone.
+		[[nodiscard]] bool crateLiesAt(const ecs::World& world, ecs::EntityID crate, const ecs::PlaceKey& marked) {
+			const auto* packaged = world.getComponent<ecs::Packaged>(crate);
+			const auto* location = world.getComponent<ecs::Location>(crate);
+			return packaged != nullptr && !packaged->beingCarried && location != nullptr &&
+				   ecs::placeKey(location->point, marked.defNameId) == marked;
 		}
 	} // namespace
 
@@ -288,13 +298,10 @@ namespace world_sim {
 				);
 				continue;
 			}
-			if (mark.crate != ecs::kInvalidEntity) {
-				const auto* packaged = args.world.getComponent<ecs::Packaged>(mark.crate);
-				if (packaged != nullptr && packaged->beingCarried) {
-					continue;
-				}
-			}
 			const ecs::PlaceKey& place = std::get<ecs::PlaceKey>(target);
+			if (mark.crate != ecs::kInvalidEntity && !crateLiesAt(args.world, mark.crate, place)) {
+				continue;
+			}
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
 			const Top* top = thingTop(place, mark.position, mark.defNameId, args);
 			if (top == nullptr) {

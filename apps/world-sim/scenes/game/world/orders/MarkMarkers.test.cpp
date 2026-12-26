@@ -1,5 +1,6 @@
 // What the pointer over a waiting mark's badge reads (colony-orders.md, How a mark looks): why it waits, as data; when
-// the thing's own drawing of the mark stands in for the badge; and a carried crate having none.
+// the thing's own drawing of the mark stands in for the badge; and a crate having none once it
+// no longer lies where it was marked.
 
 #include "MarkMarkers.h"
 
@@ -11,6 +12,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
@@ -57,8 +59,9 @@ namespace world_sim {
 		EXPECT_TRUE(markBadgeShows(nullptr, "chop", kTreeMeters, camera, kPixelsPerMeter)) << "no def: the badge";
 	}
 
-	// A crate's mark outlasts its pickup, since the site waits on it, but stands where the crate was picked up.
-	TEST(MarkMarkers, ACrateHasNoBadgeWhileItIsCarried) {
+	// A crate's mark outlasts its pickup, since the site waits on it, and its set-down, install, or end until the site next
+	// looks, but stands where the crate was picked up.
+	TEST(MarkMarkers, ACrateHasABadgeOnlyWhileItLiesWhereItWasMarked) {
 		cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 		cedar::Primitives::setViewport(800, 600);
 		ecs::GoalTaskRegistry::Get().clear();
@@ -70,6 +73,7 @@ namespace world_sim {
 			ecs::World			world;
 			const ecs::EntityID crate = world.createEntity();
 			world.addComponent<ecs::Packaged>(crate);
+			ecs::setPosition(world, crate, ecs::test::kLanding);
 
 			ecs::GoalTask site;
 			site.type = ecs::GoalType::Build;
@@ -126,7 +130,17 @@ namespace world_sim {
 			world.getComponent<ecs::Packaged>(crate)->beingCarried = true;
 			EXPECT_EQ(drawn(), 0U) << "in a colonist's arms";
 			world.getComponent<ecs::Packaged>(crate)->beingCarried = false;
-			EXPECT_GT(drawn(), 0U) << "set down again";
+			EXPECT_GT(drawn(), 0U) << "put down again at the same spot";
+			ecs::setPosition(world, crate, ecs::test::kLanding + glm::vec2(8.0F, 0.0F));
+			EXPECT_EQ(drawn(), 0U) << "set down off the site";
+			ecs::setPosition(world, crate, ecs::test::kLanding);
+			EXPECT_GT(drawn(), 0U) << "back at the spot";
+			world.removeComponent<ecs::Packaged>(crate);
+			EXPECT_EQ(drawn(), 0U) << "installed";
+			world.addComponent<ecs::Packaged>(crate);
+			EXPECT_GT(drawn(), 0U) << "a crate again";
+			world.destroyEntity(crate);
+			EXPECT_EQ(drawn(), 0U) << "gone";
 			marks.clear();
 		}
 		registry.clearDefinitions();
