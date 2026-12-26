@@ -1,7 +1,9 @@
 #pragma once
 
 #include "Polygon.h"
+#include "Region.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -12,6 +14,10 @@
 // chain plus one stretch. Chain outside, the larger candidate is the outline grown by the region
 // between the chain and the outline, and the smaller is that region. Chain inside, the chain
 // divides the outline in two, and the larger part is kept. Exact integer geometry, no booleans.
+//
+// On a region with holes a chain starts and ends on one of its rings. From a hole's edge, a chain in the open ground
+// divides it and adds the smaller part, and one in the region cuts from it. A cut may run into the other rings, over
+// open ground or along an edge: only region is taken off, found by a boolean when it does.
 
 namespace geometry {
 
@@ -34,6 +40,9 @@ namespace geometry {
 		CrossesOutline,		// a segment between the ends crosses the outline to its other side
 		WrapsAround,		// outside, the chain goes round the whole outline: none of its corners would be left
 		LiesOnOutline,		// every point and segment of the chain lies on the outline: it adds or cuts nothing
+		EndsOnAnotherRing,	// the chain starts on one ring of a region and ends on another
+		LeavesTwoParts,		// the cut would leave a region in more than one piece
+		TakesTwoParts,		// the cut would take off more than one piece
 	};
 
 	struct ChainSplice {
@@ -82,5 +91,33 @@ namespace geometry {
 	// ring of either winding. The candidates are not checked for anything beyond how the chain
 	// attaches: a chain that crosses itself gives outlines that do too.
 	[[nodiscard]] ChainSplice spliceChain(const Ring& ring, std::span<const Vec2i64> chain);
+
+	// The ring of `region` that `point` lies on within kChainAttachToleranceMm.
+	[[nodiscard]] std::optional<std::size_t> ringHolding(const RegionRings& region, const Vec2i64& point);
+
+	// attachPoint on the ring of `region` it lands nearest `pointMm` on.
+	struct RegionAttach {
+		std::size_t ringIndex = 0;
+		Vec2i64		point;
+	};
+	[[nodiscard]] std::optional<RegionAttach>
+	attachPoint(const RegionRings& region, const Vec2d& pointMm, double cornerCatchMm, double edgeCatchMm);
+
+	// followChain from whichever ring the chain starts on. `side` is of the region: Outside in a hole too. A chain inside
+	// may meet the other rings, but not pass outside the outer one.
+	[[nodiscard]] ChainProgress followChain(const RegionRings& region, std::span<const Vec2i64> chain);
+
+	// The region with the finished `chain` spliced into the ring it starts and ends on, set only when status is Ok.
+	// Outside: `outline` is the region with `piece` added. Inside: `outline` is the region less `piece`, a cut from the
+	// outer ring keeping the part with more area.
+	struct RegionSplice {
+		ChainSpliceStatus status = ChainSpliceStatus::TouchesOutline;
+		ChainSide		  side = ChainSide::Outside;
+		RegionPolygon	  outline;
+		RegionPolygon	  piece;
+
+		[[nodiscard]] bool ok() const { return status == ChainSpliceStatus::Ok; }
+	};
+	[[nodiscard]] RegionSplice spliceChain(const RegionRings& region, std::span<const Vec2i64> chain);
 
 } // namespace geometry
