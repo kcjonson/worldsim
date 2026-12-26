@@ -1076,8 +1076,9 @@ namespace ecs {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
 			const bool	crate = goal.destinationEntity != kInvalidEntity;
-			const bool	seen = crate || (who.memory != nullptr &&
-							  (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity) : who.memory->getWorldEntity(*thing) != nullptr));
+			const bool	seen = who.memory != nullptr && (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity)
+														 : crate			 ? who.memory->knowsCrate(goal.destinationEntity, *thing)
+																			 : who.memory->getWorldEntity(*thing) != nullptr);
 			if (!seen) {
 				return {};
 			}

@@ -117,9 +117,9 @@ namespace ecs {
 		/// Known static world entities (from SpatialIndex), by place key: the 0.1 m cell and the definition.
 		std::unordered_map<PlaceKey, KnownWorldEntity> knownWorldEntities;
 
-		/// Moves whenever a world entity is remembered for the first time or forgotten, so a decision can tell by one
-		/// compare that the set of remembered sources hasn't changed since it last looked; a reader that keeps its log
-		/// (MarkSystem) is told which keys changed.
+		/// Moves whenever a world entity is remembered for the first time or forgotten, or a crate is seen in a new place, so a
+		/// decision can tell by one compare that the set of remembered sources hasn't changed since it last looked; a reader
+		/// that keeps its log (MarkSystem) is told which keys changed.
 		PlaceKeyChangeLog worldEntityChanges;
 
 		/// Moves whenever a mover is remembered for the first time or forgotten (a new sighting of one already known
@@ -137,6 +137,10 @@ namespace ecs {
 
 		/// Movers seen (colonists; animals later), keyed by EntityID
 		std::unordered_map<EntityID, KnownDynamicEntity> knownDynamicEntities;
+
+		/// Crates seen, each by where it lay at the last sighting: a packaged thing is none of what it holds, so it is no world
+		/// entity, and one moved since is not known where it lies now. Vision drops one that is no longer a crate.
+		std::unordered_map<EntityID, PlaceKey> knownCrates;
 
 		// --- Capability Index (for O(1) capability queries) ---
 
@@ -235,6 +239,12 @@ namespace ecs {
 		/// Check if a dynamic entity is known
 		[[nodiscard]] bool knowsDynamicEntity(EntityID entityId) const {
 			return knownDynamicEntities.find(entityId) != knownDynamicEntities.end();
+		}
+
+		/// Check if `crate` was seen lying at `place`, where it is
+		[[nodiscard]] bool knowsCrate(EntityID crate, const PlaceKey& place) const {
+			const auto found = knownCrates.find(crate);
+			return found != knownCrates.end() && found->second == place;
 		}
 
 		// --- Mutation Methods ---
@@ -351,6 +361,15 @@ namespace ecs {
 			}
 		}
 
+		/// Record a sighting of a crate lying at `place`. A new one, or one that has moved, goes in worldEntityChanges.
+		void rememberCrate(EntityID crate, const PlaceKey& place) {
+			const auto [known, isNew] = knownCrates.try_emplace(crate, place);
+			if (isNew || known->second != place) {
+				known->second = place;
+				worldEntityChanges.record(place);
+			}
+		}
+
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
 
@@ -361,6 +380,7 @@ namespace ecs {
 			storageChanged();
 			knownDynamicEntities.clear();
 			++dynamicEntityVersion;
+			knownCrates.clear();
 			for (auto& index : capabilityIndex) {
 				index.clear();
 			}

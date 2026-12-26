@@ -142,7 +142,7 @@ namespace ecs {
 		[[nodiscard]] auto creatureMarks() const {
 			return std::ranges::subrange(marks.all().lower_bound(MarkTarget{MoverKey{}}), marks.all().end());
 		}
-		/// Queue the read of the mark a route verdict's key names, if one is on it.
+		/// Queue the read of the mark a route verdict's key names, if one is on it, and of a crate's lying at the point it names.
 		void queueVerdictRead(const PlaceKey& key, std::vector<MarkTarget>& toRead) const;
 
 		MarkRegistry				marks;
