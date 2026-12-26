@@ -280,15 +280,15 @@ namespace assets {
 	/// The most rule 12's views may take: how many there are (rule12Turns), times the corners of every placement's footprint.
 	inline constexpr size_t kMostViewCorners = 100'000;
 	/// The most steps every union of an item's outlines may take together: its collider's, those of each raised flat part
-	/// placed (rule 4), its areas', and the one of its collider and clearance that placing it makes. A union takes, for each
-	/// corner of its outlines and twice for each time they cross or touch (a crossing cuts two edges), kUnionEdgeSteps and
-	/// one more for each group of rings that fills on its own, whose winding is kept for every edge.
-	inline constexpr size_t kMostUnionSteps = 2'097'152;
-	inline constexpr size_t kUnionEdgeSteps = 64;
+	/// placed (rule 4), its areas', and the one of its collider and clearance that placing it makes. A union takes kSnapSteps
+	/// for each edge with each corner and crossing, to snap round them, and then, for each edge that leaves, a step for every
+	/// edge in each grid cell its box may touch: counted from the edges snap rounding gave, so never less than it takes.
+	inline constexpr size_t kMostUnionSteps = 2'000'000'000;
+	inline constexpr size_t kSnapSteps = 128;
 	/// The most shapes an item's use areas and clearance may hold together.
 	inline constexpr size_t kMostAreaShapes = 256;
 	/// The most points those shapes' outlines may come to, curves flattened and grown ones rounded.
-	inline constexpr size_t kMostAreaPoints = 8192;
+	inline constexpr size_t kMostAreaPoints = 4096;
 	/// The most edges rule 11 may sweep a colonist along, each use area's outline and the item's collider with it, added up:
 	/// nearly every two of one area's sweeps can cross.
 	inline constexpr size_t kMostSweptEdges = 768;

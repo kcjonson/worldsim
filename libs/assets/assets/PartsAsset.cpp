@@ -272,8 +272,45 @@ namespace assets {
 			return true;
 		}
 
-		/// Groups of rings in metres as a union takes them, in millimetres and as few as fill the same, its steps
-		/// (kMostUnionSteps) taken from `stepsLeft`; nothing, and none left, when it takes more than that.
+		/// The most steps unionOfFills may take on these snapped groups. Their edges meet at corners alone, so it tests every edge
+		/// once against those sharing a cell of its grid (Arrangement.cpp, buildSegmentGrid), each found again in every cell they
+		/// share: at most every edge, in every cell of its box. The rest takes a few steps for each two edges, and a box is given
+		/// 4 cells or more here.
+		double stepsToUnite(const std::vector<std::vector<geometry::Ring>>& groups) {
+			geometry::Vec2i64 low{std::numeric_limits<int64_t>::max(), std::numeric_limits<int64_t>::max()};
+			geometry::Vec2i64 high{std::numeric_limits<int64_t>::lowest(), std::numeric_limits<int64_t>::lowest()};
+			double			  edges = 0.0;
+			for (const std::vector<geometry::Ring>& group : groups) {
+				for (const geometry::Ring& ring : group) {
+					edges += static_cast<double>(ring.size());
+					for (const geometry::Vec2i64& corner : ring) {
+						low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+						high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+					}
+				}
+			}
+			if (edges == 0.0) {
+				return 0.0;
+			}
+			// The grid's cells are no smaller than this: about one an edge, and at most 4 sqrt(edges) along an axis.
+			const auto	 width = static_cast<double>(high.x - low.x);
+			const auto	 height = static_cast<double>(high.y - low.y);
+			const double cell = std::max({1.0, std::sqrt(width * height / edges), std::max(width, height) / (4.0 * std::ceil(std::sqrt(edges)))});
+			double		 cells = 0.0;
+			for (const std::vector<geometry::Ring>& group : groups) {
+				for (const geometry::Ring& ring : group) {
+					for (size_t i = 0; i < ring.size(); ++i) {
+						const geometry::Vec2i64 along = ring[(i + 1) % ring.size()] - ring[i];
+						cells += (std::floor(static_cast<double>(std::abs(along.x)) / cell) + 2.0) * (std::floor(static_cast<double>(std::abs(along.y)) / cell) + 2.0);
+					}
+				}
+			}
+			return edges * cells;
+		}
+
+		/// Groups of rings in metres as a union takes them, in millimetres, as few as fill the same, and snap rounded, without
+		/// which outlines that nearly coincide can keep it at it for minutes. The steps of the rounding and of the union
+		/// (kMostUnionSteps) are taken from `stepsLeft`; nothing, and none left, when they are more than that.
 		std::optional<std::vector<std::vector<geometry::Ring>>> groupsToUnite(const std::vector<std::vector<Ring2>>& groups, size_t& stepsLeft) {
 			std::vector<std::vector<geometry::Ring>> converted;
 			std::vector<geometry::Ring>				 oneWay;
@@ -306,28 +343,37 @@ namespace assets {
 			if (!oneWay.empty()) {
 				converted.push_back(std::move(oneWay));
 			}
-			const size_t edgeSteps = kUnionEdgeSteps + converted.size();
-			const size_t mostEdges = stepsLeft / edgeSteps;
-			const size_t mostCrossings = mostEdges < corners ? 0 : (mostEdges - corners) / 2;
-			const size_t crossed = mostEdges < corners ? 1 : crossings(outlines, mostCrossings);
+			if (corners == 0) {
+				return converted;
+			}
+			// Snap rounding tries every edge with every corner and crossing, and can put a corner in it at each.
+			const size_t mostCells = stepsLeft / (kSnapSteps * corners);
+			const size_t mostCrossings = mostCells - std::min(corners, mostCells);
+			const size_t crossed = mostCells < corners ? 1 : crossings(outlines, mostCrossings);
 			if (crossed > mostCrossings) {
 				stepsLeft = 0;
 				return std::nullopt;
 			}
-			stepsLeft -= (corners + 2 * crossed) * edgeSteps;
+			stepsLeft -= kSnapSteps * corners * (corners + crossed);
+			converted = geometry::snapRounded(std::move(converted));
+			const double steps = stepsToUnite(converted);
+			if (steps > static_cast<double>(stepsLeft)) {
+				stepsLeft = 0;
+				return std::nullopt;
+			}
+			stepsLeft -= static_cast<size_t>(steps);
 			return converted;
 		}
 
 		/// The union of groups of rings in metres, each group filled by the nonzero rule; nothing when it takes more steps than
-		/// are left. Every union of an item's outlines is made here. Snap rounded first, without which outlines that nearly
-		/// coincide can keep it at it for minutes.
+		/// are left. Every union of an item's outlines is made here.
 		std::optional<std::vector<AreaPolygon>> unionInMeters(const std::vector<std::vector<Ring2>>& groups, size_t& stepsLeft) {
-			std::optional<std::vector<std::vector<geometry::Ring>>> converted = groupsToUnite(groups, stepsLeft);
+			const std::optional<std::vector<std::vector<geometry::Ring>>> converted = groupsToUnite(groups, stepsLeft);
 			if (!converted.has_value()) {
 				return std::nullopt;
 			}
 			std::vector<AreaPolygon> region;
-			for (const geometry::RegionPolygon& polygon : geometry::unionOfFills(geometry::snapRounded(std::move(*converted)))) {
+			for (const geometry::RegionPolygon& polygon : geometry::unionOfFills(*converted)) {
 				AreaPolygon& out = region.emplace_back();
 				out.outer = toMeters(polygon.outer);
 				for (const geometry::Ring& hole : polygon.holes) {

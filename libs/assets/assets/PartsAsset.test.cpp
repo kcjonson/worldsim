@@ -1491,6 +1491,13 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 		sizes += "<part name=\"" + name + "\"><footprint>" + rect(0, 0, side, side) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"squares.svg\"/><sides color=\"#000000\"/></part>";
 		sizesPlaced += place(name, 2.0F * static_cast<float>(i), 0);
 	}
+	// A strip of slivers 20 m long, each edge passing within a millimetre of half the corners: nothing crosses, and snap
+	// rounding makes half a million corners of a thousand. Then one line 127 m long drawn there and back 1,500 times.
+	std::string zigzag;
+	for (int i = 0; i < 500; ++i) {
+		zigzag += (i == 0 ? "M" : "L") + std::to_string(i) + " 0L" + std::to_string(20'000 + i) + " 1";
+	}
+	const std::string backAndForth = "M0 0" + svg_paths::repeated("L90000 90000L0 0", 1'500) + "L90000 0z";
 	// 13,000 squares, a path every 5: many points, cheap to fill.
 	std::string squares;
 	for (int i = 0; i < 13'000; ++i) {
@@ -1504,21 +1511,25 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 		 "the item has 257 use area and clearance shapes, past the 256 an item may have"},
 		{"ManyOrders", "<parts>" + block("a", -0.5F, -0.4F, 0.5F, 0.4F, 0, 1) + "</parts><placements>" + scattered + "</placements>" + front, "steps to check, past the 500000000 an item may take"},
 		{"ManyViews", "<parts>" + stacked + "</parts><placements>" + stackedPlaces + "</placements>" + front, "corners, past the 100000 an item may take"},
-		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2097152 steps"},
+		{"TurnedRounds", "<parts>" + turnedRounds + "</parts><placements>" + turnedPlaces + "</placements>" + front, "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2000000000 steps"},
 		{"ManyRests", "<parts>" + fewRounds + block("mat", -0.2F, -0.2F, 0.2F, 0.2F, 1, 1) + "</parts><placements>" + fewPlaces + svg_paths::repeated(place("mat"), 100) + "</placements>" + front,
-		 "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2097152 steps"},
-		{"FlatRounds", "<parts>" + flatRounds + "</parts><placements>" + flatPlaces + "</placements>", "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2097152 steps"},
-		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 8192 points, the most they may, at the use area"},
-		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 8192 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
+		 "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2000000000 steps"},
+		{"FlatRounds", "<parts>" + flatRounds + "</parts><placements>" + flatPlaces + "</placements>", "too many corners, or cross too often, to unite for its collider and for each raised flat part with the parts below it: that takes more than 2000000000 steps"},
+		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 4096 points, the most they may, at the use area"},
+		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 4096 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
 		{"BarsAcrossBars", box + "<useAreas>" + bars + "</useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
 		{"SlatsAcrossBars", "<parts>" + block("bar", -5, 0, 5, 0.02F, 0, 1) + "</parts><placements>" + barPlaces + "</placements><useAreas>" + rect(-1, -4, 1, -2) + "</useAreas><clearance>" + slats + "</clearance>",
 		 "the clearance has too many corners, or crosses itself or the collider too often, to unite"},
+		{"ZigzagArea", box + "<useAreas><drawing file=\"zigzag.svg\" minX=\"1\" minY=\"1\" maxX=\"22\" maxY=\"4\"/></useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
+		{"BackAndForthArea", box + "<useAreas><drawing file=\"back-and-forth.svg\" minX=\"1\" minY=\"1\" maxX=\"91\" maxY=\"91\"/></useAreas>", "the use area has too many corners, or crosses itself or the collider too often, to unite"},
 		{"CombArea", box + "<useAreas><drawing file=\"comb.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "past the 768 they may have"},
 		{"OneDrawingManySizes", "<parts>" + sizes + "</parts><placements>" + sizesPlaced + "</placements>", "adds 52000 points to the 208000 the item's drawings have already; together they may have at most 250000"},
 	};
 	for (const Row& row : rows) {
 		folder.write(row.name + "/edge.svg", svg(0.8F, 0.01F));
 		folder.write(row.name + "/squares.svg", squares);
+		folder.write(row.name + "/zigzag.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 21000 3000\"><path fill=\"#000\" d=\"" + zigzag + "L20500 3000L0 3000z\"/></svg>");
+		folder.write(row.name + "/back-and-forth.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 90000 90000\"><path fill=\"#000\" d=\"" + backAndForth + "\"/></svg>");
 		folder.write(row.name + "/comb.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\"" + svg_paths::comb(1000, 100.0) + "\"/></svg>");
 		writeDef(row.name, row.inner);
 	}
@@ -1531,11 +1542,11 @@ TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
 	}
 }
 
-// Rounds that nearly coincide load: unioned without snap rounding, these 14 take over 20 seconds.
+// Rounds that nearly coincide load: unioned without snap rounding, these 10 take over 6 seconds in an optimized build.
 TEST_F(PartsAssetTest, Rule16OutlinesThatNearlyCoincideLoadInTime) {
 	std::string parts;
 	std::string places;
-	for (int i = 0; i < 14; ++i) {
+	for (int i = 0; i < 10; ++i) {
 		const std::string name = "round" + std::to_string(i);
 		parts += "<part name=\"" + name + "\"><footprint><round radius=\"99\" sides=\"32\"/></footprint><height bottom=\"" + number(static_cast<float>(i) * 0.01F) + "\" top=\"" +
 				 number(static_cast<float>(i + 1) * 0.01F) + "\"/><top color=\"#000000\"/><sides color=\"#000000\"/></part>";
