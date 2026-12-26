@@ -612,6 +612,31 @@ namespace ecs {
 			}
 			return stamp;
 		}
+
+		/// As listOwnPack lists them.
+		uint64_t listPacks(
+			const World& world, const assets::AssetRegistry& registry, std::span<const LaidByAt> packs, std::vector<queries::KnownStorageContainer>& rows
+		) {
+			rows.clear();
+			uint64_t stamp = 0;
+			for (const LaidByAt& laidBy : packs) {
+				const auto* at = laidBy.where.has_value() && laidBy.where->place == ItemPlace::Pile ? world.getComponent<Location>(laidBy.where->holder) : nullptr;
+				if (at == nullptr) {
+					continue;
+				}
+				appendRows(
+					world, registry, world.getComponent<LaidByPack>(laidBy.pack)->goods,
+					{
+						.storageContainer = laidBy.where->holder,
+						.key = placeKey(at->point, registry.getDefNameId(world.getComponent<UniqueItem>(laidBy.pack)->defName)),
+						.position = at->point,
+					},
+					[](const assets::AssetDefinition&) { return uint8_t{0}; }, rows
+				);
+				stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
+			}
+			return rows.empty() ? 0 : stampOf(rows) ^ stamp;
+		}
 	} // namespace
 
 	uint64_t listStorageContainers(
@@ -642,34 +667,7 @@ namespace ecs {
 	uint64_t listOwnPack(
 		const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
 	) {
-		rows.clear();
-		const auto* change = world.getComponent<ClothesChange>(colonist);
-		if (change == nullptr) {
-			return 0;
-		}
-		uint64_t stamp = 0;
-		for (const ClothesStep& step : change->steps) {
-			const auto* laidBy = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
-			if (laidBy == nullptr || laidBy->colonist != colonist || laidBy->goods.items.empty() || !mayTake(world, colonist, step.item)) {
-				continue;
-			}
-			const std::optional<ItemWhere> where = findItem(world, step.item);
-			const auto* at = where.has_value() && where->place == ItemPlace::Pile ? world.getComponent<Location>(where->holder) : nullptr;
-			if (at == nullptr) {
-				continue;
-			}
-			appendRows(
-				world, registry, laidBy->goods,
-				{
-					.storageContainer = where->holder,
-					.key = placeKey(at->point, registry.getDefNameId(world.getComponent<UniqueItem>(step.item)->defName)),
-					.position = at->point,
-				},
-				[](const assets::AssetDefinition&) { return uint8_t{0}; }, rows
-			);
-			stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
-		}
-		return rows.empty() ? 0 : stampOf(rows) ^ stamp;
+		return listPacks(world, registry, laidByPacks(world, colonist), rows);
 	}
 
 	bool AIDecisionSystem::storageContainersCurrent() {
@@ -1029,8 +1027,14 @@ namespace ecs {
 		const float metersPerSecond = walker != nullptr && walker->speed > 0.0F ? walker->speed : MovementTarget{}.speed;
 		decision.secondsPerMeter = kClockRate / metersPerSecond;
 		decision.priorities = prioritiesOf(decision.entity);
-		decision.ownPackStamp = listOwnPack(*world, m_registry, decision.entity, decision.ownPack);
-		decision.dressed = withLaidByPacks(*world, decision.entity, decision.inventory);
+		std::vector<LaidByAt> packs = laidByPacks(*world, decision.entity);
+		decision.ownPackStamp = listPacks(*world, m_registry, packs, decision.ownPack);
+		// hasWayToPack, by the routes this decision keeps.
+		std::erase_if(packs, [&](const LaidByAt& laidBy) {
+			const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, laidBy.pack, laidBy.where);
+			return target.has_value() && !chainRouteEnd(decision, *target).has_value();
+		});
+		decision.dressed = withPacksOn(*world, decision.inventory, packs);
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);

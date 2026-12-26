@@ -18,6 +18,7 @@
 #include "../WorkingStation.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/ResourceStack.h"
@@ -117,16 +118,25 @@ namespace ecs {
 		}
 
 		if (!carriedAsOwn(registry.getDefinitionById(item))) {
-			for (auto [colonist, inventory, member] : world.view<Inventory, ColonyMember>()) {
-				const std::optional<Inventory> dressed = withLaidByPacks(world, colonist, inventory);
-				const uint32_t				   held = sharedQuantity(world, dressed.has_value() ? *dressed : inventory, name, claimedById);
-				if (held > 0) {
-					all.push_back({.quantity = held, .key = {}, .at = {}, .carrier = colonist});
+			if (!packs.has_value()) {
+				packs.emplace();
+				for (auto [colonist, inventory, member] : world.view<Inventory, ColonyMember>()) {
+					for (const LaidByAt& laidBy : laidByPacks(world, colonist)) {
+						packs->push_back({.colonist = colonist, .pack = laidBy.pack, .noWay = !hasWayToPack(world, colonist, laidBy)});
+					}
 				}
-				const std::optional<Inventory> whole = withLaidByPacks(world, colonist, inventory, LaidByPacks::All);
-				const uint32_t				   ofAll = whole.has_value() ? sharedQuantity(world, *whole, name, claimedById) : held;
-				if (ofAll > held) {
-					all.push_back({.quantity = ofAll - held, .key = {}, .at = {}, .carrier = colonist, .noWay = true});
+			}
+			const auto add = [&](EntityID colonist, const Inventory& held, bool noWay) {
+				if (const uint32_t quantity = sharedQuantity(world, held, name, claimedById); quantity > 0) {
+					all.push_back({.quantity = quantity, .key = {}, .at = {}, .carrier = colonist, .noWay = noWay});
+				}
+			};
+			for (auto [colonist, inventory, member] : world.view<Inventory, ColonyMember>()) {
+				add(colonist, inventory, false);
+			}
+			for (const Pack& each : *packs) {
+				if (const auto* laidBy = world.getComponent<LaidByPack>(each.pack)) {
+					add(each.colonist, laidBy->goods, each.noWay);
 				}
 			}
 		}

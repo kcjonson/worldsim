@@ -64,6 +64,13 @@ namespace ecs {
 			bool			  noWay = false; ///< in a pack its carrier laid by and has no way to, or seen by nobody
 		};
 
+		/// A pack laid by to sleep (laidByPacks).
+		struct Pack {
+			EntityID colonist = kInvalidEntity;
+			EntityID pack = kInvalidEntity;
+			bool	 noWay = false;
+		};
+
 		/// What a destination could be brought of an item.
 		struct Units {
 			uint32_t		  reached = 0;	  ///< one of the destination's crew has them, or can get to them, as far as is known
@@ -89,6 +96,7 @@ namespace ecs {
 		ClaimIndex													claimIndex;
 		std::optional<ColonyHarvest>								harvest;
 		std::optional<std::vector<queries::KnownStorageContainer>> stores;
+		std::optional<std::vector<Pack>>							packs;
 		std::unordered_map<uint32_t, std::vector<Goods>>			goodsOf;
 		std::deque<Crew>											crews; // a reference to one outlives the next's arrival
 		std::unordered_map<EntityID, std::size_t>					crewOf;
