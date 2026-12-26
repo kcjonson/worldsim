@@ -77,22 +77,25 @@ namespace construction::snap_guides {
 		int maxPoints = 32;
 	};
 
-	/// A committed corner within the guide range. Its structures and edge directions are
-	/// ranges into GuideStudy::cornerStructures and GuideStudy::cornerEdgeDirections.
+	/// A committed corner within the guide range. Its structures and its edges are ranges
+	/// into GuideStudy::cornerStructures and GuideStudy::cornerEdges.
 	struct GuideCorner {
 		Vec2d		point;
 		double		distanceMeters = 0.0;
 		std::size_t order = 0; // foundations() then ring index, then vertices()
 		std::size_t firstStructure = 0;
 		std::size_t structureCount = 0;
-		std::size_t firstEdgeDirection = 0;
-		std::size_t edgeDirectionCount = 0;
+		std::size_t firstEdge = 0;
+		std::size_t edgeCount = 0;
 	};
 
 	/// A committed edge of a structure the cursor may be near: a foundation ring edge, or
 	/// in the wall tool a wall segment's centerline.
 	struct NearbyEdge {
 		StructureKey structure;
+		Vec2d		 start;
+		Vec2d		 end;
+		Vec2d		 run; // the way it runs, as long as it was drawn: a wall's whole line, whatever piece of it this is
 		double		 angle = 0.0; // radians, modulo 180 degrees, in [0, pi)
 		double		 distanceMeters = 0.0;
 		std::size_t	 order = 0;
@@ -101,7 +104,7 @@ namespace construction::snap_guides {
 	/// What the nearby direction walk decided for one edge in range.
 	enum class NearbyEdgeStatus {
 		Kept,		 // a new direction
-		AxisAligned, // within the direction tolerance of the world axes; the world guides own it
+		AxisAligned, // within the direction tolerance of the world axes; the world guides run along it
 		Duplicate,	 // within the direction tolerance of a direction already kept
 		OverLimit,	 // a new direction past nearbyGuideDirectionLimit
 	};
@@ -190,15 +193,16 @@ namespace construction::snap_guides {
 		std::vector<GuideCorner>  corners; // in range, nearest first; the first cornersUsed are used
 		std::size_t				  cornersUsed = 0;
 		std::vector<StructureKey> cornerStructures;
-		std::vector<Vec2d>		  cornerEdgeDirections;
+		std::vector<Vec2d>		  cornerEdges; // each edge from the corner on, a wall's as long as its drawn line
 		std::vector<SegmentId>	  vertexSegments; // scratch: one wall vertex's segments, sorted, while collecting corners
 
-		std::vector<NearbyEdge>		 edges; // every non-degenerate edge of a structure not rejected by range
+		std::vector<NearbyEdge>		 edges; // every non-degenerate edge of a structure near the cursor or a placed point
 		std::vector<NearbyWalkEntry> walk;	// the edges in range, nearest first
 		std::vector<StructureKey>	 structuresInRange;
 		std::vector<NearbyDirection> directions;
 		std::vector<StructureKey>	 matchingStructures;
 
+		std::vector<Vec2d>				 nodeRuns; // scratch: the edges at one point
 		std::vector<GuideLine>			 lines;
 		std::vector<std::size_t>		 captured; // indices into lines, in merge rank order
 		std::vector<std::size_t>		 kept;	   // indices into lines, in merge rank order
@@ -234,12 +238,18 @@ namespace construction::snap_guides {
 	/// vertices. A foundation whose bounds are out of range is skipped whole.
 	void collectCorners(const GuideContext& context, GuideStudy& study);
 
+	/// The edges of the structures within guideRangeMeters of the cursor (only with
+	/// alignToExistingBuildings) or of a placed point that lines go through.
+	void collectEdges(const GuideContext& context, GuideStudy& study);
+
 	/// Nearby directions (only with alignToExistingBuildings): edges in range, nearest
 	/// first, axis-aligned and duplicate directions skipped, the first
 	/// nearbyGuideDirectionLimit kept, each with the structures in range along it.
 	void collectNearbyDirections(const GuideContext& context, GuideStudy& study);
 
-	/// The closed line list, as each source's aid allows.
+	/// The closed line list, as each source's aid allows. A line near an edge of the corner
+	/// it is through, or that the placed point is on or in line with, runs along that edge's own
+	/// direction, not the axis or the nearby direction it was asked for.
 	void generateLines(const GuideContext& context, GuideStudy& study);
 
 	/// Distance capture for every line; angle capture for shape lines through the
@@ -259,6 +269,10 @@ namespace construction::snap_guides {
 	void studyGuides(const GuideContext& context, GuideStudy& study);
 
 	// --- Using the study ----------------------------------------------------------
+
+	/// What the first segment from `point` toward `toward` turns in steps off: the edge there that is
+	/// nearest along or square to it, else the frame's +x.
+	[[nodiscard]] double directionAt(const GuideContext& context, GuideStudy& study, Vec2d point, Vec2d toward);
 
 	struct SquaredPoint {
 		Vec2d		point;

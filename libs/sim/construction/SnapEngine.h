@@ -439,12 +439,14 @@ namespace construction {
 
 		// Angle-snap the segment (prev -> cursor) onto the nearest multiple of the
 		// configured increment, measured relative to the previous segment when one
-		// exists, else relative to the world +x axis. Distance along the ray is
+		// exists, else to the edge the point is on, else to the frame's +x axis. Distance along the ray is
 		// kept, then the length step runs along it. None when the cursor is on the
 		// previous point or the increment is not positive.
 		[[nodiscard]] std::optional<SnapResult> snapAngle(
 			const std::vector<::cedar::Vec2>& points,
 			::cedar::Vec2					   cursor,
+			const snap_guides::GuideContext&	   context,
+			snap_guides::GuideStudy&			   study,
 			const snap_lengths::LengthStep&		   lengths
 		) const;
 
@@ -467,7 +469,7 @@ namespace construction {
 			::cedar::Vec2					   cursor,
 			const SnapInput&					   input,
 			const snap_guides::GuideContext&	   context,
-			const snap_guides::GuideStudy&		   study,
+			snap_guides::GuideStudy&			   study,
 			const snap_lengths::LengthStep&		   lengths,
 			std::size_t							   minClosePoints
 		) const;

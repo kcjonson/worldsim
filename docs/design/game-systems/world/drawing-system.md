@@ -68,7 +68,7 @@ Each helper is a switch in Drawing Settings, on until the player turns it off, a
 
 | Helper | What it snaps to | What it draws |
 |--------|------------------|---------------|
-| Angle steps | A segment turns in 15 degree steps off the previous segment (off east for the first), whenever no guide holds the cursor | A guide from the previous point along the step |
+| Angle steps | A segment turns in 15 degree steps off the previous segment (for the first, off the edge it begins on, else off east), whenever no guide holds the cursor | A guide from the previous point along the step |
 | Guides from the shape | Lines parallel and perpendicular to the shape's first edge through every placed point, and to its previous edge through the previous point; also squares a point that lands on an existing edge | Guides; a right-angle marker where a guide is square to an edge at its point |
 | Align to existing buildings | The edge directions of nearby snap geometry, through the previous point and through its corners | Guides |
 | Guides from the world axes | North-south and east-west through every placed point, and through nearby corners when Align to existing buildings is on | Guides |
@@ -181,15 +181,17 @@ An existing corner beating a guide is intended: landing on it is adjacency. Land
 
 ### Angle steps
 
-Segments turn in 15 degree steps (so 90, 45, and 30 degrees are all reachable) off the previous segment, or off east for the first. The step has no catch: when it's on and no guide caught the pointer, it holds the direction and keeps the pointer's distance from the previous point, which the length step then rounds.
+Segments turn in 15 degree steps (so 90, 45, and 30 degrees are all reachable) off the previous segment; the first turns off the existing edge it begins on, or off east where it begins on none. The step has no catch: when it's on and no guide caught the pointer, it holds the direction and keeps the pointer's distance from the previous point, which the length step then rounds.
 
 ### Guides
 
 A guide is a thin line through a point along a direction, and every direction comes with its perpendicular, so a guide means "parallel to" or "perpendicular to" something. The guides are exactly these, each from its helper, in priority order:
 
 1. **The shape being drawn** (Guides from the shape). Its first edge's direction through every point placed so far (a long wall chain through its first point and its latest points, up to the shape's point limit). When the previous edge runs at another angle (more than 1 degree off, quarter turns equivalent), also the previous edge's direction through the previous point.
-2. **Nearby shapes** (Align to existing buildings). The edge directions of the snap geometry nearest the pointer (within 8 m, at most 4 distinct directions; axis-aligned edges are left to the world guides). Each runs through the previous point, so the new segment can run parallel or perpendicular to that shape, and through the corners of every shape in range with an edge in that direction (within 1 degree, quarter turns equivalent), so a new corner can line up with any of their faces, even when two shapes share an angle and only one supplied it. Corners count only within 8 m of the pointer, the 16 nearest.
-3. **The world** (Guides from the world axes). North-south and east-west, through every point placed so far and, with Align to existing buildings on, through those 16 nearest corners.
+2. **Nearby shapes** (Align to existing buildings). The edge directions of the snap geometry nearest the pointer (within 8 m, at most 4 distinct directions; edges within 1 degree of an axis are left to the world guides). Each runs through the previous point, so the new segment can run parallel or perpendicular to that shape, and through the corners of every shape in range with an edge in that direction (within 1 degree, quarter turns equivalent), so a new corner can line up with any of their faces, even when two shapes share an angle and only one supplied it. Corners count only within 8 m of the pointer, the 16 nearest.
+3. **The world** (Guides from the world axes). North-south and east-west, through every point placed so far and, with Align to existing buildings on, through those 16 nearest corners. Where an edge at the corner leans a little from the axis, as a building begun far off does near a pole, the guide runs along that edge instead.
+
+A guide in line with, parallel to, or square to an existing edge runs along that edge's own direction, exactly, whichever building the drawing began at. A placed point that is on an edge, or in line with one, takes that edge's direction in place of an axis within 1 degree of it; on an edge it does so with Align to existing buildings off too, near the building or far from it. One point never has two guides within 1 degree of each other: the edge's own is the one kept. Edges that part by no more than the rounding of their ends (2 mm over their length) count as one direction.
 
 When the pointer comes within 12 px of a guide it locks on and the guide draws. Guides of the shape through the previous point or the first point also catch by angle: seen from that point, a pointer within half an angle step (7.5 degrees) of the guide, on either side of the point, locks on at any distance. So a right-angle turn is as easy to hit 10 m out as next to the corner, and so is the closing corner of a rectangle.
 
