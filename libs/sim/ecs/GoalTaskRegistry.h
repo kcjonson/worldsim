@@ -127,7 +127,7 @@ namespace ecs {
 		GoalType type{};
 
 		// Destination (where items go / work happens)
-		EntityID		  destinationEntity = kInvalidEntity; // Storage, crafting station, build site; none for a mark's goal
+		EntityID		  destinationEntity = kInvalidEntity; // Storage, crafting station, build site; for a mark's goal, the crate it is on, if any
 		world::WorldPoint destinationPosition;
 		uint32_t		  destinationDefNameId = 0; // For display
 

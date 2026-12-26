@@ -146,8 +146,10 @@ namespace world_sim {
 				top.spawned = true;
 			}
 		}
-		// Neither placed nor spawned, a region's mark is on a loose pile, drawn as the thing it is a pile of.
-		if (!found.has_value() && registry.hasCapability(defNameId, assets::CapabilityType::Carryable)) {
+		// Neither placed nor spawned, a region's mark is on a loose pile or a crate, drawn as the thing it holds.
+		const ecs::Mark* mark = args.marks.find(target);
+		const bool		 crate = mark != nullptr && mark->crate != ecs::kInvalidEntity;
+		if (!found.has_value() && (crate || registry.hasCapability(defNameId, assets::CapabilityType::Carryable))) {
 			found = assets::PlacedEntity{.defName = defName};
 			foundAt = position;
 			found->templateId = registry.templateId(defName, found->traits);

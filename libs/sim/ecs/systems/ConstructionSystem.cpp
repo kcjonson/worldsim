@@ -1,5 +1,6 @@
 #include "ConstructionSystem.h"
 
+#include "ActionSystem.h"
 #include "ColonySupply.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
@@ -17,6 +18,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
+#include "../components/Inventory.h"
 #include "../components/Packaged.h"
 #include "../components/ResourceStack.h"
 #include "../components/StorageConfiguration.h"
@@ -157,11 +159,7 @@ namespace ecs {
 
 		setDownSpotsVersion = structuresVersion;
 		setDownSpotsMeshEpoch = meshEpoch;
-		if (!packagedBeingFetched.empty()) {
-			setPackagedOffSites(std::exchange(packagedBeingFetched, {}));
-		}
 		bareSites();
-		clearRemovedParts();
 	}
 
 	void ConstructionSystem::openHostedSites() {
@@ -306,17 +304,9 @@ namespace ecs {
 		}
 		removeStaticsFromSites();
 		movePilesOffSites(sitesCompletedAtOnce);
+		movePackagedOffSites(sitesCompletedAtOnce);
 		sitesCompletedAtOnce.clear();
-		movePackagedOffSites(m_sitesEnteringConstruction);
 		m_sitesEnteringConstruction.clear();
-	}
-
-	void ConstructionSystem::clearRemovedParts() {
-		if (partsOpeningForRemoval.empty()) {
-			return;
-		}
-		movePackagedOffSites(partsOpeningForRemoval);
-		partsOpeningForRemoval.clear();
 	}
 
 	void ConstructionSystem::removeStaticsFromSites() {
@@ -406,48 +396,20 @@ namespace ecs {
 		if (!m_packagedSetDown) {
 			return;
 		}
-		std::vector<PackagedOnSite> lying;
-		for (auto [item, packaged, location] : world->view<Packaged, Location>()) {
-			for (const FootprintBounds& site : sites) {
-				if (site.contains(location.point)) {
-					lying.emplace_back(item, site);
-					break;
-				}
-			}
-		}
-		setPackagedOffSites(lying);
-	}
-
-	void ConstructionSystem::setPackagedOffSites(const std::vector<PackagedOnSite>& packagedOnSites) {
-		// One a colonist is on his way to fetch is left to him: moved, his pickup would land where it
-		// was. Once carrying it he sets it down off the site himself if he drops the job.
-		std::unordered_set<uint64_t> fetched;
-		for (auto [colonist, task] : world->view<Task>()) {
-			(void)colonist;
-			// A placement: work on a packaged thing (the loop below reads only packaged things).
-			if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.target.entity() != kInvalidEntity) {
-				fetched.insert(static_cast<uint64_t>(task.chain.target.entity()));
-			}
-		}
 		struct Lying {
 			EntityID		  item;
 			world::WorldPoint to;
 		};
 		std::vector<Lying> lying;
-		for (const auto& [item, site] : packagedOnSites) {
-			const auto* packaged = world->isAlive(item) ? world->getComponent<Packaged>(item) : nullptr;
-			const auto* location = packaged != nullptr ? world->getComponent<Location>(item) : nullptr;
-			// A carried item's position is where it was picked up, not where it is.
-			if (location == nullptr || packaged->beingCarried || !site.contains(location->point)) {
-				continue;
-			}
-			if (fetched.contains(static_cast<uint64_t>(item))) {
-				packagedBeingFetched.emplace_back(item, site);
-				continue;
-			}
-			// One whose placement is on the footprint is installed there; moving it off gains nothing.
-			if (!packaged->targetPosition.has_value() || !site.contains(*packaged->targetPosition)) {
-				lying.push_back({item, site.nearestOutside(location->point, kPileMoveMargin)});
+		for (auto [item, packaged, location] : world->view<Packaged, Location>()) {
+			for (const FootprintBounds& site : sites) {
+				// A carried item's position is where it was picked up, not where it is. One whose placement is on the
+				// footprint is installed there; moving it off gains nothing.
+				if (!packaged.beingCarried && site.contains(location.point) &&
+					(!packaged.targetPosition.has_value() || !site.contains(*packaged.targetPosition))) {
+					lying.push_back({item, site.nearestOutside(location.point, kPileMoveMargin)});
+					break;
+				}
 			}
 		}
 		// One at a time, so each set-down sees where the one before it went.
@@ -458,7 +420,7 @@ namespace ecs {
 				storageChanged(*world);
 			}
 			LOG_DEBUG(
-				Engine, "[Construction] Moved packaged entity %u off a site about to be built, to %s",
+				Engine, "[Construction] Moved packaged entity %u off a site completed at once, to %s",
 				static_cast<uint32_t>(move.item), pointText(setDownAt).c_str()
 			);
 		}
@@ -504,10 +466,11 @@ namespace ecs {
 					groundOffSites(thing.position, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin);
 			}
 			things.push_back({
-				.kind = marks->regionKindOf(thing.defNameId),
+				.kind = thing.crate != kInvalidEntity ? marks->crateKind() : marks->regionKindOf(thing.defNameId),
 				.defNameId = thing.defNameId,
 				.position = thing.position,
 				.setDownAt = setDownAt,
+				.crate = thing.crate,
 			});
 		}
 		marks->registry().keepRegion(
@@ -621,7 +584,42 @@ namespace ecs {
 	ConstructionSystem::SiteScan ConstructionSystem::scanPart(const FootprintBounds& part) const {
 		SiteScan scan;
 		scanPiles(part, nullptr, scan);
+		scanCrates(part, scan);
 		return scan;
+	}
+
+	bool ConstructionSystem::carriedFor(EntityID crate, uint64_t goalId) const {
+		for (const auto& [colonist, inventory, task] : world->view<Inventory, Task>()) {
+			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(crate)) {
+				return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId == goalId;
+			}
+		}
+		return false;
+	}
+
+	void ConstructionSystem::scanCrates(const FootprintBounds& bounds, SiteScan& scan) const {
+		const auto* marks = world->tryGetSystem<MarkSystem>();
+		if (marks == nullptr || !marks->crateKind().valid()) {
+			return;
+		}
+		for (const auto& [crate, packaged, location, appearance] : world->view<Packaged, Location, Appearance>()) {
+			if (!bounds.contains(location.point)) {
+				continue;
+			}
+			// A crate this near its placement counts as there already (haveMet), so nobody would lift it.
+			if (const auto& bound = packaged.targetPosition;
+				bound.has_value() && (bounds.contains(*bound) || world::distanceMeters(*bound, location.point) <= ActionSystem::kSameSpotMeters)) {
+				continue;
+			}
+			const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance.defName);
+			if (packaged.beingCarried) {
+				const Mark* mark = marks->registry().find(placeKey(location.point, defNameId));
+				if (mark == nullptr || mark->crate != crate || !carriedFor(crate, mark->goalId)) {
+					continue;
+				}
+			}
+			scan.loose.push_back({.defNameId = defNameId, .position = location.point, .crate = crate});
+		}
 	}
 
 	ConstructionSystem::SiteScan ConstructionSystem::scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const {
@@ -637,6 +635,7 @@ namespace ecs {
 		};
 
 		scanPiles(bounds, &blueprint, scan);
+		scanCrates(bounds, scan);
 
 		for (const SpawnedHarvestables::Entry& spawned : m_spawned.all()) {
 			check(spawned.defNameId, spawned.point, spawned.placed);
@@ -1072,7 +1071,6 @@ namespace ecs {
 
 		if (part.has_value() && status == GoalStatus::Available) {
 			dropSiteMarks(blueprintEntity);
-			partsOpeningForRemoval.push_back(*part);
 		}
 
 		// A floor removal with no work to undo completes as worked teardown does: its share is the floor's, salvaged by the

@@ -61,6 +61,9 @@ namespace ecs {
 		/// neither, or with no entries (warned of once).
 		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> regionKindOf(uint32_t defNameId);
 
+		/// The kind of mark a region has a crate carried off with. Invalid with no entries.
+		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> crateKind() const;
+
 		[[nodiscard]] MarkRegistry&		  registry() { return marks; }
 		[[nodiscard]] const MarkRegistry& registry() const { return marks; }
 

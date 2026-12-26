@@ -75,6 +75,7 @@ namespace ecs {
 		goal.owner = GoalOwner::MarkRegistry;
 		goal.parentGoalId = parent;
 		goal.status = statusOf(mark.wait);
+		goal.destinationEntity = mark.crate;
 		goal.destinationPosition = destination;
 		goal.destinationDefNameId = mark.defNameId;
 		goal.marked = MarkedThing{
@@ -224,6 +225,16 @@ namespace ecs {
 			const PlaceKey target = placeKey(thing.position, thing.defNameId);
 			standing.insert(target);
 			auto found = marks.find(target);
+			if (found != marks.end() && found->second.crate != thing.crate) {
+				const EntityID crate = found->second.crate;
+				if (std::ranges::any_of(things, [&](const RegionThing& each) {
+						return each.crate == crate && placeKey(each.position, each.defNameId) == target;
+					})) {
+					continue;
+				}
+				erase(found, true);
+				found = marks.end();
+			}
 			if (found == marks.end()) {
 				++byDefinition[thing.defNameId];
 				drawChanges.push_back({.position = thing.position, .defNameId = thing.defNameId, .kind = thing.kind});
@@ -236,7 +247,8 @@ namespace ecs {
 									.position = thing.position,
 									.defNameId = thing.defNameId,
 									.kind = thing.kind,
-									.placedAt = now
+									.placedAt = now,
+									.crate = thing.crate
 								}
 							)
 							.first;

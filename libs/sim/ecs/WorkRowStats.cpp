@@ -12,6 +12,7 @@
 #include "World.h"
 #include "components/DecisionTrace.h"
 #include "components/Inventory.h"
+#include "components/Location.h"
 #include "components/Memory.h"
 #include "components/PlayerControlled.h"
 #include "components/ResourceStack.h"
@@ -1074,8 +1075,9 @@ namespace ecs {
 		if (goal.marked.has_value()) {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
-			const bool	seen = who.memory != nullptr &&
-							  (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity) : who.memory->getWorldEntity(*thing) != nullptr);
+			const bool	crate = goal.destinationEntity != kInvalidEntity;
+			const bool	seen = crate || (who.memory != nullptr &&
+							  (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity) : who.memory->getWorldEntity(*thing) != nullptr));
 			if (!seen) {
 				return {};
 			}
@@ -1084,7 +1086,10 @@ namespace ecs {
 				return {.standing = Standing::NoTool, .tool = toolNamed(goal.destinationDefNameId)};
 			}
 			taking = toolNamed(goal.destinationDefNameId);
-			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
+			const auto* lying = crate ? world.getComponent<Location>(goal.destinationEntity) : nullptr;
+			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity)
+						 : lying != nullptr	 ? verdictKeyOf(EntityKey{goal.destinationEntity}, lying->point)
+											 : *thing);
 		} else {
 			// Its row is by the kind of cut, so only a source of that kind is one.
 			if (work.source != 0) {

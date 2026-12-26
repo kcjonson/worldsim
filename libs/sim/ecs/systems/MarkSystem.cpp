@@ -77,6 +77,15 @@ namespace ecs {
 											   : assets::EntryHandle<assets::MarkEntry>{};
 	}
 
+	assets::EntryHandle<assets::MarkEntry> MarkSystem::crateKind() const {
+		for (std::size_t index = 0; entries != nullptr && index < entries->marks.size(); ++index) {
+			if (entries->marks[index].regionOnly && entries->marks[index].on == assets::CapabilityType::Carryable) {
+				return {static_cast<uint32_t>(index)};
+			}
+		}
+		return {};
+	}
+
 	void MarkSystem::killed(const MoverKey& creature) {
 		marks.settle(creature);
 	}
@@ -277,6 +286,10 @@ namespace ecs {
 				}
 			}
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
+		}
+		// The whole colony knows of a crate.
+		if (mark.crate != kInvalidEntity) {
+			return mark.setDownAt.has_value() ? MarkWait::None : MarkWait::NoSpot;
 		}
 		const PlaceKey&	   target = std::get<PlaceKey>(mark.target);
 		const std::string& tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(mark.defNameId));

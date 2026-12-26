@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -81,6 +82,29 @@ namespace ecs::test {
 		things.front().setDownAt.reset();
 		registry.keepRegion(site, things, 3.0);
 		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, site.footprint.interiorPoint());
+	}
+
+	// Two crates of one kind on one spot have one key: one is marked, whichever the scan lists first, and the other once that
+	// one is gone, under a goal of its own.
+	TEST_F(MarkRegistryTest, OfTwoCratesOnOneSpotOneIsMarkedAtATime) {
+		const glm::vec2			 at{2.0F, 2.0F};
+		const MarkRegion		 site = region(kLowSite, buildRoot());
+		std::vector<RegionThing> things = bushesAt({at, at});
+		things[0].crate = 21;
+		things[1].crate = 22;
+		registry.keepRegion(site, things, 0.0);
+		const uint64_t goalId = markAt(at)->goalId;
+		EXPECT_EQ(goalOf(markAt(at))->destinationEntity, 21U);
+
+		std::ranges::reverse(things);
+		registry.keepRegion(site, things, 1.0);
+		EXPECT_EQ(markAt(at)->goalId, goalId) << "he may be carrying it";
+
+		things.pop_back();
+		registry.keepRegion(site, things, 2.0);
+		EXPECT_EQ(goalOf(markAt(at))->destinationEntity, 22U);
+		EXPECT_EQ(registry.size(), 1U);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 1U);
 	}
 
 	// A region joining a mark the player placed keeps his kind and moves the mark's goal under the region's root in place:
