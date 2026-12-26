@@ -4164,6 +4164,21 @@ namespace ecs::test {
 			return station;
 		}
 
+		/// One that has begun on a coat of reed.
+		EntityID benchWithHalfACoat(glm::vec2 position) {
+			const EntityID station = tailorsBench(position);
+			addItem(*world->getComponent<Inventory>(station), "ReedCloth", 2);
+			world->getComponent<WorkQueue>(station)->getNextJob()->settledMaterial = id("ReedCloth");
+			return station;
+		}
+
+		/// One poll of the stations, with nobody doing anything meanwhile.
+		void pollStations() {
+			for (int frame = 0; frame < 60; ++frame) {
+				world->getSystem<CraftingGoalSystem>().update(0.016F);
+			}
+		}
+
 		/// Two cloths are all `colonist` can carry at once, half a coat.
 		void carriesTwo(EntityID colonist) { world->getComponent<Inventory>(colonist)->carryCapacityKg = 1.0F; }
 
@@ -4183,10 +4198,8 @@ namespace ecs::test {
 							world->addComponent<Appearance>(pile, Appearance{item});
 							ecs::makeLoosePile(*world, pile, at, goods.split(perPile));
 						}
-						for (auto [colonist, memory] : world->view<Memory>()) {
-							memory.rememberWorldEntity(
-								at, id(item.c_str()), static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable))
-							);
+						if (landingsSeen) {
+							seen(item, at);
 						}
 					}
 					for (auto [station, queue, store] : world->view<WorkQueue, Inventory>()) {
@@ -4196,6 +4209,13 @@ namespace ecs::test {
 				},
 				maxFrames
 			);
+		}
+
+		/// Everybody has seen the `item` lying at `at`.
+		void seen(const std::string& item, world::WorldPoint at) {
+			for (auto [colonist, memory] : world->view<Memory>()) {
+				memory.rememberWorldEntity(at, id(item.c_str()), static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable)));
+			}
 		}
 
 		/// What each coat in the world is made of, in name order.
@@ -4225,6 +4245,7 @@ namespace ecs::test {
 
 		std::vector<std::pair<Goods, world::WorldPoint>> landings;
 		std::map<std::string, uint32_t>					 putOut;
+		bool											 landingsSeen = true;
 		bool											 mixed = false;
 	};
 
@@ -4264,6 +4285,45 @@ namespace ecs::test {
 		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
 		getTask(colonist)->clear();
 		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
+	// Nor does stopping to eat on the way take it off the count: the bench keeps its half, though there is wool for a coat.
+	TEST_F(ClothCraftTest, ClothInAPackFarOffCountsWhileItsCarrierEats) {
+		const EntityID station = benchWithHalfACoat({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		storageHolding({6.0F, 0.0F}, "WoolCloth", 4, {colonist, createColonist({6.0F, 3.0F})});
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		ASSERT_TRUE(sew([&] { return carried(colonist, "ReedCloth") == 2 && !world->getComponent<Action>(colonist)->isActive(); }));
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2(kWorkDistanceLimitMeters + 100.0F, 0.0F));
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		pollStations();
+		EXPECT_EQ(stored(station, "ReedCloth"), 2U);
+		getTask(colonist)->suspended.reset();
+		pollStations();
+		EXPECT_EQ(stored(station, "ReedCloth"), 0U) << "nobody is bringing the rest";
+	}
+
+	// Two benches, each with a colonist too far from the other's to bring it anything, and two cloths both could fetch. The
+	// west one has begun and counts on them: it keeps its half, as the east one can be brought all it needs from its own side.
+	TEST_F(ClothCraftTest, AFarBenchHoldsBackOnlyWhatItMustTakeOfTheSharedCloth) {
+		constexpr float kApart = 1.5F * kWorkDistanceLimitMeters;
+		const EntityID	west = benchWithHalfACoat({0.0F, 6.0F});
+		tailorsBench({kApart, 6.0F}, 1, "ReedCloth");
+		const EntityID ann = createColonist({0.0F, 0.0F});
+		const EntityID bo = createColonist({kApart, 0.0F});
+		storageHolding({0.5F * kApart, 0.0F}, "ReedCloth", 2, {ann, bo});
+		storageHolding({kApart + 3.0F, 0.0F}, "ReedCloth", 4, {bo});
+		storageHolding({3.0F, 0.0F}, "WoolCloth", 4, {ann});
+		pollStations();
+		EXPECT_EQ(stored(west, "ReedCloth"), 2U);
+		// A second bench over there counts on the same four, and the two between them take the shared ones.
+		tailorsBench({kApart, 12.0F}, 1, "ReedCloth");
+		pollStations();
+		EXPECT_EQ(stored(west, "ReedCloth"), 0U);
 	}
 
 	// Either would do, so the nearer one settles it as he sets out, and the rest of the coat is the same cloth though the
@@ -4407,6 +4467,48 @@ namespace ecs::test {
 		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
 		EXPECT_EQ(everywhere("ReedCloth"), 0U);
 		EXPECT_EQ(putOut["ReedCloth"], 2U) << "only the one bench gave any up";
+	}
+
+	/// Two benches with half a coat each, the only cloth there is, and nobody near as the first puts its half out.
+	class UnseenClothTest : public ClothCraftTest {
+	  protected:
+		void SetUp() override {
+			ClothCraftTest::SetUp();
+			landingsSeen = false;
+			benches = {benchWithHalfACoat({-5.0F, 6.0F}), benchWithHalfACoat({5.0F, 6.0F})};
+			colonist = createColonist({0.0F, 0.0F});
+			ASSERT_TRUE(sew([&] { return !putOut.empty(); }));
+			// Several polls on, the other still holds its half, and nobody goes for what they have not seen.
+			EXPECT_FALSE(sew([&] { return putOut["ReedCloth"] > 2 || running(colonist, "haul_from_pile"); }, 600));
+			ASSERT_EQ(held(), 2U);
+			for (auto [entity, stack] : world->view<ResourceStack>()) {
+				pile = entity;
+			}
+			ASSERT_NE(pile, kInvalidEntity);
+		}
+
+		[[nodiscard]] uint32_t held() { return stored(benches[0], "ReedCloth") + stored(benches[1], "ReedCloth"); }
+
+		std::array<EntityID, 2> benches{};
+		EntityID				colonist = kInvalidEntity;
+		EntityID				pile = kInvalidEntity;
+	};
+
+	TEST_F(UnseenClothTest, TheOtherBenchKeepsItsHalfUntilSomebodyFindsIt) {
+		seen("ReedCloth", world->getComponent<Location>(pile)->point);
+		ASSERT_TRUE(sew([&] { return crafted(benches[0]) || crafted(benches[1]); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+	}
+
+	TEST_F(UnseenClothTest, TheOtherBenchLetsGoOnceItIsGone) {
+		destroyWorldEntity(*world, pile);
+		EXPECT_TRUE(sew([&] { return held() == 0; }, 120));
+	}
+
+	TEST_F(UnseenClothTest, TheOtherBenchLetsGoAfterADayWithNobodyFindingIt) {
+		world->getSystem<TimeSystem>().skipTime(kSimulationSecondsPerGameDay);
+		EXPECT_TRUE(sew([&] { return held() == 0; }, 120));
 	}
 
 	// Hunger takes him from a half-made coat: the bench keeps its cloth and the work, though nearer wool has come in, and he

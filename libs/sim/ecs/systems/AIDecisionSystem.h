@@ -629,7 +629,7 @@ public:
 	[[nodiscard]] bool someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const;
 
 	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
-	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, with somewhere on their
+	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, put down for a need included, with somewhere on their
 	/// ground to stand beside it, and holding no verdict on it.
 	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
 

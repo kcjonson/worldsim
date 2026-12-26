@@ -4,6 +4,7 @@
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "CraftingGoalSystem.h"
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
@@ -72,9 +73,8 @@ namespace ecs {
 		return all.reached + all.outOfReach >= lackingAt(world, station, recipe, item, item) + promisedElsewhere(station, item, nullptr);
 	}
 
-	void CraftMaterials::puttingOut(EntityID station, uint32_t item, uint32_t quantity) {
-		const world::WorldPoint at = placeOf(world, station);
-		goods(item).push_back({.quantity = quantity, .key = placeKey(at, item), .at = at, .everyoneKnows = true});
+	void CraftMaterials::puttingOut(uint32_t item, uint32_t quantity) {
+		goods(item).push_back({.quantity = quantity, .key = {}, .at = {}, .noWay = true});
 		for (Crew& each : crews) {
 			each.unitsOf.erase(item);
 		}
@@ -130,6 +130,14 @@ namespace ecs {
 				}
 			}
 		}
+
+		if (const auto* stations = world.tryGetSystem<CraftingGoalSystem>()) {
+			for (const CraftingGoalSystem::UnseenGoods& unseen : stations->unseenGoods()) {
+				if (unseen.item == item) {
+					all.push_back({.quantity = unseen.quantity, .key = {}, .at = {}, .noWay = true});
+				}
+			}
+		}
 		return all;
 	}
 
@@ -168,11 +176,14 @@ namespace ecs {
 
 		std::vector<AIDecisionSystem::Fetcher> closeBy;
 		const auto							   canBring = [&](const Goods& each) {
+			if (each.noWay) {
+				return false;
+			}
 			if (decisions == nullptr) {
 				return true;
 			}
 			if (each.carrier != kInvalidEntity) {
-				return !each.noWay && isAble(each.carrier);
+				return isAble(each.carrier);
 			}
 			if (nobodyMay) {
 				return true;
@@ -192,32 +203,40 @@ namespace ecs {
 	}
 
 	uint32_t CraftMaterials::promisedElsewhere(EntityID station, uint32_t item, const Units* from) {
-		const auto drawsOnThem = [&](EntityID destination, world::WorldPoint at) {
+		// Two others may count on the same goods out of this one's reach, so what one takes of them is gone for the next.
+		std::vector<uint32_t> left;
+		std::ranges::transform(goods(item), std::back_inserter(left), &Goods::quantity);
+		const auto drawnFromThem = [&](EntityID destination, world::WorldPoint at, uint32_t lacking) {
 			if (from == nullptr) {
-				return true;
+				return lacking;
 			}
 			const std::vector<bool>& theirs = units(destination, at, item).which;
+			bool					 shares = false;
 			for (std::size_t index = 0; index < theirs.size(); ++index) {
 				if (theirs[index] && from->which[index]) {
-					return true;
+					shares = true;
+				} else if (theirs[index]) {
+					const uint32_t taken = std::min(lacking, left[index]);
+					left[index] -= taken;
+					lacking -= taken;
 				}
 			}
-			return false;
+			return shares ? lacking : 0U;
 		};
 		uint32_t promised = 0;
 		for (auto [other, queue] : world.view<WorkQueue>()) {
 			const CraftingJob*		 job = other != station && isWorkingStation(world, other) ? queue.getNextJob() : nullptr;
 			const assets::RecipeDef* recipe = job != nullptr ? assets::RecipeRegistry::Get().getRecipe(job->recipeDefName) : nullptr;
 			const uint32_t			 lacking = recipe != nullptr && !nowhereToStand(world, other) ? lackingAt(world, other, *recipe, item, job->material()) : 0U;
-			if (lacking > 0 && drawsOnThem(other, placeOf(world, other))) {
-				promised += lacking;
+			if (lacking > 0) {
+				promised += drawnFromThem(other, placeOf(world, other), lacking);
 			}
 		}
 		const auto& goals = GoalTaskRegistry::Get();
 		goals.forEachGoalOfType(GoalType::Build, [&](const GoalTask& site) {
 			const uint32_t lacking = goals.remainingNeed(world, site.id, item, NeedBasis::Stock);
-			if (lacking > 0 && drawsOnThem(site.destinationEntity, site.destinationPosition)) {
-				promised += lacking;
+			if (lacking > 0) {
+				promised += drawnFromThem(site.destinationEntity, site.destinationPosition, lacking);
 			}
 		});
 		return promised;

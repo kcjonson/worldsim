@@ -2211,9 +2211,13 @@ namespace ecs {
 		const bool			haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
 		const PlaceKey		verdict = verdictKeyOf(EntityKey{destination}, at);
 		const auto			isOnWorkForIt = [&](EntityID colonist) {
-			 const auto*	 task = world->getComponent<Task>(colonist);
-			 const GoalTask* root = task != nullptr && task->chain.active() ? GoalTaskRegistry::Get().getGoal(task->chain.goal.rootGoalId) : nullptr;
-			 return root != nullptr && root->destinationEntity == destination;
+			 const auto* task = world->getComponent<Task>(colonist);
+			 const auto	 isForIt = [&](uint64_t rootGoalId) {
+				 const GoalTask* root = GoalTaskRegistry::Get().getGoal(rootGoalId);
+				 return root != nullptr && root->destinationEntity == destination;
+			 };
+			 return task != nullptr && ((task->chain.active() && isForIt(task->chain.goal.rootGoalId)) ||
+										(task->suspended.has_value() && isForIt(task->suspended->rootGoalId)));
 		};
 		const auto standsBeside = [&](geometry::nav::ComponentLabel label, float radius) {
 			const auto asked = std::ranges::find_if(grounds, [&](const Ground& ground) { return ground.label == label && ground.radius == radius; });
