@@ -55,10 +55,11 @@ namespace world_sim::adapters {
 	};
 
 	/// The row's status, by precedence Blocked: nowhere to stand (over every other, a build site's too), Blocked, Waiting (no known source), or (not enough of one cloth) for a craft that takes any
-	/// (the detail names whoever carries in part of what is wanted), Working, Blocked: needs a tool (the detail names it), Waiting (`waitsOn`), Waiting (all known sources claimed), then Available (further than 50m) or Unassigned; a build site reads
-	/// Blocked: needs a tool while nobody could cut what stands on it, Needs materials, Building, or Ready to build, and a teardown site Blocked (something still stands on
+	/// (the detail names whoever carries in part of what is wanted), Working, Blocked: needs a tool (the detail names it), Waiting (`waitsOn`), Waiting (all known sources claimed), then Available (further than 50m) or Unassigned; a build site reads Needs
+	/// materials, Building, or Ready to build, and a teardown site Blocked (something still stands on
 	/// it), Deconstructing, or Ready to deconstruct. The detail joins with "; " the status's own part, the
 	/// quantities, and, while nobody works it, "known to" whoever was offered work toward it, then what `waiting` says.
+	/// A build site nobody is at, still to be cleared with a `missingTool`, reads Blocked: needs a tool over Needs materials.
 	[[nodiscard]] TaskRowText taskRowText(const TaskRowFacts& facts);
 
 } // namespace world_sim::adapters
