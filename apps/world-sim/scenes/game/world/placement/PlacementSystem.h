@@ -103,7 +103,8 @@ class PlacementSystem {
 
 	// --- Furniture Relocation Flow ---
 
-	/// Begin relocating an existing packaged entity, its ghost at the entity's own turn.
+	/// Begin relocating an existing packaged entity, its ghost at the turn chosen for the spot it waits for, or its own when
+	/// it has none. Placement ends by itself once the entity is installed or gone.
 	void beginRelocation(ecs::EntityID entityId, const std::string& defName);
 
 	/// Takes back the spot a packaged `entity` was to be installed at, and ends picking one for it: it stays a crate, to be
@@ -114,7 +115,7 @@ class PlacementSystem {
 
 	/// The pointer moved, in the window's logical px. With a press held on the world the item stays where the
 	/// press was and, once the pointer is past the click distance, turns to face it; otherwise the ghost follows
-	/// the pointer. `freeform` (Alt) drops the turn snaps.
+	/// the pointer. `freeform` (Alt) drops the turn snaps. Ends the placement of a crate that is one no longer.
 	void handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform);
 
 	/// A left press on the world while placing: fixes the ghost's position for a drag. True when it was taken.
@@ -132,7 +133,8 @@ class PlacementSystem {
 	void dropPress();
 
 	/// The left button is up this frame: a press whose release never reached the world (the interface took it, or
-	/// the window lost focus) is dropped, and so is the record of a press placement was cancelled under.
+	/// the window lost focus) is dropped, and so is the record of a press placement was cancelled under. Ends the
+	/// placement of a crate that is one no longer too, since no move comes while the pointer is over the interface.
 	void leftButtonUp();
 
 	/// Whether this left release belongs to a press held when placement was cancelled (a right release or Escape
@@ -284,6 +286,9 @@ class PlacementSystem {
 
 	/// Entity being relocated (0 = spawning new, non-zero = relocating)
 	ecs::EntityID relocatingEntityId{0};
+
+	/// Ends placement when the entity being relocated has been installed or is gone.
+	void cancelIfCrateGone();
 
 	/// A left press held on the world: where the item stays while a drag turns it, and the press in screen px.
 	struct Press {

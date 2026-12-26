@@ -862,6 +862,51 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	ASSERT_TRUE(packaged->targetPosition.has_value());
 	ASSERT_TRUE(packaged->targetRotation.has_value()) << "set with the position";
 	EXPECT_EQ(assets::turnQuantaFromRadians(*packaged->targetRotation), assets::turnQuantaFromDegrees(60.0));
+
+	placement->beginRelocation(item, "TestPartsBox");
+	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(60.0)) << "the turn chosen for the spot it waits for";
+}
+
+// Picking another spot for a crate ends by itself once it is installed or gone: at the next update with the pointer over
+// the world or the interface, during a drag, and at a click that comes before one.
+TEST_F(PlacementFordTest, PickingASpotEndsOnceTheCrateIsInstalledOrGone) {
+	const glm::vec2 spot{10.0F, kCreekY + 3.0F};
+	const auto		beginMove = [&] {
+		placement->cancel();
+		const ecs::EntityID item = seen.world.createEntity();
+		ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
+		seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{});
+		placement->beginRelocation(item, kBox);
+		hover(spot);
+		placement->leftButtonUp();
+		EXPECT_TRUE(placement->isActive()) << "still a crate";
+		return item;
+	};
+
+	seen.world.removeComponent<ecs::Packaged>(beginMove());
+	hover(spot);
+	EXPECT_FALSE(placement->isActive()) << "installed, the pointer still";
+
+	seen.world.destroyEntity(beginMove());
+	placement->leftButtonUp();
+	EXPECT_FALSE(placement->isActive()) << "gone, the pointer over the interface";
+
+	const ecs::EntityID dragged = beginMove();
+	const glm::vec2		press = seen.screenOf(spot);
+	ASSERT_TRUE(placement->handlePress(press.x, press.y, kViewportWidth, kViewportHeight));
+	seen.world.removeComponent<ecs::Packaged>(dragged);
+	hover({12.0F, kCreekY + 3.0F});
+	EXPECT_FALSE(placement->isActive()) << "installed during a drag";
+	EXPECT_TRUE(placement->takeReleaseOfCancelledPress()) << "the drag's release selects nothing";
+
+	seen.world.removeComponent<ecs::Packaged>(beginMove());
+	EXPECT_FALSE(release()) << "nothing to place";
+	EXPECT_FALSE(placement->isActive());
+
+	placement->selectBuildItem(kBox);
+	hover(spot);
+	placement->leftButtonUp();
+	EXPECT_TRUE(placement->isActive()) << "a new item is no crate";
 }
 
 namespace {

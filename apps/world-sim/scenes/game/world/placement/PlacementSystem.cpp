@@ -236,33 +236,21 @@ namespace world_sim {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
-				// Set target position on packaged item - colonist will carry it there
+				// A colonist will carry it there. It is still a crate: the release that placed it checked (cancelIfCrateGone).
 				auto* packaged = ecsWorld->getComponent<ecs::Packaged>(relocatingEntityId);
-				if (packaged != nullptr) {
-					packaged->targetPosition = point;
-					packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
-					LOG_INFO(
-						Game,
-						"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
-						ecs::pointText(point).c_str(),
-						turnQuanta,
-						static_cast<uint32_t>(relocatingEntityId)
-					);
-					// Clear selection after successfully setting target
-					if (callbacks.onSelectionCleared) {
-						callbacks.onSelectionCleared();
-					}
-					relocatingEntityId = ecs::EntityID{0};
-				} else {
-					// Entity no longer has Packaged component - placement failed
-					// Don't clear selection so user can see the issue and retry
-					LOG_WARNING(
-						Game,
-						"Entity %u no longer has Packaged component - placement failed",
-						static_cast<uint32_t>(relocatingEntityId)
-					);
-					relocatingEntityId = ecs::EntityID{0};
+				packaged->targetPosition = point;
+				packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
+				LOG_INFO(
+					Game,
+					"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
+					ecs::pointText(point).c_str(),
+					turnQuanta,
+					static_cast<uint32_t>(relocatingEntityId)
+				);
+				if (callbacks.onSelectionCleared) {
+					callbacks.onSelectionCleared();
 				}
+				relocatingEntityId = ecs::EntityID{0};
 			} else {
 				// Spawning new entity
 				spawnEntity(defName, point, turnQuanta);
@@ -303,7 +291,10 @@ namespace world_sim {
 		relocatingEntityId = entityId;
 
 		uint32_t turnQuanta = 0;
-		if (const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entityId); rotation != nullptr) {
+		const auto* packaged = ecsWorld->getComponent<ecs::Packaged>(entityId);
+		if (packaged != nullptr && packaged->targetRotation.has_value()) {
+			turnQuanta = assets::turnQuantaFromRadians(*packaged->targetRotation);
+		} else if (const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entityId); rotation != nullptr) {
 			turnQuanta = assets::turnQuantaFromRadians(rotation->radians);
 		}
 		placementMode.selectItem(defName, turnQuanta, AfterPlacing::Leave);
@@ -344,7 +335,14 @@ namespace world_sim {
 		return state;
 	}
 
+	void PlacementSystem::cancelIfCrateGone() {
+		if (relocatingEntityId != ecs::EntityID{0} && !ecsWorld->hasComponent<ecs::Packaged>(relocatingEntityId)) {
+			cancel();
+		}
+	}
+
 	void PlacementSystem::handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform) {
+		cancelIfCrateGone();
 		if (placementMode.state() != PlacementState::Placing || camera == nullptr) {
 			return;
 		}
@@ -992,6 +990,9 @@ namespace world_sim {
 		// The release position goes through the same move evaluation, so a press, drag and release inside one frame still
 		// count as a turn; then the record can have moved since, so refuse on what is seen now.
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
+		if (!placementMode.isActive()) {
+			return false;
+		}
 		settleGhost(placementMode.ghostTurnQuanta());
 		const bool turnedByDrag = press.has_value() && press->turning;
 		press.reset();
@@ -1013,6 +1014,7 @@ namespace world_sim {
 	}
 
 	void PlacementSystem::leftButtonUp() {
+		cancelIfCrateGone();
 		if (press.has_value()) {
 			dropPress();
 		}
