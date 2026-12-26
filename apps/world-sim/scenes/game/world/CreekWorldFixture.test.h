@@ -33,6 +33,7 @@ namespace world_sim::testing {
 
 	constexpr float kCreekY = 20.0F;
 	constexpr float kCreekHalfWidthMeters = 0.4F;
+	constexpr double kLandMeters = 400.0; // past all that the mover at the landing meshes
 
 	// Water of one width between two spots, metres from the landing.
 	struct StraightWater {
@@ -43,7 +44,7 @@ namespace world_sim::testing {
 	};
 
 	inline std::unique_ptr<ecs::testing::LaidGround> layStraightWater(const StraightWater& water) {
-		auto							ground = std::make_unique<ecs::testing::LaidGround>();
+		auto							ground = std::make_unique<ecs::testing::LaidGround>(worldgen::Biome::TemperateGrassland, kLandMeters);
 		const glm::dvec2				along(water.to - water.from);
 		const glm::dvec2				right = glm::dvec2(-along.y, along.x) / glm::length(along);
 		const glm::dvec2				middle = glm::dvec2(water.from + water.to) * 0.5;

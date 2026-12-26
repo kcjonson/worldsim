@@ -7,7 +7,9 @@
 
 namespace ecs::testing {
 
-	inline constexpr double kLaidMeters = 1400.0;
+	// Every process of the suite makes its own land, a second or so a chunk in Debug, so it reaches only as far as the tests look:
+	// the farthest is ground nobody meshes at (1000, -900), in a chunk some 750 m off.
+	inline constexpr double kLaidMeters = 800.0;
 
 	/// Ground made up within `meters` of the landing, all of it placed.
 	struct LaidGround {
