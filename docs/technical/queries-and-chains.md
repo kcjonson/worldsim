@@ -2545,8 +2545,8 @@ sleeps until his energy is no longer urgent, looks for water until he is worn ou
 without the rule the search took him out of bed at every decision and the bed took him back at the next. A sleeper who is
 no longer that tired is still woken by a critical thirst.
 
-Of two needs on one rung, the one he has set out to meet comes first until it is met, however near the other is met
-(`orderRank`). Sleep is met where he stands, so without this one tired on his way to far water would lie down, get up
+Of two needs on one rung, the one he has set out to meet comes first while the chain that meets it runs, however near the
+other is met (`orderRank`). Sleep is met where he stands, so without this one tired on his way to far water would lie down, get up
 a little less tired, and turn to the water again, every few steps. A need on a higher rung still takes him off it, and it
 ends if no source is left to him or his way is lost. A search meets no need, so it holds nothing this way.
 

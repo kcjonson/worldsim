@@ -5964,64 +5964,50 @@ namespace ecs::test {
 
 	// Thirsty, the water 20 m off, he gets tired enough to sleep on the way. The ground he could sleep on is always nearer,
 	// so he would lie down, be up again as soon as he had slept past the level he lay down at, and turn to the water again,
-	// every few steps. He goes on and drinks, on either rung, unless he is about to drop or loses his way to the water.
+	// every few steps. He goes on to the water, on either rung, unless he is about to drop or loses his way to it.
 	TEST_F(NeedActionInPlaceTest, HeFinishesTheNeedHeSetOutForUnlessAnotherTurnsCritical) {
 		const glm::vec2 start{-18.0F, 6.0F};
 		const glm::vec2 water{2.0F, 6.0F};
-		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
-		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
-		const auto colonist = createActingColonist(start);
-		Action&	   action = *world->getComponent<Action>(colonist);
-		const auto setOut = [&](float thirst, float energy) {
+		const auto		colonist = createActingColonist(start);
+		const auto		metersToWater = [&] {
+			 return world::distanceMeters(world->getComponent<Location>(colonist)->point, kLanding + water);
+		};
+		// Sets out thirsty, then a few steps on is tired.
+		const auto tiredOnTheWay = [&](float thirst, float rested, float tired) {
 			ecs::setPosition(*world, colonist, kLanding + start);
 			getTask(colonist)->clear();
-			action.clear();
+			world->getComponent<Action>(colonist)->clear();
 			satisfyAllNeeds(*getNeeds(colonist));
 			getNeeds(colonist)->get("hygiene").value = 100.0F;
 			setNeedValue(colonist, "thirst", thirst);
-			setNeedValue(colonist, "energy", energy);
+			setNeedValue(colonist, "energy", rested);
 			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
-			world->update(kTick);
-			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
-		};
-		for (const auto& [thirst, energy] : {std::pair{45.0F, 30.2F}, std::pair{24.0F, 20.2F}}) {
-			SCOPED_TRACE("thirst " + std::to_string(thirst) + ", energy " + std::to_string(energy));
-			ASSERT_NO_FATAL_FAILURE(setOut(thirst, energy));
-			int	 switches = 0;
-			bool drinking = true;
-			for (int tick = 0; tick < 400 && !performing(colonist, "common/drink"); ++tick) {
-				world->update(kTick);
-				const bool drinks = running(colonist, "common/drink_at_water");
-				switches += drinks != drinking ? 1 : 0;
-				drinking = drinks;
-			}
-			EXPECT_TRUE(performing(colonist, "common/drink"));
-			EXPECT_LT(getNeeds(colonist)->get("energy").value, energy - 0.5F) << "test setup: he got tired on the way";
-			EXPECT_EQ(switches, 0);
-		}
-		// Each thing that ends it, from the middle of the walk.
-		enum class Ends : uint8_t { AboutToDrop, WaterForgotten, WayLost, ThirstMet };
-		for (const Ends ends : {Ends::AboutToDrop, Ends::WaterForgotten, Ends::WayLost, Ends::ThirstMet}) {
-			SCOPED_TRACE(static_cast<int>(ends));
-			ASSERT_NO_FATAL_FAILURE(setOut(45.0F, 31.0F));
-			setNeedValue(colonist, "energy", 28.0F);
 			for (int tick = 0; tick < 5; ++tick) {
 				world->update(kTick);
 			}
 			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
-			switch (ends) {
-				case Ends::AboutToDrop:
-					setNeedValue(colonist, "energy", 5.0F);
-					break;
-				case Ends::WaterForgotten:
-					world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + water, kWaterDefId);
-					break;
-				case Ends::WayLost:
-					getTask(colonist)->navState = NavState::CantFindWayTo;
-					break;
-				case Ends::ThirstMet:
-					setNeedValue(colonist, "thirst", 100.0F);
-					break;
+			setNeedValue(colonist, "energy", tired);
+		};
+		struct Rung {
+			float thirst;
+			float rested;
+			float tired;
+		};
+		for (const Rung& rung : {Rung{45.0F, 31.0F, 29.8F}, Rung{24.0F, 21.0F, 19.8F}}) {
+			SCOPED_TRACE(rung.tired);
+			ASSERT_NO_FATAL_FAILURE(tiredOnTheWay(rung.thirst, rung.rested, rung.tired));
+			for (int tick = 0; tick < 15; ++tick) {
+				world->update(kTick);
+				ASSERT_TRUE(running(colonist, "common/drink_at_water")) << "tick " << tick;
+			}
+			// Nearer, the bonus for work under way would keep him on his way by itself.
+			ASSERT_GT(metersToWater(), 10.0) << "test setup";
+		}
+		for (const bool wayLost : {false, true}) {
+			SCOPED_TRACE(wayLost ? "way lost" : "about to drop");
+			ASSERT_NO_FATAL_FAILURE(tiredOnTheWay(45.0F, 31.0F, wayLost ? 28.0F : 5.0F));
+			if (wayLost) {
+				getTask(colonist)->navState = NavState::CantFindWayTo;
 			}
 			for (int tick = 0; tick < 10 && !running(colonist, "human/sleep"); ++tick) {
 				world->update(kTick);

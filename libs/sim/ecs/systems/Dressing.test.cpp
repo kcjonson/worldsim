@@ -1354,8 +1354,8 @@ namespace ecs {
 
 		// ===== Marked things with no room =====
 
-		// A mark asks for the thing to go. With no room for any of what it gives, one-hand goods from a plant or from a bush
-		// that gives over several cuts, or room for part of it, it is all cut the once and what won't fit lies beside it.
+		// A mark asks for the thing to go. With no room for what it gives, or room for part of it, it is cut all the same and
+		// what won't fit lies beside it: a plant in one cut, a bush that gives over several in as many, marked until the last.
 		TEST_F(DressingTest, WithNoRoomAMarkedThingIsCutOnceAndItsGoodsLieThere) {
 			registerItem("Keepsake", assets::ItemCategory::RawMaterial, 1).itemProperties->massKg = 0.01F;
 			registerItem("Stone", assets::ItemCategory::RawMaterial, 5);
@@ -1385,13 +1385,14 @@ namespace ecs {
 					addItem(inventoryOf(ada), "Stone", 3);
 					stoneCut += 3;
 				}
-				stoneCut += 4;
+				const bool pooled = which == Case::NoRoomPooled;
+				stoneCut += pooled ? 12 : 4;
 				treeToChop(ada, {at, 0.0F});
 				at += 4.0F;
 				auto& cut = *const_cast<assets::AssetDefinition&>(*assets::AssetRegistry::Get().getDefinition("Tree")).capabilities.harvestable;
 				cut.amountMin = cut.amountMax = 4;
-				cut.totalResourceMin = cut.totalResourceMax = which == Case::NoRoomPooled ? 4 : 0;
-				pool = 4;
+				cut.totalResourceMin = cut.totalResourceMax = pooled ? 12 : 0;
+				pool = pooled ? 12 : 0;
 				const auto& marks = world->getSystem<MarkSystem>().registry();
 				int			cuts = 0;
 				bool		cutting = false;
@@ -1401,11 +1402,12 @@ namespace ecs {
 						const bool	  cutsNow = action.isActive() && action.hasTakeSource() && action.takeSource().sourceDefName == "Tree";
 						cuts += cutsNow && !cutting ? 1 : 0;
 						cutting = cutsNow;
+						EXPECT_FALSE(marks.empty() && pool > 0) << "the mark went before the last cut";
 						return marks.empty() && drops.empty();
 					},
 					3000
 				));
-				EXPECT_EQ(cuts, 1);
+				EXPECT_EQ(cuts, pooled ? 3 : 1);
 				// What did fit she sets down in her own time, as nothing wants it.
 				if (which != Case::RoomForTwo) {
 					EXPECT_EQ(lyingStone(), stoneCut);

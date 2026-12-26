@@ -116,9 +116,10 @@ namespace ecs {
 		// Cap this withdrawal by what the colonist can actually take this action: the carry weight
 		// (tools are equipment and don't count), and the pack's stack/slot headroom or, for a two-hand
 		// good, the armful's. Clamping by it means a pool is only debited by what truly lands in the
-		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: take nothing and leave
-		// the source for the next trip rather than dropping items on the floor. A cut whose goods are left takes none of
-		// them on, so all it cuts drops.
+		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: a pickup or a
+		// one-hand cut takes nothing and leaves the source for the next trip. A fell, a clear, and a marked thing's cut give
+		// all they would whatever the room, and what won't fit drops. A cut whose goods are left takes none of them on, so all
+		// it cuts drops.
 		const uint32_t room =
 			source.leavesGoods	 ? 0U
 			: source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
