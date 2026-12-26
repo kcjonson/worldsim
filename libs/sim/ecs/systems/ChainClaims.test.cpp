@@ -10959,8 +10959,9 @@ namespace ecs::test {
 		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
 	}
 
-	// Given the shared one he has on him, his old one out of reach: the old one is anybody's once he cuts with the gift.
-	TEST_F(FetchToolTest, GivenTheAxeOnHimHeLetsTheOneOutOfReachGoAsHeCuts) {
+	// Given the shared one he has on him, he has two, in reach or not: he took none in place of the old one, and cutting with
+	// what is his already lets go of nothing.
+	TEST_F(FetchToolTest, GivenTheAxeOnHimHeKeepsBothAsHeCuts) {
 		for (const bool inReach : {false, true}) {
 			SCOPED_TRACE(inReach ? "his old one in reach" : "his old one out of reach");
 			startOver();
@@ -10972,11 +10973,9 @@ namespace ecs::test {
 			beltAxeOf(feller, kInvalidEntity);
 			const EntityID given = axesIn(feller).front();
 			giveTo(*world, given, feller);
-			world->update(0.016F);
-			EXPECT_EQ(ownerOf(*world, old), feller) << "not before he works with it";
 			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
 			EXPECT_EQ(ownerOf(*world, given), feller);
-			EXPECT_EQ(ownerOf(*world, old), inReach ? feller : kInvalidEntity);
+			EXPECT_EQ(ownerOf(*world, old), feller);
 		}
 	}
 

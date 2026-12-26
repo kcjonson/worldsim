@@ -1518,7 +1518,9 @@ namespace ecs {
 		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
 	}
 
-	bool AIDecisionSystem::inReach(EntityID entity, world::WorldPoint place, PlaceKey key, ReachMemory* memory) const {
+	bool AIDecisionSystem::inReach(
+		EntityID entity, world::WorldPoint place, PlaceKey key, std::optional<geometry::nav::ComponentLabel>& standsIn, ReachMemory* memory
+	) const {
 		const world::WorldPoint here = world->getComponent<Location>(entity)->point;
 		if (metersApart(here, place) > kWorkDistanceLimitMeters) {
 			return false;
@@ -1532,7 +1534,10 @@ namespace ecs {
 		}
 		const auto ask = [&] {
 			const auto* agent = world->getComponent<AgentRadius>(entity);
-			return askRouteEnd(here, m_navSystem->componentAt(here), agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters, place).has_value();
+			if (!standsIn.has_value()) {
+				standsIn = m_navSystem->componentAt(here);
+			}
+			return askRouteEnd(here, *standsIn, agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters, place).has_value();
 		};
 		if (memory == nullptr) {
 			return ask();

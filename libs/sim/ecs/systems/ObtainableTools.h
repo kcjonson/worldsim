@@ -8,6 +8,8 @@
 #include "../EntityID.h"
 #include "../PlaceKey.h"
 
+#include <nav/MeshComponents.h>
+
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
@@ -164,6 +166,8 @@ namespace ecs {
 		ReachMemory*				 reachMemory = nullptr;
 		std::vector<Kind>			 kinds;
 		std::deque<Asked>			 asked;
+		/// Each colonist's component, by who asked for it (AIDecisionSystem::inReach).
+		std::unordered_map<EntityID, std::optional<geometry::nav::ComponentLabel>> standsIn;
 		bool						 gathered = false;
 	};
 

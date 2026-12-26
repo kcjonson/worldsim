@@ -34,9 +34,13 @@ namespace ecs {
 
 	namespace {
 		/// What places `colonist` could walk to for work; every one with nobody deciding.
-		[[nodiscard]] auto inReachOf(World& world, EntityID colonist, ReachMemory* memory) {
-			return [decisions = world.tryGetSystem<AIDecisionSystem>(), colonist, memory](uint32_t, world::WorldPoint place, const PlaceKey& key) {
-				return decisions == nullptr || decisions->inReach(colonist, place, key, memory);
+		/// `standsIn` is his component, looked up once one is needed.
+		[[nodiscard]] auto
+		inReachOf(World& world, EntityID colonist, ReachMemory* memory, std::optional<geometry::nav::ComponentLabel>& standsIn) {
+			return [decisions = world.tryGetSystem<AIDecisionSystem>(), colonist, memory, &standsIn](
+					   uint32_t, world::WorldPoint place, const PlaceKey& key
+				   ) {
+				return decisions == nullptr || decisions->inReach(colonist, place, key, standsIn, memory);
 			};
 		}
 	} // namespace
@@ -89,7 +93,7 @@ namespace ecs {
 			return ways;
 		}
 		static_cast<void>(anyPlaced(
-			toolType, colonist, memory, waitsForHis, [&, reaches = inReachOf(world, colonist, reachMemory)](uint32_t item, world::WorldPoint place, const PlaceKey& key) {
+			toolType, colonist, memory, waitsForHis, [&, reaches = inReachOf(world, colonist, reachMemory, standsIn[colonist])](uint32_t item, world::WorldPoint place, const PlaceKey& key) {
 				if (std::ranges::any_of(setAside, [&](EntityID tool) { return restsAt(tool, item, key, colonist, memory); })) {
 					return false;
 				}
@@ -108,7 +112,7 @@ namespace ecs {
 		if (ways.has || ways.ways.empty() || !ways.from.has_value()) {
 			return ways.any();
 		}
-		const auto reaches = inReachOf(world, colonist, reachMemory);
+		const auto reaches = inReachOf(world, colonist, reachMemory, standsIn[colonist]);
 		bool	   withOneInHand = false;
 		for (const PlaceKey& key : memory.worldEntitiesOfDef(definition)) {
 			const world::WorldPoint place = memory.getWorldEntity(key)->position;
@@ -125,7 +129,7 @@ namespace ecs {
 
 	std::vector<EntityID> ObtainableTools::lostTools(const std::string& toolType, EntityID colonist, const Memory& memory) {
 		std::vector<EntityID> tools = ownTools(world, colonist, toolType);
-		std::erase_if(tools, [&, reaches = inReachOf(world, colonist, nullptr)](EntityID tool) {
+		std::erase_if(tools, [&, reaches = inReachOf(world, colonist, nullptr, standsIn[colonist])](EntityID tool) {
 			if (const EntityID carrier = carrierOf(world, tool); carrier != kInvalidEntity) {
 				if (carrier != colonist || holdsItem(*world.getComponent<Inventory>(colonist), tool)) {
 					return true;

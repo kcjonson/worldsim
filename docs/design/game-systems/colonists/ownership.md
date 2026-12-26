@@ -77,7 +77,7 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a tool its owner has given up on, once they've taken another of its kind ([Tools](#tools)), whether they picked it themselves or the player gave it to them. One they could still get stays theirs, so a colonist the player gives a second tool to has two
+- it's a tool its owner has given up on, once they've taken another of its kind ([Tools](#tools)), whether they picked it themselves or the player gave it to them. One they could still get stays theirs, and so does an old one when the tool they were given was already on them, since they took nothing in its place. Either way they have two
 - it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing/conditions.md), meaning it's in the outfits those conditions trigger and about as warm
 
 A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.

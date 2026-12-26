@@ -612,8 +612,15 @@ public:
 	/// Whether `entity` could walk to `place` for work, which the memory or storage container key `key` names: within
 	/// kWorkDistanceLimitMeters, with no verdict of his routes against it, and joined to him. As its queries pass places over,
 	/// so what the player is told is what the decision finds. With a `memory` an answer is kept while he stands within a metre of
-	/// where he stood: one of no way until connectivity moves, and one of a way for a second.
-	[[nodiscard]] bool inReach(EntityID entity, world::WorldPoint place, PlaceKey key, struct ReachMemory* memory = nullptr) const;
+	/// where he stood: one of no way until connectivity moves, and one of a way for a second. `standsIn` is the component he
+	/// stands in, filled the first time it is needed, for one asker to pass again while he stands still.
+	[[nodiscard]] bool inReach(
+		EntityID									  entity,
+		world::WorldPoint							  place,
+		PlaceKey									  key,
+		std::optional<geometry::nav::ComponentLabel>& standsIn,
+		struct ReachMemory*							  memory = nullptr
+	) const;
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }

@@ -2063,9 +2063,9 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - A shared tool he takes becomes his, the same thing with the same id, and at that moment those he had given up on for it
   become shared (`letGoFor`, Ownership.h, which a replaced garment goes by too), and no other: one given him since stays his,
   and the one he took stays shared. So with a shared one he holds as he starts a cut that needs it, if it is none of his
-  goods (`ownToolEquipped`). Taking one of his own, or starting a cut with one he
-  holds, he lets go of any other of his that he can't get (`ObtainableTools::lostTools`, its ways asked afresh), and keeps
-  one he could have got. One in the pack he laid by is lost only with no way to the pack. One he takes out of his laid-by pack, or
+  goods (`ownToolEquipped`). Going to take one of his own, he lets go
+  of any other of his that he can't get as he has it (`ObtainableTools::lostTools`, its ways asked afresh), and keeps one he
+  could have got. Starting a cut with one that is his already lets go of nothing. One in the pack he laid by is lost only with no way to the pack. One he takes out of his laid-by pack, or
   holds, while he could still get his own stays shared. Hauling one or having made one doesn't make it his.
 - What the player is told of a missing tool (Tasks, sites, marks, and the crafting and storage dialogs) is
   `ObtainableTools`, which counts his own and shared ones within the limit, with no verdict and joined to him, by the
