@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <vector>
 
 namespace construction {
 
@@ -167,6 +169,69 @@ namespace construction {
 			return {static_cast<float>(standing.x / millimetersPerMeter), static_cast<float>(standing.y / millimetersPerMeter)};
 		}
 
+		// Two spots nearer than this are in one place: neither has any ground of its own to stand on.
+		constexpr double kOnePlaceMm = 10.0;
+
+		double nearestMm(glm::vec2 place, std::span<const glm::vec2> others) {
+			double nearest = std::numeric_limits<double>::max();
+			for (const glm::vec2 other : others) {
+				nearest = std::min(nearest, geometry::length(toDouble(geometry::quantize(place)) - toDouble(geometry::quantize(other))));
+			}
+			return nearest;
+		}
+
+		bool anyInOnePlace(std::span<const glm::vec2> spots) {
+			for (std::size_t spot = 1; spot < spots.size(); ++spot) {
+				if (nearestMm(spots[spot], spots.first(spot)) < kOnePlaceMm) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// `count` spots spaced evenly round their rings; with `keepApart`, one too near another moves or is left out.
+		std::vector<glm::vec2>
+		laySpots(const geometry::RegionRings& footprint, int count, double insetMm, double minSpacingMm, bool keepApart) {
+			std::vector<glm::vec2> spots;
+			const auto offTheOthersMm = [&spots](glm::vec2 place) {
+				return nearestMm(place, spots);
+			};
+
+			spots.reserve(static_cast<std::size_t>(count));
+			for (const SpottedRing& ring : spottedRings(footprint, count)) {
+				if (ring.perimeterMm <= 0.0) {
+					continue;
+				}
+				const double shareMm = ring.perimeterMm / static_cast<double>(ring.spots);
+				for (int spot = 0; spot < ring.spots; ++spot) {
+					const double	arc = (static_cast<double>(spot) + 0.5) * ring.perimeterMm / static_cast<double>(ring.spots);
+					const glm::vec2 even = placeAlong(footprint, ring, arc, insetMm);
+					if (!keepApart || offTheOthersMm(even) >= minSpacingMm) {
+						spots.push_back(even);
+						continue;
+					}
+					// Another ring's spots, or this one's round a corner, are too near: the clearest place on its own share of
+					// the ring, if there is one.
+					const int steps = static_cast<int>(std::ceil(shareMm / (minSpacingMm * kShareStep)));
+					glm::vec2 clearest = even;
+					double	  clearestOffMm = 0.0;
+					for (int step = 0; step < steps; ++step) {
+						const double	startOfShare = static_cast<double>(spot) * shareMm;
+						const glm::vec2 place =
+							placeAlong(footprint, ring, startOfShare + shareMm * static_cast<double>(step) / steps, insetMm);
+						if (const double offMm = offTheOthersMm(place); offMm > clearestOffMm) {
+							clearest = place;
+							clearestOffMm = offMm;
+						}
+					}
+					if (clearestOffMm >= minSpacingMm) {
+						spots.push_back(clearest);
+					}
+				}
+			}
+			return spots;
+		}
+
 		std::vector<geometry::Ring> ringsIn(const world::Frame& frame, std::span<const world::PointRing> rings) {
 			std::vector<geometry::Ring> moved;
 			moved.reserve(rings.size());
@@ -198,54 +263,19 @@ namespace construction {
 	}
 
 	std::vector<glm::vec2> builderSpots(const geometry::RegionRings& footprint, int count, float insetMeters, float minSpacingMeters) {
-		std::vector<glm::vec2> spots;
 		if (footprint.outer().size() < 3 || count < 1) {
-			return spots;
+			return {};
 		}
 		const double insetMm = static_cast<double>(insetMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
 		const double minSpacingMm = static_cast<double>(minSpacingMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
 
-		const auto offTheOthersMm = [&spots](glm::vec2 place) {
-			double nearest = std::numeric_limits<double>::max();
-			for (const glm::vec2 other : spots) {
-				nearest = std::min(nearest, geometry::length(toDouble(geometry::quantize(place)) - toDouble(geometry::quantize(other))));
-			}
-			return nearest;
-		};
-
-		spots.reserve(static_cast<std::size_t>(count));
-		for (const SpottedRing& ring : spottedRings(footprint, count)) {
-			if (ring.perimeterMm <= 0.0) {
-				continue;
-			}
-			const double shareMm = ring.perimeterMm / static_cast<double>(ring.spots);
-			for (int spot = 0; spot < ring.spots; ++spot) {
-				const double	arc = (static_cast<double>(spot) + 0.5) * ring.perimeterMm / static_cast<double>(ring.spots);
-				const glm::vec2 even = placeAlong(footprint, ring, arc, insetMm);
-				if (footprint.holes().empty() || offTheOthersMm(even) >= minSpacingMm) {
-					spots.push_back(even);
-					continue;
-				}
-				// Another ring's spots, or this one's round a corner, are too near: the clearest place on its own share of
-				// the ring, if there is one.
-				const int steps = static_cast<int>(std::ceil(shareMm / (minSpacingMm * kShareStep)));
-				glm::vec2 clearest = even;
-				double	  clearestOffMm = 0.0;
-				for (int step = 0; step < steps; ++step) {
-					const double	startOfShare = static_cast<double>(spot) * shareMm;
-					const glm::vec2 place =
-						placeAlong(footprint, ring, startOfShare + shareMm * static_cast<double>(step) / steps, insetMm);
-					if (const double offMm = offTheOthersMm(place); offMm > clearestOffMm) {
-						clearest = place;
-						clearestOffMm = offMm;
-					}
-				}
-				if (clearestOffMm >= minSpacingMm) {
-					spots.push_back(clearest);
-				}
+		if (footprint.holes().empty()) {
+			std::vector<glm::vec2> even = laySpots(footprint, count, insetMm, minSpacingMm, false);
+			if (!anyInOnePlace(even)) {
+				return even;
 			}
 		}
-		return spots;
+		return laySpots(footprint, count, insetMm, minSpacingMm, true);
 	}
 
 	std::vector<world::WorldPoint> builderSpots(

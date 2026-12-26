@@ -320,6 +320,19 @@ TEST(BuilderSpotsTests, SpotsRoundAHoleKeepTheirSpacing) {
 	}
 }
 
+// A strip twice the inset wide: the spots off its two long sides meet on its middle.
+TEST(BuilderSpotsTests, TwoSpotsAcrossANarrowStripDoNotLandInOnePlace) {
+	const Ring strip{{-500, 500}, {0, 0}, {11000, 0}, {11000, 1000}, {0, 1000}};
+	for (const Ring& ring : {strip, reversed(strip)}) {
+		const auto spots = builderSpots(ring, 2, kInsetMeters, kSpacingMeters);
+		ASSERT_EQ(spots.size(), 2U);
+		expectApart(spots);
+		for (const glm::vec2 spot : spots) {
+			EXPECT_TRUE(insideOrOn(ring, spot));
+		}
+	}
+}
+
 // Floor too thin for the inset between the outline and a hole: a spot stays on its ring rather than cross into the hole,
 // or out over the edge past it. By a corner of the strip there is room along the bisector.
 TEST(BuilderSpotsTests, AStripBesideAHoleKeepsItsSpotsOnTheRing) {

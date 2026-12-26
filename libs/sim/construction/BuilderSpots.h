@@ -24,7 +24,7 @@ namespace construction {
 
 	/// `capBase + floor(area * capPerSquareMeter)`, capped at `floor(perimeter / minSpacingMeters)` so
 	/// spots spread round a ring are at least that far apart, and at kMaxBuilderSpots, and never
-	/// below 1. A floor with holes can have room for fewer (builderSpots). `areaSquareMeters` is taken as its absolute value.
+	/// below 1. A floor can have room for fewer (builderSpots). `areaSquareMeters` is taken as its absolute value.
 	[[nodiscard]] int builderSpotCount(
 		double areaSquareMeters, double perimeterMeters, int capBase, float capPerSquareMeter, float minSpacingMeters
 	);
@@ -39,7 +39,8 @@ namespace construction {
 	/// just short of a sharp corner), stays on the ring. A spot on an edge near a convex corner keeps
 	/// its inset from its own edge and can be much closer than that to the adjacent one; the spot is
 	/// only a candidate, and the nav mesh decides where the builder stands.
-	/// Without holes there are always `count`. With them, the insets from two rings can meet on the floor between, so
+	/// Without holes there are `count`, except where two would land in one place (off both sides of a strip twice the
+	/// inset wide). There, and with holes, whose insets can meet those of another ring on the floor between,
 	/// a spot nearer than `minSpacingMeters` to one before it goes to the clearest place on its own share of the ring,
 	/// and is left out when that is too near as well; the first always stands.
 	/// Empty for an outer ring of fewer than three vertices or a count below 1.
