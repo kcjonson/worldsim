@@ -56,7 +56,7 @@ namespace world_sim {
 		void describe(nlohmann::json& node) const override {
 			Control::describe(node);
 			node["state"]["selected"] = isSelected;
-			node["value"] = data.text + " | " + data.setting;
+			node["value"] = data.setting.empty() ? data.text : data.text + " | " + data.setting;
 		}
 
 		void show(const ClothingSlotBoxData& value, bool selected) {
@@ -110,6 +110,7 @@ namespace world_sim {
 					theme, {.size = tokens::fontSize::fsXs, .color = data.isSet ? tokens::color::textBright : tokens::color::textFaint}
 				)
 			);
+			setting.get()->setVisible(!data.setting.empty());
 			cutToFit(*setting.get(), data.setting, kInner - label.get()->measureExtent().size.x - (2.0F * gap));
 			issue.get()->setVisible(data.hasIssue);
 			there.get()->setStyle(

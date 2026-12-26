@@ -135,8 +135,7 @@ namespace asset_manager {
 			}
 		}
 		if (!errors.empty()) {
-			status.get()->setText("Not baked: the def fails validation");
-			report.get()->setText(errors.substr(1));
+			showProblem("Not baked: the def fails validation", errors.substr(1));
 			return;
 		}
 		if (const auto cached = cache().find(defName); cached != cache().end()) {
@@ -174,10 +173,11 @@ namespace asset_manager {
 		}
 		const worldview::GroundTileBaker groundBaker = baker();
 		if (paths.empty()) {
-			std::optional<std::vector<worldview::GroundVariantPaths>> built = groundBaker.buildPaths(*bake);
+			std::string												  error;
+			std::optional<std::vector<worldview::GroundVariantPaths>> built = groundBaker.buildPaths(*bake, &error);
 			if (!built.has_value()) {
 				baking = false;
-				status.get()->setText("Bake failed generating the variants; the log says why");
+				showProblem("Bake failed generating the variants", error);
 				return;
 			}
 			if (!groundBaker.bakeHeights(*bake, *built)) {
@@ -215,6 +215,18 @@ namespace asset_manager {
 		groundBaker.finish(*bake);
 		cache()[defName] = bake;
 		showBake();
+	}
+
+	void GroundBakeView::showProblem(const std::string& what, const std::string& reason) {
+		status.get()->setText(what);
+		addChild<sitka::Text>({
+			.id = "am_bake_problem",
+			.layout = kKeepHeight,
+			.style = sitka::styles::text::mono,
+			.text = reason,
+			.wrap = true,
+			.overflowWrap = sitka::OverflowWrap::Anywhere,
+		});
 	}
 
 	void GroundBakeView::showBake() {

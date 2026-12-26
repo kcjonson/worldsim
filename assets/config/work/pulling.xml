@@ -3,9 +3,10 @@
   Goods fetched out of storage, only from a storage container the colony knows, the sources ranked by what the whole
   trip costs him (`trip_seconds`), so a fuller one beats one a little nearer. A build site or a crafting station takes
   its materials from one of any priority, down to nothing, and that fetch is a leg of a gathering as a loose pile's is.
-  A storage container takes only from one of strictly lower priority for the item, or, while it is short of its own
-  minimum, of any priority; never below that one's minimum and never past its own maximum, so pulls never form a
-  cycle, and that pull is no leg. See
+  A storage container takes only an item one of its rules names, and only from one of strictly lower priority for it,
+  or, while it is short of its own minimum, of any priority; never below that one's minimum. From one somebody owns it
+  takes whatever is shared, by a category's rule too, whatever the priorities and down to nothing. It never goes past
+  its own maximum, and nothing is brought into an owned one, so pulls never form a cycle, and that pull is no leg. See
   /docs/technical/queries-and-chains.md (The haul).
 -->
 <colonyWork>

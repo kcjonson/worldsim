@@ -1,5 +1,6 @@
 #include "scenes/game/world/construction/CommittedGeometryCache.h"
 #include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
@@ -172,6 +173,53 @@ namespace {
 			EXPECT_TRUE(inFloor(first) && inFloor(second) && inFloor(third));
 			EXPECT_TRUE(inFloor({(first.x + second.x + third.x) / 3.0F, (first.y + second.y + third.y) / 3.0F}));
 		}
+	}
+
+	// A floor with a hole, not built, and the part of a built one coming off round its hole: each hands over the hole to
+	// outline, and fills nothing in it. The step shows below the hole's north side as below the floor's south.
+	TEST_F(CommittedGeometryCacheTest, HolesAreOutlinedAndLeftOpen) {
+		const geometry::RegionPolygon	 region{construction::test::kCourtyardOutline, {construction::test::kCourtyardOpen}};
+		const construction::FoundationId blueprint = foundation({0, 0}, {12000, 12000}, FoundationState::Blueprint);
+		ASSERT_EQ(world.reshapeFoundation(blueprint, construction::test::landingFrame(), region), construction::CommitStatus::Ok);
+		const auto expectOpen = [](const auto& geometry, double& area) {
+			area = 0.0;
+			ASSERT_EQ(geometry.holes.size(), 1U);
+			EXPECT_EQ(geometry.holes.front().size(), 4U);
+			for (std::size_t index = 0; index + 2 < geometry.fillIndices.size(); index += 3) {
+				const cedar::Vec2 first = geometry.fillVertices[geometry.fillIndices[index]];
+				const cedar::Vec2 second = geometry.fillVertices[geometry.fillIndices[index + 1]];
+				const cedar::Vec2 third = geometry.fillVertices[geometry.fillIndices[index + 2]];
+				area +=
+					std::abs(static_cast<double>((second.x - first.x) * (third.y - first.y) - (third.x - first.x) * (second.y - first.y))) *
+					0.5;
+				const cedar::Vec2 centre{(first.x + second.x + third.x) / 3.0F, (first.y + second.y + third.y) / 3.0F};
+				EXPECT_FALSE(centre.x > 4.0F && centre.x < 8.0F && centre.y > 4.0F && centre.y < 8.0F) << centre.x << ", " << centre.y;
+			}
+		};
+		cache.refresh(world, {}, stepAt(24.0F));
+		const FoundationGeom* geometry = foundationGeometry(blueprint);
+		ASSERT_NE(geometry, nullptr);
+		double area = 0.0;
+		expectOpen(*geometry, area);
+		EXPECT_NEAR(area, 128.0, 0.1);
+		EXPECT_EQ(geometry->stepLines.size(), 4U) << "three below the south edge, and one across the hole, whose sides are outline already";
+		EXPECT_EQ(std::ranges::count_if(geometry->stepLines, [](const auto& line) { return line[0].y < 5.0F; }), 1);
+
+		world.setState(blueprint, FoundationState::Built);
+		ASSERT_TRUE(
+			world
+				.commitRemoval(
+					blueprint,
+					construction::test::landingFrame(),
+					geometry::RegionPolygon{construction::test::boxRing({2000, 0}, {12000, 12000}), {construction::test::kCourtyardOpen}},
+					construction::test::boxRing({0, 0}, {2000, 12000})
+				)
+				.ok()
+		);
+		cache.refresh(world, {}, stepAt(24.0F));
+		ASSERT_EQ(cache.removals().size(), 1U);
+		expectOpen(cache.removals().front(), area);
+		EXPECT_NEAR(area, 104.0, 0.1);
 	}
 
 } // namespace

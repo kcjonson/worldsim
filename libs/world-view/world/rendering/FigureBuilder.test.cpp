@@ -154,7 +154,7 @@ TEST_F(FigureBuilderTest, TheRegistryAndTheBuilderMayGoWithBuildsUnderWay) {
 TEST_F(FigureBuilderTest, ADrawnGarmentIsBuiltAsItWasWhenAskedForThoughItsDefIsLoadedAgain) {
 	const std::vector<assets::TestGarment> drawn = assets::testGarments();
 	ecs::WornLooks						   worn;
-	worn.garments = {{"SlotTrousers", "NavyTwill"}, {"StripedShirt", "RustLinen"}, {"OpenCoat", "BrownWool"}};
+	worn.garments = {{"SlotTrousers", "MaterialTwo"}, {"StripedShirt", "MaterialOne"}, {"OpenCoat", "MaterialTwo"}};
 	for (const ecs::WornLooks::Garment& garment : worn.garments) {
 		static_cast<void>(assets::writeTestGarment(temporary.path(), *std::ranges::find(drawn, garment.defName, &assets::TestGarment::name)));
 	}

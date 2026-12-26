@@ -1,7 +1,7 @@
 # Scenario 47: Owners
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), every step in this order in one launch. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
 
 A thing that belongs to a colonist is left alone by everybody else, and a shared one is hauled and stored as ever ([Ownership](../../design/game-systems/colonists/ownership.md)).
 
@@ -20,4 +20,6 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 7. Select Ana's axe on the ground (the first) and pick Shared. Wait: it is in the shelf too.
 8. `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=X,Y` puts a third axe on the belt of whoever is nearest. Set that colonist's energy to 3, and at `time?speed=2` wait until they sleep. Give the axe to the other colonist with `/api/dev/owner`: its `owner` is the new one at once, and it stays on the sleeper's belt. `time?speed=3`: when they wake they set it down where they stand, and it lies there.
 9. With the third axe Ana's, `/api/dev/kill?colonist=<Ana>`: neither it nor the one she had in the shelf has an owner. Wait: Bob has put it in the shelf.
-10. `/api/dev/give?material=Stick&n=5&where=loose&at=<X+3>,<Y-3>`, still paused. Select the sticks, then the shelf: neither panel has an owner.
+10. `/api/dev/give?material=Stick&n=5&where=loose&at=<X+3>,<Y-3>`, still paused. Select the sticks: their panel has no owner.
+11. Select the storage box: "Owner:" beside a menu with "Shared" and each colonist, and no "Communal". Pick Bob: the menu shows him (no state view has a container's owner). `/api/dev/spawn?def=StorageBox&at=<X+6>,<Y+4>`, and give it the first box's rule with `/api/dev/storage`. Wait: every stick is in the new box, the five loose ones included, and Bob's holds none.
+12. Pick Shared on Bob's box: its panel says "Shared", and it can be given away again.

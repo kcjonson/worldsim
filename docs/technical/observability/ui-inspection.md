@@ -17,6 +17,8 @@ How to see and drive a running app's ui from outside it: the ui tree, layout lin
 
 "After render" is the frame's post-render point and "before input" its pre-frame point; [Main Loop Timing](../main-loop-timing.md) places both. A request waits for the next frame to reach its point, so a screenshot shows a whole frame and input lands as real input does.
 
+In the tree, `visible` is the node's own flag: a node under a hidden one still reads `true` and isn't on the screen.
+
 The tree and lint walk the scene's ui roots. A scene that draws without ui components answers an empty tree, and its `"count":0` checks nothing.
 
 ## Use

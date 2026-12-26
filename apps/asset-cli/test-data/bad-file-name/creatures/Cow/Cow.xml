@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The motion name holds a Latin-1 byte on purpose, for the asset-cli tests. -->
+<AssetDefinitions>
+	<AssetDef>
+		<defName>Cow</defName>
+		<assetType>simple</assetType>
+		<svgPath>cow.svg</svgPath>
+		<worldHeight>1</worldHeight>
+		<motion>kühe.xml</motion>
+	</AssetDef>
+</AssetDefinitions>

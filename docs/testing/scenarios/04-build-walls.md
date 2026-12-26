@@ -213,7 +213,7 @@ blueprint that the colonist builds. Omitting it silently skips the scenario.
 `close=1` adds a closing segment between the last and first point. For a 4-corner polygon this
 produces 4 segments. For a 3-corner (triangle) footprint it produces 3.
 
-Steps 32 and 40 depend on what Eve has seen. A wall counts as seen once its end shows at a corner, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail.
+Steps 32 and 40 depend on what Eve has seen. A door is known only once it is itself seen or touched, and a wall as soon as any of it is, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail.
 
 On-water and off-navmesh wall placements are refused with the same error as foundations; see
 [../regressions.md](../regressions.md).

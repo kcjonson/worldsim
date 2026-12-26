@@ -5,7 +5,9 @@
 #include <assets/PartsAsset.h>
 #include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/CourtyardFloor.test.h>
 #include <construction/SnapEngine.h>
+#include <construction/SnapGuidesDetail.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/Goods.h>
@@ -223,6 +225,46 @@ TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {
 	EXPECT_EQ(refusal(points({{40.0, 1.0}, {49.0, 1.0}}), construction::kInvalidFoundation), "") << "freestanding";
 }
 
+TEST_F(DevWorldRefusalTest, ABlueprintIsNotFinishedOverATreeStillStandingOnIt) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	construction::ConstructionWorld constructionWorld;
+	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
+	ASSERT_TRUE(commit.ok());
+	const world::Frame frame = constructionWorld.structureFrame(constructionWorld.get(commit.id)->structure);
+	const auto			span = constructionWorld.commitSegment(
+		 frame, frame.millimeters(ecs::test::fromLanding(1.0, 5.0)), frame.millimeters(ecs::test::fromLanding(9.0, 5.0)), "Wood",
+		 "Standard", commit.id, constructionWorld.version()
+	 );
+	ASSERT_TRUE(span.ok());
+	ASSERT_EQ(span.createdSegments.size(), 1U);
+
+	const ecs::EntityID foundation = world.createEntity();
+	world.addComponent<ecs::Structure>(foundation, ecs::Structure{ecs::StructureKind::Foundation, commit.id});
+	world.addComponent<ecs::StructureBlueprint>(foundation, ecs::StructureBlueprint{});
+	const ecs::EntityID wall = world.createEntity();
+	world.addComponent<ecs::Structure>(wall, ecs::Structure{ecs::StructureKind::Wall, span.createdSegments.front()});
+	world.addComponent<ecs::StructureBlueprint>(wall, ecs::StructureBlueprint{});
+
+	const auto refusal = [&](ecs::EntityID entity) {
+		return world_sim::standingOnBlueprintRefusal(world, assets::AssetRegistry::Get(), constructionWorld, entity);
+	};
+	const auto freeBuild = [&] { return world_sim::freeBuildRefusal(world, assets::AssetRegistry::Get(), constructionWorld); };
+	EXPECT_EQ(freeBuild(), "");
+
+	stand(world, kTree, 5.0, 5.0);
+	EXPECT_NE(refusal(foundation).find(kTree), std::string::npos);
+	EXPECT_NE(refusal(wall).find(kTree), std::string::npos);
+	EXPECT_NE(freeBuild().find(kTree), std::string::npos);
+
+	for (const ecs::EntityID entity : {foundation, wall}) {
+		world.getComponent<ecs::StructureBlueprint>(entity)->phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		EXPECT_EQ(refusal(entity), "") << "already built";
+	}
+	EXPECT_EQ(freeBuild(), "");
+}
+
 TEST_F(DevWorldRefusalTest, AChainAskedForFlushStandsWhereTheWallToolPutsIt) {
 	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
 	ASSERT_NE(preset, nullptr);
@@ -250,6 +292,59 @@ TEST_F(DevWorldRefusalTest, AChainAskedForFlushStandsWhereTheWallToolPutsIt) {
 
 	const std::vector<world::WorldPoint> inset = points({{1.0, 1.0}, {9.0, 1.0}});
 	EXPECT_EQ(world_sim::flushWithHost(constructionWorld, inset, preset->halfThicknessMm, commit.id), inset);
+}
+
+// The same round a courtyard, whose walls stand outside its corners.
+TEST_F(DevWorldRefusalTest, AChainAskedForFlushWithACourtyardStandsOnTheFloor) {
+	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(preset, nullptr);
+	construction::ConstructionWorld	 constructionWorld;
+	const world::Frame&				 frame = construction::test::landingFrame();
+	const construction::FoundationId host = construction::test::placeFloor(constructionWorld, frame, construction::test::courtyardFloor());
+	const construction::Foundation&	 floor = *constructionWorld.get(host);
+	const world::Frame&				 stored = constructionWorld.structureFrame(floor.structure);
+	const auto						 half = static_cast<double>(preset->halfThicknessMm) / 1000.0;
+	std::vector<world::WorldPoint>	 chain;
+	for (const world::WorldPoint& corner : floor.holes.front()) {
+		const glm::dvec2 meters = ecs::test::metersFromLanding(corner);
+		chain.push_back(
+			ecs::test::fromLanding(meters.x < 6.0 ? meters.x - half : meters.x + half, meters.y < 7.0 ? meters.y - half : meters.y + half)
+		);
+	}
+	chain = world_sim::flushWithHost(constructionWorld, chain, preset->halfThicknessMm, host);
+	for (std::size_t index = 0; index < chain.size(); ++index) {
+		EXPECT_EQ(stored.millimeters(chain[index]), construction::outerFaceFlushCorner(floor.region(), 1, index, preset->halfThicknessMm));
+	}
+	chain.push_back(chain.front());
+	EXPECT_EQ(world_sim::wallHostRefusal(constructionWorld, chain, *preset, host), "");
+}
+
+// A corner that hardly bends, as one fitted to a neighbour does, is no corner to a wall ending beside it.
+TEST_F(DevWorldRefusalTest, AFlushEndByANearlyStraightCornerStaysWhereItWasAlongTheWall) {
+	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(preset, nullptr);
+	const world::Frame& frame = construction::test::landingFrame();
+	const std::int64_t	half = preset->halfThicknessMm;
+	for (const std::int64_t bend : {0, 4, -4, 15, -15}) {
+		construction::ConstructionWorld constructionWorld;
+		const auto						commit =
+			constructionWorld.commitFoundation(frame, geometry::Ring{{0, 0}, {5000, bend}, {10000, 0}, {10000, 10000}, {0, 10000}}, "Wood");
+		ASSERT_TRUE(commit.ok());
+		for (const std::int64_t along : {4930, 4980, 4999, 5000, 5001, 5020, 5070}) {
+			const std::int64_t edge = bend - bend * std::abs(along - 5000) / 5000;
+			const auto		   chain = world_sim::flushWithHost(
+				constructionWorld,
+				{frame.point(geometry::Vec2i64{along, edge + half}), frame.point(geometry::Vec2i64{along, 5000})},
+				half,
+				commit.id
+			);
+			const geometry::Vec2i64 end = frame.millimeters(chain.front());
+			EXPECT_LE(std::abs(end.x - along), 1) << along << ", bend " << bend;
+			EXPECT_NEAR(static_cast<double>(end.y), static_cast<double>(edge + half + construction::snap_guides::kFlushInsetSafetyMm), 1.0)
+				<< along << ", bend " << bend;
+			EXPECT_EQ(world_sim::wallHostRefusal(constructionWorld, chain, *preset, commit.id), "") << along << ", bend " << bend;
+		}
+	}
 }
 
 TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {

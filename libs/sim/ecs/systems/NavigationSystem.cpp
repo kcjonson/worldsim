@@ -441,11 +441,11 @@ namespace ecs {
 		}
 
 		// Nearest point to `meters` within sqrt(limitDistanceSquared) where a disc of `r` stands clear (pushedClear) and
-		// `accept` takes: per crossable face, `meters` itself when it lies there, else its nearest point
+		// `accept` takes: per crossable face `faceOk` passes, `meters` itself when it lies there, else its nearest point
 		// nudged into the face, and the face's centroid, each pushed clear.
-		template <typename Accept>
+		template <typename FaceOk, typename Accept>
 		std::optional<glm::vec2> nearestStandableWhere(const Anchored& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands,
-													   float limitDistanceSquared, Accept accept) {
+													   float limitDistanceSquared, FaceOk faceOk, Accept accept) {
 			std::optional<glm::vec2> best;
 			float					 bestD2	  = 0.0F;
 			const auto				 consider = [&](std::optional<glm::vec2> p) {
@@ -461,7 +461,7 @@ namespace ecs {
 			};
 			const std::int32_t start = mesh.locate(meters);
 			nearestFirst(mesh, meters, start, [&](std::int32_t t, const TriangleMeters& tri) {
-				if (crossableFace(mesh.mesh, t)) {
+				if (crossableFace(mesh.mesh, t) && faceOk(t)) {
 					const glm::vec2 centroid = (tri.a + tri.b + tri.c) / 3.0F;
 					consider(start == t
 								 ? std::optional<glm::vec2>(meters)
@@ -475,8 +475,10 @@ namespace ecs {
 			return best;
 		}
 
+		constexpr auto kAnyFace = [](std::int32_t) { return true; };
+
 		std::optional<glm::vec2> nearestStandable(const Anchored& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands) {
-			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), [](glm::vec2) { return true; });
+			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), kAnyFace, [](glm::vec2) { return true; });
 		}
 
 		// Whether the straight line from `a` to `b` passes through a built band's solid body: within its half
@@ -1548,7 +1550,7 @@ namespace ecs {
 			for (const Place& corner : outline) {
 				extent2 = std::max(extent2, dist2(centre, around.meters(corner)));
 			}
-			return PlacedObstacle{centre, std::sqrt(extent2)};
+			return PlacedObstacle{id, centre, std::sqrt(extent2)};
 		};
 		if (const std::optional<gnav::RingId> standing = feed != nullptr ? feed->ringAt(point.place()) : std::nullopt) {
 			return obstacleOf(*standing);
@@ -1581,40 +1583,48 @@ namespace ecs {
 		}
 		// Walkable in truth on the nav mesh, so in no placed obstacle it holds.
 		const auto standable = [&](glm::vec2 p) { return truthWalkable(around, p); };
+		const float					  discWidth = 2.0F * agentRadiusMeters;
+		const std::vector<BuiltBand>& built		= builtBands(builtWallBands, constructionWorld);
+		// The walls a disc standing within `reach` of the target can touch.
+		const auto wallsWithin	 = [&](float reach) { return bandsNear(around, built, reach + agentRadiusMeters + kClearMarginMeters); };
+		const auto onTargetsSide = [&](glm::vec2 p, const std::vector<BuiltBand>& near) { return !lineMeetsBand(target, p, near, &BuiltBand::doorSpans); };
 		const std::optional<PlacedObstacle> collider = placedObstacleAt(targetPoint);
 		if (!collider.has_value()) {
-			const std::vector<BuiltBand>& built = builtBands(builtWallBands, constructionWorld);
-			if (standable(target)) {
-				// Where his disc fits (nearestPathablePoint's clearance), so WallCollisionSystem never holds him short of
-				// it: within a disc's width, on the target's side of every wall. Only walls that reach that far matter.
-				const float					 reach = 2.0F * agentRadiusMeters;
-				const std::vector<BuiltBand> near  = bandsNear(around, built, reach + agentRadiusMeters + kClearMarginMeters);
-				const std::optional<glm::vec2> clear =
-					nearestStandableWhere(around, target, agentRadiusMeters, near, reach * reach,
-										  [&](glm::vec2 point) { return !lineMeetsBand(target, point, near, &BuiltBand::doorSpans); });
-				if (clear.has_value()) {
-					stands.push(*clear);
+			float reach = discWidth;
+			if (!standable(target)) {
+				const std::vector<BuiltBand> bands = bandsNear(around, built, kEveryBandMeters);
+				if (const BuiltBand* band = bandHolding(target, bands)) {
+					stands = besideBand(around, *band, target, agentRadiusMeters, bands);
+					if (stands.size() == BasicStandPoints<glm::vec2>::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
+						std::swap(stands.points[0], stands.points[1]);
+					}
+					return stands;
 				}
-				return stands;
-			}
-			const std::vector<BuiltBand> bands = bandsNear(around, built, kEveryBandMeters);
-			if (const BuiltBand* band = bandHolding(target, bands)) {
-				stands = besideBand(around, *band, target, agentRadiusMeters, bands);
-				if (stands.size() == BasicStandPoints<glm::vec2>::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
-					std::swap(stands.points[0], stands.points[1]);
+				const auto truthFace = [this](std::int32_t triangle) {
+					return gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)]);
+				};
+				const std::optional<glm::vec2> nearest = nearestFaceOnMesh(around, target, truthFace);
+				if (!nearest.has_value()) {
+					return stands;
 				}
-				return stands;
+				reach += glm::length(*nearest);
 			}
-			const auto truthFace = [this](std::int32_t triangle) {
-				return gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)]);
-			};
-			if (const std::optional<glm::vec2> nearest = nearestFaceOnMesh(around, target, truthFace)) {
-				stands.push(*nearest);
+			// Where his disc fits (nearestPathablePoint's clearance), so WallCollisionSystem never holds him short of
+			// it: within a disc's width of the target or the ground nearest it, on the target's side of every wall. Only
+			// walls that reach that far matter.
+			const std::vector<BuiltBand>   near	 = wallsWithin(reach);
+			const std::optional<glm::vec2> clear = nearestStandableWhere(
+				around, target, agentRadiusMeters, near, reach * reach, kAnyFace, [&](glm::vec2 point) { return standable(point) && onTargetsSide(point, near); }
+			);
+			if (clear.has_value()) {
+				stands.push(*clear);
 			}
 			return stands;
 		}
-		// Round the collider at the disc's radius out from it, nearest the colonist first.
-		const float								 standOff = collider->extent + agentRadiusMeters + 0.05F;
+		// Round the collider at the disc's radius out from it, nearest the colonist first, each pushed clear of what else
+		// stands there by no more than a disc's width.
+		const float								 clearance = agentRadiusMeters + 0.05F;
+		const float								 standOff = collider->extent + clearance;
 		constexpr int							 kSpots	  = 32;
 		std::array<std::pair<float, glm::vec2>, kSpots> spots;
 		for (int k = 0; k < kSpots; ++k) {
@@ -1623,10 +1633,46 @@ namespace ecs {
 			spots[static_cast<std::size_t>(k)] = {dist2(spot, from), spot};
 		}
 		std::sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+		const std::vector<BuiltBand> near = wallsWithin(glm::length(collider->centre) + standOff + discWidth);
 		for (const auto& [d2, spot] : spots) {
-			if (standable(spot) && (!on.has_value() || mesh.components().label(around.locate(spot)) == *on)) {
-				stands.push(spot);
+			const std::optional<glm::vec2> clear = pushedClear(around, spot, agentRadiusMeters, near);
+			if (clear.has_value() && dist2(*clear, spot) <= discWidth * discWidth && standable(*clear) && onTargetsSide(*clear, near) &&
+				(!on.has_value() || mesh.components().label(around.locate(*clear)) == *on)) {
+				stands.push(*clear);
 				return stands;
+			}
+		}
+		// The whole circle is past the walls or taken: against one of its sides, so nothing stands between him and it.
+		const std::vector<Place>& outline	= mesh.outline(collider->ring).ring;
+		const auto				  onOutline = [&](glm::vec2 point) {
+			   glm::vec2 nearest = around.meters(outline.front());
+			   for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+				   const glm::vec2 side = closestOnSegment(point, around.meters(outline[corner]), around.meters(outline[(corner + 1) % outline.size()]));
+				   nearest				= dist2(point, side) < dist2(point, nearest) ? side : nearest;
+			   }
+			   return nearest;
+		};
+		const float reach	= glm::length(collider->centre) + standOff;
+		const auto	against = [&](auto&& accept) {
+			 return nearestStandableWhere(around, target, agentRadiusMeters, near, reach * reach, kAnyFace, [&](glm::vec2 point) {
+				 return accept(point) && standable(point) && dist2(point, onOutline(point)) <= clearance * clearance && onTargetsSide(point, near) &&
+						(!on.has_value() || mesh.components().label(around.locate(point)) == *on);
+			 });
+		};
+		const std::optional<glm::vec2> beside = against([](glm::vec2) { return true; });
+		if (!beside.has_value()) {
+			return stands;
+		}
+		stands.push(*beside);
+		if (!on.has_value()) {
+			// It may part the room for a body his width, so one on its far side too.
+			const glm::vec2				   outward = *beside - onOutline(*beside);
+			const std::optional<glm::vec2> across  = against([&](glm::vec2 point) { return glm::dot(point - target, outward) < 0.0F; });
+			if (across.has_value()) {
+				stands.push(*across);
+				if (dist2(*across, from) < dist2(*beside, from)) {
+					std::swap(stands.points[0], stands.points[1]);
+				}
 			}
 		}
 		return stands;
@@ -1734,6 +1780,33 @@ namespace ecs {
 		return around.answer(
 			nearestStandable(around, kAsked, agentRadiusMeters, bandsNear(around, builtBands(builtWallBands, constructionWorld), kEveryBandMeters))
 		);
+	}
+
+	std::optional<world::WorldPoint>
+	NavigationSystem::moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters) const {
+		if (isValidPosition(clicked)) {
+			return clicked;
+		}
+		// Inside a placed obstacle he is on no ground of his own: the ground nearest him is where he steps out.
+		std::optional<world::WorldPoint> ground = from;
+		if (componentAt(from) == geometry::nav::kNoComponent) {
+			ground = nearestPathablePoint(from, agentRadiusMeters);
+		}
+		if (!ground.has_value()) {
+			return std::nullopt;
+		}
+		const geometry::nav::ComponentLabel his = componentAt(*ground);
+		const Anchored						around{mesh, clicked};
+		const std::vector<BuiltBand>		bands	   = bandsNear(around, builtBands(builtWallBands, constructionWorld), kEveryBandMeters);
+		const bool							inObstacle = isOnMesh(clicked);
+		// He stands on such ground himself, so nothing farther than he is can be the nearest.
+		const float limit = glm::length(around.meters(*ground)) + 2.0F * agentRadiusMeters;
+		return around.answer(nearestStandableWhere(
+			around, kAsked, agentRadiusMeters, bands, limit * limit, [&](std::int32_t triangle) { return mesh.components().label(triangle) == his; },
+			[&](glm::vec2 point) {
+				return mesh.components().label(around.locate(point)) == his && !(inObstacle && lineMeetsBand(kAsked, point, bands, &BuiltBand::doorSpans));
+			}
+		));
 	}
 
 	WorldStandPoints NavigationSystem::standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const {

@@ -41,24 +41,34 @@ namespace ecs {
 		/// minimum may be used up. What a crafting station holds is that station's.
 		[[nodiscard]] bool enough(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
 
-		/// Whether there would be enough with a way to all of it: what is short is only out of reach, for now.
+		/// Whether there would be enough with a way to all of it, and with what stations put out found: what is short is only
+		/// out of reach, for now.
 		[[nodiscard]] bool enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
 
-		/// `quantity` units of `item` are about to leave `station` for the ground by it, or storage there: they count from now
-		/// on, so a station read later in the same poll has them.
-		void puttingOut(EntityID station, uint32_t item, uint32_t quantity);
+		/// `quantity` units of `item` are about to leave a station for the ground by it, or storage there: a station read later
+		/// in the same poll waits for them to be found.
+		void puttingOut(uint32_t item, uint32_t quantity);
 
 		[[nodiscard]] const ClaimIndex& claims() const { return claimIndex; }
 
 	  private:
 		/// Shared units in one place, less those somebody is on his way for by their ids: a pile or a storage container some
-		/// member knows, a member's hands and pack, one laid by to sleep included, or beside a station that puts them out.
+		/// member knows, or a member's hands and pack, one laid by to sleep included; or those a station put out that nobody has
+		/// seen.
 		struct Goods {
 			uint32_t		  quantity = 0;
 			PlaceKey		  key;
 			world::WorldPoint at;
-			bool			  everyoneKnows = false; ///< a storage container's, or a station's; a pile each has to know himself
+			bool			  everyoneKnows = false; ///< a storage container's; a pile each has to know himself
 			EntityID		  carrier = kInvalidEntity;
+			bool			  noWay = false; ///< in a pack its carrier laid by and has no way to, or seen by nobody
+		};
+
+		/// A pack laid by to sleep (laidByPacks).
+		struct Pack {
+			EntityID colonist = kInvalidEntity;
+			EntityID pack = kInvalidEntity;
+			bool	 noWay = false;
 		};
 
 		/// What a destination could be brought of an item.
@@ -79,13 +89,14 @@ namespace ecs {
 		[[nodiscard]] Crew&				  crew(EntityID destination, world::WorldPoint at);
 		[[nodiscard]] const Units&		  units(EntityID destination, world::WorldPoint at, uint32_t item);
 		/// Units of `item` the other crafts settled on it, or that take nothing else, and the building sites still lack. With
-		/// `from`, only those that could be brought some of the goods it reached: the rest take none of them.
+		/// `from`, only what each must take of the goods it reached: what is left once it has the others it can be brought.
 		[[nodiscard]] uint32_t promisedElsewhere(EntityID station, uint32_t item, const Units* from);
 
 		World&														world;
 		ClaimIndex													claimIndex;
 		std::optional<ColonyHarvest>								harvest;
 		std::optional<std::vector<queries::KnownStorageContainer>> stores;
+		std::optional<std::vector<Pack>>							packs;
 		std::unordered_map<uint32_t, std::vector<Goods>>			goodsOf;
 		std::deque<Crew>											crews; // a reference to one outlives the next's arrival
 		std::unordered_map<EntityID, std::size_t>					crewOf;

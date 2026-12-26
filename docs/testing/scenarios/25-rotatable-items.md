@@ -15,7 +15,7 @@ The test item is `TestPartsBox`: a box 1.2 m wide (local x), 0.6 m deep and 0.8 
 
 Read Bob's `id`, `x` and `y` from `/api/state?what=colonists` (BID, BX, BY) and pick a row of open ground near him; call its west end RX,RY.
 
-Obstacles and refusals (steps 34 on), on open ground clear of trees west of the Quick Start landing: kill every box; spawn a `TestPartsBox` at `-52,-1` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `-52,3` turned 0; `package?def=TestPartsBox&at=-58,3&target=-45,3.5` (a crate waiting to be installed at -45,3.5); `walls?pts=-43.5,-3;-43.5,1&host=0&built=1`; `foundation?pts=-56,2;-42,2;-42,5;-56,5&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=-55,-1`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate. Steps 38 to 56 are done with the camera at zoom 6 on `-50,1`.
+Obstacles and refusals (steps 34 on), on open ground clear of trees west of the Quick Start landing: kill every box; spawn a `TestPartsBox` at `-52,-1` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `-52,3` turned 0; `walls?pts=-43.5,-3;-43.5,1&host=0&built=1`; `foundation?pts=-56,2;-42,2;-42,5;-56,5&material=Wood&built=1` (it clears any trees there); `package?def=TestPartsBox&at=-58,3&target=-45,3.5` (a crate waiting to be installed at -45,3.5). Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=-55,-1`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate. Steps 38 to 56 are done with the camera at zoom 6 on `-50,1`.
 
 Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area (-52,1 at the Quick Start landing), with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
 
@@ -93,7 +93,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 40. Move it across the built wall at `-43.5,-1`: red with "A wall is in the way".
 41. Move it in front of the bench at `-52,3.6`: red with "Too close".
 42. Move it to `-52,4.6`, past the bench's clearance: no label, `valid` true.
-43. Move it to `-52,4.35`: it slides to `-52,4.15`, flush against the clearance's edge, and stays valid.
+43. At zoom 5 (the flush slide's reach is in screen pixels, 0.3 m there; a much closer zoom doesn't catch from here), move it to `-52,4.35`: it slides to `-52,4.15`, flush against the clearance's edge, and stays valid.
 44. Move it to `-50.75,3`: it slides to `-50.6,3`, flush beside the bench's body, and stays valid.
 45. Press Esc: placement ends.
 46. Pick Wall in the Build menu: the wall tool is active (`what=drawing` `tool` `wall`). Press H to fold the key guide, which otherwise covers clicks.

@@ -102,6 +102,8 @@ namespace world_sim {
 				return "Not ripe";
 			case ecs::MarkWait::Unreachable:
 				return "Can't reach";
+			case ecs::MarkWait::NoSpot:
+				return "Nowhere to set it down";
 		}
 		return {};
 	}
@@ -143,6 +145,13 @@ namespace world_sim {
 				found->templateId = registry.templateId(defName, found->traits);
 				top.spawned = true;
 			}
+		}
+		// Neither placed nor spawned, a region's mark is on a loose pile, drawn as the thing it is a pile of.
+		if (!found.has_value() && registry.hasCapability(defNameId, assets::CapabilityType::Carryable)) {
+			found = assets::PlacedEntity{.defName = defName};
+			foundAt = position;
+			found->templateId = registry.templateId(defName, found->traits);
+			top.spawned = true;
 		}
 		if (found.has_value()) {
 			const assets::PlacedEntity& thing = *found;

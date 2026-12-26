@@ -11,7 +11,10 @@
 #include <ecs/systems/ColonyStock.h>
 
 #include <algorithm>
+#include <cctype>
+#include <map>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -24,13 +27,6 @@ namespace {
 		return {.defName = "*", .category = category};
 	}
 
-	// Whose every item of a kind is: "The only Axe is Ana's", "Every Axe is Ana's", or "Every Axe is somebody's".
-	std::string ownedText(const ecs::World& world, const std::string& label, const std::vector<ecs::EntityID>& owners) {
-		const auto* colonist = world.getComponent<ecs::Colonist>(owners.front());
-		const bool	oneOwner = colonist != nullptr && std::ranges::all_of(owners, [&](ecs::EntityID owner) { return owner == owners.front(); });
-		return (owners.size() == 1 ? "The only " : "Every ") + label + " is " + (oneOwner ? colonist->name : "somebody") + "'s";
-	}
-
 } // namespace
 
 std::string sourceLineText(const ItemSource& source) {
@@ -40,11 +36,19 @@ std::string sourceLineText(const ItemSource& source) {
 		case SourceState::NoneToHaul:
 			return "None to haul yet";
 		case SourceState::NeedsTool:
-			return "Needs a tool [no " + source.missingTool + "]";
+			if (source.owned.empty()) {
+				return "Needs a tool [no " + source.missingTool + "]";
+			}
+			[[fallthrough]];
+		case SourceState::Owned: {
+			std::string line = source.owned;
+			if (!line.empty()) {
+				line.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(line.front())));
+			}
+			return line;
+		}
 		case SourceState::NoRoom:
 			return "No room for more";
-		case SourceState::Owned:
-			return source.owned;
 		case SourceState::Unknown:
 			break;
 	}
@@ -58,6 +62,7 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 
 	// The container's display name, its def's <label>.
 	containerLabel = assets::AssetRegistry::Get().labelOf(containerDefName);
+	containerOwner.clear();
 
 	// Reset selection and pending form state
 	selectedItem.clear();
@@ -71,29 +76,33 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 	// Clear cached data
 	groups.clear();
 	items.clear();
+	owned.clear();
 	containerCategories.clear();
 
 	// Reset known-source / toast de-dup state for the new container
-	toastedMissingTools.clear();
+	toastedReasons.clear();
 	newlyUnobtainable.clear();
 	sourceByDefName.clear();
 
 	// Reset change detection
 	prevRuleCount = 0;
 	prevCounts.clear();
+	prevOwned.clear();
 }
 
 void StorageConfigDialogModel::clear() {
 	currentContainerId = ecs::EntityID{0};
 	currentContainerDefName.clear();
 	containerLabel.clear();
+	containerOwner.clear();
 	valid = false;
 	selectedItem.clear();
 	selectedItemRules.clear();
 	groups.clear();
 	items.clear();
+	owned.clear();
 	containerCategories.clear();
-	toastedMissingTools.clear();
+	toastedReasons.clear();
 	newlyUnobtainable.clear();
 	sourceByDefName.clear();
 }
@@ -115,8 +124,10 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 	}
 
 	// Extract all data
+	updateContainerName(world);
 	extractAvailableItems(registry);
 	updateInventoryCounts(world);
+	updateOwnedItems(world, registry);
 	updateKnownSources(world);
 	const std::vector<DisplayRule> previousRules = selectedItemRules;
 	updateSelectedItemRules(world);
@@ -142,7 +153,8 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 	}
 
 	// The counts change as things come and go, and as one inside is given to somebody or shared
-	if (!std::ranges::equal(items, prevCounts, {}, &AvailableItem::currentCount)) {
+	if (!std::ranges::equal(items, prevCounts, {}, &AvailableItem::currentCount) || owned != prevOwned) {
+		prevOwned = owned;
 		prevCounts.clear();
 		for (const AvailableItem& item : items) {
 			prevCounts.push_back(item.currentCount);
@@ -344,14 +356,46 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	}
 }
 
+void StorageConfigDialogModel::updateContainerName(const ecs::World& world) {
+	std::string owner = ownerName(world, currentContainerId);
+	if (owner == containerOwner) {
+		return;
+	}
+	containerOwner = std::move(owner);
+	containerLabel = assets::AssetRegistry::Get().labelOf(currentContainerDefName);
+	if (!containerOwner.empty()) {
+		containerLabel += " (" + containerOwner + "'s)";
+	}
+}
+
+void StorageConfigDialogModel::updateOwnedItems(const ecs::World& world, const assets::AssetRegistry& registry) {
+	owned.clear();
+	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
+	if (inventory == nullptr) {
+		return;
+	}
+	std::map<std::tuple<std::string, std::string, std::string>, uint32_t> counts; // by defName, kind and owner
+	for (const ecs::ItemStack& stack : inventory->items) {
+		if (ecs::ownerOf(world, stack.uniqueItem) != ecs::kInvalidEntity) {
+			const ItemName name = itemName(world, registry, stack);
+			counts[{stack.defName, name.kind, name.owner}] += stack.quantity;
+		}
+	}
+	for (const auto& [key, count] : counts) {
+		const auto& [defName, kind, owner] = key;
+		owned.push_back({.defName = defName, .name = {.kind = kind, .owner = owner}, .count = count});
+	}
+}
+
 void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	sourceByDefName.clear();
 	newlyUnobtainable.clear();
 
 	const auto* config = world.getComponent<ecs::StorageConfiguration>(currentContainerId);
-	if (config == nullptr) {
-		// No rules => nothing configured can be unknown; drop any stale toast state.
-		toastedMissingTools.clear();
+	// Only its owner stocks an owned container, so the colony's sources say nothing of it.
+	if (config == nullptr || ecs::ownerOf(world, currentContainerId) != ecs::kInvalidEntity) {
+		// Nothing here can be unknown; drop any stale toast state.
+		toastedReasons.clear();
 		return;
 	}
 
@@ -363,6 +407,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	std::optional<std::unordered_set<uint32_t>>	looseSources;
 	std::vector<queries::KnownStorageContainer> stores;
 	std::optional<ecs::ColonyHarvest>			harvest;
+	std::unordered_map<std::string, std::string> toolOwned; // toolOwnedText by tool type: rules share their tools
 	const auto& registry = assets::AssetRegistry::Get();
 
 	const auto sourceOf = [&](const ecs::StorageRule& rule) -> ItemSource {
@@ -388,7 +433,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		}
 		const std::string& tool = harvest->missingToolFor(item);
 		if (!tool.empty()) {
-			return {.state = SourceState::NeedsTool, .missingTool = tool};
+			return {.state = SourceState::NeedsTool, .missingTool = tool, .owned = toolOwnedOnce(world, toolOwned, tool)};
 		}
 		const std::vector<ecs::EntityID> owners = ecs::ownersOfEveryKnown(world, registry, item);
 		return owners.empty() ? ItemSource{.state = SourceState::Unknown}
@@ -405,17 +450,22 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 
 		if (source.state != SourceState::NeedsTool && source.state != SourceState::Unknown) {
 			// Nothing to warn of: erasing lets a future loss toast once.
-			toastedMissingTools.erase(rule.defName);
-		} else if (const auto toasted = toastedMissingTools.find(rule.defName);
-				   toasted == toastedMissingTools.end() || toasted->second != source.missingTool) {
+			toastedReasons.erase(rule.defName);
+			continue;
+		}
+		// The tool type, and whether its tools are all somebody's: the same reason however they are counted.
+		const std::string reason = source.missingTool + (source.owned.empty() ? "" : " owned");
+		if (const auto toasted = toastedReasons.find(rule.defName); toasted == toastedReasons.end() || toasted->second != reason) {
 			// Newly without a source, or for another reason: flag for the view to toast, and remember it.
-			newlyUnobtainable.push_back({.label = registry.labelOf(rule.defName), .missingTool = source.missingTool, .tooFewOfOne = {}});
-			toastedMissingTools.insert_or_assign(rule.defName, source.missingTool);
+			newlyUnobtainable.push_back(
+				{.label = registry.labelOf(rule.defName), .missingTool = source.missingTool, .tooFewOfOne = {}, .toolOwned = source.owned}
+			);
+			toastedReasons.insert_or_assign(rule.defName, reason);
 		}
 	}
 
 	// Forget toast state for items no longer configured here.
-	std::erase_if(toastedMissingTools, [&](const auto& toasted) { return !configuredSpecificItems.contains(toasted.first); });
+	std::erase_if(toastedReasons, [&](const auto& toasted) { return !configuredSpecificItems.contains(toasted.first); });
 }
 
 void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) {
@@ -457,10 +507,10 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 		display.maxAmount = rule.maxAmount;
 		display.isWildcard = rule.isWildcard();
 		display.category = rule.category;
-		// Specific-item rules carry the source computed in updateKnownSources(); wildcards name no
-		// single item to source, so they keep the default (known) and render no affordance.
+		// Only what updateKnownSources() computed has a line.
 		if (const auto source = sourceByDefName.find(rule.defName); source != sourceByDefName.end()) {
 			display.source = source->second;
+			display.hasSourceLine = true;
 		}
 
 		// Create display label

@@ -32,15 +32,15 @@ namespace world_sim::adapters {
 				ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, cloth)).empty());
 			}
 		};
-		store({"RustLinen", "MossWool"});
-		store({"RustLinen"});
+		store({"MaterialOne", "MaterialTwo"});
+		store({"MaterialTwo"});
 
 		const StorageResourcesData data = getStorageResources(world, registry);
 		EXPECT_EQ(data.containerCount, 2U);
 		EXPECT_EQ(
 			data.rows, (std::vector<ResourceRowData>{
-						   {.key = "Shirt.RustLinen", .displayName = "Shirt, Rust Linen", .count = 2},
-						   {.key = "Shirt.MossWool", .displayName = "Shirt, Moss Wool", .count = 1},
+						   {.key = "Shirt.MaterialTwo", .displayName = "Shirt, Material Two", .count = 2},
+						   {.key = "Shirt.MaterialOne", .displayName = "Shirt, Material One", .count = 1},
 					   })
 		);
 		registry.clear();

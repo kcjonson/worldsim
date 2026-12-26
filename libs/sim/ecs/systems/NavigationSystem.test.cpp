@@ -4,6 +4,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "CollisionSystem.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "PlayerVisibilitySystem.h"
@@ -14,6 +15,7 @@
 #include "PlacedObstacleCollisionSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
+#include "WallCollisionSystem.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -4417,6 +4419,12 @@ namespace {
 			collision.setDetailSource(&nav);
 		}
 
+		// Built walls hold the walkers, and MovementSystem sees them.
+		void addWallCollision() {
+			world.getSystem<MovementSystem>().setConstructionWorld(&cw);
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+		}
+
 		EntityID walker(glm::vec2 from, glm::vec2 to) {
 			const EntityID colonist = spawnRecoverableColonist(world, from);
 			world.addComponent<Colonist>(colonist, Colonist{"Walker"});
@@ -4485,6 +4493,117 @@ TEST_F(NavigationSystemTest, GoalRingedByObstaclesHasNoKnownWay) {
 		rig.world.update(0.1F);
 		ASSERT_GT(glm::distance(world::offset(kLanding, position.point), goal), 3.0F) << "walked into the ring at tick " << i;
 	}
+}
+
+// A colonist's route runs through a built wall he has never seen. Held against it, he learns it is there and walks round it,
+// at the slowest and the fastest speed.
+TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
+	const glm::vec2 from{15.0F, 20.0F};
+	const glm::vec2 goal{25.0F, 20.0F};
+	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+		SCOPED_TRACE(static_cast<int>(speed));
+		WalkRig			rig({20.0F, 20.0F});
+		const SegmentId wall = buildWall(rig.cw, {20000, 16000}, {20000, 24000});
+		rig.start();
+		rig.addWallCollision();
+		rig.clock.setSpeed(speed);
+		const EntityID colonist = rig.walker(from, goal);
+		const Memory&  memory = *rig.world.getComponent<Memory>(colonist);
+		ASSERT_FALSE(memory.knowsSegment(wall));
+
+		const auto at = [&] { return world::offset(kLanding, rig.world.getComponent<Location>(colonist)->point); };
+		for (int i = 0; i < 1800 && glm::distance(at(), goal) > 0.2F; ++i) {
+			rig.world.update(1.0F / 60.0F);
+		}
+		EXPECT_TRUE(memory.knowsSegment(wall));
+		EXPECT_LT(glm::distance(at(), goal), 0.2F) << "stood at (" << at().x << ", " << at().y << ")";
+	}
+}
+
+// A mover nobody can shift stands in the only doorway, and the colonist knows the room: collision keeps him from the waypoint
+// past the door and there is nothing to learn. Paused he only waits. Walking, he asks for his route again and, held again,
+// gives it up as one with no known way, which is not held against the goal: the mover may go. Once the doorway is free the
+// same order is walked.
+TEST_F(NavigationSystemTest, HeldFromAWaypointWithNothingToLearnHeGivesTheRouteUp) {
+	WalkRig rig(kInside);
+	buildRoom(rig.cw, /*withOpening=*/true, /*pathableOpening=*/true);
+	rig.start();
+	rig.addWallCollision();
+	rig.world.registerSystem<CollisionSystem>();
+	const EntityID blocker = rig.world.createEntity();
+	ecs::setPosition(rig.world, blocker, kLanding + glm::vec2{2.0F, 0.0F});
+	rig.world.addComponent<AgentRadius>(blocker, AgentRadius{kAgentRadius, 0.0F});
+
+	const EntityID colonist = rig.walker(kOutside + glm::vec2{0.0F, -2.0F}, kInside);
+	Memory&		   memory = *rig.world.getComponent<Memory>(colonist);
+	for (const std::uint64_t wall : allSegmentIds(rig.cw)) {
+		memory.rememberSegment(wall);
+	}
+	for (const auto& opening : rig.cw.openings()) {
+		memory.rememberOpening(opening.id);
+	}
+	const std::uint64_t belief = memory.beliefVersion;
+	const Task&			task = *rig.world.getComponent<Task>(colonist);
+	const auto			walks = [&] { return rig.world.getComponent<MovementTarget>(colonist)->active; };
+	const auto			tick = [&](int count, auto&& until) {
+		 for (int i = 0; i < count && !until(); ++i) {
+			 rig.world.update(1.0F / 60.0F);
+		 }
+	};
+	const auto never = [] { return false; };
+
+	tick(120, never); // up against the blocker
+	ASSERT_TRUE(walks());
+	rig.clock.setSpeed(GameSpeed::Paused);
+	tick(1200, never);
+	EXPECT_TRUE(walks()) << "a pause counted as being held";
+	EXPECT_EQ(task.navState, NavState::Traveling);
+	rig.clock.setSpeed(GameSpeed::Normal);
+
+	const std::uint64_t asked = rig.nav.routeStats().requests;
+	tick(1200, [&] { return task.navState == NavState::CantFindWayTo; });
+	EXPECT_EQ(task.navState, NavState::CantFindWayTo);
+	EXPECT_FALSE(walks());
+	EXPECT_EQ(memory.beliefVersion, belief);
+	EXPECT_EQ(rig.nav.routeStats().requests - asked, 2U) << "asked again once, then answered no known way";
+	EXPECT_FALSE(rig.world.getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + kInside, 0)));
+
+	rig.world.destroyEntity(blocker);
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + kInside).has_value());
+	tick(1200, [&] { return task.state == TaskState::Arrived; });
+	EXPECT_EQ(task.state, TaskState::Arrived);
+}
+
+// Held where he is by nothing he can learn and no other mover, he gives the route up, and that is held against the goal.
+// What he was held for on the way to one goal is not counted against the next: ordered the other way, he walks there.
+TEST_F(NavigationSystemTest, BeingHeldCountsAgainstTheGoalHeWalksToAlone) {
+	const glm::vec2 from{20.0F, 20.0F};
+	const glm::vec2 goal{28.0F, 20.0F};
+	const glm::vec2 other{12.0F, 20.0F};
+	WalkRig			rig({20.0F, 14.0F}); // whoever meshes the ground stands clear of him
+	rig.start();
+	const EntityID colonist = rig.walker(from, goal);
+	const Task&	   task = *rig.world.getComponent<Task>(colonist);
+	const auto	   progress = [&] { return rig.world.getComponent<MovementTarget>(colonist)->progress; };
+	const auto	   holdUntil = [&](auto&& until) {
+		for (int i = 0; i < 3600 && !until(); ++i) {
+			rig.world.update(1.0F / 60.0F);
+			ecs::setPosition(rig.world, colonist, kLanding + from);
+		}
+		return until();
+	};
+
+	ASSERT_TRUE(holdUntil([&] { return progress().askedAgain && progress().looksHeld == 5 && progress().orderedMeters > 0.8F; }));
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + other).has_value());
+	for (int i = 0; i < 1200 && task.state == TaskState::Moving && task.navState != NavState::CantFindWayTo; ++i) {
+		rig.world.update(1.0F / 60.0F);
+	}
+	EXPECT_EQ(task.state, TaskState::Arrived) << "refused for what held him on the way to another goal";
+
+	ecs::setPosition(rig.world, colonist, kLanding + from);
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + goal).has_value());
+	EXPECT_TRUE(holdUntil([&] { return task.navState == NavState::CantFindWayTo; }));
+	EXPECT_TRUE(rig.world.getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + goal, 0)));
 }
 
 // Rows of obstacles are gone round, never through: a short one with a way round a few metres off, and one too
@@ -7450,6 +7569,164 @@ TEST_F(NavigationSystemTest, FloorBetweenAWallAndANearPlacedObstacleHasNoStandPo
 	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + obstacleAt)) << "the obstacle is in";
 	ASSERT_TRUE(rig.nav.isValidPosition(kLanding + target)) << "the target is floor";
 	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + target, fromLanding(20.0F, 25.0F), kAgentRadius).empty());
+}
+
+// A placed obstacle whose edge is 0.15 m off a built wall's face, and one with a neighbour on the side it is asked from:
+// worked from where the disc fits, on the obstacle's side of the wall, wherever it is asked from (WOR-1259). One in a gap
+// between two walls that holds no disc has no stand point.
+TEST_F(NavigationSystemTest, APlacedObstacleByAWallIsWorkedFromItsOwnSideWhereTheDiscFits) {
+	registerObstacle("Test_NavObstacleAgainstAWall", 0.3F);
+	const glm::vec2 byWall{20.0F, 20.0F + 0.10F + 0.15F + 0.3F};
+	const glm::vec2 crowded{20.0F, 28.0F};
+	const glm::vec2 inGap{30.0F, 20.0F + 0.10F + 0.15F + 0.3F};
+	WalkRig			rig(byWall);
+	buildWall(rig.cw, {17000, 20000}, {33000, 20000});
+	buildWall(rig.cw, {27000, 20750}, {33000, 20750});
+	placeObstacles(rig.executor, "Test_NavObstacleAgainstAWall", {byWall, crowded, crowded + glm::vec2{0.0F, -1.2F}, inGap});
+	settle(rig.nav);
+	for (const glm::vec2 target : {byWall, crowded}) {
+		ASSERT_FALSE(rig.nav.isValidPosition(kLanding + target)) << "the obstacle is in";
+		for (int k = 0; k < 16; ++k) {
+			const float					 angle	= 6.2831853F * static_cast<float>(k) / 16.0F;
+			const glm::vec2				 from	= target + 5.0F * glm::vec2{std::cos(angle), std::sin(angle)};
+			const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + target, kLanding + from, kAgentRadius));
+			ASSERT_EQ(stands.size(), 1U) << "from (" << from.x << ", " << from.y << ")";
+			EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stands[0], kAgentRadius))
+				<< "from (" << from.x << ", " << from.y << ") at (" << stands[0].x << ", " << stands[0].y << ")";
+			EXPECT_FALSE(lineThroughWall(target, stands[0], 20.0F, 17.0F, 33.0F, 0.10F)) << "from (" << from.x << ", " << from.y << ")";
+			EXPECT_LT(glm::distance(stands[0], target), 1.7F) << "beside it";
+		}
+	}
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + inGap)) << "the obstacle is in";
+	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + inGap, fromLanding(30.0F, 25.0F), kAgentRadius).empty());
+	EXPECT_FALSE(rig.nav.hasStandPointOn(rig.nav.componentAt(fromLanding(30.0F, 25.0F)), kLanding + inGap, kAgentRadius));
+}
+
+// A long placed obstacle in a narrow room, every spot a disc out from its farthest corner past the walls: worked from
+// beside either of its long sides, in the room, wherever it is asked from, so a colonist on either side of it, whom it keeps
+// from the other, has a way there (WOR-1259). In a room too narrow for the disc beside it there is
+// no stand point.
+TEST_F(NavigationSystemTest, ALongPlacedObstacleInANarrowRoomIsWorkedFromBesideItsLongSide) {
+	AssetDefinition obstacle;
+	obstacle.defName = "Test_NavLongObstacle";
+	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .halfExtentsMeters = {5.0F, 0.3F}});
+	AssetRegistry::Get().registerTestDefinition(obstacle);
+	const glm::vec2 roomy{20.0F, 20.0F};
+	const glm::vec2 tight{20.0F, 30.0F};
+	WalkRig			rig(roomy);
+	const auto		buildRoom = [&](glm::vec2 middle, float halfWide) {
+		 const auto corner = [&](float x, float y) { return Vec2i64{std::llround((middle.x + x) * 1000.0F), std::llround((middle.y + y) * 1000.0F)}; };
+		 buildWall(rig.cw, corner(-5.15F, -halfWide), corner(5.15F, -halfWide));
+		 buildWall(rig.cw, corner(5.15F, -halfWide), corner(5.15F, halfWide));
+		 buildWall(rig.cw, corner(5.15F, halfWide), corner(-5.15F, halfWide));
+		 buildWall(rig.cw, corner(-5.15F, halfWide), corner(-5.15F, -halfWide));
+	};
+	buildRoom(roomy, 1.1F);
+	buildRoom(tight, 0.8F);
+	placeObstacles(rig.executor, "Test_NavLongObstacle", {roomy, tight});
+	settle(rig.nav);
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + roomy)) << "the obstacle is in";
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + tight)) << "the obstacle is in";
+	for (const glm::vec2 from : {roomy + glm::vec2{0.0F, 0.65F}, roomy + glm::vec2{0.0F, -5.0F}, roomy + glm::vec2{-8.0F, 0.0F}}) {
+		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + roomy, kLanding + from, kAgentRadius));
+		ASSERT_EQ(stands.size(), 2U) << "from (" << from.x << ", " << from.y << ")";
+		EXPECT_LT((stands[0].y - roomy.y) * (stands[1].y - roomy.y), 0.0F) << "one each side";
+		EXPECT_LE(glm::distance(stands[0], from), glm::distance(stands[1], from));
+		for (const glm::vec2 stand : stands) {
+			EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stand, kAgentRadius));
+			const glm::vec2 off = glm::abs(stand - roomy);
+			EXPECT_LT(off.x, 5.05F) << "in the room";
+			EXPECT_LT(off.y, 1.0F) << "in the room";
+			EXPECT_GE(off.y, 0.3F + kAgentRadius) << "beside a long side";
+		}
+	}
+	for (const float side : {-0.65F, 0.65F}) {
+		const glm::vec2 from = roomy + glm::vec2{2.0F, side};
+		EXPECT_FALSE(routeBetween(rig.nav, from, roomy + glm::vec2{2.0F, -side}).has_value()) << "the obstacle parts the room";
+		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + roomy, kLanding + from, kAgentRadius));
+		EXPECT_TRUE(routeBetween(rig.nav, from, stands[0]).has_value()) << "from side " << side;
+	}
+	EXPECT_TRUE(rig.nav.hasStandPointOn(rig.nav.componentAt(kLanding + (roomy + glm::vec2{0.0F, 0.65F})), kLanding + roomy, kAgentRadius));
+	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + tight, fromLanding(20.0F, 36.0F), kAgentRadius).empty());
+}
+
+// A target in water is worked from the ground nearest it, on its side of every wall: a wall along the shore leaves no
+// stand point behind it (WOR-1259).
+TEST_F(NavigationSystemTest, ATargetInWaterIsWorkedFromTheNearestGround) {
+	const float shoreX = kPond.x - kPondShoreMeters;
+	WalkRig		rig(kPond, pondLand());
+	settle(rig.nav);
+	for (const float out : {0.5F, 5.0F}) {
+		const glm::vec2 target{shoreX + out, kPond.y};
+		ASSERT_FALSE(rig.nav.isOnMesh(kLanding + target)) << "in the water";
+		const std::vector<glm::vec2> stands = standsFromLanding(rig.nav.standPointsBeside(kLanding + target, fromLanding(20.0F, 40.0F), kAgentRadius));
+		ASSERT_EQ(stands.size(), 1U) << out << " m out";
+		EXPECT_TRUE(rig.nav.discFitsAt(kLanding + stands[0], kAgentRadius));
+		EXPECT_LT(stands[0].x, shoreX);
+		EXPECT_LE(glm::distance(stands[0], target), out + 2.0F * kAgentRadius + 0.05F) << "at the shore";
+	}
+
+	const auto shoreMm = static_cast<std::int64_t>(std::llround(shoreX * 1000.0F));
+	buildWall(rig.cw, {shoreMm - 250, 35000}, {shoreMm - 250, 45000});
+	settle(rig.nav);
+	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + glm::vec2{shoreX + 0.5F, kPond.y}, fromLanding(20.0F, 40.0F), kAgentRadius).empty());
+}
+
+// A move order clicked inside a placed obstacle by a wall goes to the obstacle's side of the wall, though ground past the
+// wall is nearer the click, in a closed room too; one clicked on walkable ground, in that room or not, goes where it was
+// clicked (WOR-1259).
+TEST_F(NavigationSystemTest, AMoveOrderInAPlacedObstacleStaysOnItsSideOfTheWall) {
+	registerObstacle("Test_NavClickedObstacle", 0.5F);
+	const glm::vec2 obstacleAt{20.0F, 20.0F + 0.10F + 0.02F + 0.5F};
+	const glm::vec2 clicked{20.0F, 20.0F + 0.10F + 0.05F};
+	WalkRig			rig(obstacleAt);
+	buildWall(rig.cw, {17000, 20000}, {23000, 20000});
+	placeObstacles(rig.executor, "Test_NavClickedObstacle", {obstacleAt});
+	settle(rig.nav);
+	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + clicked)) << "the click is in the obstacle";
+	const std::optional<glm::vec2> anySide = test::metersFromLanding(rig.nav.nearestPathablePoint(kLanding + clicked, kAgentRadius));
+	ASSERT_TRUE(anySide.has_value());
+	ASSERT_LT(anySide->y, 20.0F) << "test setup: the nearest ground of all is past the wall";
+
+	const auto expectOnItsSide = [&](glm::vec2 from) {
+		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(kLanding + clicked, kLanding + from, kAgentRadius);
+		ASSERT_TRUE(goal.has_value());
+		EXPECT_TRUE(rig.nav.discFitsAt(*goal, kAgentRadius));
+		EXPECT_GT(test::metersFromLanding(goal)->y, 20.0F) << "on the click's side of the wall";
+		EXPECT_LT(glm::distance(*test::metersFromLanding(goal), clicked), 2.0F);
+	};
+	expectOnItsSide({20.0F, 15.0F});
+	expectOnItsSide({20.0F, 25.0F});
+	expectOnItsSide(obstacleAt); // he stands in it himself
+
+	buildWall(rig.cw, {17000, 20000}, {17000, 26000});
+	buildWall(rig.cw, {23000, 20000}, {23000, 26000});
+	buildWall(rig.cw, {17000, 26000}, {23000, 26000});
+	settle(rig.nav);
+	expectOnItsSide({20.0F, 15.0F});
+	const world::WorldPoint inRoom = fromLanding(21.0F, 24.0F);
+	EXPECT_EQ(rig.nav.moveOrderPoint(inRoom, fromLanding(20.0F, 15.0F), kAgentRadius), std::optional<world::WorldPoint>(inRoom));
+	EXPECT_FALSE(rig.nav.moveOrderPoint(kLanding + kUnmeshed, fromLanding(20.0F, 15.0F), kAgentRadius).has_value()) << "off the mesh";
+}
+
+// A move order clicked on a river goes to the bank he is on, though the other is nearer the click (WOR-1259).
+TEST_F(NavigationSystemTest, AMoveOrderOnARiverStaysOnHisBank) {
+	WalkRig rig({100.0F, 256.0F}, riverLand());
+	settle(rig.nav);
+	const glm::vec2 north{100.0F, 246.0F};
+	const glm::vec2 south{100.0F, 266.0F};
+	ASSERT_FALSE(rig.nav.connected(kLanding + north, kLanding + south));
+	for (const float y : {254.5F, 257.5F}) {
+		const world::WorldPoint clicked = fromLanding(100.0F, y);
+		ASSERT_FALSE(rig.nav.isValidPosition(clicked)) << "the click is in the river";
+		for (const glm::vec2 from : {north, south}) {
+			const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(clicked, kLanding + from, kAgentRadius);
+			ASSERT_TRUE(goal.has_value());
+			EXPECT_TRUE(rig.nav.connected(*goal, kLanding + from)) << "on his bank";
+			EXPECT_TRUE(rig.nav.discFitsAt(*goal, kAgentRadius));
+			EXPECT_LT(glm::length(world::offset(clicked, *goal)), 6.0F) << "at the water";
+		}
+	}
 }
 
 // The same with the obstacle far enough off the wall for the disc to stand between them: a stand point on the

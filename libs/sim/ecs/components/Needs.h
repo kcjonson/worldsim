@@ -93,6 +93,9 @@ namespace ecs {
 		/// The need's id as written (hunger) and its label (Hunger), from the creature's entries.
 		[[nodiscard]] const std::string& nameOf(std::size_t slot) const;
 		[[nodiscard]] const std::string& labelOf(std::size_t slot) const;
+		/// The label of the behavior that brings the need (Eating); empty for a creature's own need, and for a behavior that
+		/// gives none.
+		[[nodiscard]] const std::string& behaviorLabelOf(std::size_t slot) const;
 
 		// slotOf, get, and bitOf are read by tests and benches only; the sim reaches a need by slot.
 

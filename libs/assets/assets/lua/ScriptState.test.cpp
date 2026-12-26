@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -262,6 +263,57 @@ assert(select(2, pcall(table.insert, nil, 1)):find("bad argument #1"))
 		std::string::npos
 	);
 	EXPECT_NE(Script(temporary, "while true do asset:place{ part = 'leg' } end").asParts().find("wrote more than 10000"), std::string::npos);
+}
+
+// Lua makes its string hash's seed, and a pivot for a lopsided sort, from the time and addresses. vcpkg's overlay port
+// takes both out, so these hold on every launch and platform.
+TEST(ScriptStateTest, TheOrderOfPairsAndOfSortIsTheSameOnEveryLaunch) {
+	EXPECT_EQ(runOnce(R"lua(
+local names = {}
+for name in pairs({ trunk = 1, leaf = 1, root = 1, bark = 1, twig = 1, moss = 1, seed = 1, cone = 1 }) do names[#names + 1] = name end
+error(table.concat(names, " "), 0)
+)lua"), "cone trunk moss seed root twig bark leaf");
+	ScriptState lopsided;
+	// The comparison settles the values as it is asked, so that each split is as lopsided as it can be.
+	EXPECT_EQ(runWithin(lopsided, R"lua(
+local count, solid, candidate = 1000, 0, 0
+local value, order = {}, {}
+for index = 1, count do value[index], order[index] = count + 1, index end
+table.sort(order, function(a, b)
+	if a ~= b and value[a] > count and value[b] > count then
+		solid = solid + 1
+		value[a == candidate and a or b] = solid
+	end
+	if value[a] > count then candidate = a elseif value[b] > count then candidate = b end
+	return value[a] < value[b]
+end)
+local sum = 0
+for index = 1, count do sum = (sum * 31 + value[index]) % 1000000007 end
+error(tostring(sum), 0)
+)lua", 50'000'000), "638166184");
+}
+
+// Lua stops nested C calls at a count, which a Debug build has to reach before its frames fill the stack: a main thread's
+// and a load worker's are 1 MB on Windows.
+TEST(ScriptStateTest, RecursionThroughACFunctionIsAnErrorAndNotACrash) {
+	const auto recurse = [] {
+		std::string outcomes;
+		for (const char* source : {
+				 "local function again() return pcall(again) end again()",
+				 "local function again() table.sort({ 2, 1 }, function(a, b) again() return a < b end) end again()",
+				 "local function again() return (string.gsub('x', 'x', again)) end again()",
+				 "local loop = setmetatable({}, { __index = function(self, key) return self[key .. 'x'] end }) return loop.x",
+			 }) {
+			const std::string outcome = runOnce(source);
+			outcomes += outcome == kRan ? "ran, " : outcome.find("C stack overflow") != std::string::npos ? "overflow, " : outcome + ", ";
+		}
+		return outcomes;
+	};
+	const std::string expected = "ran, overflow, overflow, overflow, "; // the pcall catches its own
+	EXPECT_EQ(recurse(), expected);
+	std::string onWorker;
+	std::thread([&] { onWorker = recurse(); }).join();
+	EXPECT_EQ(onWorker, expected);
 }
 
 // The sandbox is a list of what a script has, so this is all of it: anything more is a decision to make here.

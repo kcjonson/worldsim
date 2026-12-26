@@ -11,6 +11,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
@@ -28,10 +29,12 @@
 #include <ecs/components/Needs.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
+#include <outfits/ClothingConditions.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
@@ -44,6 +47,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -81,8 +85,9 @@ namespace world_sim {
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
 
-	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's doesn't.
-	TEST_F(SelectionAdapterTest, ABedsPanelChoosesItsOwnerOrSetsItCommunal) {
+	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's does all but
+	// the last, and a table's none.
+	TEST_F(SelectionAdapterTest, ABedsOrStorageContainersPanelChoosesItsOwner) {
 		assets::AssetRegistry&	registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition definition;
 		definition.defName = "Bed";
@@ -91,6 +96,9 @@ namespace world_sim {
 		definition.defName = "Shelf";
 		definition.capabilities.sleepable.reset();
 		definition.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(definition);
+		definition.defName = "Table";
+		definition.capabilities.storage.reset();
 		registry.registerTestDefinition(definition);
 		const ecs::EntityID ana = world.createEntity();
 		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
@@ -134,7 +142,20 @@ namespace world_sim {
 			owner->onChoose(owner->options[0].value);
 			EXPECT_FALSE(ecs::isCommunal(world, bed));
 		}
-		EXPECT_FALSE(choiceOf("Shelf", placed("Shelf"), false).has_value());
+		const ecs::EntityID shelf = placed("Shelf");
+		for (const bool packaged : {false, true}) {
+			const std::optional<ChoiceSlot> owner = choiceOf("Shelf", shelf, packaged);
+			ASSERT_TRUE(owner.has_value());
+			ASSERT_EQ(owner->options.size(), 2U) << "no Communal";
+			EXPECT_EQ(owner->options[0].label, "Shared");
+			EXPECT_EQ(owner->options[1].label, "Ana");
+			owner->onChoose(owner->options[1].value);
+			EXPECT_EQ(ecs::ownerOf(world, shelf), ana);
+			EXPECT_EQ(choiceOf("Shelf", shelf, packaged)->value, owner->options[1].value);
+			owner->onChoose(owner->options[0].value);
+			EXPECT_EQ(ecs::ownerOf(world, shelf), ecs::kInvalidEntity);
+		}
+		EXPECT_FALSE(choiceOf("Table", placed("Table"), false).has_value());
 	}
 
 	// A shirt says what it is made of, in the pack, on the belt, and lying on the ground, and whose it is when it isn't the
@@ -143,7 +164,7 @@ namespace world_sim {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
 		ASSERT_NE(registry.getDefinition("Shirt"), nullptr);
-		for (const char* name : {"Leather", "Carcass", "Axe"}) {
+		for (const char* name : {"MaterialOne", "Carcass", "Axe"}) {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = name;
@@ -158,17 +179,17 @@ namespace world_sim {
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 		world.addComponent<ecs::Mood>(colonist, ecs::Mood{});
 		auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
-		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, "Leather")).empty());
+		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, "MaterialOne")).empty());
 		ASSERT_EQ(addItem(world, inventory, "Shirt", 1), 1U);
 		ecs::setOwner(world, inventory.items[0].uniqueItem, colonist);
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather", "Shirt"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, MaterialOne", "Shirt"}));
 		const ecs::EntityID bob = world.createEntity();
 		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
 		ecs::setOwner(world, inventory.items[1].uniqueItem, bob);
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather", "Shirt (Bob's)"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, MaterialOne", "Shirt (Bob's)"}));
 		ecs::setOwner(world, inventory.items[1].uniqueItem, ecs::kInvalidEntity);
 		ASSERT_TRUE(inventory.stowToBelt(inventory.takeFromSlot(0, 1)).empty());
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, Leather"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, MaterialOne"}));
 		EXPECT_FLOAT_EQ(adaptColonistStatus(world, colonist).colonist->carriedKg, 2.0F * registry.getItemMassKg("Shirt")) << "the belt's too";
 
 		const ecs::EntityID pile = world.createEntity();
@@ -185,7 +206,7 @@ namespace world_sim {
 			}
 			return std::nullopt;
 		};
-		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, Leather") << "as in the pack; the Owner row says whose";
+		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, MaterialOne") << "as in the pack; the Owner row says whose";
 
 		// Its owner is a choice of the colony's colonists and Shared, which the player changes there.
 		const auto colonistNamed = [this](const char* name) {
@@ -216,7 +237,7 @@ namespace world_sim {
 		owner->onChoose(owner->options[0].value);
 		EXPECT_EQ(ecs::ownerOf(world, pile), ecs::kInvalidEntity);
 		EXPECT_EQ(choiceOf(pile, "Shirt")->value, choiceOf(pile, "Shirt")->options[0].value);
-		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, Leather") << "it stays what it was through every owner";
+		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, MaterialOne") << "it stays what it was through every owner";
 
 		// One made of nothing is given and shared the same way.
 		const ecs::EntityID plain = world.createEntity();
@@ -236,6 +257,19 @@ namespace world_sim {
 		const ecs::EntityID carcass = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(carcass), ecs::makeGoods(world, "Carcass", 1));
 		EXPECT_FALSE(choiceOf(carcass, "Carcass").has_value()) << "only clothes and tools are anybody's";
+		const outfits::ClothingConditions conditions;
+		ecs::setUpColonyOutfits(world, conditions);
+		const auto hasWornBy = [&](ecs::EntityID entity, const char* defName) {
+			const PanelContent panel = adaptResourcePile(
+				world, registry, ResourcePileSelection{.entityId = entity, .defName = defName, .point = {}}, give, [](ecs::EntityID, ecs::EntityID) {}
+			);
+			return std::ranges::any_of(panel.slots, [](const InfoSlot& slot) {
+				const auto* choice = std::get_if<ChoiceSlot>(&slot);
+				return choice != nullptr && choice->label == "Worn by";
+			});
+		};
+		EXPECT_TRUE(hasWornBy(pile, "Shirt"));
+		EXPECT_FALSE(hasWornBy(axe, "Axe"));
 		registry.clearDefinitions();
 	}
 
@@ -435,6 +469,22 @@ namespace world_sim {
 		EXPECT_TRUE(hasSlot(panel, "Work"));
 		EXPECT_TRUE(hasSlot(panel, "Cancel")) << "until the floor's teardown begins";
 		EXPECT_EQ(textOf(adaptFoundation(world, topology, {floor.id}, actions, {}), "Removal"), "16.0 m\xC2\xB2 (removing floor)");
+
+		// A part that leaves a hole waits on the wall over the hole.
+		const auto ringed = topology.commitFoundation(construction::test::landingFrame(), {{20000, 0}, {32000, 0}, {32000, 12000}, {20000, 12000}}, "Wood");
+		ASSERT_TRUE(ringed.ok());
+		ASSERT_TRUE(topology.setState(ringed.id, construction::FoundationState::Built));
+		ASSERT_TRUE(
+			topology.commitSegment(construction::test::landingFrame(), {24500, 6000}, {27500, 6000}, "Wood", "Standard", ringed.id, topology.version()).ok()
+		);
+		ASSERT_TRUE(topology
+						.commitRemoval(
+							ringed.id, construction::test::landingFrame(),
+							geometry::RegionPolygon{{{24000, 4000}, {28000, 4000}, {28000, 8000}, {24000, 8000}}, {}},
+							geometry::RegionPolygon{{{20000, 0}, {32000, 0}, {32000, 12000}, {20000, 12000}}, {{{24000, 4000}, {24000, 8000}, {28000, 8000}, {28000, 4000}}}}
+						)
+						.ok());
+		EXPECT_EQ(textOf(adaptFoundation(world, topology, {ringed.id}, actions, {}), "Removal"), "16.0 m\xC2\xB2 (waiting on walls)");
 
 		world.getComponent<ecs::StructureBlueprint>(orderEntity)->teardownBegun = true;
 		world.getComponent<ecs::StructureBlueprint>(orderEntity)->workDone = 5.0F;
@@ -684,6 +734,66 @@ namespace world_sim {
 		EXPECT_EQ(textOf(panel, "Walls"), "none");
 	}
 
+	// With its materials all in and something on it still to be carried off, a site reads as one being cleared, and names a
+	// thing nobody has the tool for.
+	TEST_F(StructurePanelTest, ASuppliedSiteWithAThingToCarryOffReadsClearingSite) {
+		auto&		marks = world.registerSystem<ecs::MarkSystem>().registry();
+		auto*		blueprint = world.getComponent<ecs::StructureBlueprint>(foundationEntity);
+		const auto	state = [&] { return textOf(adaptFoundation(world, topology, {foundation}, {}, {}), "State"); };
+		blueprint->phase = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
+		blueprint->required = {{"Wood", 4}};
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition tree;
+		tree.defName = "Test_SiteTree";
+		tree.label = "Oak Tree";
+		tree.capabilities.harvestable = assets::HarvestableCapability{};
+		tree.capabilities.harvestable->requiredToolType = "Axe";
+		registry.registerTestDefinition(std::move(tree));
+		const auto needingTool = [&] {
+			const PanelContent panel = adaptFoundation(world, topology, {foundation}, {}, {});
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* list = std::get_if<TextListSlot>(&slot); list != nullptr && list->header == kMissingToolHeading) {
+					return list->items;
+				}
+			}
+			return std::vector<std::string>{};
+		};
+		const ecs::RegionThing thing{
+			.kind = {.index = 0}, .defNameId = registry.getDefNameId("Test_SiteTree"), .position = ecs::test::fromLanding(2.0F, 2.0F)
+		};
+		marks.keepRegion(
+			{.owner = foundationEntity, .rootGoalId = 0, .footprint = ecs::FootprintBounds{topology.get(foundation)->ring}},
+			std::span(&thing, 1), 0.0
+		);
+		EXPECT_EQ(state(), "Awaiting materials");
+		blueprint->delivered = blueprint->required;
+		EXPECT_EQ(state(), "Clearing site");
+		EXPECT_TRUE(needingTool().empty());
+		marks.setWait(ecs::placeKey(thing.position, thing.defNameId), ecs::MarkWait::NeedsTool);
+		EXPECT_EQ(needingTool(), std::vector<std::string>{"Oak Tree: Axe"});
+
+		// With the only axe known somebody's, the panel says whose.
+		assets::AssetDefinition axe;
+		axe.defName = "Test_SiteAxe";
+		axe.toolType = "Axe";
+		axe.category = assets::ItemCategory::Tool;
+		axe.itemProperties = assets::ItemProperties{};
+		registry.registerTestDefinition(std::move(axe));
+		const ecs::EntityID ana = world.createEntity();
+		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+		ecs::Inventory& hers = world.addComponent<ecs::Inventory>(ana, ecs::Inventory::createForColonist());
+		ecs::joinColony(world, ana);
+		ASSERT_EQ(addItem(world, hers, "Test_SiteAxe", 1), 1U);
+		std::vector<ecs::EntityID> axes;
+		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) { axes.push_back(stack.uniqueItem); });
+		ASSERT_EQ(axes.size(), 1U);
+		ecs::setOwner(world, axes.front(), ana);
+		EXPECT_EQ(needingTool(), std::vector<std::string>{"Oak Tree: the only Axe is Ana's"});
+		marks.dropRegion(foundationEntity);
+		EXPECT_EQ(state(), "Awaiting materials") << "until the pass that starts the work";
+		registry.clearDefinitions();
+	}
+
 	// The rooms on a foundation, and a room's floor, are the built floor under the room's area, whichever foundation its
 	// walls stand on: a room across a seam is on both foundations though its walls are on one, a foundation wholly
 	// inside a room bounds none of its walls, and a room inside another is on the floor under it, not the outer one.
@@ -736,6 +846,21 @@ namespace world_sim {
 		EXPECT_EQ(textOf(adaptRoom(world, topology, spurRooms[1]), "Floor material"), "(none)") << "it only shares an edge with the floor";
 		EXPECT_EQ(textOf(adaptFoundation(world, topology, {spurFloor}, actions, spurRooms), "Rooms"), "1")
 			<< "the spur room counts, the room beside it does not";
+
+		// The open ground in a courtyard is no floor of a room there.
+		const construction::FoundationId courtyard = commitFoundation({{50.0F, 0.0F}, {62.0F, 0.0F}, {62.0F, 12.0F}, {50.0F, 12.0F}});
+		ASSERT_EQ(
+			topology.reshapeFoundation(
+				courtyard, construction::test::landingFrame(),
+				geometry::RegionPolygon{{{50000, 0}, {62000, 0}, {62000, 12000}, {50000, 12000}}, {{{54000, 4000}, {54000, 8000}, {58000, 8000}, {58000, 4000}}}}
+			),
+			construction::CommitStatus::Ok
+		);
+		ASSERT_TRUE(topology.setState(courtyard, construction::FoundationState::Built));
+		const geometry::Ring inCourtyard{{54000, 4000}, {58000, 4000}, {58000, 8000}, {54000, 8000}};
+		const std::vector<ecs::RoomDetectionSystem::RoomRecord> open{roomRecord(8, inCourtyard, {})};
+		EXPECT_EQ(textOf(adaptFoundation(world, topology, {courtyard}, actions, open), "Rooms"), "0");
+		EXPECT_EQ(textOf(adaptRoom(world, topology, open[0]), "Floor material"), "(none)");
 	}
 
 	// A room reads its walls' material and the built openings in them, counted by type.

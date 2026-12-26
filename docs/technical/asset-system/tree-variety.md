@@ -88,7 +88,7 @@ Sim and tools:
 - Harvest and the selection panel know a tree only as defName and position; neither ever holds a `PlacedEntity`. Trees spawned by `/api/dev/spawn` are ECS entities, not placed entities.
 - `main-game-ui-design.md` mocks the tree panel as "Growth: Mature" and "Yields: ~40 wood". R8 replaces the growth line with the tree's age in years.
 - Wood stacks to 40, so one large tree fells into several piles.
-- `asset-cli` is headless: `render <def> --seed`, and `validate --render-smoke`, which is the only validation that runs a generator. `AssetValidator` is static XML checks.
+- `asset-cli` is headless: `render <def> --seed`, and `validate`, which runs each ground script once; only `validate --render-smoke` runs every generator. `AssetValidator` is static XML checks.
 - The asset manager shows procedural variants at seeds 1 to 6, each fitted to its own thumbnail, so it shows neither the game's variants nor relative size.
 
 ## Decisions

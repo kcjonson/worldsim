@@ -261,8 +261,8 @@ namespace worldview {
 		build.chunkVertexBudget = chunkVertexBudget;
 		build.chunkVertexLimit = chunkVertexLimit;
 		for (const construction::FloorMember& member : group.shape->members) {
-			// A foundation is committed in a material the registry holds, and every material's floor palette is one
-			// colour (validatePatterns), at load and at each reload.
+			// A foundation is committed only in a material that has a floor, and every floor's palette is one colour
+			// (validatePatterns).
 			const assets::MaterialDef* material = registry.getMaterial(member.material);
 			assert(material != nullptr && !material->floorPattern.palette.empty());
 			const assets::PatternColor& color = material->floorPattern.palette.front();

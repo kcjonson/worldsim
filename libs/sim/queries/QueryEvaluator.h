@@ -75,7 +75,8 @@ namespace queries {
 		/// The one item of an owned row, and whose it is; kInvalidEntity on a shared one.
 		ecs::EntityID uniqueItem = ecs::kInvalidEntity;
 		ecs::EntityID owner = ecs::kInvalidEntity;
-		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads.
+		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads
+		/// (ecs::mayPull).
 		uint8_t priority = 0;
 		/// A packaged storage container is no source.
 		bool packaged = false;
@@ -97,11 +98,14 @@ namespace queries {
 		std::span<const world::WorldPoint> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
 		const world::PointRing* outline = nullptr;
+		/// The holes in it.
+		std::span<const world::PointRing> outlineHoles;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
 		/// The thing or creature a Marked goal works (`<from goal="marked"/>`); none for any other goal.
 		std::optional<ecs::MarkTarget> marked;
-		/// A region owns the mark: its cut removes the thing whatever it gives, so it is never passed over for regrowing.
+		/// A region owns the mark: its work removes the thing whatever it gives and whoever owns it, so it is never passed over
+		/// for regrowing, nor as somebody's own.
 		bool markedClears = false;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
@@ -231,7 +235,9 @@ namespace queries {
 		/// round asks a route for them all at once.
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
-		/// Only shared goods will do, the creature's own left out too: the colony's work, and a low-mood behavior.
+		/// Only shared goods will do, the creature's own left out too: the colony's work, and a low-mood behavior. A request
+		/// naming a tool type takes the creature's own tool all the same, and once it owns one of that type, wherever that is,
+		/// no shared one but what is in its laid-by pack.
 		bool sharedOnly = false;
 		/// The tool type a row asking for a tool looks for; with none those rows find nothing.
 		std::string_view toolType;

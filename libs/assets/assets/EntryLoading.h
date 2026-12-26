@@ -441,6 +441,9 @@ namespace assets::entry_loading {
 		/// A creature that lays its pack and armour by has a `<changeClothes>` to put them on again with, or it would go
 		/// without them from then on.
 		void checkGearIsPutOnAgain();
+		/// An open-ended action runs toward a need its creature has: toward one it lacks it ends at once having done nothing, and
+		/// the chain would be picked again every decision.
+		void checkRunTowardNeeds();
 		/// A `have tool="source"` begins the chain a work entry cuts its source with, since the tool is chosen with the source;
 		/// its fetch is one walk to a query of nothing but tools and one take of a claimed quantity, by an action that takes from
 		/// all the query draws; and nothing else asks such a query or runs such a fetch, since nothing else says which tool.

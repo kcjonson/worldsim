@@ -539,7 +539,7 @@ Tests that pin what changes and are rewritten, not kept beside new ones:
 - `BuildAction.test.cpp` (Build is non-interruptable, line 59).
 - `ActionSystem.test.cpp`: `CraftConsumesWoodFromStationStoreAndProducesOutput`,
   `CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged`,
-  `CraftToolOutputStillRoutesToColonistInventory` (they complete a craft by running out the action's
+  `CraftedToolsAreSetDownByTheStation` (they complete a craft by running out the action's
   duration).
 - `CraftingGoalSystem.test.cpp`: `MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAllN` (bumps
   `completed` by hand).

@@ -3,6 +3,7 @@
 
 #include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
+#include "CourtyardFloor.test.h"
 #include "RectangleSnap.h"
 #include "RoomDetection.h"
 #include "SnapGuidesDetail.h"
@@ -335,6 +336,82 @@ TEST(SnapEngine, NearestFoundationCornerAndEdgeNameTheirFoundation) {
 	EXPECT_NEAR(edge->point.y, 0.0F, 1e-4F);
 	EXPECT_NEAR(edge->distanceMeters, 0.2F, 1e-4F);
 	EXPECT_FALSE(nearestFoundationEdge(world, snap_test::landingFrame(), {7.5F, 2.5F}, 0.3F).has_value());
+}
+
+// A courtyard's corners and edges are caught as the outer ones are, from the open ground and from the floor: a floor's
+// point lands on them, a wall's on the floor beside them, flush.
+TEST(SnapEngine, ACourtyardsCornersAndEdgesAreCaughtLikeTheOuterOnes) {
+	const SnappingConfig cfg;
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		const world::Frame frame = world::Frame::at(construction::test::buildableAt(place));
+		for (const construction::test::Lay& lay : construction::test::kLays) {
+			SCOPED_TRACE(std::string(place.name) + ", " + std::to_string(lay.degrees) + " degrees");
+			const geometry::RegionPolygon floor = construction::test::courtyardFloor(lay);
+			const geometry::Ring&		  hole = floor.holes[0];
+			ConstructionWorld			  world;
+			const FoundationId			  id = construction::test::placeFloor(world, frame, floor);
+			const SnapEngine			  engine(cfg, world, frame);
+			for (std::size_t index = 0; index < hole.size(); ++index) {
+				const std::size_t	  next = (index + 1) % hole.size();
+				const geometry::Vec2d along = world::differenceMillimeters(hole[index], hole[next]);
+				const geometry::Vec2d ontoFloor = geometry::Vec2d{-along.y, along.x} * (1.0 / geometry::length(along));
+				for (const double off : {-150.0, 150.0}) {
+					const Vec2 besideEdge = metersFloatOf(world::rounded(hole[index], along * 0.5 + ontoFloor * off));
+					const auto edge = nearestFoundationEdge(world, frame, besideEdge, cfg.edgeSnapRadiusMeters);
+					ASSERT_TRUE(edge.has_value());
+					EXPECT_EQ(edge->foundation, id);
+					EXPECT_EQ(edge->ringIndex, 1U);
+					EXPECT_EQ(edge->edgeIndex, index);
+					EXPECT_EQ(engine.snap({}, besideEdge, input()).kind, SnapKind::Edge);
+					EXPECT_TRUE(geometry::vertexTouchesRing(committedPoint(engine.snap({}, besideEdge, input())), hole, 1));
+
+					const SnapResult	  wall = engine.snapWall({}, besideEdge, wallInput(false, 100));
+					const geometry::Vec2d from = world::differenceMillimeters(hole[index], committedPoint(wall));
+					EXPECT_EQ(wall.kind, SnapKind::Edge);
+					EXPECT_NEAR(from.x * ontoFloor.x + from.y * ontoFloor.y, 102.0, 1.0) << "on the floor side";
+
+					const Vec2 besideCorner = metersFloatOf(world::rounded(hole[index], ontoFloor * off));
+					const auto corner = nearestFoundationCorner(world, frame, besideCorner, cfg.vertexSnapRadiusMeters);
+					ASSERT_TRUE(corner.has_value());
+					EXPECT_EQ(corner->ringIndex, 1U);
+					EXPECT_EQ(corner->corner, hole[index]);
+					EXPECT_EQ(committedPoint(engine.snap({}, besideCorner, input())), hole[index]);
+					EXPECT_EQ(snapRectangleCorner(world, frame, cfg, kAllAids, besideCorner, std::nullopt, false).placed, hole[index]);
+				}
+				// A wall drawn from corner to corner stands on the floor the whole way.
+				const auto end = [&](std::size_t at) {
+					return committedPoint(engine.snapWall({}, metersFloatOf(hole[at]), wallInput(false, 100)));
+				};
+				EXPECT_NE(end(index), hole[index]);
+				EXPECT_TRUE(bandContainedInRing(end(index), end(next), 100, floor));
+			}
+		}
+	}
+}
+
+// The helpers' points keep to the same rule at a hole's edge as at the outer edge, with nothing catching the edge itself.
+TEST(SnapEngine, AWallEndBesideACourtyardGoesOntoItsInsetLine) {
+	SnappingConfig cfg;
+	cfg.vertexSnapRadiusMeters = 0.001F;
+	cfg.edgeSnapRadiusMeters = 0.001F;
+	for (const construction::test::Lay& lay : construction::test::kLays) {
+		SCOPED_TRACE(lay.degrees);
+		ConstructionWorld world;
+		construction::test::placeFloor(world, snap_test::landingFrame(), construction::test::courtyardFloor(lay));
+		const SnapEngine engine(cfg, world, snap_test::landingFrame());
+		const SnapInput	 helpersOff{.aids = snap_test::allAidsOff(), .wallHalfThicknessMm = 100};
+		const auto		 landed = [&](double x, double y) {
+			  return world::differenceMillimeters(
+				  lay.point(0, 0), committedPoint(engine.snapWall({}, metersFloatOf(lay.point(x, y)), helpersOff))
+			  );
+		};
+		const geometry::Vec2d onTheLine = world::differenceMillimeters(lay.point(0, 0), lay.point(3898, 7000));
+		EXPECT_LT(geometry::length(landed(3950, 7000) - onTheLine), 2.0);
+		const geometry::Vec2d byTheCorner = world::differenceMillimeters(lay.point(0, 0), lay.point(3950, 3898));
+		EXPECT_LT(geometry::length(landed(3950, 3930) - byTheCorner), 2.0) << "onto the nearer line";
+		const geometry::Vec2d clear = world::differenceMillimeters(lay.point(0, 0), lay.point(3000, 7000));
+		EXPECT_LT(geometry::length(landed(3000, 7000) - clear), 1.0) << "deep on the floor it stays";
+	}
 }
 
 // --- Wall snapping --------------------------------------------------------

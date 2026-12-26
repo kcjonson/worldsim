@@ -29,6 +29,10 @@
 #include <memory>
 #include <optional>
 
+namespace app {
+	class App;
+} // namespace app
+
 namespace world_sim {
 
 	/// Holds initialized world state for transfer between loading and game scenes.
@@ -94,7 +98,12 @@ namespace world_sim {
 		/// The wild creatures, which herd placement and the dev spawn verb spawn.
 		ecs::WildAnimals wildAnimals;
 
-		/// Store pending state (call from GameLoadingScene when done)
+		/// Store pending state and queue the switch to the game scene, which takes it (call from GameLoadingScene when
+		/// done). When that switch is dropped, for another scene asked for before it applies or for the app's exit, the
+		/// state is released within two frames or at the app's shutdown, while its GL resources still can be.
+		static void HandOver(app::App& app, std::unique_ptr<GameWorldState> state);
+
+		/// Store pending state
 		static void SetPending(std::unique_ptr<GameWorldState> state);
 
 		/// Take pending state (call from GameScene::onEnter)

@@ -1,8 +1,10 @@
 #include "NavInputBuilder.h"
 #include <construction/ConstructionPoints.test.h>
 
+#include "construction/CourtyardFloor.test.h"
 #include "construction/ItemClearance.h"
 #include "construction/OpeningGeometry.h"
+#include "construction/WallHostInvariant.test.h"
 #include "vision/globe/StructureOutline.h"
 
 #include <assets/AssetRegistry.h>
@@ -836,6 +838,79 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 				});
 				EXPECT_EQ(over, 1) << "door " << door << ": its wall's band alone, no corner";
 			}
+		}
+	}
+}
+
+// A room on the floor north of a courtyard, its south wall along the courtyard's edge with a door in it, wherever it
+// stands: the walls are the floor's, a colonist walks out through the door and back and no other way, and the wall
+// stops sight but for the door.
+TEST_F(NavEndToEndTest, ARoomOpensOntoACourtyardByTheDoorAlongItsEdge) {
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		const world::Frame frame = world::Frame::at(construction::test::buildableAt(place));
+		for (const bool withDoor : {true, false}) {
+			SCOPED_TRACE(std::string(place.name) + (withDoor ? ", a door" : ", no door"));
+			ConstructionWorld				 cw;
+			const construction::FoundationId floor = construction::test::floorRoundACourtyard(cw, frame);
+			std::vector<SegmentId>			 walls;
+			const Ring						 corners{{4000, 500}, {8000, 500}, {8000, 3900}, {4000, 3900}};
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				const SegmentCommitResult wall = cw.commitSegment(
+					frame, corners[corner], corners[(corner + 1) % corners.size()], "Wood", "Standard", floor, cw.version()
+				);
+				ASSERT_TRUE(wall.ok());
+				cw.setSegmentState(wall.id, FoundationState::Built);
+				walls.push_back(wall.id);
+			}
+			if (withDoor) {
+				const OpeningId door = cw.addOpening(walls[2], 0.5F, "Door", "Wood", "Regular");
+				ASSERT_NE(door, construction::kInvalidOpening);
+				ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+			}
+			EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(cw));
+
+			const world::Frame& structure = cw.structureFrame(cw.get(floor)->structure);
+			const auto			at = [&](std::int64_t x, std::int64_t y) {
+				 return structure.millimeters(frame.point(Vec2i64{x, y}));
+			};
+			NavMeshInput input;
+			input.polygons.push_back(borderRing(at(-2000, -2000), at(14000, 14000)));
+			extractWalls(cw, construction::piecesInReach(cw, structure), ConstructionRegistry::Get(), input.polygons, input.doors);
+			const NavMesh mesh = geometry::nav::buildNavMesh(input);
+			const Vec2i64 room = at(6000, 2000);
+			const Vec2i64 courtyard = at(6000, 6000);
+			EXPECT_EQ(geometry::nav::pathThrough(mesh, room, courtyard, 300).reachable, withDoor);
+			EXPECT_EQ(geometry::nav::pathThrough(mesh, courtyard, room, 300).reachable, withDoor);
+			EXPECT_TRUE(geometry::nav::pathThrough(mesh, at(2000, 6000), courtyard, 300).reachable) << "off the floor's open side";
+
+			std::vector<vision::globe::BuiltWall> standing;
+			for (const SegmentId id : walls) {
+				const construction::WallSegment& wall = *cw.getSegment(id);
+				standing.push_back(
+					{id, structure.millimeters(cw.getVertex(wall.v0)->point), structure.millimeters(cw.getVertex(wall.v1)->point)}
+				);
+			}
+			vision::globe::WallGraphOutlines	  known;
+			const vision::globe::StructureOutline sight = vision::globe::structureOutline(
+				world::WorldGrid::active().planet(),
+				structure.globe(),
+				cw,
+				standing,
+				construction::openingGapsBySegment(cw, {.builtOnly = true}),
+				construction::openingGapsBySegment(cw, {}),
+				known
+			);
+			const auto stopped = [&](std::int64_t x) {
+				return std::ranges::any_of(sight.graphs, [&](const auto& graph) {
+					return std::ranges::any_of(graph, [&](const vision::globe::StructureOutline::Edge& edge) {
+						return geometry::intersectSegments(at(x, 2000), at(x, 6000), edge.from, edge.to).relation !=
+							   geometry::SegmentRelation::Disjoint;
+					});
+				});
+			};
+			EXPECT_TRUE(stopped(4500));
+			EXPECT_TRUE(stopped(7500));
+			EXPECT_EQ(stopped(6000), !withDoor);
 		}
 	}
 }

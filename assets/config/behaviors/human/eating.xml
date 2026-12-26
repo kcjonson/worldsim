@@ -5,7 +5,7 @@
     <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="eat_a_meal"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
 

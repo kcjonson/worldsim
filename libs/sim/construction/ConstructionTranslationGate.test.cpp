@@ -9,6 +9,7 @@
 
 #include "BuilderSpots.h"
 #include "ConstructionPoints.test.h"
+#include "CourtyardFloor.test.h"
 #include "ConstructionWorld.h"
 #include "FloorShape.h"
 #include "ConstructionValidator.h"
@@ -36,6 +37,8 @@
 #include <core/Vec2i64.h>
 #include <globe/StructureJoin.h>
 #include <polygon/Polygon.h>
+#include <polygon/Region.h>
+#include <predicates/Predicates.h>
 
 #include <algorithm>
 #include <cmath>
@@ -193,8 +196,8 @@ namespace construction {
 				const FoundationModifyResult result = validator.validateModify(built.east, chain, true, nullptr);
 				trace.add(static_cast<std::int64_t>(result.validation.code));
 				EXPECT_TRUE(result.ok()) << validationReason(result.validation.code);
-				trace.add(result.piece);
-				trace.add(result.outline);
+				trace.add(result.piece.outer);
+				trace.add(result.outline.outer);
 				trace.add(static_cast<std::int64_t>(result.takenWalls.size()));
 				const RemovalCommitResult removal = store.commitRemoval(built.east, frame, result.piece, result.outline);
 				trace.add(static_cast<std::int64_t>(removal.status));
@@ -336,7 +339,8 @@ namespace construction {
 						continue;
 					}
 					footprint(foundation.ring);
-					const std::vector<world::WorldPoint> spots = builderSpots(foundation.ring, 4, 0.5F);
+					const std::vector<world::WorldPoint> spots =
+						builderSpots(foundation.ring, 4, 0.5F, constraints.builderSpotMinSpacingMeters);
 					trace.builderSpots += spots.size();
 					for (std::size_t index = 0; index < spots.size(); ++index) {
 						trace.addNear(frame, spots[index]);
@@ -344,7 +348,8 @@ namespace construction {
 						trace.addFlag(standServesBuilderSpot(spots, index, spots[index] + glm::vec2{0.3F, -0.2F}, &foundation.ring, constraints.builderSpotMinSpacingMeters));
 					}
 					// A lone spot is judged against the outline instead.
-					const std::vector<world::WorldPoint> lone = builderSpots(foundation.ring, 1, 0.5F);
+					const std::vector<world::WorldPoint> lone =
+						builderSpots(foundation.ring, 1, 0.5F, constraints.builderSpotMinSpacingMeters);
 					trace.builderSpots += lone.size();
 					for (const glm::vec2 step : {glm::vec2{0.0F, 0.0F}, glm::vec2{3.0F, 0.0F}, glm::vec2{0.0F, -6.0F}, glm::vec2{-40.0F, 0.0F}}) {
 						trace.addFlag(standServesBuilderSpot(lone, 0, lone.front() + step, &foundation.ring, constraints.builderSpotMinSpacingMeters));
@@ -500,6 +505,94 @@ namespace construction {
 		EXPECT_EQ(store.structures().front().frame, frame) << "its first piece gone, the frame stands";
 		ASSERT_TRUE(store.removeFoundation(between));
 		EXPECT_EQ(store.structures().size(), 1U);
+	}
+
+	// Holes go with the floor when its structure becomes part of an older one, its own and a pending removal's.
+	TEST_F(ConstructionTranslationGateTest, AFloorKeepsItsHolesIntoAnotherStructuresFrame) {
+		const world::Frame frame = world::Frame::at(test::buildableAt(world::test::testPlace()));
+		const auto		   box = [](std::int64_t lowX, std::int64_t lowY, std::int64_t highX, std::int64_t highY, bool hole = false) {
+			Ring ring = test::boxRing({lowX, lowY}, {highX, highY});
+			if (hole) {
+				std::ranges::reverse(ring);
+			}
+			return ring;
+		};
+		constexpr std::int64_t kEast = 700'000;
+		const auto			   expectThere = [](const geometry::RegionRings& stored, const geometry::RegionPolygon& drawn) {
+			ASSERT_EQ(stored.size(), 1 + drawn.holes.size());
+			for (std::size_t ring = 0; ring < stored.size(); ++ring) {
+				const Ring& corners = geometry::RegionRings(drawn)[ring];
+				ASSERT_EQ(stored[ring].size(), corners.size());
+				for (const Vec2i64& corner : corners) {
+					EXPECT_TRUE(std::ranges::any_of(
+						stored[ring],
+						[&](const Vec2i64& point) {
+							return std::max(std::abs(point.x - corner.x), std::abs(point.y - corner.y)) <=
+								   ecs::test::kPlaceRoundingMillimeters;
+						}
+					)) << "ring "
+					   << ring;
+				}
+				EXPECT_EQ(geometry::windingOrder(stored[ring]), geometry::windingOrder(corners));
+			}
+		};
+		const auto expectPlaces = [](const world::Frame& stored, const std::vector<Ring>& holes, const std::vector<world::PointRing>& places
+								  ) {
+			ASSERT_EQ(places.size(), holes.size());
+			for (std::size_t hole = 0; hole < holes.size(); ++hole) {
+				EXPECT_EQ(places[hole], stored.ring(holes[hole]));
+			}
+		};
+		const geometry::RegionPolygon floor{
+			box(kEast, 0, kEast + 20'000, 10'000),
+			{box(kEast + 3'000, 3'000, kEast + 6'000, 7'000, true), box(kEast + 14'000, 3'000, kEast + 17'000, 7'000, true)}
+		};
+		// Cut in two at 10 m, with a hole in the part that goes and one in what is left.
+		const geometry::RegionPolygon piece{box(kEast + 10'000, 0, kEast + 20'000, 10'000), {floor.holes[1]}};
+		const geometry::RegionPolygon outline{box(kEast, 0, kEast + 10'000, 10'000), {floor.holes[0]}};
+		for (const bool removing : {false, true}) {
+			SCOPED_TRACE(removing ? "with a removal pending" : "whole");
+			ConstructionWorld  store;
+			const FoundationId west = store.commitFoundation(frame, box(0, 0, 10'000, 10'000), "Wood").id;
+			const world::Frame far = world::Frame::at(frame.point(floor.outer.front()));
+			const auto		   there = [&](const geometry::RegionPolygon& region) {
+				geometry::RegionPolygon moved{far.millimeters(frame.ring(region.outer)), {}};
+				for (const Ring& hole : region.holes) {
+					moved.holes.push_back(far.millimeters(frame.ring(hole)));
+				}
+				return moved;
+			};
+			const FoundationId east = store.commitFoundation(far, there(floor).outer, "Wood").id;
+			ASSERT_EQ(store.reshapeFoundation(east, far, there(floor)), CommitStatus::Ok);
+			ASSERT_EQ(store.structures().size(), 2U);
+			RemovalId removal = kInvalidRemoval;
+			if (removing) {
+				store.setState(east, FoundationState::Built);
+				const RemovalCommitResult order = store.commitRemoval(east, far, there(piece), there(outline));
+				ASSERT_TRUE(order.ok()) << static_cast<int>(order.status);
+				removal = order.id;
+			}
+
+			ASSERT_TRUE(store.commitFoundation(frame, box(10'000, 0, kEast, 10'000), "Wood").ok());
+			ASSERT_EQ(store.structures().size(), 1U);
+			const world::Frame& stored = store.structureFrame(store.get(west)->structure);
+			ASSERT_EQ(stored, frame);
+			const Foundation& moved = *store.get(east);
+			EXPECT_EQ(moved.structure, store.get(west)->structure);
+			expectThere(moved.region(), floor);
+			expectPlaces(stored, moved.holesMillimeters, moved.holes);
+			EXPECT_FALSE(store.isOnFoundation(east, frame.point(Vec2i64{kEast + 4'500, 5'000})));
+			if (removing) {
+				const FloorRemoval& order = *store.getRemoval(removal);
+				EXPECT_EQ(order.structure, moved.structure);
+				expectThere(order.pieceRegion(), piece);
+				expectThere(order.outlineRegion(), outline);
+				expectPlaces(stored, order.pieceHolesMillimeters, order.pieceHoles);
+				expectPlaces(stored, order.outlineHolesMillimeters, order.outlineHoles);
+				ASSERT_EQ(store.completeRemoval(removal), CommitStatus::Ok);
+				expectThere(store.get(east)->region(), outline);
+			}
+		}
 	}
 
 } // namespace construction

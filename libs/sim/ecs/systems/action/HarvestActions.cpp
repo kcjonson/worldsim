@@ -1,5 +1,6 @@
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
+#include "../ChainClaims.h"
 #include "../ColonyStock.h"
 #include "../MarkSystem.h"
 
@@ -15,7 +16,9 @@
 #include "../../components/Inventory.h"
 #include "../../components/Memory.h"
 #include "../../components/ResourceStack.h"
+#include "../../components/Task.h"
 #include "../../components/Transform.h"
+#include "../../components/UniqueItem.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -101,7 +104,7 @@ namespace ecs {
 
 		// One item by its id is that item or nothing: it may have been given to another, or gone, while he walked.
 		if (source.uniqueItem != kInvalidEntity) {
-			if (!world->isAlive(source.uniqueItem) || !mayTake(*world, taker, source.uniqueItem)) {
+			if (!world->isAlive(source.uniqueItem) || (!source.setsAside && !mayTake(*world, taker, source.uniqueItem))) {
 				LOG_DEBUG(Engine, "[Action] Item %llu is gone or somebody else's: not taken", static_cast<unsigned long long>(source.uniqueItem));
 				return false;
 			}
@@ -122,7 +125,23 @@ namespace ecs {
 								 : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
 		const auto	   seat = [&](Goods goods) {
-			  return source.asEquipment ? ecs::seatOneHandItem(inventory, std::move(goods)) : inventory.addItem(std::move(goods));
+			  if (!source.asEquipment) {
+				  auto* task = world->getComponent<Task>(taker);
+				  if (task != nullptr && task->chain.entryKind == ChainEntryKind::Work && setDownWhenAbandoned(harvestRegistry.getDefinition(goods.defName()))) {
+					  const bool noneYet = goodsOf(*task, harvestRegistry.getDefNameId(goods.defName())) == 0;
+					  std::erase_if(task->liftedTools, [&](EntityID tool) {
+						  return !holdsItem(inventory, tool) || (noneYet && world->getComponent<UniqueItem>(tool)->defName == goods.defName());
+					  });
+					  task->liftedTools.insert(task->liftedTools.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+				  }
+				  return inventory.addItem(std::move(goods));
+			  }
+			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
+			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
+			  if (goods.empty()) {
+				  ownToolEquipped(*world, taker, item);
+			  }
+			  return goods;
 		};
 
 		const ItemsClaimed claimed = claimedItems();
@@ -157,8 +176,7 @@ namespace ecs {
 			return state;
 		};
 
-		// Yield the colonist couldn't carry off drops as one loose, haulable pile: beside the source, or
-		// for a region's clear just outside its footprint.
+		// Yield the colonist couldn't carry off drops as one loose, haulable pile at `dropAt`.
 		const auto dropUncarried = [&](Goods goods) {
 			if (goods.empty()) {
 				return;

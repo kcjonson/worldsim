@@ -68,7 +68,10 @@ namespace ecs {
 		const auto* store = world.getComponent<Inventory>(container);
 		// A packaged storage container isn't set down yet, and a station's store only takes its recipe's bill.
 		if (thing == nullptr || config == nullptr || store == nullptr || world.hasComponent<Packaged>(container) ||
-			world.hasComponent<WorkQueue>(container) || !mayTake(world, colonist, container)) {
+			world.hasComponent<WorkQueue>(container)) {
+			return false;
+		}
+		if (const EntityID owner = ownerOf(world, container); owner != kInvalidEntity && (owner != colonist || ownerOf(world, item) != owner)) {
 			return false;
 		}
 		const auto* definition = assets::AssetRegistry::Get().getDefinition(thing->defName);

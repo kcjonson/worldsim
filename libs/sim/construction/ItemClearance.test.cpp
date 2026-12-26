@@ -3,6 +3,7 @@
 
 #include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
+#include "CourtyardFloor.test.h"
 #include "RoomDetection.h"
 #include "SnapTestFixtures.h"
 
@@ -384,6 +385,19 @@ TEST_F(ItemClearanceTest, TheToleranceIsTheSameInEitherOrder) {
 	EXPECT_FALSE(ringsMeet(square, turnedBoxDown(0.0023F)));
 }
 
+// What stands in a courtyard isn't on the floor cut away round it.
+TEST_F(ItemClearanceTest, ACutTakingInACourtyardMindsOnlyTheItemsOnTheFloor) {
+	const world::Frame& frame = construction::test::landingFrame();
+	const FoundationId	floor = construction::test::placeFloor(walls, frame, construction::test::courtyardFloor(), FoundationState::Built);
+	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, frame, &items);
+	const geometry::Ring		round{{3000, 0}, {3000, 11000}, {9000, 11000}, {9000, 0}};
+	const ecs::EntityID			box = install(kBox, {6.0F, 7.0F});
+	EXPECT_TRUE(validator.validateModify(floor, round, true, nullptr).ok());
+	ecs::setPosition(world, box, ecs::test::kLanding + glm::vec2{6.0F, 10.0F});
+	refresh();
+	EXPECT_EQ(validator.validateModify(floor, round, true, nullptr).validation.code, ValidationCode::ItemInstalledThere) << "half on it";
+}
+
 // A cut on a built foundation is refused while an installed item or a pending install target meets the part it removes
 // (until uninstalling exists), and accepted once the item stands clear of it. While a removal is pending, an item whose
 // body would stand on the part reads "Being removed".
@@ -422,6 +436,24 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {7.0F, 2.0F}))) << "half on it";
 	EXPECT_FALSE(bodyMeetsRemoval(walls, landing, held(kBox, {6.7F, 2.0F}))) << "flush against the cut line";
 	EXPECT_EQ(placementRefusalLabel(PlacementRefusal::BeingRemoved), "Being removed");
+}
+
+// The part taken off may have the courtyard in it: what stands there, flush with its edge included, is not on the part.
+TEST_F(ItemClearanceTest, AnItemInACourtyardIsNotOnThePartBeingRemovedRoundIt) {
+	const FoundationId		  floor = construction::test::floorRoundACourtyard(walls, landing);
+	const RemovalCommitResult removal = walls.commitRemoval(
+		floor,
+		landing,
+		geometry::RegionPolygon{construction::test::boxRing({2000, 0}, {12000, 12000}), {construction::test::kCourtyardOpen}},
+		construction::test::boxRing({0, 0}, {2000, 12000})
+	);
+	ASSERT_TRUE(removal.ok());
+	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {3.0F, 6.0F})));
+	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {4.0F, 6.0F}))) << "half in the courtyard";
+	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {4.2F, 6.0F}))) << "0.1 m over its edge";
+	EXPECT_FALSE(bodyMeetsRemoval(walls, landing, held(kBox, {4.3F, 6.0F}))) << "flush with its edge";
+	EXPECT_FALSE(bodyMeetsRemoval(walls, landing, held(kBox, {4.3F, 7.7F}))) << "in its corner";
+	EXPECT_FALSE(bodyMeetsRemoval(walls, landing, held(kBox, {6.0F, 6.0F})));
 }
 
 // The indoor height rule (walls-with-height 12): an item over the wall height is refused where it would stand in a room,

@@ -15,6 +15,7 @@ namespace ecs {
 					return GoalStatus::Available;
 				case MarkWait::NeedsTool:
 				case MarkWait::NotRipe:
+				case MarkWait::NoSpot:
 					return GoalStatus::Blocked;
 				case MarkWait::Unseen:
 					return GoalStatus::NoSource;
@@ -36,6 +37,8 @@ namespace ecs {
 				return "not_ripe";
 			case MarkWait::Unreachable:
 				return "unreachable";
+			case MarkWait::NoSpot:
+				return "no_spot";
 		}
 		return "ready";
 	}
@@ -47,14 +50,17 @@ namespace ecs {
 			region = &regions.at(mark.regions.front()).region;
 		}
 		const std::optional<uint64_t> parent = region != nullptr ? std::optional(region->rootGoalId) : std::nullopt;
-		const world::WorldPoint		  destination = region != nullptr ? region->footprint.interiorPoint() : mark.position;
+		const world::WorldPoint		  destination = mark.setDownAt.has_value() ? *mark.setDownAt
+													: region != nullptr		   ? region->footprint.interiorPoint()
+																			   : mark.position;
 		// The goal keeps its id across a change of owner, so work under way on it carries on.
 		if (const GoalTask* goal = goals.getGoal(mark.goalId); goal != nullptr && goal->marked.has_value() && goal->marked->kind == mark.kind) {
 			if (goal->parentGoalId != parent) {
 				goals.reparentGoal(mark.goalId, parent);
 			}
-			const bool sameRegion = region != nullptr ? goal->marked->region.has_value() && goal->marked->region->ring == region->footprint.ring
-													  : !goal->marked->region.has_value();
+			const bool sameRegion = region != nullptr
+										? goal->marked->region.has_value() && goal->marked->region->sameOutline(region->footprint)
+										: !goal->marked->region.has_value();
 			if (!sameRegion || goal->destinationPosition != destination) {
 				goals.updateGoal(mark.goalId, [&](GoalTask& kept) {
 					kept.destinationPosition = destination;
@@ -205,7 +211,7 @@ namespace ecs {
 		auto [entry, added] = regions.try_emplace(region.owner, RegionMarks{.region = region, .things = {}});
 		// Only a moved root or a reshaped footprint sends every mark's goal after it; otherwise only the marks it joins.
 		const bool moved =
-			added || entry->second.region.rootGoalId != region.rootGoalId || entry->second.region.footprint.ring != region.footprint.ring;
+			added || entry->second.region.rootGoalId != region.rootGoalId || !entry->second.region.footprint.sameOutline(region.footprint);
 		if (!added) {
 			entry->second.region = region;
 		}
@@ -242,6 +248,12 @@ namespace ecs {
 				// Its wait is read again for its new owners (a player's NotRipe does not hold a region's).
 				touch(target);
 				++changes;
+				joined.push_back(target);
+			}
+			// Two regions over one thing both name ground off every site, so the first one's stands.
+			if (mark.regions.front() == region.owner && mark.setDownAt != thing.setDownAt) {
+				mark.setDownAt = thing.setDownAt;
+				touch(target);
 				joined.push_back(target);
 			}
 		}

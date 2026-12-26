@@ -13,6 +13,7 @@
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/dev/UnmadeGround.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
@@ -327,6 +328,10 @@ namespace {
 							ecs::giveTo(*ecsWorld, item, colonist);
 						}
 					},
+				.onWearerChosen =
+					[this](ecs::EntityID item, ecs::EntityID colonist) {
+						world_sim::chooseWearer(*ecsWorld, assets::AssetRegistry::Get(), item, colonist);
+					},
 				.onCommunalChosen = [this](ecs::EntityID bed) { ecs::setCommunal(*ecsWorld, bed); },
 				.onStructureSelected =
 					[this](const std::string& structure) {
@@ -416,7 +421,12 @@ namespace {
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.worldSeed = ground->worldSeed(),
 				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
-				.constructionSites = [this] { return constructionSites(); }
+				.constructionSites = [this] { return constructionSites(); },
+				.sitesBeingCleared =
+					[this] {
+						return m_drawingSystem ? ecs::sitesBeingCleared(*ecsWorld, m_drawingSystem->world())
+											   : std::vector<ecs::FootprintBounds>{};
+					}
 			});
 
 			// Initialize DrawingSystem (foundation tool). Sibling of PlacementSystem;
@@ -1031,18 +1041,19 @@ namespace {
 
 			// Entity selection on a release.
 			// Right-click while a controlled colonist is selected: walk it to the clicked point
-			// (snapped to the nearest walkable spot inside issuePlayerMoveOrder). Return before the
+			// (moveOrderGoal says where a click he can't stand at sends it). Return before the
 			// selection dispatch so right-click never changes the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
 				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
 				auto&					ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 				const auto				ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, clicked);
-				if (!ordered.has_value()) {
-					return true;
-				}
-				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, *ordered)) {
+				const auto goal = ordered.has_value() ? ai.issuePlayerMoveOrder(m_controlledColonist, *ordered) : std::nullopt;
+				if (goal.has_value()) {
 					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
+					moveOrderWatch.ordered(m_controlledColonist);
+				} else {
+					toastNoWay(m_controlledColonist);
 				}
 				return true;
 			}
@@ -1268,6 +1279,9 @@ namespace {
 			}
 			ecsWorld->update(dt);
 			ground->letGoOfLanding(); // the crew took holds of their own in that update
+			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
+				toastNoWay(m_controlledColonist);
+			}
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -2303,6 +2317,9 @@ namespace {
 			);
 		}
 
+		/// Tells the player that the colonist can't walk where he was ordered, in the words of his card.
+		void toastNoWay(ecs::EntityID colonist) { toastColonist(colonist, "Can't find a way to target", assets::ToastLevel::Warn); }
+
 		/// Handle recipe queue request from crafting station UI.
 		/// Adds a crafting job to the selected station's WorkQueue.
 		void handleQueueRecipe(const std::string& recipeDefName, uint32_t quantity, uint32_t onlyMaterial) {
@@ -2763,6 +2780,7 @@ namespace {
 		ecs::EntityID m_controlledColonist = 0;
 		world::WorldPoint m_moveMarkerWorld;
 		float		  m_moveMarkerTtl = 0.0F;
+		world_sim::MoveOrderWatch moveOrderWatch;
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		std::optional<worldgen::globe::Landing>							landingSite;

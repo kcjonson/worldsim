@@ -69,7 +69,16 @@ namespace assets {
 		/// @param onProgress Optional callback invoked with the running definition
 		///        count as files load (used by the async loader to drive the splash)
 		/// @return Number of definitions loaded (0 if folder not found)
-		size_t loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress = {});
+		size_t loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress = {}) {
+			return loadDefinitionsFromFolders({folderPath}, checks, onProgress);
+		}
+
+		/// The same for several folders read in order as one library: a def may refer to one of another folder, and a defName
+		/// in two of them is the last one's, and an error in the report as it is within one folder. No folder may lie inside
+		/// another, whose files would be read twice.
+		size_t loadDefinitionsFromFolders(
+			const std::vector<std::string>& folderPaths, AssetChecks checks, const std::function<void(int)>& onProgress = {}
+		);
 
 		/// Get an asset definition by name
 		/// @param defName The definition name (e.g., "Groundcover_Grass")
@@ -328,18 +337,27 @@ namespace assets {
 		/// (a fresh Lua state for a script) or reads its own SVG, and touches no cache.
 		/// @param maxPixelsPerMeter The finest density meshesAt will be asked for; paths that need
 		///        more aren't tessellated.
+		/// @param error When given, receives why it returned false
 		/// @return false when the def is neither procedural nor a ground tile, its generator fails, or
 		///         its SVG breaks a ground SVG rule (logged)
 		bool buildPaths(
-			const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter = kFullDetail, std::string_view mark = {}
+			const std::string& defName,
+			uint32_t		   seed,
+			TessellatedPaths&  outPaths,
+			float			   maxPixelsPerMeter = kFullDetail,
+			std::string_view   mark = {},
+			std::string*	   error = nullptr
 		);
+
+		/// Which defs one of the render smoke's checks below is for; empty for every def.
+		using DefFilter = std::function<bool(const AssetDefinition&)>;
 
 		/// Adds an error to `report` for each age class of a procedural def whose generator emits a
 		/// different collision rect for two of its variants: the rect is per age class, so it may not
 		/// depend on the variant. A def without <ageClasses> is one implicit class 0 of variantCount
 		/// variants. Generates variants 0 and 1 of each class that has two or more; runs a
 		/// generator, so it is for the render smoke, not for load.
-		void checkCollisionVariantIndependence(ValidationReport& report);
+		void checkCollisionVariantIndependence(ValidationReport& report, const DefFilter& isWanted = {});
 
 		/// Builds every template (each age class and variant) of each def with <detailLevels> at every
 		/// level, in parallel, and adds an error to `report` for a def with no level at
@@ -347,7 +365,13 @@ namespace assets {
 		/// included), after which the def is checked no further, and for a level whose collision rect
 		/// differs from the reference level's, or whose reach is past kLevelReachMargin times the
 		/// reference level's. For the render smoke, not for load.
-		void checkDetailLevels(ValidationReport& report);
+		void checkDetailLevels(ValidationReport& report, const DefFilter& isWanted = {});
+
+		/// Runs each procedural def's generator for what neither the load nor checkDetailLevels runs it for, in parallel: every
+		/// variant of a def without <ageClasses> or <detailLevels>, every kind of mark a def draws at each of its levels, and
+		/// each groundcover seed. Adds an error to `report` for a def's first that fails. Ground defs aren't run: their seeds
+		/// are the ground tile baker's. For the render smoke, not for load.
+		void checkGeneratorRuns(ValidationReport& report, const DefFilter& isWanted = {});
 
 		/// Writes `params` over a def's generator params, as if its XML said so, and drops every built
 		/// template, silhouette and motion so nothing built from the old params is drawn (template ids
@@ -385,18 +409,18 @@ namespace assets {
 		/// Get all loaded definition names
 		std::vector<std::string> getDefinitionNames() const;
 
-		/// Validation report from the most recent loadDefinitionsFromFolder.
+		/// Validation report from the most recent loadDefinitionsFromFolders.
 		/// Produced at load time; shared by the game (launch) and the Asset Manager.
 		[[nodiscard]] const ValidationReport& getValidationReport() const { return m_validationReport; }
 
 		// --- Asynchronous loading (for a non-blocking splash) ---
 
-		/// Load the asset folder on a background worker thread. Definitions are not
+		/// loadDefinitionsFromFolders on a background worker thread. Definitions are not
 		/// safe to read until isLoadComplete() returns true. Only one async load may
 		/// run at a time; a prior one is joined first. `afterDefinitions` runs on the worker once the
 		/// definitions and their id index are in, before isLoadComplete() turns true, so whatever it
 		/// loads is read under the same completion guarantee.
-		void beginLoadAsync(const std::string& folderPath, AssetChecks checks, std::function<void()> afterDefinitions = {});
+		void beginLoadAsync(const std::vector<std::string>& folderPaths, AssetChecks checks, std::function<void()> afterDefinitions = {});
 
 		/// Progress of the most recent beginLoadAsync (atomics; safe to poll).
 		[[nodiscard]] const LoadProgress& loadProgress() const { return m_loadProgress; }

@@ -75,6 +75,8 @@ class PlacementSystem {
 		Callbacks						 callbacks;
 		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+		/// Those of them that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
+		std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	};
 
 	PlacementSystem() = default;
@@ -215,14 +217,21 @@ class PlacementSystem {
 	/// (a doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
 	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at, const DropReach& within) const;
 
+	/// Whether no placed thing's collider reaches `point`: what stood there is gone, though the nav mesh may still hold it.
+	[[nodiscard]] bool nothingPlacedBlocks(world::WorldPoint point) const;
+
 	/// Lays `goods` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
 	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
-	/// wall that `at` or `fallback` is on, off every construction site and clear of what already lies there (groundSurvey),
+	/// wall that `at` or `fallback` is on, off every construction site but one `at` is on (gear laid by keeps off that too),
+	/// and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
 	/// it lies on top of something before that rectangle crosses a wall. A def with no
-	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep, which goes as near as it can. The
+	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep and a load carried
+	/// off a site, which go as near as they can. The
 	/// single loose-drop path: every sim drop callback, a cancelled site's salvage, and the dev `give where=loose`.
+	/// A drop that would reach into a ford is laid on the bank instead, when dry ground joined to `fallback` holds all
+	/// of it with nothing lain on and at most two ring steps farther off; a pile already in the ford then gets no more.
 	void dropPiles(
 		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst
 	);
@@ -255,6 +264,7 @@ class PlacementSystem {
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
 	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;

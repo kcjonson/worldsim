@@ -214,6 +214,7 @@ namespace assets {
 				if (result.errors.empty()) {
 					checkOrderChains();
 					checkGearIsPutOnAgain();
+					checkRunTowardNeeds();
 					checkToolFetches();
 					checkLowMood();
 					checkMealTakes();

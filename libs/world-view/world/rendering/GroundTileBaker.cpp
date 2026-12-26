@@ -299,24 +299,31 @@ namespace worldview {
 		return bake;
 	}
 
-	std::optional<std::vector<GroundVariantPaths>> GroundTileBaker::buildPaths(GroundTileBake& bake) const {
+	std::optional<std::vector<GroundVariantPaths>> GroundTileBaker::buildPaths(GroundTileBake& bake, std::string* error) const {
 		const auto					   start = Clock::now();
+		const auto					   fail = [&bake, error](const std::string& reason) {
+			LOG_ERROR(Engine, "GroundTileBaker: '%s' %s", bake.defName.c_str(), reason.c_str());
+			if (error != nullptr) {
+				*error = reason;
+			}
+			return std::nullopt;
+		};
 		assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition* def = registry.getDefinition(bake.defName);
 		if (def == nullptr) {
-			LOG_ERROR(Engine, "GroundTileBaker: '%s' is gone from the registry", bake.defName.c_str());
-			return std::nullopt;
+			return fail("is gone from the registry");
 		}
 		const uint32_t					count = bake.variantCount;
 		const float						density = static_cast<float>(bake.pixelsPerMeter);
 		std::vector<GroundVariantPaths> variants(count);
 		std::vector<uint8_t>			built(count, 0); // not vector<bool>: workers write neighboring entries
+		std::vector<std::string>		reasons(count);
 
 		const auto build = [&](size_t first, size_t last) {
 			for (size_t v = first; v < last; ++v) {
 				variants[v].variant = static_cast<uint32_t>(v);
 				variants[v].seed = variantSeed(*def, static_cast<uint32_t>(v));
-				built[v] = registry.buildPaths(bake.defName, variants[v].seed, variants[v].paths, density) ? 1 : 0;
+				built[v] = registry.buildPaths(bake.defName, variants[v].seed, variants[v].paths, density, {}, &reasons[v]) ? 1 : 0;
 			}
 		};
 		if (args.pool != nullptr) {
@@ -328,8 +335,7 @@ namespace worldview {
 
 		for (uint32_t v = 0; v < count; ++v) {
 			if (built[v] == 0) {
-				LOG_ERROR(Engine, "GroundTileBaker: '%s' variant %u's paths failed to build", bake.defName.c_str(), v);
-				return std::nullopt;
+				return fail("variant " + std::to_string(v) + ": " + reasons[v]);
 			}
 		}
 		return variants;

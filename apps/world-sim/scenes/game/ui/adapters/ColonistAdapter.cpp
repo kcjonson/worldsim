@@ -8,6 +8,7 @@
 #include <ecs/components/Colonist.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
@@ -15,6 +16,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
 
+#include <bit>
 #include <string>
 #include <utility>
 
@@ -23,7 +25,7 @@ namespace world_sim::adapters {
 	namespace {
 		// Concise verb for the roster tile's meter. Kept short for the narrow card; the
 		// dossier carries the richer, nav-aware phrasing.
-		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
+		std::string taskLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			if (!task.chain.active()) {
 				return "";
 			}
@@ -35,7 +37,11 @@ namespace world_sim::adapters {
 			}
 			// By the kind of entry its option came from.
 			switch (task.chain.entryKind) {
-				case ecs::ChainEntryKind::Need: return "Tending need";
+				case ecs::ChainEntryKind::Need:
+					if (const std::string* label = servedBehaviorLabel(world, colonist, task)) {
+						return *label;
+					}
+					break;
 				case ecs::ChainEntryKind::Work:
 					if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().workCardOf(task)) {
 						return *card;
@@ -64,6 +70,20 @@ namespace world_sim::adapters {
 			return ecs::kRunningChainLabel;
 		}
 	} // namespace
+
+	const std::string* servedBehaviorLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
+		const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
+		if (needs == nullptr || !task.chain.active() || task.chain.needs == 0 || task.chain.idleRow != nullptr) {
+			return nullptr;
+		}
+		const std::string& label = needs->behaviorLabelOf(static_cast<std::size_t>(std::countr_zero(task.chain.needs)));
+		return label.empty() ? nullptr : &label;
+	}
+
+	std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task) {
+		const std::string* label = task.chain.entryKind == ecs::ChainEntryKind::Need ? servedBehaviorLabel(world, creature, task) : nullptr;
+		return label != nullptr ? *label : task.reason;
+	}
 
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
 		// The card reads "Idle" for an empty label (ColonistListItem).
@@ -105,7 +125,7 @@ namespace world_sim::adapters {
 			}
 		}
 
-		return {taskLabel(world, *task), progress};
+		return {taskLabel(world, colonist, *task), progress};
 	}
 
 	std::vector<ColonistData> getColonists(ecs::World& world) {

@@ -304,7 +304,7 @@ namespace assets::entry_loading {
 	std::optional<MarkEntry> FileReader::mark(pugi::xml_node node) {
 		const std::string shortId = declaredId(node, "mark");
 		const std::string label = entryLabel("mark", shortId);
-		attributesOnly(node, {"id", "label", "icon", "colour", "on"}, label);
+		attributesOnly(node, {"id", "label", "icon", "colour", "on", "regionOnly"}, label);
 		childrenOnly(node, {}, label);
 		MarkEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
 		entry.icon = required(node, "icon", label);
@@ -315,6 +315,7 @@ namespace assets::entry_loading {
 		} else if (!on.empty()) {
 			refuse(label, node, "on", "a capability (" + capabilityNames() + ")");
 		}
+		entry.regionOnly = boolean(node, "regionOnly", label).value_or(false);
 		if (shortId.empty()) {
 			return std::nullopt;
 		}

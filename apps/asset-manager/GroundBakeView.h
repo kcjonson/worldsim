@@ -52,6 +52,7 @@ namespace asset_manager {
 
 	  private:
 		[[nodiscard]] worldview::GroundTileBaker baker() const;
+		void									 showProblem(const std::string& what, const std::string& reason);
 		void									 showBake();
 		void									 showVariant();
 		void									 showZoomStrip();

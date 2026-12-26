@@ -33,6 +33,7 @@
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
 #include "../components/WorkPriorities.h"
+#include "DeliveryStands.h"
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
 
@@ -535,6 +536,9 @@ public:
 	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
 	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
 
+	/// `task` carries a marked thing off (WorkChains::carriesOff).
+	[[nodiscard]] bool carriesOff(const Task& task) const;
+
 	/// `task` runs a cut that was to carry its goods in, with none in hand yet from a cut before it, and the player has since
 	/// forbidden `colonist` to carry them there.
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
@@ -629,9 +633,16 @@ public:
 	[[nodiscard]] bool someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const;
 
 	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
-	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, with somewhere on their
-	/// ground to stand beside it, and holding no verdict on it.
+	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, put
+	/// down for a need included, with somewhere on their ground to stand beside it, or anywhere in the area of a site that
+	/// takes deliveries so, and holding no verdict on it.
 	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
+
+	/// What is kept of the sites deliveries can't be brought to.
+	[[nodiscard]] const DeliveryReach& deliveryReach() const { return sitesReached; }
+
+	/// Whether `colonist` has a way to `target` as far as is known: what chainRouteEnd finds for the one deciding.
+	[[nodiscard]] bool hasWayTo(EntityID colonist, const ChainTarget& target) const;
 
 private:
 	/// Check if entity should re-evaluate its current task
@@ -698,9 +709,9 @@ private:
 
 	/// Apply the answer to the task's route once nav has one; nothing while it is out, and a ticket nav no
 	/// longer holds is asked again. An answer for a goal the task has since left is dropped and the current
-	/// target asked for. Routed: a need asked for several sources (Task::sourceChoices) heads for the one
-	/// the route reached, its claim moved there; the route is attached from where he now stands
-	/// (joinRoute), stamped with the belief it was asked under and the current nav generation, and he
+	/// target asked for. Routed: a need asked for several sources, or a delivery for several places at its site
+	/// (Task::sourceChoices), heads for the one the route reached, a source's claim moved there; the route
+	/// is attached from where he now stands (joinRoute), stamped with the belief it was asked under and the current nav generation, and he
 	/// walks it; a source another colonist has claimed since the request went out (and holds against him)
 	/// is not taken, and he decides again at once. No known way: he stops (NavState::CantFindWayTo,
 	/// failRoute), a verdict on every target. Ground on its way: not a failure, he waits (AwaitingMesh)
@@ -785,8 +796,9 @@ private:
 
 	/// Starting `selected`, work that moves no two-hand armful he holds, he puts it down first: a pile anyone can haul,
 	/// where held it would keep a chopper's hands full from one marked tree to the next. So he does setting out to search for
-	/// a need's source. Any other need, an order, and an episode leave it to him, as he goes back to his work after.
-	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
+	/// a need's source, and for a critical need whose chain wants free hands, into storage within reach first. Any other
+	/// need, an order, and an episode leave it to him, as he goes back to his work after.
+	void putDownArmfulFor(EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
 	/// its goods, a need's or an order's chain what it took, and he his food, his tools, and anything he owns. True when he set any down: they
@@ -809,7 +821,8 @@ private:
 	/// `trace` offers him carrying `item` in somewhere he can now.
 	[[nodiscard]] bool isCarriedIn(const struct DecisionTrace& trace, uint32_t item) const;
 
-	/// The shared units of `item` he holds beyond what his claims carry, and beyond what a need's or an order's chain took.
+	/// The shared units of `item` he holds beyond what his claims carry, and beyond what a need's or an order's chain took, or he
+	/// is carrying off a site.
 	/// What somebody owns, he or another, is never counted.
 	[[nodiscard]] uint32_t heldBeyondClaims(const struct Task& task, const struct Inventory& inventory, uint32_t item) const;
 
@@ -933,6 +946,8 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
+		/// A mark's work that fetches: it lifts the marked thing, by the armful, and sets it down at the goal's destination.
+		bool carriesOff = false;
 		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with: what a source's time is worked out
 		/// from.
 		float			   takeSeconds = 0.0F;
@@ -1006,10 +1021,11 @@ private:
 		/// What he can take out of the pack he laid by to sleep (listOwnPack), and its stamp; found with the runner.
 		std::vector<queries::KnownStorageContainer> ownPack;
 		uint64_t									ownPackStamp = 0;
-		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work; none laid by, nothing.
+		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work while there is a way
+		/// to it; none laid by, nothing.
 		std::optional<Inventory> dressed;
-		/// What room for work is judged by, whether his pack is on him or beside his bed: read here and nowhere else, or work
-		/// he has room for only without the pack gets him up to dress and lie down again.
+		/// What room for work is judged by, whether his pack is on him or beside his bed with a way to it: read here and
+		/// nowhere else, or work he has room for only without the pack gets him up to dress and lie down again.
 		[[nodiscard]] const Inventory& forWork() const { return dressed.has_value() ? *dressed : inventory; }
 		/// Garments he was to put away that no storage container takes any more: they stay with him, or lie where he stands
 		/// (settleGarments).
@@ -1112,6 +1128,33 @@ private:
 	/// He sleeps, or sleep is among the options in `trace`, and no work he could take ranks above it: he stays as he is, or
 	/// would put on what he takes off again for bed.
 	[[nodiscard]] bool staysForSleep(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// The best rung of the sleep he is at, or bound for, and those among the options in `trace`; none without one.
+	[[nodiscard]] std::optional<uint8_t> sleepRung(const ChainDecision& decision, const struct DecisionTrace& trace) const;
+	/// A job held for somebody dressing for it (holdJob): its claims, as a task of their own, which each rebuild adds.
+	struct HeldJob {
+		EntityID colonist = kInvalidEntity;
+		Task	 claims;
+	};
+	/// Holds `job`, if any, when it goes out of scope.
+	struct JobToHold {
+		AIDecisionSystem&	   system;
+		std::optional<HeldJob> job;
+		~JobToHold() {
+			if (job.has_value()) {
+				system.holdJob(std::move(*job));
+			}
+		}
+	};
+	/// The job he would dress for before he begins it. With a step of his change of clothes selected in `trace`, the one
+	/// that keeps him from going back to sleep, the first he could take: none for somebody with no sleep to go back to,
+	/// unless he `holdsOne` already. With work selected, that work, if he `holdsOne` or puts something down for it.
+	[[nodiscard]] const EvaluatedOption* jobToDressFor(const ChainDecision& decision, struct DecisionTrace& trace, bool holdsOne);
+	/// `job`, an option of this decision, as `colonist` holds it: what its chain would claim, less the tool it may fetch.
+	[[nodiscard]] HeldJob heldBy(EntityID colonist, const EvaluatedOption& job) const;
+	/// Nobody else is offered the job until its colonist next decides (task-claims.md, A job held while its colonist dresses).
+	void holdJob(HeldJob held);
+	/// His own decision reads the job he held as free. True when there was one.
+	bool letGoOfHeldJob(EntityID colonist);
 	/// What a step of his change of clothes comes to at this decision, and why it is over when it could not be done.
 	struct StepOutlook {
 		enum class Kind : uint8_t { Offered, NotNow, Over };
@@ -1509,8 +1552,9 @@ private:
 	/// nobody lugs a load about for the hours it may last.
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
-	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
-	/// False when they cannot. A meal is sized again for the needs at that moment and the choice's own item.
+	/// A chain task's route reached the choice at `index` of those it was asked for: the step's target moves there, and its
+	/// claims with it, but for another place at the one site he delivers to, whose claims stay on the site. False when they
+	/// cannot. A meal is sized again for the needs at that moment and the choice's own item.
 	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
 
 	/// The points of need a meal in the need chain `chain` is sized to: what its need is short of the bound of the eating
@@ -1679,6 +1723,8 @@ private:
 	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
 	const construction::ConstructionWorld* m_constructionWorld = nullptr;
 
+	mutable DeliveryReach sitesReached;
+
 	/// Colonists already warned about for lacking DecisionTrace or SourceReachMemo, so each is warned once
 	std::unordered_set<EntityID> warnedMissingDecisionComponents;
 
@@ -1749,6 +1795,7 @@ private:
 	/// each acceptance in it.
 	ClaimIndex m_claims;
 	bool	   m_claimsBuilt = false;
+	std::vector<HeldJob> heldJobs;
 #ifdef DEVELOPMENT_BUILD
 	/// The validator's fresh rebuild, kept so it reuses its storage.
 	ClaimIndex m_claimsCheck;

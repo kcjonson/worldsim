@@ -29,10 +29,13 @@
 #include <ecs/components/UniqueItem.h>
 #include <ecs/components/WildAnimal.h>
 #include <offset/WallOffset.h>
+#include <predicates/Predicates.h>
 #include <world/coordinates/Frame.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -128,6 +131,50 @@ namespace world_sim {
 			}
 		}
 		return {};
+	}
+
+	std::string standingOnBlueprintRefusal(
+		const ecs::World&					   world,
+		const assets::AssetRegistry&		   registry,
+		const construction::ConstructionWorld& constructionWorld,
+		ecs::EntityID						   entity
+	) {
+		const auto* structure = world.getComponent<ecs::Structure>(entity);
+		const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(entity);
+		if (structure == nullptr || blueprint == nullptr || blueprint->demolishing ||
+			blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
+			return {};
+		}
+		if (structure->kind == ecs::StructureKind::Foundation) {
+			const construction::Foundation* floor = constructionWorld.get(structure->graphId);
+			return floor != nullptr ? standingThingRefusal(world, registry, floor->ring, true) : std::string{};
+		}
+		if (structure->kind == ecs::StructureKind::Wall) {
+			const construction::WallSegment* segment = constructionWorld.getSegment(structure->graphId);
+			if (segment == nullptr) {
+				return {};
+			}
+			const assets::ThicknessPreset* preset =
+				assets::ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset);
+			const construction::Vertex* start = constructionWorld.getVertex(segment->v0);
+			const construction::Vertex* end = constructionWorld.getVertex(segment->v1);
+			if (preset == nullptr || start == nullptr || end == nullptr) {
+				return {};
+			}
+			return standingOnWallsRefusal(world, registry, {start->point, end->point}, preset->halfThicknessMm, true);
+		}
+		return {};
+	}
+
+	std::string freeBuildRefusal(
+		const ecs::World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld& constructionWorld
+	) {
+		std::string refusal;
+		world.visitEach<ecs::StructureBlueprint>([&](ecs::EntityID entity, const ecs::StructureBlueprint&) {
+			refusal = standingOnBlueprintRefusal(world, registry, constructionWorld, entity);
+			return refusal.empty();
+		});
+		return refusal;
 	}
 
 	bool hostClearsItsGround(const ecs::World& world, construction::FoundationId host) {
@@ -227,34 +274,62 @@ namespace world_sim {
 			return chain;
 		}
 		const world::Frame&	   frame = constructionWorld.structureFrame(floor->structure);
-		const geometry::Ring&  ring = floor->ringMillimeters;
+		const geometry::RegionRings region = floor->region();
 		const double		   flushMillimeters = static_cast<double>(halfThicknessMm + construction::snap_guides::kFlushInsetSafetyMm);
 		for (world::WorldPoint& place : chain) {
 			const std::optional<geometry::Vec2i64> end = construction::inFrame(frame, place);
 			if (!end) {
 				continue;
 			}
-			std::vector<std::size_t> edges;
-			geometry::Vec2d			 toFlush{0.0, 0.0};
-			for (std::size_t index = 0; index < ring.size(); ++index) {
-				const geometry::Vec2d along = world::differenceMillimeters(ring[index], ring[(index + 1) % ring.size()]);
-				const geometry::Vec2d from = world::differenceMillimeters(ring[index], *end);
-				const double		  length = std::hypot(along.x, along.y);
-				const double		  way = (from.x * along.x + from.y * along.y) / length;
-				const double		  off = (along.x * from.y - along.y * from.x) / length;
-				if (way < 0.0 || way > length || std::abs(std::abs(off) - static_cast<double>(halfThicknessMm)) > kOffFlushMillimeters) {
-					continue;
+			for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+				const geometry::Ring&	 ring = region[ringIndex];
+				std::vector<std::size_t> edges;
+				bool					 besideAnEdge = false;
+				geometry::Vec2d			 toFlush{0.0, 0.0}; // for the edge whose line is nearest
+				double					 nearest = std::numeric_limits<double>::max();
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const geometry::Vec2d along = world::differenceMillimeters(ring[index], ring[(index + 1) % ring.size()]);
+					const geometry::Vec2d from = world::differenceMillimeters(ring[index], *end);
+					const double		  length = std::hypot(along.x, along.y);
+					const double		  way = (from.x * along.x + from.y * along.y) / length;
+					const double		  off = (along.x * from.y - along.y * from.x) / length;
+					if (std::abs(std::abs(off) - static_cast<double>(halfThicknessMm)) > kOffFlushMillimeters) {
+						continue;
+					}
+					const double past = std::max(-way, way - length);
+					// Where the floor turns outward, as at a courtyard's corner, the flush lines meet past both edges' ends.
+					if (past > 0.0 && (off < 0.0 || past > static_cast<double>(halfThicknessMm) + kOffFlushMillimeters)) {
+						continue;
+					}
+					edges.push_back(index);
+					besideAnEdge = besideAnEdge || past <= 0.0;
+					if (std::abs(off) < nearest) {
+						nearest = std::abs(off);
+						const double move = std::copysign(flushMillimeters, off) - off;
+						toFlush = {-along.y / length * move, along.x / length * move};
+					}
 				}
-				edges.push_back(index);
-				const double move = std::copysign(flushMillimeters, off) - off;
-				toFlush = {-along.y / length * move, along.x / length * move};
-			}
-			if (edges.size() == 1) {
-				place = frame.point(world::rounded(*end, toFlush));
-			} else if (edges.size() == 2) {
-				const bool atSecond = edges[1] == edges[0] + 1;
-				if (atSecond || (edges[0] == 0 && edges[1] + 1 == ring.size())) {
-					place = frame.point(construction::outerFaceFlushCorner(ring, atSecond ? edges[1] : 0, halfThicknessMm));
+				if (edges.size() == 1 && besideAnEdge) {
+					place = frame.point(world::rounded(*end, toFlush));
+				} else if (edges.size() == 2) {
+					const bool atSecond = edges[1] == edges[0] + 1;
+					if (atSecond || (edges[0] == 0 && edges[1] + 1 == ring.size())) {
+						const std::size_t corner = atSecond ? edges[1] : 0;
+						// One no farther off the straight than a floor is fitted to its neighbour by is no corner to a wall.
+						const bool straight = geometry::withinDistanceOfSegment(
+							ring[corner],
+							ring[(corner + ring.size() - 1) % ring.size()],
+							ring[(corner + 1) % ring.size()],
+							construction::kFloorGapClosedMm
+						);
+						place = frame.point(
+							straight ? world::rounded(*end, toFlush)
+									 : construction::outerFaceFlushCorner(region, ringIndex, corner, halfThicknessMm)
+						);
+					}
+				}
+				if (besideAnEdge || edges.size() == 2) {
+					break;
 				}
 			}
 		}

@@ -55,10 +55,11 @@ namespace ecs {
 
 	/// A creature standing at `position` about to take `meal` units of `food` from a bush, pile, or storage container makes room for
 	/// them, freeing only what limits it and no more than the meal needs. A slot: the pack's last stack that is neither
-	/// a tool nor food goes whole, or failing that a pack tool moves to the belt or a free hand. Weight: just enough
-	/// units of such goods, pack (last stack first) then hands. Goods the task's suspended record carries go only once
-	/// nothing else can. What goes is put away by the store-or-drop rule, dropping through `drop`. Its own tools never go,
-	/// and one the record carries does only where no hand is free for it.
+	/// a tool, food, nor somebody's goes whole, or failing that a tool or a thing somebody owns moves to the belt or a free
+	/// hand. Weight: just enough units of such goods, pack (last stack first) then hands, or failing that a garment of its own
+	/// moves to the belt. Goods the task's suspended record carries go only once nothing else can. What goes is put away by the
+	/// store-or-drop rule, dropping through `drop`. Its own things never go, and a tool the record carries does only where no
+	/// hand is free for it.
 	void makeRoomToEat(
 		World&						world,
 		Inventory&					inventory,

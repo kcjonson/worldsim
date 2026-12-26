@@ -88,6 +88,9 @@ namespace ecs {
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 
+	/// The units of `item` among what the task carries for a root, or has given up carrying and not yet set down.
+	[[nodiscard]] uint32_t goodsOf(const Task& task, uint32_t item);
+
 	/// Whether some of the tool `item` that `inventory` holds, in a hand, on the belt, or in the pack, is `holder`'s to work
 	/// with: one that belongs to him, or more shared ones than `task` carries for a root, or has given up carrying and not yet
 	/// set down. One given to somebody else is never his, though he has yet to put it down.
@@ -95,8 +98,9 @@ namespace ecs {
 		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
 	);
 
-	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may use; 0 for none. For a holder with none of
-	/// his own it is one he carries as goods, which he may keep as he lets the rest go.
+	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may keep to work with; 0 for none. One who owns
+	/// such a tool, wherever it lies, keeps his own alone (ownsTool); for another it may be one he carries as goods, kept as he
+	/// lets the rest go.
 	[[nodiscard]] uint32_t heldToolOf(
 		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
 	);
@@ -106,6 +110,11 @@ namespace ecs {
 		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry,
 		const assets::AssetDefinition* definition
 	);
+
+	/// The shared tool of `toolType` its holder works with, which is none of his goods (holdsOwnTool): one on his belt, then in a
+	/// hand, then in his pack. kInvalidEntity when there is none.
+	[[nodiscard]] EntityID
+	sharedToolToEquip(const World& world, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const std::string& toolType);
 
 	/// `task`, just accepted, carries on what its claims name of the cargo the task before it abandoned (a
 	/// handed-over gathering, an adopted record): that much is abandoned no longer.

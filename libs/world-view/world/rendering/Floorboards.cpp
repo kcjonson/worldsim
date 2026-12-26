@@ -98,20 +98,22 @@ namespace worldview {
 			}
 		}
 
-		/// One member's joints as they are found: the ring in lattice coordinates, and each centre line cut to the ring.
+		/// One member's joints as they are found: its edges in lattice coordinates, and each centre line cut to the floor.
 		class JointCutter {
 		  public:
-			JointCutter(const geometry::Ring& ring, const Lattice& lattice, double jointMm)
+			JointCutter(const geometry::RegionRings& outline, const Lattice& lattice, double jointMm)
 				: lattice(lattice),
 				  jointMm(jointMm) {
-				corners.reserve(ring.size());
-				for (const Vec2i64& point : ring) {
-					corners.push_back(lattice.of(point));
+				edges.reserve(outline.outer().size());
+				for (const geometry::Ring& ring : outline) {
+					for (std::size_t index = 0; index < ring.size(); ++index) {
+						edges.push_back({lattice.of(ring[index]), lattice.of(ring[(index + 1) % ring.size()])});
+					}
 				}
 			}
 
-			/// The line `fixed` from `runFrom` to `runTo` along it, inside the ring: a row joint runs along `s` at a
-			/// fixed `t`, an end joint along `t` at a fixed `s`. Empty when none of it is inside.
+			/// The line `fixed` from `runFrom` to `runTo` along it, on the floor: a row joint runs along `s` at a
+			/// fixed `t`, an end joint along `t` at a fixed `s`. Empty when none of it is on it.
 			[[nodiscard]] std::vector<std::array<glm::dvec2, 2>> cut(bool rowJoint, double fixed, double runFrom, double runTo) const {
 				std::vector<std::array<glm::dvec2, 2>> spans;
 				const std::vector<double>			   crossings = crossingsOf(rowJoint, fixed);
@@ -128,16 +130,13 @@ namespace worldview {
 				return spans;
 			}
 
-			/// How far along the rows the ring reaches between the lines `t = low` and `t = high`: the least and most
-			/// `s` of its corners in the band and of its edges' crossings of the two lines. None when the ring has no
+			/// How far along the rows the floor reaches between the lines `t = low` and `t = high`: the least and most
+			/// `s` of its corners in the band and of its edges' crossings of the two lines. None when the floor has no
 			/// part in the band.
 			[[nodiscard]] std::optional<std::pair<double, double>> reachIn(double low, double high) const {
-				double			  least = std::numeric_limits<double>::max();
-				double			  most = std::numeric_limits<double>::lowest();
-				const std::size_t count = corners.size();
-				for (std::size_t index = 0; index < count; ++index) {
-					const glm::dvec2 first = corners[index];
-					const glm::dvec2 second = corners[(index + 1) % count];
+				double least = std::numeric_limits<double>::max();
+				double most = std::numeric_limits<double>::lowest();
+				for (const auto& [first, second] : edges) {
 					if (first.y >= low && first.y <= high) {
 						least = std::min(least, first.x);
 						most = std::max(most, first.x);
@@ -157,16 +156,13 @@ namespace worldview {
 			}
 
 		  private:
-			/// Where the line crosses the ring, ascending along it: the line is inside the ring between each odd
+			/// Where the line crosses the outline and the holes, ascending along it: the line is on the floor between each odd
 			/// crossing and the next. An edge counts when its two ends are on different sides, an end on the line
-			/// being on the low side, so a corner on the line is counted once or twice as the ring passes or turns
+			/// being on the low side, so a corner on the line is counted once or twice as its ring passes or turns
 			/// back there.
 			[[nodiscard]] std::vector<double> crossingsOf(bool rowJoint, double fixed) const {
 				std::vector<double> crossings;
-				const std::size_t	count = corners.size();
-				for (std::size_t index = 0; index < count; ++index) {
-					const glm::dvec2 first = corners[index];
-					const glm::dvec2 second = corners[(index + 1) % count];
+				for (const auto& [first, second] : edges) {
 					const double	 firstOff = (rowJoint ? first.y : first.x) - fixed;
 					const double	 secondOff = (rowJoint ? second.y : second.x) - fixed;
 					if ((firstOff > 0.0) == (secondOff > 0.0)) {
@@ -180,13 +176,10 @@ namespace worldview {
 				return crossings;
 			}
 
-			/// The stretches of [runFrom, runTo] no ring edge runs along.
+			/// The stretches of [runFrom, runTo] no edge runs along.
 			[[nodiscard]] std::vector<std::pair<double, double>> clearOfEdges(bool rowJoint, double fixed, double runFrom, double runTo) const {
 				std::vector<std::pair<double, double>> covered;
-				const std::size_t					   count = corners.size();
-				for (std::size_t index = 0; index < count; ++index) {
-					const glm::dvec2 first = corners[index];
-					const glm::dvec2 second = corners[(index + 1) % count];
+				for (const auto& [first, second] : edges) {
 					const double	 firstOff = (rowJoint ? first.y : first.x) - fixed;
 					const double	 secondOff = (rowJoint ? second.y : second.x) - fixed;
 					// Along the line: its two ends as near one line parallel to it as corners rounded to the millimetre
@@ -216,9 +209,9 @@ namespace worldview {
 				return clear;
 			}
 
-			const Lattice&			lattice;
-			double					jointMm;
-			std::vector<glm::dvec2> corners; // the ring's, as (s, t)
+			const Lattice&						   lattice;
+			double								   jointMm;
+			std::vector<std::array<glm::dvec2, 2>> edges; // every ring's, as (s, t)
 		};
 
 	} // namespace
@@ -265,7 +258,7 @@ namespace worldview {
 		// lighter notch where the two meet.
 		const double	  wholeFromMm = std::max(0.0, (jointMm - featherMeters * 1000.0) * 0.5);
 		const Lattice	  lattice(member.floorDirection);
-		const JointCutter cutter(member.ring, lattice, jointMm);
+		const JointCutter cutter({member.ring, member.holes}, lattice, jointMm);
 		glm::dvec2		  low = lattice.of(member.ring.front());
 		glm::dvec2		  high = low;
 		for (const Vec2i64& point : member.ring) {
@@ -288,8 +281,8 @@ namespace worldview {
 			if (boardHigh <= low.y || boardLow >= high.y) {
 				continue;
 			}
-			// Only the stretch of the row the ring reaches is tried, so the work follows the joints there are and not
-			// the box round the ring.
+			// Only the stretch of the row the floor reaches is tried, so the work follows the joints there are and not
+			// the box round it.
 			const std::optional<std::pair<double, double>> reach = cutter.reachIn(boardLow, boardHigh);
 			if (!reach.has_value()) {
 				continue;
@@ -315,7 +308,9 @@ namespace worldview {
 		Vec2i64 origin, FloorMesh& out
 	) {
 		FloorboardCounts counts;
-		appendFloorFill({member.ring}, origin, color, out);
+		std::vector<geometry::Ring> rings{member.ring};
+		rings.insert(rings.end(), member.holes.begin(), member.holes.end());
+		appendFloorFill(rings, origin, color, out);
 		if (!pattern.floorboards.has_value() || !(jointMeters > 0.0)) {
 			return counts;
 		}

@@ -34,6 +34,9 @@ namespace ecs {
 	}
 
 	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
+		if (ownerOf(world, storageContainer) != kInvalidEntity) {
+			return held;
+		}
 		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
 		const auto*	   definition = registry.getDefinitionById(item);
 		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
@@ -50,6 +53,23 @@ namespace ecs {
 			   unitsAboveMinimum(
 				   world, registry, storageContainer, registry.getDefNameId(thing->defName), sharedQuantity(world, *store, thing->defName)
 			   ) > 0;
+	}
+
+	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
+		const auto*		   config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto*		   definition = registry.getDefinitionById(item);
+		const StorageRule* rule = config != nullptr && definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
+		return rule != nullptr && !rule->isWildcard();
+	}
+
+	bool mayPull(
+		const World& world, const assets::AssetRegistry& registry, EntityID source, uint8_t sourceLevel, EntityID destination, uint8_t destinationRank,
+		uint32_t item
+	) {
+		if (ownerOf(world, source) != kInvalidEntity) {
+			return true;
+		}
+		return sourceLevel < destinationRank && isNamedByRule(world, registry, destination, item);
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {

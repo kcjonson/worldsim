@@ -242,7 +242,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
-		contentData = adaptResourcePile(world, assetRegistry, *pileSel, callbacks.onOwnerChosen);
+		contentData = adaptResourcePile(world, assetRegistry, *pileSel, callbacks.onOwnerChosen, callbacks.onWearerChosen);
 	} else if (const auto* groundSel = std::get_if<GroundThingSelection>(&selection)) {
 		// A spawned harvestable (a dev-spawned rock, a sapling) is the world thing it would be if world generation had put
 		// it down: the same panel, its order button included.

@@ -15,9 +15,9 @@
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
 //   FoundationModify: Modify on one existing foundation, drawn in Freeform. An open
-//     chain from the target's edge, outside it (an addition) or inside it (a cut,
+//     chain from the target's edge or a hole's of it, outside it (an addition) or inside it (a cut,
 //     with Ctrl held or the strip's toggle); validateModifyPoint per point, and the
-//     point landing on the edge again commits with the validateModify result the
+//     point landing on that edge again commits with the validateModify result the
 //     move already holds.
 //   Wall:       a polyline chain on a single host foundation
 //     (building-construction Walls). snapWall() / validateWallPoint /
@@ -48,10 +48,11 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/SnapEngine.h>
 
-#include <ecs/EntityID.h>
-#include <ecs/World.h>
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
+#include <ecs/EntityID.h>
+#include <ecs/World.h>
+#include <polygon/ChainSplice.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/Frame.h>
 
@@ -183,9 +184,9 @@ namespace world_sim {
 	/// panel's button reads Cancel. A structure with work done is torn down as demolition work instead.
 	[[nodiscard]] bool orderDownCancels(const ecs::World& world, ecs::EntityID entity);
 
-	/// Why no foundation is placed in `material`: empty when the construction registry holds it. The foundation
-	/// tools, the dev foundation verb, and the dev test base all ask before they commit, so every foundation has a
-	/// material, and with it the floor pattern and the colour it is drawn in.
+	/// Why no foundation is placed in `material`: empty when the construction registry holds it with a floor, which one
+	/// listed only for walls has not. The foundation tools, the dev foundation verb, and the dev test base all ask before
+	/// they commit, so every foundation has a material, and with it the floor pattern and the colour it is drawn in.
 	[[nodiscard]] std::string foundationMaterialRefusal(const std::string& material);
 
 	class DrawingSystem {
@@ -245,7 +246,7 @@ namespace world_sim {
 
 		/// A foundation tool left on with nothing placed switches to the one the Drawing Settings
 		/// now hold (a preset pressed over the paused game); one with a point or a pressed
-		/// corner keeps its shape and its tool.
+		/// corner keeps its shape and its tool until that shape ends.
 		void followFoundationToolSetting();
 
 		/// Activate the wall tool (from the Build menu). Enters Drawing in wall mode.
@@ -477,7 +478,8 @@ namespace world_sim {
 		/// the soft validator (the wall analogue of the /api/dev/foundation path).
 		/// Each consecutive (pts[i], pts[i+1]) becomes a segment on `host` (0 ==
 		/// freestanding); when `built`, the created segments flip to Built so they
-		/// enclose rooms immediately. Reconciles segment entities once.
+		/// enclose rooms immediately. Reconciles segment entities once. A thickness
+		/// `material` does not have commits nothing.
 		/// Precondition: callers must nav-validate the chain first (the dev verb does
 		/// via wallChainGroundRefusal); this bypasses the on-mesh check.
 		DevWallCommit devCommitWalls(
@@ -767,7 +769,8 @@ namespace world_sim {
 		/// builds) or at the last pair's (AtTheLastPairsRefusal: a move asks only why its point is
 		/// refused); the counts then cover what was found by then.
 		enum class WallCommitStop { Never, AtTheLastPairsRefusal, AtAnyRefusal };
-		/// A closing wall whose ground a commit read, and what the ground answered.
+		/// A wall whose ground a verdict read (a chain's closing wall, or the one to a home's next point), and what
+		/// the ground answered.
 		struct CloseGround {
 			cedar::Vec2 from;
 			cedar::Vec2 to;
@@ -838,16 +841,19 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// Where `pointMillimeters` (`frame`'s millimetres, in doubles) lands on foundation `target` (geometry::attachPoint):
-		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
-		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
-		[[nodiscard]] std::optional<geometry::Vec2i64>
-		landOnTarget(
-			construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
+		/// Where `pointMillimeters` (`frame`'s millimetres, in doubles) lands on foundation `target`, and on which ring
+		/// (geometry::attachPoint): within the edge catch of its outline, on the corner nearest it within the vertex catch or the minimum
+		/// vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
+		[[nodiscard]] std::optional<geometry::RegionAttach> landOnTarget(
+			construction::FoundationId	  target,
+			const world::Frame&			  frame,
+			geometry::Vec2d				  pointMillimeters,
+			const assets::SnappingConfig& snapping
 		) const;
 
 		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
-		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
+		/// millimetre it landed on: the chain keeps that, and the float is for drawing. Nothing on another
+		/// ring than the chain started on, where it can't end.
 		std::optional<geometry::Vec2i64> attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
 
 		/// Modify's chain in millimetres: the first point as it landed, the rest quantized.
@@ -964,6 +970,12 @@ namespace world_sim {
 		const WallPointCheck* showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset);
 
 		void clearWallChain();
+
+		/// Drop the polygon in progress, committed or cancelled, and follow the foundation tool setting.
+		void endFoundationShape();
+
+		/// Whether `id` is marked for demolition: no wall goes on it.
+		[[nodiscard]] bool foundationIsDemolishing(construction::FoundationId id) const;
 
 		/// Resolve the active thickness preset for the active material, or nullptr if
 		/// the material has no wall presets (the wall tool can't commit then).
@@ -1160,7 +1172,7 @@ namespace world_sim {
 			SnapMemoKey				   key;
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
-			std::vector<CloseGround>   closesAsked; // the ground every home's check read on the way to the choice
+			std::vector<CloseGround>   closesAsked; // the ground every home's check and wallHomeTakes read on the way to the choice
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 

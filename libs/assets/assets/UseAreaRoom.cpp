@@ -355,6 +355,17 @@ namespace assets {
 		return regionOf(areaRings, true, obstacles, ground, reading, radiusMeters, turnRadians);
 	}
 
+	std::size_t sweptEdges(const std::vector<AreaPolygon>& area, const std::vector<std::vector<glm::vec2>>& obstacles) {
+		std::size_t edges = 0;
+		const auto	add = [&edges](const std::vector<glm::vec2>& ring) { edges += chordsOf(micrometreRing(ring)).size(); };
+		for (const AreaPolygon& polygon : area) {
+			add(polygon.outer);
+			std::ranges::for_each(polygon.holes, add);
+		}
+		std::ranges::for_each(obstacles, add);
+		return edges;
+	}
+
 	StandingRegion erodedArea(const std::vector<AreaPolygon>& area, float radiusMeters) {
 		return standingRegion(area, {}, nullptr, GroundReading::Explored, radiusMeters, 0.0F);
 	}

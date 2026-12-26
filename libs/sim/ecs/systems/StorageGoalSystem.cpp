@@ -4,9 +4,12 @@
 #include "PlacedItemSystem.h"
 
 #include "../GoalTaskRegistry.h"
+#include "../Ownership.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/Location.h"
+#include "../components/Owner.h"
 #include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
@@ -16,8 +19,31 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <unordered_set>
+#include <vector>
 
 namespace ecs {
+
+	namespace {
+		/// The items, by defNameId in order, that lie shared in a storage container somebody owns. A packaged one is no source.
+		[[nodiscard]] std::vector<uint32_t> sharedGoodsInOwnedStorage(World& world, const assets::AssetRegistry& registry) {
+			std::vector<uint32_t> items;
+			for (auto [container, config, store, owner] : world.view<StorageConfiguration, Inventory, Owner>()) {
+				if (world.hasComponent<Packaged>(container)) {
+					continue;
+				}
+				for (const ItemStack& stack : store.items) {
+					const uint32_t item = mayTake(world, kInvalidEntity, stack.uniqueItem) ? registry.getDefNameId(stack.defName) : 0U;
+					if (item != 0) {
+						items.push_back(item);
+					}
+				}
+			}
+			std::ranges::sort(items);
+			items.erase(std::ranges::unique(items).begin(), items.end());
+			return items;
+		}
+	} // namespace
 
 	void StorageGoalSystem::update(float /*deltaTime*/) {
 		if (world == nullptr) {
@@ -26,10 +52,12 @@ namespace ecs {
 
 		// Throttle: only update every N frames
 		frameCounter++;
-		if (frameCounter < updateFrameInterval) {
+		const uint64_t owners = world->revisionOf<Owner>();
+		if (frameCounter < updateFrameInterval && owners == ownersSeen) {
 			return;
 		}
 		frameCounter = 0;
+		ownersSeen = owners;
 
 		auto& registry = GoalTaskRegistry::Get();
 		auto& assetRegistry = assets::AssetRegistry::Get();
@@ -56,11 +84,14 @@ namespace ecs {
 			}
 		};
 
+		const std::vector<uint32_t> toMoveOut = sharedGoodsInOwnedStorage(*world, assetRegistry);
+
 		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
 			 world->view<StorageConfiguration, Inventory, Location>()) {
-			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
-			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
+			// A storage container with no rules, a packaged one (being placed or moved, it wants nothing), or somebody's own,
+			// which the colony never stocks, has no storage goal
+			if (!config.hasRules() || world->hasComponent<Packaged>(entity) || ownerOf(*world, entity) != kInvalidEntity) {
 				removeStorageGoalTree(entity);
 				storagesWithGoals.erase(entity);
 				continue;
@@ -86,6 +117,13 @@ namespace ecs {
 					}
 				} else if (const uint32_t defNameId = assetRegistry.getDefNameId(rule.defName); defNameId != 0) {
 					acceptedDefNameIds.push_back(defNameId);
+				}
+			}
+			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own.
+			for (const uint32_t item : toMoveOut) {
+				if (std::ranges::find(acceptedCategories, assetRegistry.getDefinitionById(item)->category) != acceptedCategories.end() &&
+					std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
+					acceptedDefNameIds.push_back(item);
 				}
 			}
 

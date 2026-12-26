@@ -87,9 +87,9 @@ TEST(ChainSplice, AnEndOnASlantedEdgeSharesItsStretchExactlyWithTheRing) {
 	EXPECT_TRUE(holds(result.piece, offLine));
 	EXPECT_TRUE(holds(result.outline, offLine));
 
-	const geometry::BooleanResult merged = geometry::unionRings(result.ring, result.piece);
+	const geometry::BooleanResult merged = geometry::unionRegions(result.ring, result.piece);
 	ASSERT_TRUE(merged.ok());
-	EXPECT_NEAR(doubledArea(merged.ring).toDouble(), doubledArea(result.outline).toDouble(), 2.0 * 10000.0)
+	EXPECT_NEAR(doubledArea(merged.region.outer).toDouble(), doubledArea(result.outline).toDouble(), 2.0 * 10000.0)
 		<< "the merge simplifies collinear corners by a millimetre; the area holds";
 }
 
@@ -298,4 +298,216 @@ TEST(ChainSplice, APointOnTheOutlineIsWithinTheTolerance) {
 	EXPECT_TRUE(geometry::pointOnOutline(kSquare, {5000, 1}));
 	EXPECT_FALSE(geometry::pointOnOutline(kSquare, {5000, 2}));
 	EXPECT_TRUE(geometry::pointOnOutline(kSquare, {10000, 10000}));
+}
+
+namespace {
+
+	using geometry::RegionPolygon;
+	using geometry::Vec2d;
+
+	Ring turned(const std::vector<Vec2d>& corners, double degrees) {
+		const double radians = degrees * 3.14159265358979323846 / 180.0;
+		Ring		 ring;
+		for (const Vec2d& corner : corners) {
+			ring.push_back(
+				{geometry::roundHalfUp(corner.x * std::cos(radians) - corner.y * std::sin(radians) + 700.0),
+				 geometry::roundHalfUp(corner.x * std::sin(radians) + corner.y * std::cos(radians) - 31000.0)}
+			);
+		}
+		return ring;
+	}
+
+	// 12 m by 14 m, 144 square metres round a hole of 4 m by 6 m from (4, 4) to (8, 10).
+	RegionPolygon holed(double degrees) {
+		return {
+			turned({{0, 0}, {12000, 0}, {12000, 14000}, {0, 14000}}, degrees),
+			{turned({{4000, 4000}, {4000, 10000}, {8000, 10000}, {8000, 4000}}, degrees)}
+		};
+	}
+
+} // namespace
+
+TEST(ChainSplice, AChainOnAnyRingOfARegionAddsOrTakesOffOnePieceOfIt) {
+	struct Case {
+		const char*		   name;
+		std::vector<Vec2d> chain;
+		ChainSide		   side;
+		double			   left;
+		std::size_t		   leftHoles;
+		double			   piece;
+		std::size_t		   pieceHoles;
+	};
+	const std::vector<Case> cases{
+		{"across the hole, filling its smaller part", {{4000, 6000}, {8000, 6000}}, ChainSide::Outside, 152, 1, 8, 0},
+		{"off one edge of the hole", {{4000, 5000}, {5000, 5000}, {5000, 8000}, {4000, 8000}}, ChainSide::Outside, 147, 1, 3, 0},
+		{"off the outer edge", {{12000, 5000}, {13000, 5000}, {13000, 8000}, {12000, 8000}}, ChainSide::Outside, 147, 1, 3, 0},
+		{"from the hole into the region", {{4000, 5000}, {2000, 5000}, {2000, 8000}, {4000, 8000}}, ChainSide::Inside, 138, 1, 6, 0},
+		{"from the hole out along the outer edge", {{4000, 5000}, {0, 5000}, {0, 8000}, {4000, 8000}}, ChainSide::Inside, 132, 0, 12, 0},
+		{"all round the hole",
+		 {{4000, 6000}, {2000, 6000}, {2000, 12000}, {10000, 12000}, {10000, 2000}, {2000, 2000}, {2000, 5000}, {4000, 5000}},
+		 ChainSide::Inside,
+		 90,
+		 1,
+		 54,
+		 0},
+		{"a corner clear of the hole", {{3000, 0}, {3000, 3000}, {0, 3000}}, ChainSide::Inside, 135, 1, 9, 0},
+		{"taking in the hole", {{3000, 0}, {3000, 11000}, {9000, 11000}, {9000, 0}}, ChainSide::Inside, 102, 0, 42, 1},
+		{"into the hole", {{5000, 0}, {5000, 5000}, {7000, 5000}, {7000, 0}}, ChainSide::Inside, 136, 0, 8, 0},
+		{"into the hole along its edges",
+		 {{4000, 0}, {4000, 4000}, {4000, 10000}, {8000, 10000}, {8000, 0}},
+		 ChainSide::Inside,
+		 128,
+		 0,
+		 16,
+		 0},
+		{"through the hole", {{0, 8000}, {12000, 8000}}, ChainSide::Inside, 80, 0, 64, 0},
+		{"keeping the greater area, not the greater outline",
+		 {{3000, 14000}, {3000, 3800}, {12000, 3800}},
+		 ChainSide::Inside,
+		 76.2,
+		 0,
+		 67.8,
+		 1},
+	};
+	for (const double degrees : {0.0, 17.3, -61.9, 133.3}) {
+		const RegionPolygon region = holed(degrees);
+		for (const Case& each : cases) {
+			for (const bool backwards : {false, true}) {
+				SCOPED_TRACE(std::string(each.name) + ", " + std::to_string(degrees) + " degrees" + (backwards ? ", backwards" : ""));
+				Ring chain = turned(each.chain, degrees);
+				if (backwards) {
+					std::reverse(chain.begin(), chain.end());
+				}
+				const geometry::RegionSplice result = geometry::spliceChain(region, chain);
+				ASSERT_EQ(result.status, ChainSpliceStatus::Ok);
+				EXPECT_EQ(result.side, each.side);
+				EXPECT_NEAR(geometry::regionAreaSquareMeters(result.outline), each.left, 0.03);
+				EXPECT_NEAR(geometry::regionAreaSquareMeters(result.piece), each.piece, 0.03);
+				EXPECT_EQ(result.outline.holes.size(), each.leftHoles);
+				EXPECT_EQ(result.piece.holes.size(), each.pieceHoles);
+				for (const RegionPolygon& part : {result.outline, result.piece}) {
+					EXPECT_GT(geometry::signedAreaSquareMeters(part.outer), 0.0);
+					EXPECT_TRUE(geometry::isSimple(part.outer).pass);
+					for (const Ring& hole : part.holes) {
+						EXPECT_LT(geometry::signedAreaSquareMeters(hole), 0.0);
+						EXPECT_TRUE(geometry::isSimple(hole).pass);
+					}
+				}
+				EXPECT_EQ(geometry::ringsInteriorOverlap(result.outline, result.piece), each.side == ChainSide::Outside);
+			}
+		}
+	}
+}
+
+// A chain from one hole round another that it does not touch: the piece takes the one it goes round, and the rest stay
+// in the outline in the region's order, wherever each is stored.
+TEST(ChainSplice, AChainFromAHoleRoundAnotherTakesThatOneWithThePiece) {
+	const std::vector<Vec2d> own{{4000, 4000}, {4000, 6000}, {6000, 6000}, {6000, 4000}};
+	const std::vector<Vec2d> inside{{10000, 4000}, {10000, 6000}, {12000, 6000}, {12000, 4000}};
+	const std::vector<Vec2d> beside{{4000, 9000}, {4000, 10000}, {5000, 10000}, {5000, 9000}};
+	const std::vector<Vec2d> round{
+		{6000, 4500}, {8000, 4500}, {8000, 3000}, {14000, 3000}, {14000, 8000}, {8000, 8000}, {8000, 5500}, {6000, 5500}
+	};
+	const std::vector<std::vector<std::vector<Vec2d>>> orders{
+		{own, inside},
+		{inside, own},
+		{own, inside, beside},
+		{own, beside, inside},
+		{inside, own, beside},
+		{inside, beside, own},
+		{beside, own, inside},
+		{beside, inside, own},
+	};
+	for (const double degrees : {0.0, 17.3}) {
+		for (std::size_t order = 0; order < orders.size(); ++order) {
+			for (const bool backwards : {false, true}) {
+				SCOPED_TRACE("order " + std::to_string(order) + ", " + std::to_string(degrees) + " degrees" + (backwards ? ", backwards" : ""));
+				RegionPolygon		region{turned({{0, 0}, {20000, 0}, {20000, 12000}, {0, 12000}}, degrees), {}};
+				std::vector<double> leftHoleAreas;
+				double				holeArea = 0.0;
+				for (const auto& hole : orders[order]) {
+					region.holes.push_back(turned(hole, degrees));
+					holeArea += hole == beside ? 1.0 : 4.0;
+					if (hole != inside) {
+						leftHoleAreas.push_back(hole == own ? -36.0 : -1.0);
+					}
+				}
+				Ring chain = turned(round, degrees);
+				if (backwards) {
+					std::reverse(chain.begin(), chain.end());
+				}
+				const geometry::RegionSplice result = geometry::spliceChain(region, chain);
+				ASSERT_EQ(result.status, ChainSpliceStatus::Ok);
+				EXPECT_EQ(result.side, ChainSide::Inside);
+				EXPECT_EQ(result.outline.outer, region.outer);
+				ASSERT_EQ(result.outline.holes.size(), leftHoleAreas.size());
+				for (std::size_t index = 0; index < leftHoleAreas.size(); ++index) {
+					EXPECT_NEAR(geometry::signedAreaSquareMeters(result.outline.holes[index]), leftHoleAreas[index], 0.03);
+				}
+				EXPECT_EQ(result.piece.holes, (std::vector<Ring>{turned(inside, degrees)}));
+				EXPECT_NEAR(geometry::regionAreaSquareMeters(result.piece), 28.0, 0.03);
+				EXPECT_NEAR(geometry::regionAreaSquareMeters(result.outline), 240.0 - holeArea - 28.0, 0.03);
+				EXPECT_FALSE(geometry::ringsInteriorOverlap(result.outline, result.piece));
+			}
+		}
+	}
+}
+
+TEST(ChainSplice, AChainOnARegionIsRefusedWhereItMakesNoOnePiece) {
+	struct Case {
+		const char*		   name;
+		std::vector<Vec2d> chain;
+		ChainSpliceStatus  status;
+	};
+	const std::vector<Case> cases{
+		{"from the outer edge to the hole's", {{0, 5000}, {4000, 5000}}, ChainSpliceStatus::EndsOnAnotherRing},
+		{"from the hole's edge to the outer", {{4000, 5000}, {2000, 6000}, {0, 6000}}, ChainSpliceStatus::EndsOnAnotherRing},
+		{"wholly inside the region", {{1000, 1000}, {3000, 1000}, {3000, 3000}}, ChainSpliceStatus::StartOffOutline},
+		{"from the hole's edge past the outer",
+		 {{4000, 5000}, {-1000, 5000}, {-1000, 8000}, {4000, 8000}},
+		 ChainSpliceStatus::CrossesOutline},
+		{"an addition out of the hole",
+		 {{4000, 5000}, {5000, 5000}, {5000, 12000}, {7000, 12000}, {7000, 10000}},
+		 ChainSpliceStatus::CrossesOutline},
+		{"along the hole's edge", {{4000, 5000}, {4000, 8000}}, ChainSpliceStatus::LiesOnOutline},
+		{"through the hole and out of it", {{5000, 0}, {5000, 12000}, {7000, 12000}, {7000, 0}}, ChainSpliceStatus::TakesTwoParts},
+		{"from one outer edge to the other by way of the hole",
+		 {{4000, 5000},
+		  {0, 5000},
+		  {0, 3000},
+		  {2000, 3000},
+		  {2000, 1000},
+		  {10000, 1000},
+		  {10000, 3000},
+		  {12000, 3000},
+		  {12000, 5000},
+		  {8000, 5000}},
+		 ChainSpliceStatus::LeavesTwoParts},
+	};
+	for (const double degrees : {0.0, 17.3, -61.9, 133.3}) {
+		for (const Case& each : cases) {
+			EXPECT_EQ(geometry::spliceChain(holed(degrees), turned(each.chain, degrees)).status, each.status)
+				<< each.name << ", " << degrees;
+		}
+	}
+}
+
+TEST(ChainSplice, AChainBeingDrawnOnAHoleKnowsItsSideOfTheRegion) {
+	const RegionPolygon region = holed(17.3);
+	const auto			follow = [&](const std::vector<Vec2d>& chain) {
+		 return geometry::followChain(region, turned(chain, 17.3));
+	};
+	EXPECT_EQ(follow({{4000, 5000}, {5000, 5000}}).side, ChainSide::Outside);
+	EXPECT_EQ(follow({{4000, 5000}, {2000, 5000}}).side, ChainSide::Inside);
+	EXPECT_TRUE(follow({{4000, 5000}, {2000, 5000}}).ok());
+	EXPECT_TRUE(follow({{4000, 5000}, {0, 5000}, {0, 8000}}).ok()) << "along the outer edge";
+	EXPECT_EQ(follow({{4000, 5000}, {-1000, 5000}}).status, ChainSpliceStatus::CrossesOutline);
+	EXPECT_EQ(follow({{0, 5000}, {6000, 5000}}).side, ChainSide::Inside) << "over the hole's edge";
+	EXPECT_EQ(follow({{1000, 1000}}).status, ChainSpliceStatus::StartOffOutline);
+
+	const Vec2i64 beside = turned({{4100, 6000}}, 17.3)[0];
+	const auto	  landed = geometry::attachPoint(region, Vec2d{static_cast<double>(beside.x), static_cast<double>(beside.y)}, 300.0, 300.0);
+	ASSERT_TRUE(landed.has_value());
+	EXPECT_EQ(landed->ringIndex, 1U);
+	EXPECT_EQ(geometry::ringHolding(region, landed->point), std::optional<std::size_t>(1));
 }

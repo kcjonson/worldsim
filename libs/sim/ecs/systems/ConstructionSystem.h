@@ -24,7 +24,9 @@
 //                         region's mark (Chop, Harvest, Mine, by the thing's order), whose
 //                         goal is a child of the umbrella. Advance to AwaitingMaterials once
 //                         the footprint is clear (no harvestable on it, every chunk under it
-//                         placed). (Foundations only.)
+//                         placed). A loose pile, or a placed thing that can be carried, that
+//                         the blueprint has no more use for is marked too (Carry off), and
+//                         holds nothing but the start of building. (Foundations only.)
 //   AwaitingMaterials  -> accept each outstanding material and have ColonySupply keep
 //                         the goals that bring it: a Haul from loose piles and storage, a
 //                         Harvest from what yields it. A deposit records it directly onto
@@ -33,9 +35,9 @@
 //                         still scanned every pass: what turns up is marked at once, and
 //                         the material goals are held (Blocked, nothing accepted) until
 //                         its marks are done.
-//                         A foundation is built on bare ground: entering UnderConstruction,
-//                         its marks go and what still lies or grows on its footprint leaves
-//                         it (bareSites). From then on its floor keeps the ground clear.
+//                         A foundation is built on bare ground: it enters UnderConstruction
+//                         only once nothing is left to carry off, then its groundcover goes
+//                         (bareSites). From then on its floor keeps the ground clear.
 //   UnderConstruction  -> emit one Build goal; ActionSystem's Build action
 //                         advances workDone. Multiple colonists may build the
 //                         same blueprint concurrently.
@@ -83,6 +85,7 @@
 #include <span>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace world::globe {
@@ -118,16 +121,17 @@ namespace ecs {
 		bool						   emitBuildGoal = false;	  // materials staged: emit a Build goal
 	};
 
-	/// Decide forward build progression only, from the two facts the system measures each
-	/// tick: whether the footprint is clear of harvestables, and whether the material
-	/// manifest is satisfied. A site waiting for materials that is not clear keeps waiting with
+	/// Decide forward build progression only, from the three facts the system measures each
+	/// tick: whether the footprint is clear of harvestables, whether nothing is left on it to
+	/// carry off, and whether the material manifest is satisfied. What is to be carried off
+	/// holds the start of building alone, so materials go on arriving meanwhile. A site waiting for materials that is not clear keeps waiting with
 	/// its materials held, rather than going back to Clearing. Pure; no side effects.
 	///
 	/// Does NOT handle demolishing. Callers MUST route a demolishing blueprint to the
 	/// deconstruct path (decideDeconstruct) before reaching this helper; passing one here
 	/// would mis-decide it as a build.
 	[[nodiscard]] ConstructionDecision
-	decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool materialsComplete);
+	decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool footprintBare, bool materialsComplete);
 
 	/// How far past a foundation site's ring its scan for blockers reads: the farthest any placed collider reaches, so a
 	/// trunk standing outside with its foot on the site is found. A site holds its chunks out to it, so no chunk its scan
@@ -159,6 +163,9 @@ namespace ecs {
 		/// determinism is unaffected. Toggled from the debug HTTP API (/api/dev/freebuild).
 		void			   setFreeBuild(bool on) { m_freeBuild = on; }
 		[[nodiscard]] bool freeBuild() const { return m_freeBuild; }
+
+		/// Times ground was looked for to set a site's loose thing down on, since construction. Tests read it.
+		[[nodiscard]] std::uint64_t setDownSearches() const { return setDownSearchCount; }
 
 		/// DEV/TEST ONLY. Drive a single blueprint entity straight to Built right now,
 		/// independent of the free-build flag: set delivered[] = required to satisfy the
@@ -193,6 +200,14 @@ namespace ecs {
 		/// Set the callback that answers where a packaged item set down off a site goes. Wired to the same
 		/// rule GameScene gives AIDecisionSystem for a colonist setting one down.
 		void setPackagedSetDownCallback(SetDownSpotCallback callback) { m_packagedSetDown = std::move(callback); }
+
+		/// A structure was built: what waited on it (a foundation's walls, a wall's openings) is on offer at the next update,
+		/// before anyone decides. The rest wait for the poll, which keeps its frame.
+		void structureBuilt() { structureCompleted = true; }
+
+		/// The last of `site`'s materials is in: at the next update, before anyone decides, its building is on offer, a
+		/// foundation's ground bared for it. The rest wait for the poll, as above.
+		void materialsDelivered(EntityID site) { suppliedSites.push_back(site); }
 
 		/// Drop every construction goal a blueprint owns (the umbrella and its phase
 		/// children). The next tick rebuilds the tree from the blueprint's current
@@ -233,29 +248,42 @@ namespace ecs {
 		uint32_t creditMaterialToSites(const std::string& defName, uint32_t amount);
 
 	  private:
-		/// The foundation's footprint, its ring: what the clear gate, the site's marks, and baring the ground
+		/// Bring the goals of the site `entity` up to date; false when it is to have none.
+		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
+		/// Whether the wall or opening waits for what it stands on to be built.
+		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
+		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.
+		void openHostedSites();
+		/// keepSiteGoals for each site whose last material came in since the last update.
+		void startSuppliedSites();
+
+		/// The foundation's footprint, its ring and holes: what the clear gate, the site's marks, and baring the ground
 		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
 
-		/// A harvestable a footprint scan found on the site, by kind and place.
+		/// A thing a footprint scan found on the site, by kind and place.
 		struct OnSite {
 			uint32_t		  defNameId = 0;
 			world::WorldPoint position;
 		};
 		/// What stands on a footprint: every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned
 		/// harvestables (m_spawned, SpawnedThings.h) alike, those outside the ring with a body over it included, and whether a
-		/// chunk under it has no flora placed yet. The site's marks are exactly `things`, the set its gate waits on.
+		/// chunk under it has no flora placed yet. `loose` is what lies on it to be carried off: a pile, or a placed thing
+		/// that can be carried, that the blueprint asks for no more of. The site's marks are exactly the two lists, the sets
+		/// its gates wait on.
 		struct SiteScan {
 			std::vector<OnSite> things;
+			std::vector<OnSite> loose;
 			bool				unplacedChunk = false;
 			/// Known clear: nothing on it, and every chunk under it placed.
 			[[nodiscard]] bool clear() const { return things.empty() && !unplacedChunk; }
 		};
-		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds) const;
+		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const;
 
-		/// Match the marks of the site `blueprintEntity` to `onSite`, what a scan found on its footprint, each a child of
-		/// its umbrella. Nothing with no mark system.
-		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, std::span<const OnSite> onSite);
+		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of its umbrella.
+		/// Where a loose thing goes is found as it is marked, and again when the structures change or while nowhere was.
+		/// Nothing with no mark system.
+		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, const SiteScan& scan);
 		/// Let go every mark the site `blueprintEntity` holds.
 		void dropSiteMarks(EntityID blueprintEntity);
 
@@ -409,18 +437,25 @@ namespace ecs {
 		SpawnedHarvestables m_spawned;
 		bool m_warnedNoMarks = false;
 
-		/// Footprints of foundations that entered construction this pass, bared by bareSites
+		/// Footprints of foundations that entered construction this pass, bared by bareSites, and those of them completed at
+		/// once (completeBlueprintNow), whose loose things nobody carried off
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
+		std::vector<FootprintBounds> sitesCompletedAtOnce;
 		static constexpr float		 kPileMoveMargin = 0.5F;
+		/// The topology version the marks' set-down spots were last found at, and the nav mesh's, which counts for a thing
+		/// with no spot alone.
+		std::uint64_t setDownSpotsVersion = 0;
+		std::uint64_t setDownSpotsMeshEpoch = 0;
+		std::uint64_t setDownSearchCount = 0;
+		[[nodiscard]] std::uint64_t navMeshEpoch() const;
 
 		/// Parts of floors whose removal work opened this pass, cleared by clearRemovedParts
 		std::vector<FootprintBounds> partsOpeningForRemoval;
 
-		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables
-		/// are gone by then (their marks hold the site until they are). Something to carry, a loose pile or a
-		/// placed stone, is dropped again just outside; with no drop path wired it stays where it is.
-		/// A packaged item lying there is set down just outside the same way. Every other placed static
-		/// (groundcover, a rock) is removed.
+		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables and what can be
+		/// carried are gone by then (their marks hold the site until they are), but for a site completed at once, where a
+		/// loose pile or a placed stone is dropped again just outside; with no drop path wired it stays where it is.
+		/// A packaged item lying there is set down just outside. Every other placed static (groundcover, a rock) is removed.
 		void bareSites();
 		/// Set the piles and packaged items lying on each part of a floor whose removal work opened this
 		/// pass down just outside it, as bareSites does for a site (a built floor holds no other static).
@@ -430,6 +465,19 @@ namespace ecs {
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
+		/// A packaged item lying on a site when it was bared, and the site.
+		using PackagedOnSite = std::pair<EntityID, FootprintBounds>;
+		/// Set each still lying on its site down off it. One a colonist is on his way to fetch waits in packagedBeingFetched.
+		void setPackagedOffSites(const std::vector<PackagedOnSite>& packagedOnSites);
+		/// Left to whoever was on his way to fetch them, and looked at again each pass until lifted or left there.
+		std::vector<PackagedOnSite> packagedBeingFetched;
+		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (groundOffSites), else just
+		/// past its own nearest edge.
+		[[nodiscard]] world::WorldPoint pastSites(const world::WorldPoint& from, const FootprintBounds& site) const;
+
+		bool				  structureCompleted = false;
+		std::vector<EntityID> sitesAwaitingHost;
+		std::vector<EntityID> suppliedSites;
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
 		int					 m_frameCounter = 0;
@@ -440,5 +488,10 @@ namespace ecs {
 	/// materials, or under construction), in the world's foundation order, then every part of a floor a
 	/// pending removal is taking off: the ground a drop keeps off and furniture is never set up on.
 	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
+
+	/// The footprints among those whose loose things are still used or carried off: a foundation clearing its ground or
+	/// awaiting materials. Goods may lie there; under construction, or on a part being taken off, nobody would fetch them.
+	[[nodiscard]] std::vector<FootprintBounds>
+	sitesBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
 
 } // namespace ecs

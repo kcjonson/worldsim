@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 70" width="100" height="70">
-  <!-- Steel - three plates stacked askew (~0.4 m across) -->
-  <path d="M10,34 L78,28 L90,56 L20,63 Z" fill="#78828A" stroke="#3A4147" stroke-width="2"/>
-  <path d="M14,24 L84,22 L92,48 L18,51 Z" fill="#8A949C" stroke="#3A4147" stroke-width="2"/>
-  <path d="M8,14 L76,8 L88,36 L18,43 Z" fill="#9AA4AC" stroke="#3A4147" stroke-width="2"/>
-  <path d="M18,17 L70,12.5" stroke="#C3CBD1" stroke-width="2.5" fill="none"/>
-  <path d="M24,37 L82,31" stroke="#7F8991" stroke-width="1.5" fill="none"/>
-</svg>

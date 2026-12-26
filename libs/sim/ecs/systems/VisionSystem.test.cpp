@@ -1,14 +1,18 @@
 #include "VisionSystem.h"
 
+#include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "OpenLand.test.h"
+#include "PhysicsSystem.h"
 #include "TimeSystem.h"
 
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
+#include "../components/NavPath.h"
 #include "../components/Packaged.h"
 #include "../components/Transform.h"
 
@@ -765,6 +769,65 @@ TEST_F(VisionSystemTest, TenTimesLeadIsGoneAtTheNextStepBuildAtOneTimes) {
 	EXPECT_EQ(sys.sightBodies(observer)->reachLeadMm, kWalkingLeadMm);
 }
 
+// A lead holds the walk to the next pass whatever the ground does to his pace on the way (WOR-1436): at 10x he walks off a
+// slow floor onto bare ground, and round a corner onto a quick one, from starts that put the edges anywhere between passes.
+TEST_F(VisionSystemTest, LeadHoldsTheWalkOntoAndOffFloors) {
+	const test_support::TempFolder temporary("vision-floors");
+	const std::filesystem::path	   materials = temporary.path() / "materials.xml";
+	const auto material = [](const std::string& name, const std::string& pace) {
+		return "<Material name=\"" + name + "\"><costRatePerSquareMeter>2</costRatePerSquareMeter><workRatePerSquareMeter>12</workRatePerSquareMeter>" +
+			   "<hp>40</hp><flammability>0.8</flammability><beauty>1</beauty><speedModifier>" + pace +
+			   "</speedModifier><pattern><palette><color>#A8764BFF</color></palette></pattern></Material>";
+	};
+	std::ofstream(materials) << "<ConstructionMaterials><Foundation>" << material("Quick", "1.15") << material("Slow", "0.5")
+							 << "</Foundation></ConstructionMaterials>";
+	ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(materials.string()));
+	ConstructionWorld floors;
+	const auto		  addFloor = [&](const geometry::Ring& outline, const std::string& name) {
+		 const construction::CommitResult floor = floors.commitFoundation(construction::test::landingFrame(), outline, name);
+		 ASSERT_TRUE(floor.ok());
+		 ASSERT_TRUE(floors.setState(floor.id, FoundationState::Built));
+	};
+	addFloor({{-1000, -1000}, {5000, -1000}, {5000, 1000}, {-1000, 1000}}, "Slow");
+	addFloor({{9000, 800}, {11000, 800}, {11000, 10800}, {9000, 10800}}, "Quick");
+
+	double farthest = 0.0;
+	for (float start = 0.0F; start < 2.0F; start += 0.25F) {
+		World		world;
+		TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
+		time.setSpeed(GameSpeed::VeryFast);
+		VisionSystem& vision = world.registerSystem<VisionSystem>();
+		world.registerSystem<MovementSystem>().setConstructionWorld(&floors);
+		world.registerSystem<PhysicsSystem>();
+		const EntityID walker = spawnObserver(world, {start, 0.0F});
+		const auto	   end	  = fromLanding(10.0F, 14.0F);
+		world.addComponent<Velocity>(walker, Velocity{});
+		world.addComponent<MovementTarget>(walker, MovementTarget{.target = end, .speed = 2.0F, .active = true});
+		world.addComponent<NavPath>(walker, NavPath{.waypoints = {fromLanding(10.0F, 0.0F), end}, .valid = true});
+
+		std::optional<world::WorldPoint> passAt;
+		double							 plannedMm = 0.0;
+		for (int frame = 0; frame < 300 && world.getComponent<MovementTarget>(walker)->active; ++frame) {
+			const world::WorldPoint		before	 = world.getComponent<Location>(walker)->point;
+			const std::optional<double> lastPass = vision.lastPassAt();
+			world.update(1.0F / 60.0F);
+			if (vision.lastPassAt() == lastPass) {
+				continue;
+			}
+			if (passAt.has_value()) {
+				const double walkedMm = static_cast<double>(world::distanceMeters(*passAt, before)) * 1000.0;
+				EXPECT_LE(walkedMm, plannedMm + 2.0) << "from " << start << " to frame " << frame;
+				farthest = std::max(farthest, walkedMm);
+			}
+			passAt	  = before;
+			plannedMm = static_cast<double>(vision.sightBodies(walker)->leadMm - VisionSystem::kSightRebuildStepMm);
+		}
+		EXPECT_FALSE(world.getComponent<MovementTarget>(walker)->active) << "he got there";
+	}
+	EXPECT_GT(farthest, 1900.0) << "a whole pass on the quick floor";
+}
+
 // A walker who hitches, stops, stands, and walks on stores a fresh walker's lead at his next step
 // build: nothing from before that build's pass is kept.
 TEST_F(VisionSystemTest, WalkingAgainAfterStandingStoresAFreshWalkersLead) {
@@ -898,6 +961,29 @@ TEST_F(VisionSystemTest, OpaqueOpeningOnASlantedWallSeenHeadOnRemembered) {
 	ASSERT_NE(mem, nullptr);
 	EXPECT_TRUE(mem->knowsSegment(wall));
 	EXPECT_TRUE(mem->knowsOpening(shutter));
+}
+
+// Seeing a wall's end doesn't teach him the door in it: a door is known only once he has seen the door.
+TEST_F(VisionSystemTest, AWallSeenByItsEndDoesNotTeachItsDoor) {
+	ConstructionWorld cw;
+	const SegmentId north = buildWall(cw, {0, 0}, {6000, 0});
+	buildWall(cw, {0, 0}, {0, 4000});
+	const OpeningId door = addBuiltOpening(cw, north, 0.25F, "Door");
+
+	World		  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setConstructionWorld(&cw);
+	const EntityID observer = spawnObserver(world, {-1.5F, 2.0F}); // west of the west wall
+	tick(sys);
+	const Memory* mem = world.getComponent<Memory>(observer);
+	ASSERT_NE(mem, nullptr);
+	ASSERT_TRUE(mem->knowsSegment(north));
+	EXPECT_FALSE(mem->knowsOpening(door));
+
+	ecs::setPosition(world, observer, kLanding + glm::vec2{1.5F, -2.0F}); // facing the door
+	tick(sys);
+	EXPECT_TRUE(mem->knowsOpening(door));
 }
 
 // Openings on a wall hidden behind another are not seen through it, by either face: a door

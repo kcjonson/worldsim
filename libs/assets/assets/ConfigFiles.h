@@ -9,7 +9,8 @@ namespace assets {
 
 	struct ConfigFiles {
 		std::vector<std::filesystem::path> files;
-		/// Set, with no files, when the folder is missing or cannot be read.
+		/// Set, with no files, when the folder is missing, cannot be read, or holds a file or folder whose name can't be
+		/// text (systemEncodes), so a caller may name any file it is given.
 		std::optional<std::string> error;
 	};
 

@@ -1,7 +1,7 @@
 # Scenario 30: Cut a built foundation
 
 **Status:** ready  
-**Last verified:** 2026-12-25, setup and steps 1 to 34 on the round planet; step 20 failed (19 Wood for the 9 m² part). 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists. Steps 7 to 9, 16 to 18, 20, 22, 23, and 27 to 31 on 2026-12-11 in a Debug build, the cuts placed with `foundation-modify` rather than the tool, step 31 run six times; steps 32 and 33 on 2026-12-11 in an earlier build of the same change, with the cut cancelled after wall 2 had begun.
+**Last verified:** 2026-12-25, setup and every step on the round planet; step 20 failed (19 Wood for the 9 m² part). 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists. Steps 7 to 9, 16 to 18, 20, 22, 23, and 27 to 34 on 2026-12-11 in a Debug build, the cuts placed with `foundation-modify` rather than the tool, the double-click (31 to 34) run six times; steps 35 and 36 on 2026-12-11 in an earlier build of the same change, with the cut cancelled after wall 2 had begun.
 
 A cut on a built foundation places a removal order: the walls over the part come down first, then colonists take the floor
 off, and only then does the outline shrink. While the order is pending the part takes nothing new. Spec:
@@ -68,10 +68,13 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 28. Cut A's south-east corner with `/api/dev/foundation-modify?id=1&pts=-33,10;-33,7;-30,7&subtract=1`: wall 3 reads `"demolishing":true` (its door follows once time runs) and the removal, of `"area":9`, lists them in `wallsOrderedDown` and `openingsOrderedDown`.
 29. Click the part at (-31, 8): "Waiting on walls (1 wall, 1 door left)".
 30. Click Cancel: a toast reads "Removal cancelled" and nothing is selected (no panel); `removals` is empty, and wall 3 and its door read `"demolishing":false`, built, with no work lost. Pick Build, Wall and move to (-32, 8): valid. Press Esc.
-31. A double-click on Cancel: cut the same corner again, set the camera back to setup step 9's (the panel is at the window's bottom left, so Cancel sits over open ground south-west of A and B: near (-74, 36) at 100% interface size, and further west at 70%), click the part at (-31, 8), then send two clicks on Cancel about 100 ms apart, as two `/api/input` requests. The removal is cancelled with one toast, nothing is selected, there is no "Building marked for demolition", and no foundation, wall, or door reads `"demolishing":true`.
-32. Cancel after one wall has started: cut the same corner again, then set `time?speed=3` and watch `what=construction` until wall 3 or its door reads `"teardownBegun":true`, then `time?speed=0`. Click the part: Cancel is still there while the floor waits. Click it.
-33. Set `time?speed=3` until what had begun leaves `what=construction` (the door is 3 game hours of work and wall 3 about 10, so a real minute or so): what had begun comes down and drops its salvage; whatever had not (wall 3 if only its door had begun) stays built with `"demolishing":false`; no colonist stands still on a `deconstruct` task, and each takes other work. `removals` stays empty and A keeps its area. Set `time?speed=0`.
-34. Exit (`/api/control?action=exit`).
+31. A double-click on Cancel: cut the same corner again, and set the camera back to setup step 9's, which leaves open ground under Cancel.
+32. Click the part at (-31, 8): the removal's panel.
+33. Send two clicks on Cancel about 100 ms apart, as two `/api/input` requests: the removal is cancelled with one toast and nothing is selected.
+34. There is no "Building marked for demolition", and no foundation, wall, or door reads `"demolishing":true`.
+35. Cancel after one wall has started: cut the same corner again, then set `time?speed=3` and watch `what=construction` until wall 3 or its door reads `"teardownBegun":true`, then `time?speed=0`. Click the part: Cancel is still there while the floor waits. Click it.
+36. Set `time?speed=3` until what had begun leaves `what=construction` (the door is 3 game hours of work and wall 3 about 10, so a real minute or so): what had begun comes down and drops its salvage; whatever had not (wall 3 if only its door had begun) stays built with `"demolishing":false`; no colonist stands still on a `deconstruct` task, and each takes other work. `removals` stays empty and A keeps its area. Set `time?speed=0`.
+37. Exit (`/api/control?action=exit`).
 
 ---
 

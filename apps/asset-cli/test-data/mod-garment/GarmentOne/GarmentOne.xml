@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A mod's garment for the game's Human, for the asset-cli tests. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>GarmentOne</defName>
+    <label>Garment one</label>
+    <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" onBack="true" materialGroup="canvas">
+      <color name="main"/>
+      <pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48"/>
+      <shell bone="torso" from="0.46" to="0.99" standOff="0.004" lod="24"/>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

@@ -69,22 +69,31 @@ namespace ecs {
 	}
 
 	bool ActionSystem::applySpawn(const SpawnRow& row, world::WorldPoint standing, Inventory& inventory) {
-		auto&		registry = assets::AssetRegistry::Get();
-		const auto* def = registry.getDefinition(row.def);
-		const char* name = def != nullptr ? def->label.c_str() : row.def.c_str();
 		if (row.intoHands) {
+			auto&		registry = assets::AssetRegistry::Get();
+			const auto* def = registry.getDefinition(row.def);
 			giveItemToColonist(inventory, registry, makeGoods(*world, row.def, 1), [&](Goods goods) {
 				storeOrDrop(*world, std::move(goods), standing, m_onDropResource);
 			});
-			LOG_INFO(Engine, "[Action] Spawned %s into the hands", name);
+			LOG_INFO(Engine, "[Action] Spawned %s into the hands", def != nullptr ? def->label.c_str() : row.def.c_str());
 			return true;
 		}
-		auto spawned = world->createEntity();
-		setPosition(*world, spawned, standing);
-		world->addComponent<Rotation>(spawned, Rotation{0.0F});
-		world->addComponent<Appearance>(spawned, Appearance{row.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		LOG_INFO(Engine, "[Action] Spawned %s at %s", name, pointText(standing).c_str());
+		spawns.push_back({.def = row.def, .standing = standing});
 		return true;
+	}
+
+	void ActionSystem::makeSpawns() {
+		for (const GroundSpawn& spawn : spawns) {
+			const auto* def = assets::AssetRegistry::Get().getDefinition(spawn.def);
+			auto		spawned = world->createEntity();
+			setPosition(*world, spawned, spawn.standing);
+			world->addComponent<Rotation>(spawned, Rotation{0.0F});
+			world->addComponent<Appearance>(spawned, Appearance{spawn.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			LOG_INFO(
+				Engine, "[Action] Spawned %s at %s", def != nullptr ? def->label.c_str() : spawn.def.c_str(), pointText(spawn.standing).c_str()
+			);
+		}
+		spawns.clear();
 	}
 
 } // namespace ecs

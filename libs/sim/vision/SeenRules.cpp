@@ -12,8 +12,10 @@ namespace vision {
 	namespace {
 
 		constexpr std::int64_t kRebuildStepMm = 500;
-		// The walker the leg tolerance is scaled for: 2 m/s for vision's five frames at 60 a second.
-		constexpr double kToleranceWalkMm = 2000.0 * 5.0 / 60.0;
+		// The walker the leg tolerance is given for, in metres a second.
+		constexpr double kToleranceMetersPerSecond = 2.0;
+		// Vision's five frames at 60 a second.
+		constexpr double kVisionIntervalSeconds = 5.0 / 60.0;
 		// A walk that divides the rebuild step exactly takes that many intervals, not one more.
 		constexpr double kWholeIntervalSlack = 1e-9;
 
@@ -46,14 +48,15 @@ namespace vision {
 		return geometry::forestShape(centre, ranges);
 	}
 
-	std::int64_t legToleranceMm(std::int64_t toleranceMm, double speedScale) {
-		if (speedScale <= 0.0) {
+	std::int64_t legToleranceMm(std::int64_t toleranceMm, double metersPerSecond) {
+		if (metersPerSecond <= 0.0) {
 			return toleranceMm;
 		}
-		const auto spacing = [](double walkMm) {
+		const auto spacing = [](double speed) {
+			const double walkMm = speed * 1000.0 * kVisionIntervalSeconds;
 			return walkMm * std::ceil(static_cast<double>(kRebuildStepMm) / walkMm - kWholeIntervalSlack);
 		};
-		return std::llround(static_cast<double>(toleranceMm) * spacing(kToleranceWalkMm * speedScale) / spacing(kToleranceWalkMm));
+		return std::llround(static_cast<double>(toleranceMm) * spacing(metersPerSecond) / spacing(kToleranceMetersPerSecond));
 	}
 
 	// Side k of a forest shape lies at range x kSightCosHalfSide / 2^8 along a normal of length

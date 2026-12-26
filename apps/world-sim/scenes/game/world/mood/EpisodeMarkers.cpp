@@ -19,9 +19,9 @@ namespace world_sim {
 		// With the blocked markers: over the entities and the visibility cover, under the selection indicator and the ui.
 		constexpr int32_t kMarkerKey = 96;
 		constexpr float	  kRadiusUiPx = 5.0F;
-		// A flashing marker is drawn this much larger, its lower edge where it was, so the flash reads at any zoom.
+		// A flashing marker is drawn this much larger, its edge by his head where it was, so the flash reads at any zoom.
 		constexpr float kFlashGrowth = 1.6F;
-		// Between the top of his head and the marker's lower edge, clear of the selection outline drawn around him.
+		// Between the end of his head and the marker's nearer edge, clear of the selection outline drawn around him.
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
 
@@ -33,15 +33,19 @@ namespace world_sim {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
 			}
-			// A skeleton figure the last frame drew: the crown of his head at his pose, standing or lying. Anything else is a
-			// cutout sprite, drawn where its pose puts it.
-			world::WorldPoint headTop = location.point;
+			// A skeleton figure the last frame drew: his head at his pose, standing or lying. Anything else is a cutout
+			// sprite, drawn where its pose puts it.
+			EpisodeMarker marker{.colonist = entity, .headEnd = location.point, .burstBeganAt = episode.burstBeganAt};
 			if (const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entity) : std::nullopt) {
-				headTop = placed->origin + worldview::ViewFrame(placed->origin, ground).at(placed->origin).axes().toGround(placed->crown);
+				const glm::vec2 end = placed->lyingHead ? placed->lyingHead->point : placed->crown;
+				marker.headEnd = placed->origin + worldview::ViewFrame(placed->origin, ground).at(placed->origin).axes().toGround(end);
+				if (placed->lyingHead) {
+					marker.away = placed->lyingHead->away;
+				}
 			} else if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
-				headTop = worldview::spriteTop(world, entity, *appearance, location.point, boxes, ground);
+				marker.headEnd = worldview::spriteTop(world, entity, *appearance, location.point, boxes, ground);
 			}
-			markers.push_back({.colonist = entity, .headTop = headTop, .burstBeganAt = episode.burstBeganAt});
+			markers.push_back(marker);
 		}
 		return markers;
 	}
@@ -71,8 +75,10 @@ namespace world_sim {
 	) {
 		for (const EpisodeMarker& marker : frame(world, realSeconds, boxes, camera.ground())) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
-			cedar::Vec2 screen = camera.worldToScreen(marker.headTop, viewportW, viewportH, pixelsPerMeter);
-			screen.y -= radius + kGapUiPx * uiScale;
+			cedar::Vec2 screen = camera.worldToScreen(marker.headEnd, viewportW, viewportH, pixelsPerMeter);
+			const float clear = radius + kGapUiPx * uiScale;
+			screen.x += marker.away.x * clear;
+			screen.y += marker.away.y * clear;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {
 				continue;

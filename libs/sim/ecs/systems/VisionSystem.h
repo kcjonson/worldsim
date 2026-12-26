@@ -177,6 +177,8 @@ class VisionSystem : public ISystem {
 		world::WorldPoint	  center;			   // that place, or on the other paths where he last stood
 		float				  radius = 0.0F;	   // meters
 		SightPath			  path	 = SightPath::Open;
+		// The pace his lead was taken for on his last pass walking, at 1x; 0 until he has walked.
+		float				  walkMetersPerSecond = 0.0F;
 		const geometry::Ring* polygon = nullptr;  // set on the polygon path
 		// The forest shape of his reach the polygon was cut to; null when nothing cut it.
 		const geometry::Ring* polygonRim = nullptr;
@@ -284,6 +286,7 @@ class VisionSystem : public ISystem {
 		world::Frame	  eye;
 		world::WorldPoint center;				// where it was built, or off the polygon path where he stands now
 		float			  radius = 0.0F;		// meters, the sight radius of the last pass or build
+		float			  walkMetersPerSecond = 0.0F; // on the last pass he was walking, at 1x
 		std::int64_t	  leadMm = 0;			// how far he can be from the eye before the next pass: the step and the pass's walk
 		std::int64_t	  reachLeadMm = 0;	// the lead the shape was built to: that walk up to whole kLeadWalkStepMm, and one more
 		std::uint64_t	  buildRevision = 0;	// bumps at every build

@@ -24,13 +24,13 @@ Most garments are everyday clothes: a colonist may pick them by themselves. A fe
 
 ## Materials and colour
 
-A garment asks for a kind of material, such as "any cloth", and the material it was made from decides its colour. One Shirt definition is a linen shirt or a wool one. Later the material also decides warmth, mass, and how fast it wears.
+A garment asks for a kind of material, such as "any cloth", and the material it was made from decides its colour. One Shirt definition is a shirt of Reed Cloth or of Material One. Later the material also decides warmth, mass, and how fast it wears.
 
 A material is the item it was cut from, Cotton Cloth for instance. The garment's main colour is the cloth's colour. Its other named colours (trim, lining) are lighter or darker shades of it, or fixed where they're something else, like a buckle.
 
 There's no dyeing. If it comes later it comes as cloth: a recipe that makes Red Cotton Cloth, and a shirt made from that is red, with no change to the shirt.
 
-Starting clothes follow the same rule. They're made of cloth the crew brought, in more colours than the colony can weave, so a crew still lands looking like different people.
+Starting clothes follow the same rule. Everyone lands in the same clothes, a shirt of Material One and trousers and shoes of Material Two. The two are stand-ins, there to show that two materials look different.
 
 ## Making clothes
 
@@ -48,9 +48,11 @@ Leather waits for butchering, and boots and armour wait for leather and metal. U
 
 ## Starting clothes
 
-What each colonist wears at the start is chosen in the settler pane when starting a game, and they land in it, owning it. It isn't rolled at landing. Until that pane is built, today's weighted roll stands in.
+What each colonist wears at the start is chosen in the settler pane when starting a game, and they land in it, owning it. It isn't rolled at landing. Until that pane is built, everyone lands in the same clothes.
 
 ## Decisions
+
+Kevin, 2026-12-25, on materials and starting clothes: "To accomplish the technical goals you only need "material one" and maybe "material two" to prove they look unique", and "Everyone lands in the same clothes".
 
 Kevin, 2026-12-22, on colour: "for now its the raw material color. perhaps in the future you could create 'red cotton cloth' instead of just 'cotton cloth' and then the garment would be red if made from the red cloth".
 

@@ -1,12 +1,14 @@
 #include "GlobalTaskAdapter.h"
 #include "CraftingAdapter.h"
 #include "TaskRowText.h"
+#include "WorkStallText.h"
 #include "scenes/game/ui/RelativePlaceText.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/StructureBlueprint.h>
@@ -14,9 +16,11 @@
 #include <ecs/systems/ColonyGoalWork.h>
 #include <ecs/systems/ColonyHarvest.h>
 #include <ecs/systems/ColonyStock.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <optional>
@@ -244,31 +248,21 @@ namespace world_sim::adapters {
 			return false;
 		}
 
-		/// Why a storage container's short goods wait, in the work table's words and the storage dialog's; "" for what somebody
-		/// allowed it has yet to look at.
+		/// Why a storage container's short goods wait, in the work table's words; "" for what somebody allowed it has yet
+		/// to look at.
 		std::string waitText(const ecs::RefillWait& wait) {
 			if (!wait.reason.has_value()) {
 				return "no known source";
 			}
-			switch (wait.reason->stall) {
-				case ecs::WorkStall::NobodyAllowed:
-					return "nobody allowed";
-				case ecs::WorkStall::NotReady:
-					return "not ready yet";
-				case ecs::WorkStall::NoRoom:
-					return "no room";
-				case ecs::WorkStall::Unseen:
-					return "nobody allowed has seen it";
-				case ecs::WorkStall::Unreachable:
-					return "nobody can reach it";
-				case ecs::WorkStall::EveryoneBusy:
-					return "those who could are busy";
-				case ecs::WorkStall::None:
-				case ecs::WorkStall::YetToLook:
-				case ecs::WorkStall::Missing: // a tool, which the row names
-					break;
+			// A tool, which the row names.
+			if (wait.reason->stall == ecs::WorkStall::Missing) {
+				return {};
 			}
-			return {};
+			std::string text = stallText(*wait.reason, wait.someoneIdle);
+			if (!text.empty()) {
+				text.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(text.front())));
+			}
+			return text;
 		}
 
 		/// Add to a storage goal's row what its container is short of that nobody is offered. With nobody at any work for the
@@ -320,7 +314,8 @@ namespace world_sim::adapters {
 			const ecs::GoalTask&		 goal,
 			std::string					 missingTool,
 			std::span<const ecs::RefillWait> waits,
-			world::WorldPoint			 referencePosition
+			world::WorldPoint			 referencePosition,
+			std::unordered_map<std::string, std::string>& toolOwned
 		) {
 			GlobalTaskDisplayData data;
 			data.id = goal.id;
@@ -351,6 +346,9 @@ namespace world_sim::adapters {
 				if (facts.buildSite) {
 					facts.buildPercent = static_cast<int>(bp->progress() * 100.0F);
 					facts.underConstruction = bp->phase == ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+					if (const auto awaited = toolsSiteAwaits(world, goal.destinationEntity); !awaited.empty()) {
+						facts.missingTool = awaited.begin()->second;
+					}
 				}
 				if (facts.teardownSite) {
 					facts.teardownPercent = static_cast<int>(bp->displayProgress(true) * 100.0F);
@@ -373,6 +371,9 @@ namespace world_sim::adapters {
 			}
 			if (goal.owner == ecs::GoalOwner::StorageGoalSystem) {
 				addWaits(facts, work, goal, waits);
+			}
+			if (!facts.missingTool.empty()) {
+				facts.toolOwned = toolOwnedOnce(world, toolOwned, facts.missingTool);
 			}
 			TaskRowText row = taskRowText(facts);
 			data.status = std::move(row.status);
@@ -403,6 +404,7 @@ namespace world_sim::adapters {
 			const ecs::ColonyHarvest		   harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
 			std::optional<std::unordered_set<uint32_t>> stock;
 			std::optional<ecs::RefillWaits>				waits;
+			std::unordered_map<std::string, std::string> toolOwned; // by tool type, for every row
 			for (ecs::GoalType type :
 				 {ecs::GoalType::Harvest,
 				  ecs::GoalType::Haul,
@@ -442,13 +444,30 @@ namespace world_sim::adapters {
 							continue;
 						}
 					}
-					result.push_back(goalToDisplayData(world, registry, work, *goal, std::move(missingTool), waiting, referencePosition));
+					result.push_back(
+						goalToDisplayData(world, registry, work, *goal, std::move(missingTool), waiting, referencePosition, toolOwned)
+					);
 				}
 			}
 			return result;
 		}
 
 	} // anonymous namespace
+
+	std::map<std::string, std::string> toolsSiteAwaits(const ecs::World& world, ecs::EntityID site) {
+		std::map<std::string, std::string> awaited;
+		const auto*						   marks = world.tryGetSystem<ecs::MarkSystem>();
+		if (marks == nullptr || marks->registry().regionMarkCount(site) == 0) {
+			return awaited;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		for (const auto& [target, mark] : marks->registry().all()) {
+			if (mark.wait == ecs::MarkWait::NeedsTool && std::ranges::find(mark.regions, site) != mark.regions.end()) {
+				awaited.emplace(getAssetLabel(mark.defNameId), ecs::toolToCut(registry.getDefinitionById(mark.defNameId)));
+			}
+		}
+		return awaited;
+	}
 
 	std::vector<GlobalTaskDisplayData> getGlobalTasks(ecs::World& world, ecs::ClaimIndex& claims, world::WorldPoint referencePosition) {
 		return goalsForDisplay(world, claims, referencePosition, std::nullopt);

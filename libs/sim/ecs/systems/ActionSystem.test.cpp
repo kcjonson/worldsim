@@ -2278,10 +2278,6 @@ TEST_F(FellingTest, HeldAxeStowedToBeltFreeingHandsForWoodArmful) {
 	EXPECT_EQ(lastDropDef, "Wood");
 	EXPECT_EQ(lastDropQty, 16U) << "30 yield - 14 carried = 16";
 	EXPECT_EQ(removeCalls, 1) << "Tree felled in one action";
-
-	// The axe stays valid for the harvest tool-check from the belt, so the colonist keeps chopping.
-	EXPECT_TRUE(ecs::inventoryHoldsToolType(*inventory, assets::AssetRegistry::Get(), "Axe"))
-		<< "Belted axe still satisfies the chop tool-check";
 }
 
 // Stow fallback: hands hold an axe but the belt is already FULL (both slots). The axe can't be
@@ -3846,7 +3842,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		cap.durability = 60.0F;
 		cap.destructive = true;
 		cap.regrowthTime = 0.0F;
-		cap.requiredToolType = ""; // empty => inventoryHoldsToolType passes for a tool-less colonist
+		cap.requiredToolType = ""; // empty => no tool needed
 		tree.capabilities.harvestable = cap;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 

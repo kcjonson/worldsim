@@ -1,11 +1,13 @@
 #include "ChainSplice.h"
 
+#include "../boolean/RingBoolean.h"
 #include "../offset/WallOffset.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace geometry {
@@ -185,6 +187,71 @@ namespace geometry {
 			return area.sign() < 0 ? -area : area;
 		}
 
+		Ring clockwise(Ring ring) {
+			ensureCounterClockwise(ring);
+			std::ranges::reverse(ring);
+			return ring;
+		}
+
+		double netArea(const std::vector<RegionPolygon>& parts) {
+			double area = 0.0;
+			for (const RegionPolygon& part : parts) {
+				area += regionAreaSquareMeters(part);
+			}
+			return area;
+		}
+
+		// Whether `chain` leaves the inside of `outer`, on which it may lie.
+		bool passesOutside(const Ring& outer, std::span<const Vec2i64> chain) {
+			const Ring withChain = withPointsOnOutline(outer, chain);
+			return std::ranges::any_of(
+					   chain, [&](const Vec2i64& point) { return pointInPolygon(point, withChain) == PointInPolygon::Outside; }
+				   ) ||
+				   chainMeetsRing(withChain, chain, std::nullopt, std::nullopt) == Contact::Crosses;
+		}
+
+		// `chain` with each point between its ends that lands on a corner of a ring other than `ownRing` on it exactly.
+		std::vector<Vec2i64> ontoOtherCorners(const RegionRings& region, std::size_t ownRing, std::span<const Vec2i64> chain) {
+			std::vector<Vec2i64> landed(chain.begin(), chain.end());
+			for (std::size_t index = 1; index + 1 < landed.size(); ++index) {
+				for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+					if (ringIndex == ownRing) {
+						continue;
+					}
+					if (const std::optional<Attach> attach = locate(region[ringIndex], landed[index]); attach && attach->corner) {
+						landed[index] = attach->point;
+					}
+				}
+			}
+			return landed;
+		}
+
+		// What a cut of the ground inside `cut` leaves and takes of `region`, whose ring `ownRing`, with the chain's ends
+		// on it, is `own`.
+		struct CutParts {
+			std::vector<RegionPolygon> left;
+			std::vector<RegionPolygon> taken;
+			bool					   outside = false; // some of the cut is outside the region's outer ring
+		};
+
+		CutParts
+		cutThrough(const RegionRings& region, std::size_t ownRing, const Ring& own, const Ring& cut, std::span<const Vec2i64> chain) {
+			// Where the chain runs along a ring the two share every corner, so no sliver is left between them.
+			std::vector<Ring> rings;
+			for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+				rings.push_back(ringIndex == ownRing ? own : withPointsOnOutline(region[ringIndex], chain));
+			}
+			Ring shared = cut;
+			for (const Ring& ring : rings) {
+				shared = withPointsOnOutline(shared, ring);
+			}
+			return {
+				.left = regionOfFills({rings}, {{shared}}),
+				.taken = regionOfFills({rings, {shared}}, {}),
+				.outside = !regionOfFills({{shared}}, {{rings[0]}}).empty(),
+			};
+		}
+
 	} // namespace
 
 	bool pointOnOutline(const Ring& ring, const Vec2i64& point) {
@@ -265,7 +332,8 @@ namespace geometry {
 		return {.status = ChainSpliceStatus::Ok, .side = *side.side};
 	}
 
-	ChainSplice spliceChain(const Ring& ring, std::span<const Vec2i64> chain) {
+	// spliceChain with the outline not yet straightened. `mayWrap` lets a chain outside go round the whole ring.
+	static ChainSplice spliceUnsimplified(const Ring& ring, std::span<const Vec2i64> chain, bool mayWrap) {
 		ChainSplice splice;
 		if (ring.size() < 3 || chain.size() < 2) {
 			return splice;
@@ -347,7 +415,7 @@ namespace geometry {
 		// An addition must leave one of the target's corners on the outline: the kept stretch's own
 		// corners, or an end that landed on a corner. Otherwise the chain has gone round the whole target.
 		const bool keptStretchHasCorners = forwardIsLarger ? forward.size() > attached.size() : backward.size() > attached.size();
-		if (*side.side == ChainSide::Outside && !keptStretchHasCorners && !start->corner && !end->corner) {
+		if (!mayWrap && *side.side == ChainSide::Outside && !keptStretchHasCorners && !start->corner && !end->corner) {
 			splice.status = ChainSpliceStatus::WrapsAround;
 			return splice;
 		}
@@ -357,8 +425,142 @@ namespace geometry {
 		splice.ring = spliced;
 		splice.outline = counterClockwise(forwardIsLarger ? std::move(forward) : std::move(backward));
 		splice.piece = counterClockwise(forwardIsLarger ? std::move(backward) : std::move(forward));
+		return splice;
+	}
+
+	ChainSplice spliceChain(const Ring& ring, std::span<const Vec2i64> chain) {
+		ChainSplice splice = spliceUnsimplified(ring, chain, /*mayWrap=*/false);
 		simplifyRing(splice.outline, kCollinearToleranceMm);
 		return splice;
+	}
+
+	std::optional<std::size_t> ringHolding(const RegionRings& region, const Vec2i64& point) {
+		for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+			if (pointOnOutline(region[ringIndex], point)) {
+				return ringIndex;
+			}
+		}
+		return std::nullopt;
+	}
+
+	std::optional<RegionAttach> attachPoint(const RegionRings& region, const Vec2d& pointMm, double cornerCatchMm, double edgeCatchMm) {
+		std::optional<RegionAttach> nearest;
+		double						nearestDistance = 0.0;
+		for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+			const std::optional<Vec2i64> landed = attachPoint(region[ringIndex], pointMm, cornerCatchMm, edgeCatchMm);
+			if (!landed) {
+				continue;
+			}
+			const double distance = std::hypot(static_cast<double>(landed->x) - pointMm.x, static_cast<double>(landed->y) - pointMm.y);
+			if (!nearest || distance < nearestDistance) {
+				nearest = RegionAttach{.ringIndex = ringIndex, .point = *landed};
+				nearestDistance = distance;
+			}
+		}
+		return nearest;
+	}
+
+	ChainProgress followChain(const RegionRings& region, std::span<const Vec2i64> chain) {
+		const std::optional<std::size_t> ringIndex = chain.empty() ? std::nullopt : ringHolding(region, chain.front());
+		if (!ringIndex) {
+			return {.status = ChainSpliceStatus::StartOffOutline};
+		}
+		ChainProgress progress = followChain(region[*ringIndex], chain);
+		if (*ringIndex == 0 || !progress.ok()) {
+			return progress;
+		}
+		progress.side = progress.side == ChainSide::Inside ? ChainSide::Outside : ChainSide::Inside;
+		if (chain.size() > 1 && progress.side == ChainSide::Inside && passesOutside(region.outer(), chain)) {
+			return {.status = ChainSpliceStatus::CrossesOutline};
+		}
+		return progress;
+	}
+
+	RegionSplice spliceChain(const RegionRings& region, std::span<const Vec2i64> chain) {
+		if (chain.size() < 2) {
+			return {};
+		}
+		const std::optional<std::size_t> ownRing = ringHolding(region, chain.front());
+		if (!ownRing) {
+			return {.status = ChainSpliceStatus::StartOffOutline};
+		}
+		const Ring& own = region[*ownRing];
+		if (!pointOnOutline(own, chain.back()) && ringHolding(region, chain.back())) {
+			return {.status = ChainSpliceStatus::EndsOnAnotherRing};
+		}
+		const std::vector<Vec2i64> landed = ontoOtherCorners(region, *ownRing, chain);
+		const bool				   fromHole = *ownRing != 0;
+		ChainSplice				   splice = spliceUnsimplified(own, landed, /*mayWrap=*/fromHole);
+		if (!splice.ok()) {
+			return {.status = splice.status};
+		}
+		RegionSplice result;
+		result.status = ChainSpliceStatus::Ok;
+		result.side = (splice.side == ChainSide::Inside) != fromHole ? ChainSide::Inside : ChainSide::Outside;
+
+		const bool				 cut = result.side == ChainSide::Inside;
+		std::vector<std::size_t> others;
+		for (std::size_t ringIndex = 0; ringIndex < region.size(); ++ringIndex) {
+			if (ringIndex != *ownRing) {
+				others.push_back(ringIndex);
+			}
+		}
+		if (cut && fromHole && passesOutside(region.outer(), landed)) {
+			return {.status = ChainSpliceStatus::CrossesOutline};
+		}
+		const bool meetsOthers =
+			cut && std::ranges::any_of(others, [&](std::size_t ringIndex) {
+				return chainMeetsRing(region[ringIndex], landed, std::nullopt, std::nullopt) != Contact::None ||
+					   std::ranges::any_of(landed, [&](const Vec2i64& point) { return pointOnOutline(region[ringIndex], point); });
+			});
+		if (meetsOthers) {
+			CutParts parts = cutThrough(region, *ownRing, fromHole ? clockwise(splice.ring) : splice.ring, splice.piece, landed);
+			if (parts.outside) {
+				return {.status = ChainSpliceStatus::CrossesOutline};
+			}
+			if (!fromHole && netArea(parts.taken) > netArea(parts.left)) {
+				std::swap(parts.taken, parts.left);
+			}
+			if (parts.taken.empty() || parts.left.empty()) {
+				return {.status = ChainSpliceStatus::LiesOnOutline};
+			}
+			if (parts.left.size() > 1) {
+				return {.status = ChainSpliceStatus::LeavesTwoParts};
+			}
+			if (parts.taken.size() > 1) {
+				return {.status = ChainSpliceStatus::TakesTwoParts};
+			}
+			result.outline = std::move(parts.left.front());
+			result.piece = std::move(parts.taken.front());
+			return result;
+		}
+
+		// Clear of the other rings, each is whole on one side of the chain.
+		std::vector<Ring> outlineHoles;
+		std::vector<Ring> pieceHoles;
+		std::size_t		  ownPlace = 0; // of the chain's own hole among those left in the outline
+		for (const std::size_t ringIndex : others) {
+			if (ringIndex != 0) {
+				const bool inPiece = cut && pointInPolygon(region[ringIndex].front(), splice.piece) != PointInPolygon::Outside;
+				(inPiece ? pieceHoles : outlineHoles).push_back(region[ringIndex]);
+			}
+			if (ringIndex < *ownRing) {
+				ownPlace = outlineHoles.size();
+			}
+		}
+		if (cut && !fromHole && !region.holes().empty() &&
+			regionAreaSquareMeters({splice.piece, pieceHoles}) > regionAreaSquareMeters({splice.outline, outlineHoles})) {
+			std::swap(splice.piece, splice.outline);
+			std::swap(pieceHoles, outlineHoles);
+		}
+		simplifyRing(splice.outline, kCollinearToleranceMm);
+		if (fromHole) {
+			outlineHoles.insert(outlineHoles.begin() + static_cast<std::ptrdiff_t>(ownPlace), clockwise(std::move(splice.outline)));
+			splice.outline = region.outer();
+		}
+		result.outline = {std::move(splice.outline), std::move(outlineHoles)};
+		result.piece = {std::move(splice.piece), std::move(pieceHoles)};
+		return result;
 	}
 
 } // namespace geometry

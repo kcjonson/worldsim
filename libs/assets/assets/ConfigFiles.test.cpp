@@ -63,6 +63,30 @@ TEST_F(ConfigFilesTest, AFileIsNamedRelativeToItsFolderWithForwardSlashes) {
 	EXPECT_EQ(assets::configFileName(folder / "mods" / "later.xml", folder), "mods/later.xml");
 }
 
+#ifdef _WIN32
+TEST_F(ConfigFilesTest, ANameTheSystemsEncodingCantHoldIsAnErrorNamingTheFolder) {
+	const std::wstring half = L"\xD83C"; // of a surrogate pair, which no code page holds
+	touch("alpha.xml");
+	std::ofstream(folder / (half + L".txt")) << "notes";
+	EXPECT_FALSE(assets::configFilesIn(folder).error.has_value()) << "a file that isn't read may have any name";
+
+	for (const std::filesystem::path& unnamed : {folder / (half + L".xml"), folder / half}) {
+		if (unnamed.has_extension()) {
+			std::ofstream(unnamed) << "<Recipes/>";
+		} else {
+			std::filesystem::create_directory(unnamed);
+		}
+		const assets::ConfigFiles found = assets::configFilesIn(folder);
+		EXPECT_EQ(
+			found.error.value_or(""),
+			folder.generic_string() + ": a file or folder in it has a name the system's encoding can't hold, so the game can't open it; rename it"
+		);
+		EXPECT_TRUE(found.files.empty());
+		std::filesystem::remove(unnamed);
+	}
+}
+#endif
+
 TEST_F(ConfigFilesTest, AMissingFolderIsAnError) {
 	const assets::ConfigFiles found = assets::configFilesIn(folder / "missing");
 	ASSERT_TRUE(found.error.has_value());

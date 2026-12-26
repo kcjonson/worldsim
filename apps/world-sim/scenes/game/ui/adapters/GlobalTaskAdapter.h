@@ -13,6 +13,7 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,10 @@ struct GlobalTaskDisplayData {
 	ecs::EntityID	 colonist,
 	world::WorldPoint referencePosition
 );
+
+/// What stands on the building site `site` that nobody who could clear it has the tool for: each thing's label, and the
+/// tool type it takes.
+[[nodiscard]] std::map<std::string, std::string> toolsSiteAwaits(const ecs::World& world, ecs::EntityID site);
 
 /// Sort tasks for display (by type, then by distance)
 void sortTasksForDisplay(std::vector<GlobalTaskDisplayData>& tasks);

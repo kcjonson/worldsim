@@ -1,6 +1,7 @@
 #include "WorkPrioritiesModel.h"
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
+#include "scenes/game/ui/adapters/WorkStallText.h"
 
 #include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
@@ -10,7 +11,6 @@
 #include <ecs/systems/TimeSystem.h>
 
 #include <assets/AssetRegistry.h>
-#include <assets/RecipeDef.h>
 #include <assets/RecipeRegistry.h>
 
 #include <algorithm>
@@ -73,23 +73,6 @@ namespace world_sim {
 			return listed;
 		}
 
-		// By name: the ids they come in the order of follow the order the assets loaded in.
-		std::string missingNames(const std::vector<ecs::MissingForWork>& missing) {
-			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			std::vector<std::string>	 names;
-			for (const ecs::MissingForWork& each : missing) {
-				names.push_back(
-					each.item != 0		  ? registry.labelOf(registry.getDefName(each.item))
-					: !each.group.empty() ? assets::RecipeRegistry::labelOf(assets::RecipeInput{.group = each.group})
-										  : each.tool
-				);
-			}
-			std::ranges::sort(names);
-			const auto repeats = std::ranges::unique(names);
-			names.erase(repeats.begin(), repeats.end());
-			return joined(names);
-		}
-
 		// What isn't ready yet waits on another row, or on time, and that row is the one to look at.
 		WorkPrioritiesModel::Tone toneOf(const ecs::WorkTable::Row& row) {
 			using Tone = WorkPrioritiesModel::Tone;
@@ -122,7 +105,7 @@ namespace world_sim {
 				case ecs::WorkStall::NobodyAllowed: return "Not allowed";
 				case ecs::WorkStall::YetToLook: return "Hasn't looked yet";
 				case ecs::WorkStall::Missing:
-					return (!reason.missing.front().tool.empty() ? "Has no " : "Missing ") + missingNames(reason.missing);
+					return (!reason.missing.front().tool.empty() ? "Has no " : "Missing ") + adapters::missingNames(reason.missing);
 				case ecs::WorkStall::NotReady: return "Not ready yet";
 				case ecs::WorkStall::NoRoom: return "No room";
 				case ecs::WorkStall::Unseen: return "Hasn't seen it";
@@ -278,24 +261,11 @@ namespace world_sim {
 
 	std::string WorkPrioritiesModel::statusOf(RowHandle row) const {
 		const ecs::WorkTable::Row& read = table.rows[row.index];
-		switch (read.stalled.stall) {
-			case ecs::WorkStall::None:
-			case ecs::WorkStall::YetToLook: break;
-			case ecs::WorkStall::NobodyAllowed: {
-				if (read.allowed == 0) {
-					return "Nobody allowed";
-				}
-				return namesUnder(row, [this](uint32_t index) { return table.rows[index].open > 0 && table.rows[index].allowed == 0; }) +
-					   ": not allowed";
-			}
-			case ecs::WorkStall::Missing: return "Missing " + missingNames(read.stalled.missing);
-			case ecs::WorkStall::NotReady: return "Not ready yet";
-			case ecs::WorkStall::NoRoom: return "No room";
-			case ecs::WorkStall::Unseen: return "Nobody allowed has seen it";
-			case ecs::WorkStall::Unreachable: return "Nobody can reach it";
-			case ecs::WorkStall::EveryoneBusy: return read.idle > 0 ? "Those who could are busy" : "Everyone's busy";
+		if (read.stalled.stall == ecs::WorkStall::NobodyAllowed && read.allowed > 0) {
+			return namesUnder(row, [this](uint32_t index) { return table.rows[index].open > 0 && table.rows[index].allowed == 0; }) +
+				   ": not allowed";
 		}
-		return {};
+		return adapters::stallText(read.stalled, read.idle > 0);
 	}
 
 	template <typename IsOne>

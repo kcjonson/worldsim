@@ -117,9 +117,10 @@ namespace world_sim {
 		if (content.get() == nullptr) {
 			return;
 		}
-		content.get()->setVisible(expanded);
-		emptyMessage.get()->setVisible(containerCount == 0);
-		list.get()->setVisible(containerCount > 0);
+		const bool noContainers = containerCount == 0;
+		content.get()->setVisible(expanded && (noContainers || !rows.empty()));
+		emptyMessage.get()->setVisible(noContainers);
+		list.get()->setVisible(!rows.empty());
 		// Up while expanded, a press collapses it; down while collapsed.
 		chevron.get()->setName(expanded ? "chevron_up" : "chevron_down");
 	}

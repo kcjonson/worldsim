@@ -135,19 +135,21 @@ namespace assets {
 			const pugi::xml_node&						  assetDef,
 			const std::string&							  defName,
 			const fs::path&								  assetFolder,
+			const std::string&							  file,
 			std::unordered_map<std::string, std::string>& surfaceToDef,
-			std::map<int, std::string>&					  layerSizes,
+			std::map<int, std::vector<std::string>>&	  layerSizes,
 			NamedFiles&									  files,
 			ValidationReport&							  report
 		) {
+			const std::string defInFile = defName + " in " + file;
 			const std::string surfaceName = assetDef.child("surface").text().as_string();
 			const auto		  surface = world::surfaceFromString(surfaceName);
 			if (!surface.has_value()) {
 				report.add(Severity::Error, defName, "surface", "Ground def needs a <surface> naming a world surface", surfaceName);
 			} else if (*surface == world::Surface::Water) {
 				report.add(Severity::Error, defName, "surface", "Water is not a land surface; ground tiles paint land only", surfaceName);
-			} else if (const auto claimed = surfaceToDef.emplace(surfaceName, defName); !claimed.second) {
-				report.add(Severity::Error, defName, "surface", "Another ground def already paints this surface", claimed.first->second + " and " + defName);
+			} else if (const auto claimed = surfaceToDef.emplace(surfaceName, defInFile); !claimed.second) {
+				report.add(Severity::Error, defName, "surface", "Another ground def already paints this surface", claimed.first->second + " and " + defInFile);
 			}
 
 			if (const pugi::xml_node speedNode = assetDef.child("speedModifier")) {
@@ -200,7 +202,7 @@ namespace assets {
 						std::to_string(layer.texels) + " px at " + std::to_string(pixelsPerMeter) + " px/m"
 					);
 				} else {
-					layerSizes.emplace(layer.texels, defName);
+					layerSizes[layer.texels].push_back(defInFile);
 				}
 			}
 
@@ -388,9 +390,23 @@ namespace assets {
 		return issue.defName + ": " + message + (messageNames(message, context) ? "" : " (" + context + ")");
 	}
 
-	ValidationReport AssetValidator::validate(const fs::path& assetsRoot, const fs::path& sharedScriptsPath) {
-		ValidationReport report;
+	namespace {
 
+		// What is checked over every folder of a load together.
+		struct Library {
+			// defName -> file it was first declared in, for duplicate detection.
+			std::unordered_map<std::string, std::string> defNameToFile;
+
+			// Surface name -> the ground def that paints it, and its file.
+			std::unordered_map<std::string, std::string> groundSurfaceToDef;
+
+			// Ground layer size -> the defs baking layers of it, and their files.
+			std::map<int, std::vector<std::string>> groundLayerSizes;
+		};
+
+	} // namespace
+
+	static void validateFolder(const fs::path& assetsRoot, const fs::path& sharedScriptsPath, Library& library, ValidationReport& report) {
 		// Each filesystem probe gets its own error_code so a transient failure on
 		// one path can't poison traversal or later checks.
 		const auto pathExists = [](const fs::path& p) {
@@ -401,7 +417,7 @@ namespace assets {
 		std::error_code rootEc;
 		if (!fs::is_directory(assetsRoot, rootEc)) {
 			report.add(Severity::Error, "", "", "Assets root not found or not a directory", assetsRoot.string());
-			return report;
+			return;
 		}
 
 		// What each def names is checked here only if the game may open it: AssetRegistry, which drops a name it may not,
@@ -419,15 +435,6 @@ namespace assets {
 				report.add(Severity::Error, "", "", std::string("A file or folder in this folder ") + kUnencodableName, folder.string());
 			}
 		};
-
-		// defName -> file it was first declared in, for cross-library duplicate detection.
-		std::unordered_map<std::string, std::string> defNameToFile;
-
-		// Surface name -> the ground def that paints it, across the whole tree.
-		std::unordered_map<std::string, std::string> groundSurfaceToDef;
-
-		// Ground layer size -> the first def baking layers of it.
-		std::map<int, std::string> groundLayerSizes;
 
 		// Each creature folder (<root>/creatures/<Name>) with its definition holds its config beside it, checked by the
 		// finder the game's config loading uses, so a structural fault is an error here as it is in the game. A folder
@@ -538,11 +545,11 @@ namespace assets {
 				}
 
 				// Duplicate defName: the loader silently overwrites (last wins).
-				auto existing = defNameToFile.find(defName);
-				if (existing != defNameToFile.end()) {
+				auto existing = library.defNameToFile.find(defName);
+				if (existing != library.defNameToFile.end()) {
 					report.add(Severity::Error, defName, "defName", "Duplicate defName (loader silently overwrites)", existing->second + " and " + fileCtx);
 				} else {
-					defNameToFile.emplace(defName, fileCtx);
+					library.defNameToFile.emplace(defName, fileCtx);
 				}
 
 				// Unknown assetType silently becomes Procedural.
@@ -578,7 +585,7 @@ namespace assets {
 				}
 
 				if (isGroundRole(role)) {
-					validateGroundDef(assetDef, defName, assetFolder, groundSurfaceToDef, groundLayerSizes, files, report);
+					validateGroundDef(assetDef, defName, assetFolder, fileCtx, library.groundSurfaceToDef, library.groundLayerSizes, files, report);
 				} else {
 					for (const char* field : {"surface", "period", "pixelsPerMeter", "rotate", "macro", "seedGroup", "transition", "speedModifier"}) {
 						if (assetDef.child(field)) {
@@ -685,30 +692,44 @@ namespace assets {
 			}
 		}
 
+	}
+
+	ValidationReport AssetValidator::validate(const std::vector<fs::path>& assetsRoots, const fs::path& sharedScriptsPath) {
+		ValidationReport report;
+		Library			 library;
+		for (const fs::path& assetsRoot : assetsRoots) {
+			validateFolder(assetsRoot, sharedScriptsPath, library, report);
+		}
+
 		// Every land surface needs a ground def: the tile shader has nothing else to paint it with.
-		// Only checked once the tree has any ground content, so a library (or a test tree) with no
+		// Only checked once there is any ground content, so a library (or a test tree) with no
 		// ground tiles at all stays quiet.
-		if (!groundSurfaceToDef.empty()) {
+		if (!library.groundSurfaceToDef.empty()) {
 			for (uint8_t i = 0; i < static_cast<uint8_t>(world::Surface::Count); ++i) {
 				const auto surface = static_cast<world::Surface>(i);
 				const std::string name = world::surfaceToString(surface);
-				if (surface != world::Surface::Water && groundSurfaceToDef.find(name) == groundSurfaceToDef.end()) {
+				if (surface != world::Surface::Water && !library.groundSurfaceToDef.contains(name)) {
 					report.add(Severity::Error, "", "surface", "No ground def paints this land surface", name);
 				}
 			}
 		}
 
 		// The bank keeps one texture array per layer size, and the tile shader samples at most kMaxGroundArrays.
-		if (groundLayerSizes.size() > static_cast<size_t>(kMaxGroundArrays)) {
+		if (library.groundLayerSizes.size() > static_cast<size_t>(kMaxGroundArrays)) {
 			std::string sizes;
-			for (const auto& [texels, defName] : groundLayerSizes) {
-				sizes += (sizes.empty() ? "" : ", ") + std::to_string(texels) + " px (" + defName + ")";
+			for (auto& [texels, defs] : library.groundLayerSizes) {
+				std::ranges::sort(defs); // the walk's order is each system's own
+				std::string listed;
+				for (const std::string& def : defs) {
+					listed += (listed.empty() ? "" : ", ") + def;
+				}
+				sizes += (sizes.empty() ? "" : "; ") + std::to_string(texels) + " px: " + listed;
 			}
 			report.add(
 				Severity::Error,
 				"",
 				"pixelsPerMeter",
-				"The ground defs bake " + std::to_string(groundLayerSizes.size()) + " layer sizes; the tile shader holds " +
+				"The ground defs bake " + std::to_string(library.groundLayerSizes.size()) + " layer sizes; the tile shader holds " +
 					std::to_string(kMaxGroundArrays) + ", one texture array each",
 				sizes
 			);
