@@ -63,7 +63,7 @@ namespace assets {
 		float				 widestStroke = 0.0F;
 		std::size_t			 mostVertices = kMostDrawingVertices; ///< the file's; more for a reader that spreads its shapes over meshes
 		std::size_t			 mostSweepSteps = kMostSweepSteps; ///< fewer for a reader that tessellates a shape more than once
-		std::size_t*		 sweepSteps = nullptr;			   ///< where the steps of a drawing within them are written, for a reader that holds several to one total
+		std::size_t*		 sweepSteps = nullptr;			   ///< where the steps of a drawing are written once its crossings are looked for, refused for them or not, for a reader that holds several to one total
 	};
 
 	/// An SVG file's bytes, or as many as show parseSvg it is past kMostSvgBytes; nothing when it can't be opened.

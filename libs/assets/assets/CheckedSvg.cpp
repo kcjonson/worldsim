@@ -331,10 +331,11 @@ namespace assets {
 		}
 		static_cast<void>(cedar::loadSVG(std::as_bytes(std::span(args.svg)), args.curveTolerance, out.shapes, args.name)); // false is no shapes
 		out.pastLimits = tangled(out.shapes, args.limits, tally);
+		if (args.limits.sweepSteps != nullptr) {
+			*args.limits.sweepSteps = tally.sweepSteps;
+		}
 		if (out.pastLimits.has_value()) {
 			out.shapes.clear();
-		} else if (args.limits.sweepSteps != nullptr) {
-			*args.limits.sweepSteps = tally.sweepSteps;
 		}
 		return out;
 	}

@@ -279,6 +279,11 @@ namespace assets {
 	inline constexpr size_t kMostOrderSteps = 500'000'000;
 	/// The most rule 12's views may take: how many there are (rule12Turns), times the corners of every placement's footprint.
 	inline constexpr size_t kMostViewCorners = 100'000;
+	/// The most corners the placed footprints may come to over every boolean they go through: the one the collider is made
+	/// by, and one for each raised flat part placed, with every part below it (rule 4).
+	inline constexpr size_t kMostOutlineCorners = 16'384;
+	/// The most times those outlines may cross or touch, added up the same way.
+	inline constexpr size_t kMostOutlineCrossings = 16'384;
 	/// The most shapes an item's use areas and clearance may hold together.
 	inline constexpr size_t kMostAreaShapes = 256;
 	/// The most points those shapes' outlines may come to, curves flattened and grown ones rounded.
