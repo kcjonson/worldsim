@@ -30,11 +30,13 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
     # Game scene UI - clothing slots, shared by the screens that set them
+    scenes/game/ui/clothing/ClothingFigure.cpp
     scenes/game/ui/clothing/ClothingSlotBoxes.cpp
     scenes/game/ui/clothing/ClothingSlotSidebar.cpp
     scenes/game/ui/clothing/ClothingTypeTree.cpp
     scenes/game/ui/clothing/ClothingTypes.cpp
     scenes/game/ui/clothing/CopyClothingMenu.cpp
+    scenes/game/ui/clothing/OutfitNames.cpp
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
@@ -64,6 +66,8 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
     scenes/game/ui/dialogs/DialogSize.cpp
     scenes/game/ui/dialogs/EquippedModel.cpp
+    scenes/game/ui/dialogs/OutfitsDialog.cpp
+    scenes/game/ui/dialogs/OutfitsModel.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
@@ -281,6 +285,7 @@ if(BUILD_TESTING)
         scenes/game/ui/dialogs/ConditionsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/EquippedModel.test.cpp
+        scenes/game/ui/dialogs/OutfitsModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp
