@@ -233,7 +233,8 @@ namespace queries {
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
 		/// Only shared goods will do, the creature's own left out too: the colony's work, and a low-mood behavior. A request
-		/// naming a tool type takes the creature's own tool all the same.
+		/// naming a tool type takes the creature's own tool all the same, and once it owns one of that type, wherever that is,
+		/// no shared one but what is in its laid-by pack.
 		bool sharedOnly = false;
 		/// The tool type a row asking for a tool looks for; with none those rows find nothing.
 		std::string_view toolType;

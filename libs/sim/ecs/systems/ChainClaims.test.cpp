@@ -4146,7 +4146,18 @@ namespace ecs::test {
 		setOwner(*world, axe, owner);
 		giveTo(*world, given, owner);
 		const EntityID lower = storageHolding({-3.0F, 0.0F}, "Stone", 4, {hauler}, StoragePriority::Low);
+		const auto	   toPull = [&] {
+			const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
+			std::vector<PlaceKey> stores;
+			for (const OpenWork& work : open.work) {
+				stores.insert(stores.end(), work.stores.begin(), work.stores.end());
+			}
+			return stores;
+		};
+		world->update(0.016F);
+		EXPECT_EQ(toPull(), std::vector{placeKey(world->getComponent<Location>(given)->point, assets::AssetRegistry::Get().getDefNameId("StorageContainer"))});
 		ASSERT_TRUE(settles(box, 5));
+		EXPECT_TRUE(toPull().empty());
 		EXPECT_FALSE(runUntil([&] { return stored(box, "Stone") != 5; }, 300));
 		EXPECT_EQ(stored(given, "Stone"), 0U);
 		EXPECT_EQ(stored(lower, "Stone"), 4U);
@@ -10374,17 +10385,80 @@ namespace ecs::test {
 		}
 	}
 
-	// His own lies past the distance anyone works at: a shared one does, and stays shared, as he owns one already.
-	TEST_F(FetchToolTest, ASharedAxeDoesForAnOwnerWhoseOwnIsOutOfReach) {
+	// His own lies past the distance anyone works at, or the walk by way of it to the tree does, or he doesn't know where it
+	// is: he does without, though shared ones lie and are stored by him. Once he owns none he goes for one of those.
+	TEST_F(FetchToolTest, AnOwnerWhoseOwnAxeIsOutOfReachDoesWithout) {
+		struct Away {
+			const char* name;
+			float		meters;
+			bool		known;
+			WorkStall	told;
+		};
+		const std::vector<Away> aways{
+			{"past the limit", kWorkDistanceLimitMeters + 500.0F, true, WorkStall::Unreachable},
+			{"too far by way of it", -1500.0F, true, WorkStall::Unreachable},
+			{"not known to him", 20.0F, false, WorkStall::Missing},
+		};
+		const std::vector<std::pair<const char*, std::function<void(EntityID his)>>> losses{
+			{"shared", [&](EntityID his) { giveTo(*world, his, kInvalidEntity); }},
+			{"given away", [&](EntityID his) { giveTo(*world, his, createColonist({0.0F, -3.0F})); }},
+			{"destroyed", [&](EntityID his) { destroyWorldEntity(*world, findItem(*world, his)->holder); }},
+		};
+		for (const Away& away : aways) {
+			for (const auto& [loss, lose] : losses) {
+				SCOPED_TRACE(std::string(away.name) + ", then " + loss);
+				startOver();
+				followDestroyedHoldersAndOwners(*world);
+				wantWood(20);
+				const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+				set(feller, "stock_tools", kWorkForbidden);
+				const EntityID his = looseAxe({away.meters, 0.0F}, {});
+				if (away.known) {
+					remember(feller, {away.meters, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+				}
+				setOwner(*world, his, feller);
+				looseAxe({5.0F, 0.0F}, {feller});
+				axeShelf({0.0F, 5.0F}, 1, 0, feller);
+				EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+				EXPECT_EQ(whyNotFelled(), away.told);
+				EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), away.known ? "" : "Axe");
+				lose(his);
+				ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+				EXPECT_NEAR(glm::length(heading(feller)), 5.0F, 0.1F);
+			}
+		}
+	}
+
+	// Given one of his own on the way to a shared one, he turns to it.
+	TEST_F(FetchToolTest, GivenAnAxeOnTheWayToASharedOneHeGoesForHisOwn) {
 		wantWood(20);
 		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
-		const EntityID his = looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
-		setOwner(*world, his, feller);
-		const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+		set(feller, "stock_tools", kWorkForbidden);
+		looseAxe({5.0F, 0.0F}, {feller});
+		const EntityID other = looseAxe({30.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		ASSERT_TRUE(isNear(heading(feller), glm::vec2(5.0F, 0.0F)));
+		const uint64_t setOutOn = getTask(feller)->instanceId;
+		giveTo(*world, other, feller);
+		world->update(0.016F);
+		EXPECT_TRUE(fetching(feller));
+		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{other});
+	}
+
+	// A shared axe he hauls is one he could fell with, though his own is out of reach.
+	TEST_F(FetchToolTest, AnOwnerStillFellsWithASharedAxeHeCarries) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		setOwner(*world, looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller}), feller);
+		addItem(*world, *world->getComponent<Inventory>(feller), "Axe", 1);
+		const EntityID shared = axesIn(feller).front();
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
 		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
 		EXPECT_EQ(axesIn(feller), std::vector{shared});
 		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
-		EXPECT_EQ(ownerOf(*world, his), feller);
 	}
 
 	// An axe that is somebody's lies beside a feller, who leaves it whatever its owner is doing, and goes for a shared one.

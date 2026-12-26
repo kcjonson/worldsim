@@ -20,6 +20,7 @@
 #include "../../components/AgentRadius.h"
 #include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
+#include "../../components/LaidByPack.h"
 #include "../../components/LowMood.h"
 #include "../../components/Memory.h"
 #include "../../components/Mood.h"
@@ -1163,6 +1164,14 @@ namespace ecs {
 		}
 		if (usesSomebodyElses(actor, *acting, target)) {
 			return true;
+		}
+		// Given a tool of his own on the way to a shared one, he goes for that instead.
+		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr && target.uniqueItem == kInvalidEntity &&
+			ownsTool(*world, actor.entity, toolToCut(assets::AssetRegistry::Get().getDefinitionById(actor.task.chain.source.defNameId)))) {
+			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
+			if (laidBy == nullptr || laidBy->colonist != actor.entity) {
+				return true;
+			}
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);

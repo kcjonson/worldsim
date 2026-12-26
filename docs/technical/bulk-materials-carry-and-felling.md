@@ -138,8 +138,8 @@ first). Not code — engine touch-points are named so the work is concrete.
 - **Stow order** when hands are needed for a two-hand pickup and a one-hand tool is held: belt
   slot (if free) → pack (by weight) → drop on ground. Drives the axe-on-fell behavior.
 - Tools remain `ItemCategory::Tool` (excluded from cargo weight) and remain valid for the harvest
-  tool check whether held, belted, or packed (`inventoryHoldsToolType` already scans hands +
-  pack; extend to the belt).
+  tool check whether held, belted, or packed (`holdsOwnToolToCut`, ChainClaims.h, reads all
+  three).
 - Acceptance: felling with an axe held → axe ends up belted (or packed, or dropped) and both
   hands carry wood; the colonist can still chop the next tree (tool found on belt/pack); a
   dropped axe is left at the stump.

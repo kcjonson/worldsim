@@ -94,17 +94,21 @@ namespace ecs {
 		return takeFromHands(inventory, 1, [item](const ItemStack& stack) { return stack.uniqueItem == item; });
 	}
 
-	void ownToolEquipped(World& world, EntityID colonist, EntityID item) {
-		const std::string toolType = toolTypeOf(world, item);
-		if (toolType.empty() || ownerOf(world, item) != kInvalidEntity || !isColonyMember(world, colonist)) {
-			return;
-		}
+	bool ownsTool(const World& world, EntityID colonist, std::string_view toolType) {
 		bool ownsOne = false;
 		world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
 			ownsOne = owner.colonist == colonist && toolTypeOf(world, thing) == toolType;
 			return !ownsOne;
 		});
-		if (!ownsOne) {
+		return ownsOne;
+	}
+
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item) {
+		const std::string toolType = toolTypeOf(world, item);
+		if (toolType.empty() || ownerOf(world, item) != kInvalidEntity || !isColonyMember(world, colonist)) {
+			return;
+		}
+		if (!ownsTool(world, colonist, toolType)) {
 			setOwner(world, item, colonist);
 		}
 	}

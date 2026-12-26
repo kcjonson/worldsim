@@ -300,8 +300,9 @@ A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
 seated in a hand, on the belt, or in the pack, no weight counted, no claim or record carries it, and he keeps it when the
 cut is called off. An armful wants both hands, so with every belt slot and pack slot taken he puts the tool down where he
-cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. Before the
-take a shared tool is one unit under SourceQuantity, on the pile or the storage container, and his own is held by its id under Use, beside the cut's own Use, Inbound, and In-flight: the four claims a
+cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. A shared
+one he used while he owns another of its type is the exception: set down, it is anybody's, and he doesn't go back for it.
+Before the take a shared tool is one unit under SourceQuantity, on the pile or the storage container, and his own is held by its id under Use, beside the cut's own Use, Inbound, and In-flight: the four claims a
 task may hold.
 
 A tool on the belt is equipment the same way; nothing that counts carried goods reads the belt. What
@@ -744,7 +745,7 @@ tool (equipment) or food:
   free it is set down, since eating comes before the delivery;
 - weight: just enough units of such goods to carry the meal (or what the slots let in), from the pack's
   last stack first, then the hands; tools weigh nothing as cargo and are never touched. With no such goods
-  left, a garment of his own moves to a free belt slot, where it weighs nothing as cargo;
+  left, a garment of his own in the pack, then one in a hand, moves to a free belt slot, where it weighs nothing as cargo;
 - goods under no claim go before cargo a suspended record carries, which goes only when nothing else
   can.
 

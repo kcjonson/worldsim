@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace assets {
 	struct AssetDefinition;
@@ -56,6 +57,9 @@ namespace ecs {
 
 	/// `item` itself out of the hands, the belt, or the pack; empty when it isn't there.
 	Goods takeItem(Inventory& inventory, EntityID item);
+
+	/// Whether `colonist` owns a tool of `toolType`, wherever it is: then he goes for no other of its type.
+	[[nodiscard]] bool ownsTool(const World& world, EntityID colonist, std::string_view toolType);
 
 	/// `colonist` has equipped `item` for his work: a shared tool is his from now on, unless he owns one of its type
 	/// already, wherever that one is. Nothing for anything else.

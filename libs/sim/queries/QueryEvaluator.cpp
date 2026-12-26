@@ -490,7 +490,9 @@ namespace queries {
 			  world(newWorld),
 			  entry(newEvaluator.library.queries[newRequest.query.index]),
 			  plan(newEvaluator.plans[newRequest.query.index]),
-			  memory(*newRequest.memory) {
+			  memory(*newRequest.memory),
+			  ownToolOnly(!newRequest.toolType.empty() && newWorld.world != nullptr &&
+						  ecs::ownsTool(*newWorld.world, newRequest.creature, newRequest.toolType)) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
 			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
 			applyConditions();
@@ -736,7 +738,7 @@ namespace queries {
 			const bool readsOwner = std::ranges::any_of(rows, [](const FactRowPlan& row) {
 				return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf || row.fact == fact::kBelowDestination;
 			});
-			stamp = combined(stamp, readsOwner && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
+			stamp = combined(stamp, (readsOwner || !request.toolType.empty()) && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
 			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
 		}
 
@@ -1109,6 +1111,19 @@ namespace queries {
 			return nullptr;
 		}
 
+		/// Whether `candidate` is no tool for one who goes for his own alone. What is in his laid-by pack he has already.
+		[[nodiscard]] bool leftForHisOwn(const QueryCandidate& candidate) {
+			if (!ownToolOnly || ownerOf(candidate) == request.creature) {
+				return false;
+			}
+			if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
+				return std::ranges::none_of(ownPack(), [container](const KnownStorageContainer& row) { return &row == container; });
+			}
+			// What lies at a remembered pile now moves no stamp.
+			waitable = false;
+			return true;
+		}
+
 		/// The rows of the creature's laid-by pack this request may take from: their own tools are theirs to work with, but
 		/// nothing else in it is the colony's.
 		[[nodiscard]] std::span<const KnownStorageContainer> ownPack() const {
@@ -1463,7 +1478,7 @@ namespace queries {
 			if (keptConsidered.has_value() && !candidate.fallback && keptConsidered->matches(candidate)) {
 				return false;
 			}
-			if (tooFar(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
+			if (tooFar(candidate) || leftForHisOwn(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
 				return false;
 			}
 			++visits;
@@ -2620,6 +2635,8 @@ namespace queries {
 		const assets::QueryEntry&	  entry;
 		const Plan&					  plan;
 		const ecs::Memory&			  memory;
+		/// The request is for a tool, and the creature owns one of its type.
+		const bool					  ownToolOnly;
 		/// The plan's rows that apply to this evaluation; the weights in QueryEvaluator::rowWeights go by their
 		/// index here.
 		std::span<const FactRowPlan> rows;

@@ -86,12 +86,12 @@
     <from pile="goal"/>
     <weigh fact="trip_seconds" by="-1"/>
   </query>
-  <!-- His own, however near a shared one is, then the nearest shared one: one he remembers lying loose, or one in a storage
-       container, which work takes below its minimum. One another colonist holds or owns is that colonist's. -->
+  <!-- The nearest he could take: one he remembers lying loose, or one in a storage container, which work takes below its
+       minimum. Once he owns one, wherever it is, that is the only one he goes for. One another colonist holds or owns is that
+       colonist's. -->
   <query id="tool_to_get">
     <from pile="tool"/>
     <from container="tool"/>
-    <prefer fact="owned_by_self" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
 </colonyWork>

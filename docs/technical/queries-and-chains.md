@@ -1998,7 +1998,6 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
     <query id="tool_to_get">
       <from pile="tool"/>
       <from container="tool"/>
-      <prefer fact="owned_by_self" below="1"/>
       <weigh fact="distance" by="-1"/>
     </query>
 
@@ -2007,16 +2006,19 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
   sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`) and keeps
   the answer, which is both what the source query's gate says of those sources and what the option's first target is.
-- He goes for his own tool, or the shared one nearest him, and the source is the best one by way of it. The best tool and source together is not
-  searched for.
+- He goes for his own tool, or owning none, the shared one nearest him, and the source is the best one by way of it. The
+  best tool and source together is not searched for.
 - The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
   the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
-- His own tool ([Owner and material](./physical-stack-inventory.md#owner-and-material)), on the ground or in storage, comes
-  before any shared one, however near that is. With his own past the 2 km limit, or nowhere he knows of, a shared one will
-  do. One that is somebody else's is never a candidate.
+- One who owns a tool of the type ([Owner and material](./physical-stack-inventory.md#owner-and-material)), wherever it is,
+  goes for his own alone, on the ground or in storage: a shared one is no candidate for him, however near. With his own, or
+  the walk by way of it, past the 2 km limit, or nowhere he knows of, he does without. He owns none again once it is
+  destroyed, shared, or given away, and one given him on his way to a shared one turns him to it. A shared one he already
+  has on him, or in the pack he laid by to sleep, he still uses. One that is somebody else's is never a candidate. The rule is
+  the evaluator's, for any request naming a tool type (`ownsTool`, Ownership.h).
 - A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
   the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only
   carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
