@@ -138,7 +138,7 @@ open dialog follows it. An input is obtainable when it is
 - all in the station's own store already, or
 - the yield of a harvestable that one colony member remembers and could cut: he holds the tool, in a
   hand, on the belt, or in the pack, or he could go and get one, lying loose where he himself
-  remembers it or in a storage container the colony knows, whatever minimum it keeps
+  remembers it or in a storage container the colony knows, whatever minimum it keeps, near enough and with a way to it
   (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A tool somebody else holds is that
   colonist's and unblocks nothing, and neither does a harvestable a human outside the colony remembers.
 

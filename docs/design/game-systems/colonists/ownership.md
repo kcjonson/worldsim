@@ -38,11 +38,18 @@ This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-fo
 
 ## Tools
 
-A tool lying about or in storage is shared until somebody equips it. A colonist whose work needs an axe and who has none fetches a shared one, and from then on it's theirs. They don't fetch a second.
+A tool lying about or in storage is shared until somebody equips it. A colonist whose work needs an axe and who has none fetches a shared one, and from then on it's theirs. They don't fetch a second while they can get their own.
 
 Colonists never take a tool from one another, whether its owner is working, idle, or asleep. With one axe in the colony, one colonist fells the trees until somebody makes another. Only the player can move it to someone else, by changing its owner.
 
 A tool its owner has set down is still theirs, and they go back for it when they need it. An interruption never costs them their tool: whatever they were hauling is dropped first.
+
+They give up on their own tool when they can't get to it, when it isn't where they last knew it to be, or when it, or the walk by way of it to the work, is farther than they go for work (2 km). If it was moved while they weren't looking they find that out by going there. Then:
+
+1. They go for a shared one they know of and can get to. It's theirs once they take it, and the old one is shared from that moment. If they never get there, the old one is still theirs.
+2. With no shared one either, the work stays where it is and says it needs an axe, and they do other work meanwhile.
+
+On the way to a shared one they don't turn back because their own is in reach again. Being given one by the player does turn them. A way that was shut is tried again after a while, so a tool behind a wall is fetched once there's a door.
 
 ## Owned storage
 
@@ -70,6 +77,7 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
+- it's a tool its owner has given up on, once they've taken another of its kind ([Tools](#tools)), whether they picked it themselves or the player gave it to them
 - it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing/conditions.md), meaning it's in the outfits those conditions trigger and about as warm
 
 A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.
@@ -115,5 +123,7 @@ Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared unt
 Kevin, 2026-12-23, replacing the part of that about tools: "Axes can't be passed around. That's too buggy. Will cause bad behavior. Like clothes, once tools are equipped they are owned by the colonist."
 
 Kevin, 2026-12-23, on clothes that come off: they stay on the colonist to swap back into, and what they don't want to carry "should go into storage containers before being dropped on the ground. a personal storage container before general storage".
+
+Kevin, 2026-12-26, on a tool its owner can't get back to: "lost axe - yes, there needs to be a heuristic here for when to find another axe. we don't want indefinite waits".
 
 Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".
