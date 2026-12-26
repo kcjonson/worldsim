@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <map>
 #include <numeric>
+#include <set>
 #include <utility>
 
 namespace construction {
@@ -793,12 +795,20 @@ namespace construction {
 		// Endpoints a/b coinciding with existing vertices are ordinary joins,
 		// handled in the mutation phase by findOrCreateVertex, not added as
 		// interior breaks.
-		std::vector<geometry::Vec2i64> breakPoints;
-		breakPoints.push_back(a);
-		breakPoints.push_back(b);
+		std::vector<geometry::Vec2i64>		  breakPoints{a, b};
+		std::map<geometry::Vec2i64, VertexId> standing;	 // the vertex already at a break point
+		std::set<SegmentId>					  mayConnect; // the walls that can join two break points
 		for (const Vertex& v : vertices_) {
-			if (v.structure == berth->structure && restsOnWallInterior(v.millimeters, a, b)) {
+			if (v.structure != berth->structure) {
+				continue;
+			}
+			const bool inside = restsOnWallInterior(v.millimeters, a, b);
+			if (inside) {
 				breakPoints.push_back(v.millimeters);
+			}
+			if (inside || v.millimeters == a || v.millimeters == b) {
+				standing.emplace(v.millimeters, v.id);
+				mayConnect.insert(v.segments.begin(), v.segments.end());
 			}
 		}
 		std::sort(breakPoints.begin(), breakPoints.end(), [&](const geometry::Vec2i64& p, const geometry::Vec2i64& q) {
@@ -818,8 +828,9 @@ namespace construction {
 		// Two consecutive break points form a chain span. A span is a duplicate if
 		// the position pair is already connected by an existing segment OR by one of
 		// the halves an existing segment would split into at a break point on its
-		// interior. Build that post-split adjacency set from positions alone.
-		// The wall each break point lands on the interior of, which the mutation
+		// interior. Build that post-split adjacency set from positions alone, of the
+		// walls that end or are split at a break point: no other can join two.
+		// The wall a break point lands on the interior of, which the mutation
 		// phase splits there (WallJoin.h's wallUnderEnd; none for a vertex). A wall of
 		// another structure is never split: two that touch are one already.
 		const auto splitUnder = [&](const geometry::Vec2i64& p) {
@@ -827,54 +838,40 @@ namespace construction {
 			const WallSegment* wall = getSegment(under);
 			return wall != nullptr && wall->structure == berth->structure ? under : kInvalidSegment;
 		};
-		std::vector<SegmentId> landsOn;
-		landsOn.reserve(breakPoints.size());
+		std::vector<std::pair<SegmentId, geometry::Vec2i64>> splits;
 		for (const geometry::Vec2i64& p : breakPoints) {
-			landsOn.push_back(splitUnder(p));
-		}
-
-		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> connectedPairs;
-		for (const WallSegment& s : segments_) {
-			const Vertex* sv0 = getVertex(s.v0);
-			const Vertex* sv1 = getVertex(s.v1);
-			if (s.structure != berth->structure || sv0 == nullptr || sv1 == nullptr) {
+			if (standing.contains(p)) {
 				continue;
 			}
-			const geometry::Vec2i64 s0 = sv0->millimeters;
-			const geometry::Vec2i64 s1 = sv1->millimeters;
-
-			// Collect this segment's interior split points (break points landing on
-			// its interior), ordered along s0->s1, then emit the resulting halves.
-			std::vector<geometry::Vec2i64> cuts;
-			for (std::size_t index = 0; index < breakPoints.size(); ++index) {
-				if (landsOn[index] == s.id) {
-					cuts.push_back(breakPoints[index]);
-				}
+			if (const SegmentId under = splitUnder(p); under != kInvalidSegment) {
+				splits.emplace_back(under, p);
+				mayConnect.insert(under);
 			}
-			std::vector<geometry::Vec2i64> nodes;
-			nodes.reserve(cuts.size() + 2);
-			nodes.push_back(s0);
-			for (const geometry::Vec2i64& p : cuts) {
-				nodes.push_back(p);
+		}
+
+		const auto spanBetween = [](const geometry::Vec2i64& u, const geometry::Vec2i64& w) { return std::pair(std::min(u, w), std::max(u, w)); };
+		std::set<std::pair<geometry::Vec2i64, geometry::Vec2i64>> connected;
+		for (const SegmentId id : mayConnect) {
+			const WallSegment*		s = getSegment(id);
+			const geometry::Vec2i64 s0 = getVertex(s->v0)->millimeters;
+			const geometry::Vec2i64 s1 = getVertex(s->v1)->millimeters;
+
+			// This segment's interior split points, ordered along s0->s1, then the
+			// resulting halves.
+			std::vector<geometry::Vec2i64> nodes{s0};
+			for (const auto& [under, p] : splits) {
+				if (under == id) {
+					nodes.push_back(p);
+				}
 			}
 			nodes.push_back(s1);
 			std::sort(nodes.begin(), nodes.end(), [&](const geometry::Vec2i64& p, const geometry::Vec2i64& q) {
 				return paramAlong(p, s0, s1) < paramAlong(q, s0, s1);
 			});
-			nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
 			for (std::size_t i = 0; i + 1 < nodes.size(); ++i) {
-				connectedPairs.emplace_back(nodes[i], nodes[i + 1]);
+				connected.insert(spanBetween(nodes[i], nodes[i + 1]));
 			}
 		}
-
-		auto pairConnected = [&](const geometry::Vec2i64& u, const geometry::Vec2i64& w) {
-			for (const auto& pr : connectedPairs) {
-				if ((pr.first == u && pr.second == w) || (pr.first == w && pr.second == u)) {
-					return true;
-				}
-			}
-			return false;
-		};
 
 		bool anyCreated = false;
 		bool anyDuplicate = false;
@@ -884,7 +881,7 @@ namespace construction {
 			if (u == w) {
 				continue;
 			}
-			if (pairConnected(u, w)) {
+			if (connected.contains(spanBetween(u, w))) {
 				anyDuplicate = true;
 			} else {
 				anyCreated = true;
@@ -913,9 +910,8 @@ namespace construction {
 		std::vector<VertexId>  chainVertices;
 		chainVertices.reserve(breakPoints.size());
 		for (const geometry::Vec2i64& p : breakPoints) {
-			const VertexId existing = vertexIn(structure, p);
-			if (existing != kInvalidVertex) {
-				chainVertices.push_back(existing);
+			if (const auto existing = standing.find(p); existing != standing.end()) {
+				chainVertices.push_back(existing->second);
 				continue;
 			}
 			// Asked again of the graph as it is now: a host split at an earlier
@@ -1176,13 +1172,13 @@ namespace construction {
 	}
 
 	WallSegment* ConstructionWorld::findSegment(SegmentId id) {
-		const auto it = std::find_if(segments_.begin(), segments_.end(), [id](const WallSegment& w) { return w.id == id; });
-		return it == segments_.end() ? nullptr : &*it;
+		const auto it = std::ranges::lower_bound(segments_, id, {}, &WallSegment::id);
+		return it != segments_.end() && it->id == id ? &*it : nullptr;
 	}
 
 	Vertex* ConstructionWorld::findVertex(VertexId id) {
-		const auto it = std::find_if(vertices_.begin(), vertices_.end(), [id](const Vertex& v) { return v.id == id; });
-		return it == vertices_.end() ? nullptr : &*it;
+		const auto it = std::ranges::lower_bound(vertices_, id, {}, &Vertex::id);
+		return it != vertices_.end() && it->id == id ? &*it : nullptr;
 	}
 
 	const std::vector<StructureGroup>& ConstructionWorld::structures() const {
