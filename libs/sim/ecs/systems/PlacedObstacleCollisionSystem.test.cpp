@@ -698,7 +698,11 @@ TEST_F(PlacedObstacleCollisionSystemTest, APushEndsOnClearGround) {
 	PlacedObstacleCollisionSystem& sys = wire(world, executor);
 	const NavigationSystem&		   nav = world.getSystem<NavigationSystem>();
 	for (const world::WorldPoint& start : startsBeside(ring, {0.0007F, 0.0013F, 0.005F, 0.1F, 0.3F})) {
-		if (std::abs(metersOutside(start, ring)) > kOnRingMeters) { // on it he is let be
+		const double outside = metersOutside(start, ring);
+		if (outside < -kOnRingMeters) {
+			ASSERT_FALSE(nav.isValidPosition(start)) << "the obstacle is not in the mesh";
+		}
+		if (std::abs(outside) > kOnRingMeters) { // on it he is let be
 			agents.push_back(spawnAgent(world, world::offset(kLanding, start)));
 		}
 	}

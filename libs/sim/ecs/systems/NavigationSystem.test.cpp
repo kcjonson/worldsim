@@ -2935,8 +2935,8 @@ TEST_F(NavigationSystemTest, InSimAreaFalseBeforeBuild) {
 
 // inSimArea is the union of the limits that went in: true within the range of either of two
 // overlapping limits, across the four chunks round the origin, and false past both limits'
-// circumradius, a metre past the edge along an axis and along a diagonal included, and on a loaded
-// chunk no limit meets.
+// circumradius, a metre past the edge along an axis and along a diagonal included, and on made
+// ground no limit meets.
 TEST_F(NavigationSystemTest, InSimAreaIsTheUnionOfLimits) {
 	ConstructionWorld cw;
 	World			  world;
@@ -2968,7 +2968,9 @@ TEST_F(NavigationSystemTest, InSimAreaIsTheUnionOfLimits) {
 	}
 	EXPECT_FALSE(sys.inSimArea(kLanding + (a - glm::vec2{circumradius + 1.0F, 0.0F}))) << "a metre past the edge along an axis";
 	EXPECT_FALSE(sys.inSimArea(kLanding + (a - glm::vec2{circumradius + 1.0F} * 0.70710678F))) << "a metre past the edge along a diagonal";
-	EXPECT_FALSE(sys.inSimArea(fromLanding(1000.0F, -900.0F))) << "made ground no limit meets";
+	const world::WorldPoint past = fromLanding(700.0F, 100.0F);
+	ASSERT_NE(openLand()->groundAt(past.place(), GroundScope::Simulation), nullptr);
+	EXPECT_FALSE(sys.inSimArea(past)) << "made ground no limit meets";
 	EXPECT_FALSE(sys.inSimArea(kLanding + kUnmeshed));
 }
 
@@ -4037,7 +4039,7 @@ TEST_F(NavigationSystemTest, NothingIsRemovedHoweverMuchIsMeshed) {
 	registerObstacle("Test_NavStripObstacle", 0.3F);
 	PlacementExecutor					executor(AssetRegistry::Get());
 	std::vector<glm::vec2>				obstacles; // one every 4 m, sixteen across, all within his sight as he passes
-	for (float x = -300.0F; x < 300.0F; x += 4.0F) {
+	for (float x = -200.0F; x < 400.0F; x += 4.0F) {
 		for (float y = -22.0F; y < 42.0F; y += 4.0F) {
 			obstacles.push_back({x + 2.0F, y});
 		}
@@ -4051,13 +4053,13 @@ TEST_F(NavigationSystemTest, NothingIsRemovedHoweverMuchIsMeshed) {
 	sys.setGround(openLand());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
-	const EntityID mover = addColonist(world, {-290.0F, 8.0F}, "Walker");
+	const EntityID mover = addColonist(world, {-190.0F, 8.0F}, "Walker");
 	settle(sys);
 
 	const auto		  inMesh = [&](glm::vec2 t) { return sys.inSimArea(kLanding + t) && !meshClear(sys, t); };
 	std::vector<bool> was(obstacles.size());
 	std::size_t		  count = 0;
-	for (const Location& position = *world.getComponent<Location>(mover); world::offset(kLanding, position.point).x < 290.0F;
+	for (const Location& position = *world.getComponent<Location>(mover); world::offset(kLanding, position.point).x < 390.0F;
 		 ecs::setPosition(world, mover, kLanding + (world::offset(kLanding, position.point) + glm::vec2{4.0F, 0.0F}))) {
 		world.update(0.016F);
 		std::size_t now = 0;
