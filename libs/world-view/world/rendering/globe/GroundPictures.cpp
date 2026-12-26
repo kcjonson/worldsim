@@ -63,11 +63,12 @@ namespace worldview::globe {
 	GroundPictures::GroundPictures(GroundPicturesArgs args)
 		: keeper(args.keeper),
 		  make(std::move(args.make)),
-		  changes(keeper.subscribe(GroundScope::All)) {}
+		  changes(keeper.subscribe(GroundScope::All)),
+		  letGoOf(keeper.jobs()) {}
 
 	GroundPictures::~GroundPictures() {
-		for (const auto& [name, making] : made) {
-			keeper.jobs().cancel(making.job);
+		for (auto& [name, making] : made) {
+			letGoOf.add(std::move(making.job));
 		}
 		if (view) {
 			keeper.release(*view);
@@ -220,7 +221,7 @@ namespace worldview::globe {
 			if (isWanted(entry.first)) {
 				return false;
 			}
-			keeper.jobs().cancel(entry.second.job);
+			letGoOf.add(std::move(entry.second.job));
 			return true;
 		});
 		std::erase_if(failed, [&](const auto& entry) { return !isWanted(entry.first); });
@@ -232,12 +233,13 @@ namespace worldview::globe {
 			drawnFrom.push_back(change.name);
 			for (const ChunkName& name : drawnFrom) {
 				if (const auto found = made.find(name); found != made.end()) {
-					keeper.jobs().cancel(found->second.job);
+					letGoOf.add(std::move(found->second.job));
 					found->second = {.job = {}, .picture = std::move(found->second.picture), .next = nullptr};
 					failed.erase(name);
 				}
 			}
 		}
+		letGoOf.freeDone();
 		for (auto& [name, making] : made) {
 			takeFinished(name, making);
 		}

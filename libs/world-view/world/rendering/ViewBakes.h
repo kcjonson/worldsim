@@ -52,8 +52,7 @@ namespace worldview {
 		ViewBakes& operator=(const ViewBakes&) = delete;
 		ViewBakes(ViewBakes&&) = delete;
 		ViewBakes& operator=(ViewBakes&&) = delete;
-		/// Cancels the bakes still queued; one already running reads only what it was given and finishes into a handle
-		/// nobody holds.
+		/// Cancels the bakes still queued and waits for the running ones, which read the templates.
 		~ViewBakes();
 
 		/// Follows the keeper's changes since the last call, asks for bakes of those in view that need one, the first first,
@@ -123,6 +122,8 @@ namespace worldview {
 		enum class TemplateKind : uint8_t { Unknown, Baked, Groundcover };
 		std::vector<TemplateKind> templateKinds;
 		uint64_t				  templateGeneration = 0;
+
+		world::LetGoJobs<ViewBake> letGo; // last: they read the templates
 	};
 
 } // namespace worldview

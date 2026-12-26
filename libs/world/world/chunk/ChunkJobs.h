@@ -231,4 +231,45 @@ namespace world {
 		std::vector<std::thread>								   workers;
 	};
 
+	/// The jobs an owner has no more use for. One that had started runs to its end on what it was given, so the owner's end
+	/// waits for it: nothing a job reads has to outlive more than its owner. Declare it last, and give it the jobs still
+	/// wanted in the owner's destructor.
+	template <typename Result>
+	class LetGoJobs {
+	  public:
+		explicit LetGoJobs(ChunkJobs& jobs)
+			: jobs(jobs) {}
+		LetGoJobs(const LetGoJobs&) = delete;
+		LetGoJobs& operator=(const LetGoJobs&) = delete;
+		LetGoJobs(LetGoJobs&&) = delete;
+		LetGoJobs& operator=(LetGoJobs&&) = delete;
+		~LetGoJobs() {
+			for (const ChunkJob<Result>& job : running) {
+				job.wait();
+			}
+		}
+
+		/// Cancels it, or keeps it until it is done. An empty one is nothing.
+		void add(ChunkJob<Result> job) {
+			if (job.valid() && !jobs.cancel(job)) {
+				running.push_back(std::move(job));
+			}
+		}
+
+		/// Has a worker free what the done ones made.
+		void freeDone() {
+			std::erase_if(running, [this](ChunkJob<Result>& job) {
+				if (!job.done()) {
+					return false;
+				}
+				jobs.freeLater(std::make_shared<ChunkJob<Result>>(std::move(job)));
+				return true;
+			});
+		}
+
+	  private:
+		ChunkJobs&					  jobs;
+		std::vector<ChunkJob<Result>> running;
+	};
+
 } // namespace world

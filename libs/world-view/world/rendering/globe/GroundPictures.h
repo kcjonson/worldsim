@@ -42,7 +42,8 @@ namespace worldview::globe {
 	struct GroundPicturesArgs {
 		world::globe::GroundKeeper& keeper;
 
-		// A chunk's picture from its ground and its neighbours', called on several workers at once.
+		// A chunk's picture from its ground and its neighbours', called on several workers at once, and never once the pictures
+		// have gone.
 		using Make = std::function<
 			ChunkPicture(const world::globe::ChunkGround& ground, std::span<const world::globe::ChunkGround* const> neighbours)>;
 		Make make;
@@ -60,6 +61,7 @@ namespace worldview::globe {
 		using Picture = std::shared_ptr<const ChunkPicture>;
 
 		explicit GroundPictures(GroundPicturesArgs args);
+		// Waits for the pictures a worker is in the middle of, at most one each.
 		~GroundPictures();
 		GroundPictures(const GroundPictures&) = delete;
 		GroundPictures& operator=(const GroundPictures&) = delete;
@@ -139,6 +141,7 @@ namespace worldview::globe {
 		std::map<ChunkName, Making>						  made; // of those wanted
 		std::vector<ChunkName>							  wanted;
 		std::map<ChunkName, std::string>				  failed;
+		world::LetGoJobs<Picture>						  letGoOf; // last, so that no job outlives what `make` reads
 	};
 
 } // namespace worldview::globe
