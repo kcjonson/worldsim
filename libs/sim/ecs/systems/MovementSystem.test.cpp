@@ -16,6 +16,7 @@
 #include "../components/Location.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Task.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
@@ -272,6 +273,39 @@ TEST_F(MovementTimeScaleTest, SlowWalkOrAWaitForGroundKeepsItsRoute) {
 	}
 	EXPECT_EQ(world->getComponent<Location>(entity)->point, waitsAt);
 	EXPECT_TRUE(keepsWalking()) << "a minute's wait at the edge of meshed ground";
+}
+
+// Held on his way to a creature that walks on, he is held all the same and gives the route up. Sent after another creature,
+// he starts the count over.
+TEST_F(MovementTimeScaleTest, HeldOnTheWayToACreatureThatWalksOnHeGivesTheRouteUp) {
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const EntityID entity = createMover({0.0F, 0.0F}, {20.0F, 0.0F});
+	NavPath		   path;
+	path.waypoints = test::pointsFromLanding({{20.0F, 0.0F}});
+	path.valid = true;
+	world->addComponent<NavPath>(entity, path);
+	world->addComponent<Task>(entity, Task{});
+	Task& task = *world->getComponent<Task>(entity);
+	task.state = TaskState::Moving;
+	task.chain.stepTarget.identity = MoverKey{world->createEntity()};
+	const auto& walk = *world->getComponent<MovementTarget>(entity);
+	float		creatureX = 20.0F;
+	const auto	holdUntil = [&](auto&& until) {
+		 for (int i = 0; i < 600 && !until(); ++i) {
+			 creatureX += 0.1F;
+			 task.targetPosition = fromLanding(creatureX, 0.0F);
+			 world->update(kDt);
+			 ecs::setPosition(*world, entity, kLanding);
+		 }
+		 return until();
+	};
+
+	ASSERT_TRUE(holdUntil([&] { return walk.progress.looksHeld == 5; }));
+	task.chain.stepTarget.identity = MoverKey{world->createEntity()};
+	EXPECT_TRUE(holdUntil([&] { return walk.progress.looksHeld == 0; }));
+	EXPECT_TRUE(walk.active) << "stopped for what held him on the way to another creature";
+	EXPECT_TRUE(holdUntil([&] { return !walk.active; }));
+	EXPECT_FALSE(world->getComponent<NavPath>(entity)->valid);
 }
 
 // A single far waypoint is walked straight at it, arriving on it, at speed times dt a tick on bare ground and on

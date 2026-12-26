@@ -1,6 +1,7 @@
 #include "MovementSystem.h"
 
 #include "../PointText.h"
+#include "../TargetIdentity.h"
 #include "../WallMemory.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
@@ -23,6 +24,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <variant>
 
 #include <cedar/utils/Log.h>
 
@@ -66,11 +68,13 @@ bool lookIsDue(WalkProgress& progress, float stride) {
     return progress.orderedMeters >= kLookMeters;
 }
 
-// The look: whether the mover walking to `goal`, at `point` (`position` in `frame`), has stalled.
-bool hasStalled(WalkProgress& progress, world::WorldPoint goal, const world::Frame& frame, world::WorldPoint point, glm::vec2 position) {
-    if (progress.goal != goal || !progress.from.isSomewhere() || !frame.reaches(progress.from) ||
+// The look: whether the mover walking to `creature`, else to `goal`, at `point` (`position` in `frame`), has stalled.
+bool hasStalled(WalkProgress& progress, EntityID creature, world::WorldPoint goal, const world::Frame& frame, world::WorldPoint point,
+                glm::vec2 position) {
+    const bool sameGoal = progress.creature == creature && (creature != kInvalidEntity || progress.goal == goal);
+    if (!sameGoal || !progress.from.isSomewhere() || !frame.reaches(progress.from) ||
         glm::distance(frame.meters(progress.from), position) > kLeftSpotMeters) {
-        progress = {.from = point, .goal = goal};
+        progress = {.from = point, .creature = creature, .goal = goal};
         return false;
     }
     progress.orderedMeters = 0.0f;
@@ -270,10 +274,13 @@ void MovementSystem::update(float deltaTime) {
             if (scaledDt > 0.0f) {
                 vel.value = (end - position) / scaledDt;
                 if (lookIsDue(target.progress, glm::distance(end, position))) {
-                    // The stand point beside a target may be picked anew with each route to it.
+                    // The stand point beside a target may be picked anew with each route to it, and a creature he follows
+                    // moves.
                     const auto*             task = world->getComponent<Task>(entity);
+                    const auto*             followed = task != nullptr ? std::get_if<MoverKey>(&task->chain.stepTarget.identity) : nullptr;
+                    const EntityID          creature = followed != nullptr ? followed->entity : kInvalidEntity;
                     const world::WorldPoint goal = task != nullptr ? task->workTarget() : target.target;
-                    if (hasStalled(target.progress, goal, frame, location.point, position)) {
+                    if (hasStalled(target.progress, creature, goal, frame, location.point, position)) {
                         stall(entity, location, target, *navPath, nav);
                         vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
                     }
