@@ -1,6 +1,7 @@
 #include "WallCollisionSystem.h"
 #include <construction/ConstructionPoints.test.h>
 
+#include "CollisionSystem.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
@@ -332,6 +333,53 @@ TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
 				<< "stood at (" << stoodAt.x << ", " << stoodAt.y << ") steering for waypoint "
 				<< world.getComponent<NavPath>(colonist)->current;
 			EXPECT_LT(glm::distance(stoodAt, goal), MovementSystem::kArrivalMeters);
+		}
+	}
+}
+
+// Two who meet in a doorway too narrow for both abreast get past each other at every speed, rather than pushing until
+// both give up: dead centre, a little off it, and both making for one corner of their routes in it.
+TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
+	constexpr float kSecondsPerFrame = 1.0F / 144.0F;
+	constexpr int	kFrames = 800;
+	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
+		for (const auto& [aside, sharedCorner] : {std::pair{0.0F, false}, std::pair{0.004F, false}, std::pair{0.1F, true}}) {
+			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << ", " << aside << " m off centre, "
+											  << (sharedCorner ? "one corner" : "straight"));
+			ConstructionWorld cw;
+			const OpeningId	  door = cw.addOpening(buildWall(cw, {0, 0}, {4000, 0}), 0.5F, "Door", "Wood", "Regular");
+			ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+
+			World world;
+			world.registerSystem<TimeSystem>(testPlanetClock()).setSpeed(speed);
+			world.registerSystem<MovementSystem>();
+			world.registerSystem<PhysicsSystem>();
+			world.registerSystem<CollisionSystem>();
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+			const std::vector<glm::vec2> corners(sharedCorner ? 1 : 0, glm::vec2{2.0F + aside, 0.0F});
+			const auto					 walk = [&](glm::vec2 from, glm::vec2 to) {
+				std::vector<glm::vec2> way = corners;
+				way.push_back(to);
+				const EntityID colonist = spawnAgent(world, from);
+				world.addComponent<Velocity>(colonist, Velocity{});
+				world.addComponent<MovementTarget>(colonist, MovementTarget{kLanding + to, 2.0F, true});
+				NavPath route;
+				route.waypoints = test::pointsFromLanding(way);
+				route.valid = true;
+				world.addComponent<NavPath>(colonist, route);
+				return colonist;
+			};
+			const glm::vec2 north{2.0F, -3.0F};
+			const glm::vec2 south{2.0F + aside, 3.0F};
+			const EntityID	southward = walk(north, south);
+			const EntityID	northward = walk(south, north);
+			const auto		active = [&](EntityID colonist) { return world.getComponent<MovementTarget>(colonist)->active; };
+			for (int frame = 0; frame < kFrames && (active(southward) || active(northward)); ++frame) {
+				world.update(kSecondsPerFrame);
+			}
+			EXPECT_FALSE(active(southward) || active(northward));
+			EXPECT_LT(metersApart(placeOf(world, southward), kLanding + south), 2.0F * MovementSystem::kArrivalMeters);
+			EXPECT_LT(metersApart(placeOf(world, northward), kLanding + north), 2.0F * MovementSystem::kArrivalMeters);
 		}
 	}
 }

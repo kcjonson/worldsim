@@ -5,12 +5,14 @@
 #include "../components/AgentRadius.h"
 #include "../components/Location.h"
 #include "../components/Movement.h"
-#include <cstdlib>
 
 #include <world/coordinates/Frame.h>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
+
+#include <algorithm>
 
 namespace ecs {
 
@@ -28,10 +30,27 @@ static const glm::vec2 kFallbackDirs[8] = {
     {-1.0f, 0.0f}, {-kInvSqrt2, -kInvSqrt2}, {0.0f, -1.0f}, {kInvSqrt2, -kInvSqrt2},
 };
 
-static bool walksAlong(const Velocity* velocity, glm::vec2 direction, float cone) {
-    if (velocity == nullptr) return false;
-    const float speed = glm::length(velocity->value);
-    return speed > 0.01f && glm::dot(velocity->value, direction) > cone * speed;
+// Two walking into each other would be pushed back evenly along their own ways for good. So the push is turned aside by
+// this share of its length, which gets them round each other, and the higher id takes the greater share of it, which lets
+// one first to a doorway or corner both make for. Not all of it: a push that long, at 10x, could put a slow mover through
+// the wall at his back. It comes in evenly between these cosines of the way each walks to the way to the other, so that a
+// millimetre's difference in where they meet stays one.
+static constexpr float kGlancingCosine = 0.5f;
+static constexpr float kHeadOnCosine = 0.7f;
+static constexpr float kPushAside = 0.1f;
+static constexpr float kYielderShare = 0.75f;
+
+// `velocity`, read in `own`, as it is in `other`.
+static glm::vec2 velocityIn(const world::Frame& other, const world::Frame& own, glm::vec2 velocity) {
+    const glm::dvec3 along = own.globe().east() * static_cast<double>(velocity.x) + own.globe().south() * static_cast<double>(velocity.y);
+    return {static_cast<float>(glm::dot(along, other.globe().east())), static_cast<float>(glm::dot(along, other.globe().south()))};
+}
+
+// How straight `velocity` heads along `direction`: 0 from glancing, or standing still, to 1 for head-on.
+static float headOnShare(glm::vec2 velocity, glm::vec2 direction) {
+    const float speed = glm::length(velocity);
+    const float cosine = speed > 0.0f ? glm::dot(velocity, direction) / speed : 0.0f;
+    return std::clamp((cosine - kGlancingCosine) / (kHeadOnCosine - kGlancingCosine), 0.0f, 1.0f);
 }
 
 void CollisionSystem::update(float /*deltaTime*/) {
@@ -82,6 +101,20 @@ void CollisionSystem::update(float /*deltaTime*/) {
                     n = kFallbackDirs[(entityA * 131u + entityB) % 8u];
                 }
 
+                const Velocity* velocityA = world->getComponent<Velocity>(entityA);
+                const Velocity* velocityB = world->getComponent<Velocity>(entityB);
+                float           headOn = velocityA != nullptr && velocityB != nullptr ? headOnShare(velocityA->value, n) : 0.0f;
+                if (headOn > 0.0f) {
+                    const glm::vec2 headingB = velocityIn(frame, world::Frame::at(locationB->point), velocityB->value);
+                    headOn = std::min(headOn, headOnShare(headingB, -n));
+                    if (headOn > 0.0f) {
+                        // To the side they already pass on, either one when dead centre.
+                        const glm::vec2 closing = velocityA->value - headingB;
+                        const float     side = closing.x * n.y - closing.y * n.x > 0.0f ? 1.0f : -1.0f;
+                        n = glm::normalize(n + side * headOn * kPushAside * glm::vec2(-n.y, n.x));
+                    }
+                }
+
                 // 5% separation bias so agents settle with a hair of clearance.
                 // Clamped to kMaxAgentRadius per iteration to prevent explosion
                 // from deep initial overlaps.
@@ -97,14 +130,9 @@ void CollisionSystem::update(float /*deltaTime*/) {
 
                 float wA = radiusA.invMass      / totalInvMass;
                 float wB = radiusCompB->invMass / totalInvMass;
-                static const float cone = std::getenv("CONE") ? std::atof(std::getenv("CONE")) : 0.9f;
-                static const float turn = std::getenv("TURN") ? std::atof(std::getenv("TURN")) : 0.02f;
-                if (wA > 0.0f && wB > 0.0f && walksAlong(world->getComponent<Velocity>(entityA), n, cone) &&
-                    walksAlong(world->getComponent<Velocity>(entityB), -n, cone) && walksAlong(world->getComponent<Velocity>(entityA), -glm::normalize(world->getComponent<Velocity>(entityB)->value), std::getenv("OPP") ? std::atof(std::getenv("OPP")) : -1.0f)) {
-                    wA = 0.0f; wB = 1.0f;
-                    static const bool sided = std::getenv("SIDED") != nullptr;
- const glm::vec2 h = world->getComponent<Velocity>(entityA)->value; const float cross = h.x * n.y - h.y * n.x; const float sign = sided && cross > 0.0f ? 1.0f : -1.0f;
- n = glm::normalize(n + sign * turn * glm::vec2(-n.y, n.x));
+                if (wA > 0.0f && wB > 0.0f) {
+                    wB = glm::mix(wB, kYielderShare, headOn);
+                    wA = 1.0f - wB;
                 }
 
                 setPosition(*world, entityA, frame.point(-n * (pushDist * wA)));
