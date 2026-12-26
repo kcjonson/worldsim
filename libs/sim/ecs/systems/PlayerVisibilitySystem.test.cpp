@@ -383,6 +383,12 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 	ASSERT_TRUE(shape.has_value());
 	ASSERT_NE(shape->segmentsSeen, nullptr);
 	ASSERT_EQ(*shape->segmentsSeen, std::vector<construction::SegmentId>{seenWall}) << "only the larger-id wall is in sight";
+	const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
+	ASSERT_NE(drawn, nullptr);
+	EXPECT_EQ(drawn->walls.size(), 2U) << "what is drawn lit is the same band and junction";
+	const std::uint64_t wallsRevision = drawn->wallsRevision;
+	colony.standAt(colonist, {15.0F, 40.01F});
+	EXPECT_EQ(colony.visibility.drawnVisible(colonist)->wallsRevision, wallsRevision) << "a step short of a build changes no wall";
 
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.footprintsEntered(), 2U) << "the seen wall's band and the junction";

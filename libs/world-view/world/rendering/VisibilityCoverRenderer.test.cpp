@@ -17,6 +17,7 @@
 #include <ecs/EntityPosition.h>
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
@@ -44,6 +45,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <ecs/TestPlanetClock.test.h>
 #include <map>
 #include <memory>
@@ -145,7 +147,7 @@ namespace {
 		void frame(float pixelsPerMeter = kPixelsPerMeter) {
 			cedar::Primitives::beginFrameStats();
 			cedar::Primitives::beginFrame();
-			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F);
+			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
 			cedar::Primitives::endFrame();
 			// A rect whose mask cedar refuses is never drawn.
 			EXPECT_EQ(cedar::Primitives::getStats().instanceCount, cover->layers().drawn ? 2U : 0U) << "the tint and the unseen fill";
@@ -476,7 +478,7 @@ namespace {
 			 ecs::setPosition(world, colonist, at(x, 0.0));
 			 world.update(0.016F);
 			 cedar::Primitives::beginFrame();
-			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
+			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
 			 cedar::Primitives::endFrame();
 			 ASSERT_EQ(cover.colonists().size(), 1U);
 			 ASSERT_NE(cover.colonists().front().shadows, nullptr) << "a frame drew no shadows";
@@ -938,7 +940,7 @@ namespace {
 			do {
 				cedar::Primitives::clear(cedar::Color::white());
 				cedar::Primitives::beginFrame();
-				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F);
+				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::FullHeight);
 				cedar::Primitives::endFrame();
 			} while (cover->seenFeather().counts().cellsWaiting > 0);
 			std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSide) * kSide * 4);
@@ -1066,6 +1068,44 @@ TEST_F(VisibilityCoverPixelsTest, SeenGroundIsDimWithATallBodyInSight) {
 	EXPECT_EQ(lightAt(shadowed, {12.0F, 0.0F}), dim) << "behind it";
 	EXPECT_EQ(lightAt(shadowed, {5.0F, 0.0F}), 255) << "on it";
 	EXPECT_EQ(lightAt(shadowed, {-5.0F, 0.0F}), 255) << "the other way";
+}
+
+// A wall he sees from the south is lit up to the top it is drawn at, and the ground behind it is as dim as before.
+TEST_F(VisibilityCoverPixelsTest, ASeenWallIsLitAsHighAsItIsDrawn) {
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
+	assets::ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((config / "construction").string()));
+	ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(config, assets::kViewConfigFile));
+	construction::ConstructionWorld walls;
+	const auto						built = walls.commitSegment(
+		 world::Frame::at(kLanding), {-3000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, walls.version()
+	 );
+	ASSERT_TRUE(built.ok());
+	for (const construction::SegmentId segment : built.createdSegments) {
+		walls.setSegmentState(segment, construction::FoundationState::Built);
+	}
+	vision.setConstructionWorld(&walls);
+	visibility.setConstructionWorld(&walls);
+	constexpr float kScale = 60.0F;
+	camera.setCenter(kLanding);
+	visibility.revealLanding(kLanding, 60.0F);
+	addColonist({0.0F, 3.0F});
+	world.update(0.016F);
+	world.update(0.016F);
+	const std::vector<std::uint8_t> pixels = drawn(kScale);
+	const auto						lightAt = [&pixels](glm::vec2 meters) {
+		 const glm::ivec2 at(glm::vec2(kSide * 0.5F) + meters * kScale);
+		 return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+	};
+	EXPECT_EQ(cover->tintShape().wallGroups, 1U);
+	EXPECT_EQ(lightAt({0.0F, 1.0F}), 255) << "the ground he stands on";
+	EXPECT_EQ(lightAt({0.0F, 0.0F}), 255) << "the wall's foot";
+	EXPECT_EQ(lightAt({0.0F, -0.5F}), 255) << "its face";
+	EXPECT_EQ(lightAt({0.0F, -0.87F}), 255) << "its top";
+	const int dim = lightAt({0.0F, -3.0F});
+	EXPECT_LT(dim, 200);
+	EXPECT_EQ(lightAt({0.0F, -1.0F}), dim) << "the ground just past its top";
+	assets::ConstructionRegistry::Get().clear();
 }
 
 // Seen ground far off the middle of a wide view, where each piece stands turned as its own ground does.

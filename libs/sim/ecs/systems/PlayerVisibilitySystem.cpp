@@ -123,22 +123,23 @@ namespace ecs {
 			return;
 		}
 		refreshFootprints();
-		for (const construction::SegmentId segment : *shape.segmentsSeen) {
-			const auto found = footprintsBySegment.find(segment);
-			if (found != footprintsBySegment.end()) {
-				for (const std::size_t index : found->second) {
-					enterFootprint(footprints[index]);
-				}
-			}
+		for (const std::size_t index : footprintsSeen(shape)) {
+			enterFootprint(footprints[index]);
 		}
-		for (const construction::OpeningId opening : *shape.openingsSeen) {
-			const auto found = footprintsByOpening.find(opening);
-			if (found != footprintsByOpening.end()) {
-				for (const std::size_t index : found->second) {
-					enterFootprint(footprints[index]);
-				}
-			}
-		}
+	}
+
+	std::set<std::size_t> PlayerVisibilitySystem::footprintsSeen(const VisionSystem::SightShape& shape) const {
+		std::set<std::size_t> indices;
+		const auto			  take = [&indices](const auto& ids, const auto& footprintsById) {
+			   for (const auto id : ids) {
+				   if (const auto found = footprintsById.find(id); found != footprintsById.end()) {
+					   indices.insert(found->second.begin(), found->second.end());
+				   }
+			   }
+		};
+		take(*shape.segmentsSeen, footprintsBySegment);
+		take(*shape.openingsSeen, footprintsByOpening);
+		return indices;
 	}
 
 	void PlayerVisibilitySystem::update(float /*deltaTime*/) {
@@ -304,7 +305,12 @@ namespace ecs {
 			return nullptr;
 		}
 		if (shape->polygon == nullptr) {
-			cache.shape.outline = std::move(eased);
+			if (!cache.shape.walls.empty()) {
+				cache.shape.walls.clear();
+				++cache.shape.wallsRevision;
+			}
+			cache.wallsFootprints = ~std::uint64_t{0};
+			cache.shape.outline	  = std::move(eased);
 			cache.shape.rim.assign(cache.shape.outline.size(), true);
 			cache.drawn = true;
 			return &cache.shape;
@@ -335,6 +341,18 @@ namespace ecs {
 					return geometry::pointInPolygon(corner, eased) != geometry::PointInPolygon::Outside;
 				})) {
 				drawn.bodies.push_back(geometry::dilateConvex(ring, kLitBodyMarginMm));
+			}
+		}
+		if (cache.wallsPolygon != shape->polygonRevision || cache.wallsFootprints != footprintVersion) {
+			cache.wallsPolygon	  = shape->polygonRevision;
+			cache.wallsFootprints = footprintVersion;
+			++drawn.wallsRevision;
+			drawn.walls.clear();
+			for (const std::size_t index : footprintsSeen(*shape)) {
+				geometry::Ring& ring = drawn.walls.emplace_back();
+				std::ranges::transform(footprints[index], std::back_inserter(ring), [&](const geometry::globe::Place& corner) {
+					return frame.globe().toMillimeters(corner);
+				});
 			}
 		}
 		vision::tagRimSides(

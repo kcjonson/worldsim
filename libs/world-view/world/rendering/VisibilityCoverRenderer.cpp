@@ -1,6 +1,8 @@
 #include "VisibilityCoverRenderer.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/ConstructionRegistry.h"
+#include "assets/ViewConfig.h"
 #include "assets/placement/RenderContext.h"
 
 #include <ecs/World.h>
@@ -321,7 +323,8 @@ namespace worldview {
 
 	// Each colonist in view: his bright shape and the feather on its rim sides, built in its frame
 	// and uploaded with his bands when either changes; then his due soft bodies, over every
-	// colonist in view, the most turned first (waiting counted as turn), up to kDrawnShadowPiecesPerFrame pieces.
+	// colonist in view, the most turned first (waiting counted as turn), up to kDrawnShadowPiecesPerFrame pieces;
+	// and what is drawn of the walls he sees, by the ground beside them.
 	void VisibilityCoverRenderer::gather(
 		ecs::World&					 world,
 		ecs::PlayerVisibilitySystem& visibility,
@@ -329,7 +332,8 @@ namespace worldview {
 		int							 viewportWidth,
 		int							 viewportHeight,
 		float						 pixelsPerMeter,
-		float						 frameSeconds
+		float						 frameSeconds,
+		WallLook					 wallLook
 	) {
 		const cedar::Rect view{0.0F, 0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)};
 		frameColonists.clear();
@@ -339,6 +343,9 @@ namespace worldview {
 			return;
 		}
 		const vision::SightTunables& tunables	 = vision->sightTunables();
+		const assets::ViewConfig&	 viewConfig	 = assets::GameViewConfig::Get().config();
+		const double				 wallLiftMm	 = static_cast<double>(wallLiftFor(wallLook, viewConfig)) *
+									  static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * kMillimeters;
 		const double				 featherMm	 = static_cast<double>(tunables.sightFeatherMm);
 		const double				 pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0;
 
@@ -376,6 +383,15 @@ namespace worldview {
 			}
 
 			state.bodies = drawn->bodies;
+
+			const glm::dvec2 wallLift = footingWith(camera.ground(), location.point, drawn->frame).axes.toGround(glm::dvec2{0.0, -wallLiftMm});
+			// Turned less than a millimetre at the top, it is the same lift.
+			if (state.wallsRevision != drawn->wallsRevision || glm::distance(state.wallLift, wallLift) > 1.0) {
+				state.walls = drawn->walls;
+				state.wallsRevision = drawn->wallsRevision;
+				state.wallLift = wallLift;
+				colonistInView.wallsChanged = true;
+			}
 
 			ColonistCover cover{
 				.colonist = entity,
@@ -499,6 +515,24 @@ namespace worldview {
 				uploadPieces(pieceScratch, state.followMeshes);
 				++frameCounts.featherRebuilds;
 			}
+			if (colonist.wallsChanged || (!state.walls.empty() && (colonist.featherChanged || bands))) {
+				state.wallPieces.clear();
+				if (!state.walls.empty()) {
+					edgeScratch.clear();
+					appendRimEdges(state.bright, state.rim, edgeScratch);
+					// Walls in sight put him on the polygon path, where his bright shape is in the frame his shadows are.
+					DrawnGround beside{.bright = state.bright, .rim = edgeScratch, .featherMm = featherMm, .bands = {}};
+					if (colonist.hasBodies) {
+						std::ranges::transform(state.shadows.edges(), std::back_inserter(beside.bands), &DrawnShadows::EdgeDrawn::band);
+					}
+					appendSeenWalls(state.walls, beside, state.wallLift, static_cast<double>(viewConfig.walls.taperFraction), state.wallPieces);
+					frameCounts.piecesBuilt += state.wallPieces.size();
+					++frameCounts.wallRebuilds;
+				}
+				uploadPieces(state.wallPieces, state.wallMeshes);
+			}
+			cover.walls		 = &state.wallPieces;
+			cover.wallMeshes = &state.wallMeshes;
 			frameCounts.bandRebuilds += bands ? 1 : 0;
 			frameCounts.piecesBuilt += bands ? state.shadows.bandPieces().size() : 0;
 			cover.followMeshes = &state.followMeshes;
@@ -519,6 +553,7 @@ namespace worldview {
 		for (auto it = states.begin(); it != states.end();) {
 			if (!ecs::isColonyMember(world, it->first)) {
 				retire(it->second.followMeshes);
+				retire(it->second.wallMeshes);
 				for (std::vector<cedar::InstancedMeshHandle>& ring : it->second.softMeshes) {
 					retire(ring);
 				}
@@ -536,7 +571,8 @@ namespace worldview {
 		int						  viewportWidth,
 		int						  viewportHeight,
 		float					  pixelsPerMeter,
-		float					  frameSeconds
+		float					  frameSeconds,
+		WallLook				  wallLook
 	) {
 		++frameNumber;
 		frameCounts = Counts{};
@@ -575,7 +611,7 @@ namespace worldview {
 		frameCounts.seenMicroseconds = microsecondsSince(seenStart);
 
 		const auto buildStart = std::chrono::steady_clock::now();
-		gather(world, *visibility, camera, viewportWidth, viewportHeight, pixelsPerMeter, frameSeconds);
+		gather(world, *visibility, camera, viewportWidth, viewportHeight, pixelsPerMeter, frameSeconds, wallLook);
 		frameCounts.buildMicroseconds = microsecondsSince(buildStart);
 
 		const auto			   composeStart = std::chrono::steady_clock::now();
@@ -612,7 +648,8 @@ namespace worldview {
 		screenPoints.clear();
 		screenPoints.reserve(pointCount);
 		// The tint (7.5): the view at 1, then a group a colonist, darkened in, holding his bright shape and the solid
-		// things he sees at 0, and over it his feather and drawn shadows, each clipped to his bright shape.
+		// things he sees at 0, and over it his feather and drawn shadows, each clipped to his bright shape. What is drawn of the
+		// walls he sees is a group of its own, so that it lights them and darkens nothing.
 		const std::array<cedar::Vec2, 4> viewCorners = {
 			cedar::Vec2{view.x, view.y}, cedar::Vec2{view.x + view.width, view.y}, cedar::Vec2{view.x + view.width, view.y + view.height},
 			cedar::Vec2{view.x, view.y + view.height}
@@ -664,6 +701,15 @@ namespace worldview {
 														   group.children[child].blend == Primitives::MixBlendMode::Lighten;
 			}
 			tint.push_back(std::move(group));
+			if (!cover.wallMeshes->empty()) {
+				Primitives::MaskElement walls{.blend = Primitives::MixBlendMode::Darken};
+				for (const cedar::InstancedMeshHandle& mesh : *cover.wallMeshes) {
+					walls.children.push_back({.mesh = {mesh, followCamera}, .blend = Primitives::MixBlendMode::Lighten});
+				}
+				frameCounts.tintElements += walls.children.size();
+				++frameTint.wallGroups;
+				tint.push_back(std::move(walls));
+			}
 		}
 		frameLayers.brightShapes = frameColonists.size();
 

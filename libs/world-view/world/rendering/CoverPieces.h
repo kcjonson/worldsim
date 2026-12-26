@@ -10,6 +10,7 @@
 #include <vision/SightTunables.h>
 
 #include <core/Vec2i64.h>
+#include <polygon/Polygon.h>
 
 #include <cedar/vector/Types.h>
 
@@ -127,6 +128,33 @@ namespace worldview {
 	// The band at 1, the wedge at the apex from its lit line round through the eye's ray to its shadow
 	// line, and the fin beside its lit line falling across to 0, each out to `farMm` from the apex.
 	void appendShadowBand(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out);
+
+	// How dark one colonist's cover draws the ground at a point: 1 outside his bright shape, and inside it the greatest of
+	// his feather and his shadow bands. A soft body's shadow is left out.
+	struct DrawnGround {
+		const geometry::Ring&			   bright;
+		std::span<const DirectedEdge>	   rim;
+		double							   featherMm = 0.0;
+		std::vector<ShadowBand>			   bands;
+
+		[[nodiscard]] double darknessAt(glm::dvec2 point) const;
+	};
+
+	// How far off a wall's side the ground that lights it is read. A colonist opposite a wall's end sees the ground beside
+	// both its sides but neither side, so read right at the side the wall would go dark as he walks round its end.
+	constexpr double kWallGroundMm = 150.0;
+	// How far a lit wall's top fades into the top of a wall that isn't, past where they meet.
+	constexpr double kWallTopFadeMm = 600.0;
+	// How long a stretch of wall has one linear value.
+	constexpr double kWallStretchMm = 200.0;
+
+	// The walls a colonist sees, as drawn (7.5): `footprints` are convex, each standing up by `lift` with its free sides
+	// leaning in by `taperFraction` of its thickness. A side is as dark as the ground beside it, the top as the lighter of
+	// its sides, and where walls meet a lit top fades into a dark one. Only what is drawn of the walls is covered, never the
+	// ground behind them.
+	void appendSeenWalls(
+		std::span<const geometry::Ring> footprints, const DrawnGround& ground, glm::dvec2 lift, double taperFraction, std::vector<ValueTriangle>& out
+	);
 
 	// The corner of the body's outline that his shadow side runs past from `eyeMm`, followed from the
 	// build's corner `buildCorner` along the outline toward whichever neighbour lies on the lit side of

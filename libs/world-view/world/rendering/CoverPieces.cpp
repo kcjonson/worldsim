@@ -1,5 +1,8 @@
 #include "CoverPieces.h"
 
+#include <predicates/Predicates.h>
+
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -143,6 +146,82 @@ namespace worldview {
 				hull[size++] = *it;
 			}
 			hull.resize(size - 1);
+		}
+
+		double distanceToSegment(glm::dvec2 point, glm::dvec2 from, glm::dvec2 to) {
+			const glm::dvec2 along = to - from;
+			const double	 length = glm::dot(along, along);
+			const double	 share = length > 0.0 ? std::clamp(glm::dot(point - from, along) / length, 0.0, 1.0) : 0.0;
+			return glm::length(point - (from + share * along));
+		}
+
+		// Two footprints this near meet: their corners are rounded to the millimetre.
+		constexpr double kWallsMeetMm = 20.0;
+
+		// A side of a footprint.
+		struct WallSide {
+			glm::dvec2 from{0.0};
+			glm::dvec2 to{0.0};
+			glm::dvec2 outward{0.0};
+			bool	   joined = false;
+			double	   darkness = 1.0; // of the ground beside its middle
+
+			[[nodiscard]] glm::dvec2 middle() const { return (from + to) * 0.5; }
+			[[nodiscard]] glm::dvec2 along() const { return glm::normalize(to - from); }
+		};
+
+		// A convex footprint and how dark it is drawn, measured along its axis.
+		struct StandingWall {
+			struct Station {
+				double				  along = 0.0;
+				std::array<double, 2> sideDarkness{}; // of the sides at `low` and `high`
+				double				  topDarkness = 1.0;
+			};
+			std::vector<WallSide> sides;
+			glm::dvec2			  axis{1.0, 0.0};
+			glm::dvec2			  low{0.0}; // along the axis and across it
+			glm::dvec2			  high{0.0};
+			// A band, joined at its ends alone, or a junction.
+			bool				 isBand = false;
+			std::vector<Station> stations;
+
+			[[nodiscard]] double	 alongOf(glm::dvec2 point) const { return glm::dot(point, axis); }
+			[[nodiscard]] glm::dvec2 place(double along, double across) const { return axis * along + leftOf(axis) * across; }
+			[[nodiscard]] bool		 isAcross(const WallSide& side) const { return std::abs(glm::dot(side.along(), axis)) < 0.01; }
+			[[nodiscard]] double	 topAt(double along) const {
+				for (std::size_t next = 1; next < stations.size(); ++next) {
+					if (along <= stations[next].along) {
+						const Station& before = stations[next - 1];
+						const double   share = std::clamp((along - before.along) / (stations[next].along - before.along), 0.0, 1.0);
+						return before.topDarkness + share * (stations[next].topDarkness - before.topDarkness);
+					}
+				}
+				return stations.back().topDarkness;
+			}
+			// The top no darker than `darkness` between `first` and `last`, fading away from there.
+			void lightTopFrom(double first, double last, double darkness) {
+				for (Station& station : stations) {
+					const double off = std::abs(station.along - std::clamp(station.along, std::min(first, last), std::max(first, last)));
+					station.topDarkness = std::min(station.topDarkness, darkness + off / kWallTopFadeMm);
+				}
+			}
+			void lightTopAt(glm::dvec2 point, double darkness) { lightTopFrom(alongOf(point), alongOf(point), darkness); }
+		};
+
+		glm::dvec2 whereLinesMeet(glm::dvec2 first, glm::dvec2 firstAlong, glm::dvec2 second, glm::dvec2 secondAlong) {
+			const double facing = crossOf(firstAlong, secondAlong);
+			return std::abs(facing) < 1e-6 ? second : first + firstAlong * (crossOf(second - first, secondAlong) / facing);
+		}
+
+		void appendQuad(const std::array<glm::dvec2, 4>& corners, const std::array<double, 4>& values, std::vector<ValueTriangle>& out) {
+			if (std::ranges::all_of(values, [](double value) { return value >= 1.0; })) {
+				return;
+			}
+			const auto value = [&values](std::size_t corner) {
+				return static_cast<float>(values[corner]);
+			};
+			appendTriangle(corners[0], value(0), corners[1], value(1), corners[2], value(2), out);
+			appendTriangle(corners[0], value(0), corners[2], value(2), corners[3], value(3), out);
 		}
 
 	} // namespace
@@ -559,6 +638,248 @@ namespace worldview {
 			const glm::dvec2 inner = band.apex + finReach * turned(band.ray, innerAngle);
 			const glm::dvec2 outer = band.apex + finReach * turned(band.ray, outerAngle);
 			appendTriangle(band.apex, (innerValue + outerValue) / 2.0F, inner, innerValue, outer, outerValue, out);
+		}
+	}
+
+	double DrawnGround::darknessAt(glm::dvec2 point) const {
+		if (geometry::pointInPolygon({std::llround(point.x), std::llround(point.y)}, bright) == geometry::PointInPolygon::Outside) {
+			return 1.0;
+		}
+		double darkness = 0.0;
+		for (const auto& [from, to] : rim) {
+			darkness = std::max(darkness, 1.0 - distanceToSegment(point, toDouble(from), toDouble(to)) / featherMm);
+		}
+		for (const ShadowBand& band : bands) {
+			const glm::dvec2 offset = point - band.apex;
+			const double	 onward = glm::dot(offset, band.ray);
+			// Short of its corner a band only covers what his walk uncovers of the body that casts it.
+			if (band.cornerDistance <= 0.0 || onward <= 0.0) {
+				continue;
+			}
+			const double angle = static_cast<double>(band.litTurn) * std::atan2(crossOf(band.ray, offset), onward);
+			if (angle < -band.shadowAngle || angle >= band.litAngle + band.finAngle) {
+				continue;
+			}
+			darkness = std::max(darkness, angle <= band.litAngle ? 1.0 : 1.0 - (angle - band.litAngle) / band.finAngle);
+		}
+		return darkness;
+	}
+
+	void appendSeenWalls(
+		std::span<const geometry::Ring> footprints, const DrawnGround& ground, glm::dvec2 lift, double taperFraction, std::vector<ValueTriangle>& out
+	) {
+		std::vector<StandingWall> walls(footprints.size());
+		for (std::size_t index = 0; index < footprints.size(); ++index) {
+			const geometry::Ring& ring = footprints[index];
+			glm::dvec2			  middle{0.0};
+			for (const geometry::Vec2i64& corner : ring) {
+				middle += toDouble(corner) / static_cast<double>(ring.size());
+			}
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				WallSide side{.from = toDouble(ring[corner]), .to = toDouble(ring[(corner + 1) % ring.size()])};
+				if (side.from == side.to) {
+					continue;
+				}
+				side.outward = leftOf(side.along());
+				if (glm::dot(side.middle() - middle, side.outward) < 0.0) {
+					side.outward = -side.outward;
+				}
+				walls[index].sides.push_back(side);
+			}
+			if (walls[index].sides.size() < 3) {
+				walls[index].sides.clear();
+			}
+		}
+
+		struct Joint {
+			std::size_t first = 0;
+			std::size_t second = 0;
+			glm::dvec2	at{0.0};
+		};
+		std::vector<Joint> joints;
+		for (std::size_t index = 0; index < walls.size(); ++index) {
+			for (WallSide& side : walls[index].sides) {
+				const glm::dvec2 at = side.middle();
+				for (std::size_t other = 0; other < walls.size(); ++other) {
+					if (other != index && std::ranges::any_of(walls[other].sides, [at](const WallSide& near) {
+							return distanceToSegment(at, near.from, near.to) <= kWallsMeetMm;
+						})) {
+						side.joined = true;
+						joints.push_back({.first = index, .second = other, .at = at});
+					}
+				}
+				if (!side.joined) {
+					side.darkness = ground.darknessAt(at + side.outward * kWallGroundMm);
+				}
+			}
+		}
+
+		for (StandingWall& wall : walls) {
+			if (wall.sides.empty()) {
+				continue;
+			}
+			wall.axis = std::ranges::max_element(wall.sides, {}, [](const WallSide& side) { return glm::length(side.to - side.from); })->along();
+			// A junction runs the way of the wall that goes on through it.
+			const auto joinedAcross = std::ranges::count_if(wall.sides, [&](const WallSide& side) { return side.joined && wall.isAcross(side); });
+			if (std::ranges::count(wall.sides, true, &WallSide::joined) > 2 * joinedAcross) {
+				wall.axis = leftOf(wall.axis);
+			}
+			wall.low = wall.high = {glm::dot(wall.sides[0].from, wall.axis), glm::dot(wall.sides[0].from, leftOf(wall.axis))};
+			for (const WallSide& side : wall.sides) {
+				const glm::dvec2 corner{glm::dot(side.from, wall.axis), glm::dot(side.from, leftOf(wall.axis))};
+				wall.low = glm::min(wall.low, corner);
+				wall.high = glm::max(wall.high, corner);
+			}
+			wall.isBand = wall.sides.size() == 4 &&
+						  std::ranges::all_of(wall.sides, [&](const WallSide& side) { return !side.joined || wall.isAcross(side); });
+
+			const double length = wall.high.x - wall.low.x;
+			const auto	 stretches = static_cast<int>(std::max(1.0, std::ceil(length / kWallStretchMm)));
+			for (int stretch = 0; stretch <= stretches; ++stretch) {
+				StandingWall::Station station{.along = wall.low.x + length * static_cast<double>(stretch) / static_cast<double>(stretches)};
+				if (wall.isBand) {
+					station.sideDarkness = {
+						ground.darknessAt(wall.place(station.along, wall.low.y - kWallGroundMm)),
+						ground.darknessAt(wall.place(station.along, wall.high.y + kWallGroundMm))
+					};
+					station.topDarkness = std::min(station.sideDarkness[0], station.sideDarkness[1]);
+				}
+				wall.stations.push_back(station);
+			}
+			for (const WallSide& side : wall.sides) {
+				if (!side.joined && (!wall.isBand || wall.isAcross(side))) {
+					wall.lightTopFrom(wall.alongOf(side.from), wall.alongOf(side.to), side.darkness);
+				}
+			}
+		}
+
+		// Light runs on from a wall through its junction into the next wall.
+		constexpr int kWallsInAFade = 3;
+		for (int pass = 0; pass < kWallsInAFade; ++pass) {
+			for (const Joint& joint : joints) {
+				StandingWall& first = walls[joint.first];
+				StandingWall& second = walls[joint.second];
+				const double  darkness = std::min(first.topAt(first.alongOf(joint.at)), second.topAt(second.alongOf(joint.at)));
+				first.lightTopAt(joint.at, darkness);
+				second.lightTopAt(joint.at, darkness);
+			}
+		}
+
+		// A side shows where its top is drawn inward of its foot.
+		const auto appendSide = [&](glm::dvec2 outward, const std::array<glm::dvec2, 4>& corners, double from, double to) {
+			if (glm::dot(corners[3] - corners[0], outward) < 0.0) {
+				appendQuad(corners, {from, to, to, from}, out);
+			}
+		};
+		for (std::size_t index = 0; index < walls.size(); ++index) {
+			const StandingWall& wall = walls[index];
+			if (wall.isBand) {
+				const double lean = taperFraction * (wall.high.y - wall.low.y);
+				double		 topStart = wall.low.x;
+				double		 topEnd = wall.high.x;
+				for (const WallSide& side : wall.sides) {
+					if (wall.isAcross(side) && !side.joined) {
+						(glm::dot(side.outward, wall.axis) < 0.0 ? topStart : topEnd) += glm::dot(side.outward, wall.axis) < 0.0 ? lean : -lean;
+					}
+				}
+				const std::array sideAcross{wall.low.y, wall.high.y};
+				const std::array topAcross{wall.low.y + lean, wall.high.y - lean};
+				const auto		 top = [&](double along, std::size_t side) {
+					  return wall.place(std::clamp(along, topStart, topEnd), topAcross[side]) + lift;
+				};
+				for (std::size_t next = 1; next < wall.stations.size(); ++next) {
+					const StandingWall::Station& from = wall.stations[next - 1];
+					const StandingWall::Station& to = wall.stations[next];
+					appendQuad(
+						{top(from.along, 0), top(to.along, 0), top(to.along, 1), top(from.along, 1)},
+						{from.topDarkness, to.topDarkness, to.topDarkness, from.topDarkness},
+						out
+					);
+					for (const std::size_t side : {std::size_t{0}, std::size_t{1}}) {
+						appendSide(
+							leftOf(wall.axis) * (side == 0 ? -1.0 : 1.0),
+							{wall.place(from.along, sideAcross[side]), wall.place(to.along, sideAcross[side]), top(to.along, side), top(from.along, side)},
+							from.sideDarkness[side],
+							to.sideDarkness[side]
+						);
+					}
+				}
+				for (const WallSide& side : wall.sides) {
+					if (wall.isAcross(side) && !side.joined) {
+						const double along = wall.alongOf(side.middle());
+						appendSide(
+							side.outward,
+							{wall.place(along, sideAcross[0]), wall.place(along, sideAcross[1]), top(along, 1), top(along, 0)},
+							side.darkness,
+							side.darkness
+						);
+					}
+				}
+				continue;
+			}
+			if (wall.sides.empty()) {
+				continue;
+			}
+
+			// A junction's sides lean in by the taper of the walls it joins, and the inner corner between two of them goes in
+			// by both.
+			double lean = 0.0;
+			for (const Joint& joint : joints) {
+				if (joint.first == index && walls[joint.second].isBand) {
+					lean = std::max(lean, taperFraction * (walls[joint.second].high.y - walls[joint.second].low.y));
+				}
+			}
+			const std::size_t		count = wall.sides.size();
+			std::vector<glm::dvec2> cap;
+			std::vector<glm::dvec2> starts(count); // of each side's top
+			std::vector<glm::dvec2> ends(count);
+			for (std::size_t corner = 0; corner < count; ++corner) {
+				const std::size_t before = (corner + count - 1) % count;
+				const WallSide&	  arriving = wall.sides[before];
+				const WallSide&	  leaving = wall.sides[corner];
+				const auto		  inward = [&](const WallSide& side) {
+					   return side.from - side.outward * lean;
+				};
+				const bool		 inner = arriving.joined && leaving.joined;
+				const glm::dvec2 meet = whereLinesMeet(
+					arriving.joined && !inner ? arriving.from : inward(arriving),
+					arriving.along(),
+					leaving.joined && !inner ? leaving.from : inward(leaving),
+					leaving.along()
+				);
+				ends[before] = starts[corner] = meet;
+				if (inner) {
+					cap.push_back(whereLinesMeet(arriving.from, arriving.along(), inward(leaving), leaving.along()));
+					cap.push_back(meet);
+					cap.push_back(whereLinesMeet(inward(arriving), arriving.along(), leaving.from, leaving.along()));
+				} else {
+					cap.push_back(meet);
+				}
+			}
+			const glm::dvec2 middle = wall.place((wall.low.x + wall.high.x) * 0.5, (wall.low.y + wall.high.y) * 0.5);
+			const auto		 topDarkness = [&](glm::dvec2 point) {
+				  return wall.topAt(wall.alongOf(point));
+			};
+			const bool topIsLit = std::ranges::any_of(wall.stations, [](const StandingWall::Station& station) { return station.topDarkness < 1.0; });
+			for (std::size_t corner = 0; topIsLit && corner < cap.size(); ++corner) {
+				const glm::dvec2 from = cap[corner];
+				const glm::dvec2 to = cap[(corner + 1) % cap.size()];
+				appendTriangle(
+					middle + lift,
+					static_cast<float>(topDarkness(middle)),
+					from + lift,
+					static_cast<float>(topDarkness(from)),
+					to + lift,
+					static_cast<float>(topDarkness(to)),
+					out
+				);
+			}
+			for (std::size_t corner = 0; corner < count; ++corner) {
+				const WallSide& side = wall.sides[corner];
+				if (!side.joined) {
+					appendSide(side.outward, {side.from, side.to, ends[corner] + lift, starts[corner] + lift}, side.darkness, side.darkness);
+				}
+			}
 		}
 	}
 

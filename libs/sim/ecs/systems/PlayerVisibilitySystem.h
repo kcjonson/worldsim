@@ -69,6 +69,10 @@ namespace ecs {
 			// The opaque placed bodies he sees that stand whole inside his rim, each a ring of its own, grown to hold what
 			// is drawn past the collider. His sight ends at their near sides, so the outline never holds them.
 			std::vector<geometry::Ring> bodies;
+			// The footprints of the walls, doors, and junctions he sees some of, which his sight ends at too: the cover lights
+			// what is drawn of them by the ground beside them. `wallsRevision` moves when they do.
+			std::vector<geometry::Ring> walls;
+			std::uint64_t				wallsRevision = 0;
 		};
 		// The ground drawn bright for `colonist` this frame (player-visibility.md 3.4, sight-softening.md
 		// 6.3): off the polygon path the eased forest shape round zero in the frame where he stands, whose
@@ -137,6 +141,8 @@ namespace ecs {
 		void enterStructures(const VisionSystem::SightShape& shape);
 		using Footprint = std::vector<geometry::globe::Place>; // closed
 		void enterFootprint(const Footprint& ring);
+		// Which footprints are those of the structures the polygon of `shape` touched, each once.
+		[[nodiscard]] std::set<std::size_t> footprintsSeen(const VisionSystem::SightShape& shape) const;
 		// Rebuilds the footprints by structure when the construction world has changed.
 		void refreshFootprints();
 
@@ -165,6 +171,9 @@ namespace ecs {
 			bool	   drawn = false;
 			DrawnKey   key;
 			DrawnShape shape;
+			// What the shape's walls were taken from.
+			std::uint64_t wallsPolygon	  = 0;
+			std::uint64_t wallsFootprints = ~std::uint64_t{0};
 		};
 
 		vision::globe::SeenArea		 seen;

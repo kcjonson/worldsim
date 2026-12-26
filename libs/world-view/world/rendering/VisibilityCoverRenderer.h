@@ -10,6 +10,7 @@
 
 #include "DrawnShadows.h"
 #include "SeenFeather.h"
+#include "WallView.h"
 #include "globe/GroundPictures.h"
 
 #include "world/camera/WorldCamera.h"
@@ -118,12 +119,14 @@ namespace worldview {
 			const geometry::Ring*				 bright = nullptr;
 			std::span<const cedar::Vec2>		 brightOnScreen; // as the frame drew it
 			const std::vector<geometry::Ring>*	 bodies = nullptr; // the solid things he sees, lit whole (DrawnShape::bodies)
+			const std::vector<ValueTriangle>*	 walls = nullptr;  // what is drawn of the walls he sees (appendSeenWalls)
 			const std::vector<bool>*			 rim = nullptr;	 // one a side of `bright`
 			std::size_t							 rimSides = 0;
 			const std::vector<ValueTriangle>*	 feather = nullptr;
 			const DrawnShadows*					 shadows = nullptr;
 			// The feather and bands in `frame`, and the soft triangles, a mesh set a ring, each in a frame of its own, as uploaded.
 			const std::vector<cedar::InstancedMeshHandle>*										 followMeshes = nullptr;
+			const std::vector<cedar::InstancedMeshHandle>*										 wallMeshes = nullptr;
 			const std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings>* softMeshes = nullptr;
 			const std::array<world::Frame, DrawnShadows::kSoftRings>*							 softFrames = nullptr;
 			std::int64_t																		 rimMovedMm = 0; // the most any side of the eased rim moved since the last frame
@@ -139,6 +142,7 @@ namespace worldview {
 			std::size_t bandPieces		= 0;
 			std::size_t featherRebuilds = 0; // colonists whose feather or bands were built this frame
 			std::size_t bandRebuilds	= 0;
+			std::size_t wallRebuilds	= 0; // colonists whose seen walls were built this frame
 			std::size_t softRingsBuilt	= 0; // colonists' rings of soft bodies built this frame
 			std::size_t softRingsDue	= 0; // rings due, built or carried over
 			std::size_t softBodiesBuilt = 0; // soft bodies those rings built
@@ -157,18 +161,28 @@ namespace worldview {
 		};
 
 		// How the last frame's tint was composed (7.5): one group a colonist in view, each darkened in, and
-		// every piece in it lightened in and clipped to its colonist's bright shape.
+		// every piece in it lightened in and clipped to its colonist's bright shape; and one more, darkened in, for a colonist
+		// who sees walls.
 		struct TintShape {
 			std::size_t groups						   = 0;
 			std::size_t bodies						   = 0; // the solid things lit whole
+			std::size_t wallGroups					   = 0;
 			bool		everyGroupDarkens			   = true;
 			bool		everyPieceInsideItsBrightShape = true;
 		};
 
 		// Brings the uploaded record up to date in view where it has changed, builds the frame's pieces and
 		// draws the two fills. Nothing is drawn or uploaded while the player visibility system is revealed.
-		// `frameSeconds` is the time since the last frame.
-		void render(ecs::World& world, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float pixelsPerMeter, float frameSeconds);
+		// `frameSeconds` is the time since the last frame, and `wallLook` how the walls are drawn.
+		void render(
+			ecs::World&				  world,
+			const world::WorldCamera& camera,
+			int						  viewportWidth,
+			int						  viewportHeight,
+			float					  pixelsPerMeter,
+			float					  frameSeconds,
+			WallLook				  wallLook
+		);
 
 		// The last frame's layers, colonists, and counts.
 		[[nodiscard]] const Layers&						layers() const { return frameLayers; }
@@ -195,6 +209,11 @@ namespace worldview {
 			bool					  featherBuilt = false;
 			std::int64_t			  featherWidthMm = 0;
 			std::vector<ValueTriangle> featherPieces;
+			std::vector<geometry::Ring>	  walls;
+			std::uint64_t				  wallsRevision = 0;
+			glm::dvec2					  wallLift{0.0};
+			std::vector<ValueTriangle>	  wallPieces;
+			std::vector<cedar::InstancedMeshHandle>										  wallMeshes;
 			std::vector<cedar::InstancedMeshHandle>										  followMeshes; // his feather and bands
 			std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings> softMeshes;
 			std::array<world::Frame, DrawnShadows::kSoftRings>							  softFrames;
@@ -206,6 +225,7 @@ namespace worldview {
 			world::WorldPoint standing;
 			bool			  featherChanged = false;
 			bool			  hasBodies = false;
+			bool			  wallsChanged = false;
 		};
 		struct DueBody {
 			DrawnShadows::Due due;
@@ -230,7 +250,8 @@ namespace worldview {
 			int								   viewportWidth,
 			int								   viewportHeight,
 			float							   pixelsPerMeter,
-			float							   frameSeconds
+			float							   frameSeconds,
+			WallLook						   wallLook
 		);
 
 		std::map<geometry::globe::SeenCell, RecordBlock>   blocks; // by a cell's name, in blocks
