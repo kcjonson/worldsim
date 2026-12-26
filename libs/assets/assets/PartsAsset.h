@@ -268,6 +268,28 @@ namespace assets {
 	/// The shortest a part with height may be: the collider's unit.
 	inline constexpr float kShortestPartMeters = 0.001F;
 
+	// Rule 16's caps: how much an item may hold, so that loading one always ends soon and in little memory. The shipped
+	// items' largest are in rotatable-placed-items.md, section 5, rule 16.
+
+	/// The most parts an item may have, and the most places it may put them.
+	inline constexpr size_t kMostPlacements = 128;
+	/// The most rule 9 may take to check the parts order: the turns where corners of two placements may line up, times the
+	/// corners it goes over at each, both footprints of every pair.
+	inline constexpr size_t kMostOrderSteps = 500'000'000;
+	/// The most rule 12's views may take: how many there are (rule12Turns), times the corners of every placement's footprint.
+	inline constexpr size_t kMostViewCorners = 100'000;
+	/// The most shapes an item's use areas and clearance may hold together.
+	inline constexpr size_t kMostAreaShapes = 256;
+	/// The most points those shapes' outlines may come to, curves flattened and grown ones rounded.
+	inline constexpr size_t kMostAreaPoints = 8192;
+	/// The most times those outlines may cross or touch, area by area, added up.
+	inline constexpr size_t kMostAreaCrossings = 16'384;
+	/// The most edges rule 11 may sweep a colonist along, each use area's outline and the item's collider with it, added up:
+	/// nearly every two of one area's sweeps can cross.
+	inline constexpr size_t kMostSweptEdges = 768;
+	/// The most points an item's drawings may hold once mapped, a drawing counted again for each size it covers.
+	inline constexpr size_t kMostMappedPoints = 250'000;
+
 	/// The def elements a parts def may not have (rule 1).
 	inline constexpr std::array<const char*, 6> kElementsPartsRefuses = {"svgPath", "worldHeight", "variantCount", "placement", "collision", "generator"};
 

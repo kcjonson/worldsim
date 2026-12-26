@@ -85,6 +85,10 @@ namespace assets {
 		std::optional<std::string>		   pastLimits; ///< the first thing past the limits, worded to follow "has "
 	};
 
+	/// How many pairs of a filled shape's edges cross, or have an end of one inside the other, counting no further than
+	/// one past `most`. The sweep that fills it splits an edge at each, and at a crossing keeps a vertex.
+	[[nodiscard]] std::size_t crossings(const std::vector<cedar::VectorPath>& paths, std::size_t most);
+
 	/// loadSVG of a drawing within its limits: the only call to it for a file a def names.
 	[[nodiscard]] BoundedSvg loadBoundedSvg(const BoundedSvgArgs& args);
 

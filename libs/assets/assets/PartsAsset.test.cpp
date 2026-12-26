@@ -1384,6 +1384,75 @@ TEST_F(PartsAssetTest, Rule13AnyFiniteTurnIsATurn) {
 	EXPECT_NEAR(def->parts->placements[1].turnRadians, -0.5F * std::numbers::pi_v<float>, 1e-6F) << "-450 degrees is -90";
 }
 
+// Each row an item past one of rule 16's caps: refused by its message, naming the cap and the count, before the work it bounds.
+TEST_F(PartsAssetTest, Rule16RefusesAnItemPastItsCaps) {
+	struct Row {
+		std::string name;
+		std::string inner;
+		std::string message;
+	};
+	const std::string box = "<parts>" + block("a", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("a") + "</placements>";
+	const std::string front = "<useAreas>" + rect(-1, 2, 1, 4) + "</useAreas>";
+	std::string		  manyParts;
+	std::string		  scattered;
+	std::string		  stacked;
+	std::string		  stackedPlaces;
+	for (int i = 0; i < 129; ++i) {
+		manyParts += block("a" + std::to_string(i), 0, 0, 1, 1, 0, 1);
+	}
+	for (int i = 0; i < 70; ++i) {
+		const auto step = static_cast<float>(i);
+		const std::string name = "a" + std::to_string(i);
+		scattered += place("a", 1.4F * step, static_cast<float>(i * i % 7), 7.3F * step);
+		stacked += "<part name=\"" + name + "\"><footprint>" + rect(-0.4F, -0.4F, 0.4F, 0.4F) + "</footprint><height bottom=\"" + number(step * 0.01F) + "\" top=\"" +
+				   number((step + 1.0F) * 0.01F) + "\"/><top color=\"#000000\"/><sides drawing=\"edge.svg\"/></part>";
+		stackedPlaces += place(name, 0, 0, 1.37F * step);
+	}
+	std::string bars;
+	for (int i = 0; i < 80; ++i) {
+		const float at = 2.0F + 0.05F * static_cast<float>(i);
+		bars += rect(at, 1, at + 0.02F, 8) + rect(1, at, 8, at + 0.02F);
+	}
+	std::string sizes;
+	std::string sizesPlaced;
+	for (int i = 0; i < 5; ++i) {
+		const std::string name = "a" + std::to_string(i);
+		const float		  side = 1.0F + 0.1F * static_cast<float>(i);
+		sizes += "<part name=\"" + name + "\"><footprint>" + rect(0, 0, side, side) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"squares.svg\"/><sides color=\"#000000\"/></part>";
+		sizesPlaced += place(name, 2.0F * static_cast<float>(i), 0);
+	}
+	// 13,000 squares, a path every 5: many points, cheap to fill.
+	std::string squares;
+	for (int i = 0; i < 13'000; ++i) {
+		squares += std::string(i == 0 ? "" : i % 5 == 0 ? "\"/>" : "") + (i % 5 == 0 ? "<path fill=\"#000\" d=\"" : "") + "M" + std::to_string(i % 100 * 10) + " " + std::to_string(i / 100 * 7) + "h2v2h-2z";
+	}
+	squares = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\">" + squares + "\"/></svg>";
+	const std::vector<Row> rows = {
+		{"ManyParts", "<parts>" + manyParts + "</parts><placements>" + place("a0") + "</placements>", "the item has 129 parts, past the 128 an item may have"},
+		{"ManyPlaces", "<parts>" + block("a", 0, 0, 1, 1, 0, 1) + "</parts><placements>" + svg_paths::repeated(place("a"), 100'000) + "</placements>", "the item has 100000 placements, past the 128 an item may have"},
+		{"ManyAreaShapes", box + "<useAreas>" + svg_paths::repeated(rect(-1, 2, 1, 4), 200) + "</useAreas><clearance>" + svg_paths::repeated(rect(-1, 2, 1, 4), 57) + "</clearance>",
+		 "the item has 257 use area and clearance shapes, past the 256 an item may have"},
+		{"ManyOrders", "<parts>" + block("a", -0.5F, -0.4F, 0.5F, 0.4F, 0, 1) + "</parts><placements>" + scattered + "</placements>" + front, "steps to check, past the 500000000 an item may take"},
+		{"ManyViews", "<parts>" + stacked + "</parts><placements>" + stackedPlaces + "</placements>" + front, "corners, past the 100000 an item may take"},
+		{"BigCircles", box + "<useAreas>" + svg_paths::repeated("<circle radius=\"99\"/>", 30) + "</useAreas>", "area shapes come to more than 8192 points, the most they may, at the use area"},
+		{"BigAreaDrawing", box + "<useAreas><drawing file=\"squares.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "come to more than 8192 points, the most they may, at the drawing rectangle of the use area, drawing 'squares.svg'"},
+		{"BarsAcrossBars", box + "<useAreas>" + bars + "</useAreas>", "cross or touch more than 16384 times"},
+		{"CombArea", box + "<useAreas><drawing file=\"comb.svg\" minX=\"-1\" minY=\"1\" maxX=\"1\" maxY=\"3\"/></useAreas>", "past the 768 they may have"},
+		{"OneDrawingManySizes", "<parts>" + sizes + "</parts><placements>" + sizesPlaced + "</placements>", "adds 52000 points to the 208000 the item's drawings have already; together they may have at most 250000"},
+	};
+	for (const Row& row : rows) {
+		folder.write(row.name + "/edge.svg", svg(0.8F, 0.01F));
+		folder.write(row.name + "/squares.svg", squares);
+		folder.write(row.name + "/comb.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\"" + svg_paths::comb(1000, 100.0) + "\"/></svg>");
+		writeDef(row.name, row.inner);
+	}
+	load(rows.front().name, AssetChecks::Game);
+	for (const Row& row : rows) {
+		EXPECT_TRUE(hasIssue(row.name, row.message)) << row.name;
+		EXPECT_EQ(issues(row.name).size(), 1U) << row.name << ": one cause, one error; " << ::testing::PrintToString(issues(row.name));
+	}
+}
+
 // The limits compose: a part as large as the limit allows takes a drawing that fills its top, and a viewBox written with
 // commas reads as one written with spaces.
 TEST_F(PartsAssetTest, Rule13ALegalPartsOwnDrawingIsNeverOutOfScale) {
