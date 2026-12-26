@@ -235,13 +235,18 @@ namespace world_sim {
 				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 
 		// The new rule's form, under the bulk actions.
 		sitka::Layout centreLayout = stack;
 		centreLayout.flexGrow = 1.0F;
 		formColumn = columns.addChild<sitka::Component>(
-			{.id = "storage_form", .size = {kCentreColumnWidth, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll}
+			{.id = "storage_form",
+			 .size = {kCentreColumnWidth, sitka::kAuto},
+			 .layout = centreLayout,
+			 .overflow = sitka::Overflow::Scroll,
+			 .pointerEvents = sitka::PointerEvents::Auto} // for the wheel between what is in it
 		);
 		const sitka::Ref<sitka::Component> bulk =
 			formColumn.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center}});
@@ -320,7 +325,11 @@ namespace world_sim {
 
 		// The selected item's rules.
 		rulesColumn = columns.addChild<sitka::Component>(
-			{.id = "storage_rules", .size = {kRightColumnWidth, sitka::kAuto}, .layout = stack, .overflow = sitka::Overflow::Scroll}
+			{.id = "storage_rules",
+			 .size = {kRightColumnWidth, sitka::kAuto},
+			 .layout = stack,
+			 .overflow = sitka::Overflow::Scroll,
+			 .pointerEvents = sitka::PointerEvents::Auto} // for the wheel between what is in it
 		);
 		rulesHeader = rulesColumn.addChild<sitka::Text>({.style = heading(theme), .text = "RULES"});
 		rulesStatus = rulesColumn.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "Select an item"});

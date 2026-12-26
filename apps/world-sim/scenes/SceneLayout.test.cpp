@@ -16,6 +16,7 @@
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
+#include "scenes/landing/LandingSiteDetailsPanel.h"
 #include "scenes/shared/LoadFailureView.h"
 #include "scenes/shared/SalalUi.h"
 
@@ -427,6 +428,38 @@ namespace world_sim::testing {
 						{.id = "load_failure", .messages = std::move(messages), .instruction = "Press Esc to return to the menu"}
 					);
 			}
+		};
+
+		constexpr const char* kLandingScene = "landing_details_panel";
+
+		// The world creator's landing pane on its own: the scene shows it over a made world, which needs worldgen's run.
+		class LandingDetailsScene final : public app::Scene {
+		  public:
+			[[nodiscard]] const char* name() const override { return kLandingScene; }
+			void					  render(float /*alpha*/) override {}
+
+			void onEnter(app::App& /*app*/) override {
+				theme::apply(ui());
+				panel.mount(
+					root().addChild<sitka::Component>({
+						.size = {320.0F, sitka::percent(100.0F)},
+						.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column},
+					}),
+					ui().getTheme()
+				);
+				panel.show({
+					.coords = "14.7 N  79.2 W",
+					.biomeName = "Temperate Deciduous Forest",
+					.tempRange = "9 to 22 C",
+					.rainfall = "620 mm/yr",
+					.difficulty = 2,
+					.recommended = true,
+					.verdict = "Fresh water at the landing",
+				});
+			}
+
+		  private:
+			LandingSiteDetailsPanel panel;
 		};
 
 		// The shipped construction config with `addition` put into materials.xml before its first `anchor`, loaded while
@@ -1807,6 +1840,116 @@ namespace world_sim::testing {
 		}
 		ASSERT_TRUE(bare.has_value()) << "no world showing beside the panels";
 		EXPECT_FALSE(wheelTakenAt(*bare));
+	}
+
+	// A wheel turned over a gap in a scrolling pane, clear of what is in it, scrolls it. Each is held to under half its
+	// content's height, so that it has somewhere to scroll.
+	TEST_F(SceneLayout, TheWheelScrollsAPaneFromBetweenWhatIsInIt) {
+		const auto scrollsFromAGap = [this](std::string_view id) {
+			SCOPED_TRACE(id);
+			frame();
+			sitka::Component* pane = shown(id);
+			ASSERT_NE(pane, nullptr);
+			pane->setMaxSize({sitka::kAuto, (pane->getSize().y - emptyUnder(*pane)) * 0.45F});
+			frame();
+			frame();
+			ASSERT_GT(pane->getScrollMax().y, 0.0F);
+			sitka::Context&				top = app->scenes().top()->ui();
+			const cedar::Rect			box = pane->screenBounds();
+			std::optional<cedar::Vec2> gap;
+			for (float y = box.y + 1.0F; y < box.bottom() && !gap; y += 1.0F) {
+				for (float x = box.x + 1.0F; x < box.right() && !gap; x += 2.0F) {
+					bool onScrollbar = false;
+					const sitka::Component* hit = top.find(top.hitTest({x, y}, &onScrollbar));
+					bool inside = false;
+					for (const sitka::Component* above = hit; above != nullptr && above != pane; above = above->parent().get()) {
+						inside = inside || above->parent().get() == pane;
+					}
+					if (!onScrollbar && !inside) {
+						gap = cedar::Vec2{x, y};
+					}
+				}
+			}
+			ASSERT_TRUE(gap.has_value());
+			platform->clock().advance(1.0); // past the time a wheel stays with the scroller it began on
+			const double	time = platform->clock().now();
+			const glm::vec2 point = glm::vec2{gap->x, gap->y} * app->uiLayoutScale();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .time = time, .position = point});
+			(void)top.dispatch({.type = sitka::InputEvent::Type::Scroll, .time = time, .position = point, .scroll = {0.0F, -1.0F}});
+			EXPECT_GT(pane->getScroll().y, 0.0F);
+		};
+
+		go(scenes::Settings.name);
+		scrollsFromAGap("settings_list");
+		go(scenes::PartySelect.name);
+		scrollsFromAGap("roster_list");
+		scrollsFromAGap("dossier_content");
+		go(scenes::WorldCreator.name);
+		scrollsFromAGap("parameters");
+		app->scenes().add(kFailureScene, [] { return std::make_unique<FailureScene>(); });
+		go(kFailureScene);
+		scrollsFromAGap("load_failure_messages");
+		app->scenes().add(kLandingScene, [] { return std::make_unique<LandingDetailsScene>(); });
+		go(kLandingScene);
+		scrollsFromAGap("landing_details");
+
+		HudScene&			scene = openHud();
+		GameUI&				hud = scene.hud();
+		const ecs::EntityID ada = scene.entities().colonist;
+		auto*				stored = scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().storageContainer);
+		for (const char* item : {"Stick", "SmallStone", "PlantFiber", "Wood"}) {
+			addItem(*stored, item, 1);
+		}
+		press("resources_header");
+		press("tasks_header");
+		hud.toggleTaskList();
+		press("tab_log");
+		// Past the storage panel's half second refresh.
+		for (int tick = 0; tick < 40; ++tick) {
+			frame();
+		}
+		for (const char* id : {"resources_scroll", "tasks_scroll", "task_list_content", "entity_info_log"}) {
+			scrollsFromAGap(id);
+		}
+		hud.showColonistDetails(ada);
+		frame();
+		scrollsFromAGap("dossier_tab_area");
+		press("tab_dossier_equipped");
+		scrollsFromAGap("equipped_sidebar");
+		hud.hideColonistDetails();
+		hud.showCraftingDialog(scene.entities().station, "CraftingArea");
+		frame();
+		for (const char* id : {"crafting_recipes", "crafting_details", "crafting_queue"}) {
+			scrollsFromAGap(id);
+		}
+		hud.hideCraftingDialog();
+		hud.showStorageConfigDialog(scene.entities().storageContainer, "StorageBox");
+		press("storage_item_Wood");
+		for (const char* id : {"storage_items", "storage_form", "storage_rules"}) {
+			scrollsFromAGap(id);
+		}
+		hud.hideStorageConfigDialog();
+		hud.showWorkPriorities();
+		frame();
+		press("work_filter");
+		scrollsFromAGap("filter_colonists");
+		hud.hideWorkPriorities();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		for (const char* name : {"Winter", "Summer", "Pyjamas"}) {
+			colony.createOutfit(name);
+		}
+		const std::string row = "condition_" + std::to_string(static_cast<std::uint32_t>(*colony.addCondition(ada, {.definition = "sleep"})));
+		hud.showConditions(ada);
+		frame();
+		frame();
+		press("conditions_copy");
+		scrollsFromAGap("copy_clothing_names");
+		hud.hideConditions();
+		hud.showConditions(ada);
+		frame();
+		frame();
+		press(row + "_outfits");
+		scrollsFromAGap("condition_outfit_names");
 	}
 
 	// A long log neither grows the dossier nor moves it: it opens at the size it opened at with a short one, and its Log

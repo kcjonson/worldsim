@@ -295,6 +295,7 @@ namespace {
 				.id = "roster_list",
 				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = space2, .flexGrow = 1.0F},
 				.overflow = sitka::Overflow::Scroll,
+				.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 			});
 			cards.clear();
 			for (size_t i = 0; i < roster.size(); ++i) {
@@ -345,6 +346,7 @@ namespace {
 						 .gap = theme.get(tokens::spacing::space4),
 						 .flexGrow = 1.0F},
 					.overflow = sitka::Overflow::Scroll,
+					.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 				});
 			}
 
