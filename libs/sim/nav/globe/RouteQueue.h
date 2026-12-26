@@ -26,8 +26,8 @@
 //   - A long search asks that ground which can wait does wait, for at most kMostHeldTicks over its life.
 //
 // Each tick, on the main thread: `note` every report of the mesh since the last slice, `admit`, and if that says so start
-// `runSlice`, on whatever thread. While it runs the mesh may only be read, and of this only `request`, `cancel`, `take`, and
-// `isLive` may be called.
+// `runSlice`, on whatever thread. While it runs the mesh may only be read, and of this only `request`, `refuse`, `cancel`,
+// `take`, and `isLive` may be called.
 //
 // A slice's work is shared by turns of at most kRouteQuantum. Each request new since the last slice gets one, in ticket
 // order. Then all that are running take turns in ticket order, from the one after the last to have had such a turn.
