@@ -164,7 +164,6 @@ namespace {
 			planetReader.cancel();
 			siteSurvey.cancel();
 			asyncProcessor.reset();
-			// Note: worldState is moved to GameWorldState::SetPending() before exit
 		}
 
 		std::string exportState() const override {
@@ -492,10 +491,7 @@ namespace {
 
 			// The processor runs on the ground keeper's workers, which the game takes with the state
 			asyncProcessor.reset();
-			world_sim::GameWorldState::SetPending(std::move(worldState));
-
-			// Switch to game scene
-			owner->scenes().switchTo(world_sim::scenes::Game.name);
+			world_sim::GameWorldState::HandOver(*owner, std::move(worldState));
 		}
 
 		/// Cancel loading - waits for async tasks to complete with UI feedback
