@@ -491,6 +491,8 @@ private:
 
 	/// The target a `go` walks to: its query's pick, or the option's target it names. Unresolved when there is none.
 	[[nodiscard]] ChainTarget goTarget(const ChainActor& actor, const assets::GoStep& step);
+	/// He is after a shared tool of `toolType` from now on, having given up on those he owns.
+	void setOutForShared(const ChainActor& actor, const std::string& toolType) const;
 	/// The type of the tool `fetching` goes for: what the cut of its source takes.
 	[[nodiscard]] const std::string& toolFetched(const ChainProgress& fetching) const;
 	/// Aims the walk to `target`, a site that takes deliveries anywhere (DeliveryStands.h), at the stand nearest him, and

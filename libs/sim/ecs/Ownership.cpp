@@ -4,8 +4,12 @@
 #include "InventoryMass.h"
 #include "UniqueItems.h"
 #include "World.h"
+#include "components/Action.h"
 #include "components/Inventory.h"
+#include "components/LaidByPack.h"
+#include "components/Memory.h"
 #include "components/Owner.h"
+#include "components/Task.h"
 #include "components/UniqueItem.h"
 
 #include <assets/AssetDefinition.h>
@@ -15,6 +19,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ecs {
@@ -116,21 +121,58 @@ namespace ecs {
 		return ownsOne;
 	}
 
-	void ownToolEquipped(World& world, EntityID colonist, EntityID item, bool givenUpOnHis) {
-		const std::string toolType = toolTypeOf(world, item);
-		if (toolType.empty() || ownerOf(world, item) != kInvalidEntity || !isColonyMember(world, colonist)) {
-			return;
-		}
+	std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType) {
 		std::vector<EntityID> his;
 		forEachOwnTool(world, colonist, toolType, [&his](EntityID tool) {
 			his.push_back(tool);
 			return true;
 		});
-		if (!his.empty() && !givenUpOnHis) {
+		return his;
+	}
+
+	EntityID carrierOf(const World& world, EntityID tool) {
+		EntityID carrier = kInvalidEntity;
+		world.visitEach<Inventory>([&](EntityID holder, const Inventory& inventory) {
+			carrier = world.hasComponent<Task>(holder) && holdsItem(inventory, tool) ? holder : kInvalidEntity;
+			return carrier == kInvalidEntity;
+		});
+		if (carrier == kInvalidEntity) {
+			world.visitEach<LaidByPack>([&](EntityID, const LaidByPack& pack) {
+				const auto* action = world.isAlive(pack.colonist) ? world.getComponent<Action>(pack.colonist) : nullptr;
+				carrier = action != nullptr && action->asleep() && holdsItem(pack.goods, tool) ? pack.colonist : kInvalidEntity;
+				return carrier == kInvalidEntity;
+			});
+		}
+		return carrier;
+	}
+
+	bool isToBeSetDown(const World& world, EntityID colonist, EntityID tool) {
+		if (const EntityID carrier = carrierOf(world, tool); carrier != kInvalidEntity) {
+			return carrier != colonist;
+		}
+		const auto* memory = world.getComponent<Memory>(colonist);
+		return memory != nullptr && std::ranges::find(memory->ownToolPlaces, tool, &Memory::OwnToolPlace::tool) == memory->ownToolPlaces.end() &&
+			   !findItem(world, tool).has_value();
+	}
+
+	bool ownToolOnAnother(const World& world, EntityID colonist, std::string_view toolType) {
+		return std::ranges::any_of(ownTools(world, colonist, toolType), [&](EntityID tool) { return isToBeSetDown(world, colonist, tool); });
+	}
+
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item, std::span<const EntityID> givenUpOn) {
+		const std::string toolType = toolTypeOf(world, item);
+		if (toolType.empty() || !mayTake(world, colonist, item) || !isColonyMember(world, colonist)) {
+			return;
+		}
+		const std::vector<EntityID> his = ownTools(world, colonist, toolType);
+		const auto					lost = [&](EntityID tool) { return tool != item && std::ranges::find(givenUpOn, tool) != givenUpOn.end(); };
+		if (ownerOf(world, item) == kInvalidEntity && !std::ranges::all_of(his, lost)) {
 			return;
 		}
 		for (const EntityID old : his) {
-			letGoFor(world, old, item);
+			if (lost(old)) {
+				letGoFor(world, old, item);
+			}
 		}
 		setOwner(world, item, colonist);
 	}

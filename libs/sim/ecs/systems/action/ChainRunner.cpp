@@ -317,8 +317,14 @@ namespace ecs {
 		const uint32_t	   kept = heldToolOf(*world, actor.entity, actor.inventory, registry, toolType, ownOnly);
 		carryAbandonedOn(actor.task, kept, 1);
 		if (kept != 0 && !ownOnly) {
-			actor.task.chain.givenUpOnTools = knownOwnTools(*world, actor.entity, actor.memory, toolType);
+			setOutForShared(actor, toolType);
 		}
+	}
+
+	void ActionSystem::setOutForShared(const ChainActor& actor, const std::string& toolType) const {
+		ChainProgress& progress = actor.task.chain;
+		progress.afterSharedTool = true;
+		progress.givenUpOnTools = ownTools(*world, actor.entity, toolType);
 	}
 
 	bool ActionSystem::takeKnownClaims(
@@ -593,8 +599,19 @@ namespace ecs {
 			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
 			const bool	his = target.uniqueItem != kInvalidEntity || (laidBy != nullptr && laidBy->colonist == actor.entity) ||
 							 (place != nullptr && looksForOwnToolAt(*world, &m_loosePiles, actor.entity, actor.memory, *place));
-			actor.task.chain.givenUpOnTools =
-				his ? std::nullopt : std::optional(knownOwnTools(*world, actor.entity, actor.memory, toolFetched(actor.task.chain)));
+			const std::string& toolType = toolFetched(actor.task.chain);
+			if (his) {
+				// Those given up on before he was given this one are still given up on.
+				ChainProgress&		  progress = actor.task.chain;
+				std::vector<EntityID> lost = ObtainableTools(*world, assets::AssetRegistry::Get()).lostTools(toolType, actor.entity, actor.memory);
+				if (progress.afterSharedTool) {
+					lost.insert(lost.end(), progress.givenUpOnTools.begin(), progress.givenUpOnTools.end());
+				}
+				progress.afterSharedTool = false;
+				progress.givenUpOnTools = std::move(lost);
+			} else {
+				setOutForShared(actor, toolType);
+			}
 		}
 		const assets::DoStep* next = doStepAfterGo(actor.task);
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
@@ -1164,17 +1181,19 @@ namespace ecs {
 			return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 		}
 		const std::string& toolType = toolFetched(actor.task.chain);
-		request.keepKey = toolInPack(queryWorld.ownPack, registry, toolType);
-		for (const ToolsLookedFor whose : toolLooks(*world, actor.entity, actor.memory, toolType, &actor.task.chain)) {
+		request.alternates = kMostToolsWeighed;
+		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
+		const auto serves = [&](const queries::QueryCandidate& tool) {
+			return tool.distance + metersApart(tool.position, actor.task.chain.source.position) <= kWorkDistanceLimitMeters;
+		};
+		for (const ToolsLookedFor whose : toolLooks(*world, actor.entity, toolType, &actor.task.chain)) {
 			askForTool(request, toolType, whose, search, kWorkDistanceLimitMeters);
-			const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
-			const queries::QueryCandidate* pick = result.target();
-			// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
-			if (pick != nullptr &&
-				pick->distance + metersApart(pick->position, actor.task.chain.source.position) <= kWorkDistanceLimitMeters) {
+			request.keepKey = toolInPack(queryWorld.ownPack, registry, toolType);
+			const queries::QueryResult result = chainWiring.evaluator->evaluate(request, queryWorld);
+			if (const auto pick = std::ranges::find_if(result.ranked, serves); pick != result.ranked.end()) {
 				return chainTargetOf(*pick);
 			}
-			if (pick == nullptr && whose == ToolsLookedFor::His && result.reserved.has_value()) {
+			if (whose == ToolsLookedFor::His && (result.reserved.has_value() || ownToolOnAnother(*world, actor.entity, toolType))) {
 				break;
 			}
 		}
@@ -1229,9 +1248,8 @@ namespace ecs {
 			return true;
 		}
 		// Given a tool of his own on the way to a shared one, he goes for that instead.
-		const std::optional<uint32_t> givenUpOn = actor.task.chain.givenUpOnTools;
-		if (givenUpOn.has_value() && toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr &&
-			knownOwnTools(*world, actor.entity, actor.memory, toolFetched(actor.task.chain)) > *givenUpOn) {
+		if (actor.task.chain.afterSharedTool && toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr &&
+			givenAnotherSince(*world, actor.entity, toolFetched(actor.task.chain), actor.task.chain)) {
 			return true;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);

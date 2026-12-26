@@ -261,17 +261,7 @@ namespace ecs {
 			return durability / harvestWorkRate(0.0F);
 		};
 		// One they know of, nobody else is at, that has something to give, and that there is a way to.
-		const auto canCut = [&](const PlaceKey& key) {
-			const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
-			if (known == nullptr || counted.contains(key) || m_claims.useHolder(ClaimTarget::worldKey(key), self).has_value() ||
-				(onSourceRegrowth && decisionRegrowth(key.defNameId, known->position, decision.now).has_value())) {
-				return false;
-			}
-			ChainTarget target;
-			target.identity = key;
-			target.position = known->position;
-			return chainRouteEnd(decision, target).has_value();
-		};
+		const auto countsCut = [&](const PlaceKey& key) { return !counted.contains(key) && canCut(decision, key); };
 
 		std::vector<uint64_t> goalsNear;
 		for (const world::WorldPoint place : near.places) {
@@ -304,7 +294,7 @@ namespace ecs {
 							if (meters > within || seconds >= near.enough) {
 								return false;
 							}
-							if (const PlaceKey& key = std::get<PlaceKey>(goal.marked->key); canCut(key)) {
+							if (const PlaceKey& key = std::get<PlaceKey>(goal.marked->key); countsCut(key)) {
 								counted.insert(key);
 								seconds += cutSeconds(goal.destinationDefNameId);
 							}
@@ -348,7 +338,7 @@ namespace ecs {
 								if (left == 0 || seconds >= near.enough) {
 									break;
 								}
-								if (canCut(key)) {
+								if (countsCut(key)) {
 									counted.insert(key);
 									seconds += cutSeconds(source);
 									left -= std::min(left, each);

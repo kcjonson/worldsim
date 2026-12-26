@@ -128,8 +128,8 @@ namespace ecs {
 		[[nodiscard]] const MarkRow* rowOf(const Mark& mark);
 		/// Which of `colony`, in its order, may do the work of `row`.
 		[[nodiscard]] std::vector<bool> whoMayWork(assets::EntryHandle<assets::WorkRow> row) const;
-		/// Which of `colony`, in its order, could have a tool of `toolType` (ObtainableTools::couldHave).
-		[[nodiscard]] std::vector<bool> whoCouldHave(ObtainableTools& tools, const std::string& toolType) const;
+		/// How each of `colony`, in its order, could come by a tool of `toolType` (ObtainableTools::waysTo).
+		[[nodiscard]] std::vector<ToolWays> toolWays(ObtainableTools& tools, const std::string& toolType) const;
 		[[nodiscard]] MarkWait			waitOf(const Mark& mark, double now, ObtainableTools& tools);
 		/// Read the waits of the marks in `unread`, and of those a change since the last reading reaches: in a colonist's
 		/// memory, sightings, or route verdicts, in who could have the tools their cuts take or may do their work, a regrowth
@@ -161,11 +161,11 @@ namespace ecs {
 		/// The marked things only the spawned list holds.
 		std::set<PlaceKey> heldBySpawned;
 
-		/// What the waits were last read against: the colonists, who of them could have a tool of each type a wait has asked
-		/// (whoCouldHave) and may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, and
+		/// What the waits were last read against: the colonists, how each could come by a tool of each type a wait has asked
+		/// (toolWays), who may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, and
 		/// the placement index.
 		std::vector<MemberSeen>							   membersSeen;
-		std::unordered_map<std::string, std::vector<bool>> couldHaveTool;
+		std::unordered_map<std::string, std::vector<ToolWays>> waysToTool;
 		std::vector<MarkRow>							   markRows;
 		uint64_t										   prioritiesSeen = 0; // workPrioritiesRevision
 		/// This update's colonists, kept to reuse its storage.

@@ -3,6 +3,7 @@
 #include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
 #include "../WorkPriorities.h"
@@ -20,6 +21,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -216,13 +218,13 @@ namespace ecs {
 		std::ranges::sort(colony, {}, &Member::entity);
 	}
 
-	std::vector<bool> MarkSystem::whoCouldHave(ObtainableTools& tools, const std::string& toolType) const {
-		std::vector<bool> could;
-		could.reserve(colony.size());
+	std::vector<ToolWays> MarkSystem::toolWays(ObtainableTools& tools, const std::string& toolType) const {
+		std::vector<ToolWays> ways;
+		ways.reserve(colony.size());
 		for (const Member& member : colony) {
-			could.push_back(tools.couldHave(toolType, member.entity, *member.memory));
+			ways.push_back(tools.waysTo(toolType, member.entity, *member.memory));
 		}
-		return could;
+		return ways;
 	}
 
 	std::vector<bool> MarkSystem::whoMayWork(assets::EntryHandle<assets::WorkRow> row) const {
@@ -261,7 +263,7 @@ namespace ecs {
 	}
 
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to
-	// be got, as ObtainableTools reads it, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
+	// be got on a way there that is near enough, ToolWays::lacksFor, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
 	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its own key
 	// (creatureVerdictKey); no tool hunts it yet, and it regrows nothing.
 	MarkWait MarkSystem::waitOf(const Mark& mark, double now, ObtainableTools& tools) {
@@ -280,7 +282,7 @@ namespace ecs {
 		}
 		const PlaceKey&	   target = std::get<PlaceKey>(mark.target);
 		const std::string& tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(mark.defNameId));
-		const std::vector<bool>* equipped = nullptr;
+		std::vector<ToolWays>*	 ways = nullptr;
 		const std::vector<bool>* may = nullptr;
 		if (!tool.empty()) {
 			// With everybody who knows it forbidden, the tool isn't what is wrong.
@@ -288,11 +290,11 @@ namespace ecs {
 			for (std::size_t index = 0; may == nullptr && row != nullptr && index < colony.size(); ++index) {
 				may = row->may[index] && colony[index].memory->getWorldEntity(target) != nullptr ? &row->may : nullptr;
 			}
-			const auto [asked, first] = couldHaveTool.try_emplace(tool);
+			const auto [asked, first] = waysToTool.try_emplace(tool);
 			if (first) {
-				asked->second = whoCouldHave(tools, tool);
+				asked->second = toolWays(tools, tool);
 			}
-			equipped = &asked->second;
+			ways = &asked->second;
 		}
 		bool known = false;
 		bool couldCut = false;
@@ -303,7 +305,7 @@ namespace ecs {
 				continue;
 			}
 			known = true;
-			if ((equipped != nullptr && !(*equipped)[index]) || (may != nullptr && !(*may)[index])) {
+			if ((ways != nullptr && (*ways)[index].lacksFor(mark.position)) || (may != nullptr && !(*may)[index])) {
 				continue;
 			}
 			couldCut = true;
@@ -397,15 +399,16 @@ namespace ecs {
 		}
 
 		// A tool a colonist could have now and could not before is read on the marks whose cut names it and which wait for one,
-		// or for somebody with a way there; one he could have no longer, on those which don't wait for one. With no tool asked
+		// or for somebody with a way there; one he could have no longer, on those which don't wait for one. Once he has walked far
+		// enough to change an answer of his (ToolWays::margin), all are read. With no tool asked
 		// yet and no wait to read, nothing is looked in.
-		if (couldHaveTool.empty() && !readAll && toRead.empty()) {
+		if (waysToTool.empty() && !readAll && toRead.empty()) {
 			return;
 		}
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		ObtainableTools				 tools(*world, registry);
 		if (readAll) {
-			couldHaveTool.clear();
+			waysToTool.clear();
 			markRows.clear();
 		}
 		const uint64_t priorities = workPrioritiesRevision(*world);
@@ -425,17 +428,24 @@ namespace ecs {
 			bool			   lost = false;
 		};
 		std::vector<ToolChange> toolChanges;
-		for (auto& [tool, could] : couldHaveTool) {
-			std::vector<bool> now = whoCouldHave(tools, tool);
-			if (now == could) {
-				continue;
-			}
-			ToolChange& change = toolChanges.emplace_back(&tool);
+		for (auto& [tool, before] : waysToTool) {
+			std::vector<ToolWays> now = toolWays(tools, tool);
+			ToolChange			  change{&tool};
 			for (std::size_t index = 0; index < now.size(); ++index) {
-				change.gained = change.gained || (now[index] && !could[index]);
-				change.lost = change.lost || (!now[index] && could[index]);
+				ToolWays&		after = now[index];
+				const ToolWays& was = before[index];
+				after.margin = was.margin - (after.from.has_value() && was.from.has_value() ? metersApart(*after.from, *was.from) : 0.0F);
+				if (after.margin <= 0.0F || (after.any() && was.any() && !after.sameTools(was))) {
+					after.margin = std::numeric_limits<float>::max();
+					change.gained = change.lost = true;
+				}
+				change.gained = change.gained || (after.any() && !was.any());
+				change.lost = change.lost || (!after.any() && was.any());
 			}
-			could = std::move(now);
+			if (change.gained || change.lost) {
+				toolChanges.push_back(change);
+			}
+			before = std::move(now);
 		}
 		if (!toolChanges.empty() || permissionsChanged) {
 			for (const auto& [target, mark] : marks.all()) {

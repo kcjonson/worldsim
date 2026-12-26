@@ -611,8 +611,9 @@ public:
 
 	/// Whether `entity` could walk to `place` for work, which the memory or storage container key `key` names: within
 	/// kWorkDistanceLimitMeters, with no verdict of his routes against it, and joined to him. As its queries pass places over,
-	/// so what the player is told is what the decision finds.
-	[[nodiscard]] bool inReach(EntityID entity, world::WorldPoint place, PlaceKey key) const;
+	/// so what the player is told is what the decision finds. An answer of no way is kept until one may have opened, and one of a
+	/// way for a second.
+	[[nodiscard]] bool inReach(EntityID entity, world::WorldPoint place, PlaceKey key);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -1043,18 +1044,25 @@ private:
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
-	/// type and fetch chain, his own apart from a shared one (lookForTool).
+	/// type and fetch chain (lookForTool).
 	struct ToolToGet {
-		std::string_view						toolType;
-		assets::EntryHandle<assets::ChainEntry> fetch;
-		ToolsLookedFor							whose = ToolsLookedFor::Shared;
-		/// What he takes it from; unresolved when there is none for him, or nowhere on him to carry it.
+		/// What he takes it from; unresolved for one he carries.
 		ChainTarget source;
 		/// Where it lies and how far that is: every distance to a source that takes it is by way of there.
 		queries::WayPoint through;
 		/// It is among the goods he carries, which other work has him let go of: he keeps it, and walks nowhere for it
 		/// (ActionSystem::startChain).
 		bool carried = false;
+	};
+	/// What one look for a type of tool found, his own apart from the shared ones.
+	struct ToolLook {
+		std::string_view						toolType;
+		assets::EntryHandle<assets::ChainEntry> fetch;
+		ToolsLookedFor							whose = ToolsLookedFor::Shared;
+		/// Those there are for him, by their places in toolsToGet, the one he would take first. The first alone until every one
+		/// is asked for; none with nowhere on him to carry one.
+		std::vector<std::size_t> tools;
+		bool					 everyOne = false;
 		/// There is one, which somebody else has claimed.
 		bool reserved = false;
 	};
@@ -1067,17 +1075,22 @@ private:
 		std::optional<std::size_t> tool;
 	};
 	/// Choose the tool work `workIndex` fetches with `step` for a cut of `definition`, unless this decision has: the first he can
-	/// get (toolLooks) by way of which some of that work is within kWorkDistanceLimitMeters. A shared one is looked for only once
-	/// his own won't do.
+	/// get (toolLooks) by way of which there is some of that work he could do now (worksWithin). A shared one is looked for only
+	/// once none of his own will do, and not while one of his is claimed or on somebody else, which he waits for. With none that
+	/// will do, the first he found, so that the option says what is wrong with the work.
 	void chooseTool(const ChainDecision& decision, std::size_t workIndex, const assets::HaveStep& step, uint32_t definition);
-	/// Whether a thing of `definition` that work `workIndex` could take is within the limit by way of `through`: a marked one
-	/// for marked work, else any he remembers.
+	/// Whether a thing of `definition` that work `workIndex` could take and he could cut now (canCut) is within
+	/// kWorkDistanceLimitMeters by way of `through`: a marked one for marked work, else any he remembers. It stops at the first.
 	[[nodiscard]] bool
-	worksWithin(const ChainDecision& decision, std::size_t workIndex, uint32_t definition, const queries::WayPoint& through) const;
-	/// Look for a tool of `toolType` with the fetch chain of `step`, unless this decision has, and give its place in toolsToGet:
-	/// the one place that lists where a tool may come from, which is what that chain's query names. It runs a query, so it is
-	/// asked before another query's result is read, and may move every ToolToGet.
-	std::size_t lookForTool(const ChainDecision& decision, const assets::HaveStep& step, const std::string& toolType, ToolsLookedFor whose);
+	worksWithin(const ChainDecision& decision, std::size_t workIndex, uint32_t definition, const queries::WayPoint& through);
+	/// Whether he could cut the thing `key` names now, but for the tool: he remembers it, nobody else is at it, it is ripe, and
+	/// there is a way to it, as the source queries pass things over. One a region `clears` needn't be ripe.
+	[[nodiscard]] bool canCut(const ChainDecision& decision, const PlaceKey& key, bool clears = false);
+	/// Look for a tool of `toolType` with the fetch chain of `step`, unless this decision has, and give the look's place in
+	/// toolsLooked: the one place that lists where a tool may come from, which is what that chain's query names. It runs a query,
+	/// one more for `everyOne`, so it is asked before another query's result is read, and may move every ToolToGet.
+	std::size_t
+	lookForTool(const ChainDecision& decision, const assets::HaveStep& step, const std::string& toolType, ToolsLookedFor whose, bool everyOne);
 	/// chooseTool for each definition `offer`'s cut could take that he remembers and holds no tool for. A stamp of the
 	/// answers, for QueryRequest::gateStamp; 0 when its chain fetches no tool.
 	uint64_t lookForTools(const ChainDecision& decision, const ChainOffer& offer);
@@ -1658,6 +1671,7 @@ private:
 	std::vector<uint32_t> workItems;
 	/// The tools the deciding colonist's work has looked for (lookForTool); reused across colonists.
 	std::vector<ToolToGet> toolsToGet;
+	std::vector<ToolLook> toolsLooked;
 	std::vector<ToolChoice> toolChoices;
 	/// The groups of marks he could take one of (readMarkGroups), what the player's priority for each adds, and the tool he
 	/// goes for first, by its place in toolsToGet; reused across work entries.
@@ -1869,6 +1883,15 @@ private:
 	/// What the deciding colonist's queries were told of a source's regrowth in this decision, so two queries over one
 	/// bush (the need's and the idle row's) ask the world once, by the source's place key. Cleared with m_routeEnds.
 	std::unordered_map<PlaceKey, std::optional<double>> regrowthAnswers;
+	/// inReach's answers to whether a route from a component gets to a place, for a mover of one radius.
+	struct WayAsked {
+		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+		float						  radius = 0.0F;
+		bool						  isOne = false;
+		float						  askedAt = 0.0F; // m_elapsedTime
+	};
+	std::unordered_map<PlaceKey, std::vector<WayAsked>> waysAsked;
+	uint64_t											waysAskedEpoch = 0; // NavigationSystem::connectivityEpoch
 	/// onSourceRegrowth through regrowthAnswers: what the decision's queries ask.
 	queries::RegrowthQuery decisionRegrowth = [this](uint32_t defNameId, world::WorldPoint position, double now) {
 		const auto [answer, asked] = regrowthAnswers.try_emplace(placeKey(position, defNameId));

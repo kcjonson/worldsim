@@ -686,7 +686,7 @@ namespace ecs {
 							if (definitions.harvestYieldId(source) != item) {
 								continue;
 							}
-							const bool his = tools.couldHave(toolToCut(definitions.getDefinitionById(source)), colonist, memory);
+							const bool his = tools.couldCut(source, colonist, memory);
 							if (found->second == 0 || (his && !cuttable) || (his == cuttable && source < found->second)) {
 								found->second = source;
 							}

@@ -1142,6 +1142,7 @@ namespace ecs {
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
+		toolsLooked.clear();
 		toolChoices.clear();
 		fetchedItem = 0;
 
@@ -1513,7 +1514,7 @@ namespace ecs {
 		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
 	}
 
-	bool AIDecisionSystem::inReach(EntityID entity, world::WorldPoint place, PlaceKey key) const {
+	bool AIDecisionSystem::inReach(EntityID entity, world::WorldPoint place, PlaceKey key) {
 		const world::WorldPoint here = world->getComponent<Location>(entity)->point;
 		if (metersApart(here, place) > kWorkDistanceLimitMeters) {
 			return false;
@@ -1522,9 +1523,27 @@ namespace ecs {
 			return true;
 		}
 		const auto* memo = world->getComponent<SourceReachMemo>(entity);
-		const auto* radius = world->getComponent<AgentRadius>(entity);
-		return (memo == nullptr || !memo->hasVerdict(key)) &&
-			   askRouteEnd(here, m_navSystem->componentAt(here), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters, place).has_value();
+		if (memo != nullptr && memo->hasVerdict(key)) {
+			return false;
+		}
+		constexpr float kWayKeptSeconds = 1.0F;
+		if (const uint64_t epoch = m_navSystem->connectivityEpoch(); epoch != waysAskedEpoch) {
+			waysAskedEpoch = epoch;
+			waysAsked.clear();
+		}
+		const auto*							agent = world->getComponent<AgentRadius>(entity);
+		const float							radius = agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters;
+		const geometry::nav::ComponentLabel label = m_navSystem->componentAt(here);
+		std::vector<WayAsked>&				asked = waysAsked[key];
+		auto way = std::ranges::find_if(asked, [&](const WayAsked& each) { return each.label == label && each.radius == radius; });
+		if (way == asked.end()) {
+			way = asked.insert(asked.end(), WayAsked{.label = label, .radius = radius, .isOne = true, .askedAt = m_elapsedTime - kWayKeptSeconds});
+		}
+		if (way->isOne && m_elapsedTime - way->askedAt >= kWayKeptSeconds) {
+			way->isOne = askRouteEnd(here, label, radius, place).has_value();
+			way->askedAt = m_elapsedTime;
+		}
+		return way->isOne;
 	}
 
 	bool AIDecisionSystem::standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const {

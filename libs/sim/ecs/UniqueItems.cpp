@@ -171,14 +171,6 @@ namespace ecs {
 		return his && (piles == nullptr || piles->any(world, place.defNameId, placeKeyCentre(place)) == kInvalidEntity);
 	}
 
-	uint32_t knownOwnTools(const World& world, EntityID colonist, const Memory& memory, std::string_view toolType) {
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		return static_cast<uint32_t>(std::ranges::count_if(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) {
-			const auto* item = world.getComponent<UniqueItem>(each.tool);
-			return item != nullptr && ownerOf(world, each.tool) == colonist && registry.getToolType(registry.getDefNameId(item->defName)) == toolType;
-		}));
-	}
-
 	const Inventory* goodsAt(const World& world, EntityID place) {
 		if (!world.isAlive(place)) {
 			return nullptr;

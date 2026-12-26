@@ -13,7 +13,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace ecs {
@@ -59,9 +58,6 @@ namespace ecs {
 	/// Whether `colonist` last knew a tool of his to lie at `place` and nothing lies there now, which he learns by going there.
 	/// With no `piles` to read, what lies there isn't asked.
 	[[nodiscard]] bool looksForOwnToolAt(const World& world, const LoosePileIndex* piles, EntityID colonist, const Memory& memory, PlaceKey place);
-
-	/// How many tools of `toolType` `colonist` owns and knows a place of (Memory::ownToolPlaces).
-	[[nodiscard]] uint32_t knownOwnTools(const World& world, EntityID colonist, const Memory& memory, std::string_view toolType);
 
 	/// What can be taken out of at `place`: a storage container's Inventory, or what is in the pack laid by there
 	/// (LaidByPack), whose place is its pile. Null for anything else.

@@ -5,7 +5,6 @@
 
 #include "../InventoryMass.h"
 #include "../Ownership.h"
-#include "../UniqueItems.h"
 #include "../components/ChainProgress.h"
 
 #include <queries/QueryEvaluator.h>
@@ -42,18 +41,27 @@ namespace ecs {
 		request.gate = queries::DefinitionGate::of(search);
 	}
 
+	/// The most tools weighed for one look, nearest first.
+	inline constexpr std::size_t kMostToolsWeighed = 64;
+
+	/// Whether `colonist` owns a tool of `toolType` that is none of those `fetching` has given up on: one given to him since.
+	[[nodiscard]] inline bool givenAnotherSince(const World& world, EntityID colonist, std::string_view toolType, const ChainProgress& fetching) {
+		return std::ranges::any_of(ownTools(world, colonist, toolType), [&fetching](EntityID tool) {
+			return std::ranges::find(fetching.givenUpOnTools, tool) == fetching.givenUpOnTools.end();
+		});
+	}
+
 	/// The looks for a tool of `toolType`, in order: his own while he can get it, then a shared one. One who has given up on his
 	/// own and set out for a shared one, as `fetching` says (null when he is after none), looks for that first, so his own coming
 	/// back within reach never turns him; a tool given to him since does.
 	[[nodiscard]] inline std::span<const ToolsLookedFor>
-	toolLooks(const World& world, EntityID colonist, const Memory& memory, std::string_view toolType, const ChainProgress* fetching) {
+	toolLooks(const World& world, EntityID colonist, std::string_view toolType, const ChainProgress* fetching) {
 		static constexpr std::array kHisFirst{ToolsLookedFor::His, ToolsLookedFor::Shared};
 		static constexpr std::array kSharedFirst{ToolsLookedFor::Shared, ToolsLookedFor::His};
 		if (!ownsTool(world, colonist, toolType)) {
 			return std::span(kSharedFirst).first(1);
 		}
-		const bool keepsOn = fetching != nullptr && fetching->givenUpOnTools.has_value() &&
-							 knownOwnTools(world, colonist, memory, toolType) <= *fetching->givenUpOnTools;
+		const bool keepsOn = fetching != nullptr && fetching->afterSharedTool && !givenAnotherSince(world, colonist, toolType, *fetching);
 		return keepsOn ? kSharedFirst : kHisFirst;
 	}
 

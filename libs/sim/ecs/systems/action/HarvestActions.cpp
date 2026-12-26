@@ -140,7 +140,7 @@ namespace ecs {
 			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
 			  if (goods.empty()) {
 				  const auto* task = world->getComponent<Task>(taker);
-				  ownToolEquipped(*world, taker, item, task != nullptr && task->chain.givenUpOnTools.has_value());
+				  ownToolEquipped(*world, taker, item, task != nullptr ? std::span<const EntityID>(task->chain.givenUpOnTools) : std::span<const EntityID>{});
 			  }
 			  return goods;
 		};

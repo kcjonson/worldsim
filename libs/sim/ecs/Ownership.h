@@ -15,8 +15,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace assets {
 	struct AssetDefinition;
@@ -62,10 +64,22 @@ namespace ecs {
 	/// A two-hand one is never fetched, so it doesn't count.
 	[[nodiscard]] bool ownsTool(const World& world, EntityID colonist, std::string_view toolType);
 
-	/// `colonist` has equipped `item` for his work: a shared tool is his from now on. One who owns a tool of its type already
-	/// (ownsTool) lets go of that one for it when he has `givenUpOnHis`, and otherwise leaves this one shared. Nothing for
-	/// anything else.
-	void ownToolEquipped(World& world, EntityID colonist, EntityID item, bool givenUpOnHis);
+	/// Those tools, in no order.
+	[[nodiscard]] std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType);
+
+	/// Who has `tool` on them, or in the pack they laid by to sleep while they do; kInvalidEntity for nobody.
+	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
+
+	/// Whether `tool`, which `colonist` owns, is on somebody else, who sets it down once what they are doing ends
+	/// (AIDecisionSystem::setDownOthersThings), or was let go of and doesn't lie anywhere yet. Either way he hasn't lost it.
+	[[nodiscard]] bool isToBeSetDown(const World& world, EntityID colonist, EntityID tool);
+
+	/// Whether that is so of any tool of `toolType` he owns.
+	[[nodiscard]] bool ownToolOnAnother(const World& world, EntityID colonist, std::string_view toolType);
+
+	/// `colonist` has equipped `item` for his work: a shared tool is his from now on, and those of its type in `givenUpOn` he
+	/// lets go of. While he owns one he hasn't given up on, a shared one stays shared. Nothing for anything else.
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item, std::span<const EntityID> givenUpOn);
 
 	/// The owner of `old` has `better` in its place: `old` is anybody's from now on.
 	void letGoFor(World& world, EntityID old, EntityID better);

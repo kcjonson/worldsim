@@ -44,12 +44,12 @@ Colonists never take a tool from one another, whether its owner is working, idle
 
 A tool its owner has set down is still theirs, and they go back for it when they need it. An interruption never costs them their tool: whatever they were hauling is dropped first.
 
-They give up on their own tool when they can't get to it, when it isn't where they last knew it to be, or when it, or the walk by way of it to the work, is farther than they go for work (2 km). If it was moved while they weren't looking they find that out by going there. Then:
+They give up on their own tool when they can't get to it, when it isn't where they last knew it to be, or when it, or every piece of the work they could do now by way of it, is farther than they go for work (2 km). If it was moved while they weren't looking they find that out by going there. Then:
 
 1. They go for a shared one they know of and can get to. It's theirs once they take it, and the old one is shared from that moment. If they never get there, the old one is still theirs.
 2. With no shared one either, the work stays where it is and says it needs an axe, and they do other work meanwhile.
 
-On the way to a shared one they don't turn back because their own is in reach again. Being given one by the player does turn them. A way that was shut is tried again after a while, so a tool behind a wall is fetched once there's a door.
+On the way to a shared one they don't turn back because their own is in reach again. Being given one by the player does turn them. If somebody else is using the one they were given, they wait for it to be set down, and do other work meanwhile. A way that was shut is tried again after a while, so a tool behind a wall is fetched once there's a door.
 
 ## Owned storage
 
@@ -77,7 +77,7 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a tool its owner has given up on, once they've taken another of its kind ([Tools](#tools)), whether they picked it themselves or the player gave it to them
+- it's a tool its owner has given up on, once they've taken another of its kind ([Tools](#tools)), whether they picked it themselves or the player gave it to them. One they could still get stays theirs, so a colonist the player gives a second tool to has two
 - it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing/conditions.md), meaning it's in the outfits those conditions trigger and about as warm
 
 A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.

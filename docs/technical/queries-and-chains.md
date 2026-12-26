@@ -2006,11 +2006,13 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - It is one option, and one task, from the walk for the tool on: the work's own row, rung, skill, and label, which names
   the source and not the tool. Hauling forbidden does not stop it; the cut's own row does.
 - The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
-  sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`), and once
-  more when he owns such a tool and has to give up on it, and keeps the answers. The one a definition's cut goes for
+  sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`), once
+  more for every tool there is when the nearest won't do, and the same for the shared ones when he owns such a tool and has
+  to give up on it, and keeps the answers. The one a definition's cut goes for
   (`AIDecisionSystem::chooseTool`) is both what the source query's gate says of those sources and what the option's first target is.
-- He goes for his own tool, or when he owns none or can't get it, the shared one nearest him, and the source is the best one by way of it. The
-  best tool and source together is not searched for.
+- He goes for his own tool, or when he owns none or can't get it, a shared one: of either the nearest him by way of which
+  there is something to cut, and the source is the best one by way of it. The best tool and source together is not searched
+  for.
 - The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
   the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
   and the order marks are read in go by the same walk.
@@ -2020,16 +2022,20 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   on the ground or in storage, however near a shared one is, until he gives up on it. The request says which it asks for
   (`QueryRequest::ownToolOnly`): his own, or the shared ones without his own. One that is somebody else's is never a
   candidate. A two-hand one of his bars him from nothing, as none is ever fetched.
-- He gives up on his own when that first look finds nothing or nothing he could cut is within the 2 km limit by way of it
-  (`worksWithin`: for marked work, no mark). The look fails for the three reasons there are: it is past the limit; it has a
+- He gives up on his own when that first look finds nothing or nothing he could cut now is within the 2 km limit by way of
+  any of them (`worksWithin`: for marked work, no mark). What he could cut now (`canCut`) is what the source query would
+  pass: a thing he remembers, with no verdict and joined to him, ripe, and with nobody else at it. The look fails for the three reasons there are: it is past the limit; it has a
   route verdict or isn't joined to him; or he knows of no place it is. Then he looks for a shared one. With none he keeps
   what he has: his own by way of which nothing is near enough, or no tool, and the cut is not offered.
-  One of his that somebody has claimed, to set it aside, is not given up on: he waits the moment that takes.
+  One of his that somebody has claimed, to set it aside, is not given up on: he waits the moment that takes. Nor is one
+  somebody else carries (`ownToolOnAnother`), as when the player gives him the axe another is felling with. The cut is
+  offered to him once they have set it down, which they do when that action ends, and he does other work till then. The
+  moment between their letting go of it and its pile being made counts as the same wait.
 - Where he knows it is: in storage, by the colony's list. Loose, where he remembers a pile and it lies there, or the
   place he last knew it at (`Memory::ownToolPlaces`) with nothing lying there now, which he can't know. That place is
   noted whenever he is told where one of his is (`rememberOwnTool`: given him, set down, or set aside, seen or not), and
   goes when he forgets the pile, as he does on seeing the ground bare. So one moved behind his back costs him the walk.
-- On his way to a shared one he keeps to it (`ChainProgress::givenUpOnTools`): his own coming back within the limit, or its
+- On his way to a shared one he keeps to it (`ChainProgress::afterSharedTool`, and `givenUpOnTools`, those he has given up on): his own coming back within the limit, or its
   route verdict running out, doesn't turn him. One given him since does, in the same task; given the very one he is on his
   way to, he walks on. A verdict that has run out by a fresh decision has him try his own once more: one route, and with
   no way still, a new verdict and the shared one again.
@@ -2053,14 +2059,18 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
   again.
 - A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
-- A shared tool he takes becomes his, the same thing with the same id, and at that moment any other of its type he owns
-  becomes shared (`letGoFor`, Ownership.h, which a replaced garment goes by too). So does a shared one he holds as he
-  starts a cut that needs it, if it is none of his goods (`ownToolEquipped`). One he takes out of his laid-by pack, or
+- A shared tool he takes becomes his, the same thing with the same id, and at that moment those he had given up on for it
+  become shared (`letGoFor`, Ownership.h, which a replaced garment goes by too), and no other: one given him since stays his,
+  and the one he took stays shared. So with a shared one he holds as he starts a cut that needs it, if it is none of his
+  goods (`ownToolEquipped`). Taking one of his own, he lets go of any other of his that he can't get
+  (`ObtainableTools::lostTools`), and keeps one he could have got. One he takes out of his laid-by pack, or
   holds, while he could still get his own stays shared. Hauling one or having made one doesn't make it his.
 - What the player is told of a missing tool (Tasks, sites, marks, and the crafting and storage dialogs) is
-  `ObtainableTools::couldHave`, which counts his own and shared ones within the limit, with no verdict and joined to him, by
-  the decision's own tests (`AIDecisionSystem::inReach`). It doesn't read the walk by way of the tool. The work table
-  tells one that is there but out of reach as "unreachable".
+  `ObtainableTools`, which counts his own and shared ones within the limit, with no verdict and joined to him, by the
+  decision's own tests (`AIDecisionSystem::inReach`), and holds the walk by way of one to the limit as the decision does
+  (`couldCut`, and `ToolWays::lacksFor` for a mark). While he waits for one of his on somebody else, a shared one doesn't
+  count. A thing he couldn't get to with a tool in his hand lacks no tool. It leaves out whether the thing is ripe or
+  somebody is at it. The work table tells one that is there but out of reach as "unreachable".
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
   chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
   with every belt slot and pack slot taken does an armful push it out of his hands onto the ground

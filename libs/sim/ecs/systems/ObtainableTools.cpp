@@ -8,20 +8,25 @@
 #include "../ClaimIndex.h"
 #include "../ClothesChange.h"
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/ResourceStack.h"
 #include "../components/Task.h"
+#include "../components/UniqueItem.h"
 
 #include <assets/AssetRegistry.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -36,21 +41,105 @@ namespace ecs {
 		}
 	} // namespace
 
-	bool ObtainableTools::couldHave(const std::string& toolType, EntityID colonist, const Memory& memory) {
-		if (toolType.empty()) {
-			return true;
+	float ToolWays::metersTo(world::WorldPoint place) const {
+		float best = has ? 0.0F : std::numeric_limits<float>::max();
+		for (const Way& way : ways) {
+			best = std::min(best, way.meters + metersApart(way.position, place));
 		}
-		const auto* inventory = world.getComponent<Inventory>(colonist);
-		if (inventory == nullptr) {
-			return false;
-		}
-		const Kind* kind = kindOf(toolType);
-		return hasOwn(toolType, colonist) || heldToolOf(world, colonist, *inventory, registry, toolType) != 0 ||
-			   (kind != nullptr && !kind->carried.empty()) || anyPlaced(toolType, colonist, memory, false, inReachOf(world, colonist));
+		return best;
 	}
 
-	bool ObtainableTools::ownInReach(const std::string& toolType, EntityID colonist, const Memory& memory) {
-		return anyPlaced(toolType, colonist, memory, true, inReachOf(world, colonist));
+	bool ToolWays::lacksFor(world::WorldPoint place) {
+		if (has || ways.empty() || !from.has_value()) {
+			return !any();
+		}
+		const float byWay = metersTo(place);
+		const float straight = metersApart(*from, place);
+		margin = std::min({margin, std::abs(kWorkDistanceLimitMeters - byWay), std::abs(kWorkDistanceLimitMeters - straight)});
+		return byWay > kWorkDistanceLimitMeters && straight <= kWorkDistanceLimitMeters;
+	}
+
+	bool ToolWays::sameTools(const ToolWays& other) const {
+		return has == other.has && std::ranges::equal(ways, other.ways, {}, &Way::position, &Way::position);
+	}
+
+	const ToolWays& ObtainableTools::waysTo(const std::string& toolType, EntityID colonist, const Memory& memory) {
+		const auto known = std::ranges::find_if(asked, [&](const Asked& each) { return each.colonist == colonist && each.toolType == toolType; });
+		if (known != asked.end()) {
+			return known->ways;
+		}
+		ToolWays&	ways = asked.emplace_back(Asked{.toolType = toolType, .colonist = colonist}).ways;
+		const auto* inventory = world.getComponent<Inventory>(colonist);
+		if (const auto* location = world.getComponent<Location>(colonist)) {
+			ways.from = location->point;
+		}
+		ways.has = toolType.empty() ||
+				   (inventory != nullptr && (hasOwn(toolType, colonist) || heldToolOf(world, colonist, *inventory, registry, toolType) != 0));
+		if (ways.has || inventory == nullptr) {
+			return ways;
+		}
+		const bool	waitsForHis = ownToolOnAnother(world, colonist, toolType);
+		const Kind* kind = kindOf(toolType);
+		ways.has = !waitsForHis && kind != nullptr && !kind->carried.empty();
+		if (ways.has) {
+			return ways;
+		}
+		static_cast<void>(anyPlaced(
+			toolType, colonist, memory, waitsForHis, [&, reaches = inReachOf(world, colonist)](uint32_t item, world::WorldPoint place, const PlaceKey& key) {
+				// A storage container has a row for each kind of tool in it, and each owned one.
+				if (std::ranges::find(ways.ways, place, &ToolWays::Way::position) == ways.ways.end() && reaches(item, place, key)) {
+					ways.ways.push_back({.position = place, .meters = ways.from.has_value() ? metersApart(*ways.from, place) : 0.0F});
+				}
+				return false;
+			}
+		));
+		return ways;
+	}
+
+	bool ObtainableTools::couldCut(uint32_t definition, EntityID colonist, const Memory& memory) {
+		const ToolWays& ways = waysTo(toolToCut(registry.getDefinitionById(definition)), colonist, memory);
+		if (ways.has || ways.ways.empty() || !ways.from.has_value()) {
+			return ways.any();
+		}
+		const auto reaches = inReachOf(world, colonist);
+		bool	   withOneInHand = false;
+		for (const PlaceKey& key : memory.worldEntitiesOfDef(definition)) {
+			const world::WorldPoint place = memory.getWorldEntity(key)->position;
+			const bool				byWay = ways.metersTo(place) <= kWorkDistanceLimitMeters;
+			if ((byWay || (!withOneInHand && metersApart(*ways.from, place) <= kWorkDistanceLimitMeters)) && reaches(definition, place, key)) {
+				if (byWay) {
+					return true;
+				}
+				withOneInHand = true;
+			}
+		}
+		return !withOneInHand;
+	}
+
+	std::vector<EntityID> ObtainableTools::lostTools(const std::string& toolType, EntityID colonist, const Memory& memory) {
+		std::vector<EntityID> tools = ownTools(world, colonist, toolType);
+		std::erase_if(tools, [&, reaches = inReachOf(world, colonist)](EntityID tool) {
+			if (carrierOf(world, tool) == colonist || isToBeSetDown(world, colonist, tool)) {
+				return true;
+			}
+			const Kind* kind = kindOf(toolType);
+			if (kind != nullptr && std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
+					return stored.uniqueItem == tool && reaches(stored.item, stored.position, stored.key);
+				})) {
+				return true;
+			}
+			const auto*			  actions = world.tryGetSystem<ActionSystem>();
+			const LoosePileIndex* piles = actions != nullptr ? &actions->loosePiles() : nullptr;
+			const uint32_t		  item = registry.getDefNameId(world.getComponent<UniqueItem>(tool)->defName);
+			return std::ranges::any_of(memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
+				const bool liesThere = piles != nullptr && piles->holding(world, item, placeKeyCentre(key), tool) != kInvalidEntity;
+				const bool thinksSo = std::ranges::any_of(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) {
+					return each.tool == tool && each.place == key;
+				}) && looksForOwnToolAt(world, piles, colonist, memory, key);
+				return (liesThere || thinksSo) && reaches(item, memory.getWorldEntity(key)->position, key);
+			});
+		});
+		return tools;
 	}
 
 	template <typename Takes>
@@ -88,8 +177,9 @@ namespace ecs {
 			return ToolAccess::None;
 		}
 		const Kind* kind = kindOf(toolType);
-		if (heldToolOf(world, colonist, *inventory, registry, toolType) == 0 && (kind == nullptr || kind->carried.empty()) &&
-			!anyPlaced(toolType, colonist, *memory, false, [](uint32_t, world::WorldPoint, const PlaceKey&) { return true; })) {
+		const bool	waitsForHis = ownToolOnAnother(world, colonist, toolType);
+		if (heldToolOf(world, colonist, *inventory, registry, toolType) == 0 && (waitsForHis || kind == nullptr || kind->carried.empty()) &&
+			!anyPlaced(toolType, colonist, *memory, waitsForHis, [](uint32_t, world::WorldPoint, const PlaceKey&) { return true; })) {
 			return ToolAccess::None;
 		}
 		return othersHaveEach(toolType, colonist, *memory) ? ToolAccess::OthersGet : ToolAccess::CouldGet;

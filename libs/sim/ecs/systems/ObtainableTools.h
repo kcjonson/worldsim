@@ -11,6 +11,9 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
+#include <deque>
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +34,30 @@ namespace ecs {
 		Own
 	};
 
+	/// How a colonist could come by a tool, and so what he could cut with one.
+	struct ToolWays {
+		/// He has one, or somebody carries one as goods, who will set it down.
+		bool has = false;
+		/// Where one he could go and get lies, and how far off.
+		struct Way {
+			world::WorldPoint position;
+			float			  meters = 0.0F;
+		};
+		std::vector<Way>				 ways;
+		std::optional<world::WorldPoint> from; ///< where he stands
+		/// How far he may walk before an answer of lacksFor changes, of those asked.
+		float margin = std::numeric_limits<float>::max();
+
+		[[nodiscard]] bool any() const { return has || !ways.empty(); }
+		/// The walk to `place` by way of the tool it is shortest by; 0 for one he has.
+		[[nodiscard]] float metersTo(world::WorldPoint place) const;
+		/// Whether he lacks a tool to work at `place` with: there is none he could get, or `place` is near enough to work at but
+		/// not by way of any.
+		[[nodiscard]] bool lacksFor(world::WorldPoint place);
+		/// Whether the same tools lie at the same places.
+		[[nodiscard]] bool sameTools(const ToolWays& other) const;
+	};
+
 	/// The colony's tools as they are when first asked, each member's packs and the storage containers gone through once
 	/// however many ask: build one for a poll, a refresh, or an update.
 	class ObtainableTools {
@@ -47,11 +74,22 @@ namespace ecs {
 		/// tool; never for one with no inventory.
 		///
 		/// Left out, as they change from one decision to the next: whether another is on his way to it, and whether he has a hand,
-		/// belt slot, or pack slot for it. Left out too: how far the work is by way of it.
-		[[nodiscard]] bool couldHave(const std::string& toolType, EntityID colonist, const Memory& memory);
+		/// belt slot, or pack slot for it.
+		[[nodiscard]] bool couldHave(const std::string& toolType, EntityID colonist, const Memory& memory) {
+			return waysTo(toolType, colonist, memory).any();
+		}
+		/// Those ways, worked out once for each colonist and type. While one of his own is on somebody else, who will set it down
+		/// (ownToolOnAnother), a shared one is none: he waits for his.
+		[[nodiscard]] const ToolWays& waysTo(const std::string& toolType, EntityID colonist, const Memory& memory);
+
+		/// Whether `colonist` could get what a cut of `definition` takes, and by way of it one of those he remembers, as
+		/// AIDecisionSystem::chooseTool chooses: within the limit, and with a way there. Also so when there is none he could get to
+		/// with a tool in his hand, so that the tool isn't what is wrong. Left out: whether another is at it, and whether it is ripe.
+		[[nodiscard]] bool couldCut(uint32_t definition, EntityID colonist, const Memory& memory);
 
 		/// How `colonist`, a member of the colony whose memory this is, null for one with none, stands to tools of `toolType` by
-		/// the claims of the last decisions; Own for no tool. One out of his reach counts, so that the work table can say so.
+		/// the claims of the last decisions; Own for no tool. One out of his reach counts, so that the work table can say so; a
+		/// shared one while he waits for his own doesn't (waysTo).
 		[[nodiscard]] ToolAccess accessOf(const std::string& toolType, EntityID colonist, const Memory* memory);
 		/// Whether `colonist`, a member of the colony, has a tool of `toolType` of his own (holdsOwnTool).
 		[[nodiscard]] bool hasOwn(const std::string& toolType, EntityID colonist);
@@ -59,8 +97,9 @@ namespace ecs {
 		/// for one he knows of.
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
 
-		/// Whether a tool of `toolType` that `colonist` owns is where he could go and get it, as couldHave reads it.
-		[[nodiscard]] bool ownInReach(const std::string& toolType, EntityID colonist, const Memory& memory);
+		/// The tools of `toolType` that `colonist` owns and can't get: not on him, nor on somebody who will set it down, and lying
+		/// where he can't go or where he doesn't know.
+		[[nodiscard]] std::vector<EntityID> lostTools(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 	  private:
 		/// Whether `takes(item, place, key)` holds for a one-hand tool of `toolType` `colonist` could go for: his own, or with
@@ -95,9 +134,16 @@ namespace ecs {
 		/// his own, or with `ownOnly` false a shared one.
 		[[nodiscard]] bool liesAt(const PlaceKey& key, EntityID colonist, const Memory& memory, bool ownOnly);
 
+		struct Asked {
+			std::string toolType;
+			EntityID	colonist = kInvalidEntity;
+			ToolWays	ways;
+		};
+
 		World&						 world;
 		const assets::AssetRegistry& registry;
 		std::vector<Kind>			 kinds;
+		std::deque<Asked>			 asked;
 		bool						 gathered = false;
 	};
 
