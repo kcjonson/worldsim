@@ -71,6 +71,7 @@
 
 namespace assets {
 	class PlacementExecutor;
+	struct CollisionShape;
 	struct PlacedEntity;
 }
 
@@ -441,7 +442,9 @@ class NavigationSystem : public ISystem {
 	void gatherChangedWater();
 
 	void obstaclesNear(const geometry::globe::Place& middle, double meters, std::vector<nav::globe::ObstacleKey>& out) const;
-	[[nodiscard]] geometry::globe::NavOutline outlineOf(const nav::globe::ObstacleKey& key) const;
+	// For the feed, as it takes the thing into the mesh: noted here for sight in the same moment.
+	[[nodiscard]] geometry::globe::NavOutline takeOutlineOf(const nav::globe::ObstacleKey& key);
+	void noteSolid(const nav::globe::ObstacleKey& key, const assets::PlacedEntity& entity, std::span<const assets::CollisionShape> colliders);
 	// The placement executor's entity of that name, or none.
 	[[nodiscard]] const assets::PlacedEntity* placedEntityOf(const nav::globe::ObstacleKey& key) const;
 	[[nodiscard]] bool						  isPlaced(world::ChunkCoordinate chunk) const;
@@ -516,6 +519,9 @@ class NavigationSystem : public ISystem {
 	// placement executor's are the ids of their defs.
 	std::unordered_map<EntityID, std::vector<nav::globe::ObstacleKey>> colliderKeys;
 	std::int64_t														nextColliderKind = -1;
+	// What takeSolidChanges has yet to tell. Kept from when each was gathered, since its chunk's placement data may be gone, or
+	// on its way back, by the time it is asked for.
+	std::map<nav::globe::ObstacleKey, SolidChange> comingSolids;
 
 	std::unordered_map<EntityID, TrackedMover> movers;
 	std::uint64_t							   moverPass = 0;

@@ -825,7 +825,7 @@ namespace ecs {
 			feed = std::make_unique<NavFeed>(nav::globe::NavFeedArgs{
 				.loader = keeper->loader(),
 				.obstaclesNear = [this](const Place& middle, double meters, std::vector<ObstacleKey>& out) { obstaclesNear(middle, meters, out); },
-				.outlineOf = [this](const ObstacleKey& key) { return outlineOf(key); },
+				.outlineOf = [this](const ObstacleKey& key) { return takeOutlineOf(key); },
 				.isPlaced = [this](world::globe::ChunkName name) { return isPlaced(name); },
 				.obstacleReachMeters = obstacleReachMeters,
 			});
@@ -922,14 +922,28 @@ namespace ecs {
 		return nullptr;
 	}
 
-	geometry::globe::NavOutline NavigationSystem::outlineOf(const ObstacleKey& key) const {
+	geometry::globe::NavOutline NavigationSystem::takeOutlineOf(const ObstacleKey& key) {
 		const assets::PlacedEntity* entity = placedEntityOf(key);
 		if (entity == nullptr) {
 			assert(false && "asked for something obstaclesNear didn't give");
 			return {};
 		}
-		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(entity->defName);
-		return nav::placedObstacleNavOutline(key.place, *entity, def->collisionFor(entity->traits.ageClass));
+		const assets::CollisionShape& collider =
+			assets::AssetRegistry::Get().getDefinition(entity->defName)->collisionFor(entity->traits.ageClass);
+		noteSolid(key, *entity, std::span(&collider, 1));
+		return nav::placedObstacleNavOutline(key.place, *entity, collider);
+	}
+
+	void NavigationSystem::noteSolid(
+		const ObstacleKey& key, const assets::PlacedEntity& entity, std::span<const assets::CollisionShape> colliders
+	) {
+		SolidChange solid{.key = key, .isIn = true, .defName = entity.defName};
+		for (const assets::CollisionShape& collider : colliders) {
+			if (geometry::Ring outline; nav::placedObstacleOutline(entity, collider, outline)) {
+				solid.outlines.push_back(std::move(outline));
+			}
+		}
+		comingSolids.insert_or_assign(key, std::move(solid));
 	}
 
 	std::vector<NavigationSystem::SolidChange> NavigationSystem::takeSolidChanges() {
@@ -937,40 +951,13 @@ namespace ecs {
 		if (feed == nullptr) {
 			return changes;
 		}
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const auto					 noteOutline = [](SolidChange& change, const assets::PlacedEntity& placed, const assets::CollisionShape& collider) {
-			if (geometry::Ring outline; nav::placedObstacleOutline(placed, collider, outline)) {
-				change.outlines.push_back(std::move(outline));
-			}
-		};
-		std::vector<const ColliderEntityIndex::Entry*> standing;
 		for (const auto& [key, isIn] : feed->takeObstacleChanges()) {
-			SolidChange change{.key = key, .isIn = isIn};
-			if (isIn && key.kind >= 0) {
-				// One taken out of the world since is given as gone once the feed has heard.
-				const assets::PlacedEntity* placed = placedEntityOf(key);
-				if (placed == nullptr) {
-					continue;
-				}
-				change.defName = placed->defName;
-				noteOutline(change, *placed, registry.getDefinition(placed->defName)->collisionFor(placed->traits.ageClass));
-			} else if (isIn) {
-				standing.clear();
-				colliderEntityIndex.queryNear(key.place, kSamePlaceMeters, standing);
-				const auto entry = std::ranges::find_if(standing, [&](const ColliderEntityIndex::Entry* near) {
-					const auto keys = colliderKeys.find(near->entity);
-					return keys != colliderKeys.end() && keys->second.front() == key;
-				});
-				if (entry == standing.end()) {
-					continue;
-				}
-				change.defName = (*entry)->placed.defName;
-				for (const assets::CollisionShape& collider :
-					 nav::placedObstacleColliders(*registry.getDefinition(change.defName), (*entry)->placed.traits.ageClass)) {
-					noteOutline(change, (*entry)->placed, collider);
-				}
+			auto solid = comingSolids.extract(key);
+			if (!isIn) {
+				changes.push_back({.key = key});
+			} else if (!solid.empty()) {
+				changes.push_back(std::move(solid.mapped()));
 			}
-			changes.push_back(std::move(change));
 		}
 		return changes;
 	}
@@ -1000,7 +987,8 @@ namespace ecs {
 			if (def == nullptr) {
 				continue;
 			}
-			for (const assets::CollisionShape& collider : nav::placedObstacleColliders(*def, entry.placed.traits.ageClass)) {
+			const auto colliders = nav::placedObstacleColliders(*def, entry.placed.traits.ageClass);
+			for (const assets::CollisionShape& collider : colliders) {
 				geometry::globe::NavOutline outline = nav::placedObstacleNavOutline(entry.point, entry.placed, collider);
 				if (outline.ring.empty()) {
 					continue;
@@ -1008,6 +996,9 @@ namespace ecs {
 				const ObstacleKey key{entry.point.place(), nextColliderKind--};
 				colliderKeys[entry.entity].push_back(key);
 				feed->put({key, std::move(outline)});
+			}
+			if (const auto keys = colliderKeys.find(entry.entity); keys != colliderKeys.end()) {
+				noteSolid(keys->second.front(), entry.placed, colliders);
 			}
 		}
 	}
@@ -1088,6 +1079,8 @@ namespace ecs {
 		gatherWalls();
 		gatherChangedWater();
 		gathered = feed->gather(mesh, budget);
+		// The feed asks about more than it takes.
+		std::erase_if(comingSolids, [this](const auto& solid) { return !feed->isIn(solid.first); });
 	}
 
 	void NavigationSystem::submit() {

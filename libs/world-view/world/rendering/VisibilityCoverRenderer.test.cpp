@@ -143,9 +143,12 @@ namespace {
 		}
 
 		void frame(float pixelsPerMeter = kPixelsPerMeter) {
+			cedar::Primitives::beginFrameStats();
 			cedar::Primitives::beginFrame();
 			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F);
 			cedar::Primitives::endFrame();
+			// A rect whose mask cedar refuses is never drawn.
+			EXPECT_EQ(cedar::Primitives::getStats().instanceCount, cover->layers().drawn ? 2U : 0U) << "the tint and the unseen fill";
 		}
 
 		void place(glm::vec2 centre, float sideMeters) {
@@ -1035,6 +1038,34 @@ TEST_F(VisibilityCoverPixelsTest, TheSeenEdgeIsDrawnWhereItIs) {
 		EXPECT_GT(told.edge, 10);
 		EXPECT_GT(told.deep, 500);
 	}
+}
+
+// Seen ground out of sight is as dim with a tall body in sight as with none, and the body is lit whole.
+TEST_F(VisibilityCoverPixelsTest, SeenGroundIsDimWithATallBodyInSight) {
+	constexpr float kScale = 6.0F;
+	registerTrunk();
+	camera.setCenter(kLanding);
+	visibility.revealLanding(kLanding, 60.0F);
+	const ecs::EntityID colonist = addColonist({0.0F, 0.0F});
+	world.update(0.016F);
+	const auto lightAt = [](const std::vector<std::uint8_t>& pixels, glm::vec2 meters) {
+		const glm::ivec2 at(glm::vec2(kSide * 0.5F) + meters * kScale);
+		return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+	};
+	const glm::vec2					outOfSight{0.0F, 45.0F};
+	const std::vector<std::uint8_t> open = drawn(kScale);
+	const int						dim = lightAt(open, outOfSight);
+	ASSERT_LT(dim, 200);
+	ASSERT_EQ(lightAt(open, {5.0F, 0.0F}), 255);
+
+	place({5.0F, 0.0F}, 1.2F);
+	world.update(0.016F);
+	ASSERT_EQ(vision.sightBodies(colonist)->bodies->size(), 1U);
+	const std::vector<std::uint8_t> shadowed = drawn(kScale);
+	EXPECT_EQ(lightAt(shadowed, outOfSight), dim);
+	EXPECT_EQ(lightAt(shadowed, {12.0F, 0.0F}), dim) << "behind it";
+	EXPECT_EQ(lightAt(shadowed, {5.0F, 0.0F}), 255) << "on it";
+	EXPECT_EQ(lightAt(shadowed, {-5.0F, 0.0F}), 255) << "the other way";
 }
 
 // Seen ground far off the middle of a wide view, where each piece stands turned as its own ground does.

@@ -10,7 +10,10 @@
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -24,10 +27,13 @@
 #include <worldgen/data/Biome.h>
 #include <worldgen/data/WorldData.h>
 
+#include <vision/SightBody.h>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -64,6 +70,20 @@ namespace world_sim {
 			return definition;
 		}
 
+		constexpr const char* kTree = "Flora_TestTree";
+		constexpr const char* kTallBox = "TestSightBox";
+
+		// Trees some 5 m apart, each with a trunk to walk round.
+		assets::AssetDefinition tree() {
+			assets::AssetDefinition definition = bush();
+			definition.defName = kTree;
+			definition.role = assets::AssetRole::WorldObject;
+			definition.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+			definition.placement.biomes.front().spawnChance = 0.3F;
+			definition.placement.biomes.front().spacing.minDistance = 5.0F;
+			return definition;
+		}
+
 		// 60 m from where three chunks meet, toward the middle of one: all a small window shows is that one's.
 		world::WorldPoint dropByACorner() {
 			const world::globe::GroundChunks& chunks = world::WorldGrid::active().chunks();
@@ -91,6 +111,13 @@ namespace world_sim {
 				camera.setZoom(1.0F);
 			}
 			void TearDown() override { assets::AssetRegistry::Get().clear(); }
+
+		void standATree() {
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			registry.registerTestDefinition(tree());
+			placement = std::make_unique<assets::PlacementExecutor>(registry);
+			placement->initialize();
+		}
 
 			WorldGround::View view() const { return {.camera = camera, .viewport = {320, 240}}; }
 
@@ -171,6 +198,139 @@ namespace world_sim {
 		for (const world::ChunkCoordinate chunk : keeper.names(GroundScope::Simulation)) {
 			EXPECT_FALSE(keeper.loader().isHeldBy(chunk, world::HoldKind::Landing));
 		}
+	}
+
+	// The game places the landing's ground again as it starts, so nothing stands in the placement data when sight first asks
+	// what the crew landed among.
+	TEST_F(LandingGroundTest, TheCrewSeesByTheTreesTheyLandAmong) {
+		standATree();
+		WorldGround ground(
+			grassland(), world::grove::CanopyCover{}, tiles, {.drop = drop.place(), .meters = ecs::NavigationSystem::landingGroundMeters()}
+		);
+		auto	   placing = std::make_unique<assets::AsyncChunkProcessor>(ground.placingWith(*placement));
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+		do {
+			ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			ground.update(view());
+			placing->update();
+		} while (!ground.readiness().isAll());
+		placing.reset();
+
+		ecs::World crewWorld;
+		crewWorld.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		auto& vision = crewWorld.registerSystem<ecs::VisionSystem>();
+		vision.setUpdateInterval(1);
+		vision.setPlacementData(placement.get());
+		vision.setGround(&ground.keeper());
+		auto& navigation = crewWorld.registerSystem<ecs::NavigationSystem>();
+		navigation.setGround(&ground.keeper());
+		navigation.setPlacementData(placement.get());
+		const ecs::NavigationSystem::GroupSpawn	 landing = navigation.groupSpawnPoints(drop, 2, 1.5F, 0.8F, 0.3F);
+		std::vector<ecs::EntityID> crew;
+		for (const world::WorldPoint point : landing.points) {
+			const ecs::EntityID member = crew.emplace_back(crewWorld.createEntity());
+			ecs::setPosition(crewWorld, member, point);
+			crewWorld.addComponent<ecs::AgentRadius>(member, ecs::AgentRadius{});
+			crewWorld.addComponent<ecs::Memory>(member, ecs::Memory{.owner = member});
+		}
+
+		placing = std::make_unique<assets::AsyncChunkProcessor>(ground.placingWith(*placement));
+		const auto tick = [&] {
+			ground.update(view());
+			placing->update();
+			crewWorld.update(0.016F);
+			ground.letGoOfLanding();
+		};
+		tick();
+		ASSERT_EQ(placement->getChunkIndex(drop.chunk()), nullptr) << "the gap this test is about";
+		const auto settle = [&] {
+			for (int quiet = 0; quiet < 5;) {
+				ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				tick();
+				quiet = ground.keeper().loader().unmadeCount() > 0 || placing->hasPending() || navigation.isBuilding() ? 0 : quiet + 1;
+			}
+		};
+
+		// Each tree that stands near him is a soft body to him, once, and nothing else of its kind is.
+		const auto expectTrees = [&](ecs::EntityID member) {
+			const auto bodies = vision.sightBodies(member);
+			ASSERT_TRUE(bodies.has_value());
+			std::vector<world::WorldPoint> seen;
+			for (const vision::SightBody& body : *bodies->bodies) {
+				if (body.defName == kTree) {
+					EXPECT_EQ(body.kind, vision::BodyKind::Soft);
+					seen.push_back(bodies->eye->point(glm::dvec2(body.centre.x, body.centre.y) * 0.001));
+				}
+			}
+			const float reach = static_cast<float>(bodies->reachMm) * 0.001F;
+			std::size_t standing = 0;
+			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(bodies->eye->origin(), reach + 1.0F)) {
+				if (hit.entity->defName != kTree) {
+					continue;
+				}
+				const auto times = std::ranges::count_if(seen, [&](const world::WorldPoint& at) { return world::distanceMeters(at, hit.point) < 0.05F; });
+				EXPECT_LE(times, 1);
+				standing += static_cast<std::size_t>(times);
+				if (world::distanceMeters(bodies->eye->origin(), hit.point) < reach - 1.0F) {
+					EXPECT_EQ(times, 1);
+				}
+			}
+			EXPECT_EQ(standing, seen.size()) << "none where no tree is";
+			EXPECT_GT(seen.size(), 10U);
+			EXPECT_LT(std::ranges::min(*vision.sightShape(member)->ranges), 30'000);
+		};
+		const auto bodiesOf = [&](ecs::EntityID member, const char* kind) {
+			return std::ranges::count(*vision.sightBodies(member)->bodies, kind, &vision::SightBody::defName);
+		};
+		ASSERT_NO_FATAL_FAILURE(settle());
+		for (const ecs::EntityID member : crew) {
+			expectTrees(member);
+		}
+
+		// One is felled, and tall furniture stands and goes.
+		const ecs::EntityID			  one = crew.front();
+		const world::WorldPoint		  stands = crewWorld.getComponent<ecs::Location>(one)->point;
+		const auto					  near = placement->placedNear(stands, 20.0F);
+		const auto					  felled = std::ranges::find_if(near, [](const auto& hit) { return hit.entity->defName == kTree; });
+		ASSERT_NE(felled, near.end());
+		const auto					  before = bodiesOf(one, kTree);
+		ASSERT_TRUE(placement->removeEntity(felled->chunk, felled->point, kTree));
+		assets::AssetDefinition tallBox;
+		tallBox.defName = kTallBox;
+		tallBox.assetType = assets::AssetType::Simple;
+		tallBox.worldHeight = 2.0F;
+		tallBox.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.6F, 0.6F}});
+		assets::AssetRegistry::Get().registerTestDefinition(tallBox);
+		const ecs::EntityID box = crewWorld.createEntity();
+		ecs::setPosition(crewWorld, box, stands + glm::vec2(4.0F, 0.0F));
+		crewWorld.addComponent<ecs::Rotation>(box, ecs::Rotation{0.0F});
+		crewWorld.addComponent<ecs::Appearance>(box, ecs::Appearance{kTallBox});
+		ASSERT_NO_FATAL_FAILURE(settle());
+		EXPECT_EQ(bodiesOf(one, kTree), before - 1);
+		expectTrees(one);
+		for (const ecs::EntityID member : crew) {
+			EXPECT_EQ(bodiesOf(member, kTallBox), 1);
+		}
+		crewWorld.destroyEntity(box);
+		ASSERT_NO_FATAL_FAILURE(settle());
+		EXPECT_EQ(bodiesOf(one, kTallBox), 0);
+
+		// By the corner where three chunks meet, then so far off that all this ground is let go, and back.
+		const world::WorldPoint corner = drop + world::offsetExact(world::test::origin(), drop) *
+												   (60.0 / static_cast<double>(world::distanceMeters(world::test::origin(), drop)));
+		for (const world::WorldPoint& at : {corner, corner + glm::vec2(4000.0F, 0.0F), corner, stands}) {
+			for (const ecs::EntityID member : crew) {
+				ecs::setPosition(crewWorld, member, at);
+			}
+			camera.setCenter(at);
+			ASSERT_NO_FATAL_FAILURE(settle());
+			expectTrees(one);
+			expectTrees(crew.back());
+			EXPECT_EQ(placement->getChunkIndex(drop.chunk()) == nullptr, world::distanceMeters(at, drop) > 1000.0F);
+		}
+		EXPECT_EQ(bodiesOf(one, kTree), before - 1) << "the felled one stays felled";
 	}
 
 	// The camera makes ground by what the player has seen, as the game scene has it look.
