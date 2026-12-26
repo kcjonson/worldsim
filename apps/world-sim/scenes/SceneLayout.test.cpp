@@ -691,6 +691,25 @@ namespace world_sim::testing {
 				});
 			}
 
+			// What of the drawing tools' strip is under the selected entity's panel or the zoom column, at every window size and interface size.
+			[[nodiscard]] std::string configStripCrowding() {
+				return everywhere([this](const WindowSize& window) {
+					(void)app::lintAt(*app, *platform, window.width, window.height);
+					std::vector<std::string> found;
+					const sitka::Component*	 strip = shown("construction_config_strip");
+					if (strip == nullptr || shown("entity_panel") == nullptr) {
+						found.emplace_back("no strip or no entity panel");
+						return found;
+					}
+					for (const sitka::Component* part : childrenOf(*strip)) {
+						if (part->isShown()) {
+							overlaps(*part, {"entity_panel", "zoom_panel"}, found);
+						}
+					}
+					return found;
+				});
+			}
+
 			// A line in `found` for each shown component of `ids` that `component` overlaps.
 			void overlaps(const sitka::Component& component, std::initializer_list<std::string_view> ids, std::vector<std::string>& found)
 				const {
@@ -3437,6 +3456,8 @@ namespace world_sim::testing {
 		const construction::FoundationId floor = commitFloor(scene.drawing());
 		for (const DrawingToolOn& tool : everyDrawingTool()) {
 			tool.activate(scene.drawing(), floor);
+			frame();
+			EXPECT_EQ(configStripCrowding(), "") << tool.name;
 			for (const bool collapsed : {false, true}) {
 				if (scene.drawing().keyGuideCollapsed() != collapsed) {
 					scene.drawing().toggleKeyGuide();
