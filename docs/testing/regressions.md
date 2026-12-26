@@ -142,8 +142,8 @@ is built on bare ground. Systems: `ConstructionSystem::bareSites`,
   has unloaded. Bring the camera back (`camera&x=37&y=-5`), then the colonists:
   - `trees` reads 13 again, no more, with the same count per def.
   - `ground?pts=37,-5;33.5,-5;40.5,-5;37,-8.5;37,-1.5` (the cleared circle) reads `valid` true at each.
-- [ ] The same trip for a cleared site. On a fresh Quick Start, give Bob an `AxePrimitive` and
-  blueprint the foundation above, with no material. As soon as `?what=construction` shows the phase
+- [ ] The same trip for a cleared site. On a fresh Quick Start, give Bob an `AxePrimitive`,
+  teleport him beside the site (`teleport?colonist=<id>&to=57,-4`), and blueprint the foundation above, with no material. As soon as `?what=construction` shows the phase
   past `Clearing`, before Bob brings the wood he felled, `time?speed=0`, go to `control?action=camera&x=62.8&y=-6&zoom=24`, click the window's
   centre (half of `window` in `?what=camera`), and press Cancel on the foundation's panel
   (`entity_action_demolish_foundation`): no foundation is listed, so nothing holds the chunk.
