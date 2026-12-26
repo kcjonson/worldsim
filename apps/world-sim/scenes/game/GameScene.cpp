@@ -13,6 +13,7 @@
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/dev/UnmadeGround.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
@@ -326,6 +327,10 @@ namespace {
 						if (ecsWorld->isAlive(item) && (colonist == ecs::kInvalidEntity || ecsWorld->hasComponent<ecs::Colonist>(colonist))) {
 							ecs::giveTo(*ecsWorld, item, colonist);
 						}
+					},
+				.onWearerChosen =
+					[this](ecs::EntityID item, ecs::EntityID colonist) {
+						world_sim::chooseWearer(*ecsWorld, assets::AssetRegistry::Get(), item, colonist);
 					},
 				.onCommunalChosen = [this](ecs::EntityID bed) { ecs::setCommunal(*ecsWorld, bed); },
 				.onStructureSelected =

@@ -372,6 +372,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 55 | Colonists choose their clothes | [scenarios/55-colonists-choose-clothes.md](./scenarios/55-colonists-choose-clothes.md) |
 | 56 | Sew a shirt from any cloth | [scenarios/56-sew-from-any-cloth.md](./scenarios/56-sew-from-any-cloth.md) |
 | 57 | The poles | [scenarios/57-the-poles.md](./scenarios/57-the-poles.md) |
+| 58 | Tell a colonist to wear it | [scenarios/58-tell-a-colonist-to-wear-it.md](./scenarios/58-tell-a-colonist-to-wear-it.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

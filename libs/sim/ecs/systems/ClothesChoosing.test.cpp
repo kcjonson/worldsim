@@ -610,6 +610,24 @@ namespace ecs::test {
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
+		// Farther than anyone goes for work, never seen by her, and Ben's: she fetches it all the same, and it is hers.
+		TEST_F(ChoosingClothesTest, ToldToWearACoatLyingFarOffThatIsAnothersAndSheNeverSawSheFetchesIt) {
+			dress(ada);
+			const EntityID ben = createColonist({4.0F, 0.0F});
+			dress(ben);
+			const EntityID coat = lying("Coat", {kWorkDistanceLimitMeters + 500.0F, 0.0F});
+			giveTo(*world, coat, ben);
+			runFrames(200);
+			ASSERT_FALSE(isChanging(*world, ada));
+			colony().tellToWear(ada, {.item = coat, .slots = {ClothingSlot::Outerwear}});
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, coat); }));
+			EXPECT_EQ(ownerOf(*world, coat), ada);
+			EXPECT_EQ(colony().toldToWear(coat), ada) << "becoming hers doesn't end it";
+			runFrames(1000);
+			EXPECT_TRUE(hasOn(ada, coat));
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+
 		TEST_F(ChoosingClothesTest, AGarmentToldWhileOnItsWayToTheGroundIsPutOnOnceThere) {
 			dress(ada);
 			const EntityID ben = createColonist({4.0F, 0.0F});

@@ -83,6 +83,7 @@ Selecting a garment, on the ground or in a container, shows its owner, and the o
 ## Open
 
 - Where Outfits opens from. Proposed: the main menu bar, next to Conditions.
+- How the player selects one garment inside a storage container. Nothing does that yet, so its owner is set, and somebody told to wear it, only while it lies on the ground.
 
 ## Decisions
 

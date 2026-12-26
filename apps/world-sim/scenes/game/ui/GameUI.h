@@ -90,6 +90,7 @@ namespace world_sim {
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
 			MarkOrderCallbacks	  markOrders;				///< A world thing's order button (Chop, Cancel chop) and its press
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; ///< Called when an item is given to a colonist, or shared
+			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; ///< Called when a colonist is told to wear a garment, or nobody
 			std::function<void(ecs::EntityID bed)> onCommunalChosen; ///< Called when a bed is set communal
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
 			std::function<void(assets::FoundationTool)>

@@ -43,6 +43,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/adapters/SelectionAdapter.cpp
     scenes/game/ui/adapters/TaskRowText.cpp
     scenes/game/ui/adapters/TimeAdapter.cpp
+    scenes/game/ui/adapters/WornByChoice.cpp
     # Game scene UI - models
     scenes/game/ui/models/ColonistListModel.cpp
     scenes/game/ui/models/GlobalTaskListModel.cpp
@@ -275,6 +276,7 @@ if(BUILD_TESTING)
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
         scenes/game/ui/adapters/TimeAdapter.test.cpp
+        scenes/game/ui/adapters/WornByChoice.test.cpp
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/ConditionsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
