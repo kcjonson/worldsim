@@ -4018,13 +4018,15 @@ namespace ecs::test {
 			const char* inOtherHand;
 			uint32_t	slots;
 			const char* hauled;
+			uint32_t	claimed;
 			uint32_t	setDown;
 			bool		keptInHand;
 		};
 		for (const Load& load :
-			 {Load{"the last slot", nullptr, "Axe", 1, "Axe", 1, false}, Load{"the axe he hauls in the pack", "Axe", nullptr, 1, "Axe", 1, false},
-			  Load{"sticks he hauls in the pack", "Stick", nullptr, 1, "Stick", 3, false},
-			  Load{"other goods in the pack", "Berry", "Axe", 1, "Axe", 1, true}}) {
+			 {Load{"the last slot", nullptr, "Axe", 1, "Axe", 1, 1, false}, Load{"the axe he hauls in the pack", "Axe", nullptr, 1, "Axe", 1, 1, false},
+			  Load{"sticks he hauls in the pack", "Stick", nullptr, 1, "Stick", 3, 3, false},
+			  Load{"more sticks than are claimed", "Stick", nullptr, 1, "Stick", 2, 3, false},
+			  Load{"other goods in the pack", "Berry", "Axe", 1, "Axe", 1, 1, true}}) {
 			for (const bool ownInRight : {true, false}) {
 				SCOPED_TRACE(std::string(load.name) + ", his own in the " + (ownInRight ? "right" : "left") + " hand");
 				const EntityID colonist = createColonist({5.0F, 5.0F});
@@ -4045,8 +4047,8 @@ namespace ecs::test {
 				Task*		   task = armMidHaulCarryingAxe(colonist);
 				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(load.hauled);
 				task->chain.goal.item = item;
-				ASSERT_TRUE(task->claims.push(Claim::inbound(900, item, load.setDown)));
-				ASSERT_TRUE(task->claims.push(Claim::inFlight(5, item, load.setDown)));
+				ASSERT_TRUE(task->claims.push(Claim::inbound(900, item, load.claimed)));
+				ASSERT_TRUE(task->claims.push(Claim::inFlight(5, item, load.claimed)));
 				droppedTotal = 0;
 				interruptForHarvest(colonist, *task);
 

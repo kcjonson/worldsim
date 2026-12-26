@@ -2415,9 +2415,9 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
 	}
 
-	// Two shared axes are on him and one of them is for the storage container. Whichever is given to somebody else, he brings
-	// the one left; with that given away too there is nothing to bring.
-	TEST_F(EquipmentTest, OfTwoSharedAxesTheOneLeftIsBrought) {
+	// Two shared axes are on him, one to work with and one lifted for the storage container, wherever each is. The lifted one given
+	// to somebody else, his haul is over and the other stays with him; the other given, the haul goes on.
+	TEST_F(EquipmentTest, OfTwoSharedAxesOnlyTheLiftedOneEndsTheHaul) {
 		for (const OwnTool where : {OwnTool::Pack, OwnTool::Hand}) {
 			for (const bool liftedFirst : {true, false}) {
 				SCOPED_TRACE(std::string(where == OwnTool::Pack ? "pack" : "hand") + (liftedFirst ? ", the lifted one first" : ", the other first"));
@@ -2437,13 +2437,9 @@ namespace ecs::test {
 				setOwner(*world, axes[0], other);
 				decide(colonist);
 				EXPECT_EQ(axesCarried(), 1U);
-				EXPECT_EQ(cargoClaimed(*getTask(colonist), axeId), 1U);
-				EXPECT_TRUE(running(colonist, "haul_from_pile"));
-				setOwner(*world, axes[1], other);
-				decide(colonist);
-				EXPECT_EQ(axesCarried(), 0U);
-				EXPECT_EQ(cargoClaimed(*getTask(colonist), axeId), 0U);
-				EXPECT_FALSE(running(colonist, "haul_from_pile"));
+				EXPECT_TRUE(holdsItem(*world->getComponent<Inventory>(colonist), axes[1]));
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), axeId), liftedFirst ? 0U : 1U);
+				EXPECT_EQ(running(colonist, "haul_from_pile"), !liftedFirst);
 				world->destroyEntity(colonist);
 				destroyWorldEntity(*world, container);
 			}

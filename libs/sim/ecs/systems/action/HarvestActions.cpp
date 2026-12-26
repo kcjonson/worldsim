@@ -1,5 +1,6 @@
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
+#include "../ChainClaims.h"
 #include "../ColonyStock.h"
 #include "../MarkSystem.h"
 
@@ -15,6 +16,7 @@
 #include "../../components/Inventory.h"
 #include "../../components/Memory.h"
 #include "../../components/ResourceStack.h"
+#include "../../components/Task.h"
 #include "../../components/Transform.h"
 
 #include "assets/AssetRegistry.h"
@@ -123,6 +125,11 @@ namespace ecs {
 		const uint32_t wanted = std::min(source.quantity, room);
 		const auto	   seat = [&](Goods goods) {
 			  if (!source.asEquipment) {
+				  auto* task = world->getComponent<Task>(taker);
+				  if (task != nullptr && task->chain.entryKind == ChainEntryKind::Work && setDownWhenAbandoned(harvestRegistry.getDefinition(goods.defName()))) {
+					  std::erase_if(task->liftedTools, [&](EntityID tool) { return !holdsItem(inventory, tool); });
+					  task->liftedTools.insert(task->liftedTools.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+				  }
 				  return inventory.addItem(std::move(goods));
 			  }
 			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();

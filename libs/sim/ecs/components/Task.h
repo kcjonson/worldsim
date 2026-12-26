@@ -369,6 +369,9 @@ struct Task {
 	/// the colonist's equipment, and food stays his as provisions. A material stays noted until a carry-in takes
 	/// it on or a decision finds nothing that takes it (task-claims.md, Cargo whose delivery ends).
 	std::vector<AbandonedCargo> abandoned;
+	/// The tools he lifted as goods for his work, which tells one from his equipment of the same kind when it is given away.
+	/// Survives clear(); one he no longer holds is dropped from it at the next lift.
+	std::vector<EntityID> liftedTools;
 
 	/// Check if a task is currently assigned: a chain runs
 	[[nodiscard]] bool isActive() const { return chain.active(); }

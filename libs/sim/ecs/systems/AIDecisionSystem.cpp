@@ -1938,9 +1938,12 @@ namespace ecs {
 				static_cast<unsigned long long>(item)
 			);
 			onDropResource(takeItem(inventory, item), position, position);
-			// One shared unit is as good as another, so a haul loses only what the rest he holds doesn't cover.
+			// The one he lifted for the haul is the haul's loss. Of another, a haul loses only what the rest he holds doesn't cover.
 			const uint32_t left = sharedQuantity(*world, inventory, name);
-			const auto	   cargoLost = [left](uint32_t cargo) { return cargo - std::min(cargo, left); };
+			const bool	   wasLifted = std::erase(task.liftedTools, item) > 0;
+			const auto	   cargoLost = [left, wasLifted](uint32_t cargo) {
+				return std::min(cargo, std::max(cargo - std::min(cargo, left), wasLifted ? 1U : 0U));
+			};
 			if (task.suspended && task.suspended->itemDefNameId == itemId) {
 				const uint32_t cargo = cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemId);
 				const uint32_t lost = cargoLost(cargo);
