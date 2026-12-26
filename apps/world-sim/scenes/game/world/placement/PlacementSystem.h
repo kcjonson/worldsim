@@ -223,6 +223,8 @@ class PlacementSystem {
 	/// it lies on top of something before that rectangle crosses a wall. A def with no
 	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep, which goes as near as it can. The
 	/// single loose-drop path: every sim drop callback, a cancelled site's salvage, and the dev `give where=loose`.
+	/// A drop that would reach into a ford is laid on the bank instead, when dry ground joined to `fallback` holds all
+	/// of it with nothing lain on and at most two ring steps farther off; a pile already in the ford then gets no more.
 	void dropPiles(
 		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst
 	);

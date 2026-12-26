@@ -30,6 +30,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
+#include <nav/globe/NavOutlines.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <world/rendering/PackagedLayout.h>
@@ -605,14 +606,92 @@ namespace world_sim {
 			return navigation != nullptr && (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point))) &&
 				   navigation->isValidPosition(point);
 		};
-		const ecs::PileDropPlan plan = ecs::resourcePileDrops(
-			cap, quantity, at, survey.dropped, survey.occupants,
-			{.isGround = isGround,
-			 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
-			 .offWalls = offWalls(frame, within),
-			 .offThings = offThings(frame, sites, within)},
-			fallback, ecs::DropSearch::Anywhere, order
-		);
+		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offTheThings = offThings(frame, sites, within);
+		const auto planned = [&](const std::vector<ecs::GroundOccupant>& occupants, ecs::DropGround::AtPoint ground,
+								 ecs::DropGround::AtBox offWhat, ecs::DropSearch until) {
+			return ecs::resourcePileDrops(
+				cap, quantity, at, survey.dropped, occupants,
+				{.isGround = std::move(ground),
+				 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
+				 .offWalls = offTheWalls,
+				 .offThings = std::move(offWhat)},
+				fallback, until, order
+			);
+		};
+		ecs::PileDropPlan plan = planned(survey.occupants, isGround, offTheThings, ecs::DropSearch::Anywhere);
+
+		// Whether water that can be waded lies under any of the ground covered, read at points no farther apart than
+		// the narrowest stream is likely to be.
+		const auto inFord = [&](world::WorldPoint point, const ecs::GroundBox& covered) {
+			constexpr float kSpacingMeters = 0.2F;
+			const glm::vec2 low = frame.meters(point) + covered.center - covered.half;
+			const glm::vec2 size = covered.half * 2.0F;
+			const int		columns = 1 + static_cast<int>(std::ceil(size.x / kSpacingMeters));
+			const int		rows = 1 + static_cast<int>(std::ceil(size.y / kSpacingMeters));
+			for (int column = 0; column <= columns; ++column) {
+				for (int row = 0; row <= rows; ++row) {
+					const glm::vec2	   along{static_cast<float>(column) / columns, static_cast<float>(row) / rows};
+					const std::int32_t triangle = navigation->navMesh().locate(frame.point(low + size * along).place());
+					if (triangle >= 0 && nav::globe::isInFord(navigation->navMesh(), triangle)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		const auto pileInFord = [&](std::size_t index, uint32_t units) {
+			return inFord(survey.occupants[index].position, survey.dropped.drawn(units));
+		};
+		const auto reachesFord = [&](const ecs::PileDropPlan& laid) {
+			return std::ranges::any_of(laid.spawns, [&](const auto& spawn) { return inFord(spawn.first, survey.dropped.drawn(spawn.second)); }) ||
+				   std::ranges::any_of(laid.topUps, [&](const auto& topUp) {
+					   return pileInFord(topUp.first, survey.occupants[topUp.first].quantity + topUp.second);
+				   });
+		};
+
+		// A plan that reaches into a stream gives way to one on the bank, where the dry ground is joined to where the
+		// goods are, holds them all with nothing lain on, and is at most two ring steps farther from `at`.
+		if (navigation != nullptr && reachesFord(plan)) {
+			std::vector<ecs::GroundOccupant> occupants = survey.occupants;
+			for (std::size_t index = 0; index < occupants.size(); ++index) {
+				if (occupants[index].sameDef && pileInFord(index, occupants[index].quantity)) {
+					occupants[index].sameDef = false; // still in the way, but not added to
+				}
+			}
+			const world::WorldPoint source = navigation->nearestPathablePoint(fallback).value_or(fallback);
+			const auto				joined = [&](world::WorldPoint point) { return isGround(point) && navigation->connected(source, point); };
+			const auto				dry = [&](world::WorldPoint point, const ecs::GroundBox& covered) {
+				 return !inFord(point, covered) && offTheThings(point, covered);
+			};
+			const auto unitsIn = [](const ecs::PileDropPlan& laid) {
+				uint32_t units = 0;
+				for (const auto& [index, added] : laid.topUps) {
+					units += added;
+				}
+				for (const auto& [point, pileQuantity] : laid.spawns) {
+					units += pileQuantity;
+				}
+				return units;
+			};
+			// How far from `at` the plan's farthest pile lies.
+			const auto reachOf = [&](const ecs::PileDropPlan& laid) {
+				const glm::vec2 from = frame.meters(at);
+				float			farthest = 0.0F;
+				for (const auto& [index, added] : laid.topUps) {
+					farthest = std::max(farthest, glm::distance(from, frame.meters(survey.occupants[index].position)));
+				}
+				for (const auto& [point, pileQuantity] : laid.spawns) {
+					farthest = std::max(farthest, glm::distance(from, frame.meters(point)));
+				}
+				return farthest;
+			};
+			ecs::PileDropPlan onTheBank = planned(occupants, joined, dry, ecs::DropSearch::Clear);
+			if (unitsIn(onTheBank) == quantity &&
+				reachOf(onTheBank) <= reachOf(plan) + 2.0F * ecs::dropRingStep(survey.dropped.fullest)) {
+				plan = std::move(onTheBank);
+			}
+		}
 		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [index, added] : plan.topUps) {
 			ecs::layOnPile(*survey.stacks[index], goods.split(added));
