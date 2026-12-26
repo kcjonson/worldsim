@@ -666,10 +666,19 @@ TEST_F(FigureGarmentsTest, ClothHasAFaintEdgeWhereItEndsOnSkin) {
 //
 // Seated he is met at one phase, since the clip holds still, on a low seat, the Chair's, and a high one. With no seat
 // under him (a top under 0.1 m) his hips are at his feet and some builds have a loop: the Coat on both heavy ones facing
-// front, other outfits near 45 and 315 degrees. Nothing shipped draws that: a use pose that seats him must name its seat
-// (AssetRegistry::checkSeats).
+// front, other outfits near 45 and 315 degrees. Nothing shipped draws that: a <usePose> that seats him must name its seat
+// (AssetRegistry::checkSeats, which reads nothing else), and no shipped action has motion="sit". A mood's posture is laid
+// over a sitter too, so each is met on the Chair.
 TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
-	constexpr std::array<float, 3> kSeatTops = {0.2F, 0.34F, 0.5F};
+	struct Seated {
+		float			  top;
+		const PostureDef* posture;
+	};
+	std::vector<Seated> seats = {{0.2F, nullptr}, {0.34F, nullptr}, {0.5F, nullptr}};
+	ASSERT_FALSE(human->figure->postures.empty());
+	for (const PostureDef& posture : human->figure->postures) {
+		seats.push_back({0.34F, &posture});
+	}
 	for (const char* name : kOutfits) {
 		const std::vector<FigureWorn> outfit = human->wearing(name);
 		std::string					  counts;
@@ -699,7 +708,7 @@ TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 		}
 		for (const Build& build : kBuilds) {
 			const FigureBody body = human->built(build.girth, build.muscle);
-			for (const float seatTop : kSeatTops) {
+			for (const auto& [seatTop, posture] : seats) {
 				for (int turn = 0; turn < 24; ++turn) {
 					EXPECT_EQ(
 						figureOrderLoops({
@@ -709,11 +718,12 @@ TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 							.clip = *human->figure->clip("sit"),
 							.turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F,
 							.pins = {.restTop = seatTop},
+							.posture = posture,
 							.level = detailLevelFor(human->figure->detailLevels, 24.0F),
 							.view = human->view,
 						}),
 						0
-					) << name << ", " << build.name << ", seated at " << seatTop << ", turned " << turn * 15;
+					) << name << ", " << build.name << ", seated at " << seatTop << ", " << (posture != nullptr ? posture->name : "no posture") << ", turned " << turn * 15;
 				}
 			}
 		}
