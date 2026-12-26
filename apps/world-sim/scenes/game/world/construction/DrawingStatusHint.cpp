@@ -59,6 +59,9 @@ namespace world_sim {
 			if (!status.valid && !status.message.empty()) {
 				hint.tone = StatusHintTone::Crit;
 				hint.text = status.message;
+			} else if (status.finishesOnEdge) {
+				hint.tone = StatusHintTone::Ok;
+				hint.text = "Click the edge to finish";
 			} else if (status.valid && status.pointCount >= 3) {
 				hint.tone = StatusHintTone::Ok;
 				hint.text = "Click origin to close";

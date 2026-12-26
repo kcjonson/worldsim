@@ -108,7 +108,7 @@ Polygon drawing as in design software:
 2. A line follows from the last point to the pointer, blueprint blue when the placement is valid and red when not, with a short reason beside the pointer and in the config strip.
 3. Each click places a point.
 4. From three points on, a faint fill previews the closed polygon, and a faint dotted ring the size of the close catch (20 px) circles the first point; inside it the pointer lands on the first point and a solid halo marks it.
-5. Clicking the first point closes the shape and commits it.
+5. Clicking the first point closes the shape and commits it. So does a point that lands on a foundation's edge again when the first point is on that foundation's edge: the stretch of edge between the two is the last side, as in [Modify](#modifying-a-shape), round a corner or on a courtyard's edge too, and the halo marks the first point there as well. A second point along the same edge encloses nothing and is an ordinary point. A shape the use refuses reads red there, and the click places nothing. Two foundations that touch count as one here once they have [become one](./building-construction.md#foundations-that-touch).
 
 Backspace removes the last point. Esc or right-click drops the shape in progress; Esc with nothing placed leaves the tool. A label beside the segment being drawn shows its length to two decimals (`4.00 m`), and the config strip shows the use's running readouts (area, point count, cost).
 
@@ -340,7 +340,7 @@ Keys per mode:
 
 In Modify the Modify row replaces the Freeform row, and keeps its Backspace, Esc, and Alt keys; Modify has no "Click point 1" close, since the second attach point commits. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
 
-The close is taught by the "Click point 1" row, and in Freeform outside Modify by the strip's "Click origin to close" once three points are placed and the shape is valid (in Modify the strip reads "Click the edge to finish" once a point is outside); on the ground the close ring and halo are all that mark it.
+The close is taught by the "Click point 1" row, and in Freeform outside Modify by the strip's "Click origin to close" once three points are placed and the shape is valid, or "Click the edge to finish" where a click on the first point's foundation would finish it (in Modify the strip reads "Click the edge to finish" once a point is outside); on the ground the close ring and halo are all that mark it.
 
 Legend lines, in Freeform and Polyline only (Rectangle, Paint, and the opening tool draw no helpers), each with a small glyph painted the way the ground paints it, so it follows the look config:
 
@@ -359,6 +359,7 @@ Legend lines, in Freeform and Polyline only (Rectangle, Paint, and the opening t
 | Click | Place a point; in Rectangle, a corner; in Paint, one dab. With no tool active, select |
 | Press, drag, release | Rectangle: the rectangle from the press to the release. Paint: one painted area, committed on release |
 | Click the first point | Close a Freeform shape; close a Polyline loop |
+| Click the edge the first point is on, again | Close a Freeform shape along that edge |
 | Double-click, Enter | End a Polyline chain (a double-click's first click places the final point) |
 | Esc | Drop what's in progress (a Freeform shape, Rectangle's first corner, what is being painted) or end a Polyline chain; again, with nothing in progress, leave the tool |
 | Right-click | As Esc, except Polyline, where it ends the chain and leaves the tool |
@@ -414,3 +415,4 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **Modify draws in Freeform only**, from the owner, 2026-11-30: "Modify is just polygon, not paint or rect". This replaces the Rectangle and Paint readings of an addition and a cut in Modify, and with them the question whether those should ignore the part drawn over the target.
 - **A cancelled removal leaves the unstarted walls up**, from the owner, 2026-12-11, asked "when you cancel a floor removal after its walls have started coming down, do unstarted walls stay up, or do all ordered walls still come down?": "the unstarted walls still stay up". The rest of the removal's panel and its cancel is in [Building & Construction's addendum of that date](./building-construction.md#addendum-modify-cancelling-a-removal-2026-12-11).
 - **A painted area can't be drawn flush against a neighbour**, 2026-11-30, read in this spec from the owner's "A shape must be valid": Paint doesn't snap, so a painted area that touches a neighbour overlaps it and is refused; flush edges are drawn in Rectangle or Freeform.
+- **A Freeform shape that starts on a foundation's edge finishes on the click that lands on that edge again**, from the owner, 2026-12-26, of the click that put a shape's last corner back on the edge of the house it was drawn beside: it "should have finished the shape (not requiring clicking the 4th point)". Read in this spec from Modify: which way round the outline the last side goes, and that a refused finish places nothing.
