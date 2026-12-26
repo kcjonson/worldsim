@@ -36,13 +36,13 @@ namespace ecs {
 		explicit CraftMaterials(World& ecsWorld);
 
 		/// Whether the next unit of `recipe` at `station` could be finished in `item`: the station lacks none, a colonist
-		/// can cut it, or those who can get to the station can bring what is lacking and leave every other craft made of it, and
-		/// every building site that takes it, as much of what it waits for as it could be brought anyway. A storage
-		/// container's minimum may be used up. What a crafting station holds is that station's.
+		/// can cut it, or what those who can get to the station can bring of it covers what is lacking and what every other
+		/// craft made of it, and every building site that takes it, still waits for of the same goods. A storage container's
+		/// minimum may be used up. What a crafting station holds is that station's.
 		[[nodiscard]] bool enough(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
 
-		/// Whether there would be enough with a way to all of it, for the others too, and with what stations put out found:
-		/// what is short is only out of reach, for now.
+		/// Whether there would be enough with a way to all of it, and with what stations put out found: what is short is only
+		/// out of reach, for now.
 		[[nodiscard]] bool enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
 
 		/// `quantity` units of `item` are about to leave a station for the ground by it, or storage there: a station read later
@@ -71,28 +71,26 @@ namespace ecs {
 			bool	 noWay = false;
 		};
 
-		/// Units still lacking at the destinations that can be brought the same goods.
-		struct Promise {
-			const std::vector<bool>* reaches = nullptr; ///< by index in goodsOf
-			uint32_t				 units = 0;
+		/// What a destination could be brought of an item.
+		struct Units {
+			uint32_t		  reached = 0;	  ///< one of the destination's crew has them, or can get to them, as far as is known
+			uint32_t		  outOfReach = 0;
+			std::vector<bool> which;		  ///< by index in goodsOf, those reached
 		};
 
 		/// Those who can get to a destination (AIDecisionSystem::listWhoCanSupply). Stations with the same ones share it, so
 		/// a colony on one ground counts an item once however many it has.
 		struct Crew {
-			std::vector<EntityID>							members; // by id
-			std::unordered_map<uint32_t, std::vector<bool>> reachedOf;
+			std::vector<EntityID>				members; // by id
+			std::unordered_map<uint32_t, Units> unitsOf;
 		};
 
 		[[nodiscard]] std::vector<Goods>& goods(uint32_t item);
 		[[nodiscard]] Crew&				  crew(EntityID destination, world::WorldPoint at);
-		/// Which of the goods, by index in goodsOf, one of the destination's crew has or can get to, as far as is known.
-		[[nodiscard]] const std::vector<bool>& reached(EntityID destination, world::WorldPoint at, uint32_t item);
-		/// What the other crafts settled on `item`, or that take nothing else, and the building sites still lack.
-		[[nodiscard]] std::vector<Promise> promisedElsewhere(EntityID station, uint32_t item);
-		/// Whether `station` can have `lacking` units with the others getting as much as they could without it. `onceReached`:
-		/// with a way to everything for it, and for each other to what it has none to.
-		[[nodiscard]] bool leftFor(EntityID station, uint32_t item, uint32_t lacking, bool onceReached);
+		[[nodiscard]] const Units&		  units(EntityID destination, world::WorldPoint at, uint32_t item);
+		/// Units of `item` the other crafts settled on it, or that take nothing else, and the building sites still lack. With
+		/// `from`, only what each must take of the goods it reached: what is left once it has the others it can be brought.
+		[[nodiscard]] uint32_t promisedElsewhere(EntityID station, uint32_t item, const Units* from);
 
 		World&														world;
 		ClaimIndex													claimIndex;
