@@ -91,7 +91,33 @@ namespace ecs {
 		return stores;
 	}
 
-	std::unordered_set<uint32_t> collectLooseSources(World& world) {
+	void forgetGone(World& world, Memory& memory, world::WorldPoint at, uint32_t defNameId) {
+		memory.forgetWorldEntity(at, defNameId);
+		if (!assets::AssetRegistry::Get().hasCapability(defNameId, assets::CapabilityType::Carryable)) {
+			return;
+		}
+		memory.noteGone(placeKey(at, defNameId));
+		for (auto [holder, held, member] : colonyMemories(world)) {
+			std::erase_if(held.knownGone, [&](const PlaceKey& key) {
+				for (auto [colonist, other, otherMember] : colonyMemories(world)) {
+					if (other.getWorldEntity(key) != nullptr) {
+						return false;
+					}
+				}
+				return true;
+			});
+		}
+	}
+
+	std::unordered_set<PlaceKey> collectKnownGone(World& world) {
+		std::unordered_set<PlaceKey> gone;
+		for (auto [colonist, memory, member] : colonyMemories(world)) {
+			gone.insert(memory.knownGone.begin(), memory.knownGone.end());
+		}
+		return gone;
+	}
+
+	std::unordered_set<uint32_t> collectLooseSources(World& world, const std::unordered_set<PlaceKey>& knownGone) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 actions = world.tryGetSystem<ActionSystem>();
 		const LoosePileIndex*		 piles = actions != nullptr ? &actions->loosePiles() : nullptr;
@@ -103,8 +129,12 @@ namespace ecs {
 				}
 				// Counted goods are always shared. What he remembers and has gone still counts, as he will walk there for it.
 				const bool ownable = piles != nullptr && canHaveOwner(registry.getDefinitionById(item));
-				const bool shared = !ownable || std::ranges::any_of(memory.rememberedOfDefinition(item)->keys, [&](const PlaceKey& key) {
-					return piles->mayHoldShared(world, item, memory.getWorldEntity(key)->position);
+				const bool shared = (!ownable && knownGone.empty()) || std::ranges::any_of(memory.rememberedOfDefinition(item)->keys, [&](const PlaceKey& key) {
+					const world::WorldPoint at = memory.getWorldEntity(key)->position;
+					if (knownGone.contains(key) && (piles == nullptr || piles->any(world, item, at) == kInvalidEntity)) {
+						return false;
+					}
+					return !ownable || piles->mayHoldShared(world, item, at);
 				});
 				if (shared) {
 					loose.insert(item);

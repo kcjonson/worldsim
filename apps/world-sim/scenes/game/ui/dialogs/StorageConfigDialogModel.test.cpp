@@ -288,6 +288,24 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "None to haul yet");
 		}
 
+		// Goods somebody remembers and another colonist knows are gone are no source.
+		TEST_F(StorageConfigDialogModelTest, GoodsAColonistKnowsAreGoneAreNoSource) {
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			remember(kStone);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Source known [OK]");
+			const ecs::EntityID taker = world.createEntity();
+			world.addComponent<ecs::Memory>(taker);
+			ecs::joinColony(world, taker);
+			ecs::forgetGone(
+				world, *world.getComponent<ecs::Memory>(taker), ecs::test::pointFromLanding(glm::vec2{5.0F, 5.0F}),
+				assets::AssetRegistry::Get().getDefNameId(kStone)
+			);
+			(void)refresh();
+			EXPECT_NE(sourceLine(), "Source known [OK]");
+		}
+
 		// Nobody cuts or hauls for a container that takes no more, so with no axe about it neither asks for one nor warns.
 		TEST_F(StorageConfigDialogModelTest, AFullContainerSaysNoRoomAndWarnsOfNothing) {
 			selectWood(/*treeKnown=*/true);

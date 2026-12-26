@@ -162,7 +162,7 @@ namespace ecs {
 					: SourceState::Ready;
 			removed = removed || (take == SourceTake::Remove && state != SourceState::Gone);
 			if (take == SourceTake::Remove || state == SourceState::Gone) {
-				memory.forgetWorldEntity(source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
+				forgetGone(*world, memory, source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
 			}
 			if (state != SourceState::Ready) {
 				LOG_DEBUG(
@@ -279,7 +279,7 @@ namespace ecs {
 			const uint32_t item = harvestRegistry.getDefNameId(source.itemDefName);
 			const bool	   somethingLies = m_loosePiles.any(*world, item, source.sourcePosition) != kInvalidEntity;
 			if (source.uniqueItem != kInvalidEntity && !somethingLies) {
-				memory.forgetWorldEntity(source.sourcePosition, item);
+				forgetGone(*world, memory, source.sourcePosition, item);
 			}
 			if (source.uniqueItem != kInvalidEntity || somethingLies) {
 				LOG_DEBUG(Engine, "[Action] No %s he may take at %s", source.itemDefName.c_str(), pointText(sourceAt).c_str());
@@ -313,8 +313,7 @@ namespace ecs {
 				if (m_onRemoveEntityById) {
 					m_onRemoveEntityById(pile.entity);
 				}
-				uint32_t pileDefNameId = harvestRegistry.getDefNameId(source.itemDefName);
-				memory.forgetWorldEntity(source.sourcePosition, pileDefNameId);
+				forgetGone(*world, memory, source.sourcePosition, harvestRegistry.getDefNameId(source.itemDefName));
 				LOG_INFO(
 					Engine,
 					"[Action] Hauled last %u x %s from loose pile at %s - pile removed",
