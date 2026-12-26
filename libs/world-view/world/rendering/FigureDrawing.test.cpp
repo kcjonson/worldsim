@@ -935,6 +935,41 @@ TEST_F(FigureDrawingTest, ASitterKeepsHisMeshWhileTheViewMoves) {
 	keepsHisMeshWhileItsItemDoes(seatedInAChairAt(colonist, at, 2.6F), at);
 }
 
+// In bed his head is lifted off the ground his origin is on: where it ends is on the line through the head as drawn,
+// and a head pointing down the screen has one like any other.
+TEST_F(FigureDrawingTest, ASleeperInBedHasHisHeadsEndWhicheverWayHeLies) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	std::vector<ecs::EntityID> sleepers;
+	for (int quarter = 0; quarter < 4; ++quarter) {
+		const float			step = static_cast<float>(quarter);
+		const ecs::EntityID sleeper = quarter == 0 ? colonist : add({0.0F, 0.0F});
+		static_cast<void>(bedOf(sleeper, kLanding + glm::vec2{10.0F + 4.0F * step, 0.0F}, step * kPi / 2.0F));
+		sleepers.push_back(sleeper);
+	}
+	static_cast<void>(settled());
+
+	std::vector<glm::vec2> down;
+	std::vector<glm::vec2> sideways;
+	for (const ecs::EntityID sleeper : sleepers) {
+		const auto placed = render.figureDrawing().placed(sleeper);
+		ASSERT_TRUE(placed.has_value());
+		ASSERT_TRUE(placed->lyingHead.has_value());
+		const glm::vec2 away = placed->lyingHead->away;
+		if (away.y > 0.9F) {
+			down.push_back(placed->lyingHead->point);
+		} else if (std::abs(away.x) > 0.9F) {
+			sideways.push_back(placed->lyingHead->point);
+		}
+	}
+	ASSERT_EQ(down.size(), 1U);
+	ASSERT_EQ(sideways.size(), 2U);
+	for (const glm::vec2 point : sideways) {
+		EXPECT_LT(point.y, -0.08F) << "level with his head, not the ground under it";
+		EXPECT_GT(down.front().y, point.y + 0.15F) << "past the top of his head, down the screen";
+	}
+}
+
 // Drawn turned by a good part of a turn past how he is laid, as no step of the game's lets him be, he is clicked where he
 // is drawn: his blanket's middle, a metre down the bed from his head.
 TEST_F(FigureDrawingTest, ASleeperIsClickedWhereHeIsDrawnTurned) {

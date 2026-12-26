@@ -133,6 +133,50 @@ namespace world_sim {
 		return {};
 	}
 
+	std::string standingOnBlueprintRefusal(
+		const ecs::World&					   world,
+		const assets::AssetRegistry&		   registry,
+		const construction::ConstructionWorld& constructionWorld,
+		ecs::EntityID						   entity
+	) {
+		const auto* structure = world.getComponent<ecs::Structure>(entity);
+		const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(entity);
+		if (structure == nullptr || blueprint == nullptr || blueprint->demolishing ||
+			blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
+			return {};
+		}
+		if (structure->kind == ecs::StructureKind::Foundation) {
+			const construction::Foundation* floor = constructionWorld.get(structure->graphId);
+			return floor != nullptr ? standingThingRefusal(world, registry, floor->ring, true) : std::string{};
+		}
+		if (structure->kind == ecs::StructureKind::Wall) {
+			const construction::WallSegment* segment = constructionWorld.getSegment(structure->graphId);
+			if (segment == nullptr) {
+				return {};
+			}
+			const assets::ThicknessPreset* preset =
+				assets::ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset);
+			const construction::Vertex* start = constructionWorld.getVertex(segment->v0);
+			const construction::Vertex* end = constructionWorld.getVertex(segment->v1);
+			if (preset == nullptr || start == nullptr || end == nullptr) {
+				return {};
+			}
+			return standingOnWallsRefusal(world, registry, {start->point, end->point}, preset->halfThicknessMm, true);
+		}
+		return {};
+	}
+
+	std::string freeBuildRefusal(
+		const ecs::World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld& constructionWorld
+	) {
+		std::string refusal;
+		world.visitEach<ecs::StructureBlueprint>([&](ecs::EntityID entity, const ecs::StructureBlueprint&) {
+			refusal = standingOnBlueprintRefusal(world, registry, constructionWorld, entity);
+			return refusal.empty();
+		});
+		return refusal;
+	}
+
 	bool hostClearsItsGround(const ecs::World& world, construction::FoundationId host) {
 		using BuildPhase = ecs::StructureBlueprint::BuildPhase;
 		bool clears = false;

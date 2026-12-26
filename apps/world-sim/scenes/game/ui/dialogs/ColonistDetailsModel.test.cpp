@@ -3,11 +3,14 @@
 
 #include "ColonistDetailsModel.h"
 
+#include "scenes/game/ui/adapters/ColonistAdapter.h"
+
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
 #include <ecs/ItemCounts.test.h>
+#include <ecs/NeedLevels.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -127,7 +130,55 @@ namespace world_sim::test {
 		ecs::EntityID			   colonist{};
 	};
 
-	// The task line of a colonist on a need's chain names the need; one searching for its source reads the search's own text.
+	// On a need's chain the task line and the card read the label of the behavior it belongs to, on the walk as at the spot.
+	TEST_F(ColonistDetailsBelongingsTest, ANeedsChainReadsItsBehaviorsLabelForEveryShippedNeed) {
+		const std::vector<std::pair<std::string, std::string>> expected = {
+			{"hunger", "Eating"},			{"thirst", "Drinking"}, {"energy", "Sleeping"},
+			{"bladder", "Relieving self"},	{"digestion", "Relieving self"}, {"hygiene", "Washing"},
+			{"recreation", "Enjoying nature"}, {"temperature", "Temperature"},
+		};
+		const ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
+		ASSERT_EQ(needs.all().size(), expected.size()) << "a shipped need is missing here";
+		ecs::Task task;
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "common/wander"));
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		task.reason = "Hunger at 40%";
+		world.addComponent<ecs::Task>(colonist, std::move(task));
+		for (const auto& [need, label] : expected) {
+			world.getComponent<ecs::Task>(colonist)->chain.needs = needs.bitOf(need);
+			for (const ecs::TaskState state : {ecs::TaskState::Moving, ecs::TaskState::Arrived}) {
+				world.getComponent<ecs::Task>(colonist)->state = state;
+				refresh();
+				EXPECT_EQ(model.bio().currentTask, label) << need;
+			}
+			EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, label) << need;
+		}
+	}
+
+	// A mod may give a creature its own need, which no behavior labels: the task reads as it would serving none.
+	TEST_F(ColonistDetailsBelongingsTest, AChainForANeedWithNoBehaviorLabelReadsAsOneServingNone) {
+		assets::EntryLibrary library;
+		library.needIds = {"wonder"};
+		library.creatures.push_back({.name = "Human", .needs = {{.id = assets::NeedId{0}, .label = "Wonder"}}});
+		ecs::NeedLevels levels;
+		ASSERT_EQ(levels.load(library, "Human"), std::vector<std::string>{});
+		world.removeComponent<ecs::NeedsComponent>(colonist);
+		world.addComponent<ecs::NeedsComponent>(colonist, ecs::NeedsComponent(levels));
+		ecs::Task task;
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "common/wander"));
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		task.chain.needs = ecs::NeedsComponent(levels).bitOf("wonder");
+		task.reason = "Wonder at 30%";
+		world.addComponent<ecs::Task>(colonist, std::move(task));
+		for (const ecs::TaskState state : {ecs::TaskState::Moving, ecs::TaskState::Arrived}) {
+			world.getComponent<ecs::Task>(colonist)->state = state;
+			refresh();
+			EXPECT_EQ(model.bio().currentTask, "Wonder at 30%");
+		}
+		EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, ecs::kRunningChainLabel);
+	}
+
+	// One searching for a need's source reads the search's own text, not the behavior's.
 	TEST_F(ColonistDetailsBelongingsTest, ASearchForANeedsSourceIsNotATripToTheNeed) {
 		ecs::Task task;
 		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "common/wander"));
@@ -137,7 +188,7 @@ namespace world_sim::test {
 		task.reason = "Looking for food or water";
 		world.addComponent<ecs::Task>(colonist, std::move(task));
 		refresh();
-		EXPECT_EQ(model.bio().currentTask, "Going to Thirst");
+		EXPECT_EQ(model.bio().currentTask, "Drinking");
 		const assets::IdleRow row;
 		world.getComponent<ecs::Task>(colonist)->chain.idleRow = &row;
 		refresh();

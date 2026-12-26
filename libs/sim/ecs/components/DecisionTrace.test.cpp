@@ -192,9 +192,9 @@ namespace ecs::test {
 
 		EvaluatedOption gather = hunger;
 		gather.needsServed = 0;
-		gather.reason = "Gathering food (inventory empty)";
+		gather.reason = "Gathering food";
 		gather.wholeReason = true;
-		EXPECT_EQ(describeOption(world, gather), "Gathering food (inventory empty)");
+		EXPECT_EQ(describeOption(world, gather), "Gathering food");
 	}
 
 	// A need met by a chain reads as its need's level and distance, naming no target; any other chain names its target only

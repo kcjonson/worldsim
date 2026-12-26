@@ -200,8 +200,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### October 2025
 
-- [2025-10-29 - Vector Graphics Validation Plan Updates](./entries/2025-10-29-vector-graphics-validation.md)
-- [2025-10-27 - RmlUI OpenGL Implementation Guide](./entries/2025-10-27-rmlui-opengl-guide.md)
+- [2025-10-29 - Vector Graphics Validation Plan, Grass Blade Phases](./entries/2025-10-29-vector-graphics-validation-plan-grass-blade-phases.md)
+- [2025-10-26 - OpenGL RmlUI Implementation Guide](./entries/2025-10-26-opengl-rmlui-implementation-guide-production-ready.md)
 - [2025-10-24 - Vector Graphics System Research](./entries/2025-10-24-vector-graphics-research.md)
 - [2025-10-24 - Networking & Multiplayer Architecture](./entries/2025-10-24-multiplayer-architecture.md)
 
@@ -209,7 +209,6 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2024
 
-- [2024-12-04 - Colonist AI & Behavior Systems Design](./entries/2024-12-04-colonist-systems.md)
 - [2024-12-04 - Documentation Reorganization](./entries/2024-12-04-docs-reorganization.md)
 
 ---

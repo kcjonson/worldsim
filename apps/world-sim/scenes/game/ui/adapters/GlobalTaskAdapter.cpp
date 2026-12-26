@@ -1,6 +1,7 @@
 #include "GlobalTaskAdapter.h"
 #include "CraftingAdapter.h"
 #include "TaskRowText.h"
+#include "WorkStallText.h"
 #include "scenes/game/ui/RelativePlaceText.h"
 
 #include <assets/AssetRegistry.h>
@@ -17,6 +18,7 @@
 #include <ecs/systems/WorkHistorySystem.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <optional>
@@ -244,31 +246,21 @@ namespace world_sim::adapters {
 			return false;
 		}
 
-		/// Why a storage container's short goods wait, in the work table's words and the storage dialog's; "" for what somebody
-		/// allowed it has yet to look at.
+		/// Why a storage container's short goods wait, in the work table's words; "" for what somebody allowed it has yet
+		/// to look at.
 		std::string waitText(const ecs::RefillWait& wait) {
 			if (!wait.reason.has_value()) {
 				return "no known source";
 			}
-			switch (wait.reason->stall) {
-				case ecs::WorkStall::NobodyAllowed:
-					return "nobody allowed";
-				case ecs::WorkStall::NotReady:
-					return "not ready yet";
-				case ecs::WorkStall::NoRoom:
-					return "no room";
-				case ecs::WorkStall::Unseen:
-					return "nobody allowed has seen it";
-				case ecs::WorkStall::Unreachable:
-					return "nobody can reach it";
-				case ecs::WorkStall::EveryoneBusy:
-					return "those who could are busy";
-				case ecs::WorkStall::None:
-				case ecs::WorkStall::YetToLook:
-				case ecs::WorkStall::Missing: // a tool, which the row names
-					break;
+			// A tool, which the row names.
+			if (wait.reason->stall == ecs::WorkStall::Missing) {
+				return {};
 			}
-			return {};
+			std::string text = stallText(*wait.reason, wait.someoneIdle);
+			if (!text.empty()) {
+				text.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(text.front())));
+			}
+			return text;
 		}
 
 		/// Add to a storage goal's row what its container is short of that nobody is offered. With nobody at any work for the

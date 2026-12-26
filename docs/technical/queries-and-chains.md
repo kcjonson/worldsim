@@ -230,7 +230,7 @@ creature gets by including it.
 
 ```xml
 <!-- assets/config/behaviors/common/drinking_at_water.xml: common/drinking_at_water -->
-<behavior id="drinking_at_water" label="Drinking at water">
+<behavior id="drinking_at_water" label="Drinking">
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.12"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="drink_at_water"/>
@@ -557,7 +557,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="eat_a_meal"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
 
@@ -1949,8 +1949,8 @@ sets each tree's wood down at the stump and hauls it once no mark is left. A nee
 leaves it to him unless its chain needs free hands. A
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
-[Carry-in from possession](./task-claims.md#carry-in-from-possession),
-[Chain_PlaceItem](./task-claims.md#chain_placeitem), [Need chains' claims](./task-claims.md#need-chains-claims),
+[Carry-in from possession](./task-claims.md#carry-in-from-possession-carry_in),
+[`place_packaged`](./task-claims.md#place-a-packaged-item-place_packaged), [Need chains' claims](./task-claims.md#need-chains-claims),
 [Task chains](../design/game-systems/colonists/task-chains.md)).
 
 #### Legs
@@ -1972,7 +1972,7 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   take the decision ranks as no leg is an ordinary take where it lands.
 - Which leg a chain is on is decided by what the creature carries, not by where it stands, through the
   `have` step and the take that finds its goods already held
-  ([Chain claims](./task-claims.md#fetch-from-stock-chain_pickupdeposit)).
+  ([Chain claims](./task-claims.md#fetch-from-stock-haul_from_pile-haul_from_container)).
 - The destination of a work option is reach-tested at selection with its source: a label compare and
   the creature's verdicts, so a haul whose deposit has no known way is not picked
   ([Reserved rows](./task-claims.md#reserved-rows-and-option-dedup)).
@@ -3178,7 +3178,7 @@ target query weighs `mood_source` upward where a snipe's weighs it down.
 | built it themselves | the fact `built_by_self`, read as `built_by_self(target)` in the weight row |
 | flammable structure near | `count_of` over a query `<from kind="structure"/>` excluding `flammable` below 1 and `distance` above 5 |
 | confined indoors | the self term `hours_indoors`, game hours since the colonist was last outside: `<weight when="hours_indoors > 6" multiply="2"/>` |
-| just failed a task, craft interrupted | recent events about self, the declared `recent_event(self, event, within)`, with the events `task_failed` and `craft_interrupted` |
+| just failed a task | recent events about self, the declared `recent_event(self, event, within)`, with the event `task_failed` |
 | has a sleep spot | `count_of(human/sleep_spot) > 0`, a query over `<from kind="bed"/>` and `<from place="here"/>` |
 | no bed | `count_of(human/own_bed) < 1`, a query over `<from kind="bed"/>` excluding `owned_by_self` below 1 |
 

@@ -288,4 +288,3 @@ Phased so each piece lands behind its own tests. The first three phases are inde
 - [Asset Definition Schema](../asset-system/asset-definitions.md) (documents some unimplemented fields; trust the loader)
 - [Lua Scripting API](../asset-system/lua-scripting-api.md)
 - [Vector Graphics System](../vector-graphics/INDEX.md)
-- [Renderer Architecture](../renderer-architecture.md)

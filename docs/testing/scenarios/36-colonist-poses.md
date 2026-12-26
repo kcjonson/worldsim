@@ -56,7 +56,7 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 ### Working
 
 14. Click Release, and spawn a bush 3 m from him (`def=Flora_BerryBush`).
-15. Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): he eats what he carries first. Set it again until his `inventory` holds no food: his task reads "Gathering food (inventory empty)" and he walks to a bush.
+15. Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): he eats what he carries first. Set it again until his `inventory` holds no food: his task reads "Gathering food" and he walks to a bush.
 16. When `action` is `harvest`: he has turned to face the bush, leans in a little, and his right arm swings at it. Two screenshots a quarter second apart differ at the arm. Where his `y` is greater than the bush's (he is the nearer to you, as when he walks up from its left or right at a `y` 0.1 m more than its own), he is drawn over the bush, arm and all; where it is less, the bush covers what of him is behind it.
 17. Click his raised arm where it is clear of his body: he is selected, and the yellow line goes round the arm.
 18. Spawn a Workbench 4 m from him at `turn=0`, drop 4 Wood and 12 Plant Fiber beside it (`/api/dev/give?material=Wood&n=4&where=loose&at=<x>,<y>`, then `material=PlantFiber&n=12`), and queue a bed (`/api/dev/craft?recipe=StrawBed&n=1&at=<bench x>,<bench y>`).

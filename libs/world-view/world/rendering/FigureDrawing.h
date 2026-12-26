@@ -126,6 +126,14 @@ namespace worldview {
 
 		[[nodiscard]] const Counters& counters() const { return frameCounters; }
 
+		/// Where a lying figure's head ends, for what stands clear of it.
+		struct HeadEnd {
+			/// On the line from the hips through the drawn head's centre, as far that way as anything the figure draws
+			/// reaches, hair and hat included, in view metres from its origin.
+			glm::vec2 point{0.0F};
+			glm::vec2 away{0.0F}; ///< the way the head points, a unit vector on the screen
+		};
+
 		/// A figure where the last frame drew it.
 		struct Placed {
 			world::WorldPoint origin;	  ///< its mesh's origin on the ground
@@ -134,6 +142,7 @@ namespace worldview {
 			float			  anchorY = 0.0F; ///< its record's depth key; seated in an item, its front-most slice's
 			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
 			bool			  paintsPastOutline = false; ///< its mesh would hide an outline drawn behind it (FigureMesh)
+			std::optional<HeadEnd> lyingHead;			 ///< none for a figure that is not lying
 		};
 		/// None for an entity the last frame drew no figure for.
 		[[nodiscard]] std::optional<Placed> placed(ecs::EntityID entity) const;

@@ -141,4 +141,3 @@ Built or firmed up by this effort:
 
 - [Asset Definition Schema](../../../technical/asset-system/asset-definitions.md) (note: documents some unimplemented fields, see Principles)
 - [Vector Graphics System](../../../technical/vector-graphics/INDEX.md)
-- [Debug Server](../debug-server/) (precedent: a developer tool specced as a feature)

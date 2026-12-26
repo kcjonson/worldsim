@@ -757,8 +757,12 @@ private:
 	bool applyCraft(const struct Action& action, struct Inventory& inventory);
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
-	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped.
+	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped. A thing on the ground is an
+	/// entity, so it waits in `spawns` for makeSpawns.
 	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
+
+	/// Makes the things spawned on the ground this update, once its view loop is over.
+	void makeSpawns();
 
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
 	/// when the package is gone or already placed.
@@ -900,6 +904,11 @@ private:
 	std::vector<ActionEvent>	m_reportedActions;
 	/// The creatures a `<kill>` killed this update, destroyed as it ends.
 	std::vector<EntityID> killed;
+	struct GroundSpawn {
+		std::string		  def;
+		world::WorldPoint standing;
+	};
+	std::vector<GroundSpawn> spawns;
 	/// Each creature an action holds still (`holds="target"`), with the creature doing it, as this system last ran them.
 	std::vector<HeldTarget> held;
 

@@ -300,6 +300,23 @@ TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 	EXPECT_LT(glm::distance(metersFromLanding(*target), onTheBank), 0.01F);
 }
 
+// A click straight after Move, with no pointer move and no update between, places at the click.
+TEST_F(PlacementFordTest, AClickRightAfterMoveTakesTheClickedSpot) {
+	placement->cancel();
+	const ecs::EntityID item = seen.world.createEntity();
+	ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY - 3.0F}));
+	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
+	placement->beginRelocation(item, kBox);
+
+	const glm::vec2 onTheBank{10.0F, kCreekY + 2.0F};
+	const glm::vec2 click = seen.screenOf(onTheBank);
+	ASSERT_TRUE(placement->handlePress(click.x, click.y, kViewportWidth, kViewportHeight));
+	ASSERT_TRUE(placement->handleRelease(click.x, click.y, kViewportWidth, kViewportHeight, false));
+	const std::optional<world::WorldPoint> target = seen.world.getComponent<ecs::Packaged>(item)->targetPosition;
+	ASSERT_TRUE(target.has_value());
+	EXPECT_LT(glm::distance(metersFromLanding(*target), onTheBank), 0.01F);
+}
+
 // The shipped box is set up by its body: refused where its front reaches the ford, accepted wholly on the bank.
 TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAccepted) {
 	const std::filesystem::path boxXml = test_support::repoRoot() / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
@@ -1588,6 +1605,64 @@ TEST_F(DropBySleeperTest, OnOpenGroundItLiesClearOfHim) {
 	}
 }
 
+// A fordable stream is walkable, so a pile could lie in it; it goes to the bank while the bank has room.
+TEST_F(DropBySleeperTest, ADropBesideOrInTheStreamLiesOutOfTheWater) {
+	const glm::vec2 onTheEdge{10.0F, kCreekY - kCreekHalfWidthMeters - 0.1F};
+	const glm::vec2 wading{12.0F, kCreekY};
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(wading))) << "the creek is a ford, walkable ground";
+	for (const glm::vec2 at : {onTheEdge, wading}) {
+		const glm::vec2 spot = droppedWood(at);
+		EXPECT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(woodRectangle(spot, 4)))))
+			<< "wood at (" << spot.x << ", " << spot.y << ") reaches into the creek";
+		EXPECT_LT(glm::distance(spot, at), 3.0F) << "on the nearest bank";
+		for (auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			seen.world.destroyEntity(pile);
+			break;
+		}
+	}
+}
+
+// Clear of the stream as drawn, though a full stack there would reach it.
+TEST_F(DropBySleeperTest, APileClearOfTheStreamStaysWhereItWasDropped) {
+	const float		depth = woodRectangle({0.0F, 0.0F}, 4)[2].y;
+	const glm::vec2 at{14.0F, kCreekY - kCreekHalfWidthMeters - depth - 0.05F};
+	EXPECT_LT(glm::distance(droppedWood(at), at), 0.01F);
+}
+
+TEST_F(DropBySleeperTest, APileAlreadyInTheStreamIsNotToppedUp) {
+	droppedWood({14.0F, kCreekY + 8.0F});
+	const glm::vec2 wading{12.0F, kCreekY};
+	ecs::EntityID	wet = ecs::kInvalidEntity;
+	for (auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+		wet = pile;
+	}
+	ecs::setPosition(seen.world, wet, pointFromLanding(wading));
+
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(wading), pointFromLanding(wading));
+	EXPECT_EQ(seen.world.getComponent<ecs::ResourceStack>(wet)->quantity, 4U);
+	EXPECT_EQ(woodPiles().size(), 2U);
+}
+
+// The stream rule reads fords only: a trunk the pile's rectangle reaches moves nothing.
+TEST_F(DropBySleeperTest, ATrunkBesideADropMovesNeitherThePileNorItsTopUp) {
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunk;
+	trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+	assets::AssetRegistry::Get().registerTestDefinition(trunk);
+	const glm::vec2 at{14.0F, kCreekY + 8.0F};
+	const glm::vec2 trunkAt{at.x + 0.45F, at.y};
+	placement->spawnEntity(kTrunk, pointFromLanding(trunkAt), 0);
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	ASSERT_FALSE(navigation->isValidPosition(pointFromLanding(trunkAt))) << "the trunk is in the mesh";
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(at)));
+
+	EXPECT_LT(glm::distance(droppedWood(at), at), 0.01F);
+	EXPECT_LT(glm::distance(droppedWood(at), at), 0.01F) << "topped up, not laid apart";
+}
+
 // The spot is flat, so walkable, and is where he walked to: only the item's outlines and where he is drawn keep the pile
 // off. A crate goes by the same survey.
 TEST_F(DropBySleeperTest, OnASleepingSpotItLiesOffHimAndTheSpot) {
@@ -1790,6 +1865,12 @@ namespace {
 	};
 
 } // namespace
+
+TEST_F(DropByDeepWaterTest, ADropWhoseRectangleOverhangsDeepWaterStaysWhereItIs) {
+	const glm::vec2 onTheEdge{10.0F, kCreekY - kDeepHalfWidth - 0.1F};
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(onTheEdge)));
+	EXPECT_LT(glm::distance(droppedWood(onTheEdge), onTheEdge), 0.01F);
+}
 
 // A strip of bank with walls on three sides and deep water on the fourth, all but covered by a sleeper: a crate set down
 // there lies over him, not on the clear bank he cannot reach. The walls stop at the water, since the ground under a wall

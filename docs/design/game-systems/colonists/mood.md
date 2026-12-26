@@ -197,7 +197,7 @@ Screen layout is in [In-game](../../ui/screens/in-game.md). This is what mood pu
 
 ### World view
 
-A colonist in an episode is seen doing it: walking off, arguing face to face, sitting idle beside their work. A colonist in a refusal state, or with an episode under way, carries a small marker above their head, coloured by severity. In a behavior that comes in bursts (Vent, Snipe, Argue, Spread gloom), the marker flashes as each burst begins, so the bursts read even when the other colonist stands still.
+A colonist in an episode is seen doing it: walking off, arguing face to face, sitting idle beside their work. A colonist in a refusal state, or with an episode under way, carries a small marker clear of their head, coloured by severity: above it, or beyond it the way it points when they lie. In a behavior that comes in bursts (Vent, Snipe, Argue, Spread gloom), the marker flashes as each burst begins, so the bursts read even when the other colonist stands still.
 
 ### Colonist roster
 

@@ -34,6 +34,10 @@ namespace ecs {
 		return needList->needs[slot].label;
 	}
 
+	const std::string& NeedsComponent::behaviorLabelOf(std::size_t slot) const {
+		return needList->needs[slot].behaviorLabel;
+	}
+
 	std::optional<std::size_t> NeedsComponent::slotOf(std::string_view needId) const {
 		const auto found = std::ranges::find(needList->needs, needId, &NeedLevel::name);
 		if (found == needList->needs.end()) {

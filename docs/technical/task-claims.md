@@ -391,7 +391,7 @@ What each chain claims at acceptance (named on its steps, the craft's station sl
 claim drops. Q is the
 quantity the option was sized to.
 
-### Harvest with carry-in
+### Harvest with carry-in (`cut_and_carry_in`)
 
 Craft provisioning, construction delivery, and storage stocking.
 
@@ -481,7 +481,7 @@ gathering, or a chain's pull, keeps the goods as a suspended record (below), whi
 from a gathering chain to a gathering chain's leg (`nextGatheringLeg`), and a suspended record is adopted only by a
 gathering leg toward its root, item, and destination (`adoptsSuspended`).
 
-### Fetch from stock (Chain_PickupDeposit)
+### Fetch from stock (`haul_from_pile`, `haul_from_container`)
 
 Loose pile to storage, loose pile to a crafting station store (craft fetch), loose pile to a build
 site, and storage container to storage container (storage-to-storage pull, source is a storage container Entity).
@@ -505,7 +505,7 @@ stock its goal may take (`AIDecisionSystem::storageContainersFor`), claims the s
 its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
 again (`ActionSystem::doStepDone`).
 
-### Carry-in from possession
+### Carry-in from possession (`carry_in`)
 
 The colonist already carries the goods. Accept records Inbound(destination, item, n) and
 In-flight(root, item, n), n sized as above; deposit ends the task. Metered deposits keep the rules
@@ -518,15 +518,15 @@ haul and cut reads no room. A colonist about to idle, by wandering or by gatheri
 two-hand armful that no root it knows wants (no carry-in of it is offered; one to a destination it believes it cannot reach is not) puts it down where it stands through the drop path, which
 merges it into a pile at the spot (`AIDecisionSystem::putDownUnwantedArmful`); the pile is an ordinary
 source with no claims, hauled once a root wants it. A carried
-packaged item is never put down as a pile (Chain_PlaceItem, below).
+packaged item is never put down as a pile (`place_packaged`, below).
 
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
 committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
 felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds.
 
-### Chain_PlaceItem
+### Place a packaged item (`place_packaged`)
 
-The placing chain (`place_packaged`) names Use(packaged entity) on its lift, which its `have` runs only while the
+The placing chain names Use(packaged entity) on its lift, which its `have` runs only while the
 colonist neither carries the item nor finds it already at its spot, and on its install. Both are one claim, taken at
 selection unless he carries the item; the lift completing releases it, since a carried item is possessed, and an item
 already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
@@ -540,7 +540,7 @@ same rule as the sleep starts (`ActionSystem::setDownForSleep`). Once a placemen
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down.
 
-### Craft (Chain_CraftWithGather)
+### Craft (`craft_at_station`)
 
 Provisioning (harvest with carry-in, fetch from stock, carry-in from possession) takes no station
 claim; any number of colonists may provision one order in parallel through in-flight claims. The

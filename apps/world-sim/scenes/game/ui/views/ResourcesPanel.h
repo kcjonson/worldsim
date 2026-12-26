@@ -3,7 +3,8 @@
 // ResourcesPanel - colony storage, collapsible (main-game-ui-design.md, section 4). Collapsed, a
 // "Storage" header with a down chevron; expanded, under it, one row per resource summed across every
 // storage container (name left, count right), scrolling past a height cap, or "No stockpiles built"
-// while there are no containers. kWidth wide unless its size says otherwise; its height follows.
+// while there are no containers; containers holding nothing to list leave only the header. kWidth wide unless its size
+// says otherwise; its height follows.
 
 #include "scenes/game/ui/adapters/ResourcesAdapter.h"
 

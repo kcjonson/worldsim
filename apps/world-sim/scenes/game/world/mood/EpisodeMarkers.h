@@ -1,10 +1,11 @@
 #pragma once
 
 // The episode marker (mood.md, Where it shows in the UI, World view): over each colonist holding a mood episode, a
-// small round marker in the episode's severity, a constant size on the screen at any zoom, standing clear above his
-// head. A colonist doing nothing visible in a mood (dawdling, lingering, sleeping in) is told apart from one idling by
-// it. In a behavior in bursts the marker flashes as each burst begins, so a burst reads with the other colonist standing
-// still. It reads LowMoodEpisode and decides nothing; it draws with the blocked markers, in the same batched pass.
+// small round marker in the episode's severity, a constant size on the screen at any zoom, standing clear of his
+// head: beyond it the way it points while he lies, above it otherwise. A colonist doing nothing visible in a mood
+// (dawdling, lingering, sleeping in) is told apart from one idling by it. In a behavior in bursts the marker flashes as
+// each burst begins, so a burst reads with the other colonist standing still. It reads LowMoodEpisode and decides
+// nothing; it draws with the blocked markers, in the same batched pass.
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
@@ -14,6 +15,8 @@
 #include <world/coordinates/WorldPoint.h>
 #include <world/rendering/TemplateBounds.h>
 
+#include <glm/vec2.hpp>
+
 #include <optional>
 #include <vector>
 
@@ -21,8 +24,11 @@ namespace world_sim {
 
 	struct EpisodeMarker {
 		ecs::EntityID colonist{ecs::kInvalidEntity};
-		/// The top of his drawn figure: the marker stands this far up the screen and a gap more.
-		world::WorldPoint headTop;
+		/// The far end of his head, which the marker stands a gap clear of: the crown of his drawn figure, lying down the
+		/// end of it the way his head points, or the top of his sprite.
+		world::WorldPoint headEnd;
+		/// The way from there to the marker, a unit vector on the screen: the way his head points while he lies, else up.
+		glm::vec2 away{0.0F, -1.0F};
 		/// When his episode's latest burst began, on TimeSystem::simulationSeconds; none before the first or out of bursts.
 		std::optional<double> burstBeganAt;
 		/// The marker is drawn larger: a burst began within the flash's real time (EpisodeMarkers::frame).
