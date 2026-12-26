@@ -41,6 +41,14 @@ namespace world_sim {
 		return out.str();
 	}
 
+	std::string holesJson(const std::vector<world::PointRing>& holes) {
+		std::string out = "[";
+		for (std::size_t hole = 0; hole < holes.size(); ++hole) {
+			out += (hole == 0 ? "" : ",") + cornersJson(holes[hole]);
+		}
+		return out + "]";
+	}
+
 	std::string removalsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment) {
 		std::ostringstream out;
 		out << "[";
@@ -51,7 +59,8 @@ namespace world_sim {
 				<< ",\"entity\":" << static_cast<unsigned long long>(removal.entity)
 				<< ",\"area\":" << jsonNumber(world.removalAreaSquareMeters(removal.id)) << ",\"wallsLeft\":" << wallsLeft
 				<< ",\"state\":\"" << (wallsLeft > 0 ? "waitingOnWalls" : "removing") << "\",\"corners\":" << cornersJson(removal.piece)
-				<< ",\"outline\":" << cornersJson(removal.outline) << ",\"wallsOrderedDown\":" << idsJson(removal.wallsOrderedDown)
+				<< ",\"holes\":" << holesJson(removal.pieceHoles) << ",\"outline\":" << cornersJson(removal.outline)
+				<< ",\"outlineHoles\":" << holesJson(removal.outlineHoles) << ",\"wallsOrderedDown\":" << idsJson(removal.wallsOrderedDown)
 				<< ",\"openingsOrderedDown\":" << idsJson(removal.openingsOrderedDown);
 			if (removal.entity != ecs::kInvalidEntity) {
 				out << blueprintFragment(removal.entity);

@@ -1,6 +1,7 @@
 #include "scenes/game/world/selection/SelectionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "scenes/game/world/selection/SelectionPick.h"
+#include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include "scenes/game/world/HumanFigureFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
@@ -220,6 +221,14 @@ TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFlo
 	ASSERT_TRUE(construction.removeRemoval(removal.id));
 	clickAt({6.0F, 3.0F});
 	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "a cancelled removal is no longer there to pick";
+}
+
+TEST_F(SelectionVisibilityTest, TheOpenGroundOfACourtyardSelectsNoFoundation) {
+	(void)construction::test::floorRoundACourtyard(construction, construction::test::landingFrame());
+	clickAt({2.0F, 6.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
+	clickAt({6.0F, 6.0F});
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
 // A drawn thing (position, rotation, appearance) whose def has a capability and which holds no stack is a ground thing.

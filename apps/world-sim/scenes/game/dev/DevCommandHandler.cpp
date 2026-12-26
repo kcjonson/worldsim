@@ -2821,7 +2821,8 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"holes\":" << holesJson(foundation.holes)
+				<< ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
 				<< ",\"floorBearingDegrees\":" << construction::floorBearingDegrees(foundation.floorDirection);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint

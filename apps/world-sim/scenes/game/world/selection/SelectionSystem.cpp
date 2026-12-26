@@ -951,12 +951,19 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 		}
 	};
 
-	// Foundations: outline the selected ring (no single point).
+	const auto outlineRings = [&](const world::PointRing& ring, const std::vector<world::PointRing>& holes, const char* id) {
+		outlineRing(ring, id);
+		for (const world::PointRing& hole : holes) {
+			outlineRing(hole, id);
+		}
+	};
+
+	// Foundations: outline the selected one's every ring (no single point).
 	if (auto* foundationSel = std::get_if<FoundationSelection>(&selection)) {
 		const construction::Foundation* foundation =
 			(constructionWorld != nullptr) ? constructionWorld->get(foundationSel->id) : nullptr;
 		if (foundation != nullptr) {
-			outlineRing(foundation->ring, "foundation-selection-indicator");
+			outlineRings(foundation->ring, foundation->holes, "foundation-selection-indicator");
 		}
 		return;
 	}
@@ -965,7 +972,7 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 	if (auto* removalSel = std::get_if<FloorRemovalSelection>(&selection)) {
 		const construction::FloorRemoval* removal = constructionWorld != nullptr ? constructionWorld->getRemoval(removalSel->id) : nullptr;
 		if (removal != nullptr) {
-			outlineRing(removal->piece, "removal-selection-indicator");
+			outlineRings(removal->piece, removal->pieceHoles, "removal-selection-indicator");
 		}
 		return;
 	}
