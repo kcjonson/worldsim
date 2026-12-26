@@ -172,7 +172,7 @@ namespace world_sim::adapters {
 		task.chain.needs = ecs::testing::shippedNeeds().bitOf("thirst");
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Task>(colonist, std::move(task));
-		EXPECT_EQ(getColonistActivity(world, colonist).label, "Drinking at water");
+		EXPECT_EQ(getColonistActivity(world, colonist).label, "Drinking");
 		world.getComponent<ecs::Task>(colonist)->chain.idleRow = &*search;
 		EXPECT_EQ(getColonistActivity(world, colonist).label, "Seeking food/water");
 	}

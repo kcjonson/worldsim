@@ -230,7 +230,7 @@ creature gets by including it.
 
 ```xml
 <!-- assets/config/behaviors/common/drinking_at_water.xml: common/drinking_at_water -->
-<behavior id="drinking_at_water" label="Drinking at water">
+<behavior id="drinking_at_water" label="Drinking">
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.12"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="drink_at_water"/>

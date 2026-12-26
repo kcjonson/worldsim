@@ -133,7 +133,7 @@ namespace world_sim::test {
 	// On a need's chain the task line and the card read the label of the behavior it belongs to, on the walk as at the spot.
 	TEST_F(ColonistDetailsBelongingsTest, ANeedsChainReadsItsBehaviorsLabelForEveryShippedNeed) {
 		const std::vector<std::pair<std::string, std::string>> expected = {
-			{"hunger", "Eating"},			{"thirst", "Drinking at water"}, {"energy", "Sleeping"},
+			{"hunger", "Eating"},			{"thirst", "Drinking"}, {"energy", "Sleeping"},
 			{"bladder", "Relieving self"},	{"digestion", "Relieving self"}, {"hygiene", "Washing"},
 			{"recreation", "Enjoying nature"}, {"temperature", "Temperature"},
 		};
@@ -188,7 +188,7 @@ namespace world_sim::test {
 		task.reason = "Looking for food or water";
 		world.addComponent<ecs::Task>(colonist, std::move(task));
 		refresh();
-		EXPECT_EQ(model.bio().currentTask, "Drinking at water");
+		EXPECT_EQ(model.bio().currentTask, "Drinking");
 		const assets::IdleRow row;
 		world.getComponent<ecs::Task>(colonist)->chain.idleRow = &row;
 		refresh();
