@@ -104,6 +104,7 @@ The storage system generates hauling tasks:
 **Max Changed:**
 - Player lowers max amount
 - Container now over limit
+- A colonist on his way to fetch some for it stops, unless he has them in hand already
 - System finds alternate storage
 - Creates "move excess" tasks
 

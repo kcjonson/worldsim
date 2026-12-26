@@ -9,6 +9,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
+#include "../../RandomDraw.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
@@ -35,7 +36,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <random>
 #include <variant>
 
 namespace ecs {
@@ -400,8 +400,7 @@ namespace ecs {
 			}
 			uint32_t yield = harvestable.amountMin;
 			if (harvestable.amountMax > harvestable.amountMin) {
-				std::uniform_int_distribution<uint32_t> roll(harvestable.amountMin, harvestable.amountMax);
-				yield = roll(m_rng);
+				yield += static_cast<uint32_t>(drawIndex(m_rng, static_cast<std::size_t>(harvestable.amountMax - harvestable.amountMin) + 1U));
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(

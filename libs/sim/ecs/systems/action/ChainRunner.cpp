@@ -927,6 +927,10 @@ namespace ecs {
 		if (go != nullptr) {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
+				if (fetchesForAFullContainer(task)) {
+					endChain(actor, "the storage container it fetches for takes no more of its goods");
+					return;
+				}
 				// A target gone on the way (a remembered thing forgotten, a storage container or entity no longer there, a creature that
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
@@ -1788,6 +1792,19 @@ namespace ecs {
 		return true;
 	}
 
+	bool ActionSystem::fetchesForAFullContainer(const Task& task) const {
+		const ChainProgress& progress = task.chain;
+		const ChainGoal&	 goal = progress.goal;
+		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.cargo > 0 || progress.goodsTaken ||
+			progress.stepTarget.entity() == progress.destination.entity()) {
+			return false;
+		}
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const GoalTask*			root = goals.getGoal(goal.rootGoalId);
+		return root != nullptr && root->owner == GoalOwner::StorageGoalSystem &&
+			   goals.remainingNeed(*world, goal.rootGoalId, goal.item, NeedBasis::Stock) == 0;
+	}
+
 	bool ActionSystem::gathers(const Task& task) {
 		const AIDecisionSystem* ai = decisionSystem();
 		return ai != nullptr && ai->runsGathering(task);
@@ -1883,25 +1900,14 @@ namespace ecs {
 			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
-			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
-			// both hands and counts once. Food is an item's property, not a capability of the thing.
+			// Each stack counted as it is, one definition lookup a stack and nothing allocated. Food is an item's property, not
+			// a capability of the thing.
 			const auto countsDefinition = [&](const assets::AssetDefinition* def, const auto& defNameId) {
 				return def != nullptr && (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(defNameId(), capability));
 			};
-			const auto counts = [&](const ItemStack& stack) {
+			held = unitsCarried(inventory, [&](const ItemStack& stack) {
 				return countsDefinition(registry.getDefinition(stack.defName), [&] { return registry.getDefNameId(stack.defName); });
-			};
-			for (const ItemStack& stack : inventory.items) {
-				held += counts(stack) ? stack.quantity : 0U;
-			}
-			if (inventory.leftHand.has_value() && counts(*inventory.leftHand)) {
-				held += inventory.leftHand->quantity;
-			}
-			const bool mirrored = inventory.leftHand.has_value() && inventory.rightHand.has_value() &&
-								  inventory.leftHand->defName == inventory.rightHand->defName && ecs::itemIsTwoHand(registry, inventory.rightHand->defName);
-			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
-				held += inventory.rightHand->quantity;
-			}
+			});
 			if (episode != nullptr && episode->takenItem != 0 &&
 				countsDefinition(registry.getDefinitionById(episode->takenItem), [&] { return episode->takenItem; })) {
 				held -= std::min(held, setAsideUnits(episode, episode->takenItem));

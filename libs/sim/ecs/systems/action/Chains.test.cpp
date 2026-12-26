@@ -4615,6 +4615,37 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(far.container)->getQuantity("Pebble") >= 6U; }, 60.0F));
 	}
 
+	// The player's limit, set while he is on the way: with nothing picked up yet the haul ends where he is; with the goods in
+	// hand he goes on. His own promise filling the last of the room ends nothing.
+	TEST_F(ChainPullTest, AHaulEndsOnTheWayToItsPileOnceTheContainerIsAtItsLimit) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot box = ruledRoot(colonist, {30.0F, 0.0F}, "Pebble", 6, StoragePriority::Medium, 0, 9);
+		EntityID		  pile = kInvalidEntity;
+		pileAt(colonist, {-20.0F, 0.0F}, "Pebble", 3, 3, &pile);
+		const auto limit = [&](uint32_t maximum) {
+			world->getComponent<StorageConfiguration>(box.container)->rules[0].maxAmount = maximum;
+			storageChanged(*world);
+		};
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_EQ(claimed(task(colonist), ClaimKind::InFlight), 3U) << "all the room there is";
+		const uint64_t instance = task(colonist).instanceId;
+		run(2.0F);
+		ASSERT_EQ(task(colonist).instanceId, instance) << "his own promise counted against the room";
+		limit(1);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "haul_from_pile")) << "walked on for a container at its limit";
+		run(20.0F);
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U);
+		EXPECT_EQ(ai->claimIndex().inFlight(box.goal, id("Pebble"), {}), 0U);
+
+		limit(9);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "haul_from_pile") && task(colonist).chain.goodsTaken; }));
+		limit(1);
+		run(2.0F);
+		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "goods in hand are carried on";
+	}
+
 	// A need that interrupts a gathering keeps its goods as a chain's suspended record, under the gathering's instance,
 	// holding them inbound and in flight; the next cut takes the record on, its claims moving with it and counted once.
 	TEST_F(ChainGatheringTest, AGatheringsGoodsKeptAcrossANeedAreTakenOnByTheNextCutUnderTheirInstance) {
@@ -6021,6 +6052,45 @@ namespace ecs::test {
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "pull_from_container")) << "the critical need did not preempt the pull";
 		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "the critical hunger is not the new task";
+	}
+
+	// Food in his hands is food he carries: critically hungry on a delivery, he eats it, his cargo stays, and he goes on.
+	TEST_F(ChainPullTest, FoodOnlyInHisHandsIsEatenWithCargoInHisPack) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Eater");
+		ruledContainer(colonist, {4.0F, 0.0F}, "Stick", 8, StoragePriority::Low);
+		const StorageRoot high = ruledRoot(colonist, {30.0F, 0.0F}, "Stick", 0, StoragePriority::High);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		ASSERT_EQ(inventory(colonist).getQuantity("Stick"), 8U);
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		const float carriedKg = ecs::carriedCargoMassKg(inventory(colonist), assets::AssetRegistry::Get());
+		setNeed(colonist, "hunger", 5.0F);
+		decideAtOnce(colonist);
+		EXPECT_TRUE(runUntil([&] { return ecs::availableQuantity(inventory(colonist), "Berry") == 1U; }, 10.0F)) << "no berry was eaten";
+		EXPECT_EQ(inventory(colonist).freeHandCount(), 1) << "a one-hand unit frees its hand alone";
+		EXPECT_TRUE(runUntil([&] { return ecs::availableQuantity(inventory(colonist), "Berry") == 0U; }, 10.0F));
+		EXPECT_GT(need(colonist, "hunger"), 60.0F) << "two berries at 30 each";
+		EXPECT_EQ(inventory(colonist).freeHandCount(), 2);
+		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 8U);
+		EXPECT_LT(ecs::carriedCargoMassKg(inventory(colonist), assets::AssetRegistry::Get()), carriedKg);
+		EXPECT_TRUE(dropped.empty());
+		EXPECT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Stick") == 8U; }, 60.0F))
+			<< "the delivery was not taken up again";
+	}
+
+	// A meal split between the hands and the pack is one meal: the pack goes first, then the hands, and it stops at full.
+	TEST_F(ChainsTest, AMealSplitBetweenHandsAndPackIsEatenPackFirst) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Eater");
+		addItem(inventory(colonist), "Berry", 2);
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		setNeed(colonist, "hunger", 30.0F);
+		ASSERT_TRUE(runUntil([&] { return need(colonist, "hunger") >= 95.0F; })) << "three berries at 30 each take hunger past 95";
+		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 0U);
+		EXPECT_EQ(ecs::handHeldQuantity(inventory(colonist), "Berry"), 1U);
+		EXPECT_EQ(finishedCount("human/eat"), 1U) << "one meal";
 	}
 
 	// A partial withdraw: five of eight, three left in the source, the goods in the pack, and the storage goal still there.

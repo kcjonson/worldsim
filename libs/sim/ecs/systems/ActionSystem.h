@@ -576,6 +576,10 @@ private:
 	/// ends there: a take that lifted nothing with no cargo on its claims, or a root that is gone.
 	bool doStepDone(const ChainActor& actor, const assets::DoStep& step, ChainLift lifted, bool took);
 
+	/// `task` is on its way to fetch or cut, with none of the goods in hand, for a storage container that is at its limit,
+	/// has no room, or no longer takes them. Nobody's promise is counted, and a minimum met on the way ends nothing.
+	[[nodiscard]] bool fetchesForAFullContainer(const Task& task) const;
+
 	/// `task` runs a leg of a gathering (AIDecisionSystem::runsGathering): the decision's one definition of a leg, so a take
 	/// the decision ranks as no leg follows no gathering rule here either.
 	[[nodiscard]] bool gathers(const Task& task);
@@ -709,8 +713,8 @@ private:
 	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory, const struct LowMoodEpisode* episode);
 
 	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: `preferred`
-	/// when he holds one, else the first, by name, of the pack's edible units; null when he holds none. A `<consume>` goes
-	/// on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
+	/// when he holds one, else the first, by name, of the edible units in his pack and hands; null when he holds none. A
+	/// `<consume>` goes on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
 	/// `episode` (his, or null) took to set down are not his food (setAsideUnits).
 	[[nodiscard]] static const std::string* heldEdibleUnit(
 		const struct Inventory& inventory, uint32_t preferred, const struct LowMoodEpisode* episode
