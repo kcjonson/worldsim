@@ -573,7 +573,7 @@ namespace {
 							return;
 						}
 						for (const auto& [defName, salvageQty] : *salvage) {
-							m_pendingSpawns.addDrop(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
+							dropOffStructure(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
 						}
 						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 						m_pendingEntityRemoval.push_back(blueprintEntity);
@@ -590,7 +590,7 @@ namespace {
 						blueprint != nullptr && !blueprint->delivered.empty()) {
 						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-							m_pendingSpawns.addDrop(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
+							dropOffStructure(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
 						}
 					}
 
@@ -1880,7 +1880,9 @@ namespace {
 			actionSystem.setLayGearByCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
 				m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::CloseFirst);
 			});
-			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
+			constructionSystem.setDropResourceCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+				dropOffStructure(std::move(goods), at, fallback);
+			});
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			ecsWorld->getSystem<ecs::CraftingGoalSystem>().setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
@@ -2399,6 +2401,12 @@ namespace {
 			return m_drawingSystem ? ecs::constructionSiteFootprints(m_drawingSystem->world()) : std::vector<ecs::FootprintBounds>{};
 		}
 
+		/// Queue what comes off a structure, taken down or cancelled: it keeps off a part of a floor being taken up, where it
+		/// would hold the floor under it.
+		void dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+			m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::WideFirst, /*keepsOffParts=*/true);
+		}
+
 		/// Destroy the queued entities, then land the queued drops. Systems and input handlers queue both
 		/// rather than destroy or spawn mid-iteration, which would swap-and-pop or reallocate the component
 		/// pools under a live view. DeferredEditsSystem calls this inside the tick, after NavigationSystem has
@@ -2423,8 +2431,8 @@ namespace {
 			// before it is down, so a run of them sits side by side.
 			m_pendingSpawns.land(
 				[this](const std::string& crate, world::WorldPoint station) { m_placementSystem->spawnCrate(crate, station); },
-				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
-					m_placementSystem->dropPiles(std::move(goods), at, fallback, order);
+				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts) {
+					m_placementSystem->dropPiles(std::move(goods), at, fallback, order, keepsOffParts);
 				}
 			);
 		}

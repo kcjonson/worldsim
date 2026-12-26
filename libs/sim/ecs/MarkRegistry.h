@@ -86,7 +86,8 @@ namespace ecs {
 		world::WorldPoint					   position;
 		/// The ground off the region to set it down on, for a thing carried off rather than cut; none while there is none.
 		std::optional<world::WorldPoint> setDownAt = std::nullopt;
-		/// The packaged thing it is; none for anything else. Its mark's goal names it, since nobody remembers a crate.
+		/// The packaged thing it is; none for anything else. Its mark's goal names it, since a crate is known by
+		/// its entity (Memory::knownCrates), apart from the things remembered by place.
 		EntityID crate = kInvalidEntity;
 	};
 

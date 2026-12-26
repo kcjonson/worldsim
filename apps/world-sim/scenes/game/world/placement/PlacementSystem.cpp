@@ -646,7 +646,9 @@ namespace world_sim {
 			   });
 	}
 
-	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
+	void PlacementSystem::dropPiles(
+		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts
+	) {
 		const std::string			   defName = goods.defName();
 		const uint32_t				   quantity = goods.quantity();
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
@@ -655,8 +657,13 @@ namespace world_sim {
 
 		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
 		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
-		if (sitesBeingCleared && (fallback != at || order == ecs::DropOrder::WideFirst)) {
-			sites = ecs::sitesToKeepOff(at, std::move(sites), sitesBeingCleared());
+		if (fallback != at || order == ecs::DropOrder::WideFirst) {
+			if (sitesBeingCleared) {
+				sites = ecs::sitesToKeepOff(at, std::move(sites), sitesBeingCleared());
+			}
+			if (partsBeingCleared && !keepsOffParts) {
+				sites = ecs::sitesToKeepOff(at, std::move(sites), partsBeingCleared());
+			}
 		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);

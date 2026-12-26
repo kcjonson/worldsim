@@ -492,12 +492,12 @@ namespace ecs {
 	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
 
 	/// The footprints among those whose loose things are still used or carried off: a foundation clearing its ground or
-	/// awaiting materials. Goods may lie there; under construction nobody would fetch them, and a part being taken off takes
-	/// none, as what comes off the walls over it would hold its floor.
+	/// awaiting materials. Goods may lie there; under construction nobody would fetch them.
 	[[nodiscard]] std::vector<FootprintBounds>
 	sitesBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
 
-	/// The parts of floors ordered away whose floor work has not opened: what lies there is still carried off.
+	/// The parts of floors ordered away whose floor work has not opened: what a colonist lets go of there is still carried
+	/// off. What comes off the walls over one keeps off it, or it would hold its floor.
 	[[nodiscard]] std::vector<FootprintBounds>
 	partsBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
 

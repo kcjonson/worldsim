@@ -1166,7 +1166,8 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 }
 
 // Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie
-// there for good, so they go off it. A part of a floor being taken up takes a crate until its floor work opens, and no goods.
+// there for good, so they go off it. So does a part of a floor being taken up until its floor work opens, but nothing that came off a
+// structure over it.
 TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMaterials) {
 	using Phase = ecs::StructureBlueprint::BuildPhase;
 	ASSERT_TRUE(assets::loadTestViewConfig());
@@ -1192,11 +1193,13 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 		.partsBeingCleared = [this, &topology] { return ecs::partsBeingCleared(seen.world, topology); }
 	});
 	const glm::vec2 letGo{6.0F, 8.0F};
-	const auto		staysWhenLetGoOf = [&] {
+	const auto		staysWhenLetGoOf = [&](bool offAStructure = false) {
 		 for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
 			 seen.world.destroyEntity(pile);
 		 }
-		 placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo));
+		 placement->dropPiles(
+			 ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::WideFirst, offAStructure
+		 );
 		 const auto piles = lying();
 		 EXPECT_EQ(piles.size(), 1U);
 		 const bool stays = !piles.empty() && glm::distance(piles.front().first, letGo) <= 0.001F;
@@ -1228,9 +1231,11 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 	const ecs::EntityID order = seen.world.createEntity();
 	seen.world.addComponent<ecs::StructureBlueprint>(order, ecs::StructureBlueprint{.demolishing = true});
 	ASSERT_TRUE(topology.setRemovalEntity(removal.id, order));
-	EXPECT_FALSE(staysWhenLetGoOf()) << "on a part being taken up";
+	EXPECT_TRUE(staysWhenLetGoOf()) << "on a part being taken up";
+	EXPECT_FALSE(staysWhenLetGoOf(/*offAStructure=*/true)) << "a wall's salvage would hold the floor under it";
 	EXPECT_TRUE(crateStaysWhenLetGoOf()) << "it is carried off before the floor work opens";
 	seen.world.getComponent<ecs::StructureBlueprint>(order)->teardownBegun = true;
+	EXPECT_FALSE(staysWhenLetGoOf());
 	EXPECT_FALSE(crateStaysWhenLetGoOf()) << "nobody would carry it off any more";
 }
 
