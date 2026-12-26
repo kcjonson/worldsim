@@ -111,8 +111,8 @@ namespace ecs {
 		}
 
 		// The fastest a walking mover goes in the next `seconds`, in metres a second: the ground where he stands or where he
-		// will be by then, whichever is quicker, and never less than his own speed, so that stepping onto a floor or off slow
-		// ground on the way doesn't outrun it.
+		// will be by then, whichever is quicker, so that stepping onto a floor on the way doesn't outrun it. Never less than his
+		// own speed, so that patches of slow ground don't change it from pass to pass.
 		float walkMetersPerSecond(
 			World& world, const MovementSystem* movement, EntityID mover, const world::WorldPoint& from, const MovementTarget& target, double seconds
 		) {
