@@ -26,7 +26,7 @@ Each is Kevin's, with the date it was given.
 11. Whoever turns up came from somewhere. "an event like "you see a strange figure in the distance" needs to have an origin and story behind it. that human like figure in the distance needs to be from somewhere, live somewhere, and probably go back there at some point." (2026-12-26)
 12. Other colonies can come to send trade caravans, which by design take days to get from one place to another. (2026-12-26)
 13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
-14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. (2026-12-26)
+14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. A raiding party has an origin, a hostile colony. Feral humans and wolf packs have neither an origin nor a colony, so requirement 11 is not about them. (2026-12-26)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -58,24 +58,24 @@ Each person in a record is someone, with a name, skills, health, belongings, and
 
 ### 2.3 Journeys
 
-A journey has a home, a purpose, a destination, and a way back. Who and what goes on it leaves the home's totals when it sets out, and what comes back is added when it returns.
+A journey has a purpose and a destination, and for a group that comes from a colony, a home and a way back. Who and what goes on it leaves the home's totals when it sets out, and what comes back is added when it returns.
 
-There is one kind of travelling group, and the code knows nothing of traders or wolves. What a group is comes from its data: who can be in it, what sort of home it has, why it sets out, what its members do on arrival, and what makes them turn back. What they do on arrival is behaviors, the same data that drives colonists ([Queries and Chains](./queries-and-chains.md)).
+There is one kind of travelling group, and the code knows nothing of traders or wolves. What a group is comes from its data: who can be in it, whether it comes from a colony, why it sets out, what its members do on arrival, and what makes them turn back. What they do on arrival is behaviors, the same data that drives colonists ([Queries and Chains](./queries-and-chains.md)).
 
-| Example | Home | Sets out because | Turns back when |
+| Example | Comes from | Sets out because | Turns back when |
 |---|---|---|---|
-| Trade caravan | a settlement | it has goods to sell | it has traded |
-| Raiding party | a settlement or camp | it wants what the colony has | it has it, or has lost too many |
-| Feral humans | a patch of wild land | they are hungry, or were disturbed | they have eaten, or are driven off |
-| Wolf pack | a patch of wild land | it is hungry | it has eaten, or is driven off |
+| Trade caravan | a colony | it has goods to sell | it has traded |
+| Raiding party | a hostile colony | it wants what the colony has | it has it, or has lost too many |
+| Feral humans | nowhere | they are hungry | they have eaten, or are driven off |
+| Wolf pack | nowhere | it is hungry | it has eaten, or is driven off |
 
 The examples show what the data has to be able to say. None is a decision that the game has them.
 
-- A home is a settlement or a patch of land. A pack from the land is taken out of the numbers the land implies there, which makes that place a record from then on: kill the pack, and there are fewer wolves where it came from.
+- A group from nowhere is made by the event that sends it, some way off and out of sight. Once it has left and is out of sight again it is gone, and nothing is kept of it.
 
 - Someone who dies away from home doesn't come back to it, and the home is short of them and of what they carried.
 - A group has a pace in kilometres a game day, set in its data. A loaded caravan at 25 km a day takes four days over 100 km. That is a pace for crossing country, stops and nights included; once real, its people walk as anyone does.
-- A group that turns back into a record out of sight carries on with its journey, home included.
+- A group with a home that turns back into a record out of sight carries on with its journey there.
 
 ### 2.4 How a record comes to exist
 
@@ -84,7 +84,7 @@ Two ways, making the same thing: when the planet is set up at the first landing,
 - **What is asked for** is a kind of thing, a distance, and a direction, each of which can be a range: a crashed ship, 100 to 200 km off, roughly north-east.
 - **Where it goes** is the nearest fitting place to that. It has to be on ground its kind can stand on, off ground a colonist has seen, and outside active ground, since nothing appears in view. If no place fits, the event doesn't happen.
 - **The words follow the place.** The text gives the distance and direction of the spot chosen, not of what was asked for.
-- **Who turns up has a home first.** An event that brings somebody picks a settlement that could have sent them, or puts one on the planet if none could. The person is one of its people, and the journey is made as if it had begun days earlier, so they are arriving now and their way home is already known.
+- **Who comes from a colony has a home first.** An event that brings such a person picks a settlement that could have sent them, or puts one on the planet if none could. The person is one of its people, and the journey is made as if it had begun days earlier, so they are arriving now and their way home is already known.
 - **What the player knows is kept apart from what exists.** A record can be there with nobody aware of it. An event can tell the player about one it makes, or about one that was there all along. Being told gives a direction and a distance, and reveals no ground.
 - **The caps hold.** An event that would go past one doesn't happen.
 
