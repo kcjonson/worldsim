@@ -663,7 +663,13 @@ TEST_F(FigureGarmentsTest, ClothHasAFaintEdgeWhereItEndsOnSkin) {
 
 // Every shipped outfit on every build is one mesh inside 16-bit indices at every level, in a clean order at every
 // turn of the walk. The counts are printed: the design doc quotes them (section 5.13).
+//
+// Seated he is met at one phase, since the clip holds still, on a low seat, the Chair's, and a high one. With no seat
+// under him (a top under 0.1 m) his hips are at his feet and some builds have a loop: the Coat on both heavy ones facing
+// front, other outfits near 45 and 315 degrees. Nothing shipped draws that: a use pose that seats him must name its seat
+// (AssetRegistry::checkSeats).
 TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
+	constexpr std::array<float, 3> kSeatTops = {0.2F, 0.34F, 0.5F};
 	for (const char* name : kOutfits) {
 		const std::vector<FigureWorn> outfit = human->wearing(name);
 		std::string					  counts;
@@ -689,6 +695,26 @@ TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 			for (int frame = 0; frame < 8; ++frame) {
 				ASSERT_EQ(mesh(heavy, outfit, "walk", static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 30.0F + 15.0F, 4.0F).orderLoops, 0)
 					<< name << " at " << turn * 30 + 15 << ", frame " << frame;
+			}
+		}
+		for (const Build& build : kBuilds) {
+			const FigureBody body = human->built(build.girth, build.muscle);
+			for (const float seatTop : kSeatTops) {
+				for (int turn = 0; turn < 24; ++turn) {
+					EXPECT_EQ(
+						figureOrderLoops({
+							.figure = *human->figure,
+							.body = body,
+							.outfit = outfit,
+							.clip = *human->figure->clip("sit"),
+							.turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F,
+							.pins = {.restTop = seatTop},
+							.level = detailLevelFor(human->figure->detailLevels, 24.0F),
+							.view = human->view,
+						}),
+						0
+					) << name << ", " << build.name << ", seated at " << seatTop << ", turned " << turn * 15;
+				}
 			}
 		}
 	}
