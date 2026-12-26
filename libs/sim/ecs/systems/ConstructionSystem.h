@@ -194,6 +194,10 @@ namespace ecs {
 		/// rule GameScene gives AIDecisionSystem for a colonist setting one down.
 		void setPackagedSetDownCallback(SetDownSpotCallback callback) { m_packagedSetDown = std::move(callback); }
 
+		/// A structure was built: what waited on it (a foundation's walls, a wall's openings) is on offer at the next update,
+		/// before anyone decides. The rest wait for the poll, which keeps its frame.
+		void structureBuilt() { structureCompleted = true; }
+
 		/// Drop every construction goal a blueprint owns (the umbrella and its phase
 		/// children). The next tick rebuilds the tree from the blueprint's current
 		/// footprint, manifest, and position; used when a foundation is reshaped in place.
@@ -233,6 +237,13 @@ namespace ecs {
 		uint32_t creditMaterialToSites(const std::string& defName, uint32_t amount);
 
 	  private:
+		/// Bring the goals of the site `entity` up to date; false when it is to have none.
+		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
+		/// Whether the wall or opening waits for what it stands on to be built.
+		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
+		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.
+		void openHostedSites();
+
 		/// The foundation's footprint, its ring and holes: what the clear gate, the site's marks, and baring the ground
 		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
@@ -430,6 +441,9 @@ namespace ecs {
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
+
+		bool				  structureCompleted = false;
+		std::vector<EntityID> sitesAwaitingHost;
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
 		int					 m_frameCounter = 0;

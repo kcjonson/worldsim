@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../ConstructionSystem.h"
 
 #include "../../ChainEntries.h"
 #include "../../ChunkHolding.h"
@@ -59,6 +60,9 @@ namespace ecs {
 				m_onStructureCompleted(blueprintEntity);
 			} else {
 				LOG_WARNING(Engine, "[Action] No structure-completed callback set - structure state not flipped");
+			}
+			if (auto* sites = world->tryGetSystem<ConstructionSystem>()) {
+				sites->structureBuilt();
 			}
 		}
 		return true;

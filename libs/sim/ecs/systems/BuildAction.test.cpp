@@ -9,6 +9,7 @@
 #include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -710,6 +711,41 @@ namespace ecs::test {
 
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
+	}
+
+	// As a wall completes, the door waiting on it is on offer at the next update, not at ConstructionSystem's next poll;
+	// a site the wall has nothing to do with waits for the poll.
+	TEST_F(WallBandHoldTest, ADoorIsOnOfferTheUpdateAfterItsWallCompletes) {
+		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
+		actionSystem->setStructureCompletedCallback([&](EntityID site) {
+			construction.setSegmentState(world->getComponent<Structure>(site)->graphId, construction::FoundationState::Built);
+		});
+		const auto doorOn = [&](construction::SegmentId segment) {
+			const EntityID door = createBlueprint(10.0F);
+			world->addComponent<Structure>(
+				door, Structure{.kind = StructureKind::Opening, .graphId = construction.addOpening(segment, 0.5F, "Door", "Wood", "Regular")}
+			);
+			return door;
+		};
+		const construction::SegmentId segment = wall({0.0F, 0.0F}, {4.0F, 0.0F}, false);
+		const EntityID				  door = doorOn(segment);
+		const EntityID				  supplied = doorOn(wall({0.0F, 8.0F}, {4.0F, 8.0F}, true));
+		world->getComponent<StructureBlueprint>(supplied)->required = {{"Wood", 3}};
+		const auto statusOf = [](EntityID site) { return GoalTaskRegistry::Get().getGoalByDestination(site)->status; };
+		for (int poll = 0; poll < 30; ++poll) {
+			world->update(0.0F);
+		}
+		ASSERT_EQ(statusOf(door), GoalStatus::Blocked) << "its wall is not built";
+		ASSERT_EQ(statusOf(supplied), GoalStatus::Blocked) << "its Wood is not in";
+
+		const EntityID blueprint = wallSite(segment);
+		world->getComponent<StructureBlueprint>(supplied)->recordDelivery("Wood", 3);
+		world->update(0.5F);
+		ASSERT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
+		ASSERT_EQ(statusOf(door), GoalStatus::Blocked);
+		world->update(0.0F);
+		EXPECT_EQ(statusOf(door), GoalStatus::Available);
+		EXPECT_EQ(statusOf(supplied), GoalStatus::Blocked) << "every site was gone over";
 	}
 
 	// A builder the closing wall would shut in holds it: his work ends, so he decides again and goes to the

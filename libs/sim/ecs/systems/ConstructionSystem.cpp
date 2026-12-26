@@ -100,9 +100,15 @@ namespace ecs {
 
 		m_frameCounter++;
 		if (m_frameCounter < kUpdateFrameInterval) {
+			if (structureCompleted) {
+				structureCompleted = false;
+				openHostedSites();
+			}
 			return;
 		}
 		m_frameCounter = 0;
+		structureCompleted = false;
+		sitesAwaitingHost.clear();
 
 		auto& registry = GoalTaskRegistry::Get();
 
@@ -118,110 +124,9 @@ namespace ecs {
 		ColonySupply supply(*world);
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
-			// Foundations, walls, openings, and floor removals all flow through; rooms are not blueprints.
-			if (structure.kind == StructureKind::Room) {
-				continue;
-			}
-			const bool isWall = (structure.kind == StructureKind::Wall);
-			const bool isOpening = (structure.kind == StructureKind::Opening);
-
-			const uint64_t graphId = structure.graphId;
-
-			// A demolishing blueprint is owned by the Deconstruct path: drop any leftover Build
-			// goals and drive its Deconstruct goal (gated by the cascade order). Keep it OUT of the
-			// stale set so the cleanup pass doesn't tear down the Deconstruct goal we just emitted.
-			if (blueprint.demolishing) {
-				decideDeconstruct(entity, structure, blueprint);
+			if (keepSiteGoals(entity, structure, blueprint, supply)) {
 				entitiesWithGoals.erase(entity);
-				continue;
 			}
-
-			// A completed blueprint emits nothing; leave it in the stale set so the cleanup pass
-			// below drops any lingering goals (the Build goal never self-retires via delivery).
-			// Completion itself is flipped by ActionSystem's callback.
-			if (blueprint.phase == StructureBlueprint::BuildPhase::Complete) {
-				continue;
-			}
-
-			// DEV/TEST free-build: drive every non-Complete blueprint straight to Built, skipping
-			// clear/haul/build entirely. Inert unless the flag is set, so normal play is untouched.
-			// The entity is left in the stale set so its leftover goals are dropped by the cleanup
-			// pass below; completion fires the SAME callback a normal build uses.
-			if (m_freeBuild) {
-				completeBlueprintNow(entity, blueprint);
-				continue;
-			}
-
-			// Host gate: a wall waits on its host foundation being Built; an opening waits
-			// on its host wall segment being Built. While gated the blueprint holds nothing
-			// but a Blocked umbrella, and no haul/build goals emit (design: Walls /
-			// Prerequisites; an opening sits on a wall and is built only once the wall is Built).
-			// This is the front of the pipeline.
-			const bool hostGated = (isWall && !isWallHostBuilt(graphId)) || (isOpening && !isOpeningHostSegmentBuilt(graphId));
-			if (hostGated) {
-				ensureUmbrellaGoal(entity, structure, blueprint, GoalStatus::Blocked);
-				entitiesWithGoals.erase(entity);
-				continue;
-			}
-
-			// Walls and openings have no clear phase: they sit on a cleared, built host, so
-			// the footprint is clear by construction. A foundation keeps its footprint clear until its
-			// building starts: while it is Clearing or AwaitingMaterials it is scanned every pass, and
-			// what turns up on it (flora placed late, a plant spawned there) is marked at once.
-			const bool materialsDone = blueprint.materialsComplete();
-			const bool isFoundation = !isWall && !isOpening;
-			const bool keepsClear = isFoundation && (blueprint.phase == StructureBlueprint::BuildPhase::Clearing ||
-													 blueprint.phase == StructureBlueprint::BuildPhase::AwaitingMaterials);
-			if (keepsClear) {
-				m_spawned.refresh(*world, assets::AssetRegistry::Get());
-			}
-			std::optional<FootprintBounds> scanned;
-			SiteScan					   scan;
-			if (keepsClear && m_constructionWorld != nullptr) {
-				scanned = footprintBounds(graphId);
-				scan = scanSite(*scanned);
-			}
-			const bool footprintClear = scan.clear();
-
-			const ConstructionDecision decision = decideConstructionPhase(blueprint, footprintClear, materialsDone);
-
-			// Advance the phase (idempotent). ActionSystem flips Complete itself on the last
-			// Build tick, so we never downgrade out of Complete here.
-			if (blueprint.phase != StructureBlueprint::BuildPhase::Complete) {
-				// A foundation is built on bare ground: what is left on its footprint goes as building starts.
-				// Keep-clear ends there, and the site's marks go with it.
-				if (isFoundation && m_constructionWorld != nullptr && blueprint.phase != StructureBlueprint::BuildPhase::UnderConstruction &&
-					decision.nextPhase == StructureBlueprint::BuildPhase::UnderConstruction) {
-					m_sitesEnteringConstruction.push_back(footprintBounds(graphId));
-					dropSiteMarks(entity);
-				}
-				blueprint.phase = decision.nextPhase;
-			}
-
-			// One umbrella Build goal per blueprint owns the destination slot and parents every
-			// phase goal. It is Available only once materials are staged (UnderConstruction),
-			// matching the build work entry's gate; otherwise Blocked so builders aren't dispatched
-			// while the site still needs clearing or materials. The umbrella persists across phases
-			// so the goals that supply it never collide on the single-top-level-per-destination
-			// guard.
-			const GoalStatus umbrellaStatus = decision.emitBuildGoal ? GoalStatus::Available : GoalStatus::Blocked;
-			const uint64_t	 umbrellaId = ensureUmbrellaGoal(entity, structure, blueprint, umbrellaStatus);
-
-			// The site's marks follow what the scan found, each a child of the umbrella.
-			if (scanned.has_value() && decision.nextPhase != StructureBlueprint::BuildPhase::UnderConstruction) {
-				markSite(entity, *scanned, umbrellaId, scan.things);
-			}
-			if (decision.materialsHeld) {
-				holdSupplyGoals(umbrellaId);
-			} else if (decision.emitMaterialGoals) {
-				requestMaterials(blueprint, umbrellaId, supply);
-			} else if (decision.emitBuildGoal) {
-				// Materials staged: nothing is asked for; the umbrella is now Available
-				// and ActionSystem advances workDone directly.
-				supply.keepGoals(umbrellaId, {});
-			}
-
-			entitiesWithGoals.erase(entity);
 		}
 
 		// Any construction-owned goals left over belong to blueprints that disappeared
@@ -232,6 +137,132 @@ namespace ecs {
 
 		bareSites();
 		clearRemovedParts();
+	}
+
+	void ConstructionSystem::openHostedSites() {
+		ColonySupply supply(*world);
+		for (const EntityID site : std::exchange(sitesAwaitingHost, {})) {
+			const auto* structure = world->getComponent<Structure>(site);
+			auto*		blueprint = world->getComponent<StructureBlueprint>(site);
+			if (structure == nullptr || blueprint == nullptr || blueprint->demolishing) {
+				continue;
+			}
+			if (awaitsHost(*structure)) {
+				sitesAwaitingHost.push_back(site);
+			} else {
+				keepSiteGoals(site, *structure, *blueprint, supply);
+			}
+		}
+	}
+
+	bool ConstructionSystem::awaitsHost(const Structure& structure) const {
+		return (structure.kind == StructureKind::Wall && !isWallHostBuilt(structure.graphId)) ||
+			   (structure.kind == StructureKind::Opening && !isOpeningHostSegmentBuilt(structure.graphId));
+	}
+
+	bool ConstructionSystem::keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply) {
+		// Foundations, walls, openings, and floor removals all flow through; rooms are not blueprints.
+		if (structure.kind == StructureKind::Room) {
+			return false;
+		}
+		const bool isWall = (structure.kind == StructureKind::Wall);
+		const bool isOpening = (structure.kind == StructureKind::Opening);
+
+		const uint64_t graphId = structure.graphId;
+
+		// A demolishing blueprint is owned by the Deconstruct path: drop any leftover Build
+		// goals and drive its Deconstruct goal (gated by the cascade order). Keep it OUT of the
+		// stale set so the cleanup pass doesn't tear down the Deconstruct goal we just emitted.
+		if (blueprint.demolishing) {
+			decideDeconstruct(entity, structure, blueprint);
+			return true;
+		}
+
+		// A completed blueprint emits nothing; leave it in the stale set so the cleanup pass
+		// below drops any lingering goals (the Build goal never self-retires via delivery).
+		// Completion itself is flipped by ActionSystem's callback.
+		if (blueprint.phase == StructureBlueprint::BuildPhase::Complete) {
+			return false;
+		}
+
+		// DEV/TEST free-build: drive every non-Complete blueprint straight to Built, skipping
+		// clear/haul/build entirely. Inert unless the flag is set, so normal play is untouched.
+		// The entity is left in the stale set so its leftover goals are dropped by the cleanup
+		// pass below; completion fires the SAME callback a normal build uses.
+		if (m_freeBuild) {
+			completeBlueprintNow(entity, blueprint);
+			return false;
+		}
+
+		// Host gate: a wall waits on its host foundation being Built; an opening waits
+		// on its host wall segment being Built. While gated the blueprint holds nothing
+		// but a Blocked umbrella, and no haul/build goals emit (design: Walls /
+		// Prerequisites; an opening sits on a wall and is built only once the wall is Built).
+		// This is the front of the pipeline.
+		if (awaitsHost(structure)) {
+			ensureUmbrellaGoal(entity, structure, blueprint, GoalStatus::Blocked);
+			sitesAwaitingHost.push_back(entity);
+			return true;
+		}
+
+		// Walls and openings have no clear phase: they sit on a cleared, built host, so
+		// the footprint is clear by construction. A foundation keeps its footprint clear until its
+		// building starts: while it is Clearing or AwaitingMaterials it is scanned every pass, and
+		// what turns up on it (flora placed late, a plant spawned there) is marked at once.
+		const bool materialsDone = blueprint.materialsComplete();
+		const bool isFoundation = !isWall && !isOpening;
+		const bool keepsClear = isFoundation && (blueprint.phase == StructureBlueprint::BuildPhase::Clearing ||
+												 blueprint.phase == StructureBlueprint::BuildPhase::AwaitingMaterials);
+		if (keepsClear) {
+			m_spawned.refresh(*world, assets::AssetRegistry::Get());
+		}
+		std::optional<FootprintBounds> scanned;
+		SiteScan					   scan;
+		if (keepsClear && m_constructionWorld != nullptr) {
+			scanned = footprintBounds(graphId);
+			scan = scanSite(*scanned);
+		}
+		const bool footprintClear = scan.clear();
+
+		const ConstructionDecision decision = decideConstructionPhase(blueprint, footprintClear, materialsDone);
+
+		// Advance the phase (idempotent). ActionSystem flips Complete itself on the last
+		// Build tick, so we never downgrade out of Complete here.
+		if (blueprint.phase != StructureBlueprint::BuildPhase::Complete) {
+			// A foundation is built on bare ground: what is left on its footprint goes as building starts.
+			// Keep-clear ends there, and the site's marks go with it.
+			if (isFoundation && m_constructionWorld != nullptr && blueprint.phase != StructureBlueprint::BuildPhase::UnderConstruction &&
+				decision.nextPhase == StructureBlueprint::BuildPhase::UnderConstruction) {
+				m_sitesEnteringConstruction.push_back(footprintBounds(graphId));
+				dropSiteMarks(entity);
+			}
+			blueprint.phase = decision.nextPhase;
+		}
+
+		// One umbrella Build goal per blueprint owns the destination slot and parents every
+		// phase goal. It is Available only once materials are staged (UnderConstruction),
+		// matching the build work entry's gate; otherwise Blocked so builders aren't dispatched
+		// while the site still needs clearing or materials. The umbrella persists across phases
+		// so the goals that supply it never collide on the single-top-level-per-destination
+		// guard.
+		const GoalStatus umbrellaStatus = decision.emitBuildGoal ? GoalStatus::Available : GoalStatus::Blocked;
+		const uint64_t	 umbrellaId = ensureUmbrellaGoal(entity, structure, blueprint, umbrellaStatus);
+
+		// The site's marks follow what the scan found, each a child of the umbrella.
+		if (scanned.has_value() && decision.nextPhase != StructureBlueprint::BuildPhase::UnderConstruction) {
+			markSite(entity, *scanned, umbrellaId, scan.things);
+		}
+		if (decision.materialsHeld) {
+			holdSupplyGoals(umbrellaId);
+		} else if (decision.emitMaterialGoals) {
+			requestMaterials(blueprint, umbrellaId, supply);
+		} else if (decision.emitBuildGoal) {
+			// Materials staged: nothing is asked for; the umbrella is now Available
+			// and ActionSystem advances workDone directly.
+			supply.keepGoals(umbrellaId, {});
+		}
+
+		return true;
 	}
 
 	void ConstructionSystem::bareSites() {
