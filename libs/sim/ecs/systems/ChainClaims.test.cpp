@@ -4326,6 +4326,64 @@ namespace ecs::test {
 		EXPECT_EQ(stored(west, "ReedCloth"), 0U);
 	}
 
+	/// Places too far apart for anybody at one to bring the next anything, and cloth half way that both can fetch. The two
+	/// orders the benches farther off are set up in are the orders they are read in.
+	class SharedClothTest : public ClothCraftTest, public ::testing::WithParamInterface<bool> {
+	  protected:
+		static constexpr float kApart = 1.5F * kWorkDistanceLimitMeters;
+
+		[[nodiscard]] bool enough(EntityID station) {
+			return CraftMaterials(*world).enough(station, *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat"), id("ReedCloth"));
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(EitherOrder, SharedClothTest, ::testing::Bool());
+
+	// The middle bench can be brought the far cloth or the near, and the far one only the far: between them they take it all.
+	TEST_P(SharedClothTest, WhatOneBenchTakesLeavesAnotherToTheSharedCloth) {
+		const EntityID west = benchWithHalfACoat({0.0F, 6.0F});
+		for (const float at : GetParam() ? std::array{kApart, 2.0F * kApart} : std::array{2.0F * kApart, kApart}) {
+			tailorsBench({at, 6.0F}, 1, "ReedCloth");
+		}
+		const EntityID ann = createColonist({0.0F, 0.0F});
+		const EntityID bo = createColonist({kApart, 0.0F});
+		const EntityID cy = createColonist({2.0F * kApart, 0.0F});
+		storageHolding({0.5F * kApart, 0.0F}, "ReedCloth", 2, {ann, bo});
+		const EntityID far = storageHolding({1.5F * kApart, 0.0F}, "ReedCloth", 4, {bo, cy});
+		EXPECT_FALSE(enough(west));
+		addItem(*world->getComponent<Inventory>(far), "ReedCloth", 4);
+		EXPECT_TRUE(enough(west));
+	}
+
+	// The east bench lacks four and can be brought only the shared two, which leaves the west one its own two: it has begun,
+	// and keeps its half.
+	TEST_P(SharedClothTest, ABenchTakesNoMoreThanItCanBeBrought) {
+		const auto	   east = [&] { tailorsBench({kApart, 6.0F}, 1, "ReedCloth"); };
+		if (GetParam()) {
+			east();
+		}
+		const EntityID west = benchWithHalfACoat({0.0F, 6.0F});
+		if (!GetParam()) {
+			east();
+		}
+		const EntityID ann = createColonist({0.0F, 0.0F});
+		const EntityID bo = createColonist({kApart, 0.0F});
+		storageHolding({0.5F * kApart, 0.0F}, "ReedCloth", 2, {ann, bo});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {ann});
+		storageHolding({6.0F, 0.0F}, "WoolCloth", 4, {ann});
+		EXPECT_TRUE(enough(west));
+		pollStations();
+		EXPECT_EQ(stored(west, "ReedCloth"), 2U);
+	}
+
+	// Two benches with half a coat each, and two more cloths farther off than anybody goes: one lets its half go, not both.
+	TEST_F(ClothCraftTest, TwoBenchesDoNotBothWaitForClothOnlyOneCanHave) {
+		const std::array benches{benchWithHalfACoat({-5.0F, 6.0F}), benchWithHalfACoat({5.0F, 6.0F})};
+		const EntityID	 colonist = createColonist({0.0F, 0.0F});
+		storageHolding({2.0F * kWorkDistanceLimitMeters, 0.0F}, "ReedCloth", 2, {colonist});
+		pollStations();
+		EXPECT_EQ(stored(benches[0], "ReedCloth") + stored(benches[1], "ReedCloth"), 2U);
+	}
+
 	// Either would do, so the nearer one settles it as he sets out, and the rest of the coat is the same cloth though the
 	// other is nearer by then.
 	TEST_F(ClothCraftTest, TheFirstClothSetOutForIsTheWholeCoats) {

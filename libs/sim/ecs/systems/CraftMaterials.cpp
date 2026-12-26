@@ -33,6 +33,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -46,6 +47,62 @@ namespace ecs {
 				wanted > 0 && store != nullptr ? sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(item)) : 0U;
 			return wanted > held ? wanted - held : 0U;
 		}
+
+		/// Goods shared out among takers, each only from those it reaches: who comes first never changes how much all of them
+		/// have between them, since goods one took go to another when it can have others instead (a maximum flow).
+		class Sharing {
+		  public:
+			explicit Sharing(std::vector<uint32_t> quantities)
+				: left(std::move(quantities)) {}
+
+			/// Units a new taker of `wanted` gets, by index the goods it `reaches`, with none before it left with less.
+			uint32_t take(std::vector<bool> reaches, uint32_t wanted) {
+				takers.push_back({.reaches = std::move(reaches), .taken = std::vector<uint32_t>(left.size())});
+				uint32_t got = 0;
+				while (got < wanted) {
+					std::vector<bool> asked(left.size());
+					const uint32_t	  more = find(takers.back(), wanted - got, asked);
+					if (more == 0) {
+						break;
+					}
+					got += more;
+				}
+				return got;
+			}
+
+		  private:
+			struct Taker {
+				std::vector<bool>	  reaches;
+				std::vector<uint32_t> taken;
+			};
+
+			/// Up to `units` more for `taker` from one of the goods not `asked` about yet: what is left of them, or what another
+			/// took and finds elsewhere.
+			uint32_t find(Taker& taker, uint32_t units, std::vector<bool>& asked) {
+				for (std::size_t index = 0; index < left.size(); ++index) {
+					if (!taker.reaches[index] || asked[index]) {
+						continue;
+					}
+					asked[index] = true;
+					uint32_t found = std::min(units, left[index]);
+					left[index] -= found;
+					for (Taker& other : takers) {
+						if (found == 0 && other.taken[index] > 0) {
+							found = find(other, std::min(units, other.taken[index]), asked);
+							other.taken[index] -= found;
+						}
+					}
+					if (found > 0) {
+						taker.taken[index] += found;
+						return found;
+					}
+				}
+				return 0;
+			}
+
+			std::vector<uint32_t> left;
+			std::vector<Taker>	  takers;
+		};
 
 	} // namespace
 
@@ -65,19 +122,36 @@ namespace ecs {
 		if (harvest->cuttable.contains(item)) {
 			return true;
 		}
-		const Units& all = units(station, placeOf(world, station), item);
-		return all.reached >= lacking && all.reached >= lacking + promisedElsewhere(station, item, &all);
+		return leftFor(station, item, lacking, false);
 	}
 
 	bool CraftMaterials::enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item) {
-		const Units& all = units(station, placeOf(world, station), item);
-		return all.reached + all.outOfReach >= lackingAt(world, station, recipe, item, item) + promisedElsewhere(station, item, nullptr);
+		return leftFor(station, item, lackingAt(world, station, recipe, item, item), true);
+	}
+
+	bool CraftMaterials::leftFor(EntityID station, uint32_t item, uint32_t lacking, bool onceReached) {
+		std::vector<bool>	  own = reached(station, placeOf(world, station), item);
+		std::vector<uint32_t> quantities;
+		std::ranges::transform(goods(item), std::back_inserter(quantities), &Goods::quantity);
+		Sharing sharing(std::move(quantities));
+		for (const auto& [theirs, wanted] : promisedElsewhere(station, item)) {
+			std::vector<bool> reaches = *theirs;
+			// What a way opens to for this one it may open to for them.
+			for (std::size_t index = 0; onceReached && index < reaches.size(); ++index) {
+				reaches[index] = reaches[index] || !own[index];
+			}
+			sharing.take(std::move(reaches), wanted);
+		}
+		if (onceReached) {
+			own.assign(own.size(), true);
+		}
+		return sharing.take(std::move(own), lacking) == lacking;
 	}
 
 	void CraftMaterials::puttingOut(uint32_t item, uint32_t quantity) {
 		goods(item).push_back({.quantity = quantity, .key = {}, .at = {}, .noWay = true});
 		for (Crew& each : crews) {
-			each.unitsOf.erase(item);
+			each.reachedOf.erase(item);
 		}
 	}
 
@@ -161,18 +235,18 @@ namespace ecs {
 			const auto same = std::ranges::find(crews, members, &Crew::members);
 			found->second = static_cast<std::size_t>(std::ranges::distance(crews.begin(), same));
 			if (same == crews.end()) {
-				crews.push_back({.members = std::move(members), .unitsOf = {}});
+				crews.push_back({.members = std::move(members), .reachedOf = {}});
 			}
 		}
 		return crews[found->second];
 	}
 
-	const CraftMaterials::Units& CraftMaterials::units(EntityID destination, world::WorldPoint at, uint32_t item) {
+	const std::vector<bool>& CraftMaterials::reached(EntityID destination, world::WorldPoint at, uint32_t item) {
 		Crew& able = crew(destination, at);
-		const auto [found, first] = able.unitsOf.try_emplace(item);
-		Units& total = found->second;
+		const auto [found, first] = able.reachedOf.try_emplace(item);
+		std::vector<bool>& which = found->second;
 		if (!first) {
-			return total;
+			return which;
 		}
 		const auto isAble = [&](EntityID colonist) { return std::ranges::binary_search(able.members, colonist); };
 		const auto*							   decisions = world.tryGetSystem<AIDecisionSystem>();
@@ -205,49 +279,35 @@ namespace ecs {
 			return !closeBy.empty() && decisions->someoneCanFetch(closeBy, each.key, each.at, each.everyoneKnows);
 		};
 		for (const Goods& each : goods(item)) {
-			const bool reached = canBring(each);
-			(reached ? total.reached : total.outOfReach) += each.quantity;
-			total.which.push_back(reached);
+			which.push_back(canBring(each));
 		}
-		return total;
+		return which;
 	}
 
-	uint32_t CraftMaterials::promisedElsewhere(EntityID station, uint32_t item, const Units* from) {
-		// Two others may count on the same goods out of this one's reach, so what one takes of them is gone for the next.
-		std::vector<uint32_t> left;
-		std::ranges::transform(goods(item), std::back_inserter(left), &Goods::quantity);
-		const auto drawnFromThem = [&](EntityID destination, world::WorldPoint at, uint32_t lacking) {
-			if (from == nullptr) {
-				return lacking;
+	std::vector<CraftMaterials::Promise> CraftMaterials::promisedElsewhere(EntityID station, uint32_t item) {
+		std::vector<Promise> promised;
+		const auto			 promise = [&](EntityID destination, world::WorldPoint at, uint32_t lacking) {
+			if (lacking == 0) {
+				return;
 			}
-			const std::vector<bool>& theirs = units(destination, at, item).which;
-			bool					 shares = false;
-			for (std::size_t index = 0; index < theirs.size(); ++index) {
-				if (theirs[index] && from->which[index]) {
-					shares = true;
-				} else if (theirs[index]) {
-					const uint32_t taken = std::min(lacking, left[index]);
-					left[index] -= taken;
-					lacking -= taken;
-				}
+			const std::vector<bool>* theirs = &reached(destination, at, item);
+			const auto				 same = std::ranges::find(promised, theirs, &Promise::reaches);
+			if (same != promised.end()) {
+				same->units += lacking;
+			} else {
+				promised.push_back({.reaches = theirs, .units = lacking});
 			}
-			return shares ? lacking : 0U;
 		};
-		uint32_t promised = 0;
 		for (auto [other, queue] : world.view<WorkQueue>()) {
 			const CraftingJob*		 job = other != station && isWorkingStation(world, other) ? queue.getNextJob() : nullptr;
 			const assets::RecipeDef* recipe = job != nullptr ? assets::RecipeRegistry::Get().getRecipe(job->recipeDefName) : nullptr;
-			const uint32_t			 lacking = recipe != nullptr && !nowhereToStand(world, other) ? lackingAt(world, other, *recipe, item, job->material()) : 0U;
-			if (lacking > 0) {
-				promised += drawnFromThem(other, placeOf(world, other), lacking);
+			if (recipe != nullptr && !nowhereToStand(world, other)) {
+				promise(other, placeOf(world, other), lackingAt(world, other, *recipe, item, job->material()));
 			}
 		}
 		const auto& goals = GoalTaskRegistry::Get();
 		goals.forEachGoalOfType(GoalType::Build, [&](const GoalTask& site) {
-			const uint32_t lacking = goals.remainingNeed(world, site.id, item, NeedBasis::Stock);
-			if (lacking > 0) {
-				promised += drawnFromThem(site.destinationEntity, site.destinationPosition, lacking);
-			}
+			promise(site.destinationEntity, site.destinationPosition, goals.remainingNeed(world, site.id, item, NeedBasis::Stock));
 		});
 		return promised;
 	}
