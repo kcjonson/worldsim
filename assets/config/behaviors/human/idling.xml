@@ -6,7 +6,7 @@
        comes on new ground. That is the need's own business, so it goes before work, on the need's rung; at any other time
        the row is not on offer. -->
   <idle chain="common/wander" searchesFor="hunger thirst" label="Looking for food or water" card="Seeking food/water"/>
-  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+  <idle chain="stroll" about="idle_place" keepHours="4" label="Wandering" card="Wandering"/>
 
   <chain id="stroll">
     <go query="stroll_point"/>

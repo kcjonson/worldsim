@@ -56,6 +56,10 @@ struct ColonistActivity {
 /// of the need included, and for a need with no such label.
 [[nodiscard]] const std::string* servedBehaviorLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task);
 
+/// What `creature` is doing on `task`: its behavior's label on a need's chain ("Drinking"), else the task's reason, which
+/// is empty for none.
+[[nodiscard]] std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task);
+
 /// Current activity + action progress for one colonist. Shared by the roster tile and
 /// the dossier so both read progress the same way (construction reads the blueprint's
 /// workDone; everything else reads the action clock).

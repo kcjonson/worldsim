@@ -701,7 +701,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 </behavior>
 
 <!-- human/temperature.xml: human/temperature -->
-<behavior id="temperature" label="Temperature">
+<behavior id="temperature" label="Getting comfortable">
   <need id="temperature" label="Temperature" seek="40" urgent="25" critical="15">
     <setBy provider="thermal_comfort"/>
   </need>
@@ -710,7 +710,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <!-- human/idling.xml: human/idling -->
 <behavior id="idling" label="Wandering">
   <idle chain="common/wander" searchesFor="hunger thirst" label="Looking for food or water" card="Seeking food/water"/>
-  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+  <idle chain="stroll" about="idle_place" keepHours="4" label="Wandering" card="Wandering"/>
   <chain id="stroll">
     <go query="stroll_point"/>
   </chain>
@@ -728,7 +728,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 
 <!-- common/wandering.xml: common/wandering, for a creature with no place of its own, a cow say -->
 <behavior id="wandering" label="Wandering">
-  <idle chain="wander" label="All needs satisfied" card="Wandering"/>
+  <idle chain="wander" label="Wandering" card="Wandering"/>
   <chain id="wander">
     <go query="wander_point"/>
   </chain>
@@ -3884,6 +3884,7 @@ Made in building the wandering chain, each matching what colonists did before:
 - 2026-12-04: A `go` that is its chain's last step is walked to the movement's arrival, at its start as on the way.
 - 2026-12-04: A walk a chain ends with ends where the movement does, not within reach of its point.
 - 2026-12-04: The wandering row gives the option's text "All needs satisfied" (`label`) and the card's "Wandering" (`card`).
+- 2026-12-26: Both wander rows' `label` is "Wandering", as their `card` is: an activity line says what he is doing, not why.
 
 Made in building the wandering chain, where colonists differ from before:
 
