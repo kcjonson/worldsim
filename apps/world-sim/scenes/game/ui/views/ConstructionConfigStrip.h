@@ -7,7 +7,8 @@
 // the pointer disabled), the tool's readouts, and a validity line in a status color.
 // Modify shows its Add and Subtract toggle and no material cards (the foundation's material is
 // locked), leads with "Modify foundation (wood)", and reads the area of the outline the commit would
-// leave with its change. 60% of its parent's width and kHeight tall unless its size says otherwise.
+// leave with its change. 60% of its parent's width and kHeight tall unless its size says otherwise;
+// keepCardsRightOf widens it past that.
 
 #include "scenes/game/world/construction/DrawingSystem.h"
 
@@ -50,6 +51,9 @@ namespace world_sim {
 		// The tool's latest status: its readouts, the validity line, the picked cards, and whether the
 		// strip shows at all.
 		void setStatus(const DrawingStatus& status);
+		// Starts the cards no further left than `left`, in ui px from the viewport's left. The strip stays centred, growing
+		// at both ends by what the cards move, so the validity line keeps its room.
+		void keepCardsRightOf(float left);
 
 		[[nodiscard]] const char* typeName() const override { return "ConstructionConfigStrip"; }
 
@@ -70,6 +74,7 @@ namespace world_sim {
 		std::vector<std::pair<std::string, float>>	materials;
 		std::vector<ThicknessPresetInfo>			presets;
 		std::vector<ThicknessPresetInfo>			openingThicknesses;
+		float										cardsMoved = 0.0F; // right of where a centred strip starts them
 		bool										pointerOnStrip = false; // as of the last status
 		DrawingStatus								status;
 		sitka::ColorToken								messageColor{};

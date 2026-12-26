@@ -72,6 +72,7 @@ namespace world_sim {
 			.margin = -ring,
 			.layout = list,
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 		line = addChild<sitka::Rectangle>({.size = {sitka::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineEdge)}});
 		newOutfit = addChild<sitka::Button>({

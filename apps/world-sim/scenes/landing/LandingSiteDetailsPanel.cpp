@@ -47,6 +47,7 @@ namespace world_sim {
 				 .gap = theme->get(tokens::spacing::space2),
 				 .flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 	}
 

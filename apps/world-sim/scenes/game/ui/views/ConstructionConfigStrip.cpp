@@ -14,6 +14,7 @@ namespace world_sim {
 
 	namespace {
 
+		constexpr float kWidthShare = 0.6F; // of the viewport
 		constexpr float kCardWidth = 120.0F; // the narrowest; a longer name widens its card
 		constexpr float kPresetCardWidth = 88.0F;
 		constexpr float kCardHeight = 40.0F;
@@ -152,7 +153,10 @@ namespace world_sim {
 	void ConstructionConfigStrip::onMount() {
 		const sitka::Theme& theme = getContext()->getTheme();
 		const sitka::Size	 spec = getSizeSpec();
-		setSize({spec.width.isAuto() ? sitka::percent(60.0F) : spec.width, spec.height.isAuto() ? sitka::Length(kHeight) : spec.height});
+		setSize(
+			{spec.width.isAuto() ? sitka::percent(kWidthShare * 100.0F) : spec.width,
+			 spec.height.isAuto() ? sitka::Length(kHeight) : spec.height}
+		);
 		sitka::Layout row = getLayout();
 		row.display = sitka::Display::Flex;
 		row.flexDirection = sitka::FlexDirection::Row;
@@ -268,6 +272,23 @@ namespace world_sim {
 			showCards();
 		}
 		showReadouts();
+	}
+
+	void ConstructionConfigStrip::keepCardsRightOf(float left) {
+		const float viewportWidth = getContext()->getViewport().x;
+		const float centredStart = (viewportWidth * (1.0F - kWidthShare) * 0.5F) + kPadding;
+		const float move = std::max(0.0F, left - centredStart);
+		if (move == cardsMoved) {
+			return;
+		}
+		cardsMoved = move;
+		setSize(
+			{move > 0.0F ? sitka::Length((viewportWidth * kWidthShare) + (move * 2.0F)) : sitka::percent(kWidthShare * 100.0F),
+			 getSizeSpec().height}
+		);
+		sitka::Layout row = getLayout();
+		row.padding = {0.0F, kPadding, 0.0F, kPadding + (move * 2.0F)};
+		setLayout(row);
 	}
 
 	void ConstructionConfigStrip::showCards() {

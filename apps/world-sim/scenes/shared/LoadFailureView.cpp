@@ -57,6 +57,7 @@ namespace world_sim {
 				 .gap = theme.get(tokens::spacing::space2),
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 		const std::size_t shown = std::min(messages.size(), kShownMessages);
 		for (std::size_t index = 0; index < shown; ++index) {
