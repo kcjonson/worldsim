@@ -855,6 +855,23 @@ namespace world_sim::testing {
 		EXPECT_EQ(debugReadoutCrowding(), "");
 	}
 
+	TEST_F(SceneLayout, TheStoragePanelShowsNoEmptyBoxForContainersHoldingNothing) {
+		HudScene& scene = openHud();
+		press("resources_header");
+		EXPECT_EQ(shown("resources_content"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		auto* stored = scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().storageContainer);
+		ASSERT_NE(stored, nullptr);
+		addItem(*stored, "Stick", 3);
+		// Past the panel's half second refresh.
+		for (int tick = 0; tick < 40; ++tick) {
+			frame();
+		}
+		EXPECT_NE(shown("resource_row_Stick"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+	}
+
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
 	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkConditionsRoomsAndTheWallView) {
 		openHud();
@@ -3510,6 +3527,22 @@ namespace world_sim::testing {
 		EXPECT_GE(linesOf("entity_info_task_name"), 1.9F);
 		EXPECT_GE(linesOf("entity_info_name"), 1.9F);
 		EXPECT_EQ(list->screenBounds().height, before.height) << "the panel is " << shown("entity_panel")->getSize().y;
+	}
+
+	TEST_F(SceneLayout, AColonyWithNobodyLeftShowsNoCardsAndLintsClean) {
+		HudScene& scene = openHud();
+		scene.selection = NoSelection{};
+		ecs::leaveColony(scene.ecsWorld(), scene.entities().colonist);
+		ecs::leaveColony(scene.ecsWorld(), scene.entities().newcomer);
+		frame();
+		frame();
+		EXPECT_EQ(shown("colonist_cards"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		const ecs::EntityID arrival = scene.addColonist("Mary Somerville");
+		frame();
+		frame();
+		EXPECT_NE(shown(cardId(arrival)), nullptr);
 	}
 
 	// Someone selected elsewhere (in the world, say) comes into view by the least scroll that does it; a card the
