@@ -9033,6 +9033,42 @@ namespace ecs::test {
 		EXPECT_LT(world->getComponent<ResourceStack>(cornerPile)->quantity, 5U) << "he ate from the pile in the corner";
 	}
 
+	// A placed crate walled off from him, or one bound for a spot that is, is given up once he has found no way, and he
+	// builds.
+	TEST_F(ClaimsOnRealRoutesTest, ACrateOrItsSpotOutOfReachHoldsNobodyUp) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		wallIn(construction, {6000, -2000}, {10000, 2000}, colonist);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const glm::vec2 within{8.0F, 0.0F};
+		const glm::vec2 outside{0.0F, 2.0F};
+		const EntityID	crate = world->createEntity();
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		for (const bool crateWithin : {true, false}) {
+			SCOPED_TRACE(crateWithin);
+			ecs::setPosition(*world, crate, kLanding + (crateWithin ? within : outside));
+			world->removeComponent<Packaged>(crate);
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + (crateWithin ? outside : within)});
+			getTask(colonist)->clear();
+			*world->getComponent<SourceReachMemo>(colonist) = SourceReachMemo{};
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, "place_packaged")) << "he knows of no wall in the way until he asks for a route";
+			const Site site = buildSite({-4.0F, 0.0F}, {{-3.0F, 0.0F}});
+			int	 lifts = 0;
+			bool held = false;
+			const auto* structure = world->getComponent<StructureBlueprint>(site.blueprint);
+			for (int tick = 0; tick < 3000 && structure->workDone < structure->workTotal; ++tick) {
+				world->update(kTick);
+				const bool holds = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+				lifts += holds && !held ? 1 : 0;
+				held = holds;
+			}
+			EXPECT_GE(structure->workDone, structure->workTotal) << "the site is built";
+			EXPECT_LE(lifts, crateWithin ? 0 : 1);
+			EXPECT_TRUE(world->hasComponent<Packaged>(crate));
+		}
+	}
+
 	struct WoodToFetch {
 		const char* name;
 		bool		walledIn = false;
@@ -11728,6 +11764,300 @@ namespace ecs::test {
 		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") == 4U; }));
 		EXPECT_EQ(lying(woodId), 0U);
 		EXPECT_TRUE(runLanding([&] { return running(feller, "cut_marked"); })) << "and then the mark";
+	}
+
+	// A placed crate waiting to be installed against the colony's other work (`goesFirst`).
+	class InstallFirstTest : public WorkTableDecisionTest {
+	  protected:
+		void SetUp() override {
+			WorkTableDecisionTest::SetUp();
+			registerItem("Shelf", 2, 12.0F);
+		}
+
+		EntityID crateAt(glm::vec2 at, glm::vec2 spot) {
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, kLanding + at);
+			world->addComponent<Appearance>(crate, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + spot});
+			return crate;
+		}
+
+		/// A site 2 m off waiting for sticks, and a pile of them beside him that he knows.
+		void siteToSupply(EntityID colonist) {
+			constructionSite({2.0F, 2.0F}, "Stick", 4);
+			makePile({1.0F, 0.0F}, stickId, 4);
+			remember(colonist, {1.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		}
+
+		[[nodiscard]] bool carries(EntityID colonist, EntityID crate) const {
+			return world->getComponent<Inventory>(colonist)->carryingPackagedEntity == static_cast<uint64_t>(crate);
+		}
+
+		/// The colonist at the landing, having lifted a crate from 3 m east, bound for `spot`.
+		EntityID carrierOf(EntityID& crate, glm::vec2 spot) {
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			crate = crateAt({3.0F, 0.0F}, spot);
+			decide(colonist);
+			act(colonist, {3.0F, 0.0F});
+			EXPECT_TRUE(carries(colonist, crate));
+			return colonist;
+		}
+
+		static WorkPrioritySetting oneStepAboveOn() { return workPriorityAt(4); }
+	};
+
+	TEST_F(InstallFirstTest, ACrateIsInstalledBeforeBuilding) {
+		for (const float away : {3.0F, 20.0F, 55.0F}) {
+			SCOPED_TRACE(away);
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}}); // a foundation
+			buildSite({0.0F, 1.0F}, {});			 // a wall
+			crateAt({away, 0.0F}, {away, 4.0F});
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "place_packaged"));
+		}
+	}
+
+	// Late in a session every supply run has its whole age bonus.
+	TEST_F(InstallFirstTest, ACrateIsInstalledBeforeASiteIsSupplied) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		siteToSupply(colonist);
+		ai->update(100000.0F);
+		getTask(colonist)->clear();
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		crateAt({20.0F, 0.0F}, {20.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	TEST_F(InstallFirstTest, ACrateIsInstalledBeforeStorageIsFilledShortOfItsMinimumOrNot) {
+		for (const uint32_t minimum : {4U, 0U}) {
+			SCOPED_TRACE(minimum);
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			ruledStorageContainer(
+				{2.0F, 2.0F},
+				{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = minimum}}
+			);
+			makePile({1.0F, 0.0F}, stickId, 4);
+			remember(colonist, {1.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			crateAt({3.0F, 0.0F}, {3.0F, 4.0F});
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "place_packaged"));
+		}
+	}
+
+	// One step is enough at a like distance, whatever else at the crate's own number the crate goes before; beside a site
+	// far off, the crate at hand is nearer by more than the step.
+	TEST_F(InstallFirstTest, BuildingRankedOneStepAboveInstallingGoesFirst) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		set(colonist, "raise_structures", oneStepAboveOn());
+		const Site site = buildSite({5.0F, 0.0F}, {{4.5F, 0.0F}});
+		crateAt({5.0F, 1.0F}, {5.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build"));
+		siteToSupply(colonist);
+		ai->update(100000.0F);
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build")) << "supplying outscores it, and the crate goes before supplying";
+		GoalTaskRegistry::Get().removeGoal(site.umbrella);
+		world->destroyEntity(site.blueprint);
+		buildSite({50.0F, 0.0F}, {{49.5F, 0.0F}});
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	TEST_F(InstallFirstTest, AnUrgentNeedGoesBeforeBoth) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = carrierOf(crate, {40.0F, 0.0F});
+		buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+		remember(colonist, {3.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+		world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 15.0F;
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+	}
+
+	// A crate in his hands goes to its spot, however far, past a site and another crate at his feet.
+	TEST_F(InstallFirstTest, ACrateInHandIsNotLeftForASiteOrAnotherCrate) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = carrierOf(crate, {55.0F, 0.0F});
+		buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+		decide(colonist);
+		EXPECT_TRUE(carries(colonist, crate)) << "left for a site";
+		crateAt({3.0F, 0.5F}, {3.0F, 1.0F});
+		// Back from a need he has no task, and nothing holds him to the crate but that he carries it.
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_TRUE(carries(colonist, crate)) << "left for another crate";
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	// Set beforehand or on his way, a number for other work never ends a carry, however near he walks to that work.
+	TEST_F(InstallFirstTest, WorkRankedAboveDoesNotEndACarry) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		set(colonist, "raise_structures", workPriorityAt(3));
+		buildSite({40.0F, 0.0F}, {{39.5F, 0.0F}});
+		crate = crateAt({3.0F, 0.0F}, {55.0F, 0.0F});
+		decide(colonist);
+		act(colonist, {3.0F, 0.0F});
+		ASSERT_TRUE(carries(colonist, crate));
+		for (const float x : {15.0F, 26.0F, 32.0F, 38.0F, 45.0F}) {
+			SCOPED_TRACE(x);
+			ecs::setPosition(*world, colonist, fromLanding(x, 0.0F));
+			decide(colonist);
+			ASSERT_TRUE(carries(colonist, crate) && running(colonist, "place_packaged"));
+		}
+		set(colonist, "raise_structures", workPriorityAt(1));
+		decide(colonist);
+		EXPECT_TRUE(carries(colonist, crate));
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	TEST_F(InstallFirstTest, ForbiddingInstallingEndsACarryForGood) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = carrierOf(crate, {40.0F, 0.0F});
+		const Site	   site = buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+		set(colonist, "furniture_install", kWorkForbidden);
+		decide(colonist);
+		EXPECT_FALSE(carries(colonist, crate));
+		EXPECT_TRUE(running(colonist, "build"));
+		GoalTaskRegistry::Get().removeGoal(site.umbrella);
+		world->destroyEntity(site.blueprint);
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged")) << "lifted again while forbidden";
+	}
+
+	// Each crate is lifted once, whatever stands by it: a second crate bound far the other way, a site, or a site he ranks
+	// above it that is too far off to come before the crate at his feet.
+	TEST_F(InstallFirstTest, EachCrateIsLiftedOnce) {
+		enum class Beside : uint8_t { Crate, Site, HigherSite };
+		for (const Beside beside : {Beside::Crate, Beside::Site, Beside::HigherSite}) {
+			SCOPED_TRACE(static_cast<int>(beside));
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID first = crateAt({3.0F, 0.0F}, {55.0F, 0.0F});
+			const EntityID second = beside == Beside::Crate ? crateAt({3.0F, 1.0F}, {-55.0F, 0.0F}) : kInvalidEntity;
+			if (beside == Beside::Site) {
+				buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+			} else if (beside == Beside::HigherSite) {
+				buildSite({3.0F, 25.0F}, {{3.0F, 24.5F}});
+				set(colonist, "raise_structures", oneStepAboveOn());
+			}
+			int	 lifts = 0;
+			bool held = false;
+			const auto installed = [&](EntityID crate) { return crate == kInvalidEntity || !world->hasComponent<Packaged>(crate); };
+			runUntil([&] {
+				const bool holds = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+				if (holds && !held) {
+					++lifts;
+					// One decision where he lifted it, as the walk to its spot has him make.
+					ecs::setPosition(*world, colonist, fromLanding(3.0F, 0.0F));
+					decide(colonist);
+				}
+				held = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+				return lifts > 20 || (installed(first) && installed(second));
+			}, 60000);
+			EXPECT_EQ(lifts, beside == Beside::Crate ? 2 : 1);
+			EXPECT_TRUE(installed(first) && installed(second));
+		}
+	}
+
+	// A piece of building or a craft begun is finished before he goes for a crate.
+	TEST_F(InstallFirstTest, WorkBegunIsNotLeftForACrate) {
+		for (const char* chain : {"build", "craft_at_station"}) {
+			SCOPED_TRACE(chain);
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			if (std::string_view(chain) == "build") {
+				buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}});
+			} else {
+				const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1, "Berry", 1000.0F);
+				addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+			}
+			const auto atIt = [&] { return running(colonist, chain) && world->getComponent<Action>(colonist)->isActive(); };
+			ASSERT_TRUE(runUntil(atIt));
+			crateAt({2.0F, 0.0F}, {2.0F, 4.0F});
+			decide(colonist);
+			EXPECT_TRUE(atIt());
+			decide(colonist);
+			EXPECT_TRUE(atIt());
+			EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 60000)) << "and then the crate";
+		}
+	}
+
+	// An armful on its way to a storage container is delivered before he goes for the crate.
+	TEST_F(InstallFirstTest, AnArmfulIsDeliveredBeforeACrateIsFetched) {
+		const EntityID container = ruledStorageContainer(
+			{30.0F, 0.0F}, {StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}}
+		);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		ASSERT_EQ(liftArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "carry_in"); }));
+		crateAt({2.0F, 0.0F}, {2.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "carry_in"));
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Wood") == 4U; }, 600));
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 600));
+	}
+
+	// So are goods that go in his pack: a crate placed on his way leaves them the colony's and bound for their container.
+	TEST_F(InstallFirstTest, FoodBoundForStorageIsDeliveredBeforeACrateIsFetched) {
+		const EntityID container = ruledStorageContainer(
+			{30.0F, 0.0F}, {StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}}
+		);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({1.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Berry"), 4);
+		remember(colonist, {1.0F, 0.0F}, "Berry", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+		act(colonist, {1.0F, 0.0F});
+		ASSERT_EQ(taskCargo(*getTask(colonist)), 4U);
+		ecs::setPosition(*world, colonist, fromLanding(25.0F, 0.0F));
+		crateAt({-25.0F, 0.0F}, {-25.0F, 4.0F});
+		decide(colonist);
+		EXPECT_EQ(taskCargo(*getTask(colonist)), 4U);
+		EXPECT_FALSE(running(colonist, "place_packaged"));
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 600));
+		EXPECT_EQ(stored(container, "Berry"), 4U);
+	}
+
+	TEST_F(InstallFirstTest, GoodsInHandGoToTheirSiteBeforeACrateIsFetched) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		constructionSite({30.0F, 0.0F}, "Stick", 2);
+		addItem(*world->getComponent<Inventory>(colonist), "Stick", 2);
+		crateAt({2.0F, 0.0F}, {2.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "carry_in"));
+	}
+
+	TEST_F(InstallFirstTest, OneInstallsWhileTheOtherBuilds) {
+		const EntityID ann = createColonist({0.0F, 0.0F});
+		const EntityID bo = createColonist({0.0F, 1.0F});
+		buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}, {1.5F, 0.0F}});
+		crateAt({20.0F, 0.0F}, {30.0F, 4.0F});
+		decideAll({ann, bo});
+		EXPECT_NE(running(ann, "place_packaged"), running(bo, "place_packaged"));
+		EXPECT_NE(running(ann, "build"), running(bo, "build"));
+	}
+
+	// A crate with no spot, in another's hands, or forbidden him holds nobody up.
+	TEST_F(InstallFirstTest, ACrateHeCannotInstallHoldsNobodyUp) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}});
+		world->getComponent<Packaged>(crateAt({2.0F, 0.0F}, {2.0F, 4.0F}))->targetPosition.reset();
+		world->getComponent<Packaged>(crateAt({3.0F, 0.0F}, {3.0F, 4.0F}))->beingCarried = true;
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build"));
+		crateAt({4.0F, 0.0F}, {4.0F, 4.0F});
+		set(colonist, "furniture_install", kWorkForbidden);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build"));
 	}
 
 } // namespace ecs::test

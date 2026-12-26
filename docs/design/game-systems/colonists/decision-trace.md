@@ -71,15 +71,16 @@ struct DecisionTrace {
 
 Options are sorted by a lexicographic key (see [Priority Config](./priority-config.md)), `EvaluatedOption::higherPriority`:
 
-1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, one below its urgent threshold on `urgent_need`, any other need below its seek threshold on `ordinary_need`, a mood episode on `low_mood`, a player's order on `player_order` until its work is under way and then on `own_unfinished_work`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then strolling) and a satisfied need on `idle`. The search for food or water is an idle row too, but it is on the rung of the need it is for, and only offered while he knows no source for that need.
+1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, one below its urgent threshold on `urgent_need`, any other need below its seek threshold on `ordinary_need`, a mood episode on `low_mood`, a player's order on `player_order` until its work is under way and then on `own_unfinished_work`, a craft, a build, a teardown, and provisioning that serves an active work order and placing furniture on `committed_work`, other hauls and harvests on `opportunistic_work`, and the idle rows (gathering food, then strolling) and a satisfied need on `idle`. The search for food or water is an idle row too, but it is on the rung of the need it is for, and only offered while he knows no source for that need.
 2. Whether it meets a need: on a need's rung an option that does goes before the search, which meets none itself.
 3. `orderRank`, higher first: an idle row's place in its creature's order, so no score moves one idle row past another. 1 for an option serving the need he has set out to meet: he finishes that one before another on its rung, however near the other is met. It holds while the chain that meets it runs, so it ends when the chain does, when no source is left to him, or when his way is lost, and a higher rung still takes him off it. 0 for everything else, which comes after a search on the same rung unless it meets a need.
 4. `gatheringRank`, higher first (a source that tops up a gathering trip, then a source another one beats unless it is a cut he puts at a better number, and last a haul of the tool a cut of his would fetch).
-5. `fillsMinimum`: work filling a storage container short of its minimum goes before the rest of its tier.
-6. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + markBonus + workPriorityBonus`.
-7. How many needs it serves, more first.
-8. Of two that serve needs, the one for the need earlier in the creature's need list.
-9. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
+5. `leadRank`, higher first: 3 for the placed item already in his arms, 2 for work the player ranks above installing that also outscores it and for delivering goods he holds, 1 for the best option of work whose entry says `goesFirst` (installing a placed item), and 0 for everything else. 0 for all when no such work is offered.
+6. `fillsMinimum`: work filling a storage container short of its minimum goes before the rest of its tier.
+7. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + markBonus + workPriorityBonus`.
+8. How many needs it serves, more first.
+9. Of two that serve needs, the one for the need earlier in the creature's need list.
+10. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
 
 No score can lift an option across a tier boundary, so a hungry colonist (`ordinary_need`) finishes a work-order delivery (`committed_work`) before eating, and a critically hungry one (`critical_need`) stops for food.
 

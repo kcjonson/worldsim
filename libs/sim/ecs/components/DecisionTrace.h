@@ -78,6 +78,12 @@ namespace ecs {
 		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
 
+		// While work that goes first (a work entry's `goesFirst`) is offered on the tier: 3 for the thing already in his hands,
+		// else 1 for the best of it; 2 for what still comes before one not lifted yet (work the player ranks above it that also
+		// outscores it, and a carry-in of goods he holds); and 0 for everything else, and for everything while there is none.
+		// See rankWhatGoesFirst in AIDecisionSystem.cpp.
+		uint8_t leadRank = 0;
+
 		// Work filling a storage container short of its minimum (ChainGoal::refills): before the rest of its tier whatever the
 		// scores, so no level, number, or distance puts a full one first (storage-system.md, Minimums).
 		bool fillsMinimum = false;
@@ -185,7 +191,7 @@ namespace ecs {
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
-		/// the higher gathering rank, then filling a minimum, then higher score; then more needs served, so a chain several needs name wins only a tie
+		/// the higher gathering rank, then the higher lead rank, then filling a minimum, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
 		/// then, between two options serving needs, the one shown by the need earlier in the creature's need list (the human
 		/// drinks before a tied wash, whatever the two chains' places in the library); then tiebreakId ascending (a
@@ -207,6 +213,9 @@ namespace ecs {
 			}
 			if (a.gatheringRank != b.gatheringRank) {
 				return a.gatheringRank > b.gatheringRank;
+			}
+			if (a.leadRank != b.leadRank) {
+				return a.leadRank > b.leadRank;
 			}
 			if (a.fillsMinimum != b.fillsMinimum) {
 				return a.fillsMinimum;

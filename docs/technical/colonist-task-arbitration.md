@@ -254,7 +254,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | Harvest (storage stocking) | 35 (floored at 15) | `opportunistic_work` | |
 | Haul (opportunistic) | 37 | `opportunistic_work` | |
 | Harvest (opportunistic) | 36 | `opportunistic_work` | |
-| Placing a packaged thing (the `place_packaged` work entry) | 38 | `committed_work` while carried, else `opportunistic_work` | |
+| Placing a packaged thing (the `place_packaged` work entry) | 38 | `committed_work` | its entry says `goesFirst`: before the rest of the rung, except work the player ranks above it |
 | An idle row's chain (gathering food) | 12 (flat) | `idle` | ranks by its place in the creature's idle rows ahead of the score |
 | An idle row's chain (strolling, `human/idling`) | 10 (flat) | `idle` | the human includes it after `human/eating`, whose idle row gathers food, so it ranks below gathering food; its score is 0 |
 
@@ -556,9 +556,8 @@ is visible.
   stocking (`servesStorageStocking`) rank above undirected opportunistic harvest? The flag could
   drive a sub-rank within the rung without adding a rung. Proposed default: one rung with no
   sub-rank; add one if playtest shows a need.
-- **`PlacePackaged` tier.** Proposed: `committed_work` when it serves an active work order,
-  `opportunistic_work` otherwise. The "already carrying" in-transit case may warrant explicit classification to
-  prevent a carrying colonist from being rerouted mid-carry.
+- **`PlacePackaged` tier.** Settled: `committed_work`, ahead of the rung's other work (`goesFirst`), and one
+  carrying the thing goes on to its spot before any other work of the rung, whatever the player's numbers.
 - **Emergency / Medical category tier mapping.** [Work Priorities](../design/game-systems/colonists/work-priorities.md)
   lists Emergency and Medical as the first rows of its table. When these land as concrete task
   types they likely deserve a rung above `opportunistic_work`; mapping is deferred until those task types

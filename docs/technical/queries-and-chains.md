@@ -1797,6 +1797,10 @@ The gathering and the pull, with their texts:
 </colonyWork>
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
+- `goesFirst="true"` puts the option before the other work of its rung, whatever the scores and the storage containers'
+  minimums, except work the player gives a better number, which it is weighed against by score, and goods the colonist
+  is delivering. It waits for the action he is at. Once the thing is in his arms no number ends the carry, unless its row
+  is forbidden. Left out, it ranks as any other (`EvaluatedOption::leadRank`).
 - `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
   under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
   teardown does.
@@ -2344,14 +2348,14 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 | Work | Goal | Rung | Chain |
 |---|---|---|---|
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
-| `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
+| `place_packaged` | place_packaged | `committed_work`, `goesFirst` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
 
 The placement ships in `assets/config/work/placing.xml`, category `construction`:
 
 ```xml
 <colonyWork>
-  <work id="place_packaged" goal="place_packaged" category="construction" rung="opportunistic_work"
-        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+  <work id="place_packaged" goal="place_packaged" category="construction" rung="committed_work"
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false" goesFirst="true">
     <chain id="place_packaged"/>
   </work>
   <chain id="place_packaged">

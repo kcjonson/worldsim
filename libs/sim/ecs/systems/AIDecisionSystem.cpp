@@ -62,6 +62,7 @@
 #include <iterator>
 #include <limits>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace ecs {
@@ -244,6 +245,35 @@ namespace ecs {
 				populatePriorityBonuses(world, containers, registry, option, currentTask, currentTime, offers);
 			}
 		};
+
+		/// Sets EvaluatedOption::leadRank, once every option is scored. The thing in his hands leads whatever the numbers: work
+		/// ranked above it would outscore it as he walked past.
+		void rankWhatGoesFirst(std::vector<EvaluatedOption>& options, const std::vector<ChainOffer>& offers, const Inventory& inventory) {
+			const auto inHand = [&](const EvaluatedOption& option) {
+				return inventory.carryingPackagedEntity == static_cast<uint64_t>(offers[option.chainOffer].target.entity());
+			};
+			const auto key = [&](const EvaluatedOption& option) {
+				return std::tuple(-static_cast<int>(option.tier), inHand(option), option.workPriorityBonus, option.score);
+			};
+			EvaluatedOption* lead = nullptr;
+			for (EvaluatedOption& option : options) {
+				if (option.status == OptionStatus::Available && offers[option.chainOffer].goesFirst && (lead == nullptr || key(option) > key(*lead))) {
+					lead = &option;
+				}
+			}
+			if (lead == nullptr) {
+				return;
+			}
+			lead->leadRank = inHand(*lead) ? 3 : 1;
+			for (EvaluatedOption& option : options) {
+				if (option.status != OptionStatus::Available || option.tier != lead->tier || offers[option.chainOffer].goesFirst) {
+					continue;
+				}
+				const bool rankedAbove = option.workPriorityBonus > lead->workPriorityBonus && option.score > lead->score;
+				const bool deliversHisGoods = offers[option.chainOffer].carriesIn && option.workPriorityBonus >= lead->workPriorityBonus;
+				option.leadRank = rankedAbove || deliversHisGoods ? 2 : 0;
+			}
+		}
 
 	} // namespace
 
@@ -823,6 +853,14 @@ namespace ecs {
 					task.timeSinceEvaluation = 0.0F;
 				}
 
+				// Work that goes first waits for what he has begun: the goods he is carrying in, and the action he is at.
+				const bool goesFirst = selected != nullptr && chainOffers[selected->chainOffer].goesFirst;
+				const bool atAction = hasActiveAction && previousState == TaskState::Arrived && newTier == currentTier;
+				if (shouldSwitch && mayHold && goesFirst && (taskCargo(task) > 0 || atAction)) {
+					shouldSwitch = false;
+					task.timeSinceEvaluation = 0.0F;
+				}
+
 				if (isSameTask) {
 					task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
@@ -1169,6 +1207,7 @@ namespace ecs {
 		for (auto& option : trace.options) {
 			priority(option);
 		}
+		rankWhatGoesFirst(trace.options, chainOffers, inventory);
 
 		// Sort by the lexicographic (tier asc, score desc, tiebreakId asc) key. Tier is categorical
 		// and compared first: a far committed_work option always beats any ordinary_need option, with no floor

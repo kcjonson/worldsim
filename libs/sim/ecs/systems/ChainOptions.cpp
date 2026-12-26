@@ -2465,7 +2465,7 @@ namespace ecs {
 			const std::size_t first = trace.options.size();
 			offerWork(decision, workIndex, goal, *root, item, trace);
 			for (EvaluatedOption& option : std::span(trace.options).subspan(first)) {
-				const ChainOffer& offer = chainOffers[option.chainOffer];
+				ChainOffer& offer = chainOffers[option.chainOffer];
 				option.row = workRowOf(
 					{.work = offer.work,
 					 .goal = goal,
@@ -2473,6 +2473,8 @@ namespace ecs {
 					 .item = item,
 					 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
 				);
+				// What he carries is still offered with its row off, but no longer goes first.
+				offer.goesFirst = work.goesFirst && !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
 				if (decision.priorities != nullptr) {
 					option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
 				}
@@ -3062,8 +3064,8 @@ namespace ecs {
 		const std::optional<assets::WorkRoot> rootKind = workRootOf(root);
 		const WorkChains::Texts& texts = resolved.texts[rootKind.has_value() ? static_cast<std::size_t>(*rootKind) : assets::kWorkRootKinds];
 		readAs(option, carriesThing ? resolved.carrying : texts.label);
-		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
-		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
+		// Work whose root is a craft or a build is committed.
+		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build ? m_rungs.committedWork : work.rung;
 		// A no-room row names no source and no holder: the want of room is his, whichever source he would take.
 		const auto noRoom = [](EvaluatedOption& row, const WorkChains::Text& text) {
 			row.status = OptionStatus::NoRoom;

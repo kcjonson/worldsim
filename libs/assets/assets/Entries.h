@@ -713,6 +713,9 @@ namespace assets {
 		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
+		/// Its option goes before the other work of its rung, whatever the scores, except work the player ranks above it
+		/// (`goesFirst`, false when left out).
+		bool goesFirst = false;
 		/// Its uninterruptable action stops once its own goal or its root goal is gone (`stopsWhenWithdrawn`, false when left
 		/// out): the job was taken back. Left out, work under way finishes as any uninterruptable action does.
 		bool stopsWhenWithdrawn = false;

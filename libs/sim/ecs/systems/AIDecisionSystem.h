@@ -189,6 +189,8 @@ struct ChainOffer {
 	bool carriesIn = false;
 	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
 	bool ages = true;
+	/// Work whose entry says `goesFirst` (EvaluatedOption::leadRank).
+	bool goesFirst = false;
 	/// Its destination is the spot a player gave a packaged thing: the running chain is this option only while it
 	/// walks to that very spot, so a spot moved by any distance is another trip.
 	bool exactDestination = false;
