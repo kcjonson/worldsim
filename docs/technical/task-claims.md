@@ -539,8 +539,9 @@ unreachable, or other work outranks it. One who chooses sleep carries it to his 
 same rule as the sleep starts (`ActionSystem::setDownForSleep`). Once a placement is offered again, a colonist picks it up from
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down. An install under way is not interruptable, but one whose
-placement was cancelled meanwhile installs nothing when it ends (`ActionSystem::applyInstall`): the item stays packaged,
-set down beside him if he carried it.
+placement was cancelled meanwhile, or given another spot or turn, installs nothing when it ends
+(`ActionSystem::applyInstall`): the item stays packaged, set down beside him if he carried it, and a new spot or turn is
+offered as any placement is.
 
 ### Craft (`craft_at_station`)
 

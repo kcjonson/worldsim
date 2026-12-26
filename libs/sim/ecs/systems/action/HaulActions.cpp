@@ -237,8 +237,10 @@ namespace ecs {
 		const bool carried = inventory.carryingPackagedEntity.has_value()
 							 && inventory.carryingPackagedEntity.value() == installed.packagedEntityId;
 
-		// The player took its spot back while he was setting it up: it stays a crate, beside him if he carried it.
-		if (const auto* packaged = world->getComponent<Packaged>(packagedEntity); packaged != nullptr && !packaged->targetPosition.has_value()) {
+		// The player took its spot back, or chose another spot or turn, while he was setting it up: it stays a crate, beside
+		// him if he carried it, and a new placement is offered as any is.
+		if (const auto* packaged = world->getComponent<Packaged>(packagedEntity);
+			packaged != nullptr && (packaged->targetPosition != installed.targetPosition || packaged->targetRotation != installed.targetRotation)) {
 			if (carried) {
 				setDownPackage(*world, inventory, action.startPosition, onSetDownSpot);
 			}
@@ -265,8 +267,6 @@ namespace ecs {
 			);
 			return false;
 		}
-		// Position and turn both come from the task's copy of the target, so a crate re-targeted since is installed
-		// at one target, never half of each.
 		install(*world, packagedEntity, installed.targetPosition, installed.targetRotation);
 		LOG_INFO(
 			Engine,

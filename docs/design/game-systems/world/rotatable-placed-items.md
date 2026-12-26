@@ -56,7 +56,7 @@ After the click a thing to sleep on (a Sleeping Spot) keeps its ghost on the poi
 
 A placed item keeps its turn. Moving an item (relocating it) starts the ghost at the item's current turn. A crafted item waiting to be installed shows its ghost, with its use areas and clearance, at the chosen spot and turn until a colonist picks it up to install it there. A click on that ghost selects the item, the same as a click on its crate; the ghost is picked before furniture, piles, and structures under it, which another click on the spot reaches, and after a colonist, an animal, or a crafting station.
 
-While a spot is chosen the item's panel reads "Packaged (waiting to be installed)" and offers **Cancel** beside Place. Cancel takes the spot back: the ghost goes, the item stays in its crate where it lies, and Place can choose a spot again later. A colonist already carrying it sets it down where he stands, still in its crate; one already setting it up finishes the motion and installs nothing.
+While a spot is chosen the item's panel reads "Packaged (waiting to be installed)" and offers **Cancel** beside Place. Cancel takes the spot back: the ghost goes, the item stays in its crate where it lies, and Place can choose a spot again later. A colonist already carrying it sets it down where he stands, still in its crate; one already setting it up finishes the motion and installs nothing. A new spot or turn chosen while a colonist is setting it up is the one that counts: he finishes the motion, sets the crate down if he carried it, and it is then taken to the new spot.
 
 ## The art contract
 

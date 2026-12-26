@@ -1117,8 +1117,9 @@ namespace ecs::test {
 	}
 
 	// A placement cancelled while he is setting the crate up installs nothing: one he carried is set down beside him, one
-	// already at its spot stays with his hands as they were, and he does not take it up again until it is given a spot.
-	TEST_F(ChainClaimsTest, APlacementCancelledDuringTheInstallLeavesTheCrate) {
+	// already at its spot stays with his hands as they were, and he does not take it up again until it is given a spot. One
+	// given another spot or turn meanwhile is not installed at the old one either, and he goes on to install it at the new.
+	TEST_F(ChainClaimsTest, APlacementCancelledOrMovedDuringTheInstallLeavesTheCrate) {
 		const glm::vec2 itemPos{3.0F, 0.0F};
 		const glm::vec2 spot{8.0F, 0.0F};
 		const auto		crateAt = [&](glm::vec2 at) {
@@ -1173,6 +1174,40 @@ namespace ecs::test {
 		EXPECT_TRUE(world->hasComponent<Packaged>(standing));
 		ASSERT_TRUE(world->getComponent<Inventory>(installer)->rightHand.has_value()) << "he never carried the crate";
 		EXPECT_EQ(world->getComponent<Inventory>(installer)->rightHand->defName, "AxePrimitive");
+		world->destroyEntity(standing);
+		world->destroyEntity(installer);
+
+		const std::pair<glm::vec2, float> newPlacements[] = {{{8.0F, 5.0F}, 0.5F}, {spot, 1.25F}};
+		for (const auto& [newSpot, newTurn] : newPlacements) {
+			const EntityID moved = crateAt(itemPos);
+			world->addComponent<Rotation>(moved, Rotation{0.0F});
+			world->getComponent<Packaged>(moved)->targetRotation = 0.5F;
+			const EntityID mover = createColonist({0.0F, 0.0F});
+			decide(mover);
+			act(mover, itemPos);
+			ASSERT_EQ(placingLeg(mover), 1U);
+			ASSERT_TRUE(beginInstall(mover));
+			world->getComponent<Packaged>(moved)->targetPosition = kLanding + newSpot;
+			world->getComponent<Packaged>(moved)->targetRotation = newTurn;
+			act(mover, spot);
+			ASSERT_TRUE(world->hasComponent<Packaged>(moved)) << "not at the spot and turn he began with";
+			EXPECT_FALSE(world->getComponent<Packaged>(moved)->beingCarried);
+			EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(moved)->point, spot)) << "set down where he stands";
+			EXPECT_FALSE(world->getComponent<Inventory>(mover)->carryingPackagedEntity.has_value());
+
+			decide(mover);
+			ASSERT_TRUE(running(mover, "place_packaged"));
+			if (placingLeg(mover) == 0U) {
+				act(mover, spot);
+			}
+			ASSERT_EQ(placingLeg(mover), 1U);
+			act(mover, newSpot);
+			EXPECT_FALSE(world->hasComponent<Packaged>(moved));
+			EXPECT_EQ(world->getComponent<ecs::Location>(moved)->point, kLanding + newSpot);
+			EXPECT_EQ(world->getComponent<Rotation>(moved)->radians, newTurn);
+			world->destroyEntity(moved);
+			world->destroyEntity(mover);
+		}
 	}
 
 	// A placement whose crate is destroyed, or installed by another, before he lifts it is let go at the next decision: he
