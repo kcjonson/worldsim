@@ -21,6 +21,8 @@ Each is Kevin's, with the date it was given.
 6. Another colony can be found. Its first state is generated then, to the same detail as the player's own: buildings, supplies, storage containers, and exact resources. (2026-12-26)
 7. While the player's colonists are there, that colony is simulated at the same fidelity as the player's own. Its members sleep, eat, and do jobs. (2026-12-26)
 8. How long, and how far away, something a colonist has seen stays fully simulated is settled by tests. His first thought was that what is in the colonists' memory is simulated fully, for some band of time and distance. (2026-12-26)
+9. Things on the planet can be put there at the first landing ("there is a colony 100km to the east") or at any time during play ("a ship has crashed 150km to the NE"). They can be triggered narrative events. (2026-12-26)
+10. While the player's colonists are there, another colony keeps itself going: its people eat, sleep, haul, craft, and farm from standing orders generated with the place, and it plans nothing new. It grows only as a record. This is where to start; a colony that plans for itself would be a system of its own. (2026-12-26)
 
 The player's own people are outside this document. A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -49,6 +51,16 @@ The far result has to be believable. It doesn't have to match what full simulati
 ### 2.2 People in records
 
 Proposed: each person in a record is someone, with a name, skills, health, and belongings, and no moment-to-moment life. The trader met twice is the same person. The cap on settlements and groups bounds the memory.
+
+### 2.3 How a record comes to exist
+
+Two ways, making the same thing: when the planet is set up at the first landing, and when an event makes one during play. An event is data, as a [story moment](../design/features/game-start/story-moments.md) is, so a mod adds one with a file.
+
+- **What is asked for** is a kind of thing, a distance, and a direction, each of which can be a range: a crashed ship, 100 to 200 km off, roughly north-east.
+- **Where it goes** is the nearest fitting place to that. It has to be on ground its kind can stand on, off ground a colonist has seen, and outside active ground, since nothing appears in view. If no place fits, the event doesn't happen.
+- **The words follow the place.** The text gives the distance and direction of the spot chosen, not of what was asked for.
+- **What the player knows is kept apart from what exists.** A record can be there with nobody aware of it. An event can tell the player about one it makes, or about one that was there all along. Being told gives a direction and a distance, and reveals no ground.
+- **The caps hold.** An event that would go past one doesn't happen.
 
 ## 3. Changing state
 
@@ -108,7 +120,8 @@ Whatever is built gets perf tests against main.
 
 ## 6. Open
 
-- **Who runs another colony.** The player decides what theirs builds, stores, and makes. Nothing does that for another colony.
+- **How far is far.** A colonist walks 2 m in a real second at 1x, and the game clock runs 60 times faster than that. So 100 km is about 14 hours of play at 1x, or 1 hour 25 minutes at 10x, and 35 game days, without a stop. The nav mesh of a 100 km walk through forest would take about 4 GB and is never dropped ([World Coordinates](./world-coordinates.md), section 9). Either the distances are shorter, or the player's own long journeys need something quicker than walking every metre.
+- **How fast a record travels**: at the pace a colonist is seen to walk (100 km in 35 days), or by the game clock (100 km in 14 hours of walking).
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
 - **The band** in time and distance (requirement 8), after the measurements.
 - **The caps** on settlements and travelling groups.
