@@ -118,7 +118,9 @@ Unlike some games, items are never "forbidden." All items on the ground are fair
 
 ## Owned Containers
 
-A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling. See [Ownership](../game-systems/colonists/ownership.md).
+A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling.
+
+The colony neither stocks an owned container nor cuts for it, and its minimums ask nobody for anything. Shared goods already in it when it's given away are hauled out to any shared container that takes them, by name or by category, whatever the levels of the two, and its minimum holds none back. With no shared container for them they stay. Goods somebody was bringing to it go to another container or are set down. Made shared again, it's stocked by its rules as before. See [Ownership](../game-systems/colonists/ownership.md).
 
 ## Storage Types
 

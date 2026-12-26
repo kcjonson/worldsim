@@ -9,6 +9,7 @@
 #include "../../PointText.h"
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../WhereItGoes.h"
 #include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
@@ -131,6 +132,13 @@ namespace ecs {
 				static_cast<unsigned long long>(receiver.receiverEntityId)
 			);
 			return recorded > 0;
+		}
+		if (ownerOf(*world, storageEntity) != kInvalidEntity) {
+			LOG_DEBUG(
+				Engine, "[Action] Storage container %llu is somebody's now, so %s stays carried",
+				static_cast<unsigned long long>(receiver.receiverEntityId), receiver.itemDefName.c_str()
+			);
+			return false;
 		}
 		if (auto* storageInv = world->getComponent<Inventory>(storageEntity)) {
 			// A storage container takes what its configuration still wants, never past an item's configured max, and

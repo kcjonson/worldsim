@@ -75,7 +75,8 @@ namespace queries {
 		/// The one item of an owned row, and whose it is; kInvalidEntity on a shared one.
 		ecs::EntityID uniqueItem = ecs::kInvalidEntity;
 		ecs::EntityID owner = ecs::kInvalidEntity;
-		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads.
+		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads
+		/// (ecs::mayPull).
 		uint8_t priority = 0;
 		/// A packaged storage container is no source.
 		bool packaged = false;

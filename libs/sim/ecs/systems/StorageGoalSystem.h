@@ -7,7 +7,7 @@
 //
 // Design:
 // - Runs periodically (not every frame)
-// - One umbrella goal per installed storage container with rules, full or not; none while it is packaged
+// - One umbrella goal per installed shared storage container with rules, full or not; none while it is packaged or somebody's
 // - Touches only goals it owns: a packaged storage container's placement goal is BuildGoalSystem's
 // - Goal specifies what items the storage accepts (from StorageConfiguration)
 // - Colonists query goals and find fulfillment items in their Memory
@@ -54,7 +54,8 @@ namespace ecs {
 			std::optional<ColonyHarvest>& harvestThisPoll
 		);
 
-		// Throttle updates (not needed every frame)
+		// Throttle updates (not needed every frame), but one given to somebody wants nothing from that moment
+		uint64_t				 ownersSeen = 0;
 		uint32_t				 frameCounter = 0;
 		static constexpr uint32_t updateFrameInterval = 60; // Update every 60 frames
 

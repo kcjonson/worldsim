@@ -843,9 +843,14 @@ yet placed, or being moved) needs nothing, is no pull source, and has no umbrell
 touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is
 packaged, a packaged storage container with a spot holds only `BuildGoalSystem`'s PlacePackaged goal, and once the
 storage container is placed that goal goes and a new umbrella, under a new root id, follows. An installed storage container keeps
-its umbrella, and so its root id, while it has rules, full or not: a full storage container simply needs nothing, and
+its umbrella, and so its root id, while it has rules and is shared, full or not: a full storage container simply needs nothing, and
 goods on their way toward it, a suspended record's included, keep counting toward the same root when
-room returns. One helper, `GoalTaskRegistry::remainingNeed(world, root, item, basis)`, reads the
+room returns. One given to a colonist has no umbrella: `StorageGoalSystem` polls at once when any owner changes, so its tree goes
+before anybody decides again, and hauls bound for it end as any whose root is gone. A put of shared goods into it is
+refused besides. The shared goods in it are pulled out by the other storage goals: each names, beside what its rules name,
+the items lying in owned storage that its category rules take, and `ecs::mayPull` lets those out of an owned container
+whatever the levels, while a category rule still pulls nothing out of a shared one. One helper,
+`GoalTaskRegistry::remainingNeed(world, root, item, basis)`, reads the
 target and what has landed from the world on every call (the station's next job and store, the
 manifest, the storage container), so a deposit or a consumed input shows at once with no counter to keep in step;
 its cost is the recipe's inputs, the manifest's entries, or the storage container's rules and slots, never a walk

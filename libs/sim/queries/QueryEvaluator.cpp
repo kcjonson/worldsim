@@ -24,6 +24,7 @@
 #include <ecs/components/Thoughts.h>
 #include <ecs/components/Location.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ColonyStock.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -731,8 +732,10 @@ namespace queries {
 				stamp = combined(stamp, std::hash<std::string_view>{}(request.toolType));
 			}
 			// A thing given or taken back moves what the owner facts read, and a mark placed or taken off what `marked` does.
-			const bool readsOwner =
-				std::ranges::any_of(rows, [](const FactRowPlan& row) { return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf; });
+			// Whose a storage container is moves `below_destination`, and no row of what it holds.
+			const bool readsOwner = std::ranges::any_of(rows, [](const FactRowPlan& row) {
+				return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf || row.fact == fact::kBelowDestination;
+			});
 			stamp = combined(stamp, readsOwner && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
 			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
 		}
@@ -965,10 +968,20 @@ namespace queries {
 				const KnownStorageContainer* container = storageContainerOf(candidate);
 				// Goods in storage are for use, so anything that is no storage container takes from one of any priority. The
 				// destination's rank may stand above its own priority, and it is no source for itself.
-				return container != nullptr && request.goal != nullptr && container->storageContainer != request.goal->destination &&
-							   (!request.goal->destinationRank.has_value() || container->priority < *request.goal->destinationRank)
-						   ? 1.0F
-						   : 0.0F;
+				if (container == nullptr || request.goal == nullptr || container->storageContainer == request.goal->destination) {
+					return 0.0F;
+				}
+				const QueryGoal& goal = *request.goal;
+				if (!goal.destinationRank.has_value()) {
+					return 1.0F;
+				}
+				const bool below = world.world != nullptr
+									   ? ecs::mayPull(
+											 *world.world, evaluator.registry, container->storageContainer, container->priority, goal.destination,
+											 *goal.destinationRank, container->item
+										 )
+									   : container->priority < *goal.destinationRank;
+				return below ? 1.0F : 0.0F;
 			}
 			if (factIndex == fact::kHasOwner || factIndex == fact::kOwnedBySelf) {
 				const ecs::EntityID owner = ownerOf(candidate);

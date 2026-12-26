@@ -4091,6 +4091,135 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stone") + stored(station, "Stone"), 0U);
 	}
 
+	/// Storage containers given to somebody. The shared goods in one may only leave it.
+	class OwnedStorageTest : public CraftFromStorageTest {
+	  protected:
+		void SetUp() override {
+			CraftFromStorageTest::SetUp();
+			ai->setDropResourceCallback(countedDrops([this](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+				setDown += quantity;
+			}));
+			hauler = createColonist({0.0F, 0.0F});
+			owner = createColonist({60.0F, 0.0F});
+			world->addComponent<PlayerControlled>(owner);
+		}
+
+		[[nodiscard]] bool settles(EntityID container, uint32_t stones) {
+			return runUntil([&] { return stored(container, "Stone") == stones && !hauling(hauler); });
+		}
+
+		EntityID hauler = kInvalidEntity;
+		EntityID owner = kInvalidEntity;
+		uint32_t setDown = 0;
+	};
+
+	// Neither loose goods nor a cut toward its minimum, whoever brings them; both once it is shared again.
+	TEST_F(OwnedStorageTest, NothingSharedIsBroughtOrCutForIt) {
+		const EntityID container = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler});
+		setMinimum(container, "Stick", 2);
+		makePile({3.0F, 0.0F}, stoneId, 4);
+		for (const EntityID colonist : {hauler, owner}) {
+			remember(colonist, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {-3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		}
+		giveTo(*world, container, owner);
+		world->removeComponent<PlayerControlled>(owner);
+		EXPECT_FALSE(runUntil([&] { return !world->getComponent<Inventory>(container)->items.empty(); }, 600));
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(container), nullptr);
+		giveTo(*world, container, kInvalidEntity);
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Stone") == 4 && stored(container, "Stick") >= 2; }));
+	}
+
+	// The shared box ranks below it, takes stones by their category alone, and may not have them until it is given away; then
+	// all go, its minimum included. What another shared box holds stays there, and so does the owner's own thing.
+	TEST_F(OwnedStorageTest, GivenAwayItIsEmptiedIntoSharedStorage) {
+		const EntityID given = storageHolding({3.0F, 0.0F}, "Stone", 5, {hauler}, StoragePriority::Critical);
+		setMinimum(given, "Stone", 3);
+		world->getComponent<StorageConfiguration>(given)->rules.back().priority = StoragePriority::Critical;
+		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
+		const_cast<assets::AssetDefinition&>(*assets::AssetRegistry::Get().getDefinition("Axe")).itemProperties->stackSize = 1;
+		Inventory& store = *world->getComponent<Inventory>(given);
+		store.items.push_back(stackOf(*world, "Axe"));
+		const EntityID axe = store.items.back().uniqueItem;
+		const EntityID box = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler}, StoragePriority::Medium);
+		EXPECT_FALSE(runUntil([&] { return stored(box, "Stone") > 0; }, 300));
+		setOwner(*world, axe, owner);
+		giveTo(*world, given, owner);
+		const EntityID lower = storageHolding({-3.0F, 0.0F}, "Stone", 4, {hauler}, StoragePriority::Low);
+		ASSERT_TRUE(settles(box, 5));
+		EXPECT_FALSE(runUntil([&] { return stored(box, "Stone") != 5; }, 300));
+		EXPECT_EQ(stored(given, "Stone"), 0U);
+		EXPECT_EQ(stored(lower, "Stone"), 4U);
+		EXPECT_TRUE(holdsItem(*world->getComponent<Inventory>(given), axe));
+	}
+
+	// A box of the lowest level that names the stones has already looked in vain when the container changes hands.
+	TEST_F(OwnedStorageTest, TheChangeOfOwnerEndsTheWaitOnIt) {
+		const EntityID given = storageHolding({3.0F, 0.0F}, "Stone", 5, {hauler}, StoragePriority::Low);
+		const EntityID box = ruledStorageContainer(
+			{0.0F, 8.0F}, {StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low}}
+		);
+		EXPECT_FALSE(runUntil([&] { return stored(box, "Stone") > 0; }, 300));
+		giveTo(*world, given, owner);
+		EXPECT_TRUE(settles(box, 5));
+	}
+
+	TEST_F(OwnedStorageTest, WithNoSharedStorageForThemTheGoodsStay) {
+		const EntityID given = storageHolding({3.0F, 0.0F}, "Stone", 5, {hauler});
+		ruledStorageContainer({0.0F, 8.0F}, {StorageRule{.defName = "*", .category = assets::ItemCategory::Food}});
+		giveTo(*world, given, owner);
+		EXPECT_FALSE(runUntil([&] { return hauling(hauler) || stored(given, "Stone") != 5; }, 600));
+	}
+
+	// Given away while stones are on their way to it: before they are lifted, on the walk, and as they are being put in.
+	TEST_F(OwnedStorageTest, GoodsOnTheirWayAreNotPutIn) {
+		const EntityID container = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler});
+		const EntityID pile = makePile({3.0F, 0.0F}, stoneId, 4);
+		remember(hauler, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		const auto givenAway = [&] {
+			giveTo(*world, container, owner);
+			world->update(0.016F);
+			EXPECT_FALSE(hauling(hauler));
+			EXPECT_FALSE(claimOf(*getTask(hauler), ClaimKind::Inbound).has_value());
+			EXPECT_FALSE(claimOf(*getTask(hauler), ClaimKind::InFlight).has_value());
+			EXPECT_FALSE(claimOf(*getTask(hauler), ClaimKind::SourceQuantity).has_value());
+		};
+		ASSERT_TRUE(runUntil([&] { return hauling(hauler); }, 200));
+		givenAway();
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 4U);
+
+		giveTo(*world, container, kInvalidEntity);
+		ASSERT_TRUE(runUntil([&] { return carried(hauler, "Stone") == 4; }));
+		givenAway();
+		EXPECT_TRUE(runUntil([&] { return carried(hauler, "Stone") == 0; }));
+		EXPECT_EQ(stored(container, "Stone"), 0U);
+		EXPECT_EQ(setDown, 4U);
+
+		giveTo(*world, container, kInvalidEntity);
+		addItem(*world->getComponent<Inventory>(hauler), "Stone", 4);
+		const auto puttingIn = [&] {
+			const auto& action = *world->getComponent<Action>(hauler);
+			return action.isActive() && action.hasPutReceiver();
+		};
+		ASSERT_TRUE(runUntil(puttingIn));
+		giveTo(*world, container, owner);
+		EXPECT_TRUE(runUntil([&] { return carried(hauler, "Stone") == 0; }));
+		EXPECT_EQ(stored(container, "Stone"), 0U);
+		EXPECT_EQ(setDown, 8U);
+	}
+
+	// Another shared box takes what he already carries.
+	TEST_F(OwnedStorageTest, GoodsOnTheirWayGoToAnotherSharedContainer) {
+		const EntityID container = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler}, StoragePriority::High);
+		const EntityID other = storageHolding({0.0F, -8.0F}, "Stone", 0, {hauler}, StoragePriority::Low);
+		makePile({3.0F, 0.0F}, stoneId, 4);
+		remember(hauler, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runUntil([&] { return carried(hauler, "Stone") == 4; }));
+		giveTo(*world, container, owner);
+		EXPECT_TRUE(settles(other, 4));
+		EXPECT_EQ(setDown, 0U);
+	}
+
 	/// A Coat takes four of any one cloth and comes out made of it. Each cloth is a stack of its own kind; what a station
 	/// puts out lies by it, where everybody has seen it.
 	class ClothCraftTest : public CraftFromStorageTest {
