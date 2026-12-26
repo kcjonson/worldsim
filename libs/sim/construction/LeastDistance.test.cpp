@@ -216,13 +216,16 @@ TEST_F(LeastDistanceTest, AnOutlineAtALeastDistanceIsTakenAndStaysTaken) {
 			joined.mergeTouching(SiteStates{});
 			ASSERT_EQ(joined.foundations().size(), 1U);
 			const FoundationId whole = joined.foundations().front().id;
-			const Ring		   outlineNow = readIn(spot.other, joined, whole);
+			// Read where the tools read it, in the floor's own frame.
+			const Ring		   outlineNow = readIn(spot.own, joined, whole);
+			const Ring		   standingThere = readIn(spot.own, store, floor.id);
 			// The far side of the neighbour, wherever the merge put it.
-			const Vec2i64 far = outward(standing[outline.openEdge], standing[(outline.openEdge + 1) % standing.size()], 4000.0);
+			const Vec2i64 far =
+				outward(standingThere[outline.openEdge], standingThere[(outline.openEdge + 1) % standingThere.size()], 4000.0);
 			for (std::size_t edge = 0; edge < outlineNow.size(); ++edge) {
-				const Vec2i64 off = outlineNow[edge] - (standing[outline.openEdge] + far);
+				const Vec2i64 off = outlineNow[edge] - (standingThere[outline.openEdge] + far);
 				if (geometry::dot(off, off).toDouble() < 400.0) {
-					refused.count(refused.modified, judge(joined, spot.other).validateRing(beside(outlineNow, edge, 4000.0), "Wood"));
+					refused.count(refused.modified, judge(joined, spot.own).validateRing(beside(outlineNow, edge, 4000.0), "Wood"));
 				}
 			}
 		}
@@ -402,8 +405,10 @@ TEST_F(LeastDistanceTest, WallsAtTheirLeastLengthAndClearanceAreTakenAndStayTake
 				const Vec2i64				start = drawn(2000, lower + apart);
 				const Vec2i64				end = drawn(8000, lower + apart);
 				refused.count(refused.drawn, validator.validateWallSegment(start, end, standard(), host));
+				// Read in another frame the standing wall is rounded twice more.
+				const double shortBy = frame == spot.own ? kShortMm : kShortMm + 1.0;
 				refused.shortTaken +=
-					validator.validateWallSegment(drawn(2000, lower + apart - kShortMm), drawn(8000, lower + apart - kShortMm), standard(), host).ok() ? 1 : 0;
+					validator.validateWallSegment(drawn(2000, lower + apart - shortBy), drawn(8000, lower + apart - shortBy), standard(), host).ok() ? 1 : 0;
 				ConstructionWorld after = store;
 				const SegmentCommitResult second = after.commitSegment(frame, start, end, "Wood", "Standard", host, after.version());
 				ASSERT_TRUE(second.ok());
@@ -495,7 +500,9 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 	int refused = 0;
 	int touchingTaken = 0;
 	int movedFromAfar = 0;
+	int takenApart = 0;
 	int takenFromAfar = 0;
+	int cornersTouching = 0;
 	int roomsOpen = 0;
 	bool oldSeam = false;
 	for (const Spot& spot : spots()) {
@@ -560,8 +567,8 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 				   const double across = static_cast<double>(half) + capReach + gap;
 				   return spot.at(Vec2d{approach.line + approach.side * across, 3000 + approach.lean * (2000 - across)});
 			};
-			for (const double gap : {-1.0, 0.0, 1.0}) {
-				touchingTaken += validator.validateWallSpan(start, endAt(gap), standard(), floor.id).ok() ? 1 : 0;
+			for (const double gap : {-2.0, -1.0, 0.0, 1.0, 2.0}) {
+				touchingTaken += validator.validateWallSegment(start, endAt(gap), standard(), floor.id).ok() ? 1 : 0;
 				const SnapResult end = snapped({start}, endAt(gap));
 				unjoined += end.kind == SnapKind::WallSegment && wallUnderEnd(store, spot.own, committedPoint(end)) != kInvalidSegment ? 0 : 1;
 				ConstructionWorld after = store;
@@ -569,6 +576,13 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 				unsplit += result.ok() && after.segments().size() == store.segments().size() + 2 ? 0 : 1;
 				// Its start stands free, so only the span's own rules are asked.
 				refused += validator.validateWallSpan(start, committedPoint(end), standard(), floor.id).ok() ? 0 : 1;
+			}
+			// All the way through where the snapping stops: an end the validator takes there has joined.
+			for (double gap = -6.0; gap <= 9.0; gap += 0.5) {
+				const Vec2i64 end = committedPoint(snapped({start}, endAt(gap)));
+				if (validator.validateWallSegment(start, end, standard(), floor.id).ok()) {
+					takenApart += wallUnderEnd(store, spot.own, end) == kInvalidSegment && store.vertexAt(spot.own.point(end)) == kInvalidVertex ? 1 : 0;
+				}
 			}
 			for (const double gap : {-8.0, 8.0}) {
 				movedFromAfar += committedPoint(snapped({start}, endAt(gap))) == endAt(gap) ? 0 : 1;
@@ -589,6 +603,11 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 		ConstructionWorld withStub = store;
 		ASSERT_TRUE(withStub.commitSegment(spot.own, spot.at(Vec2d{4000, 3000}), spot.at(Vec2d{6000, 3000}), "Wood", "Standard", floor.id, withStub.version()).ok());
 		const double past = 6000.0 + static_cast<double>(half) + 1.0;
+		// A wall whose free end comes corner to corner with that one's.
+		for (const double off : {0.0, 1.0, 2.0, 3.0}) {
+			const Vec2i64 corner = spot.at(Vec2d{6000.0 + off, 3000.0 + 2.0 * static_cast<double>(half) + off});
+			cornersTouching += judge(withStub, spot.own).validateWallSegment(spot.at(Vec2d{7500, 3000.0 + 2.0 * static_cast<double>(half) + off}), corner, standard(), floor.id).ok() ? 1 : 0;
+		}
 		// Half off that end, on its long face: the wall joins the end itself.
 		const Vec2i64			  above = spot.at(Vec2d{6050, 4600});
 		const Vec2i64			  onCorner = spot.at(Vec2d{6050, 3000.0 + static_cast<double>(half) + 1.0});
@@ -597,14 +616,16 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 		const Vec2i64			  joinedEnd = committedPoint(besideStub.snapWall(begun, geometry::dequantize(onCorner), input));
 		unjoined += withStub.vertexAt(spot.own.point(joinedEnd)) != kInvalidVertex ? 0 : 1;
 		refused += judge(withStub, spot.own).validateWallSpan(above, joinedEnd, standard(), floor.id).ok() ? 0 : 1;
-		touchingTaken += judge(withStub, spot.own).validateWallSpan(above, onCorner, standard(), floor.id).ok() ? 1 : 0;
-		touchingTaken += judge(withStub, spot.own).validateWallSpan(spot.at(Vec2d{past, 1500}), spot.at(Vec2d{past, 4500}), standard(), floor.id).ok() ? 1 : 0;
+		touchingTaken += judge(withStub, spot.own).validateWallSegment(above, onCorner, standard(), floor.id).ok() ? 1 : 0;
+		touchingTaken += judge(withStub, spot.own).validateWallSegment(spot.at(Vec2d{past, 1500}), spot.at(Vec2d{past, 4500}), standard(), floor.id).ok() ? 1 : 0;
 	}
 	EXPECT_EQ(unjoined, 0);
 	EXPECT_EQ(unsplit, 0);
 	EXPECT_EQ(refused, 0);
 	EXPECT_EQ(touchingTaken, 0) << "a wall touching another and joined to nothing";
 	EXPECT_EQ(movedFromAfar, 0);
+	EXPECT_EQ(takenApart, 0) << "an end by a face, taken and not joined";
+	EXPECT_EQ(cornersTouching, 0) << "two free ends corner to corner";
 	EXPECT_EQ(takenFromAfar, 0);
 	EXPECT_EQ(roomsOpen, 0);
 }

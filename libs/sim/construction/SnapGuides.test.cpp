@@ -959,7 +959,9 @@ TEST_F(SnapGuides, ABuildingBegunElsewhereIsLinedUpWith) {
 				const Vec2		 near = snap_test::meters(house[static_cast<std::size_t>(corner)]);
 				const SnapResult result = engine.snap({{near.x - 40.0F, near.y + 30.0F}}, {near.x + way * meters, near.y + way * meters * slope - 0.05F}, foundationInput());
 				ASSERT_EQ(result.kind, SnapKind::GuideLine);
-				EXPECT_LE(millimetersOffLine(committedPoint(result), house[0], house[1]), 2.0) << east << " mm east, " << meters << " m";
+				// In the frame the house was drawn in: its corners rounded into this one would turn the line they make.
+				const geometry::Vec2i64 inItsOwn = its.millimeters(drawing.point(committedPoint(result)));
+				EXPECT_LE(std::abs(inItsOwn.y), 2) << east << " mm east, " << meters << " m";
 			}
 		}
 	}

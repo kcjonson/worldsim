@@ -83,8 +83,9 @@ namespace construction {
 	SegmentId wallUnderEnd(const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& end);
 
 	// A wall end whose square cap comes to another wall's face, short of it or into it by no more than
-	// kLeastDistanceSlackMm, is meant to join it. Touching a face without a join is never drawn: the snapping carries the
-	// end on to `offsetMillimeters` from the start of that wall's drawn line, and the validator refuses one left there.
+	// kSeamSlackMm, is meant to join it: the snapping carries the end on to `offsetMillimeters` from the start of that
+	// wall's drawn line. A free end left nearer a wall than the clearance, touching it or not, is refused
+	// (ConstructionValidator::checkWallClearance), so none is drawn touching and not joined.
 	struct FaceMeeting {
 		SegmentId		wall = kInvalidSegment;
 		geometry::Vec2d offsetMillimeters;

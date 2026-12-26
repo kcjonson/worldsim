@@ -544,7 +544,7 @@ namespace construction {
 			// meet it from either side. A corner: they meet at the junction angle or more (two walls side by side are a
 			// slot whatever joins them), and either touch or reach each other along walls that join there, beside the gap,
 			// with neither having a free end within the clearance of the other (an end stopping short of a wall leaves a
-			// slit). Joined further off, round the far side of a room, the gap is as open as any. An end that
+			// slit, and on one floor so does an end that touches it and joins nothing). Joined further off, round the far side of a room, the gap is as open as any. An end that
 			// may close a seam against a neighbour's wall is the seam rule's.
 			bool gap(std::size_t first, std::size_t second) {
 				const JudgedWall&  one = walls[first];
@@ -577,12 +577,17 @@ namespace construction {
 				if (tighterThanJunction(std::min(angle, 180.0 - angle), constraints_) && alongside(one, other)) {
 					return !backToBack(first, second);
 				}
+				// Asked before whether they touch: on one floor an end that comes to a wall joins it (faceUnderEnd), so one that
+				// only touches is as open as any other.
+				const bool	  endStopsShort = freeEndWithin(first, second, measured) || freeEndWithin(second, first, measured);
+				if (endStopsShort && one.wall->hostFoundation == other.wall->hostFoundation) {
+					return true;
+				}
 				const Nearest nearest = nearestBetween(one.band, other.band);
-				const std::int64_t touch = meetAtASeam(one.wall->hostFoundation, other.wall->hostFoundation) ? kSeamSlackMm : kLeastDistanceSlackMm;
-				if (std::abs(nearest.apart) <= static_cast<double>(touch) || touchingPoint(first, second)) {
+				if (std::abs(nearest.apart) <= static_cast<double>(kSeamSlackMm) || touchingPoint(first, second)) {
 					return false;
 				}
-				if (freeEndWithin(first, second, measured) || freeEndWithin(second, first, measured)) {
+				if (endStopsShort) {
 					return true;
 				}
 				return !linkedBeside(nearest.at, first, second, std::move(between));
@@ -2217,27 +2222,14 @@ namespace construction {
 				continue;
 			}
 
-			// Bands this far apart don't meet.
-			const std::int64_t reach = half + otherHalf + kLeastDistanceSlackMm;
+			// Bands this far apart don't overlap.
+			const std::int64_t reach = half + otherHalf;
 			if (std::max(e0.x, e1.x) < low.x - reach || std::min(e0.x, e1.x) > high.x + reach || std::max(e0.y, e1.y) < low.y - reach ||
 				std::min(e0.y, e1.y) > high.y + reach) {
 				continue;
 			}
 			const geometry::Ring otherBand = otherHalf > 0 ? geometry::band(e0, e1, otherHalf) : geometry::Ring{e0, e1};
 			if (bandsOverlap(candBand, otherBand)) {
-				return {ValidationCode::WallsOverlap, 0, 0, 0.0};
-			}
-			// An end of either on the other's face, joined to nothing.
-			const auto joinsNothing = [this, &contacts](const geometry::Vec2i64& end) {
-				return world_->vertexAt(frame_.point(end)) == kInvalidVertex && std::ranges::none_of(contacts, [&end](const WallContact& contact) {
-					return contact.meeting == WallMeeting::Joined && contact.meetingPoint == end;
-				});
-			};
-			const WallInFrame candidate{.start = a, .end = b, .lineStart = a, .lineEnd = b};
-			const auto		  freeAt = [this](VertexId vertex) { return world_->getVertex(vertex)->segments.size() == 1; };
-			if (s.hostFoundation == host &&
-				((meetsFace(a, b, half, *sInFrame, otherHalf) && joinsNothing(b)) || (meetsFace(b, a, half, *sInFrame, otherHalf) && joinsNothing(a)) ||
-				 (freeAt(s.v1) && meetsFace(e0, e1, otherHalf, candidate, half)) || (freeAt(s.v0) && meetsFace(e1, e0, otherHalf, candidate, half)))) {
 				return {ValidationCode::WallsOverlap, 0, 0, 0.0};
 			}
 		}

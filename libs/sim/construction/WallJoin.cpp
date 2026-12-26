@@ -1,6 +1,6 @@
 #include "WallJoin.h"
 
-#include "LeastDistance.h"
+#include "SeamClosure.h"
 #include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -175,7 +175,7 @@ namespace construction {
 		}
 		// The cap's nearer corner: half the thickness along the cap, which leans to the line by the angle of the run.
 		const double reached = dot(toEnd, away) - static_cast<double>(halfThicknessMm) * std::abs(dot(run, along));
-		if (std::abs(reached - static_cast<double>(otherHalfThicknessMm)) > static_cast<double>(kLeastDistanceSlackMm)) {
+		if (std::abs(reached - static_cast<double>(otherHalfThicknessMm)) > static_cast<double>(kSeamSlackMm)) {
 			return std::nullopt;
 		}
 		const geometry::Vec2d met = toEnd + run * (dot(toEnd, away) / closing);
