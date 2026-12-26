@@ -1,7 +1,9 @@
 # Scenario 37: Colony orders
 
 **Status:** ready  
-**Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
+**Last verified:** 2026-12-25 on the round planet: wild animals steps 3-12, single order 1-10, forest of marks 1-6, mining 1-13,
+asset-drawn mark 1-7, order tools 1-16, badges at far zoom 1-14; wild animals 1-2 off, hunting and the asset manager step not run;
+2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
 2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-3, 5 and 7 pass with lint 0 (RelWithDebInfo, 16 px badges); 4, 6 and 8-14 passed on an earlier build of the branch; order tools steps 8, 9 and 11 (injected Ctrl) pass (RelWithDebInfo, salal v0.45.1);
 2026-12-20, hunting steps 1-12 and 14-15 pass with the Hunt tool and panel (RelWithDebInfo); step 13 not run (numbered as before the split)
 
@@ -19,8 +21,8 @@ animal grazes about on the colonists' ground and can be selected. It doesn't att
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y` from `/api/state?what=colonists`.
 
-1. `/api/state?what=animals`: several herds of Red Deer (`def` "RedDeer") across the loaded chunks.
-2. Read the far deer's `task`: those away from the colony read "Waiting for the area to settle" and stand still.
+1. (Off for now: wild animals are switched off on purpose, the code is kept.) `/api/state?what=animals`: several herds of Red Deer (`def` "RedDeer") across the loaded chunks.
+2. (Off for now.) Read the far deer's `task`: those away from the colony read "Waiting for the area to settle" and stand still.
 3. `/api/dev/spawn?def=RedDeer&at=<colonist x + 5>,<colonist y>&n=3`: ok with three entity ids.
 4. Look at the colonist: three brown deer stand a few metres off him, side-on or end-on to their walk.
 5. Wait half a minute and read `what=animals`: the three read "Grazing".
@@ -106,7 +108,7 @@ A colonist picks the marked tree nearest him however many trees are marked.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 
-1. Mark every tree within 150 m of the landing (`/api/dev/mark?kind=chop&box=-150,-150;150,150`): `/api/state?what=marks` lists about 4000 chop marks.
+1. Mark every tree within 150 m of the landing (`/api/dev/mark?kind=chop&box=-150,-150;150,150`): `/api/state?what=marks` lists about 5000 chop marks.
 2. Pause (`/api/dev/time?speed=0`) and read `what=marks` twice, a few seconds apart: `reads.waits` and `reads.goneChecks` are the same both times.
 3. Resume (`speed=1`) and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): `what=marks` reads every mark he has seen `ready` at once.
 4. Watch him: he walks to the marked tree nearest him and chops it.
@@ -150,7 +152,7 @@ on screen the sign stands in for the badge; smaller than that, the badge is draw
 2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
 3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
 4. With no axe anywhere, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build, drawing, or order tool picked, the same point shows no reason.
-5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
+5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: the marked oaks are badged again, counted into merged badges with the trees beside them (the signs are too small to make out).
 6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms (it covers the HUD; the badges and the hover reason are drawn outside the ui tree, so check them by eye).
 7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
 8. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.
@@ -184,8 +186,8 @@ Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot,
 14. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
     takes their marks off.
 15. Right-click: the tool is off.
-16. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
-    again. Pick Chop, then Crafting Area in the Production menu: its ghost follows the pointer and the tool is off (a click on a
+16. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree marks and selects nothing:
+    the overlay takes clicks for rooms). Press R again: a click on a tree selects it. Pick Chop, then Crafting Area in the Production menu: its ghost follows the pointer and the tool is off (a click on a
     tree marks nothing). Press Esc: placement ends.
 
 ---

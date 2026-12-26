@@ -1,7 +1,7 @@
 # Scenario 03: Build wood foundation over trees
 
 **Status:** ready  
-**Last verified:** 2026-12-19, steps 1 and 4 on site marks (WOR-1476): a 3 m foundation at (-16, -32) over two spawned bushes, both marked for the site, `mark?clear=1` leaving them, cleared by Bob and the site on to construction; a 4 m foundation at (-22, -38) over an oak and two bushes, cleared, then a bush spawned in it while `AwaitingMaterials`, marked at once, the Wood held at 29 of 32 until Bob cleared it, and building started after. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-04, steps 1, 3, 5 and 7 on the site clear chain with two colonists each given an axe, on a 4 m x 4 m footprint at the landing (-31, -27) to (-27, -23) over four oaks (each took his own, the second with his arms full of the first's wood) and on three 2 m sites over one tree each (one colonist cut it, the other wandered); step 1's task list text and card read in the game, with Bob selected and the task list open. 2026-12-04, steps 1, 3, 5 and 7 with four colonists on a 4 m x 5 m footprint at the landing (-24, -24) to (-20, -19), each given an axe, half its Wood given to the site and the rest cut and carried in, built by three of them at once. 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
+**Last verified:** 2026-12-25, steps 33 to 61 on the round planet, by injected input (44 and 53 are person-only and were not run). 2026-12-19, steps 1 and 4 on site marks (WOR-1476): a 3 m foundation at (-16, -32) over two spawned bushes, both marked for the site, `mark?clear=1` leaving them, cleared by Bob and the site on to construction; a 4 m foundation at (-22, -38) over an oak and two bushes, cleared, then a bush spawned in it while `AwaitingMaterials`, marked at once, the Wood held at 29 of 32 until Bob cleared it, and building started after. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-04, steps 1, 3, 5 and 7 on the site clear chain with two colonists each given an axe, on a 4 m x 4 m footprint at the landing (-31, -27) to (-27, -23) over four oaks (each took his own, the second with his arms full of the first's wood) and on three 2 m sites over one tree each (one colonist cut it, the other wandered); step 1's task list text and card read in the game, with Bob selected and the task list open. 2026-12-04, steps 1, 3, 5 and 7 with four colonists on a 4 m x 5 m footprint at the landing (-24, -24) to (-20, -19), each given an axe, half its Wood given to the site and the rest cut and carried in, built by three of them at once. 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
 
 Verifies the full foundation construction lifecycle: a colonist clears on-footprint trees, chops
 for materials, and builds a `Wood` foundation to completion, unaided, without freezing.
@@ -23,7 +23,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands east of the river, across it from the site. Put Bob on open ground beside the site (`<BOB_ID>` is `colonists[0].id`):
+Put Bob on open ground beside the site (`<BOB_ID>` is `colonists[0].id`):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=-10,-36"
@@ -139,7 +139,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 The drawing steps expect the Drawing Settings at their defaults, which a launch with `--no-settings` gives: every helper on, Round lengths on, Show key guide while drawing on, and the Rectangle tool opening from Build > Foundation. A launch without it starts from whatever was saved.
 
-Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground east of the river, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
+Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground across the river from the landing, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
 
 12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `settings.foundationTool` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
 
@@ -237,7 +237,7 @@ Run steps 33 to 61 after the pass / fail check below: they go to the main menu a
 
 58. Pick Foundation, then Rectangle in the picker: the key guide lists the Rectangle tool's keys and no marks (`tool` `foundationRectangle`).
 
-59. Press Esc, open the top bar's Menu, pick Main Menu, then Settings, and switch Show key guide while drawing off: it reads off.
+59. Press Esc, open the top bar's Menu, pick Main Menu, then Settings, and switch Show key guide while drawing off (scroll down to it): it reads off.
 
 60. Pick Back, then Quick Start: a new game shows, and `settings.showKeyGuide` is false.
 
@@ -271,7 +271,7 @@ value at the time of freeze. Cross-check against the harvest-reachability regres
 
 ## Notes
 
-The crew lands east of the river, which blocks movement, and the footprints are across it; the teleport in Setup puts Bob beside the site. Steps 12 to 61 only draw, so they need no crew.
+The teleport in Setup puts Bob beside the site. Steps 12 to 61 only draw, so they need no crew.
 
 Wood floors take 540 work a m2, 50 game minutes a m2 for Bob (Construction 1, 10.8 work a game
 minute), and a fell is 3 game hours. At speed 3 (a game minute is 0.1 real s) the 3x3 site's two

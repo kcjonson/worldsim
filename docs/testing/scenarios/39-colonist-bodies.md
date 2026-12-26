@@ -1,7 +1,7 @@
 # Scenario 39: Colonist bodies
 
 **Status:** ready  
-**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench with the four ends of the range, and the mesh table pass; the six rolled colonists and three at the ends of the range took their beds and were covered right, given the wait of step 14; what they wear (steps 16 to 24): the roll, the Gear tab, the six outfits on a lean and a heavy body at four turns, the coats walking, zoom 3, the beds, and the bench pass. Hair and beards (steps 25 to 31) pass: every style at eight turns, the beards, helmets, lying, seated, and twelve from behind. The relaunch was not run again with `worn`. Step 17 again on 2026-12-22 (Debug), when the Gear tab came to draw the colonist himself: passes, on Bob in the Coat and then the Guard outfit, and on the largest body in four outfits. Once more that day after the Gear tab's figure turned to the front, with Settler, Traveller, Guard, and Coat. Steps 17 and 23 on 2026-12-23 (RelWithDebInfo), with the Equipped and Inventory tabs: pass, but a tree hid whether the Traveller who slept on the ground had his pack again. Step 17 once more that day with the clothing slots.
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 35; step 30's flicker was judged from frames a fraction of a second apart
 
 Every colonist is his own person: a body rolled when he is made, from the ranges and palettes in the Human's
 `body.xml`, and drawn as that body whatever he does. Spec:
@@ -13,7 +13,8 @@ Every colonist is his own person: a body rolled when he is made, from the ranges
 
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Quick Start
-has a clearing from (-60, -22) to (-49, -13), 55 m west of the landing; the steps use it.
+has open grass from (-2, -36) to
+(9.5, -24.5), 30 m north of the landing across the river; the steps use it.
 
 `/api/state?what=colonists` lists each colonist's `body`: `height` (metres), `legs`, `shoulders`, `hips`,
 `girth`, `muscle`, `chest`, `head`, and `skin` and `hairColor` as places in their palettes, with `skinHex`
@@ -26,17 +27,17 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 
 ### Six people
 
-1. `/api/dev/time?speed=0`, then spawn six colonists a metre apart: `/api/dev/colonist?at=<x>,-17&name=C<i>` for `x` from -57.5 to -52.5. Each answers `entities` with one id.
+1. `/api/dev/time?speed=0`, then spawn six colonists a metre apart: `/api/dev/colonist?at=<x>,-31&name=C<i>` for `x` from 0.5 to 5.5. Each answers `entities` with one id.
 2. Read `what=colonists`: each of the six has a `body`, no two alike. Every `height` is from 1.52 to 1.92, `girth`, `muscle`, and `chest` from 0 to 1, `skin` from 0 to 5, `hairColor` from 0 to 7, `hairStyle` is one of `Bald`, `Crop`, `Short`, `Bun`, `Bob`, `Long`, and `Crest`, and `beard` is `none`, `stubble`, or `full` (`none` for every `Bun` and `Bob`). Note the six bodies.
 3. Camera on them at zoom 15: six people who differ. The taller ones stand taller, in the order their `height`s say; a high `girth` is wider through the waist and a high `muscle` broader in the shoulders and arms; their skins and hair are the colours `skinHex` and `hairColorHex` name. Each has the hair `hairStyle` names, and a beard where `beard` names one, and is dressed (step 16 says in what), and no part of anyone is missing, apart from the body, or poking through his clothes.
 4. Zoom 3 (the default): they still read as different people by height, skin, and hair.
 
 ### Against a wall
 
-5. Put up a wall along the north of the clearing (`/api/dev/walls?pts=-58,-20;-52,-20&host=0`) and show it at full height (`/api/dev/wall-view?view=full`). A wall is 2.5 m tall.
-6. `/api/dev/reveal?on=1`, since the wall hides the ground north of it from them and unseen ground is shaded, their heads with it. Spawn the two ends of the range against the wall's south face: `/api/dev/colonist?at=-56,-19.85&name=Tall&height=1.92` and `at=-54,-19.85&name=Short&height=1.52`. `what=colonists` reads those heights back.
+5. Put up a wall along the north of the clearing (`/api/dev/walls?pts=0,-34;6,-34&host=0`) and show it at full height (`/api/dev/wall-view?view=full`). A wall is 2.5 m tall.
+6. `/api/dev/reveal?on=1`, since the wall hides the ground north of it from them and unseen ground is shaded, their heads with it. Spawn the two ends of the range against the wall's south face: `/api/dev/colonist?at=2,-33.85&name=Tall&height=1.92` and `at=4,-33.85&name=Short&height=1.52`. `what=colonists` reads those heights back.
 7. Camera on them at zoom 15: both stand in front of the wall and well under its top. The tall one's crown comes a little past halfway up the wall's face and the short one's about two fifths of the way; the short one's crown is level with the tall one's eyes. Neither reads as tall as the wall, and the tall one reads about a quarter taller than the short one.
-8. `/api/dev/colonist?at=-55,-19&height=2.4` is a 400 that names the range (`1.52 to 1.92`), and nobody is spawned. So is `skin=6`.
+8. `/api/dev/colonist?at=3,-33&height=2.4` is a 400 that names the range (`1.52 to 1.92`), and nobody is spawned. So is `skin=6`.
 
 ### The outline and the marker
 
@@ -60,12 +61,12 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 20. Order each to a point 2 m north (`/api/dev/order?colonist=<id>&order=relieve_here&at=<x>,<y>`), `speed=1`, and `speed=0` once they stand: from behind, the Traveller's pack is on his back from his shoulders to his waist with a band round it, the helmet covers the Guard's hair, and the Coat has a seam down its back and hangs across both legs to a short vent at the hem, lit from its shoulders to its hem with no dark band across it. Do the same to the east and to the south-east: the pack stands out behind him at each turn, and each pauldron sits on its own shoulder.
 21. Order the two in Coats 6 m off and stop the clock twice mid-stride: both thighs are inside the skirt at every step, with no knee or thigh through the cloth; a shin and boot show below the hem.
 22. Zoom 3: each outfit still reads by its colour and shape, the Guard grey and the coats long. Underclothes have a faint line where they end on the skin, with no heavy bands. The Guard's pauldrons, bracers, and greaves have a dark outline all round, and his nose bar shows darker than the helmet.
-23. Put a Traveller, a Guard, and a Coat to bed as step 14 does: the Traveller sleeps with no pack and no straps, under the blanket or out of it, and nothing lumps the cloth under his back. The Guard sleeps bareheaded in his shirt, his own hair on the pillow, with no helmet, breastplate, or pauldron on him or beside him; the Coat's collar shows above the blanket and its skirt does not show through it. Set a Traveller's Energy to 3 the moment he is spawned, with no bed he has seen: he lies on the ground with no pack and no straps, and has both again when he gets up (`need=Energy&value=100`, then `/api/dev/teleport?colonist=<id>&to=<where he lies>`, which wakes him). The same with a Guard: no armor on the ground, all of it again when he is up. While he sleeps his Equipped tab lists the armor and shows him standing in it.
+23. Put a Traveller, a Guard, and a Coat to bed as step 14 does. Before lying down each lays his pack and armor on the ground beside the bed (scenario 51). The Traveller sleeps with no pack and no straps, under the blanket or out of it, and nothing lumps the cloth under his back. The Guard sleeps bareheaded in his shirt, his own hair on the pillow, with no helmet, breastplate, or pauldron on him; the helmet and breastplate lie on the ground beside the bed. The Coat's collar shows above the blanket and its skirt does not show through it. Set a Traveller's Energy to 3 the moment he is spawned, with no bed he has seen: he lies on the ground with no pack and no straps, the pack beside him, and has both again when he gets up (`need=Energy&value=100`, then `/api/dev/teleport?colonist=<id>&to=<where he lies>`, which wakes him). The same with a Guard: no armor on him while he lies there, all of it on again when he is up. While he sleeps his Equipped tab shows Head and Midlayer as Nothing and him standing without the armor.
 24. Let a Traveller, a Guard, and a Coat each take the craft at the Workbench as step 13 does: the pack stays on his back as he leans over the top, and the skirt hangs from his hips behind him.
 
 ### Hair and beards
 
-`/api/dev/colonist` takes `hairStyle=<name>`, `beard=none|stubble|full`, and `turn=<degrees>` (0 faces the viewer, 90 shows his left side, 180 his back). A built wood floor is a plain ground to judge hair on: `/api/dev/foundation?pts=-60,-22;-48.5,-22;-48.5,-10.5;-60,-10.5&built=1`.
+`/api/dev/colonist` takes `hairStyle=<name>`, `beard=none|stubble|full`, and `turn=<degrees>` (0 faces the viewer, 90 shows his left side, 180 his back). A built wood floor is a plain ground to judge hair on: `/api/dev/foundation?pts=-2,-36;9.5,-36;9.5,-24.5;-2,-24.5&built=1`.
 
 25. `speed=0`. For each of the seven styles spawn a row at `turn` 0, 60, 90, 135, and 180, 1.3 m apart, with `hairColor=2&skin=1`, and look at zoom 20. Bald is bare skin with ears. Crop is a close cap the colour of skin and hair mixed, ears showing. Short has a side parting, the hairline lower on one side. Bun has a ball on the back of the crown. Bob covers the ears and hangs to the jaw, with one rounded shape behind the neck and no line across the back of the head. Long has a centre parting and hair down the back to the shoulder blades, seen from 90 round to 180 and hidden behind him at 0. Crest is one ridge from brow to nape over a head shaved at the sides. Every style is whole at every turn: no gap in the hair, no notch in its edge, no piece apart from the head, and no ear, nose, or mass of hair see-through.
 26. Spawn `hairStyle=Short&beard=stubble` and `beard=full` at `turn` 0, 30, 60, and 90, and a full beard again with `hairColor=0&skin=0` and with `hairColor=4`. Stubble is a shadow on the jaw. A full beard covers the jaw and chin in the hair's colour, hangs a little below the chin, and follows the jaw round as he turns: at 60 it is on the cheek toward you and under the chin, and at 90 the head is over his jaw, and all that shows is a sliver before the face, mostly its dark outline. It never folds, floats off the face, or shows on the back of the head. A mouth shows on it.

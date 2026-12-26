@@ -1,7 +1,7 @@
 # Scenario 04: Build walls on foundation
 
 **Status:** ready  
-**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-14, a Debug build, steps 1 to 47 by injected input and dev verbs on the dry ground now named, with step 2's wall progress not caught between polls (all four walls Built in 11 s at speed 3) and step 8 read as the creek being a channel. 2026-12-12: steps 22 to 26 and 34 to 39 by dev verbs, the walls and doors read from `what=construction`. 2026-12-04: steps 1, 2 and 4 on a built 4 m x 5 m foundation at the landing, the walls' Wood given to their sites (`give?where=site`), two colonists put inside the room first (both built the closing wall from outside and nobody ended inside), and a door blueprint on the south wall supplied and built from outside. 2026-11-30: steps 42 to 47 by dev verbs and injected input. 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: steps 22 to 33, and the loop-and-divider layout of steps 34 to 40 run as one step with the second door on the divider, on 4d104363; steps 5, 7, and 8 in part, and a variant of steps 1 to 4, on ab0f3eec
+**Last verified:** 2026-12-25, steps 1 to 47 on the round planet, by injected input and dev verbs. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-14, a Debug build, steps 1 to 47 by injected input and dev verbs on the dry ground now named, with step 2's wall progress not caught between polls (all four walls Built in 11 s at speed 3) and step 8 read as the creek being a channel. 2026-12-12: steps 22 to 26 and 34 to 39 by dev verbs, the walls and doors read from `what=construction`. 2026-12-04: steps 1, 2 and 4 on a built 4 m x 5 m foundation at the landing, the walls' Wood given to their sites (`give?where=site`), two colonists put inside the room first (both built the closing wall from outside and nobody ended inside), and a door blueprint on the south wall supplied and built from outside. 2026-11-30: steps 42 to 47 by dev verbs and injected input. 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: steps 22 to 33, and the loop-and-divider layout of steps 34 to 40 run as one step with the second door on the divider, on 4d104363; steps 5, 7, and 8 in part, and a variant of steps 1 to 4, on ab0f3eec
 
 Verifies that a colonist builds all four wall segments on an existing foundation to completion,
 unaided.
@@ -29,13 +29,13 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands east of the river, so put Bob on open ground there (`<BOB_ID>` is `colonists[0].id`):
+The crew lands across the river from the foundation, so put Bob on open ground beside it (`<BOB_ID>` is `colonists[0].id`):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=18,5"
 ```
 
-The game starts with the camera at the landing, 40 m from the foundation; centre it on the foundation (a world point becomes a click with [the camera view](../README.md#the-camera-view)):
+The game starts with the camera at the landing, about 60 m from the foundation; centre it on the foundation (a world point becomes a click with [the camera view](../README.md#the-camera-view)):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/control?action=camera&x=26&y=5&zoom=3"
@@ -205,7 +205,7 @@ In a new Quick Start game. Time is held at speed 0 from step 42 until the wall i
 
 ## Notes
 
-The crew lands east of the river and every point here is on that bank; repeat the teleport in Setup after each new game.
+The crew lands across the river from every point here; repeat the teleport in Setup after each new game.
 
 `walls` defaults to `built=1` (instant); always pass `built=0` explicitly when you want a
 blueprint that the colonist builds. Omitting it silently skips the scenario.

@@ -1,7 +1,7 @@
 # Scenario 19: Load errors on screen
 
 **Status:** ready  
-**Last verified:** 2026-11-29
+**Last verified:** 2026-12-25, steps 1 to 55, on the round planet
 
 A broken config file stops the game load with the error that names it on screen, so a modder sees what is wrong without the log. A structural fault in a creature folder (a file of the wrong kind, an unreadable file) stops it at the asset check, on the splash or, after a `--scene` jump, on the loading scene; a missing kind, a bad value, or a broken behavior library entry stops it at the config load, on the loading scene. Spec: [config-loading.md](../../technical/config-loading.md#where-load-errors-surface).
 
