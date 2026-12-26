@@ -310,8 +310,15 @@ namespace ecs {
 		if (step == nullptr || haveMet(*world, actor.entity, actor.inventory, start.target, start.source, start.goal, *step)) {
 			return;
 		}
-		const auto& registry = assets::AssetRegistry::Get();
-		carryAbandonedOn(actor.task, heldToolOf(*world, actor.entity, actor.inventory, registry, toolToCut(registry.getDefinitionById(start.source.defNameId))), 1);
+		// Sent after his own, he leaves these goods for it. With one of them to keep he is given nothing to go for.
+		const auto&		   registry = assets::AssetRegistry::Get();
+		const std::string& toolType = toolToCut(registry.getDefinitionById(start.source.defNameId));
+		const bool		   ownOnly = start.target.resolved() && ownsTool(*world, actor.entity, toolType);
+		const uint32_t	   kept = heldToolOf(*world, actor.entity, actor.inventory, registry, toolType, ownOnly);
+		carryAbandonedOn(actor.task, kept, 1);
+		if (kept != 0 && !ownOnly) {
+			actor.task.chain.givenUpOnTools = knownOwnTools(*world, actor.entity, actor.memory, toolType);
+		}
 	}
 
 	bool ActionSystem::takeKnownClaims(
@@ -581,6 +588,14 @@ namespace ecs {
 	}
 
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
+		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr) {
+			const auto* place = placeKeyOf(target.identity);
+			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
+			const bool	his = target.uniqueItem != kInvalidEntity || (laidBy != nullptr && laidBy->colonist == actor.entity) ||
+							 (place != nullptr && looksForOwnToolAt(*world, &m_loosePiles, actor.entity, actor.memory, *place));
+			actor.task.chain.givenUpOnTools =
+				his ? std::nullopt : std::optional(knownOwnTools(*world, actor.entity, actor.memory, toolFetched(actor.task.chain)));
+		}
 		const assets::DoStep* next = doStepAfterGo(actor.task);
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
 	}
@@ -1108,6 +1123,10 @@ namespace ecs {
 		}
 	}
 
+	const std::string& ActionSystem::toolFetched(const ChainProgress& fetching) const {
+		return toolToCut(assets::AssetRegistry::Get().getDefinitionById(fetching.source.defNameId));
+	}
+
 	ChainTarget ActionSystem::goTarget(const ChainActor& actor, const assets::GoStep& step) {
 		if (step.to) {
 			return optionTarget(actor.task, *step.to);
@@ -1129,9 +1148,6 @@ namespace ecs {
 		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
 		const auto&				  registry = assets::AssetRegistry::Get();
 		const ToolSearch		  search{actor.inventory, registry};
-		if (toolFetch != nullptr) {
-			askForTool(request, toolToCut(registry.getDefinitionById(actor.task.chain.source.defNameId)), search, kWorkDistanceLimitMeters);
-		}
 		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
@@ -1142,15 +1158,27 @@ namespace ecs {
 		}
 		const queries::QueryWorld queryWorld =
 			chainQueryWorld(actor.entity, chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
-		if (toolFetch != nullptr) {
-			request.keepKey = toolInPack(queryWorld.ownPack, registry, request.toolType);
+		if (toolFetch == nullptr) {
+			const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
+			const queries::QueryCandidate* pick = result.target();
+			return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 		}
-		const queries::QueryResult result = chainWiring.evaluator->evaluate(request, queryWorld);
-		const queries::QueryCandidate* pick = result.target();
-		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
-		const bool tooFar = pick != nullptr && toolFetch != nullptr &&
-							pick->distance + metersApart(pick->position, actor.task.chain.source.position) > kWorkDistanceLimitMeters;
-		return pick != nullptr && !tooFar ? chainTargetOf(*pick) : ChainTarget{};
+		const std::string& toolType = toolFetched(actor.task.chain);
+		request.keepKey = toolInPack(queryWorld.ownPack, registry, toolType);
+		for (const ToolsLookedFor whose : toolLooks(*world, actor.entity, actor.memory, toolType, &actor.task.chain)) {
+			askForTool(request, toolType, whose, search, kWorkDistanceLimitMeters);
+			const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
+			const queries::QueryCandidate* pick = result.target();
+			// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
+			if (pick != nullptr &&
+				pick->distance + metersApart(pick->position, actor.task.chain.source.position) <= kWorkDistanceLimitMeters) {
+				return chainTargetOf(*pick);
+			}
+			if (pick == nullptr && whose == ToolsLookedFor::His && result.reserved.has_value()) {
+				break;
+			}
+		}
+		return {};
 	}
 
 	uint64_t ActionSystem::rootTakenFor(const Task& task) const {
@@ -1201,12 +1229,10 @@ namespace ecs {
 			return true;
 		}
 		// Given a tool of his own on the way to a shared one, he goes for that instead.
-		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr && target.uniqueItem == kInvalidEntity &&
-			ownsTool(*world, actor.entity, toolToCut(assets::AssetRegistry::Get().getDefinitionById(actor.task.chain.source.defNameId)))) {
-			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
-			if (laidBy == nullptr || laidBy->colonist != actor.entity) {
-				return true;
-			}
+		const std::optional<uint32_t> givenUpOn = actor.task.chain.givenUpOnTools;
+		if (givenUpOn.has_value() && toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr &&
+			knownOwnTools(*world, actor.entity, actor.memory, toolFetched(actor.task.chain)) > *givenUpOn) {
+			return true;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);

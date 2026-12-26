@@ -491,6 +491,8 @@ private:
 
 	/// The target a `go` walks to: its query's pick, or the option's target it names. Unresolved when there is none.
 	[[nodiscard]] ChainTarget goTarget(const ChainActor& actor, const assets::GoStep& step);
+	/// The type of the tool `fetching` goes for: what the cut of its source takes.
+	[[nodiscard]] const std::string& toolFetched(const ChainProgress& fetching) const;
 	/// Aims the walk to `target`, a site that takes deliveries anywhere (DeliveryStands.h), at the stand nearest him, and
 	/// names every stand for its route to pick from (Task::sourceChoices), each under the site's own verdict key. A stand he
 	/// was held short of, which has a verdict itself, is left out; with none left he heads for the site's own place. Any

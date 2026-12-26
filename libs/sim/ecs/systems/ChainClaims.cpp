@@ -243,13 +243,13 @@ namespace ecs {
 	}
 
 	uint32_t heldToolOf(
-		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
+		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType, bool ownOnly
 	) {
 		uint32_t held = 0;
 		forEachHeldStack(inventory, [&](const ItemStack& stack) {
 			const uint32_t item = registry.getDefNameId(stack.defName);
 			const bool	   his = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && mayTake(world, holder, stack.uniqueItem) &&
-								 (ownerOf(world, stack.uniqueItem) != kInvalidEntity || !ownsTool(world, holder, toolType));
+								 (!ownOnly || ownerOf(world, stack.uniqueItem) != kInvalidEntity);
 			held = his ? item : 0U;
 			return held == 0;
 		});

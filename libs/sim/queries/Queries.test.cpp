@@ -410,6 +410,9 @@ namespace queries::test {
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({2.0F, 0.0F}, knife));
 		asked.toolType = "Spade";
 		EXPECT_EQ(run(asked).target(), nullptr);
+		asked.toolType = "Axe";
+		asked.ownToolOnly = true;
+		EXPECT_EQ(run(asked).target(), nullptr) << "none of them is the creature's";
 	}
 
 	TEST_F(QueriesTest, StorageContainerRowTakesEveryStorageContainerAndItemTheColonyKnows) {

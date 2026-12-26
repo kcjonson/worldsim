@@ -4,10 +4,15 @@
 // what may be got. The places it looks are the rows of the query the fetch chain names.
 
 #include "../InventoryMass.h"
+#include "../Ownership.h"
+#include "../UniqueItems.h"
+#include "../components/ChainProgress.h"
 
 #include <queries/QueryEvaluator.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -22,14 +27,34 @@ namespace ecs {
 		[[nodiscard]] bool operator()(uint32_t item) const { return roomForTool(inventory, registry, item); }
 	};
 
-	/// Ask `request` for one tool of `toolType` within the distance work is done at: his own when he owns one, wherever it is,
-	/// else a shared one. `search` and `toolType` outlive it.
-	inline void askForTool(queries::QueryRequest& request, std::string_view toolType, const ToolSearch& search, float withinMeters) {
+	/// Whose tool a look is for.
+	enum class ToolsLookedFor : uint8_t { His, Shared };
+
+	/// Ask `request` for one tool of `toolType` within the distance work is done at. `search` and `toolType` outlive it.
+	inline void askForTool(
+		queries::QueryRequest& request, std::string_view toolType, ToolsLookedFor whose, const ToolSearch& search, float withinMeters
+	) {
 		request.toolType = toolType;
+		request.ownToolOnly = whose == ToolsLookedFor::His;
 		request.sharedOnly = true;
 		request.claims.wanted = 1;
 		request.withinMeters = withinMeters;
 		request.gate = queries::DefinitionGate::of(search);
+	}
+
+	/// The looks for a tool of `toolType`, in order: his own while he can get it, then a shared one. One who has given up on his
+	/// own and set out for a shared one, as `fetching` says (null when he is after none), looks for that first, so his own coming
+	/// back within reach never turns him; a tool given to him since does.
+	[[nodiscard]] inline std::span<const ToolsLookedFor>
+	toolLooks(const World& world, EntityID colonist, const Memory& memory, std::string_view toolType, const ChainProgress* fetching) {
+		static constexpr std::array kHisFirst{ToolsLookedFor::His, ToolsLookedFor::Shared};
+		static constexpr std::array kSharedFirst{ToolsLookedFor::Shared, ToolsLookedFor::His};
+		if (!ownsTool(world, colonist, toolType)) {
+			return std::span(kSharedFirst).first(1);
+		}
+		const bool keepsOn = fetching != nullptr && fetching->givenUpOnTools.has_value() &&
+							 knownOwnTools(world, colonist, memory, toolType) <= *fetching->givenUpOnTools;
+		return keepsOn ? kSharedFirst : kHisFirst;
 	}
 
 	/// The place of a tool of `toolType` among the rows of a colonist's own laid-by pack (listOwnPack), which they take

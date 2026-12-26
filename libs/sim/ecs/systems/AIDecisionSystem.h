@@ -36,6 +36,7 @@
 #include "DeliveryStands.h"
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
+#include "ToolSearch.h"
 
 #include <assets/Entries.h>
 #include <assets/MoodConfig.h>
@@ -608,6 +609,11 @@ public:
 	/// stamp moves whenever what it lists does, and the two lists never share one.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersFor(uint64_t rootGoalId, uint64_t& stamp);
 
+	/// Whether `entity` could walk to `place` for work, which the memory or storage container key `key` names: within
+	/// kWorkDistanceLimitMeters, with no verdict of his routes against it, and joined to him. As its queries pass places over,
+	/// so what the player is told is what the decision finds.
+	[[nodiscard]] bool inReach(EntityID entity, world::WorldPoint place, PlaceKey key) const;
+
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
 
@@ -1037,10 +1043,11 @@ private:
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
-	/// type and fetch chain (lookForTool).
+	/// type and fetch chain, his own apart from a shared one (lookForTool).
 	struct ToolToGet {
 		std::string_view						toolType;
 		assets::EntryHandle<assets::ChainEntry> fetch;
+		ToolsLookedFor							whose = ToolsLookedFor::Shared;
 		/// What he takes it from; unresolved when there is none for him, or nowhere on him to carry it.
 		ChainTarget source;
 		/// Where it lies and how far that is: every distance to a source that takes it is by way of there.
@@ -1048,18 +1055,36 @@ private:
 		/// It is among the goods he carries, which other work has him let go of: he keeps it, and walks nowhere for it
 		/// (ActionSystem::startChain).
 		bool carried = false;
+		/// There is one, which somebody else has claimed.
+		bool reserved = false;
 	};
-	/// Look for a tool of `toolType` with the fetch chain of `step`, unless this decision has: the one place that lists
-	/// where a tool may come from, which is what that chain's query names. It runs a query, so it is asked before another
-	/// query's result is read, and may move every ToolToGet.
-	void lookForTool(const ChainDecision& decision, const assets::HaveStep& step, const std::string& toolType);
-	/// lookForTool for each definition `offer`'s cut could take that he remembers and holds no tool for. A stamp of the
+	/// Which of toolsToGet a work entry's cut of a definition goes for (chooseTool).
+	struct ToolChoice {
+		std::size_t								workIndex = 0;
+		uint32_t								definition = 0;
+		assets::EntryHandle<assets::ChainEntry> fetch;
+		/// None when there is none to get.
+		std::optional<std::size_t> tool;
+	};
+	/// Choose the tool work `workIndex` fetches with `step` for a cut of `definition`, unless this decision has: the first he can
+	/// get (toolLooks) by way of which some of that work is within kWorkDistanceLimitMeters. A shared one is looked for only once
+	/// his own won't do.
+	void chooseTool(const ChainDecision& decision, std::size_t workIndex, const assets::HaveStep& step, uint32_t definition);
+	/// Whether a thing of `definition` that work `workIndex` could take is within the limit by way of `through`: a marked one
+	/// for marked work, else any he remembers.
+	[[nodiscard]] bool
+	worksWithin(const ChainDecision& decision, std::size_t workIndex, uint32_t definition, const queries::WayPoint& through) const;
+	/// Look for a tool of `toolType` with the fetch chain of `step`, unless this decision has, and give its place in toolsToGet:
+	/// the one place that lists where a tool may come from, which is what that chain's query names. It runs a query, so it is
+	/// asked before another query's result is read, and may move every ToolToGet.
+	std::size_t lookForTool(const ChainDecision& decision, const assets::HaveStep& step, const std::string& toolType, ToolsLookedFor whose);
+	/// chooseTool for each definition `offer`'s cut could take that he remembers and holds no tool for. A stamp of the
 	/// answers, for QueryRequest::gateStamp; 0 when its chain fetches no tool.
 	uint64_t lookForTools(const ChainDecision& decision, const ChainOffer& offer);
-	/// The tool `chain` goes for before a cut of `definition`, as lookForTool found it; null when he holds one, the cut
-	/// takes none, the chain fetches none, or there is none to get.
+	/// The tool `chain` of work `workIndex` goes for before a cut of `definition`, as chooseTool chose it; null when he
+	/// holds one, the cut takes none, the chain fetches none, or there is none to get.
 	[[nodiscard]] const ToolToGet* toolFirst(
-		const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain, const struct assets::AssetDefinition* definition
+		const ChainDecision& decision, std::size_t workIndex, assets::EntryHandle<assets::ChainEntry> chain, const struct assets::AssetDefinition* definition
 	) const;
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
@@ -1633,6 +1658,7 @@ private:
 	std::vector<uint32_t> workItems;
 	/// The tools the deciding colonist's work has looked for (lookForTool); reused across colonists.
 	std::vector<ToolToGet> toolsToGet;
+	std::vector<ToolChoice> toolChoices;
 	/// The groups of marks he could take one of (readMarkGroups), what the player's priority for each adds, and the tool he
 	/// goes for first, by its place in toolsToGet; reused across work entries.
 	struct TakenMarkGroup {

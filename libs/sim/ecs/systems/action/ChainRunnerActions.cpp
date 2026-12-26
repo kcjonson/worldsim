@@ -434,7 +434,13 @@ namespace ecs {
 				started.duration = harvestable.durability;
 			}
 			if (!harvestable.requiredToolType.empty()) {
-				ownToolEquipped(*world, actor.entity, sharedToolToEquip(*world, actor.inventory, task, registry, harvestable.requiredToolType));
+				const std::string& toolType = harvestable.requiredToolType;
+				if (const EntityID tool = sharedToolToEquip(*world, actor.inventory, task, registry, toolType); tool != kInvalidEntity) {
+					const bool hasHis = heldToolOf(*world, actor.entity, actor.inventory, registry, toolType, true) != 0;
+					const bool givenUp = !hasHis && (progress.givenUpOnTools.has_value() ||
+													 !ObtainableTools(*world, registry).ownInReach(toolType, actor.entity, actor.memory));
+					ownToolEquipped(*world, actor.entity, tool, givenUp);
+				}
 			}
 		} else {
 			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.

@@ -2,6 +2,7 @@
 
 #include "ColonyClothing.h"
 #include "ColonyMembership.h"
+#include "LoosePileIndex.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -50,15 +51,17 @@ namespace ecs {
 		}
 
 		/// `colonist` knows the `defName` standing or lying at `placed`, seen or not, unless it is in its crate.
-		void rememberPlaced(World& world, EntityID colonist, EntityID placed, const std::string& defName) {
+		/// Its place in his memory; none when he learns nothing.
+		std::optional<PlaceKey> rememberPlaced(World& world, EntityID colonist, EntityID placed, const std::string& defName) {
 			const auto* location = world.getComponent<Location>(placed);
 			auto*		memory = world.getComponent<Memory>(colonist);
 			if (memory == nullptr || location == nullptr || world.hasComponent<Packaged>(placed)) {
-				return;
+				return std::nullopt;
 			}
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			const std::uint32_t			 defNameId = registry.getDefNameId(defName);
 			memory->rememberWorldEntity(location->point, defNameId, registry.getCapabilityMask(defNameId));
+			return placeKey(location->point, defNameId);
 		}
 
 		void makeOwner(World& world, EntityID thing, Owner owner) {
@@ -149,12 +152,31 @@ namespace ecs {
 		if (!where.has_value()) {
 			return;
 		}
-		const auto* appearance = world.getComponent<Appearance>(where->holder);
+		const auto*				appearance = world.getComponent<Appearance>(where->holder);
+		std::optional<PlaceKey> place;
 		if (where->place == ItemPlace::Pile) {
-			rememberPlaced(world, owner, where->holder, item->defName);
+			place = rememberPlaced(world, owner, where->holder, item->defName);
 		} else if (appearance != nullptr && world.hasComponent<StorageConfiguration>(where->holder)) {
-			rememberPlaced(world, owner, where->holder, appearance->defName);
+			place = rememberPlaced(world, owner, where->holder, appearance->defName);
 		}
+		if (place.has_value()) {
+			world.getComponent<Memory>(owner)->rememberOwnTool(tool, *place);
+		}
+	}
+
+	bool looksForOwnToolAt(const World& world, const LoosePileIndex* piles, EntityID colonist, const Memory& memory, PlaceKey place) {
+		const bool his = std::ranges::any_of(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) {
+			return each.place == place && ownerOf(world, each.tool) == colonist;
+		});
+		return his && (piles == nullptr || piles->any(world, place.defNameId, placeKeyCentre(place)) == kInvalidEntity);
+	}
+
+	uint32_t knownOwnTools(const World& world, EntityID colonist, const Memory& memory, std::string_view toolType) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		return static_cast<uint32_t>(std::ranges::count_if(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) {
+			const auto* item = world.getComponent<UniqueItem>(each.tool);
+			return item != nullptr && ownerOf(world, each.tool) == colonist && registry.getToolType(registry.getDefNameId(item->defName)) == toolType;
+		}));
 	}
 
 	const Inventory* goodsAt(const World& world, EntityID place) {

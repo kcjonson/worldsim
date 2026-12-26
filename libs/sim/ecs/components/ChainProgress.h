@@ -166,6 +166,9 @@ namespace ecs {
 		uint32_t takenItem = 0;
 		/// The item itself, when the last take lifted one by its id.
 		EntityID takenUniqueItem = kInvalidEntity;
+		/// He is after a shared tool, or keeps one he carries, though he may own one: how many of its type he owned and knew a
+		/// place of (knownOwnTools) when he gave up on them. None while he is after his own.
+		std::optional<uint32_t> givenUpOnTools;
 		/// What it took is being carried off a site (AIDecisionSystem::carriesOff): his cargo, though no claim carries it.
 		bool carriesOff = false;
 		uint32_t takenQuantity = 0;

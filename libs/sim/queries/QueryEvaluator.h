@@ -236,11 +236,13 @@ namespace queries {
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
 		/// Only shared goods will do, the creature's own left out too: the colony's work, and a low-mood behavior. A request
-		/// naming a tool type takes the creature's own tool all the same, and once it owns one of that type, wherever that is,
-		/// no shared one but what is in its laid-by pack.
+		/// naming a tool type takes what `ownToolOnly` says.
 		bool sharedOnly = false;
 		/// The tool type a row asking for a tool looks for; with none those rows find nothing.
 		std::string_view toolType;
+		/// Of the tools of that type, the creature's own alone: where it lies, or where he last knew it to and nothing lies now.
+		/// Else the shared ones alone. Any in its laid-by pack will do for either.
+		bool ownToolOnly = false;
 		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.

@@ -340,7 +340,7 @@ namespace ecs {
 							if (left == 0 || !gives.has_value() || m_registry.getDefNameId(gives->yieldDefName) != item ||
 								!counts(workRowOf({.work = handle, .goal = *goal, .root = root, .item = item, .source = source})) ||
 								(!holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, definition) &&
-								 toolFirst(decision, work.chain.handle, definition) == nullptr)) {
+								 toolFirst(decision, workIndex, work.chain.handle, definition) == nullptr)) {
 								continue;
 							}
 							const uint32_t each = std::max((gives->amountMin + gives->amountMax) / 2U, 1U);
@@ -742,14 +742,10 @@ namespace ecs {
 				!replaces(colony, decision.entity, by, by.putOnFor, candidateFor(*world, each.garment), within)) {
 				return true;
 			}
-			setOwner(*world, each.garment, kInvalidEntity);
+			letGoFor(*world, each.garment, each.by);
 			if (holdsItem(decision.inventory, each.garment)) {
 				fileAwayStep(*world, decision.entity, each.garment);
 			}
-			LOG_INFO(
-				Engine, "[AI] Entity %llu lets go of item %llu for item %llu", static_cast<unsigned long long>(decision.entity),
-				static_cast<unsigned long long>(each.garment), static_cast<unsigned long long>(each.by)
-			);
 			return true;
 		});
 	}

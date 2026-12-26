@@ -58,13 +58,17 @@ namespace ecs {
 	/// `item` itself out of the hands, the belt, or the pack; empty when it isn't there.
 	Goods takeItem(Inventory& inventory, EntityID item);
 
-	/// Whether `colonist` owns a tool of `toolType` he could go for, wherever it is: then he goes for no other of its
-	/// type. A two-hand one is never fetched, so it doesn't count.
+	/// Whether `colonist` owns a tool of `toolType` he could go for, wherever it is: he goes for no other while he can get it.
+	/// A two-hand one is never fetched, so it doesn't count.
 	[[nodiscard]] bool ownsTool(const World& world, EntityID colonist, std::string_view toolType);
 
-	/// `colonist` has equipped `item` for his work: a shared tool is his from now on, unless he owns one of its type
-	/// already (ownsTool). Nothing for anything else.
-	void ownToolEquipped(World& world, EntityID colonist, EntityID item);
+	/// `colonist` has equipped `item` for his work: a shared tool is his from now on. One who owns a tool of its type already
+	/// (ownsTool) lets go of that one for it when he has `givenUpOnHis`, and otherwise leaves this one shared. Nothing for
+	/// anything else.
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item, bool givenUpOnHis);
+
+	/// The owner of `old` has `better` in its place: `old` is anybody's from now on.
+	void letGoFor(World& world, EntityID old, EntityID better);
 
 	/// Whether any of `goods` belongs to somebody.
 	[[nodiscard]] bool anyOwned(const World& world, const Goods& goods);

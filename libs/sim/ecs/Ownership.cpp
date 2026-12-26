@@ -11,8 +11,11 @@
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 
+#include <cedar/utils/Log.h>
+
 #include <algorithm>
 #include <optional>
+#include <vector>
 
 namespace ecs {
 
@@ -29,6 +32,16 @@ namespace ecs {
 			const auto*					 thing = world.getComponent<UniqueItem>(item);
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			return thing != nullptr ? registry.getToolType(registry.getDefNameId(thing->defName)) : std::string{};
+		}
+
+		/// Call visit(EntityID) for each one-hand tool of `toolType` that `colonist` owns, until it returns false.
+		template <typename Visit>
+		void forEachOwnTool(const World& world, EntityID colonist, std::string_view toolType, const Visit& visit) {
+			world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
+				const bool his = owner.colonist == colonist && toolTypeOf(world, thing) == toolType &&
+								 !itemIsTwoHand(assets::AssetRegistry::Get(), world.getComponent<UniqueItem>(thing)->defName);
+				return !his || visit(thing);
+			});
 		}
 	} // namespace
 
@@ -96,22 +109,38 @@ namespace ecs {
 
 	bool ownsTool(const World& world, EntityID colonist, std::string_view toolType) {
 		bool ownsOne = false;
-		world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
-			ownsOne = owner.colonist == colonist && toolTypeOf(world, thing) == toolType &&
-					  !itemIsTwoHand(assets::AssetRegistry::Get(), world.getComponent<UniqueItem>(thing)->defName);
-			return !ownsOne;
+		forEachOwnTool(world, colonist, toolType, [&ownsOne](EntityID) {
+			ownsOne = true;
+			return false;
 		});
 		return ownsOne;
 	}
 
-	void ownToolEquipped(World& world, EntityID colonist, EntityID item) {
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item, bool givenUpOnHis) {
 		const std::string toolType = toolTypeOf(world, item);
 		if (toolType.empty() || ownerOf(world, item) != kInvalidEntity || !isColonyMember(world, colonist)) {
 			return;
 		}
-		if (!ownsTool(world, colonist, toolType)) {
-			setOwner(world, item, colonist);
+		std::vector<EntityID> his;
+		forEachOwnTool(world, colonist, toolType, [&his](EntityID tool) {
+			his.push_back(tool);
+			return true;
+		});
+		if (!his.empty() && !givenUpOnHis) {
+			return;
 		}
+		for (const EntityID old : his) {
+			letGoFor(world, old, item);
+		}
+		setOwner(world, item, colonist);
+	}
+
+	void letGoFor(World& world, EntityID old, EntityID better) {
+		LOG_INFO(
+			Engine, "[AI] Entity %llu lets go of item %llu for item %llu", static_cast<unsigned long long>(ownerOf(world, old)),
+			static_cast<unsigned long long>(old), static_cast<unsigned long long>(better)
+		);
+		setOwner(world, old, kInvalidEntity);
 	}
 
 	bool anyOwned(const World& world, const Goods& goods) {

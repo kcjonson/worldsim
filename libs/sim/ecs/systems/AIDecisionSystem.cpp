@@ -1142,6 +1142,7 @@ namespace ecs {
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
+		toolChoices.clear();
 		fetchedItem = 0;
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
@@ -1510,6 +1511,20 @@ namespace ecs {
 	std::optional<world::WorldPoint>
 	AIDecisionSystem::askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const {
 		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
+	}
+
+	bool AIDecisionSystem::inReach(EntityID entity, world::WorldPoint place, PlaceKey key) const {
+		const world::WorldPoint here = world->getComponent<Location>(entity)->point;
+		if (metersApart(here, place) > kWorkDistanceLimitMeters) {
+			return false;
+		}
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh() || place == here) {
+			return true;
+		}
+		const auto* memo = world->getComponent<SourceReachMemo>(entity);
+		const auto* radius = world->getComponent<AgentRadius>(entity);
+		return (memo == nullptr || !memo->hasVerdict(key)) &&
+			   askRouteEnd(here, m_navSystem->componentAt(here), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters, place).has_value();
 	}
 
 	bool AIDecisionSystem::standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const {
