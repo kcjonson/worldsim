@@ -1,0 +1,116 @@
+# Far simulation
+
+**Status:** first draft, being worked out with Kevin. Nothing here is built.
+**Created:** 2026-12-26
+**Epic:** "Spec: how the game manages theoretical millions of AI agents on the planet's surface" on Specboard
+**Companions:** [World Coordinates](./world-coordinates.md) (what keeps ground active), [Pathfinding Architecture](./pathfinding-architecture.md) (Tier 0, routes across the planet), [Player Visibility](./player-visibility.md), [Main Loop Timing](./main-loop-timing.md)
+
+How animals, travelling groups, and other settlements exist on a whole planet when only the ground near colonists is simulated. This document covers what each one is while nobody is near, what it becomes when a colonist arrives, and how it goes back.
+
+It doesn't decide what lives on the planet. Other crashed ships, aliens, and sentient AI are a gameplay design of their own.
+
+## 1. Requirements
+
+Each is Kevin's, with the date it was given.
+
+1. The design has room for wild animals, travelling groups, and other settlements. (2026-12-26)
+2. Animals outside the visible area are not fully simulated. (2026-12-25)
+3. The animals of a place nobody has been near are worked out from the land, and only changes are kept. (2026-12-26)
+4. There is no fully simulated ecosystem. Other settlements may be simulated, with an obvious cap. (2026-12-26)
+5. What lives on the planet is configurable and moddable. (2026-12-26)
+6. Another colony can be found. Its first state is generated then, to the same detail as the player's own: buildings, supplies, storage containers, and exact resources. (2026-12-26)
+7. While the player's colonists are there, that colony is simulated at the same fidelity as the player's own. Its members sleep, eat, and do jobs. (2026-12-26)
+8. How long, and how far away, something a colonist has seen stays fully simulated is settled by tests. His first thought was that what is in the colonists' memory is simulated fully, for some band of time and distance. (2026-12-26)
+
+The player's own people are outside this document. A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
+
+## 2. Three states
+
+| State | What it is | Used for | Cost |
+|---|---|---|---|
+| Real | Entities in the world, run by the same systems as colonists | Anything near a colonist | Every frame |
+| Record | Who, where, what they are doing, and when that ends | Travelling groups, settlements, animals that play has changed | Only when its next moment comes |
+| Implied | Nothing stored: the land and the seed give the answer | Animals nobody has met | None |
+
+There is no state between Real and Record. One is added only if measurements show that what is near colonists can't all be real.
+
+### 2.1 Records
+
+A record holds the game time of its next event, and records wait in one queue ordered by that time. A record that isn't due costs nothing, so the cost follows how much happens, not how many there are. It all runs on the game clock, so game speed changes nothing but how often events come.
+
+- A travelling group's record is its members, its route, and when it set out. Where it is now is worked out from those. It wakes at a stop, on arrival, and where its route meets active ground.
+- A settlement wakes at a coarse interval, about once a day to start with, to bring its people, food, and stock up to date.
+- An animal record never wakes. It is brought up to date when a colonist comes near, from the time that has passed.
+
+A record keeps no ground active and adds nothing to the nav mesh.
+
+The far result has to be believable. It doesn't have to match what full simulation would have given, but the same seed and the same play give the same result.
+
+### 2.2 People in records
+
+Proposed: each person in a record is someone, with a name, skills, health, and belongings, and no moment-to-moment life. The trader met twice is the same person. The cap on settlements and groups bounds the memory.
+
+## 3. Changing state
+
+**Record to Real** happens where active ground begins, before any colonist could see it. Active ground reaches at least 128 m from a colonist and sight reaches 30 m, so there are about 100 m of walking in which to do it.
+
+**Real to Record** happens out of every colonist's sight, past the band of requirement 8.
+
+- Nothing appears, vanishes, or jumps in view.
+- What was true stays true both ways: the same people, wounds, goods, and buildings.
+- Creatures that are real because a colonist is near don't keep ground active by themselves. Otherwise they would never go back to being records. Today every mover and every building holds its ground, so this needs a rule by owner.
+
+## 4. Another colony
+
+The extreme case, and the test of the rest.
+
+### 4.1 Before it is found
+
+A record: where it is, its people, how long it has been there, and totals of what it owns. No layout exists.
+
+### 4.2 Found
+
+Its first state is generated once, from the record and the seed: foundations, walls, doors, rooms, furniture, storage containers and exactly what is in each, beds and who owns them, and each person's needs and current task. The totals in the record are what is shared out, so nothing is invented or lost.
+
+It is generated off the main thread and is finished before a colonist can see any of it. From then on the layout is fact and is never generated again.
+
+### 4.3 While colonists are there
+
+Its people run on the same systems as the player's: needs, decisions, hauling, crafting, sleep. There is no second, simpler version of a colonist.
+
+### 4.4 After they leave
+
+Proposed: the layout is kept exactly, and the colony becomes a record again with its people and totals. On return the days that passed are applied to it: food eaten, goods made, people come and gone. The new totals are put into the containers it already has.
+
+### 4.5 What stands in the way
+
+The simulation assumes one colony. Read on main, 2026-12-26:
+
+- `ColonyMember` is an empty tag. It says that someone is in the colony, not which one.
+- `GoalTaskRegistry` is one list of work for the whole world, so two colonies would haul to each other's storage containers and craft each other's orders.
+- The colony's stock counts what every `ColonyMember` holds.
+- The player's roster, work table, and seen area are all read from the same tag, so another colony's people would show in the player's lists and reveal ground.
+
+Which colony something belongs to has to be known everywhere before a second one can exist. That is work of its own, ahead of this section, and nothing else in this document needs it.
+
+## 5. Cost
+
+One rough figure exists: about 15 microseconds a frame for each fully simulated deer, worked out from PR 787 on the flat map with the machine busy. At that rate 2 ms a frame is about 130 deer. Nobody has measured what a person costs in these terms, and it will be more.
+
+To measure on the round planet, before the band and the caps are set:
+
+1. One deer and one colonist, system by system, at growing counts.
+2. A second colony's worth of people beside the player's.
+3. Turning a record into a whole colony: total time, and the longest the main thread waits.
+4. The record queue at 1x and 10x game speed.
+
+Whatever is built gets perf tests against main.
+
+## 6. Open
+
+- **Who runs another colony.** The player decides what theirs builds, stores, and makes. Nothing does that for another colony.
+- **How a layout is generated**: from hand-made pieces, by rules, or both.
+- **The band** in time and distance (requirement 8), after the measurements.
+- **The caps** on settlements and travelling groups.
+- **Named people in records** (2.2) and **what happens after the player's colonists leave** (4.4) are proposals.
+- **Bringing a deer to the player**, for hunting or an event. Kevin has put this off until it is known to be needed. A record that is given somewhere to go would do it.
