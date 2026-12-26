@@ -543,6 +543,7 @@ TEST_F(DrawingWallChainTest, TheDevWallsVerbSkipsASpanThatEndsOnADoor) {
 		  const world::WorldPoint onWall = frame.point(glm::mix(northWest, northEast, along));
 		  return std::vector<world::WorldPoint>{onWall + glm::dvec2(0.0, 12.0), onWall};
 	};
+	EXPECT_EQ(drawing->devCommitWalls(spanTo(0.3), "Wood", "NoSuchThickness", host, false).committed, 0);
 	const auto skipped = drawing->devCommitWalls(spanTo(0.5), "Wood", "Standard", host, false);
 	EXPECT_EQ(skipped.committed, 0);
 	EXPECT_EQ(skipped.skippedOnOpening, 1);

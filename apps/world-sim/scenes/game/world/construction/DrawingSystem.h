@@ -478,7 +478,8 @@ namespace world_sim {
 		/// the soft validator (the wall analogue of the /api/dev/foundation path).
 		/// Each consecutive (pts[i], pts[i+1]) becomes a segment on `host` (0 ==
 		/// freestanding); when `built`, the created segments flip to Built so they
-		/// enclose rooms immediately. Reconciles segment entities once.
+		/// enclose rooms immediately. Reconciles segment entities once. A thickness
+		/// `material` does not have commits nothing.
 		/// Precondition: callers must nav-validate the chain first (the dev verb does
 		/// via wallChainGroundRefusal); this bypasses the on-mesh check.
 		DevWallCommit devCommitWalls(

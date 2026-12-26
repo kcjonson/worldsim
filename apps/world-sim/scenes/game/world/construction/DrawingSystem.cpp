@@ -2802,15 +2802,14 @@ namespace world_sim {
 		// caller can stamp a wall loop in one shot. commitSegment still enforces the
 		// hard topology invariants (zero-length, X-crossing, duplicate, T-split). The one soft
 		// check it keeps is the opening clearance: a span that would leave an opening too near a
-		// junction is skipped and counted. A preset the registry does not know is replaced by one that
-		// only names the material and preset, so the band trim is whatever the registry resolves (none).
+		// junction is skipped and counted.
 		const std::uint64_t placementOrder = constructionWorld_.version();
 		DevWallCommit		outcome;
-		assets::ThicknessPreset namedPreset;
-		namedPreset.material = material;
-		namedPreset.name = thicknessPreset;
-		const assets::ThicknessPreset* registryPreset = ConstructionRegistry::Get().getThicknessPreset(material, thicknessPreset);
-		const assets::ThicknessPreset& devPreset = registryPreset != nullptr ? *registryPreset : namedPreset;
+		const assets::ThicknessPreset* preset = ConstructionRegistry::Get().getThicknessPreset(material, thicknessPreset);
+		if (preset == nullptr) {
+			LOG_ERROR(Game, "No walls committed: material '%s' has no wall thickness '%s'", material.c_str(), thicknessPreset.c_str());
+			return outcome;
+		}
 		if (pts.empty()) {
 			return outcome;
 		}
@@ -2820,11 +2819,11 @@ namespace world_sim {
 			const geometry::Vec2i64 qa = frame.millimeters(pts[i]);
 			const geometry::Vec2i64 qb = frame.millimeters(pts[i + 1]);
 			const construction::ConstructionValidator devValidator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame);
-			if (!devValidator.checkSpanClearOfOpenings(qa, qb, devPreset, host).ok()) {
+			if (!devValidator.checkSpanClearOfOpenings(qa, qb, *preset, host).ok()) {
 				++outcome.skippedOnOpening;
 				continue;
 			}
-			if (devValidator.bandMeetsRemoval(qa, qb, devPreset.halfThicknessMm) ||
+			if (devValidator.bandMeetsRemoval(qa, qb, preset->halfThicknessMm) ||
 				spanSplitsDemolishingWall(constructionWorld_, frame, qa, qb)) {
 				++outcome.skippedOnRemoval;
 				continue;
