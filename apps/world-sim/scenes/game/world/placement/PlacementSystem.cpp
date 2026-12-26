@@ -602,6 +602,20 @@ namespace world_sim {
 		};
 	}
 
+	bool PlacementSystem::nothingPlacedBlocks(world::WorldPoint point) const {
+		constexpr float kLargestReachMeters = 5.0F;
+		return placementExecutor != nullptr &&
+			   std::ranges::none_of(placementExecutor->placedNear(point, kLargestReachMeters), [&](const assets::PlacementExecutor::PlacedHit& hit) {
+				   const auto* def = assets::AssetRegistry::Get().getDefinition(hit.entity->defName);
+				   if (def == nullptr) {
+					   return false;
+				   }
+				   const assets::CollisionShape& collision = def->collisionFor(hit.entity->traits.ageClass);
+				   return collision.blocks() &&
+						  glm::length(world::Frame::at(point).meters(hit.point)) <= collision.reachMeters() * std::abs(hit.entity->scale);
+			   });
+	}
+
 	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
 		const std::string			   defName = goods.defName();
 		const uint32_t				   quantity = goods.quantity();
@@ -610,7 +624,8 @@ namespace world_sim {
 		const uint32_t				   cap = def != nullptr && def->itemProperties.has_value() ? def->itemProperties->stackSize : UINT32_MAX;
 
 		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
-		if (fallback != at) {
+		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
+		if (fallback != at || order == ecs::DropOrder::WideFirst) {
 			std::erase_if(sites, [&at](const ecs::FootprintBounds& site) { return site.contains(at); });
 		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
@@ -624,9 +639,12 @@ namespace world_sim {
 		if (fallback != at) {
 			acrossFromSource = acrossBuiltWalls(fallback, within);
 		}
+		// The nav mesh still holds the trunk of a tree felled this frame, so its stump reads as an obstacle.
+		const bool atStump = fallback != at && navigation != nullptr && !navigation->isValidPosition(at) && navigation->isOnMesh(at) &&
+							 nothingPlacedBlocks(at);
 		const auto isGround = [&](world::WorldPoint point) {
 			return navigation != nullptr && (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point))) &&
-				   navigation->isValidPosition(point);
+				   (navigation->isValidPosition(point) || (atStump && point == at));
 		};
 		const ecs::PileDropPlan plan = ecs::resourcePileDrops(
 			cap, quantity, at, survey.dropped, survey.occupants,

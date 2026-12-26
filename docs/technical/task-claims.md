@@ -562,9 +562,9 @@ A foundation clears its site through marks ([Colony orders](./colony-orders.md#r
 the site marks each thing on its footprint, and the marked cut (`cut_marked`) names Use(source), taken at selection and
 ending with the chain. It removes the thing and brings nothing toward a need, so it has no in-flight, takes no cargo
 over, and is never a leg of a gathering. Each mark is its own goal, so two colonists never cut one thing, and several
-clear one site, each his own. What the clearer can't carry lies where the tree stood, on the site. That
-is the one drop the game's planner lays on the footprint of a foundation not yet built
-(`DropResourceCallback`); every other goes off it.
+clear one site, each his own. What the clearer can't carry lies where the tree stood, on the site, and
+what he then lets go of lies where he stands. The game's planner lays goods on the footprint of a foundation not yet
+built only when they are cut or let go of there (`DropResourceCallback`); every other drop goes off it.
 
 A loose pile on the footprint, or a placed thing that can be carried (a stone), is left for the deliveries while the
 blueprint still needs its material. Any other, and a thing somebody owns whatever it is, gets a Carry off mark, whose

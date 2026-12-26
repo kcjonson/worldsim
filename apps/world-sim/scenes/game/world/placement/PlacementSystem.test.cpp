@@ -915,11 +915,12 @@ namespace {
 			}
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
+			placeFlora();
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
 				.world = &seen.world,
 				.camera = &seen.camera,
-				.placementExecutor = nullptr,
+				.placementExecutor = &emptyPlacement.executor,
 				.navigation = navigation,
 				.worldSeed = 7,
 				.callbacks = {},
@@ -929,6 +930,9 @@ namespace {
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
+		// What stands in the world as it is meshed.
+		virtual void placeFlora() {}
+
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
 			hovered = screen;
@@ -936,6 +940,15 @@ namespace {
 		}
 
 		bool release() { return placement->handleRelease(hovered.x, hovered.y, kViewportWidth, kViewportHeight, false); }
+
+		// Every loose pile, where it lies and what it holds.
+		std::vector<std::pair<glm::vec2, uint32_t>> lying() {
+			std::vector<std::pair<glm::vec2, uint32_t>> piles;
+			for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+				piles.emplace_back(metersFromLanding(location.point), stack.quantity);
+			}
+			return piles;
+		}
 
 		glm::vec2 hovered{0.0F, 0.0F};
 
@@ -946,6 +959,27 @@ namespace {
 		std::vector<ecs::FootprintBounds>			constructionSites{
 			  ecs::FootprintBounds{construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}})}
 		  };
+	};
+
+	class PlacementTrunkOnSiteTest : public PlacementUnbuiltSiteTest {
+	  protected:
+		void placeFlora() override {
+			assets::AssetDefinition trunk;
+			trunk.defName = kTrunk;
+			trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(trunk));
+			assets::AsyncChunkPlacementResult result;
+			result.coord = stump.chunk();
+			assets::PlacedEntity tree;
+			tree.defName = kTrunk;
+			tree.offset = assets::ChunkOffset::of(stump);
+			result.spatialIndex.insert(tree);
+			emptyPlacement.executor.storeChunkResult(std::move(result));
+		}
+
+		static constexpr const char* kTrunk = "Flora_StumpTestTree";
+		const glm::vec2				 cut{4.0F, 8.0F};
+		const world::WorldPoint		 stump = pointFromLanding(cut);
 	};
 
 } // namespace
@@ -984,21 +1018,14 @@ TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
 }
 
-// Goods cut on a site lie on it where they were cut, and join a pile there; the site beside it still keeps them off, and
-// goods let go of at somebody's feet go off every site.
-TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOnASiteLiesWhereItWasCut) {
+// Goods cut or let go of on a site lie on it where they were, and join a pile there; the site beside it still keeps them
+// off, and gear laid by for the night goes off every site.
+TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 	ASSERT_TRUE(assets::loadTestViewConfig());
 	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
 		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
 	));
 	constructionSites.emplace_back(construction::test::points(geometry::Ring{{-6000, 6000}, {2000, 6000}, {2000, 14000}, {-6000, 14000}}));
-	const auto lying = [&] {
-		std::vector<std::pair<glm::vec2, uint32_t>> piles;
-		for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
-			piles.emplace_back(metersFromLanding(location.point), stack.quantity);
-		}
-		return piles;
-	};
 	const glm::vec2 cut{4.0F, 8.0F};
 	const glm::vec2 cutter{5.0F, 8.0F};
 	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cut), pointFromLanding(cutter));
@@ -1013,9 +1040,39 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOnASiteLiesWhereItWasCut) {
 	ASSERT_EQ(lying().size(), 2U);
 	EXPECT_GE(lying().back().first.x, 2.0F);
 
-	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cutter), pointFromLanding(cutter));
-	ASSERT_EQ(lying().size(), 3U) << "it tops up no pile on a site";
+	const glm::vec2 letGo{7.0F, 8.0F};
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo));
+	ASSERT_EQ(lying().size(), 3U);
+	EXPECT_LE(glm::distance(lying().back().first, letGo), 0.001F);
+
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::CloseFirst);
+	ASSERT_EQ(lying().size(), 4U) << "it tops up no pile on a site";
 	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
+}
+
+// The nav mesh still holds a felled tree's trunk as its goods land: they lie at its stump all the same.
+TEST_F(PlacementTrunkOnSiteTest, WhatAFelledTreeGivesLiesAtItsStump) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	ASSERT_FALSE(navigation->isValidPosition(stump)) << "the trunk is in the mesh";
+	ASSERT_TRUE(emptyPlacement.executor.removeEntity(stump.chunk(), stump, kTrunk));
+	ASSERT_FALSE(navigation->isValidPosition(stump)) << "the mesh has yet to hear of it";
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), stump, pointFromLanding({4.8F, 8.0F}));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_LE(glm::distance(lying().front().first, cut), 0.001F) << "at (" << lying().front().first.x << ", " << lying().front().first.y << ")";
+}
+
+// One that still stands (a part of its yield taken) keeps the goods out of its trunk.
+TEST_F(PlacementTrunkOnSiteTest, WhatAStandingTreeGivesLiesBesideIt) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), stump, pointFromLanding({4.8F, 8.0F}));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_GT(glm::distance(lying().front().first, cut), 0.2F);
 }
 
 // The open ground of a courtyard is no part of the site: what is dropped there stays there, whole.

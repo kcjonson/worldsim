@@ -185,8 +185,8 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
-	/// Lays what somebody takes off to sleep on the ground as near them as it can lie, clear of the bed and of what else is
-	/// there (DropOrder::CloseFirst): it is beside them all night, where any other drop goes where a heap of it has room.
+	/// Lays what somebody takes off to sleep, or carries off a build site, on the ground as near them as it can lie, clear of
+	/// the bed and of what else is there (DropOrder::CloseFirst), where any other drop goes where a heap of it has room.
 	void setLayGearByCallback(DropResourceCallback callback) { m_onLayGearBy = std::move(callback); }
 
 	/// Where a packaged thing a creature sets down before it sleeps lands.
@@ -349,6 +349,8 @@ public:
 	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
 
 private:
+		/// The same, laid by `lay`.
+		uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity, const DropResourceCallback& lay);
 		/// The values every action this system starts takes from its entry.
 	const ActionEntries& actionEntries;
 	/// The action entries' need ids, and the chain library's (a `<need>` step's), in each creature's need list.

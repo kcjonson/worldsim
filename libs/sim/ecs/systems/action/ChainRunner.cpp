@@ -2002,18 +2002,19 @@ namespace ecs {
 		if (progress.takenItem == 0 || progress.takenQuantity == 0) {
 			return;
 		}
+		const DropResourceCallback& lay = progress.carriesOff ? m_onLayGearBy : m_onDropResource;
 		if (progress.takenUniqueItem != kInvalidEntity) {
 			// The very one he took goes, never another like it; with no drop callback it stays with him.
-			if (m_onDropResource && holdsItem(actor.inventory, progress.takenUniqueItem)) {
+			if (lay && holdsItem(actor.inventory, progress.takenUniqueItem)) {
 				Goods taken = takeItem(actor.inventory, progress.takenUniqueItem);
 				if (toGround) {
-					m_onDropResource(std::move(taken), actor.position, actor.position);
+					lay(std::move(taken), actor.position, actor.position);
 				} else {
 					ecs::storeOrDrop(*world, std::move(taken), actor.position, m_onDropResource);
 				}
 			}
 		} else if (toGround) {
-			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity);
+			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity, lay);
 		} else {
 			const std::string& name = assets::AssetRegistry::Get().getDefName(progress.takenItem);
 			ecs::storeOrDrop(*world, removeShared(*world, actor.inventory, name, progress.takenQuantity), actor.position, m_onDropResource);
@@ -2039,6 +2040,10 @@ namespace ecs {
 	}
 
 	uint32_t ActionSystem::dropOnGround(EntityID entity, uint32_t item, uint32_t quantity) {
+		return dropOnGround(entity, item, quantity, m_onDropResource);
+	}
+
+	uint32_t ActionSystem::dropOnGround(EntityID entity, uint32_t item, uint32_t quantity, const DropResourceCallback& lay) {
 		auto*		inventory = world->getComponent<Inventory>(entity);
 		const auto* position = world->getComponent<Location>(entity);
 		if (inventory == nullptr || position == nullptr || item == 0 || quantity == 0) {
@@ -2046,7 +2051,7 @@ namespace ecs {
 		}
 		const std::string& name = assets::AssetRegistry::Get().getDefName(item);
 		// Taken from him only when it can land: with no drop callback the goods would leave the world.
-		if (!m_onDropResource) {
+		if (!lay) {
 			LOG_WARNING(
 				Engine, "[Chain] Entity %llu: no drop callback, so %u %s stay with him rather than landing on the ground",
 				static_cast<unsigned long long>(entity), quantity, name.c_str()
@@ -2056,7 +2061,7 @@ namespace ecs {
 		Goods		   goods = removeShared(*world, *inventory, name, quantity);
 		const uint32_t removed = goods.quantity();
 		if (removed > 0) {
-			m_onDropResource(std::move(goods), position->point, position->point);
+			lay(std::move(goods), position->point, position->point);
 		}
 		return removed;
 	}

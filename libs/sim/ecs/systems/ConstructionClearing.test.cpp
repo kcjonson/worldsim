@@ -355,6 +355,10 @@ namespace ecs::test {
 					}
 				};
 				world->getSystem<ActionSystem>().setDropResourceCallback(lay);
+				world->getSystem<ActionSystem>().setLayGearByCallback([this, lay](Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+					lay(std::move(goods), at, fallback);
+					laid.back().close = true;
+				});
 				world->getSystem<AIDecisionSystem>().setDropResourceCallback(lay);
 				world->getSystem<ActionSystem>().setRemoveEntityByIdCallback([this](EntityID pile) { pendingRemoval.push_back(pile); });
 				construction->setDropResourceCallback(countedDrops([this](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
@@ -364,6 +368,7 @@ namespace ecs::test {
 			struct Laid {
 				glm::vec2 at;
 				uint32_t  quantity = 0;
+				bool	  close = false; // laid as near him as it fits
 			};
 			/// Who stays on the way (runUntil's `held`) once he holds a Pebble.
 			EntityID			   heldOnceLoaded = kInvalidEntity;
@@ -978,6 +983,7 @@ namespace ecs::test {
 		EXPECT_TRUE(jumped.empty());
 		ASSERT_EQ(laid.size(), 1U);
 		EXPECT_EQ(laid.front().quantity, 7U) << "one armful, one trip";
+		EXPECT_TRUE(laid.front().close);
 		EXPECT_GT(laid.front().at.x, 8.0F) << "out past the nearest edge";
 		EXPECT_LT(laid.front().at.x, 9.0F);
 	}
