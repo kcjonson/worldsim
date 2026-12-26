@@ -1110,10 +1110,10 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 	for (const char* thickness : {"Standard", "Heavy"}) {
 		const std::int64_t half = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", thickness)->halfThicknessMm;
 		// The east top wall's centre line is half + 2 mm in from the edge at 2 m, its cap half either side of it: the
-		// door's reach may come to the cap and no further, give or take the rounding of where the door sits.
+		// door's reach may come to the cap and no further, but for the slack of every least distance.
 		const std::int64_t touchingMm = 2000 - (half + 2) - half - std::llround(doorReach * 1000.0F);
 		for (const bool doorFirst : {false, true}) {
-			for (const std::int64_t centreMm : {touchingMm - 1, touchingMm + 1}) {
+			for (const std::int64_t centreMm : {touchingMm, touchingMm + 5}) {
 				SCOPED_TRACE(
 					::testing::Message() << thickness << ", door at " << centreMm << " mm" << (doorFirst ? ", door first" : ", walls first")
 				);
@@ -1124,7 +1124,7 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 				const std::int64_t				 startMm = construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v0)->point).y;
 				const std::int64_t				 endMm = construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v1)->point).y;
 				const float doorAt = static_cast<float>(static_cast<double>(centreMm - startMm) / static_cast<double>(endMm - startMm));
-				const bool	taken = centreMm < touchingMm;
+				const bool	taken = centreMm <= touchingMm;
 				const auto	eastWalls = [&] {
 					 return chain({{0.0F, -2.0F}, {4.0F, -2.0F}, {4.0F, 2.0F}, {0.0F, 2.0F}}, thickness);
 				};

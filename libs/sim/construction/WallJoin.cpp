@@ -1,7 +1,9 @@
 #include "WallJoin.h"
 
+#include "SeamClosure.h"
 #include "StructureFrame.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <predicates/Predicates.h>
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -140,6 +143,83 @@ namespace construction {
 			++restingCount;
 		}
 		return restingCount == 1 ? resting : kInvalidSegment;
+	}
+
+	std::optional<geometry::Vec2d> meetsFace(
+		const geometry::Vec2i64& from, const geometry::Vec2i64& end, std::int64_t halfThicknessMm, const WallInFrame& other,
+		std::int64_t otherHalfThicknessMm
+	) {
+		const auto toDouble = [](const geometry::Vec2i64& millimeters) {
+			return geometry::Vec2d{static_cast<double>(millimeters.x), static_cast<double>(millimeters.y)};
+		};
+		const auto dot = [](const geometry::Vec2d& first, const geometry::Vec2d& second) { return first.x * second.x + first.y * second.y; };
+		const geometry::Vec2d line = toDouble(other.lineEnd - other.lineStart);
+		const double		  lineLength = geometry::length(line);
+		const geometry::Vec2d toEnd = toDouble(end - other.lineStart);
+		if (lineLength == 0.0) {
+			return std::nullopt;
+		}
+		const geometry::Vec2d along = line * (1.0 / lineLength);
+		// Square to the line, toward the side the wall comes from.
+		geometry::Vec2d away{-along.y, along.x};
+		if (dot(toDouble((from == end ? end : from) - other.lineStart), away) < 0.0) {
+			away = -away;
+		}
+		const geometry::Vec2d run = from == end ? -away : toDouble(end - from) * (1.0 / geometry::length(toDouble(end - from)));
+		const double		  closing = -dot(run, away);
+		constexpr double kDegreesOfARadian = 57.295779513082323;
+		// A degree short of the sharpest join, so a wall right at it still joins.
+		if (std::asin(std::clamp(closing, -1.0, 1.0)) * kDegreesOfARadian <
+			assets::ConstructionRegistry::Get().constraints().minWallJunctionAngleDegrees - 1.0) {
+			return std::nullopt;
+		}
+		// The cap's nearer corner: half the thickness along the cap, which leans to the line by the angle of the run.
+		const double reached = dot(toEnd, away) - static_cast<double>(halfThicknessMm) * std::abs(dot(run, along));
+		if (std::abs(reached - static_cast<double>(otherHalfThicknessMm)) > static_cast<double>(kSeamSlackMm)) {
+			return std::nullopt;
+		}
+		const geometry::Vec2d met = toEnd + run * (dot(toEnd, away) / closing);
+		const double		  place = dot(met, along);
+		const double		  first = dot(toDouble(other.start - other.lineStart), along);
+		const double		  last = dot(toDouble(other.end - other.lineStart), along);
+		const double		  onWall = std::clamp(place, std::min(first, last), std::max(first, last));
+		// Past the wall's end the cap still touches the face for half its own width.
+		if (std::abs(place - onWall) >= static_cast<double>(halfThicknessMm) / closing) {
+			return std::nullopt;
+		}
+		return along * onWall;
+	}
+
+	std::optional<FaceMeeting> faceUnderEnd(
+		const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& from, const geometry::Vec2i64& end,
+		std::int64_t halfThicknessMm, FoundationId host
+	) {
+		if (world.vertexAt(frame.point(end)) != kInvalidVertex || wallUnderEnd(world, frame, end) != kInvalidSegment) {
+			return std::nullopt;
+		}
+		std::optional<FaceMeeting> nearest;
+		double					   nearestDistance = std::numeric_limits<double>::max();
+		for (const WallSegment& wall : world.segments()) {
+			if (wall.hostFoundation != host) {
+				continue;
+			}
+			const assets::ThicknessPreset*	 preset = assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+			const std::optional<WallInFrame> other = inFrame(frame, world, wall);
+			if (preset == nullptr || !other) {
+				continue;
+			}
+			const std::optional<geometry::Vec2d> met = meetsFace(from, end, halfThicknessMm, *other, preset->halfThicknessMm);
+			if (!met) {
+				continue;
+			}
+			const geometry::Vec2i64 toEnd = end - other->lineStart;
+			const double distance = geometry::length(*met - geometry::Vec2d{static_cast<double>(toEnd.x), static_cast<double>(toEnd.y)});
+			if (distance < nearestDistance) {
+				nearestDistance = distance;
+				nearest = FaceMeeting{.wall = wall.id, .offsetMillimeters = *met};
+			}
+		}
+		return nearest;
 	}
 
 	WallContact meetWall(

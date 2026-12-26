@@ -56,7 +56,8 @@ namespace assets {
 					  .worldSeed = with.worldSeed
 				  })
 			  ),
-			  changes(with.ground.subscribe(world::globe::GroundScope::All)) {}
+			  changes(with.ground.subscribe(world::globe::GroundScope::All)),
+			  letGo(with.ground.jobs()) {}
 
 		AsyncChunkProcessor(const AsyncChunkProcessor&) = delete;
 		AsyncChunkProcessor& operator=(const AsyncChunkProcessor&) = delete;
@@ -66,12 +67,7 @@ namespace assets {
 		/// Cancels the queued jobs and waits for the running ones, which read the executor; publishes none of them.
 		~AsyncChunkProcessor() {
 			for (auto& [chunk, placing] : pending) {
-				if (!with.ground.jobs().cancel(placing.job)) {
-					placing.job.wait();
-				}
-			}
-			for (auto& job : abandoned) {
-				job.wait();
+				letGo.add(std::move(placing.job));
 			}
 		}
 
@@ -156,9 +152,7 @@ namespace assets {
 		// A queued job never runs, and a running one finishes unpublished.
 		void drop(world::ChunkCoordinate chunk) {
 			if (const auto placing = pending.find(chunk); placing != pending.end()) {
-				if (!with.ground.jobs().cancel(placing->second.job)) {
-					abandoned.push_back(std::move(placing->second.job));
-				}
+				letGo.add(std::move(placing->second.job));
 				pending.erase(placing);
 			}
 			if (with.placement.getChunkIndex(chunk) != nullptr) {
@@ -172,13 +166,7 @@ namespace assets {
 		}
 
 		size_t publishFinished(Duration most) {
-			std::erase_if(abandoned, [this](world::ChunkJob<AsyncChunkPlacementResult>& job) {
-				if (!job.done()) {
-					return false;
-				}
-				spend(std::move(job));
-				return true;
-			});
+			letGo.freeDone();
 			if (most == kNone) {
 				return 0;
 			}
@@ -213,8 +201,7 @@ namespace assets {
 		std::shared_ptr<world::globe::GroundChanges> changes;
 		std::map<world::ChunkCoordinate, Placing>	 pending;
 		uint64_t									 turns = 0;
-		// Dropped after they started: waited for before the executor they read can go, never published
-		std::vector<world::ChunkJob<AsyncChunkPlacementResult>> abandoned;
+		world::LetGoJobs<AsyncChunkPlacementResult>	 letGo; // last: they read the executor
 	};
 
 } // namespace assets

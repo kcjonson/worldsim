@@ -1589,6 +1589,70 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 	EXPECT_EQ(drawing->world().get(target)->ring.size(), 8U) << "no corner left on a straight line";
 }
 
+// Scenario 20's step 84: an extension that leaves a step of exactly the 1 m clearance at both ends is placed wherever the
+// floor stands, however it is turned, snapped or freeform.
+TEST_F(DrawingCloseTest, AnExtensionLeavingOneMetreStepsIsPlacedAnywhere) {
+	for (int spot = 0; spot < 80; ++spot) {
+		SCOPED_TRACE(spot);
+		restartDrawing();
+		const bool		freeform = spot >= 40;
+		const double	turn = freeform ? 0.37 * spot : 0.0;
+		const glm::vec2 corner{-3.0 + 0.1371 * (spot % 40), -5.0 + 0.0713 * (spot % 40)};
+		const auto		at = [&](double x, double y) {
+			 return corner + glm::vec2{std::cos(turn) * x - std::sin(turn) * y, std::sin(turn) * x + std::cos(turn) * y};
+		};
+		std::vector<cedar::Vec2> square;
+		for (const glm::vec2 point : {at(0, 0), at(6, 0), at(6, 6), at(0, 6)}) {
+			square.push_back({point.x, point.y});
+		}
+		const construction::FoundationId target = builtFloor(square);
+		drawing->activateModifyTool(target);
+		for (const glm::vec2 point : {at(6, 1), at(9, 1), at(9, 5), at(6, 5)}) {
+			const glm::vec2 screen = seen.screenOf(point);
+			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform);
+		}
+		const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
+		ASSERT_NE(extension, construction::kInvalidFoundation) << lastToast();
+		EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 12.0F, 0.1F);
+	}
+}
+
+// In an 8 m by 6 m walled floor a partition begun 2 m in reaches the far wall's face at a length the walls already have,
+// their 5.796 m between faces: the length gives way and the partition joins the wall.
+TEST_F(DrawingCloseTest, ACommonLengthThatEndsOnAWallsFaceJoinsTheWall) {
+	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
+		.angleSteps = true,
+		.guidesFromShape = true,
+		.alignToExistingBuildings = true,
+		.guidesFromWorldAxes = true,
+		.guideCrossings = true,
+		.commonLengths = true,
+		.roundLengths = true,
+	};
+	seen.camera.setZoom(8.0F);
+	restartDrawing();
+	const construction::FoundationId floor = builtFloor({{-4.0F, -3.0F}, {4.0F, -3.0F}, {4.0F, 3.0F}, {-4.0F, 3.0F}});
+	construction::ConstructionWorld& built = drawing->world();
+	const world::Frame				 frame = built.structureFrame(built.get(floor)->structure);
+	const auto						 at = [&frame](float x, float y) {
+		  return frame.millimeters(construction::test::at(geometry::quantize(cedar::Vec2{x, y})));
+	};
+	const std::vector<geometry::Vec2i64> corners{at(-3.898F, -2.898F), at(3.898F, -2.898F), at(3.898F, 2.898F), at(-3.898F, 2.898F)};
+	for (std::size_t side = 0; side < corners.size(); ++side) {
+		const auto wall = built.commitSegment(frame, corners[side], corners[(side + 1) % corners.size()], "Wood", "Standard", floor, built.version());
+		ASSERT_TRUE(wall.ok());
+		built.setSegmentState(wall.id, construction::FoundationState::Built);
+	}
+	drawing->activateWallTool();
+	click({-2.0F, 0.0F});
+	hover({3.7F, 0.0F});
+	EXPECT_TRUE(drawing->previewVerdict().valid);
+	click({3.7F, 0.0F});
+	drawing->finishChain();
+	ASSERT_EQ(built.segments().size(), 6U) << "the far wall split where the partition meets it";
+	EXPECT_EQ(std::ranges::count_if(built.vertices(), [](const construction::Vertex& vertex) { return vertex.segments.size() == 3; }), 1);
+}
+
 // A cancelled extension leaves the built foundation as it was, corner for corner.
 TEST_F(DrawingCloseTest, ACancelledExtensionLeavesTheBuiltFoundationAsItWas) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});

@@ -189,6 +189,27 @@ TEST_F(ItemSnapTest, TheFlushSlidePushesAPenetratingEdgeBackOntoTheFace) {
 	}
 }
 
+// Beside the wall of a building that leans a little from the frame it is placed in, an item turns as the wall does, not
+// square to the frame, and stands flush along it.
+TEST_F(ItemSnapTest, AnItemBesideALeaningWallLiesAlongIt) {
+	for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
+		ConstructionWorld leaning;
+		const Vec2		  end = polar({0.0F, 0.0F}, degrees, 6.0);
+		ASSERT_TRUE(
+			leaning.commitSegment(snap_test::landingFrame(), {0, 0}, millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0).ok()
+		);
+		const Vec2					  pivot = polar(polar({0.0F, 0.0F}, degrees, 3.0), degrees + 90.0, 0.1 + 0.2 + 0.3);
+		const std::optional<uint32_t> alignment = itemAlignmentQuanta(leaning, snap_test::landingFrame(), pivot, snapping());
+		const double				  turn = static_cast<double>(snapItemTurn(0.0, alignment, snapping(), false)) / kQuantaPerDegree;
+		EXPECT_NEAR(std::remainder(turn - degrees, 360.0), 0.0, 0.02);
+		const std::vector<Vec2> item = itemRect(pivot, turn);
+		const Vec2				slide = flushSlide({item}, wallFaces(leaning, snap_test::landingFrame(), pivot, 3.0F), snapping());
+		const auto [first, second] = backCornerOffsets(item, slide, degrees);
+		EXPECT_NEAR(first, 0.1, 0.001) << degrees;
+		EXPECT_NEAR(second, 0.1, 0.001) << degrees;
+	}
+}
+
 // Under Alt the turn is free, and an edge it happens to leave parallel still slides flush (rotatable-placed-items 20).
 TEST_F(ItemSnapTest, UnderAltTheFlushSlideStillPutsAParallelEdgeOnTheWall) {
 	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, snap_test::landingFrame(), besideWall(3.0, 0.6), snapping());

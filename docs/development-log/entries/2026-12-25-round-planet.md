@@ -26,6 +26,10 @@ Placed trees still draw their age and variant by a different sum from wild ones,
 - [Nav mesh](../../technical/nav-mesh-variable-resolution.md)
 - [Scenario 57, the poles](../../testing/scenarios/57-the-poles.md)
 
+## Budget
+
+Measured against the flat map on an idle machine, two runs each. Quick Start loads in 11.2 s against 11.4, memory is lower after loading and in the pans, frames standing still hold 8.33 ms, and no pan shows unmade ground. One line is over: 20 routes asked at once take 1.70 ms against 1.55, which is accepted. The flat game had herds of wild animals and the round planet has them switched off, so part of the gain in update time is theirs. The figures are in World coordinates sections 9.4 and 13.1.
+
 ## Next Steps
 
-The budget of World coordinates section 13.1, and the memory table of 9.4, measured on the round planet.
+What a held chunk costs on the round planet (World coordinates section 9.4).

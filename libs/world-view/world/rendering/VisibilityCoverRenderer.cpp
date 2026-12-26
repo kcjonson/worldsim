@@ -635,7 +635,9 @@ namespace worldview {
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});
 			for (const geometry::Ring& body : *cover.bodies) {
 				group.children.push_back(
-					{.points = addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(body), mapOf(footing)), .paint = Primitives::MaskPaint::solid(0.0F)}
+					{.points = addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(body), mapOf(footing)),
+					 .paint = Primitives::MaskPaint::solid(0.0F),
+					 .blend = Primitives::MixBlendMode::Lighten}
 				);
 			}
 			const std::size_t firstPiece = group.children.size();

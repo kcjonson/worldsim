@@ -1,5 +1,6 @@
 #include "OpeningGeometry.h"
 
+#include "LeastDistance.h"
 #include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -183,8 +184,14 @@ namespace construction {
 		range.trimAtV0Meters = static_cast<double>(trims.first) / mmPerMeter;
 		range.trimAtV1Meters = static_cast<double>(trims.second) / mmPerMeter;
 		const double halfWidth = widthMeters / 2.0;
-		range.minT = static_cast<float>((range.trimAtV0Meters + marginMeters + halfWidth) / range.lengthMeters);
-		range.maxT = static_cast<float>((range.lengthMeters - range.trimAtV1Meters - marginMeters - halfWidth) / range.lengthMeters);
+		double		 first = range.trimAtV0Meters + marginMeters + halfWidth;
+		double		 last = range.lengthMeters - range.trimAtV1Meters - marginMeters - halfWidth;
+		// A wall drawn just long enough: in the middle, it is short of each margin by half of what the rounding took.
+		if (first > last && last - first >= leastMeasuredMeters(0.0)) {
+			first = last = (first + last) / 2.0;
+		}
+		range.minT = static_cast<float>(first / range.lengthMeters);
+		range.maxT = static_cast<float>(last / range.lengthMeters);
 		return range;
 	}
 

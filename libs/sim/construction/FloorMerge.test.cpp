@@ -8,6 +8,7 @@
 #include "RectangleSnap.h"
 #include "RoomDetection.h"
 #include "SeamClosure.h"
+#include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "StructureFrame.h"
 
@@ -986,6 +987,47 @@ namespace {
 				store.setState(store.foundations()[1].id, FoundationState::Built);
 				(void)store.mergeTouching({});
 				EXPECT_EQ(store.foundations().size(), 1U) << describe(store);
+			}
+		}
+	}
+
+	// A floor drawn freely in line with a house that leans a little, its free corners on the guides from the house's, touches
+	// it all along and joins it into one straight-sided floor.
+	TEST_F(FloorMergeTest, AFloorDrawnAlongALeaningHousesGuidesJoinsIt) {
+		for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
+			for (const double wide : {3000.0, 7500.0}) {
+				SCOPED_TRACE(std::to_string(degrees) + " degrees, " + std::to_string(wide) + " mm wide");
+				ConstructionWorld store;
+				Plan			  house = rectangle(0, 0, 8000, 6000);
+				for (Vec2d& corner : house.corners) {
+					corner = turned(corner, degrees);
+				}
+				(void)floorOf(store, house);
+				const world::Frame& frame = construction::test::drawing::landingFrame();
+				const Ring			its = *inFrame(frame, store, store.foundations().front());
+				const SnapEngine	engine(ConstructionRegistry::Get().snapping(), store, frame);
+				const DrawingAids	guides{.alignToExistingBuildings = true, .guidesFromWorldAxes = true};
+				const auto			westOf = [&](const Vec2i64& corner, double off) {
+					 const Vec2i64 pointer = world::rounded(corner, turned({-wide, off}, degrees));
+					 return committedPoint(engine.snap({}, metersFloatOf(pointer), {.aids = guides}));
+				};
+				const Ring drawnRing{westOf(its[0], 50.0), its[0], its[3], westOf(its[3], -50.0)};
+				const auto offLine = [](const Vec2i64& point, const Vec2i64& start, const Vec2i64& end) {
+					const Vec2d run = world::differenceMillimeters(start, end);
+					const Vec2d offset = world::differenceMillimeters(start, point);
+					return std::abs(offset.x * run.y - offset.y * run.x) / geometry::length(run);
+				};
+				EXPECT_LE(offLine(drawnRing[0], its[0], its[1]), 2.0);
+				EXPECT_LE(offLine(drawnRing[3], its[3], its[2]), 2.0);
+				const Ring placed = store.fitted(frame, drawnRing);
+				EXPECT_EQ(placed, drawnRing) << "nothing to close";
+				ASSERT_EQ(ConstructionValidator(rules(), store, frame).validateRing(placed, "Wood").code, ValidationCode::Ok);
+				ASSERT_TRUE(store.commitFoundation(frame, placed, "Wood").ok());
+				store.setState(store.foundations()[0].id, FoundationState::Built);
+				store.setState(store.foundations()[1].id, FoundationState::Built);
+				(void)store.mergeTouching({});
+				ASSERT_EQ(store.foundations().size(), 1U);
+				EXPECT_EQ(store.foundations().front().ringMillimeters.size(), 4U) << describe(store);
 			}
 		}
 	}

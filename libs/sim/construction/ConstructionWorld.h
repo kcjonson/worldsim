@@ -340,6 +340,7 @@ namespace construction {
 		geometry::Ring ring;
 		bool		   withOthers = false;
 		bool		   closesRoundGround = false; // no one outline, whatever else is built
+		std::vector<FoundationId> others; // the floors it takes in
 	};
 
 	// One structure and its pieces. An extension or a removal is in its target's, a wall in its foundation's, and any other

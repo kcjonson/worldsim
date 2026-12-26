@@ -49,13 +49,14 @@ namespace worldview {
 		int32_t					 restTopMillimeters = 0;
 		int32_t					 handSurfaceMillimeters = kNoHandSurface;
 		int32_t					 handForwardMillimeters = 0;
-		/// Lying on an item: its turn as it is, since what it lies on is drawn at exactly that turn, and `turnStep` is 0.
+		/// Lying on an item: its turn when the item is at the turn in quanta it is laid for, and `turnStep` is 0. What the
+		/// item stands turned past that, it is drawn turned by too (StandingView::itemRest).
 		std::optional<float> restTurnRadians;
 		/// The cover of that item spread over it, and the seed its cloth is spread by; null and 0 for none.
 		const assets::UseCover* cover = nullptr;
 		uint32_t				coverSeed = 0;
 		/// Seated in an item: the item's def, its turn, and its pivot from the figure's origin on the ground. Its mesh
-		/// is cut among that item's depth strips, and `restTurnRadians` is its own turn as it is.
+		/// is cut among that item's depth strips, and `restTurnRadians` is its own turn there.
 		const assets::AssetDefinition* seat = nullptr;
 		uint32_t					   seatTurnQuanta = 0;
 		int32_t						   seatAcrossMillimeters = 0;

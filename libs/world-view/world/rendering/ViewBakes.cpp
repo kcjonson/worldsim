@@ -28,11 +28,12 @@ namespace worldview {
 		: ground(ground),
 		  executor(executor),
 		  templates(std::move(templates)),
-		  changes(ground.subscribe(world::globe::GroundScope::View)) {}
+		  changes(ground.subscribe(world::globe::GroundScope::View)),
+		  letGo(ground.jobs()) {}
 
 	ViewBakes::~ViewBakes() {
 		for (auto& [coordinate, job] : pending) {
-			static_cast<void>(ground.jobs().cancel(job));
+			letGo.add(std::move(job));
 		}
 	}
 
@@ -40,6 +41,7 @@ namespace worldview {
 		ViewDrawingChanges out;
 		followChanges(out);
 		followRetries();
+		letGo.freeDone();
 		queueWaiting(inView);
 		for (auto it = pending.begin(); it != pending.end();) {
 			if (!it->second.done()) {
@@ -188,8 +190,7 @@ namespace worldview {
 		if (found == pending.end()) {
 			return;
 		}
-		// A job already running finishes into a handle nobody holds.
-		static_cast<void>(ground.jobs().cancel(found->second));
+		letGo.add(std::move(found->second));
 		pending.erase(found);
 	}
 

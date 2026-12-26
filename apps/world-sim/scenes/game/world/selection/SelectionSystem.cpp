@@ -1200,6 +1200,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			if (shape == nullptr || !shape->valid) {
 				return outline;
 			}
+			const assets::InstanceTransform drawnAs(placed->position, placed->rotation, 1.0F);
 			// Seated in an item he is drawn slice by slice among its strips, and his outline with him: each slice's
 			// lines behind that slice, so the chair's back covers the line where it covers him.
 			if (std::vector<worldview::FigureDrawing::OutlinePiece> slices = figures->slicedOutlineOf(entityId); !slices.empty()) {
@@ -1211,7 +1212,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 						std::vector<cedar::Vec2>& worldLine = piece.lines.emplace_back();
 						worldLine.reserve(line.size());
 						for (const glm::vec2& point : line) {
-							worldLine.push_back(cedar::Vec2{placed->position.x + point.x, placed->position.y + point.y});
+							const glm::vec2 drawn = drawnAs.toWorld(point);
+							worldLine.push_back(cedar::Vec2{drawn.x, drawn.y});
 						}
 					}
 				}
@@ -1221,7 +1223,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				outline.widthPx = kOutlineWidthPx;
 				return outline;
 			}
-			appendWorldRings(shape->rings, assets::InstanceTransform(placed->position, 0.0F, 1.0F), worldRings);
+			appendWorldRings(shape->rings, drawnAs, worldRings);
 			anchorY = placed->anchorY;
 			outline.behindOwner = !placed->paintsPastOutline;
 		} else {
