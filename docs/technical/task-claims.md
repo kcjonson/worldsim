@@ -592,8 +592,8 @@ in y), so an item whose position lies up to 0.375 m outside an edge on the +y si
 Three are left where they are: one a colonist
 carries (its position is where it was picked up), one a colonist's placing chain is on its way to
 fetch (moving it would leave his pickup at the old spot; he carries it off, and once he is carrying it he
-sets it down off the site if he drops the job, but if he drops the job before picking it up it stays
-on the site and is built over), and one whose placement is on the footprint (it is installed there). None of that
+sets it down off the site if he drops the job; if he drops the job before picking it up it is set down off the
+site then), and one whose placement is on the footprint (it is installed there). None of that
 is work for a colonist and none of it holds the site back. A foundation the dev tools complete at once is bared the same way, trees
 and bushes included, and what could be carried is set down beside it, since nobody worked it.
 

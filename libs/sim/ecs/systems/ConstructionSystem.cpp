@@ -157,6 +157,9 @@ namespace ecs {
 
 		setDownSpotsVersion = structuresVersion;
 		setDownSpotsMeshEpoch = meshEpoch;
+		if (!packagedBeingFetched.empty()) {
+			setPackagedOffSites(std::exchange(packagedBeingFetched, {}));
+		}
 		bareSites();
 		clearRemovedParts();
 	}
@@ -412,9 +415,21 @@ namespace ecs {
 		if (!m_packagedSetDown) {
 			return;
 		}
+		std::vector<PackagedOnSite> lying;
+		for (auto [item, packaged, location] : world->view<Packaged, Location>()) {
+			for (const FootprintBounds& site : sites) {
+				if (site.contains(location.point)) {
+					lying.emplace_back(item, site);
+					break;
+				}
+			}
+		}
+		setPackagedOffSites(lying);
+	}
+
+	void ConstructionSystem::setPackagedOffSites(const std::vector<PackagedOnSite>& packagedOnSites) {
 		// One a colonist is on his way to fetch is left to him: moved, his pickup would land where it
-		// was. He carries it off to its placement; once carrying it he sets it down off the site if he drops
-		// the job, but if he drops the job before picking it up it stays on the site and is built over.
+		// was. Once carrying it he sets it down off the site himself if he drops the job.
 		std::unordered_set<uint64_t> fetched;
 		for (auto [colonist, task] : world->view<Task>()) {
 			(void)colonist;
@@ -428,18 +443,20 @@ namespace ecs {
 			world::WorldPoint to;
 		};
 		std::vector<Lying> lying;
-		for (auto [item, packaged, location] : world->view<Packaged, Location>()) {
+		for (const auto& [item, site] : packagedOnSites) {
+			const auto* packaged = world->isAlive(item) ? world->getComponent<Packaged>(item) : nullptr;
+			const auto* location = packaged != nullptr ? world->getComponent<Location>(item) : nullptr;
 			// A carried item's position is where it was picked up, not where it is.
-			if (packaged.beingCarried || fetched.contains(static_cast<uint64_t>(item))) {
+			if (location == nullptr || packaged->beingCarried || !site.contains(location->point)) {
 				continue;
 			}
-			for (const FootprintBounds& site : sites) {
-				// One whose placement is on the footprint is installed there; moving it off gains nothing.
-				const bool placedOnSite = packaged.targetPosition.has_value() && site.contains(*packaged.targetPosition);
-				if (site.contains(location.point) && !placedOnSite) {
-					lying.push_back({item, site.nearestOutside(location.point, kPileMoveMargin)});
-					break;
-				}
+			if (fetched.contains(static_cast<uint64_t>(item))) {
+				packagedBeingFetched.emplace_back(item, site);
+				continue;
+			}
+			// One whose placement is on the footprint is installed there; moving it off gains nothing.
+			if (!packaged->targetPosition.has_value() || !site.contains(*packaged->targetPosition)) {
+				lying.push_back({item, site.nearestOutside(location->point, kPileMoveMargin)});
 			}
 		}
 		// One at a time, so each set-down sees where the one before it went.

@@ -1382,6 +1382,13 @@ namespace ecs::test {
 		EXPECT_EQ(standsAt(carried), fromLanding(2.0F, 2.0F));
 		EXPECT_EQ(standsAt(placedHere), fromLanding(6.0F, 2.0F));
 		EXPECT_EQ(standsAt(fetched), fromLanding(3.0F, 1.0F));
+
+		// He drops the job before picking it up: the crate he left goes off the site as the others did.
+		world->getComponent<Action>(fetcher)->clear();
+		world->getComponent<Task>(fetcher)->clear();
+		ASSERT_TRUE(runUntil([&] { return !onRing(lShapedRing(), at(fetched)); }, 300)) << "left where the floor goes";
+		EXPECT_EQ(asked.size(), 3U);
+		EXPECT_EQ(standsAt(placedHere), fromLanding(6.0F, 2.0F));
 	}
 
 	// A packaged storage container with goods in it, set down off the site as building starts, is listed where it now

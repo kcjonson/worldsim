@@ -85,6 +85,7 @@
 #include <span>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace world::globe {
@@ -464,6 +465,12 @@ namespace ecs {
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
+		/// A packaged item lying on a site when it was bared, and the site.
+		using PackagedOnSite = std::pair<EntityID, FootprintBounds>;
+		/// Set each still lying on its site down off it. One a colonist is on his way to fetch waits in packagedBeingFetched.
+		void setPackagedOffSites(const std::vector<PackagedOnSite>& packagedOnSites);
+		/// Left to whoever was on his way to fetch them, and looked at again each pass until lifted or left there.
+		std::vector<PackagedOnSite> packagedBeingFetched;
 		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (groundOffSites), else just
 		/// past its own nearest edge.
 		[[nodiscard]] world::WorldPoint pastSites(const world::WorldPoint& from, const FootprintBounds& site) const;
