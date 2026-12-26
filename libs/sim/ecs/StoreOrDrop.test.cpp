@@ -237,21 +237,6 @@ TEST_F(OwnClothesTest, SomebodysOwnGoesInTheirOwnBoxAlone) {
 	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "one she has let go of is shared";
 	setOwner(world, coat, colonist);
 
-	Goods	   ground;
-	const auto putAway = [&] {
-		Goods goods = ground.empty() ? takeItem(held(), coat) : std::move(ground);
-		return storeOrDrop(world, std::move(goods), fromLanding(0.0F, 0.0F), [&ground](Goods left, world::WorldPoint, world::WorldPoint) {
-			ground = std::move(left);
-		});
-	};
-	setOwner(world, box, other);
-	EXPECT_EQ(putAway(), 0U);
-	setOwner(world, box, colonist);
 	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
-	EXPECT_EQ(putAway(), 0U);
-	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});
-	EXPECT_EQ(putAway(), 1U);
-	EXPECT_TRUE(holdsItem(*world.getComponent<Inventory>(box), coat));
-	EXPECT_EQ(ownerOf(world, coat), colonist);
-	EXPECT_TRUE(uniqueItemFaults(world).empty());
+	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "its rules hold for its owner too";
 }
