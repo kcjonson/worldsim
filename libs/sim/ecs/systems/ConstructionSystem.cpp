@@ -137,6 +137,10 @@ namespace ecs {
 			entitiesWithGoals.insert(goal->destinationEntity);
 		}
 
+		// Read before the sites are gone over: a cancelled one is removed among them, after others were judged.
+		const std::uint64_t structuresVersion = m_constructionWorld != nullptr ? m_constructionWorld->version() : 0;
+		const std::uint64_t meshEpoch = navMeshEpoch();
+
 		ColonySupply supply(*world);
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
@@ -151,10 +155,8 @@ namespace ecs {
 			resetBlueprintGoals(stale);
 		}
 
-		if (m_constructionWorld != nullptr) {
-			setDownSpotsVersion = m_constructionWorld->version();
-			setDownSpotsMeshEpoch = navMeshEpoch();
-		}
+		setDownSpotsVersion = structuresVersion;
+		setDownSpotsMeshEpoch = meshEpoch;
 		bareSites();
 		clearRemovedParts();
 	}

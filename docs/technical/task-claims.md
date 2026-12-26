@@ -714,7 +714,8 @@ place is where his disc stands clear beside the point, on the point's side of ev
 not joined to his are left out. So a middle he can't reach doesn't close the site, nobody hands goods through a
 finished wall, and two haulers each go to their own side. A hole is no part of the area. A wall too short to have a
 place of its own clear of the built wall it leaves is delivered to past its free end. Only a site with no such place on
-his ground is delivered to from whichever side of a wall there is room to stand beside its middle.
+his ground is delivered to from whichever side of a wall there is room to stand beside its middle; a place in a room
+with no way in counts as one, so a wall that short in there waits for a door.
 
 The site is offered while one of these can be stood at, and who can supply it is read the same way. A site with none
 for the ground he stands on is kept as such (`DeliveryReach`) until the mesh or the construction changes, and meanwhile

@@ -1122,9 +1122,26 @@ namespace ecs::test {
 		ASSERT_FALSE(siteMark(at, "Pebble")->setDownAt.has_value()) << "nothing is meshed";
 		EXPECT_EQ(construction->setDownSearches(), 1U);
 
-		ASSERT_TRUE(topology.commitFoundation(construction::test::landingFrame(), {{12000, 0}, {16000, 0}, {16000, 4000}, {12000, 4000}}, "wood").ok());
+		const auto beside =
+			topology.commitFoundation(construction::test::landingFrame(), {{12000, 0}, {16000, 0}, {16000, 4000}, {12000, 4000}}, "wood");
+		ASSERT_TRUE(beside.ok());
 		runUntil([] { return false; }, 300);
 		EXPECT_EQ(construction->setDownSearches(), 2U) << "the structures changed";
+
+		// A cancelled site goes while the pass runs, after this one was judged.
+		construction->setStructureDeconstructedCallback([&](EntityID gone) {
+			topology.removeFoundation(world->getComponent<Structure>(gone)->graphId);
+			world->destroyEntity(gone);
+		});
+		const EntityID cancelled = world->createEntity();
+		ecs::setPosition(*world, cancelled, fromLanding(14.0F, 2.0F));
+		world->addComponent<Structure>(cancelled, Structure{StructureKind::Foundation, beside.id});
+		StructureBlueprint order;
+		order.demolishing = true;
+		world->addComponent<StructureBlueprint>(cancelled, std::move(order));
+		runUntil([] { return false; }, 300);
+		ASSERT_FALSE(world->isAlive(cancelled));
+		EXPECT_EQ(construction->setDownSearches(), 3U) << "a site was cancelled";
 
 		const EntityID colonist = createColonist({-3.0F, -3.0F}, {});
 		world->addComponent<AgentRadius>(colonist, AgentRadius{});
