@@ -47,6 +47,7 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -93,12 +94,15 @@ namespace {
 		"render, as if its XML said so.\n"
 		"\n"
 		"Assets are read from the source tree the executable is in, else the one the working directory is in,\n"
-		"not the copy staged beside the executable. validate checks each folder given on its own, the source\n"
-		"tree's assets/world when none is; shared scripts and config still come from the source tree. Some\n"
-		"references to other defs are checked, and are errors when the folder doesn't hold them: the figure a\n"
-		"garment fits, the garments a figure's outfits and dyes name, and, once there is a ground def, one for\n"
-		"every land surface. The rest aren't, what a harvest or a hunt yields among them, so a pass doesn't\n"
-		"mean every reference resolves.\n"
+		"not the copy staged beside the executable.\n"
+		"\n"
+		"validate with no folder checks the game's own definitions, assets/world. Any other folder, a mod's say,\n"
+		"is read on top of them, so its defs may refer to the game's, and only the problems it brings are\n"
+		"reported. A defName the game has already is one of them. A folder inside assets/world gets the problems\n"
+		"of its own defs and files. One elsewhere in assets/, such as sandbox, is a library of its own and is\n"
+		"read without the game's. Each folder given is checked apart from the others. The figure a garment fits\n"
+		"and the garments a figure's outfits name are checked, but not every reference is, what a harvest or a\n"
+		"hunt yields among them, so a pass doesn't mean every reference resolves.\n"
 		"\n"
 		"Results go to stdout, log lines and errors to stderr.\n";
 
@@ -247,10 +251,12 @@ namespace {
 	}
 
 	// The game's own load, so the view config parts defs are read with loads too and its problems are reported, with the
-	// authoring checks a game load leaves out. `definitions` is the folder of defs, `root` supplies the rest.
-	void loadFolder(const std::filesystem::path& root, const std::filesystem::path& definitions) {
+	// authoring checks a game load leaves out. `definitions` is the folder of defs, `added` one read on top of it unless
+	// empty, and `root` supplies the rest.
+	void loadFolder(const std::filesystem::path& root, const std::filesystem::path& definitions, const std::filesystem::path& added = {}) {
 		assets::loadAssetSystem(
 			{.definitions = definitions.string(),
+			 .addedDefinitions = added.empty() ? std::vector<std::string>{} : std::vector<std::string>{added.string()},
 			 .sharedScripts = (root / "shared" / "scripts").string(),
 			 .recipes = {},
 			 .config = (root / "config").string()},
@@ -709,9 +715,9 @@ namespace {
 		return kOk;
 	}
 
-	// Runs each ground def's script at the seeds the game's ground bake gives its variants: the first, or every one. The
-	// load runs none: the bake does, after it, and stops the game at one that fails.
-	void checkGroundScripts(ValidationReport& report, bool everyVariant) {
+	// Runs the script of each ground def among `names` at the seeds the game's ground bake gives its variants: the first, or
+	// every one. The load runs none: the bake does, after it, and stops the game at one that fails.
+	void checkGroundScripts(ValidationReport& report, const std::vector<std::string>& names, bool everyVariant) {
 		struct Run {
 			std::string defName;
 			uint32_t	variant = 0;
@@ -719,7 +725,7 @@ namespace {
 		};
 		AssetRegistry&	 registry = AssetRegistry::Get();
 		std::vector<Run> runs;
-		for (const std::string& name : sortedDefNames()) {
+		for (const std::string& name : names) {
 			const AssetDefinition* def = registry.getDefinition(name);
 			// The load has reported a script that isn't there, and a variant count the bake refuses.
 			if (def->role != assets::AssetRole::Ground || def->assetType != AssetType::Procedural || registry.scriptMissing(*def) ||
@@ -747,6 +753,150 @@ namespace {
 		}
 	}
 
+	// Whether a folder is, or holds, a path. Both are canonical, or made from one that is.
+	bool holds(const std::filesystem::path& folder, const std::filesystem::path& path) {
+		const std::filesystem::path relative = path.lexically_relative(folder);
+		return !relative.empty() && *relative.begin() != "..";
+	}
+
+	// Checks folders one at a time, each with what it is read with (see kUsageText).
+	class FolderChecker {
+	  public:
+		struct Checked {
+			ValidationReport report;
+			std::size_t		 definitions = 0; // the folder's own
+		};
+
+		explicit FolderChecker(std::filesystem::path assets)
+			: root(std::move(assets)),
+			  game(std::filesystem::weakly_canonical(root / "world")) {}
+
+		Checked check(const std::filesystem::path& folder, bool renderSmoke) {
+			const With				 with = readWith(folder);
+			const auto				 isOwn = [&](const AssetDefinition& def) { return with == With::Itself || holds(folder, def.baseFolder); };
+			ValidationReport		 own; // what the load doesn't check
+			std::string				 stopped;
+			const auto				 attempt = [&stopped](const auto& step) {
+				try {
+					step();
+				} catch (const std::exception& error) {
+					stopped = error.what();
+				}
+			};
+			attempt([&] { load(with == With::Itself ? folder : game, with == With::GameUnder ? folder : std::filesystem::path{}); });
+			std::vector<std::string> names = sortedDefNames();
+			std::erase_if(names, [&](const std::string& name) { return !isOwn(*AssetRegistry::Get().getDefinition(name)); });
+			if (stopped.empty()) {
+				attempt([&] {
+					checkGroundScripts(own, names, renderSmoke);
+					if (renderSmoke) {
+						checkDrawing(own, names, isOwn);
+					}
+				});
+			}
+
+			// A load that stopped leaves what it had found in the registry.
+			ValidationReport report = AssetRegistry::Get().getValidationReport();
+			if (with != With::Itself) {
+				keepFolders(report, folder, names, with == With::GameUnder && stopped.empty());
+			}
+			if (names.empty() && report.errorCount() == 0 && stopped.empty()) {
+				report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
+			}
+			report.issues.insert(report.issues.end(), own.issues.begin(), own.issues.end());
+			if (!stopped.empty()) {
+				report.add(
+					Severity::Error, "", "", "The check of this folder stopped partway, so the rest of it wasn't checked: " + stopped,
+					folder.generic_string()
+				);
+			}
+			return {.report = std::move(report), .definitions = names.size()};
+		}
+
+	  private:
+		// What a folder's defs are read with.
+		enum class With {
+			Itself,	   // nothing else: the game's own definitions, a folder that holds them, or another library of the game's
+			Game,	   // it is part of the game's definitions
+			GameUnder, // the game's definitions, and it on top
+		};
+		With readWith(const std::filesystem::path& folder) const {
+			if (holds(folder, game)) {
+				return With::Itself;
+			}
+			if (holds(game, folder)) {
+				return With::Game;
+			}
+			return holds(game.parent_path(), folder) ? With::Itself : With::GameUnder;
+		}
+
+		// Unless the registry holds just that already, as it does from one of the game's folders to the next.
+		void load(const std::filesystem::path& definitions, const std::filesystem::path& added) {
+			if (loaded != std::pair(definitions, added)) {
+				loaded = {};
+				loadFolder(root, definitions, added);
+				loaded = {definitions, added};
+			}
+		}
+
+		// Leaves a load's issues that are the folder's: of its defs (`names`) and its files. With `orBrought`, one of the
+		// game's own defs or of the whole library is too, unless the game has it without the folder.
+		void keepFolders(ValidationReport& report, const std::filesystem::path& folder, const std::vector<std::string>& names, bool orBrought) {
+			const auto isOfOthers = [&](const assets::ValidationIssue& issue) {
+				return !std::ranges::binary_search(names, issue.defName) && !namesFileIn(folder, issue.context);
+			};
+			if (orBrought && std::ranges::any_of(report.issues, isOfOthers)) {
+				load(game, {});
+				const std::vector<assets::ValidationIssue>& games = AssetRegistry::Get().getValidationReport().issues;
+				std::erase_if(report.issues, [&](const assets::ValidationIssue& issue) {
+					return isOfOthers(issue) && std::ranges::any_of(games, [&](const assets::ValidationIssue& known) {
+						return known.defName == issue.defName && known.field == issue.field && known.message == issue.message &&
+							   known.context == issue.context;
+					});
+				});
+				return;
+			}
+			std::erase_if(report.issues, isOfOthers);
+		}
+
+		// Whether an issue's context, which can name two files, names the folder or something in it.
+		static bool namesFileIn(const std::filesystem::path& folder, std::string context) {
+			std::ranges::replace(context, '\\', '/');
+			const std::string path = folder.generic_string();
+			for (std::size_t at = context.find(path); at != std::string::npos; at = context.find(path, at + 1)) {
+				const std::size_t end = at + path.size();
+				if (end == context.size() || context[end] == '/') {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// The smoke pass: every asset produces geometry (CPU; covers missing SVGs, generator failures, and empty output). No
+		// GL required.
+		static void checkDrawing(ValidationReport& report, const std::vector<std::string>& names, const AssetRegistry::DefFilter& isOwn) {
+			AssetRegistry& registry = AssetRegistry::Get();
+			registry.checkGeneratorRuns(report, isOwn);
+			const std::vector<assets::ValidationIssue>& ofLoad = registry.getValidationReport().issues;
+			for (const std::string& name : names) {
+				const auto isFailure = [&name](const assets::ValidationIssue& issue) {
+					return issue.defName == name && issue.field == "generator" && issue.severity == Severity::Error;
+				};
+				std::vector<cedar::TessellatedMesh> meshes;
+				if (std::ranges::none_of(report.issues, isFailure) && std::ranges::none_of(ofLoad, isFailure) &&
+					!registry.buildMeshes(name, 0, meshes)) {
+					report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
+				}
+			}
+			registry.checkCollisionVariantIndependence(report, isOwn);
+			registry.checkDetailLevels(report, isOwn);
+		}
+
+		std::filesystem::path									root; // assets/
+		std::filesystem::path									game; // the game's own definitions
+		std::pair<std::filesystem::path, std::filesystem::path> loaded;
+	};
+
 	int cmdValidate(const std::vector<std::string>& args) {
 		const bool asJson = hasFlag(args, "--json");
 		const bool renderSmoke = hasFlag(args, "--render-smoke");
@@ -770,50 +920,13 @@ namespace {
 			folders.push_back(std::filesystem::canonical(folder));
 		}
 
-		int	 errors = 0;
-		int	 warnings = 0;
-		json folderList = json::array();
-		json issues = json::array();
+		FolderChecker checker(root);
+		int			  errors = 0;
+		int			  warnings = 0;
+		json		  folderList = json::array();
+		json		  issues = json::array();
 		for (const std::filesystem::path& folder : folders) {
-			ValidationReport report;
-			try {
-				loadFolder(root, folder);
-				report = AssetRegistry::Get().getValidationReport();
-				if (AssetRegistry::Get().getDefinitionNames().empty() && report.errorCount() == 0) {
-					report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
-				}
-
-				checkGroundScripts(report, renderSmoke);
-
-				// Optional smoke pass: confirm every asset produces geometry (CPU; covers
-				// missing SVGs, generator failures, and empty output). No GL required.
-				if (renderSmoke) {
-					AssetRegistry::Get().checkGeneratorRuns(report);
-					for (const auto& name : sortedDefNames()) {
-						const bool generatorFailed = std::ranges::any_of(report.issues, [&name](const assets::ValidationIssue& issue) {
-							return issue.defName == name && issue.field == "generator" && issue.severity == Severity::Error;
-						});
-						std::vector<cedar::TessellatedMesh> meshes;
-						if (!generatorFailed && !AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
-							report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
-						}
-					}
-					AssetRegistry::Get().checkCollisionVariantIndependence(report);
-					AssetRegistry::Get().checkDetailLevels(report);
-				}
-			} catch (const std::exception& error) {
-				// A load that stopped leaves what it had found in the registry.
-				if (report.issues.empty()) {
-					report = AssetRegistry::Get().getValidationReport();
-				}
-				report.add(
-					Severity::Error, "", "",
-					std::string("The check of this folder stopped partway, so the rest of it wasn't checked: ") + error.what(),
-					folder.generic_string()
-				);
-			}
-			const size_t definitions = AssetRegistry::Get().getDefinitionNames().size();
-
+			const auto [report, definitions] = checker.check(folder, renderSmoke);
 			errors += report.errorCount();
 			warnings += report.warningCount();
 			folderList.push_back({{"path", folder.generic_string()}, {"definitions", definitions}});

@@ -45,6 +45,20 @@ if(BUILD_TESTING)
     set_tests_properties(asset-cli-validate-missing-folder PROPERTIES PASS_REGULAR_EXPRESSION "error: no such folder: ")
     worldsim_test_data(asset-cli-validate-missing-folder assets)
 
+    # A mod's folder is read on top of the game's definitions, so its garment may fit the game's Human, and one of the
+    # game's own folders with the rest of the game's.
+    worldsim_add_test(asset-cli-validate-mod asset-cli validate
+        ${CMAKE_CURRENT_SOURCE_DIR}/test-data/mod-garment ${CMAKE_SOURCE_DIR}/assets/world/garments/Shirt)
+    set_tests_properties(asset-cli-validate-mod PROPERTIES
+        PASS_REGULAR_EXPRESSION "/mod-garment \\(1 definition\\)\r?\n[^\n]*/Shirt \\(1 definition\\)\r?\n0 error\\(s\\)")
+    worldsim_test_data(asset-cli-validate-mod assets apps/asset-cli/test-data)
+
+    # The mod's own mistake, a bone that Human doesn't have, is all that is reported.
+    worldsim_add_test(asset-cli-validate-broken-mod asset-cli validate ${CMAKE_CURRENT_SOURCE_DIR}/test-data/broken-mod-garment)
+    set_tests_properties(asset-cli-validate-broken-mod PROPERTIES
+        PASS_REGULAR_EXPRESSION "GarmentOne garment: [^\n]*Human's skeleton has no such bone[^\n]*\n1 error\\(s\\), 0 warning")
+    worldsim_test_data(asset-cli-validate-broken-mod assets apps/asset-cli/test-data)
+
     # Plain validate runs each ground def's script, which the load doesn't, and names the file and the Lua reason.
     worldsim_add_test(asset-cli-validate-ground-script asset-cli validate ${CMAKE_CURRENT_SOURCE_DIR}/test-data/broken-ground)
     set_tests_properties(asset-cli-validate-ground-script PROPERTIES

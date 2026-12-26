@@ -19,6 +19,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -464,6 +465,30 @@ TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
 		EXPECT_NE(r.issues.front().message.find(message), std::string::npos) << r.issues.front().message;
 		EXPECT_EQ(registry.getTemplate("Stone", TreeTraits{}), nullptr);
 	}
+	registry.clearDefinitions();
+}
+
+// Two folders of one load are one library: a def finds what the other folder has, and a name in both is an error, the later
+// folder's def being the one kept.
+TEST(AssetValidatorTest, FoldersOfOneLoadAreOneLibrary) {
+	TempAssets game;
+	TempAssets mod;
+	const auto stone = [](const std::string& name, const std::string& label) {
+		return oneDef("<defName>" + name + "</defName><label>" + label + "</label><assetType>simple</assetType><svgPath>a.svg</svgPath>");
+	};
+	for (const auto& [folder, name, label] : {std::tuple(&game, "StoneOne", "game"), {&game, "StoneTwo", "game"}, {&mod, "StoneTwo", "mod"}}) {
+		folder->writeXml(name, stone(name, label));
+		folder->writeFile(std::string(name) + "/a.svg", tileSvg());
+	}
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	EXPECT_EQ(registry.loadDefinitionsFromFolders({game.root.string(), mod.root.string()}, AssetChecks::Game), 2U);
+	EXPECT_EQ(registry.labelOf("StoneOne"), "game");
+	EXPECT_EQ(registry.labelOf("StoneTwo"), "mod");
+	const ValidationReport& report = registry.getValidationReport();
+	ASSERT_EQ(report.issues.size(), 1U);
+	EXPECT_EQ(report.issues.front().defName, "StoneTwo");
+	EXPECT_NE(report.issues.front().message.find("Duplicate defName"), std::string::npos);
 	registry.clearDefinitions();
 }
 

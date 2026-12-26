@@ -53,11 +53,14 @@ namespace assets {
 
 	class AssetValidator {
 	  public:
-		// Walk the asset folder tree and validate every primary definition.
+		// Walk the asset folder trees and validate every primary definition, all of them together as one library.
 		// No GL and no AssetRegistry state; safe to run on a load worker thread.
-		// @param assetsRoot Absolute path to the assets root that was loaded
+		// @param assetsRoots Absolute paths to the asset folders that were loaded, in the order they were
 		// @param sharedScriptsPath Path used to resolve @shared/ script references
-		static ValidationReport validate(const std::filesystem::path& assetsRoot, const std::filesystem::path& sharedScriptsPath);
+		static ValidationReport validate(const std::vector<std::filesystem::path>& assetsRoots, const std::filesystem::path& sharedScriptsPath);
+		static ValidationReport validate(const std::filesystem::path& assetsRoot, const std::filesystem::path& sharedScriptsPath) {
+			return validate(std::vector{assetsRoot}, sharedScriptsPath);
+		}
 	};
 
 } // namespace assets

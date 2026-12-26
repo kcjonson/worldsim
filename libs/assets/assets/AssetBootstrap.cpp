@@ -26,6 +26,9 @@ namespace assets {
 			GameViewConfig::Get().loadFromFile(sources.config, kViewConfigFile);
 		}
 
+		std::vector<std::string> folders{sources.definitions};
+		folders.insert(folders.end(), sources.addedDefinitions.begin(), sources.addedDefinitions.end());
+
 		// Recipes resolve their def-name ids against the definition index, so they load after the
 		// definitions in both paths: on the worker before it reports done, or after the blocking load.
 		auto loadRecipes = [recipesPath = sources.recipes]() {
@@ -35,10 +38,10 @@ namespace assets {
 		};
 
 		if (async) {
-			definitions.beginLoadAsync(sources.definitions, checks, loadRecipes);
+			definitions.beginLoadAsync(folders, checks, loadRecipes);
 			LOG_INFO(Engine, "Asset loading started asynchronously from %s", sources.definitions.c_str());
 		} else {
-			const size_t loaded = definitions.loadDefinitionsFromFolder(sources.definitions, checks);
+			const size_t loaded = definitions.loadDefinitionsFromFolders(folders, checks);
 			LOG_INFO(Engine, "Loaded %zu asset definitions from %s", loaded, sources.definitions.c_str());
 			loadRecipes();
 		}
