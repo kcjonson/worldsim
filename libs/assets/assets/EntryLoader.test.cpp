@@ -2009,6 +2009,34 @@ TEST_F(CreatureLoaderTest, ACreatureThatLaysItsGearByCanPutItOnAgain) {
 	EXPECT_TRUE(load({"Cow"}).errors.empty());
 }
 
+// An open-ended action toward a need the creature lacks ends at once having done nothing, and would be picked again every
+// decision. A row that pays once is only skipped, so it loads.
+TEST_F(CreatureLoaderTest, ACreatureRunsNoActionTowardANeedItLacks) {
+	const auto napping = [this](const std::string& effect) {
+		write("config/behaviors/common/napping.xml", R"(<behavior id="napping"><idle chain="nap"/>
+  <chain id="nap"><run chain="settle"/></chain><chain id="settle"><go query="spot"/><do action="rest"/></chain>
+  <action id="rest" )" + effect + R"(</action>
+  <query id="spot"><from place="here"/><weigh fact="distance" by="-1"/></query></behavior>)");
+	};
+	const std::string napper = R"(<creature mood="false"><behavior id="common/napping"/>)";
+	const std::string expected = "[creatures] Cow/Cow.xml: <creature> runs chain \"common/nap\", whose action \"common/rest\" goes on until need "
+								 "\"thirst\" reaches a level, and the creature has no need \"thirst\"";
+	for (const std::string effect : {
+			 R"(interruptable="true"><restore need="thirst" amount="5" seconds="1" upTo="90"/>)",
+			 R"(interruptable="true"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/>)",
+		 }) {
+		SCOPED_TRACE(effect);
+		napping(effect);
+		cow(napper + "</creature>");
+		EXPECT_EQ(cowError(), expected);
+		cow(napper + R"(<behavior id="common/drinking_at_water"/></creature>)");
+		EXPECT_EQ(load({"Cow"}).errors, std::vector<std::string>{});
+	}
+	napping(R"(seconds="1" interruptable="true"><restore need="thirst" amount="5"/>)");
+	cow(napper + "</creature>");
+	EXPECT_EQ(load({"Cow"}).errors, std::vector<std::string>{});
+}
+
 TEST_F(CreatureLoaderTest, AMoodCostIsRequiredANumberAndZeroOrMore) {
 	const auto withCost = [this](const std::string& cost) {
 		cow(R"(<creature mood="true"><behavior id="herbivore/eating"/><moodCost need="hunger")" + cost +

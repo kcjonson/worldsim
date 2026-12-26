@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <bit>
 #include <map>
+#include <set>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace assets {
 
@@ -136,6 +138,37 @@ namespace assets {
 		bool cuts(const FirstAction& first) {
 			return first.action != nullptr && first.action->on.has_value() && first.action->on->kind == ActionTarget::Kind::Capability &&
 				   first.action->on->capability == CapabilityType::Harvestable && takes(*first.action);
+		}
+
+		/// The chains a creature's needs, idle rows, and low moods start.
+		std::vector<EntryHandle<ChainEntry>> chainsRunBy(const EntryLibrary& library, const CreatureEntry& creature) {
+			std::vector<EntryHandle<ChainEntry>> runs;
+			for (const CreatureNeed& need : creature.needs) {
+				for (const SatisfiedBy& row : need.satisfiedBy) {
+					if (row.chain) {
+						runs.push_back(row.chain->handle);
+					}
+				}
+			}
+			for (const EntryHandle<BehaviorEntry> included : creature.behaviors) {
+				const BehaviorEntry& behavior = library.behaviors[included.index];
+				for (const IdleRow& idle : behavior.idle) {
+					runs.push_back(idle.chain.handle);
+				}
+				if (behavior.lowMood) {
+					runs.push_back(behavior.lowMood->effect.handle);
+				}
+			}
+			return runs;
+		}
+
+		/// The creature's own need an effect row runs an open-ended action toward.
+		std::optional<NeedId> needRunToward(const EffectRow& row) {
+			if (const auto* restore = std::get_if<RestoreEffect>(&row); restore != nullptr && restore->upTo && !restore->onTarget) {
+				return restore->need;
+			}
+			const auto* consume = std::get_if<ConsumeEffect>(&row);
+			return consume != nullptr && consume->upTo ? consume->need : std::nullopt;
 		}
 
 		/// Every chain something other than a chain starts, and what does.
@@ -819,28 +852,53 @@ namespace assets::entry_loading {
 			if (changeClothesOf(library, creature) != nullptr) {
 				continue;
 			}
-			std::vector<EntryHandle<ChainEntry>> runs;
-			for (const CreatureNeed& need : creature.needs) {
-				for (const SatisfiedBy& row : need.satisfiedBy) {
-					if (row.chain) {
-						runs.push_back(row.chain->handle);
-					}
-				}
-			}
-			for (const EntryHandle<BehaviorEntry> included : creature.behaviors) {
-				const BehaviorEntry& behavior = library.behaviors[included.index];
-				for (const IdleRow& idle : behavior.idle) {
-					runs.push_back(idle.chain.handle);
-				}
-				if (behavior.lowMood) {
-					runs.push_back(behavior.lowMood->effect.handle);
-				}
-			}
+			const std::vector<EntryHandle<ChainEntry>> runs = chainsRunBy(library, creature);
 			if (const auto lays = std::ranges::find_if(runs, [&](EntryHandle<ChainEntry> chain) { return laysGearBy(laysGearBy, chain); }); lays != runs.end()) {
 				fail(
 					creature.file + ": <creature> runs chain " + inQuotes(library.chains[lays->index].id) +
 					", which takes its pack and armour off (<undress what=\"gear\">), and no behavior it includes has a <changeClothes> to put them on again"
 				);
+			}
+		}
+	}
+
+	void Loader::checkRunTowardNeeds() {
+		const EntryLibrary& library = result.library;
+		for (const CreatureEntry& creature : library.creatures) {
+			std::set<std::pair<uint32_t, uint16_t>> told;
+			const auto check = [&](const auto& self, EntryHandle<ChainEntry> chain, const std::string& runs) -> void {
+				if (!chain.valid()) {
+					return;
+				}
+				for (const ChainStep& step : library.chains[chain.index].steps) {
+					const auto* doStep = std::get_if<DoStep>(&step.step);
+					if (doStep == nullptr) {
+						self(self, nestedChain(step), runs);
+						continue;
+					}
+					if (!doStep->action.handle.valid()) {
+						continue;
+					}
+					for (const ActionEntry* action : performedBy(library, library.actions[doStep->action.handle.index])) {
+						for (const EffectRow& row : action->effects) {
+							const std::optional<NeedId> need = needRunToward(row);
+							if (!need || std::ranges::any_of(creature.needs, [&](const CreatureNeed& has) { return has.id == *need; }) ||
+								!told.emplace(static_cast<uint32_t>(action - library.actions.data()), need->index).second) {
+								continue;
+							}
+							const std::string name = inQuotes(library.needIds[need->index]);
+							fail(
+								creature.file + ": <creature> runs chain " + inQuotes(runs) + ", whose action " + inQuotes(action->id) +
+								" goes on until need " + name + " reaches a level, and the creature has no need " + name
+							);
+						}
+					}
+				}
+			};
+			for (const EntryHandle<ChainEntry> chain : chainsRunBy(library, creature)) {
+				if (chain.valid()) {
+					check(check, chain, library.chains[chain.index].id);
+				}
 			}
 		}
 	}
