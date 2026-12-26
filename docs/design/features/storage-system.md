@@ -31,7 +31,7 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 A bench's own container set to Low and fed from a higher store is therefore refilled by the shortage alone, a trip for every draw. Give the bench's container the higher level, and each refill is a full load.
 
-**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. The storage dialog says under each rule that names an item where the item can come from:
+**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. The storage dialog says under each rule that names an item where the item can come from, except for a container somebody owns, which colonists don't stock:
 
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
 - "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.

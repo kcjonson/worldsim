@@ -10500,6 +10500,33 @@ namespace ecs::test {
 		EXPECT_EQ(axesIn(feller), std::vector{other});
 	}
 
+	// Given the one another has on his belt, far off, he knows where it is once that one has set it down.
+	TEST_F(FetchToolTest, GivenTheAxeAnotherCarriesHeGoesForItWhereItIsSetDown) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		looseAxe({5.0F, 0.0F}, {feller});
+		const EntityID carrier = createColonist({60.0F, 0.0F});
+		set(carrier, "stock_tools", kWorkForbidden);
+		beltAxeOf(carrier, carrier);
+		const EntityID axe = axesIn(carrier).front();
+		// Laid as the game lays it: the axe itself, in a pile that has its place.
+		std::vector<std::pair<Goods, world::WorldPoint>> letGo;
+		ai->setDropResourceCallback([&letGo](Goods goods, world::WorldPoint at, world::WorldPoint) { letGo.emplace_back(std::move(goods), at); });
+		giveTo(*world, axe, feller);
+		world->update(0.016F);
+		ASSERT_EQ(letGo.size(), 1U);
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, letGo.front().second);
+		makeLoosePile(*world, pile, letGo.front().second, std::move(letGo.front().first));
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(axesIn(carrier).empty());
+		EXPECT_EQ(findItem(*world, axe)->place, ItemPlace::Pile);
+		EXPECT_GT(heading(feller).x, 50.0F);
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{axe});
+	}
+
 	// Given the very one he is walking to, he walks on and takes it, in the same task.
 	TEST_F(FetchToolTest, GivenTheAxeHeIsWalkingToHeWalksOn) {
 		for (const bool inStorage : {false, true}) {

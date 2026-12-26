@@ -4,6 +4,7 @@
 #include "ColonyMembership.h"
 #include "EntityPosition.h"
 #include "SpawnedThings.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
@@ -28,6 +29,7 @@ namespace ecs {
 		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(goods.defName());
 		layOnPile(world.addComponent<ResourceStack>(entity, ResourceStack{}), std::move(goods));
 		garmentMoved(world, world.getComponent<ResourceStack>(entity)->uniqueItem);
+		rememberOwnTool(world, world.getComponent<ResourceStack>(entity)->uniqueItem);
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
 			actions->loosePiles().add(entity, defNameId, position);
 		}
