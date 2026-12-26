@@ -1,6 +1,7 @@
 #include "MovementSystem.h"
 
 #include "../PointText.h"
+#include "../WallMemory.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/FacingDirection.h"
@@ -18,6 +19,7 @@
 #include <world/coordinates/Frame.h>
 #include <world/globe/GroundKeeper.h>
 
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -54,15 +56,21 @@ constexpr std::uint8_t kStallLooks = 6;
 // A frame's stride counts for no more than this, so fast-forward gives movers pushing past each other frames to do it in.
 constexpr float kMostCountedStride = 0.25f;
 
-// Whether the mover, at `position` in `frame` and told to walk `stride` metres from there, has stalled.
-bool hasStalled(WalkProgress& progress, const world::Frame& frame, world::WorldPoint point, glm::vec2 position, float stride) {
+// A task's routeBeliefVersion that no belief of his has, so a route refused under it says nothing of its target for good
+// (AIDecisionSystem::failRoute).
+constexpr std::uint64_t kNoBelief = std::numeric_limits<std::uint64_t>::max();
+
+// Counts the `stride` metres a mover is told to walk. Whether a look is due.
+bool lookIsDue(WalkProgress& progress, float stride) {
     progress.orderedMeters += std::min(stride, kMostCountedStride);
-    if (progress.orderedMeters < kLookMeters) {
-        return false;
-    }
-    if (!progress.from.isSomewhere() || !frame.reaches(progress.from) ||
+    return progress.orderedMeters >= kLookMeters;
+}
+
+// The look: whether the mover walking to `goal`, at `point` (`position` in `frame`), has stalled.
+bool hasStalled(WalkProgress& progress, world::WorldPoint goal, const world::Frame& frame, world::WorldPoint point, glm::vec2 position) {
+    if (progress.goal != goal || !progress.from.isSomewhere() || !frame.reaches(progress.from) ||
         glm::distance(frame.meters(progress.from), position) > kLeftSpotMeters) {
-        progress = {.from = point};
+        progress = {.from = point, .goal = goal};
         return false;
     }
     progress.orderedMeters = 0.0f;
@@ -86,7 +94,7 @@ void MovementSystem::stall(EntityID entity, const Location& location, MovementTa
     if (constructionWorld != nullptr) {
         const BuiltWallsTouched touched = builtWallsTouched(*constructionWorld, location.point, radius);
         for (const construction::SegmentId wall : touched.walls) {
-            const bool isNew = memory != nullptr && memory->rememberSegment(wall);
+            const bool isNew = memory != nullptr && rememberWall(*memory, *constructionWorld, wall);
             learned = learned || isNew;
             against += " wall " + std::to_string(wall) + (isNew ? " (new to them)" : "");
         }
@@ -97,9 +105,11 @@ void MovementSystem::stall(EntityID entity, const Location& location, MovementTa
         }
     }
     const world::Frame frame = world::Frame::at(location.point);
+    bool               byAnotherMover = false;
     for (auto [other, otherLocation, otherAgent] : world->view<Location, AgentRadius>()) {
         if (other != entity && frame.reaches(otherLocation.point) &&
             glm::distance(frame.meters(otherLocation.point), frame.meters(location.point)) < radius + otherAgent.radiusMeters) {
+            byAnotherMover = true;
             against += " mover " + std::to_string(other);
         }
     }
@@ -141,7 +151,8 @@ void MovementSystem::stall(EntityID entity, const Location& location, MovementTa
     nav->cancelRoute(task->routeTicket);
     task->routeTicket = nav->refusedRoute();
     task->routeGoal = task->targetPosition;
-    task->routeBeliefVersion = memory->beliefVersion;
+    // Another mover moves on, so with one against him the refusal leaves no verdict on the target.
+    task->routeBeliefVersion = byAnotherMover ? kNoBelief : memory->beliefVersion;
 }
 
 float MovementSystem::groundSpeedScale(world::WorldPoint position) const {
@@ -258,9 +269,14 @@ void MovementSystem::update(float deltaTime) {
             const glm::vec2 end = within(at, distance > 0.0001f ? at + toWaypoint * (std::min(left, distance) / distance) : at);
             if (scaledDt > 0.0f) {
                 vel.value = (end - position) / scaledDt;
-                if (hasStalled(target.progress, frame, location.point, position, glm::distance(end, position))) {
-                    stall(entity, location, target, *navPath, nav);
-                    vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
+                if (lookIsDue(target.progress, glm::distance(end, position))) {
+                    // The stand point beside a target may be picked anew with each route to it.
+                    const auto*             task = world->getComponent<Task>(entity);
+                    const world::WorldPoint goal = task != nullptr ? task->workTarget() : target.target;
+                    if (hasStalled(target.progress, goal, frame, location.point, position)) {
+                        stall(entity, location, target, *navPath, nav);
+                        vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
+                    }
                 }
             } else {
                 // Paused: nothing moves, but the mover still faces where it is going.

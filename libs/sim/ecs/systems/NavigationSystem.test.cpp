@@ -4522,7 +4522,8 @@ TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
 
 // A mover nobody can shift stands in the only doorway, and the colonist knows the room: collision keeps him from the waypoint
 // past the door and there is nothing to learn. Paused he only waits. Walking, he asks for his route again and, held again,
-// gives it up as one with no known way. Once the doorway is free the same order is walked.
+// gives it up as one with no known way, which is not held against the goal: the mover may go. Once the doorway is free the
+// same order is walked.
 TEST_F(NavigationSystemTest, HeldFromAWaypointWithNothingToLearnHeGivesTheRouteUp) {
 	WalkRig rig(kInside);
 	buildRoom(rig.cw, /*withOpening=*/true, /*pathableOpening=*/true);
@@ -4565,12 +4566,44 @@ TEST_F(NavigationSystemTest, HeldFromAWaypointWithNothingToLearnHeGivesTheRouteU
 	EXPECT_FALSE(walks());
 	EXPECT_EQ(memory.beliefVersion, belief);
 	EXPECT_EQ(rig.nav.routeStats().requests - asked, 2U) << "asked again once, then answered no known way";
-	EXPECT_TRUE(rig.world.getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + kInside, 0)));
+	EXPECT_FALSE(rig.world.getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + kInside, 0)));
 
 	rig.world.destroyEntity(blocker);
 	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + kInside).has_value());
 	tick(1200, [&] { return task.state == TaskState::Arrived; });
 	EXPECT_EQ(task.state, TaskState::Arrived);
+}
+
+// Held where he is by nothing he can learn and no other mover, he gives the route up, and that is held against the goal.
+// What he was held for on the way to one goal is not counted against the next: ordered the other way, he walks there.
+TEST_F(NavigationSystemTest, BeingHeldCountsAgainstTheGoalHeWalksToAlone) {
+	const glm::vec2 from{20.0F, 20.0F};
+	const glm::vec2 goal{28.0F, 20.0F};
+	const glm::vec2 other{12.0F, 20.0F};
+	WalkRig			rig({20.0F, 14.0F}); // whoever meshes the ground stands clear of him
+	rig.start();
+	const EntityID colonist = rig.walker(from, goal);
+	const Task&	   task = *rig.world.getComponent<Task>(colonist);
+	const auto	   progress = [&] { return rig.world.getComponent<MovementTarget>(colonist)->progress; };
+	const auto	   holdUntil = [&](auto&& until) {
+		for (int i = 0; i < 3600 && !until(); ++i) {
+			rig.world.update(1.0F / 60.0F);
+			ecs::setPosition(rig.world, colonist, kLanding + from);
+		}
+		return until();
+	};
+
+	ASSERT_TRUE(holdUntil([&] { return progress().askedAgain && progress().looksHeld == 5 && progress().orderedMeters > 0.8F; }));
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + other).has_value());
+	for (int i = 0; i < 1200 && task.state == TaskState::Moving && task.navState != NavState::CantFindWayTo; ++i) {
+		rig.world.update(1.0F / 60.0F);
+	}
+	EXPECT_EQ(task.state, TaskState::Arrived) << "refused for what held him on the way to another goal";
+
+	ecs::setPosition(rig.world, colonist, kLanding + from);
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(colonist, kLanding + goal).has_value());
+	EXPECT_TRUE(holdUntil([&] { return task.navState == NavState::CantFindWayTo; }));
+	EXPECT_TRUE(rig.world.getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + goal, 0)));
 }
 
 // Rows of obstacles are gone round, never through: a short one with a way round a few metres off, and one too

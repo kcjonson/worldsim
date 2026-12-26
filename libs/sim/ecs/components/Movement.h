@@ -14,9 +14,11 @@ struct Velocity {
 };
 
 /// How far a mover following a route has got since he last left a spot, and how far he was told to walk meanwhile
-/// (MovementSystem's stall check). It outlives the route: one asked again from the same spot is no progress.
+/// (MovementSystem's stall check). It outlives the route: one asked again from the same spot to the same goal is no
+/// progress. A new goal starts it over.
 struct WalkProgress {
     world::WorldPoint    from;                 // the spot; nowhere until he first walks
+    world::WorldPoint    goal;                 // what he was walking to at the last look
     float                orderedMeters = 0.0f; // told to walk since the last look at where he is
     std::uint8_t         looksHeld = 0;        // looks in a row that found him still at `from`
     bool                 askedAgain = false;   // his route from here was asked for again already
