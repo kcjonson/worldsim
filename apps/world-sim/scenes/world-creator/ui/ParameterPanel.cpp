@@ -118,6 +118,7 @@ void ParameterPanel::build(sitka::Ref<sitka::Component> body, const sitka::Theme
 		.size = {sitka::percent(100.0F), 0.0F},
 		.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kItemSpacing, .flexGrow = 1.0F},
 		.overflow = sitka::Overflow::Scroll,
+		.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 	});
 
 	// Preset grid: 2 columns, the active preset selected.

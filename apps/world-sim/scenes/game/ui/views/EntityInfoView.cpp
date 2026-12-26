@@ -341,6 +341,7 @@ namespace world_sim {
 				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 		logList = logBody.addChild<ThoughtLogList>({
 			.id = "entity_info_log_list",

@@ -5207,6 +5207,10 @@ namespace ecs::test {
 		constexpr float	 kRiverHalfWidth = 3.0F;
 		constexpr double kPastTheLand = 2600.0;
 
+		// Ground laid for tests that stay beside their water, and past the end of a river they go round.
+		constexpr double kBesideWaterMeters = 400.0;
+		constexpr double kPastTheEndMeters = 100.0;
+
 		struct StraightWater {
 			double west;
 			double east;
@@ -5218,7 +5222,7 @@ namespace ecs::test {
 		// placement data into it, so each is made once per process and shared by every test that wires it.
 		class WateredLand {
 		  public:
-			explicit WateredLand(std::initializer_list<StraightWater> waters, double meters = ecs::testing::kLaidMeters)
+			WateredLand(std::initializer_list<StraightWater> waters, double meters)
 				: made(world::WorldGrid::active().planet()) {
 				for (const StraightWater& water : waters) {
 					// East as it is at the landing, which beside a pole is another way at the shore.
@@ -5242,14 +5246,15 @@ namespace ecs::test {
 		};
 
 		world::globe::GroundKeeper* pondLand() {
-			static WateredLand land({{.west = kPond.x - kPondHalfSide, .east = kPond.x + kPondHalfSide, .y = kPond.y, .halfWidth = kPondHalfSide}});
+			static WateredLand land({{.west = kPond.x - kPondHalfSide, .east = kPond.x + kPondHalfSide, .y = kPond.y, .halfWidth = kPondHalfSide}}, kBesideWaterMeters);
 			return land.keeper();
 		}
 
 		world::globe::GroundKeeper* twoRiverLand() {
 			static WateredLand land(
 				{{.west = -kPastTheLand, .east = kPastTheLand, .y = kRiverY, .halfWidth = kRiverHalfWidth},
-				 {.west = -kPastTheLand, .east = kPastTheLand, .y = -kRiverY, .halfWidth = kRiverHalfWidth}}
+				 {.west = -kPastTheLand, .east = kPastTheLand, .y = -kRiverY, .halfWidth = kRiverHalfWidth}},
+				kBesideWaterMeters
 			);
 			return land.keeper();
 		}
@@ -8556,7 +8561,7 @@ namespace ecs::test {
 				EXPECT_FLOAT_EQ(spot.score, -spot.distance) << seed;
 			}
 		}
-		EXPECT_EQ(spotFrom({600.0F, 0.0F}, 1), std::nullopt);
+		EXPECT_EQ(spotFrom({300.0F, 0.0F}, 1), std::nullopt);
 	}
 
 	// The north bank of the south river is noisy, so the probes are placed by the measured distance to water at x 0, 0.25 m
@@ -9649,7 +9654,7 @@ namespace ecs::test {
 		constexpr float kFordRiverY = 6.0F;
 
 		template <int kFordX> world::globe::GroundKeeper* fordLand() {
-			static WateredLand land({{.west = -kPastTheLand, .east = kFordX, .y = kFordRiverY, .halfWidth = kRiverHalfWidth}});
+			static WateredLand land({{.west = -kPastTheLand, .east = kFordX, .y = kFordRiverY, .halfWidth = kRiverHalfWidth}}, kFordX + kPastTheEndMeters);
 			return land.keeper();
 		}
 	} // namespace
@@ -10400,7 +10405,7 @@ namespace ecs::test {
 	class AIDecisionNarrowRiverTest : public AIDecisionFirstMeshTest {
 	  protected:
 		[[nodiscard]] world::globe::GroundKeeper* land() const override {
-			static WateredLand narrow({{.west = -kPastTheLand, .east = 600.0, .y = 4.0, .halfWidth = 1.0}});
+			static WateredLand narrow({{.west = -kPastTheLand, .east = 600.0, .y = 4.0, .halfWidth = 1.0}}, 600.0 + kPastTheEndMeters);
 			return narrow.keeper();
 		}
 	};

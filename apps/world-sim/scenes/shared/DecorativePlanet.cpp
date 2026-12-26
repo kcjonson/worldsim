@@ -1,8 +1,7 @@
 #include "DecorativePlanet.h"
 
 #include "GameStartConfig.h"
-
-#include <worldgen/io/PlanetIO.h>
+#include "scenes/loading/PlanetReader.h"
 
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
@@ -10,9 +9,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <future>
-#include <mutex>
-#include <utility>
 
 namespace world_sim {
 
@@ -27,48 +23,26 @@ namespace {
 	constexpr float kScrimSolidFrac = 0.26F;
 	constexpr float kScrimFadeFrac = 0.68F;
 
-	// Session planet cache. The shipped planet file is large, so it is loaded
-	// off-thread at most once per run and shared by every scene's backdrop. A
-	// missing or unloadable file leaves the cache empty for the whole session.
-	std::mutex planetMutex;
-	std::shared_ptr<const worldgen::GeneratedWorld> cachedPlanet;
-	bool loadStarted = false;
-	bool loadDone = false;
-	std::future<void> loadTask; // static so process exit joins the loader
-
-	void startSessionLoad() {
-		loadTask = std::async(std::launch::async, []() {
-			std::shared_ptr<const worldgen::GeneratedWorld> planet;
-			if (auto path = cedar::findResource(kQuickstartPlanetResource)) {
-				planet = worldgen::loadPlanet(*path);
-				if (planet) {
-					LOG_INFO(Game, "DecorativePlanet: quickstart planet loaded (n=%u)",
-					         planet->params.gridSubdivision);
-				}
-			} else {
-				LOG_INFO(Game, "DecorativePlanet: no quickstart planet; backdrop disabled");
-			}
-			std::lock_guard<std::mutex> lock(planetMutex);
-			cachedPlanet = std::move(planet);
-			loadDone = true;
-		});
-	}
-
 } // namespace
+
+DecorativePlanet::DecorativePlanet() {
+	if (const auto path = cedar::findResource(kQuickstartPlanetResource)) {
+		quickstartPlanetReader().start(*path);
+	} else {
+		LOG_INFO(Game, "DecorativePlanet: no quickstart planet; backdrop disabled");
+		planetAbsent = true;
+	}
+}
 
 void DecorativePlanet::update(float dt) {
 	if (!worldSet && !planetAbsent) {
-		std::lock_guard<std::mutex> lock(planetMutex);
-		if (!loadStarted) {
-			loadStarted = true;
-			startSessionLoad();
-		}
-		if (loadDone) {
-			if (cachedPlanet) {
-				globe.setWorld(cachedPlanet);
+		if (const worldgen::PlanetRead* const read = quickstartPlanetReader().result()) {
+			if (read->world) {
+				globe.setWorld(read->world);
 				worldSet = true;
 			} else {
-				planetAbsent = true; // stop taking the lock every frame
+				LOG_ERROR(Game, "DecorativePlanet: %s", read->problem.c_str());
+				planetAbsent = true;
 			}
 		}
 	}

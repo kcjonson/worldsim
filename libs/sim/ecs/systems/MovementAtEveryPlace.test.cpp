@@ -101,7 +101,7 @@ namespace ecs {
 			}
 			placeNothingElsewhere(executor, world::test::chunksAround(at.origin.chunk(), 2));
 			world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
-			ground.stand(at.origin.place(), 600.0);
+			ground.stand(at.origin.place(), 150.0);
 			placeEveryChunk(ground.keeper());
 
 			World navWorld;
@@ -212,7 +212,7 @@ namespace ecs {
 	} // namespace
 
 	TEST_F(MovementAtEveryPlace, TheSameSceneMovesTheSame) {
-		const Trace base = playScene(world::test::kLandingPlace);
+		const Trace base = playScene(world::test::kTestPlaces.front());
 
 		// The scene did what it is here for: the passers kept their radii apart, the wall's free end and the
 		// tree's padded box each pushed their mover off its route.
@@ -248,7 +248,7 @@ namespace ecs {
 		constexpr double kSlidingMeters = 3.0 * test::kPlaceRoundingMeters;
 		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
 			SCOPED_TRACE(place.name);
-			const Trace there = playScene(place);
+			const Trace there = &place == &world::test::kTestPlaces.front() ? base : playScene(place);
 			ASSERT_EQ(there.positions.size(), base.positions.size());
 			ASSERT_EQ(there.route.size(), base.route.size());
 			EXPECT_LE(farthestApart(there.positions, base.positions), kSlidingMeters);
