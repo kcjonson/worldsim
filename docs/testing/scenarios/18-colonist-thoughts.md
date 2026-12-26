@@ -1,7 +1,7 @@
 # Scenario 18: Colonist thoughts
 
 **Status:** ready  
-**Last verified:** 2026-11-30; on 2026-12-13 step 24's path was checked against the build (the built page is `build/developer-client/index.html`), and no step was run
+**Last verified:** 2026-12-25, steps 1 to 23, "A mod's need" 1 to 8 and 10, 11, "Entering by a dev switch" and "Pruning", on the round planet; the developer client steps (24 to 35, and 9 of "A mod's need") were not run
 
 A colonist's thoughts show in the info panel's and the dossier's Log tabs, and the held ones with a mood
 effect in the dossier's mood breakdown. Spec: [thoughts.md](../../design/game-systems/colonists/thoughts.md#where-it-shows-in-the-ui).
