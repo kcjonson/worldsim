@@ -172,6 +172,12 @@ namespace ecs {
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
+			// The need he has set out to meet is seen to before another on its rung, however near that one is met: sleep, met
+			// where he stands, would turn him back from the water again and again. Only a higher rung takes him off it.
+			if (option.needsServed > 0 && option.chainOffer < offers.size()) {
+				option.orderRank = (offers[option.chainOffer].needs & needsSeenTo(currentTask)) != 0 ? 1 : 0;
+			}
+
 			// A wander (an idle row walking to a drawn place) is the idle floor: the draw, not its distance, chose the
 			// point, so no nearest preference applies. Its whole within-tier score is 0 (no distance, skill, age, or
 			// hysteresis).

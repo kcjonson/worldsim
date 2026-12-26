@@ -289,6 +289,9 @@ struct ChainOffer {
 /// A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
 
+/// The needs `task` is meeting, a bit per slot: none while it looks for a source, or once its way is lost.
+[[nodiscard]] NeedMask needsSeenTo(const Task& task);
+
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 

@@ -5962,6 +5962,64 @@ namespace ecs::test {
 		EXPECT_LT(getNeeds(colonist)->get("energy").value, 25.0F) << "the interrupted sleep paid out";
 	}
 
+	// Thirsty, the water 20 m off, he gets tired enough to sleep on the way. The ground he could sleep on is always nearer,
+	// so he would lie down, be up again as soon as he had slept past the level he lay down at, and turn to the water again,
+	// every few steps. He goes on and drinks, on either rung, unless he is about to drop or loses his way to the water.
+	TEST_F(NeedActionInPlaceTest, HeFinishesTheNeedHeSetOutForUnlessAnotherTurnsCritical) {
+		const glm::vec2 start{-18.0F, 6.0F};
+		const glm::vec2 water{2.0F, 6.0F};
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		const auto colonist = createActingColonist(start);
+		Action&	   action = *world->getComponent<Action>(colonist);
+		const auto setOut = [&](float thirst, float energy) {
+			ecs::setPosition(*world, colonist, kLanding + start);
+			getTask(colonist)->clear();
+			action.clear();
+			satisfyAllNeeds(*getNeeds(colonist));
+			getNeeds(colonist)->get("hygiene").value = 100.0F;
+			setNeedValue(colonist, "thirst", thirst);
+			setNeedValue(colonist, "energy", energy);
+			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+		};
+		for (const auto& [thirst, energy] : {std::pair{45.0F, 30.2F}, std::pair{24.0F, 20.2F}}) {
+			SCOPED_TRACE("thirst " + std::to_string(thirst) + ", energy " + std::to_string(energy));
+			ASSERT_NO_FATAL_FAILURE(setOut(thirst, energy));
+			int	 switches = 0;
+			bool drinking = true;
+			for (int tick = 0; tick < 400 && !performing(colonist, "common/drink"); ++tick) {
+				world->update(kTick);
+				const bool drinks = running(colonist, "common/drink_at_water");
+				switches += drinks != drinking ? 1 : 0;
+				drinking = drinks;
+			}
+			EXPECT_TRUE(performing(colonist, "common/drink"));
+			EXPECT_LT(getNeeds(colonist)->get("energy").value, energy - 0.5F) << "test setup: he got tired on the way";
+			EXPECT_EQ(switches, 0);
+		}
+		// Either of the two that end it, from the middle of the walk.
+		for (const bool aboutToDrop : {true, false}) {
+			SCOPED_TRACE(aboutToDrop);
+			ASSERT_NO_FATAL_FAILURE(setOut(45.0F, 31.0F));
+			setNeedValue(colonist, "energy", 28.0F);
+			for (int tick = 0; tick < 5; ++tick) {
+				world->update(kTick);
+			}
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+			if (aboutToDrop) {
+				setNeedValue(colonist, "energy", 5.0F);
+			} else {
+				world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + water, kWaterDefId);
+			}
+			for (int tick = 0; tick < 10 && !running(colonist, "human/sleep"); ++tick) {
+				world->update(kTick);
+			}
+			EXPECT_TRUE(running(colonist, "human/sleep"));
+		}
+	}
+
 	// A long craft at a station 2 m from him, its one Berry in the store and its craft goal open, as the crafting goal
 	// system leaves a provisioned job. Its work amount is `gameHours` of crafting.
 	class LongCraftTest : public NeedActionInPlaceTest {
