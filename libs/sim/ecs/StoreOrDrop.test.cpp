@@ -5,6 +5,7 @@
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "UniqueItems.h"
+#include "WhereItGoes.h"
 #include "World.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
@@ -199,5 +200,58 @@ TEST_F(OwnClothesTest, MakingRoomToEatKeepsTheirClothes) {
 	EXPECT_TRUE(held().hasSpace()) << "the coat went to a hand";
 	EXPECT_TRUE(holdsItem(held(), coat));
 	EXPECT_TRUE(dropped.empty());
+	EXPECT_TRUE(uniqueItemFaults(world).empty());
+}
+
+// Sticks beside somebody's box go past it to a shared one farther off, or on the ground, the owner's own hand included.
+TEST_F(OwnClothesTest, SharedGoodsGoInNobodysOwnBox) {
+	setOwner(world, box, colonist);
+	const auto putAway = [this] {
+		return storeOrDrop(world, GoodsForTest::of("Stick", 5), fromLanding(0.0F, 0.0F), countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) {
+							   dropped.push_back(name);
+						   }));
+	};
+	EXPECT_EQ(putAway(), 0U);
+	EXPECT_EQ(dropped, std::vector<std::string>{"Stick"});
+	const EntityID shared = createStorageContainer({1.2F, 0.0F});
+	EXPECT_EQ(putAway(), 5U);
+	EXPECT_EQ(world.getComponent<Inventory>(shared)->getQuantity("Stick"), 5U);
+	setOwner(world, box, kInvalidEntity);
+	EXPECT_EQ(putAway(), 5U);
+	EXPECT_EQ(world.getComponent<Inventory>(box)->getQuantity("Stick"), 5U) << "shared again, it is the nearest";
+}
+
+// What is somebody's goes in their own box alone, and only when its rules take it.
+TEST_F(OwnClothesTest, SomebodysOwnGoesInTheirOwnBoxAlone) {
+	const EntityID other = world.createEntity();
+	world.addComponent<Colonist>(other, Colonist{"Ben"});
+	auto& rules = *world.getComponent<StorageConfiguration>(box);
+	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});
+	EXPECT_TRUE(containerTakes(world, colonist, box, coat)) << "a shared one takes hers when she walks to it";
+	setOwner(world, box, other);
+	EXPECT_FALSE(containerTakes(world, colonist, box, coat));
+	EXPECT_FALSE(containerTakes(world, other, box, coat)) << "his box, her coat";
+	setOwner(world, box, colonist);
+	EXPECT_TRUE(containerTakes(world, colonist, box, coat));
+	setOwner(world, coat, kInvalidEntity);
+	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "one she has let go of is shared";
+	setOwner(world, coat, colonist);
+
+	Goods	   ground;
+	const auto putAway = [&] {
+		Goods goods = ground.empty() ? takeItem(held(), coat) : std::move(ground);
+		return storeOrDrop(world, std::move(goods), fromLanding(0.0F, 0.0F), [&ground](Goods left, world::WorldPoint, world::WorldPoint) {
+			ground = std::move(left);
+		});
+	};
+	setOwner(world, box, other);
+	EXPECT_EQ(putAway(), 0U);
+	setOwner(world, box, colonist);
+	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
+	EXPECT_EQ(putAway(), 0U);
+	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});
+	EXPECT_EQ(putAway(), 1U);
+	EXPECT_TRUE(holdsItem(*world.getComponent<Inventory>(box), coat));
+	EXPECT_EQ(ownerOf(world, coat), colonist);
 	EXPECT_TRUE(uniqueItemFaults(world).empty());
 }

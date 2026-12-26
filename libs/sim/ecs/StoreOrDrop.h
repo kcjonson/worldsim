@@ -40,7 +40,7 @@ namespace ecs {
 	/// Get rid of `goods` a colonist standing at `position` has let go of: deposit
 	/// as much as fits into placed storage within kStoreWithinReachMeters (nearest first; not
 	/// Packaged, not a crafting station, not behind a built wall), then drop the rest through
-	/// `drop`. Goods somebody owns go to no storage: all of them drop, still his. Safe inside a system's view loop: it only mutates existing Inventory components and
+	/// `drop`. Goods somebody owns go to his own storage alone, and shared goods to shared storage alone. Safe inside a system's view loop: it only mutates existing Inventory components and
 	/// the drop callback enqueues. `stored`, when set, is told each storage container that took something. Returns
 	/// units stored.
 	uint32_t storeOrDrop(

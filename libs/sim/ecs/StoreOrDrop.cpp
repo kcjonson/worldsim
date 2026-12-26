@@ -5,6 +5,7 @@
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StorageChanges.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Location.h"
@@ -21,11 +22,23 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace ecs {
+
+	namespace {
+		/// Whose storage `goods` may go into: shared storage (kInvalidEntity) for shared goods and his own for one colonist's.
+		/// None when they aren't all the same one's.
+		[[nodiscard]] std::optional<EntityID> storageOwnerFor(const World& world, const Goods& goods) {
+			const auto	   items = goods.uniqueItems();
+			const EntityID owner = items.empty() ? kInvalidEntity : ownerOf(world, items.front());
+			const bool	   allHis = std::ranges::all_of(items, [&](EntityID item) { return ownerOf(world, item) == owner; });
+			return allHis ? std::optional(owner) : std::nullopt;
+		}
+	} // namespace
 
 	uint32_t storageRoomFor(
 		const World& world, const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
@@ -53,8 +66,8 @@ namespace ecs {
 
 		const std::string defName = goods.defName();
 		const uint32_t	  quantity = goods.quantity();
-		// Somebody's own goes to no shared storage: it is set down, and stays his.
-		const auto* def = !anyOwned(world, goods) ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
+		const std::optional<EntityID> storageOwner = storageOwnerFor(world, goods);
+		const auto*					  def = storageOwner.has_value() ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
 		if (def != nullptr) {
 			struct Candidate {
 				float	   meters = 0.0F;
@@ -69,7 +82,7 @@ namespace ecs {
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
 				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
-				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity)) {
+				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity) || ownerOf(world, entity) != *storageOwner) {
 					continue;
 				}
 				const float meters = metersApart(position, location.point);
