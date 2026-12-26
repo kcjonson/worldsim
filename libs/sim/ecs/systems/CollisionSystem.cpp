@@ -4,6 +4,8 @@
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Location.h"
+#include "../components/Movement.h"
+#include <cstdlib>
 
 #include <world/coordinates/Frame.h>
 
@@ -25,6 +27,12 @@ static const glm::vec2 kFallbackDirs[8] = {
     {1.0f, 0.0f},  {kInvSqrt2, kInvSqrt2},   {0.0f, 1.0f},  {-kInvSqrt2, kInvSqrt2},
     {-1.0f, 0.0f}, {-kInvSqrt2, -kInvSqrt2}, {0.0f, -1.0f}, {kInvSqrt2, -kInvSqrt2},
 };
+
+static bool walksAlong(const Velocity* velocity, glm::vec2 direction, float cone) {
+    if (velocity == nullptr) return false;
+    const float speed = glm::length(velocity->value);
+    return speed > 0.01f && glm::dot(velocity->value, direction) > cone * speed;
+}
 
 void CollisionSystem::update(float /*deltaTime*/) {
     // Two relaxation iterations converge faster than one for dense clusters
@@ -89,6 +97,15 @@ void CollisionSystem::update(float /*deltaTime*/) {
 
                 float wA = radiusA.invMass      / totalInvMass;
                 float wB = radiusCompB->invMass / totalInvMass;
+                static const float cone = std::getenv("CONE") ? std::atof(std::getenv("CONE")) : 0.9f;
+                static const float turn = std::getenv("TURN") ? std::atof(std::getenv("TURN")) : 0.02f;
+                if (wA > 0.0f && wB > 0.0f && walksAlong(world->getComponent<Velocity>(entityA), n, cone) &&
+                    walksAlong(world->getComponent<Velocity>(entityB), -n, cone) && walksAlong(world->getComponent<Velocity>(entityA), -glm::normalize(world->getComponent<Velocity>(entityB)->value), std::getenv("OPP") ? std::atof(std::getenv("OPP")) : -1.0f)) {
+                    wA = 0.0f; wB = 1.0f;
+                    static const bool sided = std::getenv("SIDED") != nullptr;
+ const glm::vec2 h = world->getComponent<Velocity>(entityA)->value; const float cross = h.x * n.y - h.y * n.x; const float sign = sided && cross > 0.0f ? 1.0f : -1.0f;
+ n = glm::normalize(n + sign * turn * glm::vec2(-n.y, n.x));
+                }
 
                 setPosition(*world, entityA, frame.point(-n * (pushDist * wA)));
                 setPosition(*world, entityB, frame.point(placeB + glm::dvec2(n * (pushDist * wB))));
