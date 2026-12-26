@@ -10,7 +10,6 @@
 
 #include <gtest/gtest.h>
 
-
 namespace {
 
 	using ecs::test::fromLanding;
@@ -74,6 +73,21 @@ TEST_F(MoveOrderGoalTest, UnseenGoalBecomesTheSeenEdgeOnTheWayThere) {
 	EXPECT_LE(meters.x, kSeenRadiusMeters + ecs::test::kPlaceRoundingMeters);
 }
 
+// A click on the river goes to his own bank, one nearer the far bank too, and with player visibility off.
+TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterBecomesHisOwnBank) {
+	const glm::vec2 clicked{6.0F, world_sim::testing::kCreekY + kRiverHalfWidthMeters - 1.0F};
+	for (const bool revealed : {false, true}) {
+		visibility.setRevealed(revealed);
+		ASSERT_TRUE(revealed || visibility.isSeen(pointFromLanding(clicked)));
+		const std::optional<glm::vec2> goal = goalOf(colonist, clicked);
+		ASSERT_TRUE(goal.has_value());
+		EXPECT_TRUE(navigation.discFitsAt(pointFromLanding(*goal), ecs::AgentRadius{}.radiusMeters));
+		EXPECT_LT(goal->y, kNearBankY);
+		EXPECT_GT(goal->y, kNearBankY - 1.0F);
+		EXPECT_NEAR(goal->x, clicked.x, 1.0F);
+	}
+}
+
 // The seen edge lies on the far bank, then in the river: either way he goes to the near bank, on the line he was sent.
 TEST_F(MoveOrderGoalTest, UnseenGoalAcrossARiverBecomesTheNearBank) {
 	for (const glm::vec2 clicked : {glm::vec2{0.0F, 200.0F}, glm::vec2{180.0F, 100.0F}}) {
@@ -98,7 +112,7 @@ TEST_F(MoveOrderGoalTest, NothingSeenOnTheWayOrdersNothing) {
 
 TEST_F(MoveOrderGoalTest, RevealOrdersTheClickedPoint) {
 	visibility.setRevealed(true);
-	const world::WorldPoint clicked = fromLanding(kSeenRadiusMeters * 3.0, 0.0);
+	const world::WorldPoint clicked = fromLanding(kSeenRadiusMeters * 2.0, 0.0);
 	EXPECT_EQ(world_sim::moveOrderGoal(world, colonist, clicked), std::optional(clicked));
 }
 
@@ -127,6 +141,18 @@ TEST(MoveOrderWatch, TellsOnceWhenAnOrderFindsNoWay) {
 		EXPECT_TRUE(watch.takeNoWay(world));
 		EXPECT_FALSE(watch.takeNoWay(world)) << "told once an order";
 	}
+
+	// Held inside a placed obstacle: told once the wait is noticeable.
+	nav(NavState::AwaitingRoute);
+	ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
+	task.awaitingSnap = true;
+	watch.ordered(colonist);
+	task.routeWaitTicks = ecs::Task::kFindingWayTicks - 1;
+	EXPECT_FALSE(watch.takeNoWay(world));
+	task.routeWaitTicks = ecs::Task::kFindingWayTicks;
+	EXPECT_TRUE(watch.takeNoWay(world));
+	EXPECT_FALSE(watch.takeNoWay(world));
+	task.awaitingSnap = false;
 
 	watch.ordered(colonist);
 	nav(NavState::Traveling, ecs::TaskState::Pending);

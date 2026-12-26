@@ -1031,7 +1031,7 @@ namespace {
 
 			// Entity selection on a release.
 			// Right-click while a controlled colonist is selected: walk it to the clicked point
-			// (snapped to the nearest walkable spot inside issuePlayerMoveOrder). Return before the
+			// (moveOrderGoal says where a click he can't stand at sends it). Return before the
 			// selection dispatch so right-click never changes the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
 				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);

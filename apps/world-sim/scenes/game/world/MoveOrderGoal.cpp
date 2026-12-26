@@ -18,20 +18,20 @@ namespace world_sim {
 	} // namespace
 
 	std::optional<world::WorldPoint> moveOrderGoal(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clicked) {
-		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
-		if (visibility == nullptr || visibility->isSeen(clicked)) {
-			return clicked;
-		}
 		const auto* location = world.getComponent<ecs::Location>(colonist);
 		const auto* body = world.getComponent<ecs::AgentRadius>(colonist);
 		if (location == nullptr || body == nullptr) {
 			return std::nullopt;
 		}
+		const auto&						   navigation = world.getSystem<ecs::NavigationSystem>();
+		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
+		if (visibility == nullptr || visibility->isSeen(clicked)) {
+			return navigation.moveOrderPoint(clicked, location->point, body->radiusMeters);
+		}
 		const std::optional<world::WorldPoint> edge = visibility->lastSeenToward(location->point, clicked);
 		if (!edge.has_value()) {
 			return std::nullopt;
 		}
-		const auto& navigation = world.getSystem<ecs::NavigationSystem>();
 		// Inside a placed obstacle he is on no ground until he is moved out of it.
 		const geometry::nav::ComponentLabel his =
 			navigation.componentAt(navigation.nearestPathablePoint(location->point).value_or(location->point));
@@ -55,7 +55,9 @@ namespace world_sim {
 		// Let go of, he decides for himself, and no route of his is the player's.
 		const auto* task = world.hasComponent<ecs::PlayerControlled>(walker) ? world.getComponent<ecs::Task>(walker) : nullptr;
 		const bool walks = task != nullptr && task->state == ecs::TaskState::Moving;
-		const bool failed = walks && task->navState == ecs::NavState::CantFindWayTo;
+		// Under direct control he makes no decisions, so a wait on the snap has no end of its own to report.
+		const bool held = walks && task->awaitingSnap && task->routeWaitTicks >= ecs::Task::kFindingWayTicks;
+		const bool failed = held || (walks && task->navState == ecs::NavState::CantFindWayTo);
 		if (failed || !walks) {
 			walker = ecs::kInvalidEntity;
 		}
