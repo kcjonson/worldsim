@@ -31,9 +31,9 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 6. Press the info panel's eye button: the colonist details dialog opens on its BIO tab.
 7. Set Bob's Hygiene to 20 (`/api/dev/need?colonist=<id>&need=Hygiene&value=20`): ok.
 8. Read the log (`curl.exe -m 3 http://127.0.0.1:8081/stream/logs`): an `[AI]` line for Bob starts "Hygiene at" and ends `→ chunk <band>,<number> + (x, y)`, metres from that chunk's middle; note that point as `x,y@chunk:<band>,<number>`.
-9. While he walks, read `/api/ui/tree`: the inspector's "Selected:" line and the info panel's task line read "Hygiene at NN% (NNm away)", naming no place, and the dialog's "Currently:" line reads "Going to Hygiene".
+9. While he walks, read `/api/ui/tree`: the inspector's "Selected:" line and the info panel's task line read "Hygiene at NN% (NNm away)", naming no place, and the dialog's "Currently:" line reads "Washing".
 10. Read `/api/dev/ground?pts=<x>,<y>` with step 8's point: `inWater` is true, or `toWaterM` is near 0, so the target is at the river.
-11. While he washes (18 game minutes, 18 s at normal speed), read `/api/ui/tree`: the inspector's action line reads "Wash (NN%)", and the dialog's "Currently:" line reads "Fulfilling Hygiene".
+11. While he washes (18 game minutes, 18 s at normal speed), read `/api/ui/tree`: the inspector's action line reads "Wash (NN%)", and the dialog's "Currently:" line reads "Washing".
 12. Read the log again: an `[Action]` line for Bob reads "Started human/wash action (1080.0s duration)", so he walked there and began washing.
 13. Read the log again: an `[Action]` line for Bob reads "Completed human/wash action (restored 100.0%)", about 18 s after the start.
 14. Read Bob in `what=colonists`: `needs.hygiene` is above 99.

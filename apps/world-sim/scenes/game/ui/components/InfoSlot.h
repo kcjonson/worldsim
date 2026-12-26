@@ -16,7 +16,7 @@
 
 namespace world_sim {
 
-	/// Text with label: "Task: Going to eat"; with no label, the text alone
+	/// Text with label: "Task: Eating"; with no label, the text alone
 	struct TextSlot {
 		std::string label;
 		std::string value;

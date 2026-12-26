@@ -187,7 +187,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <drains perGameMinute="0.08"/>
     <satisfiedBy chain="eat_a_meal"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
   <chain id="eat_a_meal">
@@ -377,7 +377,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	ASSERT_EQ(eating.idle.size(), 1U);
 	const IdleRow& gather = eating.idle.front();
 	EXPECT_EQ(gather.when, "carried_food < 1");
-	EXPECT_EQ(gather.label, "Gathering food (inventory empty)") << "an idle row's text for each status its option shows";
+	EXPECT_EQ(gather.label, "Gathering food") << "an idle row's text for each status its option shows";
 	EXPECT_EQ(gather.noRoom, "Gathering food (no room to carry it)");
 	EXPECT_EQ(gather.reserved, "Food source");
 	EXPECT_EQ(gather.regrowing, "Food source regrowing");
