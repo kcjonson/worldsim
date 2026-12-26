@@ -262,6 +262,10 @@ struct ChainOffer {
 	/// first, or of the storage container.
 	bool carryGated = false;
 	bool containerGated = false;
+	/// Work filling a storage container up to its minimum: what it is still short of beyond his own goods, and whether what
+	/// lies past the minimum belongs to a higher one, which would take it from where it lies (mostForRefill).
+	uint32_t shortage = 0;
+	bool	 restGoesHigher = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
 	/// It works a player's mark: its score gains the mark bonus.
@@ -1414,6 +1418,15 @@ private:
 	void offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
 	);
+
+	/// The most a load of `offer` set out for now may bring from `source`: the shortage alone where what lies past the minimum
+	/// belongs higher up, as it does out of a storage container of a higher level; unbounded otherwise.
+	[[nodiscard]] uint32_t mostForRefill(const ChainOffer& offer, const ChainTarget& source);
+
+	/// Does he turn from `kept`, the source he is on his way to, to `other`: only when that can give him something and its trip
+	/// costs less by more than the in-progress margin.
+	[[nodiscard]] bool
+	turnsFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& kept, const queries::QueryCandidate& other);
 
 	/// A craft's option (WorkChains::crafts) for `goal`, read from its station as it stands: no row for a station that is
 	/// no working station or has no job of a known recipe; a NoSource row (`unexplored`) while the room to stand at it is

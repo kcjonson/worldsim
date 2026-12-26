@@ -4038,6 +4038,27 @@ namespace ecs::test {
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
 	}
 
+	// The same with the shortage covered before he has turned: the higher one can give him nothing, so he goes on for the full
+	// load he set out for.
+	TEST_F(CraftFromStorageTest, ARefillKeepsItsSourceWhileAHigherOneCanGiveItNothing) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
+		setMinimum(low, "Stick", 3);
+		const EntityID equal = storageHolding({40.0F, 0.0F}, "Stick", 40, {colonist}, StoragePriority::Low);
+		const EntityID high = storageHolding({5.0F, 0.0F}, "Stick", 0, {colonist}, StoragePriority::High);
+		makePile({0.0F, 1.0F}, stoneId, 5);
+		remember(colonist, {0.0F, 1.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		ASSERT_EQ(getTask(colonist)->chain.source.entity(), equal);
+		addItem(*world->getComponent<Inventory>(high), "Stick", 40);
+		addItem(*world->getComponent<Inventory>(low), "Stick", 3);
+		ecs::storageChanged(*world);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), equal);
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+	}
+
 	// A higher storage container gets room for the Sticks while he is on his way to a full load of them, lying loose or in
 	// storage. The load he set out for keeps its size; one nearer that he turns to is the shortage alone.
 	TEST_F(CraftFromStorageTest, ARefillThatTurnsToAnotherSourceTakesTheShortageAloneOnceAHigherContainerHasRoom) {
@@ -9543,6 +9564,27 @@ namespace ecs::test {
 			EXPECT_EQ(setsOutOn(colonist), setting.goesFor);
 			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the tree was a choice";
 		}
+	}
+
+	// He is on his way to cut what a box lacks when another sets out for it with a full load of a pile only the other knows.
+	// The shortage is covered, and he goes on for what he set out for.
+	TEST_F(WorkTableDecisionTest, HeGoesOnToHisCutThoughAnotherCoversTheShortage) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 2);
+		makePile({-8.0F, 0.0F}, stoneId, 6);
+		makePile({2.0F, 0.0F}, stickId, 6);
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		remember(cutter, {8.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		remember(cutter, {2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(cutter), "cut_and_carry_in");
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {-8.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		ASSERT_EQ(getTask(hauler)->chain.goal.item, stoneId);
+		decide(cutter);
+		EXPECT_TRUE(running(cutter, "cut_and_carry_in"));
+		decide(hauler);
+		EXPECT_TRUE(running(hauler, "haul_from_pile"));
 	}
 
 	// He is on his way to a pile of eight when a minimum comes up one short. The rock would bring the one, and a number its
