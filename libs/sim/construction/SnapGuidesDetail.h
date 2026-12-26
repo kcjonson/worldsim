@@ -96,6 +96,9 @@ namespace construction::snap_guides {
 		Vec2d		 start;
 		Vec2d		 end;
 		Vec2d		 run; // the way it runs, as long as it was drawn: a wall's whole line, whatever piece of it this is
+		Vec2d		 inward;			// unit, a foundation edge's; zero for a wall
+		double		 flushBefore = 0.0; // how far before `start` and past `end` a wall flush inside the edge still runs, to an
+		double		 flushPast = 0.0;	// inner corner's inset
 		double		 angle = 0.0; // radians, modulo 180 degrees, in [0, pi)
 		double		 distanceMeters = 0.0;
 		std::size_t	 order = 0;
@@ -270,8 +273,9 @@ namespace construction::snap_guides {
 
 	// --- Using the study ----------------------------------------------------------
 
-	/// What the first segment from `point` toward `toward` turns in steps off: the edge there that is
-	/// nearest along or square to it, else the frame's +x.
+	/// What the first segment from `point` toward `toward` turns in steps off: the edge the point is on
+	/// that is nearest along or square to it, else the frame's +x, or an edge near that axis in line with
+	/// the point.
 	[[nodiscard]] double directionAt(const GuideContext& context, GuideStudy& study, Vec2d point, Vec2d toward);
 
 	struct SquaredPoint {

@@ -69,6 +69,20 @@ namespace construction::snap_guides {
 			return metersOf(wall.lineEnd) - metersOf(wall.lineStart);
 		}
 
+		// How far inside a foundation's edge the wall being drawn runs flush; 0 for a floor.
+		double wallInsetMeters(const GuideContext& context) {
+			return context.tool == SnapTool::Wall && context.wallHalfThicknessMm > 0 ? flushInsetMeters(context.wallHalfThicknessMm) : 0.0;
+		}
+
+		// How far past `corner` a wall flush inside its edges runs, where the ring turns away from its inside there; else 0.
+		double flushOvershoot(Vec2d previous, Vec2d corner, Vec2d next, double windingSign, double insetMeters) {
+			const Vec2d	 into = unit(corner - previous);
+			const Vec2d	 out = unit(next - corner);
+			const double turn = cross(into, out) * windingSign;
+			const double openness = 1.0 + dot(into, out);
+			return turn < 0.0 && openness > kSpikeHalfAngleSine ? insetMeters * -turn / openness : 0.0;
+		}
+
 		// Whether an edge runs along `angle` or square to it, within the direction tolerance.
 		bool runsNear(Vec2d run, double angle, double tolerance) {
 			return angularDifference(angleOf(run), angle, kQuarterTurn) <= tolerance;
@@ -118,26 +132,29 @@ namespace construction::snap_guides {
 			}
 		}
 
-		// The edges a placed point is on, a wall flush inside one included, or, with none of those, the nearest it is in line
-		// with; only those near `angle` where there is one. Without alignToExistingBuildings only an edge it is on counts.
+		// The edges a placed point is on, a wall flush inside one included. With `angle`, only those near it, and with none of
+		// those and alignToExistingBuildings, the nearest near it that the point is in line with.
 		void collectPointRuns(const GuideContext& context, GuideStudy& study, Vec2d point, std::optional<double> angle) {
 			study.nodeRuns.clear();
 			const double tolerance = directionToleranceRadians(context);
-			const double range = static_cast<double>(context.snapping->guideRangeMeters);
-			const double inset = context.tool == SnapTool::Wall && context.wallHalfThicknessMm > 0 ? flushInsetMeters(context.wallHalfThicknessMm) : 0.0;
+			const double reach = angle && context.aids.alignToExistingBuildings ? static_cast<double>(context.snapping->guideRangeMeters) : 0.0;
+			const double inset = wallInsetMeters(context);
 			double		 nearest = std::numeric_limits<double>::infinity();
 			for (const NearbyEdge& edge : study.edges) {
 				if (angle && !runsNear(edge.run, *angle, tolerance)) {
 					continue;
 				}
-				const double apart = std::abs(cross(point - edge.start, unit(edge.run)));
-				const bool	 flush = edge.structure.kind == StructureKind::Foundation && std::abs(apart - inset) <= kRoundingMeters;
-				if (apart > kRoundingMeters && !flush) {
+				const Vec2d	 along = unit(edge.run);
+				const Vec2d	 offset = point - edge.start;
+				const bool	 flush = edge.inward != Vec2d{} && std::abs(dot(offset, edge.inward) - inset) <= kRoundingMeters;
+				if (!flush && std::abs(cross(offset, along)) > kRoundingMeters) {
 					continue;
 				}
-				const double off = distanceToSegment(point, edge.start, edge.end);
-				const double distance = off <= apart + kRoundingMeters ? 0.0 : off;
-				if (distance > (context.aids.alignToExistingBuildings ? range : 0.0) || distance > nearest + kRoundingMeters) {
+				const double foot = dot(offset, along);
+				const double length = distanceBetween(edge.start, edge.end);
+				const double off = std::max(-(flush ? edge.flushBefore : 0.0) - foot, foot - length - (flush ? edge.flushPast : 0.0));
+				const double distance = off <= kRoundingMeters ? 0.0 : off;
+				if (distance > reach || distance > nearest + kRoundingMeters) {
 					continue;
 				}
 				if (distance < nearest - kRoundingMeters) {
@@ -449,19 +466,13 @@ namespace construction::snap_guides {
 		study.edges.clear();
 		const double range = static_cast<double>(context.snapping->guideRangeMeters);
 		std::size_t	 order = 0;
-		const auto	 addEdge = [&](StructureKey structure, Vec2d start, Vec2d end, Vec2d run) {
-			  if (distanceBetween(start, end) > 0.0) {
-				  study.edges.push_back(
-					  NearbyEdge{
-						  .structure = structure,
-						  .start = start,
-						  .end = end,
-						  .run = run,
-						  .angle = normalizeLineAngle(angleOf(run)),
-						  .distanceMeters = distanceToSegment(context.cursor, start, end),
-						  .order = order,
-					  }
-				  );
+		const double inset = wallInsetMeters(context);
+		const auto	 addEdge = [&](NearbyEdge edge) {
+			  if (distanceBetween(edge.start, edge.end) > 0.0) {
+				  edge.angle = normalizeLineAngle(angleOf(edge.run));
+				  edge.distanceMeters = distanceToSegment(context.cursor, edge.start, edge.end);
+				  edge.order = order;
+				  study.edges.push_back(edge);
 			  }
 			  ++order;
 		};
@@ -478,16 +489,33 @@ namespace construction::snap_guides {
 				continue;
 			}
 			const geometry::Ring& ring = *inReach;
+			const double		  windingSign = geometry::signedAreaSquareMeters(ring) < 0.0 ? -1.0 : 1.0;
 			for (std::size_t index = 0; index < count; ++index) {
+				const Vec2d before = metersOf(ring[(index + count - 1) % count]);
 				const Vec2d start = metersOf(ring[index]);
 				const Vec2d end = metersOf(ring[(index + 1) % count]);
-				addEdge({StructureKind::Foundation, foundation.id}, start, end, end - start);
+				const Vec2d after = metersOf(ring[(index + 2) % count]);
+				const Vec2d along = unit(end - start);
+				addEdge({
+					.structure = {StructureKind::Foundation, foundation.id},
+					.start = start,
+					.end = end,
+					.run = end - start,
+					.inward = Vec2d{-along.y, along.x} * windingSign,
+					.flushBefore = flushOvershoot(before, start, end, windingSign, inset),
+					.flushPast = flushOvershoot(start, end, after, windingSign, inset),
+				});
 			}
 		}
 		if (context.tool == SnapTool::Wall) {
 			for (const WallSegment& segment : context.world->segments()) {
 				if (const std::optional<WallInFrame> wall = inFrame(*context.frame, *context.world, segment)) {
-					addEdge({StructureKind::WallSegment, segment.id}, metersOf(wall->start), metersOf(wall->end), runOf(*wall));
+					addEdge({
+						.structure = {StructureKind::WallSegment, segment.id},
+						.start = metersOf(wall->start),
+						.end = metersOf(wall->end),
+						.run = runOf(*wall),
+					});
 				} else if (context.world->getVertex(segment.v0) != nullptr && context.world->getVertex(segment.v1) != nullptr) {
 					++order;
 				}
