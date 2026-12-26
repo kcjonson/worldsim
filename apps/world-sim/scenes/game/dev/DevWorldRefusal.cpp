@@ -29,10 +29,13 @@
 #include <ecs/components/UniqueItem.h>
 #include <ecs/components/WildAnimal.h>
 #include <offset/WallOffset.h>
+#include <predicates/Predicates.h>
 #include <world/coordinates/Frame.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -238,7 +241,8 @@ namespace world_sim {
 				const geometry::Ring&	 ring = region[ringIndex];
 				std::vector<std::size_t> edges;
 				bool					 besideAnEdge = false;
-				geometry::Vec2d			 toFlush{0.0, 0.0};
+				geometry::Vec2d			 toFlush{0.0, 0.0}; // for the edge whose line is nearest
+				double					 nearest = std::numeric_limits<double>::max();
 				for (std::size_t index = 0; index < ring.size(); ++index) {
 					const geometry::Vec2d along = world::differenceMillimeters(ring[index], ring[(index + 1) % ring.size()]);
 					const geometry::Vec2d from = world::differenceMillimeters(ring[index], *end);
@@ -249,25 +253,35 @@ namespace world_sim {
 						continue;
 					}
 					const double past = std::max(-way, way - length);
-					if (past > 0.0) {
-						// Where the floor turns outward, as at a courtyard's corner, the flush lines meet past both edges' ends.
-						if (off > 0.0 && past <= static_cast<double>(halfThicknessMm) + kOffFlushMillimeters) {
-							edges.push_back(index);
-						}
+					// Where the floor turns outward, as at a courtyard's corner, the flush lines meet past both edges' ends.
+					if (past > 0.0 && (off < 0.0 || past > static_cast<double>(halfThicknessMm) + kOffFlushMillimeters)) {
 						continue;
 					}
 					edges.push_back(index);
-					besideAnEdge = true;
-					const double move = std::copysign(flushMillimeters, off) - off;
-					toFlush = {-along.y / length * move, along.x / length * move};
+					besideAnEdge = besideAnEdge || past <= 0.0;
+					if (std::abs(off) < nearest) {
+						nearest = std::abs(off);
+						const double move = std::copysign(flushMillimeters, off) - off;
+						toFlush = {-along.y / length * move, along.x / length * move};
+					}
 				}
 				if (edges.size() == 1 && besideAnEdge) {
 					place = frame.point(world::rounded(*end, toFlush));
 				} else if (edges.size() == 2) {
 					const bool atSecond = edges[1] == edges[0] + 1;
 					if (atSecond || (edges[0] == 0 && edges[1] + 1 == ring.size())) {
-						place =
-							frame.point(construction::outerFaceFlushCorner(region, ringIndex, atSecond ? edges[1] : 0, halfThicknessMm));
+						const std::size_t corner = atSecond ? edges[1] : 0;
+						// One no farther off the straight than a floor is fitted to its neighbour by is no corner to a wall.
+						const bool straight = geometry::withinDistanceOfSegment(
+							ring[corner],
+							ring[(corner + ring.size() - 1) % ring.size()],
+							ring[(corner + 1) % ring.size()],
+							construction::kFloorGapClosedMm
+						);
+						place = frame.point(
+							straight ? world::rounded(*end, toFlush)
+									 : construction::outerFaceFlushCorner(region, ringIndex, corner, halfThicknessMm)
+						);
 					}
 				}
 				if (besideAnEdge || edges.size() == 2) {

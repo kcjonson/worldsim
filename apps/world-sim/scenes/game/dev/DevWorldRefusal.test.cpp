@@ -7,6 +7,7 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/CourtyardFloor.test.h>
 #include <construction/SnapEngine.h>
+#include <construction/SnapGuidesDetail.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/Goods.h>
@@ -276,6 +277,34 @@ TEST_F(DevWorldRefusalTest, AChainAskedForFlushWithACourtyardStandsOnTheFloor) {
 	}
 	chain.push_back(chain.front());
 	EXPECT_EQ(world_sim::wallHostRefusal(constructionWorld, chain, *preset, host), "");
+}
+
+// A corner that hardly bends, as one fitted to a neighbour does, is no corner to a wall ending beside it.
+TEST_F(DevWorldRefusalTest, AFlushEndByANearlyStraightCornerStaysWhereItWasAlongTheWall) {
+	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(preset, nullptr);
+	const world::Frame& frame = construction::test::landingFrame();
+	const std::int64_t	half = preset->halfThicknessMm;
+	for (const std::int64_t bend : {0, 4, -4, 15, -15}) {
+		construction::ConstructionWorld constructionWorld;
+		const auto						commit =
+			constructionWorld.commitFoundation(frame, geometry::Ring{{0, 0}, {5000, bend}, {10000, 0}, {10000, 10000}, {0, 10000}}, "Wood");
+		ASSERT_TRUE(commit.ok());
+		for (const std::int64_t along : {4930, 4980, 4999, 5000, 5001, 5020, 5070}) {
+			const std::int64_t edge = bend - bend * std::abs(along - 5000) / 5000;
+			const auto		   chain = world_sim::flushWithHost(
+				constructionWorld,
+				{frame.point(geometry::Vec2i64{along, edge + half}), frame.point(geometry::Vec2i64{along, 5000})},
+				half,
+				commit.id
+			);
+			const geometry::Vec2i64 end = frame.millimeters(chain.front());
+			EXPECT_LE(std::abs(end.x - along), 1) << along << ", bend " << bend;
+			EXPECT_NEAR(static_cast<double>(end.y), static_cast<double>(edge + half + construction::snap_guides::kFlushInsetSafetyMm), 1.0)
+				<< along << ", bend " << bend;
+			EXPECT_EQ(world_sim::wallHostRefusal(constructionWorld, chain, *preset, commit.id), "") << along << ", bend " << bend;
+		}
+	}
 }
 
 TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {
