@@ -5,11 +5,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <thread>
@@ -427,4 +429,50 @@ TEST_P(GroundPicturesTests, APictureThatFailsIsTriedAgainAndThenGivenUp) {
 	}
 	EXPECT_EQ(timesOf(bad), 6);
 	EXPECT_TRUE(pictures.failures().empty());
+}
+
+// What `make` reads may go right after them. A picture is held until they have gone, or for as long as it takes to say that
+// they wait for it, whether the view still wants it or has left.
+TEST(GroundPictures, NoneIsStillBeingMadeOnceTheyHaveGone) {
+	const geometry::globe::Planet planet = geometry::globe::Planet::ofRadiusMeters(6'371'000.0);
+	const auto					  cameraAt = [&](double latitude) {
+		   return GroundCamera(
+			   {.above = glm::dvec3(geometry::globe::directionOf(placeAtLatitudeLongitude(planet, latitude, 33.0))),
+				.radiusMeters = 6'371'000.0,
+				.pixelsPerMeter = 10.0,
+				.viewport = {1280.0, 720.0}}
+		   );
+	};
+	for (const bool hasLeft : {false, true}) {
+		std::promise<void>			   start;
+		std::once_flag				   isStarted;
+		std::promise<void>			   goes;
+		const std::shared_future<void> gone = goes.get_future().share();
+		std::atomic<int>			   outlived = 0;
+		std::optional<MadeUpGround>	   land(std::in_place, planet, worldgen::Biome::TemperateGrassland, 2);
+		std::optional<GroundPictures>  pictures(
+			std::in_place, GroundPicturesArgs{
+							   .keeper = land->keeper(),
+							   .make = [&, gone](const ChunkGround& ground, std::span<const ChunkGround* const>) {
+								   std::call_once(isStarted, [&] { start.set_value(); });
+								   if (gone.wait_for(std::chrono::milliseconds(300)) == std::future_status::ready) {
+									   ++outlived;
+								   }
+								   return ChunkPicture{.name = ground.name};
+							   },
+						   }
+		);
+		pictures->look(cameraAt(60.0), glm::dvec2(0.0));
+		land->keeper().finish();
+		pictures->update();
+		start.get_future().wait();
+		if (hasLeft) {
+			pictures->look(cameraAt(59.0), glm::dvec2(0.0));
+			pictures->update();
+		}
+		pictures.reset();
+		goes.set_value();
+		land.reset(); // and its workers with it
+		EXPECT_EQ(outlived, 0) << (hasLeft ? "the view had left" : "the view wanted it");
+	}
 }
