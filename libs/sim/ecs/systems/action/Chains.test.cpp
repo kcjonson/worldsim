@@ -6023,6 +6023,45 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "the critical hunger is not the new task";
 	}
 
+	// Food in his hands is food he carries: critically hungry on a delivery, he eats it, his cargo stays, and he goes on.
+	TEST_F(ChainPullTest, FoodOnlyInHisHandsIsEatenWithCargoInHisPack) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Eater");
+		ruledContainer(colonist, {4.0F, 0.0F}, "Stick", 8, StoragePriority::Low);
+		const StorageRoot high = ruledRoot(colonist, {30.0F, 0.0F}, "Stick", 0, StoragePriority::High);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		ASSERT_EQ(inventory(colonist).getQuantity("Stick"), 8U);
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		const float carriedKg = ecs::carriedCargoMassKg(inventory(colonist), assets::AssetRegistry::Get());
+		setNeed(colonist, "hunger", 5.0F);
+		decideAtOnce(colonist);
+		EXPECT_TRUE(runUntil([&] { return ecs::availableQuantity(inventory(colonist), "Berry") == 1U; }, 10.0F)) << "no berry was eaten";
+		EXPECT_EQ(inventory(colonist).freeHandCount(), 1) << "a one-hand unit frees its hand alone";
+		EXPECT_TRUE(runUntil([&] { return ecs::availableQuantity(inventory(colonist), "Berry") == 0U; }, 10.0F));
+		EXPECT_GT(need(colonist, "hunger"), 60.0F) << "two berries at 30 each";
+		EXPECT_EQ(inventory(colonist).freeHandCount(), 2);
+		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 8U);
+		EXPECT_LT(ecs::carriedCargoMassKg(inventory(colonist), assets::AssetRegistry::Get()), carriedKg);
+		EXPECT_TRUE(dropped.empty());
+		EXPECT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Stick") == 8U; }, 60.0F))
+			<< "the delivery was not taken up again";
+	}
+
+	// A meal split between the hands and the pack is one meal: the pack goes first, then the hands, and it stops at full.
+	TEST_F(ChainsTest, AMealSplitBetweenHandsAndPackIsEatenPackFirst) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Eater");
+		addItem(inventory(colonist), "Berry", 2);
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		ASSERT_TRUE(pickUp(inventory(colonist), "Berry"));
+		setNeed(colonist, "hunger", 30.0F);
+		ASSERT_TRUE(runUntil([&] { return need(colonist, "hunger") >= 95.0F; })) << "three berries at 30 each take hunger past 95";
+		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 0U);
+		EXPECT_EQ(ecs::handHeldQuantity(inventory(colonist), "Berry"), 1U);
+		EXPECT_EQ(finishedCount("human/eat"), 1U) << "one meal";
+	}
+
 	// A partial withdraw: five of eight, three left in the source, the goods in the pack, and the storage goal still there.
 	TEST_F(ChainPullTest, APartialWithdrawTakesItsPlanAndLeavesTheRest) {
 		const EntityID	  colonist = createTester();

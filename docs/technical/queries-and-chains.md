@@ -743,13 +743,13 @@ only an unmet one runs `fetch_food`, whose take puts one meal in the pack. The m
 what takes the need to the bound of the chain's eating (95) at the item's nutrition, at least one unit, capped by what
 a pile or storage container has left for the creature, so one who turns critical on the way takes the larger meal and
 the share of the source it claims follows; a cut makes room for the meal and takes the whole yield. The eat is one
-open-ended action: a unit every 120 game seconds, the first edible unit in the pack by name, until hunger reaches 95
-or the pack holds no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
+open-ended action: a unit every 120 game seconds, the first edible unit he carries by name, out of the pack and then
+the hands, until hunger reaches 95 or he carries no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
 down is not his food (Scatter's packful is the episode's, never his meal): the `have` does not count it, and neither
 does `carried_food`, a condition term for the number of edible units in the creature's pack. The `eat` action's
 Digestion effect is why `human/relieving` brings Digestion.
 
-A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
+A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack and the hands, `(harvest)`
 for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
 its option's text for each status: `label` while it can be done, `noRoom`, `reserved` (the holder is named after
 it), `regrowing`, and `noSource`; and `card`, the short text the colonist card reads while its chain runs (left out,

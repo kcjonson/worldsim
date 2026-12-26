@@ -1883,25 +1883,14 @@ namespace ecs {
 			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
-			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
-			// both hands and counts once. Food is an item's property, not a capability of the thing.
+			// Each stack counted as it is, one definition lookup a stack and nothing allocated. Food is an item's property, not
+			// a capability of the thing.
 			const auto countsDefinition = [&](const assets::AssetDefinition* def, const auto& defNameId) {
 				return def != nullptr && (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(defNameId(), capability));
 			};
-			const auto counts = [&](const ItemStack& stack) {
+			held = unitsCarried(inventory, [&](const ItemStack& stack) {
 				return countsDefinition(registry.getDefinition(stack.defName), [&] { return registry.getDefNameId(stack.defName); });
-			};
-			for (const ItemStack& stack : inventory.items) {
-				held += counts(stack) ? stack.quantity : 0U;
-			}
-			if (inventory.leftHand.has_value() && counts(*inventory.leftHand)) {
-				held += inventory.leftHand->quantity;
-			}
-			const bool mirrored = inventory.leftHand.has_value() && inventory.rightHand.has_value() &&
-								  inventory.leftHand->defName == inventory.rightHand->defName && ecs::itemIsTwoHand(registry, inventory.rightHand->defName);
-			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
-				held += inventory.rightHand->quantity;
-			}
+			});
 			if (episode != nullptr && episode->takenItem != 0 &&
 				countsDefinition(registry.getDefinitionById(episode->takenItem), [&] { return episode->takenItem; })) {
 				held -= std::min(held, setAsideUnits(episode, episode->takenItem));

@@ -709,8 +709,8 @@ private:
 	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory, const struct LowMoodEpisode* episode);
 
 	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: `preferred`
-	/// when he holds one, else the first, by name, of the pack's edible units; null when he holds none. A `<consume>` goes
-	/// on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
+	/// when he holds one, else the first, by name, of the edible units in his pack and hands; null when he holds none. A
+	/// `<consume>` goes on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
 	/// `episode` (his, or null) took to set down are not his food (setAsideUnits).
 	[[nodiscard]] static const std::string* heldEdibleUnit(
 		const struct Inventory& inventory, uint32_t preferred, const struct LowMoodEpisode* episode

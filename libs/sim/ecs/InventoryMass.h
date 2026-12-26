@@ -189,6 +189,16 @@ namespace ecs {
 		return taken;
 	}
 
+	/// Units in the pack and the hands of the stacks `accept` takes.
+	template <typename Accept>
+	[[nodiscard]] uint32_t unitsCarried(const Inventory& inv, Accept&& accept) {
+		uint32_t units = unitsInHands(inv, accept);
+		for (const ItemStack& stack : inv.items) {
+			units += accept(stack) ? stack.quantity : 0U;
+		}
+		return units;
+	}
+
 	/// Quantity of `defName` held in the hands.
 	[[nodiscard]] inline uint32_t handHeldQuantity(const Inventory& inv, const std::string& defName) {
 		return unitsInHands(inv, [&defName](const ItemStack& stack) { return stack.defName == defName; });
@@ -197,7 +207,7 @@ namespace ecs {
 	/// All of `defName` in the backpack and the hands, whoever's it is: what a lift or a put moved is read with this.
 	/// What work may draw on is sharedQuantity (Ownership.h).
 	[[nodiscard]] inline uint32_t availableQuantity(const Inventory& inv, const std::string& defName) {
-		return inv.getQuantity(defName) + handHeldQuantity(inv, defName);
+		return unitsCarried(inv, [&defName](const ItemStack& stack) { return stack.defName == defName; });
 	}
 
 	/// Up to `quantity` of `defName` out of the hands, whoever's it is.
