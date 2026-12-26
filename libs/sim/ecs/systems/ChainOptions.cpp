@@ -547,6 +547,11 @@ namespace ecs {
 			   sameChainTarget(progress.destination, offer.destination);
 	}
 
+	NeedMask needsSeenTo(const Task& task) {
+		const bool meets = task.chain.active() && !task.chain.searches() && task.navState != NavState::CantFindWayTo;
+		return meets ? task.chain.needs : NeedMask{0};
+	}
+
 	queries::QueryGoal queryGoalOf(
 		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
 		bool refills
@@ -1320,8 +1325,7 @@ namespace ecs {
 		}
 		unknown = static_cast<NeedMask>(unknown & ~known);
 		const Task& task = decision.currentTask;
-		const bool	seesToANeed = task.chain.active() && !task.chain.searches() && task.navState != NavState::CantFindWayTo;
-		const auto	urgentServed = static_cast<NeedMask>(seesToANeed ? task.chain.needs & task.urgentNeedsAtDecision : 0);
+		const auto	urgentServed = static_cast<NeedMask>(needsSeenTo(task) & task.urgentNeedsAtDecision);
 		const bool	givenUp = m_elapsedTime < task.searchAgainAt;
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			NeedMask	missing = 0;
