@@ -2954,8 +2954,9 @@ namespace ecs {
 			offer.goal.refills = atIt || left > 0;
 			offer.shortage = netOfOwnCargo(left, cargo);
 			// What a load brings past the minimum belongs to a higher storage container that takes it. Goods fetched for this one
-			// are put down here all the same.
-			if (offer.goal.refills && !(work.sourceCarried && atIt) && higherStorageTakes(root, item, resolved.withdraws, self)) {
+			// are put down here all the same, and so is food, of which his cargo is only what was fetched for it (cargoToward).
+			const bool fetchedForIt = work.sourceCarried && (atIt || carriedAsOwn(m_registry.getDefinitionById(item)));
+			if (offer.goal.refills && !fetchedForIt && higherStorageTakes(root, item, resolved.withdraws, self)) {
 				if (work.sourceCarried) {
 					mostCarriedIn = left;
 				} else {

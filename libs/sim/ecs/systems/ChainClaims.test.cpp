@@ -3294,6 +3294,67 @@ namespace ecs::test {
 		EXPECT_EQ(stored(low, "Stick"), 6U);
 	}
 
+	// A drink on the way in changes none of that, though a higher storage container would take what is past the minimum.
+	TEST_F(ChainFlowTest, AllTheFoodCutForAStorageContainerGoesInAfterADrink) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		const EntityID low = ruledStorageContainer(
+			{0.0F, 8.0F},
+			{StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low, .minAmount = 6}}
+		);
+		const EntityID high = ruledStorageContainer({0.0F, 12.0F}, storageBoxRules(StoragePriority::High));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 2);
+		remember(colonist, {-3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {-6.0F, 0.0F}, "Crate", assets::CapabilityType::Drinkable);
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Berry") == 12; }));
+		ASSERT_EQ(taskCargo(*getTask(colonist)), 10U);
+		world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 5.0F;
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "common/drink_at_water"); }));
+		ASSERT_EQ(stored(low, "Berry"), 0U);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Berry") > 0; }));
+		EXPECT_EQ(stored(low, "Berry"), 10U);
+		EXPECT_EQ(stored(high, "Berry"), 0U);
+		EXPECT_EQ(carried(colonist, "Berry"), 2U);
+	}
+
+	// Nor does what he cuts claim the slot others' goods are on their way to: what is past his room there is his own.
+	TEST_F(ChainFlowTest, FoodCutForAStorageContainerLeavesOthersTheRoomTheyWerePromised) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		const EntityID container = ruledStorageContainer(
+			{0.0F, 8.0F},
+			{StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = 40},
+			 StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}},
+			/*slots=*/2
+		);
+		addItem(*world->getComponent<Inventory>(container), "Berry", 38);
+		makePile({3.0F, 0.0F}, stickId, 2);
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runUntil([&] { return running(hauler, "haul_from_pile") && carried(hauler, "Stick") == 2; }));
+		ecs::setPosition(*world, hauler, fromLanding(3.0F, 0.0F));
+		getTask(hauler)->state = TaskState::Moving;
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(cutter), "Berry", 2);
+		remember(cutter, {-3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+		// The hauler is still on his way while the other cuts and brings his in, and decides on every frame, the one the cut lands
+		// before included.
+		bool keptHisHaul = true;
+		for (int frame = 0; frame < 6000 && stored(container, "Berry") == 38; ++frame) {
+			getTask(hauler)->timeSinceEvaluation = 1.0F;
+			world->update(0.016F);
+			keptHisHaul = keptHisHaul && taskCargo(*getTask(hauler)) == 2;
+			Task& task = *getTask(cutter);
+			if (task.state == TaskState::Moving) {
+				ecs::setPosition(*world, cutter, task.targetPosition);
+				task.state = TaskState::Arrived;
+			}
+		}
+		EXPECT_EQ(stored(container, "Berry"), 40U);
+		EXPECT_EQ(carried(cutter, "Berry"), 5U);
+		EXPECT_TRUE(keptHisHaul);
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Stick") == 2; }, 600));
+	}
+
 	// A Storage Box with the rules it starts with, one category rule for raw materials and one for food, has loose goods of
 	// both categories hauled to it, with no rule naming them.
 	TEST_F(ChainFlowTest, AStorageBoxStocksLooseGoodsOfEveryCategoryItsRulesTake) {

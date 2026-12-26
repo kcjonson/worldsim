@@ -1728,12 +1728,23 @@ namespace ecs {
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
 		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
 		// root that needs none of it is no delivery. Food cut for a storage container all goes in, past its minimum and up to
-		// its room and maximum: any left unclaimed would be his own (carriedAsOwn), where other goods find a storage container
-		// at his next decision.
+		// its maximum and its room net of what others are bringing: any left unclaimed would be his own (carriedAsOwn), where
+		// other goods find a storage container at his next decision.
 		if (cut) {
 			const bool allGoesIn = root->owner == GoalOwner::StorageGoalSystem &&
 								   carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item));
 			uint32_t accepted = std::numeric_limits<uint32_t>::max();
+			if (allGoesIn) {
+				StorageContainerRoomCache rooms;
+				accepted = rooms.roomNetOfInbound(
+					*world,
+					assets::AssetRegistry::Get(),
+					decisions != nullptr ? decisions->claimIndex() : kNoClaims,
+					ClaimExclusion::of(task),
+					root->destinationEntity,
+					lifted.item
+				);
+			}
 			for (const Claim& claim : task.claims) {
 				if (!allGoesIn && claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
 					accepted = claim.quantity();
