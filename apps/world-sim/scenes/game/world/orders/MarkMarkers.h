@@ -3,7 +3,8 @@
 // The generic mark badge (colony-orders.md, How a mark looks): over each marked thing, a round plate in its kind's
 // colour with its kind's icon on it, a constant size on the screen at any zoom, standing clear above the thing's top. A
 // hunted creature's badge follows it while it is in sight and holds where the player last saw it while it is not; one
-// never seen has none until a colonist first sees it (HuntSightings.h).
+// never seen has none until a colonist first sees it (HuntSightings.h). A crate has none while a colonist carries it off:
+// its mark, which the site waits on, stays where he picked it up.
 // A mark that waits keeps its icon and kind-coloured rim on a dark plate, and the pointer over its badge reads why. A
 // thing whose asset draws the mark itself (the oak's sign) has no badge while that drawing reads at the zoom, and the
 // pointer over the thing reads why instead. While an order tool drags, it draws what the release will do, each pending

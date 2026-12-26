@@ -6,6 +6,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/components/Packaged.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
 
@@ -286,6 +287,12 @@ namespace world_sim {
 					 .colour = colour}
 				);
 				continue;
+			}
+			if (mark.crate != ecs::kInvalidEntity) {
+				const auto* packaged = args.world.getComponent<ecs::Packaged>(mark.crate);
+				if (packaged != nullptr && packaged->beingCarried) {
+					continue;
+				}
 			}
 			const ecs::PlaceKey& place = std::get<ecs::PlaceKey>(target);
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
