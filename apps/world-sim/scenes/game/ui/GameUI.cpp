@@ -99,6 +99,7 @@ namespace world_sim {
 			.onStructureSelected = args.onStructureSelected,
 			.onWork = [this] { showWorkPriorities(); },
 			.onConditions = [this] { showConditions(); },
+			.onOutfits = [this] { showOutfits(); },
 			.onRoomsToggle = args.onRoomsToggle,
 			.onWallViewStep = args.onWallViewStep,
 		});
