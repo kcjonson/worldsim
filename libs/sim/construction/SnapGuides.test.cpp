@@ -1093,3 +1093,84 @@ TEST_F(SnapGuides, WallsOnALeaningFloorAreSquareToIt) {
 		EXPECT_LE(distanceFromLine(begun, degrees + 90.0, end.point), 2e-3) << degrees;
 	}
 }
+
+// The angle step turns off an edge the first point is on, at any angle, and not off one it is only in line with.
+TEST_F(SnapGuides, TheFirstAngleStepTurnsOnlyOffAnEdgeItBeginsOn) {
+	for (const double degrees : {17.0, 33.0}) {
+		SnapWorld turned;
+		turned.addFoundation(rectangle(0.0, 0.0, degrees, 8.0, 6.0));
+		const SnapEngine engine(snapping, turned.world, snap_test::landingFrame());
+		DrawingAids		 stepsOnly;
+		stepsOnly.angleSteps = true;
+		for (const DrawingAids& aids : {guideAidsOn(), stepsOnly}) {
+			for (const double away : {-3.0, -5.0, -7.5}) {
+				const Vec2		 inLine = placed(polar({0.0F, 0.0F}, degrees, away));
+				const SnapResult result = engine.snap({inLine}, polar(inLine, 274.0, 10.0), foundationInput(aids));
+				ASSERT_EQ(result.kind, SnapKind::Angle) << away;
+				EXPECT_LT(distanceFromLine(inLine, 270.0, result.point), 1e-3) << degrees << " degrees, " << away;
+			}
+			const Vec2		 begun = placed(polar({0.0F, 0.0F}, degrees, 3.0));
+			const SnapResult result = engine.snap({begun}, polar(begun, degrees - 56.0, 10.0), foundationInput(aids));
+			ASSERT_EQ(result.kind, SnapKind::Angle);
+			EXPECT_LT(distanceFromLine(begun, degrees - 60.0, result.point), 1e-3) << degrees;
+		}
+	}
+}
+
+// A wall begun flush in a floor's corner keeps to that floor and not to a neighbour that leans against it, whose edge is as
+// far from the point on its outer side.
+TEST_F(SnapGuides, AFlushWallTakesNoLeanFromTheFloorBeside) {
+	DrawingAids stepsOnly;
+	stepsOnly.angleSteps = true;
+	for (const bool atTop : {true, false}) {
+		SnapWorld beside;
+		beside.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 5.0}, {0.0, 5.0}});
+		const double lean = atTop ? -0.7 : 0.7;
+		const Vec2	 origin = atTop ? Vec2{6.0F, 0.0F} : polar({6.0F, 5.0F}, lean + 90.0, -7.0);
+		beside.addFoundation(rectangle(origin.x, origin.y, lean, 6.0, 7.0));
+		const SnapEngine engine(snapping, beside.world, snap_test::landingFrame());
+		const Vec2		 start{5.898F, atTop ? 0.102F : 4.898F};
+		const double	 inward = atTop ? -3.0 : 3.0;
+		for (const DrawingAids& aids : {guideAidsOn(), stepsOnly}) {
+			for (const auto& [along, off] : {std::pair{180.0, inward}, std::pair{atTop ? 90.0 : 270.0, -inward}}) {
+				for (const double side : {off, 0.0}) {
+					for (const double meters : {2.0, 4.0, 4.5}) {
+						const Vec2		 cursor = polar(start, along + side, meters);
+						const SnapResult result = engine.snapWall({start}, cursor, wallInput(aids));
+						EXPECT_LT(distanceFromLine(start, along, result.point), 2e-3) << lean << " degrees, toward " << along << ", " << meters << " m";
+						const GuideStudy guides = studyGuides(snapping, beside.world, {start}, cursor, aids, SnapTool::Wall);
+						for (const snap_guides::GuideLine& line : guides.lines) {
+							if (line.node.kind == GuideNodeKind::ShapePoint) {
+								EXPECT_NEAR(std::remainder(line.angle, std::numbers::pi / 2.0), 0.0, 1e-9) << lean << " degrees, " << meters << " m";
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// Flush in a corner that turns into the floor, either way round, a wall is on both edges there: the first angle step turns
+// off them, though the point is past the ends of both.
+TEST_F(SnapGuides, AFlushWallIsOnBothEdgesOfAnInnerCorner) {
+	const auto turned = [](double x, double y) {
+		const Vec2 point = polar(polar({0.0F, 0.0F}, 33.0, x), 123.0, y);
+		return millimeters(point.x, point.y);
+	};
+	const geometry::Ring around{turned(0, 0), turned(8, 0), turned(8, 4), turned(4, 4), turned(4, 8), turned(0, 8)};
+	for (const geometry::Ring& ring : {around, geometry::Ring(around.rbegin(), around.rend())}) {
+		SnapWorld inner;
+		inner.addFoundation(ring);
+		const geometry::Ring& kept = inner.world.foundations().front().ringMillimeters;
+		const auto			  corner = static_cast<std::size_t>(std::ranges::find(kept, turned(4, 4)) - kept.begin());
+		const Vec2			  start = metersFloatOf(outerFaceFlushCorner(kept, corner, kWallHalfThicknessMm));
+		const SnapEngine	  engine(snapping, inner.world, snap_test::landingFrame());
+		DrawingAids			  stepsOnly;
+		stepsOnly.angleSteps = true;
+		for (const double along : {33.0, 213.0, 303.0}) {
+			const SnapResult result = engine.snapWall({start}, polar(start, along + 4.0, 2.5), wallInput(stepsOnly));
+			EXPECT_LT(distanceFromLine(start, along, result.point), 2e-3) << along;
+		}
+	}
+}
