@@ -49,16 +49,17 @@ namespace world_sim {
 	}
 
 	bool MoveOrderWatch::takeNoWay(ecs::World& world) {
-		if (waitingOn == ecs::kInvalidEntity) {
+		if (walker == ecs::kInvalidEntity) {
 			return false;
 		}
 		// Let go of, he decides for himself, and no route of his is the player's.
-		const auto* task = world.hasComponent<ecs::PlayerControlled>(waitingOn) ? world.getComponent<ecs::Task>(waitingOn) : nullptr;
-		if (task != nullptr && (task->navState == ecs::NavState::AwaitingRoute || task->navState == ecs::NavState::AwaitingMesh)) {
-			return false;
+		const auto* task = world.hasComponent<ecs::PlayerControlled>(walker) ? world.getComponent<ecs::Task>(walker) : nullptr;
+		const bool walks = task != nullptr && task->state == ecs::TaskState::Moving;
+		const bool failed = walks && task->navState == ecs::NavState::CantFindWayTo;
+		if (failed || !walks) {
+			walker = ecs::kInvalidEntity;
 		}
-		waitingOn = ecs::kInvalidEntity;
-		return task != nullptr && task->navState == ecs::NavState::CantFindWayTo;
+		return failed;
 	}
 
 } // namespace world_sim

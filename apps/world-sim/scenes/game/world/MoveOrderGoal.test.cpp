@@ -102,13 +102,16 @@ TEST_F(MoveOrderGoalTest, RevealOrdersTheClickedPoint) {
 	EXPECT_EQ(world_sim::moveOrderGoal(world, colonist, clicked), std::optional(clicked));
 }
 
-TEST(MoveOrderWatch, TellsOnceWhenTheOrdersRouteComesBackAsNoWay) {
+TEST(MoveOrderWatch, TellsOnceWhenAnOrderFindsNoWay) {
 	using ecs::NavState;
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
 	world.addComponent<ecs::PlayerControlled>(colonist, ecs::PlayerControlled{});
-	const auto nav = [&](NavState state) { world.getComponent<ecs::Task>(colonist)->navState = state; };
 	world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	const auto nav = [&](NavState state, ecs::TaskState task = ecs::TaskState::Moving) {
+		world.getComponent<ecs::Task>(colonist)->state = task;
+		world.getComponent<ecs::Task>(colonist)->navState = state;
+	};
 	world_sim::MoveOrderWatch watch;
 
 	nav(NavState::CantFindWayTo);
@@ -116,7 +119,7 @@ TEST(MoveOrderWatch, TellsOnceWhenTheOrdersRouteComesBackAsNoWay) {
 
 	for (int order = 0; order < 2; ++order) {
 		watch.ordered(colonist);
-		for (const NavState waiting : {NavState::AwaitingRoute, NavState::AwaitingMesh}) {
+		for (const NavState waiting : {NavState::AwaitingRoute, NavState::AwaitingMesh, NavState::Traveling, NavState::Rerouting}) {
 			nav(waiting);
 			EXPECT_FALSE(watch.takeNoWay(world));
 		}
@@ -126,10 +129,10 @@ TEST(MoveOrderWatch, TellsOnceWhenTheOrdersRouteComesBackAsNoWay) {
 	}
 
 	watch.ordered(colonist);
-	nav(NavState::Traveling);
+	nav(NavState::Traveling, ecs::TaskState::Pending);
 	EXPECT_FALSE(watch.takeNoWay(world));
 	nav(NavState::CantFindWayTo);
-	EXPECT_FALSE(watch.takeNoWay(world)) << "the order was answered when he set off";
+	EXPECT_FALSE(watch.takeNoWay(world)) << "the order ended when he got there";
 
 	watch.ordered(colonist);
 	world.removeComponent<ecs::PlayerControlled>(colonist);

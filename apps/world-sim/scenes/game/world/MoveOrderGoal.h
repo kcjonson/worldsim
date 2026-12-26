@@ -19,16 +19,17 @@ namespace world_sim {
 	/// Nullopt when the click is unseen and no such point is worth walking to: nothing is ordered.
 	[[nodiscard]] std::optional<world::WorldPoint> moveOrderGoal(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clicked);
 
-	/// Holds the player's last move order until its route is answered, so he is told once when there is no way.
+	/// Follows the player's last move order until the walk ends, so he is told once when there is no way: at the order, or on
+	/// the way when the colonist sees what shuts him out.
 	class MoveOrderWatch {
 	  public:
-		void ordered(ecs::EntityID colonist) { waitingOn = colonist; }
+		void ordered(ecs::EntityID colonist) { walker = colonist; }
 
-		/// True once an order: when its route came back as no known way. Asked each frame, after the world's update.
+		/// True once an order: when a route for it came back as no known way. Asked each frame, after the world's update.
 		[[nodiscard]] bool takeNoWay(ecs::World& world);
 
 	  private:
-		ecs::EntityID waitingOn = ecs::kInvalidEntity;
+		ecs::EntityID walker = ecs::kInvalidEntity;
 	};
 
 } // namespace world_sim
