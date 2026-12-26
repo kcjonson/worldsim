@@ -236,6 +236,14 @@ namespace ecs {
 		// which survives the install. carryingPackagedEntity, set only by a lift, is the authoritative carry state.
 		const bool carried = inventory.carryingPackagedEntity.has_value()
 							 && inventory.carryingPackagedEntity.value() == installed.packagedEntityId;
+
+		// The player took its spot back while he was setting it up: it stays a crate, beside him if he carried it.
+		if (const auto* packaged = world->getComponent<Packaged>(packagedEntity); packaged != nullptr && !packaged->targetPosition.has_value()) {
+			if (carried) {
+				setDownPackage(*world, inventory, action.startPosition, onSetDownSpot);
+			}
+			return false;
+		}
 		if (carried) {
 			if (!inventory.leftHand.has_value() && !inventory.rightHand.has_value()) {
 				LOG_WARNING(
