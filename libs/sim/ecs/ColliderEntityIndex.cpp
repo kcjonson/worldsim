@@ -198,37 +198,25 @@ namespace ecs {
 		return it != entries.end() ? &it->second : nullptr;
 	}
 
-	void ColliderEntityIndex::queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const {
+	void ColliderEntityIndex::queryNear(world::WorldPoint center, float meters, std::vector<const Entry*>& out) const {
 		if (byCell.empty()) {
 			return;
 		}
-		// The cells are found exactly and the test is the float offset: a point the offset's rounding puts on the
-		// box's edge may stand a hair past it, in a cell beside the box's, so the cells are read a centimetre wider.
-		constexpr double  kCellSlackMeters = 0.01;
-		const std::size_t first				= out.size();
-		std::size_t		  cellsRead		= 0;
-		world::WorldGrid::active().eachCellCovering(
-			low + glm::dvec2(-kCellSlackMeters), glm::dvec2(size) + glm::dvec2(2.0 * kCellSlackMeters), kCellSize,
-			[&](const world::WorldCell& cell) {
-				const auto held = byCell.find(cell);
-				if (held == byCell.end()) {
-					return true;
-				}
-				++cellsRead;
-				for (const Entry* entry : held->second) {
-					const glm::vec2 at = world::offset(low, entry->point);
-					if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
-						out.push_back(entry);
-					}
-				}
-				return true;
+		std::vector<world::WorldCell> cells;
+		world::WorldGrid::active().cellsNear(center, meters, kCellSize, cells);
+		const auto first = static_cast<std::ptrdiff_t>(out.size());
+		for (const world::WorldCell& cell : cells) {
+			const auto held = byCell.find(cell);
+			if (held == byCell.end()) {
+				continue;
 			}
-		);
-		if (cellsRead > 1) {
-			std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end(), [](const Entry* left, const Entry* right) {
-				return left->entity < right->entity;
-			});
+			for (const Entry* entry : held->second) {
+				if (world::distanceMeters(center, entry->point) <= meters) {
+					out.push_back(entry);
+				}
+			}
 		}
+		std::sort(out.begin() + first, out.end(), [](const Entry* left, const Entry* right) { return left->entity < right->entity; });
 	}
 
 } // namespace ecs

@@ -15,6 +15,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/rendering/TurnedView.test.h>
 #include <ecs/ShippedConfig.test.h>
 
 #include <gtest/gtest.h>
@@ -22,6 +23,7 @@
 namespace world_sim {
 
 	namespace {
+		const world::GroundTurn kGround = worldview::test::groundRound(ecs::test::kLanding);
 		constexpr const char* kTree = "Mark_Order_Test_Tree";
 
 		const assets::EntryLibrary& entries() {
@@ -45,7 +47,7 @@ namespace world_sim {
 				placed.offset = assets::ChunkOffset::of(treeAt);
 				assets::SpatialIndex index;
 				index.insert(placed);
-				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+				assets::AsyncChunkPlacementResult result{};
 				result.coord = treeAt.chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
@@ -207,7 +209,7 @@ namespace world_sim {
 		EXPECT_EQ(hunted->position, deerAt);
 		EXPECT_FALSE(buttonFor(selected, unseen).has_value()) << "never seen since its mark, it has no held badge to cancel by";
 
-		sightings.update(world, marks, {}, boxes, {});
+		sightings.update(world, marks, {}, boxes, kGround);
 		const std::optional<MarkButton> cancel = buttonFor(selected, unseen);
 		ASSERT_TRUE(cancel.has_value());
 		EXPECT_EQ(cancel->label, "Cancel hunt");

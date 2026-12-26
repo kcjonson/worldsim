@@ -9,6 +9,7 @@
 #include <globe/SpaceGrid.h>
 #include <polygon/Polygon.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +22,7 @@
 
 // What the colonists have seen of a round planet, and how it grows as they walk (docs/design/player-visibility.md 3.3,
 // docs/technical/sight-softening.md 6, docs/technical/world-coordinates.md section 6). The rules and the budgets are
-// vision::SeenArea's.
+// those of SeenRules.h.
 //
 // A look comes in as a ring round zero in the frame at the eye. What it has by side is told by that frame's axes (SightTurn.h).
 
@@ -68,27 +69,15 @@ namespace vision::globe {
 		// Where a registered piece came from.
 		enum class Origin : std::uint8_t { Other, Leg, Polygon, Sweep, Count };
 
-		// What an update did, and the legs joined since the one before it.
+		// What an update did.
 		struct TickWork {
-			std::size_t legJoins = 0;
-			std::size_t legVerticesJoined = 0;
 			std::size_t shapesTested = 0;
 			std::size_t shapesCut = 0;
-			std::size_t sweepFrontierTests = 0;
 			std::size_t verticesCut = 0;
 			std::size_t piecesRegistered = 0;
-			std::size_t verticesRegistered = 0;
 			std::size_t sweepPointsBuilt = 0;
 			std::size_t sweepPointsDropped = 0;
 		};
-
-		// The steps of update(), for a bench that times them.
-		enum class TickPhase : std::uint8_t { Tests, Cuts, Patch, Sweeps, End };
-		struct TickPhaseListener {
-			virtual ~TickPhaseListener() = default;
-			virtual void phaseBegins(TickPhase phase) = 0;
-		};
-		void setPhaseListener(TickPhaseListener* listener) { phaseListener = listener; }
 
 		explicit SeenArea(const geometry::globe::Planet& planet);
 		SeenArea(const SeenArea&) = delete;
@@ -131,7 +120,10 @@ namespace vision::globe {
 			return ground.lastSeenToward(from, to, pendingShapes);
 		}
 		void appendSeenBoxes(const SpaceBox& box, std::vector<SpaceBox>& out) const { ground.appendSeenBoxes(box, pendingShapes, out); }
-		bool anySeenBox(const SpaceBox& box) const { return ground.anySeenBox(box, pendingShapes); }
+		// What is pending reaches the box. It can change without a new epoch.
+		bool anyPendingBox(const SpaceBox& box) const {
+			return std::ranges::any_of(pendingShapes, [&box](const SeenShape* shape) { return shape->box.meets(box); });
+		}
 
 		// What is in the record alone, without what is pending.
 		const geometry::globe::SeenGround& record() const { return ground; }
@@ -147,8 +139,6 @@ namespace vision::globe {
 		std::size_t		shapesPending() const { return pending().total(); }
 		std::size_t		shapesDropped() const { return dropped; }
 		std::size_t		registrations(Origin origin) const { return registeredFrom[static_cast<std::size_t>(origin)]; }
-		std::size_t		mostTicksToTest() const { return mostTestWait; }
-		std::size_t		mostTicksToCut() const { return mostCutWait; }
 		const TickWork& lastTickWork() const { return lastWork; }
 		// Sweep shapes that were not simple and so never went in, and looks that went in without their skirt for the same reason.
 		std::size_t shapesSkipped() const { return skipped; }
@@ -161,7 +151,6 @@ namespace vision::globe {
 		struct PendingShape {
 			SeenShape			seen;
 			Origin				origin = Origin::Other;
-			std::size_t			queuedTick = 0;
 			std::optional<Look> look;
 		};
 
@@ -185,7 +174,6 @@ namespace vision::globe {
 		// A rim as a convex ring round zero, in `frame`.
 		static Ring rimIn(const Frame& frame, const Rim& rim);
 		SpaceBox	boxOfLeg(const Frame& start, const Ring& ring) const;
-		void		join(const Ring& first, const Ring& second, Ring& out);
 		bool		covered(const PendingShape& shape);
 		void		enter(const PendingShape& shape);
 		void		registerPiece(std::deque<PendingShape>& from);
@@ -193,12 +181,10 @@ namespace vision::globe {
 		void		commitSweep(const SweepPoint& point);
 		void		queueSweep(const Frame& eye, const Look& look);
 		void		listPending();
-		void		markPhase(TickPhase phase) const;
 
 		geometry::globe::Planet		  planet;
 		geometry::globe::SeenGround	  ground;
 		SightBuilder				  sightBuilder;
-		TickPhaseListener*			  phaseListener = nullptr;
 		std::map<LegId, OpenLeg>	  openLegs;
 		std::deque<PendingShape>	  waiting;
 		std::deque<PendingShape>	  uncovered; // tested and adding ground, to be cut
@@ -220,9 +206,6 @@ namespace vision::globe {
 		std::size_t														 registered = 0;
 		std::size_t														 dropped = 0;
 		std::array<std::size_t, static_cast<std::size_t>(Origin::Count)> registeredFrom{};
-		std::size_t														 ticks = 0;
-		std::size_t														 mostTestWait = 0;
-		std::size_t														 mostCutWait = 0;
 		TickWork														 work;
 		TickWork														 lastWork;
 	};

@@ -15,6 +15,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 namespace worldview::globe {
 
@@ -52,13 +53,14 @@ namespace worldview::globe {
 		};
 
 		struct Reach {
-			glm::dvec2 from{0.0};
-			glm::dvec2 to{0.0};
-			glm::dvec2 arc{0.0};
-			glm::dvec2 halfWidth{0.0};
-			double	   widestHalf = 0.0;
-			glm::dvec2 bend{0.0};
-			double	   meanHalfWidth = 1.0;
+			glm::dvec2	from{0.0};
+			glm::dvec2	to{0.0};
+			glm::dvec2	arc{0.0};
+			glm::dvec2	halfWidth{0.0};
+			double		widestHalf = 0.0;
+			glm::dvec2	bend{0.0};
+			double		meanHalfWidth = 1.0;
+			std::size_t river = 0;
 		};
 
 		// From the nearest spot of a line that begins `aside` before.
@@ -219,39 +221,112 @@ namespace worldview::globe {
 		};
 
 		struct InChannel {
-			double fromMiddle = ShorePicture::kFarFromChannel;
+			double fromMiddle = ShorePicture::kFarFromChannel; // in half widths
+			double halfWidth = ShorePicture::kWidestHalf;
 			double arc = 0.0;
-			double width = 1.0;
-			double bend = 0.0;
+			double ripple = 0.0;
 		};
 
-		inline InChannel channelAt(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& at) {
-			InChannel out;
-			for (const std::uint32_t number : near) {
-				const Reach& reach = reaches[number];
-				// Most are further than the best so far even where they are widest.
-				constexpr double kSpare = 1.0 + 1.0e-9;
-				const glm::dvec2 along = reach.to - reach.from;
-				const glm::dvec2 off = gapTo(at - reach.from, along, glm::dot(along, along));
-				const double	 most = out.fromMiddle * reach.widestHalf * kSpare;
-				if (glm::dot(off, off) > most * most) {
-					continue;
+		double smoothStep(double from, double to, double at) {
+			const double share = std::clamp((at - from) / (to - from), 0.0, 1.0);
+			return share * share * (3.0 - 2.0 * share);
+		}
+
+		// The channels round a spot. No sides are told: between two of them the filter would find a middle that isn't there, at a
+		// mouth or past a river's end.
+		class Channels {
+		  public:
+			explicit Channels(const std::vector<Reach>& allReaches)
+				: reaches(allReaches) {}
+
+			// How it runs is the widest river's whose water the spot is in, and how far the middle is goes by the nearest.
+			InChannel at(std::span<const std::uint32_t> near, const glm::dvec2& spot) {
+				rivers.clear();
+				for (auto from = near.begin(); from != near.end();) {
+					const std::size_t river = reaches[*from].river;
+					const auto to = std::find_if(from, near.end(), [&](std::uint32_t number) { return reaches[number].river != river; });
+					addNearest(std::span(from, to), spot);
+					from = to;
 				}
-				const double	 share = nearestShare(at, reach.from, reach.to);
-				const glm::dvec2 gap = at - glm::mix(reach.from, reach.to, share);
-				const double	 halfWidth = std::lerp(reach.halfWidth.x, reach.halfWidth.y, share);
-				const double	 fromMiddle = std::sqrt(glm::dot(gap, gap)) / halfWidth;
-				if (fromMiddle < out.fromMiddle) {
-					out = {
-						.fromMiddle = fromMiddle,
-						.arc = std::lerp(reach.arc.x, reach.arc.y, share),
-						.width = halfWidth / reach.meanHalfWidth,
-						.bend = std::lerp(reach.bend.x, reach.bend.y, share)
-					};
+				const auto isNarrower = [](const Nearest& one, const Nearest& other) {
+					return std::pair(one.reach->meanHalfWidth, one.reach->river) <
+						   std::pair(other.reach->meanHalfWidth, other.reach->river);
+				};
+				const Nearest* around = nullptr;
+				for (const Nearest& river : rivers) {
+					if (river.meters < river.halfWidth && (around == nullptr || isNarrower(*around, river))) {
+						around = &river;
+					}
+				}
+				InChannel	   out;
+				const Nearest* runs = around;
+				for (const Nearest& river : rivers) {
+					if (river.fromMiddle < out.fromMiddle) {
+						out.fromMiddle = river.fromMiddle;
+						out.halfWidth = river.halfWidth;
+						runs = around == nullptr ? &river : around;
+					}
+				}
+				if (runs != nullptr) {
+					const Reach& reach = *runs->reach;
+					const double width = runs->halfWidth / reach.meanHalfWidth;
+					const double bend = smoothStep(0.10, 0.25, std::abs(std::lerp(reach.bend.x, reach.bend.y, runs->share)));
+					out.arc = std::lerp(reach.arc.x, reach.arc.y, runs->share);
+					out.ripple = smoothStep(1.1, 1.3, width) * (1.0 - bend) - (1.0 - smoothStep(0.8, 0.95, width)) * bend;
+				}
+				// At a mouth the metres along are one river's on this side of the bank and the other's on that, and the filter would
+				// run through all between them.
+				for (const Nearest& wide : rivers) {
+					for (const Nearest& narrow : rivers) {
+						if (isNarrower(narrow, wide)) {
+							const double nearNarrow = std::min(1.0, ShorePicture::kFarFromChannel - narrow.fromMiddle);
+							out.ripple *=
+								1.0 - nearNarrow * (1.0 - smoothStep(std::numbers::sqrt2, 3.0, std::abs(wide.meters - wide.halfWidth)));
+						}
+					}
+				}
+				return out;
+			}
+
+		  private:
+			// Of one river.
+			struct Nearest {
+				const Reach* reach = nullptr;
+				double		 share = 0.0;
+				double		 meters = 0.0;
+				double		 halfWidth = 0.0;
+				double		 fromMiddle = 0.0;
+			};
+
+			void addNearest(std::span<const std::uint32_t> ofRiver, const glm::dvec2& spot) {
+				Nearest best{.fromMiddle = ShorePicture::kFarFromChannel};
+				for (const std::uint32_t number : ofRiver) {
+					const Reach& reach = reaches[number];
+					// Most are further than the best so far even where they are widest.
+					constexpr double kSpare = 1.0 + 1.0e-9;
+					const glm::dvec2 along = reach.to - reach.from;
+					const glm::dvec2 off = gapTo(spot - reach.from, along, glm::dot(along, along));
+					const double	 most = best.fromMiddle * std::max(reach.widestHalf, ShorePicture::kLeastHalf) * kSpare;
+					const double	 squared = glm::dot(off, off);
+					if (squared > most * most) {
+						continue;
+					}
+					const double share = nearestShare(spot, reach.from, reach.to);
+					const double halfWidth = std::lerp(reach.halfWidth.x, reach.halfWidth.y, share);
+					const double meters = std::sqrt(squared);
+					const double fromMiddle = meters / std::max(halfWidth, ShorePicture::kLeastHalf);
+					if (fromMiddle < best.fromMiddle) {
+						best = {.reach = &reach, .share = share, .meters = meters, .halfWidth = halfWidth, .fromMiddle = fromMiddle};
+					}
+				}
+				if (best.reach != nullptr) {
+					rivers.push_back(best);
 				}
 			}
-			return out;
-		}
+
+			const std::vector<Reach>& reaches;
+			std::vector<Nearest>	  rivers;
+		};
 
 		inline std::uint8_t unitByte(float share) {
 			return static_cast<std::uint8_t>(std::lround(std::clamp(share, 0.0F, 1.0F) * 255.0F));
@@ -357,11 +432,11 @@ namespace worldview::globe {
 						const double	 squared = glm::dot(along, along);
 						out.push_back(
 							{.from = from,
-							 .along = along,
-							 .squaredLength = squared,
-							 .middle = 0.5 * (from + to),
-							 .length = std::sqrt(squared),
-							 .look = looks.at(ground, from, to)}
+									 .along = along,
+									 .squaredLength = squared,
+									 .middle = 0.5 * (from + to),
+									 .length = std::sqrt(squared),
+									 .look = looks.at(ground, from, to)}
 						);
 					}
 				}
@@ -377,7 +452,8 @@ namespace worldview::globe {
 			std::vector<Reach> out;
 			const glm::dvec2   low = args.mask.origin - 60.0;
 			const glm::dvec2   high = args.mask.origin + glm::dvec2(args.mask.count) * args.mask.metersPerSquare + 60.0;
-			for (const RiverCourse& river : args.rivers) {
+			for (std::size_t number = 0; number < args.rivers.size(); ++number) {
+				const RiverCourse& river = args.rivers[number];
 				if (river.points.size() < 3) {
 					continue;
 				}
@@ -412,7 +488,8 @@ namespace worldview::globe {
 							 .halfWidth = {river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters},
 							 .widestHalf = std::max(river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters),
 							 .bend = {bendAt(i), bendAt(i + 1)},
-							 .meanHalfWidth = meanHalfWidth}
+							 .meanHalfWidth = meanHalfWidth,
+							 .river = number}
 						);
 					}
 					arc += length;
@@ -500,11 +577,13 @@ namespace worldview::globe {
 		out.tileAt.assign(out.tiles.size(), ShorePicture::kNoTile);
 		Nearby nearShores(out.tiles);
 		for (std::size_t i = 0; i < shores.size(); ++i) {
-			nearShores.add(static_cast<std::uint32_t>(i), shores[i].from, shores[i].from + shores[i].along, ShorePicture::kWaterMeters + 1.0);
+			nearShores.add(
+				static_cast<std::uint32_t>(i), shores[i].from, shores[i].from + shores[i].along, ShorePicture::kWaterMeters + 1.0
+			);
 		}
 		Nearby nearReaches(out.tiles);
 		for (std::size_t i = 0; i < reaches.size(); ++i) {
-			const double reach = std::max(reaches[i].halfWidth.x, reaches[i].halfWidth.y) * ShorePicture::kFarFromChannel + 1.0;
+			const double reach = std::max(reaches[i].widestHalf, ShorePicture::kLeastHalf) * ShorePicture::kFarFromChannel + 1.0;
 			nearReaches.add(static_cast<std::uint32_t>(i), reaches[i].from, reaches[i].to, reach);
 		}
 
@@ -524,9 +603,10 @@ namespace worldview::globe {
 		std::vector<glm::u8vec4>  looks;
 		std::vector<glm::i16vec4> channels;
 
-		const int						  squaresPerTile = static_cast<int>(std::lround(kTile / args.mask.metersPerSquare));
-		constexpr int					  kSide = ShorePicture::kDistanceSide;
-		DistanceSquare::Meters			  meters{};
+		const int			   squaresPerTile = static_cast<int>(std::lround(kTile / args.mask.metersPerSquare));
+		constexpr int		   kSide = ShorePicture::kDistanceSide;
+		DistanceSquare::Meters meters{};
+		Channels			   inChannels(reaches);
 		for (int tileRow = 0; tileRow < out.tiles.count.y; ++tileRow) {
 			for (int tileColumn = 0; tileColumn < out.tiles.count.x; ++tileColumn) {
 				const std::size_t tile = out.tiles.at(tileColumn, tileRow);
@@ -557,7 +637,7 @@ namespace worldview::globe {
 					return corner + glm::dvec2{column - 0.5, row - 0.5} * step;
 				};
 				constexpr double kStep = 1.0 / ShorePicture::kDistancesPerMeter;
-				DistanceSquare square(shores, at(0, 0, kStep), kStep);
+				DistanceSquare	 square(shores, at(0, 0, kStep), kStep);
 				if (near.empty()) {
 					// In a wide river's middle no shore is near.
 					for (int row = 0; row < kSide; ++row) {
@@ -568,8 +648,8 @@ namespace worldview::globe {
 							const int maskRow =
 								tileRow * squaresPerTile +
 								std::clamp(static_cast<int>((row - 1) * kStep / args.mask.metersPerSquare), 0, squaresPerTile - 1);
-							const bool isWater = maskColumn < args.mask.count.x && maskRow < args.mask.count.y &&
-												 inside[args.mask.at(maskColumn, maskRow)];
+							const bool isWater =
+								maskColumn < args.mask.count.x && maskRow < args.mask.count.y && inside[args.mask.at(maskColumn, maskRow)];
 							meters[static_cast<std::size_t>(row * kSide + column)] =
 								isWater ? -ShorePicture::kDistanceRange : ShorePicture::kDistanceRange;
 						}
@@ -590,16 +670,16 @@ namespace worldview::globe {
 				if (!river.empty() && lowestOfAll < kWobbleMeters) {
 					// Whole laps come off alike over a tile, so the filter never crosses one.
 					const double laps =
-						std::round(channelAt(reaches, river, corner + 0.5 * kTile).arc / ShorePicture::kArcLap) * ShorePicture::kArcLap;
+						std::round(inChannels.at(river, corner + 0.5 * kTile).arc / ShorePicture::kArcLap) * ShorePicture::kArcLap;
 					for (int row = 0; row < ShorePicture::kChannelSide; ++row) {
 						for (int column = 0; column < ShorePicture::kChannelSide; ++column) {
-							const InChannel channel = channelAt(reaches, river, at(column, row, 1.0));
+							const InChannel channel = inChannels.at(river, at(column, row, 1.0));
 							here.hasChannel = here.hasChannel || channel.fromMiddle < ShorePicture::kFarFromChannel;
 							channels.emplace_back(
 								signedShare((channel.arc - laps) / ShorePicture::kArcRange),
 								signedShare(channel.fromMiddle / ShorePicture::kFarFromChannel),
-								signedShare(channel.width / 2.0),
-								signedShare(channel.bend)
+								signedShare(channel.ripple),
+								signedShare(channel.halfWidth / ShorePicture::kWidestHalf)
 							);
 						}
 					}

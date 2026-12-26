@@ -2,8 +2,6 @@
 
 #include <globe/StructureJoin.h>
 
-#include <world/coordinates/Nanometers.h>
-
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -222,8 +220,8 @@ namespace construction {
 	geometry::Vec2i64 millimetersBetween(const world::WorldPoint& from, const world::WorldPoint& to) {
 		const glm::dvec2 meters = world::offsetExact(from, to);
 		return {
-			geometry::roundHalfUp(meters.x * static_cast<double>(world::nanometers::kPerMeter / world::nanometers::kPerMillimeter)),
-			geometry::roundHalfUp(meters.y * static_cast<double>(world::nanometers::kPerMeter / world::nanometers::kPerMillimeter)),
+			geometry::roundHalfUp(meters.x * static_cast<double>(geometry::kMillimetersPerMeter)),
+			geometry::roundHalfUp(meters.y * static_cast<double>(geometry::kMillimetersPerMeter)),
 		};
 	}
 

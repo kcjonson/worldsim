@@ -1387,7 +1387,7 @@ namespace ecs {
 	queries::QueryWorld ActionSystem::chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
-		query.chunks = chainWiring.chunks;
+		query.ground = chainWiring.ground;
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsStorageContainers) {

@@ -12,13 +12,11 @@
 #include "components/StorageConfiguration.h"
 #include "components/Transform.h"
 #include "components/WorkQueue.h"
-#include "systems/VisionSystem.h"
+#include "systems/NavigationSystem.h"
 
 #include "assets/AssetRegistry.h"
 
 #include <cedar/utils/Log.h>
-#include <vision/SightPoints.h>
-#include <visibility/Visibility.h>
 
 #include <algorithm>
 #include <cassert>
@@ -65,14 +63,8 @@ namespace ecs {
 				uint32_t   room = 0;
 			};
 			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
-			// rules the storage container out. Doors and windows are gaps in the occluders, as they are for sight. The walls
-			// come in the copy of sight's millimetres nearest where he stands, and each container is read there too.
-			const geometry::Vec2i64				   fromMm = vision::millimetersOf(position);
-			const auto							   reachMm = static_cast<std::int64_t>(std::ceil(kStoreWithinReachMeters * 1000.0F)) + 1;
-			std::vector<geometry::OccluderSegment> walls;
-			if (const auto* vision = world.tryGetSystem<VisionSystem>()) {
-				vision->geometry().queryOccluders(fromMm, reachMm, walls);
-			}
+			// rules the storage container out. A built door or window is a gap in one.
+			const auto* navigation = world.tryGetSystem<NavigationSystem>();
 
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
@@ -84,7 +76,7 @@ namespace ecs {
 				if (meters > kStoreWithinReachMeters) {
 					continue;
 				}
-				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, vision::nearestCopy(vision::millimetersOf(location.point), fromMm), reachMm, walls)) {
+				if (navigation != nullptr && navigation->wallBlocksReach(position, location.point)) {
 					continue;
 				}
 				const uint32_t room = storageRoomFor(world, config, inventory, defName, def->category);

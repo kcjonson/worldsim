@@ -7,7 +7,9 @@
 // worker reads the planet and its own copy of the provisions table, nothing else.
 // docs/technical/landing-sites.md 4.3.
 
-#include <worldgen/sampling/LandingSite.h>
+#include <world/planet/PlanetGround.h>
+#include <worldgen/data/LatLon.h>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <condition_variable>
 #include <memory>
@@ -30,21 +32,21 @@ namespace world_sim {
 		// token and checkpoint.
 		void start(
 			std::shared_ptr<const worldgen::GeneratedWorld> world,
-			worldgen::BiomeProvisionTable					 provisions,
-			worldgen::SuggestedSiteQuery					 query
+			worldgen::BiomeProvisionTable					provisions,
+			worldgen::SuggestedSiteQuery					query
 		);
 		// True from start until the sites are ready (taken or not), and false once cancelled.
 		[[nodiscard]] bool surveying() const;
 		// The suggested sites, once, after the scan finishes.
-		[[nodiscard]] std::optional<std::vector<worldgen::LandingSite>> takeSites();
+		[[nodiscard]] std::optional<std::vector<worldgen::globe::Landing>> takeSites();
 
 		// Replaces any pick not yet resolved. Ignored when no survey is running.
 		void resolve(worldgen::LatLon pick);
 		// True from resolve until that pick's landing is ready.
 		[[nodiscard]] bool resolving() const;
 		struct ResolvedPick {
-			worldgen::LatLon	  pick;
-			worldgen::LandingSite landing;
+			worldgen::LatLon		 pick;
+			worldgen::globe::Landing landing;
 		};
 		// The newest pick's landing, once.
 		[[nodiscard]] std::optional<ResolvedPick> takeResolved();
@@ -53,22 +55,22 @@ namespace world_sim {
 		void cancel();
 
 	  private:
-		void run(
-			const std::stop_token&								   stop,
-			const std::shared_ptr<const worldgen::GeneratedWorld>& world,
-			const worldgen::BiomeProvisionTable&				   provisions,
-			worldgen::SuggestedSiteQuery						   query
-		);
-		void resolveWaitingPick(const std::shared_ptr<const worldgen::GeneratedWorld>& world, const worldgen::BiomeProvisionTable& provisions);
+		void
+		run(const std::stop_token&				 stop,
+			const world::PlanetGround&			 ground,
+			const worldgen::BiomeProvisionTable& provisions,
+			worldgen::SuggestedSiteQuery		 query);
+		void
+		resolveWaitingPick(const std::stop_token& stop, const world::PlanetGround& ground, const worldgen::BiomeProvisionTable& provisions);
 
-		mutable std::mutex											mutex;
-		std::condition_variable_any									pickWaiting;
-		bool														scanning{false};
-		std::optional<std::vector<worldgen::LandingSite>>			sites;
-		std::optional<worldgen::LatLon>								waitingPick;
-		bool														pickInProgress{false};
-		std::optional<ResolvedPick>									resolved;
-		std::jthread												worker;
+		mutable std::mutex									 mutex;
+		std::condition_variable_any							 pickWaiting;
+		bool												 scanning{false};
+		std::optional<std::vector<worldgen::globe::Landing>> sites;
+		std::optional<worldgen::LatLon>						 waitingPick;
+		bool												 pickInProgress{false};
+		std::optional<ResolvedPick>							 resolved;
+		std::jthread										 worker;
 	};
 
 } // namespace world_sim

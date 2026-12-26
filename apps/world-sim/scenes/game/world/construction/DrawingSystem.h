@@ -116,7 +116,7 @@ namespace world_sim {
 		std::string thicknessPreset;			// active preset name (Light/Standard/Heavy)
 		float		segmentLengthMeters = 0.0F; // length of the rubber-band segment
 		float		totalLengthMeters = 0.0F;	// summed length of the committed chain so far
-		float		wallCost = 0.0F;			// material cost of the chain so far
+		uint32_t	wallCost = 0;				// materials the walls of the chain so far will need
 		float		wallWork = 0.0F;			// work units of the chain so far
 
 		// Opening readouts (meaningful only when opening == true).
@@ -281,7 +281,6 @@ namespace world_sim {
 		[[nodiscard]] std::optional<ToolKind> activeTool() const { return isActive() ? std::optional<ToolKind>(activeTool_) : std::nullopt; }
 		[[nodiscard]] bool isWallTool() const { return activeTool_ == ToolKind::Wall; }
 		[[nodiscard]] bool isRectangleTool() const { return isActive() && activeTool_ == ToolKind::FoundationRectangle; }
-		[[nodiscard]] bool isOpeningTool() const { return activeTool_ == ToolKind::Opening; }
 
 		/// The key guide (architecture D15) collapsed to its chip: session state, open when the
 		/// system is made, kept across tools, never saved.
@@ -297,7 +296,6 @@ namespace world_sim {
 		/// Active wall thickness preset (Light/Standard/Heavy). The config strip
 		/// sets it while the wall tool is active.
 		void							 setActiveThicknessPreset(const std::string& preset) { activeThicknessPreset_ = preset; }
-		[[nodiscard]] const std::string& activeThicknessPreset() const { return activeThicknessPreset_; }
 
 		/// Active door and window thickness preset (Thin/Regular/Thick): the config strip's pick, kept for
 		/// the game whichever type the Build menu opens, and the registry's default until there is one.
@@ -580,7 +578,8 @@ namespace world_sim {
 
 		/// Whether `p` (world meters) is a placeable point for the active tool, a foundation's or a wall's:
 		/// its terrain is buildable (NavigationSystem::isPointBuildableOnceCleared), clearable entities
-		/// included, since the foundation clears them before anything is built on it. Validity stays
+		/// included, since the foundation clears them before anything is built on it. Never nearer a pole than
+		/// anything is built (construction::tooCloseToPole). The rest stays
 		/// owned by a nav mesh (no world/terrain/water reads). When no nav system is wired (headless/test)
 		/// validity is owned elsewhere; mirror the dev verbs' permissive fallback and treat the point as
 		/// placeable.
@@ -614,7 +613,8 @@ namespace world_sim {
 		[[nodiscard]] bool chainSeen(const std::vector<cedar::Vec2>& pts) const;
 		[[nodiscard]] bool openingSeen(float widthMeters) const;
 		[[nodiscard]] const ecs::PlayerVisibilitySystem* visibilityGate() const;
-		/// "not on buildable ground", or "the area is unexplored" when the cursor is over ground nobody has seen.
+		/// "the ground is unbuildable" too close to a pole, "the area is unexplored" over ground nobody has seen, and
+		/// "not on buildable ground" otherwise.
 		[[nodiscard]] std::string cursorGroundReason() const;
 
 		/// NavigationSystem::isAreaBuildableOnceCleared over the polygon `ring`: a terrain-only mesh, so water and
@@ -738,6 +738,8 @@ namespace world_sim {
 			std::string reason;
 		};
 		[[nodiscard]] CloseVerdict closeVerdict();
+		/// Whether the click at the cursor ends the wall chain on its first point, whatever caught the cursor there.
+		[[nodiscard]] bool closesTheWallChain() const;
 		[[nodiscard]] static CloseVerdict refusedClose(std::string title, std::string reason);
 
 		/// The part of closeVerdict() that reads only what the snap memo's key covers (the

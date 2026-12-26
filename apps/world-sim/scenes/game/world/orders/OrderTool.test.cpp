@@ -22,16 +22,22 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+#include <world/rendering/TurnedView.test.h>
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <unordered_map>
 
 namespace world_sim {
 
 	namespace {
+		const world::GroundTurn kGround = worldview::test::groundRound(ecs::test::kLanding);
 		constexpr assets::EntryHandle<assets::MarkEntry> kChop{.index = 0};
 		constexpr assets::EntryHandle<assets::MarkEntry> kHarvest{.index = 1};
 		constexpr assets::EntryHandle<assets::MarkEntry> kMine{.index = 2};
@@ -267,7 +273,7 @@ namespace world_sim {
 				place(kBerry, berryAt);
 				place(kStone, stoneAt);
 				for (auto& [coord, index] : indexes) {
-					assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+					assets::AsyncChunkPlacementResult result{};
 					result.coord = coord;
 					result.spatialIndex = std::move(index);
 					executor.storeChunkResult(std::move(result));
@@ -330,7 +336,12 @@ namespace world_sim {
 			}
 
 			[[nodiscard]] std::vector<OrderThing> inBox(std::function<bool(world::WorldPoint point)> seen = {}) {
-				return orderThingsIn(from(std::move(seen)), {.low = low, .size = glm::dvec2(4.0, 4.0)});
+				return orderThingsIn(from(std::move(seen)), fourMeters());
+			}
+
+			// The 4 m square from `low`.
+			[[nodiscard]] OrderBox fourMeters() const {
+				return {.frame = world::Frame::at(low), .low = glm::dvec2(0.0), .high = glm::dvec2(4.0)};
 			}
 
 			[[nodiscard]] static const assets::EntryLibrary& entries() { return ecs::testing::shippedEntries(); }
@@ -342,7 +353,7 @@ namespace world_sim {
 
 			const world::WorldPoint low = ecs::test::pointFromLanding({0.0F, 0.0F});
 			const world::WorldPoint oakAt = ecs::test::pointFromLanding({1.0F, 1.0F});
-			const world::WorldPoint edgeOakAt = ecs::test::pointFromLanding({4.0F, 4.0F});
+			const world::WorldPoint edgeOakAt = ecs::test::pointFromLanding(glm::vec2(4.0F - ecs::test::kPlaceRoundingMeters));
 			const world::WorldPoint outsideOakAt = ecs::test::pointFromLanding({4.5F, 1.0F});
 			const world::WorldPoint berryAt = ecs::test::pointFromLanding({2.0F, 3.0F});
 			const world::WorldPoint stoneAt = ecs::test::pointFromLanding({3.0F, 2.0F});
@@ -396,7 +407,7 @@ namespace world_sim {
 	TEST_F(OrderToolWorldTest, APlacedThingsMarkAndItsRemovalShareAPlaceKey) {
 		const assets::RemovalCursor					   cursor = executor.followRemovals();
 		const std::vector<OrderThing>				   things =
-			placedOrderThings(from(), {.low = ecs::test::pointFromLanding({5.0F, 0.0F}), .size = glm::dvec2(2.0, 2.0)});
+			placedOrderThings(from(), OrderBox::round(ecs::test::pointFromLanding({6.0F, 1.0F}), 1.0));
 		ASSERT_EQ(things.size(), 1U);
 		const OrderThing& oak = things.front();
 		// Taken 0.9 mm off where it stands, inside removeEntity's 1 mm match: the log names the point it was stored at.
@@ -410,10 +421,31 @@ namespace world_sim {
 		EXPECT_EQ(removed, std::vector<ecs::MarkTarget>{oak.target});
 	}
 
+	// A box dragged across a wide view 51 km from a pole, where the ways are at its corners turn from those in the view's
+	// middle: whichever corner it is dragged from, it takes the deer just within the side drawn and not the one just past it.
+	TEST_F(OrderToolWorldTest, NearAPoleTheBoxIsTheRectangleDrawnInTheView) {
+		const world::Frame view = world::Frame::at(world::test::pointAt(world::test::kTestPlaces[5]));
+		constexpr double   kHalf = 200.0;
+		constexpr double   kJustOff = 0.05;
+		for (const double across : {-0.98 * kHalf, 0.0, 0.98 * kHalf}) {
+			for (const double side : {-1.0, 1.0}) {
+				creature(view.point(glm::dvec2(across, side * (kHalf - kJustOff))));
+				creature(view.point(glm::dvec2(across, side * (kHalf + kJustOff))));
+			}
+		}
+		for (const glm::dvec2 corner : {glm::dvec2(-kHalf, -kHalf), glm::dvec2(kHalf, -kHalf), glm::dvec2(kHalf, kHalf), glm::dvec2(-kHalf, kHalf)}) {
+			const std::vector<OrderThing> found = orderThingsIn(from(), OrderBox::between(view, view.point(corner), view.point(-corner)));
+			EXPECT_EQ(found.size(), 6U);
+			for (const OrderThing& each : found) {
+				EXPECT_LT(std::abs(view.metersExact(each.point).y), kHalf);
+			}
+		}
+	}
+
 	TEST_F(OrderToolWorldTest, TheBoxBetweenTwoCornersIsTheSameWhicheverCornerComesFirst) {
 		const world::WorldPoint high = ecs::test::pointFromLanding({4.0F, 4.0F});
 		const auto				count = [&](world::WorldPoint corner, world::WorldPoint opposite) {
-			 return orderThingsIn(from(), OrderBox::between(corner, opposite)).size();
+			 return orderThingsIn(from(), OrderBox::between(world::Frame::at(low), corner, opposite)).size();
 		};
 		const world::WorldPoint southWest = ecs::test::pointFromLanding({0.0F, 4.0F});
 		const world::WorldPoint northEast = ecs::test::pointFromLanding({4.0F, 0.0F});
@@ -468,7 +500,7 @@ namespace world_sim {
 		creature(ecs::test::pointFromLanding({1.0F, 3.0F}), false);
 
 		const auto	   sees = [&](world::WorldPoint point) { return point != hiddenAt; };
-		const OrderBox box{.low = low, .size = glm::dvec2(4.0, 4.0)};
+		const OrderBox box = fourMeters();
 		const std::vector<OrderThing> creatures = creatureOrderThings(from({}, sees), box);
 		ASSERT_EQ(creatures.size(), 1U);
 		EXPECT_EQ(creatures[0].target, ecs::MarkTarget(ecs::MoverKey{deer}));
@@ -522,7 +554,7 @@ namespace world_sim {
 
 		// The deer that walked out of sight under the player's mark is found by its held badge, ahead of the oak.
 		marks.markCreature(hunt.kind, away, assets::AssetRegistry::Get().getDefNameId(kDeer), edgeOakAt, 1.0);
-		sightings.update(world, marks, {}, boxes, {});
+		sightings.update(world, marks, {}, boxes, kGround);
 		const auto				   hidden = [&](world::WorldPoint point) { return point != edgeOakAt; };
 		const std::vector<ecs::EntityID> held{away};
 		const std::vector<OrderThing>	 heldUnder = orderThingsUnder(from({}, hidden), {}, held, placed);
@@ -542,20 +574,20 @@ namespace world_sim {
 		const world::WorldPoint seenAt = ecs::test::pointFromLanding({2.0F, 2.0F});
 		const ecs::EntityID		hunted = creature(seenAt);
 		const ecs::EntityID		unmarked = creature(ecs::test::pointFromLanding({3.0F, 3.0F}));
-		const OrderBox			box{.low = low, .size = glm::dvec2(4.0, 4.0)};
+		const OrderBox			box = fourMeters();
 		const auto				blind = [](world::WorldPoint) { return false; };
 		const assets::EntryHandle<assets::MarkEntry> hunt = entries().findMark("hunt");
 		marks.markCreature(hunt, hunted, assets::AssetRegistry::Get().getDefNameId(kDeer), seenAt, 1.0);
 
-		sightings.update(world, marks, {.visible = blind}, boxes, {});
+		sightings.update(world, marks, {.visible = blind}, boxes, kGround);
 		EXPECT_FALSE(sightings.lastSeen(hunted).has_value()) << "marked but never seen: no top";
 		EXPECT_TRUE(creatureOrderThings(from({}, blind), box).empty()) << "no held badge to find it by";
 
-		sightings.update(world, marks, {}, boxes, {});
+		sightings.update(world, marks, {}, boxes, kGround);
 		const std::optional<world::WorldPoint> top = sightings.lastSeen(hunted);
 		ASSERT_TRUE(top.has_value());
 		ecs::setPosition(world, hunted, ecs::test::pointFromLanding({40.0F, 40.0F}));
-		sightings.update(world, marks, {.visible = blind}, boxes, {});
+		sightings.update(world, marks, {.visible = blind}, boxes, kGround);
 		EXPECT_EQ(sightings.lastSeen(hunted), top) << "out of sight, the top holds";
 
 		const std::vector<OrderThing> found = creatureOrderThings(from({}, blind), box);

@@ -1,6 +1,7 @@
 #include "SnapEngine.h"
 
 #include "ConstructionValidator.h"
+#include "LeastDistance.h"
 #include "ConstructionWorld.h"
 #include "OpeningGeometry.h"
 #include "SnapGuidesDetail.h"
@@ -1229,7 +1230,7 @@ namespace construction {
 	}
 
 	std::optional<SnapResult>
-	SnapEngine::snapAngle(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const LengthStep& lengths) const {
+	SnapEngine::snapAngle(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const GuideContext& context, GuideStudy& study, const LengthStep& lengths) const {
 		const Vec2d	 previous = placedMeters(points.back());
 		const Vec2d	 offset = toVec2d(cursor) - previous;
 		const double span = geometry::length(offset);
@@ -1238,9 +1239,11 @@ namespace construction {
 			return std::nullopt;
 		}
 
-		// Reference direction: the previous segment if there is one, else +x axis.
+		// Reference direction: the previous segment if there is one, else the edge the point is on, else +x axis.
 		double reference = 0.0;
-		if (points.size() >= 2) {
+		if (points.size() < 2) {
+			reference = snap_guides::directionAt(context, study, previous, offset);
+		} else {
 			const Vec2d before = placedMeters(points[points.size() - 2]);
 			reference = std::atan2(previous.y - before.y, previous.x - before.x);
 		}
@@ -1351,7 +1354,7 @@ namespace construction {
 		::cedar::Vec2					   cursor,
 		const SnapInput&					   input,
 		const GuideContext&					   context,
-		const GuideStudy&					   study,
+		GuideStudy&							   study,
 		const LengthStep&					   lengths,
 		std::size_t							   minClosePoints
 	) const {
@@ -1362,7 +1365,7 @@ namespace construction {
 			return *guided;
 		}
 		if (input.aids.angleSteps && !points.empty()) {
-			if (auto angled = snapAngle(points, cursor, lengths)) {
+			if (auto angled = snapAngle(points, cursor, context, study, lengths)) {
 				return *angled;
 			}
 		}
@@ -1496,9 +1499,27 @@ namespace construction {
 	SnapEngine::snapWall(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const {
 		const GuideContext context = guideContext(points, cursor, input, /*wallTool=*/true);
 		const LengthStep   lengths = snap_lengths::prepareLengthStep(context, input.freeform, scratch().lengths);
-		SnapResult		   result = wallRules(points, cursor, input, context, lengths);
+		SnapResult		   result = ontoTheFaceItMeets(wallRules(points, cursor, input, context, lengths), points, input);
 		addCommonLengths(result, lengths);
 		return result;
+	}
+
+	SnapResult SnapEngine::ontoTheFaceItMeets(const SnapResult& result, const std::vector<::cedar::Vec2>& points, const SnapInput& input) const {
+		if (result.kind == SnapKind::Origin || input.wallHalfThicknessMm <= 0) {
+			return result;
+		}
+		const Vec2i64	   end = committedPoint(result);
+		const FoundationId host = input.wallFoundation != kInvalidFoundation ? input.wallFoundation : world_->foundationAt(frame_.point(end));
+		const auto		   face =
+			faceUnderEnd(*world_, frame_, points.empty() ? end : geometry::quantize(points.back()), end, input.wallHalfThicknessMm, host);
+		if (!face) {
+			return result;
+		}
+		SnapResult joined;
+		buildFrom(joined, inFrame(frame_, *world_, *world_->getSegment(face->wall))->lineStart, face->offsetMillimeters);
+		joined.kind = SnapKind::WallSegment;
+		joined.hitSegment = face->wall;
+		return joined;
 	}
 
 	SnapResult SnapEngine::wallRules(
@@ -1536,11 +1557,11 @@ namespace construction {
 		const BandLimits slideLimits{
 			.frame = &frame_,
 			.previous = points.empty() ? std::nullopt : std::optional<Vec2d>(placedMeters(points.back())),
-			.minimumSegmentMm = input.minSegmentLengthMm,
+			.minimumSegmentMm = leastMeasuredMm(input.minSegmentLengthMm),
 			.sharpestAngleDegrees = static_cast<double>(std::min(input.minCornerAngleDegrees, input.minWallJunctionAngleDegrees)),
 			.halfThicknessMm = insetMm,
 			.edgeCatchMeters = static_cast<double>(snapping_->edgeSnapRadiusMeters),
-			.clearanceMeters = millimetersToMeters(input.minParallelClearanceMm),
+			.clearanceMeters = millimetersToMeters(leastMeasuredMm(input.minParallelClearanceMm)),
 		};
 		if (const auto corner = nearestCornerOn(*world_, frame_, cursor, snapping_->vertexSnapRadiusMeters, input.wallFoundation)) {
 			const geometry::Ring ring = *inFrame(frame_, *world_, *world_->get(corner->foundation));

@@ -1,8 +1,9 @@
-// The render frame's translation gate (world-coordinates.md sections 7 and 13): the same scene drawn at whole-chunk
-// shifts, near the landing and thousands of kilometres out, hands cedar the same floats.
+// The render frame's gate (world-coordinates.md sections 7 and 13): a scene drawn anywhere on the planet hands cedar small
+// floats, and puts everything where it is on the screen, whichever chunk's data it is drawn from.
 
 #include "assets/placement/RenderFrame.h"
 
+#include "world/camera/WorldCamera.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldPoint.h"
 
@@ -10,8 +11,10 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
-#include <cstdint>
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
+#include <string>
 
 namespace assets {
 	namespace {
@@ -20,74 +23,63 @@ namespace assets {
 		constexpr int	kViewportHeight = 1080;
 		constexpr float kPixelsPerMeter = 16.0F;
 
-		// A point moved by whole chunks: the same place in its chunk.
-		world::WorldPoint shifted(world::WorldPoint point, std::int32_t columns, std::int32_t rows) {
-			const world::ChunkCoordinate chunk = point.chunk();
-			return world::WorldPoint::fromCorner({world::Sheet::Main, chunk.column() + columns, chunk.row() + rows}, point.metersFromCorner());
+		RenderFrame frameAt(const world::WorldCamera& camera) {
+			return RenderFrame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		}
-
-		struct Shift {
-			std::int32_t columns = 0;
-			std::int32_t rows = 0;
-		};
-
-		// Near the sheet's zero, a few chunks over, 10,000 km east, 5,600 km north (near the last row of an Earth-sized
-		// sheet), and both together.
-		constexpr std::array<Shift, 5> kShifts{{{0, 0}, {3, -2}, {19532, 0}, {0, -11000}, {-15000, 11000}}};
 
 	} // namespace
 
-	TEST(RenderFrameTest, TheSameSceneHandsCedarTheSameFloatsAtAnyWholeChunkShift) {
-		// A camera part way across a chunk, a colonist and a tree around it (one over the chunk border), and the chunks
-		// whose cached data the frame draws.
-		const world::WorldPoint						 camera = world::test::origin() + glm::dvec2(130.25, -47.5);
-		const std::array<world::WorldPoint, 3>		 things{camera + glm::dvec2(3.125, 1.5), camera + glm::dvec2(-401.0, 22.75), camera + glm::dvec2(0.001, -0.002)};
-		const std::array<world::ChunkCoordinate, 3> chunks{camera.chunk(), world::ChunkCoordinate(world::Sheet::Main, -1, 0), world::ChunkCoordinate(world::Sheet::Main, 1, -2)};
+	class RenderFrameTest : public ::testing::TestWithParam<world::test::TestPlace> {};
+	INSTANTIATE_TEST_SUITE_P(
+		Places,
+		RenderFrameTest,
+		::testing::ValuesIn(world::test::kTestPlaces),
+		[](const ::testing::TestParamInfo<world::test::TestPlace>& place) { return std::string(place.param.name); }
+	);
 
-		world::WorldCamera nearCamera;
-		nearCamera.setCenter(camera);
-		nearCamera.setZoom(1.5F);
-		const RenderFrame near(nearCamera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	// Things round a camera off its chunk's middle are drawn as far from it, and the same way, as they are on the ground.
+	TEST_P(RenderFrameTest, ThingsAreDrawnWhereTheyStandFromTheCamera) {
+		const world::WorldPoint middle = world::WorldPoint::fromMiddle(world::test::pointAt(GetParam()).chunk());
+		world::WorldCamera		camera;
+		camera.setCenter(middle + glm::dvec2(130.25, -47.5));
+		camera.setZoom(1.5F);
+		const RenderFrame frame = frameAt(camera);
 
-		for (const Shift shift : kShifts) {
-			SCOPED_TRACE(testing::Message() << "shift " << shift.columns << ", " << shift.rows << " chunks");
-			world::WorldCamera farCamera;
-			farCamera.setCenter(shifted(camera, shift.columns, shift.rows));
-			farCamera.setZoom(1.5F);
-			const RenderFrame far(farCamera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		EXPECT_EQ(frame.anchor(), camera.center().chunk());
+		EXPECT_EQ(frame.origin(frame.anchor()), glm::vec2(0.0F, 0.0F));
+		EXPECT_LT(glm::length(frame.cameraPosition()), 1000.0F) << "small, wherever the camera is";
+		EXPECT_LT(glm::distance(frame.cameraPosition(), frame.meters(camera.center())), 0.001F);
 
-			EXPECT_EQ(far.cameraPosition(), near.cameraPosition());
-			EXPECT_EQ(far.camera(), near.camera());
-			const VisibleBounds nearView = near.visible(2.0F);
-			const VisibleBounds farView = far.visible(2.0F);
-			EXPECT_EQ(farView.minX, nearView.minX);
-			EXPECT_EQ(farView.maxX, nearView.maxX);
-			EXPECT_EQ(farView.minY, nearView.minY);
-			EXPECT_EQ(farView.maxY, nearView.maxY);
-			for (const world::WorldPoint& thing : things) {
-				const glm::vec2 meters = far.meters(shifted(thing, shift.columns, shift.rows));
-				EXPECT_EQ(meters, near.meters(thing));
-				EXPECT_EQ(far.toScreen(meters), near.toScreen(near.meters(thing)));
-			}
-			for (const world::ChunkCoordinate& chunk : chunks) {
-				const glm::vec2 origin = far.origin(world::ChunkCoordinate(world::Sheet::Main, chunk.column() + shift.columns, chunk.row() + shift.rows));
-				EXPECT_EQ(origin, near.origin(chunk));
-				EXPECT_EQ(far.cameraFrom(origin), near.cameraFrom(near.origin(chunk))) << "a chunk's cached data draws with the same camera";
-			}
+		const cedar::Vec2 center = frame.toScreen(frame.cameraPosition());
+		EXPECT_FLOAT_EQ(center.x, 960.0F);
+		EXPECT_FLOAT_EQ(center.y, 540.0F);
+		for (const glm::dvec2 from : {glm::dvec2(3.125, 1.5), glm::dvec2(-38.0, 21.75), glm::dvec2(0.25, -0.5)}) {
+			const glm::vec2 drawn = frame.meters(camera.center() + from) - frame.cameraPosition();
+			EXPECT_NEAR(glm::length(drawn), glm::length(from), 0.002);
+			EXPECT_LT(glm::distance(drawn, glm::vec2(from)), 0.002F) << "north is up at the camera";
 		}
 	}
 
-	TEST(RenderFrameTest, TheCameraIsUnderAChunkFromTheAnchor) {
-		world::WorldCamera camera;
-		camera.setCenter(world::test::origin() + glm::dvec2(9'999'871.5, -4'000'000.25));
-		const RenderFrame frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		EXPECT_EQ(frame.anchor(), camera.center().chunk());
-		EXPECT_GE(frame.cameraPosition().x, 0.0F);
-		EXPECT_LT(frame.cameraPosition().x, 512.0F);
-		EXPECT_GE(frame.cameraPosition().y, 0.0F);
-		EXPECT_LT(frame.cameraPosition().y, 512.0F);
-		EXPECT_EQ(frame.cameraPosition(), glm::vec2(frame.meters(camera.center())));
-		EXPECT_EQ(frame.origin(frame.anchor()), glm::vec2(0.0F, 0.0F));
+	// A place in a chunk is one spot of the frame, drawn through the chunk's own camera or as a place, and the chunk's data
+	// never changes for it.
+	TEST_P(RenderFrameTest, AChunksOwnDataIsDrawnWhereItsPlacesAre) {
+		const world::WorldPoint middle = world::WorldPoint::fromMiddle(world::test::pointAt(GetParam()).chunk());
+		for (const glm::dvec2 cameraFrom : {glm::dvec2(0.0), glm::dvec2(130.25, -47.5), glm::dvec2(-90.0, 200.0)}) {
+			world::WorldCamera camera;
+			camera.setCenter(middle + cameraFrom);
+			camera.setZoom(1.5F);
+			const RenderFrame frame = frameAt(camera);
+			for (const world::ChunkCoordinate chunk : world::test::chunksAround(camera.center().chunk(), 1)) {
+				const cedar::Primitives::WorldCamera chunkCamera = frame.cameraOf(chunk);
+				for (const glm::vec2 inChunk : {glm::vec2(0.0F), glm::vec2(40.0F, -75.0F), glm::vec2(-20.5F, 90.25F)}) {
+					const glm::vec2 drawn = frame.meters(chunk, inChunk);
+					EXPECT_LT(glm::distance(drawn, frame.meters(world::WorldPoint::fromMiddle(chunk, inChunk))), 0.002F);
+					// The chunk's camera looks at the same spot from as far, turned with the chunk's axes
+					const glm::vec2 fromCamera = inChunk - glm::vec2(chunkCamera.position.x, chunkCamera.position.y);
+					EXPECT_LT(glm::distance(frame.axesOf(chunk).toView(fromCamera), drawn - frame.cameraPosition()), 0.002F);
+				}
+			}
+		}
 	}
 
 } // namespace assets

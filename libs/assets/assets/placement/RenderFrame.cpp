@@ -26,30 +26,29 @@ namespace assets {
 
 	RenderFrame::RenderFrame(const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float pixelsPerMeter)
 		: anchorChunk(camera.center().chunk()),
-		  anchorPoint(world::WorldPoint::fromCorner(anchorChunk)),
 		  groundTurn(camera.ground()),
-		  anchorFromMiddle(groundTurn.footing(anchorChunk).meters(anchorPoint)),
-		  cameraMeters(groundTurn.flat() ? groundTurn.meters(anchorPoint, camera.center()) : glm::vec2(-anchorFromMiddle)),
+		  anchorFromMiddle(groundTurn.footing(anchorChunk).pivotMeters),
+		  cameraMeters(-anchorFromMiddle),
 		  cameraZoom(camera.zoom()),
 		  metersToPixels(pixelsPerMeter),
 		  width(viewportWidth),
 		  height(viewportHeight) {}
 
 	glm::vec2 RenderFrame::meters(world::WorldPoint point) const {
-		return groundTurn.flat() ? groundTurn.meters(anchorPoint, point) : meters(groundTurn.footing(point), point);
+		return glm::vec2(groundTurn.fromMiddle(point) - anchorFromMiddle);
 	}
 
 	glm::vec2 RenderFrame::meters(const world::Footing& footing, world::WorldPoint point) const {
-		return groundTurn.flat() ? groundTurn.meters(anchorPoint, point) : glm::vec2(footing.meters(point) - anchorFromMiddle);
+		return glm::vec2(footing.meters(point) - anchorFromMiddle);
 	}
 
 	glm::vec2 RenderFrame::meters(world::ChunkCoordinate chunk, glm::vec2 inChunk) const {
 		const world::Footing footing = groundTurn.footing(chunk);
-		return meters(footing, world::WorldPoint::fromCorner(chunk)) + footing.axes.toView(inChunk);
+		return glm::vec2(footing.pivotMeters - anchorFromMiddle + footing.axes.toView(glm::dvec2(inChunk)));
 	}
 
 	glm::vec2 RenderFrame::origin(world::ChunkCoordinate chunk) const {
-		return meters(groundTurn.footing(chunk), world::WorldPoint::fromCorner(chunk));
+		return glm::vec2(groundTurn.footing(chunk).pivotMeters - anchorFromMiddle);
 	}
 
 	cedar::Primitives::WorldCamera RenderFrame::cameraFrom(glm::vec2 origin) const {
@@ -58,8 +57,8 @@ namespace assets {
 
 	cedar::Primitives::WorldCamera RenderFrame::cameraOf(world::ChunkCoordinate chunk) const {
 		const world::Footing footing = groundTurn.footing(chunk);
-		const glm::vec2		 corner = meters(footing, world::WorldPoint::fromCorner(chunk));
-		const glm::vec2		 inChunk = footing.axes.toGround(cameraMeters - corner);
+		const glm::vec2		 middle(footing.pivotMeters - anchorFromMiddle);
+		const glm::vec2		 inChunk = footing.axes.toGround(cameraMeters - middle);
 		return {.position = {inChunk.x, inChunk.y}, .zoom = cameraZoom, .pixelsPerMeter = metersToPixels, .turn = static_cast<float>(footing.turn)};
 	}
 
@@ -79,14 +78,14 @@ namespace assets {
 
 	VisibleBounds RenderFrame::visibleIn(world::ChunkCoordinate chunk, float margin) const {
 		const world::Footing footing = groundTurn.footing(chunk);
-		const glm::vec2		 corner = meters(footing, world::WorldPoint::fromCorner(chunk));
-		const VisibleBounds	 shown = boxRound(visible(0.0F), [&](glm::vec2 inFrame) { return footing.axes.toGround(inFrame - corner); });
+		const glm::vec2		 middle(footing.pivotMeters - anchorFromMiddle);
+		const VisibleBounds	 shown = boxRound(visible(0.0F), [&](glm::vec2 inFrame) { return footing.axes.toGround(inFrame - middle); });
 		return {shown.minX - margin, shown.maxX + margin, shown.minY - margin, shown.maxY + margin};
 	}
 
 	VisibleBounds RenderFrame::boundsFrom(world::ChunkCoordinate chunk, const VisibleBounds& inChunk) const {
 		const world::Footing footing = groundTurn.footing(chunk);
-		const glm::vec2		 origin = meters(footing, world::WorldPoint::fromCorner(chunk));
+		const glm::vec2		 origin(footing.pivotMeters - anchorFromMiddle);
 		return boxRound(inChunk, [&](glm::vec2 corner) { return origin + footing.axes.toView(corner); });
 	}
 

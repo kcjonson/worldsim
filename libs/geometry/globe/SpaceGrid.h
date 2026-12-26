@@ -60,7 +60,7 @@ namespace geometry::globe {
 
 	// Boxes by id: grids laid on the six faces of a cube round the planet, one for each fourfold size. An id is in the one
 	// whose cells are at least as large as its box, in the up to four cells its box covers of each face it reaches: what is
-	// near what on the ground is near on a face, and most of the space in a box is empty. nav/BoxGrid.h is the flat one.
+	// near what on the ground is near on a face, and most of the space in a box is empty.
 	//
 	// Any two boxes that meet share a spot, and so the face it is on, which makes this right for any boxes at all.
 	//
@@ -184,6 +184,41 @@ namespace geometry::globe {
 			});
 		}
 
+		// The same for the boxes that hold one spot, in a fraction of the time: whatever holds the spot is in the
+		// one cell of each size that the spot is in, on a face it is over. An id can come again where two of its cells share a hash.
+		template <typename Visit>
+		bool anyAt(const glm::i64vec3& spot, const Visit& visit) const {
+			const SpaceBox box{spot, spot};
+			int			   face = 0;
+			forEachFace(box, [&face](int over) {
+				face = over;
+				return true;
+			});
+			const FaceBox flat = flatOn(face, box);
+			for (int level = leastLevel; level < kLevels; ++level) {
+				if (idsAt[static_cast<std::size_t>(level)] == 0) {
+					continue;
+				}
+				const Cell			cell = cellOf(level, face, cellAt(level, flat.low[0]), cellAt(level, flat.low[1]));
+				const std::int32_t* list = cells.find(cell.key);
+				if (list == nullptr) {
+					continue;
+				}
+				const Part asked = partIn(cell, level, flat);
+				for (std::int32_t at = *list; at != kNone;) {
+					const Entries& entries = lists[static_cast<std::size_t>(at)];
+					for (std::int32_t slot = 0; slot < entries.count; ++slot) {
+						const Entry& entry = entries.held[static_cast<std::size_t>(slot)];
+						if (entry.part.meets(asked) && boxes[static_cast<std::size_t>(entry.id)].meets(box) && visit(entry.id)) {
+							return true;
+						}
+					}
+					at = entries.next;
+				}
+			}
+			return false;
+		}
+
 		// Adds every id whose box meets this one to `out`, one near an edge of the cube more than once.
 		void find(const SpaceBox& box, std::vector<std::int32_t>& out, std::int64_t* compared = nullptr) const {
 			any(
@@ -296,16 +331,20 @@ namespace geometry::globe {
 			return false;
 		}
 
+		static Cell cellOf(int level, int face, std::int64_t first, std::int64_t second) {
+			std::uint64_t mixed = static_cast<std::uint64_t>(first) * 0x9E3779B97F4A7C15U;
+			mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(second)) * 0xC2B2AE3D27D4EB4FU;
+			mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(level * 6 + face)) * 0x9E3779B97F4A7C15U;
+			return {{first, second}, static_cast<std::uint32_t>(mixed >> 32U)};
+		}
+
 		template <typename Visit>
 		static bool forEachCell(int level, int face, const FaceBox& box, const Visit& visit) {
 			const std::int64_t endFirst = cellAt(level, box.high[0]);
 			const std::int64_t endSecond = cellAt(level, box.high[1]);
 			for (std::int64_t second = cellAt(level, box.low[1]); second <= endSecond; ++second) {
 				for (std::int64_t first = cellAt(level, box.low[0]); first <= endFirst; ++first) {
-					std::uint64_t mixed = static_cast<std::uint64_t>(first) * 0x9E3779B97F4A7C15U;
-					mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(second)) * 0xC2B2AE3D27D4EB4FU;
-					mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(level * 6 + face)) * 0x9E3779B97F4A7C15U;
-					if (visit(Cell{{first, second}, static_cast<std::uint32_t>(mixed >> 32U)})) {
+					if (visit(cellOf(level, face, first, second))) {
 						return true;
 					}
 				}

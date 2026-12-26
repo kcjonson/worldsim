@@ -1,5 +1,9 @@
 #include "scenes/game/dev/SightJson.h"
 
+#include "scenes/game/dev/DevCoordinate.h"
+
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -29,10 +33,13 @@ TEST(SightJson, ListsEachColonistsBodiesAndShadowEdges) {
 	geometry::SightSideValues					   ranges{};
 	ranges.fill(30000);
 	ranges[5] = 27400;
+	const world::WorldPoint						   landing = world::test::origin();
+	const world_sim::DevLanding					   devLanding(landing);
+	const world::Frame							   eye = world::Frame::at(landing + glm::dvec2(0.0, 2.0));
 	const std::vector<world_sim::ColonistSightBodies> colonists = {
 		{.id			= 3,
 		 .name			= "Bob",
-		 .eyeCentre		= {1000, 2000},
+		 .eye			= &eye,
 		 .leadMm		= 667,
 		 .reachMm		= 30667,
 		 .path			= "polygon",
@@ -48,14 +55,14 @@ TEST(SightJson, ListsEachColonistsBodiesAndShadowEdges) {
 	EXPECT_EQ(bob.at("path"), "polygon");
 	ASSERT_EQ(bob.at("rangesMm").size(), geometry::kSightSides);
 	EXPECT_EQ(bob.at("rangesMm").at(5), 27400);
-	EXPECT_DOUBLE_EQ(bob.at("eye").at("y").get<double>(), 2.0);
+	EXPECT_NEAR(bob.at("eye").at("y").get<double>(), 2.0, 0.001);
 	const auto rock = bob.at("bodies").at(0);
 	EXPECT_EQ(rock.at("source"), "placed");
 	EXPECT_EQ(rock.at("kind"), "opaque");
 	EXPECT_EQ(rock.at("defName"), "BigRock");
 	EXPECT_EQ(rock.at("serial"), 7);
 	EXPECT_EQ(rock.at("diameterMm"), 1979);
-	EXPECT_DOUBLE_EQ(rock.at("centre").at("x").get<double>(), 5.0);
+	EXPECT_NEAR(rock.at("centre").at("x").get<double>(), 5.0, 0.002) << "five from his eye";
 	EXPECT_DOUBLE_EQ(rock.at("arrival").get<double>(), 1.0);
 	const auto stub = bob.at("bodies").at(1);
 	EXPECT_EQ(stub.at("source"), "wall");

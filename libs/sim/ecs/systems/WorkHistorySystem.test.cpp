@@ -869,6 +869,7 @@ namespace ecs::test {
 			wall.type = GoalType::Deconstruct;
 			wall.owner = GoalOwner::ConstructionGoalSystem;
 			wall.destinationEntity = world.createEntity();
+			wall.destinationPosition = kLanding;
 			wall.status = GoalStatus::Blocked;
 			GoalTaskRegistry::Get().createGoal(std::move(wall));
 			// A crate she could set up, were she not asleep.

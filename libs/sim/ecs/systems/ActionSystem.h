@@ -38,6 +38,10 @@ namespace construction {
 	using SegmentId = std::uint64_t;
 } // namespace construction
 
+namespace world::globe {
+	class GroundKeeper;
+}
+
 namespace assets {
 	struct RecipeDef;
 } // namespace assets
@@ -73,7 +77,7 @@ struct ChainWiring {
 	/// The one query evaluator, shared with the decision, which a `go` step's query runs on.
 	queries::QueryEvaluator* evaluator = nullptr;
 	/// The terrain a query's water facts read; none knows no water.
-	const world::ChunkManager* chunks = nullptr;
+	const world::globe::GroundKeeper* ground = nullptr;
 	/// When a remembered harvestable regrowing is ready again; none reads every source as ready.
 	queries::RegrowthQuery regrowth;
 	/// assets::MemoryConfig::recentSightingGameMinutes, for `<from kind>` rows naming a mover.

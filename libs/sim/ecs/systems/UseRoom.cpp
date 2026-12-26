@@ -3,42 +3,14 @@
 #include "NavigationSystem.h"
 #include "PlayerVisibilitySystem.h"
 
-#include <nav/NavCoords.h>
-
 #include <glm/common.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace ecs {
 
 	namespace {
-		using MillimeterEdge = std::pair<geometry::Vec2i64, geometry::Vec2i64>;
-
-		// Sheet millimetres (the nav mesh's and sight's) as millimetres in `frame`.
-		struct FrameMillimeters {
-			geometry::Vec2i64 anchor;
-			std::int64_t	  period = 0;
-
-			explicit FrameMillimeters(const world::Frame& frame) {
-				const world::WorldPoint corner = frame.point(glm::dvec2(0.0));
-				anchor = nav::sheetMillimeters(corner);
-				period = nav::sheetPeriodMillimeters(corner.sheet());
-			}
-			[[nodiscard]] geometry::Vec2i64 of(geometry::Vec2i64 sheet) const { return geometry::relative(sheet, anchor, period); }
-			void							 shift(std::vector<geometry::Ring>& rings) const {
-				for (geometry::Ring& ring : rings) {
-					for (geometry::Vec2i64& vertex : ring) {
-						vertex = of(vertex);
-					}
-				}
-			}
-			void shift(std::vector<MillimeterEdge>& edges) const {
-				for (MillimeterEdge& edge : edges) {
-					edge = {of(edge.first), of(edge.second)};
-				}
-			}
-		};
-
 		std::vector<world::WorldPoint> pointsOf(const world::Frame& frame, const std::vector<glm::vec2>& meters) {
 			std::vector<world::WorldPoint> points;
 			points.reserve(meters.size());
@@ -70,15 +42,13 @@ namespace ecs {
 			}
 		}
 		const glm::vec2			reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
-		const world::WorldPoint low = frame.point(lower - reach);
-		const world::WorldPoint high = frame.point(upper + reach);
 
 		// The item's own body always, whether or not the mesh has it yet; a pending target, or an installed item whose
 		// rings haven't reached the mesh, from the index, read into this frame.
 		std::vector<std::vector<glm::vec2>> obstacles = inputs.extraObstacles;
 		obstacles.insert(obstacles.end(), outlines.collider.begin(), outlines.collider.end());
 		std::vector<const PlacedItemIndex::Entry*> near;
-		inputs.items.query(low, high, near);
+		inputs.items.query(frame, lower - reach, upper + reach, near);
 		for (const PlacedItemIndex::Entry* other : near) {
 			const bool itself = other->entity != kInvalidEntity && (other->entity == inputs.self || other->entity == inputs.ignore);
 			const bool unmeshed = other->pending || (other->entity != kInvalidEntity && !inputs.navigation.placedObstacleInNavMesh(other->entity));
@@ -94,19 +64,20 @@ namespace ecs {
 		}
 
 		const std::vector<EntityID>	 openUnder{inputs.self, inputs.ignore};
-		NavigationSystem::GroundNear meshed = inputs.navigation.groundNear(low, high, pointsOf(frame, seeds), openUnder);
-		const FrameMillimeters		 inFrame{frame};
-		inFrame.shift(meshed.open);
-		inFrame.shift(meshed.blocked);
-		inFrame.shift(meshed.blockedEdges);
-		inFrame.shift(meshed.meshEdges);
+		nav::globe::GroundNear		 meshed = inputs.navigation.groundNear(frame, lower - reach, upper + reach, pointsOf(frame, seeds), openUnder);
 		verdict.reachesUnexplored = verdict.reachesUnexplored || meshed.reachesUnmeshed;
 		assets::OpenGround ground{
 			.faces = std::move(meshed.open), .blocked = std::move(meshed.blocked), .edges = std::move(meshed.blockedEdges), .meshEdges = std::move(meshed.meshEdges)
 		};
+
 		if (inputs.visibility != nullptr) {
-			inputs.visibility->appendSeenEdges(low, glm::dvec2(upper - lower + 2.0F * reach), ground.seenEdges);
-			inFrame.shift(ground.seenEdges);
+			const world::Frame						there = world::Frame::at(position);
+			const glm::vec2							farthest = glm::max(glm::abs(lower - at), glm::abs(upper - at)) + reach;
+			std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> seenEdges;
+			inputs.visibility->appendSeenEdges(there, static_cast<double>(glm::max(farthest.x, farthest.y)), seenEdges);
+			for (const auto& [from, to] : seenEdges) {
+				ground.seenEdges.emplace_back(frame.millimeters(there.point(from)), frame.millimeters(there.point(to)));
+			}
 		}
 
 		// Each area as eroded on its own when its def loaded, put where the item stands: only the world is subtracted here.

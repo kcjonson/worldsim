@@ -18,9 +18,9 @@
 #include <utility>
 #include <vector>
 
-// The path search behind PathQuery.h, written once for flat ground (PathQuery.cpp) and the round
-// planet (globe/PathQuery.cpp). Internal to geometry: only those two include it, and each
-// instantiates PathSearch for its view.
+// The path search behind PathQuery.h, written once for the round planet (globe/PathQuery.cpp) and
+// for the plane tests compare it with (FlatNavMesh.cpp). Internal to geometry: only those two
+// include it, and each instantiates PathSearch for its view.
 //
 // What differs between the two is a PathSurface, one specialization per view:
 //   Point               a mesh corner, a path's end, or a bend, as the caller has it

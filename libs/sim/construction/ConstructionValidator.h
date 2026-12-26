@@ -67,7 +67,6 @@ namespace construction {
 		Ok,
 		TooFewPoints,		   // fewer than 3 points (commit gate only)
 		TooManyPoints,		   // candidate would exceed maxPoints
-		CrossesJoinLine,	   // a point past the sheet's last row: a join line, the world's edge until the caps exist
 		VerticesTooClose,	   // adjacent vertices closer than minVertexSpacing
 		AngleTooSharp,		   // an interior corner below minCornerAngle
 		SelfIntersects,		   // ring is not simple
@@ -135,9 +134,10 @@ namespace construction {
 		JoinedAngleTooSharp,  // the rest are the shape codes above, of the one outline
 		JoinedEdgesTooClose,
 		JoinedAreaTooLarge,
+		TooCloseToPole, // where nothing is built (BuildableGround.h)
 	};
 
-	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
+	// Tolerance on an opening's margin shortfall, past what every least distance allows (LeastDistance.h), when it is revalidated after a trial split: the split rescales t in
 	// float and openingRange recomputes minT in double, so a door sitting on its margin can land a float ulp (a few
 	// micrometres) short. A tenth of a millimetre covers it and is far below anything a player can place.
 	constexpr double kMarginToleranceMeters = 1e-4;
@@ -253,7 +253,7 @@ namespace construction {
 		// NEXT vertex (spacing to the previous point, the new corner's angle, no
 		// self-intersection of the open chain, edge clearance, point cap). Area is
 		// not checked here (the shape isn't closed yet). `points` may be empty (the
-		// first click is always allowed) or hold the already-committed vertices.
+		// first click is allowed anywhere but too close to a pole) or hold the already-committed vertices.
 		[[nodiscard]] ValidationResult validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const;
 
 		// Validate the closed polygon `ring` (>= 3 points, closing edge implicit)
@@ -314,7 +314,7 @@ namespace construction {
 		// pending removal is taking off (the first point too, BeingRemoved). A candidate
 		// that closes the chain (closesWallChain) may meet the first segment at the
 		// first vertex, whose corner must also clear the junction angle.
-		// `points` may be empty (first click always allowed) or hold the chain so
+		// `points` may be empty or hold the chain so
 		// far. `thickness` supplies the half-thickness mm for the footprint (the
 		// WallTool resolves it from the active material+preset via
 		// ConstructionRegistry::getThicknessPreset and passes it in; passing the
@@ -458,6 +458,9 @@ namespace construction {
 		// already made do not count), kInvalidFoundation for a new one.
 		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const;
 
+		// Whether every point is ground where things are built, away from the poles (BuildableGround.h).
+		[[nodiscard]] ValidationResult checkClearOfPole(const geometry::Ring& points) const;
+
 	  private:
 		// Whether every wall joined to the span a->b, itself included, is still longer than its corners and junctions
 		// cut from it once the span is committed (roomForJoins): Ok, or the code for what ran out. `contacts` are the
@@ -487,12 +490,15 @@ namespace construction {
 		// Shared ring-shape checks (spacing, angle, simplicity, clearance) over a
 		// quantized ring. `closed` selects whether the implicit closing edge and
 		// the wrap-around corner/spacing are included.
-		[[nodiscard]] ValidationResult checkShape(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
-		[[nodiscard]] ValidationResult checkOnSheet(const std::vector<geometry::Vec2i64>& ring) const;
-		[[nodiscard]] ValidationResult checkSpacing(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
-		[[nodiscard]] ValidationResult checkAngles(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
-		[[nodiscard]] ValidationResult checkSimple(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
-		[[nodiscard]] ValidationResult checkEdgeClearance(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
+		// `stood` are outlines already taken: what `ring` has from one of them is not measured again.
+		[[nodiscard]] ValidationResult
+		checkShape(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood = {}) const;
+		[[nodiscard]] ValidationResult
+		checkSpacing(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood = {}) const;
+		[[nodiscard]] ValidationResult checkAngles(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const;
+		[[nodiscard]] ValidationResult checkSimple(const geometry::Ring& ring, bool closed) const;
+		[[nodiscard]] ValidationResult
+		checkEdgeClearance(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const;
 
 		// Every constraint a closed foundation outline of `material` must meet: shape,
 		// area, overlap + clearance against every committed foundation except
@@ -503,8 +509,13 @@ namespace construction {
 		// foundations have as many corners as they come to.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const;
 		// The outline `ring` will have with everything of `material` it touches once all is built (joinedOutline), and whether
-		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any.
-		[[nodiscard]] ValidationResult checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const;
+		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any, and `judged` the
+		// outline checkOutline took.
+		[[nodiscard]] ValidationResult
+		checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces, const geometry::Ring& judged) const;
+		// The outlines there would be of what stands alone: each group of the floors in `joined` that touch, and `replaces`.
+		[[nodiscard]] std::vector<geometry::Ring>
+		outlinesWithout(const JoinedOutline& joined, const std::string& material, FoundationId replaces) const;
 
 		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the
 		// minimum vertex spacing to one: the outline it makes would refuse it as points too close.

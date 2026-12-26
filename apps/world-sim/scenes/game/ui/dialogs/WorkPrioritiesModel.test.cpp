@@ -103,6 +103,7 @@ namespace world_sim {
 			goal.type = ecs::GoalType::Deconstruct;
 			goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 			goal.destinationEntity = world.createEntity();
+			goal.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 			ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 		}
 
@@ -710,10 +711,16 @@ namespace world_sim {
 		building.type = ecs::GoalType::Build;
 		building.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		building.destinationEntity = world.createEntity();
+		building.destinationPosition = ecs::test::fromLanding(30.0F, 0.0F);
 		const ecs::MarkRegion site{
 			.owner = building.destinationEntity,
 			.rootGoalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(building)),
-			.footprint = ecs::FootprintBounds{world::PointRing{}},
+			.footprint = ecs::FootprintBounds{world::PointRing{
+				ecs::test::fromLanding(28.0F, -2.0F),
+				ecs::test::fromLanding(32.0F, -2.0F),
+				ecs::test::fromLanding(32.0F, 2.0F),
+				ecs::test::fromLanding(28.0F, 2.0F),
+			}},
 		};
 		const world::WorldPoint		  onSite = ecs::test::fromLanding(30.0F, 0.0F);
 		std::vector<ecs::RegionThing> inTheWay;

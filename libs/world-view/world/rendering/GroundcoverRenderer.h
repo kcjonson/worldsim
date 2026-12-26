@@ -39,6 +39,8 @@ class GroundcoverRenderer {
 	struct GroundcoverChunkCache {
 		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
 		bool	 built = false;
+		/// Holds where every instance stands, in metres from the chunk's middle; none without any
+		std::optional<assets::VisibleBounds> bounds;
 		/// The chunk's turn, in radians, the instances stand upright at
 		double	 uprightAtTurn = 0.0;
 		/// The chunk's groundcover edit counts (PlacementExecutor::staticEdits) these buckets match

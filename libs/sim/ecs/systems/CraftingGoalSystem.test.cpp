@@ -1118,6 +1118,7 @@ class GoalHierarchyTest : public ::testing::Test {
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = station;
+		craft.destinationPosition = kLanding;
 		craft.status = GoalStatus::Blocked;
 		uint64_t craftId = registry.createGoal(std::move(craft));
 
@@ -1126,6 +1127,7 @@ class GoalHierarchyTest : public ::testing::Test {
 		harvest.type = GoalType::Harvest;
 		harvest.owner = GoalOwner::CraftingGoalSystem;
 		harvest.destinationEntity = station;
+		harvest.destinationPosition = kLanding;
 		harvest.parentGoalId = craftId;
 		harvest.status = GoalStatus::Available;
 		uint64_t harvestId = registry.createGoal(std::move(harvest));
@@ -1135,6 +1137,7 @@ class GoalHierarchyTest : public ::testing::Test {
 		haul.type = GoalType::Haul;
 		haul.owner = GoalOwner::CraftingGoalSystem;
 		haul.destinationEntity = station;
+		haul.destinationPosition = kLanding;
 		haul.parentGoalId = craftId;
 		haul.status = GoalStatus::Available;
 		uint64_t haulId = registry.createGoal(std::move(haul));

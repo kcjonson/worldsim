@@ -85,7 +85,7 @@ namespace geometry::globe {
 		// Whether a shape would add nothing worth having. An edge moves by a few millimetres on its way into the mesh, so now
 		// and then a shape that is all there is found to add a strip, which does no harm.
 		bool covers(const SeenShape& shape);
-		// What a look is grown by (skirtedSightShape) before frontier: less than on flat ground, by what frontier can move it.
+		// What a look is grown by (skirtedSightShape) before frontier: kSeenSkirtMm less what frontier can move it.
 		static constexpr std::int64_t kSkirtMillimeters = kSeenSkirtMm - kStraightenMillimeters - kPushMillimeters;
 
 		// What a shape would add, as pieces in its frame that overlap what is there. Its outline is straightened first.
@@ -128,6 +128,7 @@ namespace geometry::globe {
 
 		// What is seen in a cell; the key is the cell's number on each axis. Only cells the ground passes through.
 		std::unordered_map<Place, SpaceBox> seenIn;
+		std::optional<SpaceBox>				seenAll; // round all of it
 
 		nav::SightCoverScratch	  coverScratch;
 		nav::SightFrontierScratch frontierScratch;

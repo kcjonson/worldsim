@@ -1,89 +1,118 @@
 #pragma once
 
 // Test helpers for world points (docs/technical/world-coordinates.md section 10).
-// A fixture installs a grid for its length, then builds points in metres from a test
+// A fixture installs a planet for its length, then builds points in metres from a test
 // origin so literals stay readable:
 //
-//     world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+//     world::WorldGrid::Scope grid{world::test::earth()};
 //     const world::test::TestPoints at{world::test::origin()};
 //     const world::WorldPoint wellhead = at(12.0, 8.0);
+//
+// What holds at one place must hold at all of kTestPlaces, so a test of anything laid on the ground runs at each.
 
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
 
+#include <globe/Place.h>
 #include <worldgen/data/PhysicalConstants.h>
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <cstdlib>
+#include <ostream>
 #include <vector>
 
 namespace world::test {
 
-	inline constexpr std::int32_t kSmallSheetColumns = 256;
-	inline constexpr std::int32_t kSmallSheetRows = 53;
-
-	// The smallest wrapping sheet: 256 chunks around (131 km), with the rows a planet
-	// of that width would have.
-	inline WorldGrid smallWrappingSheet() {
-		return WorldGrid::wrappingSheet(kSmallSheetColumns, kSmallSheetRows);
-	}
-
-	// The main sheet of an Earth-sized planet, the game's grid for a world of that radius.
-	inline WorldGrid earthSheet() {
+	inline WorldGrid earth() {
 		return WorldGrid::planet(worldgen::kEarthRadiusMeters).value();
 	}
 
-	// The chunk so many east and south of the test origin's. One helper names every chunk a test wants, so a test says
-	// nothing of how chunks are laid.
-	constexpr ChunkCoordinate chunkAt(std::int32_t east, std::int32_t south) {
-		return {Sheet::Main, east, south};
+	// The smallest planet the game makes, where the ground bends the most.
+	inline WorldGrid smallPlanet() {
+		return WorldGrid::planet(0.1 * worldgen::kEarthRadiusMeters).value();
 	}
 
-	// The chunk so many east and south of `from`.
+	struct TestPlace {
+		const char* name;
+		double		latitude;
+		double		longitude;
+
+		friend std::ostream& operator<<(std::ostream& out, const TestPlace& place) { return out << place.name; }
+	};
+
+	// On Earth, a tenth of a degree is 11.1 km.
+	inline constexpr TestPlace				  kLandingPlace{"At14Degrees", 14.3, 23.1};
+	inline constexpr std::array<TestPlace, 7> kTestPlaces{{
+		kLandingPlace,
+		{"OnTheEquatorAtLongitude0", 0.0, 0.0},
+		{"At45DegreesByACubesCorner", 35.26, 45.0},
+		{"At60DegreesSouth", -60.0, -100.0},
+		{"AcrossLongitude180", 47.0, 180.0},
+		{"FiftyOneKilometresFromTheNorthPole", 89.5413, 77.0},
+		{"AHundredMetresFromTheSouthPole", -89.9991, 200.0},
+	}};
+
+	inline WorldPoint pointAt(const TestPlace& place) {
+		return geometry::globe::placeAtLatitudeLongitude(WorldGrid::active().planet(), place.latitude, place.longitude);
+	}
+
+	// The middle of a chunk.
+	inline WorldPoint origin(ChunkCoordinate chunk) {
+		return WorldPoint::fromMiddle(chunk);
+	}
+
+	// The place this run of the tests is at: WORLD_TEST_PLACE's in kTestPlaces, by its number, else the first.
+	inline const TestPlace& testPlace() {
+		static const TestPlace& chosen = [] () -> const TestPlace& {
+#ifdef _MSC_VER
+			char*		text = nullptr;
+			std::size_t length = 0;
+			_dupenv_s(&text, &length, "WORLD_TEST_PLACE");
+#else
+			const char* text = std::getenv("WORLD_TEST_PLACE");
+#endif
+			const TestPlace& place = kTestPlaces.at(text != nullptr ? static_cast<std::size_t>(std::atoi(text)) : 0);
+#ifdef _MSC_VER
+			std::free(text);
+#endif
+			return place;
+		}();
+		return chosen;
+	}
+
+	// The test origin: the middle of the chunk at the test place.
+	inline WorldPoint origin() {
+		return origin(pointAt(testPlace()).chunk());
+	}
+
+	// The chunk about so many chunks east and south of the test origin's, or of `from`: a chunk is some 512 m on a side.
 	inline ChunkCoordinate chunkFrom(ChunkCoordinate from, std::int32_t east, std::int32_t south) {
-		return WorldGrid::active().neighbor(from, east, south).value();
+		constexpr double kSideMeters = 512.0;
+		return (origin(from) + glm::dvec2(east, south) * kSideMeters).chunk();
+	}
+	inline ChunkCoordinate chunkAt(std::int32_t east, std::int32_t south) {
+		return chunkFrom(origin().chunk(), east, south);
 	}
 
-	// A chunk by the world's north end, or its south end, so many east of the test origin's.
-	inline ChunkCoordinate chunkAtTheWorldsEnd(bool north, std::int32_t east) {
-		const std::int32_t rows = WorldGrid::active().rowsEachWay();
-		return chunkFrom(ChunkCoordinate(Sheet::Main, 0, north ? -rows : rows - 1), east, 0);
-	}
-
-	// The chunk halfway round the world from the test origin's.
-	inline ChunkCoordinate chunkHalfwayRound() {
-		return chunkFrom(chunkAt(0, 0), WorldGrid::active().columnsAround() / 2, 0);
-	}
-
-	// The north-west corner of a chunk, the test origin's by default.
-	inline WorldPoint origin(ChunkCoordinate chunk = {}) {
-		return WorldPoint::fromCorner(chunk);
-	}
-
-	// The test origin itself, for a constant made before any grid is installed.
-	inline WorldPoint earthOrigin() {
-		return WorldPoint::fromCorner(earthSheet(), chunkAt(0, 0));
-	}
-
-	// `center` and the chunks as far as so many east and west, and north and south, of it, north to south and each row
-	// west to east; past the world's end there are none.
-	inline std::vector<ChunkCoordinate> chunksAround(ChunkCoordinate center, std::int32_t eastAndWest, std::int32_t northAndSouth) {
-		std::vector<ChunkCoordinate> chunks;
-		for (std::int32_t south = -northAndSouth; south <= northAndSouth; ++south) {
-			for (std::int32_t east = -eastAndWest; east <= eastAndWest; ++east) {
-				if (const std::optional<ChunkCoordinate> chunk = WorldGrid::active().neighbor(center, east, south)) {
-					chunks.push_back(*chunk);
+	// `center` and all as near as so many steps from one chunk to those that touch it.
+	inline std::vector<ChunkCoordinate> chunksAround(ChunkCoordinate center, std::int32_t steps) {
+		std::vector<ChunkCoordinate> chunks{center};
+		for (std::size_t next = 0; steps > 0; --steps) {
+			for (const std::size_t end = chunks.size(); next < end; ++next) {
+				for (const ChunkCoordinate& beside : WorldGrid::active().neighbors(chunks[next])) {
+					if (std::find(chunks.begin(), chunks.end(), beside) == chunks.end()) {
+						chunks.push_back(beside);
+					}
 				}
 			}
 		}
 		return chunks;
-	}
-
-	inline std::vector<ChunkCoordinate> chunksAround(ChunkCoordinate center, std::int32_t reach) {
-		return chunksAround(center, reach, reach);
 	}
 
 	struct TestPoints {

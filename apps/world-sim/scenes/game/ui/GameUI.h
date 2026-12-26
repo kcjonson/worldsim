@@ -40,7 +40,7 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/globe/GroundKeeper.h>
 
 #include <sitka/Component.h>
 #include <sitka/components/Toast.h>
@@ -112,13 +112,16 @@ namespace world_sim {
 		GameUI(GameUI&&) = delete;
 		GameUI& operator=(GameUI&&) = delete;
 
+		/// What the bars along the top and the bottom cover of the world, in window px, at this interface scale.
+		[[nodiscard]] static world::CoveredEdges coveredEdges(float interfaceScale);
+
 		/// The clock and the sun at the centre of the view, as the last update read them.
 		[[nodiscard]] const adapters::TimeData& time() const { return timeModel.data(); }
 
 		void update(
 			float								   deltaTime,
 			const world::WorldCamera&			   camera,
-			const world::ChunkManager&			   chunkManager,
+			const world::globe::GroundKeeper&	   ground,
 			ecs::World&							   ecsWorld,
 			const assets::AssetRegistry&		   assetRegistry,
 			const assets::RecipeRegistry&		   recipeRegistry,
@@ -127,7 +130,7 @@ namespace world_sim {
 			const ecs::RoomDetectionSystem*		   roomDetection = nullptr
 		);
 
-		// The minimap is measured in a frame at the crash site, its window's centre.
+		// The minimap is measured from the crash site, its window's centre.
 		void setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter);
 
 		void pushNotification(

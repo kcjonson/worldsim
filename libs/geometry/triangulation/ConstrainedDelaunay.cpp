@@ -54,11 +54,6 @@ namespace geometry {
 
 	} // namespace
 
-	CdtWorkspace::CdtWorkspace() : store(std::make_unique<Storage>()) {}
-	CdtWorkspace::~CdtWorkspace()									  = default;
-	CdtWorkspace::CdtWorkspace(CdtWorkspace&& other) noexcept			  = default;
-	CdtWorkspace& CdtWorkspace::operator=(CdtWorkspace&& other) noexcept = default;
-
 	ConstrainedDelaunay buildConstrainedDelaunay(
 		const std::vector<Vec2i64>& vertices, const std::vector<std::array<std::uint32_t, 2>>& constraints) {
 		CdtWorkspace		workspace;

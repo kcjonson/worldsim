@@ -32,7 +32,8 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/globe/GroundKeeper.h>
+#include <world/coordinates/CornerBox.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <cedar/utils/Log.h>
@@ -45,23 +46,12 @@
 namespace ecs {
 
 	namespace {
-		// A site's box widened by `reach` on every side, as the placement indexes are queried: its low corner and its size.
-		struct SiteBox {
-			world::WorldPoint low;
-			glm::vec2		  size;
-		};
-		SiteBox siteBoxOf(const FootprintBounds& site, float reach) {
-			const world::WorldPoint lowest = site.frame.point(site.lowest);
-			return {lowest + glm::vec2{-reach, -reach}, world::offset(lowest, site.frame.point(site.highest)) + glm::vec2{2.0F * reach, 2.0F * reach}};
-		}
-
-		// The chunks under a site's box widened by `reach` on every side, edges included, row by row.
-		std::vector<world::ChunkCoordinate> chunksUnder(const FootprintBounds& site, float reach) {
-			const glm::dvec2 widening(static_cast<double>(reach));
-			const glm::dvec2 size = glm::dvec2(site.highest.x - site.lowest.x, site.highest.y - site.lowest.y) /
-										static_cast<double>(geometry::kMillimetersPerMeter) +
-									2.0 * widening;
-			return world::WorldGrid::active().chunksCovering(site.frame.point(site.lowest) + (-widening), size);
+		// A site's box widened by `reach` on every side: its corners, in its own frame.
+		world::PointRing siteCorners(const FootprintBounds& site, float reach) {
+			const auto widening = static_cast<std::int64_t>(std::ceil(reach * static_cast<float>(geometry::kMillimetersPerMeter)));
+			const auto low = site.lowest - geometry::Vec2i64{widening, widening};
+			const auto high = site.highest + geometry::Vec2i64{widening, widening};
+			return site.frame.ring({low, {high.x, low.y}, high, {low.x, high.y}});
 		}
 	} // namespace
 
@@ -125,7 +115,6 @@ namespace ecs {
 			entitiesWithGoals.insert(goal->destinationEntity);
 		}
 
-		m_activeBlueprintCount = 0;
 		ColonySupply supply(*world);
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
@@ -144,7 +133,6 @@ namespace ecs {
 			if (blueprint.demolishing) {
 				decideDeconstruct(entity, structure, blueprint);
 				entitiesWithGoals.erase(entity);
-				m_activeBlueprintCount++;
 				continue;
 			}
 
@@ -173,7 +161,6 @@ namespace ecs {
 			if (hostGated) {
 				ensureUmbrellaGoal(entity, structure, blueprint, GoalStatus::Blocked);
 				entitiesWithGoals.erase(entity);
-				m_activeBlueprintCount++;
 				continue;
 			}
 
@@ -235,7 +222,6 @@ namespace ecs {
 			}
 
 			entitiesWithGoals.erase(entity);
-			m_activeBlueprintCount++;
 		}
 
 		// Any construction-owned goals left over belong to blueprints that disappeared
@@ -287,11 +273,12 @@ namespace ecs {
 		const float			  reach = siteScanReachMeters();
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
-			const SiteBox box = siteBoxOf(site, reach);
-			for (const world::ChunkCoordinate& coord : chunksUnder(site, reach)) {
+			const world::PointRing corners = siteCorners(site, reach);
+			const world::CornerBox box = world::boxRound(corners);
+			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(corners)) {
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedIn(coord, box.low, box.size)) {
+				for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedIn(coord, box.low, glm::vec2(box.size))) {
 					if (site.overlappedBy(assetRegistry, hit.point, *hit.entity)) {
 						standing.push_back({hit.entity->defName, hit.point});
 					}
@@ -506,19 +493,20 @@ namespace ecs {
 			check(spawned.defNameId, spawned.point, spawned.placed);
 		}
 
-		if (m_placementExecutor == nullptr || chunkManager == nullptr) {
+		if (m_placementExecutor == nullptr || ground == nullptr) {
 			return scan;
 		}
 
 		const float reach = siteScanReachMeters();
-		const SiteBox box = siteBoxOf(bounds, reach);
-		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
+		const world::PointRing corners = siteCorners(bounds, reach);
+		const world::CornerBox box = world::boxRound(corners);
+		for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(corners)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-			if (!chunkManager->placed(coord) || m_placementExecutor->getChunkIndex(coord) == nullptr) {
+			if (!ground->isPlaced(coord, world::globe::GroundScope::Simulation) || m_placementExecutor->getChunkIndex(coord) == nullptr) {
 				scan.unplacedChunk = true;
 				continue;
 			}
-			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedIn(coord, box.low, box.size)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedIn(coord, box.low, glm::vec2(box.size))) {
 				check(assetRegistry.getDefNameId(hit.entity->defName), hit.point, *hit.entity);
 			}
 		}

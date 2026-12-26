@@ -15,6 +15,9 @@
 #include <ecs/LandingPoints.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
+#include <format>
+#include <utility>
+
 using ecs::test::fromLanding;
 
 namespace ecs::test {
@@ -57,6 +60,7 @@ namespace ecs::test {
 			craft.destinationPosition = world::test::origin();
 			craft.type = GoalType::Craft;
 			craft.destinationEntity = station;
+			craft.destinationPosition = kLanding;
 			EvaluatedOption option;
 			option.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(craft));
 			option.wholeReason = true;
@@ -113,6 +117,7 @@ namespace ecs::test {
 		placement.destinationPosition = world::test::origin();
 		placement.type = GoalType::PlacePackaged;
 		placement.destinationEntity = crate;
+		placement.destinationPosition = kLanding;
 		EvaluatedOption place;
 		place.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(placement));
 		place.status = OptionStatus::Available;
@@ -227,6 +232,27 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, fetch), "Hauling (8m away)") << "no label: no name";
 		fetch.targetDefNameId = treeId;
 		EXPECT_EQ(describeOption(world, fetch), "Hauling (Oak Tree, 8m away)");
+	}
+
+	// The distance reads to the nearest metre, not cut short: a hair under 5 m is 5 m, as a place rounded to the planet is.
+	TEST_F(DecisionTraceTextTest, ADistanceReadsToTheNearestMetre) {
+		EvaluatedOption option;
+		option.status = OptionStatus::Available;
+		for (const auto& [meters, text] : {std::pair{4.999F, "5m"}, std::pair{5.001F, "5m"}, std::pair{4.6F, "5m"}, std::pair{4.4F, "4m"}}) {
+			option.distanceToTarget = meters;
+			option.targetPosition = fromLanding(meters, 0.0F);
+			option.reason = "Hauling";
+			option.needsServed = 0;
+			option.targetDefNameId.reset();
+			EXPECT_EQ(describeOption(world, option), std::format("Hauling ({} away)", text)) << meters;
+			option.targetDefNameId = treeId;
+			EXPECT_EQ(describeOption(world, option), std::format("Hauling (Oak Tree, {} away)", text)) << meters;
+			option.reason = "Hunger";
+			option.needsServed = 1;
+			option.needValue = 40.0F;
+			option.threshold = 50.0F;
+			EXPECT_EQ(describeOption(world, option), std::format("Hunger at 40% ({} away)", text)) << meters;
+		}
 	}
 
 } // namespace ecs::test

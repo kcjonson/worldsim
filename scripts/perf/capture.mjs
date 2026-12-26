@@ -7,10 +7,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import { isBuilder, kGames, processNamesAsync } from '../machine-load.mjs';
 import { withTimeout } from './game.mjs';
-import { firstSeconds, kSettleLimitMs, metresBetween, panGame, panSummary, settleGround } from './pan.mjs';
+import { firstSeconds, kSettleLimitMs, metresAlong, panGame, panSummary, setsOut, settleGround, steer } from './pan.mjs';
 
 export const kDefaultZooms = [20, 8, 3, 1.5, 0.75, 0.5, 0.25];
 export const kForeignMaxPct = 10;
+const kPanAnswerTimeoutMs = 30000;
+const kSlowAnswerMs = 1000;
 const kForeignSampleShare = 0.2; // void when more than this share of samples saw foreign load
 
 const kTestBaseTimeoutMs = 60000; // the verb commits 60 buildings and spawns their colonists in one frame
@@ -239,7 +241,7 @@ export function voidReasons(scenarios, { gpu = true } = {}) {
 // `testBase: { buildings }` builds the scripted base (/api/dev/test-base) at x,y before anything is timed, and
 // then pauses one settle interval. The verb refuses a second base on the same ground, so each capture needs a fresh
 // launch. A build without the verb can't be captured at this view: the SHA being captured must contain it.
-// `pan: { x, y, east, south, zooms, seconds }` adds a pan at full speed from x,y at each zoom, whose scenario
+// `pan` is the lines (pan.mjs) of a pan at full speed, each a scenario, which
 // carries `unmade`: how much of the screen showed ground not made yet, and the ground really covered (pan.mjs). It
 // runs without the GPU hold, whose own work would be most of its frames. It needs a build with the unmadeground control.
 export async function capture({
@@ -278,7 +280,7 @@ export async function capture({
 				tileMs: metrics.tileRenderMs, entityMs: metrics.entityRenderMs, updateMs: metrics.updateMs,
 				sceneUpdateMs: metrics.sceneUpdateMs, sceneRenderMs: metrics.sceneRenderMs, swapMs: metrics.swapBuffersMs,
 				gpuMs: metrics.gpuRenderMs, tileGpuMs: metrics.tileGpuMs,
-				tileCount: metrics.tileCount, entityCount: metrics.entityCount, chunks: metrics.visibleChunkCount,
+				entityCount: metrics.entityCount, chunks: metrics.visibleChunkCount,
 				...gpuClocks(),
 				holdPasses: hold?.passes ?? null, holdGpuMs: hold?.holdGpuMs ?? null,
 				...sampler.read(),
@@ -357,26 +359,38 @@ export async function capture({
 		if (pan) {
 			if (holding) await control('gpuhold&value=0');
 			holding = false;
-			const game = panGame(getJson, base);
-			for (const zoom of pan.zooms) {
+			// A jump across the map can hold the game for seconds. That is told, and doesn't end the run.
+			let slowestAnswerMs = 0;
+			const game = panGame(async (url) => {
+				const asked = Date.now();
+				const answer = await getJson(url, kPanAnswerTimeoutMs);
+				slowestAnswerMs = Math.max(slowestAnswerMs, Date.now() - asked);
+				return answer;
+			}, base);
+			for (const line of pan) {
 				let from = null;
-				const scenario = await sampleScenario(`pan zoom=${zoom}`, {
-					count: pan.seconds, intervalMs: 1000, prepareMs: kSettleLimitMs,
+				let steering = null;
+				const scenario = await sampleScenario(line.name, {
+					count: line.seconds, intervalMs: 1000, prepareMs: kSettleLimitMs,
 					prepare: async () => {
-						await settleGround(game, { x: pan.x, y: pan.y, zoom });
+						slowestAnswerMs = 0;
+						await settleGround(game, line);
+						if (slowestAnswerMs > kSlowAnswerMs) log(`${line.name}: the game stood still for ${(slowestAnswerMs / 1000).toFixed(1)} s on the way to its start, which no line counts`);
 						sampler.read(); // the settling's load is not the pan's
-						await game.pan(pan);
+						await game.pan(setsOut(line));
 						await game.startRecording();
 						from = await game.place();
+						steering = steer(game, line);
 					},
-				});
+				}).finally(() => steering?.stop());
+				const way = await steering.stop();
 				const to = await game.place();
 				const recorded = await game.stopRecording();
 				await game.halt();
-				const frames = firstSeconds(recorded, pan.seconds);
+				const frames = firstSeconds(recorded, line.seconds);
 				scenario.ownClocks = true;
 				scenario.unmade = panSummary(frames);
-				scenario.covered = metresBetween(from, to, recorded);
+				scenario.covered = metresAlong([from, ...way, to], recorded);
 				const { worstPct, meanPct, framesWithUnmade, frameMs } = scenario.unmade;
 				const { metres, seconds } = scenario.covered;
 				log(`${''.padEnd(18)} unmade worst=${worstPct.toFixed(1)}% mean=${meanPct.toFixed(2)}% in ${framesWithUnmade} of ${frames.length} frames, `

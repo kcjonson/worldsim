@@ -133,9 +133,6 @@ class EntityInfoModel {
 	/// Check if panel should be visible
 	[[nodiscard]] bool isVisible() const { return visible; }
 
-	/// Check if selection is a colonist (for two-column layout)
-	[[nodiscard]] bool isColonist() const { return isColonistFlag; }
-
   private:
 	/// Generate content for crafting station (status + "Open Crafting Menu" button)
 	[[nodiscard]] PanelContent getCraftingStationContent(

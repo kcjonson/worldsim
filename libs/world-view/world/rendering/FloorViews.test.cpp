@@ -35,7 +35,7 @@
 namespace {
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	using construction::FoundationId;
 	using construction::FoundationState;
@@ -189,7 +189,7 @@ namespace {
 		// A wall, and a blueprint's new shape, move the world's version and no built floor: nothing is grouped again.
 		const std::uint64_t					   before = world.version();
 		const construction::SegmentCommitResult wall =
-			world.commitSegment(construction::test::at({0, 0}), construction::test::at({6000, 0}), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::landingFrame(), {0, 0}, {6000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
 		ASSERT_EQ(world.reshapeFoundation(blueprint, construction::test::points(geometry::Ring{{0, 7000}, {6000, 7000}, {6000, 12000}, {0, 12000}})), construction::CommitStatus::Ok);
 		ASSERT_GT(world.version(), before);
@@ -246,7 +246,7 @@ namespace {
 	TEST_F(FloorViewsTest, WallViewSwitchRebuildsNoFloor) {
 		buildBase();
 		const construction::SegmentCommitResult wall =
-			world.commitSegment(construction::test::at({0, 0}), construction::test::at({6000, 0}), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::landingFrame(), {0, 0}, {6000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
 		world.setSegmentState(wall.id, FoundationState::Built);
 		worldview::WallViews walls;
@@ -275,7 +275,7 @@ namespace {
 	TEST_F(FloorViewsTest, PatternReloadRebuildsEveryGroup) {
 		buildBase();
 		const construction::SegmentCommitResult wall =
-			world.commitSegment(construction::test::at({0, 0}), construction::test::at({6000, 0}), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::landingFrame(), {0, 0}, {6000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
 		world.setSegmentState(wall.id, FoundationState::Built);
 		worldview::WallViews walls;

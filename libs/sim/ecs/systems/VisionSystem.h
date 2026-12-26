@@ -9,20 +9,29 @@
 #include "../PlaceKey.h"
 #include "../EntityID.h"
 #include "../spatial/PointIndex.h"
+#include "NavigationSystem.h"
 
-#include <vision/GeometryIndex.h>
-#include <vision/PlacedOccluderIndex.h>
+#include <construction/ConstructionWorld.h>
 #include <vision/SightBody.h>
 #include <vision/SightTunables.h>
+#include <vision/globe/PlacedSight.h>
+#include <vision/globe/WallSight.h>
+
+#include <globe/Frame.h>
+#include <globe/Place.h>
+#include <globe/SightBodies.h>
+#include <polygon/Polygon.h>
 #include <visibility/ForestShape.h>
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -35,8 +44,8 @@ namespace assets {
 	class SpatialIndex;
 }
 
-namespace world {
-	class ChunkManager;
+namespace world::globe {
+	class GroundKeeper;
 }
 
 namespace ecs {
@@ -56,19 +65,24 @@ struct Memory;
 /// Performance: Throttled to run every N frames (default 5) since colonists don't
 /// move fast enough to need per-frame vision updates.
 ///
-/// Sight reads bodies (sight-softening.md 2): wall bodies from the GeometryIndex it owns, placed rings
-/// from NavigationSystem's placed occluder index, never the nav mesh. Opaque bodies occlude; soft
-/// ones (a tree, a wall stub) do not, and a mover, water, a ford, or the mesh's bounds never do. Every
-/// placed ring in sight, opaque or soft, shortens his range as forest depth (sight-softening.md 4).
+/// Sight reads bodies (sight-softening.md 2), its own: the walls, from the construction world, and the placed things that
+/// NavigationSystem's mesh holds, as it says they come and go. It never reads the mesh. Opaque bodies occlude; soft ones
+/// (a tree, a wall stub) do not, and a mover, water, a ford, or the mesh's edge never do. Every placed ring in sight, opaque
+/// or soft, shortens his range as forest depth (sight-softening.md 4).
+///
+/// A look is worked out in whole millimetres of the frame at its eye, with the eye at zero.
 class VisionSystem : public ISystem {
   public:
 	/// How far an observer may move from where his sight shape was built before it is rebuilt.
 	/// The shape is built to `reach`, sight plus `lead`, so it holds his sight from anywhere he can be
 	/// before the next pass (sight-softening.md 2.4); what vision decides with it is held to his sight.
-	static constexpr float		  kSightRebuildStepMeters = 0.5F;
-	static constexpr std::int64_t kSightRebuildStepMm	   = 500;
+	static constexpr std::int64_t kSightRebuildStepMm = 500;
 	/// A colonist's walk until the next pass is taken up to whole steps of this in `lead`.
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
+
+	VisionSystem();
+	VisionSystem(const VisionSystem&) = delete;
+	VisionSystem& operator=(const VisionSystem&) = delete;
 
 	void update(float deltaTime) override;
 
@@ -79,9 +93,9 @@ class VisionSystem : public ISystem {
 	void									   setSightTunables(const vision::SightTunables& next);
 
 	/// The bodies within `reach` of an observer's last build (sight-softening.md 2.4), each with its
-	/// outline, kind, serial or wall body, and arrival fraction; the build's shadow edges, indexing
-	/// into `bodies`; the `lead` that pass computed, the step and the pass's walk, which the drawing
-	/// widens by; and the reach lead the shape was built to, that walk up to whole kLeadWalkStepMm and
+	/// outline, kind, serial or wall body, and arrival fraction, in millimetres of the frame at its eye; the build's
+	/// shadow edges, indexing into `bodies`; the `lead` that pass computed, the step and the pass's walk, which the
+	/// drawing widens by; and the reach lead the shape was built to, that walk up to whole kLeadWalkStepMm and
 	/// one more, with `reach`. Valid until vision's next pass. Empty for an entity vision has not observed.
 	struct SightBodies {
 		const std::vector<vision::SightBody>*  bodies	   = nullptr;
@@ -89,18 +103,18 @@ class VisionSystem : public ISystem {
 		std::int64_t						   leadMm	   = 0;
 		std::int64_t						   reachLeadMm = 0;
 		std::int64_t						   reachMm	   = 0;
-		geometry::Vec2i64					   eyeCentre{0, 0};
+		const world::Frame*					   eye		   = nullptr;
 	};
 	[[nodiscard]] std::optional<SightBodies> sightBodies(EntityID observer) const;
 
-	/// The visibility polygon round `centre` out to `reachMm` that the opaque bodies there leave:
-	/// the walls' facing occluders and the opaque placed rings in reach. What the sweep builds.
-	[[nodiscard]] geometry::Ring hardPolygon(const geometry::Vec2i64& centre, std::int64_t reachMm) const;
+	/// The visibility polygon round the frame's origin out to `reachMm` that the opaque bodies there leave: the walls and
+	/// the opaque placed rings in reach. What the sweep builds.
+	[[nodiscard]] geometry::Ring hardPolygon(const geometry::globe::Frame& eye, std::int64_t reachMm) const;
 
-	/// The 64 ranges of the forest shape of a sight of `sightMm` round `centre` from the placed rings
+	/// The 64 ranges of the forest shape of a sight of `sightMm` round the frame's origin from the placed rings
 	/// standing now, as a build there would take them (sight-softening.md 4); every one `sightMm` for a
 	/// sight too long for forest depth. What a sweep point's own forest depth is read from (6.4).
-	[[nodiscard]] geometry::SightSideValues forestRangesAt(const geometry::Vec2i64& centre, std::int64_t sightMm) const;
+	[[nodiscard]] geometry::SightSideValues forestRangesAt(const geometry::globe::Frame& eye, std::int64_t sightMm) const;
 
 	[[nodiscard]] int priority() const override { return 45; }
 	[[nodiscard]] const char* name() const override { return "Vision"; }
@@ -108,18 +122,17 @@ class VisionSystem : public ISystem {
 	/// Set how often vision updates run (default: every 5 frames)
 	/// At 60fps, 5 frames = 12 vision updates/second, which is plenty
 	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
-	[[nodiscard]] uint32_t updateInterval() const { return m_updateInterval; }
 
 	/// The game time (TimeSystem::simulationSeconds) of the last pass, which stamps every mover it saw with it: a sighting
 	/// stamped then is one an observer's sight holds now. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
-	/// Set the placement executor for entity queries, read only in chunks the chunk manager has placed
-	/// (ChunkManager::placed). Must be called, with the chunk manager, before update() can function
+	/// Set the placement executor for entity queries, read only in chunks whose things are placed
+	/// (GroundKeeper::isPlaced). Must be called, with the ground, before update() can function
 	void setPlacementData(assets::PlacementExecutor* executor) { m_placementExecutor = executor; }
 
-	/// Set the chunk manager for shore discovery and for which chunks are placed
-	void setChunkManager(world::ChunkManager* chunkManager) { m_chunkManager = chunkManager; }
+	/// Set the ground for shore discovery and for which chunks are placed
+	void setGround(const world::globe::GroundKeeper* chunkGround) { ground = chunkGround; }
 
 	enum class DiscoveryKind : uint8_t { NewKind, Recipe };
 
@@ -137,13 +150,8 @@ class VisionSystem : public ISystem {
 	/// Hears the discoveries each pass of update() makes, once the pass is over. rememberArea's look is silent.
 	void addDiscoveryObserver(DiscoveryObserver observer) { m_discoveryObservers.push_back(std::move(observer)); }
 
-	/// Wire the construction topology that walls block sight from. Forwards to the
-	/// owned GeometryIndex. Null leaves the index inert (zero occluders), so every
-	/// observer takes the outdoor fast path -- vision then behaves exactly as before
-	/// walls existed.
-	void setConstructionWorld(const construction::ConstructionWorld* world) {
-		m_geometry.setConstructionWorld(world);
-	}
+	/// The world whose built walls block sight. Null: none. Does not take ownership.
+	void setConstructionWorld(const construction::ConstructionWorld* world);
 
 	/// Test-only: how many visibility polygons were actually rebuilt so far. A
 	/// stationary indoor observer should not bump this every tick (cache reuse).
@@ -159,45 +167,49 @@ class VisionSystem : public ISystem {
 	/// An observer's sight as vision last built it (sight-softening.md 5.2). On the open path it is the
 	/// sight polygon of `radius` round where he stands, the forest shape of equal ranges. On a leg it is
 	/// the forest shape of `ranges` placed where he stands. On the polygon path it is `polygon`, the
-	/// star-shaped shape round `center` out to his reach that the opaque bodies leave cut by the forest
+	/// star-shaped shape round zero in the frame `eye` out to his reach that the opaque bodies leave cut by the forest
 	/// shape of his reach, within `radius` of where he stands and inside the forest shape of `ranges`
-	/// placed there. polygonRevision changes whenever
+	/// placed there. The ranges' sides are told by the axes of `eye`. polygonRevision changes whenever
 	/// the observer's polygon is rebuilt or dropped, so a consumer can tell a new polygon from the one
 	/// it already used. The pointers are valid until the next update().
 	struct SightShape {
-		world::WorldPoint	   center;			   // where the shape was built
-		float				   radius = 0.0F;	   // meters
-		SightPath			   path	  = SightPath::Open;
+		const world::Frame*	  eye = nullptr;	   // at the place the shape was built
+		world::WorldPoint	  center;			   // that place, or on the other paths where he last stood
+		float				  radius = 0.0F;	   // meters
+		SightPath			  path	 = SightPath::Open;
 		const geometry::Ring* polygon = nullptr;  // set on the polygon path
 		// The forest shape of his reach the polygon was cut to; null when nothing cut it.
 		const geometry::Ring* polygonRim = nullptr;
-		std::uint64_t		   polygonRevision = 0;
-		std::uint64_t		   buildRevision   = 0; // changes at every build, on every path
+		std::uint64_t		  polygonRevision = 0;
+		std::uint64_t		  buildRevision	  = 0; // changes at every build, on every path
 		// The 64 ranges of the build's forest shape of `radius`, in mm from where it is placed; every one
 		// `radius` on the open path.
 		const geometry::SightSideValues* ranges = nullptr;
 		// Their half-planes; null only for a sight too long for forest depth (none a colonist has), whose
 		// shape is then the circle of `radius` cut by the polygon.
 		const geometry::ForestHalfPlanes* forest = nullptr;
-		// The built walls and openings the polygon bounds or crosses within `radius` of `center`, as the
+		// The built walls and openings the polygon bounds or crosses within `radius` of the eye, as the
 		// structure pass found them when it was built (vision-architecture D4). Empty without a polygon.
 		const std::vector<construction::SegmentId>* segmentsSeen = nullptr;
 		const std::vector<construction::OpeningId>* openingsSeen = nullptr;
 		// The outlines of the opaque placed bodies the polygon sees by the same test, whose insides are
 		// never in sight. Empty without a polygon.
-		const std::vector<geometry::Ring>* placedSeen = nullptr;
+		const std::vector<std::vector<geometry::globe::Place>>* placedSeen = nullptr;
 
 		/// Whether `point` is in his sight while he stands at `standing`: within `radius` of it, inside
 		/// the polygon on the polygon path, and inside the forest shape of `ranges` placed there.
-		[[nodiscard]] bool holds(world::WorldPoint standing, world::WorldPoint point) const;
+		[[nodiscard]] bool holds(const world::WorldPoint& standing, const world::WorldPoint& point) const;
 	};
 
 	/// The sight shape vision used for `observer` on its last pass. Empty for an entity vision has not
 	/// observed.
 	[[nodiscard]] std::optional<SightShape> sightShape(EntityID observer) const;
 
-	/// Read-only access to the occluder geometry (walls) for overlay drawing.
-	[[nodiscard]] const GeometryIndex& geometry() const { return m_geometry; }
+	/// Takes what has come in the way of sight, or gone, `arrivedMs` on the walking clock.
+	void takeSolids(std::span<const NavigationSystem::SolidChange> solids, std::int64_t arrivedMs);
+
+	/// The walls as sight reads them, for the overlay.
+	[[nodiscard]] const vision::globe::WallSight& walls() const { return wallSight; }
 
 	/// Give `observer` the things in the plain disc of `radiusMeters` round `center`, silently: what he
 	/// learns there is told to no discovery observer. The landing crew's memory of the landing area
@@ -209,23 +221,20 @@ class VisionSystem : public ISystem {
 	/// Ensure synthetic terrain definitions are registered (called once on first update)
 	void ensureTerrainDefinitionsRegistered();
 
-	/// The walls and openings that bound or cross the part of `builtPolygon` within its rim, the forest shape of `ranges`
-	/// round `centerMm` that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
-	/// (vision-architecture D4) and into `segments` and `openings` (cleared first). `backFacesHidden` is what the query
-	/// the polygon was built from returned. The opaque placed bodies among `bodies` it sees by the same
-	/// test, one of their outline edges, go into `placedSeen` as their outlines (cleared first).
+	struct VisibilityCache;
+
+	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
+	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
+	/// (vision-architecture D4) and into the entry. `backsHidden` is what SightBodies::facing said of the edges
+	/// the polygon was built from. The opaque ones among `placedNear`, the last of the entry's bodies in their order, that it
+	/// sees by the same test, one of their outline edges, go into the entry as their outlines.
 	void rememberStructures(
-		geometry::Vec2i64						 centerMm,
-		std::int64_t							 radiusMm,
-		const geometry::SightSideValues&		 ranges,
-		const geometry::Ring&					 builtPolygon,
-		bool									 backFacesHidden,
-		Memory&									 memory,
-		std::vector<construction::SegmentId>&	 segments,
-		std::vector<construction::OpeningId>&	 openings,
-		std::span<const vision::SightBody>		 bodies,
-		std::vector<geometry::Ring>&			 placedSeen
-	);
+		std::int64_t											 radiusMm,
+		bool													 backsHidden,
+		std::span<const vision::globe::PlacedOccluder* const> placedNear,
+		Memory&													 memory,
+		VisibilityCache&										 entry
+	) const;
 
 	/// What the disc of `radiusMeters` round `center` shows, inside `shape` held from `center` (null for
 	/// the plain disc), into memory: reconciliation, then placed entities, ECS entities (movers among
@@ -235,7 +244,7 @@ class VisionSystem : public ISystem {
 	);
 
 	assets::PlacementExecutor*							  m_placementExecutor = nullptr;
-	world::ChunkManager*								  m_chunkManager = nullptr;
+	const world::globe::GroundKeeper*					  ground = nullptr;
 
 	// Cached defNameId for shore points (registered on first update)
 	uint32_t m_shoreDefNameId = 0;
@@ -251,29 +260,36 @@ class VisionSystem : public ISystem {
 
 	// --- Occlusion gate ---
 
-	// Source of wall bodies (built from the construction graph). Inert
-	// until setConstructionWorld() wires a world; rebuilt (version-gated) at the
-	// top of each throttled tick.
-	GeometryIndex m_geometry;
+	// Both sets stand in `occluders`, which is made before them and answers for all at once.
+	geometry::globe::SightBodies occluders;
+	vision::globe::WallSight	 wallSight;
+	vision::globe::PlacedSight	 placedSight;
+
+	const construction::ConstructionWorld* constructionWorld = nullptr;
+	std::uint64_t						   wallsVersion = ~std::uint64_t{0};
+	// Each structure with a wall built, and its walls' outlines as last worked out.
+	std::map<construction::StructureId, vision::globe::WallGraphOutlines> structuresStanding;
+
+	// Brings the walls to what is built.
+	void refreshWalls();
 
 	vision::SightTunables tunables;
 	// Bumped by every change of the tunables: a shape built before it is rebuilt.
 	std::uint64_t tunablesVersion = 0;
 
 	// Per-observer sight cache, one entry per observer. A stationary colonist indoors builds
-	// its star-shaped sight polygon once, then reuses it every tick. The polygon is
-	// in integer mm (same frame as the occluders); builtPoint is where the observer
-	// stood when the shape was built (where he stands now outdoors).
+	// its star-shaped sight polygon once, then reuses it every tick. The polygon and the bodies are
+	// in millimetres of `eye`, the frame where the observer stood when the shape was built.
 	struct VisibilityCache {
-		world::WorldPoint builtPoint;
-		geometry::Vec2i64 builtMm{0, 0};
+		world::Frame	  eye;
+		world::WorldPoint center;				// where it was built, or off the polygon path where he stands now
 		float			  radius = 0.0F;		// meters, the sight radius of the last pass or build
 		std::int64_t	  leadMm = 0;			// how far he can be from the eye before the next pass: the step and the pass's walk
 		std::int64_t	  reachLeadMm = 0;	// the lead the shape was built to: that walk up to whole kLeadWalkStepMm, and one more
 		std::uint64_t	  buildRevision = 0;	// bumps at every build
 		std::int64_t	  reachMm = 0;			// sight plus that lead
 		std::uint64_t	  polygonRevision = 0; // bumps when the polygon is rebuilt or dropped
-		std::uint64_t	  builtVersion = 0; // GeometryIndex generation the shape was built against
+		std::uint64_t	  builtVersion = 0; // the walls' generation the shape was built against
 		std::uint64_t	  tunablesVersion = 0;
 		// The sorted serials of the placed rings within reach of the build.
 		std::vector<std::uint64_t> placedSerials;
@@ -284,8 +300,8 @@ class VisionSystem : public ISystem {
 		geometry::Ring	  polygonRim;		 // the forest shape of his reach that cut it; empty when none did
 		std::vector<construction::SegmentId> segmentsSeen; // what the structure pass found for the polygon
 		std::vector<construction::OpeningId> openingsSeen;
-		std::vector<geometry::Ring>			 placedSeen;  // opaque placed bodies the polygon sees, as outlines
-		std::vector<vision::SightBody>		 bodies;	  // within reach of the build
+		std::vector<std::vector<geometry::globe::Place>> placedSeen; // opaque placed bodies the polygon sees, as outlines
+		std::vector<vision::SightBody>		 bodies;	  // within reach of the build: the walls', then the placed rings'
 		std::vector<vision::ShadowEdge>		 shadowEdges; // of the polygon, into bodies
 		bool		   built = false;
 		bool		   hasPolygon = false;
@@ -293,17 +309,6 @@ class VisionSystem : public ISystem {
 		bool		   seenThisTick = false; // mark-and-sweep prune flag
 	};
 
-	// The opaque wall bodies' facing occluders within `reachMm` of `eye`, then the edges of the
-	// opaque rings among `placed`, into `out` (cleared first). Returns what queryFacingOccluders did.
-	bool opaqueOccluders(
-		const geometry::Vec2i64&							eye,
-		std::int64_t										reachMm,
-		const std::vector<const vision::PlacedOccluder*>& placed,
-		std::vector<geometry::OccluderSegment>&				out
-	) const;
-
-	// The placed occluder index of the world's NavigationSystem, or null without one.
-	[[nodiscard]] const vision::PlacedOccluderIndex* placedIndex() const;
 	[[nodiscard]] static SightShape shapeOf(const VisibilityCache& entry);
 	std::unordered_map<EntityID, VisibilityCache> m_visibilityCache;
 

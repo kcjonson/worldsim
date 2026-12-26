@@ -9,7 +9,7 @@
 #include "assets/NamedFiles.h"
 #include "assets/TreeDefSchema.h"
 
-#include <world/chunk/Chunk.h>
+#include <world/Surface.h>
 
 #include <pugixml.hpp>
 
@@ -46,6 +46,9 @@ namespace assets {
 	}
 
 	namespace {
+
+		// The ground's pictures are laid again from the start every so many metres.
+		constexpr double kGroundWrapMeters = 512.0;
 
 		bool isKnownAssetType(const std::string& s) {
 			return s == "simple" || s == "Simple" || s == "procedural" || s == "Procedural" || s == "parts" || s == "Parts" || s == "figure" ||
@@ -174,9 +177,9 @@ namespace assets {
 
 			const pugi::xml_node periodNode = assetDef.child("period");
 			const double		 period = periodNode ? periodNode.text().as_double(0.0) : static_cast<double>(defaults.periodMeters);
-			const bool			 periodValid = period > 0.0 && isWholeNumber(static_cast<double>(world::kChunkSize) / period);
+			const bool			 periodValid = period > 0.0 && isWholeNumber(kGroundWrapMeters / period);
 			if (!periodValid) {
-				report.add(Severity::Error, defName, "period", "period must divide 512 (meters) exactly so tiles line up across chunks", periodNode.text().as_string());
+				report.add(Severity::Error, defName, "period", "period must divide 512 (meters) exactly so tiles line up where the ground is laid again", periodNode.text().as_string());
 			} else if (pixelsValid) {
 				const GroundLayer layer = groundLayer(period, pixelsPerMeter);
 				if (!layer.whole) {
@@ -639,6 +642,12 @@ namespace assets {
 				// top-level <variantCount>).
 				if (assetDef.child("rendering").child("variantCount")) {
 					report.add(Severity::Warning, defName, "variantCount", "variantCount inside <rendering> is ignored; move it to a top-level <variantCount>", fileCtx);
+				}
+
+				if (const pugi::xml_node poleNode = assetDef.child("placement").child("pole")) {
+					if (const std::string pole = poleNode.text().as_string(); pole != "north" && pole != "south") {
+						report.add(Severity::Error, defName, "pole", "<pole> is north or south", pole);
+					}
 				}
 
 				std::vector<TreeDefIssue> treeIssues;

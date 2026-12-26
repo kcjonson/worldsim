@@ -106,10 +106,15 @@ namespace ecs {
 			return {entry.frame.point(entry.lower), entry.frame.point(entry.upper)};
 		}
 
-		// The box from `lowerPoint` to `upperPoint` read in the entry's frame.
-		bool boxesMeet(const PlacedItemIndex::Entry& entry, world::WorldPoint lowerPoint, world::WorldPoint upperPoint) {
-			const glm::vec2 lower = entry.frame.meters(lowerPoint);
-			const glm::vec2 upper = lower + world::offset(lowerPoint, upperPoint);
+		// The box round `corners` as the entry's frame has them, which near a pole is turned from the asker's.
+		bool boxesMeet(const PlacedItemIndex::Entry& entry, const world::PointRing& corners) {
+			glm::vec2 lower = entry.frame.meters(corners.front());
+			glm::vec2 upper = lower;
+			for (const world::WorldPoint& corner : corners) {
+				const glm::vec2 meters = entry.frame.meters(corner);
+				lower = glm::min(lower, meters);
+				upper = glm::max(upper, meters);
+			}
 			return entry.lower.x <= upper.x && entry.upper.x >= lower.x && entry.lower.y <= upper.y && entry.upper.y >= lower.y;
 		}
 	} // namespace
@@ -228,7 +233,7 @@ namespace ecs {
 		++revisionCount;
 	}
 
-	// The chunks a box meets come from the grid, which wraps.
+	// Each chunk a box meets.
 	template <typename Visit> void PlacedItemIndex::eachBucket(world::WorldPoint lower, world::WorldPoint upper, Visit&& visit) {
 		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(lower, world::offsetExact(lower, upper))) {
 			visit(chunk);
@@ -247,24 +252,25 @@ namespace ecs {
 		});
 	}
 
-	void PlacedItemIndex::query(world::WorldPoint lower, world::WorldPoint upper, std::vector<const Entry*>& out) const {
-		std::vector<Key> found;
-		eachBucket(lower, upper, [&](BucketKey bucket) {
-			if (const auto listed = buckets.find(bucket); listed != buckets.end()) {
+	void PlacedItemIndex::query(const world::Frame& asked, glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const {
+		const world::PointRing corners{asked.point(lower), asked.point(glm::vec2{upper.x, lower.y}), asked.point(upper), asked.point(glm::vec2{lower.x, upper.y})};
+		std::vector<Key>	   found;
+		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(corners)) {
+			if (const auto listed = buckets.find(chunk); listed != buckets.end()) {
 				found.insert(found.end(), listed->second.begin(), listed->second.end());
 			}
-		});
+		}
 		std::sort(found.begin(), found.end());
 		const auto sameKey = [](const Key& left, const Key& right) { return left.entity == right.entity && left.pending == right.pending; };
 		found.erase(std::unique(found.begin(), found.end(), sameKey), found.end());
 		for (const Key& key : found) {
 			const Entry& entry = entries.at(key);
-			if (boxesMeet(entry, lower, upper)) {
+			if (boxesMeet(entry, corners)) {
 				out.push_back(&entry);
 			}
 		}
 		for (const Entry& held : heldSpawns) {
-			if (boxesMeet(held, lower, upper)) {
+			if (boxesMeet(held, corners)) {
 				out.push_back(&held);
 			}
 		}
@@ -272,7 +278,7 @@ namespace ecs {
 
 	const PlacedItemIndex::Entry* PlacedItemIndex::installedAt(world::WorldPoint position) const {
 		std::vector<const Entry*> near;
-		query(position, position, near);
+		query(world::Frame::at(position), {0.0F, 0.0F}, {0.0F, 0.0F}, near);
 		for (const Entry* entry : near) {
 			if (!entry->pending && entry->entity != kInvalidEntity && entry->position == position) {
 				return entry;

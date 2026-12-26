@@ -7,6 +7,7 @@ add_library(world-sim-game STATIC
     GameBootstrap.cpp
     UserSettings.cpp
     WorldSaver.cpp
+    WorldGround.cpp
     # Game scene UI - views
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
@@ -122,15 +123,6 @@ add_library(world-sim-game STATIC
     scenes/shared/LoadFailureView.cpp
     scenes/shared/SalalUi.cpp
     scenes/splash/SplashScene.cpp
-    scenes/walk/GroundSurvey.cpp
-    scenes/walk/GroundTimes.cpp
-    scenes/walk/TodaysGround.cpp
-    scenes/walk/WalkCamera.cpp
-    scenes/walk/Walkers.cpp
-    scenes/walk/WalkGround.cpp
-    scenes/walk/WalkPlanet.cpp
-    scenes/walk/WalkScene.cpp
-    scenes/walk/WalkThings.cpp
     scenes/menu/MainMenuScene.cpp
     scenes/scenario-select/ScenarioSelectScene.cpp
     scenes/party-select/PartySelectScene.cpp
@@ -229,6 +221,7 @@ if(BUILD_TESTING)
     add_executable(world-sim-tests
         PlanetGrid.test.cpp
         UserSettings.test.cpp
+        WorldGround.test.cpp
         WorldSaver.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
@@ -295,8 +288,7 @@ if(BUILD_TESTING)
         scenes/loading/GameConfig.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
-        scenes/walk/GroundSurvey.test.cpp
-    )
+        )
     # Not beside world-sim: the tests must not find the files staged for the game (the quickstart
     # planet the menu's backdrop loads, the assets, the fonts), only what they ask for by path.
     set_target_properties(world-sim-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
@@ -304,6 +296,7 @@ if(BUILD_TESTING)
         PRIVATE
             world-sim-game
             assets-test-support
+            geometry-test-support
             test-support
             nlohmann_json::nlohmann_json
             GTest::gtest
@@ -319,4 +312,7 @@ if(BUILD_TESTING)
     # The asset library the layout tests load reads all of assets, not just its config.
     worldsim_add_test(world-sim-tests world-sim-tests)
     worldsim_test_data(world-sim-tests assets fonts)
+    # TIMEOUT: 486 and 541 s on Windows CI (2026-12-25, Debug, ctest -j4). The slower doubled is 1082 s, and
+    # 2800 s is over 2.5x that. Keep it so.
+    set_tests_properties(world-sim-tests PROPERTIES TIMEOUT 2800)
 endif()

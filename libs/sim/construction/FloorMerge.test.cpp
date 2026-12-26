@@ -5,13 +5,16 @@
 
 #include "ConstructionValidator.h"
 #include "OpeningGeometry.h"
+#include "RectangleSnap.h"
 #include "RoomDetection.h"
 #include "SeamClosure.h"
+#include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <polygon/Polygon.h>
+#include <ecs/PlaceRounding.test.h>
 #include <predicates/Predicates.h>
 
 #include <algorithm>
@@ -79,9 +82,16 @@ namespace {
 
 		// `plan` as the tools hand it over: in the frame its first corner is drawn in, fitted to the floors there.
 		static std::pair<world::Frame, Ring> drawn(const ConstructionWorld& store, const Plan& plan) {
-			const world::PointRing points = construction::test::landingFrame().ring(millimetersOf(plan));
+			const world::PointRing points = construction::test::drawing::landingFrame().ring(millimetersOf(plan));
 			const world::Frame	   frame = store.frameAt(points.front());
 			return {frame, store.fitted(frame, frame.millimeters(points))};
+		}
+
+		// `plan`'s rectangle as its tool draws it, from two opposite corners: square in the frame the first is drawn in.
+		static std::pair<world::Frame, Ring> drawnRectangle(const ConstructionWorld& store, const Plan& plan) {
+			const world::PointRing points = construction::test::drawing::landingFrame().ring(millimetersOf(plan));
+			const world::Frame	   frame = store.frameAt(points.front());
+			return {frame, rectangleFromCorners(frame.millimeters(points[0]), frame.millimeters(points[2]))->ring};
 		}
 
 		// What the tools would say of a floor of `plan`.
@@ -113,15 +123,15 @@ namespace {
 		}
 
 		static void wallAt(ConstructionWorld& store, FoundationId host, const Vec2d& from, const Vec2d& to, const char* thickness = "Standard") {
-			const world::Frame frame = construction::test::landingFrame();
-			EXPECT_TRUE(store.commitSegment(frame.point(rounded(from)), frame.point(rounded(to)), "Wood", thickness, host, store.version()).ok());
+			const world::Frame& frame = construction::test::drawing::landingFrame();
+			EXPECT_TRUE(store.commitSegment(frame, rounded(from), rounded(to), "Wood", thickness, host, store.version()).ok());
 		}
 
 		void wallsOf(ConstructionWorld& store, const Plan& plan, FoundationId host, const char* thickness = "Standard") const {
 			for (std::size_t edge = 0; edge < plan.corners.size(); ++edge) {
 				if (plan.walled[edge]) {
 					const SegmentCommitResult wall = store.commitSegment(
-						construction::test::landingFrame().point(rounded(insetCorner(plan, edge))), construction::test::landingFrame().point(rounded(insetCorner(plan, edge + 1))), "Wood",
+						construction::test::drawing::landingFrame(), rounded(insetCorner(plan, edge)), rounded(insetCorner(plan, edge + 1)), "Wood",
 						thickness, host, store.version()
 					);
 					EXPECT_TRUE(wall.ok()) << static_cast<int>(wall.status) << " edge " << edge << " on " << host << describe(store);
@@ -262,7 +272,7 @@ namespace {
 			[[nodiscard]] glm::dvec2 at(double share) const { return from + (to - from) * share; }
 		};
 		static std::vector<WallLine> linesOf(const ConstructionWorld& store) {
-			const world::Frame	  frame = construction::test::landingFrame();
+			const world::Frame	  frame = construction::test::drawing::landingFrame();
 			std::vector<WallLine> lines;
 			for (const WallSegment& wall : store.segments()) {
 				lines.push_back({wall.id, frame.metersExact(store.getVertex(wall.v0)->point), frame.metersExact(store.getVertex(wall.v1)->point)});
@@ -321,7 +331,7 @@ namespace {
 		static void expectFoundByPlace(const ConstructionWorld& store, const std::vector<Plan>& plans) {
 			for (const Plan& plan : plans) {
 				const Vec2d			 across = (plan.corners[0] + plan.corners[2]) * 0.5;
-				const world::WorldPoint middle = construction::test::landingFrame().point(rounded(across));
+				const world::WorldPoint middle = construction::test::drawing::landingFrame().point(rounded(across));
 				const auto			 under = std::ranges::find_if(store.foundations(), [&](const Foundation& floor) {
 					const Vec2i64 at = store.structureFrame(floor.structure).millimeters(middle);
 					return geometry::pointInPolygon(at, floor.ringMillimeters) != geometry::PointInPolygon::Outside;
@@ -352,13 +362,13 @@ namespace {
 			std::string text;
 			for (const Foundation& floor : store.foundations()) {
 				text += "\n  floor " + std::to_string(floor.id) + ":";
-				for (const Vec2i64& corner : construction::test::millimeters(floor.ring)) {
+				for (const Vec2i64& corner : construction::test::drawing::millimeters(floor.ring)) {
 					text += " (" + std::to_string(corner.x) + "," + std::to_string(corner.y) + ")";
 				}
 			}
 			for (const WallSegment& wall : store.segments()) {
-				const Vec2i64 start = construction::test::millimeters(store.getVertex(wall.v0)->point);
-				const Vec2i64 end = construction::test::millimeters(store.getVertex(wall.v1)->point);
+				const Vec2i64 start = construction::test::drawing::millimeters(store.getVertex(wall.v0)->point);
+				const Vec2i64 end = construction::test::drawing::millimeters(store.getVertex(wall.v1)->point);
 				text += "\n  wall " + std::to_string(wall.id) + ": " + std::to_string(wall.v0) + " (" + std::to_string(start.x) + "," + std::to_string(start.y) +
 						") to " + std::to_string(wall.v1) + " (" + std::to_string(end.x) + "," + std::to_string(end.y) + ") on " +
 						std::to_string(wall.hostFoundation);
@@ -582,13 +592,13 @@ namespace {
 			const auto			  doorsIn = [](const ConstructionWorld& world) {
 				   std::vector<glm::dvec2> places;
 				   for (const Opening& door : world.openings()) {
-					   places.push_back(construction::test::landingFrame().metersExact(middleOf(world, door)));
+					   places.push_back(construction::test::drawing::landingFrame().metersExact(middleOf(world, door)));
 				   }
 				   return places;
 			};
 			const bool eachTime = heads();
 			for (std::size_t index = 0; index < plans.size(); ++index) {
-				const FoundationId floor = store.lowestFoundationAt(construction::test::landingFrame().point(rounded((plans[index].corners[0] + plans[index].corners[2]) * 0.5)));
+				const FoundationId floor = store.lowestFoundationAt(construction::test::drawing::landingFrame().point(rounded((plans[index].corners[0] + plans[index].corners[2]) * 0.5)));
 				store.setState(floor, FoundationState::Built);
 				if (!eachTime && index + 1 < plans.size()) {
 					continue;
@@ -679,9 +689,9 @@ namespace {
 		}
 		EXPECT_TRUE(store.mergeTouching({}).keptApart.empty());
 		expectOneSoundFloor(store);
-		const auto corner = std::ranges::find(store.vertices(), Vec2i64{823, 4623}, [](const Vertex& vertex) {
-			const glm::dvec2 at = construction::test::landingFrame().metersExact(vertex.point) * 1000.0;
-			return rounded({at.x, at.y});
+		const world::WorldPoint cornerAt = construction::test::drawing::at({823, 4623});
+		const auto corner = std::ranges::find_if(store.vertices(), [&](const Vertex& vertex) {
+			return world::distanceMeters(vertex.point, cornerAt) <= world::test::kPlaceRoundingMeters;
 		});
 		ASSERT_NE(corner, store.vertices().end()) << describe(store);
 		EXPECT_EQ(corner->segments.size(), 3U) << describe(store);
@@ -901,17 +911,15 @@ namespace {
 					corner = turned(corner, degrees);
 				}
 				(void)floorOf(store, house);
-				const world::PointRing points = construction::test::landingFrame().ring(millimetersOf(rectangle(0, 0, 4000, 5000 + off)));
-				const world::Frame	   frame = store.frameAt(points.front());
-				const Ring			   drawnRing = frame.millimeters(points);
-				const Ring			   placed = store.fittedRectangle(frame, drawnRing, true);
+				const auto [frame, drawnRing] = drawnRectangle(store, rectangle(0, 0, 4000, 5000 + off));
+				const Ring placed = store.fittedRectangle(frame, drawnRing, true);
 				ASSERT_EQ(placed.size(), 4U);
 				for (std::size_t side = 0; side < 4; ++side) {
 					const Vec2d run = world::differenceMillimeters(placed[side], placed[(side + 1) % 4]);
 					const Vec2d next = world::differenceMillimeters(placed[(side + 1) % 4], placed[(side + 2) % 4]);
 					EXPECT_LE(std::abs(run.x * next.x + run.y * next.y) / std::hypot(run.x, run.y), 2.0) << "square at " << side;
 				}
-				EXPECT_NEAR(length(placed, 0), 4000.0, 1.0) << "the side away from the house keeps its place";
+				EXPECT_NEAR(length(placed, 0), length(drawnRing, 0), 1.0) << "the side away from the house keeps its place";
 				EXPECT_NEAR(length(placed, 1), 5000.0, 2.0) << "as deep as the house";
 				if (degrees == 0.0 && off == 0.0) {
 					EXPECT_EQ(placed, drawnRing);
@@ -945,11 +953,10 @@ namespace {
 			}
 			(void)floorOf(store, first);
 			(void)floorOf(store, second);
-			const Vec2d			   from = first.corners[1];
-			const Vec2d			   to = second.corners[3];
-			const world::PointRing points = construction::test::landingFrame().ring(millimetersOf(rectangle(from.x, from.y, to.x, to.y)));
-			const world::Frame	   frame = store.frameAt(points.front());
-			const Ring			   placed = store.fitted(frame, store.fittedRectangle(frame, frame.millimeters(points), true));
+			const Vec2d from = first.corners[1];
+			const Vec2d to = second.corners[3];
+			const auto [frame, drawnRing] = drawnRectangle(store, rectangle(from.x, from.y, to.x, to.y));
+			const Ring placed = store.fitted(frame, store.fittedRectangle(frame, drawnRing, true));
 			ASSERT_EQ(ConstructionValidator(rules(), store, frame).validateRing(placed, "Wood").code, ValidationCode::Ok);
 			ASSERT_TRUE(store.commitFoundation(frame, placed, "Wood").ok());
 			for (const FoundationId floor : {store.foundations()[0].id, store.foundations()[1].id, store.foundations()[2].id}) {
@@ -972,15 +979,55 @@ namespace {
 					corner = turned(corner, degrees);
 				}
 				(void)floorOf(store, house);
-				const world::PointRing points = construction::test::landingFrame().ring(millimetersOf(rectangle(off, 0, off + 4000, 3000)));
-				const world::Frame	   frame = store.frameAt(points.front());
-				const Ring			   placed = store.fitted(frame, store.fittedRectangle(frame, frame.millimeters(points), true));
+				const auto [frame, drawnRing] = drawnRectangle(store, rectangle(off, 0, off + 4000, 3000));
+				const Ring placed = store.fitted(frame, store.fittedRectangle(frame, drawnRing, true));
 				ASSERT_EQ(ConstructionValidator(rules(), store, frame).validateRing(placed, "Wood").code, ValidationCode::Ok);
 				ASSERT_TRUE(store.commitFoundation(frame, placed, "Wood").ok());
 				store.setState(store.foundations()[0].id, FoundationState::Built);
 				store.setState(store.foundations()[1].id, FoundationState::Built);
 				(void)store.mergeTouching({});
 				EXPECT_EQ(store.foundations().size(), 1U) << describe(store);
+			}
+		}
+	}
+
+	// A floor drawn freely in line with a house that leans a little, its free corners on the guides from the house's, touches
+	// it all along and joins it into one straight-sided floor.
+	TEST_F(FloorMergeTest, AFloorDrawnAlongALeaningHousesGuidesJoinsIt) {
+		for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
+			for (const double wide : {3000.0, 7500.0}) {
+				SCOPED_TRACE(std::to_string(degrees) + " degrees, " + std::to_string(wide) + " mm wide");
+				ConstructionWorld store;
+				Plan			  house = rectangle(0, 0, 8000, 6000);
+				for (Vec2d& corner : house.corners) {
+					corner = turned(corner, degrees);
+				}
+				(void)floorOf(store, house);
+				const world::Frame& frame = construction::test::drawing::landingFrame();
+				const Ring			its = *inFrame(frame, store, store.foundations().front());
+				const SnapEngine	engine(ConstructionRegistry::Get().snapping(), store, frame);
+				const DrawingAids	guides{.alignToExistingBuildings = true, .guidesFromWorldAxes = true};
+				const auto			westOf = [&](const Vec2i64& corner, double off) {
+					 const Vec2i64 pointer = world::rounded(corner, turned({-wide, off}, degrees));
+					 return committedPoint(engine.snap({}, metersFloatOf(pointer), {.aids = guides}));
+				};
+				const Ring drawnRing{westOf(its[0], 50.0), its[0], its[3], westOf(its[3], -50.0)};
+				const auto offLine = [](const Vec2i64& point, const Vec2i64& start, const Vec2i64& end) {
+					const Vec2d run = world::differenceMillimeters(start, end);
+					const Vec2d offset = world::differenceMillimeters(start, point);
+					return std::abs(offset.x * run.y - offset.y * run.x) / geometry::length(run);
+				};
+				EXPECT_LE(offLine(drawnRing[0], its[0], its[1]), 2.0);
+				EXPECT_LE(offLine(drawnRing[3], its[3], its[2]), 2.0);
+				const Ring placed = store.fitted(frame, drawnRing);
+				EXPECT_EQ(placed, drawnRing) << "nothing to close";
+				ASSERT_EQ(ConstructionValidator(rules(), store, frame).validateRing(placed, "Wood").code, ValidationCode::Ok);
+				ASSERT_TRUE(store.commitFoundation(frame, placed, "Wood").ok());
+				store.setState(store.foundations()[0].id, FoundationState::Built);
+				store.setState(store.foundations()[1].id, FoundationState::Built);
+				(void)store.mergeTouching({});
+				ASSERT_EQ(store.foundations().size(), 1U);
+				EXPECT_EQ(store.foundations().front().ringMillimeters.size(), 4U) << describe(store);
 			}
 		}
 	}
@@ -1010,7 +1057,7 @@ namespace {
 		EXPECT_VERDICT(store, rectangle(0, 10000, 12000, 14000), ValidationCode::ClosesRoundGround);
 		EXPECT_VERDICT(store, rectangle(0, 10000, 6500, 14000), ValidationCode::Ok);
 		EXPECT_EQ(
-			store.commitFoundation(construction::test::points(millimetersOf(rectangle(0, 10000, 12000, 14000))), "Wood").status,
+			store.commitFoundation(construction::test::drawing::points(millimetersOf(rectangle(0, 10000, 12000, 14000))), "Wood").status,
 			CommitStatus::ClosesRoundGround
 		);
 		for (std::size_t index = 0; index < store.foundations().size(); ++index) {
@@ -1072,11 +1119,14 @@ namespace {
 		}
 		{
 			ConstructionWorld store;
-			(void)floorOf(store, rectangle(0, 0, 4000, 4000));
-			EXPECT_VERDICT(store, rectangle(4000, 1000, 8000, 5000), ValidationCode::Ok);
-			EXPECT_VERDICT(store, rectangle(4000, -3000, 8000, 1000), ValidationCode::Ok);
-			EXPECT_VERDICT(store, rectangle(4000, 800, 8000, 4800), ValidationCode::JoinedEdgesTooClose);
-			EXPECT_VERDICT(store, rectangle(4000, -3200, 8000, 800), ValidationCode::JoinedEdgesTooClose);
+			// At the least distance to the millimetre, so in the building's own numbers, as the tools are.
+			const world::Frame& frame = construction::test::drawing::landingFrame();
+			ASSERT_TRUE(store.commitFoundation(frame, millimetersOf(rectangle(0, 0, 4000, 4000)), "Wood").ok());
+			ASSERT_EQ(store.structures().front().frame, frame);
+			for (const auto& [low, code] : {std::pair{1000.0, ValidationCode::Ok}, std::pair{-3000.0, ValidationCode::Ok}, std::pair{800.0, ValidationCode::JoinedEdgesTooClose}, std::pair{-3200.0, ValidationCode::JoinedEdgesTooClose}}) {
+				const Ring beside = store.fitted(frame, millimetersOf(rectangle(4000, low, 8000, low + 4000)));
+				EXPECT_EQ(ConstructionValidator(rules(), store, frame).validateRing(beside, "Wood").code, code) << low;
+			}
 		}
 		{
 			ConstructionWorld store;
@@ -1259,8 +1309,8 @@ namespace {
 			store.setState(west, FoundationState::Built);
 			if (partComingOff) {
 				ASSERT_TRUE(store.commitRemoval(
-					west, construction::test::points({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}}),
-					construction::test::points({{2000, 0}, {5500, 0}, {5500, 6000}, {0, 6000}, {0, 2000}, {2000, 2000}})
+					west, construction::test::drawing::points({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}}),
+					construction::test::drawing::points({{2000, 0}, {5500, 0}, {5500, 6000}, {0, 6000}, {0, 2000}, {2000, 2000}})
 				).ok());
 			}
 			const std::string thickness = ConstructionRegistry::Get().defaultOpeningThickness();
@@ -1270,7 +1320,7 @@ namespace {
 
 			ConstructionWorld slantFirst = store;
 			wallAt(slantFirst, east, {5577, 2400}, {8000, 700}, "Light");
-			const ConstructionValidator doorAfter(rules(), slantFirst, construction::test::landingFrame());
+			const ConstructionValidator doorAfter(rules(), slantFirst, construction::test::drawing::landingFrame());
 			EXPECT_EQ(doorAfter.validateNewOpening(straight, along(3260), "Door", "Wood", thickness).code, ValidationCode::OpeningOntoWall) << partComingOff;
 			EXPECT_TRUE(doorAfter.validateNewOpening(straight, along(3400), "Door", "Wood", thickness).ok()) << partComingOff;
 
@@ -1280,7 +1330,7 @@ namespace {
 				ConstructionWorld after = doorFirst;
 				wallAt(after, east, {5577, 2400}, {8000, 700}, "Light");
 				const std::int64_t half = ConstructionRegistry::Get().getThicknessPreset("Wood", "Light")->halfThicknessMm;
-				const SeamVerdict  slant = ConstructionValidator(rules(), doorFirst, construction::test::landingFrame())
+				const SeamVerdict  slant = ConstructionValidator(rules(), doorFirst, construction::test::drawing::landingFrame())
 											  .checkSeamClosures(after, {{.start = {5577, 2400}, .end = {8000, 700}, .halfThicknessMm = half, .host = east}});
 				EXPECT_EQ(slant.result.code, code) << partComingOff << " " << door;
 			}
@@ -1366,7 +1416,7 @@ namespace {
 		{ // two materials
 			ConstructionWorld store;
 			built(store, floorOf(store, rectangle(0, 0, 4000, 4000)));
-			built(store, store.commitFoundation(construction::test::points(millimetersOf(rectangle(4000, 0, 8000, 4000))), "Stone").id);
+			built(store, store.commitFoundation(construction::test::drawing::points(millimetersOf(rectangle(4000, 0, 8000, 4000))), "Stone").id);
 			EXPECT_TRUE(store.mergeTouching({}).empty());
 		}
 		// While something is pending on one, and one when it is done.
@@ -1378,14 +1428,15 @@ namespace {
 		built(store, east);
 		EXPECT_TRUE(store.mergeTouching({.floorOrderedDown = [east](const Foundation& floor) { return floor.id == east; }}).empty()) << "ordered down";
 		const RemovalCommitResult removal = store.commitRemoval(
-			east, construction::test::points({{10000, 0}, {12000, 0}, {12000, 4000}, {10000, 4000}}),
-			construction::test::points({{6000, 0}, {10000, 0}, {10000, 4000}, {6000, 4000}})
+			east, construction::test::drawing::points({{10000, 0}, {12000, 0}, {12000, 4000}, {10000, 4000}}),
+			construction::test::drawing::points({{6000, 0}, {10000, 0}, {10000, 4000}, {6000, 4000}})
 		);
 		ASSERT_TRUE(removal.ok());
 		EXPECT_TRUE(store.mergeTouching({}).empty()) << "a part is coming off";
 		ASSERT_EQ(store.completeRemoval(removal.id), CommitStatus::Ok);
 		EXPECT_EQ(store.mergeTouching({}).floors.size(), 1U);
-		EXPECT_NEAR(store.areaSquareMeters(west), 40.0, 1e-3);
+		constexpr double kPerimeterMeters = 28.0;
+		EXPECT_NEAR(store.areaSquareMeters(west), 40.0, kPerimeterMeters * world::test::kPlaceRoundingMeters);
 	}
 
 	// Two rooms side by side, each walled whole: the two walls along the line are one, and its entity takes the other's.
@@ -1417,7 +1468,7 @@ namespace {
 		EXPECT_EQ(detectRooms(store).size(), 2U);
 
 		// Modify's cut takes the joined part off again, and the walls on it.
-		const world::Frame				   frame = construction::test::landingFrame();
+		const world::Frame				   frame = construction::test::drawing::landingFrame();
 		const FoundationModifyResult result = ConstructionValidator(rules(), store, frame)
 												  .validateModify(west, {{5300, 0}, {5300, 4000}}, true, nullptr);
 		ASSERT_TRUE(result.ok()) << validationReason(result.validation.code);

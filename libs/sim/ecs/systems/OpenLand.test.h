@@ -3,26 +3,28 @@
 #include "PlacedNothing.test.h"
 
 #include <ecs/LandingPoints.test.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
-
-#include <memory>
+#include <world/globe/MadeUpGround.h>
 
 namespace ecs::testing {
 
-	/// The ready all-land chunk region round the origin, radius 2, for a NavigationSystem to mesh. Generated once per
-	/// process and shared by every test that wires it: a NavigationSystem writes nothing in it.
-	inline world::ChunkManager* openLandChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-			manager->setLoadRadius(2);
-			manager->setUnloadRadius(4);
-			manager->update(ecs::test::kLanding);
-			manager->finishPendingGeneration();
-			placeEveryChunk(*manager);
-			return manager;
-		}();
-		return chunks.get();
+	inline constexpr double kLaidMeters = 1400.0;
+
+	/// Ground made up within `meters` of the landing, all of it placed.
+	struct LaidGround {
+		world::globe::test_support::MadeUpGround made;
+
+		explicit LaidGround(worldgen::Biome biome = worldgen::Biome::TemperateGrassland, double meters = kLaidMeters)
+			: made(world::WorldGrid::active().planet(), biome) {
+			made.stand(ecs::test::kLanding.place(), meters);
+			placeEveryChunk(made.keeper());
+		}
+	};
+
+	/// Open land round the landing for a NavigationSystem to mesh. Made once per process and shared by every test that
+	/// wires it: a NavigationSystem writes nothing in it.
+	inline world::globe::GroundKeeper* openLand() {
+		static LaidGround land;
+		return &land.made.keeper();
 	}
 
 } // namespace ecs::testing

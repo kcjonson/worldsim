@@ -79,7 +79,7 @@ namespace nav::globe {
 		: args(std::move(args)) {}
 
 	double NavFeed::holdMeters(double sightMeters) const {
-		return reachOfGroundRound(sightMeters + kSightBufferMeters) + args.obstacleReachMeters + kRetakeStepMeters;
+		return reachOfGroundRound(sightMeters + kSightBufferMeters) + args.obstacleReachMeters() + kRetakeStepMeters;
 	}
 
 	NavFeed::Ground NavFeed::groundAt(const Place& centre, double meters) const {
@@ -93,7 +93,7 @@ namespace nav::globe {
 									   .comparedWith = kNeverCompared,
 		   };
 		for (const world::globe::ChunkNear& chunk :
-			 chunksNear(chunks, std::span(&centre, 1), reachOfGroundRound(meters) + args.obstacleReachMeters)) {
+			 chunksNear(chunks, std::span(&centre, 1), reachOfGroundRound(meters) + args.obstacleReachMeters())) {
 			out.chunks.push_back(chunk.name);
 		}
 		return out;
@@ -130,11 +130,15 @@ namespace nav::globe {
 	}
 
 	void NavFeed::put(Obstacle obstacle) {
-		changed.insert_or_assign(obstacle.key, std::move(obstacle.outline));
+		changed.insert_or_assign(obstacle.key, ObstacleChange{.outline = std::move(obstacle.outline)});
 	}
 
 	void NavFeed::take(const ObstacleKey& key) {
-		changed.insert_or_assign(key, std::nullopt);
+		changed.insert_or_assign(key, ObstacleChange{});
+	}
+
+	void NavFeed::takeAtOnce(const ObstacleKey& key) {
+		changed.insert_or_assign(key, ObstacleChange{.isAtOnce = true});
 	}
 
 	void NavFeed::putStructure(StructureId structure, StructureOutlines outlines) {
@@ -266,17 +270,18 @@ namespace nav::globe {
 	}
 
 	void NavFeed::gatherChanges(std::size_t budget, PatchEdits& edits) {
-		for (auto& [key, outline] : std::exchange(changed, {})) {
+		for (auto& [key, change] : std::exchange(changed, {})) {
 			const auto found = obstacles.find(key);
-			if (outline) {
+			if (change.outline) {
 				// One that is there already gives way in this same patch.
 				if (found != obstacles.end()) {
 					edits.removes.push_back(found->second);
 				}
-				addObstacle(key, std::move(*outline), edits);
+				addObstacle(key, std::move(*change.outline), edits);
 			} else if (found != obstacles.end()) {
-				removals.push_back(found->second);
+				(change.isAtOnce ? edits.removes : removals).push_back(found->second);
 				obstacles.erase(found);
+				obstacleChanges[key] = false;
 			}
 		}
 		const auto count = static_cast<std::ptrdiff_t>(std::min(budget, removals.size()));
@@ -334,8 +339,9 @@ namespace nav::globe {
 	bool NavFeed::serve(const Ground& ground, std::size_t& obstacleBudget, PatchEdits& edits) {
 		const geometry::globe::Planet& planet = args.loader.chunks().mesh().planet();
 		const double				   reach = reachOfGroundRound(ground.meters);
+		const double				   obstacleReach = args.obstacleReachMeters();
 		std::vector<ObstacleKey>	   found;
-		args.obstaclesNear(ground.centre, reach + args.obstacleReachMeters, found);
+		args.obstaclesNear(ground.centre, reach + obstacleReach, found);
 		std::erase_if(found, [&](const ObstacleKey& key) { return isIn(key); });
 		std::ranges::sort(found);
 		for (const ObstacleKey& key : found) {
@@ -344,7 +350,7 @@ namespace nav::globe {
 			for (const Place& corner : outline.ring) {
 				extent = std::max(extent, groundDistanceMeters(planet, key.place, corner));
 			}
-			assert(extent <= args.obstacleReachMeters);
+			assert(extent <= obstacleReach);
 			if (groundDistanceMeters(planet, ground.centre, key.place) > reach + extent) {
 				continue;
 			}
@@ -382,6 +388,7 @@ namespace nav::globe {
 		for (std::size_t i = 0; i < coming.size(); ++i) {
 			const RingId ring = report.added[i];
 			if (const auto* key = std::get_if<ObstacleKey>(&coming[i])) {
+				obstacleChanges[*key] = ring != kNoRing;
 				if (ring == kNoRing) {
 					LOG_ERROR(Engine, "Nav: something solid is too wide for the mesh and isn't in it");
 					obstacles.erase(*key);
@@ -427,6 +434,17 @@ namespace nav::globe {
 			}
 			landedBoxes.assign(1, all);
 		}
+	}
+
+	std::optional<RingId> NavFeed::ringOf(const ObstacleKey& key) const {
+		const auto found = obstacles.find(key);
+		return found != obstacles.end() && found->second != kNoRing ? std::optional(found->second) : std::nullopt;
+	}
+
+	std::optional<RingId> NavFeed::ringAt(const Place& place) const {
+		const auto first = obstacles.lower_bound({place, std::numeric_limits<std::int64_t>::min()});
+		return first != obstacles.end() && first->first.place == place && first->second != kNoRing ? std::optional(first->second)
+																								   : std::nullopt;
 	}
 
 	bool NavFeed::staysOpen(std::span<const Place> restOfRoute, double radiusMeters) const {

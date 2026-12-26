@@ -355,8 +355,4 @@ namespace vision::globe {
 		return offsets;
 	}
 
-	std::optional<SideOffsets> SightFeed::drawnOffsets(const Frame& at) const {
-		return ease.has_value() ? std::optional(SightTurn(ease->eye, at).sides(ease->drawn())) : std::nullopt;
-	}
-
 } // namespace vision::globe

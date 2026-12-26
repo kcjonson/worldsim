@@ -45,11 +45,18 @@ namespace assets {
 					   std::abs(footprint.halfExtentsMeters.y * turned.axisY().y);
 			case CollisionShapeType::Polygon:
 				if (!footprint.pointsMeters.empty()) {
-					float lowest = turnedY(footprint.pointsMeters.front());
-					for (const glm::vec2& p : footprint.pointsMeters) {
-						lowest = std::max(lowest, turnedY(p));
+					glm::vec2 west = turned.toWorld(footprint.pointsMeters.front());
+					glm::vec2 east = west;
+					for (const glm::vec2& point : footprint.pointsMeters) {
+						const glm::vec2 at = turned.toWorld(point);
+						if (at.x < west.x || (at.x == west.x && at.y > west.y)) {
+							west = at;
+						}
+						if (at.x > east.x || (at.x == east.x && at.y > east.y)) {
+							east = at;
+						}
 					}
-					return lowest;
+					return std::max(west.y, east.y);
 				}
 				return mesh.maxY;
 			case CollisionShapeType::None:
@@ -187,9 +194,11 @@ namespace assets {
 			}
 			const double		turn = ctx.frame.ground().of(coord);
 			const ChunkStatics& chunk = staticsOf(coord, *index, turn);
-			// How far a static may be from where it was laid out.
-			const float moves = 1.5F * world::kChunkWorldSize * static_cast<float>(std::abs(world::turnPast(chunk.turn, turn)));
-			// Each chunk's statics are measured from its corner along the frame's axes: culled there, and keyed in the frame.
+			// How far a static may be from where it was laid out, and what the way into the frame and back rounds, which would
+			// drop the outermost of a chunk.
+			constexpr float kRoundingMeters = 0.01F;
+			const float		moves = kRoundingMeters + glm::length(glm::max(glm::abs(chunk.min), glm::abs(chunk.max))) * static_cast<float>(std::abs(world::turnPast(chunk.turn, turn)));
+			// Each chunk's statics are measured from its middle along the frame's axes: culled there, and keyed in the frame.
 			const glm::vec2		staticOrigin = ctx.frame.origin(coord);
 			const VisibleBounds view = moved(frameView, -staticOrigin);
 			const glm::vec2		low = chunk.min - moves;

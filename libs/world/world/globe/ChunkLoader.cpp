@@ -48,7 +48,7 @@ namespace world::globe {
 			id = freeHolds.back();
 			freeHolds.pop_back();
 		}
-		holds[static_cast<std::size_t>(id)] = Hold{.ask = std::move(ask), .chunks = {}};
+		holds[static_cast<std::size_t>(id)] = Hold{.ask = std::move(ask), .turnedAt = {}, .chunks = {}, .passedOver = {}};
 		lookAgain(id);
 		return id;
 	}
@@ -64,7 +64,11 @@ namespace world::globe {
 			isNear = hold.ask.outline[corner] == ask.outline[corner] ||
 					 groundDistanceMeters(allChunks->mesh().planet(), hold.ask.outline[corner], ask.outline[corner]) <= step;
 		}
+		isNear = isNear && std::ranges::none_of(hold.passedOver, [&](ChunkName name) { return !ask.wants || ask.wants(name); });
 		if (!isNear) {
+			if (ask.metersPerSecond != glm::dvec2(0.0) && glm::dot(ask.metersPerSecond, hold.ask.metersPerSecond) <= 0.0) {
+				hold.turnedAt = ask.outline.front();
+			}
 			hold.ask = std::move(ask);
 			lookAgain(id);
 		}
@@ -81,29 +85,43 @@ namespace world::globe {
 
 	void ChunkLoader::lookAgain(HoldId id) {
 		++looks;
-		Hold&						 hold = *holds[static_cast<std::size_t>(id)];
-		const GroundAsk&			 ask = hold.ask;
-		const double				 behind = ask.takeMeters + glm::length(ask.metersPerSecond) * GroundAsk::kSecondsBehind;
-		const double				 keep = std::max(ask.keepMeters, behind);
+		Hold&			 hold = *holds[static_cast<std::size_t>(id)];
+		const GroundAsk& ask = hold.ask;
+		const double	 step = stepOf(ask);
+		const double	 take = ask.takeMeters + step;
+		const double	 speed = glm::length(ask.metersPerSecond);
+		const bool isSwaying = hold.turnedAt && groundDistanceMeters(allChunks->mesh().planet(), *hold.turnedAt, ask.outline.front()) <=
+													speed * GroundAsk::kSecondsSwaying + step;
+		const double keep = ask.keepMeters + (isSwaying ? speed * (GroundAsk::kSecondsAhead + GroundAsk::kSecondsSwaying) : 0.0);
 		const std::vector<ChunkName> before = std::exchange(hold.chunks, {});
-		const std::vector<ChunkNear> near = chunksNear(
+		// Until it looks again its outline moves a step, and what is ahead of it a step more.
+		std::vector<ChunkNear> near = chunksNear(
 			borders,
 			ask.outline,
-			ask.takeMeters + stepOf(ask),
-			{.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = ask.takeMeters},
+			take,
+			{.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = take + step},
 			{.names = before, .meters = keep}
 		);
+		hold.passedOver.clear();
+		if (ask.withNeighbours) {
+			addNeighbours(hold, near, take);
+		}
 		double reach = 0.0; // to the middle of the farthest chunk that has ground inside
 		for (const ChunkNear& chunk : near) {
 			reach = chunk.meters == 0.0 ? std::max(reach, chunk.metersFromMiddle) : reach;
 		}
 		for (const ChunkNear& chunk : near) {
+			if (!ask.withNeighbours && ask.wants && !ask.wants(chunk.name)) {
+				hold.passedOver.push_back(chunk.name);
+				continue;
+			}
 			hold.chunks.push_back(chunk.name);
 			const Holder holder{
 				.id = id,
 				.kind = ask.kind,
-				.canWait = ask.kind == HoldKind::View && chunk.meters > 0.0,
-				.rank = chunk.meters == 0.0 ? chunk.metersFromMiddle : reach + chunk.meters,
+				// A neighbour of one that shows can't.
+				.canWait = ask.canWait || (ask.kind == HoldKind::View && chunk.meters > kChunksNearSlackMeters),
+				.rank = ask.rankMeters + (chunk.meters == 0.0 ? chunk.metersFromMiddle : reach + chunk.meters),
 			};
 			if (std::ranges::binary_search(before, chunk.name)) {
 				Record& record = records.at(chunk.name);
@@ -130,6 +148,43 @@ namespace world::globe {
 			if (!std::ranges::binary_search(hold.chunks, name)) {
 				giveUp(name, id);
 			}
+		}
+	}
+
+	void ChunkLoader::addNeighbours(Hold& hold, std::vector<ChunkNear>& near, double take) {
+		const auto isWanted = [&ask = hold.ask](ChunkName name) {
+			return !ask.wants || ask.wants(name);
+		};
+		// All read before `wants` is asked, which may read the borders itself.
+		std::map<ChunkName, std::vector<ChunkName>> neighboursOf;
+		{
+			ChunkBorders::Reading reading(borders);
+			for (const ChunkNear& chunk : near) {
+				neighboursOf.emplace(chunk.name, reading.of(chunk.name).neighbours);
+			}
+		}
+		std::map<ChunkName, double> beside; // how near the nearest one that needs it is
+		std::erase_if(near, [&](const ChunkNear& chunk) {
+			const bool					  isTaken = chunk.meters <= take || chunk.isAhead;
+			const std::vector<ChunkName>& neighbours = neighboursOf.at(chunk.name);
+			if (isWanted(chunk.name)) {
+				for (const ChunkName& name : isTaken ? neighbours : std::vector<ChunkName>{}) {
+					const auto [known, isNew] = beside.try_emplace(name, chunk.meters);
+					known->second = std::min(known->second, chunk.meters);
+				}
+				return false;
+			}
+			if (isTaken) {
+				hold.passedOver.push_back(chunk.name);
+			}
+			return isTaken || std::ranges::none_of(neighbours, isWanted);
+		});
+		for (const ChunkNear& chunk : near) {
+			beside.erase(chunk.name);
+		}
+		// As near as the one that needs it, but never in the outline.
+		for (const auto& [name, meters] : beside) {
+			near.push_back({.name = name, .meters = std::max(meters, kChunksNearSlackMeters)});
 		}
 	}
 
@@ -204,9 +259,7 @@ namespace world::globe {
 		takeFinished();
 		startMore();
 		if (!spent.empty()) {
-			static_cast<void>(workers.submit<bool>(ChunkJobPriority::Hold, [grounds = std::exchange(spent, {})] {
-				return !grounds.empty();
-			}));
+			workers.freeLater(std::make_shared<decltype(spent)>(std::exchange(spent, {})));
 		}
 		return std::exchange(news, {});
 	}
@@ -319,8 +372,7 @@ namespace world::globe {
 		std::ranges::partial_sort(line, line.begin() + static_cast<std::ptrdiff_t>(room));
 		for (const Next& next : std::span(line).first(room)) {
 			records.at(next.name).job = workers.submit<std::shared_ptr<const ChunkGround>>(
-				next.canWait ? ChunkJobPriority::Hold : ChunkJobPriority::View,
-				[this, name = next.name] { return make(name); }
+				next.canWait ? ChunkJobPriority::Hold : ChunkJobPriority::View, [this, name = next.name] { return make(name); }
 			);
 		}
 	}
@@ -358,7 +410,8 @@ namespace world::globe {
 
 	bool ChunkLoader::isHeldByOtherThan(ChunkName name, HoldKind kind) const {
 		const auto record = records.find(name);
-		return record != records.end() && std::ranges::any_of(record->second.holders, [kind](const Holder& holder) { return holder.kind != kind; });
+		return record != records.end() &&
+			   std::ranges::any_of(record->second.holders, [kind](const Holder& holder) { return holder.kind != kind; });
 	}
 
 	void ChunkLoader::free(std::vector<std::shared_ptr<const ChunkGround>> grounds) {

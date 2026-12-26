@@ -11,9 +11,9 @@
 
 #include <glm/vec2.hpp>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <concepts>
 #include <functional>
 #include <map>
 #include <memory>
@@ -44,11 +44,23 @@ namespace world::globe {
 		double keepMeters = 0.0;
 
 		// How fast the outline moves over the ground, x east and y south at its middle. The ground it gets to in kSecondsAhead
-		// is held as well. A view that stops keeps of that what is within `keepMeters`. One that moves keeps the ground it was
-		// over kSecondsBehind ago too, so one that pans a second each way, back and forth, has nothing made again.
+		// is held as well. One that stops keeps of that what is within `keepMeters`. One that has just turned round, and has
+		// gone no further since than in kSecondsSwaying, keeps all it had ahead before, so one that sways back and forth has
+		// nothing made again.
 		glm::dvec2				metersPerSecond{0.0};
-		static constexpr double kSecondsAhead = 3.0;
-		static constexpr double kSecondsBehind = kSecondsAhead + 1.0;
+		static constexpr double kSecondsAhead = 2.0;
+		static constexpr double kSecondsSwaying = 1.0;
+
+		// Which of those chunks it wants, or all of them when empty. Each `move` asks again about the ones that were turned
+		// down, and takes one the moment it is wanted.
+		std::function<bool(ChunkName)> wants;
+
+		// Holds the neighbours of the ones it takes too, however far those reach and whether it wants them or not.
+		bool withNeighbours = false;
+
+		// None of it shows yet, so it goes after what a view shows, and by how far it is from `rankMeters` on.
+		bool   canWait = false;
+		double rankMeters = 0.0;
 	};
 
 	class ChunkLoader {
@@ -119,6 +131,9 @@ namespace world::globe {
 			return chunksNear(borders, outline, meters, ahead);
 		}
 
+		// Round all of a chunk's ground.
+		geometry::globe::SpaceBox boxOf(ChunkName name) const { return ChunkBorders::Reading(borders).of(name).box; }
+
 		// The chunks with ground inside an outline that aren't made, whether anyone asked for them or not, the nearest to its
 		// middle first.
 		std::vector<ChunkName> unmadeIn(std::span<const geometry::globe::Place> outline) const;
@@ -144,8 +159,10 @@ namespace world::globe {
 
 	  private:
 		struct Hold {
-			GroundAsk			   ask;	   // as it was when its chunks were last looked for
-			std::vector<ChunkName> chunks; // sorted
+			GroundAsk							  ask;		  // as it was when its chunks were last looked for
+			std::optional<geometry::globe::Place> turnedAt;	  // its first corner, when it last set off another way
+			std::vector<ChunkName>				  chunks;	  // sorted
+			std::vector<ChunkName>				  passedOver; // near enough, and not wanted
 		};
 
 		struct Holder {
@@ -168,6 +185,7 @@ namespace world::globe {
 		};
 
 		void lookAgain(HoldId id);
+		void addNeighbours(Hold& hold, std::vector<ChunkNear>& near, double take);
 		void giveUp(ChunkName name, HoldId id);
 		void forget(std::map<ChunkName, Record>::iterator record);
 		void takeFinished();

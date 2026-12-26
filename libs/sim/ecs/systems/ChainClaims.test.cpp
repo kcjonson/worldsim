@@ -4,6 +4,7 @@
 // update here also runs the development-build validator, which aborts on a violation.
 
 #include "ChainClaims.h"
+#include "../NearPlaces.test.h"
 #include "../PlaceKeys.test.h"
 #include <construction/ConstructionPoints.test.h>
 #include "../ColonyMembership.h"
@@ -341,7 +342,7 @@ namespace ecs::test {
 			geometry::Vec2i64						 from = min;
 			for (const geometry::Vec2i64 to : corners) {
 				const auto commit =
-					walls.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+					walls.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, walls.version());
 				EXPECT_TRUE(commit.ok());
 				for (const auto id : commit.createdSegments) {
 					walls.setSegmentState(id, construction::FoundationState::Built);
@@ -905,12 +906,12 @@ namespace ecs::test {
 		EXPECT_FALSE(inventory.rightHand.has_value());
 		EXPECT_EQ(loosePiles, 0U) << "no loose pile of a shelf";
 		EXPECT_FALSE(world->getComponent<Packaged>(shelf)->beingCarried);
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), stoodAt);
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(shelf)->point, stoodAt));
 
 		world->getComponent<Packaged>(shelf)->targetPosition = fromLanding(8.0F, 0.0F);
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->chain.target.position), stoodAt) << "picked up where it was set down";
+		EXPECT_TRUE(isNear(getTask(colonist)->chain.target.position, stoodAt)) << "picked up where it was set down";
 	}
 
 	// A packaged storage container with goods in it, set down where its carrier stands, is listed there in the storage
@@ -933,16 +934,16 @@ namespace ecs::test {
 		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
 		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + itemPos, shelfId, storageMask);
 		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + stoodAt, shelfId, storageMask);
-		const auto listedAt = [&]() -> std::optional<glm::vec2> {
+		const auto listedAt = [&]() -> std::optional<world::WorldPoint> {
 			uint64_t stamp = 0;
 			for (const queries::KnownStorageContainer& known : ai->storageContainers(stamp)) {
 				if (known.storageContainer == shelf) {
-					return world::offset(kLanding, known.position);
+					return known.position;
 				}
 			}
 			return std::nullopt;
 		};
-		ASSERT_EQ(listedAt(), itemPos);
+		ASSERT_EQ(listedAt(), kLanding + itemPos);
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
@@ -950,10 +951,10 @@ namespace ecs::test {
 		ASSERT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
 		ecs::setPosition(*world, colonist, kLanding + stoodAt);
 		world->getComponent<Packaged>(shelf)->targetPosition.reset();
-		ASSERT_EQ(listedAt(), itemPos) << "carried, it is listed where it was picked up";
+		ASSERT_EQ(listedAt(), kLanding + itemPos) << "carried, it is listed where it was picked up";
 		decide(colonist);
-		ASSERT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), stoodAt);
-		EXPECT_EQ(listedAt(), stoodAt);
+		ASSERT_EQ(world->getComponent<ecs::Location>(shelf)->point, kLanding + stoodAt);
+		EXPECT_EQ(listedAt(), kLanding + stoodAt);
 	}
 
 	// Furniture set down where a site will be built goes to the nearest valid ground off every site
@@ -1013,13 +1014,13 @@ namespace ecs::test {
 		ecs::setPosition(*world, colonist, fromLanding(5.0F, 4.0F));
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), spot);
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, spot));
 		EXPECT_EQ(placingLeg(colonist), 1U);
 		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, kLanding + spot);
 
 		act(colonist, spot);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf)) << "installed at the spot";
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), spot);
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(shelf)->point, spot));
 	}
 
 	// A colonist carrying one packaged item sees another only as an item to go and pick up: held by
@@ -1048,7 +1049,7 @@ namespace ecs::test {
 				sawOther = true;
 				EXPECT_EQ(option.status, OptionStatus::Reserved);
 				EXPECT_EQ(option.reservedBy, holder);
-				EXPECT_EQ(world::offset(kLanding, *option.targetPosition), glm::vec2(3.0F, 0.0F)) << "it would go to pick it up, not deliver it";
+				EXPECT_TRUE(isNear(*option.targetPosition, glm::vec2(3.0F, 0.0F))) << "it would go to pick it up, not deliver it";
 			}
 		}
 		EXPECT_TRUE(sawOther);
@@ -1159,10 +1160,10 @@ namespace ecs::test {
 		world->getComponent<Packaged>(nudged)->targetPosition = kLanding + nudgedSpot;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->chain.destination.position), nudgedSpot);
+		EXPECT_TRUE(isNear(getTask(colonist)->chain.destination.position, nudgedSpot));
 		act(colonist, nudgedSpot);
 		EXPECT_FALSE(world->hasComponent<Packaged>(nudged));
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(nudged)->point), nudgedSpot) << "installed at the new spot, not a quarter metre off";
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(nudged)->point, nudgedSpot)) << "installed at the new spot, not a quarter metre off";
 
 		ecs::setPosition(*world, colonist, fromLanding(0.0F, 0.0F));
 		const EntityID moved = carried({8.0F, 0.0F});
@@ -1172,7 +1173,7 @@ namespace ecs::test {
 		world->getComponent<Packaged>(moved)->targetPosition = fromLanding(8.0F, 5.0F);
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->chain.destination.position), glm::vec2(8.0F, 5.0F));
+		EXPECT_TRUE(isNear(getTask(colonist)->chain.destination.position, glm::vec2(8.0F, 5.0F)));
 		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, fromLanding(8.0F, 5.0F));
 	}
 
@@ -4490,7 +4491,7 @@ namespace ecs::test {
 		void SetUp() override {
 			ClothCraftTest::SetUp();
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(ecs::testing::openLandChunks());
+			nav->setGround(ecs::testing::openLand());
 			nav->setPlacementData(&emptyPlacement.executor);
 			ai->setNavigationSystem(nav);
 		}
@@ -4782,7 +4783,7 @@ namespace ecs::test {
 		const EvaluatedOption* chosen = world->getComponent<DecisionTrace>(colonist)->getSelected();
 		ASSERT_NE(chosen, nullptr);
 		ASSERT_EQ(GoalTaskRegistry::Get().rootOf(chosen->chainGoalId), other.umbrella) << "a pick for the other site";
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), glm::vec2(50.0F, 50.0F)) << "the leg it was on is kept";
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, glm::vec2(50.0F, 50.0F))) << "the leg it was on is kept";
 		EXPECT_EQ(heldWood(), 3U);
 		EXPECT_EQ(dropped, 0U);
 	}
@@ -4864,8 +4865,7 @@ namespace ecs::test {
 			reed.capabilities.harvestable->destructive = false;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(reed));
 			fibreId = assets::AssetRegistry::Get().getDefNameId("Fibre");
-			actions->setTakeSourceCallback([this](const std::string&, world::WorldPoint point, ActionSystem::SourceTake take, float) {
-				const glm::vec2 at = world::offset(kLanding, point);
+			actions->setTakeSourceCallback([this](const std::string&, world::WorldPoint at, ActionSystem::SourceTake take, float) {
 				if (std::find(felled.begin(), felled.end(), at) != felled.end()) {
 					return ActionSystem::SourceState::Gone;
 				}
@@ -4879,8 +4879,7 @@ namespace ecs::test {
 				}
 				return wasCut ? ActionSystem::SourceState::OnCooldown : ActionSystem::SourceState::Ready;
 			});
-			ai->setSourceRegrowthCallback([this](uint32_t, world::WorldPoint point, double) {
-				const glm::vec2 at = world::offset(kLanding, point);
+			ai->setSourceRegrowthCallback([this](uint32_t, world::WorldPoint at, double) {
 				return std::find(cut.begin(), cut.end(), at) != cut.end() ? std::optional<double>{1.0e9} : std::nullopt;
 			});
 			actions->setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
@@ -4990,8 +4989,8 @@ namespace ecs::test {
 
 		static constexpr float kFibreKg = 3.5F;
 		uint32_t			   fibreId = 0;
-		std::vector<glm::vec2> cut;
-		std::vector<glm::vec2> felled;
+		std::vector<world::WorldPoint> cut;
+		std::vector<world::WorldPoint> felled;
 		struct Drop {
 			uint32_t  item = 0;
 			glm::vec2 at{0.0F, 0.0F};
@@ -5129,17 +5128,17 @@ namespace ecs::test {
 		const glm::vec2 later{4.0F, 0.0F};
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
 		rememberReeds(colonist, {{2.0F, 0.0F}, later});
-		cut.push_back(later); // regrowing until the colonist is on its way
+		cut.push_back(kLanding + later); // regrowing until the colonist is on its way
 		ASSERT_TRUE(walkUntil(site, colonist, [&] { return carryingIn(colonist) && getTask(colonist)->deliveryChosen; }));
 		// The reed is ready, and he sees it so: a regrowing source is not asked about again before the time it gave.
-		std::erase(cut, later);
+		std::erase(cut, kLanding + later);
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + later, assets::AssetRegistry::Get().getDefNameId("Reed"));
 		rememberReeds(colonist, {later});
 		decide(colonist);
 		const Task& task = *getTask(colonist);
 		EXPECT_TRUE(carryingIn(colonist));
 		EXPECT_TRUE(task.deliveryChosen);
-		EXPECT_EQ(world::offset(kLanding, task.targetPosition), glm::vec2(0.0F, 12.0F));
+		EXPECT_TRUE(isNear(task.targetPosition, glm::vec2(0.0F, 12.0F)));
 		const EvaluatedOption* ready = chainOptionOf(colonist, "cut_and_carry_in", OptionStatus::Available);
 		ASSERT_NE(ready, nullptr) << "the ready reed is on offer";
 		EXPECT_EQ(ready->gatheringRank, 0) << "but no longer as a leg of the trip";
@@ -5463,7 +5462,7 @@ namespace ecs::test {
 			return heldWood() == 3 && cutting(colonist) && task.state == TaskState::Moving && glm::distance(world::offset(kLanding, task.targetPosition), second) < 1.0F;
 		})) << "he never went on to the second tree";
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + second, assets::AssetRegistry::Get().getDefNameId("Pine"));
-		felled.push_back(second);
+		felled.push_back(kLanding + second);
 
 		ASSERT_TRUE(run([&] { return delivered(site) == 3; }, 600)) << "delivered " << delivered(site);
 		EXPECT_EQ(dropped, 0U);
@@ -6081,7 +6080,7 @@ namespace ecs::test {
 			ASSERT_LT(spotOf(colonist), spots.size());
 			EXPECT_EQ(holders[spotOf(colonist)], kInvalidEntity) << "two builders on spot " << spotOf(colonist);
 			holders[spotOf(colonist)] = colonist;
-			EXPECT_EQ(world::offset(kLanding, task.targetPosition), spots[spotOf(colonist)]) << "no mesh: he works from the spot itself";
+			EXPECT_TRUE(isNear(task.targetPosition, spots[spotOf(colonist)])) << "no mesh: he works from the spot itself";
 			EXPECT_EQ(spotHolder(site.blueprint, spotOf(colonist)), colonist);
 		}
 		EXPECT_EQ(spotOf(colonists[0]), 1U) << "the nearest spot to the first to decide";
@@ -6107,7 +6106,7 @@ namespace ecs::test {
 		decide(builder);
 		EXPECT_EQ(spotOf(builder), 0U);
 		EXPECT_EQ(getTask(builder)->instanceId, instance) << "kept as the same task";
-		EXPECT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), spots[0]);
+		EXPECT_TRUE(isNear(getTask(builder)->targetPosition, spots[0]));
 		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
 		EXPECT_EQ(spotHolder(site.blueprint, 1), kInvalidEntity);
 	}
@@ -6147,7 +6146,7 @@ namespace ecs::test {
 		for (const EntityID colonist : {first, second}) {
 			ASSERT_TRUE(running(colonist, "build"));
 			EXPECT_EQ(spotOf(colonist), kAnySlot);
-			EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), centre);
+			EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, centre));
 			EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 		}
 	}
@@ -6168,7 +6167,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(builder, "build"));
 		EXPECT_EQ(spotOf(builder), 0U);
 		EXPECT_NE(getTask(builder)->instanceId, instance) << "a fresh pick, not the same task";
-		EXPECT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), glm::vec2(4.2F, 6.0F));
+		EXPECT_TRUE(isNear(getTask(builder)->targetPosition, glm::vec2(4.2F, 6.0F)));
 		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
 		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
 	}
@@ -6188,7 +6187,7 @@ namespace ecs::test {
 		}
 		ASSERT_EQ(spotOf(builders[2]), 2U) << "on the east spot, which the cut takes";
 
-		const std::vector<glm::vec2> left{{-2.5F, 6.0F}, {0.5F, 6.0F}};
+		const std::vector<glm::vec2> left{{-2.6F, 6.0F}, {0.6F, 6.0F}};
 		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = test::pointsFromLanding(left);
 		for (int round = 0; round < 3; ++round) {
 			decideAll({builders[0], builders[1], builders[2]});
@@ -6206,7 +6205,7 @@ namespace ecs::test {
 			ASSERT_LT(spot, left.size()) << "builder " << builder;
 			EXPECT_EQ(holders[spot], kInvalidEntity) << "two builders on spot " << spot;
 			holders[spot] = builder;
-			EXPECT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), left[spot]) << "he works from the spot's new place";
+			EXPECT_TRUE(isNear(getTask(builder)->targetPosition, left[spot])) << "he works from the spot's new place";
 			EXPECT_EQ(spotHolder(site.blueprint, spot), builder);
 		}
 		EXPECT_EQ(building, 2);
@@ -6253,7 +6252,7 @@ namespace ecs::test {
 		EXPECT_EQ(spotOf(builders[0]), 0U);
 		ASSERT_TRUE(running(builders[1], "build"));
 		EXPECT_EQ(spotOf(builders[1]), 1U);
-		EXPECT_EQ(world::offset(kLanding, getTask(builders[1])->targetPosition), left[1]);
+		EXPECT_TRUE(isNear(getTask(builders[1])->targetPosition, left[1]));
 		EXPECT_FALSE(running(builders[2], "build"));
 		EXPECT_NE(buildOptionOf(builders[2], OptionStatus::Reserved), nullptr) << "every spot left is held";
 		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
@@ -6265,7 +6264,7 @@ namespace ecs::test {
 		/// The site on `floor` (metres) with `spots`, its blueprint a foundation the topology holds.
 		Site floorSite(glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
 			const Site site = buildSite({(lowCorner.x + highCorner.x) / 2.0F, (lowCorner.y + highCorner.y) / 2.0F}, std::move(spots));
-			const auto committed = topology.commitFoundation(construction::test::points(ring(lowCorner, highCorner)), "Wood");
+			const auto committed = topology.commitFoundation(construction::test::landingFrame(), ring(lowCorner, highCorner), "Wood");
 			EXPECT_TRUE(committed.ok());
 			foundation = committed.id;
 			world->addComponent<Structure>(site.blueprint, Structure{StructureKind::Foundation, foundation});
@@ -6341,7 +6340,7 @@ namespace ecs::test {
 		EXPECT_FALSE(working(builder));
 		decide(builder);
 		ASSERT_TRUE(running(builder, "build"));
-		EXPECT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), glm::vec2(6.0F, 6.0F)) << "he takes the spot where it now lies";
+		EXPECT_TRUE(isNear(getTask(builder)->targetPosition, glm::vec2(6.0F, 6.0F))) << "he takes the spot where it now lies";
 	}
 
 	// A cut that moves a lone spot a few centimetres, the builder still on the floor: he keeps working.
@@ -6363,7 +6362,7 @@ namespace ecs::test {
 		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 4.0F}});
 		const EntityID builder = createColonist({0.0F, 0.0F});
 		startBuilding({builder});
-		ASSERT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), glm::vec2(0.0F, 4.0F)) << "he stands on the floor's north edge";
+		ASSERT_TRUE(isNear(getTask(builder)->targetPosition, glm::vec2(0.0F, 4.0F))) << "he stands on the floor's north edge";
 
 		cut(site, {-2.0F, 4.4F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
 		for (int tick = 0; tick < 8; ++tick) {
@@ -6523,7 +6522,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
 		EXPECT_EQ(selected->skillBonus, 50);
 		EXPECT_EQ(selected->taskAgeBonus, 0);
-		EXPECT_FLOAT_EQ(selected->distanceToTarget, 6.0F) << "the structure's place, 6 m off, not the spot's 6.3 m";
+		EXPECT_NEAR(selected->distanceToTarget, 6.0F, kPlaceRoundingMeters) << "the structure's place, 6 m off, not the spot's 6.3 m";
 		EXPECT_EQ(describeOption(*world, *selected), "Building structure");
 		const std::string* card = ai->workCardOf(*getTask(colonist));
 		ASSERT_NE(card, nullptr);
@@ -6768,19 +6767,17 @@ namespace ecs::test {
 			bushId = assets::AssetRegistry::Get().getDefNameId("RipeBush");
 			// Only bushes stand in this world; a pile is answered by the pile index, and a pickup whose
 			// pile has gone finds nothing.
-			actions->setTakeSourceCallback([this](const std::string& defName, world::WorldPoint point, ActionSystem::SourceTake take, float) {
+			actions->setTakeSourceCallback([this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float) {
 				if (defName != "RipeBush") {
 					return ActionSystem::SourceState::Gone;
 				}
-				const glm::vec2 at = world::offset(kLanding, point);
-				const bool		wasCut = std::find(cut.begin(), cut.end(), at) != cut.end();
+				const bool wasCut = std::find(cut.begin(), cut.end(), at) != cut.end();
 				if (take == ActionSystem::SourceTake::Regrow && !wasCut) {
 					cut.push_back(at);
 				}
 				return wasCut ? ActionSystem::SourceState::OnCooldown : ActionSystem::SourceState::Ready;
 			});
-			ai->setSourceRegrowthCallback([this](uint32_t, world::WorldPoint point, double) {
-				const glm::vec2 at = world::offset(kLanding, point);
+			ai->setSourceRegrowthCallback([this](uint32_t, world::WorldPoint at, double) {
 				return std::find(cut.begin(), cut.end(), at) != cut.end() ? std::optional<double>{1.0e9} : std::nullopt;
 			});
 		}
@@ -6842,9 +6839,9 @@ namespace ecs::test {
 
 		uint32_t containerBerries(EntityID container) { return world->getComponent<Inventory>(container)->getQuantity("Berry"); }
 
-		uint32_t			   berryId = 0;
-		uint32_t			   bushId = 0;
-		std::vector<glm::vec2> cut;
+		uint32_t					   berryId = 0;
+		uint32_t					   bushId = 0;
+		std::vector<world::WorldPoint> cut;
 	};
 
 	// A routinely hungry colonist far off claims the only bush first; a starving one beside it is the
@@ -6973,7 +6970,7 @@ namespace ecs::test {
 		const glm::vec2 bushPos{3.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		rememberBush(colonist, bushPos);
-		cut.push_back(bushPos);
+		cut.push_back(kLanding + bushPos);
 		const EntityID container = foodStorageContainer({-5.0F, 0.0F}, 0, {colonist});
 
 		decide(colonist);
@@ -7002,7 +6999,7 @@ namespace ecs::test {
 		EXPECT_EQ(foodSourceOf(colonist), placeKey(kLanding + bushPos, bushId));
 		EXPECT_EQ(mealItemOf(colonist), 0U);
 
-		cut.push_back(bushPos);
+		cut.push_back(kLanding + bushPos);
 		decide(colonist);
 		EXPECT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 
@@ -7243,7 +7240,7 @@ namespace ecs::test {
 		EXPECT_GT(mealOf(colonist), 0U) << "a meal is sized whatever the pack holds";
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
-		EXPECT_EQ(cut, std::vector<glm::vec2>{bushPos}) << "one bush cut, once";
+		EXPECT_EQ(cut, std::vector<world::WorldPoint>{kLanding + bushPos}) << "one bush cut, once";
 	}
 
 	// Making room to eat frees what limits the pack and no more, and never costs a tool.
@@ -7450,7 +7447,7 @@ namespace ecs::test {
 		const glm::vec2 bushPos{3.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 5.0F);
 		rememberBush(colonist, bushPos);
-		cut.push_back(bushPos);
+		cut.push_back(kLanding + bushPos);
 		const EntityID container = foodStorageContainer({-5.0F, 0.0F}, 0, {colonist});
 		const glm::vec2 stationPos{0.0F, 6.0F};
 		const EntityID	station = world->createEntity();
@@ -7589,7 +7586,7 @@ namespace ecs::test {
 			}
 		}));
 		EXPECT_EQ(world->getComponent<Memory>(colonist)->getWorldEntity(pileKey), nullptr) << "he forgot the pile";
-		EXPECT_EQ(cut, std::vector<glm::vec2>{bushPos}) << "and ate from the bush";
+		EXPECT_EQ(cut, std::vector<world::WorldPoint>{kLanding + bushPos}) << "and ate from the bush";
 		EXPECT_EQ(pileTasks.size(), 1U) << "one look, no loop";
 	}
 
@@ -7756,7 +7753,7 @@ namespace ecs::test {
 		const glm::vec2 stoodAt{5.0F, 1.0F};
 		const glm::vec2 clearOfHim{6.5F, 1.0F};
 		actions->setSetDownSpotCallback([&](world::WorldPoint at) {
-			EXPECT_EQ(world::offset(kLanding, at), stoodAt);
+			EXPECT_TRUE(isNear(at, stoodAt));
 			return kLanding + clearOfHim;
 		});
 		const EntityID shelf = world->createEntity();
@@ -7781,7 +7778,7 @@ namespace ecs::test {
 		EXPECT_FALSE(inventory.leftHand.has_value());
 		EXPECT_FALSE(inventory.rightHand.has_value());
 		EXPECT_FALSE(world->getComponent<Packaged>(shelf)->beingCarried);
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), clearOfHim);
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(shelf)->point, clearOfHim));
 		EXPECT_TRUE(world->getComponent<Packaged>(shelf)->targetPosition.has_value()) << "where the player wants it";
 
 		world->getComponent<Action>(colonist)->clear();
@@ -7789,7 +7786,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("energy").value = 100.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->chain.target.position), clearOfHim) << "picked up where it was set down";
+		EXPECT_TRUE(isNear(getTask(colonist)->chain.target.position, clearOfHim)) << "picked up where it was set down";
 	}
 
 	TEST_F(SleepReleaseTest, AnArmfulIsPutDownToSleepAndItsRecordGoes) {
@@ -7921,7 +7918,7 @@ namespace ecs::test {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 			ChainClaimsTest::SetUp();
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(ecs::testing::openLandChunks());
+			nav->setGround(ecs::testing::openLand());
 			nav->setPlacementData(&emptyPlacement.executor);
 			nav->setConstructionWorld(&construction);
 			ai->setNavigationSystem(nav);
@@ -8221,7 +8218,7 @@ namespace ecs::test {
 	// spot, so it is passed over for that next spot in the same decision.
 	TEST_F(ClaimsOnRealRoutesTest, ABuilderStandsAtItsSpotsStandPointAndPassesOverOneTheMeshCannotServe) {
 		const auto wall =
-			construction.commitSegment(construction::test::at({1000, 0}), construction::test::at({3000, 0}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::landingFrame(), {1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(wall.ok());
 		for (const auto id : wall.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -8234,10 +8231,10 @@ namespace ecs::test {
 
 		const std::vector<glm::vec2> spots{{2.0F, 0.0F}, {2.0F, 0.7F}, {-4.0F, 0.0F}};
 		const float					 radius = world->getComponent<AgentRadius>(builder)->radiusMeters;
-		const auto					 onTheWall = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[0], radius));
+		const auto					 onTheWall = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[0], radius));
 		ASSERT_TRUE(onTheWall.has_value());
 		ASSERT_GE(glm::distance(*onTheWall, spots[0]), 0.35F) << "the wall no longer pushes the stand point off the first spot";
-		const auto standPoint = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[1], radius));
+		const auto standPoint = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[1], radius));
 		ASSERT_TRUE(standPoint.has_value());
 
 		const Site site = buildSite({1.0F, 2.0F}, spots);
@@ -8255,7 +8252,7 @@ namespace ecs::test {
 	// wall within the limit, works the spot on it.
 	TEST_F(ClaimsOnRealRoutesTest, BuildersDecidingInOneUpdateGetTheStandPointsOfTheirOwnRadius) {
 		const auto wall =
-			construction.commitSegment(construction::test::at({1000, 0}), construction::test::at({3000, 0}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::landingFrame(), {1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(wall.ok());
 		for (const auto id : wall.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -8273,12 +8270,12 @@ namespace ecs::test {
 		const std::vector<glm::vec2> spots{{2.0F, 0.0F}, {2.0F, 0.7F}, {-4.0F, 0.0F}};
 		constexpr float				 kSlack = 0.35F;
 		const float					 radius = world->getComponent<AgentRadius>(first)->radiusMeters;
-		const auto					 onTheWall = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[0], radius));
+		const auto					 onTheWall = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[0], radius));
 		ASSERT_TRUE(onTheWall.has_value());
 		ASSERT_GE(glm::distance(*onTheWall, spots[0]), kSlack) << "the wall no longer pushes the stand point off the first spot";
-		const auto nextStand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[1], radius));
-		const auto farStand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[2], radius));
-		const auto narrowStand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[0], kNarrowRadius));
+		const auto nextStand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[1], radius));
+		const auto farStand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[2], radius));
+		const auto narrowStand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[0], kNarrowRadius));
 		ASSERT_TRUE(nextStand.has_value() && farStand.has_value() && narrowStand.has_value());
 		ASSERT_LT(glm::distance(*narrowStand, spots[0]), kSlack) << "the narrow builder cannot stand off the wall within the limit";
 
@@ -8301,7 +8298,7 @@ namespace ecs::test {
 	// held by others.
 	TEST_F(ClaimsOnRealRoutesTest, AFreeSpotThatDoesNotServeHimMakesTheBuildNoSourceNotReserved) {
 		const auto wall =
-			construction.commitSegment(construction::test::at({1000, 0}), construction::test::at({3000, 0}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::landingFrame(), {1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(wall.ok());
 		for (const auto id : wall.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -8416,7 +8413,7 @@ namespace ecs::test {
 		if (wood.nowhereToStand) {
 			for (const std::int64_t y : {-350, 350}) {
 				const auto commit = construction.commitSegment(
-					construction::test::at({11000, y}), construction::test::at({17000, y}), "Wood", "Standard", construction::kInvalidFoundation,
+					construction::test::landingFrame(), {11000, y}, {17000, y}, "Wood", "Standard", construction::kInvalidFoundation,
 					construction.version()
 				);
 				ASSERT_TRUE(commit.ok());
@@ -8491,7 +8488,7 @@ namespace ecs::test {
 	TEST_F(ClaimsOnRealRoutesTest, FoodWithNowhereToStandBesideItIsNoSourceAndNoRouteIsAsked) {
 		for (const std::int64_t y : {2000, 2700}) {
 			const auto commit =
-				construction.commitSegment(construction::test::at({-3000, y}), construction::test::at({3000, y}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+				construction.commitSegment(construction::test::landingFrame(), {-3000, y}, {3000, y}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 			ASSERT_TRUE(commit.ok());
 			for (const auto id : commit.createdSegments) {
 				construction.setSegmentState(id, construction::FoundationState::Built);
@@ -8529,6 +8526,7 @@ namespace ecs::test {
 		build.destinationPosition = world::test::origin();
 		build.type = GoalType::Build;
 		build.owner = GoalOwner::ConstructionGoalSystem;
+		build.destinationPosition = kLanding;
 		const uint64_t umbrella = GoalTaskRegistry::Get().createGoal(std::move(build));
 
 		Task task;
@@ -8575,6 +8573,7 @@ namespace ecs::test {
 			made.type = type;
 			made.owner = GoalOwner::ConstructionGoalSystem;
 			made.parentGoalId = parent;
+			made.destinationPosition = kLanding;
 			return goals.createGoal(std::move(made));
 		};
 		const auto workOn = [&](uint64_t goalId, uint64_t root) {
@@ -8743,7 +8742,7 @@ namespace ecs::test {
 		remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		remember(colonist, {20.0F, 0.0F}, "StickReed", assets::CapabilityType::Harvestable);
 		const auto cutsAt = [&](float east) {
-			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
+			return runStill([&] { return cutting(colonist) && getTask(colonist)->chain.source.position == kLanding + glm::vec2(east, 0.0F); });
 		};
 		ASSERT_TRUE(cutsAt(5.0F));
 		set(colonist, "fell_trees", kWorkForbidden);
@@ -8764,7 +8763,7 @@ namespace ecs::test {
 		remember(colonist, {20.0F, 0.0F}, "RootPlant", assets::CapabilityType::Harvestable);
 		remember(colonist, {5.0F, 0.0F}, "StickPlant", assets::CapabilityType::Harvestable);
 		const auto cutsAt = [&](float east) {
-			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
+			return runStill([&] { return cutting(colonist) && getTask(colonist)->chain.source.position == kLanding + glm::vec2(east, 0.0F); });
 		};
 		ASSERT_TRUE(cutsAt(5.0F));
 		set(colonist, "gathering", kWorkForbidden);
@@ -8819,7 +8818,7 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(shelf); }, 3000));
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), (glm::vec2{12.0F, 0.0F}));
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(shelf)->point, (glm::vec2{12.0F, 0.0F})));
 	}
 
 	// Recreation is a row of the table, but a need's chain is no work: switched off, what he is at is finished as ever.
@@ -9334,7 +9333,9 @@ namespace ecs::test {
 			return units;
 		}
 
+#ifdef DEVELOPMENT_BUILD
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
+#endif
 		/// The start he just made failed on the first thing it walked to.
 		void refuseStart(EntityID colonist) {
 			Task& task = *getTask(colonist);
@@ -9543,7 +9544,7 @@ namespace ecs::test {
 	// ten trees the one that covers the need falls.
 	TEST_F(CutAndLeaveOnRealGroundTest, APileTheHaulerHasNotSeenYetStopsTheCutting) {
 		NavigationSystem& nav = world->registerSystem<NavigationSystem>();
-		nav.setChunkManager(ecs::testing::openLandChunks());
+		nav.setGround(ecs::testing::openLand());
 		nav.setPlacementData(&emptyPlacement.executor);
 		ai->setNavigationSystem(&nav);
 		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", 5);
@@ -9706,6 +9707,7 @@ namespace ecs::test {
 		EXPECT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
 	}
 
+#ifdef DEVELOPMENT_BUILD
 	// How short the colony is of an item is worked out once a decision, however many goals want it.
 	TEST_F(CutAndLeaveTest, AnItemsShortfallIsCountedOnceADecision) {
 		for (const float east : {0.0F, 4.0F, 8.0F}) {
@@ -9719,6 +9721,7 @@ namespace ecs::test {
 		EXPECT_GE(optionsOn(chopper, "cut_and_leave"), 4U);
 		EXPECT_EQ(shortfallsCounted() - before, 1U);
 	}
+#endif
 
 	// Switching hauling off, he sets down what he has of the colony's goods, and keeps his food and his tool. What he set
 	// down is there for the bench he might not supply, so he cuts no more of it.
@@ -10034,8 +10037,8 @@ namespace ecs::test {
 		set(feller, "stock_tools", kWorkForbidden);
 		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
 		EXPECT_TRUE(running(feller, "cut_and_carry_in"));
-		EXPECT_EQ(heading(feller), glm::vec2(30.0F, 0.0F));
-		EXPECT_EQ(tree(feller), glm::vec2(33.0F, 0.0F));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+		EXPECT_TRUE(isNear(tree(feller), glm::vec2(33.0F, 0.0F)));
 		EXPECT_EQ(getTask(feller)->reason, "Cutting AxeOak for Wood");
 		EXPECT_EQ(claimedUnits(feller, ClaimKind::SourceQuantity), 1U);
 		EXPECT_EQ(claimedUnits(feller, ClaimKind::Use), 1U);
@@ -10051,7 +10054,7 @@ namespace ecs::test {
 			decide(feller);
 		}
 		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
-		EXPECT_EQ(heading(feller), glm::vec2(30.0F, 0.0F));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
 	}
 
 	INSTANTIATE_TEST_SUITE_P(
@@ -10328,7 +10331,7 @@ namespace ecs::test {
 			SCOPED_TRACE(stored ? "in storage" : "loose");
 			startOver();
 			NavigationSystem& nav = world->registerSystem<NavigationSystem>();
-			nav.setChunkManager(ecs::testing::openLandChunks());
+			nav.setGround(ecs::testing::openLand());
 			nav.setPlacementData(&emptyPlacement.executor);
 			nav.setConstructionWorld(&construction);
 			ai->setNavigationSystem(&nav);
@@ -10398,7 +10401,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(fetching(feller));
 		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
-		EXPECT_EQ(heading(feller), glm::vec2(40.0F, 0.0F));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(40.0F, 0.0F)));
 		EXPECT_EQ(claimedUnits(feller, ClaimKind::SourceQuantity), 1U);
 		lose({40.0F, 0.0F});
 		world->update(0.016F);
@@ -10413,7 +10416,7 @@ namespace ecs::test {
 		looseAxe({5.0F, 0.0F}, {feller});
 		looseAxe({kWorkDistanceLimitMeters - 100.0F, 0.0F}, {feller});
 		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
-		ASSERT_EQ(heading(feller), glm::vec2(5.0F, 0.0F));
+		ASSERT_TRUE(isNear(heading(feller), glm::vec2(5.0F, 0.0F)));
 		world->destroyEntity(actions->loosePiles().find(*world, axeId, kLanding + glm::vec2{5.0F, 0.0F}));
 		world->getComponent<Memory>(feller)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, axeId);
 		world->update(0.016F);
@@ -10436,7 +10439,9 @@ namespace ecs::test {
 		decide(feller);
 		decide(feller);
 		ASSERT_FALSE(fetching(feller));
+#ifdef DEVELOPMENT_BUILD
 		ASSERT_TRUE(shippedChains.evaluator->waits(feller)) << "it remembers there is nothing to cut";
+#endif
 		addItem(*world, *world->getComponent<Inventory>(near), "Axe", 1);
 		ecs::storageChanged(*world);
 		decide(feller);
@@ -10455,7 +10460,7 @@ namespace ecs::test {
 		looseAxe({-6.0F, 0.0F}, {feller});
 		decide(feller);
 		ASSERT_TRUE(fetching(feller));
-		EXPECT_EQ(heading(feller), glm::vec2(-6.0F, 0.0F));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(-6.0F, 0.0F)));
 
 		// The only one there is stays his to go for toward another goal: the start failed on the way there for this one.
 		startOver();

@@ -1,7 +1,6 @@
 // VisionSystem putting what colonists see into memory and dropping what they see is gone, the vision
 // half of the decision paths 2026-12-14-behavior-data-migration.md moves to data, timed on the hand-written code.
-// No nav system and no walls, so every sight is the plain disc: SightForest.bench.cpp times the shape,
-// this times memory.
+// No nav system and no walls, so every sight is the plain disc: this times memory, not the shape.
 //
 // BM_VisionRememberForget: placed flora over a 200 x 100 m stand at range(1) per 1,000 m2, a third each
 // trees and berry bushes (both harvestable, so memory keeps them) and ground flora (no capability, so
@@ -173,7 +172,7 @@ namespace {
 		for (const Placed& thing : placed) {
 			const world::ChunkCoordinate	   coord = (kLanding + glm::vec2(thing.position.x, thing.position.y)).chunk();
 			assets::AsyncChunkPlacementResult& result =
-				byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+				byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
 			entity.offset = assets::ChunkOffset::of(kLanding + thing.position);
@@ -199,7 +198,7 @@ namespace {
 			ecs::World		   world;
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
-			vision.setChunkManager(ecs::testing::openLandChunks());
+			vision.setGround(ecs::testing::openLand());
 			vision.setPlacementData(&executor);
 			vision.setUpdateInterval(1);
 

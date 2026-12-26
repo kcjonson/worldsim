@@ -274,6 +274,22 @@ namespace ecs::test {
 			}
 		}
 
+		TEST_F(ChoosingClothesTest, ADrinkPutDownForFellingGlovesGoOnFirst) {
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			remember(ada, {30.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+			setNeed(ada, "thirst", 41.0F);
+			walking = true;
+			ASSERT_TRUE(runUntil([&] { return world->getComponent<Task>(ada)->chain.entryKind == ChainEntryKind::Need; }));
+			for (const float across : {0.0F, 4.0F, 8.0F}) {
+				realTreeToChop(ada, {8.0F, across});
+			}
+			walking = false;
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "cut_marked"); }));
+			EXPECT_TRUE(hasOn(ada, gloves));
+		}
+
 		// The wood of each tree is wanted in store and still on her as she turns to the next: she is between two jobs all the same.
 		TEST_F(ChoosingClothesTest, WithWoodToBringInSheStillLooksBetweenOneTreeAndTheNext) {
 			world->registerSystem<StorageGoalSystem>();
@@ -292,7 +308,8 @@ namespace ecs::test {
 		}
 
 		// What a storage container is short of is cut where the trees are, not where it stands, and a tree counts once however
-		// many containers want its wood.
+		// many containers want its wood. The western trees are nearer, so she fells those three first, and puts the gloves on
+		// for the eastern ones once she has carried that wood in.
 		TEST_F(ChoosingClothesTest, CuttingForStorageGoesByWhereTheTreesAreAndCountsEachOnce) {
 			world->registerSystem<StorageGoalSystem>();
 			dress(ada);
@@ -301,13 +318,13 @@ namespace ecs::test {
 			stoneStore({0.0F, 4.0F}, 3);
 			stoneStore({0.0F, 8.0F}, 3);
 			realTree(ada, {70.0F, 0.0F});
-			realTree(ada, {-70.0F, 0.0F});
+			realTree(ada, {-60.0F, 0.0F});
 			ASSERT_TRUE(runUntil([&] { return performs(ada, "harvest") || inventoryOf(ada).hasItem("Stone") || !drops.empty(); }, 20000));
 			EXPECT_FALSE(hasOn(ada, gloves)) << "one tree at each end is no stretch";
 
 			for (const float across : {4.0F, 8.0F}) {
 				realTree(ada, {70.0F, across});
-				realTree(ada, {-70.0F, across});
+				realTree(ada, {-60.0F, across});
 			}
 			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
 		}
@@ -882,7 +899,8 @@ namespace ecs::test {
 					}
 					const auto* change = world->getComponent<ClothesChange>(settler);
 					for (const ClothesStep& step : change != nullptr ? change->steps : std::vector<ClothesStep>{}) {
-						if (step.kind == ClothesStep::Kind::PutOn) {
+						// Told to wear what another laid by to sleep, somebody goes for it before that one wakes to find it theirs no more.
+						if (step.kind == ClothesStep::Kind::PutOn && mayTake(*world, settler, step.item)) {
 							const bool first = goingFor.emplace(step.item, settler).second;
 							ASSERT_TRUE(first) << "two go for item " << step.item;
 						}
@@ -942,7 +960,8 @@ namespace ecs::test {
 						colony().tellToWear(settlers[random() % settlers.size()], {.item = one, .slots = definition->garment->wornIn});
 					}
 				}
-				if (oneIn(120)) {
+				// Later there are the trees of the clump and no nearer ones.
+				if (meddling && oneIn(120)) {
 					const glm::vec2 at{static_cast<float>(random() % 20U), 12.0F + static_cast<float>(random() % 9U)};
 					for (const EntityID settler : settlers) {
 						realTreeToChop(settler, at);

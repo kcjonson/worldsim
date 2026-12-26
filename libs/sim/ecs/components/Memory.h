@@ -429,15 +429,6 @@ namespace ecs {
 		/// Get count of known world entities
 		[[nodiscard]] size_t worldEntityCount() const { return knownWorldEntities.size(); }
 
-		/// Get count of known entities with a specific capability
-		[[nodiscard]] size_t countWithCapability(assets::CapabilityType capability) const {
-			size_t idx = static_cast<size_t>(capability);
-			if (idx >= kCapabilityTypeCount) {
-				return 0;
-			}
-			return capabilityIndex[idx].size();
-		}
-
 		// --- Known Structures (walls / openings) ---
 		//
 		// Structures are observables, not just occluders (vision-architecture D4): a
@@ -490,14 +481,8 @@ namespace ecs {
 				++beliefVersion;
 			}
 		}
-		void forgetOpening(std::uint64_t id) {
-			if (knownOpenings.erase(id) != 0) {
-				++beliefVersion;
-			}
-		}
 
 		[[nodiscard]] size_t knownSegmentCount() const { return knownSegments.size(); }
-		[[nodiscard]] size_t knownOpeningCount() const { return knownOpenings.size(); }
 
 	  private:
 		inline static std::atomic<std::uint64_t> storageChangeCount{0};

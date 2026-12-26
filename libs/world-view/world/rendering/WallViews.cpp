@@ -182,9 +182,7 @@ namespace worldview {
 	}
 
 	glm::vec2 WallViews::originIn(const assets::RenderFrame& frame, const world::Footing& footing, const Graph& graph, const WallLaid& laid) {
-		const world::WorldPoint origin = graph.onGround.originPoint;
-		// Along the chunk's own axes the corner is the chunk's, exactly, so the graph is the same wherever it is.
-		return frame.ground().flat() && footing.turn == laid.turn ? frame.origin(origin.chunk()) : frame.meters(footing, origin) - laid.origin;
+		return frame.meters(footing, graph.onGround.originPoint) - laid.origin;
 	}
 
 	bool WallViews::within(const Graph& graph, const WallLaid& laid, glm::vec2 origin, double apart, const assets::VisibleBounds& view) {
@@ -238,8 +236,8 @@ namespace worldview {
 		laid->turn = turn;
 		laid->cutKey = cutKey;
 		laid->cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, config));
-		// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
-		laid->origin = world::ViewTurn(assets::turnRadiansFromQuanta(turnQuanta)).toView(glm::vec2(graph.shape.originPoint.metersFromCorner()));
+		// Measured from the middle of the origin's chunk.
+		laid->origin = world::ViewTurn(assets::turnRadiansFromQuanta(turnQuanta)).toView(glm::vec2(graph.shape.originPoint.metersFromMiddle()));
 		laid->uprights.assign(laid->cut->strips.size(), {});
 		for (std::size_t strip = 0; strip < laid->uprights.size(); ++strip) {
 			assets::Upright& upright = laid->uprights[strip];

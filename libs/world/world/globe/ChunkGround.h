@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -27,6 +28,9 @@ namespace world::globe {
 	// relationship reaches have a say in what grows here: the farthest is 15 m, from one BigRock to another. Where it reaches a
 	// plant that clumps, the clump's own biome is read up to sqrt(2) times its radius further, and that comes to 7.2 m at most.
 	inline constexpr std::int64_t kBiomesBeyondMeters = 20;
+
+	// Past those, as how far a point is from the sea goes by the points round it.
+	inline constexpr std::int64_t kSlopeBeyondMeters = 2;
 
 	struct ChunkGround {
 		ChunkName  name;
@@ -65,7 +69,18 @@ namespace world::globe {
 	};
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args);
 
-	// The same, worked out over any window with the chunk and kBiomesBeyondMeters round it. A larger one changes nothing.
+	// The water a chunk's ground has, for who needs nothing else of it. It takes a tenth of the time or less where there is no
+	// sea, lake, or wetland.
+	struct ChunkWater {
+		geometry::globe::WaterOutline outline; // as ChunkGround::water
+
+		// Those of the ground, up to kGroundEdgeMeters past its border. Empty where the chunk has no sea, lake, or wetland.
+		std::optional<PointBiomes> biomes;
+	};
+	ChunkWater makeChunkWater(const ChunkGroundArgs& args);
+
+	// The same ground, worked out over any window with the chunk, kBiomesBeyondMeters, and kSlopeBeyondMeters round it. A larger one
+	// changes nothing.
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window);
 
 } // namespace world::globe

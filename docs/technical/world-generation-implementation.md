@@ -398,10 +398,8 @@ called out below.
 - **worldHash**: FNV-1a in fixed field order, same as `computeFieldChecksums`. M3 must produce the same hash given the same seed. Note: same seed yields a *different* world after the hex conversion (6-neighbor stages replace 8-neighbor stages).
 - **Snapshot immutability**: once a field bit is set in validFields, that array is read-only forever. M3 stages must not write fields already set by earlier stages.
 - **SphereGrid API** *(amended)*: `fromUnitVector`, `tileCenter`, `latLonOf`,
-  `neighbors` (returns 6, fixed offset order), `locateHex`, `tileWidthMeters`,
-  `canonicalTile` — signatures frozen. `locate()` was deleted and replaced by
-  `locateHex` (returns `HexSample{tile, neighbor, edgeDistance}`); this was a
-  deliberate One-Path deletion, not a deprecation.
+  `neighbors` (returns 6, fixed offset order), `tileWidthMeters`,
+  `canonicalTile` — signatures frozen.
 - **PlanetParams fields**: all fields used by stubs are the same fields M3 uses; adding a new field requires updating `preset()` and `derive()`.
 - **8 stage pipeline order**: Plates → PlateMovement → Terrain → Atmosphere → Precipitation → Ocean → Biome → Snow. M3 replaces each stub in-place; the order and count do not change.
 

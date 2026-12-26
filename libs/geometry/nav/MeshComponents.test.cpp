@@ -2,7 +2,9 @@
 
 #include "nav/NavMesh.h"
 #include "nav/NavMeshRealRings.test.h"
-#include "nav/PatchableMesh.h"
+#include "globe/Frame.h"
+#include "globe/PatchableMesh.h"
+#include "globe/PlacePredicates.h"
 
 #include <gtest/gtest.h>
 
@@ -16,9 +18,16 @@
 #include <random>
 #include <set>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 using geometry::Vec2i64;
+using geometry::globe::Frame;
+using geometry::globe::PatchableMesh;
+using geometry::globe::PatchReport;
+using geometry::globe::Place;
+using geometry::globe::Planet;
+using geometry::globe::Side;
 using namespace geometry::nav;
 
 namespace {
@@ -51,14 +60,52 @@ namespace {
 		return ring;
 	}
 
-	PatchEdits adding(std::vector<NavInputPolygon> rings) {
-		PatchEdits edits;
+	const Planet& earth() {
+		static const Planet made(6'371'000'000);
+		return made;
+	}
+
+	const Frame& frame() {
+		static const Frame made(earth(), geometry::globe::placeAtLatitudeLongitude(earth(), 45.0, 10.0));
+		return made;
+	}
+
+	// Edits written in the frame's millimetres.
+	struct Edits {
+		std::vector<NavInputPolygon>						  adds;
+		std::vector<RingId>									  removes;
+		std::vector<std::pair<RingId, std::vector<Vec2i64>>> moves;
+	};
+
+	std::vector<Place> placesOf(const std::vector<Vec2i64>& ring) {
+		std::vector<Place> places;
+		for (const Vec2i64& corner : ring) {
+			places.push_back(frame().toPlace(corner));
+		}
+		return places;
+	}
+
+	PatchReport patch(PatchableMesh& mesh, const Edits& edits) {
+		geometry::globe::PatchEdits laid{.adds = {}, .removes = edits.removes, .moves = {}, .doorAdds = {}, .doorRemoves = {}};
+		for (const NavInputPolygon& polygon : edits.adds) {
+			laid.adds.push_back({.ring = placesOf(polygon.ring), .blocked = polygon.blocked, .provenanceId = polygon.provenanceId, .openingId = polygon.openingId, .holeCapable = polygon.holeCapable});
+		}
+		for (const auto& [ring, corners] : edits.moves) {
+			laid.moves.push_back({ring, placesOf(corners)});
+		}
+		PatchReport report = mesh.applyPatch(laid);
+		EXPECT_EQ(report.refused, 0);
+		return report;
+	}
+
+	Edits adding(std::vector<NavInputPolygon> rings) {
+		Edits edits;
 		edits.adds = std::move(rings);
 		return edits;
 	}
 
-	PatchEdits removing(RingId ring) {
-		PatchEdits edits;
+	Edits removing(RingId ring) {
+		Edits edits;
 		edits.removes.push_back(ring);
 		return edits;
 	}
@@ -66,7 +113,7 @@ namespace {
 	// Each slot's component by a from-scratch flood of the live passable triangles across
 	// shared edges; -1 for a dead or blocked slot.
 	std::vector<std::int32_t> floodComponents(const PatchableMesh& mesh) {
-		const NavView		  view	= mesh.view();
+		const auto			  view	= mesh.view();
 		const MeshComponents& comps = mesh.components();
 		const std::int32_t	  slots = view.triangleSlots();
 		std::vector<std::int32_t> flood(static_cast<std::size_t>(slots), -1);
@@ -137,7 +184,7 @@ namespace {
 	struct Snapshot {
 		std::vector<NavTriangle>  tris;
 		std::vector<std::uint8_t> live;
-		std::vector<Vec2i64>	  verts;
+		std::vector<Place>		  verts;
 	};
 
 	Snapshot snapshot(const PatchableMesh& mesh) {
@@ -152,28 +199,30 @@ namespace {
 		return s;
 	}
 
-	std::array<Vec2i64, 3> cornersOf(const Snapshot& s, std::int32_t t) {
+	std::array<Place, 3> cornersOf(const Snapshot& s, std::int32_t t) {
 		const NavTriangle& tri = s.tris[static_cast<std::size_t>(t)];
 		return {s.verts[tri.v[0]], s.verts[tri.v[1]], s.verts[tri.v[2]]};
 	}
 
-	// The corners' mean, rounded, when that lands strictly inside the (counterclockwise)
-	// triangle; a sliver may have no such point.
-	std::optional<Vec2i64> innerPoint(const std::array<Vec2i64, 3>& c) {
-		auto third = [](std::int64_t s) { return s >= 0 ? (s + 1) / 3 : -((-s + 1) / 3); };
-		const Vec2i64 sum = c[0] + c[1] + c[2];
-		const Vec2i64 p{third(sum.x), third(sum.y)};
-		for (int e = 0; e < 3; ++e) {
-			if (geometry::orientation(c[static_cast<std::size_t>(e)], c[static_cast<std::size_t>((e + 1) % 3)], p) != geometry::Orientation::CounterClockwise) {
+	// The corners' mean, when it is this deep in the triangle: cutting may move an edge by a millimetre or two.
+	constexpr double kDeepMillimeters = 5.0;
+	std::optional<Vec2i64> innerPoint(const std::array<Place, 3>& corners) {
+		std::array<Vec2i64, 3> flat{};
+		std::ranges::transform(corners, flat.begin(), [](const Place& corner) { return frame().toMillimeters(corner); });
+		const Vec2i64 sum = flat[0] + flat[1] + flat[2];
+		const Vec2i64 point{sum.x / 3, sum.y / 3};
+		for (std::size_t edge = 0; edge < 3; ++edge) {
+			if (geometry::distanceToSegment(point, flat[edge], flat[(edge + 1) % 3]) < kDeepMillimeters) {
 				return std::nullopt;
 			}
 		}
-		return p;
+		return point;
 	}
 
-	bool contains(const std::array<Vec2i64, 3>& c, const Vec2i64& p) {
-		for (int e = 0; e < 3; ++e) {
-			if (geometry::orientation(c[static_cast<std::size_t>(e)], c[static_cast<std::size_t>((e + 1) % 3)], p) == geometry::Orientation::Clockwise) {
+	bool contains(const std::array<Place, 3>& corners, const Vec2i64& point) {
+		const Place place = frame().toPlace(point);
+		for (std::size_t edge = 0; edge < 3; ++edge) {
+			if (geometry::globe::sideOf(corners[edge], corners[(edge + 1) % 3], place) == Side::Right) {
 				return false;
 			}
 		}
@@ -212,7 +261,7 @@ namespace {
 				if (joins(t, was)) {
 					return true;
 				}
-			} else if (const std::optional<Vec2i64> p = innerPoint(cornersOf(before, t)); p && joins(after.locate(*p), was)) {
+			} else if (const std::optional<Vec2i64> p = innerPoint(cornersOf(before, t)); p && joins(after.locate(frame().toPlace(*p)), was)) {
 				return true;
 			}
 		}
@@ -226,7 +275,8 @@ namespace {
 			if (static_cast<std::size_t>(t) >= before.tris.size() || before.live[static_cast<std::size_t>(t)] == 0) {
 				continue; // a triangle this patch made, then flipped
 			}
-			const std::array<Vec2i64, 3> c = cornersOf(before, t);
+			std::array<Vec2i64, 3> c{};
+			std::ranges::transform(cornersOf(before, t), c.begin(), [](const Place& corner) { return frame().toMillimeters(corner); });
 			for (std::int64_t x = cellOf(std::min({c[0].x, c[1].x, c[2].x})); x <= cellOf(std::max({c[0].x, c[1].x, c[2].x})); ++x) {
 				for (std::int64_t y = cellOf(std::min({c[0].y, c[1].y, c[2].y})); y <= cellOf(std::max({c[0].y, c[1].y, c[2].y})); ++y) {
 					cells[{x, y}].push_back(t);
@@ -399,7 +449,7 @@ namespace {
 	// is checked against a flood and its report against the mesh it changed.
 	void runSequence(std::uint32_t seed, int steps, Totals& totals) {
 		std::mt19937		rng(seed);
-		PatchableMesh		mesh({.componentOpenTags = {kFootprint}});
+		PatchableMesh		mesh(earth(), {.componentOpenTags = {kFootprint}});
 		const NavInputPolygon west = bounds(rect(0, 0, kSquare, kSquare));
 		const NavInputPolygon east = bounds(rect(kSquare, 0, 2 * kSquare, kSquare));
 		std::vector<NavInputPolygon> base = posts(rng, 0);
@@ -407,13 +457,13 @@ namespace {
 			base.push_back(std::move(p));
 		}
 		base.push_back(west);
-		mesh.applyPatch(adding(base));
+		patch(mesh, adding(base));
 		mesh.refreshWidths();
 		std::vector<std::int32_t>		   flood  = floodComponents(mesh);
 		RingId							   second = kNoRing;
 		std::map<RingId, NavInputPolygon> placed;
 		for (int step = 0; step < steps; ++step) {
-			PatchEdits edits;
+			Edits edits;
 			if (second == kNoRing && pick(rng, 6) == 0) {
 				edits.adds.push_back(east);
 			} else if (second != kNoRing && pick(rng, 15) == 0) {
@@ -443,7 +493,7 @@ namespace {
 			}
 			const Snapshot					before		= snapshot(mesh);
 			const std::uint64_t	 epoch	 = mesh.components().epoch();
-			const PatchReport	 report	 = mesh.applyPatch(edits);
+			const PatchReport	 report	 = patch(mesh, edits);
 			const ComponentUpkeep upkeep = mesh.components().lastUpkeep();
 			const Snapshot		 patched = snapshot(mesh);
 			const PatchReport	 refresh = mesh.refreshWidths();
@@ -467,8 +517,8 @@ namespace {
 		}
 	}
 
-	Vec2i64 at(std::int64_t x, std::int64_t y) {
-		return {x * kUnit, y * kUnit};
+	Place at(std::int64_t x, std::int64_t y) {
+		return frame().toPlace(Vec2i64{x * kUnit, y * kUnit});
 	}
 
 } // namespace
@@ -500,15 +550,15 @@ TEST(MeshComponents, LabelsEqualAFloodAfterEveryPatch) {
 // and the per-patch flood work stays local.
 TEST(MeshComponents, RealRingsObstaclesInAndOut) {
 	namespace td = geometry::nav::testdata;
-	PatchableMesh mesh;
-	mesh.applyPatch(adding({bounds(td::realBorderRing()), blocked(td::realWaterRing(), kWater, true)}));
+	PatchableMesh mesh(earth());
+	patch(mesh, adding({bounds(td::realBorderRing()), blocked(td::realWaterRing(), kWater, true)}));
 	ASSERT_TRUE(matchesFlood(mesh));
 	std::mt19937		rng(5);
 	std::vector<RingId> placed;
 	Totals				totals;
 	const auto&			obstacles = td::realObstacleRings();
 	for (std::size_t i = 0; i < obstacles.size(); ++i) {
-		const PatchReport r = mesh.applyPatch(adding({blocked(obstacles[i])}));
+		const PatchReport r = patch(mesh, adding({blocked(obstacles[i])}));
 		placed.push_back(r.added.front());
 		totals.add(mesh.components().lastUpkeep());
 		if (i % 25 == 0) {
@@ -518,7 +568,7 @@ TEST(MeshComponents, RealRingsObstaclesInAndOut) {
 	ASSERT_TRUE(matchesFlood(mesh));
 	std::shuffle(placed.begin(), placed.end(), rng);
 	for (std::size_t i = 0; i < placed.size(); ++i) {
-		mesh.applyPatch(removing(placed[i]));
+		patch(mesh, removing(placed[i]));
 		totals.add(mesh.components().lastUpkeep());
 		if (i % 25 == 0) {
 			ASSERT_TRUE(matchesFlood(mesh)) << "removal " << i;
@@ -536,14 +586,14 @@ TEST(MeshComponents, RealRingsObstaclesInAndOut) {
 namespace {
 
 	PatchableMesh postedStrip(std::vector<std::int64_t> componentOpenTags = {}) {
-		PatchableMesh				 mesh({.componentOpenTags = std::move(componentOpenTags)});
+		PatchableMesh				 mesh(earth(), {.componentOpenTags = std::move(componentOpenTags)});
 		std::vector<NavInputPolygon> rings{bounds(rect(0, 0, 200, 40))};
 		for (std::int64_t y = 5; y < 40; y += 10) {
 			for (std::int64_t x = 5; x < 200; x += 10) {
 				rings.push_back(blocked(rect(x, y, x + 2, y + 2)));
 			}
 		}
-		mesh.applyPatch(adding(rings));
+		patch(mesh, adding(rings));
 		return mesh;
 	}
 
@@ -553,22 +603,22 @@ namespace {
 // splits it, moving the epoch; taking the obstacle out joins it again, moving it again.
 TEST(MeshComponents, WallsReadOpenObstaclesSplit) {
 	PatchableMesh		  mesh	= postedStrip();
-	const RingId		  wall	= mesh.applyPatch(adding({blocked(rect(99, 0, 102, 40), kWall)})).added.front();
+	const RingId		  wall	= patch(mesh, adding({blocked(rect(99, 0, 102, 40), kWall)})).added.front();
 	const MeshComponents& comps = mesh.components();
 	EXPECT_TRUE(comps.sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(190, 20))));
 
 	const std::uint64_t beforeSplit = comps.epoch();
-	PatchEdits			swap;
+	Edits				swap;
 	swap.removes.push_back(wall);
 	swap.adds.push_back(blocked(rect(99, 0, 102, 40)));
-	const RingId bar = mesh.applyPatch(swap).added.front();
+	const RingId bar = patch(mesh, swap).added.front();
 	EXPECT_FALSE(comps.sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(190, 20))));
 	EXPECT_EQ(comps.lastUpkeep().splits, 1);
 	EXPECT_NE(comps.epoch(), beforeSplit);
 	EXPECT_TRUE(matchesFlood(mesh));
 
 	const std::uint64_t beforeMerge = comps.epoch();
-	mesh.applyPatch(removing(bar));
+	patch(mesh, removing(bar));
 	EXPECT_TRUE(comps.sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(190, 20))));
 	EXPECT_EQ(comps.lastUpkeep().merges, 1);
 	EXPECT_NE(comps.epoch(), beforeMerge);
@@ -581,7 +631,7 @@ TEST(MeshComponents, OpenTagClassNeverCuts) {
 	for (const bool footprintsOpen : {true, false}) {
 		PatchableMesh mesh = postedStrip(footprintsOpen ? std::vector<std::int64_t>{kFootprint} : std::vector<std::int64_t>{});
 		const std::uint64_t before = mesh.components().epoch();
-		mesh.applyPatch(adding({blocked(rect(99, 0, 102, 40), kFootprint)}));
+		patch(mesh, adding({blocked(rect(99, 0, 102, 40), kFootprint)}));
 		EXPECT_EQ(mesh.components().sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(190, 20))), footprintsOpen);
 		EXPECT_EQ(mesh.components().lastUpkeep().splits, footprintsOpen ? 0 : 1);
 		EXPECT_EQ(mesh.components().epoch() != before, !footprintsOpen) << "an arriving footprint moves the epoch only by a split";
@@ -596,7 +646,7 @@ TEST(MeshComponents, EpochMovesOnlyWhenAWayMayOpen) {
 	const MeshComponents& comps = mesh.components();
 
 	std::uint64_t	  before = comps.epoch();
-	const PatchReport obstacle = mesh.applyPatch(adding({blocked(rect(10, 10, 13, 13))}));
+	const PatchReport obstacle = patch(mesh, adding({blocked(rect(10, 10, 13, 13))}));
 	EXPECT_FALSE(obstacle.opens);
 	EXPECT_EQ(comps.epoch(), before);
 
@@ -608,13 +658,13 @@ TEST(MeshComponents, EpochMovesOnlyWhenAWayMayOpen) {
 		}
 	}
 	before = comps.epoch();
-	mesh.applyPatch(adding(east));
+	patch(mesh, adding(east));
 	EXPECT_NE(comps.epoch(), before);
 	EXPECT_EQ(comps.lastUpkeep().fresh, 1);
 	EXPECT_FALSE(comps.sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(350, 20))));
 
 	before = comps.epoch();
-	mesh.applyPatch(adding({bounds(rect(200, 0, 300, 40))}));
+	patch(mesh, adding({bounds(rect(200, 0, 300, 40))}));
 	EXPECT_TRUE(comps.sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(350, 20))));
 	EXPECT_EQ(comps.lastUpkeep().merges, 1);
 	EXPECT_NE(comps.epoch(), before);
@@ -622,8 +672,8 @@ TEST(MeshComponents, EpochMovesOnlyWhenAWayMayOpen) {
 }
 
 TEST(MeshComponents, OffMeshOrBlockedIsNeverSame) {
-	PatchableMesh mesh;
-	mesh.applyPatch(adding({bounds(rect(0, 0, 100, 40)), blocked(rect(20, 10, 30, 20))}));
+	PatchableMesh mesh(earth());
+	patch(mesh, adding({bounds(rect(0, 0, 100, 40)), blocked(rect(20, 10, 30, 20))}));
 	const MeshComponents& comps = mesh.components();
 	const std::int32_t	  floor = mesh.locate(at(5, 5));
 	const std::int32_t	  obstacle = mesh.locate(at(25, 15));
@@ -631,19 +681,4 @@ TEST(MeshComponents, OffMeshOrBlockedIsNeverSame) {
 	EXPECT_FALSE(comps.sameComponent(obstacle, obstacle));
 	EXPECT_FALSE(comps.sameComponent(floor, -1));
 	EXPECT_FALSE(comps.sameComponent(-1, -1));
-}
-
-// A door added may open a way for some belief inside a component, though no label
-// changes: the epoch moves. Taking it out only closes: the epoch stays.
-TEST(MeshComponents, AddingADoorMovesTheEpoch) {
-	PatchableMesh mesh = postedStrip();
-	mesh.applyPatch(adding({blocked(rect(99, 0, 102, 40), kWall)}));
-	const MeshComponents& comps	 = mesh.components();
-	const std::uint64_t	  before = comps.epoch();
-	const DoorId		  door	 = mesh.addDoor(DoorPortal{9, at(99, 18), at(99, 22), 400});
-	EXPECT_NE(comps.epoch(), before);
-	const std::uint64_t opened = comps.epoch();
-	mesh.removeDoor(door);
-	EXPECT_EQ(comps.epoch(), opened);
-	EXPECT_TRUE(matchesFlood(mesh));
 }

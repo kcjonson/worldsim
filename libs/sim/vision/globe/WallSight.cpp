@@ -20,24 +20,43 @@ namespace vision::globe {
 		  bodies(bodies) {}
 
 	void WallSight::set(StructureKey key, const Frame& frame, StructureOutline outline) {
+		Structure  before{.origin = frame.origin(), .outline = {}, .bodies = {}, .openings = {}};
 		const auto found = structures.find(key);
 		if (found != structures.end()) {
 			if (found->second.origin == frame.origin() && found->second.outline == outline) {
 				return;
 			}
-			take(found->second);
+			before = std::move(found->second);
 			structures.erase(found);
 		}
 		Structure structure{.origin = frame.origin(), .outline = std::move(outline), .bodies = {}, .openings = {}};
+		// A body that is as it was stays: putting them all in again shows in a frame, and most changes are to one of many.
+		const std::size_t graphsBefore = before.outline.graphs.size();
+		const auto		  keep = [&](const auto& shapes, const auto& shapesBefore, std::size_t firstBefore) {
+			   for (const auto& shape : shapes) {
+				   std::int32_t& body = structure.bodies.emplace_back(kNoBody);
+				   for (std::size_t old = 0; old < shapesBefore.size() && body == kNoBody && before.origin == structure.origin; ++old) {
+					   if (before.bodies[firstBefore + old] != kNoBody && shapesBefore[old] == shape) {
+						   body = std::exchange(before.bodies[firstBefore + old], kNoBody);
+					   }
+				   }
+			   }
+		};
+		keep(structure.outline.graphs, before.outline.graphs, 0);
+		keep(structure.outline.joins, before.outline.joins, graphsBefore);
+		take(before);
+		auto body = structure.bodies.begin();
 		for (const std::vector<StructureOutline::Edge>& graph : structure.outline.graphs) {
-			structure.bodies.push_back(addBody(frame, graph, false));
+			*body = *body == kNoBody ? addBody(frame, graph, false) : *body;
+			++body;
 		}
 		for (const geometry::Ring& join : structure.outline.joins) {
 			std::vector<StructureOutline::Edge> edges;
 			for (std::size_t corner = 0; corner < join.size(); ++corner) {
 				edges.push_back({.from = join[corner], .to = join[(corner + 1) % join.size()]});
 			}
-			structure.bodies.push_back(addBody(frame, edges, true));
+			*body = *body == kNoBody ? addBody(frame, edges, true) : *body;
+			++body;
 		}
 		for (const StructureOutline::Opening& opening : structure.outline.openings) {
 			structure.openings.push_back(addOpening(frame, opening));
@@ -58,6 +77,9 @@ namespace vision::globe {
 
 	void WallSight::take(Structure& structure) {
 		for (const std::int32_t body : structure.bodies) {
+			if (body == kNoBody) {
+				continue;
+			}
 			bodies.remove(body);
 			wallBodies[static_cast<std::size_t>(body)].reset();
 		}
@@ -174,6 +196,7 @@ namespace vision::globe {
 			out.edges.push_back({start, eye.toMillimeters(drawn.edges[edge].end)});
 		}
 		if (drawn.isOpaque) {
+			out.faces.reserve(body.faces.size());
 			std::ranges::transform(body.faces, std::back_inserter(out.faces), [&](const Face& face) {
 				return vision::Face{eye.toMillimeters(face.from), eye.toMillimeters(face.to)};
 			});

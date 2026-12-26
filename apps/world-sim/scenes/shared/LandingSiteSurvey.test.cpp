@@ -1,10 +1,14 @@
 #include "scenes/shared/LandingSiteSurvey.h"
 
+#include <globe/Place.h>
 #include <worldgen/sampling/RiverWorld.test.h>
 
+#include <glm/trigonometric.hpp>
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <thread>
 
@@ -24,7 +28,8 @@ namespace world_sim {
 			return provisions;
 		}
 
-		template <typename Ready> bool waitFor(Ready ready) {
+		template <typename Ready>
+		bool waitFor(Ready ready) {
 			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
 			while (!ready()) {
 				if (std::chrono::steady_clock::now() > deadline) {
@@ -42,14 +47,18 @@ namespace world_sim {
 		LandingSiteSurvey									  survey;
 		survey.start(world, grasslandProvisions(), worldgen::SuggestedSiteQuery{});
 
-		std::optional<std::vector<worldgen::LandingSite>> sites;
+		std::optional<std::vector<worldgen::globe::Landing>> sites;
 		ASSERT_TRUE(waitFor([&] { return (sites = survey.takeSites()).has_value(); }));
 		ASSERT_FALSE(sites->empty());
 		EXPECT_FALSE(survey.surveying());
 		EXPECT_FALSE(survey.takeSites().has_value()) << "the sites are handed back once";
 
 		const worldgen::LatLon stale{1.0, 1.0};
-		const worldgen::LatLon newest = sites->front().origin;
+		const glm::dvec3	   toward(geometry::globe::directionOf(sites->front().origin));
+		const worldgen::LatLon newest{
+			.latDeg = glm::degrees(std::atan2(toward.z, std::hypot(toward.x, toward.y))),
+			.lonDeg = glm::degrees(std::atan2(toward.y, toward.x))
+		};
 		survey.resolve(stale);
 		survey.resolve(newest);
 		std::optional<LandingSiteSurvey::ResolvedPick> resolved;
@@ -57,6 +66,7 @@ namespace world_sim {
 		EXPECT_EQ(resolved->pick.latDeg, newest.latDeg);
 		EXPECT_EQ(resolved->pick.lonDeg, newest.lonDeg);
 		EXPECT_EQ(resolved->landing.tile, sites->front().tile);
+		EXPECT_FALSE(resolved->landing.refused);
 	}
 
 	// Whatever the worker was doing, a cancel leaves no survey, no pick waiting, and no sites to take.

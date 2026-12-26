@@ -94,10 +94,15 @@ namespace {
 			items.refresh(obstacles, world, AssetRegistry::Get());
 		}
 
+		// `turnRadians` is from the landing's south, and an item keeps its turn from the south where it stands: near a
+		// pole that is another way.
 		ecs::EntityID install(const char* defName, glm::vec2 at, float turnRadians = 0.0F) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, world::test::origin() + at);
-			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{turnRadians});
+			ecs::setPosition(world, entity, ecs::test::kLanding + at);
+			constexpr float	   kArmMeters = 50.0F;
+			const world::Frame own = world::Frame::at(ecs::test::kLanding + at);
+			const glm::vec2	   arm = own.meters(landing.point(at + glm::vec2{kArmMeters, 0.0F}));
+			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{turnRadians + std::atan2(arm.y, arm.x)});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName});
 			refresh();
 			return entity;
@@ -118,13 +123,13 @@ namespace {
 		}
 
 		void wall(glm::vec2 start, glm::vec2 end) {
-			ASSERT_TRUE(walls.commitSegment(construction::test::at(millimeters(start.x, start.y)), construction::test::at(millimeters(end.x, end.y)), "Wood", "Standard", kInvalidFoundation, 0).ok());
+			ASSERT_TRUE(walls.commitSegment(construction::test::landingFrame(), millimeters(start.x, start.y), millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0).ok());
 		}
 
 		// A built wall, and the segment that runs from `start`.
 		SegmentId builtWall(glm::vec2 start, glm::vec2 end) {
 			const SegmentCommitResult result =
-				walls.commitSegment(construction::test::at(millimeters(start.x, start.y)), construction::test::at(millimeters(end.x, end.y)), "Wood", "Standard", kInvalidFoundation, 0);
+				walls.commitSegment(construction::test::landingFrame(), millimeters(start.x, start.y), millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0);
 			EXPECT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {
 				walls.setSegmentState(id, FoundationState::Built);
@@ -229,13 +234,13 @@ TEST_F(ItemClearanceTest, ClearancesMayOverlap) {
 // is not tested against its own target.
 TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, world::test::origin() + glm::vec2{2.0F, 2.0F});
+	ecs::setPosition(world, crate, ecs::test::kLanding + glm::vec2{2.0F, 2.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 	refresh();
 	EXPECT_EQ(refusal(kBox, {2.0F, 2.0F}), std::nullopt);
 
-	world.getComponent<ecs::Packaged>(crate)->targetPosition = world::test::origin() + glm::vec2{30.0F, 30.0F};
+	world.getComponent<ecs::Packaged>(crate)->targetPosition = ecs::test::kLanding + glm::vec2{30.0F, 30.0F};
 	refresh();
 	EXPECT_EQ(refusal(kBox, {30.2F, 30.0F}), PlacementRefusal::OverlapsItem);
 	EXPECT_EQ(bodyRefusal(items, landing, {}, held(kBox, {30.2F, 30.0F}), crate), std::nullopt) << "its own target";
@@ -257,13 +262,60 @@ TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	EXPECT_EQ(refusal(kBox, {10.0F, 20.9F}), PlacementRefusal::WallInTheWay) << "a body across the wall";
 }
 
+// A box backed onto a wall's face, and a wall drawn along the edge of a bench's clearance, are taken however the wall is
+// turned: its corners are rounded where it stands and again in the item's own frame. 5 mm nearer is refused.
+TEST_F(ItemClearanceTest, AWallFlushWithAnItemIsTakenAtAnyTurn) {
+	std::mt19937 seeded(1665);
+	const auto	 between = [&seeded](double low, double high) {
+		  return low + (high - low) * static_cast<double>(seeded()) / static_cast<double>(std::mt19937::max());
+	};
+	int refused = 0;
+	int taken = 0;
+	for (int spot = 0; spot < 200; ++spot) {
+		const double	 turn = between(0.0, 2.0 * std::numbers::pi);
+		const glm::dvec2 middle{between(-300.0, 300.0), between(-300.0, 300.0)};
+		const glm::dvec2 along{std::cos(turn), std::sin(turn)};
+		const glm::dvec2 across{-along.y, along.x};
+		const auto		 onGrid = [](glm::dvec2 meters) { return geometry::Vec2i64{std::llround(meters.x * 1000.0), std::llround(meters.y * 1000.0)}; };
+
+		walls = ConstructionWorld{};
+		ASSERT_TRUE(walls
+						.commitSegment(
+							landing, onGrid(middle - along * 2.0), onGrid(middle + along * 2.0), "Wood", "Standard", kInvalidFoundation, 0
+						)
+						.ok());
+		for (const double nearer : {0.0, 0.005}) {
+			// The placement tool judges in the frame at the item.
+			const world::WorldPoint place = landing.point(middle + across * (0.1 + 0.3 - nearer));
+			const world::Frame		frame = world::Frame::at(place);
+			const glm::vec2			arm = frame.meters(landing.point(middle + across * 0.4 + along * 50.0));
+			const auto outlines =
+				ecs::placedOutlines(items.outlinesOf(kBox, AssetRegistry::Get()), frame.meters(place), std::atan2(arm.y, arm.x));
+			const bool free = !bodyRefusal(items, frame, wallOutlines(walls, frame), outlines, ecs::kInvalidEntity).has_value();
+			(nearer == 0.0 ? refused : taken) += free == (nearer == 0.0) ? 0 : 1;
+		}
+
+		const ecs::EntityID bench = install(kBench, glm::vec2(middle), static_cast<float>(turn));
+		walls = ConstructionWorld{};
+		for (const double nearer : {0.0, 0.005}) {
+			const glm::dvec2	 face = middle + across * (0.85 + 0.1 - nearer);
+			const geometry::Ring line{onGrid(face - along * 2.0), onGrid(face + along * 2.0)};
+			const bool			 free = !wallMeetsItems(items, landing, drawnWallOutline(walls, landing, line, 100));
+			(nearer == 0.0 ? refused : taken) += free == (nearer == 0.0) ? 0 : 1;
+		}
+		world.destroyEntity(bench);
+	}
+	EXPECT_EQ(refused, 0);
+	EXPECT_EQ(taken, 0);
+}
+
 // Two foundations meeting along x = 4 m, three Standard walls on each, the top walls ending 0.204 m apart across the
 // seam: the gap between them is wall (SeamClosure.h's fill), so a peg 0.15 m square in it, clear of both bands, meets
 // the wall. With the east top wall gone nothing closes there and the peg stands.
 TEST_F(ItemClearanceTest, AnItemInTheGapAWallEndClosesAcrossASeamMeetsTheWall) {
 	for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
 		const CommitResult foundation =
-			walls.commitFoundation(construction::test::points(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}), "Wood");
+			walls.commitFoundation(construction::test::landingFrame(), geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
 		ASSERT_TRUE(foundation.ok());
 		walls.setState(foundation.id, FoundationState::Built);
 		const std::int64_t inner = left == 0 ? 3898 : 4102;
@@ -272,7 +324,7 @@ TEST_F(ItemClearanceTest, AnItemInTheGapAWallEndClosesAcrossASeamMeetsTheWall) {
 			 {std::pair{geometry::Vec2i64{inner, 102}, geometry::Vec2i64{outer, 102}},
 			  std::pair{geometry::Vec2i64{outer, 102}, geometry::Vec2i64{outer, 3898}},
 			  std::pair{geometry::Vec2i64{outer, 3898}, geometry::Vec2i64{inner, 3898}}}) {
-			ASSERT_TRUE(walls.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", foundation.id, walls.version()).ok());
+			ASSERT_TRUE(walls.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", foundation.id, walls.version()).ok());
 		}
 	}
 	const glm::vec2 inTheGap{4.0F, 3.898F};
@@ -337,7 +389,7 @@ TEST_F(ItemClearanceTest, TheToleranceIsTheSameInEitherOrder) {
 // body would stand on the part reads "Being removed".
 TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAnItem) {
 	const CommitResult floor =
-		walls.commitFoundation(construction::test::pointsAtMeters(std::vector<::cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood");
+		walls.commitFoundation(construction::test::landingFrame(), construction::test::millimetersAt(std::vector<::cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(walls.setState(floor.id, FoundationState::Built));
 	const geometry::Ring		cornerCut{millimeters(7.0F, 0.0F), millimeters(7.0F, 4.0F), millimeters(10.0F, 4.0F)};
@@ -352,20 +404,20 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 			.ok()
 	) << "with no item index nothing refuses it";
 
-	ecs::setPosition(world, box, world::test::origin() + glm::vec2{3.0F, 3.0F});
+	ecs::setPosition(world, box, ecs::test::kLanding + glm::vec2{3.0F, 3.0F});
 	refresh();
 	const FoundationModifyResult cut = validator.validateModify(floor.id, cornerCut, true, nullptr);
 	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
 
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, world::test::origin() + glm::vec2{1.0F, 1.0F});
+	ecs::setPosition(world, crate, ecs::test::kLanding + glm::vec2{1.0F, 1.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
-	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{world::test::origin() + glm::vec2{9.0F, 3.0F}});
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{ecs::test::kLanding + glm::vec2{9.0F, 3.0F}});
 	refresh();
 	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere)
 		<< "a pending install target too";
 
-	ASSERT_TRUE(walls.commitRemoval(floor.id, construction::test::points(cut.piece), construction::test::points(cut.outline)).ok());
+	ASSERT_TRUE(walls.commitRemoval(floor.id, construction::test::landingFrame(), cut.piece, cut.outline).ok());
 	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {8.5F, 2.0F})));
 	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {7.0F, 2.0F}))) << "half on it";
 	EXPECT_FALSE(bodyMeetsRemoval(walls, landing, held(kBox, {6.7F, 2.0F}))) << "flush against the cut line";
@@ -580,4 +632,45 @@ TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	ASSERT_NE(items.find(item), nullptr) << "the item stands where it stood";
 	EXPECT_EQ(indoors(held(kBox, {5.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors) << "a second one beside it";
 	EXPECT_EQ(indoors(held(kBox, standing), 3.0F), PlacementRefusal::TooTallIndoors) << "its own spot, picked again";
+}
+
+// An item is placed in a frame of its own. Near a pole that is turned from the frame its building was begun in, by 5 m
+// over the 1.4 km between them here, and the walls and rooms round it are still where they stand.
+TEST_F(ItemClearanceTest, WallsAndRoomsFarOutInABuildingByThePoleAreWhereTheyStand) {
+	const world::Frame building = world::Frame::at(world::test::pointAt(world::test::kTestPlaces[5]));
+	const geometry::Vec2i64 corner{1'400'000, 100'000};
+	const auto at = [&](std::int64_t eastMillimeters, std::int64_t southMillimeters) { return corner + geometry::Vec2i64{eastMillimeters, southMillimeters}; };
+	const auto wallIn = [&](const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
+		const SegmentCommitResult result = walls.commitSegment(building, from, to, "Wood", "Standard", kInvalidFoundation, walls.version());
+		ASSERT_TRUE(result.ok());
+		for (const SegmentId id : result.createdSegments) {
+			walls.setSegmentState(id, FoundationState::Built);
+		}
+	};
+	wallIn(corner, at(6000, 0));
+	wallIn(at(6000, 0), at(6000, 6000));
+	wallIn(at(6000, 6000), at(0, 6000));
+	wallIn(at(0, 6000), corner);
+	const std::vector<RoomFace> rooms = detectRooms(walls);
+	ASSERT_EQ(rooms.size(), 1U);
+	ASSERT_EQ(rooms.front().frame, building);
+
+	// The box's middle against the room's west wall, whose face is 100 mm in, and in from it.
+	const float		 half = 0.3F;
+	const auto		 refusalAt = [&](std::int64_t eastMillimeters) {
+		  const world::Frame frame = world::Frame::at(building.point(at(eastMillimeters, 3000)));
+		  return bodyRefusal(items, frame, wallOutlines(walls, frame), ecs::ItemOutlines{.collider = {{{-half, -half}, {half, -half}, {half, half}, {-half, half}}}}, ecs::kInvalidEntity);
+	};
+	EXPECT_EQ(refusalAt(400 + 160), std::nullopt) << "clear of the wall";
+	EXPECT_EQ(refusalAt(400 - 60), PlacementRefusal::WallInTheWay);
+	EXPECT_EQ(refusalAt(-400 - 160), std::nullopt) << "clear of it outside";
+
+	const auto tallAt = [&](std::int64_t eastMillimeters) {
+		const world::Frame		frame = world::Frame::at(building.point(at(eastMillimeters, 3000)));
+		const ecs::ItemOutlines tall{.collider = {{{-half, -half}, {half, -half}, {half, half}, {-half, half}}}};
+		return indoorHeightRefusal(tall, frame, 9.0F, rooms, assets::ConstructionRegistry::Get().constraints().wallHeightMm);
+	};
+	EXPECT_EQ(tallAt(560), PlacementRefusal::TooTallIndoors);
+	EXPECT_EQ(tallAt(-560), std::nullopt) << "outdoors";
+	EXPECT_EQ(tallAt(6560), std::nullopt) << "outdoors on the other side";
 }

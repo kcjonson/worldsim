@@ -21,6 +21,17 @@ namespace worldview {
 			return glm::distance(place, from + along * part);
 		}
 
+		/// What has these corners, as one piece that lies along the frame's axes.
+		world::GroundPiece boxRound(const world::Frame& frame, const world::PointRing& corners) {
+			glm::dvec2 low = frame.metersExact(corners.front());
+			glm::dvec2 high = low;
+			for (const world::WorldPoint& corner : corners) {
+				low = glm::min(low, frame.metersExact(corner));
+				high = glm::max(high, frame.metersExact(corner));
+			}
+			return {.frame = frame, .low = low, .size = high - low};
+		}
+
 		/// The parts of one structure joined into buildings.
 		class Joined {
 		  public:
@@ -100,13 +111,14 @@ namespace worldview {
 			// The floors, then the walls.
 			const std::size_t												floors = structure.foundations.size();
 			std::vector<Shape>												parts;
-			std::vector<std::size_t>										partOfWall;
+			std::vector<world::PointRing>									cornersOf; // by part
 			std::unordered_map<construction::FoundationId, std::size_t>		floorOf;
 			std::unordered_map<construction::VertexId, std::size_t>			wallAt;
 			std::vector<std::pair<std::size_t, std::size_t>>				joins;
 			for (const construction::FoundationId id : structure.foundations) {
 				floorOf.emplace(id, parts.size());
-				parts.push_back(shapeOf(world.get(id)->ring));
+				cornersOf.push_back(world.get(id)->ring);
+				parts.push_back(shapeOf(cornersOf.back()));
 			}
 			for (const construction::SegmentId id : structure.walls) {
 				const construction::WallSegment&	wall = *world.getSegment(id);
@@ -123,7 +135,8 @@ namespace worldview {
 				if (const auto host = floorOf.find(wall.hostFoundation); host != floorOf.end()) {
 					joins.emplace_back(host->second, parts.size());
 				}
-				parts.push_back(shapeOf({start->point, end->point}));
+				cornersOf.push_back({start->point, end->point});
+				parts.push_back(shapeOf(cornersOf.back()));
 			}
 			for (std::size_t one = 0; one < floors; ++one) {
 				for (std::size_t other = one + 1; other < floors; ++other) {
@@ -152,14 +165,14 @@ namespace worldview {
 				Shape&			  shape = parts[part];
 				const auto [found, first] = buildingOf.try_emplace(joined.rootOf(part), buildings.size());
 				shape.building = found->second;
+				const world::GroundPiece box = boxRound(structure.frame, cornersOf[part]);
 				if (first) {
-					buildings.push_back({.low = shape.from + shape.low, .size = shape.high - shape.low});
+					buildings.push_back(box);
 				} else {
 					world::GroundPiece& building = buildings[shape.building];
-					const glm::dvec2	from = world::offsetExact(building.low, shape.from);
-					const glm::dvec2	low = glm::min(glm::dvec2(0.0), from + shape.low);
-					const glm::dvec2	high = glm::max(building.size, from + shape.high);
-					building = {.low = building.low + low, .size = high - low};
+					const glm::dvec2	low = glm::min(building.low, box.low);
+					building.size = glm::max(building.low + building.size, box.low + box.size) - low;
+					building.low = low;
 				}
 				shapes.push_back(std::move(shape));
 				file(shapes.size() - 1);
@@ -173,7 +186,7 @@ namespace worldview {
 		if (outline.empty()) {
 			return;
 		}
-		previewAlone = {.low = preview.from + preview.low, .size = preview.high - preview.low};
+		previewAlone = boxRound(world::Frame::at(outline.front()), outline);
 		const auto touchesAt = [&](world::WorldPoint place) {
 			double away = 0.0;
 			if (!previewTouches && nearest(place, away) != nullptr && away <= kTouchMeters) {

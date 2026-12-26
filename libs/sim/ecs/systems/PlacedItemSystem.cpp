@@ -8,18 +8,22 @@
 
 #include <assets/AssetRegistry.h>
 
-#include <utility>
+#include <globe/SpaceGrid.h>
+#include <world/coordinates/WorldGrid.h>
+
 #include <algorithm>
+#include <array>
 #include <vector>
 
 namespace ecs {
 
 	namespace {
-		// Whether the box from `lower` to `upper` (metres in `frame`) meets `box`.
-		bool boxesMeet(const world::Frame& frame, glm::vec2 lower, glm::vec2 upper, const std::pair<world::WorldPoint, world::WorldPoint>& box) {
-			const glm::vec2 first = frame.meters(box.first);
-			const glm::vec2 second = first + world::offset(box.first, box.second);
-			return lower.x <= second.x && upper.x >= first.x && lower.y <= second.y && upper.y >= first.y;
+		// Holds the ground of the box from `lower` to `upper`, metres in `frame`.
+		geometry::globe::SpaceBox groundBox(const world::Frame& frame, glm::vec2 lower, glm::vec2 upper) {
+			const std::array corners{
+				frame.point(lower).place(), frame.point(glm::vec2{upper.x, lower.y}).place(), frame.point(upper).place(), frame.point(glm::vec2{lower.x, upper.y}).place()
+			};
+			return geometry::globe::boxRound(world::WorldGrid::active().planet(), corners);
 		}
 	} // namespace
 
@@ -33,8 +37,11 @@ namespace ecs {
 		if (navigation == nullptr) {
 			return;
 		}
-		std::vector<std::pair<world::WorldPoint, world::WorldPoint>> touched = navigation->takeLandedPatchBoxes();
-		touched.insert(touched.end(), index.changedBoxes().begin(), index.changedBoxes().end());
+		std::vector<geometry::globe::SpaceBox> touched = navigation->takeLandedPatchBoxes();
+		for (const auto& [low, high] : index.changedBoxes()) {
+			const world::Frame frame = world::Frame::at(low);
+			touched.push_back(groundBox(frame, {0.0F, 0.0F}, frame.meters(high)));
+		}
 		const PlayerVisibilitySystem* visibility = PlayerVisibilitySystem::gate(*world);
 		const std::uint64_t			  epoch = visibility != nullptr ? visibility->epoch() : 0;
 		const bool					  seenMoved = epoch != seenEpoch;
@@ -50,9 +57,8 @@ namespace ecs {
 			if (entry.world.useAreas.empty()) {
 				return;
 			}
-			const glm::vec2 lower = entry.useLower - reach;
-			const glm::vec2 upper = entry.useUpper + reach;
-			const bool		near = std::ranges::any_of(touched, [&](const auto& box) { return boxesMeet(entry.frame, lower, upper, box); });
+			const geometry::globe::SpaceBox around = groundBox(entry.frame, entry.useLower - reach, entry.useUpper + reach);
+			const bool near = std::ranges::any_of(touched, [&](const geometry::globe::SpaceBox& box) { return box.meets(around); });
 			if (near || !entry.judged || (seenMoved && entry.reachesUnexplored)) {
 				due.push_back(&entry);
 			}
@@ -62,7 +68,6 @@ namespace ecs {
 			const bool		  pending = entry->pending;
 			const std::string defName = entry->defName;
 			UseVerdict		  verdict = judgeUse({.navigation = *navigation, .items = index, .visibility = visibility, .self = entity}, entry->world, entry->frame, entry->position, entry->turnRadians);
-			++judgementCount;
 			const UseState				  after = verdict.use;
 			const std::optional<UseState> before = index.setUse(entity, pending, after, std::move(verdict.standing), verdict.reachesUnexplored);
 			if (after == UseState::Blocked && before.has_value() && *before != UseState::Blocked && !pending && onBlocked) {

@@ -56,7 +56,7 @@ namespace {
 				for (int iteration = 0; iteration < 2; ++iteration) {
 					for (const world::WorldPoint colonist : colonists) {
 						found.clear();
-						index.queryBox(colonist + glm::vec2{-3.0F}, glm::vec2{6.0F}, found);
+						index.queryNear(colonist, 3.0F, found);
 						benchmark::DoNotOptimize(found.data());
 					}
 				}

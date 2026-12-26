@@ -27,7 +27,9 @@
 #include <worldgen/data/PlanetParams.h>
 #include <worldgen/data/WorldData.h>
 #include <worldgen/orbit/PlanetOrbit.h>
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/globe/LandingRules.h>
+#include <worldgen/globe/PlaceLatLon.h>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <application/App.h>
 #include <assets/AssetRegistry.h>
@@ -79,6 +81,10 @@ namespace {
 	constexpr float kSuggestedMarkerHitRadius = 10.0F;
 	constexpr float kSuggestedMarkerStroke = 1.5F;
 	constexpr float kSuggestedMarkerDotRadius = 2.0F;
+
+	// The ground round each pole where nobody can land.
+	constexpr float kNoLandingStroke = 1.5F; // ui px
+	constexpr float kNoLandingVeilAlpha = 0.18F;
 
 	// Viz switcher options and their color modes (right-click cycling can still
 	// reach the other analyst modes; the dock then shows no active segment).
@@ -253,6 +259,7 @@ namespace {
 			const cedar::Rect rect = stageLogicalRect();
 			cedar::Primitives::flush();
 			globe.render(rect, owner->viewport());
+			renderNoLandingGround(rect, scale, theme);
 			renderSuggestedSites(rect, scale, theme);
 			renderMarker(rect, scale, theme);
 		}
@@ -304,10 +311,10 @@ namespace {
 		// pick; the landing is where the crew really comes down, empty while its resolution is pending.
 		worldgen::BiomeProvisionTable		 provisions{};
 		world_sim::LandingSiteSurvey		 survey;
-		std::vector<worldgen::LandingSite>	 suggestedSites;
+		std::vector<worldgen::globe::Landing>	 suggestedSites;
 		bool								 pickMade{false};
 		worldgen::LatLon					 selectedPick{};
-		std::optional<worldgen::LandingSite> selectedLanding;
+		std::optional<worldgen::globe::Landing> selectedLanding;
 		std::optional<std::size_t>			 selectedSuggestion;
 		world_sim::LandingSiteDetails		 details;
 
@@ -762,9 +769,9 @@ namespace {
 			float x{};
 			float y{};
 		};
-		MarkerPlacement placeMarker(const worldgen::LandingSite& site, const cedar::Rect& rect) const {
+		MarkerPlacement placeMarker(const worldgen::globe::Landing& site, const cedar::Rect& rect) const {
 			MarkerPlacement placement;
-			placement.nearSide = globe.projectLatLon(site.origin, rect, placement.x, placement.y);
+			placement.nearSide = globe.projectLatLon(worldgen::globe::latLonOf(site.origin), rect, placement.x, placement.y);
 			placement.onScreen = placement.nearSide && placement.x >= rect.x && placement.x <= rect.x + rect.width &&
 								 placement.y >= rect.y && placement.y <= rect.y + rect.height;
 			return placement;
@@ -979,7 +986,7 @@ namespace {
 
 		// The survey's results as they arrive: the suggested sites once, and each pick's landing.
 		void takeSurveyResults() {
-			if (std::optional<std::vector<worldgen::LandingSite>> sites = survey.takeSites()) {
+			if (std::optional<std::vector<worldgen::globe::Landing>> sites = survey.takeSites()) {
 				suggestedSites = std::move(*sites);
 				LOG_INFO(Game, "WorldCreatorScene: %zu suggested landing sites", suggestedSites.size());
 				if (!pickMade && !suggestedSites.empty()) {
@@ -1000,13 +1007,13 @@ namespace {
 
 		// A suggested site needs no resolution: its landing is already the survey's.
 		void selectSuggestion(std::size_t index) {
-			const worldgen::LandingSite& site = suggestedSites[index];
-			selectedPick = site.origin;
+			const worldgen::globe::Landing& site = suggestedSites[index];
+			selectedPick = worldgen::globe::latLonOf(site.origin);
 			pickMade = true;
 			showLanding(site);
 		}
 
-		void showLanding(worldgen::LandingSite landing) {
+		void showLanding(worldgen::globe::Landing landing) {
 			selectedLanding = std::move(landing);
 			matchSuggestion();
 			refreshDetails();
@@ -1028,8 +1035,7 @@ namespace {
 				return;
 			}
 			for (std::size_t index = 0; index < suggestedSites.size(); ++index) {
-				if (suggestedSites[index].origin.latDeg == selectedLanding->origin.latDeg &&
-					suggestedSites[index].origin.lonDeg == selectedLanding->origin.lonDeg) {
+				if (suggestedSites[index].origin == selectedLanding->origin) {
 					selectedSuggestion = index;
 					return;
 				}
@@ -1079,11 +1085,12 @@ namespace {
 			if (!selectedLanding || !result)
 				return;
 
+			const worldgen::LatLon origin = worldgen::globe::latLonOf(selectedLanding->origin);
 			LOG_INFO(
 				Game,
 				"WorldCreatorScene: landing lat=%.5f lon=%.5f",
-				selectedLanding->origin.latDeg,
-				selectedLanding->origin.lonDeg
+				origin.latDeg,
+				origin.lonDeg
 			);
 
 			auto config = std::make_unique<world_sim::GameStartConfig>();
@@ -1107,6 +1114,33 @@ namespace {
 			owner->scenes().switchTo(world_sim::scenes::PartySelect.name);
 		}
 
+		// The ground round each pole where nobody can land: a light veil with a thin rim, in logical px.
+		void renderNoLandingGround(const cedar::Rect& rect, float scale, const sitka::Theme& theme) const {
+			const cedar::Color rim = theme.get(tokens::color::data);
+			cedar::Color	   veil = rim;
+			veil.a = kNoLandingVeilAlpha;
+			cedar::Primitives::pushClip(rect);
+			for (const bool north : {true, false}) {
+				const std::vector<cedar::Vec2> outline = globe.groundRoundPole(north, worldgen::kUnbuildablePoleMeters, rect);
+				if (outline.size() < 3) {
+					continue;
+				}
+				std::vector<std::uint16_t> indices;
+				for (std::uint16_t corner = 1; corner + 1U < outline.size(); ++corner) {
+					indices.insert(indices.end(), {std::uint16_t{0}, corner, static_cast<std::uint16_t>(corner + 1U)});
+				}
+				cedar::Primitives::drawTriangles({
+					.vertices = outline.data(),
+					.indices = indices.data(),
+					.vertexCount = outline.size(),
+					.indexCount = indices.size(),
+					.color = veil,
+				});
+				cedar::Primitives::drawPolyline({.points = outline, .width = kNoLandingStroke * scale, .color = rim, .closed = true});
+			}
+			cedar::Primitives::popClip();
+		}
+
 		// Suggested site markers on screen, in logical px, sized in ui px by `scale`: a diamond for a
 		// river site, a circle for a lake site. Static; the pulse is the selection's.
 		void renderSuggestedSites(const cedar::Rect& rect, float scale, const sitka::Theme& theme) const {
@@ -1117,7 +1151,7 @@ namespace {
 			const cedar::Color dot = theme.get(tokens::color::dataBright);
 			const float				radius = kSuggestedMarkerRadius * scale;
 			const float				stroke = kSuggestedMarkerStroke * scale;
-			for (const worldgen::LandingSite& site : suggestedSites) {
+			for (const worldgen::globe::Landing& site : suggestedSites) {
 				const MarkerPlacement marker = placeMarker(site, rect);
 				if (!marker.onScreen) {
 					continue;
@@ -1155,14 +1189,15 @@ namespace {
 
 			std::string sites;
 			for (std::size_t index = 0; index < suggestedSites.size(); ++index) {
-				const worldgen::LandingSite& site = suggestedSites[index];
+				const worldgen::globe::Landing& site = suggestedSites[index];
+				const worldgen::LatLon		 origin = worldgen::globe::latLonOf(site.origin);
 				const MarkerPlacement		 marker = globeShown ? placeMarker(site, rect) : MarkerPlacement{};
 				sites += std::format(
 					R"({}{{"index":{},"latDeg":{},"lonDeg":{},"kind":"{}","biome":{},"onScreen":{},"x":{},"y":{}}})",
 					index == 0 ? "" : ",",
 					index,
-					site.origin.latDeg,
-					site.origin.lonDeg,
+					origin.latDeg,
+					origin.lonDeg,
 					featureName(site.feature),
 					world ? biomeJson(*world, site.tile) : "null",
 					marker.onScreen,
@@ -1176,10 +1211,11 @@ namespace {
 				std::string landing =
 					R"("landingLatDeg":null,"landingLonDeg":null,"biome":null,"feature":null,"recommended":null,"refused":null)";
 				if (selectedLanding) {
+					const worldgen::LatLon origin = worldgen::globe::latLonOf(selectedLanding->origin);
 					landing = std::format(
 						R"("landingLatDeg":{},"landingLonDeg":{},"biome":{},"feature":"{}","recommended":{},"refused":{})",
-						selectedLanding->origin.latDeg,
-						selectedLanding->origin.lonDeg,
+						origin.latDeg,
+						origin.lonDeg,
 						world ? biomeJson(*world, selectedLanding->tile) : "null",
 						featureName(selectedLanding->feature),
 						selectedLanding->recommended(),

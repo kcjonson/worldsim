@@ -444,19 +444,34 @@ namespace worldview {
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
 		const bool	  resting = clip->lying && pose.restsOn.has_value();
-		// Seated in an item, he is drawn among its strips, at exactly its turn as it is.
+		// Lying on an item or seated in it he is laid as it is: where it has him, for the turn in quanta it is laid for, and
+		// drawn turned by the rest of its turn with it. So his mesh is his until the item's own view is another.
 		const assets::AssetDefinition* seat = clip->seated && pose.restsOn.has_value() ? assets::AssetRegistry::Get().getDefinitionById(pose.restsOn->defNameId) : nullptr;
-		const glm::vec2 seatFromFigure = seat != nullptr ? ViewFrame(pose.point.value_or(location->point), frame.view.turns()).meters(pose.restsOn->position) : glm::vec2{0.0F};
-		const int32_t	restTopMillimeters = resting || seat != nullptr ? keyMillimeters(pose.restsOn->topMeters) : 0;
+		const bool			 onItem = resting || seat != nullptr;
+		uint32_t			 itemTurnQuanta = 0;
+		glm::vec2			 seatFromFigure{0.0F};
+		std::optional<float> restTurn;
+		mine.itemRest = 0.0F;
+		if (onItem) {
+			const StandingView itemSeen = frame.view.at(pose.restsOn->position);
+			itemTurnQuanta = itemSeen.itemTurnOf(pose.restsOn->turnRadians);
+			mine.itemRest = itemSeen.itemRest();
+			const float fromGround = assets::turnRadiansFromQuanta(itemTurnQuanta) - pose.restsOn->turnRadians;
+			restTurn = ecs::easedTurn(wantedTurn + fromGround, wantedTurn + fromGround, 0.0F);
+			if (seat != nullptr) {
+				seatFromFigure = -turned(world::offset(pose.restsOn->position, pose.point.value_or(location->point)), fromGround);
+			}
+		}
+		const int32_t	restTopMillimeters = onItem ? keyMillimeters(pose.restsOn->topMeters) : 0;
 		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
 		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
 		// cloth is spread again, and not the next sleeper's or his own the next night.
 		uint32_t coverSeed = 0;
 		if (cover != nullptr) {
-			const ecs::PlaceKey place = ecs::placeKey(pose.restsOn->position, pose.restsOn->defNameId);
+			const std::uint64_t place = std::hash<ecs::PlaceKey>{}(ecs::placeKey(pose.restsOn->position, pose.restsOn->defNameId));
 			coverSeed = foundation::hash3(
-				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place.column)),
-				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
+				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place)),
+				static_cast<int32_t>(static_cast<uint32_t>(place >> 32U)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
 			);
 			// Until his cloth is spread he is keyed, and so drawn, as a sleeper with no cover.
 			if (!clothReady(
@@ -472,15 +487,15 @@ namespace worldview {
 			.clip = clip,
 			.posture = posture,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : figureStep(animation.phase, figurePhaseSteps(density)),
-			.turnStep = resting || seat != nullptr ? uint16_t{0} : figureStep(seenTurn / kFullTurn, figureTurnSteps(density)),
+			.turnStep = onItem ? uint16_t{0} : figureStep(seenTurn / kFullTurn, figureTurnSteps(density)),
 			.restTopMillimeters = restTopMillimeters,
 			.handSurfaceMillimeters = pinned ? keyMillimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? keyMillimeters(pose.handForwardMeters) : 0,
-			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(seen.heading(wantedTurn), seen.heading(wantedTurn), 0.0F)) : std::nullopt,
+			.restTurnRadians = restTurn,
 			.cover = cover,
 			.coverSeed = coverSeed,
 			.seat = seat,
-			.seatTurnQuanta = seat != nullptr ? frame.view.at(pose.restsOn->position).itemTurnOf(pose.restsOn->turnRadians) : 0,
+			.seatTurnQuanta = seat != nullptr ? itemTurnQuanta : 0,
 			.seatAcrossMillimeters = keyMillimeters(seatFromFigure.x),
 			.seatAlongMillimeters = keyMillimeters(seatFromFigure.y),
 			.level = level,
@@ -493,7 +508,7 @@ namespace worldview {
 		mine.look = look;
 		mine.atPosePoint = pose.point.has_value();
 		mine.restingKey = restingDrawKey(pose, frame.view);
-		mine.turn = figureTurn(key);
+		mine.turn = figureTurn(key) + mine.itemRest;
 		mine.carriedInArms = false;
 		mine.carriedRecords = 0;
 		if (!mine.carriedTurnKnown) {
@@ -720,9 +735,10 @@ namespace worldview {
 		const FigureKey& drawn = mine.drawn.key;
 		const bool		 lying = drawn.clip->lying;
 		mine.position = mine.ground;
+		mine.rotation = drawn.restTurnRadians.has_value() ? mine.itemRest : 0.0F;
 		if (lying && !mine.atPosePoint) {
 			// The mesh of a lying figure is about its head; asleep where he stood, his hips stay where he stood.
-			const float turn = figureTurn(drawn);
+			const float turn = figureTurn(drawn) + mine.rotation;
 			mine.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * mine.look->lyingLength;
 		}
 		mine.anchorY = mine.restingKey.value_or(assets::figureAnchorY(mine.position.y, lying, mine.drawn.mesh->frontGroundY));
@@ -826,6 +842,7 @@ namespace worldview {
 			const auto append = [&](uint32_t slice, float anchorY) {
 				assets::EntitySprite& record = records.emplace_back();
 				record.position = mine.position;
+				record.rotation = mine.rotation;
 				record.anchorY = anchorY;
 				record.figureMesh = mine.drawn.mesh.get();
 				record.figureSlice = slice;
@@ -877,8 +894,9 @@ namespace worldview {
 		return Placed{
 			.origin = frame.view.point(mine.position),
 			.position = mine.position,
+			.rotation = mine.rotation,
 			.anchorY = anchorY,
-			.crown = mine.drawn.mesh->crown,
+			.crown = turned(mine.drawn.mesh->crown, mine.rotation),
 			.paintsPastOutline = mine.drawn.mesh->paintsPastOutline,
 		};
 	}
@@ -907,7 +925,7 @@ namespace worldview {
 			return false;
 		}
 		const Held&		mine = held.find(entity)->second;
-		const glm::vec2 local = frame.view.meters(point) - mine.position;
+		const glm::vec2 local = turned(frame.view.meters(point) - mine.position, -mine.rotation);
 		const auto		holds = [local](const std::vector<glm::vec2>& hull) {
 			 bool left = false;
 			 bool right = false;

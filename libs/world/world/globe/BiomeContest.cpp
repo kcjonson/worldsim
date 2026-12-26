@@ -35,8 +35,8 @@ namespace world::globe {
 		}
 		constexpr std::array<Wave, 2> kWideWaves = {waveLike(kBiomeEdgeCoarseOctaves[0]), waveLike(kBiomeEdgeCoarseOctaves[1])};
 		constexpr Wave				  kFineWave = waveLike(kBiomeEdgeFineOctave);
-		// Islands and bays of 3 to 10 m along the edge between two lands. On the sheet it is one wave for each pair. Here
-		// each biome has its own, as high between two, or three biomes could each lose to the next and leave none.
+		// Islands and bays of 3 to 10 m along the edge between two lands. Each biome has its own wave: with one for each pair,
+		// three biomes could each lose to the next and leave none. Two together are as high as kEcotoneOctave.
 		constexpr Wave kIslandWave = {
 			.wavelengthMeters = static_cast<double>(kEcotoneOctave.wavelengthM),
 			.height = kEcotoneOctave.amplitude / std::numbers::sqrt2_v<float>,
@@ -58,12 +58,10 @@ namespace world::globe {
 		// What open water has at least, wherever it is: it is the bed of a river far from any sea or wetland too.
 		constexpr float kOpenWaterScore = 0.01F;
 
-		// The seaside's own wander (TerrainPolygonBuilder's bank and shore), in metres, near the shore only.
+		// The seaside's own wander in metres, near the shore only.
 		constexpr std::array<Wave, 2> kShoreWaves = {{
-			{.wavelengthMeters = kShoreLowWavelengthM,
-			 .height = static_cast<float>(kShoreLowAmpMm) / 1000.0F},
-			{.wavelengthMeters = kBankNoiseWavelengthM,
-			 .height = static_cast<float>(kBankNoiseAmpMm) / 1000.0F},
+			{.wavelengthMeters = kShoreLowWavelengthM, .height = static_cast<float>(kShoreLowAmpMm) / 1000.0F},
+			{.wavelengthMeters = kBankNoiseWavelengthM, .height = static_cast<float>(kBankNoiseAmpMm) / 1000.0F},
 		}};
 		constexpr float				  kShoreFadeFrom = 4.0F;
 		constexpr float				  kShoreFadeTo = 7.0F;
@@ -279,6 +277,18 @@ namespace world::globe {
 		}
 
 	} // namespace
+
+	bool hasBiomeWater(const BiomeRegionsArgs& args) {
+		bool isFound = false;
+		CoarseLattice(args.mesh, args.window, kCoarseMeters).each([&](double north, double turn, std::size_t) {
+			isFound = isFound || std::ranges::any_of(
+									 args.planet.at(directionAt(north / args.mesh.rows().radiusMeters(), turn)).all(),
+									 isBiomeWater,
+									 &worldgen::globe::BiomeShare::biome
+								 );
+		});
+		return isFound;
+	}
 
 	BiomeRegions biomeRegions(const BiomeRegionsArgs& args) {
 		const GroundMesh&	mesh = args.mesh;

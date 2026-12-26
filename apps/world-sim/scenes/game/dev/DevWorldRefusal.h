@@ -72,6 +72,16 @@ namespace world_sim {
 	/// Whether `selection` is of that entity, in which case removing it leaves a panel of nothing.
 	bool selectionNames(const Selection& selection, ecs::EntityID entity);
 
+	/// The chain with each end whose wall face lies within 2 mm of an edge of `host` put on the line the wall tool
+	/// draws a wall flush with that edge on: a place read from outside is only to the millimetre, so a chain asked
+	/// for flush would otherwise stand off the foundation, or a sliver inside it.
+	std::vector<world::WorldPoint> flushWithHost(
+		const construction::ConstructionWorld& constructionWorld,
+		std::vector<world::WorldPoint>		   chain,
+		std::int64_t						   halfThicknessMm,
+		construction::FoundationId			   host
+	);
+
 	/// The walls verb's, for a chain hosted on `host`: no such foundation, or a segment whose band is not on it, or
 	/// one too short to be a wall, by the wall tool's own validator. Host 0 is a freestanding chain, and passes.
 	std::string wallHostRefusal(

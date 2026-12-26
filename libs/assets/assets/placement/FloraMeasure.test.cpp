@@ -1,5 +1,6 @@
 #include "assets/placement/FloraMeasure.h"
 
+#include <world/coordinates/PlaceRoundingTestSupport.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <gtest/gtest.h>
 #include <cmath>
@@ -15,8 +16,10 @@ namespace assets {
 		// A 2 m x 2 m crown centred on the trunk, in the template-local millimetre frame.
 		const std::vector<geometry::Ring> kSquareCrown{{{-1000, -1000}, {1000, -1000}, {1000, 1000}, {-1000, 1000}}};
 
-		// Every tree stands in the chunk at the sheet's zero, which the rects are measured from.
-		constexpr world::ChunkCoordinate kChunk = world::test::chunkAt(0, 0);
+		// Every tree stands in the chunk whose middle the rects are measured from.
+		world::ChunkCoordinate homeChunk() {
+			return world::test::chunkAt(0, 0);
+		}
 
 		const std::vector<geometry::Ring>* squareCrowns(const PlacedEntity& /*tree*/) {
 			return &kSquareCrown;
@@ -50,7 +53,7 @@ namespace assets {
 		};
 		std::vector<PlacementExecutor::PlacedHit> entities;
 		for (const auto& e : world) {
-			entities.push_back({kChunk, &e, e.point(world::WorldGrid::active(), kChunk)});
+			entities.push_back({homeChunk(), &e, e.point(homeChunk())});
 		}
 		const FloraRect rect{0.0F, 0.0F, 20.0F, 10.0F};
 
@@ -91,7 +94,7 @@ namespace assets {
 		const auto cover = [&](const std::vector<PlacedEntity>& world, const FloraRect& rect, const std::vector<FloraRect>& loaded) {
 			std::vector<PlacementExecutor::PlacedHit> entities;
 			for (const auto& e : world) {
-				entities.push_back({kChunk, &e, e.point(world::WorldGrid::active(), kChunk)});
+				entities.push_back({homeChunk(), &e, e.point(homeChunk())});
 			}
 			const FloraMeasurement measured = measureFlora(world::test::origin(), rect, loaded, entities, traits, crowns);
 			return measured.canopyCover * measured.measuredAreaM2;
@@ -133,7 +136,7 @@ namespace assets {
 		};
 		std::vector<PlacementExecutor::PlacedHit> entities;
 		for (const auto& e : world) {
-			entities.push_back({kChunk, &e, e.point(world::WorldGrid::active(), kChunk)});
+			entities.push_back({homeChunk(), &e, e.point(homeChunk())});
 		}
 		const FloraRect rect{0.0F, 0.0F, 20.0F, 10.0F};
 
@@ -152,14 +155,14 @@ namespace assets {
 		const auto saplings = nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "sapling", "", kFloraNearestMax, entities, traits);
 		ASSERT_EQ(saplings.size(), 3U);
 		EXPECT_EQ(saplings[0].defName, "Oak");
-		EXPECT_FLOAT_EQ(saplings[0].position.x, 5.0F);
+		EXPECT_NEAR(saplings[0].position.x, 5.0F, world::test::kPlaceRoundingMeters);
 		EXPECT_EQ(saplings[1].defName, "Maple");
 		EXPECT_EQ(saplings[2].ageClass, "sapling");
-		EXPECT_DOUBLE_EQ(saplings[2].distance, 8.0);
+		EXPECT_NEAR(saplings[2].distance, 8.0, world::test::kPlaceRoundingMeters);
 
 		EXPECT_EQ(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "sapling", "Maple", kFloraNearestMax, entities, traits).size(), 1U);
 		EXPECT_EQ(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "sapling", "", 1, entities, traits).size(), 1U);
-		EXPECT_EQ(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "veteran", "", kFloraNearestMax, entities, traits).front().position.x, 9.0F);
+		EXPECT_NEAR(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "veteran", "", kFloraNearestMax, entities, traits).front().position.x, 9.0F, world::test::kPlaceRoundingMeters);
 	}
 
 	TEST(FloraMeasure, RectLimitsBoundEachSideNotJustTheArea) {

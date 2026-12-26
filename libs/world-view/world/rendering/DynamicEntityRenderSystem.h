@@ -30,10 +30,10 @@ public:
         return renderData;
     }
 
-    /// The render data's positions are metres from this chunk's corner, read from each entity's Location, along the
+    /// The render data's positions are metres from this chunk's middle, read from each entity's Location, along the
     /// render frame's axes: the ground as `ground` has it turned (world::WorldCamera::ground). The game sets it to the
     /// camera's before the update, so the floats are small where the camera looks; the renderer shifts them into its
-    /// frame by the corner's place there.
+    /// frame by the middle's place there.
     void setOrigin(world::ChunkCoordinate chunk, const world::GroundTurn& ground) {
         origin = chunk;
         view = ViewFrame(chunk, ground);
@@ -64,7 +64,7 @@ private:
 
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
-    ViewFrame                         view{world::ChunkCoordinate{}};
+    ViewFrame                         view;
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
     glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
     glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};

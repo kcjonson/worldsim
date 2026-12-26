@@ -2,12 +2,13 @@
 
 #include "PlacedObstacle.h"
 
-#include "NavCoords.h"
 #include "NavInputBuilder.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/InstanceTransform.h>
 #include <assets/placement/SpatialIndex.h>
+#include <ecs/PlaceRounding.test.h>
+#include <ecs/TestPlanet.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
@@ -97,8 +98,7 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 		assets::PlacedEntity entity;
 		entity.defName	  = defName;
 		entity.templateId = registry.templateId(defName, {});
-		const world::WorldPoint point = world::test::origin() + glm::vec2{40.0F, -12.0F};
-		entity.offset	  = assets::ChunkOffset::of(point);
+		const world::WorldPoint at = world::test::origin() + glm::vec2{40.0F, -12.0F};
 		entity.rotation	  = 0.7F;
 		entity.scale	  = 1.3F;
 		const cedar::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
@@ -106,39 +106,36 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 
 		// The ring's padded outer corner is the drawn corner moved out by the pad on both of the
 		// pivot frame's axes, then put in the world.
-		geometry::Ring outline;
-		ASSERT_TRUE(nav::placedObstacleOutline(entity.point(world::WorldGrid::active(), point.chunk()), entity, registry, outline));
+		const world::PointRing outline = nav::placedObstacleRing(at, entity, def->collisionFor(0));
+		ASSERT_EQ(outline.size(), 4U);
 		const float		pad	   = static_cast<float>(nav::kPlacedObstaclePadMm) / 1000.0F;
-		const glm::vec2 padded = assets::InstanceTransform(world::offset(world::test::origin(), entity.point(world::WorldGrid::active(), point.chunk())), entity.rotation, entity.scale).toWorld(meshOuterCorner(*mesh) + glm::vec2{pad, pad});
+		const glm::vec2 padded = assets::InstanceTransform({0.0F, 0.0F}, entity.rotation, entity.scale).toWorld(meshOuterCorner(*mesh) + glm::vec2{pad, pad});
 		float			nearest = std::numeric_limits<float>::max();
-		for (const geometry::Vec2i64& corner : outline) {
-			nearest = std::min(nearest, glm::length(world::offset(world::test::origin(), nav::sheetPoint(world::Sheet::Main, corner)) - padded));
+		for (const world::WorldPoint& corner : outline) {
+			nearest = std::min(nearest, glm::length(world::offset(at, corner) - padded));
 		}
-		EXPECT_LT(nearest, 1e-3F);
+		EXPECT_LT(nearest, ecs::test::kPlaceRoundingMeters);
 	}
 }
 
 namespace {
 
-	// Every entity here stands in the chunk at the sheet's zero.
-	const world::ChunkCoordinate kChunk = world::test::chunkAt(0, 0);
-
 	// How far the farthest point of a placed entity's outline, the padded ring nav cuts, stands from
 	// its point.
 	float outlineReach(const assets::PlacedEntity& entity) {
-		geometry::Ring outline;
-		EXPECT_TRUE(nav::placedObstacleOutline(entity.point(world::WorldGrid::active(), kChunk), entity, assets::AssetRegistry::Get(), outline));
+		const world::WorldPoint at = world::test::origin();
+		const world::PointRing	outline = nav::placedObstacleRing(at, entity, assets::AssetRegistry::Get().getDefinition(entity.defName)->collisionFor(0));
+		EXPECT_FALSE(outline.empty());
 		float reach = 0.0F;
-		for (const geometry::Vec2i64& corner : outline) {
-			reach = std::max(reach, glm::length(world::offset(entity.point(world::WorldGrid::active(), kChunk), nav::sheetPoint(world::Sheet::Main, corner))));
+		for (const world::WorldPoint& corner : outline) {
+			reach = std::max(reach, glm::length(world::offset(at, corner)));
 		}
 		return reach;
 	}
 
-	assets::PlacedEntity placedAt(const char* defName, float rotation, float scale) {
+	assets::PlacedEntity placed(const char* defName, float rotation, float scale) {
 		assets::PlacedEntity entity;
 		entity.defName	= defName;
-		entity.offset	= *assets::ChunkOffset::fromMeters({10.0, 10.0});
 		entity.rotation = rotation;
 		entity.scale	= scale;
 		return entity;
@@ -167,8 +164,8 @@ TEST(PlacedObstacle, ReachCoversEveryPaddedCollider) {
 	registry.registerTestDefinition(small);
 
 	const float reach = nav::placedObstacleReachMeters(registry);
-	EXPECT_LE(outlineReach(placedAt("Test_LargeCollider", 0.7F, 3.0F)), reach + 1e-3F);
-	EXPECT_LE(outlineReach(placedAt("Test_SmallRangeCollider", 2.0F, 1.0F)), reach + 1e-3F);
+	EXPECT_LE(outlineReach(placed("Test_LargeCollider", 0.7F, 3.0F)), reach + ecs::test::kPlaceRoundingMeters);
+	EXPECT_LE(outlineReach(placed("Test_SmallRangeCollider", 2.0F, 1.0F)), reach + ecs::test::kPlaceRoundingMeters);
 	registry.clearDefinitions();
 }
 

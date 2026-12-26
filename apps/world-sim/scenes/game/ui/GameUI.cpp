@@ -238,14 +238,17 @@ namespace world_sim {
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
 		worldPixelsPerMeter = pixelsPerMeter;
 		minimapSite = crashSite;
-		const glm::vec2 site = world::Frame::at(crashSite).meters(crashSite);
-		minimapPanel.get()->setContext({site.x, site.y}, latDeg, lonDeg);
+		minimapPanel.get()->setContext({0.0F, 0.0F}, latDeg, lonDeg);
+	}
+
+	world::CoveredEdges GameUI::coveredEdges(float interfaceScale) {
+		return {.top = TopBar::kHeight * interfaceScale, .bottom = (kDockBottom + GameplayBar::kHeight) * interfaceScale};
 	}
 
 	void GameUI::update(
 		float								   deltaTime,
 		const world::WorldCamera&			   camera,
-		const world::ChunkManager&			   chunkManager,
+		const world::globe::GroundKeeper&	   ground,
 		ecs::World&							   ecsWorld,
 		const assets::AssetRegistry&		   assetRegistry,
 		const assets::RecipeRegistry&		   recipeRegistry,
@@ -258,7 +261,7 @@ namespace world_sim {
 		timeModel.refresh(ecsWorld, camera.center());
 		topBar.get()->updateData(timeModel, static_cast<int>(colonistListModel.colonists().size()));
 		topBar.get()->setAlertCount(criticalToastCount());
-		debugOverlay.get()->updateData(camera, chunkManager);
+		debugOverlay.get()->updateData(camera, ground);
 		zoomControlPanel.get()->setZoomPercent(camera.zoomPercent());
 
 		ecs::EntityID selectedColonist{0};
@@ -273,9 +276,9 @@ namespace world_sim {
 			int windowWidth = 0;
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
-			const world::Frame	   minimapFrame = world::Frame::at(minimapSite);
-			const auto			   onMap = [&minimapFrame](world::WorldPoint place) {
-				  const glm::vec2 meters = minimapFrame.meters(place);
+			// By the way there and how far it is, so what is past the edge of any frame still has its bearing.
+			const auto onMap = [this](world::WorldPoint place) {
+				  const glm::vec2 meters(world::directionTo(minimapSite, place) * world::distanceMeters(minimapSite, place));
 				  return cedar::Vec2{meters.x, meters.y};
 			};
 			std::array<cedar::Vec2, 4> viewCorners;

@@ -1,5 +1,4 @@
 add_library(world-view
-    world/rendering/ChunkRenderer.cpp
     world/rendering/EntityRenderer.cpp
     world/rendering/BakedChunkRenderer.cpp
     world/rendering/Bc3.cpp
@@ -21,7 +20,6 @@ add_library(world-view
     world/rendering/RoomShadeRenderer.cpp
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
-    world/rendering/TileNoiseLattices.cpp
     world/rendering/StandingFlora.cpp
     world/rendering/TurnedShapes.cpp
     world/rendering/ViewBakes.cpp
@@ -102,45 +100,10 @@ add_custom_target(world-view-engine-version
 add_dependencies(world-view world-view-engine-version)
 target_include_directories(world-view PRIVATE ${WORLD_VIEW_GENERATED_DIR})
 
-# The ground pass (tile.vert, tile.frag, includes/) is the game's own GL, loaded at run
-# time. Stage it into the shared build shaders/ directory, as planet-view stages its own.
-# cedar's base shader and the hooks (world/rendering/hooks/, outside this folder) are
-# compiled in, so nothing of theirs is staged.
-file(GLOB_RECURSE WORLD_VIEW_SHADER_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders/*"
-)
-
-set(WORLD_VIEW_SHADERS_STAMP "${CMAKE_BINARY_DIR}/shaders/.world_view_shaders_copied")
-
-# Nothing is staged until glslangValidator accepts the program (cedar_base_shader, above,
-# found it): a shader error fails the build instead of the game's start.
-set(WORLD_VIEW_SHADERS_CHECKED "${WORLD_VIEW_GENERATED_DIR}/tile-shader/checked")
-add_custom_command(
-    OUTPUT ${WORLD_VIEW_SHADERS_CHECKED}
-    COMMAND ${CMAKE_COMMAND}
-        -DGLSLANG=${CEDAR_GLSLANG_VALIDATOR}
-        -DSHADERS=${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders
-        -DDIR=${WORLD_VIEW_GENERATED_DIR}/tile-shader
-        -P ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake
-    COMMAND ${CMAKE_COMMAND} -E touch ${WORLD_VIEW_SHADERS_CHECKED}
-    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake "${CEDAR_GLSLANG_VALIDATOR}"
-    COMMENT "Checking the ground pass shader"
-    VERBATIM
-)
-
-add_custom_command(
-    OUTPUT ${WORLD_VIEW_SHADERS_STAMP}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders
-        ${CMAKE_BINARY_DIR}/shaders
-    COMMAND ${CMAKE_COMMAND} -E touch ${WORLD_VIEW_SHADERS_STAMP}
-    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${WORLD_VIEW_SHADERS_CHECKED}
-    COMMENT "Syncing world-view shaders to build shaders directory"
-    VERBATIM
-)
-
-# The round planet's ground (globe/), checked and staged the same way.
+# The ground pass (globe/) is the game's own GL, loaded at run time. Staged into the shared build shaders/ directory, as
+# planet-view stages its own, once glslangValidator accepts the program (cedar_base_shader, above, found it): a shader
+# error fails the build instead of the game's start. cedar's base shader and the hooks (world/rendering/hooks/, outside
+# this folder) are compiled in, so nothing of theirs is staged.
 file(GLOB_RECURSE GLOBE_SHADER_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/globe/shaders/*"
 )
@@ -157,11 +120,11 @@ add_custom_command(
         ${CMAKE_BINARY_DIR}/shaders
     COMMAND ${CMAKE_COMMAND} -E touch ${GLOBE_SHADERS_STAMP}
     DEPENDS ${GLOBE_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake "${CEDAR_GLSLANG_VALIDATOR}"
-    COMMENT "Checking and staging the round planet's ground shader"
+    COMMENT "Checking and staging the ground's shader"
     VERBATIM
 )
 
-add_custom_target(world-view-shaders ALL DEPENDS ${WORLD_VIEW_SHADERS_STAMP} ${GLOBE_SHADERS_STAMP})
+add_custom_target(world-view-shaders ALL DEPENDS ${GLOBE_SHADERS_STAMP})
 add_dependencies(world-view world-view-shaders)
 
 # Tests
@@ -173,7 +136,6 @@ if(BUILD_TESTING)
     if(WORLD_VIEW_TEST_SOURCES)
         find_package(GTest CONFIG REQUIRED)
         add_executable(world-view-tests ${WORLD_VIEW_TEST_SOURCES})
-        # SurfaceFieldGolden.test.cpp renders land.glsl in a hidden GL window.
         target_link_libraries(world-view-tests
             PRIVATE
                 world-view
@@ -192,19 +154,17 @@ if(BUILD_TESTING)
         #
         # TIMEOUT is per shard, and it is the only hang guard. On the Linux CI job the GL
         # tests run on Mesa llvmpipe.
-        # Calibration (2026-12-19, Debug, Windows CI, ctest -j4): unsharded, 138-295 s over
-        # sixteen runs (median 187), and a 300 s timeout on a runner about 2x slow. Those
-        # runs' tests, dealt as gtest deals them, give median shards 57 and 140 s (slowest
-        # seen 214); shard 1 draws VisibilityCoverTest's 64 s fifty-walker test. A 2x-slow
-        # runner puts the slowest at 280 s, and 720 s is 2.6x that.
-        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
-        # 2x-slow runner.
-        set(WORLD_VIEW_TESTS_SHARDS 2)
+        # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): both of two took 1160
+        # and 1170 s together, and the slower 630 and 666 s (700 on Linux). Dealt into six by a
+        # local run's times, the slowest has 19% of it: about 220 s, doubled 440, and 1200 s is over
+        # 2.5x that.
+        # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
+        set(WORLD_VIEW_TESTS_SHARDS 6)
         math(EXPR worldViewTestsLastShard "${WORLD_VIEW_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${worldViewTestsLastShard})
             worldsim_add_test(world-view-tests-${shard} world-view-tests)
             set_tests_properties(world-view-tests-${shard} PROPERTIES
-                TIMEOUT 720
+                TIMEOUT 1200
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${WORLD_VIEW_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
             worldsim_test_data(world-view-tests-${shard} assets)
         endforeach()

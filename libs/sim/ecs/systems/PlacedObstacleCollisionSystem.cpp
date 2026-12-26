@@ -12,13 +12,10 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 
-#include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PlacedObstacle.h>
 
-#include <core/Period.h>
-#include <core/Vec2d.h>
-#include <predicates/Predicates.h>
+#include <core/Vec2i64.h>
 
 #include <cedar/utils/Log.h>
 
@@ -41,139 +38,77 @@ namespace ecs {
 
 namespace {
 
-	constexpr double kMillimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-
-	// The least step outward while looking for a landing whose mm rounding is outside: a few of these
-	// clear the 0.71 mm a rounding can move a point.
-	constexpr double kLandingStepMm	  = 0.25;
-	constexpr int	 kLandingStepsMax = 16;
-	// Cells each side of the boundary point the fallback grid searches.
+	// The least step outward while looking for a landing, a few of which clear the 0.87 mm that rounding to a place can move it.
+	constexpr double kLandingStepMeters = 0.00025;
+	constexpr int	 kLandingStepsMax	= 16;
+	// Millimetres each side of the boundary point the fallback grid searches.
 	constexpr int kLandingGridHalfSize = 4;
+	// Nearer the outline than this, which side of it a place is on is the doubles' rounding.
+	constexpr double kOnOutlineMeters = 1e-6;
 
-	// Rounding the ring's points and the centre to the mm each moves a point up to 0.71 mm. That holds
-	// near the landing site; far out the float spacing is coarser and this is not enough (WOR-972).
+	// A corner of the ring and the centre can each be rounded this far or less.
 	constexpr float kReachSlackMeters = 0.002F;
 
-	// A frame position in metres as nav rounds it to the millimetre: to the nanometre, then the nearest millimetre, ties up.
-	geometry::Vec2i64 roundedMillimeters(glm::vec2 meters) {
-		return world::rounded({0, 0}, {static_cast<double>(meters.x) * kMillimetersPerMeter, static_cast<double>(meters.y) * kMillimetersPerMeter});
-	}
-
-	glm::vec2 metersFromMm(const geometry::Vec2d& pointMm) {
-		return {static_cast<float>(pointMm.x / kMillimetersPerMeter), static_cast<float>(pointMm.y / kMillimetersPerMeter)};
-	}
-
-	geometry::Vec2d unit(const geometry::Vec2d& vector) {
-		const double size = geometry::length(vector);
-		return size > 0.0 ? vector * (1.0 / size) : geometry::Vec2d{};
-	}
-
-	// The gap, in mm, between a stored coordinate and the next float past it: what a position there can
-	// move by at all. Under a mm near the origin, 4 mm 50 km out, half a metre 6,000 km out.
-	double floatSpacingMm(float coordinate) {
-		const float magnitude = std::abs(coordinate);
-		return static_cast<double>(std::nextafter(magnitude, std::numeric_limits<float>::infinity()) - magnitude) * kMillimetersPerMeter;
-	}
-
-	// Outward unit normal of the ring's edge from `from` to `to`.
-	geometry::Vec2d edgeOutward(const geometry::Vec2i64& from, const geometry::Vec2i64& to, bool counterClockwise) {
-		const double alongX = static_cast<double>(to.x - from.x);
-		const double alongY = static_cast<double>(to.y - from.y);
-		return unit(counterClockwise ? geometry::Vec2d{alongY, -alongX} : geometry::Vec2d{-alongY, alongX});
-	}
-
-	double dot(const geometry::Vec2d& left, const geometry::Vec2d& right) { return left.x * right.x + left.y * right.y; }
-
-	struct BoundaryPoint {
-		geometry::Vec2d point;
-		std::size_t		edge = 0;
-		double			t	 = 0.0; // along the edge; 0 or 1 at a corner
+	struct NearestOnOutline {
+		glm::dvec2 point{0.0};
+		double	   meters = std::numeric_limits<double>::max();
 	};
 
-	// The boundary point nearest `centerMm`, off the mm lattice, so a push keeps the coordinate along
-	// the edge. Ties go to the first edge in ring order.
-	BoundaryPoint nearestBoundaryPoint(const geometry::Vec2d& centerMm, const geometry::Ring& outlineMm) {
-		const std::size_t count		   = outlineMm.size();
-		double			  bestDistance = std::numeric_limits<double>::max();
-		BoundaryPoint	  nearest;
-		for (std::size_t i = 0; i < count; ++i) {
-			const geometry::Vec2i64&	 from	 = outlineMm[i];
-			const geometry::Vec2i64&	 to		 = outlineMm[(i + 1) % count];
-			const geometry::SegmentPoint closest = geometry::closestOnSegment(centerMm, from, to);
-			if (closest.distanceMm < bestDistance) {
-				bestDistance = closest.distanceMm;
-				nearest		 = {{static_cast<double>(from.x) + static_cast<double>(to.x - from.x) * closest.t,
-								 static_cast<double>(from.y) + static_cast<double>(to.y - from.y) * closest.t},
-								i,
-								closest.t};
+	// Ties go to the first edge in ring order.
+	NearestOnOutline nearestOnOutline(const glm::dvec2& center, std::span<const glm::dvec2> outline) {
+		NearestOnOutline nearest;
+		for (std::size_t i = 0; i < outline.size(); ++i) {
+			const glm::dvec2 from	 = outline[i];
+			const glm::dvec2 along	 = outline[(i + 1) % outline.size()] - from;
+			const double	 length2 = glm::dot(along, along);
+			const double	 share	 = length2 > 0.0 ? std::clamp(glm::dot(center - from, along) / length2, 0.0, 1.0) : 0.0;
+			const glm::dvec2 point	 = from + along * share;
+			const double	 meters	 = glm::distance(center, point);
+			if (meters < nearest.meters) {
+				nearest = {point, meters};
 			}
 		}
 		return nearest;
 	}
 
-	struct CenterSide {
-		bool			inside = false;
-		geometry::Vec2d normal; // outward: the edge's, or at a corner the bisector of its two edges'
-	};
-
-	// Which side of the boundary the unrounded centre is on. Its rounding is inside, but beside a
-	// slanted edge the centre itself can be up to 0.71 mm outside, and pushing it toward the boundary
-	// from there would push it in. At a corner: inside a convex one when inside both edges, inside a
-	// reflex one when inside either.
-	CenterSide centerSide(const geometry::Vec2d& centerMm, const BoundaryPoint& nearest, const geometry::Ring& outlineMm) {
-		const std::size_t	  count			   = outlineMm.size();
-		const bool			  counterClockwise = geometry::windingOrder(outlineMm) != geometry::Winding::Clockwise;
-		const geometry::Vec2d fromNearest	   = centerMm - nearest.point;
-		const geometry::Vec2d edgeNormal = edgeOutward(outlineMm[nearest.edge], outlineMm[(nearest.edge + 1) % count], counterClockwise);
-		if (nearest.t > 0.0 && nearest.t < 1.0) {
-			return {dot(fromNearest, edgeNormal) < 0.0, edgeNormal};
+	bool isInside(const glm::dvec2& point, std::span<const glm::dvec2> outline) {
+		bool inside = false;
+		for (std::size_t i = 0; i < outline.size(); ++i) {
+			const glm::dvec2 from = outline[i];
+			const glm::dvec2 to	  = outline[(i + 1) % outline.size()];
+			if ((from.y > point.y) != (to.y > point.y) && point.x < from.x + (to.x - from.x) * (point.y - from.y) / (to.y - from.y)) {
+				inside = !inside;
+			}
 		}
-		const std::size_t		 corner			= nearest.t <= 0.0 ? nearest.edge : (nearest.edge + 1) % count;
-		const geometry::Vec2i64& before			= outlineMm[(corner + count - 1) % count];
-		const geometry::Vec2i64& at				= outlineMm[corner];
-		const geometry::Vec2i64& after			= outlineMm[(corner + 1) % count];
-		const geometry::Vec2d	 incomingNormal = edgeOutward(before, at, counterClockwise);
-		const geometry::Vec2d	 outgoingNormal = edgeOutward(at, after, counterClockwise);
-		const bool				 insideIncoming = dot(fromNearest, incomingNormal) < 0.0;
-		const bool				 insideOutgoing = dot(fromNearest, outgoingNormal) < 0.0;
-		const double turn = static_cast<double>(at.x - before.x) * static_cast<double>(after.y - at.y) -
-							static_cast<double>(at.y - before.y) * static_cast<double>(after.x - at.x);
-		const bool		convex	= counterClockwise ? turn > 0.0 : turn < 0.0;
-		geometry::Vec2d bisector = unit(incomingNormal + outgoingNormal);
-		if (geometry::length(bisector) == 0.0) {
-			bisector = edgeNormal;
-		}
-		return {convex ? (insideIncoming && insideOutgoing) : (insideIncoming || insideOutgoing), bisector};
+		return inside;
 	}
 
 } // namespace
 
-std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const geometry::Vec2d& outward, const geometry::Ring& outlineMm) {
-	const auto roundsOutside = [&](glm::vec2 landing) {
-		return geometry::pointInPolygon(roundedMillimeters(landing), outlineMm) == geometry::PointInPolygon::Outside;
+std::optional<world::WorldPoint>
+landOutside(const world::Frame& frame, const glm::dvec2& boundary, const glm::dvec2& outward, std::span<const glm::dvec2> outline) {
+	const auto isClear = [&](world::WorldPoint landing) {
+		const glm::dvec2 stands = frame.metersExact(landing);
+		return !isInside(stands, outline) && nearestOnOutline(stands, outline).meters > kOnOutlineMeters;
 	};
 
-	// Never finer than the float spacing at the position, which far from the origin is coarser than a mm.
-	const glm::vec2 boundary = metersFromMm(boundaryMm);
-	const double	step	 = std::max({kLandingStepMm, floatSpacingMm(boundary.x), floatSpacingMm(boundary.y)});
 	for (int index = 0; index <= kLandingStepsMax; ++index) {
-		const glm::vec2 landing = metersFromMm(boundaryMm + outward * (step * static_cast<double>(index)));
-		if (roundsOutside(landing)) {
+		const world::WorldPoint landing = frame.point(boundary + outward * (kLandingStepMeters * static_cast<double>(index)));
+		if (isClear(landing)) {
 			return landing;
 		}
 	}
 
 	// The walk can miss in a slot a few mm wide (out of a corner at its bottom every rounded step lands
 	// on a wall). The grid's nearest outside point need not be in the same pocket of a concave shape.
-	const double			 cell = std::max(1.0, step);
-	std::optional<glm::vec2> closest;
-	double					 closestDistance = std::numeric_limits<double>::max();
+	std::optional<world::WorldPoint> closest;
+	double							 closestDistance = std::numeric_limits<double>::max();
 	for (int across = -kLandingGridHalfSize; across <= kLandingGridHalfSize; ++across) {
 		for (int down = -kLandingGridHalfSize; down <= kLandingGridHalfSize; ++down) {
-			const geometry::Vec2d candidate = boundaryMm + geometry::Vec2d{static_cast<double>(across) * cell, static_cast<double>(down) * cell};
-			const glm::vec2		  landing	= metersFromMm(candidate);
-			const double		  distance	= geometry::length(candidate - boundaryMm);
-			if (distance < closestDistance && roundsOutside(landing)) {
+			const glm::dvec2		offset	 = glm::dvec2{across, down} / static_cast<double>(geometry::kMillimetersPerMeter);
+			const world::WorldPoint landing	 = frame.point(boundary + offset);
+			const double			distance = glm::length(offset);
+			if (distance < closestDistance && isClear(landing)) {
 				closestDistance = distance;
 				closest			= landing;
 			}
@@ -183,21 +118,21 @@ std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const ge
 	return closest;
 }
 
-std::optional<glm::vec2> resolveCenterAgainstOutline(glm::vec2 center, const geometry::Ring& outlineMm) {
-	if (outlineMm.size() < 3 || geometry::pointInPolygon(roundedMillimeters(center), outlineMm) != geometry::PointInPolygon::Inside) {
+std::optional<world::WorldPoint> resolveCenterAgainstOutline(const world::Frame& frame, world::WorldPoint center, const world::PointRing& outline) {
+	std::vector<glm::dvec2> corners;
+	corners.reserve(outline.size());
+	for (const world::WorldPoint& corner : outline) {
+		corners.push_back(frame.metersExact(corner));
+	}
+	const glm::dvec2 from = frame.metersExact(center);
+	if (corners.size() < 3 || !isInside(from, corners)) {
 		return std::nullopt;
 	}
-	const geometry::Vec2d centerMm{static_cast<double>(center.x) * kMillimetersPerMeter, static_cast<double>(center.y) * kMillimetersPerMeter};
-	const BoundaryPoint	  nearest = nearestBoundaryPoint(centerMm, outlineMm);
-	const CenterSide	  side	  = centerSide(centerMm, nearest, outlineMm);
-
-	// Out through the boundary point from inside; on from it through the centre when the centre is a
-	// hair outside; along the normal when the centre is on the boundary.
-	geometry::Vec2d outward = unit(side.inside ? nearest.point - centerMm : centerMm - nearest.point);
-	if (geometry::length(centerMm - nearest.point) < 1e-6 || geometry::length(outward) == 0.0) {
-		outward = side.normal;
+	const NearestOnOutline nearest = nearestOnOutline(from, corners);
+	if (nearest.meters <= kOnOutlineMeters) {
+		return std::nullopt;
 	}
-	return landOutside(nearest.point, outward, outlineMm);
+	return landOutside(frame, nearest.point, (nearest.point - from) / nearest.meters, corners);
 }
 
 void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
@@ -207,7 +142,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 
 	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	// Any placed entity whose padded collider can reach the agent has its position this close.
-	const float queryHalfSize = nav::placedObstacleReachMeters(registry);
+	const float queryMeters = nav::placedObstacleReachMeters(registry);
 
 	struct Obstacle {
 		world::WorldPoint			  point; // where `entity` stands
@@ -219,13 +154,9 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	};
 	std::vector<Obstacle>							 obstacles;		   // reused per agent
 	std::vector<const ColliderEntityIndex::Entry*> colliderEntities; // reused per agent
-	geometry::Ring									 outline;		   // reused per obstacle
 
-	// Nav cuts rings in sheet millimetres: an entity's point is read into the frame at the agent, and the ring is
-	// moved into it by the anchor's whole millimetres, so the push is against that very ring wherever it is.
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
-	// whose trunk is nowhere near the agent. The slack covers the mm rounding of the ring and of the
-	// centre the inside test takes.
+	// whose trunk is nowhere near the agent. The slack covers their rounding to places.
 	const auto near = [](const assets::PlacedEntity& placed, glm::vec2 position, const assets::CollisionShape& collision, glm::vec2 center) {
 		const float		reach  = nav::placedObstacleLocalReachMeters(collision) * std::abs(placed.scale) + kReachSlackMeters;
 		const glm::vec2 offset = center - position;
@@ -250,16 +181,11 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 				continue;
 			}
 			const world::Frame		frame = world::Frame::at(location.point);
-			const glm::vec2			start = frame.meters(location.point);
-			glm::vec2				center = start;
-			const geometry::Vec2i64 anchorMm = nav::sheetMillimeters(frame.point(geometry::Vec2i64(0, 0)));
-			const std::int64_t		periodMm = nav::sheetPeriodMillimeters(location.point.sheet());
+			const glm::vec2			center = frame.meters(location.point);
 
 			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---
 			obstacles.clear();
-			const world::WorldPoint queryLow = location.point + glm::vec2{-queryHalfSize, -queryHalfSize};
-			const glm::vec2			querySize{2.0F * queryHalfSize};
-			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedIn(queryLow, querySize)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(location.point, queryMeters)) {
 				const assets::PlacedEntity&	  placed	= *hit.entity;
 				const glm::vec2				  position	= frame.meters(hit.point);
 				const assets::CollisionShape* collision = collisionNear(placed, position, center);
@@ -275,7 +201,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			}
 
 			colliderEntities.clear();
-			detail->colliderEntities().queryBox(queryLow, querySize, colliderEntities);
+			detail->colliderEntities().queryNear(location.point, queryMeters, colliderEntities);
 			for (const ColliderEntityIndex::Entry* entry : colliderEntities) {
 				const assets::AssetDefinition* def = registry.getDefinition(entry->placed.defName);
 				if (def == nullptr || !detail->placedObstacleInNavMesh(entry->entity)) {
@@ -312,20 +238,16 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 				return left.ring < right.ring;
 			});
 
+			world::WorldPoint pushedTo = location.point;
 			for (const Obstacle& obstacle : obstacles) {
-				if (!nav::placedObstacleOutline(obstacle.point, *obstacle.entity, *obstacle.collision, outline)) {
-					continue;
-				}
-				for (geometry::Vec2i64& vertex : outline) {
-					vertex = geometry::relative(vertex, anchorMm, periodMm);
-				}
-				if (const std::optional<glm::vec2> corrected = resolveCenterAgainstOutline(center, outline)) {
-					center = *corrected;
+				const world::PointRing outline = nav::placedObstacleRing(obstacle.point, *obstacle.entity, *obstacle.collision);
+				if (const std::optional<world::WorldPoint> corrected = resolveCenterAgainstOutline(frame, pushedTo, outline)) {
+					pushedTo = *corrected;
 				}
 			}
 
-			if (center != start) {
-				setPosition(*world, entity, location.point + (center - start));
+			if (pushedTo != location.point) {
+				setPosition(*world, entity, pushedTo);
 			}
 		}
 	}

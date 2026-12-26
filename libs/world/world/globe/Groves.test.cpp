@@ -3,10 +3,6 @@
 #include "GroundTestWorld.h"
 #include "PlantCells.h"
 
-#include "world/coordinates/Nanometers.h"
-#include "world/coordinates/WorldPointTestSupport.h"
-#include "world/generation/GroveField.h"
-
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
@@ -127,23 +123,100 @@ TEST(Groves, AWoodIsAsThickAt70DegreesAsAt10) {
 	EXPECT_NEAR(pole.x, low.x, 1.0);
 	EXPECT_NEAR(high.y / low.y, 1.0, 0.03);
 
-	// And as thick as today's.
-	const world::WorldGrid&				sheet = world::test::earthSheet();
-	const world::grove::SheetGroveField today(sheet, kSeed);
-	double								newSum = 0.0;
-	double								todaysSum = 0.0;
-	constexpr std::int64_t				kSide = 250;
+	// And of every spot a plant could stand, this share has one, on the whole.
+	double				   sum = 0.0;
+	constexpr std::int64_t kSide = 250;
 	for (std::int64_t i = 0; i < kSide * kSide; ++i) {
-		const glm::i64vec2 meters = glm::i64vec2(i % kSide, i / kSide) * std::int64_t{97};
-		const glm::i64vec2 nanometers = meters * world::nanometers::kPerMeter;
-		const glm::dvec3   direction{test_support::kEarthRadiusMeters, glm::dvec2(meters)};
-		newSum += static_cast<double>(groves.spawnScale(groves.standAt(direction), direction));
-		todaysSum += static_cast<double>(today.spawnScale(today.groveValue(nanometers.x, nanometers.y), nanometers.x, nanometers.y));
+		const glm::dvec3 direction{test_support::kEarthRadiusMeters, glm::dvec2(glm::i64vec2(i % kSide, i / kSide) * std::int64_t{97})};
+		sum += static_cast<double>(groves.spawnScale(groves.standAt(direction), direction));
 	}
-	EXPECT_NEAR(newSum / todaysSum, 1.0, 0.04);
+	EXPECT_NEAR(sum / (kSide * kSide), 0.548, 0.02);
 }
 
-// Old stands and young growth are as much of the ground, and as wide across, at any latitude, and today's.
+namespace {
+
+	// How much the straight stretches of a field's edges favour some direction and the one at right angles to it, and how much
+	// three directions 60 degrees apart: 0 for none, 1 where all of them go one way.
+	struct Lean {
+		double toOne = 0.0;
+		double toThree = 0.0;
+	};
+	template <typename Field>
+	Lean leanOf(const Field& field, double latitude, double longitude, double stepMeters, double edge) {
+		constexpr int				 kSide = 330;
+		constexpr int				 kAround = 7;
+		const geometry::globe::Frame frame(kEarth, geometry::globe::placeAtLatitudeLongitude(kEarth, latitude, longitude));
+		std::vector<double>			 values;
+		values.reserve(std::size_t{kSide} * kSide);
+		for (int i = 0; i < kSide * kSide; ++i) {
+			const glm::dvec2 at = (glm::dvec2(i % kSide, i / kSide) - 0.5 * kSide) * stepMeters;
+			values.push_back(
+				static_cast<double>(field(frame.up() * test_support::kEarthRadiusMeters + frame.east() * at.x + frame.south() * at.y))
+			);
+		}
+		const auto valueAt = [&](int column, int row) {
+			return values[static_cast<std::size_t>(row * kSide + column)];
+		};
+		glm::dvec2 one(0.0);
+		glm::dvec2 three(0.0);
+		double	   count = 0.0;
+		for (int row = kAround + 1; row < kSide - kAround - 1; row += 3) {
+			for (int column = kAround + 1; column < kSide - kAround - 1; column += 3) {
+				if (std::abs(valueAt(column, row) - edge) > 0.03) {
+					continue;
+				}
+				glm::dvec2 doubled(0.0); // the slopes round it, at twice their angles, so that both ways along an edge are one
+				double	   sum = 0.0;
+				for (int y = row - kAround; y <= row + kAround; ++y) {
+					for (int x = column - kAround; x <= column + kAround; ++x) {
+						if (std::abs(valueAt(x, y) - edge) < 0.06) {
+							const glm::dvec2 slope(valueAt(x + 1, y) - valueAt(x - 1, y), valueAt(x, y + 1) - valueAt(x, y - 1));
+							doubled += glm::dvec2(slope.x * slope.x - slope.y * slope.y, 2.0 * slope.x * slope.y);
+							sum += glm::dot(slope, slope);
+						}
+					}
+				}
+				if (const double length = glm::length(doubled); length > 0.5 * sum) {
+					const double angle = std::atan2(doubled.y, doubled.x);
+					one += doubled / length;
+					three += glm::dvec2(std::cos(3.0 * angle), std::sin(3.0 * angle));
+					count += 1.0;
+				}
+			}
+		}
+		EXPECT_GT(count, 200.0);
+		return {.toOne = glm::length(one) / count, .toThree = glm::length(three) / count};
+	}
+
+} // namespace
+
+// The edges of woods and of the gaps in them go every way alike. With one wave alone they run along its lattice, most where its
+// cells are stretched, as they are at these places.
+TEST(Groves, WoodsHaveNoFavouredDirection) {
+	const Groves groves(test_support::kEarthRadiusMeters, 424242);
+	const auto	 standAt = [&](const glm::dvec3& direction) {
+		  return groves.standAt(direction);
+	};
+	const auto gapAt = [&](const glm::dvec3& direction) {
+		return groves.gapAt(direction);
+	};
+	Lean woods;
+	Lean gaps;
+	for (const glm::dvec2 place : {glm::dvec2(30.0, 10.0), glm::dvec2(-45.0, 200.0), glm::dvec2(60.0, 108.0)}) {
+		const Lean wood = leanOf(standAt, place.x, place.y, 8.0, 0.45);
+		const Lean gap = leanOf(gapAt, place.x, place.y, 1.7, 0.34);
+		woods.toOne += wood.toOne / 3.0;
+		woods.toThree += wood.toThree / 3.0;
+		gaps.toOne += gap.toOne / 3.0;
+		gaps.toThree += gap.toThree / 3.0;
+	}
+	EXPECT_LT(woods.toOne, 0.25);
+	EXPECT_LT(woods.toThree, 0.10);
+	EXPECT_LT(gaps.toOne, 0.35);
+	EXPECT_LT(gaps.toThree, 0.15);
+}
+
+// Old stands and young growth are as much of the ground, and as wide across, at any latitude.
 TEST(Groves, PlantsAreAsOldAt70DegreesAsAt10) {
 	const Groves groves(test_support::kEarthRadiusMeters, 424242);
 	struct Spread {
@@ -184,14 +257,7 @@ TEST(Groves, PlantsAreAsOldAt70DegreesAsAt10) {
 	expectAlike(at(70.0), low);
 	expectAlike(at(-89.99), low);
 	EXPECT_GT(low.young, 0.05);
-
-	const world::Lattice today = world::test::earthSheet().lattice(static_cast<float>(kAgeMeters), world::grove::kClosingMultiple);
-	expectAlike(low, spreadOf([&](double east, double south) {
-					const auto nanometers = [](double meters) {
-						return static_cast<std::int64_t>(meters) * world::nanometers::kPerMeter;
-					};
-					return world::grove::warpedNoise(today, nanometers(east), nanometers(south), 7);
-				}));
+	EXPECT_NEAR(low.mean, 0.5, 0.04);
 }
 
 // Each spot is in one chunk alone, and beside a pole and longitude 0 none is left out.

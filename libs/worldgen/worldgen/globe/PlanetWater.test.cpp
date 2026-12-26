@@ -88,7 +88,7 @@ namespace {
 	};
 
 	Measured measureRiver(const PlanetWater& planet, const glm::dvec3& middle, double reach) {
-		const WaterNear water = planet.riversAround({.middle = middle, .reachMeters = reach});
+		const WaterNear water = planet.around({.middle = middle, .reachMeters = reach});
 		Measured		out;
 		for (const RiverLine& line : water.rivers) {
 			if (line.kind != RiverKind::River) {
@@ -183,7 +183,7 @@ namespace {
 					world.data.flags[around[side]] = comes ? kFlagRiver : 0;
 					world.data.downhill[around[side]] = comes ? wayFrom(around[side], pole) : std::uint8_t{0xFF};
 				}
-				const WaterNear water = planet.riversAround({.middle = middleOf(world, pole), .reachMeters = 300.0});
+				const WaterNear water = planet.around({.middle = middleOf(world, pole), .reachMeters = 300.0});
 				double			nearest = 1.0e9;
 				for (const GroundPatch* patch : allPatches(water)) {
 					const auto loop = flat(frame, patch->loops.front());
@@ -256,7 +256,7 @@ TEST_P(PlanetWaterSizes, PondsAreAsLargeAndAsManyAtEveryLatitude) {
 	const double	  radius = GetParam() * kEarthMeters;
 	const PlanetWater planet(makeGrassland(radius, 16));
 	const double	  polar = 90.0 - 51'000.0 / radius * 180.0 / std::numbers::pi;
-	// By today's chances in grassland with 900 mm of rain: of rain's own, or else of a spring's.
+	// By the chances in grassland with 900 mm of rain: of rain's own, or else of a spring's.
 	constexpr double kOfRain = 0.4 * 0.42 * (0.35 + 0.65 * 0.5);
 	const double	 expected = std::numbers::pi * kReach * kReach / (380.0 * 380.0) * (kOfRain + (1.0 - kOfRain) * 0.1);
 	double			 total = 0.0;
@@ -383,7 +383,7 @@ TEST(PlanetWater, ARiverRunsOnThroughATile) {
 		}
 		const Place					  middle = placeToward(planet.planet(), middleOf(*world, tile));
 		const Frame					  frame(planet.planet(), middle);
-		const WaterNear				  water = planet.riversAround({.middle = unitToward(middle), .reachMeters = 60.0});
+		const WaterNear				  water = planet.around({.middle = unitToward(middle), .reachMeters = 60.0});
 		std::vector<const RiverLine*> before;
 		std::vector<const RiverLine*> after;
 		for (const RiverLine& line : water.rivers) {
@@ -448,7 +448,7 @@ TEST(PlanetWater, ARiverBeginsAtTwoSprings) {
 	const PlanetWater planet(world);
 	const Place		  middle = placeToward(planet.planet(), middleOf(*world, source));
 	const Frame		  frame(planet.planet(), middle);
-	const WaterNear	  water = planet.riversAround({.middle = unitToward(middle), .reachMeters = 100.0});
+	const WaterNear	  water = planet.around({.middle = unitToward(middle), .reachMeters = 100.0});
 	const glm::dvec2  ahead = glm::normalize(frame.toMeters(placeToward(planet.planet(), middleOf(*world, next))));
 	const double	  slope = 400.0 / groundDistanceMeters(planet.planet(), middle, placeToward(planet.planet(), middleOf(*world, next)));
 	int				  streams = 0;
@@ -477,7 +477,7 @@ TEST(PlanetWater, ARiverWidensAtItsMouth) {
 			continue;
 		}
 		const WaterNear water =
-			planet.riversAround({.middle = glm::normalize(middleOf(*world, tile) + middleOf(*world, next)), .reachMeters = 400.0});
+			planet.around({.middle = glm::normalize(middleOf(*world, tile) + middleOf(*world, next)), .reachMeters = 400.0});
 		for (const RiverLine& line : water.rivers) {
 			if (line.kind == RiverKind::River && line.points.size() > 200) {
 				const auto& last = line.points.back();
@@ -496,7 +496,7 @@ TEST(PlanetWater, AStreamIsThereFarFromItsRiver) {
 	for (const auto& [world, reach] : {std::pair(makeDrained(10'000.0, 32), 6'000.0), std::pair(makeSmallTiles(), 10'000.0)}) {
 		const PlanetWater planet(world);
 		const Place		  middle = placeToward(planet.planet(), toward(0.0, 0.0));
-		const WaterNear	  wide = planet.riversAround({.middle = unitToward(middle), .reachMeters = reach});
+		const WaterNear	  wide = planet.around({.middle = unitToward(middle), .reachMeters = reach});
 		int				  streams = 0;
 		for (const RiverLine& line : wide.rivers) {
 			const Place& spring = line.points.front().place;
@@ -504,7 +504,7 @@ TEST(PlanetWater, AStreamIsThereFarFromItsRiver) {
 				groundDistanceMeters(planet.planet(), middle, spring) > 0.8 * reach) {
 				continue;
 			}
-			const WaterNear small = planet.riversAround({.middle = unitToward(spring), .reachMeters = 5.0});
+			const WaterNear small = planet.around({.middle = unitToward(spring), .reachMeters = 5.0});
 			EXPECT_TRUE(std::ranges::any_of(small.rivers, [&](const RiverLine& other) { return other.points.front().place == spring; }));
 			++streams;
 		}
@@ -528,7 +528,7 @@ TEST(PlanetWater, ARiverMayEndOnLand) {
 			continue;
 		}
 		const Place		end = placeToward(planet.planet(), middleOf(*world, next));
-		const WaterNear water = planet.riversAround({.middle = middleOf(*world, next), .reachMeters = 50.0});
+		const WaterNear water = planet.around({.middle = middleOf(*world, next), .reachMeters = 50.0});
 		const auto		river = std::ranges::find(water.rivers, RiverKind::River, &RiverLine::kind);
 		ASSERT_NE(river, water.rivers.end());
 		const RiverPoint& last = river->points.back();
@@ -542,7 +542,7 @@ TEST(PlanetWater, ARiverMayEndOnLand) {
 TEST(PlanetWater, StreamsTooNarrowToStopAWalkerAreToldApart) {
 	const auto		  world = makeSmallTiles();
 	const PlanetWater planet(world);
-	const WaterNear	  water = planet.riversAround({.middle = toward(10.0, 10.0), .reachMeters = 6'000.0});
+	const WaterNear	  water = planet.around({.middle = toward(10.0, 10.0), .reachMeters = 6'000.0});
 	ASSERT_FALSE(water.deep.empty());
 	ASSERT_FALSE(water.waded.empty());
 	for (const GroundPatch& patch : water.waded) {

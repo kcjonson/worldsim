@@ -155,7 +155,7 @@ The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColon
 
 ## When they choose
 
-`AIDecisionSystem::chooseClothes` (`libs/sim/ecs/systems/ClothesChoosing.cpp`) is the caller. It runs as a colonist is about to begin something else, never in the middle of a job, a need, an order, or a mood episode, and not with a crate in their arms or goods they are about to bring in. Between one tree and the next is between jobs, whatever wood they still have on them. It asks the rule only for one of these reasons:
+`AIDecisionSystem::chooseClothes` (`libs/sim/ecs/systems/ClothesChoosing.cpp`) is the caller. It runs as a colonist is about to begin something else, never in the middle of a job, a need, an order, or a mood episode, and not with a crate in their arms or goods they are about to bring in. Between one tree and the next is between jobs, whatever wood they still have on them. So is the moment they put a need, an order, or an episode down for work: they stand still, change, and then go. It asks the rule only for one of these reasons:
 
 | Reason | When |
 |---|---|

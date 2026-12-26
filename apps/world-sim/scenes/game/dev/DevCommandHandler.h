@@ -39,8 +39,10 @@ namespace ecs {
 	struct NeedsComponent;
 }
 namespace world {
-	class ChunkManager;
 	class WorldCamera;
+}
+namespace world::globe {
+	class GroundKeeper;
 }
 namespace assets {
 	class PlacementExecutor;
@@ -55,11 +57,13 @@ namespace construction {
 }
 namespace worldgen {
 	struct GeneratedWorld;
-	struct LandingSite;
+}
+namespace worldgen::globe {
+	struct Landing;
 }
 namespace worldview {
-	class VisibilityCoverRenderer;
 	class NightShade;
+	class VisibilityCoverRenderer;
 	class RoomFillCache;
 	class RoomShadeRenderer;
 	enum class WallLook : std::uint8_t;
@@ -81,13 +85,13 @@ namespace world_sim {
 		world_sim::PlacementSystem*	 placement = nullptr;
 		world_sim::SelectionSystem*	 selection = nullptr;
 		world_sim::GameUI*			 ui = nullptr;
-		world::ChunkManager* chunks = nullptr;
+		const world::globe::GroundKeeper* ground = nullptr;
 		ecs::NavigationSystem*		 navigation = nullptr; // the ground gates (isValidPosition and the build predicates)
 		const assets::PlacementExecutor* placementIndex = nullptr; // placed statics, for the flora view
 		const world::WorldCamera*		 camera = nullptr;		   // the flora view's default rect
 		float							 pixelsPerMeter = 0.0F;	   // world-to-screen at zoom 1
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
-		const worldview::VisibilityCoverRenderer* cover = nullptr; // the player visibility cover, for its state view
+		const worldview::VisibilityCoverRenderer* cover = nullptr; // the cover view
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
@@ -99,7 +103,7 @@ namespace world_sim {
 		// serializeLanding (/api/state?what=landing) for biome + water readback. May be
 		// null for test/fallback sessions that have no planet (readback degrades gracefully).
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
-		const worldgen::LandingSite* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
+		const worldgen::globe::Landing* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
 
 		// GameScene::spawnColonists: the ids, in the order asked.
 		std::function<std::vector<ecs::EntityID>(std::span<const Arrival>)> spawnColonists;
@@ -253,11 +257,9 @@ namespace world_sim {
 		// ground?pts=x0,y0;x1,y1;... (world metres): what each point is to the nav mesh (onMesh; valid:
 		// clear to stand on; buildable: a foundation or a wall may go there once a tree or rock on it is
 		// cleared, isPointBuildableOnceCleared; buildableNow: furniture may go there as the ground stands,
-		// isAreaBuildableNow on the point) beside what its chunk's terrain polygons hold there, and the
-		// mesh's live triangle count. The terrain side reads the surface drawn there (the one movement walks at) and the chunk's unclipped rings: inWater,
-		// toWaterM (null when no shore is within 32 m), and every ring the point is in or on, with its
-		// kind, hole (a clockwise ring, an island in its water body), blocksMovement and mean half
-		// width. chunk is false, with no terrain fields, when the point's chunk is not ready.
+		// isAreaBuildableNow on the point) beside what its chunk's ground answers there, and the
+		// mesh's live triangle count: surface (the one drawn, and the one movement walks at), inWater, and toWaterM (null when no
+		// shore is near). chunk is false, with no terrain fields, when the point's chunk is not ready.
 		// Read-only. No pts, or a point that is not finite, is a 400.
 		app::DevResponse devGround(const DevCall& cmd);
 		DevRefusal devWalls(const DevCall& cmd);
@@ -283,12 +285,6 @@ namespace world_sim {
 		// subject is a 400.
 		app::DevResponse devThought(const DevCall& cmd);
 		DevRefusal	devTunable(const DevCall& cmd);
-		// sight?name=<tunable>&value=<whole number>, or sight?reset=1: sets one sight tunable (or all to
-		// their start values) through VisionSystem's clamping setter and answers every tunable with its
-		// range. An unknown name or a value that is not a whole number is a 400.
-		app::DevResponse devSight(const DevCall& cmd);
-		// /api/state?what=sightBodies: each colonist's sight bodies from vision's last pass.
-		std::string sightBodiesView();
 
 		// Logs and toasts a verb's refusal message, when it is not empty, and returns it as the refusal.
 		DevRefusal refuse(const std::string& message);
@@ -325,9 +321,15 @@ namespace world_sim {
 		void serializeLanding(std::ostringstream& out);
 		void serializeSummary(std::ostringstream& out);
 		void serializeThoughtTypes(std::ostringstream& out);
+		// sight?name=<tunable>&value=<whole number>, or sight?reset=1: sets one sight tunable (or all to
+		// their start values) through VisionSystem's clamping setter and answers every tunable with its
+		// range. An unknown name or a value that is not a whole number is a 400.
+		app::DevResponse devSight(const DevCall& cmd);
+		// /api/state?what=sightBodies: each colonist's sight bodies from vision's last pass.
+		std::string sightBodiesView();
 		// The seen record's totals, and with a point (metres from the landing) whether it is seen and visible
 		// (/api/state?what=visibility takes no parameters; /api/dev/visibility?x=&y= answers the point).
-		std::string visibilityJson(std::optional<glm::vec2> point);
+		std::string visibilityJson(std::optional<glm::dvec2> point);
 
 		// --- pure parsing helpers ---
 		static ecs::EntityID				 parseEntity(const std::string& spec);

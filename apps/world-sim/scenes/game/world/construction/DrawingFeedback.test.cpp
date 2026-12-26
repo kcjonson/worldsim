@@ -3,9 +3,11 @@
 #include "DrawingSystem.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionPoints.test.h>
 #include <construction/CornerAngles.h>
 #include <world/camera/WorldCamera.h>
-#include <world/coordinates/WorldPointTestSupport.h>
+#include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 
 #include <gtest/gtest.h>
 
@@ -25,9 +27,7 @@
 
 namespace {
 
-	// The tests' metres are east and south of the landing.
-	const world::test::TestPoints fromLanding{world::test::earthOrigin()};
-
+	using ecs::test::fromLanding;
 	using construction::GuideRelation;
 	using construction::GuideSource;
 	using construction::SnapGuide;
@@ -119,7 +119,7 @@ namespace {
 		world_sim::DrawingSettings		display;
 		assets::PreviewStyle			style;
 		world::WorldCamera				camera;
-		world::Frame						landingFrame = world::Frame::at(world::test::origin());
+		world::Frame						landingFrame = construction::test::landingFrame();
 		float							closeRadiusMeters = 0.5F;
 		bool							canClose = false;
 		bool							willClose = false;
@@ -142,7 +142,7 @@ namespace {
 		float boldWidthScale = 1.0F;
 
 		void SetUp() override {
-			camera.setCenter(world::test::origin());
+			camera.setCenter(ecs::test::kLanding);
 			camera.setZoom(kZoom);
 		}
 
@@ -310,7 +310,9 @@ namespace {
 		EXPECT_FLOAT_EQ(actual.a, alpha);
 	}
 
-	void expectNear(cedar::Vec2 actual, cedar::Vec2 expected, float tolerance = 1e-3F) {
+	constexpr float kPlaceRoundingPx = ecs::test::kPlaceRoundingMeters * kPixelsPerMeter * kZoom;
+
+	void expectNear(cedar::Vec2 actual, cedar::Vec2 expected, float tolerance = kPlaceRoundingPx) {
 		EXPECT_NEAR(actual.x, expected.x, tolerance);
 		EXPECT_NEAR(actual.y, expected.y, tolerance);
 	}
@@ -455,7 +457,7 @@ TEST_F(DrawingFeedbackTest, OverlappingGuideLabelMovesBackAlongItsGuide) {
 	// The first guide's label keeps its place centered below its guide's middle.
 	const cedar::Vec2 middle = screen({-4.0F, 0.0F});
 	EXPECT_NEAR(centerOf(first.plate).x, middle.x, 0.5F + 1e-3F) << "the stroke stops a pixel short of the segment";
-	EXPECT_NEAR(first.position.y, middle.y + 10.0F, 1e-3F);
+	EXPECT_NEAR(first.position.y, middle.y + 10.0F, kPlaceRoundingPx);
 	// The second has moved back toward its node by its own width and more, though the spot
 	// forward was clear too.
 	const float secondMiddleX = screen({-4.0F, 0.1F}).x;
@@ -488,8 +490,8 @@ TEST_F(DrawingFeedbackTest, GuideLabelShiftsStayOnItsStroke) {
 	const DrawingFeedbackPlan shifted = plan();
 	ASSERT_EQ(shifted.labels.size(), 1U);
 	const float center = centerOf(shifted.labels[0].plate).x;
-	EXPECT_GE(center, 300.0F - 1e-3F) << "not past the node";
-	EXPECT_LE(center, 360.0F + 1e-3F);
+	EXPECT_GE(center, 300.0F - kPlaceRoundingPx) << "not past the node";
+	EXPECT_LE(center, 360.0F + kPlaceRoundingPx);
 
 	keepClear = FeedbackBox{240.0F, 300.0F, 340.0F, 500.0F}; // over every spot short of the marker
 	EXPECT_TRUE(plan().labels.empty());
@@ -599,8 +601,8 @@ TEST_F(DrawingFeedbackTest, SegmentLabelReadsTheLengthClearOfThePointer) {
 	EXPECT_EQ(longLabel.text, "6.00 m");
 	EXPECT_GE(distanceToBox(screen(cursor), longLabel.plate), 40.0F);
 	const cedar::Vec2 middle = screen({3.0F, 0.0F});
-	EXPECT_NEAR(longLabel.plate.bottom - kPlatePaddingPx, middle.y - 10.0F, 1e-3F) << "above the segment";
-	EXPECT_NEAR(centerOf(longLabel.plate).x, middle.x, 1e-3F) << "centered on the middle";
+	EXPECT_NEAR(longLabel.plate.bottom - kPlatePaddingPx, middle.y - 10.0F, kPlaceRoundingPx) << "above the segment";
+	EXPECT_NEAR(centerOf(longLabel.plate).x, middle.x, kPlaceRoundingPx) << "centered on the middle";
 }
 
 // With no placed points' center off the line to pick a side, the label faces up the screen, or
@@ -1384,11 +1386,11 @@ TEST_F(DrawingFeedbackTest, SegmentLabelChangesPlacementAtMostOnceAwayFromTheEdg
 	EXPECT_LT(plans, 100000);
 }
 
-// Two placed points, the earlier one a hair inside the 0.5 px a placed points' center must sit
+// Two placed points, the earlier one a tenth of a pixel inside the 0.5 px a placed points' center must sit
 // off the segment's line to pick a side of it. Measured from screen floats, the snapped point's
 // rounding carried it across that threshold from one centimeter to the next, and the label
-// crossed the segment each time. The reviewer's ray (its earlier point as printed, to three
-// places), then two built to sit a ten-thousandth of a pixel inside.
+// crossed the segment each time. A tenth is what a millimetre's rounding of the snapped point, a
+// metre or more off, makes at the shapes' center, so no closer is held.
 TEST_F(DrawingFeedbackTest, SegmentLabelSideHoldsWithTheShapesCenterAtTheEdgeOfTheDeadZone) {
 	viewportWidth = 1366;
 	viewportHeight = 768;
@@ -1406,9 +1408,9 @@ TEST_F(DrawingFeedbackTest, SegmentLabelSideHoldsWithTheShapesCenterAtTheEdgeOfT
 			static_cast<float>(previous.y - direction.y * 333.0 - direction.x * offset),
 		};
 	};
-	constexpr double kGapPx = 1e-4;
+	constexpr double kGapPx = 0.1;
 	for (const auto& [degrees, earlier] : {
-			 std::pair{327.0F, cedar::Vec2{190.561F, 780.278F}},
+			 std::pair{327.0F, earlierPoint(directionAt(327.0F), 2.0 * (0.5 - kGapPx))},
 			 std::pair{20.0F, earlierPoint(directionAt(20.0F), 2.0 * (0.5 - kGapPx))},
 			 std::pair{200.0F, earlierPoint(directionAt(200.0F), -2.0 * (0.5 - kGapPx))},
 		 }) {
@@ -1798,11 +1800,11 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 		});
 		ASSERT_NE(guideLabel, beside.labels.end());
 		const float plateGap = std::min(std::abs(guideLabel->plate.top - lineY), std::abs(guideLabel->plate.bottom - lineY));
-		EXPECT_NEAR(plateGap, 7.0F, 1e-3F);
+		EXPECT_NEAR(plateGap, 7.0F, kPlaceRoundingPx);
 		if (scale == 1.0F) {
 			const float textTop = guideLabel->position.y;
 			const float textBottom = textTop + kLineHeightOfSize * guideLabel->sizePx;
-			EXPECT_NEAR(std::min(std::abs(textTop - lineY), std::abs(textBottom - lineY)), 10.0F, 1e-3F);
+			EXPECT_NEAR(std::min(std::abs(textTop - lineY), std::abs(textBottom - lineY)), 10.0F, kPlaceRoundingPx);
 		}
 	}
 }
@@ -1993,8 +1995,9 @@ TEST_F(DrawingFeedbackTest, AngleReadoutDrawsAnArcAndItsDegreesAtACornerThatIsNo
 	// From the edge toward the previous point, through the inside of the corner.
 	const cedar::Vec2 toPrevious = unitOf({screen(points[0]).x - vertex.x, screen(points[0]).y - vertex.y});
 	const cedar::Vec2 toNext = unitOf({screen(cursor).x - vertex.x, screen(cursor).y - vertex.y});
-	EXPECT_NEAR(std::cos(arc.startRadians), toPrevious.x, 1e-4F);
-	EXPECT_NEAR(std::sin(arc.startRadians), toPrevious.y, 1e-4F);
+	constexpr float kTurnRounding = ecs::test::kPlaceRoundingMeters / 4.0F; // over the 4 m side
+	EXPECT_NEAR(std::cos(arc.startRadians), toPrevious.x, kTurnRounding);
+	EXPECT_NEAR(std::sin(arc.startRadians), toPrevious.y, kTurnRounding);
 	const float			   middle = arc.startRadians + arc.sweepRadians * 0.5F;
 	const cedar::Vec2 bisector = unitOf({toPrevious.x + toNext.x, toPrevious.y + toNext.y});
 	EXPECT_GT(std::cos(middle) * bisector.x + std::sin(middle) * bisector.y, 0.999F);
@@ -2039,9 +2042,9 @@ TEST_F(DrawingFeedbackTest, AngleReadoutDrawsTheRightAngleMarkerAtACornerWithinT
 		const cedar::Vec2 toPrevious = unitOf({screen(points[0]).x - vertex.x, screen(points[0]).y - vertex.y});
 		const cedar::Vec2 toNext = unitOf({screen(cursor).x - vertex.x, screen(cursor).y - vertex.y});
 		const float			   size = style.rightAngleMarkerPx;
-		expectNear(markers[0].points[0], {vertex.x + toPrevious.x * size, vertex.y + toPrevious.y * size});
-		expectNear(markers[0].points[1], {vertex.x + (toPrevious.x + toNext.x) * size, vertex.y + (toPrevious.y + toNext.y) * size});
-		expectNear(markers[0].points[2], {vertex.x + toNext.x * size, vertex.y + toNext.y * size});
+		expectNear(markers[0].points[0], {vertex.x + toPrevious.x * size, vertex.y + toPrevious.y * size}, kPlaceRoundingPx);
+		expectNear(markers[0].points[1], {vertex.x + (toPrevious.x + toNext.x) * size, vertex.y + (toPrevious.y + toNext.y) * size}, kPlaceRoundingPx);
+		expectNear(markers[0].points[2], {vertex.x + toNext.x * size, vertex.y + toNext.y * size}, kPlaceRoundingPx);
 		EXPECT_FLOAT_EQ(markers[0].width, 1.5F);
 		expectColor(markers[0].color, style.guideColor, style.markerOpacity);
 	}
@@ -2481,7 +2484,7 @@ TEST_F(DegreesLabelTest, TheLabelMovesOutAtMostABoundThenTakesTheOutside) {
 	ASSERT_TRUE(mirrored.has_value()) << "clear inside only past the bound";
 	ASSERT_EQ(outside.arcs.size(), 1U);
 	EXPECT_EQ(sideOf(*mirrored, outside.arcs[0]), -1);
-	EXPECT_NEAR(vertex.y - mirrored->plate.bottom, firstSpot->plate.top - vertex.y, 1e-3F) << "the first spot's mirror";
+	EXPECT_NEAR(vertex.y - mirrored->plate.bottom, firstSpot->plate.top - vertex.y, kPlaceRoundingPx) << "the first spot's mirror";
 }
 
 // The outside's label moves out no further than the same bound: with the inside taken to its
@@ -2506,7 +2509,7 @@ TEST_F(DegreesLabelTest, TheLabelOnTheOutsideMovesOutAtMostTheSameBound) {
 	ASSERT_TRUE(farthest.has_value());
 	ASSERT_EQ(atBound.arcs.size(), 1U);
 	EXPECT_EQ(sideOf(*farthest, atBound.arcs[0]), -1);
-	EXPECT_NEAR(mirroredBottom - farthest->plate.bottom, kDegreesLabelMaxShiftPx, 1e-3F);
+	EXPECT_NEAR(mirroredBottom - farthest->plate.bottom, kDegreesLabelMaxShiftPx, kPlaceRoundingPx);
 }
 
 // The corner's own edges and the segment being drawn are obstacles: at an acute corner the
@@ -2602,18 +2605,20 @@ TEST_F(DegreesLabelTest, TheArcRunsThroughTheInsideInEitherWindingAtAReflexCorne
 	const auto expectArc = [&](const FeedbackArc& arc, cedar::Vec2 vertex, cedar::Vec2 previous, cedar::Vec2 next, float degrees, bool reflex) {
 		const cedar::Vec2 center = screen(vertex);
 		expectNear(arc.center, center);
+		const float shorter = std::min(std::hypot(previous.x - vertex.x, previous.y - vertex.y), std::hypot(next.x - vertex.x, next.y - vertex.y));
+		const float rounding = ecs::test::kPlaceRoundingMeters / shorter;
 		const cedar::Vec2 toPrevious = unitOf({screen(previous).x - center.x, screen(previous).y - center.y});
 		const cedar::Vec2 toNext = unitOf({screen(next).x - center.x, screen(next).y - center.y});
-		EXPECT_NEAR(std::cos(arc.startRadians), toPrevious.x, 1e-4F);
-		EXPECT_NEAR(std::sin(arc.startRadians), toPrevious.y, 1e-4F);
+		EXPECT_NEAR(std::cos(arc.startRadians), toPrevious.x, rounding);
+		EXPECT_NEAR(std::sin(arc.startRadians), toPrevious.y, rounding);
 		EXPECT_NEAR(std::abs(arc.sweepRadians), degrees * kDegreesToRadians, 1e-4F);
 		const cedar::Vec2 between = unitOf({toPrevious.x + toNext.x, toPrevious.y + toNext.y});
 		const cedar::Vec2 inside = reflex ? cedar::Vec2{-between.x, -between.y} : between;
 		const cedar::Vec2 middle = arcMiddle(arc);
 		EXPECT_GT(middle.x * inside.x + middle.y * inside.y, 0.999F);
 		const float end = arc.startRadians + arc.sweepRadians;
-		EXPECT_NEAR(std::cos(end), toNext.x, 1e-4F);
-		EXPECT_NEAR(std::sin(end), toNext.y, 1e-4F);
+		EXPECT_NEAR(std::cos(end), toNext.x, rounding);
+		EXPECT_NEAR(std::sin(end), toNext.y, rounding);
 	};
 
 	for (const float winding : {1.0F, -1.0F}) {
@@ -2724,7 +2729,7 @@ TEST_F(DegreesLabelTest, APlateMovedOntoTheScreenKeepsTheGapRoundItsArc) {
 	const std::optional<FeedbackLabel> degrees = degreesLabel(result);
 	ASSERT_TRUE(degrees.has_value());
 	ASSERT_EQ(result.arcs.size(), 1U);
-	EXPECT_GE(distanceToBox(vertex, degrees->plate), kArcClearancePx);
+	EXPECT_GE(distanceToBox(result.arcs[0].center, degrees->plate), kArcClearancePx);
 	EXPECT_EQ(sideOf(*degrees, result.arcs[0]), -1);
 }
 

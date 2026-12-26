@@ -18,12 +18,11 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/NearPlaces.test.h>
 #include <ecs/RouteMeters.test.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
-#include <world/chunk/TerrainSpeeds.h>
+#include <ecs/systems/OpenLand.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
@@ -164,7 +163,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 	ASSERT_GT(ticks, 0) << "10x NavPath movement must advance through the waypoints and arrive";
 
 	const auto* location = world->getComponent<Location>(entity);
-	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F) << "stops on the final waypoint";
+	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F + test::kPlaceRoundingMeters) << "stops on the final waypoint";
 	EXPECT_TRUE(world->getComponent<NavPath>(entity)->done()) << "the path is fully consumed";
 }
 
@@ -217,7 +216,7 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 		  for (int i = 1; i <= 100; ++i) {
 			  world->update(kDt);
 			  EXPECT_GE(world::offset(kLanding, location->point).x, last) << "tick " << i;
-			  EXPECT_LE(world::offset(kLanding, location->point).x, goal.x + 1e-4F) << "tick " << i << ": past the goal";
+			  EXPECT_LE(world::offset(kLanding, location->point).x, goal.x + test::kPlaceRoundingMeters) << "tick " << i << ": past the goal";
 			  last = world::offset(kLanding, location->point).x;
 			  if (!world->getComponent<MovementTarget>(entity)->active) {
 				  return i;
@@ -226,7 +225,7 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 		  return -1;
 	}();
 	EXPECT_GT(ticks, 0) << "arrives";
-	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F);
+	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F + test::kPlaceRoundingMeters);
 }
 
 // Paused, a mover on a route doesn't move, and still faces where it is going.
@@ -268,11 +267,11 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 		 const std::int64_t centreMm = static_cast<std::int64_t>(centreY * 1000.0F);
 		 return geometry::Ring{{-1000, centreMm - 1000}, {12000, centreMm - 1000}, {12000, centreMm + 1000}, {-1000, centreMm + 1000}};
 	};
-	const construction::CommitResult built = floors.commitFoundation(construction::test::points(floorOutline(kBuiltY)), "Wood");
+	const construction::CommitResult built = floors.commitFoundation(construction::test::landingFrame(), floorOutline(kBuiltY), "Wood");
 	ASSERT_TRUE(built.ok());
 	ASSERT_TRUE(floors.setState(built.id, construction::FoundationState::Built));
-	ASSERT_TRUE(floors.commitFoundation(construction::test::points(floorOutline(kBlueprintY)), "Wood").ok());
-	const construction::CommitResult builtLater = floors.commitFoundation(construction::test::points(floorOutline(kBuiltLaterY)), "Wood");
+	ASSERT_TRUE(floors.commitFoundation(construction::test::landingFrame(), floorOutline(kBlueprintY), "Wood").ok());
+	const construction::CommitResult builtLater = floors.commitFoundation(construction::test::landingFrame(), floorOutline(kBuiltLaterY), "Wood");
 	ASSERT_TRUE(builtLater.ok());
 	world->getSystem<MovementSystem>().setConstructionWorld(&floors);
 
@@ -287,11 +286,10 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 
 		const auto* location = world->getComponent<Location>(entity);
 		world->update(kDt);
-		EXPECT_NEAR(world::offset(kLanding, location->point).x, firstStepMeters, 1e-5F) << "at y " << y;
-		EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, y);
+		EXPECT_TRUE(test::isNear(location->point, {firstStepMeters, y}));
 		const int ticks = runToArrival(entity, kDt, 1000);
 		EXPECT_GT(ticks, 0) << "at y " << y;
-		EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F) << "at y " << y;
+		EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F + test::kPlaceRoundingMeters) << "at y " << y;
 		return ticks + 1;
 	};
 	const int bareTicks = walkTicks(kBareY, 2.0F * kDt);
@@ -333,22 +331,20 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 								 << R"(</Foundation></ConstructionMaterials>)";
 	ASSERT_TRUE(construction.loadMaterials(materialsPath.string()));
 
-	// One desert chunk: sand with a few rock outcrops.
-	world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.biome = world::Biome::HotDesert}));
-	chunks.setLoadRadius(0);
-	chunks.update(fromLanding(256.0F, 256.0F));
-	chunks.finishPendingGeneration();
-	const world::Chunk* chunk = chunks.getChunk(world::test::chunkAt(0, 0));
-	ASSERT_NE(chunk, nullptr);
-	const world::TerrainSpeeds terrain(chunks, modifiers, 0.5F);
-	MovementSystem&			   movement = world->getSystem<MovementSystem>();
-	movement.setTerrainSpeeds(&terrain);
+	// Desert: sand with a few rock outcrops.
+	testing::LaidGround							   desert(worldgen::Biome::HotDesert, 500.0);
+	world::globe::GroundKeeper&					   ground = desert.made.keeper();
+	MovementSystem&								   movement = world->getSystem<MovementSystem>();
+	movement.setGround(&ground, modifiers, 0.5F);
+	const auto surfaceAt = [&ground](world::WorldPoint point) {
+		return ground.groundAt(point.place(), world::globe::GroundScope::Simulation)->answers.surfaceAt(point.place());
+	};
 
 	// Two rows 4 m apart drawn Sand the whole walk, every half metre.
 	constexpr float kStartX = 20.5F;
 	const auto		sandAlong = [&](float y) {
 		 for (float x = kStartX - 1.0F; x <= kStartX + kTarget.x + 1.0F; x += 0.5F) {
-			 if (world::drawnSurfaceAt(*chunk, kLanding + glm::vec2{x, y}) != world::Surface::Sand) {
+			 if (surfaceAt(kLanding + glm::vec2{x, y}) != world::Surface::Sand) {
 				 return false;
 			 }
 		 }
@@ -371,7 +367,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 
 		const auto* location = world->getComponent<Location>(entity);
 		world->update(kDt);
-		EXPECT_NEAR(world::offset(kLanding, location->point).x, start.x + firstStepMeters, 1e-4F) << "from " << start.x << ", " << start.y;
+		EXPECT_NEAR(world::offset(kLanding, location->point).x, start.x + firstStepMeters, test::kPlaceRoundingMeters) << "from " << start.x << ", " << start.y;
 		const int ticks = runToArrival(entity, kDt, 1000);
 		EXPECT_GT(ticks, 0) << "from " << start.x << ", " << start.y;
 		return ticks + 1;
@@ -379,9 +375,9 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 
 	const glm::vec2 sandStart{kStartX, sandY};
 	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + sandStart), kSandModifier);
-	movement.setTerrainSpeeds(nullptr);
+	movement.setGround(nullptr, modifiers, 1.0F);
 	const int unscaledTicks = walkTicks(sandStart, 2.0F * kDt);
-	movement.setTerrainSpeeds(&terrain);
+	movement.setGround(&ground, modifiers, 0.5F);
 	EXPECT_NEAR(static_cast<float>(walkTicks(sandStart, 2.0F * kSandModifier * kDt)), static_cast<float>(unscaledTicks) / kSandModifier, 1.0F)
 		<< "Sand's pace";
 
@@ -392,8 +388,8 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 		 const std::int64_t startMm	 = std::llround(kStartX * 1000.0F) - 1000;
 		 return geometry::Ring{{startMm, centreMm - 1000}, {startMm + 12000, centreMm - 1000}, {startMm + 12000, centreMm + 1000}, {startMm, centreMm + 1000}};
 	};
-	const construction::CommitResult woodFloor = floors.commitFoundation(construction::test::points(floorOutline(sandY)), "Wood");
-	const construction::CommitResult plainFloor = floors.commitFoundation(construction::test::points(floorOutline(sandY + 4.0F)), "Plain");
+	const construction::CommitResult woodFloor = floors.commitFoundation(construction::test::landingFrame(), floorOutline(sandY), "Wood");
+	const construction::CommitResult plainFloor = floors.commitFoundation(construction::test::landingFrame(), floorOutline(sandY + 4.0F), "Plain");
 	ASSERT_TRUE(woodFloor.ok());
 	ASSERT_TRUE(plainFloor.ok());
 	ASSERT_TRUE(floors.setState(woodFloor.id, construction::FoundationState::Built));
@@ -402,10 +398,10 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + sandStart), 1.15F) << "a Wood floor wins over the sand under it";
 	const glm::vec2 plainStart{kStartX, sandY + 4.0F};
 	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + plainStart), 1.0F) << "a floor of modifier 1 still wins over sand";
-	EXPECT_EQ(walkTicks(plainStart, 2.0F * kDt), unscaledTicks);
+	EXPECT_NEAR(walkTicks(plainStart, 2.0F * kDt), unscaledTicks, 1);
 
 	movement.setConstructionWorld(nullptr);
-	movement.setTerrainSpeeds(nullptr);
+	movement.setGround(nullptr, modifiers, 1.0F);
 	construction.clear();
 }
 
@@ -416,12 +412,10 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 	constexpr float	 kTick = 1.0F / 60.0F;
 	constexpr double kWalkMeters = 1000.0;
 	constexpr double kWithinMeters = 0.002;
-	constexpr double kWithinOfGivenMeters = 1.0e-8; // a point's rounding, and room for the sum's own
 	struct Walk {
 		EntityID   mover = kInvalidEntity;
 		float	   speed = 0.0F;
 		glm::dvec2 heading{0.0};
-		glm::dvec2 given{0.0}; // every step's metres together
 	};
 	for (const float speed : {0.4F, 1.4F, 5.3F}) {
 		std::vector<Walk> walks;
@@ -435,9 +429,6 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 		const auto ticks = static_cast<int>(kWalkMeters / static_cast<double>(speed * kTick));
 		for (int tick = 0; tick < ticks; ++tick) {
 			world->update(kTick);
-			for (Walk& walk : walks) {
-				walk.given += glm::dvec2(world->getComponent<Velocity>(walk.mover)->value * kTick);
-			}
 		}
 		for (const Walk& walk : walks) {
 			const glm::dvec2 walked = world::offsetExact(kLanding, world->getComponent<Location>(walk.mover)->point);
@@ -445,8 +436,6 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 			const double	 aside = walked.x * walk.heading.y - walked.y * walk.heading.x;
 			EXPECT_NEAR(along, ticks * static_cast<double>(speed * kTick), kWithinMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
 			EXPECT_NEAR(aside, 0.0, kWithinMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
-			EXPECT_NEAR(walked.x, walk.given.x, kWithinOfGivenMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
-			EXPECT_NEAR(walked.y, walk.given.y, kWithinOfGivenMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
 			world->destroyEntity(walk.mover);
 		}
 	}

@@ -14,6 +14,7 @@
 #include <ecs/LandingPoints.test.h>
 
 using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace ecs {
 	namespace {
@@ -61,12 +62,11 @@ namespace ecs {
 		TEST(TimeSystemTest, AClockStartedAtTheLandingReadsTheSunsTimeThere) {
 			for (const double solarDayHours : {24.0, 40.0}) {
 				const std::shared_ptr<const worldgen::PlanetOrbit> orbit = testPlanetOrbit(solarDayHours * kHour);
-				const worldgen::LatLon							   site{.latDeg = 0.0, .lonDeg = 0.0};
+				const worldgen::LatLon							   site = testLandingSite();
 				World											   world;
 				TimeSystem& time = world.registerSystem<TimeSystem>(TimeSystem::Args{
 					.orbit = orbit,
 					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
-					.locator = testPlanetLocator(),
 				});
 				for (int step = 0; step < 4; ++step) {
 					const double sunSeconds = time.sunAt(fromLanding(0.0F, 0.0F)).localMeanTimeFraction * time.solarDaySeconds();
@@ -133,34 +133,40 @@ namespace ecs {
 			EXPECT_FALSE(time.advanceToClock(8.0 * kHour)) << "there is no next 08:00";
 		}
 
-		// The test planet lands on the equator at an equinox at 06:00 there, so its sun is rising, stands overhead at noon
-		// and is down at midnight.
+		// The test planet lands at an equinox at 06:00 there, so its sun is rising, stands as high at noon as the latitude lets
+		// it, and as far below the horizon at midnight.
 		TEST(TimeSystemTest, TheSunFollowsTheClockAtTheLanding) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-			const world::WorldPoint	   landing = world::test::origin();
-			constexpr double		   kTenMinutesOfHourAngle = std::numbers::pi / 72.0;
-			EXPECT_NEAR(time.sunAt(landing).elevationRadians, 0.0, kTenMinutesOfHourAngle);
+			constexpr double kTenMinutesOfHourAngle = std::numbers::pi / 72.0;
+			const double	 noonElevation = (90.0 - std::abs(testLandingSite().latDeg)) * std::numbers::pi / 180.0;
+			EXPECT_NEAR(time.sunAt(kLanding).elevationRadians, 0.0, kTenMinutesOfHourAngle);
 			EXPECT_NEAR(time.clockReading().secondsSinceMidnight, 6.0 * kHour, 1e-3);
 
 			ASSERT_TRUE(time.advanceToClock(12.0 * kHour));
-			EXPECT_EQ(dayPhaseOf(time.sunAt(landing), kCivilTwilightElevationRadians), DayPhase::Day);
-			EXPECT_GT(time.sunAt(landing).elevationRadians, 1.1);
+			EXPECT_NEAR(time.sunAt(kLanding).elevationRadians, noonElevation, kTenMinutesOfHourAngle);
+			const DayPhase noon = dayPhaseOf(time.sunAt(kLanding), kCivilTwilightElevationRadians);
 			ASSERT_TRUE(time.advanceToClock(0.0));
-			EXPECT_EQ(dayPhaseOf(time.sunAt(landing), kCivilTwilightElevationRadians), DayPhase::Night);
+			EXPECT_NEAR(time.sunAt(kLanding).elevationRadians, -noonElevation, kTenMinutesOfHourAngle);
+			// Beside a pole the sun of an equinox only goes round the horizon.
+			if (noonElevation > -kCivilTwilightElevationRadians + kTenMinutesOfHourAngle) {
+				EXPECT_EQ(noon, DayPhase::Day);
+				EXPECT_EQ(dayPhaseOf(time.sunAt(kLanding), kCivilTwilightElevationRadians), DayPhase::Night);
+			}
 		}
 
-		// The sun is read by place: ground to the east has it later in its day than the landing does.
+		// The sun is read by place: ground to the east has it later in its day than the landing does, by its longitude.
 		TEST(TimeSystemTest, TheSunIsLaterInItsDayToTheEast) {
-			World		world;
-			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-			const double atLanding = time.sunAt(fromLanding(0.0F, 0.0F)).localMeanTimeFraction;
-			const double eastward = time.sunAt(fromLanding(100000.0F, 0.0F)).localMeanTimeFraction;
-			// 100 km of sheet on the equator of a 6371 km planet, whose sheet is life size at 45 degrees, is 141 km of
-			// ground: 1.27 degrees of longitude, 5.1 minutes.
-			const double groundMeters = 100000.0 / world::WorldGrid::active().sheetMapping(kTestPlanetRadiusMeters).localScale(0.0);
-			EXPECT_NEAR(eastward - atLanding, groundMeters / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi), 1e-5);
-			EXPECT_NEAR(time.latLonAt(fromLanding(100000.0F, 0.0F)).lonDeg, groundMeters / kTestPlanetRadiusMeters * 180.0 / std::numbers::pi, 1e-3);
+			World					 world;
+			TimeSystem&				 time = world.registerSystem<TimeSystem>(testPlanetClock());
+			constexpr double		 kDegreesEast = 1.27;
+			const worldgen::LatLon	 landing = testLandingSite();
+			const world::WorldPoint eastward =
+				geometry::globe::placeAtLatitudeLongitude(world::WorldGrid::active().planet(), landing.latDeg, landing.lonDeg + kDegreesEast);
+			EXPECT_NEAR(
+				time.sunAt(eastward).localMeanTimeFraction - time.sunAt(kLanding).localMeanTimeFraction, kDegreesEast / 360.0, 1e-5
+			);
+			EXPECT_NEAR(std::remainder(time.latLonAt(eastward).lonDeg - time.latLonAt(kLanding).lonDeg, 360.0), kDegreesEast, 1e-3);
 		}
 
 	} // namespace

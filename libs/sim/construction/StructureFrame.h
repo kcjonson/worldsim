@@ -53,8 +53,7 @@ namespace construction {
 	[[nodiscard]] std::optional<geometry::Vec2i64> inFrame(const world::Frame& frame, const world::WorldPoint& point);
 	[[nodiscard]] std::optional<geometry::Ring>	   inFrame(const world::Frame& frame, const world::PointRing& ring);
 
-	// `to` less `from` in millimetres, the short way round on a sheet that wraps: exact for lattice points up to
-	// 9,000 km apart, and the same whichever frame would read them.
+	// `to` less `from` in millimetres, in the frame at `from`.
 	[[nodiscard]] geometry::Vec2i64 millimetersBetween(const world::WorldPoint& from, const world::WorldPoint& to);
 
 	// A stored wall in a frame's millimetres: its ends, and the ends of the line it was drawn as.

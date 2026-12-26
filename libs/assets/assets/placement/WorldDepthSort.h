@@ -57,7 +57,9 @@ namespace assets {
 
 	// The pivot-frame Y of a renderable's ground-contact line, before its scale: the lower
 	// edge of its def's footprint for that age class (a tree's trunk foot) turned by
-	// `rotation` when it has one, else the mesh's bottom-most local-Y. A footprint wins so
+	// `rotation` when it has one, else the mesh's bottom-most local-Y. A polygon's line is the lower of its two
+	// side ends, where its front edge begins: nothing behind it stands lower, and what stands by a front corner,
+	// above its lowest point, is still in front. A footprint wins so
 	// what a tree draws below its foot (contact shadow, root flare, grass) does not pull it
 	// forward in the sort. The footprint and the mesh are both in the def's pivot frame.
 	[[nodiscard]] float anchorLocalY(const AssetDefinition* def, uint8_t ageClass, MeshYExtent mesh, float rotation);
@@ -119,13 +121,13 @@ namespace assets {
 	/// The upright a sprite draws as; animated when it carries part transforms.
 	[[nodiscard]] Upright uprightOf(const EntitySprite& sprite);
 
-	/// The upright a placed static draws as in the depth gather: measured from the corner of the chunk whose index holds
+	/// The upright a placed static draws as in the depth gather: measured from the middle of the chunk whose index holds
 	/// it along the frame's axes (RenderFrame::axesOf that chunk), so its key is the same wherever the camera is. Anything that must
 	/// match a static's key bit for bit (a selection outline) takes it from here.
 	[[nodiscard]] Upright staticUprightOf(const PlacedEntity& entity, const world::ViewTurn& axes);
 
 	// One sortable reference into the merged upright-occluder + actor stream, keyed and placed in the render frame: the
-	// upright's own key and position are measured from a chunk's corner.
+	// upright's own key and position are measured from a chunk's middle.
 	struct DepthSortItem {
 		float		   anchorY = 0.0F;
 		const Upright* upright = nullptr;
@@ -133,7 +135,7 @@ namespace assets {
 	};
 
 	// One wall graph's strips in view, their uprights ascending by anchor and measured from `origin` in the render frame,
-	// where the corner of the graph's chunk is along the axes the graph was laid for.
+	// where the middle of the graph's chunk is along the axes the graph was laid for.
 	struct WallStretch {
 		std::span<const Upright> uprights;
 		glm::vec2				 origin{0.0F, 0.0F};

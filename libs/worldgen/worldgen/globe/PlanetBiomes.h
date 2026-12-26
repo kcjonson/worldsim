@@ -11,7 +11,7 @@
 #include <memory>
 #include <span>
 
-// The biomes a generated planet has at a place, straight from its tiles on the globe, with no sheet between
+// The biomes a generated planet has at a place, straight from its tiles on the globe
 // (docs/technical/world-coordinates.md sections 2.3 and 3).
 
 namespace worldgen {

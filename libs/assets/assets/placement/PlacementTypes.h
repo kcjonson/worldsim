@@ -31,7 +31,7 @@ namespace assets {
 	struct PlacementRelationship {
 		RelationshipKind kind = RelationshipKind::Affinity;
 		EntityRef		 target;		 // What entity/group we relate to
-		float			 distance = 5.0F; // Radius in tiles for neighbor check
+		float			 distance = 5.0F; // Radius in metres for neighbor check
 		float			 strength = 1.5F; // Multiplier for affinity (>1 = more likely)
 		float			 penalty = 0.5F;  // Multiplier for avoids (<1 = less likely)
 		bool			 required = false; // For Requires: must exist or spawn fails

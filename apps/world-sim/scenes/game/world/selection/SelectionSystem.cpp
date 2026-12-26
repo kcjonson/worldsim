@@ -408,9 +408,9 @@ std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) co
 	const float						   queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
 	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
 		const assets::PlacedEntity* placedEntity = hit.entity;
-		// Only entities with capabilities (not grass/decorative)
+		// Only what can be used or has something to say (not grass/decorative)
 		const auto* def = assetRegistry.getDefinition(placedEntity->defName);
-		if (def == nullptr || !def->capabilities.hasAny()) {
+		if (def == nullptr || (!def->capabilities.hasAny() && def->note.empty())) {
 			continue;
 		}
 		if (visibility != nullptr && !visibility->isSeen(hit.point)) {
@@ -1055,7 +1055,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// An ECS entity's outline is measured in the view DynamicEntityRenderSystem measures it in, read from its Location as
 	// that does, so its depth keys equal the renderer's bit for bit.
 	auto* const					 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
-	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin() : world::ChunkCoordinate{};
+	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin()
+												: camera != nullptr		? camera->currentChunk()
+																		: world::ChunkCoordinate{};
 	const worldview::ViewFrame	 view = renderSystem != nullptr ? renderSystem->renderDataView()
 																: worldview::ViewFrame(renderOrigin, camera != nullptr ? camera->ground() : world::GroundTurn{});
 	const auto					 drawnPosition = [&](ecs::EntityID entity) -> std::optional<glm::vec2> {
@@ -1198,6 +1200,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			if (shape == nullptr || !shape->valid) {
 				return outline;
 			}
+			const assets::InstanceTransform drawnAs(placed->position, placed->rotation, 1.0F);
 			// Seated in an item he is drawn slice by slice among its strips, and his outline with him: each slice's
 			// lines behind that slice, so the chair's back covers the line where it covers him.
 			if (std::vector<worldview::FigureDrawing::OutlinePiece> slices = figures->slicedOutlineOf(entityId); !slices.empty()) {
@@ -1209,7 +1212,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 						std::vector<cedar::Vec2>& worldLine = piece.lines.emplace_back();
 						worldLine.reserve(line.size());
 						for (const glm::vec2& point : line) {
-							worldLine.push_back(cedar::Vec2{placed->position.x + point.x, placed->position.y + point.y});
+							const glm::vec2 drawn = drawnAs.toWorld(point);
+							worldLine.push_back(cedar::Vec2{drawn.x, drawn.y});
 						}
 					}
 				}
@@ -1219,7 +1223,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				outline.widthPx = kOutlineWidthPx;
 				return outline;
 			}
-			appendWorldRings(shape->rings, assets::InstanceTransform(placed->position, 0.0F, 1.0F), worldRings);
+			appendWorldRings(shape->rings, drawnAs, worldRings);
 			anchorY = placed->anchorY;
 			outline.behindOwner = !placed->paintsPastOutline;
 		} else {

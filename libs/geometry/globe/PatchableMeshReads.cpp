@@ -341,16 +341,8 @@ namespace geometry::globe {
 			return false;
 		}
 		const NearbyEdges edges(planet, corners);
-		// No edge of the ground runs through it, so all of it is ground or none is, on either side of a neck too narrow to
-		// count.
-		for (const Segment& ground : meshEdgesNear(boxRound(planet, corners))) {
-			const Frame	   frame(planet, placeToward(planet, directionOf(ground.start) + directionOf(ground.end)));
-			const FlatLine line{frame.toMeters(ground.start) * kMillimeters, frame.toMeters(ground.end) * kMillimeters};
-			if (!edges.insideAlong(frame, line, boxRound(planet, std::array{ground.start, ground.end}), kCoverSlackMillimeters).empty()) {
-				return false;
-			}
-		}
-		// So it is enough to look a little way in from every edge.
+		// A little way in from every edge first: ground that isn't covered mostly fails here, without a look at every triangle
+		// in it.
 		constexpr double kIn = kCoverSlackMillimeters + 1.0;
 		bool			 any = false;
 		for (std::size_t edge = 0; edge < corners.size(); ++edge) {
@@ -372,7 +364,19 @@ namespace geometry::globe {
 				}
 			}
 		}
-		return any;
+		if (!any) {
+			return false;
+		}
+		// Where no edge of the ground runs through it, all of it is ground or none is, on either side of a neck too narrow to
+		// count.
+		for (const Segment& ground : meshEdgesNear(boxRound(planet, corners))) {
+			const Frame	   frame(planet, placeToward(planet, directionOf(ground.start) + directionOf(ground.end)));
+			const FlatLine line{frame.toMeters(ground.start) * kMillimeters, frame.toMeters(ground.end) * kMillimeters};
+			if (!edges.insideAlong(frame, line, boxRound(planet, std::array{ground.start, ground.end}), kCoverSlackMillimeters).empty()) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	std::string PatchableMesh::validateReads() const {

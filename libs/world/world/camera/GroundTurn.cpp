@@ -11,7 +11,7 @@ namespace world {
 		constexpr double kDegreesPerRadian = 180.0 / std::numbers::pi;
 		constexpr double kQuantumDegrees = 0.01;
 
-		/// How much of its turn a building shows whose turn moves its farthest corner by `pixels`.
+		// How much of its turn a building shows whose turn moves its farthest corner by `pixels`.
 		double shownOfTurn(double pixels) {
 			constexpr double kSquarePixels = 1.0; // under this it stands square
 			constexpr double kWholePixels = 2.0;  // from this on it shows all of it
@@ -26,80 +26,49 @@ namespace world {
 		return std::remainder(to - from, 2.0 * std::numbers::pi);
 	}
 
-	GroundTurn::GroundTurn(double radians) {
-		setView(radians);
+	Footing GroundTurn::standing(const Frame& frame) const {
+		const double turn = frame.turnTo(view);
+		return {.turn = turn, .axes = ViewTurn(turn), .frame = frame, .pivotMeters = view.metersExact(frame.origin())};
 	}
 
-	void GroundTurn::setView(double radians) {
-		viewRadians = std::remainder(radians, 2.0 * std::numbers::pi);
-		axes = ViewTurn(viewRadians);
-	}
-
-	WorldPoint GroundTurn::nearestToMiddle(WorldPoint low, glm::dvec2 size) const {
-		return low + glm::clamp(offsetExact(low, middle), glm::dvec2(0.0), size);
-	}
-
-	Footing GroundTurn::footing(ChunkCoordinate chunk) const {
-		if (!ownTurn) {
-			return {.turn = viewRadians, .axes = axes, .pivot = middle};
+	Footing GroundTurn::standing(const GroundPiece& piece) const {
+		const glm::dvec2 high = piece.low + piece.size;
+		const WorldPoint pivot = piece.frame.point(glm::clamp(piece.frame.metersExact(view.origin()), piece.low, high));
+		// Its turn is the ground's at the pivot. Its own axes may lie a little otherwise there, a long way from where its frame
+		// stands, and all of it is measured by them, so that no two parts of it come apart.
+		Footing out = standing(Frame::at(pivot));
+		out.frame = piece.frame;
+		out.pivotInFrame = piece.frame.metersExact(pivot);
+		const double shown =
+			shownOfTurn(std::abs(out.turn) * glm::length(glm::max(out.pivotInFrame - piece.low, high - out.pivotInFrame)) * pixelsPerMeter);
+		if (shown < 1.0) {
+			out.turn *= shown;
+			out.axes = ViewTurn(out.turn);
 		}
-		constexpr double kInside = 1e-6; // of the far edges, which are the next chunk's
-		const WorldPoint pivot = nearestToMiddle(WorldPoint::fromCorner(chunk), glm::dvec2(static_cast<double>(kChunkWorldSize) - kInside));
-		const double	 turn = viewRadians + ownTurn(pivot);
-		return {.turn = turn, .axes = ViewTurn(turn), .pivot = pivot, .pivotMeters = axes.toView(offsetExact(middle, pivot))};
+		return out;
 	}
 
 	Footing GroundTurn::footing(WorldPoint place) const {
-		if (!ownTurn) {
-			return {.turn = viewRadians, .axes = axes, .pivot = middle};
-		}
-		const GroundPiece* const piece = pieces != nullptr ? pieces->at(place) : nullptr;
-		const WorldPoint		 pivot = piece != nullptr ? nearestToMiddle(piece->low, piece->size) : place;
-		double					 own = ownTurn(pivot);
-		if (piece != nullptr) {
-			const glm::dvec2 fromLow = offsetExact(piece->low, pivot);
-			own *= shownOfTurn(std::abs(own) * glm::length(glm::max(fromLow, piece->size - fromLow)) * pixelsPerMeter);
-		}
-		const double turn = viewRadians + own;
-		return {.turn = turn, .axes = own == 0.0 ? axes : ViewTurn(turn), .pivot = pivot, .pivotMeters = footing(pivot.chunk()).meters(pivot)};
+		const GroundPiece* const piece = pieceAt(place);
+		return piece != nullptr ? standing(*piece) : standing(Frame::at(place));
 	}
 
 	glm::dvec2 GroundTurn::fromMiddle(WorldPoint place) const {
-		return place == middle ? glm::dvec2(0.0) : footing(place).meters(place);
-	}
-
-	glm::vec2 GroundTurn::meters(WorldPoint from, WorldPoint to) const {
-		if (!ownTurn) {
-			return axes.toView(offset(from, to));
-		}
-		return glm::vec2(fromMiddle(to) - fromMiddle(from));
-	}
-
-	WorldPoint GroundTurn::place(WorldPoint from, glm::dvec2 meters) const {
-		return ownTurn ? placeFromMiddle(fromMiddle(from) + meters) : from + axes.toGround(meters);
+		const GroundPiece* const piece = pieceAt(place);
+		return piece != nullptr ? standing(*piece).meters(place) : view.metersExact(place);
 	}
 
 	WorldPoint GroundTurn::placeFromMiddle(glm::dvec2 meters) const {
-		WorldPoint point = middle + axes.toGround(meters);
-		if (!ownTurn) {
-			return point;
-		}
-		// What the place is part of is known once the place is: a try or two settle it.
-		constexpr int	 kTries = 4;
-		constexpr double kSettledMeters = 1e-6;
-		for (int attempt = 0; attempt < kTries; ++attempt) {
-			const WorldPoint was = std::exchange(point, footing(point).place(meters));
-			if (distanceMeters(was, point) < kSettledMeters) {
-				break;
-			}
-		}
-		return point;
+		const WorldPoint		 place = view.point(meters);
+		const GroundPiece* const piece = pieceAt(place);
+		return piece != nullptr ? standing(*piece).place(meters) : place;
 	}
 
 	double GroundTurn::laidFor(double turn) const {
 		constexpr double kRounding = 1e-6; // of a step: 17 degrees is 34 half degrees, not 33.999
 		const double	 degrees = std::remainder(turn, 2.0 * std::numbers::pi) * kDegreesPerRadian;
-		const double	 whole = redrawDegrees > 0.0 ? std::trunc((degrees + std::copysign(kRounding, degrees)) / redrawDegrees) * redrawDegrees : degrees;
+		const double	 whole =
+			redrawDegrees > 0.0 ? std::trunc((degrees + std::copysign(kRounding, degrees)) / redrawDegrees) * redrawDegrees : degrees;
 		return std::round(whole / kQuantumDegrees) * kQuantumDegrees / kDegreesPerRadian;
 	}
 

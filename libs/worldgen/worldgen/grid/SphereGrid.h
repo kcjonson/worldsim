@@ -106,19 +106,6 @@ class SphereGrid {
     static Vec3d unitVectorFromLatLon(double latDeg, double lonDeg);
     static void  latLonFromUnitVector(Vec3d direction, double& latDeg, double& lonDeg);
 
-    // Result of locating a position within the hex grid.
-    struct HexSample {
-        TileId tile;         // nearest tile center (the containing hex)
-        TileId neighbor;     // second-nearest center = the blend partner
-        float  edgeDistance; // 0.5*(d2-d1) in lattice units; 0 on the Voronoi
-                             // edge, ~0.5 at the cell center
-    };
-
-    // Locate a lat/lon in the hex grid: containing tile, second-nearest
-    // neighbor (deterministic tie-break: smaller TileId), and distance to
-    // the shared Voronoi edge in lattice units.
-    HexSample locateHex(double latDeg, double lonDeg) const;
-
     // Approximate tile width in meters on a sphere of the given radius.
     // Uses sqrt of the tile's spherical area as a proxy for width. The vertex's
     // hex cell area is approximated by the quad (i-0.5,j-0.5)..(i+0.5,j+0.5)/n

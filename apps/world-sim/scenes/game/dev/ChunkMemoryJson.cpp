@@ -4,8 +4,7 @@
 #include "scenes/game/dev/DevJson.h"
 
 #include <world/Biome.h>
-#include <world/chunk/Chunk.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <sstream>
 
@@ -23,42 +22,26 @@
 
 namespace world_sim {
 
-	namespace {
-
-		/// Whether a thing holds the chunk: a hold of any kind but the camera's View.
-		bool heldByThing(const world::ChunkManager& chunks, world::ChunkCoordinate chunk) {
-			for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
-				const auto holdKind = static_cast<world::HoldKind>(kind);
-				if (holdKind != world::HoldKind::View && chunks.heldBy(chunk, holdKind)) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-	} // namespace
-
-	size_t thingHeldChunkCount(const world::ChunkManager& chunks) {
-		size_t count = 0;
-		for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
-			count += heldByThing(chunks, chunk->coordinate()) ? 1 : 0;
-		}
-		return count;
+	size_t thingHeldChunkCount(const world::globe::GroundKeeper& ground) {
+		return ground.names(world::globe::GroundScope::Simulation).size();
 	}
 
 	ChunkMemoryReport chunkMemoryReport(const ChunkMemorySources& sources) {
 		ChunkMemoryReport report;
-		for (const world::Chunk* chunk : sources.chunks->getLoadedChunks()) {
+		using world::globe::GroundScope;
+		for (const world::ChunkCoordinate chunk : sources.ground->names(GroundScope::All)) {
+			const auto	   made = sources.ground->ground(chunk, GroundScope::All);
 			ChunkMemoryRow row;
-			row.chunk = chunk->coordinate();
-			row.ready = sources.chunks->groundReady(row.chunk);
-			row.placed = sources.chunks->placed(row.chunk);
+			row.chunk = chunk;
+			row.placed = sources.ground->isPlaced(chunk, GroundScope::All);
 			for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
-				row.holds[kind] = sources.chunks->holdCount(row.chunk, static_cast<world::HoldKind>(kind));
+				row.holds[kind] = sources.ground->loader().isHeldBy(chunk, static_cast<world::HoldKind>(kind));
 			}
-			row.held = heldByThing(*sources.chunks, row.chunk);
-			row.biome = world::biomeToString(chunk->primaryBiome());
-			row.ground = chunk->memoryBytes();
+			row.held = sources.ground->loader().isHeldByOtherThan(chunk, world::HoldKind::View);
+			row.biome = world::biomeToString(
+				made->answers.biomeAt(world::WorldPoint::fromMiddle(chunk).place()).value_or(world::Biome::Count)
+			);
+			row.ground = made->bytes() + made->answers.bytes();
 			if (sources.placement != nullptr) {
 				if (const assets::SpatialIndex* index = sources.placement->getChunkIndex(row.chunk)) {
 					row.placedEntities = index->size();
@@ -72,7 +55,7 @@ namespace world_sim {
 		}
 		if (sources.placement != nullptr) {
 			for (const world::ChunkCoordinate chunk : sources.placement->recordedChunks()) {
-				if (sources.chunks->getChunk(chunk) == nullptr) {
+				if (sources.ground->ground(chunk, GroundScope::All) == nullptr) {
 					report.unloadedRecords += sources.placement->placedChunkMemory(chunk).records;
 				}
 			}
@@ -82,12 +65,12 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr std::array<const char*, world::kHoldKindCount> kHoldKindNames = {"mover", "building", "furniture", "crate", "site", "view"};
+		constexpr std::array<const char*, world::kHoldKindCount> kHoldKindNames = {"mover", "building", "furniture", "crate", "site", "landing", "view"};
 
-		void writeHolds(std::ostringstream& out, const std::array<uint64_t, world::kHoldKindCount>& holds) {
+		void writeHolds(std::ostringstream& out, const std::array<bool, world::kHoldKindCount>& holds) {
 			out << "\"holds\":{";
 			for (size_t kind = 0; kind < holds.size(); ++kind) {
-				out << (kind == 0 ? "" : ",") << '"' << kHoldKindNames[kind] << "\":" << holds[kind];
+				out << (kind == 0 ? "" : ",") << '"' << kHoldKindNames[kind] << "\":" << (holds[kind] ? "true" : "false");
 			}
 			out << "}";
 		}
@@ -115,7 +98,6 @@ namespace world_sim {
 	std::string chunkMemoryJson(const ChunkMemoryReport& report, const ProcessMemory& process) {
 		const std::vector<ChunkMemoryRow>& rows = report.rows;
 		std::ostringstream				   out;
-		size_t			   ready = 0;
 		size_t			   placed = 0;
 		size_t			   drawn = 0;
 		size_t			   ground = 0;
@@ -124,37 +106,31 @@ namespace world_sim {
 		size_t			   drawingCpu = 0;
 		size_t			   cpu = 0;
 		size_t			   gpu = 0;
-		std::array<uint64_t, world::kHoldKindCount> holds{};
 		HeldTotal										held;
 		std::array<HeldTotal, world::kHoldKindCount>	heldByKind{};
 		out << "{\"chunks\":[";
 		for (size_t i = 0; i < rows.size(); ++i) {
 			const ChunkMemoryRow& row = rows[i];
-			const world::ChunkMemory& part = row.ground;
 			const assets::SpatialIndex::Memory& index = row.placement.index;
 			out << (i == 0 ? "" : ",") << "{\"chunk\":\"" << devChunkText(row.chunk) << "\",\"biome\":\"" << jsonEscape(row.biome)
-				<< "\",\"ready\":" << (row.ready ? "true" : "false") << ",\"placed\":" << (row.placed ? "true" : "false")
+				<< "\",\"placed\":" << (row.placed ? "true" : "false")
 				<< ",\"drawn\":" << (row.drawing.drawn ? "true" : "false") << ",\"entities\":" << row.placedEntities << ",";
 			writeHolds(out, row.holds);
-			out << ",\"ground\":{\"tiles\":" << part.tiles << ",\"renderTiles\":" << part.renderTiles << ",\"groundMacro\":" << part.groundMacro
-				<< ",\"distanceField\":" << part.distanceField << ",\"terrainPolygons\":" << part.terrainPolygons << ",\"hydrology\":" << part.hydrology
-				<< ",\"other\":" << part.other << ",\"total\":" << part.total() << "},\"placement\":{\"cells\":" << index.cells
+			out << ",\"ground\":" << row.ground << ",\"placement\":{\"cells\":" << index.cells
 				<< ",\"entities\":" << index.entities << ",\"defNames\":" << index.defNames << ",\"records\":" << row.placement.records
 				<< ",\"total\":" << row.placement.total() << "},\"drawing\":{\"textureGpu\":" << row.drawing.textureGpu << ",\"bakedGpu\":"
 				<< row.drawing.bakedGpu << ",\"bakedPending\":" << row.drawing.bakedPending << ",\"groundcover\":" << row.drawing.groundcover
 				<< ",\"depthStatics\":" << row.drawing.depthStatics << "},\"cpu\":" << row.cpu() << ",\"gpu\":" << row.drawing.gpu() << "}";
-			ready += row.ready ? 1 : 0;
 			placed += row.placed ? 1 : 0;
 			drawn += row.drawing.drawn ? 1 : 0;
-			ground += part.total();
+			ground += row.ground;
 			placement += row.placement.total();
 			defNames += index.defNames;
 			drawingCpu += row.drawing.cpu();
 			cpu += row.cpu();
 			gpu += row.drawing.gpu();
-			for (size_t kind = 0; kind < holds.size(); ++kind) {
-				holds[kind] += row.holds[kind];
-				if (row.holds[kind] > 0) {
+			for (size_t kind = 0; kind < heldByKind.size(); ++kind) {
+				if (row.holds[kind]) {
 					++heldByKind[kind].chunks;
 					heldByKind[kind].cpu += row.cpu();
 				}
@@ -164,11 +140,9 @@ namespace world_sim {
 				held.cpu += row.cpu();
 			}
 		}
-		out << "],\"totals\":{\"chunks\":" << rows.size() << ",\"ready\":" << ready << ",\"placed\":" << placed << ",\"drawn\":" << drawn
+		out << "],\"totals\":{\"chunks\":" << rows.size() << ",\"placed\":" << placed << ",\"drawn\":" << drawn
 			<< ",\"ground\":" << ground << ",\"placement\":" << placement << ",\"defNames\":" << defNames << ",\"drawingCpu\":" << drawingCpu
-			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << ",\"unloadedRecords\":" << report.unloadedRecords << ",";
-		writeHolds(out, holds);
-		out << ",\"held\":";
+			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << ",\"unloadedRecords\":" << report.unloadedRecords << ",\"held\":";
 		writeHeldTotal(out, held);
 		out << ",\"heldByKind\":{";
 		for (size_t kind = 0; kind < heldByKind.size(); ++kind) {

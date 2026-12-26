@@ -3,126 +3,224 @@
 #include <math/DeterministicMath.h>
 #include <random/HashNoise.h>
 
-#include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <numbers>
+#include <tuple>
+#include <utility>
 
 namespace world::globe {
 
+	namespace {
+
+		constexpr double kCellsPerWave = 2.0;
+		constexpr float	 kReachCells = 2.0F;
+		constexpr float	 kPerReachSquared = 1.0F / (kReachCells * kReachCells);
+
+		// A row of fewer points than this is laid out round its pole.
+		constexpr std::int64_t kPoleCells = 40;
+
+		// The slopes run every way there is, each as steep as the next: the wave strays from 0 by a quarter as a rule.
+		constexpr std::uint32_t kWays = 64;
+		constexpr float			kSteepness = 0.378F;
+
+		struct Way {
+			float east = 0.0F;
+			float north = 0.0F;
+		};
+
+		Way wayAt(std::int64_t cell, std::int64_t row, std::uint32_t seed) {
+			static const std::array<Way, kWays> ways = [] {
+				std::array<Way, kWays> out;
+				for (std::uint32_t i = 0; i < kWays; ++i) {
+					const double angle = 2.0 * std::numbers::pi * i / kWays;
+					out[i] = {
+						kSteepness * static_cast<float>(foundation::det_math::cos(angle)),
+						kSteepness * static_cast<float>(foundation::det_math::sin(angle))
+					};
+				}
+				return out;
+			}();
+			return ways[foundation::hash3(static_cast<std::int32_t>(cell), static_cast<std::int32_t>(row), 0, seed) % kWays];
+		}
+
+		// How much is left of a slope, by the square of how far away its point is, in cells.
+		inline float leftAt(float squared) {
+			const float past = 1.0F - squared * kPerReachSquared;
+			const float left = past > 0.0F ? past : 0.0F;
+			return left * left * left;
+		}
+
+	} // namespace
+
 	GroundNoise::GroundNoise(const Args& args)
-		: lattice(args.planet, args.wavelengthMeters, foundation::detail::hashToFloat(foundation::hash3(0, -2, 0, args.seed))),
-		  spacing(args.wavelengthMeters),
+		: lattice(
+			  args.planet,
+			  args.wavelengthMeters / kCellsPerWave,
+			  foundation::detail::hashToFloat(foundation::hash3(0, -2, 0, args.seed))
+		  ),
+		  spacing(args.wavelengthMeters / kCellsPerWave),
 		  seed(args.seed) {}
 
 	GroundNoise::Reader GroundNoise::reader(double northMeters) const {
-		const RowLattice::Between between = lattice.rowsRound(northMeters);
-		Reader					  out;
-		out.seed = seed;
-		out.blend = foundation::detail::quintic(static_cast<float>(between.share));
-		for (std::int64_t side = 0; side < 2; ++side) {
-			Reader::Row& row = out.rows[static_cast<std::size_t>(side)];
-			row.row = between.row + side;
-			row.cells = lattice.pointsIn(row.row);
-			row.start = foundation::detail::hashToFloat(foundation::hash3(static_cast<std::int32_t>(row.row), -1, 0, seed));
-			row.north = static_cast<float>((northMeters - lattice.northMeters(row.row)) / spacing);
-		}
+		Reader out;
+		moveTo(out, northMeters);
 		return out;
 	}
 
-	void GroundNoise::Reader::readCorner(const Row& row, std::int64_t cell, float (&corner)[2]) const {
-		const std::int64_t wrapped = cell >= row.cells ? cell - row.cells : cell;
-		float			   unused = 0.0F;
-		foundation::detail::gradient(
-			foundation::hash3(static_cast<std::int32_t>(wrapped), static_cast<std::int32_t>(row.row), 0, seed), corner[0], corner[1], unused
-		);
+	void GroundNoise::moveTo(Reader& out, double northMeters) const {
+		std::array<Reader::Row, Reader::kMostRows> before;
+		const std::size_t						   beforeCount = std::exchange(out.rowCount, 0);
+		std::swap(before, out.rows);
+		out.polePoints.clear();
+		out.seed = seed;
+		out.fromPole = (lattice.poleMeters() - std::abs(northMeters)) / spacing;
+		const std::int64_t at = lattice.rowsRound(northMeters).row;
+		const std::int64_t last = std::min(at + 3, lattice.northPole());
+		for (std::int64_t number = std::max(at - 2, lattice.southPole()); number <= last; ++number) {
+			const double	   rowNorth = lattice.northMeters(number);
+			const auto		   north = static_cast<float>((northMeters - rowNorth) / spacing);
+			const std::int64_t cells = lattice.pointsIn(number);
+			if (std::abs(north) >= kReachCells) {
+				continue;
+			}
+			const double start = foundation::detail::hashToFloat(foundation::hash3(static_cast<std::int32_t>(number), -1, 0, seed));
+			if (cells >= kPoleCells) {
+				assert(out.rowCount < out.rows.size());
+				Reader::Row& row = out.rows[out.rowCount++];
+				const auto	 known =
+					std::ranges::find(before.begin(), before.begin() + static_cast<std::ptrdiff_t>(beforeCount), number, &Reader::Row::row);
+				if (known != before.begin() + static_cast<std::ptrdiff_t>(beforeCount)) {
+					row = std::move(*known);
+				}
+				row.row = number;
+				row.cells = cells;
+				row.start = start;
+				row.north = north;
+				continue;
+			}
+			const double rowFromPole = (lattice.poleMeters() - std::abs(rowNorth)) / spacing;
+			for (std::int64_t cell = 0; cell < cells; ++cell) {
+				const double longitude = 2.0 * std::numbers::pi * (static_cast<double>(cell) - start) / static_cast<double>(cells);
+				const Way	 way = wayAt(cell, number, seed);
+				out.polePoints.push_back(
+					{.x = static_cast<float>(rowFromPole * foundation::det_math::cos(longitude)),
+					 .y = static_cast<float>(rowFromPole * foundation::det_math::sin(longitude)),
+					 .slope = {way.east, way.north}}
+				);
+			}
+		}
+	}
+
+	GroundNoise::Reader::Slope GroundNoise::Reader::slopeAt(Row& row, std::int64_t point) const {
+		const std::int64_t place = point - row.knownFrom;
+		const auto		   count = static_cast<std::int64_t>(row.known.size());
+		if (place >= 0 && place < count) {
+			return row.known[static_cast<std::size_t>(place)];
+		}
+		const Way	way = wayAt((point % row.cells + row.cells) % row.cells, row.row, seed);
+		const Slope out{way.east, way.north};
+		if (count == 0) {
+			row.knownFrom = point;
+		}
+		if (count == 0 || place == count) {
+			row.known.push_back(out);
+		}
+		return out;
 	}
 
 	void GroundNoise::Reader::moveTo(Row& row, std::int64_t cell) const {
 		if (cell == row.cell) {
 			return;
 		}
-		if (cell == row.cell + 1 && row.cell >= 0) {
-			row.west[0] = row.east[0];
-			row.west[1] = row.east[1];
-		} else {
-			readCorner(row, cell, row.west);
+		const auto		   count = static_cast<std::int64_t>(row.slopes.size());
+		const bool		   isNext = row.cell >= 0 && cell == row.cell + 1;
+		const std::int64_t from = isNext ? count - 1 : 0;
+		if (isNext) {
+			std::shift_left(row.slopes.begin(), row.slopes.end(), 1);
 		}
-		readCorner(row, cell + 1, row.east);
+		for (std::int64_t i = from; i < count; ++i) {
+			row.slopes[static_cast<std::size_t>(i)] = slopeAt(row, cell - 1 + i);
+		}
 		row.cell = cell;
 	}
 
-	float GroundNoise::Reader::along(Row& row, double turn) const {
-		if (row.cells == 1) {
-			// A pole is one corner, with one slope over flat ground.
-			if (row.cell != 0) {
-				readCorner(row, 0, row.west);
-				row.cell = 0;
-			}
-			const double longitude = 2.0 * std::numbers::pi * turn;
-			const float	 out = row.north < 0.0F ? -row.north : row.north;
-			return out * (row.west[0] * static_cast<float>(foundation::det_math::cos(longitude)) +
-						  row.west[1] * static_cast<float>(foundation::det_math::sin(longitude)));
+	void GroundNoise::Reader::addRow(Row& row, std::span<const double> turns, Sums& sums) const {
+		// The places go through one loop for each of the points that reach them, whichever cells they are in: a cell has too
+		// few places for a loop of its own to be worth it.
+		constexpr std::size_t			  kPoints = std::tuple_size_v<decltype(row.slopes)>;
+		Sums							  past; // the cell's west end
+		std::array<Sums, kPoints>		  slopes;
+		std::array<Sums, kPoints>		  norths;
+		std::array<std::int32_t, kAtOnce> inCells; // a row has under 2^31 of them
+		const std::size_t				  count = std::min(kAtOnce, turns.size());
+		const auto						  cells = static_cast<double>(row.cells);
+		const double					  start = row.start;
+		const float						  north = row.north;
+		const float						  northSquared = north * north;
+		for (std::size_t i = 0; i < count; ++i) {
+			const double at = turns[i] * cells + start;
+			inCells[i] = static_cast<std::int32_t>(at);
+			past[i] = static_cast<float>(at - static_cast<double>(inCells[i]));
 		}
-		const double	   at = turn * static_cast<double>(row.cells) + row.start;
-		const std::int64_t cell = static_cast<std::int64_t>(at);
-		moveTo(row, cell);
-		const float east = static_cast<float>(at - static_cast<double>(cell));
-		return foundation::detail::lerp(
-			row.west[0] * east + row.west[1] * row.north,
-			row.east[0] * (east - 1.0F) + row.east[1] * row.north,
-			foundation::detail::quintic(east)
-		);
+		for (std::size_t i = 0; i < count;) {
+			const std::int32_t cell = inCells[i];
+			moveTo(row, cell);
+			const auto [first, second, third, fourth] = row.slopes;
+			for (; i < count && inCells[i] == cell; ++i) {
+				slopes[0][i] = first.east;
+				slopes[1][i] = second.east;
+				slopes[2][i] = third.east;
+				slopes[3][i] = fourth.east;
+				norths[0][i] = first.north;
+				norths[1][i] = second.north;
+				norths[2][i] = third.north;
+				norths[3][i] = fourth.north;
+			}
+		}
+		for (std::size_t point = 0; point < kPoints; ++point) {
+			const float pointEast = static_cast<float>(point) - 1.0F;
+			const Sums& slope = slopes[point];
+			const Sums& northward = norths[point];
+			for (std::size_t i = 0; i < count; ++i) {
+				const float gap = past[i] - pointEast;
+				sums[i] += leftAt(gap * gap + northSquared) * (slope[i] * gap + northward[i] * north);
+			}
+		}
 	}
 
-	void GroundNoise::Reader::along(Row& row, std::span<const double> turns, float* out) const {
-		if (row.cells == 1) {
-			for (std::size_t i = 0; i < turns.size(); ++i) {
-				out[i] = along(row, turns[i]);
-			}
+	void GroundNoise::Reader::addPolePoints(std::span<const double> turns, Sums& sums) const {
+		if (polePoints.empty()) {
 			return;
 		}
-		const auto cells = static_cast<double>(row.cells);
-		for (std::size_t from = 0; from < turns.size();) {
-			// `out` holds how far east of its cell's west corner each place is, until the cell's last place is known.
-			const auto	cell = static_cast<std::int64_t>(turns[from] * cells + row.start);
-			const auto	west = static_cast<double>(cell);
-			std::size_t to = from;
-			for (; to < turns.size(); ++to) {
-				const double east = turns[to] * cells + row.start - west;
-				if (!(east >= 0.0 && east < 1.0)) {
-					break;
-				}
-				out[to] = static_cast<float>(east);
+		for (std::size_t i = 0; i < turns.size(); ++i) {
+			const double longitude = 2.0 * std::numbers::pi * turns[i];
+			const auto	 x = static_cast<float>(fromPole * foundation::det_math::cos(longitude));
+			const auto	 y = static_cast<float>(fromPole * foundation::det_math::sin(longitude));
+			for (const PolePoint& point : polePoints) {
+				const float gapX = x - point.x;
+				const float gapY = y - point.y;
+				sums[i] += leftAt(gapX * gapX + gapY * gapY) * (point.slope.east * gapX + point.slope.north * gapY);
 			}
-			moveTo(row, cell);
-			const float westSlope = row.west[0];
-			const float eastSlope = row.east[0];
-			const float westRise = row.west[1] * row.north;
-			const float eastRise = row.east[1] * row.north;
-			for (std::size_t i = from; i < to; ++i) {
-				const float east = out[i];
-				out[i] = foundation::detail::lerp(
-					westSlope * east + westRise, eastSlope * (east - 1.0F) + eastRise, foundation::detail::quintic(east)
-				);
-			}
-			from = to;
 		}
 	}
 
 	float GroundNoise::Reader::at(double turn) {
-		// The row beside a pole can be over a wavelength from it, and a slope that long goes past 1.
-		return std::clamp(foundation::detail::lerp(along(rows[0], turn), along(rows[1], turn), blend), -1.0F, 1.0F);
+		float out = 0.0F;
+		read({&turn, 1}, {&out, 1});
+		return out;
 	}
 
 	void GroundNoise::Reader::read(std::span<const double> turns, std::span<float> out) {
-		constexpr std::size_t	   kAtOnce = 64;
-		std::array<float, kAtOnce> south;
-		std::array<float, kAtOnce> north;
 		for (std::size_t from = 0; from < turns.size(); from += kAtOnce) {
-			const std::span<const double> some = turns.subspan(from, std::min(kAtOnce, turns.size() - from));
-			along(rows[0], some, south.data());
-			along(rows[1], some, north.data());
-			for (std::size_t i = 0; i < some.size(); ++i) {
-				out[from + i] = std::clamp(foundation::detail::lerp(south[i], north[i], blend), -1.0F, 1.0F);
+			const std::span<const double> places = turns.subspan(from, std::min(kAtOnce, turns.size() - from));
+			Sums						  sums{};
+			for (std::size_t i = 0; i < rowCount; ++i) {
+				addRow(rows[i], places, sums);
+			}
+			addPolePoints(places, sums);
+			for (std::size_t i = 0; i < places.size(); ++i) {
+				out[from + i] = std::clamp(sums[i], -1.0F, 1.0F);
 			}
 		}
 	}

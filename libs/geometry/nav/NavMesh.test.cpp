@@ -1,11 +1,10 @@
-#include "NavMesh.h"
+#include "FlatNavMesh.h"
 #include "../arrangement/Arrangement.h"
 #include "../core/Int128.h"
 #include "../core/Vec2i64.h"
 #include "../predicates/Predicates.h"
 #include "NavMeshDumpRings.test.h"
 #include "NavMeshRealRings.test.h"
-#include "PathQuery.h"
 
 #include <algorithm>
 #include <array>

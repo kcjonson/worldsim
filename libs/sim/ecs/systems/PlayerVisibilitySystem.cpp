@@ -11,21 +11,28 @@
 #include "nav/NavInputBuilder.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <globe/SeenCells.h>
+#include <predicates/Predicates.h>
+#include <silhouette/Silhouette.h>
 #include <visibility/ForestShape.h>
+#include <vision/globe/SightTurn.h>
 #include <visibility/SightClip.h>
 #include <visibility/SightPolygon.h>
-#include <vision/SightPoints.h>
 #include <visibility/Visibility.h>
-#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace ecs {
 
 	using geometry::Vec2i64;
 
 	namespace {
+
+		// A thing is drawn a little past its collider: the Polar Rock's edge by up to 70 mm.
+		constexpr std::int64_t kLitBodyMarginMm = 80;
 
 		// Whether an opaque wall body was in reach of his last build: only then does the polygon path
 		// sweep (sight-softening.md 6.6).
@@ -36,23 +43,13 @@ namespace ecs {
 				   });
 		}
 
-		// A query box in sight's millimetres rounded outward, so it holds every millimetre of the box from `low`, `size`
-		// metres east and south.
-		struct MillimeterBox {
-			Vec2i64 low;
-			Vec2i64 high;
-		};
-
-		MillimeterBox boxOf(world::WorldPoint low, glm::dvec2 size) {
-			const Vec2i64 lowMm = vision::millimetersBelow(low);
-			return {.low = lowMm, .high = vision::nearestCopy(vision::millimetersAbove(low + size), lowMm)};
-		}
-
 	} // namespace
 
+	PlayerVisibilitySystem::PlayerVisibilitySystem()
+		: seen(world::WorldGrid::active().planet()) {}
+
 	void PlayerVisibilitySystem::revealLanding(world::WorldPoint drop, float radiusMeters) {
-		const Vec2i64 centre = vision::millimetersOf(drop);
-		seen.commitNow(geometry::sightPolygon(centre, std::llround(static_cast<double>(radiusMeters) * 1000.0)), centre);
+		seen.commitNow(world::Frame::at(drop).globe(), geometry::sightPolygon({0, 0}, std::llround(static_cast<double>(radiusMeters) * 1000.0)));
 	}
 
 	void PlayerVisibilitySystem::refreshFootprints() {
@@ -66,21 +63,23 @@ namespace ecs {
 		std::vector<geometry::nav::NavInputPolygon> rings;
 		std::vector<geometry::nav::DoorPortal>		portals;
 		std::vector<nav::WallJunction>				junctions;
-		// Each structure's walls in its own frame, moved into sight's millimetres by the frame's corner.
 		for (const construction::StructureGroup& structure : constructionWorld->structures()) {
-			const std::size_t firstRing = rings.size();
-			const std::size_t firstDoor = portals.size();
 			nav::extractWalls(*constructionWorld, structure, assets::ConstructionRegistry::Get(), rings, portals, &junctions);
-			nav::shiftWalls(rings, firstRing, portals, firstDoor, vision::millimetersOf(structure.frame.point(Vec2i64{0, 0})));
+			for (std::size_t index = footprints.size(); index < rings.size(); ++index) {
+				Footprint& footprint = footprints.emplace_back();
+				std::ranges::transform(rings[index].ring, std::back_inserter(footprint), [&](const Vec2i64& corner) {
+					return structure.frame.globe().toPlace(corner);
+				});
+			}
 		}
 		// A junction joins the record once any wall meeting at it is seen, not only the one it is tagged with.
 		std::unordered_map<std::size_t, const std::vector<construction::SegmentId>*> junctionWalls;
 		for (const nav::WallJunction& junction : junctions) {
 			junctionWalls[junction.polygon] = &junction.walls;
 		}
-		for (geometry::nav::NavInputPolygon& ring : rings) {
-			const std::size_t index	   = footprints.size();
-			const auto		  junction = junctionWalls.find(index);
+		for (std::size_t index = 0; index < rings.size(); ++index) {
+			const geometry::nav::NavInputPolygon& ring	   = rings[index];
+			const auto							  junction = junctionWalls.find(index);
 			if (junction != junctionWalls.end()) {
 				for (const construction::SegmentId wall : *junction->second) {
 					footprintsBySegment[wall].push_back(index);
@@ -91,31 +90,32 @@ namespace ecs {
 			if (ring.openingId >= 0) {
 				footprintsByOpening[static_cast<construction::OpeningId>(ring.openingId)].push_back(index);
 			}
-			footprints.push_back(std::move(ring.ring));
 		}
 	}
 
 	// A footprint goes in once, as it is now: a wall rebuilt the same is not queued again, a changed
-	// one is. Its centre is the mean of its corners, round which a band, a junction, or a placed body's
+	// one is. It is told from the mean of its corners, round which a band, a junction, or a placed body's
 	// convex ring winds once.
-	void PlayerVisibilitySystem::enterFootprint(const std::vector<Vec2i64>& ring) {
+	void PlayerVisibilitySystem::enterFootprint(const Footprint& ring) {
 		if (ring.size() < 3 || !enteredFootprints.insert(ring).second) {
 			return;
 		}
-		Vec2i64 sum{0, 0};
-		for (const Vec2i64& corner : ring) {
-			sum = sum + corner;
+		const geometry::globe::Frame there(seen.globe(), ring.front());
+		Vec2i64						 sum{0, 0};
+		for (const geometry::globe::Place& corner : ring) {
+			sum = sum + there.toMillimeters(corner);
 		}
-		const auto	  count = static_cast<std::int64_t>(ring.size());
-		const Vec2i64 centre = vision::meanOf(sum, count);
-		if (geometry::simpleAround(ring, centre)) {
-			seen.queue(ring, centre);
+		const geometry::globe::Frame middle(seen.globe(), there.toPlace(vision::meanOf(sum, static_cast<std::int64_t>(ring.size()))));
+		geometry::Ring				 outline;
+		std::ranges::transform(ring, std::back_inserter(outline), [&](const geometry::globe::Place& corner) { return middle.toMillimeters(corner); });
+		if (geometry::simpleAround(outline, {0, 0})) {
+			seen.queue(middle, std::move(outline));
 		}
 	}
 
 	void PlayerVisibilitySystem::enterStructures(const VisionSystem::SightShape& shape) {
 		if (shape.placedSeen != nullptr) {
-			for (const geometry::Ring& outline : *shape.placedSeen) {
+			for (const Footprint& outline : *shape.placedSeen) {
 				enterFootprint(outline);
 			}
 		}
@@ -145,19 +145,17 @@ namespace ecs {
 		const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 		if (vision != nullptr && sweepVision != vision) {
 			sweepVision = vision;
-			seen.setSightBuilder([vision](const Vec2i64& centre, std::int64_t sightRadiusMm, const vision::SightRanges& rimRanges) {
-				const vision::SightRanges	 own = vision->forestRangesAt(centre, sightRadiusMm);
-				vision::SeenArea::BuiltSight built;
+			seen.setSightBuilder([vision](const geometry::globe::Frame& eye, std::int64_t sightRadiusMm, const vision::SightRanges& rimRanges) {
+				const vision::SightRanges		    own = vision->forestRangesAt(eye, sightRadiusMm);
+				vision::globe::SeenArea::BuiltSight built;
 				for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
 					built.rimRanges[side] = std::max(geometry::kForestShapeLeastRangeMm, std::min(own[side], rimRanges[side]));
 				}
-				const std::int64_t most = *std::max_element(built.rimRanges.begin(), built.rimRanges.end());
 				// The visibility polygon is cut to its own sight polygon already, which is the rim when
 				// every range is equal.
-				built.shape			= vision->hardPolygon(centre, most);
-				const bool plainRim = std::ranges::all_of(built.rimRanges, [most](std::int64_t range) { return range == most; });
-				if (!plainRim) {
-					built.shape = geometry::starClippedToConvex(built.shape, centre, vision::rimOf(centre, built.rimRanges));
+				built.shape = vision->hardPolygon(eye, std::ranges::max(built.rimRanges));
+				if (!vision::allEqual(built.rimRanges)) {
+					built.shape = geometry::starClippedToConvex(built.shape, {0, 0}, vision::rimOf({0, 0}, built.rimRanges));
 				}
 				return built;
 			});
@@ -167,7 +165,7 @@ namespace ecs {
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
 			const std::int64_t tolerance = vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
-			for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
+			for (auto [entity, member, location, memory] : world->view<ColonyMember, Location, Memory>()) {
 				Observer& observer = observers[entity];
 				observer.present   = true;
 				const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
@@ -179,17 +177,17 @@ namespace ecs {
 					observer.feed.stop(seen, entity);
 					continue;
 				}
-				const vision::SightBuild build{
+				const vision::globe::SightBuild build{
 					.buildRevision	   = shape->buildRevision,
 					.polygonRevision   = shape->polygonRevision,
-					.eye			   = vision::millimetersOf(shape->center),
+					.eye			   = &shape->eye->globe(),
 					.sightMm		   = sightMm,
 					.ranges			   = shape->ranges,
 					.forest			   = shape->forest != nullptr,
 					.polygon		   = shape->polygon,
 					.opaqueWallInReach = shape->polygon != nullptr && opaqueWallInReach(*vision, entity),
 				};
-				if (observer.feed.follow(seen, entity, vision::millimetersOf(location.point), build, tolerance, rimEaseMm)) {
+				if (observer.feed.follow(seen, entity, world::Frame::at(location.point).globe(), build, tolerance, rimEaseMm)) {
 					enterStructures(*shape);
 				}
 			}
@@ -213,34 +211,17 @@ namespace ecs {
 		return visibility != nullptr && !visibility->revealed() ? visibility : nullptr;
 	}
 
-	const vision::SightFeed* PlayerVisibilitySystem::feedOf(EntityID colonist) const {
+	const vision::globe::SightFeed* PlayerVisibilitySystem::feedOf(EntityID colonist) const {
 		const auto found = observers.find(colonist);
 		return found != observers.end() ? &found->second.feed : nullptr;
 	}
 
-	bool PlayerVisibilitySystem::isSeen(world::WorldPoint point) const { return seen.isSeen(vision::millimetersOf(point)); }
+	bool PlayerVisibilitySystem::isSeen(world::WorldPoint point) const { return seen.isSeen(point.place()); }
 
-	void PlayerVisibilitySystem::appendSeenEdges(world::WorldPoint low, glm::dvec2 size, std::vector<std::pair<Vec2i64, Vec2i64>>& out) const {
-		const MillimeterBox box = boxOf(low, size);
-		seen.appendEdges(box.low, box.high, out);
-	}
-
-	void PlayerVisibilitySystem::appendSeenBoxes(world::WorldPoint low, glm::dvec2 size, std::vector<SeenBox>& out) const {
-		const MillimeterBox				   query = boxOf(low, size);
-		std::vector<vision::SeenArea::Box> boxes;
-		seen.appendSeenBoxes(query.low, query.high, boxes);
-		for (const vision::SeenArea::Box& box : boxes) {
-			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			out.push_back({
-				.low  = vision::pointOf(box.low),
-				.size = {static_cast<double>(box.high.x - box.low.x) / kPerMeter, static_cast<double>(box.high.y - box.low.y) / kPerMeter},
-			});
-		}
-	}
-
-	bool PlayerVisibilitySystem::anySeenBox(world::WorldPoint low, glm::dvec2 size) const {
-		const MillimeterBox box = boxOf(low, size);
-		return seen.anySeenBox(box.low, box.high);
+	void PlayerVisibilitySystem::appendSeenEdges(
+		const world::Frame& around, double reachMeters, std::vector<std::pair<Vec2i64, Vec2i64>>& out
+	) const {
+		geometry::globe::appendSeenEdges(seen.record(), around.globe(), static_cast<std::int64_t>(std::ceil(reachMeters * 1000.0)), out);
 	}
 
 	bool PlayerVisibilitySystem::isVisible(world::WorldPoint point) const {
@@ -248,7 +229,7 @@ namespace ecs {
 		if (vision == nullptr) {
 			return false;
 		}
-		for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
+		for (auto [entity, member, location, memory] : world->view<ColonyMember, Location, Memory>()) {
 			const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
 			if (shape.has_value() && shape->holds(location.point, point)) {
 				return true;
@@ -277,35 +258,45 @@ namespace ecs {
 		if (observer == observers.end()) {
 			return nullptr;
 		}
-		const Vec2i64	   standing = vision::millimetersOf(location->point);
-		const std::int64_t drawnMm	= vision::drawnVisibleRadiusMm(sightMm);
+		const std::int64_t drawnMm = vision::drawnVisibleRadiusMm(sightMm);
+		// With something in his way it is drawn in the frame at the build's eye, as that is what the polygon is in.
+		const bool		   hasPolygon = shape->polygon != nullptr;
+		const world::Frame frame	  = hasPolygon ? *shape->eye : world::Frame::at(location->point);
 		// The same build, place, eased rim, and tunables draw the same shape: a colonist standing still, or
 		// asked twice in a frame, costs nothing here.
 		const std::optional<vision::SideOffsets> drawnOffsets = observer->second.feed.drawnOffsets();
-		DrawnCache&											cache		 = drawnCaches[colonist];
-		const DrawnKey											key{
-				   .buildRevision	= shape->buildRevision,
-				   .polygonRevision = shape->polygonRevision,
-				   .holdsPolygon	= observer->second.feed.holdsPolygon(shape->polygonRevision),
-				   .standing		= standing,
-				   .offsets			= drawnOffsets.value_or(vision::SideOffsets{}),
-				   .hasOffsets		= drawnOffsets.has_value(),
-				   .sightMm			= sightMm,
-				   .rimEaseMm		= vision->sightTunables().rimEaseMm
+		DrawnCache&								 cache		  = drawnCaches[colonist];
+		const DrawnKey							 key{
+								  .buildRevision   = shape->buildRevision,
+								  .polygonRevision = shape->polygonRevision,
+								  .holdsPolygon	   = observer->second.feed.holdsPolygon(shape->polygonRevision),
+								  .standing		   = location->point,
+								  .offsets		   = drawnOffsets.value_or(vision::SideOffsets{}),
+								  .hasOffsets	   = drawnOffsets.has_value(),
+								  .sightMm		   = sightMm,
+								  .rimEaseMm	   = vision->sightTunables().rimEaseMm
 		};
 		if (cache.valid && cache.key == key) {
 			return cache.drawn ? &cache.shape : nullptr;
 		}
-		cache.valid = true;
-		cache.key	= key;
-		cache.drawn = false;
+		cache.valid		  = true;
+		cache.key		  = key;
+		cache.drawn		  = false;
+		cache.shape.frame = frame;
+		cache.shape.bodies.clear();
+		// The polygon he holds is dropped when he jumps, so the frame at its eye reaches him.
+		if (hasPolygon && !key.holdsPolygon) {
+			return nullptr;
+		}
+		const Vec2i64 standing = hasPolygon ? frame.millimeters(location->point) : Vec2i64{0, 0};
 		// A sight too long for forest depth has no ranges to ease: its rim is the sight polygon drawn in
 		// by the ease's inset.
 		std::vector<Vec2i64> eased;
 		if (shape->forest == nullptr) {
 			eased = geometry::sightPolygon(standing, drawnMm - vision->sightTunables().rimEaseMm);
 		} else if (drawnOffsets.has_value()) {
-			const geometry::Ring& forest = drawnForestFor(colonist, *drawnOffsets);
+			// Told by the sides of the build's eye, which near a pole face other ways than those where he stands.
+			const geometry::Ring forest = vision::globe::SightTurn(shape->eye->globe(), frame.globe()).ring(drawnForestFor(colonist, *drawnOffsets));
 			eased.resize(forest.size());
 			std::ranges::transform(forest, eased.begin(), [&](const Vec2i64& vertex) { return vertex + standing; });
 		} else {
@@ -317,20 +308,10 @@ namespace ecs {
 			cache.drawn = true;
 			return &cache.shape;
 		}
-		if (!observer->second.feed.holdsPolygon(shape->polygonRevision)) {
-			return nullptr;
-		}
-		// The polygon, its rim, and the bodies are in the build eye's copy, so the cut is made there and moved back to where
-		// he stands whole.
-		const Vec2i64	   build   = vision::millimetersOf(shape->center);
-		const std::int64_t toBuild = geometry::liftShift(standing.x, build.x, vision::periodMillimeters());
-		for (Vec2i64& vertex : eased) {
-			vertex.x += toBuild;
-		}
-		const std::vector<Vec2i64> disc = geometry::sightPolygon({standing.x + toBuild, standing.y}, drawnMm);
-		std::vector<Vec2i64> cut   = geometry::starClippedToConvex(*shape->polygon, build, disc);
+		const geometry::Ring disc = geometry::sightPolygon(standing, drawnMm);
+		geometry::Ring		 cut  = geometry::starClippedToConvex(*shape->polygon, {0, 0}, disc);
 		if (!cut.empty()) {
-			cut = geometry::starClippedToConvex(cut, build, eased);
+			cut = geometry::starClippedToConvex(cut, {0, 0}, eased);
 		}
 		if (cut.empty()) {
 			return nullptr;
@@ -344,19 +325,26 @@ namespace ecs {
 		}
 		DrawnShape& drawn = cache.shape;
 		drawn.outline	  = std::move(cut);
-		vision::tagRimSides(
-			drawn.outline, build, bodies.has_value() ? std::span<const vision::SightBody>(*bodies->bodies) : std::span<const vision::SightBody>{}, rings, drawn.rim
-		);
-		for (Vec2i64& vertex : drawn.outline) {
-			vertex.x -= toBuild;
+		for (const Footprint& body : *shape->placedSeen) {
+			geometry::Ring ring;
+			std::ranges::transform(body, std::back_inserter(ring), [&](const geometry::globe::Place& corner) {
+				return frame.globe().toMillimeters(corner);
+			});
+			if (std::ranges::all_of(ring, [&](const Vec2i64& corner) {
+					return geometry::pointInPolygon(corner, eased) != geometry::PointInPolygon::Outside;
+				})) {
+				drawn.bodies.push_back(geometry::dilateConvex(ring, kLitBodyMarginMm));
+			}
 		}
+		vision::tagRimSides(
+			drawn.outline, {0, 0}, bodies.has_value() ? std::span<const vision::SightBody>(*bodies->bodies) : std::span<const vision::SightBody>{}, rings, drawn.rim
+		);
 		cache.drawn = true;
 		return &drawn;
 	}
 
-	// The eased forest shape round the origin, built when the drawn offsets change: every frame of an
-	// ease, then not again until the next build. It is built in offsets from its centre, so moving it by
-	// where he stands gives what building it there would.
+	// The eased forest shape round zero, built when the drawn offsets change: every frame of an
+	// ease, then not again until the next build.
 	const geometry::Ring& PlayerVisibilitySystem::drawnForestFor(EntityID colonist, const vision::SideOffsets& offsets) const {
 		DrawnForest& drawn = drawnForests[colonist];
 		if (drawn.forest.empty() || drawn.offsets != offsets) {
@@ -368,25 +356,15 @@ namespace ecs {
 	}
 
 	bool PlayerVisibilitySystem::covers(const std::vector<world::WorldPoint>& outline) const {
-		if (outline.empty()) {
-			return seen.covers({});
-		}
-		std::vector<Vec2i64> millimeters;
-		millimeters.reserve(outline.size());
-		const Vec2i64 first = vision::millimetersOf(outline.front());
-		for (const world::WorldPoint point : outline) {
-			millimeters.push_back(vision::nearestCopy(vision::millimetersOf(point), first));
-		}
-		return seen.covers(millimeters);
+		std::vector<geometry::globe::Place> places;
+		places.reserve(outline.size());
+		std::ranges::transform(outline, std::back_inserter(places), &world::WorldPoint::place);
+		return seen.covers(places);
 	}
 
 	std::optional<world::WorldPoint> PlayerVisibilitySystem::lastSeenToward(world::WorldPoint from, world::WorldPoint to) const {
-		const Vec2i64				 fromMm = vision::millimetersOf(from);
-		const std::optional<Vec2i64> point	= seen.lastSeenToward(fromMm, vision::nearestCopy(vision::millimetersOf(to), fromMm));
-		if (!point.has_value()) {
-			return std::nullopt;
-		}
-		return vision::pointOf(*point);
+		const std::optional<geometry::globe::Place> last = seen.lastSeenToward(from.place(), to.place());
+		return last.has_value() ? std::optional<world::WorldPoint>(*last) : std::nullopt;
 	}
 
 } // namespace ecs

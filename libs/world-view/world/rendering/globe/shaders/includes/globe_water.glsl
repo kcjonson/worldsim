@@ -1,6 +1,5 @@
-// globe_water.glsl - the water and the shore of a chunk on the round planet, painted as tile.frag's water.glsl paints them.
-// What differs is where the numbers come from (ShorePicture.h), and that shimmer and foam change in place rather than drift,
-// because on a globe there is no one way for a pattern to drift.
+// globe_water.glsl - the water and the shore of a chunk on the round planet. The numbers come from ShorePicture.h. Shimmer and
+// foam change in place rather than drift, because on a globe there is no one way for a pattern to drift.
 
 uniform usampler2D u_shoreTiles;	 // the number of the tile in each square of 8 m, or 0xFFFF
 uniform sampler2D  u_shoreDistances; // the tiles from u_shoreFirst on, u_shoreColumns to a row
@@ -68,6 +67,7 @@ const uint	kWaterOpen = 2u;
 const float kFarMeters = 16.0; // ShorePicture::kDistanceRange
 const float kArcRange  = 48.0;
 const float kArcLap	   = 64.0;
+const float kWidestHalf = 4.0; // ShorePicture's
 const float kTurn	   = 6.2831853;
 
 struct WaterPixel {
@@ -175,17 +175,15 @@ vec3 waterColor(WaterPixel water, vec3 ground, LatticePlace place) {
 	color		   = mix(mix(bed, color, u_bedOpacity), color, smoothstep(0.0, u_bedFade, depth));
 
 	if (water.hasChannel) {
-		// Metres along, distance from the middle, width, bend (ShorePicture::channels).
+		// Metres along, distance from the middle, riffle or pool, half width (ShorePicture::channels).
 		vec4  channel	 = shoreRead(u_shoreChannels, u_shoreChannelsShare, water.tile, u_channelColumns, water.inTile, 1.0, 10);
-		float fromMiddle = channel.g * 2.0;
+		float fromMiddle = max(channel.g * 2.0, 1.0 + meters / max(channel.a * kWidestHalf, 0.001));
 		float deep		 = 1.0 - smoothstep(u_thalwegInner, u_thalwegOuter, fromMiddle);
 		color			 = mix(color, u_waterDeep, deep * u_thalwegDepth);
 		if (fine && fromMiddle < 1.9) {
-			float width	 = channel.b * 2.0;
-			float bend	 = smoothstep(0.10, 0.25, abs(channel.a));
 			float inside = 1.0 - smoothstep(1.5, 1.9, fromMiddle);
-			float riffle = smoothstep(1.1, 1.3, width) * (1.0 - bend) * inside;
-			float pool	 = (1.0 - smoothstep(0.8, 0.95, width)) * bend * inside;
+			float riffle = max(channel.b, 0.0) * inside;
+			float pool	 = max(-channel.b, 0.0) * inside;
 			float wave	 = kArcLap / max(1.0, floor(kArcLap / u_riffleWavelength + 0.5));
 			// Light runs down the river, but only broken patches of the water catch it: whole waves would line the banks like a comb.
 			vec4  broken = latticeWaves(place, 1, 2, 67u);

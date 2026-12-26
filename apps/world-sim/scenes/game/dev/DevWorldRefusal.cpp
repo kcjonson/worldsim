@@ -7,6 +7,9 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemClearance.h>
+#include <construction/SnapEngine.h>
+#include <construction/SnapGuidesDetail.h>
+#include <construction/StructureFrame.h>
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/PlacedItemIndex.h>
@@ -29,6 +32,9 @@
 #include <world/coordinates/Frame.h>
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
+#include <utility>
 #include <variant>
 
 namespace world_sim {
@@ -209,6 +215,52 @@ namespace world_sim {
 		);
 	}
 
+	std::vector<world::WorldPoint> flushWithHost(
+		const construction::ConstructionWorld& constructionWorld,
+		std::vector<world::WorldPoint>		   chain,
+		std::int64_t						   halfThicknessMm,
+		construction::FoundationId			   host
+	) {
+		constexpr double			   kOffFlushMillimeters = 2.0;
+		const construction::Foundation* floor = constructionWorld.get(host);
+		if (floor == nullptr || halfThicknessMm <= 0) {
+			return chain;
+		}
+		const world::Frame&	   frame = constructionWorld.structureFrame(floor->structure);
+		const geometry::Ring&  ring = floor->ringMillimeters;
+		const double		   flushMillimeters = static_cast<double>(halfThicknessMm + construction::snap_guides::kFlushInsetSafetyMm);
+		for (world::WorldPoint& place : chain) {
+			const std::optional<geometry::Vec2i64> end = construction::inFrame(frame, place);
+			if (!end) {
+				continue;
+			}
+			std::vector<std::size_t> edges;
+			geometry::Vec2d			 toFlush{0.0, 0.0};
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const geometry::Vec2d along = world::differenceMillimeters(ring[index], ring[(index + 1) % ring.size()]);
+				const geometry::Vec2d from = world::differenceMillimeters(ring[index], *end);
+				const double		  length = std::hypot(along.x, along.y);
+				const double		  way = (from.x * along.x + from.y * along.y) / length;
+				const double		  off = (along.x * from.y - along.y * from.x) / length;
+				if (way < 0.0 || way > length || std::abs(std::abs(off) - static_cast<double>(halfThicknessMm)) > kOffFlushMillimeters) {
+					continue;
+				}
+				edges.push_back(index);
+				const double move = std::copysign(flushMillimeters, off) - off;
+				toFlush = {-along.y / length * move, along.x / length * move};
+			}
+			if (edges.size() == 1) {
+				place = frame.point(world::rounded(*end, toFlush));
+			} else if (edges.size() == 2) {
+				const bool atSecond = edges[1] == edges[0] + 1;
+				if (atSecond || (edges[0] == 0 && edges[1] + 1 == ring.size())) {
+					place = frame.point(construction::outerFaceFlushCorner(ring, atSecond ? edges[1] : 0, halfThicknessMm));
+				}
+			}
+		}
+		return chain;
+	}
+
 	std::string wallHostRefusal(
 		const construction::ConstructionWorld& constructionWorld,
 		const std::vector<world::WorldPoint>&  chain,
@@ -218,14 +270,12 @@ namespace world_sim {
 		if (host == construction::kInvalidFoundation) {
 			return {};
 		}
-		if (constructionWorld.get(host) == nullptr) {
+		const construction::Foundation* floor = constructionWorld.get(host);
+		if (floor == nullptr) {
 			return "no foundation #" + std::to_string(host) + " (host=0 is a freestanding wall)";
 		}
-		const auto&	 registry = assets::ConstructionRegistry::Get();
-		if (chain.empty()) {
-			return {};
-		}
-		const world::Frame						  frame = world::Frame::at(chain.front());
+		const auto&								  registry = assets::ConstructionRegistry::Get();
+		const world::Frame&						  frame = constructionWorld.structureFrame(floor->structure);
 		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld, frame);
 		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
 			const construction::ValidationResult span =

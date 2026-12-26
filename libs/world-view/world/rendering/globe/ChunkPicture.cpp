@@ -14,9 +14,12 @@
 #include <cassert>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -164,7 +167,7 @@ namespace worldview::globe {
 						static_cast<float>(static_cast<double>(run.points) / (2.0 * std::numbers::pi))
 					};
 				}
-				// A row's ends go on to the sheet's.
+				// A row's ends go on to the picture's.
 				const auto		   from = nearest.begin() + static_cast<std::ptrdiff_t>(run.offset);
 				const auto		   to = out.points.begin() + static_cast<std::ptrdiff_t>(i) * out.pointsSize.x;
 				const std::int64_t before = middleColumn - lines[i].middle;
@@ -221,6 +224,20 @@ namespace worldview::globe {
 						out[squares.at(column, row)] = true;
 					}
 				}
+			}
+			return out;
+		}
+
+		// Those that are so even where the border lies by a millimetre or two otherwise, as its places are rounded to one.
+		std::vector<bool> surelyCoveredBy(const std::vector<glm::dvec2>& border, FlatSquares squares) {
+			// Aside from the ways most borders run.
+			constexpr glm::dvec2 kAside{0.01, 0.007};
+			squares.origin += kAside;
+			std::vector<bool> out = coveredBy(border, squares);
+			squares.origin -= 2.0 * kAside;
+			const std::vector<bool> other = coveredBy(border, squares);
+			for (std::size_t square = 0; square < out.size(); ++square) {
+				out[square] = out[square] && other[square];
 			}
 			return out;
 		}
@@ -317,17 +334,18 @@ namespace worldview::globe {
 			return static_cast<std::uint8_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.49999997F);
 		}
 
-		// Today's GroundMacro and forest floor, their noises read from the globe instead of a sheet.
+		// The large-scale colour and the forest floor.
 		std::vector<glm::u8vec4> tintsOver(const ChunkPictureArgs& args, const geometry::globe::Frame& frame, const FlatSquares& squares) {
 			namespace groves = world::globe;
 			const double radius = args.chunks.mesh().rows().radiusMeters();
-			const auto	 noise = [&](double waveMeters, std::uint32_t salt) {
+			const auto	 noise = [&](double waveMeters, std::uint32_t salt, int turn = 0) {
 				  return LatticeNoise({
 					  .radiusMeters = radius,
 					  .waveMeters = waveMeters,
 					  .seed = groves::groveSeed(args.planet.world().params.seed, salt),
 					  .frame = frame,
 					  .reachMeters = glm::length(glm::dvec2(squares.count)) * squares.metersPerSquare + 150.0,
+					  .turn = turn,
 				  });
 			};
 			LatticeNoise coarse = noise(36.0, 0x3AC20001U);
@@ -335,13 +353,18 @@ namespace worldview::globe {
 			LatticeNoise mid = noise(10.0, 0x3AC20003U);
 			LatticeNoise fine = noise(6.0, 0x3AC20004U);
 			const auto	 waveOf = [&](const groves::GroveWave& wave) {
-				  return noise(wave.meters, wave.salt);
+				  return noise(wave.meters, wave.salt, wave.turn);
 			};
-			LatticeNoise standBend = waveOf(groves::kStandBendWave);
-			LatticeNoise stand = waveOf(groves::kStandWave);
-			LatticeNoise standFine = waveOf(groves::kStandFineWave);
-			LatticeNoise gap = waveOf(groves::kGapWave);
-			LatticeNoise gapFine = waveOf(groves::kGapFineWave);
+			const auto wavesOf = [&](std::span<const groves::GroveWave> waves) {
+				std::vector<LatticeNoise> each;
+				std::ranges::transform(waves, std::back_inserter(each), waveOf);
+				return each;
+			};
+			LatticeNoise			  standBend = waveOf(groves::kStandBendWave);
+			std::vector<LatticeNoise> stand = wavesOf(groves::kStandWaves);
+			std::vector<LatticeNoise> standFine = wavesOf(groves::kStandFineWaves);
+			std::vector<LatticeNoise> gap = wavesOf(groves::kGapWaves);
+			std::vector<LatticeNoise> gapFine = wavesOf(groves::kGapFineWaves);
 
 			// The share of tree cover changes over hundreds of metres.
 			constexpr int	   kCoverStride = 16;
@@ -380,7 +403,11 @@ namespace worldview::globe {
 			const glm::dmat2x3 axes(frame.east(), frame.south());
 			const auto		   floorAt = [&](const glm::dvec2& flat, float covered, float fine, float gaps) {
 				const glm::dvec2 bend = groves::standBend(standBend.at(flat)) * axes;
-				return groves::forestFloor(covered, groves::twoWaves(stand.firstAt(flat + bend), fine), gaps);
+				float			 sum = 0.0F;
+				for (LatticeNoise& wave : stand) {
+					sum += wave.firstAt(flat + bend);
+				}
+				return groves::forestFloor(covered, groves::twoWaves(groves::evenly(sum, stand.size()), fine), gaps);
 			};
 
 			// A row at a time.
@@ -388,6 +415,17 @@ namespace worldview::globe {
 			const auto rowOf = [&](LatticeNoise& of, int row, std::vector<float>& values) {
 				values.resize(wide);
 				of.firstsAlong(squares.origin + glm::dvec2{0, row} * squares.metersPerSquare, squares.metersPerSquare, values);
+			};
+			std::vector<float> one;
+			const auto		   rowOfAll = [&](std::vector<LatticeNoise>& of, int row, std::vector<float>& values) {
+				values.assign(wide, 0.0F);
+				for (LatticeNoise& wave : of) {
+					rowOf(wave, row, one);
+					std::ranges::transform(values, one, values.begin(), std::plus());
+				}
+				for (float& value : values) {
+					value = groves::evenly(value, of.size());
+				}
 			};
 			std::vector<float>		 coarses;
 			std::vector<float>		 mixeds;
@@ -410,9 +448,9 @@ namespace worldview::globe {
 					hasFloor = hasFloor || covers[static_cast<std::size_t>(column)] > 0.0F;
 				}
 				if (hasFloor) {
-					rowOf(standFine, row, standFines);
-					rowOf(gap, row, gaps);
-					rowOf(gapFine, row, fineGaps);
+					rowOfAll(standFine, row, standFines);
+					rowOfAll(gap, row, gaps);
+					rowOfAll(gapFine, row, fineGaps);
 				}
 				for (std::size_t i = 0; i < wide; ++i) {
 					const float lush = 0.65F * coarses[i] + 0.35F * mixeds[i];
@@ -601,7 +639,7 @@ namespace worldview::globe {
 			 .rivers = args.rivers,
 			 .frame = frame,
 			 .mask = out.mask,
-			 .covered = coveredBy(border, out.mask)}
+			 .covered = surelyCoveredBy(border, out.mask)}
 		);
 		for (std::size_t i = 0; i < out.squares.size(); ++i) {
 			out.squares[i] = packSquare(out.squares[i], out.shore.water[i]);

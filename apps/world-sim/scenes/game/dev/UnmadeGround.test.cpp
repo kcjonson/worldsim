@@ -13,17 +13,40 @@ namespace {
 
 } // namespace
 
-// The camera stands on a chunk's western side at a zoom whose view is 100 m wide, so half the screen is the next chunk.
+// The camera stands on the border of two chunks at a zoom whose view is 100 m wide, so each is some half of the screen.
 TEST(UnmadeGround, ShareIsThePartOfTheScreenWhoseChunkWasNotDrawn) {
+	const auto along = [](float east) { return ecs::test::pointFromLanding(glm::vec2(east, -100.0F)); };
+	float	   inWest = -10.0F;
+	float	   inEast = inWest;
+	while (along(inEast).chunk() == along(inWest).chunk()) {
+		inEast += 20.0F;
+		ASSERT_LT(inEast, 2000.0F);
+	}
+	const world::ChunkCoordinate east = along(inEast).chunk();
+	while (inEast - inWest > 0.01F) {
+		const float middle = (inWest + inEast) * 0.5F;
+		(along(middle).chunk() == east ? inEast : inWest) = middle;
+	}
 	world::WorldCamera camera;
-	camera.setCenter(ecs::test::pointFromLanding(glm::vec2(0.0F, 100.0F)));
+	camera.setCenter(along(inEast));
 	camera.setZoom(2.0F);
-	const world::ChunkCoordinate east = ecs::test::pointFromLanding(glm::vec2(10.0F, 100.0F)).chunk();
-	ASSERT_NE(east, ecs::test::pointFromLanding(glm::vec2(-10.0F, 100.0F)).chunk());
+	constexpr int kColumns = 320;
+	constexpr int kRows = 180;
+	int			  ofEast = 0;
+	for (int column = 0; column < kColumns; ++column) {
+		for (int row = 0; row < kRows; ++row) {
+			const float x = (static_cast<float>(column) + 0.5F) * static_cast<float>(kScreen.width) / static_cast<float>(kColumns);
+			const float y = (static_cast<float>(row) + 0.5F) * static_cast<float>(kScreen.height) / static_cast<float>(kRows);
+			ofEast += camera.screenToWorld(x, y, kScreen.width, kScreen.height, kScreen.pixelsPerMeter).chunk() == east ? 1 : 0;
+		}
+	}
+	const float share = static_cast<float>(ofEast) / static_cast<float>(kColumns * kRows);
+	ASSERT_GT(share, 0.2F);
+	ASSERT_LT(share, 0.8F);
 
 	EXPECT_FLOAT_EQ(world_sim::unmadeGroundShare(camera, kScreen, [](world::ChunkCoordinate) { return true; }), 0.0F);
 	EXPECT_FLOAT_EQ(world_sim::unmadeGroundShare(camera, kScreen, [](world::ChunkCoordinate) { return false; }), 1.0F);
-	EXPECT_FLOAT_EQ(world_sim::unmadeGroundShare(camera, kScreen, [&](world::ChunkCoordinate chunk) { return chunk == east; }), 0.5F);
+	EXPECT_NEAR(world_sim::unmadeGroundShare(camera, kScreen, [&](world::ChunkCoordinate chunk) { return chunk == east; }), share, 0.01F);
 }
 
 TEST(UnmadeGround, ARecordingHoldsEachFrameAfterItsFirstUntilStopped) {

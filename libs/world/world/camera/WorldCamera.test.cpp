@@ -5,6 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <glm/geometric.hpp>
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -14,231 +17,306 @@ using namespace world;
 
 namespace {
 
-	constexpr int	kViewportWidth = 1280;
-	constexpr int	kViewportHeight = 720;
-	constexpr float kPixelsPerMeter = 8.0F;
-	constexpr float kFrameSeconds = 1.0F / 60.0F;
+	constexpr int	 kViewportWidth = 1280;
+	constexpr int	 kViewportHeight = 720;
+	constexpr float	 kPixelsPerMeter = 8.0F;
+	constexpr float	 kFrameSeconds = 1.0F / 60.0F;
+	constexpr double kMillimetre = 0.0011; // a place's own rounding
 
-	// What one camera session hands out, measured from where it started: the centre after each step and the
-	// points under a few pointer positions.
-	struct Session {
-		std::vector<glm::vec2> centers;
-		std::vector<glm::vec2> pointers;
-		ChunkCoordinate		   endChunk;
-	};
-
-	Session runSession(WorldPoint start) {
-		WorldCamera camera;
-		camera.setCenter(start);
-		Session session;
-		const auto record = [&] {
-			session.centers.push_back(offset(start, camera.center()));
-			for (const glm::vec2 pixel : {glm::vec2(0.0F, 0.0F), glm::vec2(640.0F, 360.0F), glm::vec2(1279.0F, 13.5F)}) {
-				const WorldPoint under = camera.screenToWorld(pixel.x, pixel.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-				session.pointers.push_back(offset(start, under));
-			}
-		};
-		// Pan east and a little north for two seconds, with the camera easing behind.
-		for (int frame = 0; frame < 120; ++frame) {
-			camera.move(1.0F, -0.3F, kFrameSeconds);
-			camera.update(kFrameSeconds);
-		}
-		record();
-		camera.zoomIn();
-		camera.zoomIn();
-		record();
-		// Let the easing settle, zoomed out, then pan west.
-		camera.zoomOut();
-		for (int frame = 0; frame < 90; ++frame) {
-			camera.move(-0.7F, 0.7F, kFrameSeconds);
-			camera.update(kFrameSeconds);
-		}
-		record();
-		session.endChunk = camera.currentChunk();
-		return session;
-	}
-
-	constexpr std::array<double, 7> kTurnsDegrees{0.0, 1.0, 5.0, 17.0, 45.0, 90.0, -135.0};
+	constexpr CoveredEdges kBars{.top = 52.0F, .bottom = 60.0F}; // the game's, at an interface scale of 1
 
 	double radiansOf(double degrees) {
 		return degrees * std::numbers::pi / 180.0;
 	}
 
-	void expectSameOffsets(const Session& here, const Session& there) {
-		ASSERT_EQ(here.centers.size(), there.centers.size());
-		ASSERT_EQ(here.pointers.size(), there.pointers.size());
-		for (size_t index = 0; index < here.centers.size(); ++index) {
-			EXPECT_EQ(here.centers[index], there.centers[index]) << "centre " << index;
-		}
-		for (size_t index = 0; index < here.pointers.size(); ++index) {
-			EXPECT_EQ(here.pointers[index], there.pointers[index]) << "pointer " << index;
-		}
+	WorldPoint under(const WorldCamera& camera, glm::vec2 pixel) {
+		return camera.screenToWorld(pixel.x, pixel.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	}
+	cedar::Vec2 pixelOf(const WorldCamera& camera, WorldPoint point) {
+		return camera.worldToScreen(point, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	}
+	void expectNear(cedar::Vec2 pixel, glm::vec2 expected, float pixels) {
+		EXPECT_NEAR(pixel.x, expected.x, pixels);
+		EXPECT_NEAR(pixel.y, expected.y, pixels);
 	}
 
-	class EarthSheetCameraTest : public ::testing::Test {
-	  protected:
-		WorldGrid::Scope	   grid{test::earthSheet()};
-		const test::TestPoints at{test::origin()};
+	// One building, wherever it is asked for within its box.
+	class OneBuilding : public GroundPieces {
+	  public:
+		explicit OneBuilding(GroundPiece piece)
+			: building(piece) {}
+
+		const GroundPiece* at(WorldPoint place) const override {
+			const glm::dvec2 from = building.frame.metersExact(place) - building.low;
+			const bool		 inside = from.x >= -0.01 && from.y >= -0.01 && from.x <= building.size.x + 0.01 && from.y <= building.size.y + 0.01;
+			return inside ? &building : nullptr;
+		}
+
+	  private:
+		GroundPiece building;
 	};
 
-	class SmallSheetCameraTest : public ::testing::Test {
+	class WorldCameraAt : public ::testing::TestWithParam<test::TestPlace> {
 	  protected:
-		WorldGrid::Scope grid{test::smallWrappingSheet()};
+		WorldGrid::Scope	   grid{test::earth()};
+		const test::TestPoints at{test::pointAt(GetParam())};
 	};
+
+	INSTANTIATE_TEST_SUITE_P(Places, WorldCameraAt, ::testing::ValuesIn(test::kTestPlaces), [](const auto& place) { return place.param.name; });
 
 } // namespace
 
-TEST_F(EarthSheetCameraTest, TheScreenCentreIsTheCameraCentre) {
+TEST_P(WorldCameraAt, TheScreenCentreIsTheCameraCentre) {
 	WorldCamera camera;
-	camera.setCenter(at(120.25, -40.5));
-	EXPECT_EQ(camera.screenToWorld(640.0F, 360.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter), at(120.25, -40.5));
-	const cedar::Vec2 screen = camera.worldToScreen(at(120.25, -40.5), kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	EXPECT_FLOAT_EQ(screen.x, 640.0F);
-	EXPECT_FLOAT_EQ(screen.y, 360.0F);
+	camera.setCenter(at.origin);
+	EXPECT_EQ(under(camera, {640.0F, 360.0F}), at.origin);
+	EXPECT_EQ(pixelOf(camera, at.origin), cedar::Vec2(640.0F, 360.0F));
+	EXPECT_EQ(camera.currentChunk(), at.origin.chunk());
 }
 
-TEST_F(EarthSheetCameraTest, ScreenToWorldAndBackRoundTrip) {
+TEST_P(WorldCameraAt, NorthIsUpAndAPixelsPlaceIsDrawnThere) {
 	WorldCamera camera;
-	camera.setCenter(at(10.0, 20.0));
+	camera.setCenter(at.origin);
 	camera.setZoom(2.0F);
-	// 16 px a metre: the top left corner is 40 m west and 22.5 m up the screen, which is y less.
-	const WorldPoint topLeft = camera.screenToWorld(0.0F, 0.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	EXPECT_EQ(topLeft, at(-30.0, -2.5));
-	const WorldPoint  under = camera.screenToWorld(1000.0F, 100.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	const cedar::Vec2 back = camera.worldToScreen(under, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	EXPECT_NEAR(back.x, 1000.0F, 1e-3F);
-	EXPECT_NEAR(back.y, 100.0F, 1e-3F);
-}
-
-TEST_F(EarthSheetCameraTest, TheVisibleGroundIsUnderTheScreensCorners) {
-	WorldCamera camera;
-	camera.setCenter(at(300.0, -75.5));
-	camera.setZoom(2.0F);
-	EXPECT_EQ(camera.currentChunk(), ChunkCoordinate(Sheet::Main, 0, -1));
-	// 16 px a metre: 80 m by 45 m, centred on the camera.
-	const VisibleGround visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	EXPECT_EQ(visible.corners[0], camera.screenToWorld(0.0F, 0.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter));
-	EXPECT_EQ(visible.corners[0], at(260.0, -98.0));
-	EXPECT_EQ(visible.corners[1], at(340.0, -98.0));
-	EXPECT_EQ(visible.corners[2], at(340.0, -53.0));
-	EXPECT_EQ(visible.corners[3], at(260.0, -53.0));
-}
-
-// Longitude 0 runs down the middle of this view, and the last place is half way round the world from it, where the
-// short way to the view's west side and to its east side go opposite ways.
-TEST_F(EarthSheetCameraTest, TheVisibleGroundsBoxIsWholeWhereverItIsMeasuredFrom) {
-	WorldCamera camera;
-	camera.setCenter(at(0.0, 0.0));
-	camera.setZoom(2.0F);
-	const VisibleGround visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	const GroundBox		fromNearby = visible.boxFrom(at(-10.0, 5.0));
-	EXPECT_EQ(fromNearby.low, glm::dvec2(-30.0, -27.5));
-	EXPECT_EQ(fromNearby.size, glm::dvec2(80.0, 45.0));
-	const double halfWorld = static_cast<double>(WorldGrid::active().widthNanometers()) * 0.5e-9;
-	const GroundBox fromFarSide = visible.boxFrom(at(halfWorld, 0.0));
-	EXPECT_EQ(fromFarSide.low, glm::dvec2(halfWorld - 40.0, -22.5));
-	EXPECT_EQ(fromFarSide.size, glm::dvec2(80.0, 45.0));
-}
-
-// The corners past the map's edge stop at it, and the chunks are still asked for as far as the farther side reaches.
-TEST_F(EarthSheetCameraTest, AtTheMapsEdgeTheCentredSizeReachesAsFarAsTheFartherSide) {
-	WorldCamera camera;
-	camera.setZoom(2.0F);
-	for (const double pastTheEdge : {-1.0e8, 1.0e8}) {
-		camera.setCenter(at(0.0, pastTheEdge));
-		const GroundBox box = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter).boxFrom(camera.center());
-		EXPECT_NEAR(box.size.y, 22.5, 1e-6);
-		EXPECT_NEAR(box.centredSize().x, 80.0, 1e-6);
-		EXPECT_NEAR(box.centredSize().y, 45.0, 1e-6);
+	// 16 px a metre: the top left corner is 40 m west and 22.5 m north.
+	EXPECT_LT(distanceMeters(under(camera, {0.0F, 0.0F}), at(-40.0, -22.5)), kMillimetre);
+	expectNear(pixelOf(camera, at(10.0, -5.0)), {800.0F, 280.0F}, 0.05F);
+	for (const glm::vec2 pixel : {glm::vec2(0.0F, 0.0F), glm::vec2(1279.0F, 13.5F), glm::vec2(1000.0F, 100.0F), glm::vec2(201.0F, 700.0F)}) {
+		expectNear(pixelOf(camera, under(camera, pixel)), pixel, 0.05F);
 	}
 }
 
-// A view turned against north still gives the box that holds all of it.
-TEST_F(EarthSheetCameraTest, ATurnedGroundsBoxHoldsEveryCorner) {
-	const VisibleGround turned{.corners = {at(0.0, -30.0), at(40.0, 0.0), at(10.0, 40.0), at(-30.0, 10.0)}};
-	const GroundBox		box = turned.boxFrom(at(0.0, 0.0));
-	EXPECT_EQ(box.low, glm::dvec2(-30.0, -30.0));
-	EXPECT_EQ(box.size, glm::dvec2(70.0, 70.0));
+TEST_P(WorldCameraAt, TheVisibleGroundIsUnderTheScreensCorners) {
+	WorldCamera camera;
+	camera.setCenter(at.origin);
+	camera.setZoom(2.0F);
+	const VisibleGround				visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	const std::array<glm::dvec2, 4> corners{{{-40.0, -22.5}, {40.0, -22.5}, {40.0, 22.5}, {-40.0, 22.5}}};
+	for (std::size_t i = 0; i < corners.size(); ++i) {
+		EXPECT_LT(distanceMeters(visible.corners[i], at(corners[i].x, corners[i].y)), kMillimetre);
+	}
+	// The box is along the axes at the place it is measured from.
+	const GroundBox box = visible.boxFrom(at.origin);
+	EXPECT_LT(glm::length(box.low - corners[0]), 0.003);
+	EXPECT_LT(glm::length(box.size - glm::dvec2(80.0, 45.0)), 0.005);
 }
 
 // The point under a still pointer stops changing once a pan has eased out, whichever way the pan went.
-TEST_F(EarthSheetCameraTest, TheCameraComesToRestOnItsTargetAfterAPan) {
+TEST_P(WorldCameraAt, TheCameraComesToRestWhereThePanTookIt) {
 	for (const float direction : {1.0F, -1.0F}) {
-		WorldCamera camera;
-		camera.setCenter(at(37.125, -12.75));
-		camera.move(direction, 0.5F * direction, kFrameSeconds);
-		const float		 step = direction * camera.panSpeed() / camera.zoom() * kFrameSeconds;
-		const WorldPoint target = at(37.125, -12.75) + glm::vec2(step, 0.5F * step);
-		for (int frame = 0; frame < 60; ++frame) {
-			camera.update(kFrameSeconds);
+		std::vector<WorldPoint> rests;
+		for (const float seconds : {1.0F / 30.0F, 1.0F / 60.0F, 1.0F / 1000.0F}) {
+			WorldCamera camera;
+			camera.setCenter(at.origin);
+			camera.move(direction, 0.5F * direction, kFrameSeconds);
+			for (float spent = 0.0F; spent < 2.0F; spent += seconds) {
+				camera.update(seconds);
+			}
+			rests.push_back(camera.center());
+			camera.update(seconds);
+			EXPECT_EQ(camera.center(), rests.back()) << "panned " << direction;
+			// Along a circle of latitude and a meridian, which beside a pole is not quite as the flat ground has it.
+			const double meters = glm::length(camera.speedFor(direction, 0.5F * direction)) * kFrameSeconds;
+			EXPECT_NEAR(distanceMeters(at.origin, rests.back()), meters, 0.01 * meters);
 		}
-		EXPECT_EQ(camera.center(), target) << "panned " << direction;
+		EXPECT_EQ(rests[0], rests[1]);
+		EXPECT_EQ(rests[0], rests[2]) << "as far at any frame rate";
 	}
 }
 
-// Rule 1: the same pan, zoom, and pointer sequence gives the same offsets wherever it runs.
-TEST_F(EarthSheetCameraTest, PanZoomAndPointerAreTheSameThousandsOfKilometresAway) {
-	const Session home = runSession(at(37.125, -12.75));
-	const Session far = runSession(at(37.125 + 4'000'000.0, -12.75 - 2'500'000.0));
-	expectSameOffsets(home, far);
-	EXPECT_NE(home.centers.back(), glm::vec2(0.0F)) << "the session moved the camera";
+// A pan east keeps to its circle of latitude and comes back to where it began.
+TEST(WorldCameraTest, APanEastBesideAPoleGoesRoundIt) {
+	const WorldGrid::Scope grid{test::earth()};
+	const WorldPoint	   start = test::pointAt({.name = "", .latitude = 89.9991, .longitude = 10.0});
+	const WorldPoint	   pole = test::pointAt({.name = "", .latitude = 90.0, .longitude = 0.0});
+	const double		   ring = distanceMeters(start, pole);
+	WorldCamera			   camera;
+	camera.setCenter(start);
+	const double lap = 2.0 * std::numbers::pi * ring / camera.speedFor(1.0F, 0.0F).x;
+	double		 farthest = 0.0;
+	for (int step = 0; step < 400; ++step) {
+		camera.move(1.0F, 0.0F, static_cast<float>(lap / 400.0));
+		camera.update(1.0F);
+		EXPECT_NEAR(distanceMeters(camera.center(), pole), ring, 0.2);
+		farthest = std::max(farthest, distanceMeters(camera.center(), start));
+	}
+	EXPECT_NEAR(farthest, 2.0 * ring, 0.1);
+	EXPECT_LT(distanceMeters(camera.center(), start), 0.2);
 }
 
-TEST_F(SmallSheetCameraTest, PanZoomAndPointerAreTheSameAcrossTheWrap) {
-	const WorldPoint nearZero = test::origin(ChunkCoordinate(Sheet::Main, 40, 3)) + glm::dvec2(37.125, 100.0);
-	// Two metres short of the seam meridian, so the pan east carries the centre and the pointer across it.
-	const WorldPoint nearSeam = test::origin(ChunkCoordinate(Sheet::Main, test::kSmallSheetColumns - 1, 3)) + glm::dvec2(510.0, 100.0);
-	const Session	 home = runSession(nearZero);
-	const Session	 seam = runSession(nearSeam);
-	expectSameOffsets(home, seam);
-	EXPECT_EQ(seam.endChunk.column(), 0) << "the centre crossed the seam meridian into column 0";
+TEST(WorldCameraTest, AViewStopsWithThePoleAtItsEdge) {
+	const WorldGrid::Scope grid{test::earth()};
+	const WorldPoint	   pole = test::pointAt({.name = "", .latitude = 90.0, .longitude = 0.0});
+	WorldCamera			   camera;
+	camera.setCenter(test::pointAt({.name = "", .latitude = 89.9991, .longitude = 10.0}));
+	for (int frame = 0; frame < 600; ++frame) {
+		camera.move(0.0F, -1.0F, kFrameSeconds);
+		camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
+		camera.update(kFrameSeconds);
+	}
+	// Zoom 3 shows 30 m from top to bottom.
+	EXPECT_NEAR(distanceMeters(camera.center(), pole), 11.4, 0.01);
+	EXPECT_NEAR(pixelOf(camera, pole).y, 86.4F, 1.0F);
+	camera.setCenter(test::origin());
+	camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
+	EXPECT_EQ(camera.center(), test::origin());
 }
 
-// Turned, a place goes round the centre of the screen clockwise, and the point under a pixel is drawn at that pixel.
-TEST_F(EarthSheetCameraTest, ATurnedViewTurnsPlacesClockwiseAboutItsCentre) {
-	const std::array<glm::vec2, 4> pixels{{{0.0F, 0.0F}, {1279.0F, 13.5F}, {640.0F, 360.0F}, {201.0F, 700.0F}}};
-	for (const double degrees : kTurnsDegrees) {
-		SCOPED_TRACE(degrees);
-		WorldCamera camera;
-		camera.setCenter(at(120.25, -40.5));
-		camera.setZoom(2.0F);
-		camera.setTurn(radiansOf(degrees));
-		// 16 px a metre: ten metres east is 160 px from the middle, that far round from the right.
-		const cedar::Vec2 east = camera.worldToScreen(at(130.25, -40.5), kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		EXPECT_NEAR(east.x, 640.0 + 160.0 * std::cos(radiansOf(degrees)), 1e-3);
-		EXPECT_NEAR(east.y, 360.0 + 160.0 * std::sin(radiansOf(degrees)), 1e-3);
-		for (const glm::vec2 pixel : pixels) {
-			const WorldPoint  under = camera.screenToWorld(pixel.x, pixel.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-			const cedar::Vec2 back = camera.worldToScreen(under, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-			EXPECT_NEAR(back.x, pixel.x, 1e-3F);
-			EXPECT_NEAR(back.y, pixel.y, 1e-3F);
+// At every zoom, window, and interface size, by either pole and from the pole itself: the pole near the edge, the rock whole
+// and clear of the bars, and north up.
+TEST(WorldCameraTest, TheStopFollowsTheZoomAndTheBars) {
+	for (const WorldGrid& planet : {test::earth(), test::smallPlanet()}) {
+		const WorldGrid::Scope grid{planet};
+		for (const double latitude : {90.0, -90.0}) {
+			const WorldPoint pole = test::pointAt({.name = "", .latitude = latitude, .longitude = 0.0});
+			WorldCamera		 camera;
+			camera.setCenter(pole);
+			for (std::size_t zoom = 0; zoom < kZoomLevels.size(); ++zoom) {
+				camera.setZoomIndex(zoom);
+				const float rock = kPixelsPerMeter * kZoomLevels[zoom]; // a metre from its middle to its edge
+				for (const int windowHeight : {600, 720, 1080, 2160}) {
+					for (const float scale : {1.0F, 1.2F, 2.0F}) {
+						SCOPED_TRACE(::testing::Message() << "zoom " << kZoomLevels[zoom] << " height " << windowHeight << " scale " << scale);
+						const CoveredEdges bars{.top = kBars.top * scale, .bottom = kBars.bottom * scale};
+						for (int frame = 0; frame < 300; ++frame) {
+							camera.move(0.3F, latitude > 0.0 ? -1.0F : 1.0F, kFrameSeconds);
+							camera.keepOffPoles(windowHeight, kPixelsPerMeter, bars);
+							camera.update(kFrameSeconds);
+						}
+						const cedar::Vec2 pixel = camera.worldToScreen(pole, kViewportWidth, windowHeight, kPixelsPerMeter);
+						const float		  height = static_cast<float>(windowHeight);
+						const float		  fromEdge = latitude > 0.0 ? pixel.y : height - pixel.y;
+						const float		  bar = latitude > 0.0 ? bars.top : bars.bottom;
+						EXPECT_GT(fromEdge - rock, bar);
+						EXPECT_NEAR(fromEdge, std::min(std::max(0.12F * height, bar + 1.2F * rock), 0.5F * height), 1.5F);
+						EXPECT_NEAR(pixel.x, kViewportWidth / 2.0F, 1.0F);
+					}
+				}
+			}
 		}
-		const VisibleGround visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		const cedar::Vec2	bottomRight = camera.worldToScreen(visible.corners[2], kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		EXPECT_NEAR(bottomRight.x, 1280.0F, 1e-3F);
-		EXPECT_NEAR(bottomRight.y, 720.0F, 1e-3F);
 	}
 }
 
-TEST_F(EarthSheetCameraTest, APanFollowsTheScreenAtAnyTurn) {
-	for (const double degrees : kTurnsDegrees) {
-		SCOPED_TRACE(degrees);
-		WorldCamera camera;
-		camera.setCenter(at(0.0, 0.0));
-		camera.setTurn(radiansOf(degrees));
-		camera.move(1.0F, 0.0F, kFrameSeconds);
-		for (int frame = 0; frame < 60; ++frame) {
-			camera.update(kFrameSeconds);
+// Held into the stop and east, then east alone, the view turns about the pole no faster than 45 degrees a second at any zoom,
+// and goes as fast as that lets it.
+TEST(WorldCameraTest, APanRoundAPoleTurnsTheViewSlowly) {
+	for (const WorldGrid& planet : {test::earth(), test::smallPlanet()}) {
+		const WorldGrid::Scope grid{planet};
+		for (const double latitude : {90.0, -90.0}) {
+			const WorldPoint pole = test::pointAt({.name = "", .latitude = latitude, .longitude = 0.0});
+			for (const float zoom : kZoomLevels) {
+				WorldCamera camera;
+				camera.setZoom(zoom);
+				camera.setCenter(test::pointAt({.name = "", .latitude = latitude > 0.0 ? 89.9999 : -89.9999, .longitude = 10.0}));
+				const Frame	 round = Frame::at(pole);
+				double		 fastest = 0.0;
+				double		 turned = 0.0;
+				const auto	 pan = [&](float down) {
+					  const glm::dvec2 before = round.metersExact(camera.center());
+					  camera.move(1.0F, down, kFrameSeconds);
+					  camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
+					  camera.update(kFrameSeconds);
+					  const glm::dvec2 after = round.metersExact(camera.center());
+					  const double	   turn = std::abs(std::atan2(before.x * after.y - before.y * after.x, glm::dot(before, after)));
+					  turned += turn;
+					  fastest = std::max(fastest, turn);
+				};
+				for (int frame = 0; frame < 120; ++frame) {
+					pan(latitude > 0.0 ? -1.0F : 1.0F);
+				}
+				const double ring = distanceMeters(camera.center(), pole);
+				turned = 0.0;
+				for (int frame = 0; frame < 60; ++frame) {
+					pan(0.0F);
+				}
+				EXPECT_LT(fastest, radiansOf(45.0) * kFrameSeconds + 2.0 * kMillimetre / ring) << "zoom " << zoom << ", but for the rounding of places";
+				EXPECT_NEAR(turned, std::min(radiansOf(45.0), 500.0 / zoom / ring), radiansOf(1.0)) << "zoom " << zoom;
+			}
 		}
-		const cedar::Vec2 left = camera.worldToScreen(at(0.0, 0.0), kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		EXPECT_LT(left.x, 640.0F - 1.0F) << "what was in the middle has gone left";
-		EXPECT_NEAR(left.y, 360.0F, 1e-2F);
 	}
+}
+
+// Away from a pole a pan goes at its own speed, and it slows without a jump where the bound begins, east and west alike.
+TEST(WorldCameraTest, ThePansBoundComesInSmoothly) {
+	const WorldGrid::Scope grid{test::earth()};
+	WorldCamera			   camera;
+	const double		   full = static_cast<double>(500.0F / 3.0F);
+	double				   before = full;
+	for (double fromPole = 0.01; fromPole > 0.0; fromPole -= 0.00002) {
+		camera.setCenter(test::pointAt({.name = "", .latitude = 90.0 - fromPole, .longitude = 0.0}));
+		const glm::dvec2 speed = camera.speedFor(1.0F, 0.0F);
+		EXPECT_EQ(camera.speedFor(-1.0F, 0.0F).x, -speed.x);
+		EXPECT_NEAR(camera.speedFor(0.0F, 1.0F).y, full, 0.001) << "north and south are not held back";
+		EXPECT_LE(speed.x, before);
+		EXPECT_LT(before - speed.x, 2.0);
+		if (fromPole > 0.002) {
+			EXPECT_NEAR(speed.x, full, 0.001);
+		}
+		before = speed.x;
+	}
+	EXPECT_LT(before, 5.0);
+}
+
+// A chunk stands by its own axes, and where it says a point of it is, the point is.
+TEST_P(WorldCameraAt, AChunksFootingPutsItsPlacesWhereTheyAre) {
+	WorldCamera camera;
+	camera.setCenter(at.origin);
+	for (const ChunkCoordinate& chunk : test::chunksAround(at.origin.chunk(), 1)) {
+		const Footing footing = camera.ground().footing(chunk);
+		for (const glm::dvec2 away : {glm::dvec2(0.0), glm::dvec2(30.0, 12.0), glm::dvec2(-25.0, -14.0)}) {
+			EXPECT_LT(glm::length(footing.meters(at(away.x, away.y)) - away), 0.03);
+			EXPECT_LT(distanceMeters(footing.place(away), at(away.x, away.y)), 0.03);
+		}
+	}
+}
+
+// Its corners keep the shape they have in its own frame, and a click on it finds the place drawn there.
+TEST_P(WorldCameraAt, ABuildingStandsAsOneRigidPiece) {
+	const WorldPoint			  low = at(300.0, 200.0);
+	const Frame					  own = Frame::at(low);
+	const OneBuilding			  building({.frame = own, .size = {12.0, 8.0}});
+	WorldCamera					  camera;
+	const std::array<glm::dvec2, 4> corners{{{0.0, 0.0}, {12.0, 0.0}, {12.0, 8.0}, {0.0, 8.0}}};
+	camera.setBuildings(&building);
+	for (const glm::dvec2 away : {glm::dvec2(6.0, 4.0), glm::dvec2(-20.0, 10.0), glm::dvec2(18.0, -3.0)}) {
+		camera.setCenter(low + away);
+		for (std::size_t i = 0; i < corners.size(); ++i) {
+			const WorldPoint one = own.point(corners[i]);
+			const WorldPoint other = own.point(corners[(i + 1) % corners.size()]);
+			const float		 drawn = glm::length(glm::vec2(pixelOf(camera, one) - pixelOf(camera, other)));
+			EXPECT_NEAR(drawn, 24.0 * glm::length(corners[i] - corners[(i + 1) % corners.size()]), 0.06);
+			// Nothing is built within 50 km of a pole, where a corner is drawn some way off the ground's own place.
+			if (std::abs(GetParam().latitude) < 89.55) {
+				EXPECT_LT(distanceMeters(under(camera, pixelOf(camera, one)), one), 0.003);
+			}
+		}
+	}
+	camera.setBuildings(nullptr);
+}
+
+// A building's own axes stand where it was begun, which near a pole is a turn away from its other end. All of it is still one
+// piece there: along a side of 500 m every corner is where the first one and the side's turn have it.
+TEST_P(WorldCameraAt, ALongBuildingIsStraightFromEndToEnd) {
+	const Frame					  own = Frame::at(at(20.0, 10.0));
+	const OneBuilding			  building({.frame = own, .size = {500.0, 8.0}});
+	WorldCamera					  camera;
+	camera.setBuildings(&building);
+	camera.setZoom(20.0F);
+	for (const double under : {0.0, 250.0, 500.0, 530.0}) {
+		camera.setCenter(own.point(glm::dvec2(under, 4.0)));
+		const glm::dvec2 first = camera.ground().fromMiddle(own.point(glm::dvec2(0.0)));
+		const Footing	 footing = camera.ground().footing(own.point(glm::dvec2(250.0, 4.0)));
+		for (const glm::dvec2 corner : {glm::dvec2(250.0, 8.0), glm::dvec2(500.0, 0.0), glm::dvec2(500.0, 8.0)}) {
+			const glm::dvec2 drawn = camera.ground().fromMiddle(own.point(corner));
+			EXPECT_LT(glm::length(drawn - first - footing.axes.toView(corner)), 0.002) << under;
+		}
+	}
+	camera.setBuildings(nullptr);
 }
 
 // What is drawn for one direction of the screen is laid for the whole half degrees of its turn, stays so until it has
 // turned half a degree past, and lies square again with nothing left over.
-TEST_F(EarthSheetCameraTest, AThingIsLaidAgainAStepAtATime) {
+TEST(WorldCameraTest, AThingIsLaidAgainAStepAtATime) {
 	const GroundTurn ground;
 	double			 laid = 0.0;
 	const auto		 laidAt = [&](double degrees) {
@@ -256,20 +334,4 @@ TEST_F(EarthSheetCameraTest, AThingIsLaidAgainAStepAtATime) {
 	EXPECT_NEAR(laidAt(179.9), 179.5, 1e-9);
 	EXPECT_NEAR(laidAt(-179.9), -179.5, 1e-9) << "over the half turn";
 	EXPECT_NEAR(turnPast(radiansOf(179.5), radiansOf(-179.9)), radiansOf(0.6), 1e-12);
-}
-
-// Where chunks stand turned each by its own, a place still goes to one pixel and that pixel back to the place, on either
-// side of a border.
-TEST_F(EarthSheetCameraTest, APlaceOnAChunkTurnedByItsOwnRoundTrips) {
-	WorldCamera camera;
-	camera.setTurn(radiansOf(2.0));
-	camera.setOwnTurns([](WorldPoint place) { return radiansOf(place.chunk().column() % 2 == 0 ? 0.0 : 4.0); });
-	camera.setCenter(test::origin(ChunkCoordinate(Sheet::Main, 1, 0)) + glm::dvec2(-3.0, 200.0));
-	EXPECT_NEAR(camera.ground().of(ChunkCoordinate(Sheet::Main, 1, 0)), radiansOf(6.0), 1e-12);
-	for (const double east : {-20.0, -3.0, 25.0, 40.0}) {
-		const WorldPoint  place = camera.center() + glm::dvec2(east, 5.0);
-		const cedar::Vec2 pixel = camera.worldToScreen(place, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		const WorldPoint  back = camera.screenToWorld(pixel.x, pixel.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		EXPECT_LT(distanceMeters(back, place), 1e-3) << east;
-	}
 }

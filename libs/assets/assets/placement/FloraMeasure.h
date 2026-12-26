@@ -37,8 +37,7 @@ namespace assets {
 	inline constexpr float kFloraMaxSpanMeters = 500.0F;
 
 	// Largest world coordinate (either axis, either sign) a flora query accepts: 2^24 m, where
-	// a float stops holding whole metres, so the 1 m tile grid is no longer addressable. It is
-	// 32,768 chunks out, far inside int32 chunk numbers, and leaves room for the
+	// a float stops holding whole metres. It leaves room for the
 	// crown padding and the near search half-size added to a query before it is gathered.
 	inline constexpr float kFloraMaxCoordMeters = 16777216.0F;
 

@@ -11,14 +11,22 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
 
+#include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/ChunksNear.h>
+
 #include <gtest/gtest.h>
 
 #include <memory>
 #include <numbers>
+#include <utility>
+#include <vector>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
+#include <ecs/PlaceRounding.test.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
+using ecs::test::kPlaceRoundingMeters;
 
 using namespace ecs;
 using assets::AssetDefinition;
@@ -26,8 +34,9 @@ using assets::AssetRegistry;
 
 namespace {
 
-	// A point the entry holds in its own frame, in metres from the landing.
-	glm::vec2 landed(const PlacedItemIndex::Entry& entry, glm::vec2 meters) { return world::offset(kLanding, entry.frame.point(meters)); }
+	// A point the entry holds in its own frame, in metres from the landing with the ways that frame has where it stands:
+	// near a pole they are turned from the landing's.
+	glm::vec2 landed(const PlacedItemIndex::Entry& entry, glm::vec2 meters) { return world::offset(kLanding, entry.frame.origin()) + meters; }
 
 	constexpr const char* kItem = "Test_PlacedItem";
 	constexpr const char* kSimple = "Test_PlacedItemSimple";
@@ -91,16 +100,79 @@ TEST_F(PlacedItemIndexTest, HoldsInstalledPartsItemsWithTheirOutlines) {
 	EXPECT_FALSE(entry->pending);
 	ASSERT_EQ(entry->world.collider.size(), 1U);
 	ASSERT_EQ(entry->world.reserved.size(), 1U);
-	EXPECT_NEAR(landed(*entry, entry->lower).x, 9.4F, 1e-4F);
-	EXPECT_NEAR(landed(*entry, entry->lower).y, 19.7F, 1e-4F);
-	EXPECT_NEAR(landed(*entry, entry->upper).y, 20.8F, 1e-4F) << "the clearance reaches 0.5 m past the front";
+	EXPECT_NEAR(landed(*entry, entry->lower).x, 9.4F, kPlaceRoundingMeters);
+	EXPECT_NEAR(landed(*entry, entry->lower).y, 19.7F, kPlaceRoundingMeters);
+	EXPECT_NEAR(landed(*entry, entry->upper).y, 20.8F, kPlaceRoundingMeters) << "the clearance reaches 0.5 m past the front";
 
 	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(fromLanding(10.0F, 20.7F), fromLanding(10.1F, 20.75F), found);
+	index.query(world::Frame::at(kLanding), {10.0F, 20.7F}, {10.1F, 20.75F}, found);
 	ASSERT_EQ(found.size(), 1U) << "a box in the clearance alone";
 	found.clear();
-	index.query(fromLanding(11.0F, 20.0F), fromLanding(12.0F, 21.0F), found);
+	index.query(world::Frame::at(kLanding), {11.0F, 20.0F}, {12.0F, 21.0F}, found);
 	EXPECT_TRUE(found.empty());
+}
+
+// Standing across the edge between two chunks, it is filed under both: asked for at either end, each in a chunk of its own,
+// it is found, and once it is gone neither has it. Its ends are further from the edge than a chunk the search nearly
+// meets may be.
+TEST_F(PlacedItemIndexTest, AnItemAcrossAChunksEdgeIsFoundFromBothChunks) {
+	constexpr float kHalfWidth = 5.0F;
+	static_assert(kHalfWidth > 2.0 * world::globe::kChunksNearSlackMeters);
+	registerItem(kHalfWidth);
+	const world::WorldPoint middle = world::test::origin();
+	const std::vector<world::ChunkCoordinate> beside = world::WorldGrid::active().neighbors(middle.chunk());
+	ASSERT_FALSE(beside.empty());
+	for (const world::ChunkCoordinate& next : beside) {
+		world::WorldPoint inside = middle;
+		world::WorldPoint outside = world::test::origin(next);
+		while (world::distanceMeters(inside, outside) > 0.01) {
+			const world::WorldPoint between = world::lerp(inside, outside, 0.5);
+			(between.chunk() == middle.chunk() ? inside : outside) = between;
+		}
+		const glm::vec2	   across = glm::normalize(world::offset(inside, world::test::origin(next)));
+		const world::Frame frame = world::Frame::at(inside);
+		const EntityID	   item = world.createEntity();
+		ecs::setPosition(world, item, inside);
+		world.addComponent<Rotation>(item, Rotation{std::atan2(across.y, across.x)});
+		world.addComponent<Appearance>(item, Appearance{kItem});
+		refresh();
+
+		const auto foundAt = [&](float along) {
+			const glm::vec2							   end = across * along;
+			std::vector<const PlacedItemIndex::Entry*> found;
+			index.query(frame, end - glm::vec2{0.01F}, end + glm::vec2{0.01F}, found);
+			return found.size();
+		};
+		constexpr float kNearTheEnd = kHalfWidth - 0.1F;
+		ASSERT_NE(frame.point(across * -kNearTheEnd).chunk(), frame.point(across * kNearTheEnd).chunk());
+		EXPECT_EQ(foundAt(-kNearTheEnd), 1U);
+		EXPECT_EQ(foundAt(kNearTheEnd), 1U);
+		world.destroyEntity(item);
+		refresh();
+		EXPECT_EQ(foundAt(-kNearTheEnd), 0U);
+		EXPECT_EQ(foundAt(kNearTheEnd), 0U);
+	}
+}
+
+// Asked for a long box from a frame well to one side of the item, 51 km from a pole, where the box stands turned in the
+// item's own: one whose edge runs just inside the item finds it, though a box round two opposite corners would miss it.
+TEST_F(PlacedItemIndexTest, ALongBoxAskedFromATurnedFrameFindsWhatItsEdgeRunsInto) {
+	const world::WorldPoint at = world::test::pointAt(world::test::kTestPlaces[5]);
+	const EntityID			item = world.createEntity();
+	ecs::setPosition(world, item, at);
+	world.addComponent<Rotation>(item, Rotation{});
+	world.addComponent<Appearance>(item, Appearance{kItem});
+	refresh();
+	ASSERT_NE(index.find(item), nullptr);
+	for (const float aside : {-160.0F, 160.0F}) {
+		const world::Frame asker = world::Frame::at(at + glm::vec2{aside, 0.0F});
+		const glm::vec2	   there = asker.meters(at);
+		for (const auto& [north, south] : {std::pair{-1.2F, -0.2F}, std::pair{0.7F, 1.7F}}) {
+			std::vector<const PlacedItemIndex::Entry*> found;
+			index.query(asker, there + glm::vec2{-160.0F, north}, there + glm::vec2{160.0F, south}, found);
+			EXPECT_EQ(found.size(), 1U) << "asked from " << aside << " m east, the box from " << north << " to " << south << " m south of it";
+		}
+	}
 }
 
 // The revision moves on an install, a move, a turn, and a removal, and on nothing else; the entry follows each.
@@ -118,14 +190,14 @@ TEST_F(PlacedItemIndexTest, TheRevisionMovesOnAddMoveTurnAndRemove) {
 	refresh();
 	EXPECT_GT(index.revision(), revision) << "moved";
 	revision = index.revision();
-	EXPECT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 11.4F, 1e-4F);
+	EXPECT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 11.4F, kPlaceRoundingMeters);
 
 	world.getComponent<Rotation>(item)->radians = std::numbers::pi_v<float> * 0.5F;
 	refresh();
 	EXPECT_GT(index.revision(), revision) << "turned";
 	revision = index.revision();
-	EXPECT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 11.2F, 1e-4F) << "a quarter turn puts the clearance on the -x side";
-	EXPECT_NEAR(landed(*index.find(item), index.find(item)->upper).y, 20.6F, 1e-4F);
+	EXPECT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 11.2F, kPlaceRoundingMeters) << "a quarter turn puts the clearance on the -x side";
+	EXPECT_NEAR(landed(*index.find(item), index.find(item)->upper).y, 20.6F, kPlaceRoundingMeters);
 
 	world.destroyEntity(item);
 	refresh();
@@ -150,7 +222,7 @@ TEST_F(PlacedItemIndexTest, APendingTargetIsHeldAtItsTarget) {
 	ASSERT_NE(entry, nullptr);
 	EXPECT_TRUE(entry->pending);
 	EXPECT_EQ(entry->position, fromLanding(30.0F, 40.0F));
-	EXPECT_NEAR(landed(*entry, entry->lower).y, 39.2F, 1e-4F) << "turned half round, the clearance is to the north";
+	EXPECT_NEAR(landed(*entry, entry->lower).y, 39.2F, kPlaceRoundingMeters) << "turned half round, the clearance is to the north";
 
 	world.removeComponent<Packaged>(crate);
 	ecs::setPosition(world, crate, fromLanding(30.0F, 40.0F));
@@ -169,12 +241,12 @@ TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
 	index.hold(kItem, fromLanding(5.0F, 5.0F), 0.0F, AssetRegistry::Get());
 	EXPECT_GT(index.revision(), revision);
 	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(fromLanding(4.9F, 4.9F), fromLanding(5.1F, 5.1F), found);
+	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
 	ASSERT_EQ(found.size(), 1U);
 	EXPECT_TRUE(found.front()->pending);
 	refresh();
 	found.clear();
-	index.query(fromLanding(4.9F, 4.9F), fromLanding(5.1F, 5.1F), found);
+	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
 	EXPECT_TRUE(found.empty());
 }
 
@@ -183,14 +255,14 @@ TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
 TEST_F(PlacedItemIndexTest, AReloadIsSeenWhateverReadTheOutlinesFirst) {
 	const EntityID item = place(world, kItem, {10.0F, 20.0F});
 	refresh();
-	ASSERT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 9.4F, 1e-4F);
+	ASSERT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 9.4F, kPlaceRoundingMeters);
 
 	AssetRegistry::Get().clearDefinitions();
 	registerItem(1.0F);
 	EXPECT_NEAR(index.outlinesOf(kItem, AssetRegistry::Get()).collider.front().front().x, -1.0F, 1e-4F) << "the pointer's read";
 	refresh();
 	ASSERT_NE(index.find(item), nullptr);
-	EXPECT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 9.0F, 1e-4F) << "re-read at 2 m wide";
+	EXPECT_NEAR(landed(*index.find(item), index.find(item)->lower).x, 9.0F, kPlaceRoundingMeters) << "re-read at 2 m wide";
 }
 
 // A flat item (no collider, so no obstacle) with a use area is held with its use area in the world, turned with it; a
@@ -210,13 +282,13 @@ TEST_F(PlacedItemIndexTest, HoldsAFlatItemByItsUseArea) {
 	ASSERT_NE(entry, nullptr);
 	EXPECT_TRUE(entry->world.collider.empty());
 	ASSERT_EQ(entry->world.useAreas.size(), 1U);
-	EXPECT_NEAR(landed(*entry, entry->useLower).x, 3.8F, 1e-4F) << "a quarter turn puts the front area on the -x side";
-	EXPECT_NEAR(landed(*entry, entry->useUpper).x, 4.6F, 1e-4F);
+	EXPECT_NEAR(landed(*entry, entry->useLower).x, 3.8F, kPlaceRoundingMeters) << "a quarter turn puts the front area on the -x side";
+	EXPECT_NEAR(landed(*entry, entry->useUpper).x, 4.6F, kPlaceRoundingMeters);
 	EXPECT_FALSE(index.changedBoxes().empty());
 	EXPECT_EQ(index.installedAt(fromLanding(5.0F, 5.0F)), entry);
 
 	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(fromLanding(4.0F, 5.0F), fromLanding(4.1F, 5.1F), found);
+	index.query(world::Frame::at(kLanding), {4.0F, 5.0F}, {4.1F, 5.1F}, found);
 	EXPECT_EQ(found.size(), 1U) << "a box in the use area alone";
 	refresh();
 	EXPECT_TRUE(index.changedBoxes().empty()) << "nothing moved";

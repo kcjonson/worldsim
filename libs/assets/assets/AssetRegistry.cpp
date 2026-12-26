@@ -28,7 +28,7 @@
 #include <cedar/utils/Log.h>
 #include <cedar/vector/MeshBounds.h>
 #include <cedar/vector/SVGLoader.h>
-#include <world/chunk/Chunk.h>
+#include <world/Surface.h>
 
 #include <pugixml.hpp>
 
@@ -1008,6 +1008,7 @@ namespace assets {
 			if (const pugi::xml_node noun = defNode.child("noun")) {
 				def.noun = {.one = noun.attribute("one").value(), .other = noun.attribute("other").value()};
 			}
+			def.note = defNode.child_value("note");
 
 			// Asset type and render/placement category
 			def.assetType = parseAssetType(defNode.child_value("assetType"));
@@ -1100,6 +1101,12 @@ namespace assets {
 			// Placement settings - per-biome configuration
 			pugi::xml_node placementNode = defNode.child("placement");
 			if (placementNode) {
+				if (const std::string pole = placementNode.child_value("pole"); pole == "north") {
+					def.placement.pole = Pole::North;
+				} else if (pole == "south") {
+					def.placement.pole = Pole::South;
+				}
+
 				// Parse per-biome placement configs
 				for (pugi::xml_node biomeNode : placementNode.children("biome")) {
 					BiomePlacement bp;

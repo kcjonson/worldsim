@@ -138,10 +138,13 @@ namespace worldview {
 	}
 
 	void InstancedEntityRenderer::followSources() {
-		// A registry clear started template ids and layouts over: the views kept by them go, with their waiting uploads.
+		// A registry clear started template ids and layouts over, and freed the meshes and defs read through them: all that is
+		// kept by them goes, with its waiting uploads.
 		if (itemViews.follow(assets::AssetRegistry::Get().generation())) {
 			viewSlots.clear();
-			std::erase_if(uploadQueue, [](const Upload& upload) { return upload.kind != UploadKind::TemplateLevel; });
+			meshSlots.clear();
+			templateLevels.clear();
+			uploadQueue.clear();
 		}
 		const uint64_t revision = runningRevision();
 		if (itemViews.followRevision(revision)) {
@@ -226,13 +229,22 @@ namespace worldview {
 			slot.state = SlotState::Requested;
 		}
 		if (slot.state == SlotState::Requested) {
-			levelBuilder.want({.templateId = templateId, .level = level, .revision = templateRevision(levelsOf(templateId))});
+			levelBuilder.want(
+				{.templateId = templateId,
+				 .level = level,
+				 .generation = assets::AssetRegistry::Get().generation(),
+				 .revision = templateRevision(levelsOf(templateId))}
+			);
 		}
 	}
 
 	void InstancedEntityRenderer::collectAndUpload(UploadBudget& uploads) {
 		const uint64_t revision = runningRevision();
+		const uint64_t generation = assets::AssetRegistry::Get().generation();
 		for (auto& done : levelBuilder.takeFinished()) {
+			if (done.key.generation != generation) {
+				continue; // from before a clear: its id may be another template's now
+			}
 			const uint32_t index = slotIndex(done.key.templateId, done.key.level);
 			MeshSlot&	   slot = slotAt(index);
 			if (slot.state != SlotState::Requested || done.key.revision != templateRevision(levelsOf(done.key.templateId))) {
@@ -248,7 +260,6 @@ namespace worldview {
 			uploadQueue.push_back({.index = index, .kind = UploadKind::TemplateLevel});
 		}
 
-		const uint64_t generation = assets::AssetRegistry::Get().generation();
 		for (auto& done : viewBuilder.takeFinished()) {
 			const std::optional<uint32_t> slot = done.key.generation == generation && done.key.revision == revision
 													 ? itemViews.findView(done.key.templateId, done.key.turnQuanta, done.key.level)
@@ -767,9 +778,8 @@ namespace worldview {
 		// replacement after a view config change takes its place here, before anything draws it.
 		collectAndUpload(uploads);
 		wantReplacements();
-		// The first frame, and one whose turn asks for the items' next step, want a view for every item in sight at once.
-		if (const double laid = frame.ground().laidFor(frame.ground().view()); frameIndex == 1 || preparedAtTurn != laid) {
-			preparedAtTurn = laid;
+		// The first frame wants a view for every item in sight at once.
+		if (frameIndex == 1) {
 			prepareFirstViews(items, scale);
 		}
 
@@ -1062,7 +1072,7 @@ namespace worldview {
 				flushRuns(); // draw the open runs behind this figure
 				flushAnim();
 				const cedar::Primitives::IndexRange range = figureRange(upright);
-				const cedar::InstanceData			instance(item.position, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				const cedar::InstanceData			instance(item.position, upright.rotation, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 				cedar::Primitives::drawInstanced(figureHandle(*upright.figureMesh, levelStats), &instance, 1, camera, range);
 				stats.entities++;
 				stats.uprightDrawCalls++;

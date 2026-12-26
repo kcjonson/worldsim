@@ -1,7 +1,9 @@
 #include "ConstructionValidator.h"
 
+#include "BuildableGround.h"
 #include "ConstructionWorld.h"
 #include "ItemClearance.h"
+#include "LeastDistance.h"
 #include "OpeningGeometry.h"
 #include "SeamClosure.h"
 #include "SnapEngine.h"
@@ -55,6 +57,16 @@ namespace construction {
 		// Interior angle (degrees) at vertex `b` formed by edges (a->b) and (b->c).
 		double cornerAngleDegrees(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& c) {
 			return angleBetweenDegrees(a - b, c - b);
+		}
+
+		double lengthOf(const geometry::Vec2i64& run) {
+			return std::sqrt(geometry::dot(run, run).toDouble());
+		}
+
+		// Whether the run from `from` to `to` is shorter than `leastMm` as drawn.
+		bool shorterThan(const geometry::Vec2i64& from, const geometry::Vec2i64& to, std::int64_t leastMm) {
+			const geometry::Vec2i64 run = to - from;
+			return geometry::dot(run, run) < geometry::Int128::product(leastMeasuredMm(leastMm), leastMeasuredMm(leastMm));
 		}
 
 		// Whether a corner or junction of `angleDegrees` is tighter than the junction angle, allowing for what
@@ -532,14 +544,12 @@ namespace construction {
 			// meet it from either side. A corner: they meet at the junction angle or more (two walls side by side are a
 			// slot whatever joins them), and either touch or reach each other along walls that join there, beside the gap,
 			// with neither having a free end within the clearance of the other (an end stopping short of a wall leaves a
-			// slit). Joined further off, round the far side of a room, the gap is as open as any. An end that
-			// may close a seam against a neighbour's wall is the seam rule's. Measured as drawn: rounding to the
-			// millimetre moves a band face by up to the seam slack, so a gap drawn at the clearance is never refused for
-			// where its corners land.
+			// slit, and on one floor so does an end that touches it and joins nothing). Joined further off, round the far side of a room, the gap is as open as any. An end that
+			// may close a seam against a neighbour's wall is the seam rule's.
 			bool gap(std::size_t first, std::size_t second) {
 				const JudgedWall&  one = walls[first];
 				const JudgedWall&  other = walls[second];
-				const std::int64_t measured = clearance_ - kSeamSlackMm;
+				const std::int64_t measured = leastMeasuredMm(clearance_);
 				const bool		   bandsNear = bandsCloserThan(bandOf(first), bandOf(second), measured);
 				if (!bandsNear && one.points.empty() && other.points.empty()) {
 					return false;
@@ -567,11 +577,17 @@ namespace construction {
 				if (tighterThanJunction(std::min(angle, 180.0 - angle), constraints_) && alongside(one, other)) {
 					return !backToBack(first, second);
 				}
+				// Asked before whether they touch: on one floor an end that comes to a wall joins it (faceUnderEnd), so one that
+				// only touches is as open as any other.
+				const bool	  endStopsShort = freeEndWithin(first, second, measured) || freeEndWithin(second, first, measured);
+				if (endStopsShort && one.wall->hostFoundation == other.wall->hostFoundation) {
+					return true;
+				}
 				const Nearest nearest = nearestBetween(one.band, other.band);
 				if (std::abs(nearest.apart) <= static_cast<double>(kSeamSlackMm) || touchingPoint(first, second)) {
 					return false;
 				}
-				if (freeEndWithin(first, second, measured) || freeEndWithin(second, first, measured)) {
+				if (endStopsShort) {
 					return true;
 				}
 				return !linkedBeside(nearest.at, first, second, std::move(between));
@@ -937,37 +953,143 @@ namespace construction {
 			});
 		}
 
+		// How far a corner or an edge taken into a larger outline is from where it stood: a merge puts one that touches
+		// another on it, and rounds it.
+		constexpr double kStoodMm = static_cast<double>(kFoundationTouchToleranceMm + kRoundingMm);
+
+		std::vector<std::size_t> edgesNear(const geometry::Ring& outline, const geometry::Vec2d& point) {
+			std::vector<std::size_t> edges;
+			for (std::size_t edge = 0; edge < outline.size(); ++edge) {
+				const geometry::Vec2d on = nearestOnSegment(point, toDouble(outline[edge]), toDouble(outline[(edge + 1) % outline.size()]));
+				if (geometry::length(on - point) <= kStoodMm) {
+					edges.push_back(edge);
+				}
+			}
+			return edges;
+		}
+
+		std::optional<std::size_t> cornerNear(const geometry::Ring& outline, const geometry::Vec2i64& point) {
+			for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+				if (geometry::length(toDouble(outline[corner]) - toDouble(point)) <= kStoodMm) {
+					return corner;
+				}
+			}
+			return std::nullopt;
+		}
+
+		// Whether the edges from `corner` to `end` and to `other` run on together as far as the shorter goes.
+		bool runsAlong(const geometry::Vec2i64& corner, const geometry::Vec2i64& end, const geometry::Vec2i64& other) {
+			const auto within = [&corner](const geometry::Vec2i64& point, const geometry::Vec2i64& far) {
+				return geometry::length(nearestOnSegment(toDouble(point), toDouble(corner), toDouble(far)) - toDouble(point)) <= kStoodMm;
+			};
+			return within(end, other) || within(other, end);
+		}
+
+		double perimeterMeters(const geometry::Ring& ring) {
+			double around = 0.0;
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				around += lengthOf(ring[(corner + 1) % ring.size()] - ring[corner]);
+			}
+			return around / static_cast<double>(geometry::kMillimetersPerMeter);
+		}
+
+		// Whether one of `stood` has the two corners `first` and `second` next to each other.
+		bool spacingStood(const std::vector<geometry::Ring>& stood, const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
+			return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
+				for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+					const geometry::Ring pair{outline[corner], outline[(corner + 1) % outline.size()]};
+					const auto			 one = cornerNear(pair, first);
+					const auto			 other = cornerNear(pair, second);
+					if (one && other && *one != *other) {
+						return true;
+					}
+				}
+				return false;
+			});
+		}
+
+		// Whether one of `stood` has the corner at `corner` whose sides run to `before` and `after`.
+		bool angleStood(
+			const std::vector<geometry::Ring>& stood, const geometry::Vec2i64& before, const geometry::Vec2i64& corner, const geometry::Vec2i64& after
+		) {
+			return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
+				const std::optional<std::size_t> at = cornerNear(outline, corner);
+				if (!at) {
+					return false;
+				}
+				const geometry::Vec2i64& previous = outline[(*at + outline.size() - 1) % outline.size()];
+				const geometry::Vec2i64& next = outline[(*at + 1) % outline.size()];
+				return (runsAlong(corner, before, previous) && runsAlong(corner, after, next)) ||
+					   (runsAlong(corner, before, next) && runsAlong(corner, after, previous));
+			});
+		}
+
+		// Whether `first` and `second` are on two edges of one of `stood` that don't share a corner, so that the gap between
+		// them is one it already had.
+		bool gapStood(const std::vector<geometry::Ring>& stood, const geometry::Vec2d& first, const geometry::Vec2d& second) {
+			return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
+				const std::vector<std::size_t> own = edgesNear(outline, first);
+				const std::vector<std::size_t> across = edgesNear(outline, second);
+				return std::ranges::any_of(own, [&](std::size_t one) {
+					return std::ranges::any_of(across, [&](std::size_t other) {
+						const std::size_t apart = one > other ? one - other : other - one;
+						return apart > 1 && apart + 1 < outline.size();
+					});
+				});
+			});
+		}
+
 		// Two foundations with disjoint interiors must, everywhere, either touch
 		// (snapped edge-to-edge) or keep at least `clearanceMm` apart; anything in
 		// between is a sliver no colonist can path through. Their boundaries don't
 		// cross (interiors are disjoint), so each gap narrows to a vertex of one
-		// ring and is probed there, vertex-to-edge, both ways. Where they part from a touch is wedgeBetween's.
-		bool foundationsTooClose(const geometry::Ring& a, const geometry::Ring& b, std::int64_t clearanceMm) {
+		// ring and is probed there, vertex-to-edge, both ways. Where they part from a touch is wedgeBetween's. `stood` is
+		// the outline `a` had before, if any: what of it is still there is as near `b` as it was.
+		bool foundationsTooClose(
+			const geometry::Ring& a, const geometry::Ring& b, std::int64_t clearanceMm, const std::vector<geometry::Ring>& stood
+		) {
+			const auto stoodThere = [&stood](const geometry::Vec2i64& vertex, const geometry::Vec2d& nearest, bool vertexOfFirst) {
+				return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
+					return vertexOfFirst ? cornerNear(outline, vertex).has_value() : !edgesNear(outline, nearest).empty();
+				});
+			};
 			// Judged per vertex, so touching in one place never excuses a sliver in
 			// another: a vertex closer than clearance to the other ring is a violation
 			// unless that vertex itself touches it. Where a shared run ends and one
 			// edge angles away, the vertex at the end of the run is the touching one.
-			auto sliverFrom = [clearanceMm](const geometry::Ring& points, const geometry::Ring& edges) {
+			auto sliverFrom = [&](const geometry::Ring& points, const geometry::Ring& edges, bool pointsOfFirst) {
 				const std::size_t n = edges.size();
 				for (const auto& p : points) {
 					if (geometry::vertexTouchesRing(p, edges, kFoundationTouchToleranceMm)) {
 						continue;
 					}
 					for (std::size_t i = 0; i < n; ++i) {
-						if (geometry::closerThanToSegment(p, edges[i], edges[(i + 1) % n], clearanceMm)) {
+						const geometry::Vec2i64& start = edges[i];
+						const geometry::Vec2i64& end = edges[(i + 1) % n];
+						if (geometry::closerThanToSegment(p, start, end, leastMeasuredMm(clearanceMm)) &&
+							!stoodThere(p, nearestOnSegment(toDouble(p), toDouble(start), toDouble(end)), pointsOfFirst)) {
 							return true;
 						}
 					}
 				}
 				return false;
 			};
-			return sliverFrom(a, b) || sliverFrom(b, a);
+			return sliverFrom(a, b, true) || sliverFrom(b, a, false);
 		}
 
 		// The angle of the narrowest wedge of open ground between two foundations that touch, where their outlines part,
 		// in degrees; nullopt where none is tighter than `leastDegrees`. Whether the two will be one makes no difference
-		// to who can stand in it.
-		std::optional<double> wedgeBetween(const geometry::Ring& first, const geometry::Ring& second, double leastDegrees) {
+		// to who can stand in it. A side of `first` that runs as one of `stood` did is as it was.
+		std::optional<double> wedgeBetween(
+			const geometry::Ring& first, const geometry::Ring& second, double leastDegrees, const std::vector<geometry::Ring>& stood
+		) {
+			const auto stoodAlong = [&stood](const geometry::Vec2i64& point, const geometry::Vec2i64& far) {
+				return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
+					return std::ranges::any_of(edgesNear(outline, toDouble(point)), [&](std::size_t edge) {
+						return runsAlong(point, far, outline[edge]) || runsAlong(point, far, outline[(edge + 1) % outline.size()]);
+					});
+				});
+			};
 			// The edges leaving `point` on `ring`, each to the corner it ends at.
 			const auto leaving = [](const geometry::Vec2i64& point, const geometry::Ring& ring) {
 				std::vector<geometry::Vec2i64> ends;
@@ -999,7 +1121,8 @@ namespace construction {
 								continue;
 							}
 							const double angle = angleBetweenDegrees(own - point, theirs - point);
-							if (angle < std::min(leastDegrees, narrowest.value_or(leastDegrees))) {
+							const double least = leastDegrees - cornerSlackDegrees(lengthOf(own - point), lengthOf(theirs - point));
+							if (angle < std::min(least, narrowest.value_or(least)) && !stoodAlong(point, points == &first ? own : theirs)) {
 								narrowest = angle;
 							}
 						}
@@ -1234,7 +1357,7 @@ namespace construction {
 
 	bool holdsAfterSplit(const ValidationResult& result, double marginMeters) {
 		const bool measuredAgainstMargin = result.code == ValidationCode::OpeningMarginTooSmall || result.code == ValidationCode::OpeningOverlap;
-		return result.ok() || (measuredAgainstMargin && marginMeters - result.measuredValue <= kMarginToleranceMeters);
+		return result.ok() || (measuredAgainstMargin && result.measuredValue >= leastMeasuredMeters(marginMeters) - kMarginToleranceMeters);
 	}
 
 	std::string validationReason(ValidationCode code) {
@@ -1245,8 +1368,6 @@ namespace construction {
 				return "need at least 3 points";
 			case ValidationCode::TooManyPoints:
 				return "too many points";
-			case ValidationCode::CrossesJoinLine:
-				return "past the edge of the world";
 			case ValidationCode::VerticesTooClose:
 				return "points too close";
 			case ValidationCode::AngleTooSharp:
@@ -1341,6 +1462,8 @@ namespace construction {
 				return "would close round open ground";
 			case ValidationCode::TooFarFromStart:
 				return "too far from where the building began";
+			case ValidationCode::TooCloseToPole:
+				return "the ground is unbuildable";
 			case ValidationCode::JoinedAngleTooSharp:
 				return "corner too tight once joined";
 			case ValidationCode::JoinedEdgesTooClose:
@@ -1383,39 +1506,21 @@ namespace construction {
 		return walls;
 	}
 
-	ValidationResult ConstructionValidator::checkShape(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
-		ValidationResult result = checkOnSheet(ring);
+	ValidationResult ConstructionValidator::checkShape(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const {
+		ValidationResult result = checkSpacing(ring, closed, stood);
 		if (result.ok()) {
-			result = checkSpacing(ring, closed);
-		}
-		if (result.ok()) {
-			result = checkAngles(ring, closed);
+			result = checkAngles(ring, closed, stood);
 		}
 		if (result.ok()) {
 			result = checkSimple(ring, closed);
 		}
 		if (result.ok()) {
-			result = checkEdgeClearance(ring, closed);
+			result = checkEdgeClearance(ring, closed, stood);
 		}
 		return result;
 	}
 
-	// A structure's points are all on one sheet (world-coordinates.md 2.4): a shape with a point past a join line is
-	// refused, the way an overlapping one is. A point past the line is past the sheet's last row, so a shape crosses
-	// the line exactly when one of its points does.
-	ValidationResult ConstructionValidator::checkOnSheet(const std::vector<geometry::Vec2i64>& ring) const {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		const world::WorldPoint origin = frame_.point(geometry::Vec2i64{0, 0});
-		for (std::size_t i = 0; i < ring.size(); ++i) {
-			const glm::dvec2 meters(static_cast<double>(ring[i].x) / 1000.0, static_cast<double>(ring[i].y) / 1000.0);
-			if (grid.leaves(origin, meters)) {
-				return {ValidationCode::CrossesJoinLine, i, 0, 0.0};
-			}
-		}
-		return {};
-	}
-
-	ValidationResult ConstructionValidator::checkSpacing(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
+	ValidationResult ConstructionValidator::checkSpacing(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const {
 		const auto&		  c = *constraints_;
 		const std::size_t n = ring.size();
 
@@ -1423,17 +1528,14 @@ namespace construction {
 		const std::size_t spacingPairs = closed ? n : (n - 1);
 		for (std::size_t i = 0; i < spacingPairs; ++i) {
 			const std::size_t j = (i + 1) % n;
-			const auto		  d = ring[j] - ring[i];
-			const auto		  sq = geometry::dot(d, d);
-			if (sq < geometry::Int128::product(c.minVertexSpacingMm, c.minVertexSpacingMm)) {
-				const double mm = std::sqrt(sq.toDouble());
-				return {ValidationCode::VerticesTooClose, i, j, mm / static_cast<double>(geometry::kMillimetersPerMeter)};
+			if (shorterThan(ring[i], ring[j], c.minVertexSpacingMm) && !spacingStood(stood, ring[i], ring[j])) {
+				return {ValidationCode::VerticesTooClose, i, j, lengthOf(ring[j] - ring[i]) / static_cast<double>(geometry::kMillimetersPerMeter)};
 			}
 		}
 		return {};
 	}
 
-	ValidationResult ConstructionValidator::checkAngles(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
+	ValidationResult ConstructionValidator::checkAngles(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const {
 		const auto&		  c = *constraints_;
 		const std::size_t n = ring.size();
 
@@ -1447,7 +1549,8 @@ namespace construction {
 				const auto&	 b = ring[i % n];
 				const auto&	 c2 = ring[(i + 1) % n];
 				const double angle = cornerAngleDegrees(a, b, c2);
-				if (angle < c.minCornerAngleDegrees) {
+				const double least = static_cast<double>(c.minCornerAngleDegrees) - cornerSlackDegrees(lengthOf(a - b), lengthOf(c2 - b));
+				if (angle < least && !angleStood(stood, a, b, c2)) {
 					return {ValidationCode::AngleTooSharp, i % n, 0, angle};
 				}
 			}
@@ -1455,7 +1558,7 @@ namespace construction {
 		return {};
 	}
 
-	ValidationResult ConstructionValidator::checkSimple(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
+	ValidationResult ConstructionValidator::checkSimple(const geometry::Ring& ring, bool closed) const {
 		const std::size_t n = ring.size();
 
 		// Any pair of non-adjacent edges that crosses. For the open chain the
@@ -1480,7 +1583,8 @@ namespace construction {
 		return {};
 	}
 
-	ValidationResult ConstructionValidator::checkEdgeClearance(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
+	ValidationResult
+	ConstructionValidator::checkEdgeClearance(const geometry::Ring& ring, bool closed, const std::vector<geometry::Ring>& stood) const {
 		const auto&		  c = *constraints_;
 		const std::size_t n = ring.size();
 		const std::size_t edgeCount = closed ? n : (n - 1);
@@ -1505,14 +1609,12 @@ namespace construction {
 						continue;
 					}
 					// Endpoint distance probes are enough at editor scale: check the
-					// four segment-endpoint distances against the clearance. Strict
-					// < so a gap exactly equal to segmentClearance passes, matching
-					// minVertexSpacing and geometry::minEdgeClearance.
-					const bool tooClose = geometry::closerThanToSegment(b0, a0, a1, c.segmentClearanceMm) ||
-										  geometry::closerThanToSegment(b1, a0, a1, c.segmentClearanceMm) ||
-										  geometry::closerThanToSegment(a0, b0, b1, c.segmentClearanceMm) ||
-										  geometry::closerThanToSegment(a1, b0, b1, c.segmentClearanceMm);
-					if (tooClose) {
+					// four segment-endpoint distances against the clearance.
+					const auto closer = [&](const geometry::Vec2i64& point, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+						return geometry::closerThanToSegment(point, start, end, leastMeasuredMm(c.segmentClearanceMm)) &&
+							   !gapStood(stood, toDouble(point), nearestOnSegment(toDouble(point), toDouble(start), toDouble(end)));
+					};
+					if (closer(b0, a0, a1) || closer(b1, a0, a1) || closer(a0, b0, b1) || closer(a1, b0, b1)) {
 						return {ValidationCode::EdgeClearanceTooSmall, i, k, 0.0};
 					}
 				}
@@ -1524,7 +1626,9 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const {
-		// First point is always placeable.
+		if (tooCloseToPole(frame_.point(candidate))) {
+			return {ValidationCode::TooCloseToPole, points.size(), 0, 0.0};
+		}
 		if (points.empty()) {
 			return {};
 		}
@@ -1548,12 +1652,53 @@ namespace construction {
 			return {ValidationCode::TooManyPoints, ring.size() - 1, 0, static_cast<double>(ring.size())};
 		}
 
+		if (const ValidationResult pole = checkClearOfPole(ring); !pole.ok()) {
+			return pole;
+		}
 		const ValidationResult own = checkOutline(ring, material, kInvalidFoundation);
-		return own.ok() ? checkJoined(ring, material, kInvalidFoundation) : own;
+		return own.ok() ? checkJoined(ring, material, kInvalidFoundation, ring) : own;
 	}
 
-	ValidationResult
-	ConstructionValidator::checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const {
+	ValidationResult ConstructionValidator::checkClearOfPole(const geometry::Ring& points) const {
+		// Corners are enough: the line between two of them passes nearer the pole by under 1 mm in 10 m, 10 mm in 64 m.
+		for (std::size_t index = 0; index < points.size(); ++index) {
+			if (tooCloseToPole(frame_.point(points[index]))) {
+				return {ValidationCode::TooCloseToPole, index, 0, 0.0};
+			}
+		}
+		return {};
+	}
+
+	std::vector<geometry::Ring>
+	ConstructionValidator::outlinesWithout(const JoinedOutline& joined, const std::string& material, FoundationId replaces) const {
+		std::vector<FoundationId> floors = joined.others;
+		if (replaces != kInvalidFoundation) {
+			floors.push_back(replaces);
+		}
+		std::vector<geometry::Ring>		 outlines;
+		std::unordered_set<FoundationId> taken;
+		for (const FoundationId floor : floors) {
+			if (taken.contains(floor)) {
+				continue;
+			}
+			std::optional<geometry::Ring> ring = inFrame(frame_, *world_, *world_->get(floor));
+			if (const FloorRemoval* removal = world_->getRemoval(world_->pendingRemovalOf(floor)); removal != nullptr) {
+				const std::optional<RemovalInFrame> left = inFrame(frame_, *world_, *removal);
+				ring = left ? std::optional(left->outline) : std::nullopt;
+			}
+			if (!ring) {
+				continue;
+			}
+			JoinedOutline standing = world_->joinedOutline(frame_, *ring, material, floor);
+			taken.insert(standing.others.begin(), standing.others.end());
+			outlines.push_back(std::move(standing.ring));
+		}
+		return outlines;
+	}
+
+	ValidationResult ConstructionValidator::checkJoined(
+		const geometry::Ring& ring, const std::string& material, FoundationId replaces, const geometry::Ring& judged
+	) const {
 		if (!world_->withinReach(frame_, ring, replaces)) {
 			return {ValidationCode::TooFarFromStart, 0, 0, 0.0};
 		}
@@ -1564,8 +1709,14 @@ namespace construction {
 		if (!joined.withOthers) {
 			return {};
 		}
+		ValidationResult shape = checkShape(joined.ring, /*closed=*/true);
+		if (!shape.ok()) {
+			std::vector<geometry::Ring> stood = outlinesWithout(joined, material, replaces);
+			stood.push_back(judged);
+			shape = checkShape(joined.ring, /*closed=*/true, stood);
+		}
 		// The corners named would be the joined outline's, none the tool could point at.
-		switch (const ValidationResult shape = checkShape(joined.ring, /*closed=*/true); shape.code) {
+		switch (shape.code) {
 			case ValidationCode::Ok:
 				break;
 			case ValidationCode::AngleTooSharp:
@@ -1576,7 +1727,7 @@ namespace construction {
 				return {shape.code, 0, 0, shape.measuredValue};
 		}
 		const double area = std::abs(geometry::signedAreaSquareMeters(joined.ring));
-		if (area > static_cast<double>(constraints_->maxAreaSquareMeters)) {
+		if (area > static_cast<double>(constraints_->maxAreaSquareMeters) + areaSlackSquareMeters(perimeterMeters(joined.ring))) {
 			return {ValidationCode::JoinedAreaTooLarge, 0, 0, area};
 		}
 		return {};
@@ -1585,7 +1736,13 @@ namespace construction {
 	ValidationResult ConstructionValidator::checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const {
 		const auto& c = *constraints_;
 
-		const ValidationResult shape = checkShape(ring, /*closed=*/true);
+		std::vector<geometry::Ring> stood;
+		if (const Foundation* changed = world_->get(ignore)) {
+			if (std::optional<geometry::Ring> before = inFrame(frame_, *world_, *changed)) {
+				stood.push_back(std::move(*before));
+			}
+		}
+		const ValidationResult shape = checkShape(ring, /*closed=*/true, stood);
 		if (!shape.ok()) {
 			return shape;
 		}
@@ -1593,10 +1750,11 @@ namespace construction {
 		// Area, using the exact-ish signed area in m^2 (abs because winding is not
 		// yet normalized at draw time).
 		const double area = std::abs(geometry::signedAreaSquareMeters(ring));
-		if (area < static_cast<double>(c.minAreaSquareMeters)) {
+		const double slack = areaSlackSquareMeters(perimeterMeters(ring));
+		if (area < static_cast<double>(c.minAreaSquareMeters) - slack) {
 			return {ValidationCode::AreaTooSmall, 0, 0, area};
 		}
-		if (area > static_cast<double>(c.maxAreaSquareMeters)) {
+		if (area > static_cast<double>(c.maxAreaSquareMeters) + slack) {
 			return {ValidationCode::AreaTooLarge, 0, 0, area};
 		}
 
@@ -1615,11 +1773,11 @@ namespace construction {
 			if (sharesGround(ring, *otherRing)) {
 				return {ValidationCode::OverlapsExisting, 0, 0, 0.0};
 			}
-			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm)) {
+			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm, stood)) {
 				const bool joins = other.material == material && geometry::ringsTouch(ring, *otherRing, kFoundationTouchToleranceMm);
 				return {joins ? ValidationCode::JoinedEdgesTooClose : ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
-			if (const auto wedge = wedgeBetween(ring, *otherRing, static_cast<double>(c.minCornerAngleDegrees))) {
+			if (const auto wedge = wedgeBetween(ring, *otherRing, static_cast<double>(c.minCornerAngleDegrees), stood)) {
 				return {ValidationCode::JoinedAngleTooSharp, 0, 0, *wedge};
 			}
 		}
@@ -1648,11 +1806,10 @@ namespace construction {
 
 	bool ConstructionValidator::attachNearCorner(const geometry::Ring& ring, const geometry::Vec2i64& point) const {
 		const geometry::Int128 onCorner = geometry::Int128::product(geometry::kChainAttachToleranceMm, geometry::kChainAttachToleranceMm);
-		const geometry::Int128 spacing = geometry::Int128::product(constraints_->minVertexSpacingMm, constraints_->minVertexSpacingMm);
 		for (const geometry::Vec2i64& corner : ring) {
 			const geometry::Vec2i64 offset = point - corner;
 			const geometry::Int128	squared = geometry::dot(offset, offset);
-			if (squared > onCorner && squared < spacing) {
+			if (squared > onCorner && shorterThan(corner, point, constraints_->minVertexSpacingMm)) {
 				return true;
 			}
 		}
@@ -1756,6 +1913,10 @@ namespace construction {
 		if (chainMm.size() < 2) {
 			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);
 		}
+		// A cut builds nothing.
+		if (const ValidationResult pole = checkClearOfPole(chainMm); !subtract && !pole.ok()) {
+			return reject(pole);
+		}
 		if (static_cast<int>(chainMm.size()) > constraints_->maxPoints) {
 			return reject({ValidationCode::TooManyPoints, chainMm.size() - 1, 0, static_cast<double>(chainMm.size())});
 		}
@@ -1800,7 +1961,7 @@ namespace construction {
 		if (result.validation.ok()) {
 			// What is added to a built foundation is one of its own until it is built.
 			const bool extends = !subtract && target->state == FoundationState::Built;
-			result.validation = checkJoined(extends ? splice.piece : splice.outline, target->material, extends ? kInvalidFoundation : targetId);
+			result.validation = checkJoined(extends ? splice.piece : splice.outline, target->material, extends ? kInvalidFoundation : targetId, splice.outline);
 		}
 		if (!result.validation.ok()) {
 			return reject(result.validation);
@@ -1868,8 +2029,10 @@ namespace construction {
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
-		// First point: no direction yet, so only the lower bound applies (matches foundation
-		// validatePoint otherwise: always placeable).
+		if (tooCloseToPole(frame_.point(candidate))) {
+			return {ValidationCode::TooCloseToPole, points.size(), 0, 0.0};
+		}
+		// First point: no direction yet, so only the lower bound applies.
 		if (points.empty()) {
 			if (world_->removalAt(frame_.point(candidate)) != kInvalidRemoval) {
 				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
@@ -1885,13 +2048,9 @@ namespace construction {
 		const geometry::Vec2i64 cand = candidate;
 		const std::size_t		candIndex = points.size();
 
-		// Min segment length: the new segment prev->candidate. Strict-< so a segment
-		// exactly minSegmentLength long passes (matches minVertexSpacing convention).
-		const auto d = cand - prev;
-		const auto sq = geometry::dot(d, d);
-		if (sq < geometry::Int128::product(c.minSegmentLengthMm, c.minSegmentLengthMm)) {
-			const double mm = std::sqrt(sq.toDouble());
-			return {ValidationCode::SegmentTooShort, candIndex, 0, mm / static_cast<double>(geometry::kMillimetersPerMeter)};
+		// Min segment length: the new segment prev->candidate.
+		if (shorterThan(prev, cand, c.minSegmentLengthMm)) {
+			return {ValidationCode::SegmentTooShort, candIndex, 0, lengthOf(cand - prev) / static_cast<double>(geometry::kMillimetersPerMeter)};
 		}
 
 		// Junction angle at the previous vertex, between the prior segment and the
@@ -1984,12 +2143,12 @@ namespace construction {
 	) const {
 		const auto&				c = *constraints_;
 
-		// Length (strict-< at-threshold passes).
-		const auto d = b - a;
-		const auto sq = geometry::dot(d, d);
-		if (sq < geometry::Int128::product(c.minSegmentLengthMm, c.minSegmentLengthMm)) {
-			const double mm = std::sqrt(sq.toDouble());
-			return {ValidationCode::SegmentTooShort, 0, 0, mm / static_cast<double>(geometry::kMillimetersPerMeter)};
+		if (const ValidationResult pole = checkClearOfPole({a, b}); !pole.ok()) {
+			return pole;
+		}
+
+		if (shorterThan(a, b, c.minSegmentLengthMm)) {
+			return {ValidationCode::SegmentTooShort, 0, 0, lengthOf(b - a) / static_cast<double>(geometry::kMillimetersPerMeter)};
 		}
 
 		// Host containment.
@@ -2366,11 +2525,11 @@ namespace construction {
 				continue;
 			}
 			const Opening* standing = world_->getOpening(opening.id);
-			if (standing != nullptr && openingMeetsSeamClosure(*world_, frame_, seamsBefore_->closures, *standing, marginMeters)) {
+			if (standing != nullptr && openingMeetsSeamClosure(*world_, frame_, seamsBefore_->closures, *standing, leastMeasuredMeters(marginMeters))) {
 				continue;
 			}
 			for (const SeamClosure& closure : seamsAfter.closures) {
-				if (openingMeetsSeamClosure(after, frame_, {closure}, opening, marginMeters)) {
+				if (openingMeetsSeamClosure(after, frame_, {closure}, opening, leastMeasuredMeters(marginMeters))) {
 					verdict.result = {ValidationCode::WallEndsOnOpening, 0, 0, 0.0};
 					verdict.walls.push_back(closure.wall);
 					verdict.walls.push_back(closure.partner);
@@ -2407,7 +2566,7 @@ namespace construction {
 			const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);
 			const double				  halfWidthMeters = type != nullptr ? static_cast<double>(type->widthMeters) / 2.0 : 0.0;
 			const double				  gap = gapToOpening(*world_, frame_, opening, joint, halfWidthMeters);
-			if (gap < marginMeters) {
+			if (gap < leastMeasuredMeters(marginMeters)) {
 				return {ValidationCode::WallEndsOnOpening, 0, 0, gap};
 			}
 		}
@@ -2515,7 +2674,7 @@ namespace construction {
 				if (endPos != spanStart && endPos != spanEnd && !restsOnWallInterior(endPos, spanStart, spanEnd)) {
 					continue;
 				}
-				double wanted = marginMeters;
+				double wanted = leastMeasuredMeters(marginMeters);
 				if (endPos == oldStart) {
 					wanted = std::min(wanted, standingClearances.atStart);
 				} else if (endPos == oldEnd) {
@@ -2614,10 +2773,10 @@ namespace construction {
 
 		// 5. End margins, from each trimmed band end. Measured: the clearance in
 		// meters between the opening and the nearer trimmed end.
-		if (t < range->minT || t > range->maxT) {
-			const double clearV0 = t * lengthM - halfWidthM - range->trimAtV0Meters;
-			const double clearV1 = (1.0 - t) * lengthM - halfWidthM - range->trimAtV1Meters;
-			return {ValidationCode::OpeningMarginTooSmall, 0, 0, std::min(clearV0, clearV1)};
+		const double clearV0 = t * lengthM - halfWidthM - range->trimAtV0Meters;
+		const double clearV1 = (1.0 - t) * lengthM - halfWidthM - range->trimAtV1Meters;
+		if (const double clear = std::min(clearV0, clearV1); clear < leastMeasuredMeters(marginM)) {
+			return {ValidationCode::OpeningMarginTooSmall, 0, 0, clear};
 		}
 
 		// 6. No overlap with another opening already on the SAME segment. Two
@@ -2633,7 +2792,7 @@ namespace construction {
 			const double otherHalfM = otherType != nullptr ? static_cast<double>(otherType->widthMeters) / 2.0 : 0.0;
 			const double otherCenterM = static_cast<double>(other.t) * lengthM;
 			const double gap = std::abs(centerM - otherCenterM) - halfWidthM - otherHalfM;
-			if (gap < marginM) {
+			if (gap < leastMeasuredMeters(marginM)) {
 				return {ValidationCode::OpeningOverlap, 0, 0, gap};
 			}
 		}
@@ -2649,7 +2808,7 @@ namespace construction {
 						   .host = wall->hostFoundation,
 		   };
 		if (nearAWallAcrossASeam(*world_, frame_, {standing}, constraints_->minParallelClearanceMm) &&
-			openingMeetsSeamClosure(*world_, frame_, seamClosures(*world_, piecesInReach(*world_, frame_), SeamWalls::Every), placed, marginM)) {
+			openingMeetsSeamClosure(*world_, frame_, seamClosures(*world_, piecesInReach(*world_, frame_), SeamWalls::Every), placed, leastMeasuredMeters(marginM))) {
 			return {ValidationCode::OpeningOntoWall, 0, 0, 0.0};
 		}
 

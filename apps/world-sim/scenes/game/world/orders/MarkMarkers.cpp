@@ -216,7 +216,7 @@ namespace world_sim {
 			.waitingPlate = args.theme.get(tokens::color::bgPanelRaised),
 		};
 		const float screenPixelsPerMeter = args.camera.worldDistanceToScreen(1.0F, args.pixelsPerMeter);
-		style.cellSize = badgeCellSize(kBadgeSpacingUiPx * args.uiScale, screenPixelsPerMeter);
+		style.cellMeters = badgeCellMeters(kBadgeSpacingUiPx * args.uiScale, screenPixelsPerMeter);
 		style.spacingMeters = kBadgeSpacingUiPx * args.uiScale / screenPixelsPerMeter;
 		style.diameterMeters = 2.0F * style.radius / screenPixelsPerMeter;
 
@@ -322,7 +322,7 @@ namespace world_sim {
 		}
 
 		// Binned on the ground, off the screen too, then culled: a pan or a mark elsewhere never changes a cluster.
-		clusters.begin(style.cellSize, style.spacingMeters, style.diameterMeters);
+		clusters.begin(style.cellMeters, style.spacingMeters, style.diameterMeters);
 		for (uint32_t index = 0; index < badges.size(); ++index) {
 			clusters.add(badges[index].place, badges[index].kindIndex * kLooks + static_cast<uint32_t>(badges[index].look), index);
 		}
@@ -409,7 +409,7 @@ namespace world_sim {
 		std::string& id = ids[slot];
 		id.assign(prefix);
 		id += '-';
-		id += cellText(cluster.cell);
+		id += std::to_string(cluster.cell.row) + "," + std::to_string(cluster.cell.number);
 		id += '-';
 		id += std::to_string(cluster.group);
 		return id.c_str();
@@ -524,10 +524,10 @@ namespace world_sim {
 		// To be placed. The things are binned by where they stand, needing no tops, once each time the plan or the cell
 		// size changes; a frame then reads only the clusters, and a top only for each badge drawn alone.
 		if (preview.plan->change == OrderChange::Mark) {
-			const std::pair<uint64_t, int64_t> binning{preview.planRevision, style.cellSize.nanometers()};
+			const std::pair<uint64_t, double> binning{preview.planRevision, style.cellMeters};
 			if (previewBinned != binning) {
 				previewBinned = binning;
-				previewClusters.begin(style.cellSize, style.spacingMeters, style.diameterMeters);
+				previewClusters.begin(style.cellMeters, style.spacingMeters, style.diameterMeters);
 				for (uint32_t index = 0; index < preview.plan->things.size(); ++index) {
 					const OrderThing& thing = preview.plan->things[index];
 					if (thing.kind.index < args.entries.marks.size()) {

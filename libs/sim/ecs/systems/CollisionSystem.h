@@ -7,8 +7,8 @@
 // and runs two relaxation iterations: for each overlapping pair (A,B) it pushes
 // them apart by the penetration depth, split proportionally by inverse mass.
 //
-// Writes only through ecs::setPosition, adding each push to the stored point. Does NOT write to Velocity (no velocity feedback in
-// P1; ORCA velocity avoidance is a later phase). Does NOT do wall / static
+// Writes only through ecs::setPosition, each push made in a frame at the first of the pair. Does NOT write to Velocity (no
+// velocity feedback in P1; ORCA velocity avoidance is a later phase). Does NOT do wall / static
 // collision (Nav C2, later phase).
 //
 // Deterministic by design: pair ordering is enforced by EntityID comparison;

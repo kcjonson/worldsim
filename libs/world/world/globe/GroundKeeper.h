@@ -107,6 +107,9 @@ namespace world::globe {
 			return ground(chunks().chunkAt(place), scope);
 		}
 
+		// Those there in that scope, in the order of their names.
+		std::vector<ChunkName> names(GroundScope scope) const;
+
 		// 0 without any. Other ground has another version, and ground that was dropped and made again does too.
 		std::uint64_t version(ChunkName name) const;
 

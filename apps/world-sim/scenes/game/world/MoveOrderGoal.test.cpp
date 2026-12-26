@@ -2,6 +2,8 @@
 
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include <ecs/PlaceRounding.test.h>
+
 #include <gtest/gtest.h>
 
 namespace {
@@ -33,7 +35,7 @@ TEST_F(MoveOrderGoalTest, UnseenGoalBecomesTheSeenEdgeOnTheWayThere) {
 	const glm::vec2 meters = world::offset(fromLanding.origin, *goal);
 	EXPECT_NEAR(meters.y, 0.0F, 0.01F);
 	EXPECT_GT(meters.x, kSeenRadiusMeters * 0.9F);
-	EXPECT_LE(meters.x, kSeenRadiusMeters);
+	EXPECT_LE(meters.x, kSeenRadiusMeters + ecs::test::kPlaceRoundingMeters);
 }
 
 TEST_F(MoveOrderGoalTest, NothingSeenOnTheWayOrdersNothing) {

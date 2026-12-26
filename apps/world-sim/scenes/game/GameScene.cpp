@@ -18,6 +18,7 @@
 #include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
+#include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PendingSpawns.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -32,7 +33,6 @@
 #include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
 #include "scenes/game/world/terrain/TerrainPolygonOverlay.h"
-#include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "scenes/shared/SalalUi.h"
 #include <theme/Theme.h>
@@ -58,14 +58,12 @@
 #include <theme/Keys.h>
 #include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/Chunk.h>
+#include <world/globe/GroundKeeper.h>
+#include <worldgen/globe/PlaceLatLon.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/TerrainSpeeds.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/rendering/Buildings.h>
-#include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
 #include <world/rendering/RoomFillCache.h>
@@ -197,17 +195,16 @@ namespace {
 			// The scene's factory builds it only over the loading scene's world (see the registration at the bottom)
 			std::unique_ptr<world_sim::GameWorldState> loadedState = world_sim::GameWorldState::Take();
 			worldGrid = std::move(loadedState->grid);
-			m_chunkManager = std::move(loadedState->chunkManager);
+			ground = std::move(loadedState->ground);
 			m_camera = std::move(loadedState->camera);
 			m_camera->setBuildings(&buildings);
-			m_renderer = std::move(loadedState->renderer);
 			m_entityRenderer = std::move(loadedState->entityRenderer);
+			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			m_placementExecutor = std::move(loadedState->placementExecutor);
 			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
-			landingPoint = loadedState->landingPoint;
-			devLanding.emplace(landingPoint);
+			devLanding.emplace(landingSite->origin);
 			clockStart = loadedState->clockStart;
 			m_party = std::move(loadedState->party);
 			colonistRules = std::move(loadedState->colonistRules);
@@ -219,18 +216,12 @@ namespace {
 			outfitWeights = loadedState->outfitWeights;
 			needLevels = loadedState->needLevels;
 			wildAnimals = loadedState->wildAnimals;
-			LOG_INFO(Game, "Loaded world: %zu chunks, %zu placed", m_chunkManager->loadedChunkCount(), m_chunkManager->placedChunks().size());
-			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
-			// The camera's View hold takes only chunks that can show; the rest would be drawn under the cover's opaque
-			// fill. Every mover's hold still loads what it needs (player-visibility.md 3.9).
-			m_chunkManager->setCameraLoads([this](world::ChunkCoordinate coord) {
-				return ecsWorld == nullptr || worldview::cameraLoadsChunk(*ecsWorld, *m_camera, kPixelsPerMeter, coord);
-			});
+			LOG_INFO(Game, "Loaded world: %zu chunks", ground->keeper().names(world::globe::GroundScope::All).size());
 
 			// Create async processor for runtime chunk streaming
-			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(*m_chunkManager, *m_placementExecutor);
+			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(ground->placingWith(*m_placementExecutor));
 			// Starts with every chunk the loading scene placed, so their herds go down on the first frame
-			herdChanges = m_chunkManager->subscribe();
+			herdChanges = ground->keeper().subscribe(world::globe::GroundScope::All);
 
 			// Create unified game UI (contains overlay and info panel)
 			// Note: Callbacks for placement/selection are set up after systems are created below
@@ -423,7 +414,7 @@ namespace {
 				.camera = m_camera.get(),
 				.placementExecutor = m_placementExecutor.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
-				.worldSeed = m_chunkManager->worldSeed(),
+				.worldSeed = ground->worldSeed(),
 				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
 				.constructionSites = [this] { return constructionSites(); }
 			});
@@ -468,13 +459,9 @@ namespace {
 				// its navmesh input; wired here for the same reason ConstructionSystem is.
 				ecsWorld->getSystem<ecs::NavigationSystem>().setConstructionWorld(&m_drawingSystem->world());
 
-				// VisionSystem reads the same ConstructionWorld so walls occlude sight:
-				// its GeometryIndex turns built walls into opaque occluders and gates
-				// discovery by a per-observer visibility polygon.
+				// The walls that block a colonist's sight, and with their openings, what he remembers once he has seen them.
 				ecsWorld->getSystem<ecs::VisionSystem>().setConstructionWorld(&m_drawingSystem->world());
-
-				// PlayerVisibilitySystem reads it for the footprints of the walls colonists have
-				// seen, which join the seen record.
+				// Their footprints join what the player has seen.
 				ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().setConstructionWorld(&m_drawingSystem->world());
 
 				// WallCollisionSystem reads the same store for its built-wall safety net.
@@ -685,7 +672,7 @@ namespace {
 				.placement = m_placementSystem.get(),
 				.selection = m_selectionSystem.get(),
 				.ui = gameUI.get(),
-				.chunks = m_chunkManager.get(),
+				.ground = &ground->keeper(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.placementIndex = m_placementExecutor.get(),
 				.camera = m_camera.get(),
@@ -698,19 +685,18 @@ namespace {
 				.entries = &entries,
 				.wildAnimals = &wildAnimals,
 				.chunkDrawing = [this](world::ChunkCoordinate chunk) {
-					const worldview::ChunkRenderer::ChunkTextureBytes textures = m_renderer->chunkTextureBytes(chunk);
 					const worldview::EntityRenderer::ChunkBytes		  entities = m_entityRenderer->chunkBytes(chunk);
 					return world_sim::ChunkDrawMemory{
-						.textureGpu = textures.tiles + textures.water,
+						.textureGpu = ground->cardBytes(chunk),
 						.bakedGpu = entities.bakedGpu,
 						.bakedPending = entities.bakedPending,
 						.groundcover = entities.groundcover,
 						.depthStatics = entities.depthStatics,
-						.drawn = textures.drawnLastFrame
+						.drawn = std::ranges::find(ground->drawn(), chunk) != ground->drawn().end()
 					};
 				},
 				.planet = m_planet,
-				.landing = &landingSite,
+				.landing = &*landingSite,
 				.spawnColonists = [this](std::span<const world_sim::Arrival> arrivals) { return spawnColonists(arrivals); },
 				.dropLoose = [this](ecs::Goods goods, world::WorldPoint at) { m_placementSystem->dropPiles(std::move(goods), at, at); },
 				.queuedItems = [this] { return m_pendingSpawns.uniqueItems(); },
@@ -881,19 +867,18 @@ namespace {
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 			});
 
-			// Vision debug overlay: draws each colonist's visibility polygon and the
-			// occluder wall segments when toggled on (V). Off by default.
+			// Vision debug overlay: draws each colonist's sight and the bodies that
+			// bound it when toggled on (V). Off by default.
 			m_visionOverlay = std::make_unique<world_sim::VisionOverlay>(world_sim::VisionOverlay::Args{
 				.world = ecsWorld.get(),
 				.camera = m_camera.get(),
 				.vision = &ecsWorld->getSystem<ecs::VisionSystem>(),
 			});
 
-			// Terrain polygon debug overlay: draws each loaded chunk's waterline
-			// rings and clipped navRings when toggled on (G). Off by default.
+			// Water overlay: draws the shores of each chunk in view when toggled on (G). Off by default.
 			m_terrainPolygonOverlay = std::make_unique<world_sim::TerrainPolygonOverlay>(world_sim::TerrainPolygonOverlay::Args{
 				.camera = m_camera.get(),
-				.chunks = m_chunkManager.get(),
+				.ground = ground.get(),
 			});
 
 			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->activeMaterial());
@@ -1210,15 +1195,6 @@ namespace {
 				if (cmd.redrawTurnDegrees) {
 					m_camera->setRedrawTurn(*cmd.redrawTurnDegrees);
 				}
-				if (cmd.turnDegrees) {
-					m_camera->setTurn(*cmd.turnDegrees * std::numbers::pi / 180.0);
-				}
-				if (cmd.chunkTurnDegrees) {
-					m_camera->setOwnTurns(world_sim::checkeredTurns(*cmd.chunkTurnDegrees));
-				}
-				if (cmd.latitudeDegrees) {
-					m_camera->setOwnTurns(world_sim::turnsAtLatitude(*cmd.latitudeDegrees, *m_camera));
-				}
 				if (cmd.hasPan) {
 					m_debugPanX = cmd.panX;
 					m_debugPanY = cmd.panY;
@@ -1253,15 +1229,26 @@ namespace {
 
 			auto updateStart = Clock::now();
 
-			m_camera->update(dt);
-
-			// The camera's View hold follows it, over all the window shows at this zoom; every mover holds its own chunks
-			// as it moves (ecs::ChunkHolds), so panning away never unloads them.
 			int viewportWidth = 0;
 			int viewportHeight = 0;
 			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			const world::VisibleGround visibleGround = m_camera->visibleGround(viewportWidth, viewportHeight, kPixelsPerMeter);
-			m_chunkManager->update(m_camera->center(), visibleGround.boxFrom(m_camera->center()).centredSize());
+			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
+			m_camera->update(dt);
+
+			std::vector<geometry::globe::Place> colonistPlaces;
+			for (auto [colonist, person, location] : ecsWorld->view<ecs::Colonist, ecs::Location>()) {
+				colonistPlaces.push_back(location.point.place());
+			}
+			// The ground follows the camera, over what the window can show at this zoom and ahead of a pan; every mover holds its own
+			// (ecs::ChunkHolds), so panning away never drops them.
+			ground->update(
+				{.camera = *m_camera,
+				 .viewport = {viewportWidth, viewportHeight},
+				 .pixelsPerMeter = kPixelsPerMeter,
+				 .metersPerSecond = m_camera->speedFor(dx, dy),
+				 .canShow = worldview::groundThatCanShow(*ecsWorld, kPixelsPerMeter * m_camera->zoom()),
+				 .mayJumpTo = std::move(colonistPlaces)}
+			);
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
@@ -1280,6 +1267,7 @@ namespace {
 				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
 			ecsWorld->update(dt);
+			ground->letGoOfLanding(); // the crew took holds of their own in that update
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -1311,7 +1299,7 @@ namespace {
 			gameUI->update(
 				dt,
 				*m_camera,
-				*m_chunkManager,
+				ground->keeper(),
 				*ecsWorld,
 				assetRegistry,
 				recipeRegistry,
@@ -1354,7 +1342,13 @@ namespace {
 			// Time tile rendering
 			auto tileStart = Clock::now();
 			m_tileGpuTimer.begin();
-			m_renderer->render(*m_chunkManager, frameBound, renderFrame);
+			int framebufferWidth = 0;
+			int framebufferHeight = 0;
+			cedar::Primitives::getViewport(framebufferWidth, framebufferHeight);
+			ground->draw(
+				{.camera = *m_camera, .viewport = {w, h}, .pixelsPerMeter = kPixelsPerMeter},
+				w > 0 && framebufferWidth > 0 ? static_cast<float>(framebufferWidth) / static_cast<float>(w) : 1.0F
+			);
 			m_tileGpuTimer.end();
 			float tileMs = elapsedMs(tileStart, Clock::now());
 
@@ -1379,14 +1373,14 @@ namespace {
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
 			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
 			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
-			m_entityRenderer->render(m_renderer->placedChunksDrawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame);
+			m_entityRenderer->render(ground->drawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
 				m_silhouettesRequested = true;
 				requestSilhouettes();
 			}
 
-			// Night: one shade over the world, from the sun at the centre of the view (game-clock.md), under the cover. The
+			// Night: one shade over the world, from the sun at the centre of the view (game-clock.md). The
 			// top bar's time read that sun this frame, after the camera and the clock moved.
 			nightShade.render({
 				.sunElevationRadians = gameUI->time().sunElevationRadians,
@@ -1415,8 +1409,7 @@ namespace {
 			// entity pass.
 			m_drawingSystem->renderPreview(w, h, ui().getScale());
 
-			// Terrain polygon debug overlay (waterline rings + clipped navRings,
-			// per chunk), sitting just above the tile ground. No-op unless on (G).
+			// The shores, just above the ground. No-op unless on (G).
 			m_terrainPolygonOverlay->render(w, h);
 
 			// Rooms overlay (tint/outline/label) above committed construction and
@@ -1427,7 +1420,7 @@ namespace {
 			// No-op unless toggled on (N).
 			m_navOverlay->render(w, h);
 
-			// Vision debug overlay (visibility polygons + occluders). No-op unless on (V).
+			// Vision debug overlay (sight and its bodies). No-op unless on (V).
 			m_visionOverlay->render(w, h);
 
 			// Items with nowhere to stand.
@@ -1499,7 +1492,7 @@ namespace {
 			if (unmadeGround.running()) {
 				unmadeGround.add(world_sim::unmadeGroundShare(
 					*m_camera, {.width = w, .height = h, .pixelsPerMeter = kPixelsPerMeter},
-					[this](world::ChunkCoordinate chunk) { return m_renderer->chunkTextureBytes(chunk).drawnLastFrame; }
+					[this](world::ChunkCoordinate chunk) { return std::ranges::find(ground->drawn(), chunk) != ground->drawn().end(); }
 				));
 			}
 
@@ -1513,9 +1506,9 @@ namespace {
 					tileMs,
 					entityMs,
 					m_lastUpdateMs,
-					m_renderer->lastTileCount(),
+					0, // the ground is drawn whole, not in tiles
 					m_entityRenderer->lastEntityCount(),
-					m_renderer->lastChunkCount()
+					static_cast<std::uint32_t>(ground->drawn().size())
 				);
 				metrics->setEntityRenderStats(m_entityRenderer->lastDrawCallCount(), m_entityRenderer->lastTriangleCount());
 
@@ -1571,19 +1564,17 @@ namespace {
 			herdChunks = {};
 			herdChanges.reset();
 			entries = {};
-			// The drawing cancels its bakes with the chunk manager's jobs, so it goes first
+			// The drawing cancels its bakes with the ground keeper's jobs, so it goes first
 			m_visibilityCover.reset();
 			m_entityRenderer.reset();
-			m_renderer.reset();
 			m_placementExecutor.reset();
-			m_terrainSpeeds.reset();
-			m_chunkManager.reset();
+			ground.reset();
 			m_camera.reset();
 		}
 
 		std::string exportState() const override {
 			std::ostringstream oss;
-			oss << R"({"scene":"game","chunks":)" << m_chunkManager->loadedChunkCount() << R"(,"chunksDrawn":)" << (m_renderer ? m_renderer->lastChunkCount() : 0) << R"(,"chunksAwaitingView":)" << (m_renderer ? m_renderer->lastAwaitingViewCount() : 0) << "}";
+			oss << R"({"scene":"game","chunks":)" << ground->keeper().loader().madeCount() << R"(,"chunksDrawn":)" << ground->drawn().size() << R"(,"chunksAwaitingView":)" << ground->inView().size() - ground->drawn().size() << "}";
 			return oss.str();
 		}
 
@@ -1622,10 +1613,10 @@ namespace {
 				case sitka::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
 					setNavOverlayActive(!m_navOverlay->isActive());
 					return true;
-				case sitka::Key::V: // the vision debug overlay: visibility polygons and occluders
+				case sitka::Key::V: // the vision debug overlay: sight and the bodies that bound it
 					setVisionOverlayActive(!m_visionOverlay->isActive());
 					return true;
-				case sitka::Key::G: // the terrain polygon debug overlay: waterline rings and clipped navRings
+				case sitka::Key::G: // the water overlay: the shores
 					setTerrainPolygonOverlayActive(!m_terrainPolygonOverlay->isActive());
 					return true;
 				case sitka::Key::T: // the per-colonist decision inspector
@@ -1759,7 +1750,6 @@ namespace {
 			ecsWorld->registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
 				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
 				.clockStart = clockStart,
-				.locator = world::PlanetLocator(world::WorldGrid::active().sheetMapping(m_planet->derived.planetRadiusMeters)),
 			}); // Priority 10 - runs first
 			ecsWorld->registerSystem<ecs::ThoughtSystem>(*colonistRules.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
 			ecsWorld->registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());			// Priority 12 - mood follows needs and thoughts
@@ -1792,7 +1782,7 @@ namespace {
 			// Wire up VisionSystem with placement data for entity queries
 			auto& visionSystem = ecsWorld->getSystem<ecs::VisionSystem>();
 			visionSystem.setPlacementData(m_placementExecutor.get());
-			visionSystem.setChunkManager(m_chunkManager.get());
+			visionSystem.setGround(&ground->keeper());
 
 			// Wire up "Aha!" notification callback for recipe discoveries
 			visionSystem.addDiscoveryObserver([this](const ecs::VisionSystem::Discovery& discovery) {
@@ -1808,16 +1798,15 @@ namespace {
 			// initialize(), exactly like ConstructionSystem. The mesh follows the movers;
 			// the camera has no say in it.
 			// The world's holders hold their chunks here, whichever systems the world runs.
-			ecsWorld->chunkHolds().attach(m_chunkManager.get());
+			ecsWorld->chunkHolds().attach(&ground->keeper());
 			auto& navSystem = ecsWorld->getSystem<ecs::NavigationSystem>();
-			navSystem.setChunkManager(m_chunkManager.get());
+			navSystem.setGround(&ground->keeper());
 
 			// Every mover walks at the terrain's pace where no built floor is; each surface's modifier is resolved here,
 			// once, from the ground defs, and the wading pace comes from the terrain config.
-			m_terrainSpeeds = std::make_unique<world::TerrainSpeeds>(
-				*m_chunkManager, assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
+			ecsWorld->getSystem<ecs::MovementSystem>().setGround(
+				&ground->keeper(), assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
 			);
-			ecsWorld->getSystem<ecs::MovementSystem>().setTerrainSpeeds(m_terrainSpeeds.get());
 			navSystem.setPlacementData(m_placementExecutor.get());
 
 			// Tier-3 placed-obstacle safety net gathers placed colliders locally each frame.
@@ -1825,9 +1814,9 @@ namespace {
 			placedObstacleCollisionSystem.setPlacementData(m_placementExecutor.get());
 			placedObstacleCollisionSystem.setDetailSource(&navSystem);
 
-			// Wire up AIDecisionSystem with chunk manager for toilet location queries
+			// Wire up AIDecisionSystem with the ground for toilet location queries
 			auto& aiDecisionSystem = ecsWorld->getSystem<ecs::AIDecisionSystem>();
-			aiDecisionSystem.setChunkManager(m_chunkManager.get());
+			aiDecisionSystem.setGround(&ground->keeper());
 
 			// AI resolves a navmesh route for every move; with no route possible the colonist holds
 			// (pre-mesh / off-area) or stops (believed wall), and an off-mesh colonist snaps to
@@ -1838,7 +1827,7 @@ namespace {
 			// ConstructionWorld pointer and completion callbacks are wired after DrawingSystem
 			// (which owns the ConstructionWorld) is created, back in initialize().
 			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
-			constructionSystem.setPlacementData(m_placementExecutor.get(), m_chunkManager.get());
+			constructionSystem.setPlacementData(m_placementExecutor.get(), &ground->keeper());
 			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
 
 			// An item a colonist can no longer use, told once as it becomes blocked.
@@ -1914,7 +1903,7 @@ namespace {
 				.library = &entries,
 				.chains = &chainEntries,
 				.evaluator = queryEvaluator.get(),
-				.chunks = m_chunkManager.get(),
+				.ground = &ground->keeper(),
 				.regrowth = regrowingUntil,
 				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
@@ -1955,7 +1944,7 @@ namespace {
 			// remove the placed entities around them so there is an open clearing, and
 			// return those points with the clearing center.
 			const size_t							crewSize = std::max<size_t>(m_party.size(), 1);
-			const world::WorldPoint					drop = world_sim::landingDropPoint(landingPoint, landingSite.spawn);
+			const world::WorldPoint					drop = landingSite->drop.place;
 			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
 			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
 			// from the same radius as nav's landing limit.
@@ -1971,15 +1960,10 @@ namespace {
 
 			// The clearing center is also the region minimap's fixed window center;
 			// hand it over with the landing coordinates once, here, where it is final.
+			const worldgen::LatLon landingDegrees = worldgen::globe::latLonOf(landingSite->origin);
 			gameUI->setMinimapContext(
-				m_colony.originPosition, landingSite.origin.latDeg, landingSite.origin.lonDeg, kPixelsPerMeter
+				m_colony.originPosition, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
 			);
-
-			// Hand the colony origin to the AI: if a stranded colonist ever finds no walkable
-			// navmesh face in range, the off-mesh recovery snaps it back to home. The engine
-			// can't see app-level GameWorldState, so the origin is pushed across the boundary;
-			// the AI holds it as a read of this single store, not an independently computed copy.
-			ecsWorld->getSystem<ecs::AIDecisionSystem>().setColonyOrigin(m_colony.originPosition);
 
 			// Spawn the crew on the points the landing picked: each on clear ground of its
 			// own, spread apart so members don't stack. An empty party (Quick Start, direct
@@ -2000,8 +1984,8 @@ namespace {
 			}
 
 			// The crew saw the landing area as they came down (player-visibility rule 17): each knows
-			// what is within the nav landing limit's radius of the drop. groupSpawnPoints has already
-			// waited for that area's chunks and cleared round the crew, so nothing cleared is remembered.
+			// what is within the nav landing limit's radius of the drop. The loading scene waited for that area's
+			// chunks, and groupSpawnPoints cleared round the crew, so nothing cleared is remembered.
 			for (const ecs::EntityID member : crew) {
 				visionSystem.rememberArea(member, drop, ecs::NavigationSystem::kLandingSightMeters);
 				if (const auto* memory = ecsWorld->getComponent<ecs::Memory>(member)) {
@@ -2186,19 +2170,19 @@ namespace {
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
 		ecs::HerdGround herdGround() const {
-			const auto readyChunk = [this](world::WorldPoint point) {
-				return m_chunkManager->getChunk(point.chunk());
+			const auto answersAt = [this](world::WorldPoint point) {
+				return ground->keeper().groundAt(point.place(), world::globe::GroundScope::All);
 			};
 			return ecs::HerdGround{
 				.biomeAt =
-					[readyChunk](world::WorldPoint point) {
-						const world::Chunk* chunk = readyChunk(point);
-						return chunk != nullptr ? chunk->biomeAt(point) : world::Biome::Count;
+					[answersAt](world::WorldPoint point) {
+						const auto made = answersAt(point);
+						return made != nullptr ? made->answers.biomeAt(point.place()).value_or(world::Biome::Count) : world::Biome::Count;
 					},
 				.standable =
-					[readyChunk](world::WorldPoint point) {
-						const world::Chunk* chunk = readyChunk(point);
-						return chunk != nullptr && !chunk->isInsideWater(point);
+					[answersAt](world::WorldPoint point) {
+						const auto made = answersAt(point);
+						return made != nullptr && !made->answers.isInsideWater(point.place());
 					},
 			};
 		}
@@ -2207,12 +2191,11 @@ namespace {
 		void placeHerds() {
 			const auto& navigation = ecsWorld->getSystem<ecs::NavigationSystem>();
 			for (const world::ChunkCoordinate& coord : herdChunks.fresh(herdChanges->take())) {
-				const world::Chunk* chunk = m_chunkManager->getChunk(coord);
-				if (chunk == nullptr) {
+				if (ground->keeper().ground(coord, world::globe::GroundScope::All) == nullptr) {
 					continue;
 				}
 				herdChunks.record(coord);
-				const std::vector<ecs::HerdAnimal> animals = ecs::herdsInChunk(entries, coord, chunk->worldSeed(), herdGround());
+				const std::vector<ecs::HerdAnimal> animals = ecs::herdsInChunk(entries, coord, ground->worldSeed(), herdGround());
 				for (const ecs::HerdAnimal& animal : animals) {
 					// On meshed ground the animal stands on the nearest walkable point (not inside a trunk); off it, only
 					// the water check holds until its ground is meshed.
@@ -2653,6 +2636,11 @@ namespace {
 			);
 		}
 
+		/// The rectangle dragged from `press` to `pointer`, level on the screen.
+		[[nodiscard]] world_sim::OrderBox orderBox(world::WorldPoint press, world::WorldPoint pointer) const {
+			return world_sim::OrderBox::between(world::Frame::at(m_camera->center()), press, pointer);
+		}
+
 		/// The order tool's drag under way, drawn: what its release would do, worked out again only when what it is
 		/// worked out from changes (OrderPreviewKey); the rectangle follows the camera every frame.
 		void updateOrderPreview(glm::vec2 pointer, bool ctrl) {
@@ -2696,7 +2684,7 @@ namespace {
 				.seenEpoch = visibility != nullptr ? visibility->epoch() : 0,
 			};
 			const world_sim::OrderWorld from = orderWorld();
-			const world_sim::OrderBox	box = world_sim::OrderBox::between(*anchor, pointerWorld);
+			const world_sim::OrderBox	box = orderBox(*anchor, pointerWorld);
 			const bool					moved = orderPreviewKey != key;
 			if (moved) {
 				orderPreviewKey = key;
@@ -2733,7 +2721,7 @@ namespace {
 			const world_sim::OrderWorld from = orderWorld();
 			world_sim::OrderPlan		plan;
 			if (released->end == world_sim::GestureEnd::Drag) {
-				plan = world_sim::planDrag(*orderTool.current(), ctrl, world_sim::orderThingsIn(from, world_sim::OrderBox::between(released->press, point)));
+				plan = world_sim::planDrag(*orderTool.current(), ctrl, world_sim::orderThingsIn(from, orderBox(released->press, point)));
 			} else {
 				plan = world_sim::planClick(
 					*orderTool.current(), ctrl,
@@ -2748,10 +2736,8 @@ namespace {
 			);
 		}
 
-		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
-		std::unique_ptr<world::TerrainSpeeds>		 m_terrainSpeeds; // reads m_chunkManager, so declared after it
+		std::unique_ptr<world_sim::WorldGround>		 ground;
 		std::unique_ptr<world::WorldCamera>			 m_camera;
-		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
 		// The mood episode markers, which keep when each burst was first drawn so its flash lasts in real time.
 		world_sim::EpisodeMarkers episodeMarkers;
 		// The mark badges, which keep each marked thing's top, and where the player last saw each hunted creature.
@@ -2779,9 +2765,8 @@ namespace {
 		float		  m_moveMarkerTtl = 0.0F;
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
-		worldgen::LandingSite							landingSite;
-		// The landing's origin on the grid, and the dev coordinates' anchor set to it for the session.
-		world::WorldPoint						landingPoint;
+		std::optional<worldgen::globe::Landing>							landingSite;
+		// The dev coordinates' anchor, set to the landing's origin for the session.
 		std::optional<world_sim::DevLanding>	devLanding;
 		// Where planet time 0 is in the orbit, from the landing; the TimeSystem's clock starts there.
 		worldgen::ClockStart clockStart;
@@ -2813,9 +2798,8 @@ namespace {
 		ecs::WildAnimals									wildAnimals;
 		// The chunks whose herds were placed this session, and the chunk changes placeHerds reads them from.
 		ecs::HerdChunks										herdChunks;
-		std::shared_ptr<world::ChunkChanges>				herdChanges;
+		std::shared_ptr<world::globe::GroundChanges>				herdChanges;
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
-		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
 		// How built walls are drawn; short walls when a game starts, never saved (walls-with-height 10.1).
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
@@ -2840,7 +2824,7 @@ namespace {
 		void requestSilhouettes() {
 			const auto			  start = Clock::now();
 			std::vector<uint32_t> placed;
-			for (const world::ChunkCoordinate& coord : m_chunkManager->placedChunks()) {
+			for (const world::ChunkCoordinate& coord : ground->keeper().names(world::globe::GroundScope::All)) {
 				if (const assets::SpatialIndex* index = m_placementExecutor->getChunkIndex(coord); index != nullptr) {
 					for (const assets::PlacedEntity& entity : index->allEntities()) {
 						placed.push_back(entity.templateId);

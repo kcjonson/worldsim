@@ -34,15 +34,21 @@ namespace worldview::globe {
 		// The bank must outlive this.
 		explicit GlobeGroundRenderer(const GroundTileBank& tiles);
 
+		// About what goes to the graphics card in a frame at most, unless one picture is more. A row of chunks fits.
+		static constexpr std::size_t kUploadBytes = std::size_t{8} << 20;
+
 		struct RenderArgs {
 			const GroundCamera&									 camera;
 			std::span<const std::shared_ptr<const ChunkPicture>> chunks;				  // in view, the one to show first at the front
+			std::span<const std::shared_ptr<const ChunkPicture>> soon = {};				  // not in view, and may be at any moment
 			std::uint32_t										 seed = 0;				  // of the planet
 			double												 seconds = 0.0;			  // the water's clock
 			float												 framebufferScale = 1.0F; // its pixels for each of the camera's
 			bool												 skips = true; // false works out edges and whorls everywhere, for tests
+			std::size_t											 uploadBytes = kUploadBytes;
 		};
-		// Over whatever is in the frame. One picture goes to the graphics card in each call. A chunk's first shows from then on.
+		// Over whatever is in the frame. Pictures go to the graphics card up to `uploadBytes` in each call, what is in view before
+		// what is only soon to be. A chunk's first shows from then on.
 		// New pictures of chunks that show already wait there until all of them are on it, and then change in one frame, as
 		// neighbours' old and new ones don't fit. So for a few frames the card has both. False when the shader doesn't build or the
 		// ground's textures aren't baked.
@@ -54,7 +60,6 @@ namespace worldview::globe {
 		struct Chunk {
 			world::globe::ChunkName name;
 			std::size_t				bytes = 0;
-			std::size_t				waterBytes = 0;
 		};
 		// What is on the graphics card now, a chunk twice while a new picture of it waits.
 		std::vector<Chunk> uploaded() const;
@@ -79,6 +84,7 @@ namespace worldview::globe {
 		bool			start();
 		int				uniform(const char* name);
 		static Textures upload(std::shared_ptr<const ChunkPicture> picture);
+		void			uploadSome(const RenderArgs& args);
 		void			setLook(const RenderArgs& args);
 		void			setChunk(const Textures& textures, const RenderArgs& args);
 

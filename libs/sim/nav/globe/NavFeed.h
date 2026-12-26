@@ -79,7 +79,7 @@ namespace nav::globe {
 		std::function<bool(world::globe::ChunkName)> isPlaced;
 
 		// How far an obstacle's outline can be from its place.
-		double obstacleReachMeters = 0.0;
+		std::function<double()> obstacleReachMeters;
 	};
 
 	class NavFeed {
@@ -108,6 +108,8 @@ namespace nav::globe {
 		// `put`.
 		void put(Obstacle obstacle);
 		void take(const ObstacleKey& key);
+		// The same outside the budget: something that moved leaves in the patch its new outline goes in, so it never blocks both.
+		void takeAtOnce(const ObstacleKey& key);
 
 		// A structure as it is now, new or changed, and one that went. What is as it was stays in the mesh, also when it goes from
 		// one structure to another.
@@ -134,6 +136,12 @@ namespace nav::globe {
 		bool isComing(const geometry::globe::Place& place) const;
 
 		bool isIn(const ObstacleKey& key) const { return obstacles.contains(key); }
+		// Its outline in the mesh, once its patch has landed.
+		std::optional<geometry::nav::RingId> ringOf(const ObstacleKey& key) const;
+		// What has come in, been changed, or gone since this was last asked, and whether it is in now. For one reader.
+		std::map<ObstacleKey, bool> takeObstacleChanges() { return std::exchange(obstacleChanges, {}); }
+		// The first of those that stand at a place.
+		std::optional<geometry::nav::RingId> ringAt(const geometry::globe::Place& place) const;
 
 		// Moves with each patch that can change which way is best: ground, water, walls, doors, or something solid come onto
 		// ground. One that only takes something solid away leaves it.
@@ -212,8 +220,12 @@ namespace nav::globe {
 		std::map<ObstacleKey, geometry::nav::RingId>						  obstacles;
 		std::map<StructureId, Structure>									  structures;
 
-		std::map<ObstacleKey, std::optional<geometry::globe::NavOutline>> changed; // nothing for one that went
-		std::vector<geometry::nav::RingId>								  removals;
+		struct ObstacleChange {
+			std::optional<geometry::globe::NavOutline> outline; // none for one that went
+			bool									   isAtOnce = false;
+		};
+		std::map<ObstacleKey, ObstacleChange> changed;
+		std::vector<geometry::nav::RingId>	  removals;
 		std::set<world::globe::ChunkName>								  toRenew;
 		std::map<StructureId, StructureOutlines>						  changedStructures; // with none for one that went
 
@@ -228,6 +240,7 @@ namespace nav::globe {
 		std::uint64_t									 patchesThatMatter = 0;
 		std::uint64_t									 groundsDropped = 0;
 		std::vector<geometry::globe::SpaceBox>			 landedBoxes;
+		std::map<ObstacleKey, bool>						 obstacleChanges;
 	};
 
 } // namespace nav::globe

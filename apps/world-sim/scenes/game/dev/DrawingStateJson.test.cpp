@@ -1,4 +1,5 @@
 #include "scenes/game/dev/DrawingStateJson.h"
+#include "scenes/game/dev/JsonZero.test.h"
 
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
@@ -19,7 +20,7 @@ namespace {
 	using world_sim::StatusHintTone;
 
 	bool contains(const std::string& json, const std::string& piece) {
-		return json.find(piece) != std::string::npos;
+		return world_sim::testing::withoutSignOfZero(json).find(piece) != std::string::npos;
 	}
 
 	// A snapshot in the frame at the landing.
@@ -77,9 +78,9 @@ TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 	shot.status.material = "Wood";
 	const std::string json = render(shot);
 	EXPECT_TRUE(contains(json, "\"tool\":\"foundationFreeform\"")) << json;
-	EXPECT_TRUE(contains(json, "\"pointer\":{\"x\":4.200,\"y\":-2.600},\"points\":[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000}]")) << json;
-	EXPECT_TRUE(contains(json, "\"point\":{\"x\":4.000,\"y\":-2.500},\"kind\":\"GuideLine\"")) << json;
-	EXPECT_TRUE(contains(json, "\"source\":\"NearbyStructure\",\"relation\":\"Perpendicular\",\"from\":{\"x\":4.000,\"y\":0.000},\"distanceFromNodeMeters\":2.500")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"pointer\":{\"x\":4.200,\"y\":-2.600},\"points\":[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000}]")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"point\":{\"x\":4.000,\"y\":-2.500},\"kind\":\"GuideLine\"")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"source\":\"NearbyStructure\",\"relation\":\"Perpendicular\",\"from\":{\"x\":4.000,\"y\":0.000},\"distanceFromNodeMeters\":2.500")) << json;
 	EXPECT_TRUE(contains(json, "\"lengthSnap\":\"CommonLength\",\"lengthMeters\":2.500,\"segmentLengthMeters\":2.500,\"matchedEdgeCount\":2,\"commonLengthsMeters\":[2.500,4.000]")) << json;
 	EXPECT_TRUE(contains(json, "\"closesShape\":false")) << json;
 	EXPECT_TRUE(contains(json, "\"reason\":\"the \\\"area\\\" is unexplored\"")) << json;
@@ -116,7 +117,7 @@ TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
 	shot.status.openingThickness = "Regular";
 	shot.status.openingThicknessesRefused = {"Thick"};
 	const std::string json = render(shot);
-	EXPECT_TRUE(contains(json, "\"opening\":{\"type\":\"Door\",\"snap\":{\"wall\":7,\"fractionAlongWall\":0.500,\"point\":{\"x\":4.000,\"y\":-26.000}}}")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"opening\":{\"type\":\"Door\",\"snap\":{\"wall\":7,\"fractionAlongWall\":0.500,\"point\":{\"x\":4.000,\"y\":-26.000}}}")) << json;
 	EXPECT_TRUE(contains(
 		json, "\"openingType\":\"Door\",\"openingWidthMeters\":0.900,\"openingThickness\":\"Regular\",\"openingThicknessesRefused\":[\"Thick\"]}"
 	)) << json;

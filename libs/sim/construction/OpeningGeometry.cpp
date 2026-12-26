@@ -1,5 +1,6 @@
 #include "OpeningGeometry.h"
 
+#include "LeastDistance.h"
 #include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -10,6 +11,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -182,8 +184,14 @@ namespace construction {
 		range.trimAtV0Meters = static_cast<double>(trims.first) / mmPerMeter;
 		range.trimAtV1Meters = static_cast<double>(trims.second) / mmPerMeter;
 		const double halfWidth = widthMeters / 2.0;
-		range.minT = static_cast<float>((range.trimAtV0Meters + marginMeters + halfWidth) / range.lengthMeters);
-		range.maxT = static_cast<float>((range.lengthMeters - range.trimAtV1Meters - marginMeters - halfWidth) / range.lengthMeters);
+		double		 first = range.trimAtV0Meters + marginMeters + halfWidth;
+		double		 last = range.lengthMeters - range.trimAtV1Meters - marginMeters - halfWidth;
+		// A wall drawn just long enough: in the middle, it is short of each margin by half of what the rounding took.
+		if (first > last && last - first >= leastMeasuredMeters(0.0)) {
+			first = last = (first + last) / 2.0;
+		}
+		range.minT = static_cast<float>(first / range.lengthMeters);
+		range.maxT = static_cast<float>(last / range.lengthMeters);
 		return range;
 	}
 
@@ -300,7 +308,13 @@ namespace construction {
 			}
 			const Vertex* v0 = world.getVertex(wall->v0);
 			const Vertex* v1 = world.getVertex(wall->v1);
-			if (v0 == nullptr || v1 == nullptr || !frame.reaches(v0->point) || !frame.reaches(v1->point)) {
+			if (v0 == nullptr || v1 == nullptr) {
+				return {};
+			}
+			// Its wall's own numbers: read through places the opening could stand a millimetre off the wall.
+			const std::optional<geometry::Vec2i64> from = vertexInFrame(frame, world, wall->v0);
+			const std::optional<geometry::Vec2i64> to = vertexInFrame(frame, world, wall->v1);
+			if (!from || !to) {
 				return {};
 			}
 			const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
@@ -316,9 +330,7 @@ namespace construction {
 			}
 
 			const geometry::WallGap span = clearSpanMm(opening, *type, lengthMm);
-			const geometry::Vec2i64 from = frame.millimeters(v0->point);
-			const geometry::Vec2i64 to = frame.millimeters(v1->point);
-			return geometry::band(pointAlong(from, to, span.fromMm), pointAlong(from, to, span.toMm), halfThick);
+			return geometry::band(pointAlong(*from, *to, span.fromMm), pointAlong(*from, *to, span.toMm), halfThick);
 		}
 
 	} // namespace

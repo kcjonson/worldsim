@@ -12,8 +12,8 @@
 #include "../ISystem.h"
 
 #include <world/coordinates/WorldPoint.h>
-#include <world/planet/PlanetLocator.h>
 #include <worldgen/data/LatLon.h>
+#include <worldgen/globe/PlaceLatLon.h>
 #include <worldgen/orbit/PlanetClock.h>
 #include <worldgen/orbit/PlanetOrbit.h>
 #include <worldgen/orbit/SunPosition.h>
@@ -47,8 +47,6 @@ class TimeSystem : public ISystem {
 		std::shared_ptr<const worldgen::PlanetOrbit> orbit;
 		/// Where planet time 0 is in the orbit, and the clock then (startClock at the first landing).
 		worldgen::ClockStart clockStart;
-		/// Where world positions are on the planet.
-		world::PlanetLocator locator;
 	};
 
 	explicit TimeSystem(Args args);
@@ -82,7 +80,7 @@ class TimeSystem : public ISystem {
 	[[nodiscard]] const worldgen::PlanetOrbit& planetOrbit() const { return *orbit; }
 
 	// --- The sun at a place ---
-	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPoint point) const { return locator.latLonAt(point); }
+	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPoint point) const { return worldgen::globe::latLonOf(point.place()); }
 	[[nodiscard]] worldgen::SunState sunAt(world::WorldPoint point) const;
 
 	/// Game seconds since the colony started: every frame's deltaTime * gameTimeScale(), the time actions,
@@ -112,7 +110,6 @@ class TimeSystem : public ISystem {
   private:
 	std::shared_ptr<const worldgen::PlanetOrbit> orbit;
 	worldgen::ClockStart						 clockStart;
-	world::PlanetLocator						 locator;
 	double										 elapsedSimulationSeconds = 0.0;
 
 	GameSpeed currentSpeed = GameSpeed::Normal;

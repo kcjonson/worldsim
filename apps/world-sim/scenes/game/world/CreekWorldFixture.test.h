@@ -1,7 +1,7 @@
 #pragma once
 
-// A grassland world crossed by a fordable creek 0.8 m wide along y = kCreekY, its chunks round the
-// origin generated once and shared, and a nav mesh a mover at the origin has meshed out past it.
+// Grassland crossed by a fordable creek 0.8 m wide along y = kCreekY, made once round the landing and shared, and a nav mesh
+// a mover at the landing has meshed out past it.
 
 #include <ecs/EntityPosition.h>
 #include <ecs/LandingPoints.test.h>
@@ -11,17 +11,20 @@
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/OpenLand.test.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
-#include <nav/NavCoords.h>
+#include <globe/PatchableMesh.h>
 #include <nav/NavInputBuilder.h>
-#include <nav/PatchableMesh.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/IWorldSampler.h>
+#include <world/globe/MadeUpGround.h>
 
+#include <nav/globe/NavOutlines.h>
+
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <ecs/TestPlanetClock.test.h>
@@ -31,51 +34,51 @@ namespace world_sim::testing {
 	constexpr float kCreekY = 20.0F;
 	constexpr float kCreekHalfWidthMeters = 0.4F;
 
-	class CreekSampler : public world::IWorldSampler {
-	  public:
-		explicit CreekSampler(float newHalfWidth = kCreekHalfWidthMeters)
-			: world::IWorldSampler(world::WorldGrid::active()),
-			  halfWidth(newHalfWidth) {}
-
-		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-			world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-			r.riverSegments.push_back({.x0 = -4096.0,
-									   .y0 = kCreekY,
-									   .x1 = 4096.0,
-									   .y1 = kCreekY,
-									   .halfWidth0 = halfWidth,
-									   .halfWidth1 = halfWidth,
-									   .s0 = 0.0,
-									   .s1 = 8192.0});
-			return r;
-		}
-		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
-
-	  private:
-		float halfWidth;
+	// Water of one width between two spots, metres from the landing.
+	struct StraightWater {
+		glm::vec2 from{0.0F};
+		glm::vec2 to{0.0F};
+		float	  halfWidth = kCreekHalfWidthMeters;
+		bool	  isFord = true; // or too deep to wade
 	};
 
-	inline std::unique_ptr<world::ChunkManager> streamChunks(float halfWidth, int loadRadius) {
-		auto manager = std::make_unique<world::ChunkManager>(std::make_unique<CreekSampler>(halfWidth));
-		manager->setLoadRadius(loadRadius);
-		manager->setUnloadRadius(4);
-		manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
-		manager->finishPendingGeneration();
-		ecs::placeEveryChunk(*manager);
-		return manager;
+	inline std::unique_ptr<ecs::testing::LaidGround> layStraightWater(const StraightWater& water) {
+		auto							ground = std::make_unique<ecs::testing::LaidGround>();
+		const glm::dvec2				along(water.to - water.from);
+		const glm::dvec2				right = glm::dvec2(-along.y, along.x) / glm::length(along);
+		const glm::dvec2				middle = glm::dvec2(water.from + water.to) * 0.5;
+		const world::globe::test_support::LakeArgs outline{
+			.shore = (ecs::test::kLanding + (middle + right * static_cast<double>(water.halfWidth))).place(),
+			.heading = std::atan2(along.y, along.x),
+			.shoreMeters = glm::length(along),
+			.acrossMeters = 2.0 * static_cast<double>(water.halfWidth),
+		};
+		if (water.isFord) {
+			ground->made.addFord(outline);
+		} else {
+			ground->made.addLake(outline);
+		}
+		ground->made.keeper().finish();
+		ecs::placeEveryChunk(ground->made.keeper());
+		return ground;
 	}
 
-	inline world::ChunkManager* creekChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = streamChunks(kCreekHalfWidthMeters, 2);
-		return chunks.get();
+	inline std::unique_ptr<ecs::testing::LaidGround> layCreek(float halfWidth, bool isFord) {
+		constexpr float kReach = 900.0F;
+		return layStraightWater({.from = {-kReach, kCreekY}, .to = {kReach, kCreekY}, .halfWidth = halfWidth, .isFord = isFord});
 	}
 
-	// Registers a nav system in `world` over `chunks` and meshes it round a mover at the origin.
-	inline ecs::NavigationSystem& meshWorldOver(ecs::World& world, ecs::EmptyPlacement& placement, world::ChunkManager* chunks) {
+	inline world::globe::GroundKeeper* creekGround() {
+		static const std::unique_ptr<ecs::testing::LaidGround> ground = layCreek(kCreekHalfWidthMeters, true);
+		return &ground->made.keeper();
+	}
+
+	// Registers a nav system in `world` over `ground` and meshes it round a mover at the origin.
+	inline ecs::NavigationSystem& meshWorldOver(ecs::World& world, ecs::EmptyPlacement& placement, world::globe::GroundKeeper* ground) {
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		auto& navigation = world.registerSystem<ecs::NavigationSystem>();
 		world.registerSystem<ecs::PlacedItemSystem>();
-		navigation.setChunkManager(chunks);
+		navigation.setGround(ground);
 		navigation.setPlacementData(&placement.executor);
 		const ecs::EntityID mesher = world.createEntity();
 		ecs::setPosition(world, mesher, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
@@ -92,15 +95,15 @@ namespace world_sim::testing {
 	// then checks the creek came through the terrain and nav pipeline as a ford, so a test that leans
 	// on it fails when it has turned into plain ground or open water.
 	inline ecs::NavigationSystem& meshCreekWorld(ecs::World& world, ecs::EmptyPlacement& placement) {
-		ecs::NavigationSystem& navigation = meshWorldOver(world, placement, creekChunks());
+		ecs::NavigationSystem& navigation = meshWorldOver(world, placement, creekGround());
 
 		const world::WorldPoint				inCreek = ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY});
-		const geometry::nav::PatchableMesh& mesh = navigation.navMesh();
-		const std::int32_t					face = mesh.locate(nav::sheetMillimeters(inCreek));
+		const geometry::globe::PatchableMesh& mesh = navigation.navMesh();
+		const std::int32_t					face = mesh.locate(inCreek.place());
 		EXPECT_TRUE(navigation.isValidPosition(inCreek)) << "the creek fixture: a colonist wades the creek";
 		EXPECT_FALSE(navigation.isAreaBuildableNow(std::vector<world::WorldPoint>{inCreek})) << "the creek fixture: nothing is built in the creek";
 		EXPECT_FALSE(navigation.isPointBuildableOnceCleared(inCreek)) << "the creek fixture: no foundation goes in the creek";
-		EXPECT_TRUE(face >= 0 && nav::faceInFord(mesh, face)) << "the creek fixture: the creek is a ford in the mesh, not open water";
+		EXPECT_TRUE(face >= 0 && nav::globe::isInFord(mesh, face)) << "the creek fixture: the creek is a ford in the mesh, not open water";
 		return navigation;
 	}
 

@@ -44,11 +44,11 @@ namespace ecs {
 		}
 	} // namespace
 
-	std::vector<world::ChunkCoordinate> HerdChunks::fresh(std::span<const world::ChunkChange> changes) const {
+	std::vector<world::ChunkCoordinate> HerdChunks::fresh(std::span<const world::globe::GroundChange> changes) const {
 		std::vector<world::ChunkCoordinate> chunks;
-		for (const world::ChunkChange& change : changes) {
-			if (change.kind == world::ChunkChangeKind::Placed && !herded.contains(change.coordinate)) {
-				chunks.push_back(change.coordinate);
+		for (const world::globe::GroundChange& change : changes) {
+			if (change.kind == world::globe::GroundChangeKind::Placed && !herded.contains(change.name)) {
+				chunks.push_back(change.name);
 			}
 		}
 		std::ranges::sort(chunks, {}, &world::ChunkCoordinate::key);

@@ -17,62 +17,57 @@ namespace world::globe {
 
 		constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
 
-		// The crossing found on each mesh edge that has one, by the numbers of the edge's ends. Open addressing: a chunk asks
-		// some 200,000 times.
+		// The crossing found on each mesh edge that has one. Strips come from the south, and a strip's triangles from the west, so
+		// an edge between two rows is asked for by one triangle and the next, or round a pole by the strip's last and its first.
+		// One along a row is asked for from the south and then from the north.
 		class CrossingTable {
 		  public:
-			// The crossing on an edge, kNone and to be filled in when it is new.
-			std::uint32_t& at(std::uint64_t edge) {
-				if (2 * (used + 1) > slots.size()) {
-					grow();
+			explicit CrossingTable(std::size_t points)
+				: alongRows(points, kNone) {}
+
+			void startStrip() { used = 0; }
+
+			// kNone and to be filled in when it is new.
+			std::uint32_t& alongRow(std::size_t west) { return alongRows[west]; }
+			std::uint32_t& betweenRows(std::size_t south, std::size_t north) {
+				// A triangle may ask for its eastern one first, so the last two are kept, and the first two.
+				for (std::size_t i = 0; i < std::min(used, edges.size()); ++i) {
+					if (edges[i].south == south && edges[i].north == north) {
+						return edges[i].crossing;
+					}
 				}
-				Slot& slot = find(edge);
-				if (slot.edge != edge) {
-					slot.edge = edge;
-					++used;
-				}
-				return slot.crossing;
+				Edge& edge = edges[used < edges.size() ? used : 2 + used % 2];
+				edge = {.south = south, .north = north};
+				++used;
+				return edge.crossing;
 			}
 
 		  private:
-			// No edge has this name, as its ends would be one point.
-			static constexpr std::uint64_t kFree = 0;
-
-			struct Slot {
-				std::uint64_t edge = kFree;
+			struct Edge {
+				std::size_t	  south = 0;
+				std::size_t	  north = 0;
 				std::uint32_t crossing = kNone;
 			};
-
-			Slot& find(std::uint64_t edge) {
-				std::size_t place = (edge * 0x9E3779B97F4A7C15ULL) >> shift;
-				while (slots[place].edge != edge && slots[place].edge != kFree) {
-					place = place + 1 == slots.size() ? 0 : place + 1;
-				}
-				return slots[place];
-			}
-
-			void grow() {
-				std::vector<Slot> old(slots.size() * 2);
-				old.swap(slots);
-				--shift;
-				for (const Slot& slot : old) {
-					if (slot.edge != kFree) {
-						find(slot.edge) = slot;
-					}
-				}
-			}
-
-			std::vector<Slot> slots = std::vector<Slot>(std::size_t{1} << 12U);
-			unsigned		  shift = 64U - 12U;
-			std::size_t		  used = 0;
+			std::vector<std::uint32_t> alongRows; // by the number of the edge's west end
+			std::array<Edge, 4>		   edges;	  // of the strip's between rows
+			std::size_t				   used = 0;
 		};
 
 		class Tracer {
 		  public:
 			explicit Tracer(const EdgeTraceArgs& traceArgs)
-				: args(traceArgs) {}
+				: args(traceArgs),
+				  byEdge(traceArgs.window.size()) {}
 
 			EdgeTrace trace() {
+				// About as many as grass with much in it has.
+				const std::size_t many = args.window.size() / 4;
+				out.crossings.reserve(many);
+				out.pieces.reserve(many);
+				controls.reserve(many);
+				leaving.reserve(many);
+				arriving.reserve(many);
+				spots.reserve(many);
 				spotNumbers.resize(args.window.size(), 0);
 				for (const GroundMesh::StripArgs& strip : args.strips) {
 					traceStrip(strip);
@@ -115,6 +110,7 @@ namespace world::globe {
 				southRow = args.mesh.row(strip.row);
 				northRow = args.mesh.row(strip.row + 1);
 				firstRow = strip.row;
+				byEdge.startStrip();
 				// Most of the ground has no line, so a stretch of the strip with one thing all along it is passed over.
 				constexpr std::int64_t kStretch = 16;
 				const bool			   isByPole = strip.southPoints == 1 || strip.northPoints == 1;
@@ -204,9 +200,7 @@ namespace world::globe {
 			}
 
 			std::uint32_t crossingOn(const Corner& one, const Corner& other) {
-				const std::size_t lowNumber = std::min(one.number, other.number);
-				const std::size_t highNumber = std::max(one.number, other.number);
-				std::uint32_t&	  found = byEdge.at((std::uint64_t{lowNumber} << 32U) | highNumber);
+				std::uint32_t& found = edgeOf(one, other);
 				if (found != kNone) {
 					return found;
 				}
@@ -222,8 +216,16 @@ namespace world::globe {
 				const double	 share = lowLeft + highLeft > 0.0 ? lowLeft / (lowLeft + highLeft) : 0.5;
 				const glm::dvec3 from = spotOf(low);
 				const glm::dvec3 control = from + (spotOf(high) - from) * std::clamp(share, kNearestToPoint, 1.0 - kNearestToPoint);
-				found = addCrossing({.low = lowNumber, .high = highNumber}, control);
+				found = addCrossing({.low = std::min(one.number, other.number), .high = std::max(one.number, other.number)}, control);
 				return found;
+			}
+
+			std::uint32_t& edgeOf(const Corner& one, const Corner& other) {
+				if (one.point.row == other.point.row) {
+					return byEdge.alongRow(one.point.index < other.point.index ? one.number : other.number);
+				}
+				const bool isSouth = one.point.row < other.point.row;
+				return byEdge.betweenRows(isSouth ? one.number : other.number, isSouth ? other.number : one.number);
 			}
 
 			glm::dvec3 spotOf(const Corner& corner) {

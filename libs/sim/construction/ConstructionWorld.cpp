@@ -5,9 +5,14 @@
 #include "WallJoin.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <globe/Place.h>
 #include <predicates/Predicates.h>
 
+#include <world/coordinates/WorldGrid.h>
+
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -680,25 +685,6 @@ namespace construction {
 	}
 
 	SegmentCommitResult ConstructionWorld::commitSegment(
-		const world::WorldPoint& start,
-		const world::WorldPoint& finish,
-		std::string				 material,
-		std::string				 thicknessPreset,
-		FoundationId			 host,
-		std::uint64_t			 placementOrder
-	) {
-		// In its floor's own numbers, so that each end is rounded once.
-		const Foundation*					   floor = find(host);
-		const world::Frame					   frame = floor != nullptr ? structureFrame(floor->structure) : world::Frame::at(start);
-		const std::optional<geometry::Vec2i64> from = inFrame(frame, start);
-		const std::optional<geometry::Vec2i64> to = inFrame(frame, finish);
-		if (!from || !to) {
-			return {SegmentStatus::StructureTooLarge, kInvalidSegment};
-		}
-		return commitSegment(frame, *from, *to, std::move(material), std::move(thicknessPreset), host, placementOrder);
-	}
-
-	SegmentCommitResult ConstructionWorld::commitSegment(
 		const world::Frame&		 drawnIn,
 		const geometry::Vec2i64& start,
 		const geometry::Vec2i64& finish,
@@ -1225,13 +1211,8 @@ namespace construction {
 		}
 		pieceRounds_.clear();
 		std::vector<PieceRound> pieces = roundsOfPieces();
-		for (auto rest = std::span(pieces); !rest.empty();) {
-			// No distance runs from one sheet to another, so each has a round of its own.
-			const auto others = std::ranges::partition(rest, [sheet = rest.front().middle.sheet()](const PieceRound& piece) {
-				return piece.middle.sheet() == sheet;
-			});
-			holdRounds(rest.first(rest.size() - others.size()));
-			rest = rest.last(others.size());
+		if (!pieces.empty()) {
+			holdRounds(pieces);
 		}
 		pieceRoundsVersion_ = piecesVersion_;
 	}
@@ -1287,15 +1268,23 @@ namespace construction {
 		const std::size_t at = pieceRounds_.size();
 		pieceRounds_.push_back(pieces.front());
 		if (pieces.size() > 1) {
-			const world::WorldPoint from = pieces.front().middle;
-			glm::dvec2				low(0.0);
-			glm::dvec2				high(0.0);
+			// Pieces may be on both sides of the planet, so they are parted by their places and not by offsets.
+			const auto placeOf = [](const PieceRound& piece) {
+				const geometry::globe::Place place = piece.middle.place();
+				return glm::dvec3(place.x, place.y, place.z);
+			};
+			glm::dvec3 low = placeOf(pieces.front());
+			glm::dvec3 high = low;
 			for (const PieceRound& piece : pieces) {
-				const glm::dvec2 offset = world::offsetExact(from, piece.middle);
-				low = glm::min(low, offset);
-				high = glm::max(high, offset);
+				low = glm::min(low, placeOf(piece));
+				high = glm::max(high, placeOf(piece));
 			}
-			PieceRound whole{.middle = from + (low + high) / 2.0, .structure = pieces.front().structure};
+			const glm::dvec3		between = (low + high) / 2.0;
+			constexpr double		kNoDirection = 1.0; // millimetres from the planet's centre
+			const world::WorldPoint middle = glm::length(between) > kNoDirection
+												 ? geometry::globe::placeToward(world::WorldGrid::active().planet(), between)
+												 : pieces.front().middle.place();
+			PieceRound whole{.middle = middle, .structure = pieces.front().structure};
 			for (const PieceRound& piece : pieces) {
 				if (piece.structure != whole.structure) {
 					whole.structure = kInvalidStructure;
@@ -1304,12 +1293,10 @@ namespace construction {
 			}
 			pieceRounds_[at] = whole;
 
-			const bool		  alongX = high.x - low.x >= high.y - low.y;
+			const glm::dvec3  across = high - low;
+			const int		  axis = across.x >= across.y && across.x >= across.z ? 0 : (across.y >= across.z ? 1 : 2);
 			const std::size_t half = pieces.size() / 2;
-			std::ranges::nth_element(pieces, pieces.begin() + static_cast<std::ptrdiff_t>(half), {}, [&](const PieceRound& piece) {
-				const glm::dvec2 offset = world::offsetExact(from, piece.middle);
-				return alongX ? offset.x : offset.y;
-			});
+			std::ranges::nth_element(pieces, pieces.begin() + static_cast<std::ptrdiff_t>(half), {}, [&](const PieceRound& piece) { return placeOf(piece)[axis]; });
 			holdRounds(pieces.first(half));
 			holdRounds(pieces.subspan(half));
 		}
@@ -1322,9 +1309,6 @@ namespace construction {
 		for (std::size_t at = 0; at < pieceRounds_.size();) {
 			const PieceRound& round = pieceRounds_[at];
 			at = round.next;
-			if (round.middle.sheet() != point.sheet()) {
-				continue;
-			}
 			if (world::distanceMeters(point, round.middle) > round.radiusMeters + meters) {
 				continue;
 			}

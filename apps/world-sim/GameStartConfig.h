@@ -7,13 +7,11 @@
 
 #include "NewGameSetup.h"
 
-#include <world/coordinates/WorldPoint.h>
 #include <worldgen/data/GeneratedWorld.h>
-#include <worldgen/sampling/LandingSite.h>
-
-#include <glm/vec2.hpp>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace world_sim {
@@ -26,11 +24,6 @@ namespace world_sim {
 inline constexpr const char* kQuickstartPlanetResource =
 	"assets/planets/quickstart.wsplanet";
 
-// The drop the landing resolution chose, as a point: the spawn site is an offset from the landing point.
-[[nodiscard]] inline world::WorldPoint landingDropPoint(world::WorldPoint landing, const worldgen::SpawnSite& spawn) {
-	return landing + glm::dvec2(spawn.xMeters, spawn.yMeters);
-}
-
 struct GameStartConfig {
 	// QuickStart: GameLoadingScene loads the prebuilt shipped planet and picks
 	// the default landing site itself.
@@ -39,7 +32,7 @@ struct GameStartConfig {
 
 	Source source{Source::QuickStart};
 	std::shared_ptr<const worldgen::GeneratedWorld> world;
-	worldgen::LandingSite landing;
+	std::optional<worldgen::globe::Landing> landing; // absent for QuickStart until its planet is loaded
 
 	// Crew to spawn at landing, assembled in PartySelect. Empty (Quick Start,
 	// direct scene jumps) spawns the single default colonist.

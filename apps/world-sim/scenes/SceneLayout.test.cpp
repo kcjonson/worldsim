@@ -76,8 +76,7 @@
 #include <sitka/shapes/Text.h>
 #include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
+#include <world/globe/MadeUpGround.h>
 #include <world/rendering/WallView.h>
 
 #include <algorithm>
@@ -258,7 +257,7 @@ namespace world_sim::testing {
 				gameUI->update(
 					static_cast<float>(frame.dt),
 					camera,
-					chunks,
+					ground.keeper(),
 					world,
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
@@ -383,7 +382,7 @@ namespace world_sim::testing {
 			ecs::World						 world;
 			const world_sim::DevLanding		 landing{ecs::test::kLanding};
 			world::WorldCamera				 camera;
-			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
+			world::globe::test_support::MadeUpGround ground{world::WorldGrid::active().planet()};
 			Entities						 spawned;
 			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;
@@ -1072,7 +1071,7 @@ namespace world_sim::testing {
 		press("entity_action_demolish_foundation");
 		EXPECT_EQ(scene.calls, std::vector<std::string>{"demolish foundation"});
 
-		ASSERT_TRUE(topology.commitSegment(construction::test::at({21000, 1000}), construction::test::at({25000, 1000}), "Wood", "Standard", floor.id, topology.version()).ok());
+		ASSERT_TRUE(topology.commitSegment(construction::test::landingFrame(), {21000, 1000}, {25000, 1000}, "Wood", "Standard", floor.id, topology.version()).ok());
 		frame();
 		EXPECT_EQ(labelOf("entity_action_demolish_building"), "Demolish building");
 		EXPECT_EQ(shown("entity_action_demolish_foundation"), nullptr);
@@ -1238,7 +1237,7 @@ namespace world_sim::testing {
 				built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}), "Wood");
 			ASSERT_TRUE(floor.ok());
 			built.setState(floor.id, construction::FoundationState::Built);
-			const auto wall = built.commitSegment(construction::test::at({-2000, -6000}), construction::test::at({2000, -6000}), "Wood", "Standard", floor.id, built.version());
+			const auto wall = built.commitSegment(construction::test::landingFrame(), {-2000, -6000}, {2000, -6000}, "Wood", "Standard", floor.id, built.version());
 			ASSERT_TRUE(wall.ok());
 			built.setSegmentState(wall.id, construction::FoundationState::Built);
 			opened.drawing().activateOpeningTool("Door");
@@ -3350,6 +3349,9 @@ namespace world_sim::testing {
 	// The routing GameScene gives a left release: on the panel it is the interface's, so the tool places nothing; just
 	// above it, it is the world's, and the tool places the point.
 	TEST_F(SceneLayout, AClickOnTheKeyGuideMissesTheToolAndOneJustAboveItPlacesAPoint) {
+		if (construction::tooCloseToPole(ecs::test::kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateFoundationTool(); });
 		frame();
 		const sitka::Component* panel = shown("key_guide_panel");

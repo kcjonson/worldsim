@@ -36,8 +36,6 @@ namespace world_sim {
 
 		void setStatus(LineStatus newStatus, const std::string& newText);
 
-		[[nodiscard]] LineStatus getStatus() const { return status; }
-
 		[[nodiscard]] const char* typeName() const override { return "StatusTextLine"; }
 
 	  protected:

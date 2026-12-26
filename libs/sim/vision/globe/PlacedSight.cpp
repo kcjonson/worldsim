@@ -188,7 +188,7 @@ namespace vision::globe {
 		}
 	}
 
-	bool PlacedSight::isWithin(const PlacedOccluder& occluder, const Frame& eye, std::int64_t radiusMm) const {
+	bool PlacedSight::isWithin(const PlacedOccluder& occluder, const Frame& eye, std::int64_t radiusMm) {
 		// Its corners are read only when its middle can't tell: a wood has hundreds in reach.
 		const glm::dvec2 middle = eye.toMeters(occluder.centre) * 1000.0;
 		const double	 squared = glm::dot(middle, middle);

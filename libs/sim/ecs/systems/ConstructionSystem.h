@@ -77,16 +77,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <world/chunk/ChunkCoordinate.h>
+
 #include <functional>
 #include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
-namespace world {
-	struct ChunkCoordinate;
-	class ChunkManager;
-} // namespace world
+namespace world::globe {
+	class GroundKeeper;
+} // namespace world::globe
 
 namespace assets {
 	class PlacementExecutor;
@@ -147,13 +148,10 @@ namespace ecs {
 		/// data used to detect footprint blockers. Called once from GameScene after both
 		/// the ConstructionWorld and PlacementExecutor exist.
 		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) { m_constructionWorld = constructionWorld; }
-		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::ChunkManager* chunks) {
+		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::globe::GroundKeeper* chunkGround) {
 			m_placementExecutor = placementExecutor;
-			chunkManager = chunks;
+			ground = chunkGround;
 		}
-
-		/// Debug: count of blueprints the system is actively driving this tick.
-		[[nodiscard]] size_t getActiveBlueprintCount() const { return m_activeBlueprintCount; }
 
 		/// DEV/TEST ONLY. When on, every committed blueprint is driven straight to Built
 		/// each tick (materials credited, work completed, phase flipped) without any
@@ -381,7 +379,7 @@ namespace ecs {
 
 		construction::ConstructionWorld*				  m_constructionWorld = nullptr;
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
-		const world::ChunkManager* chunkManager = nullptr;
+		const world::globe::GroundKeeper* ground = nullptr;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and
 		// forceCompleteBlueprint) fire. Off / null in normal play.
@@ -402,8 +400,6 @@ namespace ecs {
 		// blueprint can't be removed, so it re-enters the no-work branch every tick; this throttles
 		// the warning to once per entity (headless/test contexts where no callback is wired).
 		std::unordered_set<EntityID> m_warnedNoDeconstructCallback;
-
-		size_t m_activeBlueprintCount = 0;
 
 		// The topology version and wallSidesInputs() the wall umbrellas' sides were last worked out at.
 		std::uint64_t wallSidesVersion = 0;

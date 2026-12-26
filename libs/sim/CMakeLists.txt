@@ -43,8 +43,8 @@ add_library(sim
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
-    ecs/systems/NavigationSystem.cpp
     ecs/systems/PlayerVisibilitySystem.cpp
+    ecs/systems/NavigationSystem.cpp
     ecs/spatial/AgentSpatialHash.cpp
     ecs/spatial/PointIndex.cpp
     ecs/ActionEntries.cpp
@@ -100,6 +100,7 @@ add_library(sim
     conditions/RowConditions.cpp
     conditions/SimTerms.cpp
     conditions/TimeTerms.cpp
+    construction/BuildableGround.cpp
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp
@@ -123,7 +124,6 @@ add_library(sim
     construction/WallSides.cpp
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
-    nav/RouteQueue.cpp
     nav/globe/GroundNear.cpp
     nav/globe/NavFeed.cpp
     nav/globe/NavOutlines.cpp
@@ -136,12 +136,8 @@ add_library(sim
     outfits/TypeTicks.cpp
     queries/Facts.cpp
     queries/QueryEvaluator.cpp
-    vision/GeometryIndex.cpp
-    vision/PlacedOccluderIndex.cpp
-    vision/SeenArea.cpp
     vision/SeenRules.cpp
     vision/SightBody.cpp
-    vision/SightFeed.cpp
     vision/SightHeight.cpp
     vision/SightTunables.cpp
     vision/globe/LegHull.cpp
@@ -207,6 +203,7 @@ if(BUILD_TESTING)
         target_link_libraries(sim-tests
             PRIVATE
                 sim
+                geometry-test-support
                 assets-test-support
                 test-support
                 GTest::gtest
@@ -219,31 +216,23 @@ if(BUILD_TESTING)
             target_compile_options(sim-tests PRIVATE -O0 -g)
         endif()
         # gtest shards, as worldgen's heavy bucket runs, so `ctest -j4` runs them side by side:
-        # gtest deals the tests out round-robin by index, so NavigationSystemTest's 172 split
+        # gtest deals the tests out round-robin by index, so NavigationSystemTest's split
         # evenly with no suite list to maintain.
         #
         # TIMEOUT is per shard, and it is the only hang guard: the navigation waits block in
         # NavigationSystem::finishPendingBuilds until every build lands, with no wall-clock
         # budget of their own.
-        # Calibration (2026-12-19, Debug): unsharded, sim-tests timed out at 1200 s on the
-        # Windows runner three times in a day and passed in 581-1189 s otherwise. A local run
-        # under load took 1185 s in all, the Windows run that timed out one test short of the
-        # end 1195 s, so the Windows worst case is about 1x local.
-        #   local, ctest -j4:                        shards 251, 232, 415, 367 s
-        #   that Windows run's tests, dealt as gtest
-        #   deals them:                              shards 248, 182, 470, 296 s
-        # Shard 2 is the slow one (it draws WallRoomDrawing's 165 s far-places sweep).
-        # Sharded, over twelve Windows runs (2026-12-19): shard 2 took 371-854 s, median 558.
-        # A 2x-slow runner puts it at 1116 s, and 2800 s is 2.5x that.
-        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
-        # 2x-slow runner.
-        set(SIM_TESTS_SHARDS 4)
+        # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): all of it took 5080 and
+        # 6330 s, and the slowest of four 1363 and 1809 s. Dealt into twelve by a local run's times,
+        # the slowest has 12% of it: about 760 s in the slower run, doubled 1520, and 3800 s is 2.5x that.
+        # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
+        set(SIM_TESTS_SHARDS 12)
         math(EXPR simTestsLastShard "${SIM_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${simTestsLastShard})
             worldsim_add_test(sim-tests-${shard} sim-tests)
             worldsim_test_data(sim-tests-${shard} assets/config)
             set_tests_properties(sim-tests-${shard} PROPERTIES
-                TIMEOUT 2800
+                TIMEOUT 3800
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${SIM_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()

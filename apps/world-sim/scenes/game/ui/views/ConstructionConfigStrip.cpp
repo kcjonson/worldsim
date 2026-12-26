@@ -378,7 +378,7 @@ namespace world_sim {
 			bottom->setText(std::format("Width: {:.2f} m", status.openingWidthMeters));
 		} else if (status.wall) {
 			top->setText(std::format("Len: {:.1f} m  (seg {:.1f} m)", status.totalLengthMeters, status.segmentLengthMeters));
-			bottom->setText(std::format("Cost: {:.0f}  Work: {:.0f}", status.wallCost, status.wallWork));
+			bottom->setText(std::format("Cost: {}  Work: {:.0f}", status.wallCost, status.wallWork));
 		}
 
 		StatusHint			 hint = statusHint(status);

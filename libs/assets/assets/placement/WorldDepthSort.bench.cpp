@@ -2,7 +2,7 @@
 // don't change between frames, so each frame culls every chunk's cached sorted statics, sorts the
 // dynamic entities, and merges the stretches. Half the statics are tall occluders, the stream's
 // share; the rest are short flora the gather skips. Run at 1k, 10k, and 34k statics (the observed
-// dense zoom-out), over a 4 x 4 block of chunks, with 64 actors.
+// dense zoom-out), over 100 x 60 m where three chunks meet, with 64 actors.
 
 #include "assets/placement/WorldDepthSort.h"
 
@@ -16,7 +16,9 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <map>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -27,9 +29,8 @@ namespace {
 	constexpr int kMidEntities = 10000;
 	constexpr int kMaxEntities = 34000;
 
-	constexpr int	kChunksPerSide = 4;
-	constexpr float kChunkWidth = 25.0F; // a 100 x 60 m block, inside an 1920 x 1080 view at 16 px/m
-	constexpr float kChunkHeight = 15.0F;
+	constexpr float kWidth = 100.0F; // inside a 1920 x 1080 view at 16 px/m
+	constexpr float kHeight = 60.0F;
 	constexpr int	kActors = 64;
 
 	struct Scene {
@@ -39,37 +40,35 @@ namespace {
 		world::WorldCamera						   camera;
 	};
 
+	// A corner of the origin's chunk.
+	world::WorldPoint middle() {
+		return world::WorldGrid::active().outline(world::test::origin().chunk()).front();
+	}
+
 	void fill(Scene& scene, int statics) {
 		std::mt19937						  rng(1234567U);
 		std::uniform_real_distribution<float> unit(0.0F, 1.0F);
 		std::uniform_real_distribution<float> foot(0.0F, 0.6F);
-		const int							  perChunk = statics / (kChunksPerSide * kChunksPerSide);
-		for (int cy = 0; cy < kChunksPerSide; ++cy) {
-			for (int cx = 0; cx < kChunksPerSide; ++cx) {
-				const float			  x0 = (static_cast<float>(cx - (kChunksPerSide / 2))) * kChunkWidth;
-				const float			  y0 = (static_cast<float>(cy - (kChunksPerSide / 2))) * kChunkHeight;
-				assets::SpatialIndex index;
-				for (int i = 0; i < perChunk; ++i) {
-					PlacedEntity entity;
-					entity.defName = "Tree";
-					entity.offset = assets::ChunkOffset::of(world::test::origin() + glm::vec2{x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)});
-					entity.anchorRise = foot(rng);
-					entity.isTallOccluder = (i % 2) == 0;
-					index.insert(entity);
-				}
-				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
-				result.coord = {world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)};
-				result.spatialIndex = std::move(index);
-				scene.executor.storeChunkResult(std::move(result));
-				scene.viewChunks.push_back({world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)});
-			}
+		std::map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
+		for (int index = 0; index < statics; ++index) {
+			const world::WorldPoint point = middle() + glm::vec2{(unit(rng) - 0.5F) * kWidth, (unit(rng) - 0.5F) * kHeight};
+			PlacedEntity			entity;
+			entity.defName = "Tree";
+			entity.offset = assets::ChunkOffset::of(point);
+			entity.anchorRise = foot(rng);
+			entity.isTallOccluder = (index % 2) == 0;
+			byChunk.try_emplace(point.chunk(), assets::AsyncChunkPlacementResult{.coord = point.chunk()}).first->second.add(entity);
+		}
+		for (auto& [chunk, result] : byChunk) {
+			scene.executor.storeChunkResult(std::move(result));
+			scene.viewChunks.push_back(chunk);
 		}
 		scene.actors.resize(kActors);
 		for (assets::EntitySprite& actor : scene.actors) {
-			actor.position = {(unit(rng) - 0.5F) * 100.0F, (unit(rng) - 0.5F) * 60.0F};
+			actor.position = {(unit(rng) - 0.5F) * kWidth, (unit(rng) - 0.5F) * kHeight};
 			actor.anchorY = actor.position.y + 0.9F;
 		}
-		scene.camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
+		scene.camera.setCenter(middle());
 	}
 
 } // namespace
@@ -79,7 +78,7 @@ static void BM_WorldDepthGather_SteadyView(benchmark::State& state) {
 	fill(scene, static_cast<int>(state.range(0)));
 	const assets::DrawBound			   everywhere = assets::DrawBound::everywhere();
 	const assets::RenderFrame ctxFrame(scene.camera, 1920, 1080, 16.0F);
-	const glm::vec2				   landing = ctxFrame.meters(world::test::origin()); // the actors are measured from the landing
+	const glm::vec2				   landing = ctxFrame.meters(middle()); // the actors are measured from there
 	const assets::DrawBound ctxBound = everywhere.shifted(landing.x, landing.y);
 	const assets::RenderContext		   ctx{scene.executor, scene.viewChunks, &scene.actors, ctxFrame, ctxBound, landing};
 	assets::WorldDepthGather		   gather;

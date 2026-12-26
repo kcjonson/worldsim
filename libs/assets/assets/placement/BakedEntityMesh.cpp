@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace assets {
 
@@ -39,32 +41,44 @@ namespace assets {
 		/// A sub-region with its culling bounds set and nothing baked into it yet
 		BakedSubChunkCPUData emptySubChunk(int subIndex) {
 			BakedSubChunkCPUData subChunk;
-			subChunk.minX = static_cast<float>(subIndex % kSubChunkGridSize) * kSubChunkWorldSize;
-			subChunk.minY = static_cast<float>(subIndex / kSubChunkGridSize) * kSubChunkWorldSize;
-			subChunk.maxX = subChunk.minX + kSubChunkWorldSize;
-			subChunk.maxY = subChunk.minY + kSubChunkWorldSize;
+			const SubChunkSpan	 columns = subChunkSpan(subIndex % kSubChunkGridSize);
+			const SubChunkSpan	 rows = subChunkSpan(subIndex / kSubChunkGridSize);
+			subChunk.minX = columns.low;
+			subChunk.minY = rows.low;
+			subChunk.maxX = columns.high;
+			subChunk.maxY = rows.high;
 			return subChunk;
 		}
 
-		/// Transform one sub-region's entities into vertices measured from their chunk's corner.
+		/// Transform one sub-region's entities into vertices measured from their chunk's middle.
 		void bakeInto(
 			BakedMeshCPU&									bucket,
 			const std::vector<const assets::PlacedEntity*>& entities,
 			const TemplateLookup&							getTemplate,
 			TemplateHeights&								heights
 		) {
-			uint32_t vertexOffset = 0;
-
+			// Room for all of it at once: a sub-region's vertices take megabytes, and each time they outgrew their room every
+			// worker waited on the heap.
+			std::vector<std::pair<const assets::PlacedEntity*, const cedar::TessellatedMesh*>> baked;
+			baked.reserve(entities.size());
+			size_t vertexCount = 0;
+			size_t indexCount = 0;
 			for (const auto* entity : entities) {
 				// Tall occluders draw live in the Y-sorted upright stream, not baked.
 				if (entity->isTallOccluder) {
 					continue;
 				}
-				const auto* templateMesh = getTemplate(*entity);
-				if (templateMesh == nullptr) {
-					continue;
+				if (const auto* templateMesh = getTemplate(*entity); templateMesh != nullptr) {
+					baked.emplace_back(entity, templateMesh);
+					vertexCount += templateMesh->vertices.size();
+					indexCount += templateMesh->indices.size();
 				}
+			}
+			bucket.vertices.reserve(bucket.vertices.size() + vertexCount);
+			bucket.indices.reserve(bucket.indices.size() + indexCount);
 
+			uint32_t vertexOffset = 0;
+			for (const auto& [entity, templateMesh] : baked) {
 				float entityScale = entity->scale;
 				float worldHeight = heights.of(templateMesh) * entityScale;
 				bucket.maxEntityHeight = std::max(bucket.maxEntityHeight, worldHeight);
@@ -74,24 +88,24 @@ namespace assets {
 
 				for (size_t i = 0; i < templateMesh->vertices.size(); ++i) {
 					const auto&		v = templateMesh->vertices[i];
-					BakedVertex		baked;
+					BakedVertex		vertex;
 					const glm::vec2 world = transform.toWorld({v.x, v.y});
-					baked.position.x	  = world.x;
-					baked.position.y	  = world.y;
+					vertex.position.x	  = world.x;
+					vertex.position.y	  = world.y;
 
 					if (hasMeshColors) {
 						const auto& meshColor = templateMesh->colors[i];
-						baked.color = cedar::Color(
+						vertex.color = cedar::Color(
 							meshColor.r * entity->colorTint.r,
 							meshColor.g * entity->colorTint.g,
 							meshColor.b * entity->colorTint.b,
 							meshColor.a * entity->colorTint.a
 						);
 					} else {
-						baked.color = cedar::Color(entity->colorTint);
+						vertex.color = cedar::Color(entity->colorTint);
 					}
 
-					bucket.vertices.push_back(baked);
+					bucket.vertices.push_back(vertex);
 				}
 
 				for (const auto& idx : templateMesh->indices) {

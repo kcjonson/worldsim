@@ -120,7 +120,7 @@ jobs:
           --exclude "$TEST_EXCLUDE" "${full[@]}"
 
     # Gating step: the selected unit-test targets. -j4 matches the runner's
-    # cores; the per-lib test exes are independent. The GL tests (SurfaceFieldGolden,
+    # cores; the per-lib test exes are independent. The GL tests (GlobeGroundRenderer,
     # GroundTileBaker, AssetRenderer) run on Mesa llvmpipe behind Xvfb, and
     # WORLDSIM_REQUIRE_GL makes them fail instead of skip if no context comes up.
     - name: Run fast tests
@@ -152,6 +152,19 @@ jobs:
       with:
         path: build/test-markers
         key: test-markers-linux-${{ steps.record.outputs.digest }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # Every run above is at place 0. The other six (libs/world/world/coordinates/WorldPointTestSupport.h) are taken
+    # one a night, by the day. After the markers are saved, which are for place 0 alone.
+    - name: Run the placed suites at tonight's place
+      if: ${{ !cancelled() && github.event_name == 'schedule' && steps.plan.outcome == 'success' }}
+      run: |
+        export WORLD_TEST_PLACE=$(( $(date -u +%s) / 86400 % 6 + 1 ))
+        echo "WORLD_TEST_PLACE=$WORLD_TEST_PLACE" | tee -a "$GITHUB_STEP_SUMMARY"
+        cd build
+        LIBGL_ALWAYS_SOFTWARE=1 WORLDSIM_REQUIRE_GL=1 \
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+          ctest -j4 --output-on-failure --no-tests=error -R '^(sim|world|world-view|world-sim|assets)-tests(-[0-9]+)?$' \
+            --output-junit Testing/junit-place.xml
 
     - name: Upload test results
       if: always()

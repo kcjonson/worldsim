@@ -43,7 +43,7 @@ namespace {
 			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
 			const Vec2 end = polar({0.0F, 0.0F}, kWallDegrees, 6.0);
 			ASSERT_TRUE(
-				world.commitSegment(construction::test::at(millimeters(0.0, 0.0)), construction::test::at(millimeters(end.x, end.y)), "Wood", "Standard", kInvalidFoundation, 0).ok()
+				world.commitSegment(construction::test::drawing::landingFrame(), millimeters(0.0, 0.0), millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0).ok()
 			);
 		}
 		void TearDown() override { ConstructionRegistry::Get().clear(); }
@@ -94,7 +94,7 @@ TEST_F(ItemSnapTest, AWallInRangeTurnsTheItemSquareToIt) {
 
 TEST_F(ItemSnapTest, AFoundationEdgeInRangeTurnsTheItemSquareToIt) {
 	ConstructionWorld foundations;
-	ASSERT_TRUE(foundations.commitFoundation(construction::test::points(snap_test::rectangle(0.0, 0.0, 35.0, 5.0, 4.0)), "Wood").ok());
+	ASSERT_TRUE(foundations.commitFoundation(construction::test::drawing::landingFrame(), snap_test::rectangle(0.0, 0.0, 35.0, 5.0, 4.0), "Wood").ok());
 	const std::optional<uint32_t> alignment = itemAlignmentQuanta(foundations, snap_test::landingFrame(), polar({0.0F, 0.0F}, 35.0, 2.5), snapping());
 	ASSERT_TRUE(alignment.has_value());
 	EXPECT_NEAR(static_cast<double>(*alignment % (90 * kQuantaPerDegree)), static_cast<double>(quanta(35.0)), 1.0)
@@ -186,6 +186,27 @@ TEST_F(ItemSnapTest, TheFlushSlidePushesAPenetratingEdgeBackOntoTheFace) {
 		const auto [first, second] = backCornerOffsets(item, flushSlide({item}, faces, snapping()), kWallDegrees);
 		EXPECT_NEAR(first, 0.1, 0.001) << inside;
 		EXPECT_NEAR(second, 0.1, 0.001) << inside;
+	}
+}
+
+// Beside the wall of a building that leans a little from the frame it is placed in, an item turns as the wall does, not
+// square to the frame, and stands flush along it.
+TEST_F(ItemSnapTest, AnItemBesideALeaningWallLiesAlongIt) {
+	for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
+		ConstructionWorld leaning;
+		const Vec2		  end = polar({0.0F, 0.0F}, degrees, 6.0);
+		ASSERT_TRUE(
+			leaning.commitSegment(snap_test::landingFrame(), {0, 0}, millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0).ok()
+		);
+		const Vec2					  pivot = polar(polar({0.0F, 0.0F}, degrees, 3.0), degrees + 90.0, 0.1 + 0.2 + 0.3);
+		const std::optional<uint32_t> alignment = itemAlignmentQuanta(leaning, snap_test::landingFrame(), pivot, snapping());
+		const double				  turn = static_cast<double>(snapItemTurn(0.0, alignment, snapping(), false)) / kQuantaPerDegree;
+		EXPECT_NEAR(std::remainder(turn - degrees, 360.0), 0.0, 0.02);
+		const std::vector<Vec2> item = itemRect(pivot, turn);
+		const Vec2				slide = flushSlide({item}, wallFaces(leaning, snap_test::landingFrame(), pivot, 3.0F), snapping());
+		const auto [first, second] = backCornerOffsets(item, slide, degrees);
+		EXPECT_NEAR(first, 0.1, 0.001) << degrees;
+		EXPECT_NEAR(second, 0.1, 0.001) << degrees;
 	}
 }
 

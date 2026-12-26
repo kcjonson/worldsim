@@ -23,9 +23,6 @@ namespace construction {
 		using geometry::Vec2d;
 		using geometry::Vec2i64;
 
-		// How far a corner strays for the rounding of a merge.
-		constexpr std::int64_t kRoundingMm = 2;
-
 		struct Line {
 			Vec2i64		 start;
 			Vec2i64		 end;
@@ -191,16 +188,19 @@ namespace construction {
 		}
 
 		const assets::ConstraintConfig& constraints = assets::ConstructionRegistry::Get().constraints();
-		const ConstructionValidator		judge(constraints, after, structure.frame);
+		// A door taken at the least margin may have lost a rounding more since.
+		assets::ConstraintConfig rounded = constraints;
+		rounded.openingMarginMeters -= static_cast<float>(kRoundingMm) / static_cast<float>(geometry::kMillimetersPerMeter);
+		const ConstructionValidator		judge(rounded, after, structure.frame);
 		const ConstructionValidator		judgeBefore(constraints, before, stood.frame);
 		return after.openings().size() == before.openings().size() && std::ranges::all_of(after.openings(), [&](const Opening& opening) {
-			const auto holds = [&](const ConstructionValidator& judging, const ConstructionWorld& world) {
+			const auto holds = [&](const ConstructionValidator& judging, const ConstructionWorld& world, const assets::ConstraintConfig& rules) {
 				const Opening& there = *world.getOpening(opening.id);
 				return holdsAfterSplit(
-					judging.validateOpening(there.segment, there.t, there.type, there.material, there.thicknessPreset, there.id), static_cast<double>(constraints.openingMarginMeters)
+					judging.validateOpening(there.segment, there.t, there.type, there.material, there.thicknessPreset, there.id), static_cast<double>(rules.openingMarginMeters)
 				);
 			};
-			return after.getSegment(opening.segment)->structure != structure.id || holds(judge, after) || !holds(judgeBefore, before);
+			return after.getSegment(opening.segment)->structure != structure.id || holds(judge, after, rounded) || !holds(judgeBefore, before, constraints);
 		});
 	}
 

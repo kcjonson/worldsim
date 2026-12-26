@@ -5,6 +5,8 @@
 #include "../components/AgentRadius.h"
 #include "../components/Location.h"
 
+#include <world/coordinates/Frame.h>
+
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
@@ -51,9 +53,11 @@ void CollisionSystem::update(float /*deltaTime*/) {
                     continue;
                 }
 
-                // The gap between the two, the short way round: what a frame at A gives, without its rounding.
-                glm::vec2 dvec = world::offset(locationA.point, locationB->point);
-                float     dist = glm::length(dvec);
+                // Both are measured and pushed in A's frame: near a pole a direction read in it is another way in B's.
+                const world::Frame frame = world::Frame::at(locationA.point);
+                const glm::dvec2   placeB = frame.metersExact(locationB->point);
+                const glm::vec2    dvec(placeB);
+                float              dist = glm::length(dvec);
                 float     overlap = (radiusA.radiusMeters + radiusCompB->radiusMeters) - dist;
 
                 if (overlap <= 0.0f) {
@@ -86,8 +90,8 @@ void CollisionSystem::update(float /*deltaTime*/) {
                 float wA = radiusA.invMass      / totalInvMass;
                 float wB = radiusCompB->invMass / totalInvMass;
 
-                setPosition(*world, entityA, locationA.point + -n * (pushDist * wA));
-                setPosition(*world, entityB, locationB->point + n * (pushDist * wB));
+                setPosition(*world, entityA, frame.point(-n * (pushDist * wA)));
+                setPosition(*world, entityB, frame.point(placeB + glm::dvec2(n * (pushDist * wB))));
             }
         }
     }

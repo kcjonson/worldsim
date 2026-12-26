@@ -44,7 +44,7 @@ TEST(GroundPairsTest, AnEntryIsTheUpperSurfacesTransitionOverTheLower) {
 	for (const auto& [upper, lower] : {std::pair{S::Rock, S::Sand}, {S::Snow, S::Mud}, {S::GrassTall, S::GrassShort}, {S::Sand, S::Mud}, {S::Grass, S::Dirt}}) {
 		EXPECT_EQ(table[pairIndex(upper, lower)], bySurface[id(upper)][id(lower)]) << world::surfaceToString(upper) << " over " << world::surfaceToString(lower);
 	}
-	EXPECT_EQ(pairIndex(S::Snow, S::Rock), kLandPairs - 1) << "Snow and Rock are D13 levels 8 and 7, the last pair";
+	EXPECT_EQ(pairIndex(S::Snow, S::Rock), kLandPairs - 1) << "Snow and Rock are stack levels 8 and 7, the last pair";
 
 	// Only pairs with the upper level above the lower are stored, each once: the index runs over the
 	// table without a gap or a collision.

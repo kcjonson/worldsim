@@ -417,7 +417,7 @@ namespace assets {
 
 	/// Asset role - the render/placement role that drives the pipeline.
 	/// Groundcover: dense, homogeneous, static GPU-instanced, hands off to the grass
-	/// tile texture at distance, uniform vertex-shader wind, non-interactive (grass).
+	/// ground texture at distance, uniform vertex-shader wind, non-interactive (grass).
 	/// WorldObject: everything else scattered in the world (trees, bushes, rocks,
 	/// sticks, stones) - sparse, heterogeneous, individually placed and baked.
 	/// Ground: the repeating tile art of one land surface, baked once at load into the ground
@@ -575,15 +575,15 @@ namespace assets {
 	struct ClumpingParams {
 		int32_t clumpSizeMin = 3;		// Number of instances per clump (min)
 		int32_t clumpSizeMax = 12;		// Number of instances per clump (max)
-		float	clumpRadiusMin = 0.5F;	// Radius in tile-widths within which clump instances are distributed (min)
-		float	clumpRadiusMax = 2.0F;	// Radius in tile-widths within which clump instances are distributed (max)
-		float	clumpSpacingMin = 3.0F; // Minimum distance in tiles between centers of different clumps
-		float	clumpSpacingMax = 8.0F; // Maximum distance in tiles between centers of different clumps
+		float	clumpRadiusMin = 0.5F;	// Radius in metres within which clump instances are distributed (min)
+		float	clumpRadiusMax = 2.0F;	// Radius in metres within which clump instances are distributed (max)
+		float	clumpSpacingMin = 3.0F; // Minimum distance in metres between centers of different clumps
+		float	clumpSpacingMax = 8.0F; // Maximum distance in metres between centers of different clumps
 	};
 
 	/// Spacing parameters for Distribution::Spaced
 	struct SpacingParams {
-		float minDistance = 2.0F; // Minimum tiles between instances
+		float minDistance = 2.0F; // Minimum metres between instances
 	};
 
 	/// Per-biome placement configuration.
@@ -596,9 +596,9 @@ namespace assets {
 		ClumpingParams clumping; // Only used if distribution == Clumped
 		SpacingParams  spacing;	 // Only used if distribution == Spaced
 
-		// Tile-type proximity - for rules like "near Water"
+		// Surface proximity - for rules like "near Water"
 		std::string nearTileType;		 // e.g., "Water" (empty = no restriction)
-		float		nearDistance = 0.0F; // Max tiles from nearTileType to spawn
+		float		nearDistance = 0.0F; // Max metres from nearTileType to spawn
 	};
 
 	/// The range a placed instance's scale is drawn from (<placement><scale min max/>).
@@ -609,8 +609,13 @@ namespace assets {
 
 	/// Placement parameters - where assets spawn in the world.
 	/// Contains per-biome configuration for flexible spawn behavior.
+	/// One of the planet's two poles.
+	enum class Pole : uint8_t { North, South };
+
 	struct PlacementParams {
 		std::vector<BiomePlacement> biomes; // Per-biome spawn configuration
+		// <pole>: one stands at that exact pole of every planet, whatever the ground there, for good.
+		std::optional<Pole>			pole;
 		PlacementScale				scale;
 		// Meters between the spots placement tries (<samplePitch>, 1, 2 or 4): one jittered try per
 		// pitch-sized block, so a def tops out at 1000 / pitch^2 per 1,000 m2 before spawn chance.
@@ -661,6 +666,7 @@ namespace assets {
 		std::string			  defName; // Unique identifier (e.g., "Groundcover_Grass")
 		std::string			  label;   // Human-readable name
 		Noun				  noun;
+		std::string			  note; // What the inspector says of it, under its name; empty for most
 		AssetType			  assetType = AssetType::Procedural;
 		std::string			  generatorName;	  // Generator to use (e.g., "GrassBlade") - C++ generators
 		std::string			  scriptPath;		  // For Lua generators: path to Lua script (relative to baseFolder, or @shared/)
@@ -719,9 +725,6 @@ namespace assets {
 		[[nodiscard]] bool isPlacedItem() const {
 			return capabilities.craftable.has_value() || capabilities.storage.has_value() || category == ItemCategory::Furniture;
 		}
-
-		/// Check if this entity can exist in inventory
-		[[nodiscard]] bool isCarryable() const { return itemProperties.has_value(); }
 
 		/// An item that never shares a stack: each one is its own thing with its own data (ecs::UniqueItem).
 		[[nodiscard]] bool isUniqueItem() const { return itemProperties.has_value() && itemProperties->stackSize == 1; }

@@ -166,15 +166,19 @@ namespace world::globe {
 				.neighbours = chunks.neighbours(name),
 			};
 			border.middle = metersFromCentre(border.frame.origin());
-			Shape corners;
+			Shape			   corners;
+			std::vector<Place> places;
 			for (const glm::dvec3& corner : border.corners) {
 				// Straight through the ground is a millimetre shorter at most.
 				border.reachMeters = std::max(border.reachMeters, glm::distance(border.middle, corner) + kChunksNearSlackMeters);
-				const glm::dvec2 at = border.frame.toMeters(placeToward(chunks.mesh().planet(), corner));
+				places.push_back(placeToward(chunks.mesh().planet(), corner));
+				const glm::dvec2 at = border.frame.toMeters(places.back());
 				border.low = glm::min(border.low, at);
 				border.high = glm::max(border.high, at);
 				corners.push_back(at);
 			}
+			constexpr auto kSlackMillimeters = static_cast<std::int64_t>(kChunksNearSlackMeters) * geometry::kMillimetersPerMeter;
+			border.box = geometry::globe::boxRound(chunks.mesh().planet(), places).grown(kSlackMillimeters);
 			border.insideMeters = std::numeric_limits<double>::infinity();
 			for (const Side& side : outlineOf(std::move(corners)).sides) {
 				border.insideMeters = std::min(border.insideMeters, std::sqrt(side.squaredTo(glm::dvec2(0.0))) - kChunksNearSlackMeters);
@@ -309,7 +313,7 @@ namespace world::globe {
 
 		std::vector<ChunkNear>						 out;
 		std::vector<ChunkName>						 waiting{first};
-		std::unordered_set<ChunkName, ChunkNameHash> seen{waiting.front()};
+		std::unordered_set<ChunkName> seen{waiting.front()};
 		for (const ChunkName& name : held.names) {
 			if (seen.insert(name).second) {
 				waiting.push_back(name);

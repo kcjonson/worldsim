@@ -97,6 +97,10 @@ namespace worldview::globe {
 		static constexpr double kArcRange = 48.0;
 		static constexpr double kArcLap = 64.0; // riffles repeat a whole number of times in it
 		static constexpr double kFarFromChannel = 2.0;
+		// The channels' points can't show the middle of a river narrower than this either side, so there it is as broad as this,
+		// and the shader narrows it by the distance to the shore. No river's half width is told beyond kWidestHalf.
+		static constexpr double kLeastHalf = 2.1;
+		static constexpr double kWidestHalf = 4.0;
 
 		// How far from the shore anything of it shows, on the water's side and on the land's. The water goes by the slope: past
 		// this it is as deep as it gets.
@@ -120,8 +124,8 @@ namespace worldview::globe {
 		TileSheet<std::int16_t> distances;
 		// The shore's slope, how open to the sea it is, its sand, its mud.
 		TileSheet<glm::u8vec4> looks;
-		// Metres along the river over kArcRange; the distance from its middle in half widths over kFarFromChannel; its width
-		// over the mean one, halved; its bend, in half widths.
+		// Metres along the river over kArcRange; the distance from its middle in half widths over kFarFromChannel; how much it
+		// ripples as in a riffle, or below 0 lies still as in a pool; its half width over kWidestHalf.
 		TileSheet<glm::i16vec4> channels;
 
 		// Over squares of the mask.

@@ -39,8 +39,7 @@ namespace construction {
 		std::uint64_t hashRing(std::uint64_t hash, const world::PointRing& ring) {
 			hash = foundation::hashCombine(hash, ring.size());
 			for (const world::WorldPoint& point : ring) {
-				hash = foundation::hashCombine(hash, static_cast<std::uint64_t>(point.sheet()));
-				hash = hashPoint(hash, point.millimeters());
+				hash = foundation::hashCombine(hash, std::hash<world::WorldPoint>{}(point));
 			}
 			return hash;
 		}

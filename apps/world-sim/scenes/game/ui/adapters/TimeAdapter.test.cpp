@@ -27,14 +27,14 @@ namespace world_sim::adapters {
 				ecs::TimeSystem&		time = world.registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
 					.orbit = orbit,
 					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
-					.locator = ecs::testPlanetLocator(),
 				});
+				const world::WorldPoint there = world::test::pointAt({"where the clock was set", site.latDeg, site.lonDeg});
 				ASSERT_TRUE(time.advanceToClock(9.0 * ecs::kSimulationSecondsPerGameHour));
-				const TimeData morning = getTimeData(world, world::test::origin());
+				const TimeData morning = getTimeData(world, there);
 				EXPECT_LT(morning.sunHourAngleRadians, 0.0F);
 				EXPECT_EQ(morning.phase, ecs::DayPhase::Day);
 				ASSERT_TRUE(time.advanceToClock(15.0 * ecs::kSimulationSecondsPerGameHour));
-				EXPECT_GT(getTimeData(world, world::test::origin()).sunHourAngleRadians, 0.0F);
+				EXPECT_GT(getTimeData(world, there).sunHourAngleRadians, 0.0F);
 			}
 		}
 

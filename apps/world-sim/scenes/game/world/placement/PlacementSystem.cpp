@@ -6,10 +6,10 @@
 #include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
-#include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Frame.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Action.h>
@@ -141,9 +141,7 @@ namespace world_sim {
 			return {center - half, {center.x + half.x, center.y - half.y}, center + half, {center.x - half.x, center.y + half.y}};
 		}
 
-		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly, the sheet and
-		// the integer nanometres std::hash<world::WorldPoint> reads. Spawns at one place roll one pool, and spawns at two
-		// places, the same spot in two chunks included, roll their own.
+		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly.
 		std::uint64_t resourcePoolSeed(const std::string& defName, world::WorldPoint point, std::uint64_t worldSeed) {
 			const std::uint64_t hash = assets::draws::combine(assets::draws::nameKey(defName), worldSeed);
 			return assets::draws::combine(hash, static_cast<std::uint64_t>(std::hash<world::WorldPoint>{}(point)));
@@ -385,7 +383,7 @@ namespace world_sim {
 					faces = construction::wallFaces(*constructionWorld, frame, raw, reach);
 				}
 				std::vector<const ecs::PlacedItemIndex::Entry*> near;
-				items->query(frame.point(raw - glm::vec2{reach, reach}), frame.point(raw + glm::vec2{reach, reach}), near);
+				items->query(frame, raw - glm::vec2{reach, reach}, raw + glm::vec2{reach, reach}, near);
 				for (const ecs::PlacedItemIndex::Entry* other : near) {
 					if (relocatingEntityId != ecs::EntityID{0} && other->entity == relocatingEntityId) {
 						continue;
@@ -573,7 +571,7 @@ namespace world_sim {
 				return true;
 			}
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
-			items->query(frame.point(center - covered.half), frame.point(center + covered.half), near);
+			items->query(frame, center - covered.half, center + covered.half, near);
 			return std::ranges::none_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
 				const auto meetsBoxIn = [&](const std::vector<glm::vec2>& ring) { return meetsBox(ringIn(frame, entry->frame, ring)); };
 				return std::ranges::any_of(entry->world.reserved, meetsBoxIn) || std::ranges::any_of(entry->world.flat, meetsBoxIn) ||
@@ -718,6 +716,9 @@ namespace world_sim {
 		if (!isPartsDef(defName)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotPlaceable};
 		}
+		if (construction::tooCloseToPole(point)) {
+			return Refusal{.reason = construction::PlacementRefusal::TooCloseToPole};
+		}
 		// Every rule is read in the item's frame.
 		const world::Frame			frame = world::Frame::at(point);
 		const ecs::PlacedItemIndex* items = placedItems();
@@ -786,7 +787,7 @@ namespace world_sim {
 		}
 		const glm::vec2								 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
-		items.query(frame.point(lower - reach), frame.point(upper + reach), near);
+		items.query(frame, lower - reach, upper + reach, near);
 		for (const ecs::PlacedItemIndex::Entry* other : near) {
 			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
 				continue;
@@ -961,9 +962,8 @@ namespace world_sim {
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
-		// Traits come from the grid the world was placed on, as a placed tree's do.
 		if (assetDef != nullptr && placementExecutor != nullptr) {
-			appearance.traits = assets::computeTreeTraits(*assetDef, placementExecutor->placedGrid(), point, worldSeed);
+			appearance.traits = assets::computeTreeTraits(*assetDef, point, worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

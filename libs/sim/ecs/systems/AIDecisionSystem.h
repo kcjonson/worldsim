@@ -76,7 +76,9 @@ struct OutfitWeights;
 }
 
 namespace world {
-class ChunkManager;
+namespace globe {
+class GroundKeeper;
+}
 }
 
 namespace ecs {
@@ -365,8 +367,8 @@ public:
 
 	void update(float deltaTime) override;
 
-	/// Set the ChunkManager for terrain queries (required for smart toilet location)
-	void setChunkManager(world::ChunkManager* chunkManager) { m_chunkManager = chunkManager; }
+	/// The ground a query's water facts read; none knows no water
+	void setGround(const world::globe::GroundKeeper* chunkGround) { ground = chunkGround; }
 
 	/// Set the NavigationSystem used to resolve a navmesh path when a task picks a destination.
 	/// The running game always wires this; null is only for headless tests, where movement is a
@@ -376,13 +378,6 @@ public:
 	/// Set the topology a foundation's outline is read from, to judge a lone builder spot's stand point
 	/// (construction::standServesBuilderSpot). Null leaves a lone spot's stand point unjudged.
 	void setConstructionWorld(const construction::ConstructionWorld* topology) { m_constructionWorld = topology; }
-
-	/// Set the colony origin: the validated, entity-cleared walkable clearing the colonist spawned
-	/// into (the home anchor, owned by GameWorldState::Colony and pushed here because the engine
-	/// can't see app state). The off-mesh recovery snaps a stranded colonist here as a last resort
-	/// when nearestPathablePoint finds no walkable face in range, so a colonist can never be
-	/// permanently stranded off the mesh. This is a read of the colony origin, not an independent copy.
-	void setColonyOrigin(world::WorldPoint origin) { m_colonyOrigin = origin; }
 
 	/// Set callback for dropping loose units on the ground when a chain is interrupted.
 	void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
@@ -1143,6 +1138,8 @@ private:
 	/// what they'd wear now and the change to it (changeClothes). True when they have one to go through, for them to decide
 	/// again. With nothing asked of them and nothing bare it reads their clothes and no more.
 	bool chooseClothes(const ChainDecision& decision, const struct DecisionTrace& trace, const EvaluatedOption* selected, bool starts);
+	/// Whether `task`, a need, an order, or an episode, is put down to begin `next`, which is work.
+	[[nodiscard]] static bool isPutDownForWork(const struct Task& task, const ChainOffer& next);
 	/// Whether `option` can be taken and is a sleep.
 	[[nodiscard]] bool isSleepOnOffer(const ChainDecision& decision, const EvaluatedOption& option) const;
 	/// The best option in `trace` so far that is Available.
@@ -1674,20 +1671,13 @@ private:
 	/// The recipes a craft's station's current job is read against.
 	const assets::RecipeRegistry& m_recipeRegistry;
 
-	/// ChunkManager for terrain queries (optional, fallback to current position if null)
-	world::ChunkManager* m_chunkManager = nullptr;
+	const world::globe::GroundKeeper* ground = nullptr;
 
 	/// NavigationSystem for navmesh path queries (null only in headless tests: direct movement)
 	NavigationSystem* m_navSystem = nullptr;
 
 	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
 	const construction::ConstructionWorld* m_constructionWorld = nullptr;
-
-	/// Colony origin: the validated walkable clearing the colonist spawned into, read from the
-	/// single source (GameWorldState::Colony) via setColonyOrigin. Last-resort snap target for the
-	/// off-mesh recovery. Unset until GameScene wires it; the recovery only uses it once a real
-	/// value is present (it has no meaning in headless tests).
-	std::optional<world::WorldPoint> m_colonyOrigin;
 
 	/// Colonists already warned about for lacking DecisionTrace or SourceReachMemo, so each is warned once
 	std::unordered_set<EntityID> warnedMissingDecisionComponents;

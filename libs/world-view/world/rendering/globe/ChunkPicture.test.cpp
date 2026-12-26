@@ -55,6 +55,19 @@ namespace {
 			water = world::globe::test_support::makeRiver({.planet = kEarth, .middle = chunks.mesh().place(crossing)});
 		}
 
+		// A pond in place of the river.
+		void flood(const geometry::globe::Place& at, double radiusMeters) {
+			const geometry::globe::Frame frame(kEarth, at);
+			constexpr int				 kCorners = 100;
+			geometry::globe::GroundPatch pond{.loops = {{}}};
+			for (int i = 0; i < kCorners; ++i) {
+				const double angle = -2.0 * std::numbers::pi * i / kCorners;
+				pond.loops.front().push_back(frame.toPlace(glm::dvec2(std::cos(angle), std::sin(angle)) * radiusMeters));
+			}
+			water = {pond};
+			grounds.clear();
+		}
+
 		const ChunkGround& ground(ChunkName name) {
 			auto& made = grounds[name];
 			if (!made) {
@@ -126,6 +139,25 @@ namespace {
 					 ShorePicture::kDistanceRange;
 		};
 		return std::lerp(std::lerp(texel(0, 0), texel(1, 0), part.x), std::lerp(texel(0, 1), texel(1, 1), part.x), part.y);
+	}
+
+	// How far from a river's middle the shader finds a spot, in half widths, or a large number where no river is near.
+	double fromMiddleAt(const ShorePicture& shore, const glm::dvec2& flat) {
+		const glm::dvec2 inTiles = (flat - shore.tiles.origin) / shore.tiles.metersPerSquare;
+		const glm::ivec2 tile(glm::floor(inTiles));
+		const int		 number = shore.tileAt[shore.tiles.at(tile.x, tile.y)];
+		if (number >= shore.channelCount) {
+			return 1e9;
+		}
+		const glm::dvec2 at = (inTiles - glm::floor(inTiles)) * static_cast<double>(ShorePicture::kTileMeters) + 0.5;
+		const glm::ivec2 base(glm::floor(at));
+		const glm::dvec2 part = at - glm::floor(at);
+		const auto		 texel = [&](int x, int y) {
+			  const glm::i16vec4& channel = shore.channels.texels[shore.channels.at(number, base.x + x, base.y + y)];
+			  return glm::dvec2(channel.y * ShorePicture::kFarFromChannel, channel.w * ShorePicture::kWidestHalf) / 32767.0;
+		};
+		const glm::dvec2 channel = glm::mix(glm::mix(texel(0, 0), texel(1, 0), part.x), glm::mix(texel(0, 1), texel(1, 1), part.x), part.y);
+		return number < shore.firstShore ? channel.x : std::max(channel.x, 1.0 + shoreAt(shore, flat) / std::max(channel.y, 0.001));
 	}
 
 } // namespace
@@ -412,6 +444,29 @@ TEST(ChunkPicture, noEdgeIsNearASquareThatNamesItsGround) {
 	}
 }
 
+// A chunk's border can run for hundreds of metres along the middles of the picture's squares, a millimetre to one side of them
+// or the other.
+TEST(ChunkPicture, theSeaHasNoHolesAlongABorder) {
+	Country			   country(45.0, 180.0, [](worldgen::TileId) { return worldgen::Biome::Ocean; });
+	const ChunkPicture picture = country.picture(country.middle);
+	const auto		   frame = country.chunks.frame(picture.name);
+	int				   drawn = 0;
+	for (int row = 0; row < picture.mask.count.y; ++row) {
+		for (int column = 0; column < picture.mask.count.x; ++column) {
+			const glm::dvec2 corner = picture.mask.origin + glm::dvec2(column, row) * picture.mask.metersPerSquare;
+			const auto		 isDrawn = [&](const glm::dvec2& part) {
+				  return country.chunks.chunkAt(frame.toPlace(corner + part * picture.mask.metersPerSquare)) == picture.name;
+			};
+			if (isDrawn({0.05, 0.05}) || isDrawn({0.95, 0.05}) || isDrawn({0.05, 0.95}) || isDrawn({0.95, 0.95})) {
+				++drawn;
+				ASSERT_NE(static_cast<ShorePicture::Water>(picture.squares[picture.mask.at(column, row)] >> 4U), ShorePicture::Water::None)
+					<< corner.x << ", " << corner.y;
+			}
+		}
+	}
+	EXPECT_GT(drawn, 50'000);
+}
+
 // What is asked of the ground at a place is what is drawn there: its ground, its water, how far the shore is, and the floor of
 // the woods that the trees go by.
 TEST(ChunkPicture, isWhatTheGroundAnswers) {
@@ -422,7 +477,7 @@ TEST(ChunkPicture, isWhatTheGroundAnswers) {
 		const double					  radius = country.chunks.mesh().rows().radiusMeters();
 		const auto						  frame = country.chunks.frame(picture.name);
 		const world::globe::GroundAnswers answers(
-			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams(country.planet.world().params.seed)
+			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams()
 		);
 		const world::globe::Groves groves(radius, country.planet.world().params.seed);
 		std::map<int, int>		   grounds;
@@ -475,14 +530,19 @@ TEST(ChunkPicture, isWhatTheGroundAnswers) {
 // Sand laid over a muddy bank would be a thin line along it. There is sand by the water only where the ground there is sand.
 TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
 	int sandy = 0;
-	for (const worldgen::Biome biome : {worldgen::Biome::TemperateDeciduousForest, worldgen::Biome::HotDesert}) {
-		SCOPED_TRACE(worldgen::biomeToString(biome));
-		Country							  country(50.0, 40.0, [biome](worldgen::TileId) { return biome; });
+	for (const auto& [biome, latitude] :
+		 {std::pair(worldgen::Biome::TemperateDeciduousForest, 50.0),
+		  std::pair(worldgen::Biome::HotDesert, 50.0),
+		  std::pair(worldgen::Biome::HotDesert, 30.0),
+		  std::pair(worldgen::Biome::HotDesert, 10.0),
+		  std::pair(worldgen::Biome::HotDesert, -20.0)}) {
+		SCOPED_TRACE(std::string(worldgen::biomeToString(biome)) + " at " + std::to_string(latitude));
+		Country							  country(latitude, 40.0, [biome](worldgen::TileId) { return biome; });
 		const ChunkPicture				  picture = country.picture(country.middle);
 		const ShorePicture&				  shore = picture.shore;
 		const auto						  frame = country.chunks.frame(picture.name);
 		const world::globe::GroundAnswers answers(
-			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams(country.planet.world().params.seed)
+			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams()
 		);
 		int muddy = 0;
 		int lined = 0;
@@ -517,6 +577,84 @@ TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
 		EXPECT_LE(lined, muddy / 50);
 	}
 	EXPECT_GT(sandy, 5);
+}
+
+// A stream narrower than the picture's step is one dark line down its middle, not a row of blobs, and where it runs into a river
+// no line shows in the water but the two middles.
+TEST(ChunkPicture, aNarrowStreamsMiddleIsWhole) {
+	Country			 country(60.0);
+	const auto		 frame = country.chunks.frame(country.middle);
+	const glm::dvec2 crossing = frame.toMeters(country.chunks.mesh().place(country.crossing));
+	const glm::dvec2 inland = glm::normalize(-crossing);
+	constexpr double kStreamHalf = 0.8;
+	constexpr double kRiverHalf = 6.0;
+	for (const double turned : {0.3, 0.8, 1.2}) {
+		SCOPED_TRACE(turned);
+		const glm::dvec2 mouth = crossing + inland * 60.0;
+		country.flood(frame.toPlace(mouth), 25.0);
+		const glm::dvec2		   along(std::cos(turned), std::sin(turned));
+		const glm::dvec2		   across(-along.y, along.x);
+		std::array<RiverCourse, 2> courses;
+		for (int i = -10; i <= 10; ++i) {
+			courses[0].points.push_back({.place = frame.toPlace(mouth + along * (3.0 * i)), .halfWidthMeters = kRiverHalf});
+		}
+		for (int i = 10; i >= 0; --i) {
+			courses[1].points.push_back({.place = frame.toPlace(mouth + across * (2.0 * i)), .halfWidthMeters = kStreamHalf});
+		}
+		const ShorePicture shore = country.picture(country.middle, courses).shore;
+		int				   seen = 0;
+		for (double down = -20.0; down <= 20.0; down += 0.1) {
+			for (double off = -8.0; off <= 18.0; off += 0.1) {
+				const double fromMiddle = fromMiddleAt(shore, mouth + along * down + across * off);
+				if (fromMiddle > 1e8) {
+					continue;
+				}
+				++seen;
+				const double truth = std::min(std::abs(off) / kRiverHalf, off < kRiverHalf ? 2.0 : std::abs(down) / kStreamHalf);
+				if (std::abs(off) < 0.3 || (off > 0.0 && std::abs(down) < 0.05)) {
+					// At the bank it is broader, and so paler.
+					ASSERT_LT(fromMiddle, std::abs(off - kRiverHalf) < 2.0 ? 0.5 : 0.35) << down << " m along, " << off << " m across";
+				}
+				constexpr double kWobble = 0.3; // the water's edge from where its half width has it
+				const bool		 isByWater = std::abs(off) < kRiverHalf + kWobble || std::abs(down) < kStreamHalf + kWobble;
+				if (truth > 1.0 && isByWater) {
+					ASSERT_GT(fromMiddle, 0.3) << down << " m along, " << off << " m across";
+				}
+			}
+		}
+		EXPECT_GT(seen, 90'000);
+	}
+}
+
+// Where a river ends in other water, no line goes on from its middle.
+TEST(ChunkPicture, noMiddleIsPastARiversEnd) {
+	Country			 country(60.0);
+	const auto		 frame = country.chunks.frame(country.middle);
+	const glm::dvec2 crossing = frame.toMeters(country.chunks.mesh().place(country.crossing));
+	const glm::dvec2 end = crossing - glm::normalize(crossing) * 60.0;
+	country.flood(frame.toPlace(end), 25.0);
+	for (const double half : {0.8, 6.0}) {
+		SCOPED_TRACE(half);
+		const glm::dvec2 along(std::cos(0.8), std::sin(0.8));
+		RiverCourse		 course;
+		for (int i = -10; i <= 0; ++i) {
+			course.points.push_back({.place = frame.toPlace(end + along * (3.0 * i)), .halfWidthMeters = half});
+		}
+		const ShorePicture shore = country.picture(country.middle, std::span(&course, 1)).shore;
+		const double	   reach = std::max(half, ShorePicture::kLeastHalf);
+		int				   seen = 0;
+		for (double down = 0.0; down <= 20.0; down += 0.1) {
+			for (double off = -12.0; off <= 12.0; off += 0.1) {
+				const double fromMiddle = fromMiddleAt(shore, end + along * down + glm::dvec2(-along.y, along.x) * off);
+				if (fromMiddle < 1e8) {
+					++seen;
+					ASSERT_GT(fromMiddle, std::min(std::hypot(down, off) / reach, ShorePicture::kFarFromChannel) - 0.15)
+						<< down << " m on, " << off << " m across";
+				}
+			}
+		}
+		EXPECT_GT(seen, 1'000);
+	}
 }
 
 // What is left out to save time may not show: here each spot looks at everything.
@@ -634,7 +772,7 @@ TEST(ChunkPicture, isWhatThePlainSlowWayMakes) {
 							const double texel =
 								shore.channels.texels[shore.channels.at(number, x, y)].y / 32767.0 * ShorePicture::kFarFromChannel;
 							++channelsSeen;
-							wrongChannels += std::abs(texel - fromMiddle) < 0.001 ? 0 : 1;
+							wrongChannels += std::abs(std::abs(texel) - fromMiddle) < 0.001 ? 0 : 1;
 						}
 					}
 				}

@@ -1,8 +1,7 @@
 #pragma once
 
 // WorldCamera - 2D camera for panning around the world.
-// Its centre is a world point; every move adds a small offset to it (docs/technical/world-coordinates.md 3.1 and 7).
-// The view can stand turned against the ground's axes (GroundTurn.h): a pan follows the screen.
+// It looks straight down at its centre, a place, with north up (docs/technical/world-coordinates.md 3.1 and 7).
 
 #include "world/camera/GroundTurn.h"
 #include "world/chunk/ChunkCoordinate.h"
@@ -16,8 +15,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <functional>
-#include <utility>
 
 namespace world {
 
@@ -34,9 +31,6 @@ inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
 struct GroundBox {
 	glm::dvec2 low{0.0};
 	glm::dvec2 size{0.0};
-
-	/// The size of the box centred on the place this one is measured from that holds all of it.
-	[[nodiscard]] glm::dvec2 centredSize() const { return 2.0 * glm::max(-low, low + size); }
 };
 
 /// The ground on the screen: the places under its four corners, clockwise from the top left.
@@ -47,33 +41,30 @@ struct VisibleGround {
 	[[nodiscard]] GroundBox boxFrom(WorldPoint place) const;
 };
 
+/// How much of the view's top and bottom the interface covers, in the viewport's pixels.
+struct CoveredEdges {
+	float top = 0.0F;
+	float bottom = 0.0F;
+};
+
 /// Camera for 2D world view with panning support.
 class WorldCamera {
   public:
 	WorldCamera() { setZoomIndex(kDefaultZoomIndex); }
 
 	/// Jump to a place, with no smoothing.
-	void setCenter(WorldPoint center) {
-		m_center = center;
-		m_targetCenter = center;
-		groundTurn.setMiddle(m_center);
-	}
+	void setCenter(WorldPoint center);
 
 	[[nodiscard]] WorldPoint center() const { return m_center; }
 
 	[[nodiscard]] ChunkCoordinate currentChunk() const { return m_center.chunk(); }
 
-	/// How the ground stands turned on the screen, clockwise about the centre: every place's turn, the drawing's and a
-	/// click's, is asked of it.
+	/// How the ground stands on the screen: every place's turn, the drawing's and a click's, is asked of it.
 	[[nodiscard]] const GroundTurn& ground() const { return groundTurn; }
-	[[nodiscard]] double			turn() const { return groundTurn.view(); }
 
-	/// Turn the view at once, whatever `radians` is.
-	void setTurn(double radians) { groundTurn.setView(radians); }
 	/// The buildings of the ground shown, each of which stands as one (GroundTurn::setPieces).
 	void setBuildings(const GroundPieces* buildings) { groundTurn.setPieces(buildings); }
-	/// GroundTurn::setOwnTurns and setRedrawTurn, for the dev tools and tests.
-	void setOwnTurns(std::function<double(WorldPoint)> past) { groundTurn.setOwnTurns(std::move(past)); }
+	/// GroundTurn::setRedrawTurn, for the dev tools and tests.
 	void setRedrawTurn(double degrees) { groundTurn.setRedrawTurn(degrees); }
 
 	/// Set pan speed (world units per second)
@@ -86,9 +77,6 @@ class WorldCamera {
 		groundTurn.setScale(static_cast<double>(kBasePixelsPerMeter * m_zoom));
 	}
 	[[nodiscard]] float zoom() const { return m_zoom; }
-
-	/// Get current zoom index in kZoomLevels
-	[[nodiscard]] size_t zoomIndex() const { return m_zoomIndex; }
 
 	/// Zoom in one step (increase zoom level index)
 	void zoomIn() {
@@ -114,6 +102,8 @@ class WorldCamera {
 	[[nodiscard]] int zoomPercent() const { return static_cast<int>((m_zoom / 3.0F) * 100.0F); }
 
 	/// Movement input (call each frame)
+	/// Goes east along the circle of latitude and south along the meridian, so that a pan east comes back to where it began
+	/// beside a pole as anywhere.
 	/// @param dx Movement across the screen (-1 = left, +1 = right)
 	/// @param dy Movement along the screen (-1 = up, +1 = down)
 	/// @param dt Delta time in seconds
@@ -121,6 +111,14 @@ class WorldCamera {
 
 	/// Ease the centre to where the pan has taken it, coming to rest there.
 	void update(float dt);
+
+	/// How fast a pan goes over the ground from where it has got to, in metres a second east and south. Close by a pole the
+	/// view turns as it goes round, and east and west are held to where that is 45 degrees a second.
+	[[nodiscard]] glm::dvec2 speedFor(float dx, float dy) const;
+
+	/// Stop short of a pole, where the rock is near the edge of a view this many pixels high and clear of what covers it.
+	/// Called between move and update: easing toward a place past the stop would swing the view round the pole.
+	void keepOffPoles(int viewportHeight, float pixelsPerMeter, CoveredEdges covered);
 
 	/// The world point under a screen position (0,0 is the top left).
 	[[nodiscard]] WorldPoint screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
@@ -140,8 +138,19 @@ class WorldCamera {
 	[[nodiscard]] VisibleGround visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
   private:
+	// In radians.
+	struct Angles {
+		double latitude = 0.0;
+		double longitude = 0.0;
+	};
+	[[nodiscard]] static Angles anglesOf(WorldPoint point);
+	[[nodiscard]] static WorldPoint pointAt(const Angles& angles);
+
 	WorldPoint m_center;
-	WorldPoint m_targetCenter;
+	// Where the pan has got to, and from there to the centre. Angles, as beside a pole a place's whole millimetres lose the
+	// longitude, and as easing along them goes round the pole and never faster than the pan does.
+	Angles	   target;
+	Angles	   fromTarget;
 	float	   m_panSpeed = 500.0F;	// World units per second
 	float	   m_zoom = 3.0F;
 	size_t	   m_zoomIndex = kDefaultZoomIndex;

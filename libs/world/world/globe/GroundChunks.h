@@ -1,12 +1,12 @@
 #pragma once
 
+#include "ChunkName.h"
 #include "GroundMesh.h"
 #include "MeshWindow.h"
 
 #include <globe/Frame.h>
 #include <globe/Place.h>
 
-#include <compare>
 #include <cstdint>
 #include <functional>
 #include <set>
@@ -20,13 +20,6 @@
 namespace world::globe {
 
 	inline constexpr std::int64_t kBandRows = 512;
-
-	struct ChunkName {
-		std::int32_t band = 0;	 // north from the equator
-		std::int32_t number = 0; // east from longitude 0
-
-		auto operator<=>(const ChunkName&) const = default;
-	};
 
 	class GroundChunks {
 	  public:

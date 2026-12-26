@@ -102,9 +102,9 @@ namespace ecs {
 		/// entry, until the next refresh.
 		void hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 
-		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper`, appended to `out`:
+		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper` in `asked`, appended to `out`:
 		/// installed and pending in entity order, then the held spawns.
-		void query(world::WorldPoint lower, world::WorldPoint upper, std::vector<const Entry*>& out) const;
+		void query(const world::Frame& asked, glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const;
 
 		/// `entity`'s entry, installed or pending.
 		[[nodiscard]] const Entry* find(EntityID entity) const;

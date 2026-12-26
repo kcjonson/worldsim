@@ -1,11 +1,11 @@
 #pragma once
 
-// Each biome's canopy cover for the forest floor (world::grove::canopyWeight), read off the tree
+// Each biome's canopy cover for the forest floor (world::globe::forestFloor), read off the tree
 // defs: the spaced "trees" members that place in a biome, as candidate trees a square meter
 // (spawn chance over sample pitch squared), ramped from open land to a closed canopy. Chunk
 // generation takes the table; the world library can't read defs itself.
 
-#include "world/generation/GroveField.h"
+#include "world/generation/GroveShape.h"
 
 namespace assets {
 

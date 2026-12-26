@@ -182,27 +182,6 @@ TEST(Simplify, KeepsRealCorners) {
 	EXPECT_EQ(r.size(), 4u);
 }
 
-TEST(Simplify, PinnedVerticesSurvive) {
-	// (500,0) is collinear and (1500,1) a sliver; pinned, both stay.
-	Ring					  r		 = {{0, 0}, {500, 0}, {1000, 0}, {1500, 1}, {2000, 0}, {2000, 1000}, {0, 1000}};
-	std::vector<std::uint8_t> pinned = {0, 1, 0, 1, 0, 0, 0};
-	simplifyRing(r, 10, pinned);
-	const Ring expected = {{0, 0}, {500, 0}, {1500, 1}, {2000, 0}, {2000, 1000}, {0, 1000}};
-	EXPECT_EQ(r, expected);
-	const std::vector<std::uint8_t> expectedPinned = {0, 1, 1, 0, 0, 0};
-	EXPECT_EQ(pinned, expectedPinned);
-}
-
-TEST(Simplify, AllUnpinnedMatchesUnpinnedPass) {
-	Ring a = {{0, 0}, {300, 40}, {700, -30}, {1000, 0}, {1400, 700}, {1000, 1000}, {500, 1020}, {0, 1000}, {-20, 500}};
-	Ring b = a;
-	std::vector<std::uint8_t> pinned(b.size(), 0);
-	simplifyRing(a, 50);
-	simplifyRing(b, 50, pinned);
-	EXPECT_EQ(a, b);
-	EXPECT_EQ(pinned.size(), b.size());
-}
-
 // A 350 m radius shore resampled at 250 mm: removing vertices one at a time
 // against their current neighbors lets the error ratchet up to meters along a
 // gentle curve. Every original vertex must stay within epsilon of the result.

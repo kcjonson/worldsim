@@ -4,6 +4,7 @@
 #include "world/rendering/TurnedShapes.h"
 
 #include "world/rendering/FloorView.h"
+#include "world/rendering/TurnedView.test.h"
 #include "world/rendering/WallViews.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -126,6 +127,16 @@ namespace {
 		return result;
 	}
 
+	/// Where a house is put up: its literals, less `from`, are millimetres of the frame.
+	struct Site {
+		world::Frame frame = construction::test::landingFrame();
+		Vec2i64		 from{0, 0};
+	};
+
+	/// 40 m from the pole, where a view a few steps away has the house at any turn. Its frame stands at the floor's first
+	/// corner, as the structure's does.
+	Site siteByThePole() { return {world::Frame::at(world::test::pointAt({"", 89.99964, 77.0})), {-2300, -1800}}; }
+
 	class TurnedShapesTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
@@ -137,15 +148,15 @@ namespace {
 		}
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
 
-		/// A house 4 m by 3 m about the landing, with a floor, a partition, a door, and a window, put up turned.
-		static void build(construction::ConstructionWorld& world, std::uint32_t turnQuanta) {
-			const auto at = [turnQuanta](std::int64_t x, std::int64_t y) { return construction::test::at(turnedPlace({x, y}, turnQuanta)); };
+		/// A house 4 m by 3 m, with a floor, a partition, a door, and a window, put up turned.
+		static void build(construction::ConstructionWorld& world, std::uint32_t turnQuanta, const Site& site = {}) {
+			const auto at = [&](std::int64_t x, std::int64_t y) { return site.frame.point(turnedPlace({x, y}, turnQuanta) - site.from); };
 			const construction::CommitResult floor =
 				world.commitFoundation({at(-2300, -1800), at(2300, -1800), at(2300, 1800), at(-2300, 1800)}, "Wood");
 			ASSERT_TRUE(floor.ok());
 			world.setState(floor.id, FoundationState::Built);
 			const auto wall = [&](world::WorldPoint from, world::WorldPoint to) {
-				const construction::SegmentCommitResult result = world.commitSegment(from, to, "Wood", "Standard", floor.id, world.version());
+				const construction::SegmentCommitResult result = world.commitSegment(site.frame, site.frame.millimeters(from), site.frame.millimeters(to), "Wood", "Standard", floor.id, world.version());
 				EXPECT_TRUE(result.ok());
 				world.setSegmentState(result.id, FoundationState::Built);
 				return result.id;
@@ -172,18 +183,22 @@ namespace {
 } // namespace
 
 TEST_F(TurnedShapesTest, ATurnedViewsWallsAreThoseOfAHouseBuiltTurned) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	const Site						site = siteByThePole();
 	construction::ConstructionWorld straight;
-	build(straight, 0);
+	build(straight, 0, site);
 	for (const worldview::WallLook look : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
 		for (const std::uint32_t turn : kTurns) {
 			SCOPED_TRACE(turn);
 			construction::ConstructionWorld turned;
 			build(turned, turn);
 			const auto drawn = [&](const construction::ConstructionWorld& world, std::uint32_t turnQuanta, worldview::WallViews& views) {
-				world::WorldCamera camera;
-				camera.setCenter(world::test::origin());
+				const world::WorldPoint house = world.getVertex(world.getSegment(world.structures().front().walls.front())->v0)->point;
+				world::WorldCamera		camera;
+				camera.setCenter(worldview::test::middleTurning(house, turnQuanta * 0.01));
 				camera.setRedrawTurn(0.0);
-				camera.setTurn(static_cast<double>(assets::turnRadiansFromQuanta(turnQuanta)));
 				const assets::RenderFrame frame(camera, 1600, 1200, 8.0F);
 				views.sync({
 					.world = world,
@@ -200,16 +215,16 @@ TEST_F(TurnedShapesTest, ATurnedViewsWallsAreThoseOfAHouseBuiltTurned) {
 				}
 				return meshes;
 			};
-			const auto originOf = [&](const construction::ConstructionWorld& world, std::uint32_t turnQuanta) {
+			const auto originOf = [&](const construction::ConstructionWorld& world, const Site& at, std::uint32_t turnQuanta) {
 				const construction::WallGraphShape shape =
 					construction::wallGraphShapes(world, world.structures().front(), config.walls.taperFraction).front();
-				return meters(turnedPlace(construction::test::millimeters(shape.originPoint), turnQuanta));
+				return meters(turnedPlace(at.frame.millimeters(shape.originPoint) + at.from, turnQuanta));
 			};
 			worldview::WallViews turnedView;
 			worldview::WallViews turnedHouse;
 			const Compared		 compared = compare(
-				  drawnPicture(drawn(straight, turn, turnedView), originOf(straight, turn), 4.0F),
-				  drawnPicture(drawn(turned, 0, turnedHouse), originOf(turned, 0), 4.0F)
+				  drawnPicture(drawn(straight, turn, turnedView), originOf(straight, site, turn), 4.0F),
+				  drawnPicture(drawn(turned, 0, turnedHouse), originOf(turned, {}, 0), 4.0F)
 			  );
 			EXPECT_GT(compared.drawn, 1000U);
 			// At 45 degrees a line along the light's own way is lit in one and not in the other: a twentieth holds it.
@@ -219,6 +234,9 @@ TEST_F(TurnedShapesTest, ATurnedViewsWallsAreThoseOfAHouseBuiltTurned) {
 }
 
 TEST_F(TurnedShapesTest, ATurnedViewsFloorIsThatOfAHouseBuiltTurned) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	const std::int64_t lift = worldview::floorLiftMicrometers(assets::ConstructionRegistry::Get().constraints().foundationHeightMeters, config);
 	const auto		   groupOf = [&](const construction::ConstructionWorld& world) {
 		return construction::floorGroups(

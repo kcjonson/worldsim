@@ -3,14 +3,13 @@
 // A dev coordinate: an anchor plus an offset in metres east and south of it (world-coordinates.md section 10).
 //
 //     12,8                       12 m east and 8 m south of the landing
-//     12,8@chunk:4603,3752       from the corner of chunk 3752 of band 4603
+//     12,8@chunk:4603,3752       from the middle of chunk 3752 of band 4603
 //     0,5@entity:42              5 m south of entity 42
 //     entity:42                  the entity itself; an anchor alone has no offset
 //     landing                    the landing point
-//     latlon:<latitude>,<longitude>  parses, and is refused until the grid maps latitude and longitude
+//     latlon:<latitude>,<longitude>  that spot, in degrees north and east
 //
-// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the game's landing
-// point on the planet's main sheet.
+// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the game's landing point.
 
 #include <ecs/EntityID.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -79,8 +78,8 @@ namespace world_sim {
 		std::string					   error;
 	};
 
-	/// The point a coordinate names on the active grid. Refused: a chunk the world has none of, an entity with no place,
-	/// latitude and longitude (until the grid maps them), and an offset that leaves the sheet.
+	/// The point a coordinate names on the active grid. Refused: a chunk the world has none of, an entity with no place, and an
+	/// offset an eighth of the way round the planet or more.
 	DevPoint resolveDevCoordinate(const DevCoordinate& coordinate, const EntityPlace& entityPlace);
 	DevPoint parseDevPoint(std::string_view text, const EntityPlace& entityPlace);
 	/// Every coordinate of a ';' list, in order; empty items are skipped, and any item that is not a coordinate
@@ -114,7 +113,7 @@ namespace world_sim {
 	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
 	/// A point for a state view: {"chunk":[band,number], the chunk the point lies in (point.chunk()),
-	/// "inChunk":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
+	/// "fromChunkMiddle":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);
 
 	/// Empty when `got` reaches `least`; otherwise the message naming the verb and how many points it needs.

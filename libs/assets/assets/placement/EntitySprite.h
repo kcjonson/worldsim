@@ -47,8 +47,8 @@ namespace assets {
 		uint32_t		  strip = 0;
 		uint64_t		  layoutGeneration = 0;
 
-		// A skeleton figure's mesh at its pose, in view metres about `position` (skeleton-figures 5.9), drawn as it is:
-		// no template, rotation, scale, or tint. Owned by the producer (worldview::FigureDrawing) until its next frame.
+		// A skeleton figure's mesh at its pose, in view metres about `position` (skeleton-figures 5.9), drawn as it is,
+		// or turned by what the item it rests on stands turned past its layout: no template, scale, or tint. Owned by the producer (worldview::FigureDrawing) until its next frame.
 		// Null for everything else.
 		const FigureMesh* figureMesh = nullptr;
 		// Which slice of that mesh this record draws, for a figure seated in an item, cut among its strips

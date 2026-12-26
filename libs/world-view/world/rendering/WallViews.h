@@ -124,7 +124,7 @@ namespace worldview {
 		double						  turn = 0.0; ///< of the ground on the screen, in radians
 		std::uint64_t				  cutKey = 0;
 		std::shared_ptr<const assets::StripCut> cut;
-		/// One a strip of the cut, in its order, ascending anchor: measured from the corner of the origin's chunk along
+		/// One a strip of the cut, in its order, ascending anchor: measured from the middle of the origin's chunk along
 		/// the axes it was laid for.
 		std::vector<assets::Upright> uprights;
 		/// Where the graph's origin is, and the plan box of the footprint, both measured as the uprights are.

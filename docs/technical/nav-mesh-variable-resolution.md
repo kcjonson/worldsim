@@ -6,6 +6,8 @@
 **Replaces:** the "As built: multi-region sim area" section of [pathfinding-architecture.md](./pathfinding-architecture.md), and its rule that agents are never mesh obstacles (risk 7)
 **Fixes:** WOR-644 (Pathing can't route between two points on connected ground when nav regions overlap), WOR-645 (Chunk streaming follows the camera, so panning away unloads the colony's chunks)
 
+**On the round planet (2026-12-25).** The game's mesh is `geometry::globe::PatchableMesh`: corners are places on the planet, and nothing wraps. [World Coordinates](./world-coordinates.md) section 6 has that part. The rules and the design here hold on it, and section 4.13 says what else moved. The flat mesh this was first built on is deleted, so numbers and bench names in sections 2, 6, and 10 are the record of that one.
+
 Before this epic the nav mesh was a handful of separate rectangles, each rebuilt whole when
 anything in it changed. This document replaces them with one persistent mesh at full detail
 that is never regenerated. An obstacle that appears, disappears, or moves patches the triangles
@@ -270,11 +272,8 @@ kept. Chunks are not in the mesh. Every vertex is a corner of a placed or built 
 terrain, a corner of a mesh limit, or a point where two such outlines cross (rule 40); the
 one exception left is water, still cut at chunk sides (4.11).
 
-The triangulation's in-circle test is exact only while the points involved are within about
-2^30 mm of each other. Nothing in the mesh bounds a triangle but the meshed area it lies in, and in
-open ground with no placed objects a triangle can span the whole open region (4.11). The library
-refuses any ground outline that spans `kMaxGroundExtentMm` (2^30 mm) or more on an axis
-(`PatchReport::refusedRings`, logged by the game; 4.8).
+A patch works in a flat frame at its own middle, and a hole can't be wider than a frame can see. The
+mesh refuses an edit that would need one (`PatchReport::refused`; 4.8).
 
 **A chunk unloading does nothing to the mesh.** Its water, walls, doors, placed obstacles, and the
 meshed ground over it stay with their ids, and so do the nav system's records of them (each chunk's
@@ -353,7 +352,7 @@ The patch:
 2. **Closure.** An original edge joins the set when an edge in the set crosses it, touches it, or shares a split point with it. Edges join whole, corner to corner, never as pieces.
 3. **The hole.** The triangles along the current pieces of every edge in the set, plus the triangles under a ring being added. The mesh edges around that set are the boundary, held fixed.
 4. **Re-derive.** The set's original edges, without the removed ring and with the new one, go through the arrangement and triangulation a first build uses, together with the fixed edges in and around the hole. If that splits a fixed edge, or an edge leaves the hole, the edge it hit joins the set, the hole grows, and this step repeats. The boundary is checked, never assumed.
-5. **Splice and tag.** New triangles take the freed ids. Cover sets flood in, changing at each constrained edge by the rings on that edge. A group of new triangles that reaches a fixed hole-boundary edge takes the kept cover across it. Otherwise it is seeded from a triangle farther than three times each nearby ring's rounding stray from that ring's edges: ground when any ground outline holds the sample, blocked rings by exact containment. When no triangle is that clear, each nearby blocked ring's containment is read along a ray against its outline as rounded, and ground is counted along a segment to a point past the hole, toggled at every boundary interval piece it crosses, because reading each ground outline as given where its edge dissolved disagrees with the rounded intervals near a moved crossing (WOR-850). A face off ground that no flood reached is first counted the same way, since rounding can bend ground into it; when the count reads ground it is seeded like a group, exact reads first and then the rounded read. When nothing can be read, the patch fails loudly (`PatchReport::unreadCovers`, 4.8), and two floods that cover a face differently count in `PatchReport::coverConflicts`.
+5. **Splice and tag.** New triangles take the freed ids. Cover sets flood in, changing at each constrained edge by the rings on that edge. A group of new triangles that reaches a fixed hole-boundary edge takes the kept cover across it. Otherwise it is seeded from a triangle farther than three times each nearby ring's rounding stray from that ring's edges: ground when any ground outline holds the sample, blocked rings by exact containment. When no triangle is that clear, each nearby blocked ring's containment is read along a ray against its outline as rounded, and ground is counted along a segment to a point past the hole, toggled at every boundary interval piece it crosses, because reading each ground outline as given where its edge dissolved disagrees with the rounded intervals near a moved crossing (WOR-850). A face off ground that no flood reached is first counted the same way, since rounding can bend ground into it; when the count reads ground it is seeded like a group, exact reads first and then the rounded read. When nothing can be read, the patch fails loudly (4.8).
 6. **Legalize.** Unconstrained edges on the hole's boundary are flipped until the mesh is constrained Delaunay again.
 7. **Tell the rest.** Corridor widths within the maximum clearance of the hole are invalidated, the locate index over the hole is refreshed, and movers whose remaining route crosses the hole replan (4.6).
 
@@ -495,18 +494,16 @@ chunks, and is snapped and collided with. The camera does none of these (rule 22
 
 **Range.** A mover's range R is its sight distance (`Memory::sightRadius`, or
 `kDefaultSightRadius` without `Memory`) plus `kSightBufferMeters`, unclamped
-(`NavigationSystem::meshingRange`). What the buffer must cover is in 4.11.
+(`nav::globe::NavFeed`). What the buffer must cover is in 4.11.
 
 **The mesh limit.** A mover takes a limit when he first appears, when he has moved
-`kLimitRetakeStepMm` from where he last took one, or when his R changes (`trackMovers`). A limit
+`kRetakeStepMeters` from where he last took one, or when his R changes. A limit
 is a `kLimitSides`-sided polygon round where he stands, rounded to the millimetre, circumscribed so
 the disc of R lies inside (`nav::meshLimit`, from `geometry::nav::limitPolygon` in
 `libs/geometry/nav/LimitPolygon.h`). Its directions come from a table made at compile time with
 + - x / alone and pinned by a test, so every toolchain draws the same polygon from the same centre
 and range. Vertex 0 points along +x and the winding is counter-clockwise. Its corners reach a
-little past R, so the meshed area is that much larger than the disc. Where it reaches past the
-outer edge of the sheet's lowest or highest row, a join line, the polygon is cut along that edge
-(`nav::limitOnSheet`), so ground ends exactly on the line. A limit the meshed ground
+little past R, so the meshed area is that much larger than the disc. A limit the meshed ground
 already holds (`groundCovers`) is not queued: it is his served limit at once.
 
 **The meshed area is the union, and the mesh ends there.** Each limit is a ground outline (4.3.3).
@@ -517,10 +514,10 @@ off it. A chunk's water rings (`nav::appendChunkWater`) go in with the first lim
 in the same patch as its ground, and hang over unmeshed ground, where they add nothing. Walls and
 doors are global (4.2) and hang the same way.
 
-**Placed obstacles by entity.** Placed items (furniture, stations, storage) are ECS entities outside the executor's chunk index and reach the mesh through their own source, `PlacedItemIndex`, queried beside it and diffed like walls, each collider ring keyed by entity and ring index in `obstacleInMesh`, and pending install targets never enter ([Rotatable placed items, section 11](./rendering/rotatable-placed-items.md#11-collision-nav-and-the-obstacle-source)). For a limit going in, each chunk its query box meets (the
-uncut polygon's box grown by `NavigationSystem::footprintReachMeters()`, then cut at the same edge rows) is asked for its placed entities in that box
+**Placed obstacles by entity.** Placed items (furniture, stations, storage) are ECS entities outside the executor's chunk index and reach the mesh through their own source, `PlacedItemIndex`, queried beside it and diffed like walls, each collider ring by a key of its own, and pending install targets never enter ([Rotatable placed items, section 11](./rendering/rotatable-placed-items.md#11-collision-nav-and-the-obstacle-source)). For a limit going in, each chunk its query box meets (the
+polygon's box grown by how far an obstacle's outline can be from its place, `NavFeedArgs::obstacleReachMeters`) is asked for its placed entities in that box
 (`SpatialIndex::queryBox`). An entity whose footprint box meets the disc the limit circumscribes,
-and that is not in the mesh already (`obstacleInMesh`, by `ObstacleKey`: chunk, position, def),
+and that is not in the mesh already (`NavFeed::isIn`, by `ObstacleKey`: its place and kind),
 goes in whole, in key order; its part outside the union is registry only. The reach is
 `nav::placedObstacleReachMeters`: the farthest any loaded def's collider stands from its pivot at
 its largest placement scale (`AssetRegistry::maxCollisionReachMeters`, recorded as defs load),
@@ -530,7 +527,7 @@ placed obstacle that lands over ground already meshed (one back in the world aft
 mesh) marks the routes it crosses, as a wall does (4.6).
 
 **When a limit can go in.** Every chunk its query box meets is loaded and ready, has its
-placement, and is held by a mover's anchor (4.5; `limitServable`). One whose chunks are not ready
+placement, and is held by a mover (4.5). One whose chunks are not ready
 waits without holding back those behind it. A queued limit with a chunk no anchor holds is
 stranded and dropped, and so is one the meshed ground has come to hold; that check runs once per
 queued limit each time the mesh changes.
@@ -540,18 +537,18 @@ frame time:
 
 - the landing's limit first;
 - urgent limits whole, with all their placed obstacles and water, outside every budget and through any hold;
-- the rest first in, first out: `kLimitsPerTick` limits whose ground goes in a tick, and `kDetailRingsPerTick` placed obstacles; a limit with more obstacles than that brings them in over several ticks, hanging over unmeshed ground, and its ground goes with the last of them;
-- removals, up to `kDetailRemovalsPerTick` a tick, each looked up by its key, in one patch. A removal not in the mesh changes nothing: a limit still waiting never finds it.
+- the rest first in, first out: `NavFeedBudget::grounds` limits whose ground goes in a tick, and `NavFeedBudget::obstacles` placed obstacles; a limit with more obstacles than that brings them in over several ticks, hanging over unmeshed ground, and its ground goes with the last of them;
+- removals, up to `NavFeedBudget::removals` a tick, each looked up by its key, in one patch. A removal not in the mesh changes nothing: a limit still waiting never finds it.
 
 While a route search spans ticks, limits that are not urgent wait (4.6). A mover's first limit,
 urgent limits, the landing, removals, walls, doors and re-derived water never do.
 
-**Served, urgent, and stopping short.** A mover's served limit (`MoverDisc::served`) is his newest
+**Served, urgent, and stopping short.** A mover's served limit is his newest
 limit known to be in the union: one whose ground patch was joined, or one the meshed ground already
 held when he took it or when it came up in the queue. Ground never leaves, so what he sees stays
 inside the union while he is within his served R minus his sight of its centre. His newest limit
 is urgent when he has no served limit yet (a fresh mover's first limit), or when he stands
-`kSightBufferMeters` minus `kLimitRetakeStepMm` or farther from the served centre. That leaves
+`kSightBufferMeters` minus `kRetakeStepMeters` or farther from the served centre. That leaves
 exactly one retake step of margin, for any sight. A mover walking inside ground others meshed takes
 covered limits a step apart, so `served` follows him and he is neither urgent nor stopped.
 
@@ -571,9 +568,9 @@ is applied and waited for, so the crew stands on open ground before the first ti
 ### 4.5 Chunks
 
 Every mover holds chunks (world-coordinates.md section 9): `trackMovers` registers him with the
-world's `ecs::ChunkHolds` at the range `NavigationSystem::holdRangeMeters` gives, the reach of his
-limit's obstacle query (the limit's circumradius plus `footprintReachMeters()`) plus
-`kLimitRetakeStepMm`, since his newest limit was taken up to that far from where he stands, and
+world's `ecs::ChunkHolds` at the range `NavFeed::holdMeters` gives, the reach of his
+limit's obstacle query (the limit's circumradius plus the farthest an obstacle reaches) plus
+`kRetakeStepMeters`, since his newest limit was taken up to that far from where he stands, and
 `setPosition` moves his hold as he walks. He takes every chunk within `moverNearRange` of that
 range, the larger of 128 m and it, and gives back every chunk past `moverFarRange`, the larger of
 256 m and twice it. A colonist takes 128 m and keeps 256 m; a mover that sees farther holds farther,
@@ -635,14 +632,14 @@ never a failure). It carries the label
 epoch and the mesh's patch epoch it holds for, the restarts it took, and its expansions and work. Nav
 never learns who asks (rule 14).
 
-- *Answered at once.* The belief's sets are copied at the call. With no search, the request answers `AwaitingMesh` when the start or a goal locates on no triangle but lies inside a limit on its way in (the landing's, one queued and not stranded, or one whose ground is gathered and not yet joined: `groundComing`), and `NoKnownWay` when an end is off the mesh with no such limit, or no goal stands on a triangle with the start's label. A search that finds no goal while another goal waits for ground answers `AwaitingMesh` too. An `AwaitingMesh` answer is asked again once `awaitedGroundEpoch()` moves (`generation()` moved, or a queued limit was dropped and will never go in, so a waiter is never held for ground that is not coming), and no sooner than the AI's `kReEvalInterval` after the last ask; the epoch is stamped when the route is asked for, so ground landing before the answer counts. Each end is judged where a search would stand it (`standingTriangle`): a point on the edge of a placed obstacle or a wall stands on the free triangle beside it, so a goal deep inside a placed obstacle, or a start standing on nothing it can cross, answers "no known way" at once. Only the goals that share the start's label are queued.
+- *Answered at once.* The belief's sets are copied at the call. With no search, the request answers `AwaitingMesh` when the start or a goal locates on no triangle but lies inside a limit on its way in (the landing's, one queued and not stranded, or one whose ground is gathered and not yet joined: `NavFeed::isComing`), and `NoKnownWay` when an end is off the mesh with no such limit, or no goal stands on a triangle with the start's label. A search that finds no goal while another goal waits for ground answers `AwaitingMesh` too. An `AwaitingMesh` answer is asked again once `awaitedGroundEpoch()` moves (`generation()` moved, or a queued limit was dropped and will never go in, so a waiter is never held for ground that is not coming), and no sooner than the AI's `kReEvalInterval` after the last ask; the epoch is stamped when the route is asked for, so ground landing before the answer counts. Each end is judged where a search would stand it (`standingTriangle`): a point on the edge of a placed obstacle or a wall stands on the free triangle beside it, so a goal deep inside a placed obstacle, or a start standing on nothing it can cross, answers "no known way" at once. Only the goals that share the start's label are queued.
 - *The queue.* `nav::RouteQueue` runs the queued searches in slices, one a tick, on the route worker. A slice does up to `kRouteWorkPerSlice`, 18,000 expansions' worth of work, shared by every running search; the wall gate's triangle reads and lookups cost fractions of an expansion (`kWorkPerClearanceRead` and `kWorkPerClearanceLookup` over `kWorkPerExpansion`, in `PathQuery.h`). Requests admitted since the last slice take the first turns, in ticket order; then the running searches take turns in ticket order, cyclically, from where the last slice stopped. A turn grants at most `kRouteQuantum` (2,000), so a short request is never held behind a long one. A search has no limit of its own: it ends found, or exhausted when it has explored everything the mover can reach under its width and belief, which answers "no known way".
 - *The time budget (rule 18).* The two counts are derived from a time target: 8 ms of route worker a tick, half a 60 Hz frame, at an estimated 0.45 us an expansion on the real mesh (not yet measured, section 6), the wall gate's asks counted in expansions' terms by what each does. They are counts so the tick an answer lands on is the same on any machine; a search that needs more work than a slice carries on in the next.
 - *The search.* `geometry::nav::SearchState` is the path search made resumable: `step(n)` runs up to n units of work and returns Running, Found or Exhausted. With several goals the first goal reached is the nearest by walk; goals off the mesh or on ground the belief cannot cross are dropped. With one goal it first searches from the goal for up to `kGoalSidePhase` (2,000) expansions: a goal sealed in a pocket runs dry there, and meeting the start returns the walk. That is a phase length, never a limit on the answer. `pathThrough` is the same search run to the end with no goal-side phase.
 - *Tick order.* The nav update joins the patch job (which waited for the last slice), hands every patch report since that slice to the queue (each patch's, the width refresh's, and one for the door edits), admits (delivers finished answers, takes in new requests), and starts this tick's slice. The rest of the tick, every query included, reads the mesh alongside the slice. `endTick` starts the patch job, which waits for the slice before it writes.
 - *When an answer is takeable.* At once, from the call, for the answers above. Otherwise a request made during tick t is first searched in tick t + 1's slice, and an answer found in slice s is takeable from tick s + 1's update. A short search asked during tick t is takeable at tick t + 2; a long one takes as many slices as its work needs.
 - *Restarts.* A patch report that changes a triangle a search has read sends it back to its start, its work discarded and a restart counted. That includes a search that has finished and is not yet delivered, so no answer is delivered over a patch it did not see. Restarts are counted on the answer and never limited.
-- *The hold.* So that a search spanning ticks can finish, limits that are not urgent are held back while some search is inside its hold window. A search's window opens at the first update where it is still running after a slice it had a turn in, and lasts `kMaxHeldAdditionTicks` (240) updates over its whole life; a restart does not reopen it. With no search inside its window, held limits go in at the normal budget, tick after tick, until none wait. A mover's first limit, urgent limits, the landing, removals, walls, doors and water are never held, so a hold never lets a mover see past the mesh (4.4).
+- *The hold.* So that a search spanning ticks can finish, limits that are not urgent are held back while some search is inside its hold window. A search's window opens at the first update where it is still running after a slice it had a turn in, and lasts `RouteQueue::kMostHeldTicks` (240) updates over its whole life; a restart does not reopen it. With no search inside its window, held limits go in at the normal budget, tick after tick, until none wait. A mover's first limit, urgent limits, the landing, removals, walls, doors and water are never held, so a hold never lets a mover see past the mesh (4.4).
 - *Untaken answers.* An answer not taken `kUntakenAnswerTicks` (600) ticks after it became takeable is dropped with its request, as a cancel would (a mover destroyed with a ticket out).
 - *`routeTicketLive(ticket)`.* True while nav is searching the ticket or its answer waits to be taken; false once taken, cancelled, dropped, or never issued. When `takeRouteAnswer` returns nothing, live means keep waiting and not live means ask again.
 - *Counts.* `routeStats()`: requests, answered at once, answered, outstanding, dropped, restarts, slices, work per slice, slice time, ticks held, and the longest hold.
@@ -807,7 +804,7 @@ four things:
 - **The oracle.** For any sequence of adds, removes, and moves, the mesh's constraints and tagged faces equal those of a mesh built from scratch from the same obstacles. Tested on every real fixture with obstacles added and removed one at a time in several orders, including overlapping obstacles, obstacles on waterlines, overlapping and nested ground outlines, and slanted limit polygons crossed at shallow angles. It is a face-level comparison because of the co-circular diagonals. The builder, the test model and the patch share one rule (parity over the arrangement, `groundBoundaries`), so the fuzzes also check an independent even-odd test against the outlines as given. Order independence is shown by fuzz, not by argument.
 - **The validator.** `PatchableMesh::validate()` checks the whole mesh: free lists and counts, and per triangle its shape, links, ring edges, the Delaunay property, cover sets, tags and the locate index. The geometry and sim tests run it after their patches; the game does not.
 - **Exact arithmetic throughout.** No epsilons enter. The one place new coordinates are made is the arrangement, which is the code that already handles it.
-- **Loud failure.** Input the library cannot mesh exactly is never guessed at. A group of new triangles whose cover no sample can read counts in `PatchReport::unreadCovers`, and a patch whose floods cover a face two ways in `PatchReport::coverConflicts`; a ground outline spanning `kMaxGroundExtentMm` or more is refused and counts in `PatchReport::refusedRings`, and validate fails from then on. The game logs either as an error once per patch, naming the outline, and keeps a refused placed obstacle out of its index. Neither was logged in the in-game runs of 2026-11-13. Before WOR-850 a seeded search over ground slivers whose tips lie millimetres from another outline did read covers it could not (about 1 sliver in 100 then left the mesh wrong or unread); since, none of 118,000 such slivers or 264,000 generated history patches reads an unread cover or a conflict, and the three that still fail validate are arrangement drift (WOR-870).
+- **Loud failure.** Input the library cannot mesh exactly is never guessed at. An edit the mesh can't make is refused, counts in `PatchReport::refused`, and leaves the mesh as it was; a hole that can't be filled throws. The game keeps a refused placed obstacle out of its index. On the flat mesh, no unread or doubly read cover was logged in the in-game runs of 2026-11-13. Before WOR-850 a seeded search over ground slivers whose tips lie millimetres from another outline did read covers it could not (about 1 sliver in 100 then left the mesh wrong or unread); since, none of 118,000 such slivers or 264,000 generated history patches reads an unread cover or a conflict, and the three that still fail validate are arrangement drift (WOR-870).
 
 `finishPendingBuilds` is the blocking settle for tests and the headless sim: it gathers every
 queue with no budget, applies it and waits, until nothing is left. It reads only chunks that are
@@ -824,8 +821,7 @@ client and the test that nothing colonist-shaped leaked in.
 
 ### 4.10 World scale
 
-On the planet's sheet, which wraps east to west, the mesh reads every coordinate relative to a
-reference (4.13). The nav mesh covers ground movers have meshed. In the design a mover whose goal has no mesh heads
+The nav mesh covers ground movers have meshed. In the design a mover whose goal has no mesh heads
 that way and meshes the ground as it goes (rule 26). As built, a goal off meshed ground, or cut off
 from the start by ground no mover has meshed, reads "no known way" at once (unless it lies in a
 limit on its way in, 4.6) and is not remembered;
@@ -839,20 +835,17 @@ Beyond the mesh are two things, and neither is this epic:
 
 | Name | Value | Where | What it must cover |
 |---|---|---|---|
-| `kLimitRetakeStepMm` | 4000 mm | `NavigationSystem.h` | How far a mover walks before he takes a new limit. It is also the margin an urgent limit has to land in, so a mover's travel during one landing (a tick at the fastest game speed, plus any stall) must stay under it. A 16 m step measured dearer per patch in dense ground, so the step stays short |
+| `kRetakeStepMeters` | 4 m | `NavFeed.h` | How far a mover walks before he takes a new limit. It is also the margin an urgent limit has to land in, so a mover's travel during one landing (a tick at the fastest game speed, plus any stall) must stay under it. A 16 m step measured dearer per patch in dense ground, so the step stays short |
 | `kLimitSides` | 16 | `libs/geometry/nav/LimitPolygon.h` | The sides of a limit polygon. Fewer sides overshoot R farther at the corners; more add vertices to the meshed edge |
-| `kSightBufferMeters` | 16 m | `NavigationSystem.h` | Added to sight to make R. It covers the step to a mover's next limit, a step more for that limit to land in once urgent, and his travel during one landing; a `static_assert` holds it above twice the step. The polygon's overshoot only adds margin |
+| `kSightBufferMeters` | 16 m | `NavFeed.h` | Added to sight to make R. It covers the step to a mover's next limit, a step more for that limit to land in once urgent, and his travel during one landing; a `static_assert` holds it above twice the step. The polygon's overshoot only adds margin |
 | `kLandingSightMeters` | 150 m | `NavigationSystem.h` | The radius of ground the landing meshes round the drop |
-| `footprintReachMeters()` | from the loaded defs: 1.26 m with the shipped ones (BigRock, `PlacedObstacle.ShippedReach`) | `NavigationSystem.h` | The farthest a placed obstacle's padded footprint reaches from its entity's position (`nav::placedObstacleReachMeters`): a limit's obstacle query box is grown by it |
-| `kLimitsPerTick` | 1 | `NavigationSystem.h` | Limits that are not urgent whose ground goes in a tick |
-| `kDetailRingsPerTick` | 32 | `NavigationSystem.h` | Placed obstacles of limits that are not urgent a tick |
-| `kDetailRemovalsPerTick` | 128 | `NavigationSystem.h` | Placed obstacles taken out a tick |
-| `kJobBudgetMs` | 2.0 ms | `NavigationSystem.h` | The worker time a tick's job is sized for; a target, not enforced |
-| `kMaxHeldAdditionTicks` | 240 | `NavigationSystem.h` | Ticks a search spanning ticks may hold limits that are not urgent, over its whole life |
-| `kOffGroundReachMm` | 8 mm | `libs/geometry/nav/PatchableMesh.h` | How far snap rounding can move a piece of an edge; asserted to cover three times every ring's stray |
-| `kMaxGroundExtentMm` | 2^30 mm | `libs/geometry/nav/NavMesh.h` | The widest a ground outline may be on an axis for crossings to order exactly in Int128; wider is refused |
+| `obstacleReachMeters` | from the loaded defs: 1.26 m with the shipped ones (BigRock, `PlacedObstacle.ShippedReach`) | `NavFeedArgs` | The farthest a placed obstacle's padded footprint reaches from its entity's position (`nav::placedObstacleReachMeters`): a limit's obstacle query box is grown by it |
+| `NavFeedBudget::grounds` | 1 | `NavFeed.h` | Limits that are not urgent whose ground goes in a tick |
+| `NavFeedBudget::obstacles` | 32 | `NavFeed.h` | Placed obstacles of limits that are not urgent a tick |
+| `NavFeedBudget::removals` | 128 | `NavFeed.h` | Placed obstacles taken out a tick |
+| `kMostHeldTicks` | 240 | `RouteQueue.h` | Ticks a search spanning ticks may hold limits that are not urgent, over its whole life |
 
-**Measured costs.** Each is one run, RelWithDebInfo, headless, on the dev machine with other work
+**Measured costs, of the flat mesh.** [World Coordinates](./world-coordinates.md) section 13.1 has the budget the round one is held to. Each is one run, RelWithDebInfo, headless, on the dev machine with other work
 running, so none is a baseline. Dense ground is a field of 0.064 placed obstacles per square metre.
 
 Per retake (`BM_LimitWalk`, a 300 m walk retaking at `kLimitRetakeStepMm`, the limit's patch plus
@@ -913,7 +906,7 @@ ground, about 36 MB in dense ground, nearly all of it the placed obstacles.
 - Urgent work has no per-tick ceiling. Urgent limits, their placed obstacles, and their chunks' water all go in the tick they are urgent, and the next update waits for the patch worker, so many movers urgent at once stall the main thread: 159 ms worst at 50 movers and 360 ms at 100 at 10x, and 22 to 24 ms worst at 50 to 100 movers at 1x.
 - A budgeted limit in dense ground costs 4.4 to 6.6 ms on the worker against the 2 ms job budget, even with 1 to 10 movers.
 - Open ground with no placed objects has no interior vertices, so its triangles span the open region and `locate` and the width refresh grow with it (above). An owner decision is open: points on a coarse lattice inside open ground only, a maximum triangle edge enforced by the triangulation's own points, or accept the cost.
-- Water is still cut at chunk sides: a chunk's water rings end at its square, so each chunk line through water has cut points and a fixed edge across the water, until water outlines merge across chunks.
+- Water is still cut at chunk borders: a chunk's water ends at its border, so each border through water has corners and a fixed edge across the water.
 - Walls do not clip a limit. A limit is a polygon round the mover whatever stands between, so ground behind a wall is meshed; walls still block movement.
 - Crafting stations and storage do not block movement: they are ECS entities that never reach the nav system. Built walls and doors do.
 - The meshed area reaches a little past R at a limit's corners, since the polygon holds the disc.
@@ -930,127 +923,22 @@ later be what the meshed-area mesh links out to at its edge, its join points geo
 words: "that was my thought, but I don't think we need to act on it now." So nothing is built for
 it: the mesh ends at the meshed edge with no links, and a goal past it reads "no known way" (4.10).
 
-### 4.13 A sheet that wraps
+### 4.13 On the round planet
 
-Status: the path search, widths, and constructed points are built (entry 120), the patchable mesh's
-period (entry 121), the sim's book-keeping and routes on world points (entry 122), and point forms of
-nav's queries beside the float ones (entry 123), which world coordinates step 16 deletes.
+Built. [World Coordinates](./world-coordinates.md) section 6 has the design, and the poles need nothing more: a route may cross one, and goes round the Polar Rock like any other rock.
 
-This is what is built, for a flat map that wraps. [World coordinates](./world-coordinates.md) section 6
-replaces it: mesh corners become places on the globe, nothing wraps, and the period goes (section 13, steps 6, 14, and 15).
-The step numbers and "section 4", "section 5", and "section 6" below are those of the plan this was built under. The mesh stays in `libs/geometry` as `Vec2i64` millimetres and learns one
-number, its period `P` in millimetres: zero for a plane, and the main sheet's width once the game
-runs on the planet's sheet (world coordinates step 17). Until then the game passes zero, and with
-zero every answer is the same, to the bit, as a mesh with no period.
+| What | Where |
+|---|---|
+| The mesh, patched in place | `geometry::globe::PatchableMesh` |
+| The path search and the widths, shared with the flat mesh that tests check them by | `libs/geometry/nav/` (`PathSearch.h`, `CorridorWidth.h`) |
+| What goes in and out each tick, by the rules of 4.4 | `nav::globe::NavFeed` |
+| Searches over ticks, by the rules of 4.6 | `nav::globe::RouteQueue` |
+| What the rest of the game asks | `ecs::NavigationSystem` |
 
-**The period.** `PatchableMeshArgs::periodMm`. A nonzero period is a whole multiple of 2^20 mm, the
-coarsest bucket cell that must divide it (every main sheet's width is: `N` is a multiple of 256, so
-the width is a multiple of 2^20 times 125). `NavView` carries it, so path queries, corridor widths
-and anything else reading a view read it from there. `buildNavMesh` stays planar: the game's mesh is
-the patchable one.
-
-**What is stored.** A mesh vertex is reduced: its `x` lies in `0` up to `P`, and a triangle astride
-the seam meridian has corners near both ends of that range. A registered ring's outline is stored
-whole, its first vertex reduced and the rest following it unreduced, so an outline is never cut by
-the seam and everything derived from it (its sample ring, box, edge boxes and boundary intervals) is
-the same shape shifted by whole periods. An edit may give an outline, or a door's portal, in any copy:
-the mesh shifts it by whole periods to that form. Vertex identity (`vertexAt`), the door map, and every
-other container keyed on coordinates key on reduced values, and nothing that walks one takes the first
-it finds.
-
-**Reading relative to a reference.** `lift(x, reference)` is `reference + wrap(x - reference)`, the
-difference brought into `-P/2` up to `P/2`: one subtraction and two comparisons, and nothing at all with
-`P` zero. Each operation lifts what it reads to the copy nearest its own reference:
-
-| Operation | Its reference | What it lifts |
-|---|---|---|
-| A patch | The first vertex of its first edit (an add's or a move's new outline, else a removed ring's), reduced | Every ring it reads, as a whole-period copy kept for the patch; every triangle and edge it reads, from its first corner; the arrangement, triangulation, covers and splice all run there, and new vertices are reduced, and changed rings shifted back to their stored form, as they are written back |
-| Point location | The query point | Each candidate's first corner, and its other corners from that one; the tie between triangles sharing an edge or corner sorts those corners |
-| A corridor width | The apex | Every vertex the width search reads |
-| The width refresh's grid of seed edges | Each edge's first end | The edge's cells |
-| A path search | Its start | The start and every goal once, and every vertex it reads; see below |
-
-A triangle or an edge is read from its own first corner, then placed whole: read corner by corner
-against a far reference, a triangle near half the period away would come apart across the seam. That
-holds while everything an operation touches lies within a quarter of the period of its reference, and
-the limits below bound it. Component labels read no coordinates.
-
-**Boxes** are held as a low corner and a size, the corner reduced. The box grids (triangles, rings,
-ring edges) file an entry at its held copy, and a query with a period moves its own low corner into the
-first period and looks at its box and the copies a period either side, so an entry astride the seam is
-found from either side; one that is found twice is visited once where the caller asks for that. Each
-copy is clipped to what the grid holds (from zero to the highest x it has held a box at), and skipped
-when nothing is left, which meets the same entries. The width refresh's seed grid does the same with
-each seed held from its reduced first end, skipping a copy that clears every seed's x extent.
-
-**Path search.** The search works in coordinates relative to its start: it lifts each vertex it reads and
-subtracts the start in integers before anything becomes a double, so the funnel, the scores, the lower
-bound, the goal-side phase, the nearest-of-several-goals choice and the tie key all read small numbers that
-do not depend on where the start is. That is section 6's "lifted once relative to the start" taken one
-step further, and it is what the translation gate needs: a search shifted by whole chunks does the same
-double arithmetic to the bit. The tie key hashes those relative coordinates. The returned waypoints are
-the start plus each relative corner, unreduced, so a route across the seam is one continuous polyline; the
-game turns them into world points by adding each offset to the start's point.
-
-**The cost cap.** With a period, every search carries a cost cap of at most a quarter of the period
-(`min(maxCost, P/4 - 1)`), the goal-side phase included, and a goal farther than the cap from the start in a
-straight line is dropped before the search runs, since no walk within the cap reaches it. One search reaches
-721 km on the smallest planet and 7,078 km at Earth radius. A search the cap stops answers `LimitReached`.
-
-**A longer route is a chain of searches** (world coordinates section 6 left how a leg ends to this
-document). A leg ends where the search stopped: of the open corridors when the cap stops it, the one with
-the least score, pulled taut to the middle of the last portal it crossed. The mover walks that leg and asks
-again from its end with the same goals. Not built: nothing can reach the cap while the mesh covers only
-what movers have meshed and a route cannot leave meshed ground (WOR-776), so until the chain is built a
-capped search answers "no known way" like an exhausted one, and the route queue logs it.
-
-**Limits.** A ground outline as wide as a frame's reach or wider on an axis is refused
-(`PatchReport::refusedRings`): with a period that is 2^29 mm, or just under a quarter of the period where
-that is smaller. A plane keeps `kMaxGroundExtentMm` (2^30 mm), the triangulator's own bound. With a
-period an obstacle outline is held to the same limit. A patch re-makes the triangles its edits reach,
-and with a period everything it re-makes must lie within a quarter of the period of its reference, and
-every triangle it makes must span under a quarter of the period, which a debug build asserts. Ordinary
-ground stays far inside both, but a merge can re-make the whole face it joins when the ground's edges
-line up: a straight band of square outlines, its corners cocircular, re-makes the whole band at every
-merge, on a plane as well. A search read then stays within a quarter of the period of its start plus
-one triangle: under half the period, where `lift` is exact.
-
-**Constructed points.** The arrangement's crossing is an input vertex plus a rounded difference, with the
-one tie rule (nearest, ties up), never a rounding of a frame coordinate, so a crossing is the same lattice
-point in every patch's frame and under every whole-chunk shift (world coordinates section 4).
-
-**A mesh that closes round the planet** needs nothing more: every operation reads within a quarter of the
-period of its reference. The tests (`NavTranslation`) build the translation scene astride the seam and
-at shifts round the 256-chunk test sheet, routes the same to the bit as on a plane, and close a band of
-ground round that sheet from 64 overlapping outlines, each in its own patch, whose edges don't line up.
-
-**The book-keeping in `libs/sim/nav` and `NavigationSystem`** (world coordinates section 5's nav row) holds
-world points for places and sheet millimetres for what it hands the mesh:
-
-- A mover's disc holds his world point (from `ecs::Location`); whether he has moved the retake step, or is urgent, is an offset between points in the mesh's millimetres.
-- A mesh limit holds its centre as a world point and its outline and query box in the mesh's millimetres, the box a `nav::SheetBox`: a low corner, reduced, and a size.
-- Job boxes (the closing boxes that restamp routes, the landed patch boxes) are `nav::SheetBox`es; `takeLandedPatchBoxes` hands the placed item system metres until it holds points.
-- An obstacle key holds its chunk, as placement files the thing, and the thing's world point, in place of the bits of a float; keys of one chunk order by the point's exact place in it.
-- `requestRoute` takes the start and goals as world points and answers with waypoints as points, which `NavPath` holds; `stepWithinSight` takes and gives points, and the restamp and the off-route check read a route's legs as offsets (from a closing box's low corner, from where the mover stands).
-- The route queue holds each request's start and goals as world points and hands the search the start in the mesh's millimetres and the goals lifted against it; it takes the mesh's period, and reads a search's touched box from its start.
-- `nav::sheetMillimeters(WorldPoint)` is the one conversion: a point's sheet millimetres reduced by the sheet's period, which the mesh takes as its own (world coordinates step 17). Since world coordinates step 16 there is no float conversion into the mesh; `nav::offsetMeters` reads a span between mesh points in metres.
-- Ordered containers (`ChunkLess`, obstacle keys) order chunk coordinates as they are named; a limit's placed obstacles still go in key order, which decides ring ids and never an answer.
-
-**What is measured.** The route search and the patch job in `geometry-benchmarks`
-(`PatchableMesh.bench.cpp`). Entry 120 compared the search rows at period zero before and after the
-change; no row ran with a period until step 17. The seam rows (world coordinates step 17) run the same work with
-the Earth's period, 55,296 chunks of 512 m, beside it on a plane: `BM_RequestShapeSeam` is the game's
-request shape (64 starts 20 to 100 m from 4 goals) on two chunks of the real rings whose shared side is
-the seam meridian, and `BM_PatchSeam` puts the lone obstacles within 16 m of that side in and out and
-walks a footprint across it. Each row fails if a request misses a goal it was chosen for reaching or a
-patch is refused or changes nothing, and the Earth's rows fail unless every route and every triangle
-of the ground are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
-period.
-
-### 4.14 The poles
-
-Not built. One mesh covers the whole planet, the poles included. A route may cross a pole and goes round
-the Polar Rock like any other rock. [World coordinates](./world-coordinates.md) sections 6 and 8 have the rules.
+- Everything handed in is a place, and so is every waypoint that comes back. Which side of a line a place is on is worked out from whole numbers, the same everywhere on the planet.
+- A search measures from its start, so its sums stay small wherever it is.
+- An obstacle's key is its place and its kind, so a chunk that is dropped and made again brings back the same things.
+- A chunk's water goes in as the outline of its own part, which matches its neighbours' to the last bit.
 
 ## 5. What gets deleted
 
@@ -1204,6 +1092,8 @@ only whether the mover behind it has a route right now.
 - Dev log 2026-06-24 (sim-area nav LOD) and 2026-06-28 (multi-region nav): why regions exist
 
 ## 10. Decisions log
+
+Entries 1 to 123 were made on the flat map. Those about sheets, seams, and the period (120 to 123) describe code that is deleted.
 
 Calls made without Kevin while he was away, for him to check. Newest last. Each says what was
 decided, why, and how to undo it. An entry is left as written once a later one changes it; the

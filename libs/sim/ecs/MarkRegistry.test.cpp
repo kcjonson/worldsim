@@ -32,7 +32,7 @@ namespace ecs::test {
 
 		static uint64_t buildRoot() {
 			GoalTask root;
-			root.destinationPosition = world::test::origin();
+			root.destinationPosition = kLanding;
 			root.type = GoalType::Build;
 			root.owner = GoalOwner::ConstructionGoalSystem;
 			return GoalTaskRegistry::Get().createGoal(std::move(root));

@@ -1,11 +1,8 @@
 #pragma once
 
-// NavInputBuilder: turn live game data (a mover's mesh limit, a chunk's terrain water rings, a placed
-// entity's collider, built walls and doors) into the tagged rings and door portals the
-// geometry layer's nav meshes take (geometry::nav::NavInputPolygon, DoorPortal). These are
-// PURE functions: they read game state and emit rings in integer millimeters, no ECS, no
-// caching (NavigationSystem keeps the meshes and patches them). The meters<->mm boundary is
-// crossed only via NavCoords.h.
+// NavInputBuilder: turn live game data (a placed entity's collider, built walls and doors) into the tagged rings and
+// door portals nav is made of. These are PURE functions: they read game state and emit rings, no ECS, no caching. Walls
+// come in the whole millimetres of their structure's frame, for nav::globe::outlinesOf to put on the planet.
 //
 // Provenance ids tag each obstacle's origin so a triangle edge can be attributed to its
 // source: negative sentinels for the engine-synthesized obstacles (water/placed obstacle/border),
@@ -16,24 +13,20 @@
 // be narrower than a colonist, for example after a wall is removed. The mesh keeps it, and a path query
 // refuses it to a mover whose belief holds the walls each side and whose disc does not fit (PathQuery.cpp).
 
-#include "world/chunk/ChunkCoordinate.h"
-#include "world/chunk/TerrainPolygons.h"
-
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
+#include <globe/PatchableMesh.h>
 #include <nav/NavMesh.h>
-#include <nav/PatchableMesh.h>
 
-#include "NavCoords.h"
 #include "PlacedObstacle.h"
 
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -75,58 +68,20 @@ namespace nav {
 	// A seam closure between two junctions at a corner: keyed by the two vertices, lower first, in the range after that.
 	[[nodiscard]] std::int64_t seamCornerTag(construction::VertexId lower, construction::VertexId higher);
 
-	// --- Ground ------------------------------------------------------------------
-	//
-	// Ground is the union of mesh limits; water hangs over it per chunk. Water is the
-	// chunk's terrain polygon navRings, never tiles (terrain-polygons D1, D9), already clipped
-	// to the chunk's 512 m extent, so two neighbours' water meets along bit-identical border
-	// edges and never overlaps.
-
-	// A mover's mesh limit: geometry::nav::limitPolygon round `centreMm` holding the disc of
-	// `rangeMm`, blocked=false, provenance=kProvenanceBorder. The same centre and range give the
-	// same ring on every machine.
-	[[nodiscard]] geometry::nav::NavInputPolygon meshLimit(const geometry::Vec2i64& centreMm, std::int64_t rangeMm);
-
-	// The part of a mesh limit's outline on its sheet: cut along the edge of the sheet's lowest or highest row where it
-	// reaches past, so ground ends at a join line (world-coordinates.md 2.4), and unchanged where it does not. The
-	// limit's centre is on the sheet.
-	[[nodiscard]] geometry::Ring limitOnSheet(const geometry::Ring& outline, const SheetRows& rows);
-
-	// Appends every navRing of `chunk`'s stored polygons in stored order, orientation kept (a
-	// Waterline island stays a CW hole): one with blocksMovement as a blocked ring with
-	// kProvenanceWater and the ring's holeCapable, a fordable channel piece (blocksMovement false)
-	// as a cover-only ring with kProvenanceFord. The rings are held in the chunk's frame and come
-	// out in the mesh's sheet millimetres, moved by the chunk's corner: an exact integer shift.
-	void appendChunkWater(
-		world::ChunkCoordinate chunk, const world::ChunkTerrainPolygons& polygons, std::vector<geometry::nav::NavInputPolygon>& out
-	);
-
-	// Whether triangle `tri` lies in a fordable channel: ground a mover wades across and nothing
-	// is built on. Read from the triangle's cover, so a placed obstacle or a wall over it changes
-	// nothing.
-	[[nodiscard]] bool faceInFord(const geometry::nav::PatchableMesh& mesh, std::int32_t tri);
-
 	// --- Placed obstacles --------------------------------------------------------
 
-	// One blocked ring for a single placed entity whose AssetDefinition has a
-	// blocking collision shape, transformed from its def's pivot frame into world mm by
-	// the entity's position (tiles), rotation, and scale, as its mesh is drawn. Rect -> a
-	// padded oriented quad; Polygon -> its points transformed. Returns nullopt when the entity has no blocking collision
-	// (most placed entities) or the resulting ring is degenerate. `at` is where the entity stands (its point, read with
-	// the chunk whose index holds it on the grid that chunk was placed on).
-	[[nodiscard]] std::optional<geometry::nav::NavInputPolygon>
-	placedObstacleRing(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry);
+	// The outline `collision` has for `entity`, in whole millimetres of the frame where it stands: its shape taken from the
+	// def's pivot frame by the entity's rotation and scale, as its mesh is drawn, a rect padded. Written into `out` (cleared
+	// first, its storage reused), counter-clockwise; false when it blocks nothing or is degenerate.
+	[[nodiscard]] bool placedObstacleOutline(const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& out);
 
-	// The outline placedObstacleRing puts in the mesh, written into `out` (cleared first, its storage
-	// reused): false when there is none. What a clear-ground test reads, so the two never differ.
-	[[nodiscard]] bool placedObstacleOutline(
-		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& out
-	);
+	// The same on the planet, for one standing `at`: the very ring nav cuts, the clear-ground test reads, and
+	// placed-obstacle collision pushes against. Empty for none.
+	[[nodiscard]] world::PointRing placedObstacleRing(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision);
 
-	// The same from the collider already looked up for the entity's age class.
-	[[nodiscard]] bool placedObstacleOutline(
-		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& out
-	);
+	// And as nav takes it. Its ring is empty for none.
+	[[nodiscard]] geometry::globe::NavOutline
+	placedObstacleNavOutline(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision);
 
 	// The colliders an entity of `def` at `ageClass` blocks with, one ring each: a parts def's derived rings
 	// (rotatable-placed-items 11.1), any other def's one collision shape; empty when it blocks nothing.
@@ -161,10 +116,6 @@ namespace nav {
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions = nullptr);
 
-	// Moves the rings from `firstPolygon` on and the portals from `firstDoor` on by `offsetMm`, exactly.
-	void shiftWalls(std::vector<geometry::nav::NavInputPolygon>& polys, std::size_t firstPolygon,
-					std::vector<geometry::nav::DoorPortal>& doors, std::size_t firstDoor, const geometry::Vec2i64& offsetMm);
-
 	// Over the BUILT walls, one blocked ring per seam closure (construction::seamClosures): where two
 	// foundations meet, the ground between two wall ends facing each other across the seam, between a
 	// wall end and the side of the neighbour's wall, between two walls back to back, or between two
@@ -177,11 +128,5 @@ namespace nav {
 		const construction::StructureGroup&		 structure,
 		std::vector<geometry::nav::NavInputPolygon>& outPolys
 	);
-
-	// --- Border ------------------------------------------------------------------
-
-	// The walkable bounds: a CCW rectangle ring [minMm, maxMm], blocked=false,
-	// provenance=kProvenanceBorder.
-	[[nodiscard]] geometry::nav::NavInputPolygon borderRing(geometry::Vec2i64 minMm, geometry::Vec2i64 maxMm);
 
 } // namespace nav

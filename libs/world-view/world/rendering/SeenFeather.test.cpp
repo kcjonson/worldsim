@@ -8,17 +8,20 @@
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 
-#include <vision/SeenArea.h>
-#include <vision/SightPoints.h>
+#include <vision/SeenRules.h>
+#include <vision/globe/LaidGround.test.h>
+#include <vision/globe/SeenArea.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <optional>
-#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -27,6 +30,8 @@ namespace {
 	using worldview::ValueTriangle;
 
 	constexpr std::int64_t kFeatherMm = 1500;
+	// What two roundings to the millimetre may move a value of the fade by.
+	constexpr double kValueRounding = static_cast<double>(vision::globe::testing::kRoundingMm) / static_cast<double>(kFeatherMm);
 
 	double valueOrZero(const std::vector<ValueTriangle>& pieces, glm::dvec2 point) {
 		double greatest = 0.0;
@@ -51,14 +56,14 @@ namespace {
 		return greatest;
 	}
 
-	// `pieces`, drawn about `anchor`, put back where sight has them.
-	void appendAbout(std::vector<ValueTriangle>& out, const std::vector<ValueTriangle>& pieces, const Vec2i64& anchor) {
-		for (ValueTriangle piece : pieces) {
-			for (glm::dvec2& point : piece.points) {
-				point += glm::dvec2{static_cast<double>(anchor.x), static_cast<double>(anchor.y)};
-			}
-			out.push_back(piece);
+	// The greatest value at a place of any of `drawn`, cells or clusters, each in its own frame.
+	template <typename Drawn>
+	double valueAtPlace(const std::vector<const Drawn*>& drawn, world::WorldPoint place) {
+		double greatest = 0.0;
+		for (const Drawn* part : drawn) {
+			greatest = std::max(greatest, valueOrZero(part->pieces, part->frame.metersExact(place) * 1000.0));
 		}
+		return greatest;
 	}
 
 	std::vector<Vec2i64> square(double x, double y, double half) {
@@ -68,75 +73,136 @@ namespace {
 		return {{mm(x - half), mm(y - half)}, {mm(x + half), mm(y - half)}, {mm(x + half), mm(y + half)}, {mm(x - half), mm(y + half)}};
 	}
 
+	// The seen ground and its feather round one place, told in metres of the frame there.
+	struct Laid {
+		world::Frame			  ground;
+		vision::globe::SeenArea	  seen{world::WorldGrid::active().planet()};
+		worldview::SeenFeather	  feather;
+		geometry::globe::SpaceBox view;
+
+		explicit Laid(world::WorldPoint middle)
+			: ground(world::Frame::at(middle)),
+			  view(geometry::globe::boxRound(
+				  world::WorldGrid::active().planet(),
+				  std::array{
+					  ground.point(glm::dvec2(-60.0, -60.0)).place(),
+					  ground.point(glm::dvec2(60.0, -60.0)).place(),
+					  ground.point(glm::dvec2(60.0, 60.0)).place(),
+					  ground.point(glm::dvec2(-60.0, 60.0)).place()
+				  }
+			  )) {}
+
+		void frame() {
+			std::vector<geometry::globe::SpaceBox> changed;
+			seen.takeChangedBoxes(changed);
+			feather.update(seen, changed, view, ground.origin().place(), kFeatherMm);
+		}
+		// A square, told in the frame at its own middle as sight tells what it sees.
+		std::pair<geometry::globe::Frame, geometry::Ring> squareAt(double x, double y, double half) const {
+			const geometry::globe::Frame own(world::WorldGrid::active().planet(), ground.point(glm::dvec2(x, y)).place());
+			return {own, geometry::globe::carried(ground.globe(), own, square(x, y, half))};
+		}
+		void commit(double x, double y, double half) {
+			const auto [own, ring] = squareAt(x, y, half);
+			seen.commitNow(own, ring);
+		}
+		void queue(double x, double y, double half) {
+			const auto [own, ring] = squareAt(x, y, half);
+			seen.queue(own, ring);
+		}
+		double cells(double x, double y) const { return valueAtPlace(feather.cellsInView(), ground.point(glm::dvec2(x, y))); }
+		double pending(double x, double y) const { return valueAtPlace(feather.clustersInView(), ground.point(glm::dvec2(x, y))); }
+	};
+
+	// Where this run of the tests is, over the pole itself, and where three faces of the places' cube meet.
 	class SeenFeatherTest : public ::testing::Test {
 	  protected:
 		void SetUp() override { cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source()); }
-		void TearDown() override {
-			feather.reset();
-			cedar::Primitives::shutdown();
-		}
+		void TearDown() override { cedar::Primitives::shutdown(); }
 
-		void frame() {
-			std::vector<vision::SeenArea::Box> changed;
-			seen.takeChangedBoxes(changed);
-			feather->update(seen, changed, {-60000, -60000}, {60000, 60000}, kFeatherMm);
-		}
-
-		std::vector<ValueTriangle> cellPieces() const {
-			std::vector<ValueTriangle> pieces;
-			for (const worldview::SeenFeather::Cell* cell : feather->cellsInView()) {
-				appendAbout(pieces, cell->pieces, cell->anchor);
+		template <typename Test>
+		static void everywhere(const Test& test) {
+			const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+			for (const auto& [name, middle] :
+				 {std::pair{"the test's place", world::test::origin()},
+				  std::pair{"the pole", world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, 90.0, 0.0))},
+				  std::pair{"a corner of the cube", world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, 35.2643897, 45.0))}
+				 }) {
+				SCOPED_TRACE(name);
+				Laid laid(middle);
+				test(laid);
 			}
-			return pieces;
 		}
-
-		vision::SeenArea						seen;
-		std::unique_ptr<worldview::SeenFeather> feather = std::make_unique<worldview::SeenFeather>();
 	};
 
 } // namespace
 
 // The record's cells feather its edge; a cell is rebuilt only when a ring registers near it.
 TEST_F(SeenFeatherTest, TheRecordsCellsFeatherItsEdge) {
-	seen.commitNow(square(0.0, 0.0, 10.0), {0, 0});
-	frame();
-	EXPECT_GT(feather->counts().cellsRebuilt, 0U);
-	EXPECT_NEAR(valueOrZero(cellPieces(), {-9250.0, 0.0}), 0.5, 1e-6);
-	EXPECT_NEAR(valueOrZero(cellPieces(), {3000.0, 9700.0}), 0.8, 1e-6);
-	EXPECT_EQ(valueOrZero(cellPieces(), {0.0, 0.0}), 0.0);
+	everywhere([](Laid& laid) {
+		laid.commit(0.0, 0.0, 10.0);
+		laid.frame();
+		EXPECT_GT(laid.feather.counts().cellsRebuilt, 0U);
+		EXPECT_NEAR(laid.cells(-9.25, 0.0), 0.5, kValueRounding);
+		EXPECT_NEAR(laid.cells(3.0, 9.7), 0.8, kValueRounding);
+		EXPECT_EQ(laid.cells(0.0, 0.0), 0.0);
 
-	frame();
-	EXPECT_EQ(feather->counts().cellsRebuilt, 0U) << "nothing changed";
-	seen.commitNow(square(40.0, 40.0, 3.0), {40000, 40000});
-	frame();
-	EXPECT_GT(feather->counts().cellsRebuilt, 0U);
-	EXPECT_EQ(feather->counts().cellEdgesRead, 4U) << "only the cells near the new ring, which read its four sides";
+		laid.frame();
+		EXPECT_EQ(laid.feather.counts().cellsRebuilt, 0U) << "nothing changed";
+		const std::vector<geometry::globe::SeenCell> reachedBefore = laid.feather.cellsReached();
+		laid.commit(55.0, 55.0, 3.0);
+		laid.frame();
+		const std::size_t rebuilt = laid.feather.counts().cellsRebuilt;
+		const std::size_t begun = static_cast<std::size_t>(std::ranges::count_if(laid.feather.cellsReached(), [&](const geometry::globe::SeenCell& cell) {
+			return !std::ranges::binary_search(reachedBefore, cell);
+		}));
+		EXPECT_GT(rebuilt, 0U);
+		EXPECT_LE(rebuilt, begun + 8U) << "besides those the seen ground had not reached, "
+									   << "only the cells near the new ring, which in space can be the eight round a corner";
+		EXPECT_LE(laid.feather.counts().cellEdgesRead, 4U * rebuilt) << "which read its four sides";
+		EXPECT_NEAR(laid.cells(52.75, 55.0), 0.5, kValueRounding);
+		EXPECT_NEAR(laid.cells(-9.25, 0.0), 0.5, kValueRounding);
+	});
 }
 
 // A pending square overlapping the record: the record's edge inside it draws nothing, the pending
 // square's sides inside the record draw nothing, and the rest fade from the union's boundary.
 TEST_F(SeenFeatherTest, ThePendingCutDrawsTheUnionsBoundaryAlone) {
-	seen.commitNow(square(0.0, 0.0, 10.0), {0, 0});
-	seen.queue(square(12.0, 0.0, 5.0), {12000, 0});
-	frame();
-	EXPECT_EQ(feather->counts().pendingShapes, 1U);
-	EXPECT_EQ(feather->counts().clustersCut, 1U);
-	std::vector<ValueTriangle> pending;
-	for (const worldview::SeenFeather::Cluster* cluster : feather->clustersInView()) {
-		appendAbout(pending, cluster->pieces, cluster->anchor);
-	}
-	EXPECT_EQ(valueOrZero(pending, {10000.0, 0.0}), 0.0) << "no seam on the record's edge inside the pending square";
-	EXPECT_EQ(valueOrZero(pending, {7500.0, 0.0}), 0.0) << "no seam on the pending side inside the record";
-	EXPECT_NEAR(valueOrZero(pending, {10000.0, 4250.0}), 0.5, 1e-6) << "the pending square's top side";
-	EXPECT_NEAR(valueOrZero(pending, {16500.0, 0.0}), 1.0 - 500.0 / 1500.0, 1e-6) << "its far side";
-	EXPECT_NEAR(valueOrZero(pending, {9500.0, 7000.0}), 1.0 - 500.0 / 1500.0, 1e-6) << "the record's edge outside it";
-	EXPECT_NEAR(valueOrZero(pending, {9700.0, 5300.0}), 0.8, 1e-6) << "beside the concave corner";
+	everywhere([](Laid& laid) {
+		laid.commit(0.0, 0.0, 10.0);
+		laid.queue(12.0, 0.0, 5.0);
+		laid.frame();
+		EXPECT_EQ(laid.feather.counts().pendingShapes, 1U);
+		EXPECT_EQ(laid.feather.counts().clustersCut, 1U);
+		EXPECT_EQ(laid.pending(10.0, 0.0), 0.0) << "no seam on the record's edge inside the pending square";
+		EXPECT_EQ(laid.pending(7.5, 0.0), 0.0) << "no seam on the pending side inside the record";
+		EXPECT_NEAR(laid.pending(10.0, 4.25), 0.5, kValueRounding) << "the pending square's top side";
+		EXPECT_NEAR(laid.pending(16.5, 0.0), 1.0 - 500.0 / 1500.0, kValueRounding) << "its far side";
+		EXPECT_NEAR(laid.pending(9.5, 7.0), 1.0 - 500.0 / 1500.0, kValueRounding) << "the record's edge outside it";
+		EXPECT_NEAR(laid.pending(9.7, 5.3), 0.8, kValueRounding) << "beside the concave corner";
 
-	// The cells give way to the cut inside the pending square grown by the feather.
-	ASSERT_EQ(feather->clustersInView().size(), 1U);
-	ASSERT_EQ(feather->clustersInView()[0]->grown.size(), 1U) << "a convex square grows as one polygon";
-	frame();
-	EXPECT_EQ(feather->counts().clustersCut, 0U) << "kept while nothing changes";
+		// The cells give way to the cut inside the pending square grown by the feather.
+		ASSERT_EQ(laid.feather.clustersInView().size(), 1U);
+		ASSERT_EQ(laid.feather.clustersInView()[0]->grown.size(), 1U) << "a convex square grows as one polygon";
+		laid.frame();
+		EXPECT_EQ(laid.feather.counts().clustersCut, 0U) << "kept while nothing changes";
+	});
+}
+
+// Edges that are one on the ground can be a millimetre apart where they are drawn, so every piece goes a little past its
+// edge: just outside the seen ground, and at the joints between edges, the feather is as dark as unexplored ground.
+TEST_F(SeenFeatherTest, NothingShowsBetweenTheFeatherAndTheEdge) {
+	everywhere([](Laid& laid) {
+		laid.commit(0.0, 0.0, 10.0);
+		laid.queue(30.0, 0.0, 5.0);
+		laid.frame();
+		for (double along = -9.9; along < 10.0; along += 0.37) {
+			EXPECT_NEAR(laid.cells(along, -10.004), 1.0, 1e-6) << along;
+			EXPECT_NEAR(laid.cells(10.004, along), 1.0, 1e-6) << along;
+			EXPECT_NEAR(laid.pending(30.0 + along / 2.0, 5.004), 1.0, 1e-6) << along;
+		}
+		EXPECT_NEAR(laid.cells(10.003, 10.003), 1.0, 1e-6) << "a corner";
+	});
 }
 
 namespace {
@@ -157,8 +223,8 @@ namespace {
 		}
 	}
 
-	// A cluster's pieces, grown shapes, and cut boundary, in the order it holds them, the boundary from `origin`.
-	void pushCluster(std::vector<std::int64_t>& out, const worldview::SeenFeather::Cluster& cluster, const Vec2i64& origin) {
+	// A cluster's pieces, grown shapes, and cut boundary, in the order it holds them.
+	void pushCluster(std::vector<std::int64_t>& out, const worldview::SeenFeather::Cluster& cluster) {
 		pushPieces(out, cluster.pieces);
 		for (const std::vector<glm::dvec2>& grown : cluster.grown) {
 			out.push_back(static_cast<std::int64_t>(grown.size()));
@@ -168,83 +234,8 @@ namespace {
 		}
 		out.push_back(static_cast<std::int64_t>(cluster.boundary.size()));
 		for (const worldview::DirectedEdge& edge : cluster.boundary) {
-			const Vec2i64 first = vision::nearestCopy(edge.first, origin) - origin;
-			const Vec2i64 second = first + (edge.second - edge.first);
-			out.insert(out.end(), {first.x, first.y, second.x, second.y});
+			out.insert(out.end(), {edge.first.x, edge.first.y, edge.second.x, edge.second.y});
 		}
-	}
-
-	// What the seen feather holds, frame by frame, about the meridian at the west edge of column `column` on `sheet`: each
-	// cell and cluster in view, in order of its anchor from that meridian, with its pieces about the anchor, bit for bit,
-	// and a cluster's grown shapes and cut boundary. The record and the pending squares lie astride the meridian, each
-	// ring built about its own centre as sight builds one, and the view is read as the cover reads it.
-	std::vector<std::int64_t> featherAcrossTheLine(const world::WorldGrid& sheet, std::int32_t column) {
-		const world::WorldGrid::Scope grid{sheet};
-		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
-		const Vec2i64				  meridian = vision::millimetersOf(at(0.0, 0.0));
-		const auto					  squareAt = [&](double x, double y, double half) {
-			 const Vec2i64		  centre = vision::millimetersOf(at(x, y));
-			 const std::int64_t	  halfMm = std::llround(half * 1000.0);
-			 std::vector<Vec2i64> ring	 = {
-				   centre + Vec2i64{-halfMm, -halfMm}, centre + Vec2i64{halfMm, -halfMm}, centre + Vec2i64{halfMm, halfMm}, centre + Vec2i64{-halfMm, halfMm}
-			   };
-			 return std::pair{ring, centre};
-		};
-		vision::SeenArea	  seen;
-		worldview::SeenFeather feather;
-		std::vector<std::int64_t> held;
-		const auto				  frame = [&] {
-			 std::vector<vision::SeenArea::Box> changed;
-			 seen.takeChangedBoxes(changed);
-			 const Vec2i64 viewLow  = vision::millimetersOf(at(-45.0, -40.0));
-			 const Vec2i64 viewHigh = vision::nearestCopy(vision::millimetersOf(at(45.0, 40.0)), viewLow);
-			 feather.update(seen, changed, viewLow, viewHigh, kFeatherMm);
-			 const auto fromMeridian = [&](const Vec2i64& point) { return vision::nearestCopy(point, meridian) - meridian; };
-
-			 std::vector<std::pair<Vec2i64, const worldview::SeenFeather::Cell*>> cells;
-			 for (const worldview::SeenFeather::Cell* cell : feather.cellsInView()) {
-				 cells.emplace_back(fromMeridian(cell->anchor), cell);
-			 }
-			 std::ranges::sort(cells, {}, [](const auto& entry) { return std::tuple{entry.first.x, entry.first.y}; });
-			 held.push_back(static_cast<std::int64_t>(cells.size()));
-			 for (const auto& [anchor, cell] : cells) {
-				 held.insert(held.end(), {anchor.x, anchor.y});
-				 pushPieces(held, cell->pieces);
-			 }
-
-			 std::vector<std::pair<Vec2i64, const worldview::SeenFeather::Cluster*>> clusters;
-			 for (const worldview::SeenFeather::Cluster* cluster : feather.clustersInView()) {
-				 clusters.emplace_back(fromMeridian(cluster->anchor), cluster);
-			 }
-			 std::ranges::sort(clusters, {}, [](const auto& entry) { return std::tuple{entry.first.x, entry.first.y}; });
-			 held.push_back(static_cast<std::int64_t>(clusters.size()));
-			 for (const auto& [anchor, cluster] : clusters) {
-				 held.insert(held.end(), {anchor.x, anchor.y});
-				 pushCluster(held, *cluster, meridian);
-			 }
-		};
-
-		for (const auto& [x, y, half] : {std::tuple{-3.0, 2.0, 8.0}, std::tuple{6.0, -5.0, 4.0}, std::tuple{-25.0, -10.0, 3.0}}) {
-			const auto [ring, centre] = squareAt(x, y, half);
-			seen.commitNow(ring, centre);
-		}
-		frame();
-		{
-			const auto [ring, centre] = squareAt(1.0, 8.0, 5.0);
-			seen.queue(ring, centre);
-		}
-		frame();
-		{
-			const auto [ring, centre] = squareAt(-1.7, 9.3, 4.2);
-			seen.queue(ring, centre);
-		}
-		frame();
-		{
-			const auto [ring, centre] = squareAt(14.0, 3.0, 6.0);
-			seen.commitNow(ring, centre);
-		}
-		frame();
-		return held;
 	}
 
 } // namespace
@@ -254,71 +245,53 @@ namespace {
 // ended and another begun in its place, give the same pieces, grown shapes, and boundary in the same order on every
 // frame, and those of a feather that cut the frame's shapes whole.
 TEST_F(SeenFeatherTest, TheCutIsInTheRecordsOrderWhereverItsShapesLieInMemory) {
-	constexpr std::int64_t kSightMm = 6000;
-	const auto			   startOf = [](vision::SeenArea::LegId leg) {
-		const std::int64_t side = leg < 3 ? -1 : 1;
-		return Vec2i64{side * (12000 + static_cast<std::int64_t>(leg % 3) * 2500), side * 9000 + static_cast<std::int64_t>(leg % 3) * 1700};
-	};
-	const auto heldOpening = [&](const std::vector<vision::SeenArea::LegId>& order) {
-		vision::SeenArea	   record;
-		worldview::SeenFeather walked;
-		record.commitNow(square(0.0, 0.0, 10.0), {0, 0});
-		std::vector<std::int64_t> held;
-		const auto				  heldBy = [](const worldview::SeenFeather& drawn) {
-			std::vector<std::int64_t> clusters;
-			for (const worldview::SeenFeather::Cluster* cluster : drawn.clustersInView()) {
-				pushCluster(clusters, *cluster, {0, 0});
-			}
-			return clusters;
+	using LegId = vision::globe::SeenArea::LegId;
+	everywhere([](const Laid& where) {
+		const auto startOf = [](LegId leg) {
+			const double side = leg < 3 ? -1.0 : 1.0;
+			const double third = static_cast<double>(leg % 3);
+			return glm::dvec2{side * (14.0 + third * 2.5), side * 12.0 + third * 1.7};
 		};
-		for (std::int64_t step = 0; step < 6; ++step) {
-			if (step == 3) {
-				record.closeLeg(1);
-				record.update();
-			}
-			for (const vision::SeenArea::LegId leg : order) {
-				const vision::SeenArea::LegId id = step >= 3 && leg == 1 ? 7 : leg;
-				const Vec2i64				  at = startOf(leg) + Vec2i64{static_cast<std::int64_t>(leg) * 90 * step, 400 * step};
-				EXPECT_TRUE(record.setOpenLeg(id, id == 7 ? at : startOf(leg), at, vision::equalRanges(kSightMm), std::nullopt));
-			}
-			std::vector<vision::SeenArea::Box> changed;
-			record.takeChangedBoxes(changed);
-			walked.update(record, changed, {-60000, -60000}, {60000, 60000}, kFeatherMm);
-			worldview::SeenFeather whole;
-			whole.update(record, {}, {-60000, -60000}, {60000, 60000}, kFeatherMm);
-			EXPECT_EQ(walked.counts().clusters, 2U);
-			const std::vector<std::int64_t> frameHeld = heldBy(walked);
-			EXPECT_TRUE(frameHeld == heldBy(whole)) << "step " << step;
-			held.insert(held.end(), frameHeld.begin(), frameHeld.end());
-		}
-		return held;
-	};
-	const std::vector<std::int64_t> first = heldOpening({0, 1, 2, 3, 4, 5});
-	ASSERT_GT(first.size(), 100U);
-	EXPECT_TRUE(first == heldOpening({5, 4, 3, 2, 1, 0}));
-	EXPECT_TRUE(first == heldOpening({2, 5, 0, 4, 1, 3}));
-}
-
-// Over the seam meridian the feather's cells and pending cut, about their anchors, are those at the half-width line, bit
-// for bit: each is worked from edges less its anchor, so the numbers its doubles hold are the same wherever it lies,
-// and so on a sheet the size of the planet, where the half-width line is some 1.4e10 mm out.
-TEST(SeenFeatherSeamTest, TheFeatherIsTheSameAcrossTheSeam) {
-	cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
-	const world::WorldGrid			small = world::test::smallWrappingSheet();
-	const std::vector<std::int64_t> half  = featherAcrossTheLine(small, world::test::kSmallSheetColumns / 2);
-	ASSERT_GT(half.size(), 100U);
-
-	constexpr std::int32_t kPlanetColumns = 55296;
-	const world::WorldGrid planet		  = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
-	for (const auto& [sheet, column, where] : {
-			 std::tuple{&small, std::int32_t{0}, "the small sheet's seam"},
-			 std::tuple{&planet, std::int32_t{0}, "the planet's seam"},
-			 std::tuple{&planet, kPlanetColumns / 2, "half the planet round"},
-		 }) {
-		const std::vector<std::int64_t> walk = featherAcrossTheLine(*sheet, column);
-		EXPECT_EQ(walk.size(), half.size()) << where;
-		const auto differ = std::ranges::mismatch(walk, half);
-		EXPECT_EQ(differ.in1, walk.end()) << where << ": first difference at " << (differ.in1 - walk.begin());
-	}
-	cedar::Primitives::shutdown();
+		const vision::SightRanges ranges = vision::equalRanges(6000);
+		const auto				  heldOpening = [&](const std::vector<LegId>& order) {
+			   Laid laid(where.ground.origin());
+			   laid.commit(0.0, 0.0, 10.0);
+			   std::vector<std::int64_t> held;
+			   const auto				 heldBy = [](const worldview::SeenFeather& drawn) {
+				  std::vector<std::int64_t> clusters;
+				  for (const worldview::SeenFeather::Cluster* cluster : drawn.clustersInView()) {
+					  pushCluster(clusters, *cluster);
+				  }
+				  return clusters;
+			   };
+			   for (int step = 0; step < 6; ++step) {
+				   if (step == 3) {
+					   laid.seen.closeLeg(1);
+					   laid.seen.update();
+				   }
+				   for (const LegId leg : order) {
+					   const LegId		id = step >= 3 && leg == 1 ? 7 : leg;
+					   const glm::dvec2 at = startOf(leg) + glm::dvec2{0.09 * static_cast<double>(leg), 0.4} * static_cast<double>(step);
+					   const auto		frameAt = [&](glm::dvec2 point) {
+						 return geometry::globe::Frame(laid.seen.globe(), laid.ground.point(point).place());
+					   };
+					   const geometry::globe::Frame start = frameAt(id == 7 ? at : startOf(leg));
+					   const geometry::globe::Frame eye = frameAt(at);
+					   EXPECT_TRUE(laid.seen.setOpenLeg(id, start, {.eye = eye, .middle = eye.origin(), .ranges = ranges}, std::nullopt));
+				   }
+				   laid.frame();
+				   worldview::SeenFeather whole;
+				   whole.update(laid.seen, {}, laid.view, laid.ground.origin().place(), kFeatherMm);
+				   EXPECT_EQ(laid.feather.counts().clusters, 2U);
+				   const std::vector<std::int64_t> frameHeld = heldBy(laid.feather);
+				   EXPECT_TRUE(frameHeld == heldBy(whole)) << "step " << step;
+				   held.insert(held.end(), frameHeld.begin(), frameHeld.end());
+			   }
+			   return held;
+		};
+		const std::vector<std::int64_t> first = heldOpening({0, 1, 2, 3, 4, 5});
+		ASSERT_GT(first.size(), 100U);
+		EXPECT_TRUE(first == heldOpening({5, 4, 3, 2, 1, 0}));
+		EXPECT_TRUE(first == heldOpening({2, 5, 0, 4, 1, 3}));
+	});
 }

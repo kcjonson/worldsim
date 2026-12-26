@@ -12,9 +12,8 @@
 #include <construction/StructureFrame.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/components/AgentRadius.h>
+#include <nav/FlatNavMesh.h>
 #include <nav/NavInputBuilder.h>
-#include <nav/NavMesh.h>
-#include <nav/PathQuery.h>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
@@ -169,7 +168,7 @@ namespace {
 			}
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 place = [&](const geometry::Ring& ring) {
-				  const auto foundation = built.commitFoundation(construction::test::points(ring), "Wood");
+				  const auto foundation = built.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 				  EXPECT_TRUE(foundation.ok());
 				  built.setState(foundation.id, construction::FoundationState::Built);
 				  return foundation.id;
@@ -534,7 +533,9 @@ namespace {
 			freshTool(96.0F);
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 place = [&built](std::vector<cedar::Vec2> corners) {
-				  const auto foundation = built.commitFoundation(construction::test::pointsAtMeters(corners), "Wood");
+				  geometry::Ring ring;
+				  std::ranges::transform(corners, std::back_inserter(ring), [](cedar::Vec2 corner) { return geometry::quantize(corner); });
+				  const auto foundation = built.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 				  EXPECT_TRUE(foundation.ok());
 				  built.setState(foundation.id, construction::FoundationState::Built);
 				  return foundation.id;
@@ -591,7 +592,9 @@ namespace {
 
 		[[nodiscard]] geometry::nav::NavMesh mesh() const {
 			geometry::nav::NavMeshInput input;
-			input.polygons.push_back(nav::borderRing({-10000, -10000}, {10000, 10000}));
+			input.polygons.push_back(
+				{.ring = {{-10000, -10000}, {10000, -10000}, {10000, 10000}, {-10000, 10000}}, .blocked = false, .provenanceId = nav::kProvenanceBorder}
+			);
 			nav::extractWalls(drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
 			nav::appendSeamClosures(drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), input.polygons);
 			return geometry::nav::buildNavMesh(input);
@@ -643,7 +646,7 @@ namespace {
 					placed[key] = point;
 					ring.push_back(point);
 				}
-				const auto foundation = built.commitFoundation(construction::test::points(ring), "Wood");
+				const auto foundation = built.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 				EXPECT_TRUE(foundation.ok());
 				built.setState(foundation.id, construction::FoundationState::Built);
 				ids.push_back(foundation.id);
@@ -820,7 +823,7 @@ TEST_F(DrawingWallNeighboursTest, AFirstClickSnappedOntoAWallEndFromOutsideTheFo
 	built.setState(foundation.id, construction::FoundationState::Built);
 	const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;
 	ASSERT_TRUE(
-		built.commitSegment(construction::test::at({-5000, -10000 + inset}), construction::test::at({5000, -10000 + inset}), "Wood", "Standard", foundation.id, built.version()).ok()
+		built.commitSegment(construction::test::landingFrame(), {-5000, -10000 + inset}, {5000, -10000 + inset}, "Wood", "Standard", foundation.id, built.version()).ok()
 	);
 	const glm::vec2 pointer{5.0F, -10.0F - 13.0F / pixelsPerMeter}; // 13 px past the edge, outside its 12 px catch
 	drawing->activateWallTool();
@@ -1107,10 +1110,10 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 	for (const char* thickness : {"Standard", "Heavy"}) {
 		const std::int64_t half = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", thickness)->halfThicknessMm;
 		// The east top wall's centre line is half + 2 mm in from the edge at 2 m, its cap half either side of it: the
-		// door's reach may come to the cap and no further, give or take the rounding of where the door sits.
+		// door's reach may come to the cap and no further, but for the slack of every least distance.
 		const std::int64_t touchingMm = 2000 - (half + 2) - half - std::llround(doorReach * 1000.0F);
 		for (const bool doorFirst : {false, true}) {
-			for (const std::int64_t centreMm : {touchingMm - 1, touchingMm + 1}) {
+			for (const std::int64_t centreMm : {touchingMm, touchingMm + 5}) {
 				SCOPED_TRACE(
 					::testing::Message() << thickness << ", door at " << centreMm << " mm" << (doorFirst ? ", door first" : ", walls first")
 				);
@@ -1121,7 +1124,7 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 				const std::int64_t				 startMm = construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v0)->point).y;
 				const std::int64_t				 endMm = construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v1)->point).y;
 				const float doorAt = static_cast<float>(static_cast<double>(centreMm - startMm) / static_cast<double>(endMm - startMm));
-				const bool	taken = centreMm < touchingMm;
+				const bool	taken = centreMm <= touchingMm;
 				const auto	eastWalls = [&] {
 					 return chain({{0.0F, -2.0F}, {4.0F, -2.0F}, {4.0F, 2.0F}, {0.0F, 2.0F}}, thickness);
 				};

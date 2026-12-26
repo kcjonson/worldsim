@@ -12,6 +12,7 @@
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/globe/MadeUpGround.h>
 #include <ecs/components/Location.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -22,10 +23,11 @@
 #include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
+#include <nav/FlatNavMesh.h>
 #include <nav/NavInputBuilder.h>
-#include <nav/NavMesh.h>
-#include <nav/PathQuery.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/NearPlaces.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
@@ -45,7 +47,10 @@
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 
+#include <globe/Place.h>
+
 #include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 #include <ecs/ItemCounts.test.h>
 
 #include <gtest/gtest.h>
@@ -84,6 +89,9 @@ using world_sim::testing::kViewportHeight;
 using world_sim::testing::kViewportWidth;
 using world_sim::testing::testedSettings;
 
+// What the rounding of its corners may make of the area of one of these floors, none longer than 40 m round.
+constexpr float kFloorAreaRounding = 40.0F * ecs::test::kPlaceRoundingMeters;
+
 TEST_F(DrawingVisibilityTest, FoundationPointOnUnseenGroundIsRefusedAsUnexplored) {
 	drawing->activateFoundationTool();
 	click(kSeenPoint);
@@ -103,6 +111,47 @@ TEST_F(DrawingVisibilityTest, FoundationOnSeenGroundCommits) {
 	}
 	click({0.0F, 0.0F});
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
+}
+
+// Within 50 km of a pole nothing is built, so both foundation tools refuse the first corner there with the reason, their
+// marker red before the click; just outside it they take one.
+TEST_F(DrawingVisibilityTest, TheFirstCornerTooCloseToAPoleIsRefused) {
+	seen.visibility.setRevealed(true);
+	const auto atKilometers = [](double kilometers) {
+		const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+		const double				   degrees = kilometers * 1e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+		return world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, 90.0 - degrees, 31.0));
+	};
+	constexpr float middleX = static_cast<float>(kViewportWidth) * 0.5F;
+	constexpr float middleY = static_cast<float>(kViewportHeight) * 0.5F;
+	for (const bool rectangle : {true, false}) {
+		SCOPED_TRACE(rectangle ? "rectangle" : "freeform");
+		const auto place = [&](double kilometers) {
+			restartDrawing();
+			seen.camera.setCenter(atKilometers(kilometers));
+			if (rectangle) {
+				drawing->activateRectangleTool();
+			} else {
+				drawing->activateFoundationTool();
+			}
+			drawing->handleMouseMove(middleX, middleY, kViewportWidth, kViewportHeight, false);
+		};
+		const auto press = [&] {
+			drawing->handlePress(middleX, middleY, kViewportWidth, kViewportHeight, false);
+			drawing->handleClick(middleX, middleY, kViewportWidth, kViewportHeight, false);
+		};
+		place(49.9);
+		EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
+		press();
+		EXPECT_EQ(drawing->status().pointCount, 0);
+		ASSERT_FALSE(toasts.empty());
+		EXPECT_TRUE(toasts.back().second.ends_with(construction::validationReason(construction::ValidationCode::TooCloseToPole))) << toasts.back().second;
+
+		place(50.1);
+		EXPECT_FALSE(drawing->previewVerdict().markerInvalid);
+		press();
+		EXPECT_EQ(drawing->status().pointCount, 1);
+	}
 }
 
 // No foundation is placed in a material the registry does not hold: the dev foundation verb answers a 400 with
@@ -348,6 +397,44 @@ TEST_F(DrawingWallChainTest, ClickingTheFirstPointClosesAndCommitsTheLoop) {
 	EXPECT_EQ(construction::detectRooms(drawing->world()).size(), 1U);
 }
 
+// Four walls flush in a foundation of five corners, beside a walled neighbour that shares one side of it: the close is caught
+// by the corner the first point stands at rather than by the first point, and with it two walls stand too close. It is
+// refused as any close is, before the click and by it, and the chain waits: no wall that was drawn goes missing.
+TEST_F(DrawingWallChainTest, ACloseCaughtByACornerIsJudgedAsAnyClose) {
+	seen.camera.setCenter(construction::test::drawing::at(0, 0));
+	seen.camera.setZoom(10.0F);
+	restartDrawing();
+	const auto floor = [&](const geometry::Ring& ring) {
+		return drawing->world().commitFoundation(construction::test::drawing::landingFrame(), ring, "Wood").id;
+	};
+	const construction::FoundationId neighbour = floor({{3491, 1492}, {81, 1492}, {81, -2948}, {3688, -2948}});
+	floor({{-45, 4330}, {81, 1492}, {3491, 1492}, {4593, 1541}, {4459, 4552}});
+	drawing->devCommitWalls(
+		construction::test::drawing::points({{183, 1390}, {183, -2846}, {3581, -2846}, {3393, 1390}, {183, 1390}}), "Wood", "Standard", neighbour, true
+	);
+	ASSERT_EQ(drawing->world().segments().size(), 4U);
+
+	const auto screenOf = [&](const geometry::Vec2i64& millimeters) {
+		return seen.camera.worldToScreen(construction::test::drawing::at(millimeters), kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+	};
+	const auto clickAt = [&](const geometry::Vec2i64& millimeters) {
+		const cedar::Vec2 screen = screenOf(millimeters);
+		drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
+	};
+	drawing->activateWallTool();
+	for (const geometry::Vec2i64& corner : {geometry::Vec2i64{95, 1347}, {-30, 4345}, {4445, 4537}, {4580, 1519}}) {
+		clickAt(corner);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	const geometry::Vec2i64 close{97, 1333};
+	drawing->handleMouseMove(screenOf(close).x, screenOf(close).y, kViewportWidth, kViewportHeight, false);
+	EXPECT_FALSE(drawing->previewVerdict().valid);
+	clickAt(close);
+	EXPECT_EQ(lastToast(), "Wall rejected: wall: " + construction::validationReason(construction::ValidationCode::WallClearanceTooSmall));
+	EXPECT_EQ(drawing->status().pointCount, 4);
+	EXPECT_EQ(drawing->world().segments().size(), 4U);
+}
+
 // A wall ending on a door's span would split its wall through the door: the strip, the preview, the
 // verdict and the click's toast all say so, a click places nothing, and an end past the margin places.
 TEST_F(DrawingWallChainTest, AWallEndOnADoorsSpanIsRefusedEverywhereTheVerdictIsRead) {
@@ -408,10 +495,19 @@ TEST_F(DrawingWallChainTest, TheDevWallsVerbSkipsASpanThatEndsOnADoor) {
 	const construction::SegmentId north = drawing->world().segments().front().id;
 	ASSERT_NE(drawing->world().addOpening(north, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
-	const auto skipped = drawing->devCommitWalls(pointsFromLanding({{0.0F, 4.0F}, {0.0F, -8.0F}}), "Wood", "Standard", host, false);
+	// The room's walls lie along its foundation's axes, so the spans end on the north wall itself.
+	const construction::WallSegment& northWall = *drawing->world().getSegment(north);
+	const world::Frame				 frame = drawing->world().structureFrame(northWall.structure);
+	const glm::dvec2				 northWest = frame.metersExact(frame.point(northWall.lineStart));
+	const glm::dvec2				 northEast = frame.metersExact(frame.point(northWall.lineEnd));
+	const auto						 spanTo = [&](double along) {
+		  const world::WorldPoint onWall = frame.point(glm::mix(northWest, northEast, along));
+		  return std::vector<world::WorldPoint>{onWall + glm::dvec2(0.0, 12.0), onWall};
+	};
+	const auto skipped = drawing->devCommitWalls(spanTo(0.5), "Wood", "Standard", host, false);
 	EXPECT_EQ(skipped.committed, 0);
 	EXPECT_EQ(skipped.skippedOnOpening, 1);
-	const auto placed = drawing->devCommitWalls(pointsFromLanding({{-3.0F, 4.0F}, {-3.0F, -8.0F}}), "Wood", "Standard", host, false);
+	const auto placed = drawing->devCommitWalls(spanTo(0.3), "Wood", "Standard", host, false);
 	EXPECT_GT(placed.committed, 0);
 	EXPECT_EQ(placed.skippedOnOpening, 0);
 }
@@ -471,7 +567,11 @@ TEST_F(DrawingWallChainTest, ClickingAMiddleVertexIsRefused) {
 	clickWith(*drawing, kRoom[1]);
 	EXPECT_EQ(drawing->status().pointCount, 4);
 	EXPECT_TRUE(drawing->world().segments().empty());
-	EXPECT_EQ(toasts.back().second, construction::validationReason(construction::ValidationCode::SelfIntersects));
+	// Which of the two it is depends on the side of the corner that the click's own millimetre is.
+	const std::string& refusal = toasts.back().second;
+	EXPECT_TRUE(
+		refusal == construction::validationReason(construction::ValidationCode::SelfIntersects) || refusal == "walls overlap"
+	) << refusal;
 }
 
 namespace {
@@ -481,10 +581,13 @@ namespace {
 	  protected:
 		void SetUp() override {
 			DrawingWallChainTest::SetUp();
+			if (IsSkipped()) {
+				return;
+			}
 			const construction::FoundationId host = hostFoundation(*drawing);
 			const auto wall = drawing->world().commitSegment(
-				construction::test::at(geometry::quantize(cedar::Vec2{-1.0F, 0.0F})),
-				construction::test::at(geometry::quantize(cedar::Vec2{1.0F, 0.0F})),
+				construction::test::landingFrame(), geometry::quantize(cedar::Vec2{-1.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{1.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				host,
@@ -562,7 +665,7 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						construction::test::at(geometry::quantize(cedar::Vec2{2.0F, -0.5F})), construction::test::at(geometry::quantize(cedar::Vec2{3.4F, -0.5F})), "Wood", "Standard", host,
+						construction::test::landingFrame(), geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{3.4F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -582,7 +685,7 @@ TEST_F(DrawingWallCloseTest, ARefusedClosePlacesNothingOfTheChain) {
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						construction::test::at(geometry::quantize(cedar::Vec2{2.0F, -0.5F})), construction::test::at(geometry::quantize(cedar::Vec2{3.4F, -0.5F})), "Wood", "Standard", host,
+						construction::test::landingFrame(), geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{3.4F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -617,8 +720,8 @@ TEST_F(DrawingWallCloseTest, AWallAddedBetweenHoversDropsTheHalo) {
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	const auto wall = drawing->world().commitSegment(
-		construction::test::at(geometry::quantize(cedar::Vec2{4.5F, 1.0F})),
-		construction::test::at(geometry::quantize(cedar::Vec2{4.5F, -1.0F})),
+		construction::test::landingFrame(), geometry::quantize(cedar::Vec2{4.5F, 1.0F}),
+		geometry::quantize(cedar::Vec2{4.5F, -1.0F}),
 		"Wood",
 		"Standard",
 		host,
@@ -718,7 +821,14 @@ namespace {
 			for (const glm::vec2 point : {kNearBottomEdge, glm::vec2{10.0F, -15.2F}, glm::vec2{10.0F, 0.0F}, glm::vec2{0.0F, 0.0F}}) {
 				clickWith(tool, point);
 			}
-			return 20.0F - tool.status().totalLengthMeters;
+			const world_sim::DrawingSnapshot shot = tool.snapshot();
+			return shot.points.empty() ? 0.0F : landingMeters(shot, shot.points.front()).y;
+		}
+
+		// How far `at` is from the last point placed.
+		float fromLastPoint(glm::vec2 at) const {
+			const world_sim::DrawingSnapshot shot = drawing->snapshot();
+			return glm::distance(landingMeters(shot, shot.points.back()), at);
 		}
 
 		// The close radius the tool uses at the fixture's zoom: its screen pixels in meters there.
@@ -739,7 +849,7 @@ TEST_F(DrawingWallEdgeChainTest, ClickNearTheFirstPointClosesTheLoop) {
 	ASSERT_LT(glm::length(nearFirst - glm::vec2{0.0F, firstY}), originCloseRadiusMeters());
 	hover(nearFirst);
 	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
-	EXPECT_NEAR(drawing->status().segmentLengthMeters, -firstY, 1e-3F);
+	EXPECT_NEAR(drawing->status().segmentLengthMeters, fromLastPoint({0.0F, firstY}), ecs::test::kPlaceRoundingMeters);
 	clickWith(*drawing, nearFirst);
 	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
 	EXPECT_EQ(drawing->world().segments().size(), 4U) << lastToast();
@@ -754,7 +864,7 @@ TEST_F(DrawingWallEdgeChainTest, ClickJustOutsideTheRadiusAddsAPoint) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	const glm::vec2 outside{0.0F, firstY + originCloseRadiusMeters() + 0.1F};
 	hover(outside);
-	EXPECT_NEAR(drawing->status().segmentLengthMeters, -outside.y, 1e-3F);
+	EXPECT_NEAR(drawing->status().segmentLengthMeters, fromLastPoint(outside), ecs::test::kPlaceRoundingMeters);
 	clickWith(*drawing, outside);
 	EXPECT_EQ(drawing->status().pointCount, 5) << lastToast();
 	EXPECT_TRUE(drawing->world().segments().empty());
@@ -770,7 +880,7 @@ TEST_F(DrawingWallEdgeChainTest, AltNearTheFirstPointDoesNotCloseTheLoop) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	const glm::vec2 nearFirst{0.0F, firstY + originCloseRadiusMeters() - 0.1F};
 	hoverFreeform(nearFirst);
-	EXPECT_NEAR(drawing->status().segmentLengthMeters, -nearFirst.y, 1e-3F);
+	EXPECT_NEAR(drawing->status().segmentLengthMeters, fromLastPoint(nearFirst), ecs::test::kPlaceRoundingMeters);
 	EXPECT_FALSE(drawing->status().valid);
 	EXPECT_NE(drawing->status().message.find("walls too close"), std::string::npos) << drawing->status().message;
 	clickFreeform(nearFirst);
@@ -852,6 +962,9 @@ namespace {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(constructionConfigFolder()));
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			seen.camera.setZoom(kDrawingZoom);
 			navigation = &meshTheWorld();
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
@@ -985,44 +1098,17 @@ namespace {
 	constexpr glm::vec2 kRillTo{10.55F, 10.35F};
 	constexpr float		kRillHalfWidthMeters = 0.2F;
 
-	class RillSampler : public world::IWorldSampler {
-	  public:
-	  	RillSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-			world::ChunkSampleResult result =
-				world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-			const double length = glm::length(kRillTo - kRillFrom);
-			result.riverSegments.push_back({.x0 = kRillFrom.x,
-											.y0 = kRillFrom.y,
-											.x1 = kRillTo.x,
-											.y1 = kRillTo.y,
-											.halfWidth0 = kRillHalfWidthMeters,
-											.halfWidth1 = kRillHalfWidthMeters,
-											.s0 = 0.0,
-											.s1 = length});
-			return result;
-		}
-		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
-	};
-
-	world::ChunkManager* rillChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RillSampler>());
-			manager->setLoadRadius(2);
-			manager->setUnloadRadius(4);
-			manager->update(pointFromLanding(glm::vec2(0.0F, 0.0F)));
-			manager->finishPendingGeneration();
-			ecs::placeEveryChunk(*manager);
-			return manager;
-		}();
-		return chunks.get();
+	world::globe::GroundKeeper* rillGround() {
+		static const std::unique_ptr<ecs::testing::LaidGround> ground = world_sim::testing::layStraightWater(
+			{.from = kRillFrom, .to = kRillTo, .halfWidth = kRillHalfWidthMeters, .isFord = true}
+		);
+		return &ground->made.keeper();
 	}
 
 	// The wall tool over ground with a rill in it.
 	class DrawingRillTest : public DrawingFordTest {
 	  protected:
-		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillChunks()); }
+		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillGround()); }
 	};
 
 } // namespace
@@ -1376,6 +1462,101 @@ namespace {
 
 } // namespace
 
+// Beside the line 50 km from a pole every tool refuses the point itself on the pole's side, before anything is drawn, and
+// takes one on the other. A floor that stands over the line may still be cut, and added to on the far side.
+TEST_F(DrawingCloseTest, NoToolTakesAPointTooCloseToAPole) {
+	seen.visibility.setRevealed(true);
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	const double				   degrees = 50e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+	for (const int sign : {1, -1}) {
+		SCOPED_TRACE(sign > 0 ? "north" : "south");
+		restartDrawing();
+		const world::Frame line = world::Frame::at(geometry::globe::placeAtLatitudeLongitude(planet, sign * (90.0 - degrees), 31.0));
+		seen.camera.setCenter(line.origin());
+		// Metres along the line, and away from the pole.
+		const auto pointAt = [&](double along, double away) { return line.point(glm::dvec2{along, sign * away}); };
+		const auto screenAt = [&](double along, double away) {
+			const cedar::Vec2 screen =
+				seen.camera.worldToScreen(pointAt(along, away), kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+			return glm::vec2{screen.x, screen.y};
+		};
+		const auto hoverAt = [&](double along, double away) {
+			const glm::vec2 screen = screenAt(along, away);
+			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		};
+		const auto clickAt = [&](double along, double away) {
+			const glm::vec2 screen = screenAt(along, away);
+			hoverAt(along, away);
+			drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		};
+		const auto expectRefused = [&](double along, double away, int pointsBefore) {
+			toasts.clear();
+			clickAt(along, away);
+			EXPECT_EQ(drawing->status().pointCount, pointsBefore);
+			EXPECT_FALSE(drawing->hasPendingPress());
+			ASSERT_EQ(toasts.size(), 1U);
+			EXPECT_NE(lastToast().find("the ground is unbuildable"), std::string::npos) << lastToast();
+		};
+		const auto expectTaken = [&](double along, double away, int pointsAfter) {
+			clickAt(along, away);
+			EXPECT_EQ(drawing->status().pointCount, pointsAfter) << lastToast();
+		};
+
+		{
+			SCOPED_TRACE("rectangle");
+			drawing->activateRectangleTool();
+			hoverAt(0.0, -2.0);
+			EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			drawing->deactivate();
+		}
+		{
+			SCOPED_TRACE("freeform");
+			drawing->activateFoundationTool();
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			expectRefused(0.0, -2.0, 1);
+			drawing->deactivate();
+		}
+
+		const auto floor = drawing->world().commitFoundation(
+			std::vector<world::WorldPoint>{pointAt(-4.0, -3.0), pointAt(4.0, -3.0), pointAt(4.0, 5.0), pointAt(-4.0, 5.0)}, "Wood"
+		);
+		ASSERT_TRUE(floor.ok());
+		drawing->world().setState(floor.id, construction::FoundationState::Built);
+		{
+			SCOPED_TRACE("wall");
+			drawing->activateWallTool();
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			expectRefused(0.0, -2.0, 1);
+			drawing->deactivate();
+		}
+		{
+			SCOPED_TRACE("modify");
+			// Its corner nearest the pole cut off.
+			drawing->activateModifyTool(floor.id);
+			drawing->setSubtractToggle(true);
+			expectTaken(-4.0, -1.0, 1);
+			expectTaken(-2.0, -1.0, 2);
+			hoverAt(-2.0, -3.0);
+			EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->status().message;
+			drawing->setSubtractToggle(false);
+			drawing->deactivate();
+			drawing->activateModifyTool(floor.id);
+			expectTaken(4.0, 2.0, 1);
+			expectRefused(7.0, -2.0, 1);
+			expectTaken(7.0, 2.0, 2);
+			expectTaken(7.0, 4.0, 3);
+			clickAt(4.0, 4.0);
+			EXPECT_NE(drawing->world().pendingExtensionOf(floor.id), construction::kInvalidFoundation) << lastToast();
+			drawing->deactivate();
+		}
+	}
+}
+
 // An addition to a built floor: the chain starts on its edge, takes points outside, and the point
 // back on the edge commits it as an extension blueprint, whose merge once built leaves the outline
 // the strip read. No halo (Modify never closes on its first point), and the tool stays on.
@@ -1390,8 +1571,8 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 	EXPECT_TRUE(drawing->previewVerdict().valid);
 	EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty());
 	EXPECT_TRUE(drawing->pointerPreview().trialOutline);
-	EXPECT_NEAR(drawing->status().areaSquareMeters, 80.0F, 1e-3F);
-	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, 16.0F, 1e-3F);
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 80.0F, kFloorAreaRounding);
+	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, 16.0F, kFloorAreaRounding);
 	place({{8.0F, 6.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
 	EXPECT_EQ(toasts.back().first, "Extension placed") << lastToast();
@@ -1399,13 +1580,77 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 
 	const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
 	ASSERT_NE(extension, construction::kInvalidFoundation);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 16.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 16.0F, kFloorAreaRounding);
 	EXPECT_EQ(construction::test::millimeters(drawing->world().get(target)->ring), before) << "the built outline is never touched for the extension";
 	drawing->world().setState(extension, construction::FoundationState::Built);
 	drawing->mergeTouchingFloors();
 	EXPECT_EQ(drawing->world().get(extension), nullptr);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, kFloorAreaRounding);
 	EXPECT_EQ(drawing->world().get(target)->ring.size(), 8U) << "no corner left on a straight line";
+}
+
+// Scenario 20's step 84: an extension that leaves a step of exactly the 1 m clearance at both ends is placed wherever the
+// floor stands, however it is turned, snapped or freeform.
+TEST_F(DrawingCloseTest, AnExtensionLeavingOneMetreStepsIsPlacedAnywhere) {
+	for (int spot = 0; spot < 80; ++spot) {
+		SCOPED_TRACE(spot);
+		restartDrawing();
+		const bool		freeform = spot >= 40;
+		const double	turn = freeform ? 0.37 * spot : 0.0;
+		const glm::vec2 corner{-3.0 + 0.1371 * (spot % 40), -5.0 + 0.0713 * (spot % 40)};
+		const auto		at = [&](double x, double y) {
+			 return corner + glm::vec2{std::cos(turn) * x - std::sin(turn) * y, std::sin(turn) * x + std::cos(turn) * y};
+		};
+		std::vector<cedar::Vec2> square;
+		for (const glm::vec2 point : {at(0, 0), at(6, 0), at(6, 6), at(0, 6)}) {
+			square.push_back({point.x, point.y});
+		}
+		const construction::FoundationId target = builtFloor(square);
+		drawing->activateModifyTool(target);
+		for (const glm::vec2 point : {at(6, 1), at(9, 1), at(9, 5), at(6, 5)}) {
+			const glm::vec2 screen = seen.screenOf(point);
+			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform);
+		}
+		const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
+		ASSERT_NE(extension, construction::kInvalidFoundation) << lastToast();
+		EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 12.0F, 0.1F);
+	}
+}
+
+// In an 8 m by 6 m walled floor a partition begun 2 m in reaches the far wall's face at a length the walls already have,
+// their 5.796 m between faces: the length gives way and the partition joins the wall.
+TEST_F(DrawingCloseTest, ACommonLengthThatEndsOnAWallsFaceJoinsTheWall) {
+	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
+		.angleSteps = true,
+		.guidesFromShape = true,
+		.alignToExistingBuildings = true,
+		.guidesFromWorldAxes = true,
+		.guideCrossings = true,
+		.commonLengths = true,
+		.roundLengths = true,
+	};
+	seen.camera.setZoom(8.0F);
+	restartDrawing();
+	const construction::FoundationId floor = builtFloor({{-4.0F, -3.0F}, {4.0F, -3.0F}, {4.0F, 3.0F}, {-4.0F, 3.0F}});
+	construction::ConstructionWorld& built = drawing->world();
+	const world::Frame				 frame = built.structureFrame(built.get(floor)->structure);
+	const auto						 at = [&frame](float x, float y) {
+		  return frame.millimeters(construction::test::at(geometry::quantize(cedar::Vec2{x, y})));
+	};
+	const std::vector<geometry::Vec2i64> corners{at(-3.898F, -2.898F), at(3.898F, -2.898F), at(3.898F, 2.898F), at(-3.898F, 2.898F)};
+	for (std::size_t side = 0; side < corners.size(); ++side) {
+		const auto wall = built.commitSegment(frame, corners[side], corners[(side + 1) % corners.size()], "Wood", "Standard", floor, built.version());
+		ASSERT_TRUE(wall.ok());
+		built.setSegmentState(wall.id, construction::FoundationState::Built);
+	}
+	drawing->activateWallTool();
+	click({-2.0F, 0.0F});
+	hover({3.7F, 0.0F});
+	EXPECT_TRUE(drawing->previewVerdict().valid);
+	click({3.7F, 0.0F});
+	drawing->finishChain();
+	ASSERT_EQ(built.segments().size(), 6U) << "the far wall split where the partition meets it";
+	EXPECT_EQ(std::ranges::count_if(built.vertices(), [](const construction::Vertex& vertex) { return vertex.segments.size() == 3; }), 1);
 }
 
 // A cancelled extension leaves the built foundation as it was, corner for corner.
@@ -1434,7 +1679,7 @@ TEST_F(DrawingCloseTest, AnEndBesideACornerLandsOnTheCorner) {
 	for (const glm::vec2 beside : {glm::vec2{8.0F, 0.3F}, glm::vec2{8.0F, 0.4F}}) {
 		hoverFreeform(beside);
 		ASSERT_TRUE(drawing->snapshot().snap.has_value());
-		EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 0.0F, 1e-4F) << beside.y;
+		EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 0.0F, ecs::test::kPlaceRoundingMeters) << beside.y;
 		EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
 	}
 	place({{8.0F, 0.3F}, {12.0F, 0.3F}, {12.0F, 4.0F}, {8.0F, 4.0F}});
@@ -1640,7 +1885,7 @@ TEST_F(DrawingCloseTest, TheCommitClickRefusesAChainOnTheSideTheModeDoesNotTake)
 	place({{8.0F, 4.0F}});
 	EXPECT_EQ(lastToast(), "Can't modify foundation: hold Ctrl to cut");
 	EXPECT_EQ(drawing->status().pointCount, 2);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 
 	ASSERT_TRUE(drawing->cancel());
 	drawing->setSubtractToggle(true);
@@ -1669,12 +1914,14 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 	EXPECT_EQ(drawing->previewVerdict().refusalReason, "must attach to the foundation at two points");
 	place({{8.0F, 2.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 3);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 }
 
 // A blueprint grown across a chunk border holds the chunk it now reaches, though its Location stays where it was: the
 // reshape lays its footprint again, not only its position.
 TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
 	drawing->activateFoundationTool();
 	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-4.0F, 2.0F}, glm::vec2{-4.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
 		click(corner);
@@ -1686,10 +1933,7 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	const world::ChunkCoordinate	 west = ecs::test::fromLanding(-4.0F, 4.0F).chunk();
 	const world::ChunkCoordinate	 east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
 	ASSERT_NE(west, east);
-	const auto holds = [&](world::ChunkCoordinate chunk) {
-		const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
-		return std::ranges::find(held, chunk) != held.end();
-	};
+	const auto holds = [&](world::ChunkCoordinate chunk) { return ground.keeper().loader().isHeldBy(chunk, world::HoldKind::Site); };
 	ASSERT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
 	EXPECT_TRUE(holds(west));
 	EXPECT_FALSE(holds(east));
@@ -1700,17 +1944,8 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	EXPECT_TRUE(holds(east)) << "the grown part's chunk";
 	EXPECT_TRUE(holds(west));
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 }
-
-namespace {
-
-	// Whether `entity`'s hold takes in `chunk`.
-	bool holdsChunk(const ecs::World& world, ecs::EntityID entity, world::ChunkCoordinate chunk) {
-		const std::span<const world::ChunkCoordinate> held = world.chunkHolds().chunksOf(entity);
-		return std::ranges::find(held, chunk) != held.end();
-	}
-
-} // namespace
 
 // A foundation site 2 m short of a chunk border, where a trunk 4 m across could stand over the border with its foot on
 // the site: the site's scan reads the chunk past the border, so the site holds it too, until it is built.
@@ -1720,18 +1955,21 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {2.0F, 2.0F}});
 	assets::AssetRegistry::Get().registerTestDefinition(trunk);
 	ASSERT_GT(ecs::siteScanReachMeters(), 2.0F);
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
+	const world::globe::ChunkLoader& loader = ground.keeper().loader();
 
 	drawing->activateFoundationTool();
-	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-2.0F, 2.0F}, glm::vec2{-2.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
+	for (const glm::vec2 corner : {glm::vec2{-13.0F, 2.0F}, glm::vec2{-3.0F, 2.0F}, glm::vec2{-3.0F, 10.0F}, glm::vec2{-13.0F, 10.0F}}) {
 		click(corner);
 	}
-	click({-12.0F, 2.0F});
+	click({-13.0F, 2.0F});
 	ASSERT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
 	const ecs::EntityID			 site = drawing->world().foundations().front().entity;
 	const world::ChunkCoordinate east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
 	ASSERT_NE(ecs::test::fromLanding(-2.0F, 4.0F).chunk(), east);
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
-	EXPECT_TRUE(holdsChunk(seen.world, site, east)) << "the scan band crosses the border";
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Site)) << "the scan band crosses the border";
 
 	// Built, it never scans again: it holds only the chunks under its plain outline.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
@@ -1741,28 +1979,34 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(site)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Building);
 	const std::vector<world::ChunkCoordinate> underOutline =
-		world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-12.0F, 2.0F), glm::dvec2{10.0, 8.0});
-	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
-	EXPECT_EQ(std::vector<world::ChunkCoordinate>(held.begin(), held.end()), underOutline);
-	EXPECT_FALSE(holdsChunk(seen.world, site, east)) << "built, the neighbour past the border is given back";
+		world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-13.0F, 2.0F), glm::dvec2{10.0, 8.0});
+	for (const world::ChunkCoordinate chunk : world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-600.0F, -600.0F), glm::dvec2(1200.0))) {
+		EXPECT_EQ(loader.isHeldBy(chunk, world::HoldKind::Building), std::ranges::find(underOutline, chunk) != underOutline.end());
+		EXPECT_FALSE(loader.isHeldBy(chunk, world::HoldKind::Site));
+	}
+	EXPECT_EQ(std::ranges::find(underOutline, east), underOutline.end()) << "built, the neighbour past the border is given back";
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
 // A wall across a chunk border holds the chunks on both sides; built, its site's hold becomes a Building's.
 TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuilt) {
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
+	const world::globe::ChunkLoader& loader = ground.keeper().loader();
 	const construction::FoundationId host = builtFloor({{-10.0F, -10.0F}, {10.0F, -10.0F}, {10.0F, 10.0F}, {-10.0F, 10.0F}});
-	ASSERT_GT(drawing->devCommitWalls(pointsFromLanding({{-6.0F, 0.0F}, {6.0F, 0.0F}}), "Wood", "Standard", host, false).committed, 0);
+	ASSERT_GT(drawing->devCommitWalls(pointsFromLanding({{-6.0F, 4.0F}, {6.0F, 4.0F}}), "Wood", "Standard", host, false).committed, 0);
 	ASSERT_EQ(drawing->world().segments().size(), 1U);
 	const ecs::EntityID			 wall = drawing->world().segments().front().entity;
-	const world::ChunkCoordinate west = ecs::test::fromLanding(-6.0F, 0.0F).chunk();
-	const world::ChunkCoordinate east = ecs::test::fromLanding(6.0F, 0.0F).chunk();
+	const world::ChunkCoordinate west = ecs::test::fromLanding(-6.0F, 4.0F).chunk();
+	const world::ChunkCoordinate east = ecs::test::fromLanding(6.0F, 4.0F).chunk();
 	ASSERT_NE(west, east);
 	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(wall);
 	ASSERT_NE(holder, nullptr);
 	EXPECT_EQ(holder->kind, world::HoldKind::Site);
-	EXPECT_TRUE(holdsChunk(seen.world, wall, west));
-	EXPECT_TRUE(holdsChunk(seen.world, wall, east));
+	EXPECT_TRUE(loader.isHeldBy(west, world::HoldKind::Site));
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Site));
 	const ecs::Footprint laid = holder->footprint;
 
 	// Free build completes every blueprint on the system's next pass, one in every 30 frames.
@@ -1774,9 +2018,10 @@ TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuil
 	holder = seen.world.getComponent<ecs::ChunkHolder>(wall);
 	EXPECT_EQ(holder->kind, world::HoldKind::Building);
 	EXPECT_EQ(holder->footprint, laid);
-	EXPECT_TRUE(holdsChunk(seen.world, wall, west));
-	EXPECT_TRUE(holdsChunk(seen.world, wall, east));
+	EXPECT_TRUE(loader.isHeldBy(west, world::HoldKind::Building));
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Building));
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 }
 
 TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {
@@ -1788,11 +2033,11 @@ TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {
 	hover({8.0F, 4.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
-	EXPECT_NEAR(drawing->status().areaSquareMeters, 48.0F, 1e-3F);
-	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, -16.0F, 1e-3F);
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 48.0F, kFloorAreaRounding);
+	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, -16.0F, kFloorAreaRounding);
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, kFloorAreaRounding);
 }
 
 // Ctrl's state at the commit click decides. Held at the click, the chain inside cuts; let go before
@@ -1818,7 +2063,7 @@ TEST_F(DrawingCloseTest, CtrlAtTheCommitClickDecides) {
 
 	clickHolding({8.0F, 4.0F}, true);
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, kFloorAreaRounding);
 }
 
 // The toggle subtracts without Ctrl, and Ctrl subtracts whatever it shows. It is session state, back
@@ -1866,12 +2111,12 @@ TEST_F(DrawingCloseTest, CtrlAndAltTogetherAreNeitherRead) {
 	hoverHolding(offTheStep, true, true);
 	EXPECT_FALSE(drawing->status().modifySubtract);
 	ASSERT_TRUE(drawing->snapshot().snap.has_value());
-	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, 1e-4F) << "snapped onto the angle step";
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, ecs::test::kPlaceRoundingMeters) << "snapped onto the angle step";
 	hoverHolding(offTheStep, false, true);
-	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.3F, 1e-4F) << "Alt alone: the raw pointer";
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.3F, ecs::test::kPlaceRoundingMeters) << "Alt alone: the raw pointer";
 	hoverHolding(offTheStep, true, false);
 	EXPECT_TRUE(drawing->status().modifySubtract);
-	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, 1e-4F);
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, ecs::test::kPlaceRoundingMeters);
 }
 
 // Esc drops what is in progress and stays on; with nothing in progress it leaves Modify.
@@ -1893,12 +2138,12 @@ TEST_F(DrawingCloseTest, ModifyStaysOnAfterACommitForTheNextChange) {
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}});
 	ASSERT_EQ(lastToast(), "Foundation reshaped: area added");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, kFloorAreaRounding);
 	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify);
 	drawing->setSubtractToggle(true);
 	place({{0.0F, 2.0F}, {2.0F, 2.0F}, {2.0F, 4.0F}, {0.0F, 4.0F}});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 76.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 76.0F, kFloorAreaRounding);
 }
 
 // Only the closing segment reaches past what is seen.
@@ -2008,7 +2253,7 @@ TEST_F(DrawingCloseTest, ARefusedCommitIsNeverPlacedAsAPoint) {
 	blueprint->workDone = 1.0F;
 	place({{8.0F, 6.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 3);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 	EXPECT_EQ(lastToast(), "Can't modify foundation: materials already delivered");
 }
 
@@ -2030,7 +2275,7 @@ namespace {
 			auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
 			construction.setConstructionWorld(&drawing->world());
 			construction.setDropResourceCallback(ecs::countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
-				drops.push_back({defName, quantity, ecs::test::metersFromSheetZero(at)});
+				drops.push_back({defName, quantity, ecs::test::metersFromLanding(at)});
 			}));
 			construction.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
@@ -2154,6 +2399,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			DrawingCutTest::SetUp();
+			if (IsSkipped()) {
+				return;
+			}
 			floors();
 		}
 		void floors() {
@@ -2179,7 +2427,7 @@ namespace {
 		std::vector<construction::SegmentId> between() const {
 			std::vector<construction::SegmentId> walls;
 			for (const construction::WallSegment& segment : drawing->world().segments()) {
-				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromSheetZero(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
+				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromLanding(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
 				if (alongLine(segment.v0) && alongLine(segment.v1)) {
 					walls.push_back(segment.id);
 				}
@@ -2313,7 +2561,7 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, kFloorAreaRounding);
 	EXPECT_EQ(drawing->world().getSegment(inCut), nullptr);
 	EXPECT_EQ(drawing->world().getSegment(straddling), nullptr);
 	EXPECT_NE(drawing->world().getSegment(kept), nullptr);
@@ -2338,7 +2586,7 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 	EXPECT_TRUE(drawing->status().modifyTakes.empty());
 	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Click the edge to finish");
 	click({0.0F, 2.0F});
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 44.0F, 1e-3F) << lastToast();
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 44.0F, kFloorAreaRounding) << lastToast();
 	EXPECT_NE(drawing->world().getSegment(kept), nullptr);
 	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
 }
@@ -2379,7 +2627,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Removal placed: the part goes once its walls are down");
 	EXPECT_FALSE(drawing->activeTool().has_value()) << "nothing more can change the foundation until the removal is done";
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F) << "the outline is whole until the floor goes";
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding) << "the outline is whole until the floor goes";
 	const construction::RemovalId removal = drawing->world().pendingRemovalOf(target);
 	ASSERT_NE(removal, construction::kInvalidRemoval);
 	const ecs::EntityID order = drawing->world().getRemoval(removal)->entity;
@@ -2434,7 +2682,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	const auto	partSalvage = drawing->completeRemoval(removal);
 	ASSERT_TRUE(partSalvage.has_value());
 	EXPECT_FALSE(drawing->completeRemoval(removal).has_value()) << "it completes once; the scene drops and destroys only then";
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, kFloorAreaRounding);
 	EXPECT_EQ(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
 	EXPECT_EQ(site().required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(48.0F)}}));
 	EXPECT_EQ(site().delivered, site().required) << "the floor keeps exactly its own share";
@@ -2466,7 +2714,7 @@ TEST_F(DrawingCutTest, ADevCutReadsItsChainWhereverThePointerIs) {
 	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
-	EXPECT_NEAR(drawing->world().removalAreaSquareMeters(outcome.removal), 16.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().removalAreaSquareMeters(outcome.removal), 16.0F, kFloorAreaRounding);
 }
 
 // A floor removal never completes while a wall stands over its part, however it got there: nothing is refunded, the floor
@@ -2479,17 +2727,17 @@ TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 	order->workDone = 0.0F;
 	// A wall over the part, committed past the tools as only a dev verb or an older save could.
 	const auto wall =
-		drawing->world().commitSegment(construction::test::at(geometry::quantize({5.0F, 1.0F})), construction::test::at(geometry::quantize({7.0F, 1.0F})), "Wood", "Standard", target, 0);
+		drawing->world().commitSegment(construction::test::landingFrame(), geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());
 	EXPECT_FALSE(drawing->completeRemoval(outcome.removal).has_value());
 	EXPECT_NE(drawing->world().getRemoval(outcome.removal), nullptr);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 	order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	EXPECT_EQ(order->workDone, order->workTotal) << "back to waiting, its work to do again";
 	EXPECT_EQ(siteOf(target).required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
 	ASSERT_TRUE(drawing->world().removeSegment(wall.id));
 	EXPECT_TRUE(drawing->completeRemoval(outcome.removal).has_value());
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, kFloorAreaRounding);
 }
 
 // Demolish lands in the tick the order's work could finish: the cancel empties the order, so a colonist mid-action has
@@ -2519,7 +2767,7 @@ TEST_F(DrawingCutTest, ACancelledOrderHasNothingLeftToFinishOrSalvage) {
 TEST_F(DrawingCutTest, ARemovalWithNoSiteToWorkIsRefusedBeforeItsWallsGo) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	const auto						 wall =
-		drawing->world().commitSegment(construction::test::at(geometry::quantize({5.0F, 1.0F})), construction::test::at(geometry::quantize({7.0F, 1.0F})), "Wood", "Standard", target, 0);
+		drawing->world().commitSegment(construction::test::landingFrame(), geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());
 	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	EXPECT_FALSE(outcome.ok);
@@ -2541,7 +2789,7 @@ TEST_F(DrawingCutTest, ACutHoveredBeforeAnotherChangeWentPendingPlacesNothing) {
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Can't modify foundation: finish the pending extension first");
 	EXPECT_TRUE(drawing->world().removals().empty());
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 }
 
 // Dev verbs keep the rules the tools keep for a part being removed: no wall on it, no wall splitting a wall marked for
@@ -2582,7 +2830,9 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 	ASSERT_TRUE(l.ok());
 	ASSERT_TRUE(drawing->world().setState(l.id, construction::FoundationState::Built));
 	const geometry::Ring& lRing = construction::test::millimeters(drawing->world().get(l.id)->ring);
-	const auto			  reflex = std::find(lRing.begin(), lRing.end(), geometry::Vec2i64{24000, 4000});
+	const auto			  reflex = std::ranges::find_if(lRing, [](const geometry::Vec2i64& corner) {
+		 return ecs::test::isNear(geometry::dequantize(corner), {24.0F, 4.0F});
+	 });
 	ASSERT_NE(reflex, lRing.end());
 	const cedar::Vec2 fillEnd = geometry::dequantize(construction::outerFaceFlushCorner(
 		lRing,
@@ -2623,6 +2873,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			DrawingCutTest::SetUp();
+			if (IsSkipped()) {
+				return;
+			}
 			target = builtSite();
 			slant = wallBlueprint(target, kSlantFrom, kSlantTo);
 		}
@@ -2644,11 +2897,10 @@ namespace {
 
 		// Every piece cut from the slant, by the line it was drawn as.
 		std::vector<const ecs::StructureBlueprint*> pieces() {
-			const geometry::Vec2i64						from = geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y});
-			const geometry::Vec2i64						to = geometry::quantize(cedar::Vec2{kSlantTo.x, kSlantTo.y});
 			std::vector<const ecs::StructureBlueprint*> found;
 			for (const construction::WallSegment& wall : drawing->world().segments()) {
-				if (construction::test::drawnLine(drawing->world(), wall)[0] == from && construction::test::drawnLine(drawing->world(), wall)[1] == to) {
+				const auto [from, to] = construction::test::drawnLine(drawing->world(), wall);
+				if (ecs::test::isNear(geometry::dequantize(from), kSlantFrom) && ecs::test::isNear(geometry::dequantize(to), kSlantTo)) {
 					found.push_back(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity));
 				}
 			}
@@ -2814,6 +3066,110 @@ TEST_F(DrawingWallSplitTest, DemolishingThePiecesOfABuiltWallReturnsNoMoreThanTh
 	}
 }
 
+namespace {
+
+	// Where a shape in whole metres is laid: metres from the landing, and turned.
+	struct Laid {
+		glm::vec2 at;
+		float	  degrees;
+
+		[[nodiscard]] glm::vec2 operator()(glm::vec2 meters) const {
+			const float turn = glm::radians(degrees);
+			return at + glm::vec2{meters.x * std::cos(turn) - meters.y * std::sin(turn), meters.x * std::sin(turn) + meters.y * std::cos(turn)};
+		}
+		[[nodiscard]] std::vector<glm::vec2> operator()(std::vector<glm::vec2> meters) const {
+			std::ranges::transform(meters, meters.begin(), [this](glm::vec2 point) { return (*this)(point); });
+			return meters;
+		}
+		[[nodiscard]] std::vector<glm::vec2> rectangle(glm::vec2 low, glm::vec2 high) const {
+			return (*this)({low, {high.x, low.y}, high, {low.x, high.y}});
+		}
+	};
+
+	constexpr Laid kLaid[] = {
+		{{0.0F, 0.0F}, 0.0F}, {{57.3F, -41.7F}, 0.0F}, {{-58.25F, 43.61F}, 17.0F}, {{81.4F, 65.137F}, 45.0F}, {{-73.9F, -66.6F}, 73.3F}
+	};
+
+} // namespace
+
+// The corners are rounded to places, wherever a floor lies and however it is turned, and that never costs an item: whole
+// metres need what the flat sum says, drawn whole, cut as a plan, cut once built, and joined to another.
+TEST_F(DrawingCutTest, WholeMetreFloorsAndCutsNeedWhatTheFlatSumSays) {
+	seen.visibility.setRevealed(true);
+	const auto floorAt = [this](const std::vector<glm::vec2>& corners) {
+		const auto floor = drawing->world().commitFoundation(construction::test::pointsAtMeters(corners), "Wood");
+		EXPECT_TRUE(floor.ok());
+		drawing->spawnBlueprintEntity(floor.id);
+		return floor.id;
+	};
+	const auto finish = [this](construction::FoundationId floor) {
+		ecs::StructureBlueprint& site = siteOf(floor);
+		site.delivered = site.required;
+		site.workDone = site.workTotal;
+		site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		EXPECT_TRUE(drawing->world().setState(floor, construction::FoundationState::Built));
+	};
+	const auto woodOf = [this](construction::FoundationId floor) { return amountOf(siteOf(floor).required, "Wood"); };
+	for (const Laid& laid : kLaid) {
+		SCOPED_TRACE(::testing::Message() << laid.at.x << ", " << laid.at.y << " turned " << laid.degrees);
+		const construction::FoundationId plan = floorAt(laid.rectangle({0.0F, 0.0F}, {6.0F, 6.0F}));
+		EXPECT_EQ(woodOf(plan), 72U);
+		const auto planCut = drawing->applyModify(plan, pointsFromLanding(laid({{3.0F, 0.0F}, {3.0F, 3.0F}, {6.0F, 3.0F}})), true);
+		ASSERT_TRUE(planCut.ok) << planCut.reason;
+		EXPECT_EQ(woodOf(plan), 54U);
+
+		const construction::FoundationId built = floorAt(laid.rectangle({10.0F, 0.0F}, {16.0F, 6.0F}));
+		finish(built);
+		const auto builtCut = drawing->applyModify(built, pointsFromLanding(laid({{13.0F, 0.0F}, {13.0F, 3.0F}, {16.0F, 3.0F}})), true);
+		ASSERT_TRUE(builtCut.ok) << builtCut.reason;
+		EXPECT_EQ(amountOf(seen.world.getComponent<ecs::StructureBlueprint>(builtCut.entity)->required, "Wood"), 18U);
+		ASSERT_TRUE(drawing->completeRemoval(builtCut.removal).has_value());
+		EXPECT_EQ(woodOf(built), 54U);
+
+		const construction::FoundationId west = floorAt(laid.rectangle({0.0F, 10.0F}, {5.0F, 14.0F}));
+		const construction::FoundationId east = floorAt(laid.rectangle({5.0F, 10.0F}, {9.0F, 14.0F}));
+		finish(west);
+		finish(east);
+		drawing->mergeTouchingFloors();
+		ASSERT_EQ(drawing->world().get(east), nullptr) << "the two are one";
+		EXPECT_EQ(woodOf(west), 72U);
+	}
+	const construction::FoundationId sliver = floorAt({{0.0F, -20.0F}, {1.0F, -20.0F}, {1.0F, -19.99F}, {0.0F, -19.99F}});
+	EXPECT_EQ(woodOf(sliver), 1U) << "whatever has any area needs an item";
+}
+
+// The same for walls, and the cost the strip shows while they are drawn is what they need once placed.
+TEST_F(DrawingCutTest, WholeMetreWallsNeedWhatTheStripShowsAndTheFlatSumSays) {
+	seen.visibility.setRevealed(true);
+	for (const Laid& laid : kLaid) {
+		SCOPED_TRACE(::testing::Message() << laid.at.x << ", " << laid.at.y << " turned " << laid.degrees);
+		const construction::FoundationId host = builtFloor(laid.rectangle({-8.0F, -8.0F}, {8.0F, 8.0F}));
+		const auto						 woodOnHost = [&] {
+			uint32_t wood = 0;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				if (wall.hostFoundation == host) {
+					wood += amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+				}
+			}
+			return wood;
+		};
+		// 10 m, 5 m, and 3 m at 0.4 a metre: 4, 2, and 1.2, so 2.
+		drawing->activateWallTool();
+		place({laid({-5.0F, -5.0F}), laid({5.0F, -5.0F}), laid({5.0F, 0.0F})});
+		ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+		hoverFreeform(laid({2.0F, 0.0F}));
+		EXPECT_EQ(drawing->status().wallCost, 8U);
+		place({laid({2.0F, 0.0F})});
+		const uint32_t shown = drawing->status().wallCost;
+		ASSERT_TRUE(drawing->finishChain()) << lastToast();
+		EXPECT_EQ(shown, 8U);
+		EXPECT_EQ(woodOnHost(), shown);
+
+		ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding(laid({{-5.0F, 5.0F}, {5.0F, 5.0F}})), "Wood", "Heavy", host, false).committed, 1);
+		EXPECT_EQ(woodOnHost(), shown + 9U);
+	}
+}
+
 // Demolishing the foundation, or the building, cancels its pending removal outright: the order is dropped with its goals
 // and handed back to be destroyed, and the floor keeps its whole manifest, so its own teardown refunds it once.
 TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
@@ -2832,7 +3188,7 @@ TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 	const ecs::StructureBlueprint& site = siteOf(target);
 	EXPECT_EQ(site.required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
 	EXPECT_EQ(site.delivered, site.required);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 
 	seen.world.destroyEntity(outcome.entity);
 	runConstruction(30);
@@ -2852,6 +3208,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			DrawingCutTest::SetUp();
+			if (IsSkipped()) {
+				return;
+			}
 			target = builtSite();
 			inCut = builtWall({5.0F, 1.0F}, {7.0F, 1.0F});
 			straddling = builtWall({5.0F, 4.05F}, {7.5F, 4.05F});
@@ -2981,7 +3340,7 @@ TEST_F(DrawingRemovalCancelTest, CancelledBeforeAnyWallWorkEveryWallAndOpeningSt
 	EXPECT_EQ(goalOn(order), nullptr);
 	EXPECT_TRUE(drops.empty()) << "nothing refunded, nothing dropped";
 	EXPECT_EQ(siteOf(target).required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 
 	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world(), landingFrame());
 	EXPECT_TRUE(validator.validateModifyTarget(target, true, drawing->foundationBlueprint(target)).ok()) << "Modify is offered again";
@@ -3392,7 +3751,7 @@ TEST_F(DrawingCutTest, ACutHoveredOnABlueprintBuiltBeforeTheClickPlacesARemoval)
 	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Removal placed: the part goes once its walls are down");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F) << "the floor stays until the work is done";
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding) << "the floor stays until the work is done";
 	EXPECT_NE(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << "no extension";
 	EXPECT_EQ(drawing->world().pendingExtensionOf(target), construction::kInvalidFoundation);
@@ -3418,7 +3777,7 @@ TEST_F(DrawingCutTest, AnOrderOnTheBlueprintAfterAMoveRefusesTheCutOnTheNext) {
 	EXPECT_EQ(drawing->status().message, "being demolished");
 	place({{8.0F, 4.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 2);
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 	EXPECT_EQ(lastToast(), "Can't modify foundation: being demolished");
 }
 
@@ -3428,7 +3787,7 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	const auto						host =
 		world.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
 	ASSERT_TRUE(host.ok());
-	const auto wall = world.commitSegment(construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", host.id, world.version());
+	const auto wall = world.commitSegment(construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(wall.ok());
 	construction::FoundationModifyResult cut;
 	cut.subtract = true;
@@ -3458,9 +3817,9 @@ TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	const auto						host =
 		world.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
 	ASSERT_TRUE(host.ok());
-	const auto built = world.commitSegment(construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", host.id, world.version());
-	const auto alsoBuilt = world.commitSegment(construction::test::at({1000, 4000}), construction::test::at({9000, 4000}), "Wood", "Standard", host.id, world.version());
-	const auto planned = world.commitSegment(construction::test::at({1000, 7000}), construction::test::at({9000, 7000}), "Wood", "Standard", host.id, world.version());
+	const auto built = world.commitSegment(construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
+	const auto alsoBuilt = world.commitSegment(construction::test::landingFrame(), {1000, 4000}, {9000, 4000}, "Wood", "Standard", host.id, world.version());
+	const auto planned = world.commitSegment(construction::test::landingFrame(), {1000, 7000}, {9000, 7000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(built.ok() && alsoBuilt.ok() && planned.ok());
 	ASSERT_TRUE(world.setSegmentState(built.id, construction::FoundationState::Built));
 	ASSERT_TRUE(world.setSegmentState(alsoBuilt.id, construction::FoundationState::Built));
@@ -3543,12 +3902,14 @@ namespace {
 			const auto& foundations = drawing->world().foundations();
 			return foundations.size() == 1 ? construction::test::millimeters(foundations.front().ring) : std::vector<geometry::Vec2i64>{};
 		}
-		static std::vector<geometry::Vec2i64> ringOf(std::initializer_list<cedar::Vec2> corners) {
-			std::vector<geometry::Vec2i64> ring;
-			for (const cedar::Vec2 corner : corners) {
-				ring.push_back(geometry::quantize(corner));
+		// The only foundation there is, each corner within a place's rounding of these.
+		void expectFoundation(std::initializer_list<cedar::Vec2> corners) const {
+			const std::vector<geometry::Vec2i64> ring = onlyFoundationRing();
+			ASSERT_EQ(ring.size(), corners.size()) << lastToast();
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				EXPECT_NEAR(static_cast<float>(ring[corner].x) / 1000.0F, corners.begin()[corner].x, ecs::test::kPlaceRoundingMeters) << corner;
+				EXPECT_NEAR(static_cast<float>(ring[corner].y) / 1000.0F, corners.begin()[corner].y, ecs::test::kPlaceRoundingMeters) << corner;
 			}
-			return ring;
 		}
 	};
 
@@ -3560,7 +3921,7 @@ TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromT
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	EXPECT_TRUE(drawing->world().foundations().empty());
 	clickCorner({6.41F, 4.22F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}})) << lastToast();
+	expectFoundation({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}});
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the tool stays on for the next one";
 }
@@ -3594,7 +3955,9 @@ TEST_F(DrawingRectangleTest, WhatIsShownBesideAHouseIsPlaced) {
 			const construction::Foundation& placed = drawing->world().foundations().back();
 			const world::Frame&				frame = drawing->world().structureFrame(placed.structure);
 			ASSERT_EQ(preview.size(), 4U);
-			EXPECT_EQ(frame.millimeters(preview), placed.ringMillimeters);
+			for (std::size_t corner = 0; corner < preview.size(); ++corner) {
+				EXPECT_LE(world::distanceMeters(preview[corner], frame.point(placed.ringMillimeters.at(corner))), ecs::test::kPlaceRoundingMeters) << corner;
+			}
 			drawing->world().setState(placed.id, construction::FoundationState::Built);
 			drawing->mergeTouchingFloors();
 			ASSERT_EQ(drawing->world().foundations().size(), 1U);
@@ -3632,7 +3995,7 @@ TEST_F(DrawingRectangleTest, WhatIsAddedBesideATurnedHouseJoinsIt) {
 
 TEST_F(DrawingRectangleTest, ADragCommitsTheRectangle) {
 	drag({2.0F, 1.0F}, {6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	expectFoundation({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 0);
 }
 
@@ -3648,7 +4011,7 @@ TEST_F(DrawingRectangleTest, APressReleasedInPlaceIsTheFirstClick) {
 	EXPECT_TRUE(drawing->world().foundations().empty());
 	EXPECT_TRUE(toasts.empty()) << "a click tries no rectangle: " << lastToast();
 	clickCorner({6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	expectFoundation({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}});
 }
 
 // GameScene hands the tool no press that lands on the interface, so the release that follows
@@ -3672,7 +4035,7 @@ TEST_F(DrawingRectangleTest, AReleaseOffTheWorldKeepsTheFirstCorner) {
 	EXPECT_FALSE(drawing->hasPendingPress());
 	EXPECT_TRUE(drawing->world().foundations().empty());
 	clickCorner({6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	expectFoundation({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}});
 
 	clickCorner({10.0F, 1.0F});
 	press({14.0F, 4.0F});
@@ -3727,7 +4090,7 @@ TEST_F(DrawingRectangleTest, AltOnTheFirstPressPlacesTheRawPointer) {
 	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
 	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
 	clickCorner({6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{raw.x, raw.y}, {6.0F, raw.y}, {6.0F, 4.0F}, {raw.x, 4.0F}})) << lastToast();
+	expectFoundation({{raw.x, raw.y}, {6.0F, raw.y}, {6.0F, 4.0F}, {raw.x, 4.0F}});
 }
 
 TEST_F(DrawingRectangleTest, OnlyTheRectangleToolTakesAPress) {
@@ -3998,7 +4361,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerOnThePointJustPlacedProposesNoth
 }
 
 // The rest silences only a too-close refusal. With angle steps and Round lengths on, a pointer at
-// (10, 1) lands the second point at (10, 0) on the 0 degree step; the still pointer then snaps to
+// (9.97, 1), 10.02 m away, lands the second point at (10, 0) on the 0 degree step; the still pointer then snaps to
 // (10, 1), a valid point on the 90 degree step, which the strip reads valid and the click places.
 // Alt leaves the pointer where it is, with the same result.
 TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingOnAValidSnappedPointProposesItAndTheClickPlacesIt) {
@@ -4007,7 +4370,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingOnAValidSnappedPointPropo
 		SCOPED_TRACE(::testing::Message() << "Alt " << freeform);
 		drawing->activateFoundationTool();
 		const glm::vec2 origin{0.0F, 0.0F};
-		const glm::vec2 pointer{10.0F, 1.0F};
+		const glm::vec2 pointer{9.97F, 1.0F};
 		ASSERT_TRUE(click(origin));
 		ASSERT_TRUE(click(pointer));
 		ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
@@ -4017,7 +4380,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingOnAValidSnappedPointPropo
 		expectTheStripReadsThePreview();
 		ASSERT_TRUE(drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform));
 		EXPECT_EQ(drawing->status().pointCount, 3) << lastToast();
-		EXPECT_FLOAT_EQ(drawing->status().areaSquareMeters, 5.0F);
+		EXPECT_NEAR(drawing->status().areaSquareMeters, 5.0F, kFloorAreaRounding);
 	}
 }
 
@@ -4169,7 +4532,7 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerOnTheEdgeDrawsTheTrialOutline) {
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	hoverFreeform({12.0F, 6.0F});
 	EXPECT_FALSE(drawing->pointerPreview().trialOutline);
-	EXPECT_NEAR(drawing->status().areaSquareMeters, 64.0F, 1e-3F) << "the target's own area until then";
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 64.0F, kFloorAreaRounding) << "the target's own area until then";
 	hoverFreeform({8.0F, 6.0F});
 	EXPECT_TRUE(drawing->pointerPreview().trialOutline);
 }
@@ -4434,7 +4797,7 @@ TEST_F(DrawingPauseTest, TheRectanglesWaitingCornerSurvivesAPause) {
 	hover({6.0F, 4.0F});
 	EXPECT_FLOAT_EQ(drawing->status().areaSquareMeters, 12.0F);
 	clickCorner({6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	expectFoundation({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}});
 }
 
 // A press-drag paused before its release keeps the press: the release, back at the same point,
@@ -4448,7 +4811,7 @@ TEST_F(DrawingPauseTest, APendingRectanglePressSurvivesAPause) {
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	hover({6.0F, 4.0F});
 	release({6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	expectFoundation({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}});
 }
 
 // Back at the same pointer after a pause, each tool proposes what it proposed before it.
@@ -4680,22 +5043,22 @@ TEST_F(DrawingPauseTest, AClickWhileTheCameraSettlesFromAPanRests) {
 
 	constexpr float kFrameSeconds = 1.0F / 60.0F;
 	const float		pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
-	const float		targetX = world::offset(world::test::origin(), seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
+	const float		targetX = ecs::test::metersFromLanding(seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
 	seen.camera.move(1.0F, 0.0F, kFrameSeconds);
 	int frames = 0;
-	while ((targetX - world::offset(world::test::origin(), seen.camera.center()).x) / pixelMeters >= 0.5F) {
+	while ((targetX - ecs::test::metersFromLanding(seen.camera.center()).x) / pixelMeters >= 0.5F) {
 		seen.camera.update(kFrameSeconds);
 		ASSERT_LT(++frames, 600);
 	}
-	ASSERT_GT(world::offset(world::test::origin(), seen.camera.center()).x, 1.0F) << "the pan moved the world";
-	ASSERT_GT(targetX - world::offset(world::test::origin(), seen.camera.center()).x, 0.0F) << "the camera is still settling";
+	ASSERT_GT(ecs::test::metersFromLanding(seen.camera.center()).x, 1.0F) << "the pan moved the world";
+	ASSERT_GT(targetX - ecs::test::metersFromLanding(seen.camera.center()).x, 0.0F) << "the camera is still settling";
 
 	click({8.0F, -8.0F});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	const glm::vec2 screen = seen.screenOf({8.0F, -8.0F});
 	float			settled = std::numeric_limits<float>::quiet_NaN();
-	for (int frame = 0; frame < 600 && world::offset(world::test::origin(), seen.camera.center()).x != settled; ++frame) {
-		settled = world::offset(world::test::origin(), seen.camera.center()).x;
+	for (int frame = 0; frame < 600 && ecs::test::metersFromLanding(seen.camera.center()).x != settled; ++frame) {
+		settled = ecs::test::metersFromLanding(seen.camera.center()).x;
 		seen.camera.update(kFrameSeconds);
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		EXPECT_TRUE(drawing->status().valid) << "frame " << frame << ": " << drawing->status().message;
@@ -4838,13 +5201,8 @@ namespace {
 		// `actual` is one of `shot`'s places; `expected` is metres east and south of the landing.
 		static void expectPoint(const world_sim::DrawingSnapshot& shot, cedar::Vec2 actual, cedar::Vec2 expected) {
 			const glm::vec2 meters = landingMeters(shot, actual);
-			EXPECT_FLOAT_EQ(meters.x, expected.x);
-			EXPECT_FLOAT_EQ(meters.y, expected.y);
-		}
-		static void expectNearPoint(const world_sim::DrawingSnapshot& shot, cedar::Vec2 actual, cedar::Vec2 expected) {
-			const glm::vec2 meters = landingMeters(shot, actual);
-			EXPECT_NEAR(meters.x, expected.x, 1e-4F);
-			EXPECT_NEAR(meters.y, expected.y, 1e-4F);
+			EXPECT_NEAR(meters.x, expected.x, ecs::test::kPlaceRoundingMeters);
+			EXPECT_NEAR(meters.y, expected.y, ecs::test::kPlaceRoundingMeters);
 		}
 	};
 
@@ -4909,12 +5267,12 @@ TEST_F(DrawingSnapshotTest, TheRectangleToolReportsItsCornerAndThePendingRectang
 		const world_sim::DrawingSnapshot shot = drawing->snapshot();
 		EXPECT_TRUE(shot.pressPending);
 		ASSERT_EQ(shot.points.size(), 1U);
-		expectNearPoint(shot, shot.points.front(), {2.0F, 1.0F}); // the pointer, through the camera
+		expectPoint(shot, shot.points.front(), {2.0F, 1.0F}); // the pointer, through the camera
 	}
 	hover({6.27F, 4.18F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	ASSERT_TRUE(shot.snap.has_value());
-	expectNearPoint(shot, shot.snap->point, {6.3F, 4.2F}); // the sides rounded to 0.1 m from the first corner, not the pointer
+	expectPoint(shot, shot.snap->point, {6.3F, 4.2F}); // the sides rounded to 0.1 m from the first corner, not the pointer
 	EXPECT_EQ(shot.snap->rectangleKind, construction::RectangleSnapKind::Rounded);
 	EXPECT_TRUE(shot.snap->closesShape) << "the next release commits the rectangle";
 	ASSERT_EQ(shot.rectangleCorners.size(), 4U);
@@ -4941,8 +5299,11 @@ TEST_F(DrawingSnapshotTest, AWallChainReportsItsHostAndPoints) {
 	ASSERT_TRUE(shot.snap.has_value());
 	expectPoint(shot, shot.snap->point, {-4.0F, 6.0F});
 	EXPECT_TRUE(shot.status.wall);
-	EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 6.0F);
-	EXPECT_FLOAT_EQ(shot.status.totalLengthMeters, 14.0F);
+	EXPECT_NEAR(shot.status.segmentLengthMeters, 6.0F, ecs::test::kPlaceRoundingMeters);
+	EXPECT_NEAR(
+		shot.status.totalLengthMeters, glm::distance(landingMeters(shot, shot.points[0]), landingMeters(shot, shot.points[1])) + shot.status.segmentLengthMeters,
+		ecs::test::kPlaceRoundingMeters
+	);
 }
 
 TEST_F(DrawingSnapshotTest, APausedToolProposesNothingButKeepsItsPlacedPoints) {
@@ -4999,7 +5360,7 @@ TEST_F(DrawingSnapshotTest, WithNoToolOnlyWhatIsMeaningfulThenIsReportedWhatever
 		  EXPECT_FALSE(shot.status.subtractToggle);
 		  EXPECT_TRUE(shot.status.openingType.empty());
 		  EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 0.0F);
-		EXPECT_FLOAT_EQ(shot.status.wallCost, 0.0F);
+		EXPECT_EQ(shot.status.wallCost, 0U);
 		EXPECT_FLOAT_EQ(shot.status.wallWork, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.areaDeltaSquareMeters, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.openingWidthMeters, 0.0F);
@@ -5036,10 +5397,13 @@ namespace {
 	  protected:
 		void SetUp() override {
 			DrawingSnapshotTest::SetUp();
+			if (IsSkipped()) {
+				return;
+			}
 			host = builtFloor({{-10.0F, -30.0F}, {10.0F, -30.0F}, {10.0F, -20.0F}, {-10.0F, -20.0F}});
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 placed = built.commitSegment(
-				construction::test::at(geometry::quantize(cedar::Vec2{1.0F, -26.0F})), construction::test::at(geometry::quantize(cedar::Vec2{7.0F, -26.0F})), "Wood", "Standard", host, built.version()
+				construction::test::landingFrame(), geometry::quantize(cedar::Vec2{1.0F, -26.0F}), geometry::quantize(cedar::Vec2{7.0F, -26.0F}), "Wood", "Standard", host, built.version()
 			);
 			ASSERT_TRUE(placed.ok());
 			wall = placed.id;
@@ -5061,7 +5425,7 @@ TEST_F(DrawingOpeningSnapshotTest, TheOpeningToolReportsItsTypeAndTheWallItSnaps
 	ASSERT_TRUE(shot.openingSnap.has_value());
 	EXPECT_TRUE(shot.openingSnap->valid);
 	EXPECT_EQ(shot.openingSnap->segment, wall);
-	EXPECT_NEAR(shot.openingSnap->t, 0.5F, 1e-4F);
+	EXPECT_NEAR(shot.openingSnap->t, 0.5F, ecs::test::kPlaceRoundingMeters / 6.0F) << "of 6 m";
 	expectPoint(shot, shot.openingSnap->point, {4.0F, -26.0F});
 	EXPECT_TRUE(shot.verdict.valid) << shot.verdict.reason;
 	EXPECT_TRUE(shot.verdict.proposed);
@@ -5083,7 +5447,7 @@ TEST_F(DrawingOpeningSnapshotTest, OffAnyWallThereIsNoSnapAndTheStripsReason) {
 TEST_F(DrawingOpeningSnapshotTest, AWallJoinedToAPieceTooShortForItsCornerTakesADoor) {
 	construction::ConstructionWorld& built = drawing->world();
 	const auto						 leaning = [&](cedar::Vec2 from, cedar::Vec2 to) {
-		return built.commitSegment(construction::test::at(geometry::quantize(from)), construction::test::at(geometry::quantize(to)), "Wood", "Standard", host, built.version()).ok();
+		return built.commitSegment(construction::test::landingFrame(), geometry::quantize(from), geometry::quantize(to), "Wood", "Standard", host, built.version()).ok();
 	};
 	ASSERT_TRUE(leaning({7.0F, -26.0F}, {6.85F, -25.85F}));
 	hover({4.0F, -26.0F});
@@ -5279,7 +5643,7 @@ TEST_F(DrawingSnapshotTest, AModifyCommitReportsItsTargetModeAndTheAreaItAdds) {
 	EXPECT_TRUE(shot.snap->closesShape) << "the next click commits";
 	EXPECT_TRUE(shot.verdict.valid) << shot.verdict.reason;
 	EXPECT_TRUE(shot.status.modify);
-	EXPECT_NEAR(shot.status.areaDeltaSquareMeters, 16.0F, 1e-3F);
+	EXPECT_NEAR(shot.status.areaDeltaSquareMeters, 16.0F, kFloorAreaRounding);
 }
 
 TEST_F(DrawingSnapshotTest, AModifyChainEndingOnItsFirstPointReportsTheReasonItIsRefused) {
@@ -5659,7 +6023,7 @@ namespace {
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
 			const auto standing = drawing->world().commitSegment(
-				construction::test::at(geometry::quantize(at(standingFrom))), construction::test::at(geometry::quantize(at(standingTo))), "Wood", "Standard", foundation.id, drawing->world().version()
+				construction::test::landingFrame(), geometry::quantize(at(standingFrom)), geometry::quantize(at(standingTo)), "Wood", "Standard", foundation.id, drawing->world().version()
 			);
 			ASSERT_TRUE(standing.ok());
 			drawing->activateWallTool();
@@ -5753,8 +6117,8 @@ TEST_F(DrawingWallChainTest, AShortStubHoversGreenDrawnEitherWay) {
 			const glm::vec2					 wallEnd = at(8.0F, 0.0F);
 			ASSERT_TRUE(drawing->world()
 							.commitSegment(
-								construction::test::at(geometry::quantize(cedar::Vec2{wallStart.x, wallStart.y})),
-								construction::test::at(geometry::quantize(cedar::Vec2{wallEnd.x, wallEnd.y})),
+								construction::test::landingFrame(), geometry::quantize(cedar::Vec2{wallStart.x, wallStart.y}),
+								geometry::quantize(cedar::Vec2{wallEnd.x, wallEnd.y}),
 								"Wood",
 								"Standard",
 								host,

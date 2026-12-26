@@ -5,6 +5,7 @@
 
 #include "DynamicEntityRenderSystem.h"
 #include "PackagedLayout.h"
+#include "TurnedView.test.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ItemView.h>
@@ -15,11 +16,13 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/Wearing.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <construction/BuildableGround.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
@@ -53,7 +56,7 @@
 
 namespace {
 
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = world::test::origin();
 	constexpr float			kPi = std::numbers::pi_v<float>;
 	constexpr float			kFrameSeconds = 0.1F;
 
@@ -78,6 +81,7 @@ namespace {
 			human = registry.getDefinition("Human");
 			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
 			time.setSpeed(ecs::GameSpeed::Normal);
+			worldview::test::lookAt(render, kLanding);
 			colonist = add({0.0F, 0.0F});
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clear(); }
@@ -187,6 +191,61 @@ namespace {
 			target.defNameId = defNameId;
 			target.position = at;
 			return chair;
+		}
+
+		/// A Straw Bed at `at`, turned `turnRadians`, with `sleeper` asleep in it.
+		ecs::EntityID bedOf(ecs::EntityID sleeper, world::WorldPoint at, float turnRadians) {
+			const ecs::EntityID bed = world.createEntity();
+			ecs::setPosition(world, bed, at);
+			world.addComponent<ecs::Rotation>(bed, ecs::Rotation{turnRadians});
+			world.addComponent<ecs::Appearance>(bed, ecs::Appearance{"StrawBed", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			asleepInABedAt(sleeper, at);
+			return bed;
+		}
+
+		/// The colonist on or in `item` at `at` keeps his mesh while the view moves without laying the item again, has
+		/// another once it is, and is always drawn as he would be on one that stands so in a view with no turn.
+		void keepsHisMeshWhileItsItemDoes(ecs::EntityID item, world::WorldPoint at) {
+			const float turn = world.getComponent<ecs::Rotation>(item)->radians;
+			const auto	seenFrom = [&](const world::WorldPoint& middle) {
+				 worldview::test::lookAt(render, middle);
+				 const assets::EntitySprite figure = frame(0.0F);
+				 const auto itemStrip = std::ranges::find_if(render.getRenderData(), [](const assets::EntitySprite& sprite) { return sprite.itemLayout != nullptr; });
+				 EXPECT_NE(itemStrip, render.getRenderData().end());
+				 EXPECT_EQ(figure.rotation, itemStrip->rotation) << "turned past how they are laid, the two as one";
+				 return figure;
+			};
+			const auto reachOf = [](const assets::EntitySprite& figure) {
+				glm::vec2 low{std::numeric_limits<float>::max()};
+				glm::vec2 high{std::numeric_limits<float>::lowest()};
+				for (const auto& vertex : figure.figureMesh->mesh.vertices) {
+					low = glm::min(low, glm::vec2(vertex.x, vertex.y));
+					high = glm::max(high, glm::vec2(vertex.x, vertex.y));
+				}
+				return std::pair{low, high};
+			};
+			static_cast<void>(seenFrom(at));
+			static_cast<void>(built());
+			for (int step = 1; step <= 20; ++step) {
+				static_cast<void>(seenFrom(at + glm::vec2{3.0F * static_cast<float>(step), 1.0F * static_cast<float>(step)}));
+			}
+			EXPECT_EQ(built(), 0U);
+
+			const world::WorldPoint before = worldview::test::middleTurning(at, 0.45);
+			const world::WorldPoint past = worldview::test::middleTurning(at, 0.55);
+			EXPECT_NEAR(seenFrom(before).rotation, 0.45 * worldview::test::kDegree, 1e-5);
+			EXPECT_EQ(built(), 0U) << "his item is laid as it was";
+			const assets::EntitySprite stepped = seenFrom(past);
+			const auto [laidLow, laidHigh] = reachOf(stepped);
+			EXPECT_NEAR(stepped.rotation, 0.05 * worldview::test::kDegree, 1e-5);
+			EXPECT_EQ(built(), 1U) << "his item is laid again, and he with it";
+
+			world.getComponent<ecs::Rotation>(item)->radians = turn + 0.5F * kPi / 180.0F;
+			const auto [squareLow, squareHigh] = reachOf(seenFrom(at));
+			// Reaches, since a sitter's own are cut by where his place in the seat rounds to.
+			const float quantum = static_cast<float>(assets::kTurnQuantumDegrees) * kPi / 180.0F;
+			EXPECT_LT(glm::distance(laidLow, squareLow), 2.0F * quantum);
+			EXPECT_LT(glm::distance(laidHigh, squareHigh), 2.0F * quantum);
 		}
 
 		/// The depth keys of the records the last frame drew a figure at `ground` with, in stream order.
@@ -564,7 +623,7 @@ TEST_F(FigureDrawingTest, AWalkerIsDrawnAFrameBehindHisPoseWhereHeIs) {
 		ecs::setPosition(world, colonist, kLanding + glm::vec2{0.0F, 0.1F * static_cast<float>(step)});
 		render.figureDrawing().waitForBuilds();
 		const assets::EntitySprite walker = frame();
-		EXPECT_NEAR(walker.position.y, 0.1F * static_cast<float>(step), 1e-5F);
+		EXPECT_NEAR(walker.position.y, 0.1F * static_cast<float>(step), ecs::test::kPlaceRoundingMeters);
 		EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
 		EXPECT_EQ(render.figureCounters().meshesBehind, 1U);
 		if (step > 1) {
@@ -768,6 +827,9 @@ TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
 // cut from the cloth that run gave. Standing again, the blanket is not on him, and the next time he lies down it is
 // spread afresh.
 TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	const float				turn = 250.0F * kPi / 180.0F; // no step of a turn at any level
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
 	const ecs::EntityID		bed = world.createEntity();
@@ -838,6 +900,51 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
 	EXPECT_TRUE(wearsIt(frame()));
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "another night, spread again";
+}
+
+// The view's moving turns what is away from its middle by a hair, and a mesh is for the turn his item is laid for.
+TEST_F(FigureDrawingTest, ASleeperKeepsHisMeshWhileTheViewMoves) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	keepsHisMeshWhileItsItemDoes(bedOf(colonist, at, 250.0F * kPi / 180.0F), at);
+}
+
+TEST_F(FigureDrawingTest, ASitterKeepsHisMeshWhileTheViewMoves) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	keepsHisMeshWhileItsItemDoes(seatedInAChairAt(colonist, at, 2.6F), at);
+}
+
+// Drawn turned by a good part of a turn past how he is laid, as no step of the game's lets him be, he is clicked where he
+// is drawn: his blanket's middle, a metre down the bed from his head.
+TEST_F(FigureDrawingTest, ASleeperIsClickedWhereHeIsDrawnTurned) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint at = world::test::pointAt(worldview::test::kTurningPlace);
+	static_cast<void>(bedOf(colonist, at, 0.0F));
+	const world::WorldPoint middle = worldview::test::middleTurning(at, 40.0);
+	world::GroundTurn		ground = worldview::test::groundRound(middle);
+	ground.setRedrawTurn(90.0);
+	render.setOrigin(middle.chunk(), ground);
+	EXPECT_NEAR(frame().rotation, 40.0 * worldview::test::kDegree, 1e-5);
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	const auto				  placed = figures.placed(colonist);
+	ASSERT_TRUE(placed.has_value());
+	EXPECT_NEAR(placed->rotation, 40.0 * worldview::test::kDegree, 1e-5);
+	const world::ViewTurn	   drawnTurned(static_cast<double>(placed->rotation));
+	const float				   up = 0.4F * assets::GameViewConfig::Get().config().heightRatio;
+	const worldview::ViewFrame view(middle.chunk(), ground);
+	const auto				   under = [&](glm::vec2 fromHead) { return figures.covers(colonist, view.point(placed->position + fromHead)); };
+	EXPECT_TRUE(under(drawnTurned.toView(glm::vec2{1.0F, -up})));
+	EXPECT_FALSE(under({1.0F, -up})) << "where he would be with no turn";
 }
 
 // Five lie down in five beds in one frame, and a sixth a frame later. One cover script runs a frame, for whoever has
@@ -920,6 +1027,9 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 // Beside a bed, between its back and front edges with an arm over its end, he is drawn after it and is found at
 // that key; behind it, in front of it, and a step clear of it he keeps his own (section 5.9).
 TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	const ecs::EntityID bed = world.createEntity();
 	ecs::setPosition(world, bed, kLanding + glm::vec2{10.0F, 0.0F});
 	world.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
@@ -936,7 +1046,7 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
 			bedFront = std::max(bedFront, sprite.anchorY);
 		}
 	}
-	EXPECT_NEAR(bedFront, 0.45F, 1e-4F);
+	EXPECT_NEAR(bedFront, 0.45F, ecs::test::kPlaceRoundingMeters);
 	worldview::FigureDrawing& figures = render.figureDrawing();
 	EXPECT_EQ(figures.placed(beside)->anchorY, std::nextafter(bedFront, 1.0F));
 	EXPECT_EQ(figures.placed(behind)->anchorY, figures.placed(behind)->position.y);
@@ -1158,6 +1268,9 @@ TEST_F(FigureDrawingTest, ASittersLegsAreKeyedWhereTheyStand) {
 // A click where the chair's back is drawn over a sitter who faces away is on the chair, not on him; his head, over
 // the rail, is his.
 TEST_F(FigureDrawingTest, AClickOnTheRailOverASittersBackIsNotOnHim) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	world.registerSystem<ecs::PlacedItemSystem>();
 	world.registerSystem<InstalledItems>();
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
