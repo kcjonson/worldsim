@@ -2911,6 +2911,68 @@ namespace ecs::test {
 			<< "a source nearer by less than the margin took the running cut";
 	}
 
+	// With no room for what a cut gives, the cut is listed as having no room only for a colonist who could do it with his
+	// hands free: he knows a thing to cut, may cut it, and has its tool or knows of one to get.
+	TEST_F(AIDecisionSystemTest, AFullArmfulHidesOnlyACutHeCouldOtherwiseDo) {
+		auto& registry = assets::AssetRegistry::Get();
+		const uint32_t treeId = registerHarvestableYielding(registry, "Flora_ArmfulTree", "ArmfulWood").harvestableId;
+		auto&		   tree = const_cast<assets::AssetDefinition&>(*registry.getDefinition("Flora_ArmfulTree"));
+		tree.capabilities.harvestable->requiredToolType = "Axe";
+		tree.capabilities.harvestable->orderKind = "chop";
+		auto& wood = const_cast<assets::AssetDefinition&>(*registry.getDefinition("ArmfulWood"));
+		wood.handsRequired = 2;
+		wood.itemProperties->massKg = 2.5F;
+		assets::AssetDefinition axe;
+		axe.defName = "ArmfulAxe";
+		axe.label = axe.defName;
+		axe.handsRequired = 1;
+		axe.category = assets::ItemCategory::Tool;
+		axe.toolType = "Axe";
+		axe.capabilities.carryable = assets::CarryableCapability{1};
+		axe.itemProperties = assets::ItemProperties{};
+		axe.itemProperties->stackSize = 1;
+		axe.itemProperties->massKg = 1.0F;
+		registry.registerTestDefinition(std::move(axe));
+		makeStockingHarvest({2.0F, 2.0F}, "ArmfulWood", /*minAmount=*/200);
+
+		enum class Axe : uint8_t { None, InThePack, Lying };
+		const auto listed = [&](bool knowsTree, Axe axeIs, bool mayCut) {
+			const EntityID colonist = createHuman({0.0F, 0.0F});
+			satisfyAllNeeds(*getNeeds(colonist));
+			auto&		   inventory = *world->getComponent<Inventory>(colonist);
+			const uint32_t armful = ecs::cargoUnitsPerTrip(registry, "ArmfulWood", inventory.carryCapacityKg);
+			inventory.leftHand = ItemStack{"ArmfulWood", armful};
+			inventory.rightHand = ItemStack{"ArmfulWood", armful};
+			if (knowsTree) {
+				addKnownEntity(colonist, {10.0F, 0.0F}, treeId, assets::CapabilityType::Harvestable);
+			}
+			if (axeIs == Axe::InThePack) {
+				spend(*world, inventory.addItem(makeGoods(*world, "ArmfulAxe", 1)));
+			} else if (axeIs == Axe::Lying) {
+				const EntityID pile = world->createEntity();
+				ecs::setPosition(*world, pile, fromLanding(0.0F, 6.0F));
+				makeLoosePile(*world, pile, fromLanding(0.0F, 6.0F), makeGoods(*world, "ArmfulAxe", 1));
+				addKnownEntity(colonist, {0.0F, 6.0F}, registry.getDefNameId("ArmfulAxe"), assets::CapabilityType::Carryable);
+			}
+			if (!mayCut) {
+				const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+				setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow("gathering"), kWorkForbidden);
+			}
+			world->update(0.016F);
+			const EvaluatedOption* cut = findOption(*getTrace(colonist), [&](const EvaluatedOption& option) {
+				return onChain(option, "cut_and_carry_in") && option.status == OptionStatus::NoRoom;
+			});
+			EXPECT_FALSE(running(colonist, "cut_and_carry_in"));
+			world->destroyEntity(colonist);
+			return cut != nullptr;
+		};
+		EXPECT_TRUE(listed(true, Axe::InThePack, true));
+		EXPECT_FALSE(listed(true, Axe::None, true)) << "he has no axe and knows of none";
+		EXPECT_FALSE(listed(true, Axe::InThePack, false)) << "the player forbids him the cut";
+		EXPECT_FALSE(listed(false, Axe::InThePack, true)) << "he knows no tree";
+		EXPECT_TRUE(listed(true, Axe::Lying, true)) << "he could get the axe";
+	}
+
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
 	// classifies on idle and, with my wander-floor fix,
 	// outranks the same-tier wander option because wander's within-tier score is pinned to 0.
@@ -5898,6 +5960,64 @@ namespace ecs::test {
 		}
 		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 5.0F) << "the drink task ended undone";
 		EXPECT_LT(getNeeds(colonist)->get("energy").value, 25.0F) << "the interrupted sleep paid out";
+	}
+
+	// Thirsty, the water 20 m off, he gets tired enough to sleep on the way. The ground he could sleep on is always nearer,
+	// so he would lie down, be up again as soon as he had slept past the level he lay down at, and turn to the water again,
+	// every few steps. He goes on and drinks, on either rung, unless he is about to drop or loses his way to the water.
+	TEST_F(NeedActionInPlaceTest, HeFinishesTheNeedHeSetOutForUnlessAnotherTurnsCritical) {
+		const glm::vec2 start{-18.0F, 6.0F};
+		const glm::vec2 water{2.0F, 6.0F};
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		const auto colonist = createActingColonist(start);
+		Action&	   action = *world->getComponent<Action>(colonist);
+		const auto setOut = [&](float thirst, float energy) {
+			ecs::setPosition(*world, colonist, kLanding + start);
+			getTask(colonist)->clear();
+			action.clear();
+			satisfyAllNeeds(*getNeeds(colonist));
+			getNeeds(colonist)->get("hygiene").value = 100.0F;
+			setNeedValue(colonist, "thirst", thirst);
+			setNeedValue(colonist, "energy", energy);
+			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+		};
+		for (const auto& [thirst, energy] : {std::pair{45.0F, 30.2F}, std::pair{24.0F, 20.2F}}) {
+			SCOPED_TRACE("thirst " + std::to_string(thirst) + ", energy " + std::to_string(energy));
+			ASSERT_NO_FATAL_FAILURE(setOut(thirst, energy));
+			int	 switches = 0;
+			bool drinking = true;
+			for (int tick = 0; tick < 400 && !performing(colonist, "common/drink"); ++tick) {
+				world->update(kTick);
+				const bool drinks = running(colonist, "common/drink_at_water");
+				switches += drinks != drinking ? 1 : 0;
+				drinking = drinks;
+			}
+			EXPECT_TRUE(performing(colonist, "common/drink"));
+			EXPECT_LT(getNeeds(colonist)->get("energy").value, energy - 0.5F) << "test setup: he got tired on the way";
+			EXPECT_EQ(switches, 0);
+		}
+		// Either of the two that end it, from the middle of the walk.
+		for (const bool aboutToDrop : {true, false}) {
+			SCOPED_TRACE(aboutToDrop);
+			ASSERT_NO_FATAL_FAILURE(setOut(45.0F, 31.0F));
+			setNeedValue(colonist, "energy", 28.0F);
+			for (int tick = 0; tick < 5; ++tick) {
+				world->update(kTick);
+			}
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+			if (aboutToDrop) {
+				setNeedValue(colonist, "energy", 5.0F);
+			} else {
+				world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + water, kWaterDefId);
+			}
+			for (int tick = 0; tick < 10 && !running(colonist, "human/sleep"); ++tick) {
+				world->update(kTick);
+			}
+			EXPECT_TRUE(running(colonist, "human/sleep"));
+		}
 	}
 
 	// A long craft at a station 2 m from him, its one Berry in the store and its craft goal open, as the crafting goal
