@@ -402,18 +402,20 @@ TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
 // all arrive: he doesn't hold the three off until everyone gives up.
 TEST_F(WallCollisionSystemTest, OneMeetingThreeInANarrowCorridorIsPushedBackOut) {
 	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast}) {
-		SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed));
-		ConstructionWorld cw;
-		buildWall(cw, {1450, -2000}, {1450, 2000}); // 0.9 m between the two walls' faces
-		buildWall(cw, {2550, -2000}, {2550, 2000});
+		for (const int wallAt : {550, 450}) { // mm each side of the middle: 0.9 m and 0.7 m between the faces
+			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << ", walls " << wallAt << " mm off");
+			ConstructionWorld cw;
+			buildWall(cw, {2000 - wallAt, -2000}, {2000 - wallAt, 2000});
+			buildWall(cw, {2000 + wallAt, -2000}, {2000 + wallAt, 2000});
 
-		World world;
-		addWalkingSystems(world, cw, speed);
-		std::vector<EntityID> walkers{spawnWalker(world, {2.0F, -2.5F}, {{2.0F, 2.3F}, {2.0F, 6.5F}})};
-		for (const float behind : {0.0F, 0.7F, 1.4F}) {
-			walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
+			World world;
+			addWalkingSystems(world, cw, speed);
+			std::vector<EntityID> walkers{spawnWalker(world, {2.0F, -2.5F}, {{2.0F, 2.3F}, {2.0F, 6.5F}})};
+			for (const float behind : {0.0F, 0.7F, 1.4F}) {
+				walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
+			}
+			expectAllArrive(world, walkers, 3000);
 		}
-		expectAllArrive(world, walkers, 3000);
 	}
 }
 
