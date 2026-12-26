@@ -300,8 +300,8 @@ A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
 seated in a hand, on the belt, or in the pack, no weight counted, no claim or record carries it, and he keeps it when the
 cut is called off. An armful wants both hands, so with every belt slot and pack slot taken he puts the tool down where he
-cuts two-hand goods, and goes for it again before the next. Before the take it is the tool's one unit under
-SourceQuantity, on the pile or the storage container, beside the cut's own Use, Inbound, and In-flight: the four claims a
+cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. Before the
+take a shared tool is one unit under SourceQuantity, on the pile or the storage container, and his own is held by its id under Use, beside the cut's own Use, Inbound, and In-flight: the four claims a
 task may hold.
 
 A tool on the belt is equipment the same way; nothing that counts carried goods reads the belt. What
@@ -737,23 +737,23 @@ cut into a pack with no room takes nothing, the bush stays ready, and the coloni
 forever. Making room frees what limits the take and no more than the meal needs, and never costs a
 tool (equipment) or food:
 
-- a slot (the pack has no stack room for the meal): the pack's last stack that is neither a tool nor
-  food goes whole; if only tools hold the slots, one moves to a free belt slot or a free hand, which
-  keeps it. A tool a suspended record carries moves only when no other tool will do, and then to a
-  free hand before the belt, where its record would lose count of it; with no hand free it takes the
-  belt all the same, since eating comes before the delivery;
+- a slot (the pack has no stack room for the meal): the pack's last stack that is neither a tool, food, nor
+  somebody's goes whole; if only tools and things somebody owns hold the slots, one moves to a free belt
+  slot or a free hand, which keeps it. A shared tool a suspended record carries moves only when nothing
+  else can, and then to a free hand, never the belt, where its record would lose count of it; with no hand
+  free it is set down, since eating comes before the delivery;
 - weight: just enough units of such goods to carry the meal (or what the slots let in), from the pack's
-  last stack first, then the hands; tools weigh nothing as cargo and are never touched;
+  last stack first, then the hands; tools weigh nothing as cargo and are never touched. With no such goods
+  left, a garment of his own moves to a free belt slot, where it weighs nothing as cargo;
 - goods under no claim go before cargo a suspended record carries, which goes only when nothing else
   can.
 
 What goes is put in a storage container within reach (1.5 m, with no wall between) that takes it, else dropped as a
 pile where the colonist stands (`storeOrDrop`); a record that loses goods this way shrinks to what is
 left before the next index rebuild. A bush's cut still lands whole: the room made covers the meal, and
-the rest of a cut that doesn't fit drops beside the bush as a pile. If every pack slot holds a tool and
-the belt and hands are full too, no room can be made: the take lifts nothing and he picks the source
-again. That is a known limit: it takes a tool in every pack slot, belt slot, and hand (fourteen on a
-colonist today). Gathering food into the pack is idle work, not a meal: it makes no room, so it is
+the rest of a cut that doesn't fit drops beside the bush as a pile. If every pack slot holds a tool or a
+thing somebody owns and the belt and hands are full too, or his own clothes weigh all he can carry and the
+belt is full, no room can be made: the take lifts nothing and he picks the source again. That is a known limit. Gathering food into the pack is idle work, not a meal: it makes no room, so it is
 offered only while the pack holds no food at all and has room for one unit of the yield (with no room
 it shows NoRoom).
 
@@ -1377,8 +1377,8 @@ Behaviour the code has that no doc should promise otherwise, kept here until fix
 
 - A crafter that leaves for a need before its Craft action starts loses the station, and nothing can
   interrupt a craft once it starts ([Interruptable Crafts](./interruptable-crafts.md), not built).
-- A colonist whose every pack slot, belt slot, and hand holds a tool can't make room to eat and picks
-  the same source again.
+- A colonist whose every pack slot, belt slot, and hand holds a tool or a thing somebody owns, or whose own
+  clothes weigh all he can carry with the belt full, can't make room to eat and picks the same source again.
 - A chain's `put` that puts in fewer than it brought drops the step's claims on all of them, so a tool
   it left is noted nowhere and stays with the creature as its own. Every other end of a chain notes
   what it lifted ([Cargo whose delivery ends](#cargo-whose-delivery-ends)): the chain ending itself

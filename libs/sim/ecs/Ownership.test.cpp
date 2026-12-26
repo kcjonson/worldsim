@@ -278,6 +278,24 @@ namespace ecs::test {
 		EXPECT_EQ(pack.belt[0]->uniqueItem, last);
 	}
 
+	// Room in the pack, but his own shirts leave too little weight for a berry: one goes on the belt, and none is put down.
+	TEST_F(OwnershipTest, HisOwnHeavyClothesMoveToTheBeltToEat) {
+		Inventory& pack = carried(ana);
+		packShirt(pack, ana);
+		packShirt(pack, ana);
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const float carriedKg = carriedCargoMassKg(pack, registry);
+		pack.carryCapacityKg = carriedKg + registry.getItemMassKg("Berry") - (0.5F * registry.getItemMassKg("Shirt"));
+		ASSERT_EQ(pickupUnitsThatFit(pack, registry, "Berry", carriedKg), 0U);
+		makeRoomToEat(world, pack, Task{}, "Berry", 1, kLanding, [&](Goods goods, world::WorldPoint, world::WorldPoint) {
+			ADD_FAILURE() << "put down";
+			spend(world, std::move(goods));
+		});
+		EXPECT_EQ(pack.items.size(), 1U);
+		EXPECT_TRUE(pack.belt[0].has_value());
+		EXPECT_EQ(pickupUnitsThatFit(pack, registry, "Berry", carriedCargoMassKg(pack, registry)), 1U);
+	}
+
 	// She goes, and what she has on her goes with her, her clothes included; what she left behind is the colony's, and so is
 	// the crate she sets down as she goes.
 	TEST_F(OwnershipTest, WhatAColonistLeavesBehindIsShared) {
