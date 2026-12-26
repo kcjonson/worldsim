@@ -2150,9 +2150,10 @@ pulls never drain a storage container below its minimum together. A withdraw lef
 and he goes on with what he already carries.
 
 Work toward a storage container ranks by the storage container's priority for the item, and above every storage container
-that has its minimum while it is short of its own, a category rule's counted for each item. `ecs::destinationRank` is the one
-place that says so: the score within the rung, `below_destination` at the decision and again as he walks, and the storage
-dialog's source line all read it, so what is scored and what is allowed cannot differ.
+that has its minimum while it is short of its own, a category rule's counted for each item. In arbitration that is
+`EvaluatedOption::fillsMinimum`, compared before the score, so no level, number, or distance turns it round; the level is in
+the score. `ecs::destinationRank` gives the same order for what may be pulled: `below_destination` at the decision and again
+as he walks, and the storage dialog's source line, read it.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.

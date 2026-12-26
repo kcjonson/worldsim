@@ -75,10 +75,11 @@ Options are sorted by a lexicographic key (see [Priority Config](./priority-conf
 2. Whether it meets a need: on a need's rung an option that does goes before the search, which meets none itself.
 3. `orderRank`, higher first: an idle row's place in its creature's order, so no score moves one idle row past another. 0 for everything else, which comes after a search on the same rung unless it meets a need.
 4. `gatheringRank`, higher first (a source that tops up a gathering trip, then a source another one beats, and last a haul of the tool a cut of his would fetch).
-5. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + markBonus + workPriorityBonus`.
-6. How many needs it serves, more first.
-7. Of two that serve needs, the one for the need earlier in the creature's need list.
-8. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
+5. `fillsMinimum`: work filling a storage container short of its minimum goes before the rest of its tier.
+6. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + markBonus + workPriorityBonus`.
+7. How many needs it serves, more first.
+8. Of two that serve needs, the one for the need earlier in the creature's need list.
+9. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
 
 No score can lift an option across a tier boundary, so a hungry colonist (`ordinary_need`) finishes a work-order delivery (`committed_work`) before eating, and a critically hungry one (`critical_need`) stops for food.
 

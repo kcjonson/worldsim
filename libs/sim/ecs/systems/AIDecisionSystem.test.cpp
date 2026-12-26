@@ -2530,8 +2530,8 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
-		EXPECT_EQ(harvestOption->storagePriorityBias, 5 * assets::PriorityConfig::Get().getStoragePriorityWeight())
-			<< "not ranked as stocking a Medium storage container short of its minimum, above every level";
+		EXPECT_EQ(harvestOption->storagePriorityBias, assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a Medium storage container";
+		EXPECT_TRUE(harvestOption->fillsMinimum);
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2600,8 +2600,8 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
-		EXPECT_EQ(pull->storagePriorityBias, 6 * assets::PriorityConfig::Get().getStoragePriorityWeight())
-			<< "not ranked as stocking a High storage container short of its minimum, above every level";
+		EXPECT_EQ(pull->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a High storage container";
+		EXPECT_TRUE(pull->fillsMinimum);
 	}
 
 #ifdef DEVELOPMENT_BUILD

@@ -3743,7 +3743,7 @@ namespace ecs::test {
 		decide(colonist);
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) {
-			return option.storagePriorityBias == 7 * assets::PriorityConfig::Get().getStoragePriorityWeight();
+			return option.fillsMinimum && option.storagePriorityBias == 3 * assets::PriorityConfig::Get().getStoragePriorityWeight();
 		}));
 		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
 		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
@@ -9485,8 +9485,8 @@ namespace ecs::test {
 	}
 
 	// Of two boxes short of their minimums at one level, his numbers pick: Hauling at 1 and Gathering at 9, he brings the
-	// pile. Short of nothing, the pile's box waits behind the rock's, though it stands a level higher.
-	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeOneALevelHigherWhateverHisNumbers) {
+	// pile. Short of nothing, the pile's box waits behind the rock's, though it is Critical and the rock's Low.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeAFullOneWhateverTheirLevelsAndHisNumbers) {
 		for (const bool pilesBoxShort : {true, false}) {
 			SCOPED_TRACE(pilesBoxShort ? "both short" : "the rock's alone short");
 			startOver();
@@ -9498,8 +9498,8 @@ namespace ecs::test {
 				};
 				ruledStorageContainer(at, {rule});
 			};
-			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::High, pilesBoxShort ? 3 : 0);
-			boxFor({5.0F, 5.0F}, "Pebble", StoragePriority::Medium, 3);
+			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::Critical, pilesBoxShort ? 3 : 0);
+			boxFor({5.0F, 5.0F}, "Pebble", pilesBoxShort ? StoragePriority::Medium : StoragePriority::Low, 3);
 			const EntityID colonist = createColonist({0.0F, 0.0F});
 			set(colonist, "hauling", workPriorityAt(1));
 			set(colonist, "gathering", workPriorityAt(9));
