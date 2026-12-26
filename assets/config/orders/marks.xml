@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The kinds of mark the player puts on a thing: what each takes (`on`) and its badge. A harvestable
+  The kinds of mark put on a thing: what each takes (`on`) and its badge. The player puts on any but one with
+  `regionOnly`, which only ground being cleared for a build puts on what lies there. A harvestable
   names its kind with `order`, a huntable creature takes the one kind on huntables, and the work that does a mark of each
   kind is in work/orders.xml. The rows of the work table match a cut by these ids (`cut` in work/tree.xml). See
   /docs/technical/colony-orders.md (Order kinds as data).
@@ -10,4 +11,5 @@
   <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable"/>
   <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable"/>
   <mark id="hunt" label="Hunt" icon="bow" colour="mark-hunt" on="huntable"/>
+  <mark id="carry_off" label="Carry off" icon="hand" colour="mark-harvest" on="carryable" regionOnly="true"/>
 </orders>

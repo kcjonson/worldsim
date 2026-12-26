@@ -69,7 +69,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> foundations[0].phase == "Clearing"  (initial)
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=marks"
 # -> one mark per tree and bush on the footprint, "player":false, "regions":[<the foundation's entity>]
-# -> wait until phase != "Clearing"; ?what=marks is then empty
+# -> wait until phase != "Clearing"; ?what=marks then lists no tree or bush
 ```
 
 2. The berry bush on the footprint is cleared too: it disappears after one harvest (it doesn't
@@ -127,12 +127,17 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    Screenshot the built foundation: it sits on bare ground, with no bush, grass tuft or stone
    drawn on it.
 
+   With a pile of Stone on the footprint before it was drawn: `?what=marks` lists a `carry_off` mark on it, a colonist
+   reads "Clearing Stone from build site", lifts it, walks past the nearest edge and sets it down there. The phase stays
+   `AwaitingMaterials` until he has, nothing on the site jumps, and wood he had no hands for lies where its tree stood
+   until it is delivered.
+
 8. Blueprint an L-shaped foundation beside the first (six points: an 8 m square with its south-east
    quarter cut away, `pts=X,Y;X+8,Y;X+8,Y+4;X+4,Y+4;X+4,Y+8;X,Y+8`), placed so a tree stands in the
    notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=-19, Y=-30 puts two maples at about (-13, -24) in the notch, and four trees on the floor). Bob does not clear the notch's tree (no "Clearing ...
    from build site" for it), the site leaves `Clearing` with it standing (he may still cut it later
    for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn sits
-   just outside the floor once building starts; one lying in the notch has not moved.
+   just outside the floor once building starts; one lying in the notch has not moved. A pile of Stone on its floor is carried off; one in the notch stays.
 
 9. With the site built, give Bob an armful of wood (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`): if no storage container in the world still takes Wood, the next time he wanders he puts it down as a heap where he stands (`colonists[0].hands` empties, no deposit anywhere); if a storage container does take Wood, he carries it there instead.
 

@@ -8,7 +8,8 @@
 
   A player's mark scores with the mark bonus. A region's mark (a foundation clearing its footprint) is a child of the
   build's root goal: it ranks as the build's own work with no bonus, falls under Clear site (tree.xml), and its cut removes
-  the thing whatever it gives, dropping what he cannot carry just off the footprint. See
+  the thing whatever it gives, dropping what he cannot carry where it stood. A loose thing the build doesn't want is
+  carried off instead (carry_off_marked), and goes down on the nearest ground clear of every site. See
   /docs/technical/colony-orders.md (Offering and ranking, Region marks).
 -->
 <colonyWork>
@@ -36,6 +37,15 @@
     <chain id="hunt_marked"/>
   </work>
 
+  <!-- An armful a trip, so a big pile takes several, or several colonists. It ends with the load set down: one that has
+       been lifted is carried on though its mark is gone. -->
+  <work id="carry_off_marked" goal="marked" mark="carry_off" category="hauling" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Carrying {source} off" noRoom="Carrying {source} off (no room to carry it)" card="Clearing">
+    <text root="build" label="Clearing {source} from build site" noRoom="Clearing {source} from build site (no room to carry it)"/>
+    <source query="marked_thing"/>
+    <chain id="carry_off"/>
+  </work>
+
   <!-- The cut holds the thing's use, so two colonists never work one mark. -->
   <chain id="cut_marked">
     <have tool="source" fetch="get_tool"/>
@@ -53,8 +63,15 @@
     </do>
   </chain>
 
-  <!-- A player's mark's goal stands where the thing does; a region's stands on its site, so its things rank by the whole
-       trip, to the thing and on to the site. -->
+  <chain id="carry_off">
+    <go to="source"/>
+    <do action="pickup" claims="source_quantity"/>
+    <go to="destination"/>
+    <drop to="ground"/>
+  </chain>
+
+  <!-- A player's mark's goal stands where the thing does; a region's stands on its site, or where the thing is to be set
+       down, so its things rank by the whole trip, to the thing and on. -->
   <query id="marked_thing">
     <from goal="marked"/>
     <weigh fact="distance" by="-1"/>

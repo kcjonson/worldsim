@@ -106,7 +106,7 @@ namespace ecs {
 		MarkTarget							   key;
 		assets::EntryHandle<assets::MarkEntry> kind;
 		/// Set while a region owns the mark (MarkRegistry): the ground it clears. The cut removes the thing whatever it
-		/// gives, ripe or regrowing, and what can't be carried off drops just outside this footprint.
+		/// gives, ripe or regrowing, and what can't be carried off drops where it stood.
 		std::optional<FootprintBounds> region;
 	};
 

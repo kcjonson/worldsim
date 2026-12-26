@@ -101,7 +101,7 @@ Drawing over trees, rocks, or loose items is allowed. A foundation clears its fo
 - Region: the footprint, with anything standing outside whose body, as colonists walk round it, reaches over the edge, such as a trunk over it. A tree whose trunk stops short of the edge stays, whatever its crown hangs over.
 - Release: the whole region. Foundation hauling and building begin only after the footprint is clear.
 - Groundcover: bared. As construction starts, groundcover still on the footprint is removed with nothing to show for it.
-- Yield and kept: the shared policy ([Area clearing](./area-clearing.md#yield)), keeping nothing.
+- Yield and kept: the shared policy ([Area clearing](./area-clearing.md#yield)), keeping nothing. What is cut lies where it stood. What the build can use is delivered to it; anything else is a task of its own, carried to the nearest ground outside the footprint. That can go on while materials arrive, and building waits for it.
 - Checks: the footprint is not assumed to stay clear. Until it is built, the blueprint is a [keep-clear area](./area-clearing.md#keep-clear-areas): a plant or item that arrives gets a clear order for that one thing. Build work also checks the footprint before starting and before each stretch of work, and does not start or continue while a colonist the player controls stands in it; any other mover in it is stepped out to the nearest ground outside, the way colonists step out of a finishing wall. Once built, the floor is the barrier and the keep-clear behavior ends.
 
 The blueprint shows badges for outstanding clear work.

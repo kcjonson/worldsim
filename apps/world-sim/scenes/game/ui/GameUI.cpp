@@ -389,7 +389,9 @@ namespace world_sim {
 		std::vector<std::pair<std::string, std::string>> items;
 		items.reserve(kinds.size());
 		for (const assets::MarkEntry& kind : kinds) {
-			items.emplace_back(kind.id, kind.label);
+			if (!kind.regionOnly) {
+				items.emplace_back(kind.id, kind.label);
+			}
 		}
 		gameplayBar.get()->setOrderItems(items);
 	}

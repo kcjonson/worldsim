@@ -17,6 +17,7 @@
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
 #include "../UniqueItems.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -140,6 +141,17 @@ namespace ecs::test {
 				berry.itemProperties->massKg = 0.15F;
 				berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 				registry.registerTestDefinition(std::move(berry));
+
+				// Something to carry that nobody eats.
+				assets::AssetDefinition pebble;
+				pebble.defName = "Pebble";
+				pebble.label = "Pebble";
+				pebble.handsRequired = 1;
+				pebble.capabilities.carryable = assets::CarryableCapability{1};
+				pebble.itemProperties = assets::ItemProperties{};
+				pebble.itemProperties->stackSize = 200;
+				pebble.itemProperties->massKg = 0.15F;
+				registry.registerTestDefinition(std::move(pebble));
 
 				assets::AssetDefinition bush;
 				bush.defName = kBush;
@@ -305,7 +317,8 @@ namespace ecs::test {
 					}
 					pendingRemoval.clear();
 					for (auto [entity, task, location] : world->view<Task, Location>()) {
-						if (task.state == TaskState::Moving && entity != held) {
+						const bool loaded = entity == heldOnceLoaded && world->getComponent<Inventory>(entity)->getQuantity("Pebble") > 0;
+						if (task.state == TaskState::Moving && entity != held && !loaded) {
 							ecs::setPosition(*world, entity, task.targetPosition);
 							task.state = TaskState::Arrived;
 						}
@@ -315,6 +328,58 @@ namespace ecs::test {
 					}
 				}
 				return false;
+			}
+
+			/// A loose pile of `quantity` lying at `at`.
+			EntityID pileAt(glm::vec2 at, const char* defName = "Berry", uint32_t quantity = 7) {
+				const EntityID pile = world->createEntity();
+				ecs::setPosition(*world, pile, kLanding + at);
+				world->addComponent<Appearance>(pile, Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+				makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId(defName), kLanding + at, quantity);
+				return pile;
+			}
+
+			/// From here, what a colonist sets down lies as a pile where he does, seen by everyone, and what the construction
+			/// system moves is noted in `jumped`.
+			void layDrops() {
+				const DropResourceCallback lay = [this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+					const glm::vec2	  spot = world::offset(kLanding, at);
+					const std::string defName = goods.defName();
+					laid.push_back({.at = spot, .quantity = goods.quantity()});
+					const EntityID pile = world->createEntity();
+					ecs::setPosition(*world, pile, at);
+					world->addComponent<Appearance>(pile, Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+					makeLoosePile(*world, pile, at, std::move(goods));
+					for (auto [entity, memory] : world->view<Memory>()) {
+						remember(memory, spot, defName.c_str());
+					}
+				};
+				world->getSystem<ActionSystem>().setDropResourceCallback(lay);
+				world->getSystem<AIDecisionSystem>().setDropResourceCallback(lay);
+				world->getSystem<ActionSystem>().setRemoveEntityByIdCallback([this](EntityID pile) { pendingRemoval.push_back(pile); });
+				construction->setDropResourceCallback(countedDrops([this](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
+					jumped.push_back(world::offset(kLanding, at));
+				}));
+			}
+			struct Laid {
+				glm::vec2 at;
+				uint32_t  quantity = 0;
+			};
+			/// Who stays on the way (runUntil's `held`) once he holds a Pebble.
+			EntityID			   heldOnceLoaded = kInvalidEntity;
+			std::vector<Laid>	   laid;
+			std::vector<glm::vec2> jumped;
+
+			void deliverEverything() {
+				auto& blueprint = *world->getComponent<StructureBlueprint>(site);
+				blueprint.delivered = blueprint.required;
+			}
+
+			[[nodiscard]] bool building() { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }
+
+			/// He runs the shipped carrying off of a marked thing.
+			bool carryingOff(EntityID colonist) {
+				return ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "carry_off");
 			}
 
 			/// Give the site a footprint of another shape, CCW in integer mm, in place of the 8 m square.
@@ -633,7 +698,7 @@ namespace ecs::test {
 	}
 
 	// A crate, a pile, and a mover of a harvestable kind are no spawned harvestables (ecs::isSpawnedThing): nothing cuts
-	// them, so they neither hold the site nor are marked. Crates and piles are moved off as building starts; a mover walks.
+	// them, so they neither hold the site nor are marked. A crate is moved off as building starts; a mover walks.
 	TEST_F(FootprintClearingTest, ACrateAPileAndAMoverOfAHarvestableKindDoNotHoldTheSite) {
 		placeBareChunk({4.0F, 4.0F});
 		const auto bushAt = [&](glm::vec2 at) {
@@ -893,132 +958,255 @@ namespace ecs::test {
 		EXPECT_LE(glm::distance(drops.front(), trees[0]), kPlaceRoundingMeters) << "dropped at (" << drops.front().x << ", " << drops.front().y << ")";
 	}
 
-	// A loose pile lying on the footprint neither holds the site back nor is built over: as the site
-	// enters construction it is dropped again just outside.
-	TEST_F(FootprintClearingTest, APileOnTheFootprintIsMovedOffWhenBuildingStarts) {
-		struct Drop {
-			glm::vec2		  at;
-			uint32_t		  quantity;
-			world::WorldPoint fallback;
-		};
-		std::vector<Drop> drops;
-		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y;
-			drops.push_back({{x, y}, quantity, fallback});
-		}));
+	// A loose pile the build has no use for is carried off by a colonist: nothing moves by itself, and building waits for it.
+	TEST_F(FootprintClearingTest, APileOnTheFootprintIsCarriedOffBeforeBuildingStarts) {
+		layDrops();
 		placeBareChunk({4.0F, 4.0F});
-		const EntityID pile = world->createEntity();
-		ecs::setPosition(*world, pile, fromLanding(5.0F, 4.0F));
-		world->addComponent<Appearance>(pile, Appearance{"Berry", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Berry"), fromLanding(5.0F, 4.0F), 7);
-		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+		const EntityID pile = pileAt({5.0F, 4.0F});
+		deliverEverything();
 
-		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "the pile does not block the site";
+		EXPECT_FALSE(runUntil([&] { return building(); }, 300)) << "nobody has carried it off";
+		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials);
+		EXPECT_TRUE(world->isAlive(pile));
+
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Berry");
+		ASSERT_TRUE(runUntil([&] { return carryingOff(colonist); }));
+		EXPECT_EQ(world->getComponent<Task>(colonist)->reason, "Clearing Berry from build site");
+		ASSERT_TRUE(runUntil([&] { return building(); }));
 		EXPECT_FALSE(world->isAlive(pile));
-		ASSERT_EQ(drops.size(), 1U);
-		EXPECT_EQ(drops.front().quantity, 7U);
-		EXPECT_GT(drops.front().at.x, 8.0F) << "out past the nearest edge";
-		EXPECT_EQ(drops.front().fallback, fromLanding(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
+		EXPECT_TRUE(jumped.empty());
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_EQ(laid.front().quantity, 7U) << "one armful, one trip";
+		EXPECT_GT(laid.front().at.x, 8.0F) << "out past the nearest edge";
+		EXPECT_LT(laid.front().at.x, 9.0F);
 	}
-	// Beside a courtyard the nearest way off the floor is into it; a pile lying there is not on the footprint.
-	TEST_F(FootprintClearingTest, APileBesideACourtyardIsMovedIntoItAndOneInItStays) {
-		openACourtyard();
-		std::vector<glm::vec2> drops;
-		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
-			drops.push_back(world::offset(kLanding, at));
-		}));
-		placeBareChunk({4.0F, 4.0F});
-		const auto pileAt = [&](world::WorldPoint at) {
-			const EntityID pile = world->createEntity();
-			ecs::setPosition(*world, pile, at);
-			world->addComponent<Appearance>(pile, Appearance{"Berry", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-			makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Berry"), at, 7);
-			return pile;
-		};
-		const EntityID beside = pileAt(fromLanding(3.0F, 6.0F));
-		const EntityID within = pileAt(fromLanding(6.0F, 6.0F));
-		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
-		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+	// Somebody carrying a load off sees it to the edge, though its mark goes the moment the pile is off the ground.
+	TEST_F(FootprintClearingTest, ALoadIsCarriedToTheEdgeThoughItsMarkIsGone) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		pileAt({5.0F, 4.0F}, "Pebble");
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		heldOnceLoaded = colonist;
+		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Pebble");
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(colonist)->getQuantity("Pebble") == 7U; }));
+
+		runUntil([] { return false; }, 200);
+		EXPECT_EQ(siteMark({5.0F, 4.0F}, "Pebble"), nullptr);
+		EXPECT_TRUE(laid.empty());
+		heldOnceLoaded = kInvalidEntity;
+		ASSERT_TRUE(runUntil([&] { return !laid.empty(); }, 300));
+		EXPECT_GT(laid.front().at.x, 8.0F);
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Pebble"), 0U);
+	}
+
+	// With the site cancelled under him he puts the load down.
+	TEST_F(FootprintClearingTest, ALoadIsSetDownWhenItsSiteIsCancelled) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		pileAt({5.0F, 4.0F}, "Pebble");
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		heldOnceLoaded = colonist;
+		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Pebble");
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(colonist)->getQuantity("Pebble") == 7U; }));
+		construction->resetBlueprintGoals(site);
+		world->destroyEntity(site);
+
+		EXPECT_TRUE(runUntil([&] { return !laid.empty(); }, 600));
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Pebble"), 0U);
+	}
+
+	// What the build still needs is left for its deliveries; what is over once it has enough is carried off.
+	TEST_F(FootprintClearingTest, APileTheBuildNeedsIsDeliveredAndTheRestCarriedOff) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		pileAt({5.0F, 4.0F});
+		world->getComponent<StructureBlueprint>(site)->required = {{"Berry", 4}};
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Berry");
+
+		ASSERT_TRUE(runUntil([&] {
+			EXPECT_TRUE(world->getComponent<StructureBlueprint>(site)->remaining("Berry") == 0 || siteMarkGoals() == 0U);
+			return world->getComponent<StructureBlueprint>(site)->materialsComplete();
+		}));
+		ASSERT_TRUE(runUntil([&] { return building(); }));
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_EQ(laid.front().quantity, 3U);
+		EXPECT_FALSE(onRing({{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}, laid.front().at));
+	}
+
+	// A pile put down on the site while it waits is carried off as the first was.
+	TEST_F(FootprintClearingTest, APileDroppedOnAWaitingSiteIsCarriedOff) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
+		pileAt({5.0F, 4.0F});
+		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Berry");
+		deliverEverything();
+
+		ASSERT_TRUE(runUntil([&] { return building(); }));
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_GT(laid.front().at.x, 8.0F);
+	}
+
+	// Beside another site the nearest edge leads onto it, so the pile goes past the nearest that leads off both.
+	TEST_F(FootprintClearingTest, APileBetweenTwoSitesIsCarriedOffBoth) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		ASSERT_TRUE(topology.commitFoundation(construction::test::landingFrame(), {{8000, 0}, {16000, 0}, {16000, 8000}, {8000, 8000}}, "wood").ok());
+		pileAt({7.0F, 3.0F});
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), {7.0F, 3.0F}, "Berry");
+		deliverEverything();
+
+		ASSERT_TRUE(runUntil([&] { return building(); }));
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_LT(laid.front().at.y, 0.0F) << "3 m to the near side, not onto the site beside it";
+	}
+
+	// A pile waits as a tree does, and its mark says why: unseen, no way to it, or nobody let to clear sites.
+	TEST_F(FootprintClearingTest, APileNobodyCanCarryOffHoldsTheSiteAndSaysWhy) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const glm::vec2 at{5.0F, 4.0F};
+		pileAt(at);
+		deliverEverything();
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		const auto	   waits = [&](MarkWait wait) {
+			return runUntil([&] {
+				const Mark* mark = siteMark(at, "Berry");
+				return mark != nullptr && mark->wait == wait;
+			}, 300);
+		};
+		EXPECT_TRUE(waits(MarkWait::Unseen));
+
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("clear_site"), WorkPrioritySetting{.forbidden = true});
+		remember(*world->getComponent<Memory>(colonist), at, "Berry");
+		EXPECT_FALSE(runUntil([&] { return building(); }, 300));
+		EXPECT_FALSE(carryingOff(colonist));
+
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("clear_site"), workPriorityAt(5));
+		EXPECT_TRUE(runUntil([&] { return building(); }));
+		EXPECT_EQ(laid.size(), 1U);
+	}
+
+	// Two colonists and more than an armful: each trip takes what he can carry, and none of it is lost.
+	TEST_F(FootprintClearingTest, ABigPileIsCarriedOffByTheArmful) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const glm::vec2 at{5.0F, 4.0F};
+		pileAt(at, "Berry", 60);
+		deliverEverything();
+		for (const glm::vec2 from : {glm::vec2{1.0F, 1.0F}, glm::vec2{2.0F, 1.0F}}) {
+			const EntityID colonist = createColonist(from, {});
+			world->getComponent<Inventory>(colonist)->carryCapacityKg = 3.0F;
+			remember(*world->getComponent<Memory>(colonist), at, "Berry");
+		}
+
+		ASSERT_TRUE(runUntil([&] { return building(); }));
+		uint32_t total = 0;
+		for (const Laid& load : laid) {
+			EXPECT_LE(load.quantity, 20U);
+			EXPECT_GT(load.quantity, 1U);
+			total += load.quantity;
+		}
+		EXPECT_EQ(total, 60U);
+		EXPECT_LE(laid.size(), 4U);
+	}
+
+	// A courtyard is shut in once its walls stand, so a pile beside it goes out past the outer edge; one lying in it is not
+	// on the footprint.
+	TEST_F(FootprintClearingTest, APileBesideACourtyardIsCarriedOutsideAndOneInItStays) {
+		openACourtyard();
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID beside = pileAt({3.5F, 6.0F});
+		const EntityID within = pileAt({6.0F, 6.0F});
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), {3.5F, 6.0F}, "Berry");
+		remember(*world->getComponent<Memory>(colonist), {6.0F, 6.0F}, "Berry");
+		deliverEverything();
+
+		ASSERT_TRUE(runUntil([&] { return building(); }));
 		EXPECT_FALSE(world->isAlive(beside));
 		EXPECT_TRUE(world->isAlive(within));
-		ASSERT_EQ(drops.size(), 1U);
-		EXPECT_GT(drops.front().x, 4.0F);
-		EXPECT_LT(drops.front().x, 5.0F);
-		EXPECT_NEAR(drops.front().y, 6.0F, kPlaceRoundingMeters);
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_FALSE(onRing(construction::test::kCourtyardOutline, laid.front().at));
 	}
 
-	// An item that is its own thing is the same one after its pile is moved, and still its owner's.
-	TEST_F(FootprintClearingTest, AUniqueItemOnTheFootprintIsMovedOffAsItself) {
+	// An item that is its own thing is the same one after it is carried off, and still its owner's, whoever carries it.
+	TEST_F(FootprintClearingTest, AUniqueItemOnTheFootprintIsCarriedOffAsItself) {
 		assets::AssetDefinition coat;
 		coat.defName = "Coat";
+		coat.label = "Coat";
+		coat.capabilities.carryable = assets::CarryableCapability{1};
 		coat.itemProperties = assets::ItemProperties{};
 		coat.itemProperties->stackSize = 1;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
 		followDestroyedHoldersAndOwners(*world);
-		const EntityID		  owner = world->createEntity();
-		std::vector<EntityID> moved;
-		construction->setDropResourceCallback([&](Goods goods, world::WorldPoint, world::WorldPoint) {
-			moved.insert(moved.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
-			EXPECT_TRUE(goods.uniqueItems().size() == 1U && world->isAlive(goods.uniqueItems().front()));
-			EXPECT_EQ(ownerOf(*world, goods.uniqueItems().front()), owner);
-			spend(*world, std::move(goods));
-		});
+		layDrops();
 		placeBareChunk({4.0F, 4.0F});
-		const EntityID pile = world->createEntity();
-		ecs::setPosition(*world, pile, fromLanding(5.0F, 4.0F));
-		world->addComponent<Appearance>(pile, Appearance{"Coat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Coat"), fromLanding(5.0F, 4.0F), 1);
+		const EntityID pile = pileAt({5.0F, 4.0F}, "Coat", 1);
 		const EntityID item = world->getComponent<ResourceStack>(pile)->uniqueItem;
+		const EntityID owner = world->createEntity();
 		setOwner(*world, item, owner);
-		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Coat");
+		deliverEverything();
 
-		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+		ASSERT_TRUE(runUntil([&] { return building(); }));
 		EXPECT_FALSE(world->isAlive(pile));
-		EXPECT_EQ(moved, std::vector<EntityID>{item});
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_GT(laid.front().at.x, 8.0F);
+		ASSERT_TRUE(world->isAlive(item));
+		EXPECT_EQ(ownerOf(*world, item), owner);
+		runUntil([] { return false; }, 200);
+		EXPECT_EQ(laid.size(), 1U) << "it is left where it was put";
 	}
 
-	// A foundation is built on bare ground. Grass is not harvestable, so it never holds the site in
-	// Clearing; as building starts it is gone from the footprint, a placed thing to carry is dropped
-	// again just outside as a pile is, and what grows outside the footprint is left alone.
-	TEST_F(FootprintClearingTest, TheFootprintIsBaredWhenBuildingStarts) {
+	// A foundation is built on bare ground. Grass is not harvestable, so it never holds the site; as building starts it is
+	// gone from the footprint. A placed thing to carry is carried off first, and what grows outside is left alone.
+	TEST_F(FootprintClearingTest, TheFootprintIsBareWhenBuildingStarts) {
 		registerGrass();
-
-		std::vector<glm::vec2> drops;
-		construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y;
-			EXPECT_EQ(defName, "Berry");
-			EXPECT_EQ(quantity, 1U);
-			drops.emplace_back(x, y);
-		}));
-
-		const glm::vec2				 tuft{3.0F, 3.0F};
-		const glm::vec2				 berry{5.0F, 4.0F};
-		const glm::vec2				 outside{9.0F, 3.0F};
+		layDrops();
+		const glm::vec2 tuft{3.0F, 3.0F};
+		const glm::vec2 berry{5.0F, 4.0F};
+		const glm::vec2 outside{9.0F, 3.0F};
 		placeAroundTheSite({placed(kGrass, tuft), placed("Berry", berry), placed(kGrass, outside)});
-		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), berry, "Berry");
+		deliverEverything();
 
-		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "grass does not block the site";
+		ASSERT_TRUE(runUntil([&] { return building(); }));
 		EXPECT_FALSE(stands(tuft, kGrass)) << "no grass is built over";
 		EXPECT_FALSE(stands(berry, "Berry"));
 		EXPECT_TRUE(stands(outside, kGrass)) << "grass beside the site still grows";
-		ASSERT_EQ(drops.size(), 1U) << "the berry is dropped again, not lost";
-		EXPECT_GT(drops.front().x, 8.0F) << "out past the nearest edge";
+		EXPECT_TRUE(jumped.empty());
+		ASSERT_EQ(laid.size(), 1U) << "the berry is set down, not lost";
+		EXPECT_GT(laid.front().at.x, 8.0F) << "out past the nearest edge";
 	}
 
 	// A foundation the dev tools complete at once skips the clear and the start of building. Its ground
-	// is bared all the same, the tree standing on it included.
+	// is bared all the same, the tree standing on it and what lies there included.
 	TEST_F(FootprintClearingTest, AFoundationCompletedAtOnceIsBaredToo) {
 		const glm::vec2 tree{2.0F, 2.0F};
-		plantTrees({tree});
+		const glm::vec2 stone{4.0F, 7.0F};
+		layDrops();
+		placeAroundTheSite({placed(kTree, tree), placed("Berry", stone)});
+		const EntityID pile = pileAt({5.0F, 4.0F});
 
 		ASSERT_TRUE(construction->forceCompleteBlueprint(site));
 		runUntil([] { return false; }, 60);
 		EXPECT_FALSE(stands(tree));
+		EXPECT_FALSE(stands(stone, "Berry"));
+		EXPECT_FALSE(world->isAlive(pile));
+		ASSERT_EQ(jumped.size(), 2U) << "nobody works a site completed at once, so what lay there is set beside it";
+		for (const glm::vec2& at : jumped) {
+			EXPECT_FALSE(onRing({{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}, at)) << "at (" << at.x << ", " << at.y << ")";
+		}
 	}
 
 	// The footprint is the foundation's ring, not its bounding box. A tree in an L's notch neither holds
@@ -1040,46 +1228,38 @@ namespace ecs::test {
 	TEST_F(FootprintClearingTest, AnLShapedSiteIsBaredOnlyWhereItsFloorGoes) {
 		registerGrass();
 		reshapeSite(lShapedRing());
-		std::vector<glm::vec2> drops;
-		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); }));
-
-		const glm::vec2				 floorTuft{2.0F, 6.0F};
-		const glm::vec2				 notchTuft{6.0F, 6.0F};
-		const glm::vec2				 floorStone{6.0F, 3.0F};
-		const glm::vec2				 notchStone{7.0F, 5.0F};
+		layDrops();
+		const glm::vec2 floorTuft{2.0F, 6.0F};
+		const glm::vec2 notchTuft{6.0F, 6.0F};
+		const glm::vec2 floorStone{6.0F, 3.0F};
+		const glm::vec2 notchStone{7.0F, 5.0F};
 		placeAroundTheSite({placed(kGrass, floorTuft), placed(kGrass, notchTuft), placed("Berry", floorStone), placed("Berry", notchStone)});
-
-		const auto pileAt = [&](glm::vec2 at) {
-			const EntityID pile = world->createEntity();
-			ecs::setPosition(*world, pile, kLanding + at);
-			world->addComponent<Appearance>(pile, Appearance{"Berry", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-			makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Berry"), kLanding + at, 4);
-			return pile;
-		};
 		const EntityID floorPile = pileAt({2.0F, 2.0F});
 		const EntityID notchPile = pileAt({6.0F, 7.0F});
-		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		for (const glm::vec2 at : {floorStone, notchStone, glm::vec2{2.0F, 2.0F}, glm::vec2{6.0F, 7.0F}}) {
+			remember(*world->getComponent<Memory>(colonist), at, "Berry");
+		}
+		deliverEverything();
 
-		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+		ASSERT_TRUE(runUntil([&] { return building(); }));
 		EXPECT_FALSE(stands(floorTuft, kGrass));
 		EXPECT_TRUE(stands(notchTuft, kGrass)) << "grass in the notch still grows";
 		EXPECT_FALSE(stands(floorStone, "Berry"));
 		EXPECT_TRUE(stands(notchStone, "Berry")) << "a stone in the notch is not carried off";
 		EXPECT_FALSE(world->isAlive(floorPile));
 		EXPECT_TRUE(world->isAlive(notchPile)) << "a pile in the notch is not moved";
-		ASSERT_EQ(drops.size(), 2U) << "the floor's stone and pile";
-		for (const glm::vec2& drop : drops) {
-			EXPECT_FALSE(onRing(lShapedRing(), drop)) << "dropped at (" << drop.x << ", " << drop.y << ")";
-			EXPECT_LT(std::min(glm::distance(drop, floorStone), glm::distance(drop, glm::vec2{2.0F, 2.0F})), 2.7F)
-				<< "set down beside the ring's nearest edge to the stone or pile it carried, not across the site, at (" << drop.x << ", " << drop.y << ")";
+		EXPECT_TRUE(jumped.empty());
+		ASSERT_EQ(laid.size(), 2U) << "the floor's stone and pile";
+		for (const Laid& load : laid) {
+			EXPECT_FALSE(onRing(lShapedRing(), load.at)) << "set down at (" << load.at.x << ", " << load.at.y << ")";
+			EXPECT_LT(std::min(glm::distance(load.at, floorStone), glm::distance(load.at, glm::vec2{2.0F, 2.0F})), 2.7F)
+				<< "beside the ring's nearest edge to what he carried, not across the site, at (" << load.at.x << ", " << load.at.y << ")";
 		}
 	}
 
 	// A packaged item lying on the floor is set down off the site as building starts, through the game's
-	// set-down rule, as a pile is dropped off it. One in the notch stays, and so does one a colonist is
+	// set-down rule. One in the notch stays, and so does one a colonist is
 	// carrying, one on its way to be fetched, and one whose placement is on the footprint itself.
 	TEST_F(FootprintClearingTest, APackagedItemOnTheFloorIsSetDownOffTheSiteWhenBuildingStarts) {
 		reshapeSite(lShapedRing());

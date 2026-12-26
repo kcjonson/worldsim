@@ -535,6 +535,9 @@ public:
 	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
 	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
 
+	/// `task` carries a marked thing off (WorkChains::carriesOff).
+	[[nodiscard]] bool carriesOff(const Task& task) const;
+
 	/// `task` runs a cut that was to carry its goods in, with none in hand yet from a cut before it, and the player has since
 	/// forbidden `colonist` to carry them there.
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
@@ -812,7 +815,8 @@ private:
 	/// `trace` offers him carrying `item` in somewhere he can now.
 	[[nodiscard]] bool isCarriedIn(const struct DecisionTrace& trace, uint32_t item) const;
 
-	/// The shared units of `item` he holds beyond what his claims carry, and beyond what a need's or an order's chain took.
+	/// The shared units of `item` he holds beyond what his claims carry, and beyond what a need's or an order's chain took, or he
+	/// is carrying off a site.
 	/// What somebody owns, he or another, is never counted.
 	[[nodiscard]] uint32_t heldBeyondClaims(const struct Task& task, const struct Inventory& inventory, uint32_t item) const;
 
@@ -936,6 +940,8 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
+		/// A mark's work that fetches: it lifts the marked thing, by the armful, and sets it down at the goal's destination.
+		bool carriesOff = false;
 		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with: what a source's time is worked out
 		/// from.
 		float			   takeSeconds = 0.0F;

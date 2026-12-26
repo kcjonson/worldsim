@@ -451,6 +451,8 @@ namespace ecs {
 			collection.itemDefName = def->defName;
 			collection.quantity = target.uniqueItem != kInvalidEntity ? 1U : quantity;
 			collection.uniqueItem = target.uniqueItem;
+			const AIDecisionSystem* decisions = decisionSystem();
+			collection.setsAside = decisions != nullptr && decisions->carriesOff(task);
 			collection.destroySource = true;
 			collection.asEquipment = asEquipment;
 		}

@@ -919,6 +919,7 @@ namespace ecs {
 				.skill = scoredSkillOf(entries, work),
 				.cutsSource = cuts,
 				.fetches = takes && !cuts,
+				.carriesOff = takes && !cuts && work.goal == assets::WorkGoal::Marked,
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
 				.cutSkill = takes && actingEntry->duration == assets::ActionDuration::FromDurability ? &actingEntry->skill : nullptr,
 				.ranksByTrip = weighsTrip,
@@ -1963,6 +1964,12 @@ namespace ecs {
 			   workChains[work.index].leaving.valid() && task.chain.frames[0].chain == workChains[work.index].leaving;
 	}
 
+	bool AIDecisionSystem::carriesOff(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
+			   workChains[work.index].carriesOff;
+	}
+
 	bool AIDecisionSystem::carryingForbiddenSince(EntityID colonist, const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
 		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
@@ -2517,11 +2524,11 @@ namespace ecs {
 		const auto outranked = [&](float most, uint64_t goalId) {
 			return best.has_value() && (best->tier < highestTier || (best->tier == highestTier && (most < best->score || (most == best->score && goalId != 0 && best->goalId < goalId))));
 		};
-		// The query reads only a thing he remembers as harvestable (QueryEvaluator's considerMarked).
-		const uint32_t harvestable = 1U << static_cast<uint32_t>(assets::CapabilityType::Harvestable);
+		// The query reads only a thing he remembers as what the work takes (QueryEvaluator's considerMarked).
+		const uint32_t taken = 1U << static_cast<uint32_t>(resolved.carriesOff ? assets::CapabilityType::Carryable : assets::CapabilityType::Harvestable);
 		const auto	   canTake = [&](const GoalTask& goal) {
 			const KnownWorldEntity* known = decision.memory.getWorldEntity(std::get<PlaceKey>(goal.marked->key));
-			return known != nullptr && (known->capabilityMask & harvestable) != 0;
+			return known != nullptr && (known->capabilityMask & taken) != 0;
 		};
 
 		uint64_t			 running = 0;
@@ -2849,7 +2856,9 @@ namespace ecs {
 		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
 			return;
 		}
-		uint32_t wanted = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U;
+		// What is carried off goes by the armful, whatever the root needs.
+		const uint32_t load = resolved.carriesOff ? liftForWork(decision, goal.destinationDefNameId) : 1U;
+		uint32_t	   wanted = item != 0 ? netOfOwnCargo(rootLeft, cargo) : std::max(load, 1U);
 		if (resolved.cutsSource && !marked) {
 			const uint32_t toCut = stillToCut(decision, root, item, leaves);
 			if (toCut == 0) {
@@ -3041,8 +3050,9 @@ namespace ecs {
 			row.reservedBy = kInvalidEntity;
 			readAs(row, text);
 		};
-		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked.
-		if (cuts && carryRoom == 0) {
+		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked, and so is a
+		// thing to carry off.
+		if ((cuts && carryRoom == 0) || load == 0) {
 			noRoom(option, texts.noRoom);
 			fileChainOffer(std::move(offer), option, goal.id);
 			trace.options.push_back(std::move(option));

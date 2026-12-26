@@ -692,7 +692,9 @@ namespace ecs {
 				// included: the player took the job back, or the region let its mark go (colony-orders.md, Cancel).
 				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
-				const bool withdrawn = (rootGone || goalGone) && task.chain.work.valid() && library != nullptr &&
+				// A load being carried off has left its mark behind: it goes on to where it is set down.
+				const bool carryingOff = task.chain.carriesOff && task.chain.takenQuantity > 0;
+				const bool withdrawn = (rootGone || (goalGone && !carryingOff)) && task.chain.work.valid() && library != nullptr &&
 									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
@@ -806,6 +808,14 @@ namespace ecs {
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
 					}
+				}
+
+				// A load is carried off to its end for the same reason, whatever its size: only a critical need, or a rung
+				// above its own, puts it down on the way.
+				if (shouldSwitch && mayHold && carryingOff &&
+					(selected == nullptr || selected->tier >= currentTier || selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed)) {
+					shouldSwitch = false;
+					task.timeSinceEvaluation = 0.0F;
 				}
 
 				if (isSameTask) {
@@ -1857,7 +1867,8 @@ namespace ecs {
 	}
 
 	uint32_t AIDecisionSystem::heldBeyondClaims(const Task& task, const Inventory& inventory, uint32_t item) const {
-		const bool	   chainTook = task.chain.active() && task.chain.entryKind != ChainEntryKind::Work && task.chain.takenItem == item;
+		const bool	   chainTook = task.chain.active() && (task.chain.entryKind != ChainEntryKind::Work || task.chain.carriesOff) &&
+								   task.chain.takenItem == item;
 		const uint32_t kept = cargoClaimed(task, item) + (chainTook ? task.chain.takenQuantity : 0U);
 		const uint32_t held = sharedQuantity(*world, inventory, m_registry.getDefName(item));
 		return held - std::min(held, kept);
@@ -1909,9 +1920,12 @@ namespace ecs {
 		if (const auto* action = world->getComponent<Action>(entity); action != nullptr && action->isActive()) {
 			return;
 		}
+		// What he is carrying off for a region goes down where it is bound.
+		const EntityID		  settingAside = task.chain.carriesOff ? task.chain.takenUniqueItem : kInvalidEntity;
 		std::vector<EntityID> others;
 		const auto			  note = [&](const std::optional<ItemStack>& slot) {
-			   if (slot.has_value() && !mayTake(*world, entity, slot->uniqueItem) && std::ranges::find(others, slot->uniqueItem) == others.end()) {
+			   if (slot.has_value() && slot->uniqueItem != settingAside && !mayTake(*world, entity, slot->uniqueItem) &&
+				   std::ranges::find(others, slot->uniqueItem) == others.end()) {
 				   others.push_back(slot->uniqueItem);
 			   }
 		};
@@ -1920,7 +1934,7 @@ namespace ecs {
 		note(inventory.belt[0]);
 		note(inventory.belt[1]);
 		for (const ItemStack& stack : inventory.items) {
-			if (!mayTake(*world, entity, stack.uniqueItem)) {
+			if (stack.uniqueItem != settingAside && !mayTake(*world, entity, stack.uniqueItem)) {
 				others.push_back(stack.uniqueItem);
 			}
 		}

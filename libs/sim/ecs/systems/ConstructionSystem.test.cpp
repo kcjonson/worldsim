@@ -61,12 +61,12 @@ namespace {
 
 // ============================================================================
 // decideConstructionPhase: the pure phase-decision + goal-emission logic.
-// One measured fact each: footprint clear?, materials complete?
+// One measured fact each: footprint clear?, nothing left to carry off?, materials complete?
 // ============================================================================
 
 TEST(ConstructionSystemTests, BlockedFootprintStaysClearingAndHoldsTheMaterials) {
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::Clearing);
-	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*materialsComplete=*/false);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*footprintBare=*/true, /*materialsComplete=*/false);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::Clearing);
 	EXPECT_TRUE(decision.materialsHeld);
@@ -77,7 +77,7 @@ TEST(ConstructionSystemTests, BlockedFootprintStaysClearingAndHoldsTheMaterials)
 TEST(ConstructionSystemTests, ClearSiteAdvancesToAwaitingMaterialsAndEmitsMaterialGoals) {
 	// A blueprint with a clear site but outstanding materials advances to AwaitingMaterials.
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::Clearing);
-	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*materialsComplete=*/false);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*footprintBare=*/true, /*materialsComplete=*/false);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::AwaitingMaterials);
 	EXPECT_FALSE(decision.materialsHeld);
@@ -88,7 +88,7 @@ TEST(ConstructionSystemTests, ClearSiteAdvancesToAwaitingMaterialsAndEmitsMateri
 TEST(ConstructionSystemTests, DeliveredEqualsRequiredAdvancesToUnderConstructionAndEmitsBuild) {
 	// Clear site, materials complete -> UnderConstruction, emit a Build goal.
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::AwaitingMaterials);
-	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*materialsComplete=*/true);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*footprintBare=*/true, /*materialsComplete=*/true);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::UnderConstruction);
 	EXPECT_FALSE(decision.materialsHeld);
@@ -96,9 +96,21 @@ TEST(ConstructionSystemTests, DeliveredEqualsRequiredAdvancesToUnderConstruction
 	EXPECT_TRUE(decision.emitBuildGoal);
 }
 
+TEST(ConstructionSystemTests, SomethingLeftToCarryOffHoldsBuildingAloneAndNotTheMaterials) {
+	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::Clearing);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*footprintBare=*/false, /*materialsComplete=*/false);
+	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::AwaitingMaterials);
+	EXPECT_TRUE(decision.emitMaterialGoals);
+
+	bp = makeBlueprint(StructureBlueprint::BuildPhase::AwaitingMaterials);
+	decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*footprintBare=*/false, /*materialsComplete=*/true);
+	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::AwaitingMaterials);
+	EXPECT_FALSE(decision.emitBuildGoal);
+}
+
 TEST(ConstructionSystemTests, CompletePhaseEmitsNothing) {
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::Complete);
-	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*materialsComplete=*/true);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*footprintBare=*/true, /*materialsComplete=*/true);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::Complete);
 	EXPECT_FALSE(decision.materialsHeld);
@@ -110,7 +122,7 @@ TEST(ConstructionSystemTests, ClearingGateTakesPriorityOverMaterials) {
 	// Even with materials complete, a blocked footprint keeps the blueprint Clearing:
 	// the clear gate is checked first.
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::Clearing);
-	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*materialsComplete=*/true);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*footprintBare=*/true, /*materialsComplete=*/true);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::Clearing);
 	EXPECT_TRUE(decision.materialsHeld);
@@ -119,7 +131,7 @@ TEST(ConstructionSystemTests, ClearingGateTakesPriorityOverMaterials) {
 
 TEST(ConstructionSystemTests, AnArrivalWhileAwaitingMaterialsHoldsThemWithoutGoingBackToClearing) {
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::AwaitingMaterials);
-	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*materialsComplete=*/false);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*footprintBare=*/true, /*materialsComplete=*/false);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::AwaitingMaterials);
 	EXPECT_TRUE(decision.materialsHeld);

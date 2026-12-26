@@ -564,14 +564,26 @@ ending with the chain. It removes the thing and brings nothing toward a need, so
 over, and is never a leg of a gathering. Each mark is its own goal, so two colonists never cut one thing, and several
 clear one site, each his own. What the clearer can't carry lies where the tree stood, on the site. That
 is the one drop the game's planner lays on the footprint of a foundation not yet built
-(`DropResourceCallback`); every other goes off it. A loose pile already on a footprint does not hold the site in
-Clearing (only harvestables do); as the foundation enters construction, `ConstructionSystem` drops it
-again just outside, so nothing is built over.
+(`DropResourceCallback`); every other goes off it.
+
+A loose pile on the footprint, or a placed thing that can be carried (a stone), is left for the deliveries while the
+blueprint still needs its material. Any other, and a thing somebody owns whatever it is, gets a Carry off mark, whose
+work (`carry_off_marked`) lifts an armful under SourceQuantity(source), carries it to the mark goal's destination, and
+drops it there; a big pile takes several trips, or several colonists. It never holds the site in Clearing, so materials go
+on arriving, and building waits for it. Once lifted the load has no claim: it is the chain's own cargo
+(`ChainProgress::carriesOff`), noted as abandoned when the chain ends short, so he sets it down at his next decision. The
+mark goes as soon as the pile is off the ground, and he carries the load on all the same; only a critical need or a higher
+rung, a failed route, the site cancelled, or Clear site switched off stops him. Somebody's own thing is lifted by whoever
+does the work (`TakeSource::setsAside`) and stays its owner's.
+
+Where it goes down is `groundOffSites`: 0.5 m past the nearest edge that leads to ground off every unbuilt site and
+every floor being taken up, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
+the pile, off built floors and with no built wall between where there is such ground. It is found from the outlines and the
+nav mesh when a thing is first marked, and again when the structures change or while there was none.
 
 A foundation is built on bare ground. As it enters construction (`ConstructionSystem::bareSites`),
-every placed static still on its footprint leaves the placement index: one a colonist could carry (a
-stone) is dropped just outside as a loose pile, the way a pile is, and the rest (the freestanding
-grass, a rock) is removed with nothing to show for it. A packaged item lying on the footprint is set
+every placed static still on its footprint (the freestanding grass, a rock) leaves the placement index
+with nothing to show for it; what could be carried is gone by then. A packaged item lying on the footprint is set
 down just outside by the rule a colonist setting one down uses (walkable ground off every unbuilt
 footprint), its placement, if it has one, unchanged. The move decides "on the footprint" from the item's
 position, while the app's set-down rule tests the packaged footprint centre (the position less 0.375 m
@@ -582,10 +594,10 @@ fetch (moving it would leave his pickup at the old spot; he carries it off, and 
 sets it down off the site if he drops the job, but if he drops the job before picking it up it stays
 on the site and is built over), and one whose placement is on the footprint (it is installed there). None of that
 is work for a colonist and none of it holds the site back. A foundation the dev tools complete at once is bared the same way, trees
-and bushes included.
+and bushes included, and what could be carried is set down beside it, since nobody worked it.
 
 The footprint here is the foundation's ring (`FootprintBounds`), as it is for the clear gate, the
-site's marks, the pile move, and the drop planner. A point is on the footprint when it is inside the ring
+site's marks, and the drop planner. A point is on the footprint when it is inside the ring
 or on its edge, with the ring's bounding box as the broad phase. The clear gate and baring the ground
 ask more of a placed thing (`FootprintBounds::overlappedBy`): it is on the footprint when its position
 is, or when one of its colliders, as the nav mesh cuts it with its 50 mm pad, meets the ring, so a
@@ -593,8 +605,8 @@ tree whose centre stands just outside with its trunk over the edge is cleared, a
 stops short of the edge is left, even if its canopy hangs over. The site marks exactly what the gate
 finds, inside or reaching over, so the work offered is the work the gate waits on. For a
 foundation that is not a rectangle (an L, a diagonal strip), the ground inside its bounding box and
-outside the floor is neither cleared nor bared. "Just outside" is past the ring's nearest edge, which
-for an L can be the inner edge that opens onto the notch.
+outside the floor is neither cleared nor bared. The nearest edge of an L can be the inner one that
+opens onto the notch.
 
 ### Build and Deconstruct
 

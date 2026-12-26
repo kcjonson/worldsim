@@ -430,7 +430,7 @@ struct Task {
 	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
 	/// goods are sized from its plan until a take rewrites them, so of those only what it holds is cargo: what it
 	/// was handed, what its takes lifted, and for a carry-in chain the amount it planned, which it carried from
-	/// its start.
+	/// its start. A load being carried off has no claim: all of it is.
 	void abandonCargo() {
 		if (suspended && suspended->instanceId == instanceId) {
 			return;
@@ -443,6 +443,9 @@ struct Task {
 			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
 			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
 				abandon(item, std::min(cargoOnClaims(claims, claim.target().goalId(), item), held));
+		}
+		if (chain.carriesOff) {
+			abandon(chain.takenItem, chain.takenQuantity);
 		}
 	}
 

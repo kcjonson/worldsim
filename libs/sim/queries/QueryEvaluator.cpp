@@ -1343,14 +1343,14 @@ namespace queries {
 			return units;
 		}
 
-		/// An item somebody owns is only its owner's to take, whole and by its id, so its claim is on the item and not on a
+		/// An item somebody owns is only its owner's to take (or a cleared region's to set aside), whole and by its id, so its claim is on the item and not on a
 		/// share of what the pile or the storage container holds.
 		[[nodiscard]] PassOverReason readOwned(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
 			candidate.claimKind = assets::ClaimKind::Use;
 			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
 			candidate.wanted = 1;
 			candidate.left = 1;
-			if (world.world == nullptr || !ecs::mayTake(*world.world, taker(), candidate.uniqueItem)) {
+			if (world.world == nullptr || (!candidate.cleared && !ecs::mayTake(*world.world, taker(), candidate.uniqueItem))) {
 				return PassOverReason::Owned;
 			}
 			holder = world.claims != nullptr ? world.claims->useHolder(*candidate.claimTarget, request.claims.self) : std::nullopt;
@@ -2413,12 +2413,16 @@ namespace queries {
 			}
 			const ecs::PlaceKey			 key = std::get<ecs::PlaceKey>(*request.goal->marked);
 			const ecs::KnownWorldEntity* known = memory.getWorldEntity(key);
-			if (known == nullptr || (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) == 0) {
+			if (known == nullptr) {
+				return;
+			}
+			const bool cut = (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0;
+			if (!cut && (known->capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) == 0) {
 				return;
 			}
 			QueryCandidate candidate{.identity = key, .sourceRow = source.row, .fallback = fallbackPhase};
 			candidate.defNameId = known->defNameId;
-			candidate.item = evaluator.registry.harvestYieldId(known->defNameId);
+			candidate.item = cut ? evaluator.registry.harvestYieldId(known->defNameId) : known->defNameId;
 			candidate.position = known->position;
 			candidate.goal = known->position;
 			candidate.offset = world::offset(request.position, known->position);

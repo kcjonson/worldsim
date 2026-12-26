@@ -64,10 +64,17 @@ namespace ecs {
 			return {};
 		}
 		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinitionById(defNameId);
-		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+		if (definition == nullptr) {
 			return {};
 		}
-		return entries->findMark(definition->capabilities.harvestable->orderKind);
+		if (definition->capabilities.harvestable.has_value()) {
+			return entries->findMark(definition->capabilities.harvestable->orderKind);
+		}
+		const auto carried = std::ranges::find_if(entries->marks, [&](const assets::MarkEntry& kind) {
+			return kind.regionOnly && definition->capabilities.has(kind.on);
+		});
+		return carried != entries->marks.end() ? assets::EntryHandle<assets::MarkEntry>{static_cast<uint32_t>(carried - entries->marks.begin())}
+											   : assets::EntryHandle<assets::MarkEntry>{};
 	}
 
 	void MarkSystem::killed(const MoverKey& creature) {
@@ -307,6 +314,9 @@ namespace ecs {
 		}
 		if (!couldCut) {
 			return MarkWait::NeedsTool;
+		}
+		if (!mark.setDownAt.has_value() && entries != nullptr && entries->marks[mark.kind.index].regionOnly) {
+			return MarkWait::NoSpot;
 		}
 		// A region's cut removes the thing whether it is ripe or not. A regrowth starts only through a harvest, which takes
 		// the player's mark off (harvested), so a mark's ripening is read when it is placed and again when it runs out.

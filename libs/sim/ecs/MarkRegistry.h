@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <type_traits>
@@ -38,6 +39,7 @@ namespace ecs {
 		NeedsTool,	 // nobody who knows it and may cut it, or knows it while none of them may, has the tool its cut names or could get one
 		NotRipe,	 // it regrows from a harvest
 		Unreachable, // every colonist who knows it has found no way to it
+		NoSpot,		 // a thing to carry off, with no ground to set it down on
 	};
 
 	[[nodiscard]] const char* markWaitName(MarkWait wait);
@@ -55,8 +57,10 @@ namespace ecs {
 		bool byPlayer = false;
 		/// The regions that mark it, by their entity, lowest first. The first one's root goal is its goal's parent.
 		std::vector<EntityID> regions;
-		uint64_t			  goalId = 0;
-		MarkWait			  wait = MarkWait::None;
+		/// Where a thing a region has carried off is set down (RegionThing::setDownAt).
+		std::optional<world::WorldPoint> setDownAt;
+		uint64_t						 goalId = 0;
+		MarkWait						 wait = MarkWait::None;
 
 		[[nodiscard]] MarkOwner owner() const { return regions.empty() ? MarkOwner::Player : MarkOwner::Region; }
 
@@ -65,8 +69,8 @@ namespace ecs {
 	};
 
 	/// A region that clears its ground through marks: a foundation blueprint, by its entity. Its marks' goals are children
-	/// of its root goal, so their work falls under the region's row, and what their cuts can't carry off drops outside its
-	/// footprint.
+	/// of its root goal, so their work falls under the region's row, and what their cuts can't carry off drops where it
+	/// stood.
 	struct MarkRegion {
 		EntityID		owner = kInvalidEntity;
 		uint64_t		rootGoalId = 0;
@@ -78,6 +82,8 @@ namespace ecs {
 		assets::EntryHandle<assets::MarkEntry> kind;
 		uint32_t							   defNameId = 0;
 		world::WorldPoint					   position;
+		/// The ground off the region to set it down on, for a thing carried off rather than cut; none while there is none.
+		std::optional<world::WorldPoint> setDownAt = std::nullopt;
 	};
 
 	static_assert(

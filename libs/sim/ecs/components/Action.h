@@ -142,6 +142,10 @@ namespace ecs {
 		/// regrowing, and its whole pool is drawn.
 		bool clears = false;
 
+		/// The take is for a region's mark: `uniqueItem` is lifted though it is somebody else's, to be set down off the ground
+		/// the region clears, still his.
+		bool setsAside = false;
+
 		/// Where the yield the colonist can't carry drops: beside the source when unset, and where the source
 		/// stood when a region marks it.
 		std::optional<world::WorldPoint> dropAt;

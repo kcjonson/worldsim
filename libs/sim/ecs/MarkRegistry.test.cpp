@@ -57,6 +57,32 @@ namespace ecs::test {
 		MarkRegistry registry;
 	};
 
+	// A thing a region has carried off is bound for where it is set down, which follows what the region last named; with
+	// nowhere named its goal stands on the region.
+	TEST_F(MarkRegistryTest, AMarksGoalFollowsWhereItsRegionSetsTheThingDown) {
+		const glm::vec2			 at{2.0F, 2.0F};
+		const MarkRegion		 site = region(kLowSite, buildRoot());
+		std::vector<RegionThing> things = bushesAt({at});
+		things.front().setDownAt = kLanding + glm::vec2{-0.5F, 2.0F};
+		registry.keepRegion(site, things, 0.0);
+		ASSERT_NE(goalOf(markAt(at)), nullptr);
+		const uint64_t goalId = markAt(at)->goalId;
+		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, *things.front().setDownAt);
+
+		things.front().setDownAt = kLanding + glm::vec2{2.0F, -0.5F};
+		(void)registry.takeUnread();
+		registry.keepRegion(site, things, 1.0);
+		EXPECT_EQ(markAt(at)->goalId, goalId);
+		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, *things.front().setDownAt);
+		EXPECT_EQ(registry.takeUnread().size(), 1U) << "its wait is read again";
+		registry.keepRegion(site, things, 2.0);
+		EXPECT_TRUE(registry.takeUnread().empty());
+
+		things.front().setDownAt.reset();
+		registry.keepRegion(site, things, 3.0);
+		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, site.footprint.interiorPoint());
+	}
+
 	// A region joining a mark the player placed keeps his kind and moves the mark's goal under the region's root in place:
 	// the same goal, so a cut under way on it carries on. Its wait is read again for its new owner.
 	TEST_F(MarkRegistryTest, ARegionJoiningThePlayersMarkKeepsHisKindAndItsGoal) {

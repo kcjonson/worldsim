@@ -104,7 +104,7 @@ namespace ecs {
 
 		// One item by its id is that item or nothing: it may have been given to another, or gone, while he walked.
 		if (source.uniqueItem != kInvalidEntity) {
-			if (!world->isAlive(source.uniqueItem) || !mayTake(*world, taker, source.uniqueItem)) {
+			if (!world->isAlive(source.uniqueItem) || (!source.setsAside && !mayTake(*world, taker, source.uniqueItem))) {
 				LOG_DEBUG(Engine, "[Action] Item %llu is gone or somebody else's: not taken", static_cast<unsigned long long>(source.uniqueItem));
 				return false;
 			}

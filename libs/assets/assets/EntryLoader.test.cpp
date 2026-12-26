@@ -2219,12 +2219,19 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		const EntryHandle<MarkEntry> mark = library.findMark(kind);
 		ASSERT_TRUE(mark.valid()) << kind;
 		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
+		EXPECT_FALSE(library.marks[mark.index].regionOnly) << kind;
 		const auto work = std::ranges::find_if(library.work, [&](const WorkEntry& entry) {
 			return entry.goal == WorkGoal::Marked && entry.mark.has_value() && entry.mark->handle == mark;
 		});
 		ASSERT_NE(work, library.work.end()) << "marked work does " << kind;
 		EXPECT_EQ(PriorityConfig::Get().rungs()[work->rung], "committed_work") << kind;
 	}
+
+	// Only a region being cleared has a loose thing carried off, by work that lifts it and sets it down.
+	const EntryHandle<MarkEntry> carryOff = library.findMark("carry_off");
+	ASSERT_TRUE(carryOff.valid());
+	EXPECT_TRUE(library.marks[carryOff.index].regionOnly);
+	EXPECT_EQ(library.marks[carryOff.index].on, CapabilityType::Carryable);
 
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clear();
@@ -2306,6 +2313,7 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"chop_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = chop}, "clear_site"},
 		{{"mine_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = mine}, "clear_site"},
 		{{"harvest_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = harvest}, "clear_site"},
+		{{"carry_off_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = library.findMark("carry_off")}, "clear_site"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}, "stock_food"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::RawMaterial}, "stock_materials"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Tool}, "stock_tools"},

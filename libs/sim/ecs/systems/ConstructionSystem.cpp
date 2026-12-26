@@ -2,9 +2,12 @@
 
 #include "ColonySupply.h"
 #include "MarkSystem.h"
+#include "NavigationSystem.h"
 #include "TimeSystem.h"
 
 #include "../GoalTaskRegistry.h"
+#include "../GroundOffSites.h"
+#include "../Ownership.h"
 #include "../PointText.h"
 #include "../StorageChanges.h"
 #include "../ChunkHolding.h"
@@ -57,7 +60,8 @@ namespace ecs {
 
 	float siteScanReachMeters() { return nav::placedObstacleReachMeters(assets::AssetRegistry::Get()); }
 
-	ConstructionDecision decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool materialsComplete) {
+	ConstructionDecision
+	decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool footprintBare, bool materialsComplete) {
 		ConstructionDecision decision;
 
 		// Forward build progression only. Demolishing is NOT handled here: callers MUST route a
@@ -80,7 +84,8 @@ namespace ecs {
 			return decision;
 		}
 
-		if (!materialsComplete) {
+		// With its materials all there, a site waits here for what lies on it to be carried off.
+		if (!materialsComplete || !footprintBare) {
 			decision.nextPhase = StructureBlueprint::BuildPhase::AwaitingMaterials;
 			decision.emitMaterialGoals = true;
 			return decision;
@@ -135,6 +140,9 @@ namespace ecs {
 			resetBlueprintGoals(stale);
 		}
 
+		if (m_constructionWorld != nullptr) {
+			setDownSpotsVersion = m_constructionWorld->version();
+		}
 		bareSites();
 		clearRemovedParts();
 	}
@@ -208,7 +216,7 @@ namespace ecs {
 		// Walls and openings have no clear phase: they sit on a cleared, built host, so
 		// the footprint is clear by construction. A foundation keeps its footprint clear until its
 		// building starts: while it is Clearing or AwaitingMaterials it is scanned every pass, and
-		// what turns up on it (flora placed late, a plant spawned there) is marked at once.
+		// what turns up on it (flora placed late, a plant spawned there, a pile set down) is marked at once.
 		const bool materialsDone = blueprint.materialsComplete();
 		const bool isFoundation = !isWall && !isOpening;
 		const bool keepsClear = isFoundation && (blueprint.phase == StructureBlueprint::BuildPhase::Clearing ||
@@ -220,16 +228,15 @@ namespace ecs {
 		SiteScan					   scan;
 		if (keepsClear && m_constructionWorld != nullptr) {
 			scanned = footprintBounds(graphId);
-			scan = scanSite(*scanned);
+			scan = scanSite(*scanned, blueprint);
 		}
-		const bool footprintClear = scan.clear();
 
-		const ConstructionDecision decision = decideConstructionPhase(blueprint, footprintClear, materialsDone);
+		const ConstructionDecision decision = decideConstructionPhase(blueprint, scan.clear(), scan.loose.empty(), materialsDone);
 
 		// Advance the phase (idempotent). ActionSystem flips Complete itself on the last
 		// Build tick, so we never downgrade out of Complete here.
 		if (blueprint.phase != StructureBlueprint::BuildPhase::Complete) {
-			// A foundation is built on bare ground: what is left on its footprint goes as building starts.
+			// A foundation is built on bare ground: the groundcover left on its footprint goes as building starts.
 			// Keep-clear ends there, and the site's marks go with it.
 			if (isFoundation && m_constructionWorld != nullptr && blueprint.phase != StructureBlueprint::BuildPhase::UnderConstruction &&
 				decision.nextPhase == StructureBlueprint::BuildPhase::UnderConstruction) {
@@ -250,7 +257,7 @@ namespace ecs {
 
 		// The site's marks follow what the scan found, each a child of the umbrella.
 		if (scanned.has_value() && decision.nextPhase != StructureBlueprint::BuildPhase::UnderConstruction) {
-			markSite(entity, *scanned, umbrellaId, scan.things);
+			markSite(entity, *scanned, umbrellaId, scan);
 		}
 		if (decision.materialsHeld) {
 			holdSupplyGoals(umbrellaId);
@@ -270,7 +277,8 @@ namespace ecs {
 			return;
 		}
 		removeStaticsFromSites();
-		movePilesOffSites(m_sitesEnteringConstruction);
+		movePilesOffSites(sitesCompletedAtOnce);
+		sitesCompletedAtOnce.clear();
 		movePackagedOffSites(m_sitesEnteringConstruction);
 		m_sitesEnteringConstruction.clear();
 	}
@@ -323,7 +331,7 @@ namespace ecs {
 					m_placementExecutor->removeEntity(coord, gone.point, gone.defName);
 					if (carried) {
 						m_onDropResource(
-							makeGoods(*world, gone.defName, def->capabilities.carryable->quantity), site.nearestOutside(gone.point, kPileMoveMargin), gone.point
+							makeGoods(*world, gone.defName, def->capabilities.carryable->quantity), pastSites(gone.point, site), gone.point
 						);
 					}
 				}
@@ -333,7 +341,7 @@ namespace ecs {
 
 	void ConstructionSystem::movePilesOffSites(const std::vector<FootprintBounds>& sites) {
 		// With nowhere to drop them (no drop path wired), the piles stay where they are.
-		if (!m_onDropResource) {
+		if (!m_onDropResource || sites.empty()) {
 			return;
 		}
 		struct Moved {
@@ -347,7 +355,7 @@ namespace ecs {
 			for (const FootprintBounds& site : sites) {
 				if (stack.quantity > 0 && site.contains(location.point)) {
 					moved.push_back(
-						{pile, liftFromPile(stack, appearance.defName, stack.quantity), site.nearestOutside(location.point, kPileMoveMargin), location.point}
+						{pile, liftFromPile(stack, appearance.defName, stack.quantity), pastSites(location.point, site), location.point}
 					);
 					break;
 				}
@@ -363,6 +371,14 @@ namespace ecs {
 			// ground restarts when none lies past the nearest edge.
 			m_onDropResource(std::move(move.goods), move.to, move.from);
 		}
+	}
+
+	world::WorldPoint
+	ConstructionSystem::pastSites(const world::WorldPoint& from, const FootprintBounds& site) const {
+		std::vector<FootprintBounds> sites = constructionSiteFootprints(*m_constructionWorld);
+		sites.push_back(site);
+		return groundOffSites(from, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin)
+			.value_or(site.nearestOutside(from, kPileMoveMargin));
 	}
 
 	void ConstructionSystem::movePackagedOffSites(const std::vector<FootprintBounds>& sites) {
@@ -420,7 +436,7 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::markSite(
-		EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, std::span<const OnSite> onSite
+		EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, const SiteScan& scan
 	) {
 		auto* marks = world->tryGetSystem<MarkSystem>();
 		if (marks == nullptr) {
@@ -432,9 +448,28 @@ namespace ecs {
 			return;
 		}
 		std::vector<RegionThing> things;
-		things.reserve(onSite.size());
-		for (const OnSite& thing : onSite) {
+		things.reserve(scan.things.size() + scan.loose.size());
+		for (const OnSite& thing : scan.things) {
 			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
+		}
+		const bool					 structuresChanged = m_constructionWorld->version() != setDownSpotsVersion;
+		std::vector<FootprintBounds> sites;
+		for (const OnSite& thing : scan.loose) {
+			const Mark* mark = marks->registry().find(placeKey(thing.position, thing.defNameId));
+			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !structuresChanged ? mark->setDownAt : std::nullopt;
+			if (!setDownAt.has_value()) {
+				if (sites.empty()) {
+					sites = constructionSiteFootprints(*m_constructionWorld);
+				}
+				setDownAt =
+					groundOffSites(thing.position, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin);
+			}
+			things.push_back({
+				.kind = marks->regionKindOf(thing.defNameId),
+				.defNameId = thing.defNameId,
+				.position = thing.position,
+				.setDownAt = setDownAt,
+			});
 		}
 		marks->registry().keepRegion(
 			MarkRegion{.owner = blueprintEntity, .rootGoalId = umbrellaGoalId, .footprint = footprint}, things, simulationSeconds(*world)
@@ -487,7 +522,7 @@ namespace ecs {
 		}
 		m_spawned.refresh(*world, assets::AssetRegistry::Get());
 		const FootprintBounds footprint = footprintBounds(structure->graphId);
-		markSite(blueprintEntity, footprint, umbrellaId, scanSite(footprint).things);
+		markSite(blueprintEntity, footprint, umbrellaId, scanSite(footprint, *blueprint));
 	}
 
 	std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world) {
@@ -508,17 +543,34 @@ namespace ecs {
 		return foundation != nullptr ? FootprintBounds{foundation->ring, foundation->holes} : FootprintBounds{world::PointRing{}};
 	}
 
-	ConstructionSystem::SiteScan ConstructionSystem::scanSite(const FootprintBounds& bounds) const {
+	ConstructionSystem::SiteScan ConstructionSystem::scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const {
 		auto&	 assetRegistry = assets::AssetRegistry::Get();
 		SiteScan scan;
+		// What no mark could have carried off, a thing nobody can lift included, never holds the site.
+		auto*	   marks = world->tryGetSystem<MarkSystem>();
+		const auto carryable = [&](uint32_t defNameId) {
+			return !assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) &&
+				   assetRegistry.hasCapability(defNameId, assets::CapabilityType::Carryable) && marks != nullptr && marks->regionKindOf(defNameId).valid();
+		};
+		const auto wanted = [&](uint32_t defNameId) { return blueprint.remaining(assetRegistry.getDefName(defNameId)) > 0; };
 		// Inside the ring, or with a body reaching over its edge from outside.
 		const auto check = [&](uint32_t defNameId, world::WorldPoint at, const assets::PlacedEntity& placed) {
-			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
-				!bounds.overlappedBy(assetRegistry, at, placed)) {
-				return;
+			const bool stands = assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable);
+			if ((stands || (carryable(defNameId) && !wanted(defNameId))) && bounds.overlappedBy(assetRegistry, at, placed)) {
+				(stands ? scan.things : scan.loose).push_back({.defNameId = defNameId, .position = at});
 			}
-			scan.things.push_back({.defNameId = defNameId, .position = at});
 		};
+
+		for (const auto& [pile, stack, location, appearance] : world->view<ResourceStack, Location, Appearance>()) {
+			if (stack.quantity > 0 && bounds.contains(location.point)) {
+				// Somebody's own thing is no material, and stays his where it is set down.
+				const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
+				const bool	   shared = mayTake(*world, kInvalidEntity, stack.uniqueItem);
+				if (carryable(defNameId) && !(shared && wanted(defNameId))) {
+					scan.loose.push_back({.defNameId = defNameId, .position = location.point});
+				}
+			}
+		}
 
 		for (const SpawnedHarvestables::Entry& spawned : m_spawned.all()) {
 			check(spawned.defNameId, spawned.point, spawned.placed);
@@ -1001,6 +1053,7 @@ namespace ecs {
 		const auto* structure = world->getComponent<Structure>(entity);
 		if (m_constructionWorld != nullptr && structure != nullptr && structure->kind == StructureKind::Foundation) {
 			m_sitesEnteringConstruction.push_back(footprintBounds(structure->graphId));
+			sitesCompletedAtOnce.push_back(m_sitesEnteringConstruction.back());
 		}
 
 		// Fire the SAME completion callback a real build uses (GameScene wires it to the same

@@ -1669,6 +1669,12 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
+		// So does a load carried off.
+		if (decisions != nullptr && decisions->carriesOff(task)) {
+			progress.carriesOff = true;
+			fileClaims(actor);
+			return true;
+		}
 		// Forbidden to carry them since he began the cut, he holds goods nothing claims, set down at his next decision.
 		if (goods && decisions != nullptr && decisions->carryingForbiddenSince(actor.entity, task)) {
 			endChain(actor, "he may no longer carry its goods in");

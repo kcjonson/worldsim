@@ -118,7 +118,7 @@ From the moment it's drawn until its building starts, a foundation blueprint kee
 
 - **Something new arrives** (a plant spawns or spreads in, a rock is set there): the region marks it as soon as it's there. It doesn't wait for the last delivery to notice.
 - **The build is held up**: material hauling and building wait while any of the region's marks are outstanding.
-- **Loose items** set down on the footprint are moved off when building starts, as they are today. Hauling them off sooner belongs to the Haul order's spec.
+- **Loose items** on the footprint that the build has no use for are carried off by a colonist, to the nearest ground outside, before building starts.
 
 When building starts, anything still on the footprint is bared, its marks go, and keep-clear ends. From then on the floor is the barrier: nothing grows on a built or half-built floor ([Wild plant spread](./wild-plant-spread.md)), so nothing can come back.
 

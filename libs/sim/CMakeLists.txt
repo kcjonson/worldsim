@@ -62,6 +62,7 @@ add_library(sim
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
+    ecs/GroundOffSites.cpp
     ecs/GoalWorkRow.cpp
     ecs/Goods.cpp
     ecs/Ownership.cpp
