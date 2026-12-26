@@ -2849,8 +2849,8 @@ namespace ecs {
 		const NeedBasis			 basis = goal.type == GoalType::Harvest ? harvestBasis(root) : NeedBasis::Stock;
 		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
 		// What he set out to fetch or cut of these goods for this root, and has yet to take. Others' claims lower what is wanted;
-		// they never lower what the work he is on is for, nor what his choices are priced for, or colonists filling one
-		// shortage would go on taking up what each other let go of.
+		// they never lower what the work he is on is for, nor what his choices are priced for, below that, or colonists filling
+		// one shortage would go on taking up what each other let go of.
 		const ChainProgress& running = decision.currentTask.chain;
 		const bool			 onHisWay = item != 0 && running.active() && running.entryKind == ChainEntryKind::Work && !running.goodsTaken &&
 							   !running.goal.carried && running.goal.rootGoalId == root.id && running.goal.item == item;
@@ -3012,12 +3012,12 @@ namespace ecs {
 		if (weighsSources) {
 			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
 			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
-			// On his way he weighs every source for what he set out for, so each turn he takes is to a trip shorter by the margin
-			// and he can take only so many. A cut beside his haul brings no more than the shortfall all the same.
-			uint32_t need = offer.goal.quantity;
-			if (const uint32_t pricedFor = setOutFor > 0 ? setOutFor : minimumLeft; pricedFor > 0) {
-				need = std::min(need, pricedFor);
-			}
+			// On his way he weighs every source for no less than he set out for, though others now cover it. Where that was all a
+			// small source had, he weighs them for all that is still wanted. A cut beside his haul brings no more than the
+			// shortfall all the same.
+			uint32_t   need = offer.goal.quantity;
+			const bool forMinimum = minimumLeft > 0 || (refilling && setOutFor > 0);
+			need = std::min(need, std::max(forMinimum ? minimumLeft : need, setOutFor));
 			const auto* skills = resolved.cutSkill != nullptr ? world->getComponent<Skills>(decision.entity) : nullptr;
 			offer.supply = queries::SupplyReading{
 				.secondsPerMeter = decision.secondsPerMeter,
@@ -3551,8 +3551,9 @@ namespace ecs {
 			const uint32_t carry = offer.cutRoom.carry < offer.goal.quantity ? offer.cutRoom.carry : unbounded;
 			const uint32_t container = offer.cutRoom.container < offer.cutRoom.asks ? offer.cutRoom.container : unbounded;
 			request.gateStamp = ((uint64_t{carry} << 32U) | container) ^ lookForTools(decision, offer);
-			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin.
-			request.keepMarginMeters = keepMarginMeters();
+			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin, and outright while
+			// no other could give him anything (turnsFor).
+			request.keepMarginMeters = mostForRefill(offer, {}) > 0 ? keepMarginMeters() : 0.0F;
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
