@@ -59,8 +59,8 @@ Food
   Farming
     Sow, Tend crops, Harvest crops
   Foraging
-  Hunting
   Fishing
+Hunting
 Cooking
   Meals
     Cook simple meals, Cook fine meals

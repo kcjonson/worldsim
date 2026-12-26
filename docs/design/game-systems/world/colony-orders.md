@@ -18,7 +18,7 @@ This is separate from a direct order to one colonist ([Idle and player orders](.
 | Chop | Trees (harvestables whose order kind is chop) | Gathering > Fell trees (a region's: see below) | Fells the tree; its wood drops or is carried in |
 | Harvest | Plants with produce (berries, wild crops) | Food > Foraging | Picks the produce; the plant stays and regrows |
 | Mine | Rocks (harvestables whose order kind is mine) | Gathering > Mine | Breaks the rock out; its stone drops or is carried in |
-| Hunt | Wild animals | Food > Hunting | Kills the animal; its carcass drops or is carried in |
+| Hunt | Wild animals | Hunting | Kills the animal; its carcass drops or is carried in |
 
 Which order a thing takes is data on its definition, the same data that puts its work under a row of the priorities table: every harvestable names its order kind, so the table and the tools never disagree. A thing takes one order. A berry bush is harvested, not chopped; removing bushes is area clearing's job ([Area clearing](./area-clearing.md)).
 
@@ -89,7 +89,7 @@ Hunting is new, so this spec brings its basic form:
 - **The hunt.** A colonist takes a Hunt mark like any marked job once he has seen the animal lately: he walks to where he saw it, following it while it's in sight, and once within reach he hunts it, which takes time scaled by his skill (about 20 game minutes untrained). If it's gone from sight when he gets to where he last saw it, he gives up until someone sees it again. While a hunter is working on it the animal stands still. When the work finishes the animal dies. An animal no one can find a way to shows its mark as can't be reached, as a place does.
 - **A hunt runs to its end.** Like an eat or a harvest cut, the kill is short enough that it isn't broken off: a need that turns critical while he hunts waits until the kill is done. Longer work (crafts) stays interruptible; this is the exception for a short action.
 - **The carcass.** It drops a carcass, an item counted by weight like any other, which storage hauls. Butchering it into meat is a later spec under Cooking > Butchering.
-- **Hunting** is its own row under Food; no weapon is needed yet.
+- **Hunting** is its own row at the top level of the work table, not under Food, since there are reasons to hunt that aren't food, like culling predators (Kevin, 2026-12-26). As built it is still under Food. No weapon is needed yet.
 
 ### Last seen (not built)
 
