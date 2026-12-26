@@ -25,10 +25,13 @@
 namespace ecs {
 
 	namespace {
-		/// The items, by defNameId in order, that lie shared in a storage container somebody owns.
+		/// The items, by defNameId in order, that lie shared in a storage container somebody owns. A packaged one is no source.
 		[[nodiscard]] std::vector<uint32_t> sharedGoodsInOwnedStorage(World& world, const assets::AssetRegistry& registry) {
 			std::vector<uint32_t> items;
 			for (auto [container, config, store, owner] : world.view<StorageConfiguration, Inventory, Owner>()) {
+				if (world.hasComponent<Packaged>(container)) {
+					continue;
+				}
 				for (const ItemStack& stack : store.items) {
 					const uint32_t item = mayTake(world, kInvalidEntity, stack.uniqueItem) ? registry.getDefNameId(stack.defName) : 0U;
 					if (item != 0) {

@@ -7,6 +7,7 @@
 #include "../NearPlaces.test.h"
 #include "../PlaceKeys.test.h"
 #include <construction/ConstructionPoints.test.h>
+#include "../ChunkHolding.h"
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
@@ -4217,6 +4218,36 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return carried(hauler, "Stone") == 0; }));
 		EXPECT_EQ(stored(container, "Stone"), 0U);
 		EXPECT_EQ(setDown, 8U);
+	}
+
+	TEST_F(OwnedStorageTest, ItIsStockedAgainOnceItsOwnerDies) {
+		followDestroyedHoldersAndOwners(*world);
+		world->addComponent<Colonist>(owner);
+		const EntityID container = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler});
+		setMinimum(container, "Stick", 2);
+		makePile({3.0F, 0.0F}, stoneId, 4);
+		remember(hauler, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		remember(hauler, {-3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		giveTo(*world, container, owner);
+		ASSERT_FALSE(runUntil([&] { return !world->getComponent<Inventory>(container)->items.empty(); }, 300));
+		world->destroyEntity(owner);
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Stone") == 4 && stored(container, "Stick") >= 2; }));
+	}
+
+	// Nothing can be pulled out of a crate, so what is in somebody's is no goods to move out until it is set up again.
+	TEST_F(OwnedStorageTest, WhatIsInSomebodysCrateIsNotAskedFor) {
+		const EntityID given = storageHolding({3.0F, 0.0F}, "Stone", 5, {hauler});
+		const EntityID box = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler});
+		giveTo(*world, given, owner);
+		package(*world, given, Packaged{});
+		const auto asked = [&] {
+			const auto* goal = GoalTaskRegistry::Get().getGoalByDestination(box);
+			return goal != nullptr && !goal->acceptedDefNameIds.empty();
+		};
+		EXPECT_FALSE(runUntil(asked, 200));
+		EXPECT_NE(GoalTaskRegistry::Get().getGoalByDestination(box), nullptr);
+		world->removeComponent<Packaged>(given);
+		EXPECT_TRUE(runUntil(asked, 200));
 	}
 
 	// Another shared box takes what he already carries.
