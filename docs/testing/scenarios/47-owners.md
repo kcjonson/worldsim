@@ -1,7 +1,7 @@
 # Scenario 47: Owners
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo), every step in this order in one launch. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), every step in this order in one launch. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
 
 A thing that belongs to a colonist is left alone by everybody else, and a shared one is hauled and stored as ever ([Ownership](../../design/game-systems/colonists/ownership.md)).
 

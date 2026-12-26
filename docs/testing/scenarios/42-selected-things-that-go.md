@@ -1,7 +1,7 @@
 # Scenario 42: Selected things that go
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): every step but 13 and 14, by dev verbs and the panel's text in `/api/ui/tree`; 13 and 14 on 2026-12-23
+**Last verified:** 2026-12-25, on the round planet, steps 1 to 16
 
 A selection ends when its thing is gone, whatever took it: the panel closes, the outline goes, and the next Escape opens the pause menu rather than clearing a selection nobody can see. A thing that turned into another stays selected: a crate that is installed, a blueprint that is built, an extension that merges into its foundation. The crafting and storage dialogs close by the same rule.
 

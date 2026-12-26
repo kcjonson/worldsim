@@ -1,7 +1,7 @@
 # Scenario 46: Items that are their own thing
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click. Again on 2026-12-23: steps 1 to 3, step 9, and in a new game steps 1, 2, 4 to 7, and 12 (owners changed by the dev verb)
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo): steps 1 to 7, 9, 10, and 12; 8 and 11 need a hunt and were not run. 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click. Again on 2026-12-23: steps 1 to 3, step 9, and in a new game steps 1, 2, 4 to 7, and 12 (owners changed by the dev verb)
 
 An axe or a carcass is one thing with its own id, material, and owner, and keeps them wherever it goes ([Items that are their own thing](../../technical/physical-stack-inventory.md#items-that-are-their-own-thing)).
 
