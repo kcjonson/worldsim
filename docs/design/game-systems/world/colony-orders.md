@@ -91,6 +91,22 @@ Hunting is new, so this spec brings its basic form:
 - **The carcass.** It drops a carcass, an item counted by weight like any other, which storage hauls. Butchering it into meat is a later spec under Cooking > Butchering.
 - **Hunting** is its own row under Food; no weapon is needed yet.
 
+### Last seen (not built)
+
+A hunted animal's badge stays where the player last saw it, and changes to show that it marks a sighting and not the animal (Kevin, 2026-12-26). Proposed look: the badge's outline and icon with no filled plate, so it can't be taken for a waiting mark, which is dimmed. Hovering it reads "Last seen 2 hours ago". It turns back into the ordinary badge over the animal once a colonist sees it again. Last-seen badges cluster only with each other.
+
+### Animals panel (not built)
+
+A list of the animals being hunted and of those the colonists remember, put together from all their memories (Kevin, 2026-12-26). Proposed:
+
+- Hunted animals come first, then every other animal a living colonist remembers. Each is listed once, by its latest sighting.
+- A row shows the kind, "In sight" or how long ago it was seen, who saw it, and `Hunt` or `Cancel hunt`. A hunted animal's row also says who is hunting it, or why nobody is.
+- Clicking a row moves the camera to where the animal was last seen, never to where it is.
+- A hunted animal stays listed when every colonist has forgotten it, so its hunt can still be cancelled.
+- The list is the player's. Colonists don't share what they know, and only one who saw the animal himself can take its hunt.
+
+Open: a hunt starts only on a sighting less than 30 game minutes old, though a colonist remembers an animal far longer, so `Hunt` on most rows would do nothing until it is seen again. About one game day is proposed, once hunters can search ([Far simulation](../../../technical/far-simulation.md), 3.3).
+
 ## Not in this design
 
 - Haul orders (in the Orders menu, their own spec).
