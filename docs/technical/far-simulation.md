@@ -185,6 +185,8 @@ The error slides between these with no steps; skipping the last known spot is th
 - An urgent need ends the search, as it ends other work.
 - An animal keeps its identity and its mark as a record, so it is the same one if it is found again.
 
+With this, a hunt can start from a sighting up to a few game days old, three to start with, and ranks high while the sighting is fresh ([Colony orders](../design/game-systems/world/colony-orders.md)).
+
 Deer can come back before any of this is built, with hunting as it is now.
 
 ## 4. Another colony

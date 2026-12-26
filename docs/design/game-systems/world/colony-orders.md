@@ -105,7 +105,10 @@ A list of the animals being hunted and of those the colonists remember, put toge
 - A hunted animal stays listed when every colonist has forgotten it, so its hunt can still be cancelled.
 - The list is the player's. Colonists don't share what they know, and only one who saw the animal himself can take its hunt.
 
-Open: a hunt starts only on a sighting less than 30 game minutes old, though a colonist remembers an animal far longer, so `Hunt` on most rows would do nothing until it is seen again. About one game day is proposed, once hunters can search ([Far simulation](../../../technical/far-simulation.md), 3.3).
+### When a hunt is taken (not built)
+
+- **A sighting is good for a few game days** (Kevin, 2026-12-26), three to start with. It is 30 game minutes as built, which would leave `Hunt` doing nothing on most rows of the Animals panel. Older than that, the animal stays listed as "Not seen lately". This needs hunters who can search ([Far simulation](../../../technical/far-simulation.md), 3.3), or they would walk a long way to an empty spot and give up.
+- **Hunting is pretty high priority, since it is time sensitive, but nobody drops everything for it** (Kevin, 2026-12-26). Proposed: a colonist finishes the job he is on, and then a hunt comes ahead of other ordered work at the same work priority, even when that work is nearer. The push is strongest just after the sighting and fades over the three days to that of any other mark. The player's work priorities still outrank it, and so do urgent needs.
 
 ## Not in this design
 
