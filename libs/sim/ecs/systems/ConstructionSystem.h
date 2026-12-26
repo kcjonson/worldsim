@@ -279,11 +279,19 @@ namespace ecs {
 			[[nodiscard]] bool clear() const { return things.empty() && !unplacedChunk; }
 		};
 		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const;
+		/// What lies on a part of a floor to be carried off before it is taken up: its loose piles.
+		[[nodiscard]] SiteScan scanPart(const FootprintBounds& part) const;
+		/// The loose piles on `bounds` to be carried off, into `scan`: each the marks can have carried and `wanted` (null:
+		/// nothing is) asks for no more of.
+		void scanPiles(const FootprintBounds& bounds, const StructureBlueprint* wanted, SiteScan& scan) const;
+		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
+		[[nodiscard]] bool canBeCarriedOff(uint32_t defNameId) const;
 
-		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of its umbrella.
+		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of `rootGoalId`,
+		/// its umbrella or its Deconstruct goal.
 		/// Where a loose thing goes is found as it is marked, and again when the structures change or while nowhere was.
 		/// Nothing with no mark system.
-		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, const SiteScan& scan);
+		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t rootGoalId, const SiteScan& scan);
 		/// Let go every mark the site `blueprintEntity` holds.
 		void dropSiteMarks(EntityID blueprintEntity);
 
@@ -334,9 +342,10 @@ namespace ecs {
 		static constexpr float kBuilderSpotInsetMeters = 0.5F;
 
 		/// Drive a demolishing blueprint's Deconstruct goal. Mirrors ensureUmbrellaGoal but the
-		/// goal is a top-level Deconstruct keyed by destinationEntity (no children). It is
+		/// goal is a top-level Deconstruct keyed by destinationEntity. It is
 		/// Available only once the structure's dependents are gone (cascade gate), else Blocked,
-		/// so a fully-marked building tears down in order: openings -> walls -> foundation. Any
+		/// so a fully-marked building tears down in order: openings -> walls -> foundation. A part of a floor also waits
+		/// until what lies on it is carried off, by marks that are the goal's children; once open it is not looked over again. Any
 		/// Build umbrella+children for the entity are dropped first (it's being torn down, not
 		/// built). Returns void; it drives the Deconstruct goal as a side effect.
 		///
@@ -457,11 +466,9 @@ namespace ecs {
 		/// loose pile or a placed stone is dropped again just outside; with no drop path wired it stays where it is.
 		/// A packaged item lying there is set down just outside. Every other placed static (groundcover, a rock) is removed.
 		void bareSites();
-		/// Set the piles and packaged items lying on each part of a floor whose removal work opened this
-		/// pass down just outside it, as bareSites does for a site (a built floor holds no other static).
+		/// Set the packaged items lying on each part of a floor whose removal work opened this pass down just outside it, as
+		/// bareSites does for a site. Its piles were carried off first.
 		void clearRemovedParts();
-		/// Queue removal order `structure`'s part for clearRemovedParts, as its floor work opens. Nothing with no topology wired.
-		void queuePartForClearing(const Structure& structure);
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);

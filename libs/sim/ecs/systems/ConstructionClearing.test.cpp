@@ -411,6 +411,62 @@ namespace ecs::test {
 				);
 			}
 
+			/// A built 10 m floor from x 20 m, and an order to take up its corner from x 27 to 30 m and y 0 to 4 m.
+			EntityID orderPartRemoved() {
+				const world::Frame				 frame = construction::test::landingFrame();
+				if (cutFloor == construction::kInvalidFoundation) {
+					cutFloor = topology.commitFoundation(frame, {{20000, 0}, {30000, 0}, {30000, 10000}, {20000, 10000}}, "wood").id;
+					EXPECT_TRUE(topology.setState(cutFloor, construction::FoundationState::Built));
+				}
+				const construction::RemovalCommitResult removal = topology.commitRemoval(
+					cutFloor,
+					construction::test::points(kPart),
+					construction::test::points({{20000, 0}, {27000, 0}, {27000, 4000}, {30000, 4000}, {30000, 10000}, {20000, 10000}})
+				);
+				EXPECT_TRUE(removal.ok());
+				const EntityID order = world->createEntity();
+				ecs::setPosition(*world, order, fromLanding(28.5F, 2.0F));
+				world->addComponent<Structure>(order, Structure{StructureKind::FloorRemoval, removal.id});
+				StructureBlueprint blueprint;
+				blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+				blueprint.workTotal = 5.0F;
+				blueprint.workDone = 5.0F;
+				blueprint.demolishing = true;
+				world->addComponent<StructureBlueprint>(order, std::move(blueprint));
+				const auto takenUp = [this](EntityID gone) {
+					topology.removeRemoval(world->getComponent<Structure>(gone)->graphId);
+					pendingRemoval.push_back(gone);
+				};
+				construction->setStructureDeconstructedCallback(takenUp);
+				world->getSystem<ActionSystem>().setStructureDeconstructedCallback(takenUp);
+				return order;
+			}
+			construction::FoundationId		   cutFloor = construction::kInvalidFoundation;
+			static inline const geometry::Ring kPart{{27000, 0}, {30000, 0}, {30000, 4000}, {27000, 4000}};
+
+			/// A pile on a floor part ordered away, whose order this is, one like it on the site with its materials in, and a
+			/// colonist who knows both and may not do the work of `offRow`.
+			EntityID pilesOnAPartAndASite(const char* offRow) {
+				layDrops();
+				placeAroundTheSite({}, {14.0F, 4.0F});
+				const EntityID order = orderPartRemoved();
+				deliverEverything();
+				const EntityID				colonist = createColonist({14.0F, 4.0F}, {});
+				const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+				setWorkPriority(*world, library.workRows, colonist, library.findWorkRow(offRow), WorkPrioritySetting{.forbidden = true});
+				for (const glm::vec2 at : {glm::vec2{29.0F, 2.0F}, glm::vec2{5.0F, 4.0F}}) {
+					pileAt(at);
+					remember(*world->getComponent<Memory>(colonist), at, "Berry");
+				}
+				return order;
+			}
+
+			/// The part's floor is open to be taken up.
+			static bool openToWork(EntityID order) {
+				const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(order);
+				return goal != nullptr && goal->status == GoalStatus::Available;
+			}
+
 			StructureBlueprint::BuildPhase phase() { return world->getComponent<StructureBlueprint>(site)->phase; }
 
 			/// He runs the shipped marked cut.
@@ -1154,6 +1210,92 @@ namespace ecs::test {
 		const std::uint64_t searches = construction->setDownSearches();
 		runUntil([] { return false; }, 300);
 		EXPECT_EQ(construction->setDownSearches(), searches);
+	}
+
+	// What lies on a part of a floor being taken up is carried off as Hauling before anybody works on it: nothing moves by
+	// itself.
+	TEST_F(FootprintClearingTest, APileOnAFloorPartIsCarriedOffBeforeItIsTakenUp) {
+		layDrops();
+		placeAroundTheSite({}, {28.0F, 4.0F});
+		const EntityID	order = orderPartRemoved();
+		const glm::vec2 at{29.0F, 2.0F};
+		const EntityID	pile = pileAt(at);
+		const EntityID	kept = pileAt({22.0F, 5.0F});
+		const EntityID	colonist = createColonist({25.0F, 8.0F}, {});
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), WorkPrioritySetting{.forbidden = true});
+		remember(*world->getComponent<Memory>(colonist), at, "Berry");
+
+		EXPECT_FALSE(runUntil([&] { return openToWork(order); }, 300)) << "he may not haul";
+		EXPECT_TRUE(world->isAlive(pile));
+		EXPECT_EQ(siteMarkGoals(), 1U);
+		EXPECT_EQ(marks->registry().regionMarkCount(order), 1U);
+
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), workPriorityAt(5));
+		ASSERT_TRUE(runUntil([&] {
+			EXPECT_FALSE(openToWork(order));
+			return carryingOff(colonist);
+		}));
+		EXPECT_EQ(world->getComponent<Task>(colonist)->reason, "Carrying Berry off");
+		ASSERT_TRUE(runUntil([&] {
+			EXPECT_FALSE(world->isAlive(pile) && openToWork(order));
+			return !world->isAlive(order);
+		})) << "taken up once bare";
+		EXPECT_TRUE(jumped.empty());
+		ASSERT_EQ(laid.size(), 1U);
+		EXPECT_FALSE(onRing(kPart, laid.front().at));
+		EXPECT_FALSE(onRing({{20000, 0}, {30000, 0}, {30000, 10000}, {20000, 10000}}, laid.front().at)) << "off the floor that stays too";
+		EXPECT_TRUE(world->isAlive(kept));
+		EXPECT_EQ(siteMarkGoals(), 0U);
+	}
+
+	// A floor with no work to undo waits for its pile too, and one whose removal is called off halfway leaves the load on the
+	// ground and nothing of the order behind.
+	TEST_F(FootprintClearingTest, AFloorPartWithNoWorkWaitsForItsPileAndACancelLeavesNothing) {
+		layDrops();
+		placeAroundTheSite({}, {28.0F, 4.0F});
+		const glm::vec2 at{29.0F, 2.0F};
+		const EntityID	colonist = createColonist({25.0F, 8.0F}, {});
+		const EntityID	order = orderPartRemoved();
+		world->getComponent<StructureBlueprint>(order)->workDone = 0.0F;
+		pileAt(at, "Pebble");
+		EXPECT_FALSE(runUntil([&] { return !world->isAlive(order); }, 300));
+		heldOnceLoaded = colonist;
+		remember(*world->getComponent<Memory>(colonist), at, "Pebble");
+		pileAt({28.0F, 1.0F}, "Pebble");
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(colonist)->getQuantity("Pebble") == 7U; }));
+		ASSERT_TRUE(world->isAlive(order)) << "the other pile still lies there";
+
+		ASSERT_TRUE(construction->withdrawDemolition(order));
+		ASSERT_TRUE(topology.removeRemoval(world->getComponent<Structure>(order)->graphId));
+		world->destroyEntity(order);
+		ASSERT_TRUE(runUntil([&] { return !laid.empty(); }, 600));
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Pebble"), 0U);
+		EXPECT_TRUE(marks->registry().empty());
+		EXPECT_EQ(siteMarkGoals(), 0U);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(order), nullptr);
+		EXPECT_FALSE(carryingOff(colonist));
+
+		const EntityID again = orderPartRemoved();
+		world->getComponent<StructureBlueprint>(again)->workDone = 0.0F;
+		world->getComponent<Memory>(colonist)->clear();
+		EXPECT_FALSE(runUntil([&] { return !world->isAlive(again); }, 100)) << "a new order waits for it as the first did";
+	}
+
+	// The same thing on a build site and on a floor being taken up is two rows' work: one the player has switched off does not
+	// keep the other's from being done.
+	TEST_F(FootprintClearingTest, HaulingSwitchedOffHoldsAFloorPartAndNotABuildSite) {
+		const EntityID order = pilesOnAPartAndASite("hauling");
+		EXPECT_TRUE(runUntil([&] { return building(); }));
+		EXPECT_EQ(marks->registry().regionMarkCount(order), 1U);
+		EXPECT_FALSE(openToWork(order));
+	}
+
+	TEST_F(FootprintClearingTest, ClearSiteSwitchedOffHoldsABuildSiteAndNotAFloorPart) {
+		const EntityID order = pilesOnAPartAndASite("clear_site");
+		EXPECT_TRUE(runUntil([&] { return openToWork(order); }));
+		EXPECT_EQ(marks->registry().regionMarkCount(site), 1U);
+		EXPECT_FALSE(building());
 	}
 
 	// Two colonists and more than an armful: each trip takes what he can carry, and none of it is lost.
