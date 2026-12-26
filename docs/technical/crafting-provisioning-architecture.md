@@ -234,12 +234,12 @@ none of it, a colonist can cut it, or the units the colony has cover what the st
 of it, and every building site that takes it, still waits for of the same goods. The units are those in known piles and
 storage containers, minimums included, and in the colonists' packs and hands, a pack laid by to sleep included, less what
 others have claimed; those in a pack its owner has no way back to are out of reach. Only a colonist who can get to the
-station brings any there (`AIDecisionSystem::listWhoCanSupply`), so only what one of those carries or can get to counts, the station and the goods both within the work limit of 2 km. Somebody
-farther off counts while they are bringing it goods, or have put that down to eat or sleep. Of what another station waits
-for, only what it must take of these goods is held back: what it can be brought from elsewhere comes off first. Whether
-one can get to goods is asked as it is before a tree is cut (`AIDecisionSystem::someoneCanFetch`): cloth across a river
-doesn't count, though nobody has tried for it, and though somebody lives over there. Owned things and other stations'
-stores don't count.
+station brings any there (`AIDecisionSystem::listWhoCanSupply`), so only what one of those carries or can get to counts, the
+station and the goods both within the work limit of 2 km. Somebody farther off counts while they are bringing it goods, or
+have put that down to eat or sleep. Of what another station waits for, only what it must take of these goods is held back:
+what it can be brought from elsewhere comes off first. Whether one can get to goods is asked as it is before a
+tree is cut (`AIDecisionSystem::someoneCanFetch`): cloth across a river doesn't count, though nobody has tried for it, and
+though somebody lives over there. Owned things and other stations' stores don't count.
 
 **Settling.** At each poll an unsettled job lists every cloth there is enough of (`openMaterials`), and each is a source
 like any other: the colonist picks between them by the whole cost of the trip. The first cloth somebody sets out for, or

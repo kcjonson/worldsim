@@ -629,8 +629,8 @@ public:
 	[[nodiscard]] bool someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const;
 
 	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
-	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, put down for a need included, with somewhere on their
-	/// ground to stand beside it, and holding no verdict on it.
+	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, put
+	/// down for a need included, with somewhere on their ground to stand beside it, and holding no verdict on it.
 	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
 
 	/// Whether `colonist` has a way to `target` as far as is known: what chainRouteEnd finds for the one deciding.
@@ -1012,8 +1012,8 @@ private:
 		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work while there is a way
 		/// to it; none laid by, nothing.
 		std::optional<Inventory> dressed;
-		/// What room for work is judged by, whether his pack is on him or beside his bed with a way to it: read here and nowhere else, or work
-		/// he has room for only without the pack gets him up to dress and lie down again.
+		/// What room for work is judged by, whether his pack is on him or beside his bed with a way to it: read here and
+		/// nowhere else, or work he has room for only without the pack gets him up to dress and lie down again.
 		[[nodiscard]] const Inventory& forWork() const { return dressed.has_value() ? *dressed : inventory; }
 		/// Garments he was to put away that no storage container takes any more: they stay with him, or lie where he stands
 		/// (settleGarments).
