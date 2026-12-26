@@ -13867,7 +13867,8 @@ namespace ecs::test {
 		})) << "with a door he wanders out";
 	}
 
-	// A room too small for any point a stroll's distance off: he stands in it, and asks for no route past its walls.
+	// A room too small for any point a stroll's distance off: he stands in it, and asks for no route past its walls, nor
+	// through a window in one.
 	TEST_F(AIDecisionWallTest, AColonistShutInARoomTooSmallToStrollInStands) {
 		const std::vector<construction::SegmentId> walls =
 			buildWalls(std::array<geometry::Vec2i64, 4>{{{-1000, -1000}, {1000, -1000}, {1000, 1000}, {-1000, 1000}}}, true);
@@ -13879,6 +13880,14 @@ namespace ecs::test {
 		const Strolls shut = strollsOver(colonist, 600);
 		EXPECT_LE(shut.failed, 1);
 		EXPECT_TRUE(shut.walked.empty());
+
+		const construction::OpeningId window = construction.addOpening(walls[0], 0.5F, "Window", "Wood", "Regular");
+		ASSERT_NE(window, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(window, construction::FoundationState::Built));
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(window));
+		const Strolls windowed = strollsOver(colonist, 600);
+		EXPECT_LE(windowed.failed, 1) << "a point through the window was drawn again";
+		EXPECT_TRUE(windowed.walked.empty());
 	}
 
 	// A wander point 6 cm from a built wall's face, closer than the wall lets his disc stand: he walks to

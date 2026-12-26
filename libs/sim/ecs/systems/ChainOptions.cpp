@@ -3490,7 +3490,7 @@ namespace ecs {
 			const std::optional<world::WorldPoint> shutInAt = decision.sourceReach.shutInAt(
 				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick
 			);
-			request.drawsInsideWalls = shutInAt.has_value() && !m_navSystem->wallBlocksReach(*shutInAt, decision.position);
+			request.drawsInsideWalls = shutInAt.has_value() && !m_navSystem->wallBlocksWalking(*shutInAt, decision.position);
 		}
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;
