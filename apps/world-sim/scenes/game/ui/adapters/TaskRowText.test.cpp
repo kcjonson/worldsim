@@ -51,6 +51,9 @@ namespace world_sim::adapters {
 		EXPECT_EQ(status(), "Blocked: needs a tool");
 		EXPECT_EQ(taskRowText(facts).detail, "Axe");
 		EXPECT_TRUE(taskRowText(facts).blocked);
+		facts.toolOwned = "the only Axe is Ana's";
+		EXPECT_EQ(status(), "Blocked: needs a tool");
+		EXPECT_EQ(taskRowText(facts).detail, "the only Axe is Ana's");
 		facts.missingTool.clear();
 		EXPECT_EQ(status(), "Waiting (nobody allowed has seen it)");
 		EXPECT_TRUE(taskRowText(facts).blocked);

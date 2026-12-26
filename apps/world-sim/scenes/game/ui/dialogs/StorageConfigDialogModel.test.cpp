@@ -140,9 +140,10 @@ namespace world_sim {
 
 			StorageConfigDialogModel::UpdateType refresh() { return model.refresh(world, assets::AssetRegistry::Get()); }
 
-			/// The source line of the selected item's one rule.
+			/// The source line of the selected item's one rule; empty when it has none.
 			[[nodiscard]] std::string sourceLine() const {
-				return model.rulesForSelectedItem().size() == 1U ? sourceLineText(model.rulesForSelectedItem().front().source) : std::string{};
+				const std::vector<DisplayRule>& rules = model.rulesForSelectedItem();
+				return rules.size() == 1U && rules.front().hasSourceLine ? sourceLineText(rules.front().source) : std::string{};
 			}
 
 			ecs::World				 world;
@@ -368,6 +369,105 @@ namespace world_sim {
 			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory) << "the open dialog shows it";
 			EXPECT_EQ(model.selectedItemData()->currentCount, 1U);
+			const std::vector<OwnedItem> hers{{.defName = kAxe, .name = {.kind = kAxe, .owner = "(Ana's)"}, .count = 1}};
+			EXPECT_EQ(model.ownedItems(), hers);
+			ecs::setOwner(world, stored.items[stored.items.size() - 2].uniqueItem, ana);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			ASSERT_EQ(model.ownedItems().size(), 1U) << "one row for the two alike";
+			EXPECT_EQ(model.ownedItems().front().count, 2U);
+
+			// One that is hers already comes and goes: the shared count stays, and the rows alone have changed.
+			ecs::Goods another = ecs::makeGoods(world, kAxe, 1);
+			ecs::setOwner(world, another.uniqueItems().front(), ana);
+			ASSERT_TRUE(stored.addItem(std::move(another)).empty());
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			ASSERT_EQ(model.ownedItems().size(), 1U);
+			EXPECT_EQ(model.ownedItems().front().count, 3U);
+			removeItem(stored, kAxe, 1);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			ASSERT_EQ(model.ownedItems().size(), 1U);
+			EXPECT_EQ(model.ownedItems().front().count, 2U);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 0U);
+
+			for (const ecs::ItemStack& stack : stored.items) {
+				ecs::setOwner(world, stack.uniqueItem, ecs::kInvalidEntity);
+			}
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
+			EXPECT_TRUE(model.ownedItems().empty());
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AnOwnedContainerIsNamedForItsOwner) {
+			EXPECT_EQ(model.containerName(), kStorageContainer);
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, container, bo);
+			(void)refresh();
+			EXPECT_EQ(model.containerName(), std::string(kStorageContainer) + " (Bo's)");
+			ecs::setOwner(world, container, ecs::kInvalidEntity);
+			(void)refresh();
+			EXPECT_EQ(model.containerName(), kStorageContainer);
+		}
+
+		// Only its owner stocks an owned container, so an unmet minimum there says and toasts nothing.
+		TEST_F(StorageConfigDialogModelTest, AnOwnedContainerHasNoSourceLineUntilItIsSharedAgain) {
+			selectWood(/*treeKnown=*/false);
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, container, bo);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
+			EXPECT_EQ(sourceLine(), "");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			ecs::setOwner(world, container, ecs::kInvalidEntity);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "No known source [X]");
+			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
+		}
+
+		// Every axe the colony knows of is Ana's: the source line, the toast and a recipe's reason say so.
+		TEST_F(StorageConfigDialogModelTest, AToolThatIsAllSomebodysSaysWhose) {
+			selectWood(/*treeKnown=*/true);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
+
+			const ecs::EntityID ana = world.createEntity();
+			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U) << "another reason, another toast";
+			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Wood: the only Axe is Ana's");
+
+			const auto&			registry = assets::AssetRegistry::Get();
+			ObtainableMaterials materials = collectObtainableMaterials(world, ecs::kInvalidEntity);
+			assets::RecipeDef	recipe;
+			recipe.inputs = {{.defName = kWood, .count = 1, .group = {}, .items = {registry.getDefNameId(kWood)}}};
+			std::vector<UnobtainableItem> missing = unobtainableInputs(materials, recipe, 0);
+			EXPECT_EQ(blockedReason(missing), "the only Axe is Ana's");
+			missing.push_back(missing.front());
+			missing.push_back({.label = kStone, .missingTool = "Pickaxe", .tooFewOfOne = {}});
+			EXPECT_EQ(blockedReason(missing), "the only Axe is Ana's, needs a tool") << "both waits, each once";
+
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Every Axe is Ana's");
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, stored.items.back().uniqueItem, bo);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Every Axe is somebody's");
+
+			// A shared one, and no one owns every axe.
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			EXPECT_EQ(toolOwnedText(world, registry, "Axe"), "");
 		}
 
 		// Ana's axe is known of and is no source: the rule says whose it is, and nobody is told no colonist has seen one.
