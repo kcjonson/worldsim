@@ -24,6 +24,8 @@ Of Lua itself, this and nothing else:
 
 So a script can't read or write files, reach the operating system or the network, load other code (`require`, `load`, `dofile`), make a coroutine, or print. `error("...")` is how it says something: the message is reported against the asset. A script file is Lua source; compiled bytecode is refused. `getmetatable` answers for tables only, and `setmetatable` refuses a metatable with `__gc` or `__close`.
 
+The same seed gives the same result on every launch. `pairs` goes through text and number keys in an order that isn't theirs, but is the same each time (Lua by itself changes it at every launch, and `table.sort`'s with it; `cmake/vcpkg-overlay-ports/lua` takes that out). Tables and functions used as keys are the exception: their order comes from where they are in memory, so don't draw or call `math.random` in a `pairs` over them.
+
 The list is in `ScriptState.cpp`, with the reason for each thing left out. A new script need is an addition there.
 
 ## The limit
