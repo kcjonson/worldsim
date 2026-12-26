@@ -1370,9 +1370,9 @@ namespace ecs {
 		ChainTarget& walked = task.chain.stepTarget;
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
 		// A place's identity is only its draw or spot index and it has no entity: a place is the same one within
-		// kSameSpotMeters.
+		// kSameSpotMeters. A thing that has become his since is now asked for by its id.
 		const bool same =
-			again.resolved() && again.kind() == walked.kind() &&
+			again.resolved() && again.kind() == walked.kind() && again.uniqueItem == walked.uniqueItem &&
 			(walked.kind() == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
 													   : again.identity == walked.identity);
 		if (!again.resolved() || same) {

@@ -97,7 +97,8 @@ namespace ecs {
 	bool ownsTool(const World& world, EntityID colonist, std::string_view toolType) {
 		bool ownsOne = false;
 		world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
-			ownsOne = owner.colonist == colonist && toolTypeOf(world, thing) == toolType;
+			ownsOne = owner.colonist == colonist && toolTypeOf(world, thing) == toolType &&
+					  !itemIsTwoHand(assets::AssetRegistry::Get(), world.getComponent<UniqueItem>(thing)->defName);
 			return !ownsOne;
 		});
 		return ownsOne;
