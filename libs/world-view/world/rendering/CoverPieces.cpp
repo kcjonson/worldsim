@@ -158,6 +158,9 @@ namespace worldview {
 		// Two footprints this near meet: their corners are rounded to the millimetre.
 		constexpr double kWallsMeetMm = 20.0;
 
+		// Two corners of a footprint this near are one, rounded twice.
+		constexpr double kOneCornerMm = 3.0;
+
 		// How far a lit side runs over the lit ground at its foot, and a wall into the next it joins: their edges there are
 		// rounded to the millimetre apart.
 		constexpr double kPiecesOverMm = 2.0;
@@ -172,20 +175,16 @@ namespace worldview {
 			return std::abs(facing) < 1e-6 ? second : first + firstAlong * (crossOf(second - first, secondAlong) / facing);
 		}
 
-		// Moves an edge of a piece over what is past it, each end on along the side that comes to it from `beforeFrom` or
-		// `beforeTo`, so that the side stays on its line, and straight across where the side runs nearly along the edge.
-		void movePastEdge(glm::dvec2& from, glm::dvec2& to, glm::dvec2 beforeFrom, glm::dvec2 beforeTo) {
+		// Moves the end of a stretch of a wall, from the foot up, over the wall past it, on along the stretch: one far enough
+		// for all its pieces, so that they keep the corners they share. Where the wall runs nearly up the screen that is hardly
+		// across its end, and the foot moves straight across it too: only ground lies past that.
+		void moveOverJoin(glm::dvec2& foot, glm::dvec2& top, glm::dvec2 beforeFoot) {
 			constexpr double kLeastFacing = 0.2;
-			const glm::dvec2 across = leftOf(glm::normalize(to - from));
-			const auto		 past = [&across](glm::dvec2 end, glm::dvec2 before) {
-				  const glm::dvec2 along = glm::normalize(end - before);
-				  const double	   facing = glm::dot(along, across);
-				  const double	   share = std::min(std::abs(facing) / kLeastFacing, 1.0);
-				  return along * (kPiecesOverMm / std::max(std::abs(facing), kLeastFacing)) +
-						 across * (std::copysign(kPiecesOverMm, facing) * (1.0 - share));
-			};
-			from += past(from, beforeFrom);
-			to += past(to, beforeTo);
+			const glm::dvec2 across = leftOf(glm::normalize(top - foot));
+			const glm::dvec2 along = glm::normalize(foot - beforeFoot) * (kPiecesOverMm / kLeastFacing);
+			const double	 facing = glm::dot(along, across);
+			foot += along + across * std::copysign(std::max(kPiecesOverMm - std::abs(facing), 0.0), facing);
+			top += along;
 		}
 
 		// Four corners of a wall's drawn side or top, and how near the viewer the stretch of wall it is of stands.
@@ -668,7 +667,7 @@ namespace worldview {
 			}
 			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
 				Side side{.from = toDouble(ring[corner]), .to = toDouble(ring[(corner + 1) % ring.size()])};
-				if (side.from == side.to) {
+				if (glm::distance(side.from, side.to) <= kOneCornerMm) {
 					continue;
 				}
 				side.outward = leftOf(side.along());
@@ -701,8 +700,11 @@ namespace worldview {
 			for (Side& side : walls[index].sides) {
 				const glm::dvec2 at = side.middle();
 				for (const std::size_t other : walls[index].nearby) {
-					if (std::ranges::any_of(walls[other].sides, [at](const Side& near) {
-							return distanceToSegment(at, near.from, near.to) <= kWallsMeetMm;
+					if (std::ranges::any_of(walls[other].sides, [&](const Side& near) {
+							// Against it, not beside its end: a junction can have a side of its own no longer than that.
+							const double onward = glm::dot(at - near.from, near.along());
+							return glm::dot(side.outward, near.outward) < -0.9 && onward > 0.0 && onward < glm::distance(near.from, near.to) &&
+								   distanceToSegment(at, near.from, near.to) <= kWallsMeetMm;
 						})) {
 						side.joined = true;
 						joints.push_back({.first = index, .second = other, .at = at});
@@ -931,10 +933,10 @@ namespace worldview {
 					// From start to end and back again; what is drawn of it.
 					const auto appendStretch = [&](std::array<glm::dvec2, 4> part, double fromValue, double toValue) {
 						if (startJoined && next == 1) {
-							movePastEdge(part[0], part[3], part[1], part[2]);
+							moveOverJoin(part[0], part[3], part[1]);
 						}
 						if (endJoined && next + 1 == wall.stations.size()) {
-							movePastEdge(part[1], part[2], part[0], part[3]);
+							moveOverJoin(part[1], part[2], part[0]);
 						}
 						appendQuad(stands, part, {fromValue, toValue, toValue, fromValue});
 						return part;
@@ -1037,16 +1039,11 @@ namespace worldview {
 					   return side.from - side.outward * lean;
 				};
 				const bool		 inner = arriving.joined && leaving.joined;
-				const glm::dvec2 meet = whereLinesMeet(
-					arriving.joined && !inner ? arriving.from : inward(arriving),
-					arriving.along(),
-					leaving.joined && !inner ? leaving.from : inward(leaving),
-					leaving.along()
-				);
-				ends[before] = starts[corner] = meet;
 				if (inner) {
-					const glm::dvec2 onArriving = whereLinesMeet(arriving.from, arriving.along(), inward(leaving), leaving.along());
-					const glm::dvec2 onLeaving = whereLinesMeet(inward(arriving), arriving.along(), leaving.from, leaving.along());
+					// Each wall's top lies in from its foot along its own end, and runs on square to that.
+					const glm::dvec2 onArriving = leaving.from - arriving.along() * lean;
+					const glm::dvec2 onLeaving = leaving.from + leaving.along() * lean;
+					const glm::dvec2 meet = whereLinesMeet(onArriving, arriving.outward, onLeaving, leaving.outward);
 					cap.push_back(onArriving);
 					cap.push_back(meet);
 					cap.push_back(onLeaving);
@@ -1054,6 +1051,10 @@ namespace worldview {
 					appendFaceEnd(leaving.from, onArriving, meet);
 					appendFaceEnd(leaving.from, onLeaving, meet);
 				} else {
+					const glm::dvec2 meet = whereLinesMeet(
+						arriving.joined ? arriving.from : inward(arriving), arriving.along(), leaving.joined ? leaving.from : inward(leaving), leaving.along()
+					);
+					ends[before] = starts[corner] = meet;
 					cap.push_back(meet);
 				}
 			}
