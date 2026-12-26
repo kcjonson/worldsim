@@ -34,9 +34,9 @@ namespace ecs {
 
 	namespace {
 		/// What places `colonist` could walk to for work; every one with nobody deciding.
-		[[nodiscard]] auto inReachOf(World& world, EntityID colonist) {
-			return [decisions = world.tryGetSystem<AIDecisionSystem>(), colonist](uint32_t, world::WorldPoint place, const PlaceKey& key) {
-				return decisions == nullptr || decisions->inReach(colonist, place, key);
+		[[nodiscard]] auto inReachOf(World& world, EntityID colonist, ReachMemory* memory) {
+			return [decisions = world.tryGetSystem<AIDecisionSystem>(), colonist, memory](uint32_t, world::WorldPoint place, const PlaceKey& key) {
+				return decisions == nullptr || decisions->inReach(colonist, place, key, memory);
 			};
 		}
 	} // namespace
@@ -73,19 +73,26 @@ namespace ecs {
 		if (const auto* location = world.getComponent<Location>(colonist)) {
 			ways.from = location->point;
 		}
-		ways.has = toolType.empty() ||
-				   (inventory != nullptr && (hasOwn(toolType, colonist) || heldToolOf(world, colonist, *inventory, registry, toolType) != 0));
+		ways.has = toolType.empty() || (inventory != nullptr && hasOwn(toolType, colonist));
 		if (ways.has || inventory == nullptr) {
 			return ways;
 		}
-		const bool	waitsForHis = ownToolOnAnother(world, colonist, toolType);
+		std::vector<EntityID> setAside = ownTools(world, colonist, toolType);
+		std::erase_if(setAside, [&, decisions = world.tryGetSystem<AIDecisionSystem>(), task = world.getComponent<Task>(colonist)](EntityID tool) {
+			return decisions == nullptr || task == nullptr ||
+				   !ItemsClaimed{.index = &decisions->claimIndex(), .self = ClaimExclusion::of(*task)}.holderOf(tool).has_value();
+		});
+		const bool	waitsForHis = !setAside.empty() || ownToolOnAnother(world, colonist, toolType);
 		const Kind* kind = kindOf(toolType);
-		ways.has = !waitsForHis && kind != nullptr && !kind->carried.empty();
+		ways.has = !waitsForHis && (heldToolOf(world, colonist, *inventory, registry, toolType) != 0 || (kind != nullptr && !kind->carried.empty()));
 		if (ways.has) {
 			return ways;
 		}
 		static_cast<void>(anyPlaced(
-			toolType, colonist, memory, waitsForHis, [&, reaches = inReachOf(world, colonist)](uint32_t item, world::WorldPoint place, const PlaceKey& key) {
+			toolType, colonist, memory, waitsForHis, [&, reaches = inReachOf(world, colonist, reachMemory)](uint32_t item, world::WorldPoint place, const PlaceKey& key) {
+				if (std::ranges::any_of(setAside, [&](EntityID tool) { return restsAt(tool, item, key, colonist, memory); })) {
+					return false;
+				}
 				// A storage container has a row for each kind of tool in it, and each owned one.
 				if (std::ranges::find(ways.ways, place, &ToolWays::Way::position) == ways.ways.end() && reaches(item, place, key)) {
 					ways.ways.push_back({.position = place, .meters = ways.from.has_value() ? metersApart(*ways.from, place) : 0.0F});
@@ -101,7 +108,7 @@ namespace ecs {
 		if (ways.has || ways.ways.empty() || !ways.from.has_value()) {
 			return ways.any();
 		}
-		const auto reaches = inReachOf(world, colonist);
+		const auto reaches = inReachOf(world, colonist, reachMemory);
 		bool	   withOneInHand = false;
 		for (const PlaceKey& key : memory.worldEntitiesOfDef(definition)) {
 			const world::WorldPoint place = memory.getWorldEntity(key)->position;
@@ -118,28 +125,33 @@ namespace ecs {
 
 	std::vector<EntityID> ObtainableTools::lostTools(const std::string& toolType, EntityID colonist, const Memory& memory) {
 		std::vector<EntityID> tools = ownTools(world, colonist, toolType);
-		std::erase_if(tools, [&, reaches = inReachOf(world, colonist)](EntityID tool) {
-			if (carrierOf(world, tool) == colonist || isToBeSetDown(world, colonist, tool)) {
-				return true;
+		std::erase_if(tools, [&, reaches = inReachOf(world, colonist, nullptr)](EntityID tool) {
+			if (const EntityID carrier = carrierOf(world, tool); carrier != kInvalidEntity) {
+				if (carrier != colonist || holdsItem(*world.getComponent<Inventory>(colonist), tool)) {
+					return true;
+				}
+				const std::optional<ItemWhere> where = findItem(world, tool);
+				return !where.has_value() || hasWayToPack(world, colonist, {.pack = where->holder, .where = findItem(world, where->holder)});
 			}
-			const Kind* kind = kindOf(toolType);
-			if (kind != nullptr && std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
-					return stored.uniqueItem == tool && reaches(stored.item, stored.position, stored.key);
-				})) {
-				return true;
-			}
-			const auto*			  actions = world.tryGetSystem<ActionSystem>();
-			const LoosePileIndex* piles = actions != nullptr ? &actions->loosePiles() : nullptr;
-			const uint32_t		  item = registry.getDefNameId(world.getComponent<UniqueItem>(tool)->defName);
-			return std::ranges::any_of(memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
-				const bool liesThere = piles != nullptr && piles->holding(world, item, placeKeyCentre(key), tool) != kInvalidEntity;
-				const bool thinksSo = std::ranges::any_of(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) {
-					return each.tool == tool && each.place == key;
-				}) && looksForOwnToolAt(world, piles, colonist, memory, key);
-				return (liesThere || thinksSo) && reaches(item, memory.getWorldEntity(key)->position, key);
-			});
+			return isToBeSetDown(world, colonist, tool) ||
+				   anyPlaced(toolType, colonist, memory, true, [&](uint32_t item, world::WorldPoint place, const PlaceKey& key) {
+					   return restsAt(tool, item, key, colonist, memory) && reaches(item, place, key);
+				   });
 		});
 		return tools;
+	}
+
+	bool ObtainableTools::restsAt(EntityID tool, uint32_t item, const PlaceKey& key, EntityID colonist, const Memory& memory) {
+		if (const Kind* kind = kindOf(registry.getToolType(item)); kind != nullptr && std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
+				return stored.uniqueItem == tool && stored.key == key;
+			})) {
+			return true;
+		}
+		const auto*			  actions = world.tryGetSystem<ActionSystem>();
+		const LoosePileIndex* piles = actions != nullptr ? &actions->loosePiles() : nullptr;
+		return (piles != nullptr && piles->holding(world, item, placeKeyCentre(key), tool) != kInvalidEntity) ||
+			   (std::ranges::any_of(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) { return each.tool == tool && each.place == key; }) &&
+				looksForOwnToolAt(world, piles, colonist, memory, key));
 	}
 
 	template <typename Takes>
@@ -178,7 +190,7 @@ namespace ecs {
 		}
 		const Kind* kind = kindOf(toolType);
 		const bool	waitsForHis = ownToolOnAnother(world, colonist, toolType);
-		if (heldToolOf(world, colonist, *inventory, registry, toolType) == 0 && (waitsForHis || kind == nullptr || kind->carried.empty()) &&
+		if ((waitsForHis || (heldToolOf(world, colonist, *inventory, registry, toolType) == 0 && (kind == nullptr || kind->carried.empty()))) &&
 			!anyPlaced(toolType, colonist, *memory, waitsForHis, [](uint32_t, world::WorldPoint, const PlaceKey&) { return true; })) {
 			return ToolAccess::None;
 		}

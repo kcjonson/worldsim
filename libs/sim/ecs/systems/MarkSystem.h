@@ -166,6 +166,7 @@ namespace ecs {
 		/// the placement index.
 		std::vector<MemberSeen>							   membersSeen;
 		std::unordered_map<std::string, std::vector<ToolWays>> waysToTool;
+		ReachMemory											   reachMemory;
 		std::vector<MarkRow>							   markRows;
 		uint64_t										   prioritiesSeen = 0; // workPrioritiesRevision
 		/// This update's colonists, kept to reuse its storage.

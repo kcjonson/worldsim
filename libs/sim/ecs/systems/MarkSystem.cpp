@@ -406,7 +406,7 @@ namespace ecs {
 			return;
 		}
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		ObtainableTools				 tools(*world, registry);
+		ObtainableTools				 tools(*world, registry, &reachMemory);
 		if (readAll) {
 			waysToTool.clear();
 			markRows.clear();

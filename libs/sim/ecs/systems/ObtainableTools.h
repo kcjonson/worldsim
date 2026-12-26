@@ -15,6 +15,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace assets {
@@ -58,13 +59,28 @@ namespace ecs {
 		[[nodiscard]] bool sameTools(const ToolWays& other) const;
 	};
 
+	/// Answers of AIDecisionSystem::inReach, kept by one who asks every update. Each asker has its own, so that one never changes
+	/// what another is told.
+	struct ReachMemory {
+		struct Answer {
+			EntityID		  colonist = kInvalidEntity;
+			world::WorldPoint from; ///< where he stood: which side of a thing he would work it from goes by that
+			float			  askedAt = 0.0F;
+			bool			  inReach = false;
+		};
+		std::unordered_map<PlaceKey, std::vector<Answer>> answers;
+		uint64_t										  epoch = 0; ///< NavigationSystem::connectivityEpoch they were asked at
+	};
+
 	/// The colony's tools as they are when first asked, each member's packs and the storage containers gone through once
 	/// however many ask: build one for a poll, a refresh, or an update.
 	class ObtainableTools {
 	  public:
-		ObtainableTools(World& colonyWorld, const assets::AssetRegistry& assetRegistry)
+		/// `reach` is the asker's own, for one who asks every update; with none each way is asked afresh.
+		ObtainableTools(World& colonyWorld, const assets::AssetRegistry& assetRegistry, ReachMemory* reach = nullptr)
 			: world(colonyWorld),
-			  registry(assetRegistry) {}
+			  registry(assetRegistry),
+			  reachMemory(reach) {}
 
 		/// Whether `colonist`, a member of the colony whose memory this is, holds a tool of `toolType`, in a hand, on the belt,
 		/// or in the pack, or could get one: his own or a shared one, lying loose where he himself remembers it, or in a storage
@@ -73,13 +89,13 @@ namespace ecs {
 		/// that belongs to somebody is fetched by nobody else; one of two hands counts only for whoever holds it. Always so for no
 		/// tool; never for one with no inventory.
 		///
-		/// Left out, as they change from one decision to the next: whether another is on his way to it, and whether he has a hand,
-		/// belt slot, or pack slot for it.
+		/// Left out, as they change from one decision to the next: whether another is on his way to a shared one, and whether he
+		/// has a hand, belt slot, or pack slot for it.
 		[[nodiscard]] bool couldHave(const std::string& toolType, EntityID colonist, const Memory& memory) {
 			return waysTo(toolType, colonist, memory).any();
 		}
 		/// Those ways, worked out once for each colonist and type. While one of his own is on somebody else, who will set it down
-		/// (ownToolOnAnother), a shared one is none: he waits for his.
+		/// (ownToolOnAnother), or claimed by one who sets it aside, a shared one is none, one he hauls included: he waits for his.
 		[[nodiscard]] const ToolWays& waysTo(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 		/// Whether `colonist` could get what a cut of `definition` takes, and by way of it one of those he remembers, as
@@ -98,7 +114,7 @@ namespace ecs {
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 		/// The tools of `toolType` that `colonist` owns and can't get: not on him, nor on somebody who will set it down, and lying
-		/// where he can't go or where he doesn't know.
+		/// where he can't go or where he doesn't know. The ways are asked afresh, whatever reach memory there is.
 		[[nodiscard]] std::vector<EntityID> lostTools(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 	  private:
@@ -134,6 +150,9 @@ namespace ecs {
 		/// his own, or with `ownOnly` false a shared one.
 		[[nodiscard]] bool liesAt(const PlaceKey& key, EntityID colonist, const Memory& memory, bool ownOnly);
 
+		/// Whether `tool`, his own, is where `key` names as far as he knows: an `item` in a storage container, or loose.
+		[[nodiscard]] bool restsAt(EntityID tool, uint32_t item, const PlaceKey& key, EntityID colonist, const Memory& memory);
+
 		struct Asked {
 			std::string toolType;
 			EntityID	colonist = kInvalidEntity;
@@ -142,6 +161,7 @@ namespace ecs {
 
 		World&						 world;
 		const assets::AssetRegistry& registry;
+		ReachMemory*				 reachMemory = nullptr;
 		std::vector<Kind>			 kinds;
 		std::deque<Asked>			 asked;
 		bool						 gathered = false;

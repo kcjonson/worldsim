@@ -4,7 +4,6 @@
 #include "InventoryMass.h"
 #include "UniqueItems.h"
 #include "World.h"
-#include "components/Action.h"
 #include "components/Inventory.h"
 #include "components/LaidByPack.h"
 #include "components/Memory.h"
@@ -138,8 +137,7 @@ namespace ecs {
 		});
 		if (carrier == kInvalidEntity) {
 			world.visitEach<LaidByPack>([&](EntityID, const LaidByPack& pack) {
-				const auto* action = world.isAlive(pack.colonist) ? world.getComponent<Action>(pack.colonist) : nullptr;
-				carrier = action != nullptr && action->asleep() && holdsItem(pack.goods, tool) ? pack.colonist : kInvalidEntity;
+				carrier = world.isAlive(pack.colonist) && holdsItem(pack.goods, tool) ? pack.colonist : kInvalidEntity;
 				return carrier == kInvalidEntity;
 			});
 		}

@@ -21,6 +21,7 @@
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
@@ -42,6 +43,7 @@
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "NavigationSystem.h"
+#include "ObtainableTools.h"
 #include "PlacedItemSystem.h"
 #include "TimeSystem.h"
 #include "UseRoom.h"
@@ -1124,6 +1126,8 @@ namespace ecs {
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
 		// m_routeEnds (checkRow).
 		m_routeEnds.clear();
+		cantCut.clear();
+		cantClear.clear();
 		regrowthAnswers.clear();
 		if (evaluator != nullptr) {
 			evaluator->beginDecision();
@@ -1514,7 +1518,7 @@ namespace ecs {
 		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
 	}
 
-	bool AIDecisionSystem::inReach(EntityID entity, world::WorldPoint place, PlaceKey key) {
+	bool AIDecisionSystem::inReach(EntityID entity, world::WorldPoint place, PlaceKey key, ReachMemory* memory) const {
 		const world::WorldPoint here = world->getComponent<Location>(entity)->point;
 		if (metersApart(here, place) > kWorkDistanceLimitMeters) {
 			return false;
@@ -1526,24 +1530,28 @@ namespace ecs {
 		if (memo != nullptr && memo->hasVerdict(key)) {
 			return false;
 		}
+		const auto ask = [&] {
+			const auto* agent = world->getComponent<AgentRadius>(entity);
+			return askRouteEnd(here, m_navSystem->componentAt(here), agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters, place).has_value();
+		};
+		if (memory == nullptr) {
+			return ask();
+		}
 		constexpr float kWayKeptSeconds = 1.0F;
-		if (const uint64_t epoch = m_navSystem->connectivityEpoch(); epoch != waysAskedEpoch) {
-			waysAskedEpoch = epoch;
-			waysAsked.clear();
+		constexpr float kStoodWithinMeters = 1.0F;
+		if (const uint64_t epoch = m_navSystem->connectivityEpoch(); epoch != memory->epoch) {
+			memory->epoch = epoch;
+			memory->answers.clear();
 		}
-		const auto*							agent = world->getComponent<AgentRadius>(entity);
-		const float							radius = agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters;
-		const geometry::nav::ComponentLabel label = m_navSystem->componentAt(here);
-		std::vector<WayAsked>&				asked = waysAsked[key];
-		auto way = std::ranges::find_if(asked, [&](const WayAsked& each) { return each.label == label && each.radius == radius; });
-		if (way == asked.end()) {
-			way = asked.insert(asked.end(), WayAsked{.label = label, .radius = radius, .isOne = true, .askedAt = m_elapsedTime - kWayKeptSeconds});
+		std::vector<ReachMemory::Answer>& answers = memory->answers[key];
+		const auto						  known = std::ranges::find(answers, entity, &ReachMemory::Answer::colonist);
+		if (known != answers.end() && metersApart(known->from, here) <= kStoodWithinMeters &&
+			(!known->inReach || m_elapsedTime - known->askedAt < kWayKeptSeconds)) {
+			return known->inReach;
 		}
-		if (way->isOne && m_elapsedTime - way->askedAt >= kWayKeptSeconds) {
-			way->isOne = askRouteEnd(here, label, radius, place).has_value();
-			way->askedAt = m_elapsedTime;
-		}
-		return way->isOne;
+		ReachMemory::Answer& answer = known != answers.end() ? *known : answers.emplace_back();
+		answer = {.colonist = entity, .from = here, .askedAt = m_elapsedTime, .inReach = ask()};
+		return answer.inReach;
 	}
 
 	bool AIDecisionSystem::standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const {
@@ -1957,6 +1965,27 @@ namespace ecs {
 		// What he is carrying off for a region goes down where it is bound.
 		const EntityID		  settingAside = task.chain.carriesOff ? task.chain.takenUniqueItem : kInvalidEntity;
 		std::vector<EntityID> others;
+		// Those in a pack he laid by and hasn't put back on go down beside it.
+		struct Resting {
+			EntityID		  item = kInvalidEntity;
+			EntityID		  pack = kInvalidEntity;
+			world::WorldPoint at;
+		};
+		std::vector<Resting> inPack;
+		world->visitEach<LaidByPack>([&](EntityID pack, const LaidByPack& laidBy) {
+			const auto isAnothers = [&](const ItemStack& stack) { return !mayTake(*world, entity, stack.uniqueItem); };
+			if (laidBy.colonist != entity || std::ranges::none_of(laidBy.goods.items, isAnothers)) {
+				return true;
+			}
+			const std::optional<ItemWhere> where = findItem(*world, pack);
+			const auto*					   at = where.has_value() ? world->getComponent<Location>(where->holder) : nullptr;
+			for (const ItemStack& stack : laidBy.goods.items) {
+				if (at != nullptr && isAnothers(stack)) {
+					inPack.push_back({.item = stack.uniqueItem, .pack = pack, .at = at->point});
+				}
+			}
+			return true;
+		});
 		const auto			  note = [&](const std::optional<ItemStack>& slot) {
 			   if (slot.has_value() && slot->uniqueItem != settingAside && !mayTake(*world, entity, slot->uniqueItem) &&
 				   std::ranges::find(others, slot->uniqueItem) == others.end()) {
@@ -1972,6 +2001,9 @@ namespace ecs {
 				others.push_back(stack.uniqueItem);
 			}
 		}
+		for (const Resting& each : inPack) {
+			others.push_back(each.item);
+		}
 		const auto* standing = !others.empty() && onDropResource ? world->getComponent<Location>(entity) : nullptr;
 		if (standing == nullptr) {
 			return;
@@ -1985,7 +2017,9 @@ namespace ecs {
 				Engine, "[AI] Entity %llu: set down item %llu, given to somebody else", static_cast<unsigned long long>(entity),
 				static_cast<unsigned long long>(item)
 			);
-			onDropResource(takeItem(inventory, item), position, position);
+			const auto resting = std::ranges::find(inPack, item, &Resting::item);
+			const world::WorldPoint at = resting != inPack.end() ? resting->at : position;
+			onDropResource(takeItem(resting != inPack.end() ? world->getComponent<LaidByPack>(resting->pack)->goods : inventory, item), at, at);
 			// The one he lifted for the haul is the haul's loss. Of another, a haul loses only what the rest he holds doesn't cover.
 			const uint32_t left = sharedQuantity(*world, inventory, name);
 			const bool	   wasLifted = std::erase(task.liftedTools, item) > 0;

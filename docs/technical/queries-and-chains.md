@@ -2028,8 +2028,9 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   route verdict or isn't joined to him; or he knows of no place it is. Then he looks for a shared one. With none he keeps
   what he has: his own by way of which nothing is near enough, or no tool, and the cut is not offered.
   One of his that somebody has claimed, to set it aside, is not given up on: he waits the moment that takes. Nor is one
-  somebody else carries (`ownToolOnAnother`), as when the player gives him the axe another is felling with. The cut is
-  offered to him once they have set it down, which they do when that action ends, and he does other work till then. The
+  somebody else carries, or has in the pack they laid by to sleep (`ownToolOnAnother`), as when the player gives him the axe
+  another is felling with. The cut is
+  offered to him once they have set it down, which they do when that action ends (one in a laid-by pack goes down beside it), and he does other work till then. The
   moment between their letting go of it and its pile being made counts as the same wait.
 - Where he knows it is: in storage, by the colony's list. Loose, where he remembers a pile and it lies there, or the
   place he last knew it at (`Memory::ownToolPlaces`) with nothing lying there now, which he can't know. That place is
@@ -2062,14 +2063,15 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - A shared tool he takes becomes his, the same thing with the same id, and at that moment those he had given up on for it
   become shared (`letGoFor`, Ownership.h, which a replaced garment goes by too), and no other: one given him since stays his,
   and the one he took stays shared. So with a shared one he holds as he starts a cut that needs it, if it is none of his
-  goods (`ownToolEquipped`). Taking one of his own, he lets go of any other of his that he can't get
-  (`ObtainableTools::lostTools`), and keeps one he could have got. One he takes out of his laid-by pack, or
+  goods (`ownToolEquipped`). Taking one of his own, or starting a cut with one he
+  holds, he lets go of any other of his that he can't get (`ObtainableTools::lostTools`, its ways asked afresh), and keeps
+  one he could have got. One in the pack he laid by is lost only with no way to the pack. One he takes out of his laid-by pack, or
   holds, while he could still get his own stays shared. Hauling one or having made one doesn't make it his.
 - What the player is told of a missing tool (Tasks, sites, marks, and the crafting and storage dialogs) is
   `ObtainableTools`, which counts his own and shared ones within the limit, with no verdict and joined to him, by the
   decision's own tests (`AIDecisionSystem::inReach`), and holds the walk by way of one to the limit as the decision does
-  (`couldCut`, and `ToolWays::lacksFor` for a mark). While he waits for one of his on somebody else, a shared one doesn't
-  count. A thing he couldn't get to with a tool in his hand lacks no tool. It leaves out whether the thing is ripe or
+  (`couldCut`, and `ToolWays::lacksFor` for a mark). While he waits for one of his on somebody else, or claimed to
+  be set aside, a shared one doesn't count, nor one he hauls. A thing he couldn't get to with a tool in his hand lacks no tool. It leaves out whether the thing is ripe or
   somebody is at it. The work table tells one that is there but out of reach as "unreachable".
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
   chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only

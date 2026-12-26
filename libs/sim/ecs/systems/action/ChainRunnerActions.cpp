@@ -435,7 +435,12 @@ namespace ecs {
 			}
 			if (!harvestable.requiredToolType.empty()) {
 				const std::string& toolType = harvestable.requiredToolType;
-				if (const EntityID tool = sharedToolToEquip(*world, actor.inventory, task, registry, toolType); tool != kInvalidEntity) {
+				const std::vector<EntityID> his = ownTools(*world, actor.entity, toolType);
+				if (const auto held = std::ranges::find_if(his, [&](EntityID tool) { return holdsItem(actor.inventory, tool); }); held != his.end()) {
+					if (his.size() > 1) {
+						ownToolEquipped(*world, actor.entity, *held, ObtainableTools(*world, registry).lostTools(toolType, actor.entity, actor.memory));
+					}
+				} else if (const EntityID tool = sharedToolToEquip(*world, actor.inventory, task, registry, toolType); tool != kInvalidEntity) {
 					ownToolEquipped(
 						*world,
 						actor.entity,

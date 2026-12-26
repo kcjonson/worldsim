@@ -67,7 +67,7 @@ namespace ecs {
 	/// Those tools, in no order.
 	[[nodiscard]] std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType);
 
-	/// Who has `tool` on them, or in the pack they laid by to sleep while they do; kInvalidEntity for nobody.
+	/// Who has `tool` on them, or in the pack they laid by to sleep; kInvalidEntity for nobody.
 	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
 
 	/// Whether `tool`, which `colonist` owns, is on somebody else, who sets it down once what they are doing ends

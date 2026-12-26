@@ -611,9 +611,9 @@ public:
 
 	/// Whether `entity` could walk to `place` for work, which the memory or storage container key `key` names: within
 	/// kWorkDistanceLimitMeters, with no verdict of his routes against it, and joined to him. As its queries pass places over,
-	/// so what the player is told is what the decision finds. An answer of no way is kept until one may have opened, and one of a
-	/// way for a second.
-	[[nodiscard]] bool inReach(EntityID entity, world::WorldPoint place, PlaceKey key);
+	/// so what the player is told is what the decision finds. With a `memory` an answer is kept while he stands within a metre of
+	/// where he stood: one of no way until connectivity moves, and one of a way for a second.
+	[[nodiscard]] bool inReach(EntityID entity, world::WorldPoint place, PlaceKey key, struct ReachMemory* memory = nullptr) const;
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -839,8 +839,8 @@ private:
 		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
 	);
 
-	/// A thing he holds that was given to somebody else goes to the ground where he stands once he is awake and between
-	/// actions, so whatever he uses next is his to use and its owner can reach it. The cargo claims it was part of go with
+	/// A thing he holds that was given to somebody else goes to the ground where he stands, and one in a pack he laid by
+	/// beside that pack, once he is awake and between actions, so whatever he uses next is his to use and its owner can reach it. The cargo claims it was part of go with
 	/// it, and so does the haul when it was the last of them.
 	void setDownOthersThings(EntityID entity, struct Task& task, struct Inventory& inventory);
 
@@ -1083,6 +1083,14 @@ private:
 	/// kWorkDistanceLimitMeters by way of `through`: a marked one for marked work, else any he remembers. It stops at the first.
 	[[nodiscard]] bool
 	worksWithin(const ChainDecision& decision, std::size_t workIndex, uint32_t definition, const queries::WayPoint& through);
+	/// Every such thing within the limit of where he stands, whether or not he could cut it, for weighing several tools
+	/// against: one farther off is so by way of any tool.
+	struct CutPlace {
+		PlaceKey		  key;
+		world::WorldPoint position;
+		bool			  clears = false;
+	};
+	[[nodiscard]] std::vector<CutPlace> placesToCut(const ChainDecision& decision, std::size_t workIndex, uint32_t definition) const;
 	/// Whether he could cut the thing `key` names now, but for the tool: he remembers it, nobody else is at it, it is ripe, and
 	/// there is a way to it, as the source queries pass things over. One a region `clears` needn't be ripe.
 	[[nodiscard]] bool canCut(const ChainDecision& decision, const PlaceKey& key, bool clears = false);
@@ -1883,15 +1891,9 @@ private:
 	/// What the deciding colonist's queries were told of a source's regrowth in this decision, so two queries over one
 	/// bush (the need's and the idle row's) ask the world once, by the source's place key. Cleared with m_routeEnds.
 	std::unordered_map<PlaceKey, std::optional<double>> regrowthAnswers;
-	/// inReach's answers to whether a route from a component gets to a place, for a mover of one radius.
-	struct WayAsked {
-		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
-		float						  radius = 0.0F;
-		bool						  isOne = false;
-		float						  askedAt = 0.0F; // m_elapsedTime
-	};
-	std::unordered_map<PlaceKey, std::vector<WayAsked>> waysAsked;
-	uint64_t											waysAskedEpoch = 0; // NavigationSystem::connectivityEpoch
+	/// What canCut found he can't cut this decision, and with `clears` apart. Cleared with m_routeEnds.
+	std::unordered_set<PlaceKey> cantCut;
+	std::unordered_set<PlaceKey> cantClear;
 	/// onSourceRegrowth through regrowthAnswers: what the decision's queries ask.
 	queries::RegrowthQuery decisionRegrowth = [this](uint32_t defNameId, world::WorldPoint position, double now) {
 		const auto [answer, asked] = regrowthAnswers.try_emplace(placeKey(position, defNameId));

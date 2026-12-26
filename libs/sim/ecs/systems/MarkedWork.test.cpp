@@ -482,6 +482,8 @@ namespace ecs::test {
 			system.ensureClaimIndex();
 			const AIDecisionSystem::ChainDecision decision = decisionOf(world, colonist);
 			system.m_routeEnds.clear();
+			system.cantCut.clear();
+			system.cantClear.clear();
 			system.regrowthAnswers.clear();
 			system.evaluator->beginDecision();
 			system.chainOffers.clear();

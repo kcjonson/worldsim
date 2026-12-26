@@ -10455,6 +10455,23 @@ namespace ecs::test {
 			action.duration = 1.0e9F;
 		}
 
+		/// A pack of `colonist`'s lying at `at`, laid by with an axe of theirs in it, and that axe.
+		std::pair<EntityID, EntityID> axeInLaidByPack(EntityID colonist, glm::vec2 at) {
+			registerItem("Backpack", 1, 1.0F, 1, false, assets::ItemCategory::Clothing);
+			assets::AssetDefinition backpack = *assets::AssetRegistry::Get().getDefinition("Backpack");
+			backpack.itemProperties->stackSize = 1;
+			backpack.garment = std::make_shared<assets::GarmentDef>();
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(backpack));
+			const EntityID pack =
+				world->getComponent<ResourceStack>(makePile(at, assets::AssetRegistry::Get().getDefNameId("Backpack"), 1))->uniqueItem;
+			setOwner(*world, pack, colonist);
+			LaidByPack laidBy{.colonist = colonist, .goods = Inventory::createForColonist()};
+			addItem(*world, laidBy.goods, "Axe", 1);
+			const EntityID axe = laidBy.goods.items.front().uniqueItem;
+			world->addComponent<LaidByPack>(pack, std::move(laidBy));
+			return {pack, axe};
+		}
+
 		/// Why nobody fells.
 		WorkStall whyNotFelled() {
 			const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
@@ -10779,9 +10796,11 @@ namespace ecs::test {
 		ai->appendClaims(other, task);
 		decide(feller);
 		EXPECT_FALSE(fetching(feller));
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
 		task.clear();
 		ai->appendClaims(other, task);
 		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
 		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
 	}
 
@@ -10898,6 +10917,69 @@ namespace ecs::test {
 		}
 	}
 
+	// The one given to him is in the pack its carrier laid by to sleep. They are up without it, at something that lasts and
+	// then at nothing: he waits, and gets it once it is set down beside the pack.
+	TEST_F(FetchToolTest, GivenTheAxeInAPackAnotherLaidByHeWaitsForIt) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+		const EntityID carrier = createColonist({50.0F, 0.0F});
+		world->addComponent<PlayerControlled>(carrier, PlayerControlled{});
+		const auto [pack, axe] = axeInLaidByPack(carrier, {60.0F, 0.0F});
+		ai->setDropResourceCallback([this](Goods goods, world::WorldPoint where, world::WorldPoint) {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, where);
+			makeLoosePile(*world, pile, where, std::move(goods));
+		});
+		busy(carrier);
+		giveTo(*world, axe, feller);
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+
+		world->getComponent<Action>(carrier)->clear();
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(60.0F, 0.0F))) << "beside the pack, not its carrier";
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{axe});
+		EXPECT_EQ(ownerOf(*world, axe), feller);
+		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
+	}
+
+	// His own is in the pack he laid by, and he is up without it. Cutting with a shared one he has on him doesn't cost him it.
+	TEST_F(FetchToolTest, AnOwnAxeInThePackHeLaidByIsNotLost) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		const EntityID his = axeInLaidByPack(feller, {-5.0F, 0.0F}).second;
+		setOwner(*world, his, feller);
+		beltAxeOf(feller, kInvalidEntity);
+		const EntityID shared = axesIn(feller).front();
+		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+		EXPECT_EQ(ownerOf(*world, his), feller);
+		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
+	}
+
+	// Given the shared one he has on him, his old one out of reach: the old one is anybody's once he cuts with the gift.
+	TEST_F(FetchToolTest, GivenTheAxeOnHimHeLetsTheOneOutOfReachGoAsHeCuts) {
+		for (const bool inReach : {false, true}) {
+			SCOPED_TRACE(inReach ? "his old one in reach" : "his old one out of reach");
+			startOver();
+			wantWood(20);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID old = looseAxe({inReach ? 60.0F : kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
+			setOwner(*world, old, feller);
+			beltAxeOf(feller, kInvalidEntity);
+			const EntityID given = axesIn(feller).front();
+			giveTo(*world, given, feller);
+			world->update(0.016F);
+			EXPECT_EQ(ownerOf(*world, old), feller) << "not before he works with it";
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(ownerOf(*world, given), feller);
+			EXPECT_EQ(ownerOf(*world, old), inReach ? feller : kInvalidEntity);
+		}
+	}
+
 	// He has given up on his own and the player gives him another: his old one is anybody's once he has that. One he could
 	// have had he keeps, since the player chose to give him a second.
 	TEST_F(FetchToolTest, GivenAnotherInPlaceOfOneHeGaveUpOnHeLetsTheOldOneGo) {
@@ -11000,22 +11082,11 @@ namespace ecs::test {
 	// the same, though his own lies further on.
 	TEST_F(FetchToolTest, AnOwnerTakesTheSharedAxeInThePackHeLaidBy) {
 		wantWood(20);
-		registerItem("Backpack", 1, 1.0F, 1, false, assets::ItemCategory::Clothing);
-		assets::AssetDefinition backpack = *assets::AssetRegistry::Get().getDefinition("Backpack");
-		backpack.itemProperties->stackSize = 1;
-		backpack.garment = std::make_shared<assets::GarmentDef>();
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(backpack));
 		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
 		set(feller, "stock_tools", kWorkForbidden);
 		setOwner(*world, looseAxe({30.0F, 0.0F}, {feller}), feller);
 
-		const EntityID pack =
-			world->getComponent<ResourceStack>(makePile({5.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Backpack"), 1))->uniqueItem;
-		setOwner(*world, pack, feller);
-		LaidByPack laidBy{.colonist = feller, .goods = Inventory::createForColonist()};
-		ASSERT_EQ(addItem(*world, laidBy.goods, "Axe", 1), 1U);
-		const EntityID shared = laidBy.goods.items.front().uniqueItem;
-		world->addComponent<LaidByPack>(pack, std::move(laidBy));
+		const auto [pack, shared] = axeInLaidByPack(feller, {5.0F, 0.0F});
 		fileLaidByStep(*world, feller, pack, {});
 		ASSERT_TRUE(runStill([&] { return getTask(feller)->chain.entryKind == ChainEntryKind::Change; }));
 		refuseStart(feller);
@@ -11571,6 +11642,16 @@ namespace ecs::test {
 			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
 			ASSERT_TRUE(runStill([&] { return axesOn(feller) == 1U; }, 4000));
 			ASSERT_EQ(axesIn(feller), std::vector{hauled});
+			if (inReach) {
+				// While his own is on somebody he waits for it, whatever he hauls.
+				const EntityID other = createColonist({90.0F, 0.0F});
+				world->addComponent<PlayerControlled>(other, PlayerControlled{});
+				beltAxeOf(other, feller);
+				busy(other);
+				ObtainableTools tools(*world, assets::AssetRegistry::Get());
+				EXPECT_FALSE(tools.waysTo("Axe", feller, *world->getComponent<Memory>(feller)).has);
+				setOwner(*world, axesIn(other).front(), other);
+			}
 			makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
 			if (!inReach) {
 				ASSERT_TRUE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
