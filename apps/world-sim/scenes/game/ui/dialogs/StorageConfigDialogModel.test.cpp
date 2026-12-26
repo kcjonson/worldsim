@@ -286,7 +286,14 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "Source known [OK]");
 			addItem(*world.getComponent<ecs::Inventory>(container), kStone, 6);
 			(void)refresh();
-			EXPECT_EQ(sourceLine(), "None to haul yet");
+			EXPECT_EQ(sourceLine(), "None to haul yet") << "no longer short, and the other is above it";
+
+			// Shared goods don't belong in an owned container, so they are hauled out of it whatever the levels.
+			const ecs::EntityID bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::setOwner(world, full, bo);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Source known [OK]");
 		}
 
 		// Nobody cuts or hauls for a container that takes no more, so with no axe about it neither asks for one nor warns.

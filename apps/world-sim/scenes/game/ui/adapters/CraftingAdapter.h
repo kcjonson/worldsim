@@ -61,8 +61,8 @@ struct ObtainableMaterials {
 [[nodiscard]] ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID station);
 
 /// True iff the colony knows `itemDefName` lying somewhere a colonist would haul it into
-/// `destinationContainer` from: a loose pile, or another storage container of a lower level for it, or of any level while the
-/// destination is short of its minimum (ecs::destinationRank).
+/// `destinationContainer` from: a loose pile, or another storage container it may be pulled out of (ecs::mayPull), one of a
+/// lower level, or of any level while the destination is short of its minimum (ecs::destinationRank), or one that is somebody's.
 /// Cutting is not asked about. `looseSources` is ecs::collectLooseSources(world) and `stores`
 /// ecs::collectPullableStores(world): a caller asking about several items builds both once.
 [[nodiscard]] bool isHaulSourceKnown(
@@ -93,6 +93,10 @@ struct UnobtainableItem {
 /// ownedText for the tool type `toolType` ("Axe"), over every definition of it, when every one the colony knows of is
 /// somebody's; empty when it knows of none or one is shared.
 [[nodiscard]] std::string toolOwnedText(ecs::World& world, const assets::AssetRegistry& registry, const std::string& toolType);
+
+/// toolOwnedText, asked once for each tool type of `answered`, which lasts one refresh.
+[[nodiscard]] const std::string&
+toolOwnedOnce(ecs::World& world, std::unordered_map<std::string, std::string>& answered, const std::string& toolType);
 
 /// The tool type none of the colonists who know a source of itemDefName could have; empty when a
 /// colonist could bring it, or no source is known.
