@@ -363,19 +363,16 @@ namespace construction {
 			gaps.openings.push_back(opening.id);
 			gaps.types.push_back(type);
 		}
-
-		double lengthOf(const ConstructionWorld& world, const WallSegment& segment) {
-			const geometry::Vec2i64 run = world.getVertex(segment.v1)->millimeters - world.getVertex(segment.v0)->millimeters;
-			return std::hypot(static_cast<double>(run.x), static_cast<double>(run.y));
-		}
 	} // namespace
 
 	OpeningGaps openingGaps(const ConstructionWorld& world, const WallSegment& segment, OpeningGapFilter filter) {
 		OpeningGaps result;
-		if (world.getVertex(segment.v0) == nullptr || world.getVertex(segment.v1) == nullptr) {
+		const Vertex* v0 = world.getVertex(segment.v0);
+		const Vertex* v1 = world.getVertex(segment.v1);
+		if (v0 == nullptr || v1 == nullptr) {
 			return result;
 		}
-		const double lengthMm = lengthOf(world, segment);
+		const double lengthMm = segmentLengthMm(v0, v1);
 		for (const Opening& opening : world.openings()) {
 			if (opening.segment == segment.id) {
 				addGap(opening, lengthMm, filter, result);
@@ -388,10 +385,15 @@ namespace construction {
 		std::unordered_map<SegmentId, OpeningGaps> result;
 		for (const Opening& opening : world.openings()) {
 			const WallSegment* segment = world.getSegment(opening.segment);
-			if (segment == nullptr || world.getVertex(segment->v0) == nullptr || world.getVertex(segment->v1) == nullptr) {
+			if (segment == nullptr) {
 				continue;
 			}
-			addGap(opening, lengthOf(world, *segment), filter, result[segment->id]);
+			const Vertex* v0 = world.getVertex(segment->v0);
+			const Vertex* v1 = world.getVertex(segment->v1);
+			if (v0 == nullptr || v1 == nullptr) {
+				continue;
+			}
+			addGap(opening, segmentLengthMm(v0, v1), filter, result[segment->id]);
 		}
 		return result;
 	}

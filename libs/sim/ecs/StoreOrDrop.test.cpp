@@ -15,14 +15,19 @@
 #include "components/Task.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
+#include "systems/NavigationSystem.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/ConstructionRegistry.h"
 #include "assets/figure/FigureDef.h"
 
 #include "ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
 #include <ecs/LandingPoints.test.h>
+#include <test-support/RepoRoot.h>
 
 #include <memory>
 #include <utility>
@@ -94,6 +99,39 @@ TEST_F(StoreOrDropTest, SkipsCraftingStationInReach) {
 	EXPECT_EQ(world.getComponent<Inventory>(station)->getQuantity("Wood"), 0U);
 	EXPECT_EQ(world.getComponent<Inventory>(container)->getQuantity("Wood"), 5U);
 	EXPECT_EQ(dropCalls, 0);
+}
+
+// Reach is an arm's: past a built wall it takes a door's gap, and a wall only planned stops nothing.
+TEST_F(StoreOrDropTest, ABuiltWallStopsTheReachButForItsDoor) {
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	construction::ConstructionWorld topology;
+	const auto						wall = topology.commitSegment(
+		 construction::test::landingFrame(), {500, -3000}, {500, 3000}, "Wood", "Standard", construction::kInvalidFoundation, topology.version()
+	 );
+	ASSERT_TRUE(wall.ok());
+	const construction::OpeningId door = topology.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
+	ASSERT_NE(door, construction::kInvalidOpening);
+	world.registerSystem<NavigationSystem>().setConstructionWorld(&topology);
+
+	const auto storedIn = [&](glm::vec2 box, glm::vec2 from) {
+		const EntityID container = createStorageContainer(box);
+		const uint32_t stored = storeOrDrop(
+			world, GoodsForTest::of("Wood", 5), kLanding + from, countedDrops([](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) {})
+		);
+		world.destroyEntity(container);
+		return stored;
+	};
+	constexpr glm::vec2 kBesideTheWall{0.0F, 2.0F};
+	constexpr glm::vec2 kPastTheWall{1.0F, 2.0F};
+	EXPECT_EQ(storedIn(kPastTheWall, kBesideTheWall), 5U) << "the wall is only planned";
+	ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
+	EXPECT_EQ(storedIn(kPastTheWall, kBesideTheWall), 0U);
+	EXPECT_EQ(storedIn({-1.0F, 2.0F}, kBesideTheWall), 5U) << "on his own side";
+	EXPECT_EQ(storedIn({1.0F, 0.0F}, {0.0F, 0.0F}), 0U) << "the door is only planned";
+	ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+	EXPECT_EQ(storedIn({1.0F, 0.0F}, {0.0F, 0.0F}), 5U) << "through the door";
+	EXPECT_EQ(storedIn({0.5F, 0.0F}, {0.0F, 0.0F}), 5U) << "in the doorway";
+	assets::ConstructionRegistry::Get().clear();
 }
 
 namespace {
