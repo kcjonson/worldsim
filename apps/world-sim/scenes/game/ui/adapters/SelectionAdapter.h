@@ -52,7 +52,8 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
 /// Shows [Configure] button for storage containers
-/// A bed, in its crate or out of it, has an Owner choice: Shared, Communal, or one of the colony's colonists.
+/// A bed or a storage container, in its crate or out of it, has an Owner choice: Shared, one of the colony's colonists, or,
+/// for a bed, Communal.
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog

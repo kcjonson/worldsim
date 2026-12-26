@@ -20,6 +20,7 @@
 #include "../../components/AgentRadius.h"
 #include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
+#include "../../components/LaidByPack.h"
 #include "../../components/LowMood.h"
 #include "../../components/Memory.h"
 #include "../../components/Mood.h"
@@ -1164,6 +1165,14 @@ namespace ecs {
 		if (usesSomebodyElses(actor, *acting, target)) {
 			return true;
 		}
+		// Given a tool of his own on the way to a shared one, he goes for that instead.
+		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr && target.uniqueItem == kInvalidEntity &&
+			ownsTool(*world, actor.entity, toolToCut(assets::AssetRegistry::Get().getDefinitionById(actor.task.chain.source.defNameId)))) {
+			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
+			if (laidBy == nullptr || laidBy->colonist != actor.entity) {
+				return true;
+			}
+		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
@@ -1361,9 +1370,9 @@ namespace ecs {
 		ChainTarget& walked = task.chain.stepTarget;
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
 		// A place's identity is only its draw or spot index and it has no entity: a place is the same one within
-		// kSameSpotMeters.
+		// kSameSpotMeters. A thing that has become his since is now asked for by its id.
 		const bool same =
-			again.resolved() && again.kind() == walked.kind() &&
+			again.resolved() && again.kind() == walked.kind() && again.uniqueItem == walked.uniqueItem &&
 			(walked.kind() == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
 													   : again.identity == walked.identity);
 		if (!again.resolved() || same) {
@@ -1564,7 +1573,7 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
-		// A tool taken for the cut is his from here on, and none of the goods the chain carries.
+		// A tool taken for the cut is equipment, and none of the goods the chain carries.
 		if (toolFetchOf(*chainWiring.library, progress) != nullptr) {
 			if (lifted.quantity == 0) {
 				endChain(actor, "there was no tool to take");

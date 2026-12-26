@@ -5,6 +5,7 @@
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "UniqueItems.h"
+#include "WhereItGoes.h"
 #include "World.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
@@ -166,6 +167,28 @@ TEST_F(OwnClothesTest, ACountedStackMakesWayForTheirCoat) {
 	EXPECT_TRUE(uniqueItemFaults(world).empty());
 }
 
+// Their own axe keeps its place on them the same way; a shared one, or one no stack can make way
+// for, goes to the ground.
+TEST_F(OwnClothesTest, ACountedStackMakesWayForTheirOwnAxe) {
+	for (const bool own : {true, false}) {
+		for (const bool stackInPack : {true, false}) {
+			SCOPED_TRACE(std::string(own ? "own" : "shared") + (stackInPack ? ", sticks in the pack" : ", a shirt in the pack"));
+			dropped.clear();
+			held().rightHand.reset();
+			held().leftHand = stackOf(world, "Axe");
+			const EntityID axe = held().leftHand->uniqueItem;
+			setOwner(world, axe, own ? colonist : kInvalidEntity);
+			held().maxCapacity = 1;
+			held().items = {stackInPack ? ItemStack{"Stick", 1} : stackOf(world, "Coat")};
+			freeHands();
+			EXPECT_TRUE(held().hasHandsFree(2));
+			EXPECT_EQ(holdsItem(held(), axe), own && stackInPack);
+			EXPECT_EQ(held().getQuantity("Stick"), !own && stackInPack ? 1U : 0U);
+			EXPECT_EQ(std::ranges::count(dropped, "Axe"), own && stackInPack ? 0 : 1);
+		}
+	}
+}
+
 // With nothing that can make way the coat stays in the hand, and no armful is offered to lift.
 TEST_F(OwnClothesTest, WithNoRoomTheirCoatStaysInHandAndNoArmfulFits) {
 	const auto& registry = assets::AssetRegistry::Get();
@@ -200,4 +223,42 @@ TEST_F(OwnClothesTest, MakingRoomToEatKeepsTheirClothes) {
 	EXPECT_TRUE(holdsItem(held(), coat));
 	EXPECT_TRUE(dropped.empty());
 	EXPECT_TRUE(uniqueItemFaults(world).empty());
+}
+
+// Sticks beside somebody's box go past it to a shared one farther off, or on the ground, the owner's own hand included.
+TEST_F(OwnClothesTest, SharedGoodsGoInNobodysOwnBox) {
+	setOwner(world, box, colonist);
+	const auto putAway = [this] {
+		return storeOrDrop(world, GoodsForTest::of("Stick", 5), fromLanding(0.0F, 0.0F), countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) {
+							   dropped.push_back(name);
+						   }));
+	};
+	EXPECT_EQ(putAway(), 0U);
+	EXPECT_EQ(dropped, std::vector<std::string>{"Stick"});
+	const EntityID shared = createStorageContainer({1.2F, 0.0F});
+	EXPECT_EQ(putAway(), 5U);
+	EXPECT_EQ(world.getComponent<Inventory>(shared)->getQuantity("Stick"), 5U);
+	setOwner(world, box, kInvalidEntity);
+	EXPECT_EQ(putAway(), 5U);
+	EXPECT_EQ(world.getComponent<Inventory>(box)->getQuantity("Stick"), 5U) << "shared again, it is the nearest";
+}
+
+// What is somebody's goes in their own box alone, and only when its rules take it.
+TEST_F(OwnClothesTest, SomebodysOwnGoesInTheirOwnBoxAlone) {
+	const EntityID other = world.createEntity();
+	world.addComponent<Colonist>(other, Colonist{"Ben"});
+	auto& rules = *world.getComponent<StorageConfiguration>(box);
+	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});
+	EXPECT_TRUE(containerTakes(world, colonist, box, coat)) << "a shared one takes hers when she walks to it";
+	setOwner(world, box, other);
+	EXPECT_FALSE(containerTakes(world, colonist, box, coat));
+	EXPECT_FALSE(containerTakes(world, other, box, coat)) << "his box, her coat";
+	setOwner(world, box, colonist);
+	EXPECT_TRUE(containerTakes(world, colonist, box, coat));
+	setOwner(world, coat, kInvalidEntity);
+	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "one she has let go of is shared";
+	setOwner(world, coat, colonist);
+
+	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
+	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "its rules hold for its owner too";
 }

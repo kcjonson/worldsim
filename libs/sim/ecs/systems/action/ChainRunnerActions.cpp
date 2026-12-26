@@ -393,7 +393,7 @@ namespace ecs {
 		collection.sourceDefName = def->defName;
 		if (def->capabilities.harvestable.has_value()) {
 			const auto& harvestable = *def->capabilities.harvestable;
-			if (!ecs::holdsToolToCut(actor.inventory, registry, def)) {
+			if (!ecs::holdsOwnToolToCut(*world, actor.entity, actor.inventory, task, registry, def)) {
 				LOG_DEBUG(Engine, "[Chain] Cannot cut %s without a %s", def->defName.c_str(), harvestable.requiredToolType.c_str());
 				return DoStart::Refused;
 			}
@@ -430,6 +430,9 @@ namespace ecs {
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
 				started.duration = harvestable.durability;
+			}
+			if (!harvestable.requiredToolType.empty()) {
+				ownToolEquipped(*world, actor.entity, sharedToolToEquip(*world, actor.inventory, task, registry, harvestable.requiredToolType));
 			}
 		} else {
 			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.

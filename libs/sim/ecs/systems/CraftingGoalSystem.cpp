@@ -2,15 +2,22 @@
 
 #include "ColonySupply.h"
 #include "CraftMaterials.h"
+#include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
+#include "TimeSystem.h"
 
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
+#include "../PlaceKey.h"
 #include "../StoreOrDrop.h"
 #include "../World.h"
 #include "../WorkingStation.h"
+#include "../components/Appearance.h"
 #include "../components/Inventory.h"
 #include "../components/Location.h"
+#include "../components/Memory.h"
+#include "../components/ResourceStack.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
@@ -22,10 +29,23 @@
 #include <map>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace ecs {
+
+	namespace {
+		/// How far from a station what it puts out may land, a crowded floor included.
+		constexpr float kLandsWithinMeters = 10.0F;
+		/// How long a station waits for somebody to come upon goods, before what it holds is of more use on the ground too.
+		constexpr double kWaitsForUnseenSeconds = kSimulationSecondsPerGameDay;
+
+		[[nodiscard]] double secondsNow(const World& world) {
+			const auto* time = world.tryGetSystem<TimeSystem>();
+			return time != nullptr ? time->simulationSeconds() : 0.0;
+		}
+	} // namespace
 
 	void CraftingGoalSystem::chooseMaterial(
 		EntityID station, uint64_t craftGoalId, CraftingJob& job, const assets::RecipeDef& recipe, CraftMaterials& materials
@@ -86,9 +106,45 @@ namespace ecs {
 			storeOrDrop(*world, takeItem(*store, item), position, onDropResource);
 		}
 		for (const auto& [item, quantity] : surplus) {
-			materials.puttingOut(station, registry.getDefNameId(item), quantity);
-			storeOrDrop(*world, removeShared(*world, *store, item, quantity, claimed), position, onDropResource);
+			const uint32_t itemId = registry.getDefNameId(item);
+			materials.puttingOut(itemId, quantity);
+			const uint32_t stored = storeOrDrop(*world, removeShared(*world, *store, item, quantity, claimed), position, onDropResource);
+			if (quantity > stored) {
+				unseen.push_back({.item = itemId, .quantity = quantity - stored, .at = position, .since = secondsNow(*world)});
+			}
 		}
+	}
+
+	void CraftingGoalSystem::checkUnseenGoods() {
+		if (unseen.empty()) {
+			return;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		const auto	known = [this](PlaceKey pile) {
+			 for (auto [colonist, memory, member] : colonyMemories(*world)) {
+				 if (memory.getWorldEntity(pile) != nullptr) {
+					 return true;
+				 }
+			 }
+			 return false;
+		};
+		std::unordered_map<EntityID, uint32_t> counted; // a pile two stations' goods may lie in counts once
+		for (UnseenGoods& goods : unseen) {
+			uint32_t lying = 0;
+			for (auto [pile, stack, appearance, location] : world->view<ResourceStack, Appearance, Location>()) {
+				const uint32_t left = stack.quantity - std::min(stack.quantity, counted[pile]);
+				if (left == 0 || registry.getDefNameId(appearance.defName) != goods.item || !mayTake(*world, kInvalidEntity, stack.uniqueItem) ||
+					metersApart(location.point, goods.at) > kLandsWithinMeters || known(placeKey(location.point, goods.item))) {
+					continue;
+				}
+				const uint32_t taken = std::min(left, goods.quantity - lying);
+				counted[pile] += taken;
+				lying += taken;
+			}
+			goods.quantity = lying;
+		}
+		const double now = secondsNow(*world);
+		std::erase_if(unseen, [now](const UnseenGoods& goods) { return goods.quantity == 0 || now - goods.since > kWaitsForUnseenSeconds; });
 	}
 
 	void CraftingGoalSystem::update(float /*deltaTime*/) {
@@ -111,6 +167,7 @@ namespace ecs {
 		}
 		frameCounter = 0;
 		craftedStations.clear();
+		checkUnseenGoods();
 
 		auto& goalRegistry = GoalTaskRegistry::Get();
 

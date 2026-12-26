@@ -321,6 +321,21 @@ namespace ecs::test {
 		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U) << "placed again, it wants stock again";
 	}
 
+	TEST_F(RemainingNeedTest, SomebodysOwnStorageContainerWantsNothing) {
+		auto&		   registry = GoalTaskRegistry::Get();
+		const EntityID container = world.createEntity();
+		world.addComponent<Inventory>(container, Inventory::createForStorage());
+		StorageConfiguration config;
+		config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5});
+		world.addComponent<StorageConfiguration>(container, std::move(config));
+		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
+		giveTo(world, container, world.createEntity());
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U);
+		giveTo(world, container, kInvalidEntity);
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 5U);
+	}
+
 	TEST_F(RemainingNeedTest, CraftNeedIsTheNextJobsBillOfMaterialsLessTheStore) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID station = world.createEntity();

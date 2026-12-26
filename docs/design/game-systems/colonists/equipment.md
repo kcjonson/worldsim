@@ -115,9 +115,8 @@ A colonist with no tool for a cut goes and gets one on the way to it: one he has
 container, whichever is nearest.
 
 - The one he took is [his](./ownership.md#tools) from then on: nobody else takes it or counts on it, awake or asleep, and
-  with one axe there is one feller. For a second to fell there has to be a second axe. The code holds to this only while
-  he has it on him: it doesn't record him as the owner yet, so one he sets down is anybody's
-  (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it").
+  with one axe there is one feller. For a second to fell there has to be a second axe. One he sets down is still his,
+  and he goes back for it when his work needs it.
 - One on the ground or in storage is shared until somebody equips it, unless it has an owner already. Whoever's work needs
   one takes a shared one, and never somebody else's.
 - One he only carries as goods, to a Shelf say, isn't his. It goes where it was going, or is put down on the way if

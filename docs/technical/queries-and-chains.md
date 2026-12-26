@@ -1053,7 +1053,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `slept`, `ate`, `worked`) rather than a thing |
 | `idle_place_distance` | item | 0 m and up | straight-line metres from the candidate to the place the creature idles about ([The place he idles about](#the-place-he-idles-about)); 0 while it has none |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and it is not the destination itself; 1 for any storage container when the destination is not one (a craft's station, a build site) |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and the destination's rule for the item names it rather than its category; for one somebody owns, 1 whatever the priorities and the rule (`ecs::mayPull`); 0 for the destination itself; 1 for any other storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1746,7 +1746,8 @@ per goal, item, and work entry to every colony member.
   in a card. Each placeholder is filled once, left to right, so a name put in is never read as a placeholder.
 - Work for a storage container is offered for each item its rules name and, for each of its category rules, each item
   of that category: a pickup for each item he remembers lying loose and a carry-in for each item carried; a withdraw
-  from another storage container for the items it names alone. A storage goal names every item its rules name and
+  from another storage container for the items it names alone, and out of one somebody owns for each shared item of the
+  category too. A storage goal names every item its rules name and
   every category its category rules take (`GoalTask::acceptedCategories`), so a Storage Box with the rules it starts
   with, one for raw materials and one for food, has loose goods of both hauled to it. A category rule's minimum and
   maximum hold for each item of the category on its own, as the storage container's rules read them for any item
@@ -2006,16 +2007,21 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
   sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`) and keeps
   the answer, which is both what the source query's gate says of those sources and what the option's first target is.
-- He goes for the tool nearest him, and the source is the best one by way of it. The best tool and source together is not
-  searched for.
+- He goes for his own tool, or owning none, the shared one nearest him, and the source is the best one by way of it. The
+  best tool and source together is not searched for.
 - The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
   the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
-- He goes for a shared tool only. One on the ground or in storage that has an owner
-  ([Owner and material](./physical-stack-inventory.md#owner-and-material)) is no candidate, his own included, which he
-  can't go back for yet (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it").
+- One who owns a tool of the type ([Owner and material](./physical-stack-inventory.md#owner-and-material)), wherever it is,
+  goes for his own alone, on the ground or in storage: a shared one is no candidate for him, however near. With his own, or
+  the walk by way of it, past the 2 km limit, or nowhere he knows of, he does without. He owns none again once it is
+  destroyed, shared, or given away, and one given him on his way to a shared one turns him to it; given the very
+  one he is on his way to, he walks on. He knows where one given him is, and where one of his is set down, seen or not. A two-hand
+  one of his bars him from nothing, as none is ever fetched. A shared one he already has on him, or in the pack he laid by to sleep, he still uses,
+  but not one he is only hauling: he sets that down and goes for his own (`heldToolOf`). One that is somebody else's is never a candidate. The rule is the evaluator's, for any request naming a tool type (`ownsTool`,
+  Ownership.h).
 - A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
   the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only
   carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
@@ -2033,6 +2039,9 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
   again.
 - A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
+- A shared tool he takes becomes his, the same thing with the same id, unless he owns one of its type already, wherever
+  that lies. So does a shared one he holds as he starts a cut that needs it, if it is none of his goods
+  (`ownToolEquipped`, Ownership.h). Hauling one or having made one doesn't make it his.
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
   chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
   with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
@@ -2133,7 +2142,8 @@ storage container. `ecs::leavesMinimum`, asked of the goal the goods are for, is
 reads each storage container's stock of an item above the minimum its own rules set for it, one holding no more
 being no source, and its withdraw takes no more than stands above the minimum as it starts and again as it
 lands, so one raised since the pull was planned holds. A fetch for a craft or a build site, and a hungry
-colonist's, reads and takes everything held. Others' source claims count against the stock either way, so two
+colonist's, reads and takes everything held, and so does any pull out of a container somebody owns, all but what is
+somebody's own. Others' source claims count against the stock either way, so two
 pulls never drain a storage container below its minimum together. A withdraw left with nothing lifts nothing,
 and he goes on with what he already carries.
 
@@ -2642,7 +2652,8 @@ player's order cuts in: they go as they are, the garment they had fetched stays 
 offered again after.
 
 Somebody who would only go back to bed isn't dressed first. While a sleep is on offer, or is what they are at, no step
-is offered unless there is work they can take that ranks above it. A step chosen for bed (`ClothesStep::beforeBed`) is the
+is offered unless there is work they can take that ranks above it, and that work is held for them while they dress
+([A job held while its colonist dresses](task-claims.md#a-job-held-while-its-colonist-dresses)). A step chosen for bed (`ClothesStep::beforeBed`) is the
 other way round: it is offered only when that sleep is what they would do next, on its rung and ahead of it, whatever work
 the sleep takes them from, and not once they are about to drop.
 
@@ -2691,7 +2702,8 @@ lying: they go as they are, and tired still, they go back to bed.
 - What is in the pack stays in it, as the `LaidByPack` on the pack's own item, and is back among their things once they
   wear the pack again. Only the goods of work set aside stay on them, so that work is still theirs.
 - Room for work, slots and weight both, is judged as if what is in the pack were on them (`ChainDecision::forWork`),
-  since they put it on before any work. Otherwise a haul they have room for only without it would get them up, and
+  since they put it on before any work. One there is no way to, by the verdict its step waits on, is left out: they go to
+  work without it. Were a pack beside the bed left out too, a haul they have room for only without it would get them up, and
   dressed they would have no room and go back to bed, all night long.
 - When the pack is theirs no longer (they died, left the colony, or it was given to somebody else), what was in it is
   put down beside it.
@@ -2897,7 +2909,7 @@ whatever code they drive.
     `PileIndexMissTakesNothingFromANeighbour`).
 37. A craft keeps its completion rules ([Craft completion](#craft-completion))
     (`CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal`, `CraftWhoseInputsLeftTheStationMakesNothing`,
-    `CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged`, `CraftToolOutputStillRoutesToColonistInventory`).
+    `CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged`, `CraftedToolsAreSetDownByTheStation`).
 38. A placement fetches only what it lacks and keeps a held tool
     (`PlacePackagedWithoutPickupKeepsHeldTool`, `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`,
     `ReselectingAPlacementWhileCarryingGoesStraightToTheSpot`,

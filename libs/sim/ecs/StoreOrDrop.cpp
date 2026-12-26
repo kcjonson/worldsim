@@ -5,6 +5,7 @@
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StorageChanges.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Location.h"
@@ -53,7 +54,7 @@ namespace ecs {
 
 		const std::string defName = goods.defName();
 		const uint32_t	  quantity = goods.quantity();
-		// Somebody's own goes to no shared storage: it is set down, and stays his.
+		// Somebody's own goes to no storage this way, theirs included: it is set down, and stays his.
 		const auto* def = !anyOwned(world, goods) ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
 		if (def != nullptr) {
 			struct Candidate {
@@ -69,7 +70,7 @@ namespace ecs {
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
 				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
-				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity)) {
+				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity) || ownerOf(world, entity) != kInvalidEntity) {
 					continue;
 				}
 				const float meters = metersApart(position, location.point);
@@ -129,7 +130,9 @@ namespace ecs {
 	) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 def = registry.getDefinition(goods.defName());
-		if (def == nullptr || def->garment == nullptr) {
+		const bool ownTool = def != nullptr && def->category == assets::ItemCategory::Tool && !itemIsTwoHand(registry, goods.defName()) &&
+							 anyOwned(world, goods) && (holder.hasSpace() || slotToMakeWay(holder, registry).has_value());
+		if (!ownTool && (def == nullptr || def->garment == nullptr)) {
 			storeOrDrop(world, std::move(goods), position, drop, stored);
 			return;
 		}

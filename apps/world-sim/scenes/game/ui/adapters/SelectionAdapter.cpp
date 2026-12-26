@@ -277,12 +277,12 @@ namespace world_sim {
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}
+		const bool isStorage = def != nullptr && def->capabilities.storage.has_value();
 		if (onOwnerChosen && onCommunalChosen && ecs::isBed(world, selection.entityId)) {
 			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen, onCommunalChosen));
+		} else if (onOwnerChosen && isStorage) {
+			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen));
 		}
-
-		// Check if this is a storage container
-		bool isStorage = (def != nullptr && def->capabilities.storage.has_value());
 
 		// Show storage info if it's a storage container
 		if (isStorage) {

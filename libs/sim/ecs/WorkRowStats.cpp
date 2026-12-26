@@ -656,12 +656,12 @@ namespace ecs {
 
 			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
 			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any, down to
-			/// nothing; a storage container only an item one of its rules names, from one of a level below its rank, which keeps its
+			/// nothing; a storage container only an item its goal names, from one it may pull it out of (mayPull), which keeps its
 			/// own minimum. So one that is short, holding nothing past its minimum, never takes from itself.
 			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) const {
 				if (rank.has_value()) {
 					const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
-					if (!named || from.priority >= *rank) {
+					if (!named || !mayPull(world, definitions, from.storageContainer, from.priority, root.destinationEntity, *rank, item)) {
 						return 0;
 					}
 				}

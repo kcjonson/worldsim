@@ -87,7 +87,8 @@
     <weigh fact="trip_seconds" by="-1"/>
   </query>
   <!-- The nearest he could take: one he remembers lying loose, or one in a storage container, which work takes below its
-       minimum. One another colonist holds is that colonist's. -->
+       minimum. Once he owns one, wherever it is, that is the only one he goes for. One another colonist holds or owns is that
+       colonist's. -->
   <query id="tool_to_get">
     <from pile="tool"/>
     <from container="tool"/>

@@ -81,8 +81,9 @@ namespace world_sim {
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
 
-	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's doesn't.
-	TEST_F(SelectionAdapterTest, ABedsPanelChoosesItsOwnerOrSetsItCommunal) {
+	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's does all but
+	// the last, and a table's none.
+	TEST_F(SelectionAdapterTest, ABedsOrStorageContainersPanelChoosesItsOwner) {
 		assets::AssetRegistry&	registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition definition;
 		definition.defName = "Bed";
@@ -91,6 +92,9 @@ namespace world_sim {
 		definition.defName = "Shelf";
 		definition.capabilities.sleepable.reset();
 		definition.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(definition);
+		definition.defName = "Table";
+		definition.capabilities.storage.reset();
 		registry.registerTestDefinition(definition);
 		const ecs::EntityID ana = world.createEntity();
 		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
@@ -134,7 +138,20 @@ namespace world_sim {
 			owner->onChoose(owner->options[0].value);
 			EXPECT_FALSE(ecs::isCommunal(world, bed));
 		}
-		EXPECT_FALSE(choiceOf("Shelf", placed("Shelf"), false).has_value());
+		const ecs::EntityID shelf = placed("Shelf");
+		for (const bool packaged : {false, true}) {
+			const std::optional<ChoiceSlot> owner = choiceOf("Shelf", shelf, packaged);
+			ASSERT_TRUE(owner.has_value());
+			ASSERT_EQ(owner->options.size(), 2U) << "no Communal";
+			EXPECT_EQ(owner->options[0].label, "Shared");
+			EXPECT_EQ(owner->options[1].label, "Ana");
+			owner->onChoose(owner->options[1].value);
+			EXPECT_EQ(ecs::ownerOf(world, shelf), ana);
+			EXPECT_EQ(choiceOf("Shelf", shelf, packaged)->value, owner->options[1].value);
+			owner->onChoose(owner->options[0].value);
+			EXPECT_EQ(ecs::ownerOf(world, shelf), ecs::kInvalidEntity);
+		}
+		EXPECT_FALSE(choiceOf("Table", placed("Table"), false).has_value());
 	}
 
 	// A shirt says what it is made of, in the pack, on the belt, and lying on the ground, and whose it is when it isn't the

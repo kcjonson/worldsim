@@ -37,10 +37,11 @@ namespace ecs {
 			  registry(assetRegistry) {}
 
 		/// Whether `colonist`, a member of the colony whose memory this is, holds a tool of `toolType`, in a hand, on the belt,
-		/// or in the pack, or could get one: a shared one lying loose where he himself remembers it, or in a storage container
-		/// the colony knows, set up and with room to stand at it, whatever minimum it keeps. One another colonist holds is that
-		/// colonist's, unless he only carries it as goods, and one that belongs to somebody is fetched by nobody; one of two
-		/// hands counts only for whoever holds it. Always so for no tool; never for one with no inventory.
+		/// or in the pack, or could get one: his own when he owns one, wherever that is, else a shared one, lying loose where he
+		/// himself remembers it, or in a storage container the colony knows, set up and with room to stand at it, whatever minimum
+		/// it keeps. One another colonist holds
+		/// is that colonist's, unless he only carries it as goods, and one that belongs to somebody is fetched by nobody else;
+		/// one of two hands counts only for whoever holds it. Always so for no tool; never for one with no inventory.
 		///
 		/// Left out, as they change from one decision to the next: whether another is on his way to it, whether he has a hand,
 		/// belt slot, or pack slot for it, how far off it is, and whether he has a way to it.
@@ -51,11 +52,14 @@ namespace ecs {
 		[[nodiscard]] ToolAccess accessOf(const std::string& toolType, EntityID colonist, const Memory* memory);
 		/// Whether `colonist`, a member of the colony, has a tool of `toolType` of his own (holdsOwnTool).
 		[[nodiscard]] bool hasOwn(const std::string& toolType, EntityID colonist);
-		/// Whether `colonist`, who could get a tool of `toolType` (couldHave) and holds none, has a hand, belt slot, or pack slot
-		/// for one of them.
+		/// Whether `colonist`, who could have a tool of `toolType` (couldHave), carries one or has a hand, belt slot, or pack slot
+		/// for one he could get.
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 	  private:
+		/// Whether there is a one-hand tool of `toolType` for `colonist` to go and get, of an item `fits` takes.
+		template <typename Fits>
+		[[nodiscard]] bool couldFetch(const std::string& toolType, EntityID colonist, const Memory& memory, const Fits& fits);
 		/// Whether each tool of `toolType` that `colonist` could get (couldHave) is one another colonist is on his way to or
 		/// carrying as goods, by the claims of the last decisions, so there is none for him now.
 		[[nodiscard]] bool othersHaveEach(const std::string& toolType, EntityID colonist, const Memory& memory);
@@ -69,15 +73,18 @@ namespace ecs {
 			struct Stored {
 				EntityID storageContainer = kInvalidEntity;
 				uint32_t item = 0;
-				uint32_t quantity = 0;
+				/// The one item it is and whose, for one with an owner; none for the shared ones.
+				EntityID uniqueItem = kInvalidEntity;
+				EntityID owner = kInvalidEntity;
 			};
 			std::vector<Stored> stored;
 		};
 		/// Null for a type the colony has none of but what may lie loose.
 		[[nodiscard]] const Kind* kindOf(const std::string& toolType);
 		void					  gather();
-		/// Whether `memory` has a loose `item` that is shared, or has gone and nobody has seen that yet.
-		[[nodiscard]] bool knowsLoose(uint32_t item, const Memory& memory);
+		/// Whether `colonist` remembers a loose `item` that is his, or with `ownOnly` false one that is shared, or has gone and
+		/// nobody has seen that yet.
+		[[nodiscard]] bool knowsLoose(uint32_t item, EntityID colonist, const Memory& memory, bool ownOnly);
 
 		World&						 world;
 		const assets::AssetRegistry& registry;
