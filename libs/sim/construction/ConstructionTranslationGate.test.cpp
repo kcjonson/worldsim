@@ -193,8 +193,8 @@ namespace construction {
 				const FoundationModifyResult result = validator.validateModify(built.east, chain, true, nullptr);
 				trace.add(static_cast<std::int64_t>(result.validation.code));
 				EXPECT_TRUE(result.ok()) << validationReason(result.validation.code);
-				trace.add(result.piece);
-				trace.add(result.outline);
+				trace.add(result.piece.outer);
+				trace.add(result.outline.outer);
 				trace.add(static_cast<std::int64_t>(result.takenWalls.size()));
 				const RemovalCommitResult removal = store.commitRemoval(built.east, frame, result.piece, result.outline);
 				trace.add(static_cast<std::int64_t>(removal.status));

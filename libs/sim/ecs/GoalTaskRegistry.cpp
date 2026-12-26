@@ -17,6 +17,7 @@
 #include <construction/StructureFrame.h>
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
+#include <polygon/Region.h>
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>

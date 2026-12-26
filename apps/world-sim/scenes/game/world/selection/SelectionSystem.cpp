@@ -361,9 +361,9 @@ const std::vector<geometry::Ring>& SelectionSystem::unionCompositeRings(std::vec
 		merged = false;
 		for (std::size_t i = 0; i < worldRingsMm.size() && !merged; ++i) {
 			for (std::size_t j = i + 1; j < worldRingsMm.size(); ++j) {
-				geometry::BooleanResult u = geometry::unionRings(worldRingsMm[i], worldRingsMm[j]);
-				if (u.ok()) {
-					worldRingsMm[i] = std::move(u.ring);
+				geometry::BooleanResult u = geometry::unionRegions(worldRingsMm[i], worldRingsMm[j]);
+				if (u.ok() && u.region.holes.empty()) {
+					worldRingsMm[i] = std::move(u.region.outer);
 					worldRingsMm.erase(worldRingsMm.begin() + static_cast<std::ptrdiff_t>(j));
 					merged = true;
 					break;

@@ -157,7 +157,7 @@ namespace construction {
 	};
 
 	// Outcome of validateModify, its rings CCW in the validator's frame millimetres and empty when it is
-	// refused (geometry::spliceChain). `outline` is the target's outline after the
+	// refused (geometry::spliceChain); a hole of the target's goes with the side of the chain it is on. `outline` is the target's outline after the
 	// edit, the shape the validation judged. `piece` is the region added (an
 	// addition: on a built target the extension blueprint, and for either target the
 	// only new ground to check) or the region removed (a cut). A cut takes the walls
@@ -166,8 +166,8 @@ namespace construction {
 	struct FoundationModifyResult {
 		ValidationResult	   validation;
 		bool				   subtract = false;
-		geometry::Ring		   outline;
-		geometry::Ring		   piece;
+		geometry::RegionPolygon outline;
+		geometry::RegionPolygon piece;
 		std::vector<SegmentId> takenWalls;
 		std::vector<OpeningId> takenOpenings;
 
@@ -182,12 +182,12 @@ namespace construction {
 	[[nodiscard]] bool holdsAfterSplit(const ValidationResult& result, double marginMeters);
 
 	// Whether the full-thickness band of the centre line from `start` to `end` (integer mm) lies wholly inside
-	// `ring`, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
+	// `region` and off its holes, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
 	[[nodiscard]] bool bandContainedInRing(
-		const geometry::Vec2i64& start,
-		const geometry::Vec2i64& end,
-		std::int64_t			 halfThicknessMillimeters,
-		const geometry::Ring&	 ring
+		const geometry::Vec2i64&	 start,
+		const geometry::Vec2i64&	 end,
+		std::int64_t				 halfThicknessMillimeters,
+		const geometry::RegionRings& region
 	);
 
 	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline`, in the
@@ -195,6 +195,9 @@ namespace construction {
 	// the outline's first point.
 	[[nodiscard]] std::vector<SegmentId>
 	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const world::PointRing& outline);
+	[[nodiscard]] std::vector<SegmentId> wallsOutsideOutline(
+		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
+	);
 
 	// A wall the seam rule judges as added: its centre line in integer mm, half thickness, and host. As a chain's open
 	// end, `end` is the end still being drawn.
@@ -508,11 +511,11 @@ namespace construction {
 		// one rule. The point cap is what is drawn at once, not the outline's: joined
 		// foundations have as many corners as they come to.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const;
-		// The outline `ring` will have with everything of `material` it touches once all is built (joinedOutline), and whether
-		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any, and `judged` the
+		// The outline `region` will have with everything of `material` it touches once all is built (joinedOutline), and whether
+		// one structure reaches it all. `replaces` is the foundation whose outline `region` is, if any, and `judged` the
 		// outline checkOutline took.
 		[[nodiscard]] ValidationResult
-		checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces, const geometry::Ring& judged) const;
+		checkJoined(const geometry::RegionRings& region, const std::string& material, FoundationId replaces, const geometry::Ring& judged) const;
 		// The outlines there would be of what stands alone: each group of the floors in `joined` that touch, and `replaces`.
 		[[nodiscard]] std::vector<geometry::Ring>
 		outlinesWithout(const JoinedOutline& joined, const std::string& material, FoundationId replaces) const;

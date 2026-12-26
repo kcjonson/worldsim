@@ -28,7 +28,7 @@ From the product owner, not the literature:
 | Other indicators | Foundation/opening/wall stroke an exact ring via `Primitives::drawLine`; colonist/station/furniture draw a generic 1 m `drawCircle` ring that does **not** hug the art | `SelectionSystem.cpp:374-527` |
 | Asset geometry | SVG → `LoadedSVGShape.paths` (beziers pre-flattened); procedural → `GeneratedAsset.paths`. Tessellated to a triangles-only `TessellatedMesh` (with per-shape `parts`), cached per `defName` in `AssetRegistry::templateCache` | `SVGLoader.h`, `AssetRegistry.{h,cpp}`, `Tessellator.h` |
 | Silhouette notion | None. Only `MeshBounds::computeBounds` (AABB). No hull, outer-ring, outline, or tessellator boundary-only mode | `MeshBounds.h` |
-| Geometry substrate | `buildArrangement` + `HalfEdge` face extraction (general planar union); `RingBoolean::unionRings` (2-ring reference, insert→classify→walk); `WallOffset` (centerline miter/bevel only, no general polygon offset); `pointInPolygon` (exact) | `libs/geometry/**` |
+| Geometry substrate | `buildArrangement` + `HalfEdge` face extraction (general planar union); `RingBoolean::unionRegions` (2-region reference, insert→classify→walk); `WallOffset` (centerline miter/bevel only, no general polygon offset); `pointInPolygon` (exact) | `libs/geometry/**` |
 | Click plumbing | `/api/input?ev=click,x,y`; left MouseUp → `handleClick`; click-cycling already implemented (`cycleIndex`, `kClickCycleTolerancePx=6px`) | `GameScene.cpp:631-658`, `SelectionSystem.cpp:287-348` |
 
 ## 3. Design overview

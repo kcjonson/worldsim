@@ -125,9 +125,9 @@ namespace world_sim {
 		// An edge a built floor covers has no face, as it would have none once built. Only a built floor whose box
 		// comes within the lift of a blueprint's can cover any of its faces.
 		struct BuiltFloor {
-			const geometry::Ring* ring = nullptr;
-			geometry::Vec2i64	  least;
-			geometry::Vec2i64	  most;
+			const geometry::RegionPolygon* region = nullptr;
+			geometry::Vec2i64			   least;
+			geometry::Vec2i64			   most;
 		};
 		const auto boxOf = [](const geometry::Ring& ring) {
 			std::pair<geometry::Vec2i64, geometry::Vec2i64> box{ring.front(), ring.front()};
@@ -143,33 +143,33 @@ namespace world_sim {
 			if (record == nullptr) {
 				continue;
 			}
-			std::vector<geometry::Ring> builtOutlines;
+			std::vector<geometry::RegionPolygon> builtOutlines;
 			for (const ec::Foundation& built : world.foundations()) {
 				if (built.state == ec::FoundationState::Built) {
-					if (std::optional<geometry::Ring> builtOutline = ec::inFrame(geom.frame, world, built)) {
+					if (std::optional<geometry::RegionPolygon> builtOutline = ec::inFrame(geom.frame, world, built)) {
 						builtOutlines.push_back(std::move(*builtOutline));
 					}
 				}
 			}
 			std::vector<BuiltFloor> builtFloors;
-			for (const geometry::Ring& builtOutline : builtOutlines) {
-				const auto [least, most] = boxOf(builtOutline);
-				builtFloors.push_back({.ring = &builtOutline, .least = least, .most = most});
+			for (const geometry::RegionPolygon& builtOutline : builtOutlines) {
+				const auto [least, most] = boxOf(builtOutline.outer);
+				builtFloors.push_back({.region = &builtOutline, .least = least, .most = most});
 			}
 			const geometry::Ring& ring = record->ringMillimeters;
 			const auto [least, most] = boxOf(ring);
-			std::vector<geometry::Ring> builtRings;
+			std::vector<geometry::RegionPolygon> floorsNear;
 			for (const BuiltFloor& built : builtFloors) {
 				if (built.most.x >= least.x - reach && built.least.x <= most.x + reach && built.most.y >= least.y - reach &&
 					built.least.y <= most.y + reach) {
-					builtRings.push_back(*built.ring);
+					floorsNear.push_back(*built.region);
 				}
 			}
 			const auto			  onRing = [&ring](const geometry::Vec2i64& point) {
 				   return geometry::vertexTouchesRing(point, ring, ec::kFoundationTouchToleranceMm);
 			};
 			std::vector<std::array<geometry::Vec2i64, 2>> lines;
-			for (const worldview::FloorFace& face : worldview::floorFaces({{.outer = ring, .holes = {}}}, liftMm, builtRings)) {
+			for (const worldview::FloorFace& face : worldview::floorFaces({record->region().copy()}, liftMm, floorsNear)) {
 				for (const geometry::RegionPolygon& piece : face.pieces) {
 					std::vector<const geometry::Ring*> loops{&piece.outer};
 					for (const geometry::Ring& hole : piece.holes) {

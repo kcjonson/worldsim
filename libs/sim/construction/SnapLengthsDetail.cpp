@@ -91,11 +91,11 @@ namespace construction::snap_lengths {
 			const bool wallTool = context.tool == snap_guides::SnapTool::Wall;
 			const bool inset = wallTool && context.wallHalfThicknessMm > 0 && snapping.commonLengthWallsReadInsetFoundation;
 			for (const Foundation& foundation : world.foundations()) {
-				const std::optional<geometry::Ring> inReach = inFrame(frame, world, foundation);
+				const std::optional<geometry::RegionPolygon> inReach = inFrame(frame, world, foundation);
 				if (!inReach) {
 					continue;
 				}
-				const geometry::Ring& ring = *inReach;
+				const geometry::Ring& ring = inReach->outer;
 				const std::size_t	  count = ring.size();
 				if (count == 0 || (culling && distanceToBounds(context.cursor, ring) > cullBeyond)) {
 					continue;

@@ -165,8 +165,8 @@ class SelectionSystem {
 	mutable std::vector<geometry::Ring> compositeOutlineRings;
 
 	/// One outline for several overlapping sprites: fold `worldRingsMm` (world-space mm) pairwise
-	/// through geometry::unionRings until no pair merges. A pair it rejects (disjoint, touching at
-	/// a point, or enclosing a hole) stays two rings and both are stroked.
+	/// through geometry::unionRegions until no pair merges. A pair it rejects (disjoint or touching at
+	/// a point), or that encloses a hole, stays two rings and both are stroked.
 	[[nodiscard]] const std::vector<geometry::Ring>& unionCompositeRings(std::vector<geometry::Ring> worldRingsMm) const;
 
 	// Broad-phase pick radius only (centroid pre-cull); the precise silhouette test

@@ -28,6 +28,7 @@
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
+#include <polygon/Region.h>
 #include <predicates/Predicates.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
@@ -107,15 +108,19 @@ namespace world_sim {
 			float	 maxHp = 0.0F;
 		};
 
-		FoundationSizing sizeFoundation(const geometry::Ring& ring, const std::string& materialName) {
+		FoundationSizing sizeFoundation(const geometry::RegionRings& region, const std::string& materialName) {
 			FoundationSizing sizing;
 			const auto*		 material = ConstructionRegistry::Get().getMaterial(materialName);
 			if (material == nullptr) {
 				return sizing;
 			}
-			const double area = geometry::signedAreaSquareMeters(ring);
+			const double area = geometry::regionAreaSquareMeters(region);
 			const auto	 areaSquareMeters = static_cast<float>(area);
-			sizing.requiredQty = itemsFor(area, ec::ringPerimeterMeters(ring), static_cast<double>(material->costRatePerSquareMeter));
+			double		 perimeterMeters = 0.0;
+			for (const geometry::Ring& ring : region) {
+				perimeterMeters += ec::ringPerimeterMeters(ring);
+			}
+			sizing.requiredQty = itemsFor(area, perimeterMeters, static_cast<double>(material->costRatePerSquareMeter));
 			sizing.workTotal = areaSquareMeters * material->workRatePerSquareMeter;
 			sizing.maxHp = areaSquareMeters * material->hp;
 			return sizing;
@@ -310,9 +315,9 @@ namespace world_sim {
 		// gate, which checks only the ground an addition adds (its piece).
 		const auto onTarget = [&] {
 			const auto*							target = activeTool_ == ToolKind::FoundationModify ? constructionWorld_.get(modifyTarget_) : nullptr;
-			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
-			const geometry::Vec2i64				point = ec::nearestMillimeter(p);
-			return ring && (geometry::pointOnOutline(*ring, point) || geometry::pointInPolygon(point, *ring) != geometry::PointInPolygon::Outside);
+			const std::optional<geometry::RegionPolygon> region = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
+			const geometry::Vec2i64						 point = ec::nearestMillimeter(p);
+			return region && (geometry::pointOnOutline(region->outer, point) || geometry::pointInRegion(point, *region) != geometry::PointInPolygon::Outside);
 		};
 		if (construction::tooCloseToPole(frame_.point(p)) && !onTarget()) {
 			return false;
@@ -1171,7 +1176,7 @@ namespace world_sim {
 	DrawingSystem::PointerPreview DrawingSystem::pointerPreview() const {
 		return {
 			.snapFeedback = followingPointer_,
-			.trialOutline = activeTool_ == ToolKind::FoundationModify && followingPointer_ && willClose_ && !modifyPreview_.outline.empty(),
+			.trialOutline = activeTool_ == ToolKind::FoundationModify && followingPointer_ && willClose_ && !modifyPreview_.outline.outer.empty(),
 			.openingGhost = activeTool_ == ToolKind::Opening && openingSnap_.valid && clickVerdict().proposed,
 		};
 	}
@@ -1226,7 +1231,7 @@ namespace world_sim {
 		}
 
 		const float			   area = constructionWorld_.areaSquareMeters(id);
-		const FoundationSizing sizing = sizeFoundation(foundation->ringMillimeters, foundation->material);
+		const FoundationSizing sizing = sizeFoundation(foundation->region(), foundation->material);
 
 		auto entity = ecsWorld_->createEntity();
 
@@ -1273,7 +1278,7 @@ namespace world_sim {
 		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
 
 		const float			   areaAfter = constructionWorld_.areaSquareMeters(id);
-		const FoundationSizing sizing = sizeFoundation(foundation->ringMillimeters, foundation->material);
+		const FoundationSizing sizing = sizeFoundation(foundation->region(), foundation->material);
 		blueprint->required.clear();
 		if (sizing.requiredQty > 0) {
 			blueprint->required.emplace_back(foundation->material, sizing.requiredQty);
@@ -1361,7 +1366,7 @@ namespace world_sim {
 
 		// The remainder keeps exactly what sizeFoundation gives its outline; the order holds the rest, so the
 		// target's teardown later and the order's salvage now refund each share once.
-		const FoundationSizing	remainder = sizeFoundation(removal->outlineMillimeters, target->material);
+		const FoundationSizing	remainder = sizeFoundation(removal->outlineRegion(), target->material);
 		ecs::StructureBlueprint order;
 		order.phase = ecs::StructureBlueprint::BuildPhase::Complete;
 		order.demolishing = true;
@@ -1393,7 +1398,7 @@ namespace world_sim {
 		auto*				   order = ecsWorld_ != nullptr ? ecsWorld_->getComponent<ecs::StructureBlueprint>(orderEntity) : nullptr;
 		// A wall may stand over the part again since the work opened (one only a dev verb or an older save could put
 		// there): the floor stays, and the order waits for it from the start, its work to do again.
-		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, removal->outline).empty()) {
+		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, removal->outline, removal->outlineHoles).empty()) {
 			if (order != nullptr) {
 				order->workDone = order->workTotal;
 			}
@@ -1424,7 +1429,7 @@ namespace world_sim {
 				targetBlueprint->workDone = std::min(targetBlueprint->workDone, targetBlueprint->workTotal);
 			}
 			if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(target->entity)) {
-				const FoundationSizing sizing = sizeFoundation(target->ringMillimeters, target->material);
+				const FoundationSizing sizing = sizeFoundation(target->region(), target->material);
 				const float			   share = health->maxHp > 0.0F ? health->hp / health->maxHp : 1.0F;
 				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
 			}
@@ -1720,7 +1725,7 @@ namespace world_sim {
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
-			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame, result.piece);
+			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame, result.piece.outer);
 			if (!extension.ok()) {
 				outcome.reason = "extension rejected";
 				return outcome;
@@ -1932,9 +1937,9 @@ namespace world_sim {
 	DrawingSystem::landOnTarget(
 		construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
 	) const {
-		const auto*							 foundation = constructionWorld_.get(target);
-		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame, constructionWorld_, *foundation) : std::nullopt;
-		if (!ring) {
+		const auto*									 foundation = constructionWorld_.get(target);
+		const std::optional<geometry::RegionPolygon> region = foundation != nullptr ? ec::inFrame(frame, constructionWorld_, *foundation) : std::nullopt;
+		if (!region) {
 			return std::nullopt;
 		}
 		const double mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
@@ -1946,7 +1951,7 @@ namespace world_sim {
 		);
 		const double edgeCatchMm = static_cast<double>(snapping.edgeSnapRadiusMeters) * mmPerMeter;
 		return geometry::attachPoint(
-			*ring,
+			region->outer,
 			pointMillimeters,
 			cornerCatchMm,
 			edgeCatchMm
@@ -1959,8 +1964,8 @@ namespace world_sim {
 		if (!attach) {
 			return std::nullopt;
 		}
-		const std::optional<geometry::Ring> ring = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(modifyTarget_));
-		const bool							corner = ring && std::ranges::find(*ring, *attach) != ring->end();
+		const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(modifyTarget_));
+		const bool									 corner = region && std::ranges::find(region->outer, *attach) != region->outer.end();
 		snapped.point = ec::metersFloatOf(*attach);
 		snapped.kind = corner ? ec::SnapKind::Vertex : ec::SnapKind::Edge;
 		return attach;
@@ -1998,7 +2003,7 @@ namespace world_sim {
 			return construction::validationReason(result.validation.code);
 		}
 		if (!result.subtract) {
-			const world::PointRing piece = frame.ring(result.piece);
+			const world::PointRing piece = frame.ring(result.piece.outer);
 			if (!areaSeen(piece)) {
 				return "the area is unexplored";
 			}
@@ -2810,9 +2815,9 @@ namespace world_sim {
 			return false;
 		}
 
-		const auto*							 foundation = constructionWorld_.get(host);
-		const std::optional<geometry::Ring> footprint = foundation != nullptr ? ec::inFrame(frame_, constructionWorld_, *foundation) : std::nullopt;
-		if (!footprint || footprint->size() < 2) {
+		const auto*									 foundation = constructionWorld_.get(host);
+		const std::optional<geometry::RegionPolygon> footprint = foundation != nullptr ? ec::inFrame(frame_, constructionWorld_, *foundation) : std::nullopt;
+		if (!footprint || footprint->outer.size() < 2) {
 			return false;
 		}
 
@@ -2820,7 +2825,7 @@ namespace world_sim {
 		// (v1 edge fill: the whole edge; gap-aware partial fill against existing walls
 		// is a follow-up. It commits as a chain of one segment, whose span check
 		// rejects an edge already walled as WallsOverlap, so this never double-stacks.)
-		const geometry::Ring& ring = *footprint;
+		const geometry::Ring& ring = footprint->outer;
 		const std::size_t	  n = ring.size();
 		double			  bestDistSq = std::numeric_limits<double>::max();
 		std::size_t		  bestEdge = 0;
@@ -3457,7 +3462,7 @@ namespace world_sim {
 			const float current = constructionWorld_.areaSquareMeters(modifyTarget_);
 			s.areaSquareMeters = current;
 			if (pointerPreview().trialOutline) {
-				s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(modifyPreview_.outline)));
+				s.areaSquareMeters = static_cast<float>(geometry::regionAreaSquareMeters(modifyPreview_.outline));
 				s.areaDeltaSquareMeters = s.areaSquareMeters - current;
 				s.modifyTakes = cutTakesText(modifyPreview_, constructionWorld_);
 			}
@@ -4068,7 +4073,7 @@ namespace world_sim {
 			const StyleColor highlight =
 				previewStyle.guideColorMode == assets::GuideColorMode::BySource ? previewStyle.guideColorShape : previewStyle.guideColor;
 			drawRing(
-				ec::inFrame(frame_, constructionWorld_, *target).value_or(geometry::Ring{}),
+				ec::inFrame(frame_, constructionWorld_, *target).value_or(geometry::RegionPolygon{}).outer,
 				toColor(highlight, previewStyle.markerOpacity),
 				previewStyle.lineWidth * kModifyTargetWidthFactor,
 				"drawing_modify_target",
@@ -4084,12 +4089,12 @@ namespace world_sim {
 			// The piece added or cut is the closed polygon the chain makes with the outline, and takes
 			// Freeform's faint fill.
 			std::vector<cedar::Vec2> piece;
-			piece.reserve(modifyPreview_.piece.size());
-			for (const geometry::Vec2i64& corner : modifyPreview_.piece) {
+			piece.reserve(modifyPreview_.piece.outer.size());
+			for (const geometry::Vec2i64& corner : modifyPreview_.piece.outer) {
 				piece.push_back(toScreen(ec::metersFloatOf(corner)));
 			}
 			fillPolygon(piece, {color.r, color.g, color.b, previewStyle.fillPreviewAlpha}, "drawing_modify_piece", 896);
-			drawRing(modifyPreview_.outline, color, previewStyle.lineWidth * kModifyTargetWidthFactor, "drawing_modify_outline", 898);
+			drawRing(modifyPreview_.outline.outer, color, previewStyle.lineWidth * kModifyTargetWidthFactor, "drawing_modify_outline", 898);
 		}
 	}
 

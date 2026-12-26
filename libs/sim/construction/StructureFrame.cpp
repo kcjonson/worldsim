@@ -34,6 +34,23 @@ namespace construction {
 			}
 		};
 
+		std::optional<geometry::RegionPolygon>
+		regionInFrame(const world::Frame& frame, const world::PointRing& outer, const std::vector<world::PointRing>& holes) {
+			std::optional<geometry::Ring> ring = inFrame(frame, outer);
+			if (!ring) {
+				return std::nullopt;
+			}
+			geometry::RegionPolygon region{std::move(*ring), {}};
+			for (const world::PointRing& hole : holes) {
+				ring = inFrame(frame, hole);
+				if (!ring) {
+					return std::nullopt;
+				}
+				region.holes.push_back(std::move(*ring));
+			}
+			return region;
+		}
+
 	} // namespace
 
 	std::int64_t gapBetweenBoxes(const geometry::Ring& ring, const geometry::Ring& other) {
@@ -76,7 +93,7 @@ namespace construction {
 				takeWall(*wall);
 			} else if (world.structureFrame(foundation->structure) == frame) {
 				take(foundation->structure, foundation->ringMillimeters);
-			} else if (const std::optional<geometry::Ring> ring = inFrame(frame, world, *foundation)) {
+			} else if (const std::optional<geometry::Ring> ring = inFrame(frame, foundation->ring)) {
 				take(foundation->structure, *ring);
 			} else {
 				// The walls it covers were left to it, and the frame may reach one of them.
@@ -105,6 +122,23 @@ namespace construction {
 
 	std::optional<geometry::Ring> movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::Ring& points) {
 		return from == to ? std::optional<geometry::Ring>(points) : inFrame(to, from.ring(points));
+	}
+
+	std::optional<geometry::RegionPolygon>
+	movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::RegionRings& region) {
+		std::optional<geometry::Ring> ring = movedToFrame(from, to, region.outer());
+		if (!ring) {
+			return std::nullopt;
+		}
+		geometry::RegionPolygon moved{std::move(*ring), {}};
+		for (const geometry::Ring& hole : region.holes()) {
+			ring = movedToFrame(from, to, hole);
+			if (!ring) {
+				return std::nullopt;
+			}
+			moved.holes.push_back(std::move(*ring));
+		}
+		return moved;
 	}
 
 	StructureGroup piecesInReach(const ConstructionWorld& world, const world::Frame& frame) {
@@ -163,19 +197,19 @@ namespace construction {
 		return result;
 	}
 
-	std::optional<geometry::Ring> inFrame(const world::Frame& frame, const ConstructionWorld& world, const Foundation& foundation) {
+	std::optional<geometry::RegionPolygon> inFrame(const world::Frame& frame, const ConstructionWorld& world, const Foundation& foundation) {
 		if (world.structureFrame(foundation.structure) == frame) {
-			return foundation.ringMillimeters;
+			return foundation.region().copy();
 		}
-		return inFrame(frame, foundation.ring);
+		return regionInFrame(frame, foundation.ring, foundation.holes);
 	}
 
 	std::optional<RemovalInFrame> inFrame(const world::Frame& frame, const ConstructionWorld& world, const FloorRemoval& removal) {
 		if (world.structureFrame(removal.structure) == frame) {
-			return RemovalInFrame{removal.pieceMillimeters, removal.outlineMillimeters};
+			return RemovalInFrame{removal.pieceRegion().copy(), removal.outlineRegion().copy()};
 		}
-		std::optional<geometry::Ring> piece = inFrame(frame, removal.piece);
-		std::optional<geometry::Ring> outline = inFrame(frame, removal.outline);
+		std::optional<geometry::RegionPolygon> piece = regionInFrame(frame, removal.piece, removal.pieceHoles);
+		std::optional<geometry::RegionPolygon> outline = regionInFrame(frame, removal.outline, removal.outlineHoles);
 		if (!piece || !outline) {
 			return std::nullopt;
 		}

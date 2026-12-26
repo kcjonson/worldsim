@@ -6,6 +6,7 @@
 #include "../predicates/Predicates.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <utility>
@@ -21,15 +22,20 @@ namespace geometry {
 		// the ranges disjoint is cheap and aids debugging.
 		constexpr std::int64_t kBBase = 1'000'000'000LL;
 
-		bool ringValid(const Ring& r) {
-			return r.size() >= 3 && isSimple(r).pass;
+		bool ringsValid(const RegionRings& region) {
+			return std::all_of(region.begin(), region.end(), [](const Ring& ring) { return ring.size() >= 3 && isSimple(ring).pass; });
 		}
 
-		void appendRingSegments(const Ring& ring, std::int64_t base, std::vector<InputSegment>& out) {
-			const std::size_t n = ring.size();
-			for (std::size_t i = 0; i < n; ++i) {
-				out.push_back({ring[i], ring[(i + 1) % n], base + static_cast<std::int64_t>(i)});
+		void appendRingSegments(const RegionRings& region, std::int64_t base, std::vector<InputSegment>& out) {
+			for (const Ring& ring : region) {
+				for (std::size_t i = 0; i < ring.size(); ++i) {
+					out.push_back({ring[i], ring[(i + 1) % ring.size()], base++});
+				}
 			}
+		}
+
+		std::vector<Ring> ringsOf(const RegionRings& region) {
+			return {region.begin(), region.end()};
 		}
 
 		// One stitched result loop: its vertices in order, and whether the kept
@@ -113,106 +119,6 @@ namespace geometry {
 			return loops;
 		}
 
-		// The arrangement + face classification core. `keepFace(insideA, insideB)`
-		// selects which bounded faces are in the result region; `connected` reports
-		// whether the arrangement is a single connected component (one outer cycle).
-		// The boundary walk is only sound when connected: with disconnected
-		// components a strictly-interior ring forms its own outer cycle and a
-		// spurious boundary loop, so callers must resolve the disconnected case by
-		// containment instead of trusting these loops.
-		template <typename KeepFn>
-		std::vector<ResultLoop> classifyAndWalk(const Ring& a, const Ring& b, KeepFn keepFace, bool& connected) {
-			std::vector<InputSegment> segs;
-			segs.reserve(a.size() + b.size());
-			appendRingSegments(a, 0, segs);
-			appendRingSegments(b, kBBase, segs);
-
-			const Arrangement arr	= buildArrangement(segs);
-			const HalfEdgeMesh mesh = extractFaces(arr);
-
-			std::size_t outerCount = 0;
-			for (const Face& face : mesh.faces) {
-				if (face.outer) {
-					++outerCount;
-				}
-			}
-			connected = outerCount <= 1;
-
-			std::vector<bool> kept(mesh.faces.size(), false);
-			for (std::size_t f = 0; f < mesh.faces.size(); ++f) {
-				const Face& face = mesh.faces[f];
-				if (face.outer || !face.representativePoint) {
-					continue;
-				}
-				const Vec2i64 p		  = *face.representativePoint;
-				const bool	  insideA = pointInPolygon(p, a) == PointInPolygon::Inside;
-				const bool	  insideB = pointInPolygon(p, b) == PointInPolygon::Inside;
-				kept[f]				  = keepFace(insideA, insideB);
-			}
-
-			return walkBoundary(mesh, [&](std::size_t h) {
-				const std::size_t f = mesh.halfEdges[h].face;
-				return f < kept.size() && kept[f];
-			}, true);
-		}
-
-		// Containment via a single interior sample: when the rings share no boundary
-		// point (disconnected arrangement), each ring is wholly inside or wholly
-		// outside the other, so testing one vertex decides it. b's first vertex
-		// cannot be OnBoundary here (no shared boundary), so Inside is conclusive.
-		bool firstVertexInside(const Ring& inner, const Ring& outer) {
-			return pointInPolygon(inner.front(), outer) == PointInPolygon::Inside;
-		}
-
-		// Finalize a single candidate loop into a result: simplify (1 mm), orient
-		// CCW, re-validate simple. Used after the loop count check confirms there is
-		// exactly one CCW ring.
-		BooleanResult finalize(Ring ring) {
-			simplifyRing(ring, kBooleanSimplifyEpsMm);
-			if (ring.size() < 3 || signedAreaDoubled(ring).sign() == 0) {
-				return {BooleanStatus::InvalidInput, {}};
-			}
-			ensureCounterClockwise(ring);
-			if (!isSimple(ring).pass) {
-				return {BooleanStatus::InvalidInput, {}};
-			}
-			return {BooleanStatus::Ok, std::move(ring)};
-		}
-
-		// Partition stitched loops into outer (CCW) and hole (CW) counts. Degenerate
-		// zero-area loops are ignored (they cannot occur for real face boundaries
-		// but the count stays honest if one slips through).
-		void countLoops(const std::vector<ResultLoop>& loops, std::size_t& ccw, std::size_t& cw) {
-			ccw = 0;
-			cw	= 0;
-			for (const ResultLoop& l : loops) {
-				const int s = signedAreaDoubled(l.ring).sign();
-				if (s > 0) {
-					++ccw;
-				} else if (s < 0) {
-					++cw;
-				}
-			}
-		}
-
-		const ResultLoop* firstCcw(const std::vector<ResultLoop>& loops) {
-			for (const ResultLoop& l : loops) {
-				if (signedAreaDoubled(l.ring).sign() > 0) {
-					return &l;
-				}
-			}
-			return nullptr;
-		}
-
-		bool anySelfTouch(const std::vector<ResultLoop>& loops) {
-			for (const ResultLoop& l : loops) {
-				if (l.selfTouch) {
-					return true;
-				}
-			}
-			return false;
-		}
-
 		// An arrangement edge of one fill group, `weight` the group's net count of rings running along it
 		// from `from` to `to` (against counts -1). Coordinates doubled, so an edge's midpoint is a lattice point.
 		struct WeightedEdge {
@@ -266,9 +172,10 @@ namespace geometry {
 		constexpr std::size_t kUnionOfAll = SIZE_MAX;
 
 		// The region the groups [0, withinCount) all fill and the rest none fill, or with kUnionOfAll the region any group
-		// fills, each group filled by `rule` (the union by the nonzero rule); unionOfFills' contract otherwise.
+		// fills, each group filled by `rule` (the union by the nonzero rule); unionOfFills' contract otherwise. `pinched`,
+		// where given, is whether the region touches itself at a point.
 		std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, std::size_t withinCount, FillRule rule,
-											   OutlineDetail detail) {
+											   OutlineDetail detail, bool* pinched = nullptr) {
 			struct InputEdge {
 				std::size_t group = 0;
 				Vec2i64		from;
@@ -400,7 +307,10 @@ namespace geometry {
 			}
 
 			const std::vector<ResultLoop> loops =
-				walkBoundary(mesh, [&](std::size_t halfEdge) { return faceInside[mesh.halfEdges[halfEdge].face]; }, false);
+				walkBoundary(mesh, [&](std::size_t halfEdge) { return faceInside[mesh.halfEdges[halfEdge].face]; }, pinched != nullptr);
+			if (pinched != nullptr) {
+				*pinched = std::any_of(loops.begin(), loops.end(), [](const ResultLoop& loop) { return loop.selfTouch; });
+			}
 
 			std::vector<Ring> pieces;
 			for (const ResultLoop& loop : loops) {
@@ -526,8 +436,8 @@ namespace geometry {
 		return regionWhere(groups, within.size(), rule, OutlineDetail::Simplified);
 	}
 
-	bool ringsInteriorOverlap(const Ring& a, const Ring& b) {
-		if (!ringValid(a) || !ringValid(b)) {
+	bool ringsInteriorOverlap(const RegionRings& a, const RegionRings& b) {
+		if (!ringsValid(a) || !ringsValid(b)) {
 			return false;
 		}
 
@@ -538,7 +448,6 @@ namespace geometry {
 		// connect. Edge- or vertex-only contact produces no face interior to both, so
 		// the legal snapped-adjacent case correctly returns false.
 		std::vector<InputSegment> segs;
-		segs.reserve(a.size() + b.size());
 		appendRingSegments(a, 0, segs);
 		appendRingSegments(b, kBBase, segs);
 
@@ -549,55 +458,39 @@ namespace geometry {
 				continue;
 			}
 			const Vec2i64 p = *face.representativePoint;
-			if (pointInPolygon(p, a) == PointInPolygon::Inside && pointInPolygon(p, b) == PointInPolygon::Inside) {
+			if (pointInRegion(p, a) == PointInPolygon::Inside && pointInRegion(p, b) == PointInPolygon::Inside) {
 				return true;
 			}
 		}
-		return false;
+		if (a.holes().empty() && b.holes().empty()) {
+			return false;
+		}
+		// A face's cycle leaves out the holes in it, so its point can lie in one: ask the ground the two share.
+		const std::vector<RegionPolygon> shared = regionWhere({ringsOf(a), ringsOf(b)}, 2, FillRule::NonZero, OutlineDetail::Exact);
+		return std::any_of(shared.begin(), shared.end(), [](const RegionPolygon& piece) {
+			const Vec2d	  inside = interiorPoint(piece);
+			const Vec2i64 witness{std::llround(inside.x), std::llround(inside.y)};
+			return pointInRegion(witness, piece) == PointInPolygon::Inside;
+		});
 	}
 
-	BooleanResult unionRings(const Ring& a, const Ring& b) {
-		if (!ringValid(a) || !ringValid(b)) {
+	BooleanResult unionRegions(const RegionRings& a, const RegionRings& b) {
+		if (!ringsValid(a) || !ringsValid(b)) {
 			return {BooleanStatus::InvalidInput, {}};
 		}
-
-		bool						  connected = true;
-		const std::vector<ResultLoop> loops =
-			classifyAndWalk(a, b, [](bool insideA, bool insideB) { return insideA || insideB; }, connected);
-
-		// Disconnected arrangement: the rings share no boundary point, so they are
-		// either separate or one is nested in the other. The face walk is unreliable
-		// here (a nested ring forms a spurious loop), so decide by containment.
-		if (!connected) {
-			if (firstVertexInside(b, a)) {
-				return finalize(a); // b lies inside a; the union is just a
-			}
-			if (firstVertexInside(a, b)) {
-				return finalize(b);
-			}
-			return {BooleanStatus::Disjoint, {}};
-		}
-
-		// A pinch: the inputs touch only at a single vertex, so the kept region's
-		// boundary visits that point twice (a figure-eight). Non-simple result.
-		if (anySelfTouch(loops)) {
+		bool					   pinched = false;
+		std::vector<RegionPolygon> pieces =
+			regionWhere({ringsOf(a), ringsOf(b)}, kUnionOfAll, FillRule::NonZero, OutlineDetail::Simplified, &pinched);
+		if (pinched) {
 			return {BooleanStatus::PinchVertex, {}};
 		}
-
-		std::size_t ccw = 0;
-		std::size_t cw	= 0;
-		countLoops(loops, ccw, cw);
-
-		// One CCW outer plus a CW loop: the union encloses a void (a concave shape
-		// and a bar closing it). A foundation cannot have a hole.
-		if (cw >= 1) {
-			return {BooleanStatus::ResultHasHole, {}};
-		}
-		if (ccw != 1) {
+		if (pieces.size() > 1) {
 			return {BooleanStatus::Disjoint, {}};
 		}
-
-		return finalize(firstCcw(loops)->ring);
+		if (pieces.empty() || !ringsValid(pieces.front())) {
+			return {BooleanStatus::InvalidInput, {}};
+		}
+		return {BooleanStatus::Ok, std::move(pieces.front())};
 	}
 
 } // namespace geometry

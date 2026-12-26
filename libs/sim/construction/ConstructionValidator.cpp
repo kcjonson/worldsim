@@ -19,6 +19,7 @@
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
 #include <polygon/Polygon.h>
+#include <polygon/Region.h>
 #include <predicates/Predicates.h>
 #include <world/coordinates/WorldGrid.h>
 
@@ -213,8 +214,8 @@ namespace construction {
 			if (own == nullptr || other == nullptr || !areSeamPartners(frame, world, *own, *other)) {
 				return false;
 			}
-			const std::optional<geometry::Ring> outline = inFrame(frame, world, *other);
-			return outline && geometry::vertexTouchesRing(point, *outline, reach);
+			const std::optional<geometry::RegionPolygon> outline = inFrame(frame, world, *other);
+			return outline && geometry::vertexTouchesRegion(point, *outline, reach);
 		}
 
 		// The cap of a wall `halfThicknessMm` thick ending at `end`, coming from `start`: the band's two corners there.
@@ -985,10 +986,13 @@ namespace construction {
 			return within(end, other) || within(other, end);
 		}
 
-		double perimeterMeters(const geometry::Ring& ring) {
+		// Around the holes too.
+		double perimeterMeters(const geometry::RegionRings& region) {
 			double around = 0.0;
-			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
-				around += lengthOf(ring[(corner + 1) % ring.size()] - ring[corner]);
+			for (const geometry::Ring& ring : region) {
+				for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+					around += lengthOf(ring[(corner + 1) % ring.size()] - ring[corner]);
+				}
 			}
 			return around / static_cast<double>(geometry::kMillimetersPerMeter);
 		}
@@ -1046,7 +1050,7 @@ namespace construction {
 		// ring and is probed there, vertex-to-edge, both ways. Where they part from a touch is wedgeBetween's. `stood` is
 		// the outline `a` had before, if any: what of it is still there is as near `b` as it was.
 		bool foundationsTooClose(
-			const geometry::Ring& a, const geometry::Ring& b, std::int64_t clearanceMm, const std::vector<geometry::Ring>& stood
+			const geometry::RegionRings& a, const geometry::RegionRings& b, std::int64_t clearanceMm, const std::vector<geometry::Ring>& stood
 		) {
 			const auto stoodThere = [&stood](const geometry::Vec2i64& vertex, const geometry::Vec2d& nearest, bool vertexOfFirst) {
 				return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
@@ -1057,22 +1061,25 @@ namespace construction {
 			// another: a vertex closer than clearance to the other ring is a violation
 			// unless that vertex itself touches it. Where a shared run ends and one
 			// edge angles away, the vertex at the end of the run is the touching one.
-			auto sliverFrom = [&](const geometry::Ring& points, const geometry::Ring& edges, bool pointsOfFirst) {
-				const std::size_t n = edges.size();
-				for (const auto& p : points) {
-					if (geometry::vertexTouchesRing(p, edges, kFoundationTouchToleranceMm)) {
-						continue;
-					}
+			auto sliverFrom = [&](const geometry::RegionRings& points, const geometry::RegionRings& edges, bool pointsOfFirst) {
+				const auto closeTo = [&](const geometry::Vec2i64& p, const geometry::Ring& ring) {
+					const std::size_t n = ring.size();
 					for (std::size_t i = 0; i < n; ++i) {
-						const geometry::Vec2i64& start = edges[i];
-						const geometry::Vec2i64& end = edges[(i + 1) % n];
+						const geometry::Vec2i64& start = ring[i];
+						const geometry::Vec2i64& end = ring[(i + 1) % n];
 						if (geometry::closerThanToSegment(p, start, end, leastMeasuredMm(clearanceMm)) &&
 							!stoodThere(p, nearestOnSegment(toDouble(p), toDouble(start), toDouble(end)), pointsOfFirst)) {
 							return true;
 						}
 					}
-				}
-				return false;
+					return false;
+				};
+				return std::ranges::any_of(points, [&](const geometry::Ring& corners) {
+					return std::ranges::any_of(corners, [&](const geometry::Vec2i64& p) {
+						return !geometry::vertexTouchesRegion(p, edges, kFoundationTouchToleranceMm) &&
+							   std::ranges::any_of(edges, [&](const geometry::Ring& ring) { return closeTo(p, ring); });
+					});
+				});
 			};
 			return sliverFrom(a, b, true) || sliverFrom(b, a, false);
 		}
@@ -1081,7 +1088,7 @@ namespace construction {
 		// in degrees; nullopt where none is tighter than `leastDegrees`. Whether the two will be one makes no difference
 		// to who can stand in it. A side of `first` that runs as one of `stood` did is as it was.
 		std::optional<double> wedgeBetween(
-			const geometry::Ring& first, const geometry::Ring& second, double leastDegrees, const std::vector<geometry::Ring>& stood
+			const geometry::RegionRings& first, const geometry::RegionRings& second, double leastDegrees, const std::vector<geometry::Ring>& stood
 		) {
 			const auto stoodAlong = [&stood](const geometry::Vec2i64& point, const geometry::Vec2i64& far) {
 				return std::ranges::any_of(stood, [&](const geometry::Ring& outline) {
@@ -1090,16 +1097,19 @@ namespace construction {
 					});
 				});
 			};
-			// The edges leaving `point` on `ring`, each to the corner it ends at.
-			const auto leaving = [](const geometry::Vec2i64& point, const geometry::Ring& ring) {
+			// The edges of `region` leaving `point`, each to the corner it ends at.
+			const auto leaving = [](const geometry::Vec2i64& point, const geometry::RegionRings& region) {
 				std::vector<geometry::Vec2i64> ends;
-				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
-					const geometry::Vec2i64& start = ring[edge];
-					const geometry::Vec2i64& end = ring[(edge + 1) % ring.size()];
-					if (geometry::withinDistanceOfSegment(point, start, end, kFoundationTouchToleranceMm)) {
-						for (const geometry::Vec2i64& far : {start, end}) {
-							if (geometry::dot(far - point, far - point) > geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm)) {
-								ends.push_back(far);
+				for (const geometry::Ring& ring : region) {
+					for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+						const geometry::Vec2i64& start = ring[edge];
+						const geometry::Vec2i64& end = ring[(edge + 1) % ring.size()];
+						if (geometry::withinDistanceOfSegment(point, start, end, kFoundationTouchToleranceMm)) {
+							for (const geometry::Vec2i64& far : {start, end}) {
+								if (geometry::dot(far - point, far - point) >
+									geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm)) {
+									ends.push_back(far);
+								}
 							}
 						}
 					}
@@ -1107,25 +1117,30 @@ namespace construction {
 				return ends;
 			};
 			std::optional<double> narrowest;
+			const auto			  narrowAt = [&](const geometry::Vec2i64& point, const geometry::RegionRings& points, const geometry::RegionRings& other) {
+				   const std::vector<geometry::Vec2i64> across = leaving(point, other);
+				   if (across.empty()) {
+					   return;
+				   }
+				   for (const geometry::Vec2i64& own : leaving(point, points)) {
+					   for (const geometry::Vec2i64& theirs : across) {
+						   // The two run on together where the shorter ends on the other.
+						   if (geometry::withinDistanceOfSegment(own, point, theirs, kFoundationTouchToleranceMm) ||
+							   geometry::withinDistanceOfSegment(theirs, point, own, kFoundationTouchToleranceMm)) {
+							   continue;
+						   }
+						   const double angle = angleBetweenDegrees(own - point, theirs - point);
+						   const double least = leastDegrees - cornerSlackDegrees(lengthOf(own - point), lengthOf(theirs - point));
+						   if (angle < std::min(least, narrowest.value_or(least)) && !stoodAlong(point, &points == &first ? own : theirs)) {
+							   narrowest = angle;
+						   }
+					   }
+				   }
+			};
 			for (const auto& [points, other] : {std::pair{&first, &second}, std::pair{&second, &first}}) {
-				for (const geometry::Vec2i64& point : *points) {
-					const std::vector<geometry::Vec2i64> across = leaving(point, *other);
-					if (across.empty()) {
-						continue;
-					}
-					for (const geometry::Vec2i64& own : leaving(point, *points)) {
-						for (const geometry::Vec2i64& theirs : across) {
-							// The two run on together where the shorter ends on the other.
-							if (geometry::withinDistanceOfSegment(own, point, theirs, kFoundationTouchToleranceMm) ||
-								geometry::withinDistanceOfSegment(theirs, point, own, kFoundationTouchToleranceMm)) {
-								continue;
-							}
-							const double angle = angleBetweenDegrees(own - point, theirs - point);
-							const double least = leastDegrees - cornerSlackDegrees(lengthOf(own - point), lengthOf(theirs - point));
-							if (angle < std::min(least, narrowest.value_or(least)) && !stoodAlong(point, points == &first ? own : theirs)) {
-								narrowest = angle;
-							}
-						}
+				for (const geometry::Ring& ring : *points) {
+					for (const geometry::Vec2i64& point : ring) {
+						narrowAt(point, *points, *other);
 					}
 				}
 			}
@@ -1138,15 +1153,15 @@ namespace construction {
 			double to = 0.0;
 		};
 
-		// Where `ring` touches the edge from `start` to `end`: each edge of `ring` lying along it (both ends within the touch
-		// tolerance of its line) as the stretch they share, each corner of `ring` on it, and each of its ends on `ring`, as a
+		// Where `region` touches the edge from `start` to `end`: each edge of its lying along it (both ends within the touch
+		// tolerance of its line) as the stretch they share, each corner of its on it, and each of the edge's ends on it, as a
 		// point. A point at an end that stays on the cut's outline is the cut's own end, not a touch of the part, and is left out.
 		std::vector<EdgeStretch> contactAlong(
-			const geometry::Ring&	 ring,
-			const geometry::Vec2i64& start,
-			const geometry::Vec2i64& end,
-			bool					 startStays,
-			bool					 endStays
+			const geometry::RegionRings& region,
+			const geometry::Vec2i64&	 start,
+			const geometry::Vec2i64&	 end,
+			bool						 startStays,
+			bool						 endStays
 		) {
 			const double dx = static_cast<double>(end.x - start.x);
 			const double dy = static_cast<double>(end.y - start.y);
@@ -1162,29 +1177,28 @@ namespace construction {
 				return std::abs(static_cast<double>(point.y - start.y) * dx - static_cast<double>(point.x - start.x) * dy) / length;
 			};
 			std::vector<EdgeStretch> stretches;
-			const std::size_t		 corners = ring.size();
-			for (std::size_t k = 0; k < corners; ++k) {
-				const geometry::Vec2i64& from = ring[k];
-				const geometry::Vec2i64& to = ring[(k + 1) % corners];
-				if (offLine(from) <= tolerance && offLine(to) <= tolerance) {
-					const double low = std::min(along(from), along(to));
-					const double high = std::max(along(from), along(to));
-					if (high >= 0.0 && low <= length) {
-						stretches.push_back({std::max(low, 0.0), std::min(high, length)});
+			for (const geometry::Ring& ring : region) {
+				const std::size_t corners = ring.size();
+				for (std::size_t k = 0; k < corners; ++k) {
+					const geometry::Vec2i64& from = ring[k];
+					const geometry::Vec2i64& to = ring[(k + 1) % corners];
+					if (offLine(from) <= tolerance && offLine(to) <= tolerance) {
+						const double low = std::min(along(from), along(to));
+						const double high = std::max(along(from), along(to));
+						if (high >= 0.0 && low <= length) {
+							stretches.push_back({std::max(low, 0.0), std::min(high, length)});
+						}
 					}
-				}
-				if (geometry::withinDistanceOfSegment(from, start, end, kFoundationTouchToleranceMm)) {
-					const double touching = std::clamp(along(from), 0.0, length);
-					stretches.push_back({touching, touching});
+					if (geometry::withinDistanceOfSegment(from, start, end, kFoundationTouchToleranceMm)) {
+						const double touching = std::clamp(along(from), 0.0, length);
+						stretches.push_back({touching, touching});
+					}
 				}
 			}
 			for (const geometry::Vec2i64& point : {start, end}) {
-				for (std::size_t k = 0; k < corners; ++k) {
-					if (geometry::withinDistanceOfSegment(point, ring[k], ring[(k + 1) % corners], kFoundationTouchToleranceMm)) {
-						const double touching = point == start ? 0.0 : length;
-						stretches.push_back({touching, touching});
-						break;
-					}
+				if (geometry::vertexTouchesRegion(point, region, kFoundationTouchToleranceMm)) {
+					const double touching = point == start ? 0.0 : length;
+					stretches.push_back({touching, touching});
 				}
 			}
 			std::erase_if(stretches, [&](const EdgeStretch& stretch) {
@@ -1216,34 +1230,40 @@ namespace construction {
 			return false;
 		}
 
+		bool onOutlineOf(const geometry::RegionRings& region, const geometry::Vec2i64& point) {
+			return std::ranges::any_of(region, [&point](const geometry::Ring& ring) { return geometry::pointOnOutline(ring, point); });
+		}
+
 		// Whether foundation outline `ring`, outside `removal`'s target, touches the edge of the part being removed that
-		// faces out of the target (the stretches of the piece's ring on the target's ring) anywhere `before`, the
-		// foundation's ring as it stands when it is being changed, does not (null for a new foundation). Once that floor
+		// faces out of the target (the stretches of the piece's rings on the target's) anywhere `before`, the
+		// foundation's outline as it stands when it is being changed, does not (null for a new foundation). Once that floor
 		// is gone a foundation there would stand by open ground the clearance rule never judged; a touch it already had
 		// may stay, or shrink.
 		bool touchesRemovedPart(
-			const geometry::Ring& ring,
-			const geometry::Ring* before,
-			const geometry::Ring& piece,
-			const geometry::Ring& removalOutline,
-			const geometry::Ring& targetRing
+			const geometry::Ring&		   ring,
+			const geometry::RegionPolygon* before,
+			const geometry::RegionRings&   piece,
+			const geometry::RegionRings&   removalOutline,
+			const geometry::RegionRings&   target
 		) {
-			const std::size_t pieceCorners = piece.size();
-			for (std::size_t i = 0; i < pieceCorners; ++i) {
-				const geometry::Vec2i64& start = piece[i];
-				const geometry::Vec2i64& end = piece[(i + 1) % pieceCorners];
-				const geometry::Vec2i64	 middle{(start.x + end.x) / 2, (start.y + end.y) / 2};
-				if (!geometry::pointOnOutline(targetRing, middle)) {
-					continue; // a stretch of the cut chain, inside the target
-				}
-				const bool startStays = geometry::pointOnOutline(removalOutline, start);
-				const bool endStays = geometry::pointOnOutline(removalOutline, end);
-				const std::vector<EdgeStretch> now = contactAlong(ring, start, end, startStays, endStays);
-				const std::vector<EdgeStretch> had =
-					before != nullptr ? contactAlong(*before, start, end, startStays, endStays) : std::vector<EdgeStretch>{};
-				for (const EdgeStretch& stretch : now) {
-					if (!coveredBy(stretch, had)) {
-						return true;
+			for (const geometry::Ring& pieceRing : piece) {
+				const std::size_t pieceCorners = pieceRing.size();
+				for (std::size_t i = 0; i < pieceCorners; ++i) {
+					const geometry::Vec2i64& start = pieceRing[i];
+					const geometry::Vec2i64& end = pieceRing[(i + 1) % pieceCorners];
+					const geometry::Vec2i64	 middle{(start.x + end.x) / 2, (start.y + end.y) / 2};
+					if (!onOutlineOf(target, middle)) {
+						continue; // a stretch of the cut chain, inside the target
+					}
+					const bool					   startStays = onOutlineOf(removalOutline, start);
+					const bool					   endStays = onOutlineOf(removalOutline, end);
+					const std::vector<EdgeStretch> now = contactAlong(ring, start, end, startStays, endStays);
+					const std::vector<EdgeStretch> had =
+						before != nullptr ? contactAlong(*before, start, end, startStays, endStays) : std::vector<EdgeStretch>{};
+					for (const EdgeStretch& stretch : now) {
+						if (!coveredBy(stretch, had)) {
+							return true;
+						}
 					}
 				}
 			}
@@ -1326,33 +1346,43 @@ namespace construction {
 
 	// A band corner inside-or-on the ring plus no band edge crossing a ring edge means the convex band lies
 	// within the (possibly non-convex) ring: corners alone miss a band bulging over a concave notch, the
-	// edge-cross check catches it.
+	// edge-cross check catches it. A band can span a hole from edge to edge with neither, so each hole is asked too.
 	bool bandContainedInRing(
-		const geometry::Vec2i64& start,
-		const geometry::Vec2i64& end,
-		std::int64_t			 halfThicknessMillimeters,
-		const geometry::Ring&	 ring
+		const geometry::Vec2i64&	 start,
+		const geometry::Vec2i64&	 end,
+		std::int64_t				 halfThicknessMillimeters,
+		const geometry::RegionRings& region
 	) {
 		const geometry::Ring band =
 			halfThicknessMillimeters > 0 ? geometry::band(start, end, halfThicknessMillimeters) : geometry::Ring{start, end};
 		for (const auto& corner : band) {
-			if (geometry::pointInPolygon(corner, ring) == geometry::PointInPolygon::Outside) {
+			if (geometry::pointInRegion(corner, region) == geometry::PointInPolygon::Outside) {
 				return false;
 			}
 		}
 		const std::size_t bandCorners = band.size();
-		const std::size_t ringCorners = ring.size();
-		for (std::size_t i = 0; i < bandCorners; ++i) {
-			const auto& edgeStart = band[i];
-			const auto& edgeEnd = band[(i + 1) % bandCorners];
-			for (std::size_t k = 0; k < ringCorners; ++k) {
-				if (geometry::intersectSegments(edgeStart, edgeEnd, ring[k], ring[(k + 1) % ringCorners]).relation ==
-					geometry::SegmentRelation::ProperCrossing) {
-					return false;
+		for (const geometry::Ring& ring : region) {
+			const std::size_t ringCorners = ring.size();
+			for (std::size_t i = 0; i < bandCorners; ++i) {
+				const auto& edgeStart = band[i];
+				const auto& edgeEnd = band[(i + 1) % bandCorners];
+				for (std::size_t k = 0; k < ringCorners; ++k) {
+					if (geometry::intersectSegments(edgeStart, edgeEnd, ring[k], ring[(k + 1) % ringCorners]).relation ==
+						geometry::SegmentRelation::ProperCrossing) {
+						return false;
+					}
 				}
 			}
 		}
-		return true;
+		if (region.holes().empty()) {
+			return true;
+		}
+		if (halfThicknessMillimeters <= 0) {
+			return geometry::pointInRegion({(start.x + end.x) / 2, (start.y + end.y) / 2}, region) != geometry::PointInPolygon::Outside;
+		}
+		return std::ranges::none_of(region.holes(), [&band](const geometry::Ring& hole) {
+			return geometry::ringsInteriorOverlap(band, geometry::Ring(hole.rbegin(), hole.rend()));
+		});
 	}
 
 	bool holdsAfterSplit(const ValidationResult& result, double marginMeters) {
@@ -1475,6 +1505,12 @@ namespace construction {
 	}
 
 	std::vector<SegmentId> wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const world::PointRing& outline) {
+		return wallsOutsideOutline(world, host, outline, {});
+	}
+
+	std::vector<SegmentId> wallsOutsideOutline(
+		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
+	) {
 		std::vector<SegmentId> walls;
 		if (outline.empty()) {
 			for (const WallSegment& wall : world.segments()) {
@@ -1487,6 +1523,13 @@ namespace construction {
 		const Foundation*					foundation = world.get(host);
 		const world::Frame					frame = foundation != nullptr ? world.structureFrame(foundation->structure) : ringFrame(outline);
 		const std::optional<geometry::Ring> outlineInFrame = inFrame(frame, outline);
+		std::vector<geometry::Ring>			holesInFrame;
+		for (const world::PointRing& hole : holes) {
+			// A hole lies within its outline, which decides whether the frame reaches it.
+			if (std::optional<geometry::Ring> ring = inFrame(frame, hole)) {
+				holesInFrame.push_back(std::move(*ring));
+			}
+		}
 		for (const WallSegment& wall : world.segments()) {
 			if (wall.hostFoundation != host) {
 				continue;
@@ -1499,7 +1542,7 @@ namespace construction {
 			const std::optional<geometry::Vec2i64> startInFrame = inFrame(frame, world, *start);
 			const std::optional<geometry::Vec2i64> endInFrame = inFrame(frame, world, *end);
 			if (!outlineInFrame || !startInFrame || !endInFrame ||
-				!bandContainedInRing(*startInFrame, *endInFrame, halfThicknessMm(wall), *outlineInFrame)) {
+				!bandContainedInRing(*startInFrame, *endInFrame, halfThicknessMm(wall), {*outlineInFrame, holesInFrame})) {
 				walls.push_back(wall.id);
 			}
 		}
@@ -1681,39 +1724,40 @@ namespace construction {
 			if (taken.contains(floor)) {
 				continue;
 			}
-			std::optional<geometry::Ring> ring = inFrame(frame_, *world_, *world_->get(floor));
+			std::optional<geometry::RegionPolygon> region = inFrame(frame_, *world_, *world_->get(floor));
 			if (const FloorRemoval* removal = world_->getRemoval(world_->pendingRemovalOf(floor)); removal != nullptr) {
 				const std::optional<RemovalInFrame> left = inFrame(frame_, *world_, *removal);
-				ring = left ? std::optional(left->outline) : std::nullopt;
+				region = left ? std::optional(left->outline) : std::nullopt;
 			}
-			if (!ring) {
+			if (!region) {
 				continue;
 			}
-			JoinedOutline standing = world_->joinedOutline(frame_, *ring, material, floor);
+			const JoinedOutline standing = world_->joinedOutline(frame_, *region, material, floor);
 			taken.insert(standing.others.begin(), standing.others.end());
-			outlines.push_back(std::move(standing.ring));
+			const geometry::RegionRings rings = standing.region;
+			outlines.insert(outlines.end(), rings.begin(), rings.end());
 		}
 		return outlines;
 	}
 
 	ValidationResult ConstructionValidator::checkJoined(
-		const geometry::Ring& ring, const std::string& material, FoundationId replaces, const geometry::Ring& judged
+		const geometry::RegionRings& region, const std::string& material, FoundationId replaces, const geometry::Ring& judged
 	) const {
-		if (!world_->withinReach(frame_, ring, replaces)) {
+		if (!world_->withinReach(frame_, region, replaces)) {
 			return {ValidationCode::TooFarFromStart, 0, 0, 0.0};
 		}
-		const JoinedOutline joined = world_->joinedOutline(frame_, ring, material, replaces);
-		if (joined.closesRoundGround) {
+		const JoinedOutline joined = world_->joinedOutline(frame_, region, material, replaces);
+		if (joined.noOneOutline || !joined.region.holes.empty()) {
 			return {ValidationCode::ClosesRoundGround, 0, 0, 0.0};
 		}
 		if (!joined.withOthers) {
 			return {};
 		}
-		ValidationResult shape = checkShape(joined.ring, /*closed=*/true);
+		ValidationResult shape = checkShape(joined.region.outer, /*closed=*/true);
 		if (!shape.ok()) {
 			std::vector<geometry::Ring> stood = outlinesWithout(joined, material, replaces);
 			stood.push_back(judged);
-			shape = checkShape(joined.ring, /*closed=*/true, stood);
+			shape = checkShape(joined.region.outer, /*closed=*/true, stood);
 		}
 		// The corners named would be the joined outline's, none the tool could point at.
 		switch (shape.code) {
@@ -1726,8 +1770,8 @@ namespace construction {
 			default:
 				return {shape.code, 0, 0, shape.measuredValue};
 		}
-		const double area = std::abs(geometry::signedAreaSquareMeters(joined.ring));
-		if (area > static_cast<double>(constraints_->maxAreaSquareMeters) + areaSlackSquareMeters(perimeterMeters(joined.ring))) {
+		const double area = geometry::regionAreaSquareMeters(joined.region);
+		if (area > static_cast<double>(constraints_->maxAreaSquareMeters) + areaSlackSquareMeters(perimeterMeters(joined.region))) {
 			return {ValidationCode::JoinedAreaTooLarge, 0, 0, area};
 		}
 		return {};
@@ -1738,8 +1782,9 @@ namespace construction {
 
 		std::vector<geometry::Ring> stood;
 		if (const Foundation* changed = world_->get(ignore)) {
-			if (std::optional<geometry::Ring> before = inFrame(frame_, *world_, *changed)) {
-				stood.push_back(std::move(*before));
+			if (const std::optional<geometry::RegionPolygon> before = inFrame(frame_, *world_, *changed)) {
+				const geometry::RegionRings rings = *before;
+				stood.assign(rings.begin(), rings.end());
 			}
 		}
 		const ValidationResult shape = checkShape(ring, /*closed=*/true, stood);
@@ -1766,18 +1811,18 @@ namespace construction {
 			if (other.id == ignore) {
 				continue;
 			}
-			const std::optional<geometry::Ring> otherRing = inFrame(frame_, *world_, other);
-			if (!otherRing || gapBetweenBoxes(ring, *otherRing) > c.pathingClearanceMm) {
+			const std::optional<geometry::RegionPolygon> otherRegion = inFrame(frame_, *world_, other);
+			if (!otherRegion || gapBetweenBoxes(ring, otherRegion->outer) > c.pathingClearanceMm) {
 				continue;
 			}
-			if (sharesGround(ring, *otherRing)) {
+			if (sharesGround(ring, *otherRegion)) {
 				return {ValidationCode::OverlapsExisting, 0, 0, 0.0};
 			}
-			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm, stood)) {
-				const bool joins = other.material == material && geometry::ringsTouch(ring, *otherRing, kFoundationTouchToleranceMm);
+			if (foundationsTooClose(ring, *otherRegion, c.pathingClearanceMm, stood)) {
+				const bool joins = other.material == material && geometry::regionsTouch(ring, *otherRegion, kFoundationTouchToleranceMm);
 				return {joins ? ValidationCode::JoinedEdgesTooClose : ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
-			if (const auto wedge = wedgeBetween(ring, *otherRing, static_cast<double>(c.minCornerAngleDegrees), stood)) {
+			if (const auto wedge = wedgeBetween(ring, *otherRegion, static_cast<double>(c.minCornerAngleDegrees), stood)) {
 				return {ValidationCode::JoinedAngleTooSharp, 0, 0, *wedge};
 			}
 		}
@@ -1785,17 +1830,17 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const {
-		const Foundation*					edited = world_->get(changing);
-		const std::optional<geometry::Ring> editedRing = edited != nullptr ? inFrame(frame_, *world_, *edited) : std::nullopt;
+		const Foundation*							 edited = world_->get(changing);
+		const std::optional<geometry::RegionPolygon> editedRegion = edited != nullptr ? inFrame(frame_, *world_, *edited) : std::nullopt;
 		for (const FloorRemoval& removal : world_->removals()) {
 			const Foundation* target = world_->get(removal.target);
 			if (removal.target == changing || target == nullptr) {
 				continue;
 			}
-			const std::optional<RemovalInFrame> removed = inFrame(frame_, *world_, removal);
-			const std::optional<geometry::Ring> targetRing = inFrame(frame_, *world_, *target);
-			if (removed && targetRing &&
-				touchesRemovedPart(ring, editedRing ? &*editedRing : nullptr, removed->piece, removed->outline, *targetRing)) {
+			const std::optional<RemovalInFrame>			 removed = inFrame(frame_, *world_, removal);
+			const std::optional<geometry::RegionPolygon> targetRegion = inFrame(frame_, *world_, *target);
+			if (removed && targetRegion &&
+				touchesRemovedPart(ring, editedRegion ? &*editedRegion : nullptr, removed->piece, removed->outline, *targetRegion)) {
 				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
 			}
 		}
@@ -1846,17 +1891,18 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::validateModifyPoint(FoundationId targetId, const geometry::Ring& pointsMm, geometry::Vec2i64 candidateMm) const {
-		const Foundation*					target = world_->get(targetId);
-		const std::optional<geometry::Ring> targetRing = target != nullptr ? inFrame(frame_, *world_, *target) : std::nullopt;
-		if (!targetRing) {
+		const Foundation*							 target = world_->get(targetId);
+		const std::optional<geometry::RegionPolygon> targetRegion = target != nullptr ? inFrame(frame_, *world_, *target) : std::nullopt;
+		if (!targetRegion) {
 			return {ValidationCode::FoundationNotFound, 0, 0, 0.0};
 		}
-		const bool candidateOnOutline = geometry::pointOnOutline(*targetRing, candidateMm);
+		const geometry::Ring& targetRing = targetRegion->outer;
+		const bool candidateOnOutline = geometry::pointOnOutline(targetRing, candidateMm);
 		if (pointsMm.empty()) {
 			if (!candidateOnOutline) {
 				return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
 			}
-			if (attachNearCorner(*targetRing, candidateMm)) {
+			if (attachNearCorner(targetRing, candidateMm)) {
 				return {ValidationCode::ModifyAttachNearCorner, 0, 0, 0.0};
 			}
 			return {};
@@ -1873,7 +1919,7 @@ namespace construction {
 		}
 		// A chain back on its first point attaches at one point, which validateModify names.
 		if (candidateOnOutline) {
-			if (attachNearCorner(*targetRing, candidateMm)) {
+			if (attachNearCorner(targetRing, candidateMm)) {
 				return {ValidationCode::ModifyAttachNearCorner, chain.size() - 1, 0, 0.0};
 			}
 			return {};
@@ -1882,7 +1928,7 @@ namespace construction {
 		if (!simple.ok()) {
 			return simple;
 		}
-		const geometry::ChainProgress progress = geometry::followChain(*targetRing, chain);
+		const geometry::ChainProgress progress = geometry::followChain(targetRing, chain);
 		if (progress.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
 		}
@@ -1921,19 +1967,20 @@ namespace construction {
 			return reject({ValidationCode::TooManyPoints, chainMm.size() - 1, 0, static_cast<double>(chainMm.size())});
 		}
 
-		const Foundation*					target = world_->get(targetId);
-		const std::optional<geometry::Ring> targetRing = inFrame(frame_, *world_, *target);
-		if (!targetRing) {
+		const Foundation*							 target = world_->get(targetId);
+		const std::optional<geometry::RegionPolygon> targetRegion = inFrame(frame_, *world_, *target);
+		if (!targetRegion) {
 			return rejectCode(ValidationCode::FoundationNotFound);
 		}
-		geometry::ChainSplice splice = geometry::spliceChain(*targetRing, chainMm);
+		const geometry::Ring& targetRing = targetRegion->outer;
+		geometry::ChainSplice splice = geometry::spliceChain(targetRing, chainMm);
 		if (splice.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return rejectCode(ValidationCode::ModifyStartOffEdge);
 		}
 		if (splice.status == geometry::ChainSpliceStatus::CrossesOutline) {
 			return rejectCode(ValidationCode::ModifyCrossesEdge);
 		}
-		if (attachNearCorner(*targetRing, chainMm.front()) || attachNearCorner(*targetRing, chainMm.back())) {
+		if (attachNearCorner(targetRing, chainMm.front()) || attachNearCorner(targetRing, chainMm.back())) {
 			return rejectCode(ValidationCode::ModifyAttachNearCorner);
 		}
 		if (splice.status == geometry::ChainSpliceStatus::LiesOnOutline) {
@@ -1949,6 +1996,27 @@ namespace construction {
 			return rejectCode(ValidationCode::ModifyCutFromOutside);
 		}
 
+		// A hole goes with the side of the chain it is on.
+		std::vector<geometry::Ring> outlineHoles;
+		std::vector<geometry::Ring> pieceHoles;
+		for (const geometry::Ring& hole : targetRegion->holes) {
+			const auto within = [&hole](const geometry::Ring& ring) {
+				return std::ranges::all_of(hole, [&ring](const geometry::Vec2i64& corner) {
+					return geometry::pointInPolygon(corner, ring) == geometry::PointInPolygon::Inside;
+				});
+			};
+			const bool meetsChain = std::ranges::any_of(chainMm, [&hole](const geometry::Vec2i64& point) {
+				return geometry::pointInPolygon(point, hole) != geometry::PointInPolygon::Outside;
+			});
+			if (!meetsChain && within(splice.outline)) {
+				outlineHoles.push_back(hole);
+			} else if (subtract && !meetsChain && within(splice.piece)) {
+				pieceHoles.push_back(hole);
+			} else {
+				return rejectCode(ValidationCode::ModifyCrossesEdge);
+			}
+		}
+
 		// Fitted here once: what is checked and shown is what the commit places. A built floor's own outline only loses ground.
 		if (!subtract || target->state != FoundationState::Built) {
 			splice.outline = world_->fitted(frame_, std::move(splice.outline), targetId);
@@ -1961,7 +2029,8 @@ namespace construction {
 		if (result.validation.ok()) {
 			// What is added to a built foundation is one of its own until it is built.
 			const bool extends = !subtract && target->state == FoundationState::Built;
-			result.validation = checkJoined(extends ? splice.piece : splice.outline, target->material, extends ? kInvalidFoundation : targetId, splice.outline);
+			result.validation = extends ? checkJoined(splice.piece, target->material, kInvalidFoundation, splice.outline)
+										: checkJoined({splice.outline, outlineHoles}, target->material, targetId, splice.outline);
 		}
 		if (!result.validation.ok()) {
 			return reject(result.validation);
@@ -1981,7 +2050,11 @@ namespace construction {
 
 		// The exact complement of a wall still on its host, so no wall is left outside the outline.
 		if (subtract) {
-			result.takenWalls = wallsOutsideOutline(*world_, targetId, frame_.ring(splice.outline));
+			std::vector<world::PointRing> holes;
+			for (const geometry::Ring& hole : outlineHoles) {
+				holes.push_back(frame_.ring(hole));
+			}
+			result.takenWalls = wallsOutsideOutline(*world_, targetId, frame_.ring(splice.outline), holes);
 			for (const Opening& opening : world_->openings()) {
 				if (std::find(result.takenWalls.begin(), result.takenWalls.end(), opening.segment) != result.takenWalls.end()) {
 					result.takenOpenings.push_back(opening.id);
@@ -1989,8 +2062,8 @@ namespace construction {
 			}
 		}
 
-		result.outline = splice.outline;
-		result.piece = splice.piece;
+		result.outline = {std::move(splice.outline), std::move(outlineHoles)};
+		result.piece = {std::move(splice.piece), std::move(pieceHoles)};
 		return result;
 	}
 
@@ -2014,9 +2087,9 @@ namespace construction {
 		if (host == kInvalidFoundation) {
 			return true; // no host to contain the wall (freestanding, future tool)
 		}
-		const Foundation*					f = world_->get(host);
-		const std::optional<geometry::Ring> ring = f != nullptr ? inFrame(frame_, *world_, *f) : std::nullopt;
-		return ring && bandContainedInRing(a, b, halfThicknessMillimeters, *ring);
+		const Foundation*							 f = world_->get(host);
+		const std::optional<geometry::RegionPolygon> region = f != nullptr ? inFrame(frame_, *world_, *f) : std::nullopt;
+		return region && bandContainedInRing(a, b, halfThicknessMillimeters, *region);
 	}
 
 	bool closesWallChain(const geometry::Ring& points, geometry::Vec2i64 candidate) {

@@ -146,7 +146,7 @@ namespace {
 	TEST(FloorShape, CourtyardIsOneGroupWithAHole) {
 		const std::vector<Ring> rings{box(0, 0, 12000, 4000), box(0, 8000, 12000, 12000), box(0, 4000, 4000, 8000), box(8000, 4000, 12000, 8000)};
 		ConstructionWorld		world;
-		// The last of another material: one material closing round ground is refused.
+		// The last of another material, so that they stay four.
 		for (const Ring& ring : rings) {
 			place(world, ring, FoundationState::Built, &ring == &rings.back() ? "Stone" : "Wood");
 		}
@@ -157,13 +157,47 @@ namespace {
 		ASSERT_EQ(groups[0].floor[0].holes.size(), 1U);
 		EXPECT_NEAR(std::abs(geometry::signedAreaSquareMeters(groups[0].floor[0].holes[0])), 16.0, 1e-6);
 		EXPECT_EQ(groups[0].seams.size(), 4U);
+	}
 
-		// The outline union the tools use has no such answer, which is why the floor is unionOfFills'.
-		const geometry::BooleanResult north = geometry::unionRings(rings[0], rings[2]);
-		ASSERT_EQ(north.status, geometry::BooleanStatus::Ok);
-		const geometry::BooleanResult three = geometry::unionRings(north.ring, rings[3]);
-		ASSERT_EQ(three.status, geometry::BooleanStatus::Ok);
-		EXPECT_EQ(geometry::unionRings(three.ring, rings[1]).status, geometry::BooleanStatus::ResultHasHole);
+	TEST(FloorShape, AFloorWithAHoleIsItsRingsAndTheFloorsInItsCourtyard) {
+		const Ring		   hole{{3000, 3000}, {3000, 7000}, {7000, 7000}, {7000, 3000}};
+		ConstructionWorld  world;
+		const FoundationId round = place(world, box(0, 0, 10000, 10000));
+		const auto		   groupsOf = [&world] {
+			return construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
+		};
+		const std::uint64_t solidHash = construction::builtFloorsHash(world);
+		const std::uint64_t solidShape = groupsOf().front().shapeHash;
+		ASSERT_EQ(
+			world.reshapeFoundation(round, construction::test::drawing::landingFrame(), geometry::RegionPolygon{box(0, 0, 10000, 10000), {hole}}),
+			construction::CommitStatus::Ok
+		);
+		EXPECT_NE(construction::builtFloorsHash(world), solidHash);
+		std::vector<FloorGroup> groups = groupsOf();
+		ASSERT_EQ(groups.size(), 1U);
+		EXPECT_NE(groups[0].shapeHash, solidShape);
+		ASSERT_EQ(groups[0].floor.size(), 1U);
+		EXPECT_NEAR(geometry::regionAreaSquareMeters(groups[0].floor[0]), 84.0, 1e-6);
+
+		// One of stone along two of its sides is of the group, its corners on the hole's ring.
+		const FoundationId inside = place(world, box(3000, 3000, 5000, 6000), FoundationState::Built, "Stone");
+		groups = groupsOf();
+		ASSERT_EQ(groups.size(), 1U);
+		EXPECT_EQ(groups[0].seams.size(), 2U);
+		ASSERT_EQ(groups[0].members.size(), 2U);
+		ASSERT_EQ(groups[0].members[0].holes.size(), 1U);
+		EXPECT_EQ(groups[0].members[0].holes[0].size(), 6U);
+		ASSERT_EQ(groups[0].floor.size(), 1U);
+		EXPECT_NEAR(geometry::regionAreaSquareMeters(groups[0].floor[0]), 90.0, 1e-6);
+
+		// One a hand clear of the hole's edge is another, and each is the other's neighbour.
+		world.removeFoundation(inside);
+		(void)place(world, box(3050, 4000, 5000, 6000), FoundationState::Built, "Stone");
+		groups = groupsOf();
+		ASSERT_EQ(groups.size(), 2U);
+		EXPECT_EQ(groups[0].neighbours.size(), 1U);
+		ASSERT_EQ(groups[1].neighbours.size(), 1U);
+		EXPECT_EQ(groups[1].neighbours[0].holes, std::vector<Ring>{hole});
 	}
 
 	TEST(FloorShape, DevPairCloseButApart) {
@@ -175,7 +209,7 @@ namespace {
 		ASSERT_EQ(groups.size(), 2U);
 		EXPECT_EQ(groups[0].members[0].id, north);
 		ASSERT_EQ(groups[0].neighbours.size(), 1U);
-		EXPECT_EQ(groups[0].neighbours[0], world.get(south)->ringMillimeters);
+		EXPECT_EQ(groups[0].neighbours[0].outer, world.get(south)->ringMillimeters);
 		ASSERT_EQ(groups[1].neighbours.size(), 1U);
 		// A neighbour's ring is in the group's hash: the group is built again when the neighbour goes.
 		const std::uint64_t hash = groups[0].shapeHash;

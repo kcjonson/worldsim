@@ -408,13 +408,13 @@ namespace construction::snap_guides {
 		};
 
 		for (const Foundation& foundation : context.world->foundations()) {
-			const std::optional<geometry::Ring> inReach = inFrame(*context.frame, *context.world, foundation);
-			const std::size_t					count = foundation.ring.size();
-			if (!inReach || distanceToBounds(context.cursor, *inReach) > range) {
+			const std::optional<geometry::RegionPolygon> inReach = inFrame(*context.frame, *context.world, foundation);
+			const std::size_t							 count = foundation.ring.size();
+			if (!inReach || distanceToBounds(context.cursor, inReach->outer) > range) {
 				order += count;
 				continue;
 			}
-			const geometry::Ring& ring = *inReach;
+			const geometry::Ring& ring = inReach->outer;
 			const geometry::Ring& own = foundation.ringMillimeters;
 			for (std::size_t index = 0; index < count; ++index, ++order) {
 				const Vec2d raw = metersOf(ring[index]);
@@ -503,13 +503,13 @@ namespace construction::snap_guides {
 		};
 
 		for (const Foundation& foundation : context.world->foundations()) {
-			const std::optional<geometry::Ring> inReach = inFrame(*context.frame, *context.world, foundation);
-			const std::size_t					count = foundation.ring.size();
-			if (!inReach || !inRange(*inReach)) {
+			const std::optional<geometry::RegionPolygon> inReach = inFrame(*context.frame, *context.world, foundation);
+			const std::size_t							 count = foundation.ring.size();
+			if (!inReach || !inRange(inReach->outer)) {
 				order += count;
 				continue;
 			}
-			const geometry::Ring& ring = *inReach;
+			const geometry::Ring& ring = inReach->outer;
 			const double		  windingSign = geometry::signedAreaSquareMeters(ring) < 0.0 ? -1.0 : 1.0;
 			for (std::size_t index = 0; index < count; ++index) {
 				const Vec2d before = metersOf(ring[(index + count - 1) % count]);

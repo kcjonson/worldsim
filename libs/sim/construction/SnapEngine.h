@@ -263,9 +263,13 @@ namespace construction {
 	// absorbs the millimeter rounding that would otherwise push a diagonal edge's outer band
 	// corner just outside the ring; on axis-aligned edges, which have no rounding, it just
 	// seats the corner a flat ~2 mm inside. halfThicknessMm <= 0 or a degenerate ring
-	// returns the corner unchanged.
+	// returns the corner unchanged. With an outline that has holes, the corner is of ring `ringIndex` of it (0 the
+	// outer), and inward is onto the floor from a hole's edge too.
 	[[nodiscard]] geometry::Vec2i64
 	outerFaceFlushCorner(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm);
+	[[nodiscard]] geometry::Vec2i64 outerFaceFlushCorner(
+		const geometry::RegionRings& outline, std::size_t ringIndex, std::size_t vertexIndex, std::int64_t halfThicknessMm
+	);
 
 	// The frame millimetre point a click on `result` places: its construction's point plus the rounded difference,
 	// the same world point in every frame, or the millimetre nearest a point only the pointer put there. The tool

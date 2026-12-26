@@ -2,6 +2,7 @@ add_library(geometry
     predicates/Predicates.cpp
     polygon/Polygon.cpp
     polygon/ChainSplice.cpp
+    polygon/Region.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
     arrangement/SnapRounding.cpp

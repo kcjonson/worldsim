@@ -951,7 +951,7 @@ TEST_F(SnapGuides, ABuildingBegunElsewhereIsLinedUpWith) {
 		ConstructionWorld  store;
 		const world::Frame its = world::Frame::at(drawing.point(geometry::Vec2i64{east, 0}));
 		ASSERT_TRUE(store.commitFoundation(its, rectangle(0.0, 0.0, 0.0, 8.0, 6.0), "Wood").ok());
-		const geometry::Ring house = *inFrame(drawing, store, store.foundations().front());
+		const geometry::Ring house = inFrame(drawing, store, store.foundations().front())->outer;
 		const float			 slope = static_cast<float>(house[1].y - house[0].y) / static_cast<float>(house[1].x - house[0].x);
 		const SnapEngine	 engine(snapping, store, drawing);
 		for (const auto& [corner, way] : {std::pair{0, -1.0F}, std::pair{1, 1.0F}}) {

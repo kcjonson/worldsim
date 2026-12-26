@@ -56,7 +56,7 @@ namespace construction {
 		std::optional<uint32_t> direction;
 		float					best = std::numeric_limits<float>::infinity();
 		if (const std::optional<FoundationEdgeHit> edge = nearestFoundationEdge(world, frame, pivot, range)) {
-			const geometry::Ring ring = *inFrame(frame, world, *world.get(edge->foundation));
+			const geometry::Ring ring = inFrame(frame, world, *world.get(edge->foundation))->outer;
 			direction = directionQuanta(metersFloatOf(ring[edge->edgeIndex]), metersFloatOf(ring[(edge->edgeIndex + 1) % ring.size()]));
 			best = edge->distanceMeters;
 		}

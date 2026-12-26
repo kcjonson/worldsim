@@ -87,9 +87,9 @@ TEST(ChainSplice, AnEndOnASlantedEdgeSharesItsStretchExactlyWithTheRing) {
 	EXPECT_TRUE(holds(result.piece, offLine));
 	EXPECT_TRUE(holds(result.outline, offLine));
 
-	const geometry::BooleanResult merged = geometry::unionRings(result.ring, result.piece);
+	const geometry::BooleanResult merged = geometry::unionRegions(result.ring, result.piece);
 	ASSERT_TRUE(merged.ok());
-	EXPECT_NEAR(doubledArea(merged.ring).toDouble(), doubledArea(result.outline).toDouble(), 2.0 * 10000.0)
+	EXPECT_NEAR(doubledArea(merged.region.outer).toDouble(), doubledArea(result.outline).toDouble(), 2.0 * 10000.0)
 		<< "the merge simplifies collinear corners by a millimetre; the area holds";
 }
 
