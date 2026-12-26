@@ -1,6 +1,6 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. The Equipped tab and the two for conditions are built. Outfits isn't.
+Part of [Clothing](./README.md). What the player can do on each. All are built, but nothing opens Outfits yet ([Open](#open)).
 
 ## Colonist details, Equipped tab
 
@@ -24,7 +24,9 @@ The tree is types, with Nothing above them: it doesn't say which exist in the co
 - Make, name, copy, and delete them.
 - Open one and tick types, slot by slot, from the same tree. A slot with no box ticked is one the outfit has no say in; Nothing is a box of its own.
 
-Laid out like the Equipped tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
+Laid out like the Equipped tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists. A slot shows its ticked types, or a dash when the outfit has no say in it.
+
+No two outfits have the same name.
 
 No people, conditions, or ranking here.
 

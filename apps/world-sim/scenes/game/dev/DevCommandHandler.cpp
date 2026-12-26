@@ -287,6 +287,7 @@ namespace world_sim {
 			 {DevParam::id("colonist").required(), DevParam::text("wear"), DevParam::text("for"), DevParam::text("off")}, &DevCommandHandler::devDress);
 		verb("outfit",
 			 {DevParam::text("name").required(), DevParam::text("slot"), DevParam::text("types"), DevParam::flag("delete")}, &DevCommandHandler::devOutfit);
+		verb("outfits", {}, &DevCommandHandler::devOutfits);
 		verb("condition",
 			 {DevParam::text("is"), DevParam::text("outfits"), DevParam::text("work"), DevParam::number("from", 0.0, 24.0), DevParam::number("to", 0.0, 24.0),
 			  DevParam::id("colonist"), DevParam::whole("delete")},
@@ -1172,6 +1173,11 @@ namespace world_sim {
 		return refuse(outfitCommand(*m_ctx.world, [&](const char* name) {
 			return std::string_view(name) == "delete" && !devFlag(param(cmd, "delete")) ? std::string{} : param(cmd, name);
 		}));
+	}
+
+	DevRefusal DevCommandHandler::devOutfits(const DevCall& /*cmd*/) {
+		m_ctx.ui->showOutfits();
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devCondition(const DevCall& cmd) {

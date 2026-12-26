@@ -97,7 +97,7 @@ namespace world_sim::test {
 
 	TEST_F(EquippedModelTest, TheTabIsReadWhenTheirClothesChangeOrThePlayerActsAndElseOnAnInterval) {
 		EXPECT_TRUE(refresh());
-		EXPECT_EQ(model.equipped().person, (EquippedPerson{.defName = "Human", .body = std::nullopt, .worn = ecs::WornLooks{}}));
+		EXPECT_EQ(model.equipped().person, (ClothingPerson{.defName = "Human", .body = std::nullopt, .worn = ecs::WornLooks{}}));
 		EXPECT_EQ(box(Slot::Outerwear), "Nothing | Auto");
 		EXPECT_FALSE(refresh());
 
@@ -106,7 +106,7 @@ namespace world_sim::test {
 		const ecs::WornLooks worn{{{.defName = "LongCoat", .material = "MaterialOne"}}};
 		ecs::dressIn(world, ada, worn);
 		EXPECT_TRUE(refresh()) << "at once";
-		EXPECT_EQ(model.equipped().person, (EquippedPerson{.defName = "Human", .body = body, .worn = worn}));
+		EXPECT_EQ(model.equipped().person, (ClothingPerson{.defName = "Human", .body = body, .worn = worn}));
 		EXPECT_EQ(box(Slot::Outerwear), "Long Coat, Material One | Auto") << "two coats are told apart by their cloth";
 
 		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(ada)).front(), bob);

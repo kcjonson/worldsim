@@ -209,6 +209,7 @@ namespace world_sim {
 		conditionsDialog = std::make_unique<ConditionsDialog>(
 			ConditionsDialog::Args{.workRows = args.entries.workRows, .onClose = [this] { hideConditions(); }}
 		);
+		outfitsDialog = std::make_unique<OutfitsDialog>(OutfitsDialog::Args{.onClose = [this] { hideOutfits(); }});
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
 			.onSettings = args.onSettings,
@@ -225,6 +226,7 @@ namespace world_sim {
 		storageConfigDialog->close();
 		workPrioritiesDialog->close();
 		conditionsDialog->close();
+		outfitsDialog->close();
 		pauseMenuDialog->close();
 	}
 
@@ -339,6 +341,9 @@ namespace world_sim {
 		}
 		if (conditionsDialog->isOpen()) {
 			conditionsDialog->update(ecsWorld, deltaTime);
+		}
+		if (outfitsDialog->isOpen()) {
+			outfitsDialog->update(ecsWorld);
 		}
 	}
 
@@ -510,6 +515,18 @@ namespace world_sim {
 
 	bool GameUI::isConditionsVisible() const {
 		return conditionsDialog->isOpen();
+	}
+
+	void GameUI::showOutfits() {
+		outfitsDialog->open(*root.get());
+	}
+
+	void GameUI::hideOutfits() {
+		outfitsDialog->close();
+	}
+
+	bool GameUI::isOutfitsVisible() const {
+		return outfitsDialog->isOpen();
 	}
 
 	void GameUI::showPauseMenu() {
