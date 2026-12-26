@@ -133,9 +133,9 @@ namespace construction {
 		BeingRemoved,
 		// What touches becomes one foundation once it is built, so the outline all of it will have is held to the rules
 		// too, and what could never be one outline is refused as it is drawn.
-		ClosesRoundGround,	 // the one foundation would have a hole
-		TooFarFromStart,	 // past the reach of the structure it would be part of (StructureFrame.h)
-		JoinedAngleTooSharp, // the rest are the shape codes above, of the one outline
+		MeetsItselfAtOnePoint, // two edges of the one foundation would touch at a point
+		TooFarFromStart,	   // past the reach of the structure it would be part of (StructureFrame.h)
+		JoinedAngleTooSharp,   // the rest are the shape codes above, of the one outline
 		JoinedEdgesTooClose,
 		JoinedAreaTooLarge,
 		TooCloseToPole, // where nothing is built (BuildableGround.h)

@@ -1561,8 +1561,8 @@ namespace construction {
 				return "being demolished";
 			case ValidationCode::BeingRemoved:
 				return "being removed";
-			case ValidationCode::ClosesRoundGround:
-				return "would close round open ground";
+			case ValidationCode::MeetsItselfAtOnePoint:
+				return "would meet itself at one point";
 			case ValidationCode::TooFarFromStart:
 				return "too far from where the building began";
 			case ValidationCode::TooCloseToPole:
@@ -1869,10 +1869,8 @@ namespace construction {
 			return {ValidationCode::TooFarFromStart, 0, 0, 0.0};
 		}
 		const JoinedOutline joined = world_->joinedOutline(frame_, region, material, replaces);
-		const bool			closes = !joined.region.holes.empty() && region.holes().empty() &&
-							std::ranges::all_of(joined.others, [this](FoundationId floor) { return world_->get(floor)->holes.empty(); });
-		if (joined.noOneOutline || closes) {
-			return {ValidationCode::ClosesRoundGround, 0, 0, 0.0};
+		if (joined.noOneOutline) {
+			return {ValidationCode::MeetsItselfAtOnePoint, 0, 0, 0.0};
 		}
 		if (!joined.withOthers) {
 			return {};

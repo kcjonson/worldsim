@@ -4,6 +4,7 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "ConstructionValidator.h"
+#include "CourtyardFloor.test.h"
 #include "OpeningGeometry.h"
 #include "RectangleSnap.h"
 #include "RoomDetection.h"
@@ -1056,20 +1057,98 @@ namespace {
 	// One verdict for a floor beside the ones there, and that its commit does as the verdict says.
 	#define EXPECT_VERDICT(store, plan, code) EXPECT_EQ(verdict(store, plan), code) << validationReason(verdict(store, plan))
 
-	// The tools refuse a ring of floors round open ground until its shape rules are there to judge it. The store takes it.
-	TEST_F(FloorMergeTest, ARingRoundOpenGroundIsRefusedWhateverIsBuilt) {
-		ConstructionWorld store;
-		(void)floorOf(store, rectangle(0, 0, 12000, 4000));
-		(void)floorOf(store, rectangle(0, 4000, 4000, 10000));
-		(void)floorOf(store, rectangle(8000, 4000, 12000, 10000));
-		EXPECT_VERDICT(store, rectangle(0, 10000, 12000, 14000), ValidationCode::ClosesRoundGround);
-		EXPECT_VERDICT(store, rectangle(0, 10000, 6500, 14000), ValidationCode::Ok);
-		for (std::size_t index = 0; index < store.foundations().size(); ++index) {
-			store.setState(store.foundations()[index].id, FoundationState::Built);
+	// The floor that closes a ring is held to the shape rules in the courtyard it leaves, wherever the ring is, however it
+	// is turned, drawn a hair off the others, and whether they are built or planned; what is taken is one floor once built.
+	TEST_F(FloorMergeTest, AFloorClosingARingIsJudgedByTheCourtyardItLeaves) {
+		using Corners = std::vector<Vec2d>;
+		const auto box = [](double lowX, double lowY, double highX, double highY) {
+			return Corners{{lowX, lowY}, {highX, lowY}, {highX, highY}, {lowX, highY}};
+		};
+		struct Case {
+			const char*			 name;
+			std::vector<Corners> standing;
+			Corners				 closing;
+			ValidationCode		 code;
+		};
+		const auto threeSides = [&box](double width, double depth) {
+			return std::vector<Corners>{
+				box(0, 0, width + 8000, 4000), box(0, 4000, 4000, depth + 4000), box(width + 4000, 4000, width + 8000, depth + 4000)
+			};
+		};
+		const auto closing = [&box](double width, double depth) {
+			return box(0, depth + 4000, width + 8000, depth + 8000);
+		};
+		const std::vector<Case> cases{
+			{"a courtyard", threeSides(4000, 6000), closing(4000, 6000), ValidationCode::Ok},
+			{"nearly the least courtyard", threeSides(2050, 2050), closing(2050, 2050), ValidationCode::Ok},
+			{"too little open ground", threeSides(1500, 2000), closing(1500, 2000), ValidationCode::HoleTooSmall},
+			{"a slit",
+			 threeSides(5000, 3000),
+			 {{0, 7000}, {4000, 7000}, {4000, 4900}, {9000, 4900}, {9000, 7000}, {13000, 7000}, {13000, 11000}, {0, 11000}},
+			 ValidationCode::JoinedEdgesTooClose},
+			{"a sharp corner of open ground",
+			 {box(0, 0, 12000, 4000), box(0, 4000, 4000, 12000)},
+			 {{12000, 4000}, {12000, 12000}, {4000, 12000}, {4000, 10000}, {9000, 4000}},
+			 ValidationCode::Ok},
+			{"a sharper one",
+			 {box(0, 0, 12000, 4000), box(0, 4000, 4000, 12000)},
+			 {{12000, 4000}, {12000, 12000}, {4000, 12000}, {4000, 10000}, {6500, 4000}},
+			 ValidationCode::JoinedAngleTooSharp},
+			{"closed at one point",
+			 {box(0, 0, 12000, 4000), box(0, 4000, 4000, 10000), box(0, 10000, 8000, 14000)},
+			 box(8000, 4000, 12000, 10000),
+			 ValidationCode::MeetsItselfAtOnePoint},
+			{"left open", threeSides(4000, 6000), box(0, 10000, 6500, 14000), ValidationCode::Ok},
+		};
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			const world::Frame there = world::Frame::at(construction::test::buildableAt(place));
+			for (const construction::test::Lay& lay : construction::test::kLays) {
+				for (const Case& each : cases) {
+					for (const bool built : {false, true}) {
+						SCOPED_TRACE(
+							std::string(each.name) + ", " + std::string(place.name) + ", " + std::to_string(lay.degrees) + " degrees" +
+							(built ? ", built" : "")
+						);
+						ConstructionWorld store;
+						const auto		  ringOf = [&](const Corners& corners, double off) {
+							   Ring ring;
+							   for (const Vec2d& corner : corners) {
+								   ring.push_back(lay.point(corner.x + off, corner.y - off));
+							   }
+							   return store.fitted(there, ring);
+						};
+						double off = 0.0;
+						for (const Corners& corners : each.standing) {
+							const CommitResult floor = store.commitFoundation(there, ringOf(corners, off), "Wood");
+							ASSERT_TRUE(floor.ok()) << static_cast<int>(floor.status);
+							if (built) {
+								store.setState(floor.id, FoundationState::Built);
+							}
+							off += 9.0;
+						}
+						(void)store.mergeTouching({});
+						const Ring					drawnRing = ringOf(each.closing, -11.0);
+						const ConstructionValidator validator(rules(), store, there);
+						const ValidationCode		code = validator.validateRing(drawnRing, "Wood").code;
+						ASSERT_EQ(code, each.code) << validationReason(code);
+						const CommitResult last = store.commitFoundation(there, drawnRing, "Wood");
+						EXPECT_EQ(last.status == CommitStatus::NoOneOutline, each.code == ValidationCode::MeetsItselfAtOnePoint);
+						if (code != ValidationCode::Ok) {
+							continue;
+						}
+						std::vector<FoundationId> floors;
+						for (const Foundation& floor : store.foundations()) {
+							floors.push_back(floor.id);
+						}
+						for (const FoundationId floor : floors) {
+							store.setState(floor, FoundationState::Built);
+						}
+						(void)store.mergeTouching({});
+						EXPECT_EQ(store.foundations().size(), 1U) << describe(store);
+					}
+				}
+			}
 		}
-		(void)store.mergeTouching({});
-		ASSERT_EQ(store.foundations().size(), 1U);
-		EXPECT_VERDICT(store, rectangle(0, 10000, 12000, 14000), ValidationCode::ClosesRoundGround);
 	}
 
 	TEST_F(FloorMergeTest, ABuildingStaysWithinReachOfWhereItBegan) {
