@@ -143,7 +143,7 @@ namespace world_sim {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
 		ASSERT_NE(registry.getDefinition("Shirt"), nullptr);
-		for (const char* name : {"Leather", "Carcass", "Axe"}) {
+		for (const char* name : {"MaterialOne", "Carcass", "Axe"}) {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = name;
@@ -158,17 +158,17 @@ namespace world_sim {
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 		world.addComponent<ecs::Mood>(colonist, ecs::Mood{});
 		auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
-		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, "Leather")).empty());
+		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, "MaterialOne")).empty());
 		ASSERT_EQ(addItem(world, inventory, "Shirt", 1), 1U);
 		ecs::setOwner(world, inventory.items[0].uniqueItem, colonist);
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather", "Shirt"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, MaterialOne", "Shirt"}));
 		const ecs::EntityID bob = world.createEntity();
 		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
 		ecs::setOwner(world, inventory.items[1].uniqueItem, bob);
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather", "Shirt (Bob's)"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, MaterialOne", "Shirt (Bob's)"}));
 		ecs::setOwner(world, inventory.items[1].uniqueItem, ecs::kInvalidEntity);
 		ASSERT_TRUE(inventory.stowToBelt(inventory.takeFromSlot(0, 1)).empty());
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, Leather"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, MaterialOne"}));
 		EXPECT_FLOAT_EQ(adaptColonistStatus(world, colonist).colonist->carriedKg, 2.0F * registry.getItemMassKg("Shirt")) << "the belt's too";
 
 		const ecs::EntityID pile = world.createEntity();
@@ -185,7 +185,7 @@ namespace world_sim {
 			}
 			return std::nullopt;
 		};
-		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, Leather") << "as in the pack; the Owner row says whose";
+		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, MaterialOne") << "as in the pack; the Owner row says whose";
 
 		// Its owner is a choice of the colony's colonists and Shared, which the player changes there.
 		const auto colonistNamed = [this](const char* name) {
@@ -216,7 +216,7 @@ namespace world_sim {
 		owner->onChoose(owner->options[0].value);
 		EXPECT_EQ(ecs::ownerOf(world, pile), ecs::kInvalidEntity);
 		EXPECT_EQ(choiceOf(pile, "Shirt")->value, choiceOf(pile, "Shirt")->options[0].value);
-		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, Leather") << "it stays what it was through every owner";
+		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, MaterialOne") << "it stays what it was through every owner";
 
 		// One made of nothing is given and shared the same way.
 		const ecs::EntityID plain = world.createEntity();

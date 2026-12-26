@@ -541,7 +541,7 @@ TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {
 	const FigureDef&			  figure = *human->figure;
 	const ClipDef&				  stand = *figure.clip("stand");
 	const ViewProjection		  view = viewProjection(Viewpoint::Front, human->view);
-	const cedar::Color			  steel = outfit.back().colors.front();
+	const cedar::Color			  plate = outfit.back().colors.front();
 	const size_t				  shin = *figure.skeleton.boneIndex("shin");
 	for (const float degrees : {0.0F, 45.0F, 180.0F}) {
 		const float		 turn = degrees * std::numbers::pi_v<float> / 180.0F;
@@ -574,8 +574,8 @@ TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {
 					painted = built.mesh.colors[built.mesh.indices[index]];
 				}
 			}
-			EXPECT_NEAR(painted.r / steel.r, painted.b / steel.b, 0.01F) << "steel or its shade, at turn " << degrees;
-			EXPECT_GE(painted.r / steel.r, figure.shade - 0.01F) << "at turn " << degrees;
+			EXPECT_NEAR(painted.r / plate.r, painted.b / plate.b, 0.01F) << "the plate or its shade, at turn " << degrees;
+			EXPECT_GE(painted.r / plate.r, figure.shade - 0.01F) << "at turn " << degrees;
 		}
 	}
 }

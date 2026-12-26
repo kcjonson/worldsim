@@ -793,7 +793,7 @@ TEST_F(SelectionFigureTest, AFiguresOutlineIsHisShapeAtHisKeyAndBehindHim) {
 
 TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) {
 	// One that lies far round: of two dozen made together, some are turned nearly as far as any is.
-	ecs::Goods made = ecs::makeGoods(seen.world, "LongCoat", 24, "BlueDenim");
+	ecs::Goods made = ecs::makeGoods(seen.world, "LongCoat", 24, "MaterialOne");
 	ecs::Goods one = made.split(1);
 	const auto lies = [&] { return worldview::looseItem(seen.world, "LongCoat", {}, one.uniqueItems().front()); };
 	while (lies().turnRadians < 0.6F && !made.empty()) {

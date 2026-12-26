@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -34,12 +35,12 @@ namespace assets {
 		std::shared_ptr<const FigureDef>			   figure;
 		std::map<std::string, std::shared_ptr<const GarmentDef>> garments; ///< every shipped garment, by def name
 		std::map<std::string, cedar::Color>						 materials; ///< the colour of every cloth, leather, and the rest, by def name
-		std::map<std::string, cedar::Color>						 mains;		///< by garment, the colour of what one is made of when nothing says
+		std::map<std::string, cedar::Color>						 mains;		///< by garment, a colour only the tests use, to tell garments apart
 		std::vector<FigureWorn>									 settler;
 		FigureBody												 body;
 		ViewConfig												 view;
 
-		/// `garment` made of what one is when nothing says.
+		/// `garment` in the tests' own colour for it.
 		[[nodiscard]] FigureWorn worn(const std::string& garment) const { return wornGarment(*garments.at(garment), mains.at(garment)); }
 
 		/// One of the named colours of `worn(garment)`.
@@ -106,8 +107,13 @@ namespace assets {
 			material.load_file((folder.path() / (name + ".xml")).string().c_str());
 			human.materials[name] = *parseRgbHexColor(material.child("AssetDefinitions").child("AssetDef").child("item").child_value("color"));
 		}
-		for (const WardrobeMaterialsDef& listed : human.figure->wardrobe.materials) {
-			human.mains[listed.garment] = human.materials.at(listed.values.front());
+		// A colour of its own for each garment, since a test tells them apart by it and the shipped materials are two.
+		for (const auto& [garment, color] :
+			 {std::pair{"Shirt", "#C8623F"}, std::pair{"Trousers", "#465068"}, std::pair{"LongCoat", "#6A4F3A"},
+			  std::pair{"PaddedJacket", "#6F6048"}, std::pair{"Underclothes", "#D9D2BD"}, std::pair{"Shoes", "#553B2A"},
+			  std::pair{"Boots", "#553B2A"}, std::pair{"Backpack", "#8A7A4A"}, std::pair{"Breastplate", "#9AA4AC"},
+			  std::pair{"Helmet", "#9AA4AC"}}) {
+			human.mains[garment] = *parseRgbHexColor(color);
 		}
 		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);

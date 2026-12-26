@@ -37,33 +37,30 @@
       <wear garment="PaddedJacket"/>
     </outfit>
     <outfit name="Guard">
-      <wear garment="Shirt" material="TaupeWool"/>
-      <wear garment="Trousers" material="CharcoalWool"/>
+      <wear garment="Shirt" material="MaterialOne"/>
+      <wear garment="Trousers" material="MaterialTwo"/>
       <wear garment="Boots"/>
       <wear garment="Breastplate"/>
       <wear garment="Helmet"/>
     </outfit>
     <outfit name="Traveller">
-      <wear garment="Trousers" material="KhakiTwill"/>
-      <wear garment="Shirt" material="SandLinen"/>
+      <wear garment="Trousers" material="MaterialTwo"/>
+      <wear garment="Shirt" material="MaterialOne"/>
       <wear garment="Boots"/>
       <wear garment="Backpack"/>
     </outfit>
     <wardrobe>
-      <start outfit="Settler" weight="5"/>
-      <start outfit="Coat" weight="2"/>
-      <start outfit="Jacket" weight="2"/>
-      <start outfit="Traveller" weight="1"/>
-      <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen PlumCotton MossWool SandLinen BrickCotton BlueDenim"/>
-      <materials garment="Trousers" values="NavyTwill KhakiTwill CharcoalWool OliveTwill"/>
-      <materials garment="LongCoat" values="BrownWool CharcoalWool MossWool"/>
-      <materials garment="PaddedJacket" values="KhakiTwill BrickCotton BlueDenim"/>
-      <materials garment="Underclothes" values="CreamLinen"/>
-      <materials garment="Shoes" values="Leather"/>
-      <materials garment="Boots" values="Leather"/>
-      <materials garment="Backpack" values="Canvas"/>
-      <materials garment="Breastplate" values="Steel"/>
-      <materials garment="Helmet" values="Steel"/>
+      <start outfit="Settler" weight="1"/>
+      <materials garment="Shirt" values="MaterialOne"/>
+      <materials garment="Trousers" values="MaterialTwo"/>
+      <materials garment="LongCoat" values="MaterialOne"/>
+      <materials garment="PaddedJacket" values="MaterialOne"/>
+      <materials garment="Underclothes" values="MaterialOne"/>
+      <materials garment="Shoes" values="MaterialTwo"/>
+      <materials garment="Boots" values="MaterialTwo"/>
+      <materials garment="Backpack" values="MaterialTwo"/>
+      <materials garment="Breastplate" values="MaterialTwo"/>
+      <materials garment="Helmet" values="MaterialTwo"/>
     </wardrobe>
     <!-- The stance and face a colonist's mood gives him: a <posture> of clips.xml, by the first row that matches what
          the game knows of him. asleep is his action's, episode whether he is in a low-mood episode, and band a mood

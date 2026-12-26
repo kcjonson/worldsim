@@ -110,8 +110,8 @@ What a new figure of this def is dressed in. Optional, one a def; a second is re
 <wardrobe>
   <start outfit="Settler" weight="5"/>
   <start outfit="Coat" weight="2"/>
-  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen"/>
-  <materials garment="Boots" values="Leather"/>
+  <materials garment="Shirt" values="MaterialOne MaterialTwo"/>
+  <materials garment="Boots" values="MaterialTwo"/>
 </wardrobe>
 ```
 

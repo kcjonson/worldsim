@@ -513,32 +513,29 @@ An outfit is a list of garments that don't clash, in any order. A `<wear>` may n
 
 ```xml
 <outfit name="Guard">
-  <wear garment="Shirt" material="TaupeWool"/>
-  <wear garment="Trousers" material="CharcoalWool"/>
+  <wear garment="Shirt" material="MaterialOne"/>
+  <wear garment="Trousers" material="MaterialTwo"/>
   <wear garment="Boots"/>
   <wear garment="Breastplate"/>
   <wear garment="Helmet"/>
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt in Sand Linen, Trousers in Khaki Twill, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt in Material One, Trousers in Material Two, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
 
 What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 
 ```xml
 <wardrobe>
-  <start outfit="Settler" weight="5"/>
-  <start outfit="Coat" weight="2"/>
-  <start outfit="Jacket" weight="2"/>
-  <start outfit="Traveller" weight="1"/>
-  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen PlumCotton MossWool SandLinen BrickCotton BlueDenim"/>
-  <materials garment="Trousers" values="NavyTwill KhakiTwill CharcoalWool OliveTwill"/>
-  <materials garment="Boots" values="Leather"/>
+  <start outfit="Settler" weight="1"/>
+  <materials garment="Shirt" values="MaterialOne"/>
+  <materials garment="Trousers" values="MaterialTwo"/>
+  <materials garment="Boots" values="MaterialTwo"/>
   <!-- and a row for each of the other garments -->
 </wardrobe>
 ```
 
-A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<materials>` lists what a garment may be made of on somebody new, and the garment's colours follow from it. A material the outfit's own `<wear>` names stands, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit, each garment made of what the outfit says or else the first material of its group by name (`assets::usualMaterial`). Both the weights and the lists are this stage's, to be judged by the owner.
+A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: every outfit but Settler is on the def for the dev verb and for what the game later hands out. A `<materials>` lists what a garment may be made of on somebody new, and the garment's colours follow from it. A material the outfit's own `<wear>` names stands, so the Guard's and the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit, each garment made of what the outfit says or else the first material of its group by name (`assets::usualMaterial`). The Human has one start and one material a garment, so everyone lands dressed alike.
 
 Outfits listed on the figure def are starting sets. What a colonist wears is per-colonist data (4.13).
 

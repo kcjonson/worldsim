@@ -1559,7 +1559,7 @@ namespace world_sim::testing {
 		const auto choicesTop = [this] { return shown("slot_choices")->screenBounds().y; };
 		const float before = choicesTop();
 		const ecs::EntityID owner = scene.addColonist("Bartholomew-Maximilian");
-		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "CharcoalWool"}}});
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "MaterialOne"}}});
 		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), owner);
 		outfits::BySlot<outfits::SlotAnswer> answers;
 		answers[static_cast<std::size_t>(assets::ClothingSlot::Outerwear)].notWorn = outfits::NotWorn{
