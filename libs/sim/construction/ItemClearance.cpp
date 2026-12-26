@@ -182,7 +182,7 @@ namespace construction {
 		}
 
 		// Of the walls `frame` reaches whole, with a thickness, those joined to one of `points` through shared ends, as
-		// geometry::connectedWallGraphs groups them: found by the walls at each vertex, so no other wall is read.
+		// geometry::connectedWallGraphs groups them: found by the walls at each vertex.
 		StandingWalls wallsJoinedTo(const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& points) {
 			std::set<geometry::Vec2i64>				   joints(points.begin(), points.end());
 			std::set<VertexId>						   followed;
