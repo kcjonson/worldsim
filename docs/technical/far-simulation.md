@@ -34,7 +34,7 @@ Each is Kevin's, with the date it was given.
 19. The chunks round the colonists each carry a low resolution geography mesh, rivers now and maybe other features later, and movers are simulated on it at low resolution. No further radius is needed. (2026-12-26; this replaces the set distance in requirement 17)
 20. Something that isn't visible, for any reason, doesn't need an update every frame. (2026-12-26)
 21. Hunting skill decides how well a hunter finds an animal he can't see. "a really really good hunter would be able to follow it to its current location even if he can't see it and a really crappy hunter might set off in the wrong direction to search for it and everything in between." (2026-12-26)
-22. Movers can keep a trail of where they have been, which might be useful for other effects later. It needs a limit. (2026-12-26)
+22. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -160,36 +160,27 @@ Proposed, from requirement 20. The mesh follows from where a mover is, and how o
 - **Acting on something real**, as a raider attacking from out of sight: every frame, seen or not. A hunted animal that nobody sees isn't one of these, since its hunter goes by where he last saw it.
 - **Colonists**: every frame, always.
 
-### 3.3 Trails
-
-Proposed, from requirement 22. Nothing records where a mover has been today; it has only the route ahead. Each mover would save a point and the game time whenever it finishes a walk or turns a corner of its route, with straight lines between the points. Nothing is saved each frame.
-
-- **The limit** is by age and by count, whichever comes first: two game hours and 64 points to start with. The oldest go first.
-- Every mover keeps one, marked for hunting or not, because a hunter may have last seen an animal before it was marked.
-- It goes with a mover that becomes a record, and is dropped once it is too old.
-
-### 3.4 Hunting what is out of sight
+### 3.3 Hunting what is out of sight
 
 What is built: a colonist takes a hunt if he saw the animal in the last 30 game minutes, walks to where he last saw it, and follows it while it is in sight. If he gets there and can't see it, he forgets that sighting and gives up. The mark stays, and any colonist who sees the animal can take the hunt.
 
-Proposed, from requirement 21, in place of giving up at once:
+Proposed, from requirements 21 and 22, in place of giving up at once:
 
 1. He looks round from the last known spot.
-2. He reads the trail there: the way the animal really went, plus an error. Skill sets how large the error can be, and an older trail makes it larger.
-3. He walks a short way in that direction and reads again. Skill also sets how near the trail he has to be to notice it, so a good hunter corrects himself and a poor one loses it.
-4. Off the trail he goes on by his last reading until he sees the animal, comes on the trail again, or reaches the limit.
+2. He guesses where the animal is now. The guess is its real place, moved by an error in any direction. Skill sets how large the error can be, and the longer since he saw it, the larger it gets.
+3. He walks to the guess, looking as he goes. If he sees the animal, the hunt goes on as usual.
+4. If he gets there and doesn't, he guesses again, until he reaches the limit.
 5. At the limit he forgets the sighting and goes back to work. The mark stays, and nobody is sent to look again until someone sees the animal.
 
-| Skill | Error in a reading | Notices the trail from |
+| Skill | Largest error, as a share of how far off the animal is | What he does |
 |---|---|---|
-| Highest | almost none | 10 m |
-| Middle | up to 40 degrees | 4 m |
-| Lowest | any direction | 1 m |
+| Highest | none | walks straight to it |
+| Middle | half | heads roughly the right way, and may need a few guesses |
+| Lowest | twice | may set off the wrong way entirely |
 
-Skill slides between these with no steps. All of the numbers are guesses to tune in play, as is the limit: 30 game minutes, or 100 m from the last known spot. A hunter who keeps to the trail has to be let past the 100 m, or the best could never follow an animal to where it is.
+Skill slides between these with no steps. The numbers are guesses to tune in play, as is the limit of 30 game minutes of searching.
 
-- **A bad reading sticks.** He acts on it, and can't read the same place again for a better one.
-- **He follows the trail, never the animal's own position**, until he sees it.
+- **A guess sticks** until he has walked to it. He can't stand and guess again for a better one.
 - An urgent need ends the search, as it ends other work.
 - An animal keeps its identity and its mark as a record, so it is the same one if it is found again.
 
@@ -249,6 +240,7 @@ Whatever is built gets perf tests against main.
 - **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
 - **How many animals there are.** The old herds came to about 55 deer per square kilometre in deciduous forest, which Kevin thought dense. About 5 is proposed, so that finding deer takes some exploring and isn't guaranteed.
+- **Trails** (requirement 22). Nothing records where a mover has been, only the route ahead of it. Left until an effect needs one.
 - **How herds move.** A deer walks 2 to 7 m, grazes, and does it again, so a herd hardly leaves where it was put. Proposed: a herd has a place it grazes round, which moves 100 to 300 m now and then. That is what brings animals into and out of sight.
 - **The caps** on settlements and travelling groups.
 - **What happens to a colony after the player's colonists leave** (4.4) is a proposal.
