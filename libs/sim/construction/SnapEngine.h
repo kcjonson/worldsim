@@ -483,6 +483,10 @@ namespace construction {
 			const snap_guides::GuideContext&	   context,
 			const snap_lengths::LengthStep&		   lengths
 		) const;
+		// Last for a wall's point, whatever rule gave it: an end that comes to a wall's face joins that wall, as if it had
+		// snapped to it (faceUnderEnd), and a length or a guide that brought it there gives way.
+		[[nodiscard]] SnapResult
+		ontoTheFaceItMeets(const SnapResult& result, const std::vector<::cedar::Vec2>& points, const SnapInput& input) const;
 		[[nodiscard]] SnapResult wallRules(
 			const std::vector<::cedar::Vec2>& points,
 			::cedar::Vec2					   cursor,

@@ -1,5 +1,7 @@
 #include "SeamClosure.h"
 
+#include "LeastDistance.h"
+
 #include "StructureFrame.h"
 
 #include "SnapEngine.h"
@@ -1095,7 +1097,8 @@ namespace construction {
 					const StandingWall& wall = scene.walls[first];
 					for (const std::size_t second : scene.wallsOnFoundation(neighbour)) {
 						const StandingWall& other = scene.walls[second];
-						if (!boxesWithin(wall.box, other.box, clearanceMm) || !bandsCloserThan(wall.band, other.band, clearanceMm) ||
+						if (!boxesWithin(wall.box, other.box, clearanceMm) ||
+							!bandsCloserThan(wall.band, other.band, leastMeasuredMm(clearanceMm)) ||
 							connectedNearby(scene, roots, wall, other, clearanceMm)) {
 							continue;
 						}

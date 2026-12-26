@@ -82,7 +82,8 @@ namespace construction::snap_guides {
 	struct GuideCorner {
 		Vec2d		point;
 		double		distanceMeters = 0.0;
-		std::size_t order = 0; // foundations() then ring index, then vertices()
+		double		axis = 0.0; // radians, the way its own frame's east runs in the drawing's
+		std::size_t order = 0;	 // foundations() then ring index, then vertices()
 		std::size_t firstStructure = 0;
 		std::size_t structureCount = 0;
 		std::size_t firstEdge = 0;

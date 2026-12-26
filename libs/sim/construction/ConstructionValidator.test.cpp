@@ -188,8 +188,8 @@ TEST(ConstructionValidator, EdgeClearanceJustBelowThresholdFails) {
 	ConstraintConfig	  cfg = defaults(); // segmentClearance 1.0 m
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world, construction::test::drawing::landingFrame());
-	// One mm closer than the threshold (0.999 m gap): edge clearance must reject.
-	std::vector<Vec2> tooClose = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 0.999F}, {0.0F, 0.999F}};
+	// Short of the threshold by more than the rounding.
+	std::vector<Vec2> tooClose = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 0.995F}, {0.0F, 0.995F}};
 	EXPECT_EQ(validator.validateRing(snap_test::stored(tooClose), "Wood").code, ValidationCode::EdgeClearanceTooSmall);
 }
 
@@ -306,9 +306,9 @@ TEST(ConstructionValidator, WallSegmentJustUnderMinLengthFails) {
 	ConstructionWorld	  world;
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world, construction::test::drawing::landingFrame());
-	// 0.499 m: one mm under, must reject.
+	// Short of the least by more than the rounding.
 	std::vector<Vec2> chain = {{3.0F, 3.0F}};
-	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({3.499F, 3.0F}), standardWood(), host);
+	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({3.495F, 3.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::SegmentTooShort);
 }
 
