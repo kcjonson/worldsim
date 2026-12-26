@@ -3329,7 +3329,8 @@ namespace ecs {
 		if (wayFound) {
 			decision.sourceReach.failedInstalls.erase(failed);
 		} else if (answer.has_value() && failed->second.second == decision.memory.beliefVersion) {
-			decision.sourceReach.recordVerdict(failed->first, {.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick);
+			// Under the epoch it was searched in, so one that is already out of date lapses.
+			decision.sourceReach.recordVerdict(failed->first, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);
 		} else if (!m_navSystem->routeTicketLive(failed->second.first)) {
 			failed->second = {m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings}), decision.memory.beliefVersion};
 		}
