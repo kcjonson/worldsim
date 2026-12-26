@@ -1229,7 +1229,7 @@ namespace construction {
 	}
 
 	std::optional<SnapResult>
-	SnapEngine::snapAngle(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const LengthStep& lengths) const {
+	SnapEngine::snapAngle(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const GuideContext& context, GuideStudy& study, const LengthStep& lengths) const {
 		const Vec2d	 previous = placedMeters(points.back());
 		const Vec2d	 offset = toVec2d(cursor) - previous;
 		const double span = geometry::length(offset);
@@ -1238,9 +1238,11 @@ namespace construction {
 			return std::nullopt;
 		}
 
-		// Reference direction: the previous segment if there is one, else +x axis.
+		// Reference direction: the previous segment if there is one, else the edge the point is on, else +x axis.
 		double reference = 0.0;
-		if (points.size() >= 2) {
+		if (points.size() < 2) {
+			reference = snap_guides::directionAt(context, study, previous, offset);
+		} else {
 			const Vec2d before = placedMeters(points[points.size() - 2]);
 			reference = std::atan2(previous.y - before.y, previous.x - before.x);
 		}
@@ -1351,7 +1353,7 @@ namespace construction {
 		::cedar::Vec2					   cursor,
 		const SnapInput&					   input,
 		const GuideContext&					   context,
-		const GuideStudy&					   study,
+		GuideStudy&							   study,
 		const LengthStep&					   lengths,
 		std::size_t							   minClosePoints
 	) const {
@@ -1362,7 +1364,7 @@ namespace construction {
 			return *guided;
 		}
 		if (input.aids.angleSteps && !points.empty()) {
-			if (auto angled = snapAngle(points, cursor, lengths)) {
+			if (auto angled = snapAngle(points, cursor, context, study, lengths)) {
 				return *angled;
 			}
 		}

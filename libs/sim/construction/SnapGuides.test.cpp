@@ -5,6 +5,7 @@
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "SnapTestFixtures.h"
+#include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
 
@@ -12,6 +13,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace construction;
@@ -46,6 +51,27 @@ namespace {
 				return crossing.status == status;
 			})
 		);
+	}
+
+	// How far `point` is from the line through `start` and `end`, all in millimetres.
+	double millimetersOffLine(const geometry::Vec2i64& point, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+		const geometry::Vec2d run = world::differenceMillimeters(start, end);
+		const geometry::Vec2d offset = world::differenceMillimeters(start, point);
+		return std::abs(offset.x * run.y - offset.y * run.x) / geometry::length(run);
+	}
+
+	// Pairs of guides through one point that run a hair apart: neither along each other nor clear of each other.
+	std::size_t countHairApart(const GuideStudy& study) {
+		std::size_t pairs = 0;
+		for (const snap_guides::GuideLine& first : study.lines) {
+			for (const snap_guides::GuideLine& second : study.lines) {
+				const double apart = snap_guides::angularDifference(first.angle, second.angle, std::numbers::pi) / kRadiansPerDegree;
+				pairs += first.id < second.id && snap_guides::distanceBetween(first.node.point, second.node.point) <= 0.001 && apart > 1e-6 && apart <= 1.0
+							 ? 1U
+							 : 0U;
+			}
+		}
+		return pairs;
 	}
 
 	// The angle of a unit direction, in degrees from +x.
@@ -875,5 +901,195 @@ TEST_F(SnapGuides, HelpersOffOnlyRoundTheLength) {
 			EXPECT_NEAR(result.lengthMeters, rounded, kOracleTolerance) << wallTool;
 			EXPECT_NEAR(distanceFromLine(points.back(), degreesOf({cursor.x - 6.0F, cursor.y - 6.0F}), result.point), 0.0, kOracleTolerance);
 		}
+	}
+}
+
+// --- Buildings that lean against the frame -------------------------------------------
+
+// In line with an edge that leans a little, on either side of its corners and near or far, the point is on that edge's own
+// line, not on the axis through the corner: for a floor, and for a wall flush inside it.
+TEST_F(SnapGuides, ALeaningEdgesGuideRunsAlongIt) {
+	snapping.guideRangeMeters = 25.0F;
+	for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
+		const geometry::Ring house = rectangle(0.0, 0.0, degrees, 8.0, 6.0);
+		SnapWorld			 leaning;
+		leaning.addFoundation(house);
+		const SnapEngine engine(snapping, leaning.world, snap_test::landingFrame());
+		for (std::size_t side = 0; side < 4; ++side) {
+			const geometry::Vec2i64& start = house[side];
+			const geometry::Vec2i64& end = house[(side + 1) % 4];
+			const double			 along = degrees + 90.0 * static_cast<double>(side);
+			for (const auto& [corner, away] : {std::pair{start, 180.0}, std::pair{end, 0.0}}) {
+				for (const double meters : {1.0, 3.0, 6.0, 7.5, 12.0, 20.0}) {
+					for (const std::vector<Vec2>& points : {std::vector<Vec2>{}, std::vector<Vec2>{{-37.3F, -41.7F}}}) {
+						const Vec2 cursor = polar(polar(snap_test::meters(corner), along + away, meters), along - 90.0, 0.05);
+						SCOPED_TRACE(std::to_string(degrees) + " degrees, side " + std::to_string(side) + ", " + std::to_string(meters) + " m");
+						const SnapResult floor = engine.snap(points, cursor, foundationInput());
+						ASSERT_EQ(floor.kind, SnapKind::GuideLine);
+						EXPECT_EQ(floor.guides[0].source, GuideSource::WorldAxes);
+						EXPECT_LE(millimetersOffLine(committedPoint(floor), start, end), 2.0);
+
+						const SnapResult wall = engine.snapWall(points, polar(cursor, along + 90.0, 0.1), wallInput());
+						ASSERT_EQ(wall.kind, SnapKind::GuideLine);
+						EXPECT_NEAR(millimetersOffLine(committedPoint(wall), start, end), 102.0, 2.0);
+
+						for (const SnapTool tool : {SnapTool::Foundation, SnapTool::Wall}) {
+							EXPECT_EQ(countHairApart(studyGuides(snapping, leaning.world, points, cursor, guideAidsOn(), tool)), 0U);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// The same between two buildings each begun in its own frame, wherever on the planet they are.
+TEST_F(SnapGuides, ABuildingBegunElsewhereIsLinedUpWith) {
+	snapping.guideRangeMeters = 25.0F;
+	const world::Frame&	 drawing = snap_test::landingFrame();
+	for (const std::int64_t east : {77'000, 830'000}) {
+		ConstructionWorld  store;
+		const world::Frame its = world::Frame::at(drawing.point(geometry::Vec2i64{east, 0}));
+		ASSERT_TRUE(store.commitFoundation(its, rectangle(0.0, 0.0, 0.0, 8.0, 6.0), "Wood").ok());
+		const geometry::Ring house = *inFrame(drawing, store, store.foundations().front());
+		const float			 slope = static_cast<float>(house[1].y - house[0].y) / static_cast<float>(house[1].x - house[0].x);
+		const SnapEngine	 engine(snapping, store, drawing);
+		for (const auto& [corner, way] : {std::pair{0, -1.0F}, std::pair{1, 1.0F}}) {
+			for (const float meters : {1.0F, 3.0F, 6.0F, 7.5F, 20.0F}) {
+				const Vec2		 near = snap_test::meters(house[static_cast<std::size_t>(corner)]);
+				const SnapResult result = engine.snap({{near.x - 40.0F, near.y + 30.0F}}, {near.x + way * meters, near.y + way * meters * slope - 0.05F}, foundationInput());
+				ASSERT_EQ(result.kind, SnapKind::GuideLine);
+				EXPECT_LE(millimetersOffLine(committedPoint(result), house[0], house[1]), 2.0) << east << " mm east, " << meters << " m";
+			}
+		}
+	}
+}
+
+// A placed point's axis crosses a leaning edge's own line, exactly on both.
+TEST_F(SnapGuides, ALeaningEdgesGuideCrossesAnAxisOnItsOwnLine) {
+	const geometry::Ring house = rectangle(0.0, 0.0, 0.9, 8.0, 6.0);
+	built.addFoundation(house);
+	const SnapResult result = snap({{-6.3F, 30.0F}}, {-6.2F, 0.05F});
+	ASSERT_EQ(result.kind, SnapKind::GuideCrossing);
+	EXPECT_EQ(committedPoint(result).x, -6300);
+	EXPECT_LE(millimetersOffLine(committedPoint(result), house[0], house[1]), 1.0);
+}
+
+// A point placed in line with a leaning edge, or on it, has that edge's guides and not the axes a hair from them; one
+// placed clear of it keeps the axes for its first edge.
+TEST_F(SnapGuides, APointInLineWithALeaningEdgeKeepsToIt) {
+	const geometry::Ring house = rectangle(0.0, 0.0, 0.9, 8.0, 6.0);
+	built.addFoundation(house);
+	const Vec2 corner = meters(house[0]);
+	for (const double from : {-7.0, 0.0, 3.0}) {
+		const Vec2 start = placed(polar(corner, 0.9, from));
+		const Vec2 ahead = polar(polar(corner, 0.9, -4.0), 90.9, 0.05);
+		const Vec2 square = polar(polar(start, 90.9, -3.0), 0.9, 0.05);
+		EXPECT_LE(millimetersOffLine(committedPoint(snap({start}, ahead)), house[0], house[1]), 2.0) << from;
+		EXPECT_LT(distanceFromLine(start, 90.9, snap({start}, square).point), 2e-3) << from;
+		EXPECT_EQ(countHairApart(study({start}, ahead)), 0U) << from;
+	}
+	const Vec2 clear{-6.0F, -3.0F};
+	EXPECT_NEAR(snap({clear}, {-1.5F, -2.95F}).point.y, -3.0, kOracleTolerance);
+}
+
+// Buildings a few hundredths of a degree apart share a nearby direction, and each corner's guides keep to its own.
+TEST_F(SnapGuides, RotatedNeighboursEachKeepTheirOwnDirection) {
+	const geometry::Ring near = rectangle(-3.0, 1.0, 30.0, 6.0, 4.0);
+	const geometry::Ring far = rectangle(4.0, -8.0, 30.6, 6.0, 4.0);
+	built.addFoundation(near);
+	built.addFoundation(far);
+	const Vec2		 cursor = polar(polar(meters(far[0]), 30.6, -5.0), 120.6, 0.05);
+	const GuideStudy guides = study({}, cursor);
+	EXPECT_EQ(guides.directions.size(), 1U);
+	EXPECT_EQ(countHairApart(guides), 0U);
+	const SnapResult result = snap({}, cursor);
+	EXPECT_EQ(result.guides[0].source, GuideSource::NearbyStructure);
+	EXPECT_LE(millimetersOffLine(committedPoint(result), far[0], far[1]), 2.0);
+}
+
+// Edges parallel to an axis but for the rounding of their ends give the axis itself, and only it.
+TEST_F(SnapGuides, EdgesWithinRoundingOfAnAxisGiveTheAxis) {
+	built.addFoundation(geometry::Ring{{0, 0}, {8000, 1}, {7999, 6000}, {1, 6002}});
+	const GuideStudy guides = study({{-5.0F, 3.0F}}, {-2.0F, 0.1F});
+	EXPECT_EQ(countLines(guides, GuideSource::NearbyStructure), 0U);
+	EXPECT_EQ(countLines(guides, GuideSource::WorldAxes), 2U * (1U + guides.cornersUsed));
+	for (const snap_guides::GuideLine& line : guides.lines) {
+		EXPECT_EQ(line.angle, line.relation == GuideRelation::Parallel ? 0.0 : std::numbers::pi / 2.0);
+	}
+}
+
+// What is begun on an edge that leans goes square to it or along it, by a guide or by the angle step, near the building or
+// far from it: off either building's edge once a floor joined the two, whose outline has edges of both.
+TEST_F(SnapGuides, WhatBeginsOnALeaningEdgeIsSquareToIt) {
+	snapping.angleIncrementDegrees = 15.0F;
+	DrawingAids stepsOnly;
+	stepsOnly.angleSteps = true;
+	DrawingAids axesOnly;
+	axesOnly.guidesFromWorldAxes = true;
+	for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
+		const Vec2			 east = polar({0.0F, 0.0F}, degrees, 8.0);
+		const Vec2			 farCorner = polar(east, degrees + 90.0, 6.0);
+		const Vec2			 joint = polar({0.0F, 0.0F}, degrees + 90.0, 6.0);
+		const geometry::Ring joined{{-8000, 0}, {0, 0}, stored(east), stored(farCorner), stored(joint), {-8000, 6000}};
+		for (const geometry::Ring& ring : {rectangle(0.0, 0.0, degrees, 8.0, 6.0), joined}) {
+			SnapWorld leaning;
+			leaning.addFoundation(ring);
+			const SnapEngine engine(snapping, leaning.world, snap_test::landingFrame());
+			const Vec2		 inLine = polar(polar(east, degrees, 7.5), degrees - 90.0, 0.05);
+			EXPECT_LE(distanceFromLine({0.0F, 0.0F}, degrees, engine.snap({}, inLine, foundationInput()).point), 2.5e-3) << ring.size();
+			for (std::size_t side = 0; side < ring.size(); ++side) {
+				const Vec2	 from = snap_test::meters(ring[side]);
+				const Vec2	 to = snap_test::meters(ring[(side + 1) % ring.size()]);
+				const double along = degreesOf(to - from);
+				for (const double share : {0.03, 0.4, 0.97}) {
+					const Vec2 start = placed(from + (to - from) * static_cast<float>(share));
+					for (const DrawingAids& aids : {guideAidsOn(), stepsOnly, axesOnly}) {
+						for (const double meters : {1.5, 4.0, 9.0, 14.0}) {
+							SCOPED_TRACE(
+								std::to_string(degrees) + " degrees, " + std::to_string(ring.size()) + " corners, side " + std::to_string(side) + " at " +
+								std::to_string(share) + ", " + std::to_string(meters) + " m"
+							);
+							const Vec2		 outward = polar(polar(start, along - 90.0, meters), along, 0.05);
+							const SnapResult floor = engine.snap({start}, outward, foundationInput(aids));
+							ASSERT_NE(floor.kind, SnapKind::None);
+							EXPECT_LE(distanceFromLine(start, along - 90.0, floor.point), 2e-3);
+							const SnapResult wall = engine.snapWall({start}, outward, wallInput(aids));
+							ASSERT_NE(wall.kind, SnapKind::None);
+							EXPECT_LE(distanceFromLine(start, along - 90.0, wall.point), 2e-3);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// A room walled on a leaning floor: each wall flush along its edge, and a partition begun on one of them square to it.
+TEST_F(SnapGuides, WallsOnALeaningFloorAreSquareToIt) {
+	for (const double degrees : {0.134, 0.9, -0.9}) {
+		const geometry::Ring house = rectangle(0.0, 0.0, degrees, 8.0, 6.0);
+		SnapWorld			 leaning;
+		leaning.addFoundation(house);
+		const SnapEngine			   engine(snapping, leaning.world, snap_test::landingFrame());
+		const auto					   onFloor = [&](double east, double south) { return polar(polar({0.0F, 0.0F}, degrees, east), degrees + 90.0, south); };
+		std::vector<geometry::Vec2i64> room;
+		std::vector<Vec2>			   points;
+		for (const Vec2 pointer : {onFloor(0.1, 0.05), onFloor(7.9, 0.1), onFloor(7.95, 5.9), onFloor(0.1, 5.9)}) {
+			room.push_back(committedPoint(engine.snapWall(points, pointer, wallInput())));
+			points.push_back(metersFloatOf(room.back()));
+		}
+		room.push_back(room.front());
+		leaning.addWall(room);
+		for (std::size_t side = 0; side < 4; ++side) {
+			EXPECT_NEAR(millimetersOffLine(room[side], house[side], house[(side + 1) % 4]), 102.0, 2.0);
+			EXPECT_NEAR(millimetersOffLine(room[side + 1], house[side], house[(side + 1) % 4]), 102.0, 2.0);
+		}
+		const SnapResult start = engine.snapWall({}, onFloor(3.0, 0.15), wallInput());
+		ASSERT_EQ(start.kind, SnapKind::WallSegment);
+		const Vec2		 begun = placed(start.point);
+		const SnapResult end = engine.snapWall({begun}, polar(polar(begun, degrees + 90.0, 4.0), degrees, 0.1), wallInput());
+		EXPECT_EQ(end.kind, SnapKind::GuideLine);
+		EXPECT_LE(distanceFromLine(begun, degrees + 90.0, end.point), 2e-3) << degrees;
 	}
 }

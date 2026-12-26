@@ -1028,16 +1028,16 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::drawing::landingFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
 	}
 	{
-		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts into the
-		// bottom edge's band, 0.060 m from it after 3 m. Sliding back would land on the start; straight onto the
-		// inset line, the wall runs flush along the edge.
+		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner is off the edge there, so
+		// the wall runs flush along it.
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation(snap_test::rectangle(0.0, 0.0, 0.8, 6.0, 4.0));
 		const Vec2			 start = geometry::dequantize(outerFaceFlushCorner(built.world.get(host)->ringMillimeters, 0, kHalfThicknessMm));
 		const Vec2			 pointer{start.x + 3.0F, start.y + 0.15F};
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, pointer, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
-		EXPECT_EQ(result.kind, SnapKind::Edge);
+		EXPECT_EQ(result.kind, SnapKind::Angle);
+		EXPECT_LT(snap_test::distanceFromLine(start, 0.8, result.point), 0.001);
 		EXPECT_GT(result.point.x, start.x + 2.9F);
 		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::drawing::landingFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
 	}
