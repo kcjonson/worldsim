@@ -2447,7 +2447,8 @@ namespace ecs {
 		const WorkChains&		 resolved = workChains[workIndex];
 		const bool				 offered = goal.status == GoalStatus::Available ||
 								 ((resolved.bringsGoods || resolved.crafts) && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
-		if (!offered) {
+		// Work that goes first is none of his while he has goods to deliver, in hand or put aside for a need.
+		if (!offered || (work.goesFirst && (taskCargo(decision.currentTask) > 0 || decision.currentTask.suspended.has_value()))) {
 			return;
 		}
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -2465,7 +2466,7 @@ namespace ecs {
 			const std::size_t first = trace.options.size();
 			offerWork(decision, workIndex, goal, *root, item, trace);
 			for (EvaluatedOption& option : std::span(trace.options).subspan(first)) {
-				ChainOffer& offer = chainOffers[option.chainOffer];
+				const ChainOffer& offer = chainOffers[option.chainOffer];
 				option.row = workRowOf(
 					{.work = offer.work,
 					 .goal = goal,
@@ -2474,7 +2475,7 @@ namespace ecs {
 					 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
 				);
 				// What he carries is still offered with its row off, but no longer goes first.
-				offer.goesFirst = work.goesFirst && !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
+				chainOffers[option.chainOffer].goesFirst = work.goesFirst && !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
 				if (decision.priorities != nullptr) {
 					option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
 				}
@@ -3315,7 +3316,24 @@ namespace ecs {
 		if (!decision.haveMesh || target.position == here) {
 			return target.position;
 		}
-		return routeEndFor(here, decision.hisLabel, decision.agentRadius, target.position);
+		const std::optional<world::WorldPoint> end = routeEndFor(here, decision.hisLabel, decision.agentRadius, target.position);
+		// A packaged thing or its spot he once found no way to is offered again only when a route, asked while he does other
+		// work and no oftener than its verdict lapses, finds one: he would lift the thing only to set it down.
+		const auto failed = std::ranges::find(decision.sourceReach.failedInstalls, verdictKeyOf(target.identity, target.position), &decltype(SourceReachMemo::failedInstalls)::value_type::first);
+		if (failed == decision.sourceReach.failedInstalls.end() || !end.has_value()) {
+			return end;
+		}
+		const std::optional<NavigationSystem::RouteAnswer> answer = m_navSystem->takeRouteAnswer(failed->second.first);
+		// An answer under a belief he has left since says nothing, and the route is asked again.
+		const bool wayFound = answer.has_value() && answer->outcome == nav::RouteOutcome::Routed && failed->second.second == decision.memory.beliefVersion;
+		if (wayFound) {
+			decision.sourceReach.failedInstalls.erase(failed);
+		} else if (answer.has_value() && failed->second.second == decision.memory.beliefVersion) {
+			decision.sourceReach.recordVerdict(failed->first, {.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick);
+		} else if (!m_navSystem->routeTicketLive(failed->second.first)) {
+			failed->second = {m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings}), decision.memory.beliefVersion};
+		}
+		return wayFound ? end : std::nullopt;
 	}
 
 	float AIDecisionSystem::metersWorth(float points) {

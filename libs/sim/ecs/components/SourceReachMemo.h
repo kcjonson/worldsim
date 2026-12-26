@@ -131,6 +131,11 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
 
+		/// The packaged things and spots a placement's route found no way to, whether or not the verdict still holds, each with
+		/// the ticket of the route asked since and the belief it was asked under; gone once one finds a way
+		/// (AIDecisionSystem::chainRouteEnd).
+		std::vector<std::pair<PlaceKey, std::pair<std::uint64_t, std::uint64_t>>> failedInstalls;
+
 		/// How many times a need's next nearest-of round is doubled, kept by the query its first `go` asks: each round of
 		/// a need that found no known way names twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the
 		/// next sources are reached whether or not the verdicts on the nearer ones still hold. A round that is routed

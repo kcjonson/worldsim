@@ -79,8 +79,8 @@ namespace ecs {
 		int8_t gatheringRank = 0;
 
 		// While work that goes first (a work entry's `goesFirst`) is offered on the tier: 3 for the thing already in his hands,
-		// else 1 for the best of it; 2 for what still comes before one not lifted yet (work the player ranks above it that also
-		// outscores it, and a carry-in of goods he holds); and 0 for everything else, and for everything while there is none.
+		// else 1; 2 for what still comes before one not lifted yet (work the player ranks above it that also outscores it, and a
+		// carry-in of goods he holds); and 0 for everything else, and for everything while there is none.
 		// See rankWhatGoesFirst in AIDecisionSystem.cpp.
 		uint8_t leadRank = 0;
 

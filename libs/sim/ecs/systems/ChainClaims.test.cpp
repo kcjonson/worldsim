@@ -9087,6 +9087,79 @@ namespace ecs::test {
 		}
 	}
 
+	// A crate bound for a room with no door yet, while others' walls go up elsewhere, some of them in his sight: he lifts it
+	// at most once and builds on, and installs it soon after a door opens, with building still to do.
+	TEST_F(ClaimsOnRealRoutesTest, ACrateForARoomWithNoDoorYetWaitsForTheDoorWhileHeBuilds) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   west = wallIn(construction, {6000, -2000}, {10000, 2000}, colonist);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, kLanding + glm::vec2{0.0F, 2.0F});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + glm::vec2{8.0F, 0.0F}});
+		std::vector<Site> sites;
+		for (const float north : {-6.0F, -3.0F, 0.0F, 3.0F, 6.0F}) {
+			sites.push_back(buildSite({-4.0F, north}, {{-3.0F, north}}));
+			world->getComponent<StructureBlueprint>(sites.back().blueprint)->workTotal = 300.0F;
+		}
+		const auto built = [&](const Site& site) {
+			const auto* structure = world->getComponent<StructureBlueprint>(site.blueprint);
+			return structure->workDone >= structure->workTotal;
+		};
+		int				 lifts = 0;
+		int				 epochMoves = 0;
+		bool			 held = false;
+		std::int64_t	 wallsUp = 0;
+		const auto		 tickOn = [&](int tick) {
+			if (tick % 20 == 0) {
+				const std::int64_t east = -30000 - 1000 * wallsUp++;
+				const auto		   wall = construction.commitSegment(
+					construction::test::landingFrame(), {east, 20000}, {east, 22000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+				);
+				ASSERT_TRUE(wall.ok());
+				construction.setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built);
+				if (tick % 400 == 0) {
+					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(wall.createdSegments.front()));
+				}
+			}
+			const std::uint64_t epoch = nav->connectivityEpoch();
+			world->update(kTick);
+			epochMoves += nav->connectivityEpoch() != epoch ? 1 : 0;
+			const bool holds = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+			lifts += holds && !held ? 1 : 0;
+			held = holds;
+		};
+		for (int tick = 0; tick < 6000 && !std::ranges::all_of(sites, built); ++tick) {
+			tickOn(tick);
+		}
+		EXPECT_TRUE(std::ranges::all_of(sites, built));
+		EXPECT_GT(epochMoves, 20);
+		EXPECT_LE(lifts, 1);
+		EXPECT_TRUE(world->hasComponent<Packaged>(crate));
+
+		// The door opens as a route to the spot is out, asked before he knew of it, and nothing else moves after.
+		const auto askedAgain = [&] {
+			const auto& failed = world->getComponent<SourceReachMemo>(colonist)->failedInstalls;
+			return !failed.empty() && nav->routeTicketLive(failed.front().second.first);
+		};
+		const Site later = buildSite({-4.0F, 9.0F}, {{-3.0F, 9.0F}});
+		world->getComponent<StructureBlueprint>(later.blueprint)->workTotal = 100000.0F;
+		for (int tick = 0; tick < 1200 && !askedAgain(); ++tick) {
+			tickOn(tick);
+		}
+		ASSERT_TRUE(askedAgain());
+		const auto door = construction.addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		for (int tick = 0; tick < 1200 && world->hasComponent<Packaged>(crate); ++tick) {
+			tickOn(1);
+		}
+		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+		EXPECT_LE(lifts, 2);
+		EXPECT_FALSE(built(later));
+	}
+
 	struct WoodToFetch {
 		const char* name;
 		bool		walledIn = false;
@@ -12043,6 +12116,33 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "place_packaged"));
 		EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 600));
 		EXPECT_EQ(stored(container, "Berry"), 4U);
+	}
+
+	// So are goods he put aside for a drink on the way: they go in before the crate beside the water. An armful he drinks
+	// after, unless he is dying of thirst, when he sets it down and it is his no longer.
+	TEST_F(InstallFirstTest, GoodsPutAsideForADrinkAreDeliveredBeforeACrateIsFetched) {
+		for (const auto& [item, thirst] : {std::pair{"Berry", 5.0F}, std::pair{"Wood", 15.0F}}) {
+			SCOPED_TRACE(item);
+			const bool drinksFirst = thirst < 10.0F;
+			startOver();
+			const EntityID container = ruledStorageContainer(
+				{30.0F, 0.0F}, {StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}}
+			);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			makePile({1.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId(item), 4);
+			remember(colonist, {1.0F, 0.0F}, item, assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			act(colonist, {1.0F, 0.0F});
+			ASSERT_EQ(taskCargo(*getTask(colonist)), 4U);
+			remember(colonist, {3.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+			world->getComponent<NeedsComponent>(colonist)->get("thirst").value = thirst;
+			decide(colonist);
+			ASSERT_EQ(running(colonist, "common/drink_at_water"), drinksFirst);
+			crateAt({3.0F, 4.0F}, {4.0F, 4.0F});
+			EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 6000));
+			EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("thirst").value, 50.0F);
+			EXPECT_EQ(stored(container, item), 4U);
+		}
 	}
 
 	TEST_F(InstallFirstTest, GoodsInHandGoToTheirSiteBeforeACrateIsFetched) {

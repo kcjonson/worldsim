@@ -1800,9 +1800,13 @@ The gathering and the pull, with their texts:
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
 - `goesFirst="true"` puts the option before the other work of its rung, whatever the scores and the storage containers'
-  minimums, except work the player gives a better number, which it is weighed against by score, and goods the colonist
-  is delivering. It waits for the action he is at. Once the thing is in his arms no number ends the carry, unless its row
+  minimums, except work the player gives a better number, which it is weighed against by score, and goods in the
+  colonist's hands. While he has goods to deliver, his task's or put aside for a need, it isn't offered at all. It waits
+  for the action he is at. Once the thing is in his arms no number ends the carry, unless its row
   is forbidden. Left out, it ranks as any other (`EvaluatedOption::leadRank`).
+  A placement whose route to the thing or its spot found no known way is not offered again until a route asked in the
+  background finds one (`SourceReachMemo::failedInstalls`). That route is asked by a decision that would offer it, once
+  the verdict lapses, so at most every 300 AI updates unless his belief moves.
 - `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
   under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
   teardown does.
