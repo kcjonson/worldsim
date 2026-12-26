@@ -172,6 +172,44 @@ TEST_F(DrawingVisibilityTest, AFoundationInAnUnknownMaterialIsRefused) {
 	EXPECT_EQ(toasts.back().first + ": " + toasts.back().second, "Can't build here: foundation: unknown material 'Driftglass'");
 }
 
+// A material listed only under <Wall> has no floor to draw: no foundation is placed in it, and walls still are.
+TEST_F(DrawingWallChainTest, AFoundationInAMaterialOnlyForWallsIsRefused) {
+	const std::filesystem::path	   folder = constructionConfigFolder();
+	std::ifstream				   shipped(folder / "materials.xml");
+	std::string					   materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+	const std::size_t			   wallEnd = materials.find("</Wall>");
+	ASSERT_NE(wallEnd, std::string::npos);
+	materials.insert(wallEnd, R"(<Material name="Material One">
+		<costRatePerSquareMeter>2.0</costRatePerSquareMeter><workRatePerSquareMeter>540.0</workRatePerSquareMeter><hp>40.0</hp>
+		<flammability>0.8</flammability><beauty>1.0</beauty><speedModifier>1.0</speedModifier>
+		<pattern><palette><color>#808080FF</color></palette></pattern>
+		<Preset name="Standard"><thicknessMeters>0.20</thicknessMeters><workMultiplier>6.0</workMultiplier>
+			<costMultiplier>1.0</costMultiplier><hpMultiplier>1.0</hpMultiplier><insulation>0.4</insulation></Preset>
+	</Material>)");
+	const test_support::TempFolder temporary("wall-only-material");
+	std::ofstream(temporary.path() / "materials.xml") << materials;
+	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+	ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
+	ASSERT_NE(registry.getWallMaterial("Material One"), nullptr);
+	EXPECT_EQ(world_sim::foundationMaterialRefusal("Material One"), "Material One has no floor");
+
+	drawing->setActiveMaterial("Material One");
+	drawing->activateFoundationTool();
+	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}, glm::vec2{0.0F, 0.0F}}) {
+		click(corner);
+	}
+	EXPECT_TRUE(drawing->world().foundations().empty());
+	EXPECT_EQ(lastToast(), "Can't build here: foundation: Material One has no floor");
+
+	hostFoundation(*drawing);
+	drawing->activateWallTool();
+	drawing->setActiveThicknessPreset("Standard");
+	clickFreeform({0.0F, 0.0F});
+	clickFreeform({4.0F, 0.0F});
+	ASSERT_TRUE(drawing->finishChain());
+	EXPECT_EQ(lastToast(), "Wall placed: 1 segment (Material One)");
+}
+
 // The pointer on and near the first point: the click closes and commits a valid shape, so the
 // preview reads valid and draws the halo, though the point the pointer is on would be refused.
 TEST_F(DrawingVisibilityTest, AClosePreviewReadsTheShapeTheClickCommits) {

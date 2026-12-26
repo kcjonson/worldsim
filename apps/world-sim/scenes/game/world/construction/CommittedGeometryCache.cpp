@@ -44,7 +44,7 @@ namespace world_sim {
 		}
 
 		// A foundation's floor colour, the one colour of its material's floor palette. A foundation is committed
-		// only in a material the registry holds (foundationMaterialRefusal), and every material has that colour.
+		// only in a material that has a floor (foundationMaterialRefusal), and every floor has that colour.
 		cedar::Color floorColor(const std::string& name) {
 			const auto* material = ConstructionRegistry::Get().getMaterial(name);
 			assert(material != nullptr && !material->floorPattern.palette.empty());

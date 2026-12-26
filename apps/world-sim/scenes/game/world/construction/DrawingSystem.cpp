@@ -1517,7 +1517,11 @@ namespace world_sim {
 	}
 
 	std::string foundationMaterialRefusal(const std::string& material) {
-		return ConstructionRegistry::Get().getMaterial(material) != nullptr ? std::string() : "unknown material '" + material + "'";
+		const assets::MaterialDef* held = ConstructionRegistry::Get().getMaterial(material);
+		if (held == nullptr) {
+			return "unknown material '" + material + "'";
+		}
+		return held->floorPattern.palette.empty() ? material + " has no floor" : std::string();
 	}
 
 	bool removalMayBeCancelled(const ecs::World& world, const ec::ConstructionWorld& constructionWorld, ec::RemovalId removal) {
