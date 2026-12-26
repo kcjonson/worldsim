@@ -143,8 +143,8 @@ is built on bare ground. Systems: `ConstructionSystem::bareSites`,
   - `trees` reads 13 again, no more, with the same count per def.
   - `ground?pts=37,-5;33.5,-5;40.5,-5;37,-8.5;37,-1.5` (the cleared circle) reads `valid` true at each.
 - [ ] The same trip for a cleared site. On a fresh Quick Start, give Bob an `AxePrimitive` and
-  blueprint the foundation above, with no material. Once `?what=construction` shows the phase past
-  `Clearing`, `time?speed=0`, go to `control?action=camera&x=62.8&y=-6&zoom=24`, click the window's
+  blueprint the foundation above, with no material. As soon as `?what=construction` shows the phase
+  past `Clearing`, before Bob brings the wood he felled, `time?speed=0`, go to `control?action=camera&x=62.8&y=-6&zoom=24`, click the window's
   centre (half of `window` in `?what=camera`), and press Cancel on the foundation's panel
   (`entity_action_demolish_foundation`): no foundation is listed, so nothing holds the chunk.
   `time?speed=1` and make the same trip, reading `flora?rect=57,-11,69,-1` until `measuredAreaM2` is 0.
