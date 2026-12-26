@@ -73,9 +73,14 @@ namespace ecs {
 		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
 		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
 		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
-		// everything else in the tier (AIDecisionSystem::rankGatheringLegs), but for a haul into storage of the tool
+		// everything else in the tier (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the cheaper
+		// ones' stays at 0), but for a haul into storage of the tool
 		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
+
+		// Work filling a storage container short of its minimum (ChainGoal::refills): before the rest of its tier whatever the
+		// scores, so no level, number, or distance puts a full one first (storage-system.md, Minimums).
+		bool fillsMinimum = false;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
 		// breaks a tie of score, so a chain several needs name wins over its sibling chains only where they are otherwise
@@ -123,7 +128,7 @@ namespace ecs {
 		int16_t taskAgeBonus = 0;	   // Old unclaimed tasks rise within their tier (0 to +100)
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
-		// Work stocking a storage container only (ChainOffer::stocks): destination storage container priority rank (0..3) *
+		// Work stocking a storage container only (ChainOffer::stocks): destination storage container's level (0..3) *
 		// weight. Orders stocking work WITHIN its rung so a higher-priority destination storage container wins even when
 		// farther. Weighted to dominate distanceFactor; 0 for every non-stocking option. Never crosses
 		// a tier (tier is compared first).
@@ -180,7 +185,7 @@ namespace ecs {
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
-		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
+		/// the higher gathering rank, then filling a minimum, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
 		/// then, between two options serving needs, the one shown by the need earlier in the creature's need list (the human
 		/// drinks before a tied wash, whatever the two chains' places in the library); then tiebreakId ascending (a
@@ -202,6 +207,9 @@ namespace ecs {
 			}
 			if (a.gatheringRank != b.gatheringRank) {
 				return a.gatheringRank > b.gatheringRank;
+			}
+			if (a.fillsMinimum != b.fillsMinimum) {
+				return a.fillsMinimum;
 			}
 			if (a.score != b.score) {
 				return a.score > b.score;

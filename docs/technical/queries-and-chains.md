@@ -1133,12 +1133,12 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   loose or stored goods is still a full load, or the shortfall alone while a storage container of a higher level would take
   the rest from where it lies: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
   for the cheaper trip.
-- The shortfall is net of what others are bringing, so it drops when one of them sets out. A colonist on his way to a
-  source weighs his choices for no less than he has promised and has yet to lift (`promisedBeyondCargo`), whichever
-  work he runs: a cut, a pile's haul, or a pull. Two colonists filling one minimum would otherwise reprice each other's
-  trips and turn back at every decision. On a refill that holds even when another has promised all that was lacking.
-  While he is on a haul, a cut is still weighed for the shortfall alone, all it
-  would bring.
+- The shortfall is net of what others are bringing, so it drops when one of them sets out. That never reaches a colonist
+  already on his way to a source: the work he is on stays offered for what he has promised and has yet to lift
+  (`promisedBeyondCargo`), though others cover all of it, and he weighs every source for that much. He turns only for a
+  source that can give him something and whose trip is cheaper by the in-progress margin, or when his own is gone or can
+  give nothing. Each turn is then to a shorter trip for the same goods, so he can take only so many, whatever others
+  claim. While he is on a haul, a cut is still weighed for the shortfall alone, all it would bring.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
   full load.
 - A pile holds what is on it, and a storage container everything in it (for a pull, what stands above its minimum),
@@ -1190,9 +1190,7 @@ one query are passed over when forbidden but not weighed by priority; no item ha
 
 While he walks to a source, another source of the same goods for the same goal counts for no better a number than the one he
 is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority never does. That holds for a pull between
-storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
-otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
-then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
+storage containers too, which is weighed against a cut or a pile by score. So where he gets goods, a number the player
 changes counts from his next trip, while a kind of work switched off stops at his next decision, and its number then holds
 nothing else back.
 
@@ -1260,7 +1258,8 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    are the exception. A cut's tree he heads for is asked first as if it stood nearer by the in-progress margin (the
    margin's worth in metres of the distance factor, 10 m), and the walk goes on, so another tree
    takes the cut only by beating it by more than the margin. A pickup's pile and a withdraw's storage container
-   are picked afresh at each decision. Between a cut, a pile, and stored goods, the leg he is walking to has the
+   hold by the same margin (`turnsFor`): the query is asked afresh, and again for the one he heads for only when it
+   picks another. Between a cut, a pile, and stored goods, the leg he is walking to has the
    same margin. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
@@ -2154,9 +2153,10 @@ pulls never drain a storage container below its minimum together. A withdraw lef
 and he goes on with what he already carries.
 
 Work toward a storage container ranks by the storage container's priority for the item, and above every storage container
-that has its minimum while it is short of its own, a category rule's counted for each item. `ecs::destinationRank` is the one
-place that says so: the score within the rung, `below_destination` at the decision and again as he walks, and the storage
-dialog's source line all read it, so what is scored and what is allowed cannot differ.
+that has its minimum while it is short of its own, a category rule's counted for each item. In arbitration that is
+`EvaluatedOption::fillsMinimum`, compared before the score, so no level, number, or distance turns it round; the level is in
+the score. `ecs::destinationRank` gives the same order for what may be pulled: `below_destination` at the decision and again
+as he walks, and the storage dialog's source line, read it.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.
@@ -4141,6 +4141,8 @@ Choices made in writing this document, not put to the owner:
   put on to eat out of.
 - 2026-12-23: A creature is bound for sleep while its chain has an `asleep` action still to do, whatever steps come first,
   so taking gear off before bed doesn't make its suspended record count again (widens the ruling of 2026-11-30).
+- 2026-12-26: A pile or a storage container he heads for holds by the in-progress margin, as a cut's tree does, and the work he
+  set out on stays offered for what he promised whatever others claim. This replaces the pick made afresh at each decision.
 
 ## Historical addendum
 
