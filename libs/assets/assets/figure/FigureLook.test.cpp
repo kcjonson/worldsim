@@ -30,8 +30,8 @@ namespace assets {
 					<garment fits="Human" wornIn="Neck" materialGroup="cloth"><color name="main"/>
 					<plate bone="torso" from="0" to="1" standOff="0.01"/></garment>)");
 				write("BagOfRags", "<assetType>simple</assetType><item/><placement><groups><group>cloth</group></groups></placement>");
-				// First by name of the group cloth, and no garment's wardrobe row, so the two answers differ.
-				write("AaaCloth", "<assetType>simple</assetType><item><color name=\"Aaa\">#20A050</color></item><placement><groups><group>cloth</group></groups></placement>");
+				// First by name of the group cloth's materials, after the colourless rags, and in no wardrobe row, so the two answers differ.
+				write("ClothStandIn", "<assetType>simple</assetType><item><color name=\"StandIn\">#20A050</color></item><placement><groups><group>cloth</group></groups></placement>");
 				load();
 				ASSERT_NE(registry.getDefinition("Human")->figure, nullptr);
 				ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
@@ -78,7 +78,7 @@ namespace assets {
 
 	TEST_F(FigureLookTest, AGarmentIsUsuallyMadeOfTheWardrobesFirstElseTheFirstMaterialOfItsGroup) {
 		EXPECT_EQ(usualMaterial(registry, "Shirt"), "MaterialOne") << "the wardrobe's";
-		EXPECT_EQ(usualMaterial(registry, "Cape"), "AaaCloth") << "no row, and rags have no colour";
+		EXPECT_EQ(usualMaterial(registry, "Cape"), "ClothStandIn") << "no row, and rags have no colour";
 		EXPECT_EQ(usualMaterial(registry, "MaterialOne"), "") << "no garment";
 	}
 

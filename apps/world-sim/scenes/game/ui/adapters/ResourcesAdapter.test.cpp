@@ -33,14 +33,14 @@ namespace world_sim::adapters {
 			}
 		};
 		store({"MaterialOne", "MaterialTwo"});
-		store({"MaterialOne"});
+		store({"MaterialTwo"});
 
 		const StorageResourcesData data = getStorageResources(world, registry);
 		EXPECT_EQ(data.containerCount, 2U);
 		EXPECT_EQ(
 			data.rows, (std::vector<ResourceRowData>{
-						   {.key = "Shirt.MaterialOne", .displayName = "Shirt, Material One", .count = 2},
-						   {.key = "Shirt.MaterialTwo", .displayName = "Shirt, Material Two", .count = 1},
+						   {.key = "Shirt.MaterialTwo", .displayName = "Shirt, Material Two", .count = 2},
+						   {.key = "Shirt.MaterialOne", .displayName = "Shirt, Material One", .count = 1},
 					   })
 		);
 		registry.clear();

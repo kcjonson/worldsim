@@ -145,7 +145,7 @@ namespace world_sim::test {
 		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(carried().worn.back().uniqueItem)->material, "MaterialTwo") << "what they usually are";
 		assets::AssetDefinition hide; // a material of another group than a shirt's
 		hide.defName = "StandInHide";
-		hide.itemProperties = assets::ItemProperties{};
+		hide.itemProperties = assets::ItemProperties{.color = assets::ItemProperties::Color{.name = "StandIn"}};
 		hide.placement.groups = {"leather"};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(hide));
 		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "StandInHide"), "Shirt is made of a material of the group cloth, and StandInHide is none");

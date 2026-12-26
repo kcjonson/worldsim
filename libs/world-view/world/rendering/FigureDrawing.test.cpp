@@ -51,6 +51,7 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -68,11 +69,13 @@ namespace {
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			// Colours no shipped material has, to tell one garment's cloth from the others'.
-			for (const auto& [name, color] : {std::pair{"StandInGreen", "#20A050"}, std::pair{"StandInViolet", "#7030B0"}}) {
+			for (const auto& [name, group, color] :
+				 {std::tuple{"StandInGreen", "cloth", "#20A050"}, std::tuple{"StandInViolet", "cloth", "#7030B0"},
+				  std::tuple{"StandInMetal", "metal", "#D0B020"}}) {
 				std::filesystem::create_directories(temporary.path() / name);
 				std::ofstream(temporary.path() / name / (std::string(name) + ".xml"))
 					<< "<AssetDefinitions><AssetDef><defName>" << name << "</defName><assetType>simple</assetType><item><color name=\"" << name
-					<< "\">" << color << "</color></item><placement><groups><group>cloth</group></groups></placement></AssetDef></AssetDefinitions>";
+					<< "\">" << color << "</color></item><placement><groups><group>" << group << "</group></groups></placement></AssetDef></AssetDefinitions>";
 			}
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
@@ -475,12 +478,13 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#20A050"));
 
 	for (const ecs::WornLooks::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
-		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1, garment.material))) {
+		const std::string material = garment.defName == "Breastplate" ? "StandInMetal" : garment.material; // one nothing else is of
+		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1, material))) {
 			ecs::spend(world, std::move(off));
 		}
 	}
 	static_cast<void>(settled());
-	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#465068")) << "the Breastplate's Material Two";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#D0B020")) << "the Breastplate's stand-in";
 	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#7030B0")) << "the other still in his coat";
 
 	for (const ecs::EntityID garment : ecs::wornItems(*world.getComponent<ecs::Inventory>(alike))) {

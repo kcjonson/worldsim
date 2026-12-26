@@ -35,12 +35,12 @@ namespace assets {
 		std::shared_ptr<const FigureDef>			   figure;
 		std::map<std::string, std::shared_ptr<const GarmentDef>> garments; ///< every shipped garment, by def name
 		std::map<std::string, cedar::Color>						 materials; ///< the colour of every cloth, leather, and the rest, by def name
-		std::map<std::string, cedar::Color>						 mains;		///< by garment, the colour of what one is made of when nothing says
+		std::map<std::string, cedar::Color>						 mains;		///< by garment, a colour only the tests use, to tell garments apart
 		std::vector<FigureWorn>									 settler;
 		FigureBody												 body;
 		ViewConfig												 view;
 
-		/// `garment` made of what one is when nothing says.
+		/// `garment` in the tests' own colour for it.
 		[[nodiscard]] FigureWorn worn(const std::string& garment) const { return wornGarment(*garments.at(garment), mains.at(garment)); }
 
 		/// One of the named colours of `worn(garment)`.
