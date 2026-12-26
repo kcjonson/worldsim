@@ -1151,6 +1151,46 @@ namespace {
 		}
 	}
 
+	// A floor closing a ring over two arms that end up to 5 cm apart bends to meet both, whichever was placed first.
+	TEST_F(FloorMergeTest, AFloorClosingOverUnevenArmsMeetsBothInEitherOrder) {
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			const world::Frame there = world::Frame::at(construction::test::buildableAt(place));
+			for (const construction::test::Lay& lay : construction::test::kLays) {
+				for (const double off : {30.0, -30.0, 12.0, -12.0, 45.0, -45.0}) {
+					for (const bool westIsOff : {false, true}) {
+						SCOPED_TRACE(
+							std::string(place.name) + ", " + std::to_string(lay.degrees) + " degrees, " + (westIsOff ? "west " : "east ") +
+							std::to_string(off) + " mm off"
+						);
+						const Ring		  west = lay.rectangle(0, 4000, 4000, 10000 + (westIsOff ? off : 0.0));
+						const Ring		  east = lay.rectangle(8000, 4000, 12000, 10000 + (westIsOff ? 0.0 : off));
+						const Ring		  closing = lay.chain({{0, 10000}, {12000, 10000}, {12000, 14000}, {0, 14000}});
+						std::vector<Ring> placed;
+						for (const bool westFirst : {true, false}) {
+							ConstructionWorld store;
+							for (const Ring& arm : {westFirst ? west : east, westFirst ? east : west}) {
+								const CommitResult floor = store.commitFoundation(there, arm, "Wood");
+								ASSERT_TRUE(floor.ok());
+							}
+							placed.push_back(store.fitted(there, closing));
+							ASSERT_EQ(
+								ConstructionValidator(rules(), store, there).validateRing(placed.back(), "Wood").code, ValidationCode::Ok
+							) << (westFirst ? "west first" : "east first");
+							ASSERT_TRUE(store.commitFoundation(there, placed.back(), "Wood").ok());
+							for (const FoundationId floor :
+								 {store.foundations()[0].id, store.foundations()[1].id, store.foundations()[2].id}) {
+								store.setState(floor, FoundationState::Built);
+							}
+							(void)store.mergeTouching({});
+							EXPECT_EQ(store.foundations().size(), 1U) << describe(store);
+						}
+						EXPECT_EQ(placed[0], placed[1]);
+					}
+				}
+			}
+		}
+	}
+
 	TEST_F(FloorMergeTest, ABuildingStaysWithinReachOfWhereItBegan) {
 		ConstructionWorld store;
 		double			  east = 0.0;

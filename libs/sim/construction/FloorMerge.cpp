@@ -2029,9 +2029,10 @@ namespace construction {
 
 	geometry::Ring ConstructionWorld::fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of) const {
 		const auto within = [](const Vec2i64& first, const Vec2i64& second) { return distanceBetween(first, second) <= kFloorGapClosedMm; };
+		std::vector<geometry::RegionPolygon> neighbours;
 		for (const Foundation* floor : floorsNear(frame, ring)) {
-			const bool									 own = floor->id == of || (of != kInvalidFoundation && floor->mergeTarget == of);
-			const std::optional<geometry::RegionPolygon> found = own ? std::nullopt : inFrame(frame, *this, *floor);
+			const bool							   own = floor->id == of || (of != kInvalidFoundation && floor->mergeTarget == of);
+			std::optional<geometry::RegionPolygon> found = own ? std::nullopt : inFrame(frame, *this, *floor);
 			if (!found) {
 				continue;
 			}
@@ -2066,27 +2067,50 @@ namespace construction {
 				};
 				static_cast<void>(std::ranges::any_of(other.begin(), other.end(), ontoEdge));
 			}
-			// A corner taken in bends the edge it was on, which may leave one that touched it before off it.
-			for (bool bent = true; bent;) {
-				bent = false;
-				for (const geometry::Ring& outline : other) {
-					for (const Vec2i64& point : outline) {
-						if (std::ranges::any_of(ring, [&](const Vec2i64& corner) { return within(corner, point); }) ||
-							geometry::vertexTouchesRing(point, ring, kFoundationTouchToleranceMm)) {
-							continue;
-						}
-						for (std::size_t edge = 0; edge < ring.size(); ++edge) {
-							if (geometry::withinDistanceOfSegment(point, ring[edge], ring[(edge + 1) % ring.size()], kFloorGapClosedMm)) {
-								ring.insert(ring.begin() + static_cast<std::ptrdiff_t>(edge) + 1, point);
-								bent = true;
-								break;
-							}
-						}
-					}
-				}
+			neighbours.push_back(std::move(*found));
+		}
+
+		// The corners beside an edge as it is drawn. The one farthest off is taken into the outline first and bends the edge,
+		// which may bring others onto it or leave one that touched it off it, so the rest are measured again.
+		std::vector<Vec2i64> beside;
+		for (const geometry::RegionPolygon& neighbour : neighbours) {
+			for (const geometry::Ring& outline : geometry::RegionRings(neighbour)) {
+				std::ranges::copy_if(outline, std::back_inserter(beside), [&ring](const Vec2i64& point) {
+					return geometry::vertexTouchesRing(point, ring, kFloorGapClosedMm);
+				});
 			}
 		}
-		return ring;
+		while (true) {
+			std::erase_if(beside, [&](const Vec2i64& point) {
+				return std::ranges::any_of(ring, [&](const Vec2i64& corner) { return within(corner, point); });
+			});
+			const Vec2i64* farthest = nullptr;
+			std::size_t	   bends = 0;
+			double		   farthestOff = 0.0;
+			for (const Vec2i64& point : beside) {
+				if (geometry::vertexTouchesRing(point, ring, kFoundationTouchToleranceMm)) {
+					continue;
+				}
+				std::size_t nearest = 0;
+				double		off = std::numeric_limits<double>::max();
+				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+					if (const double away = geometry::distanceToSegment(point, ring[edge], ring[(edge + 1) % ring.size()]); away < off) {
+						nearest = edge;
+						off = away;
+					}
+				}
+				// Two as far off are told apart by where they are, never by which floor was placed first.
+				if (farthest == nullptr || std::tie(off, point.x, point.y) > std::tie(farthestOff, farthest->x, farthest->y)) {
+					farthest = &point;
+					bends = nearest;
+					farthestOff = off;
+				}
+			}
+			if (farthest == nullptr) {
+				return ring;
+			}
+			ring.insert(ring.begin() + static_cast<std::ptrdiff_t>(bends) + 1, *farthest);
+		}
 	}
 
 	geometry::Ring ConstructionWorld::fittedRectangle(const world::Frame& frame, geometry::Ring ring, bool turns) const {
