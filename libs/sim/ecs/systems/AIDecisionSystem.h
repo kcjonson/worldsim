@@ -796,8 +796,9 @@ private:
 
 	/// Starting `selected`, work that moves no two-hand armful he holds, he puts it down first: a pile anyone can haul,
 	/// where held it would keep a chopper's hands full from one marked tree to the next. So he does setting out to search for
-	/// a need's source. Any other need, an order, and an episode leave it to him, as he goes back to his work after.
-	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
+	/// a need's source, and for a critical need whose chain wants free hands, into storage within reach first. Any other
+	/// need, an order, and an episode leave it to him, as he goes back to his work after.
+	void putDownArmfulFor(EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
 	/// its goods, a need's or an order's chain what it took, and he his food, his tools, and anything he owns. True when he set any down: they

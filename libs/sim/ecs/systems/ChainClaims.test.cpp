@@ -1337,6 +1337,31 @@ namespace ecs::test {
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, woodId, {}), 0U);
 	}
 
+	// An armful no chain of his is carrying goes down too before a critical need's chain that wants free hands, and stays for
+	// one that does not.
+	TEST_F(ChainClaimsTest, AnArmfulOfNoTaskIsPutDownToEatWhenHungerIsCritical) {
+		uint32_t dropped = 0;
+		ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; }));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		auto&		   inventory = *world->getComponent<Inventory>(colonist);
+		addItem(inventory, "Berry", 1);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		auto& needs = *world->getComponent<NeedsComponent>(colonist);
+
+		needs.get("energy").value = 5.0F;
+		decide(colonist);
+		ASSERT_EQ(getTask(colonist)->chain.entryKind, ChainEntryKind::Need);
+		EXPECT_EQ(dropped, 0U) << "sleep takes no free hands to set out for";
+
+		needs.get("energy").value = 100.0F;
+		needs.get("hunger").value = 5.0F;
+		getTask(colonist)->clear();
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
+		EXPECT_EQ(dropped, 4U);
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Wood"), 0U);
+	}
+
 	// A colonist interrupted beside a wood storage container puts its armful away there inside an AI update; a second
 	// colonist deciding later in that update sizes its haul to the room the storage container has left, not what it had
 	// when the first colonist decided.

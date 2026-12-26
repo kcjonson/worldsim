@@ -926,7 +926,7 @@ namespace ecs {
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
 						if (!handedCargo) {
-							putDownArmfulFor(*selected, task, inventory, location.point);
+							putDownArmfulFor(entity, *selected, task, inventory, location.point);
 						}
 						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
 					} else {
@@ -2035,12 +2035,31 @@ namespace ecs {
 		return shared;
 	}
 
-	void AIDecisionSystem::putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position) {
+	void AIDecisionSystem::putDownArmfulFor(
+		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position
+	) {
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		if ((offer.kind != ChainEntryKind::Work && !offer.searches()) || !holdsArmful(inventory)) {
+		if (!holdsArmful(inventory)) {
 			return;
 		}
 		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		if (offer.kind == ChainEntryKind::Need && selected.critical && !offer.searches()) {
+			if (!onDropResource || !needsFreeHands(entity, selected)) {
+				return;
+			}
+			if (task.suspended && task.suspended->itemDefNameId == item) {
+				m_claims.retire(task.suspended->instanceId);
+				task.discardSuspended();
+			}
+			Goods		   armful = inventory.putDown(std::string(inventory.leftHand->defName));
+			const uint32_t shared = anyOwned(*world, armful) ? 0U : armful.quantity();
+			ecs::storeOrDropHeld(*world, inventory, std::move(armful), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			carryAbandonedOn(task, item, shared);
+			return;
+		}
+		if (offer.kind != ChainEntryKind::Work && !offer.searches()) {
+			return;
+		}
 		// Goods fetched or cut toward a goal are carried in with what he holds of them.
 		const bool moved = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
 		if (!moved) {
