@@ -787,7 +787,7 @@ TEST(CoverPieces, ABentWallsBandNeverSnapsAsHePassesItsEnd) {
 			for (const double way : {-1.0, 1.0}) {
 				for (const int phase : {0, 4}) {
 					const WalkPast walk = walkPast(wall, pastMm, way, phase);
-					EXPECT_LT(walk.worstStepSquareMetres, 2.5) << bent.strokes << " strokes, " << pastMm << " past the end, way " << way
+					EXPECT_LT(walk.worstStepSquareMetres, 2.0) << bent.strokes << " strokes, " << pastMm << " past the end, way " << way
 															   << ", phase " << phase << ", at y " << walk.worstStepAt;
 					EXPECT_LT(walk.farthestApexMm, bent.notchMm + 50.0) << bent.strokes << " strokes";
 				}
@@ -1296,6 +1296,11 @@ namespace {
 TEST(CoverPieces, AnEaseNeverCrossesAnLsNotch) {
 	const std::vector<Vec2i64> corners = {{0, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 6000}, {0, 6000}};
 	expectNoEaseAcrossTheNotch(corners, 2, 4, {10000.0, -2500.0}, {10000.0, -1500.0});
+
+	// Nor from one arm's inner tip to the other's outer one, round the outer corner and the first arm's end cap.
+	const std::vector<Vec2i64> thin = {{0, -100}, {4100, -100}, {4100, 4000}, {3900, 4000}, {3900, 100}, {0, 100}};
+	EXPECT_FALSE(easesBetween(thin, 5, 2, {-3000, -200}, {-3000, 5000}));
+	EXPECT_FALSE(easesBetween(thin, 2, 5, {-3000, 5000}, {-3000, -200}));
 }
 
 // Close round a thin wall's end (4 m long, 0.15 m thick), a build tags the silhouette's end at the far

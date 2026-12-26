@@ -50,10 +50,9 @@ namespace worldview {
 
 		// Whether an ease may run from `apex` to `corner`: walking the outline's faces (vision::Face, a whole
 		// straight side of it) from the corner, either way, `apex` is on one, and every corner passed before it
-		// lies within kEaseNotchMostMm of the straight line between the two. The first passed isn't measured
-		// where it is convex, as a rock's is: there the line runs through the body. An L's outer corner is let
-		// by too, though the line from one arm's end to the other's crosses the notch; no walk between two
-		// builds switches between those two corners.
+		// lies within kEaseNotchMostMm of the straight line between the two. A convex corner isn't measured where
+		// `apex` is on the very next face, as past a rock's corner, where the line runs through the body. Round
+		// an L's outer corner that line crosses the notch, and is let by too.
 		bool onFaceNear(const vision::SightBody& body, std::uint32_t corner, glm::dvec2 apex) {
 			const geometry::Vec2i64 point = body.edges[corner].a;
 			const auto				reaches = [&](const vision::Face& meeting, bool onward) {
@@ -68,8 +67,8 @@ namespace worldview {
 						 return false;
 					 }
 					 const bool convex = onward ? convexBetween(*face, *beyond) : convexBetween(*beyond, *face);
-					 if (!(passed == 0 && convex) && distanceToSegment(toDouble(bend), apex, toDouble(point)) > kEaseNotchMostMm) {
-						 return false;
+					 if (distanceToSegment(toDouble(bend), apex, toDouble(point)) > kEaseNotchMostMm) {
+						 return passed == 0 && convex && onFace(apex, *beyond);
 					 }
 					 face = &*beyond;
 				 }
