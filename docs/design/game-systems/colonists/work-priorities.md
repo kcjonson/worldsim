@@ -55,12 +55,12 @@ Emergency
   Rescue, Firefight
 Medical
   Doctoring, Surgery, Patient care
+Hunting
 Food
   Farming
     Sow, Tend crops, Harvest crops
   Foraging
   Fishing
-Hunting
 Cooking
   Meals
     Cook simple meals, Cook fine meals
