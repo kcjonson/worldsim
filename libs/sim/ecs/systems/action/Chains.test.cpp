@@ -4615,6 +4615,37 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(far.container)->getQuantity("Pebble") >= 6U; }, 60.0F));
 	}
 
+	// The player's limit, set while he is on the way: with nothing picked up yet the haul ends where he is; with the goods in
+	// hand he goes on. His own promise filling the last of the room ends nothing.
+	TEST_F(ChainPullTest, AHaulEndsOnTheWayToItsPileOnceTheContainerIsAtItsLimit) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot box = ruledRoot(colonist, {30.0F, 0.0F}, "Pebble", 6, StoragePriority::Medium, 0, 9);
+		EntityID		  pile = kInvalidEntity;
+		pileAt(colonist, {-20.0F, 0.0F}, "Pebble", 3, 3, &pile);
+		const auto limit = [&](uint32_t maximum) {
+			world->getComponent<StorageConfiguration>(box.container)->rules[0].maxAmount = maximum;
+			storageChanged(*world);
+		};
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_EQ(claimed(task(colonist), ClaimKind::InFlight), 3U) << "all the room there is";
+		const uint64_t instance = task(colonist).instanceId;
+		run(2.0F);
+		ASSERT_EQ(task(colonist).instanceId, instance) << "his own promise counted against the room";
+		limit(1);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "haul_from_pile")) << "walked on for a container at its limit";
+		run(20.0F);
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U);
+		EXPECT_EQ(ai->claimIndex().inFlight(box.goal, id("Pebble"), {}), 0U);
+
+		limit(9);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "haul_from_pile") && task(colonist).chain.goodsTaken; }));
+		limit(1);
+		run(2.0F);
+		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "goods in hand are carried on";
+	}
+
 	// A need that interrupts a gathering keeps its goods as a chain's suspended record, under the gathering's instance,
 	// holding them inbound and in flight; the next cut takes the record on, its claims moving with it and counted once.
 	TEST_F(ChainGatheringTest, AGatheringsGoodsKeptAcrossANeedAreTakenOnByTheNextCutUnderTheirInstance) {

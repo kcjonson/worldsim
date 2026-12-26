@@ -927,6 +927,10 @@ namespace ecs {
 		if (go != nullptr) {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
+				if (fetchesForAFullContainer(task)) {
+					endChain(actor, "the storage container it fetches for takes no more of its goods");
+					return;
+				}
 				// A target gone on the way (a remembered thing forgotten, a storage container or entity no longer there, a creature that
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
@@ -1786,6 +1790,19 @@ namespace ecs {
 			requestDecision(task);
 		}
 		return true;
+	}
+
+	bool ActionSystem::fetchesForAFullContainer(const Task& task) const {
+		const ChainProgress& progress = task.chain;
+		const ChainGoal&	 goal = progress.goal;
+		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.cargo > 0 || progress.goodsTaken ||
+			progress.stepTarget.entity() == progress.destination.entity()) {
+			return false;
+		}
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const GoalTask*			root = goals.getGoal(goal.rootGoalId);
+		return root != nullptr && root->owner == GoalOwner::StorageGoalSystem &&
+			   goals.remainingNeed(*world, goal.rootGoalId, goal.item, NeedBasis::Stock) == 0;
 	}
 
 	bool ActionSystem::gathers(const Task& task) {

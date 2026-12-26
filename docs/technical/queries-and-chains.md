@@ -1567,6 +1567,9 @@ which keeps every hard-won fix that lives there:
   named that is gone or claimed against on the way ends the chain; one under a route verdict keeps the task,
   which holds only claims on the goods it carries, and the next decision treats it as a fresh pick, as for any
   chain whose route failed (How the decision offers a chain).
+- A walk to fetch or cut for a storage container ends its chain once the container takes no more of the goods (at its limit,
+  full, or its rule gone), while none of them is in hand. Its minimum met on the way ends nothing, and goods in hand are
+  carried on.
 - A `do` start that finds its thing no longer what it was (no longer remembered as that definition, or
   with nothing a member of its group acts on) forgets it. A start that starts nothing ends the chain, and
   the creature decides again at its normal interval, not at once, so a refusal never repeats every frame.

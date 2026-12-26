@@ -576,6 +576,10 @@ private:
 	/// ends there: a take that lifted nothing with no cargo on its claims, or a root that is gone.
 	bool doStepDone(const ChainActor& actor, const assets::DoStep& step, ChainLift lifted, bool took);
 
+	/// `task` is on its way to fetch or cut, with none of the goods in hand, for a storage container that is at its limit,
+	/// has no room, or no longer takes them. Nobody's promise is counted, and a minimum met on the way ends nothing.
+	[[nodiscard]] bool fetchesForAFullContainer(const Task& task) const;
+
 	/// `task` runs a leg of a gathering (AIDecisionSystem::runsGathering): the decision's one definition of a leg, so a take
 	/// the decision ranks as no leg follows no gathering rule here either.
 	[[nodiscard]] bool gathers(const Task& task);
