@@ -2686,7 +2686,14 @@ namespace ecs {
 			for (; at < supplyLegs.size() && supplyLegs[at].root == cheapest.root && supplyLegs[at].item == cheapest.item; ++at) {
 				const bool		 taken = at == first && worthIt;
 				EvaluatedOption& option = trace.options[supplyLegs[at].option];
-				option.gatheringRank = gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken});
+				// Setting out, a cut whose row he puts before every cheaper source's is weighed against them by score, as any two
+				// kinds of work are.
+				const auto cheaperLegs = std::span(supplyLegs).subspan(first, at - first);
+				const bool putFirst = !gathering && supplyLegs[at].cuts && std::ranges::all_of(cheaperLegs, [&](const SupplyLeg& cheaper) {
+					return option.workPriorityBonus > trace.options[cheaper.option].workPriorityBonus;
+				});
+				option.gatheringRank =
+					gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken && !putFirst});
 			}
 			first = at;
 		}

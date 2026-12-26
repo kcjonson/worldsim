@@ -9566,6 +9566,36 @@ namespace ecs::test {
 		}
 	}
 
+	// The rock is slow work, so the pile is the cheaper trip whatever his numbers. With Gathering before Hauling he cuts all the
+	// same, and goes on with it; with the two on one number, or none set, he hauls the pile, ahead of the Sticks lying nearer.
+	TEST_F(WorkTableDecisionTest, WhoeverPutsGatheringFirstCutsThoughAPileIsTheCheaperTrip) {
+		struct Setting {
+			int			hauling = 0; // 0 for nothing set
+			int			gathering = 0;
+			const char* goesFor = "haul_from_pile";
+		};
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{9, 9}, Setting{1, 9}, Setting{9, 1, "cut_and_carry_in"}}) {
+			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 2, 2, /*durability=*/4000.0F);
+			setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 6);
+			makePile({-8.0F, 0.0F}, stoneId, 6);
+			makePile({-2.0F, 0.0F}, stickId, 6);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			remember(colonist, {-8.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {-2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+			remember(colonist, {8.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			if (setting.hauling != 0) {
+				set(colonist, "hauling", workPriorityAt(setting.hauling));
+				set(colonist, "gathering", workPriorityAt(setting.gathering));
+			}
+			ASSERT_EQ(setsOutOn(colonist), setting.goesFor);
+			EXPECT_EQ(getTask(colonist)->chain.goal.item, stoneId);
+			EXPECT_FALSE(runStill([&] { return !running(colonist, setting.goesFor); }));
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the rock was a choice";
+		}
+	}
+
 	// He is on his way to cut what a box lacks when another sets out for it with a full load of a pile only the other knows.
 	// The shortage is covered, and he goes on for what he set out for.
 	TEST_F(WorkTableDecisionTest, HeGoesOnToHisCutThoughAnotherCoversTheShortage) {
