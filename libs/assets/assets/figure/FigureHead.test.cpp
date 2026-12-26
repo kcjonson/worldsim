@@ -22,6 +22,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace assets;
 
@@ -655,15 +656,17 @@ TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAn
 	}
 }
 
-// Section 5.13: every style with a full beard, standing and walking at twelve turns, fits one mesh at every level.
+// Section 5.13: every style with a full beard, standing and walking, fits one mesh at every level. Its size moves little with
+// the turn, and the limit is some four times the largest, so each clip is met at four turns, and the two between them at eight.
 TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 	for (const HairStyleDef& style : human->figure->hair.styles) {
 		const FigureBody body = person(style.name, Beard::Full);
 		std::cout << "[ hair     ] " << style.name << ":";
 		for (const float density : human->figure->detailLevels) {
-			size_t most = 0;
-			for (const char* clip : {"stand", "walk"}) {
-				for (int turn = 0; turn < 360; turn += 30) {
+			const uint8_t level = detailLevelFor(human->figure->detailLevels, density);
+			size_t		  most = 0;
+			for (const auto& [clip, firstTurn] : {std::pair{"stand", 0}, std::pair{"walk", 45}}) {
+				for (int turn = firstTurn; turn < 360; turn += 90) {
 					const FigureMesh built = buildFigureMesh({
 						.figure = *human->figure,
 						.body = body,
@@ -671,10 +674,11 @@ TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 						.clip = *human->figure->clip(clip),
 						.phase = 0.25F,
 						.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
-						.level = detailLevelFor(human->figure->detailLevels, density),
+						.level = level,
 						.view = human->view,
 					});
 					ASSERT_TRUE(built.error.empty()) << style.name << ": " << built.error;
+					EXPECT_EQ(built.level, level) << style.name << ", " << clip << " at " << turn;
 					most = std::max(most, built.mesh.vertices.size());
 				}
 			}
@@ -694,8 +698,9 @@ TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 	for (const OutfitDef& outfit : human->figure->outfits) {
 		const std::vector<FigureWorn> worn = human->wearing(outfit.name);
 		for (const float density : human->figure->detailLevels) {
-			for (const char* clip : {"stand", "sit"}) {
-				for (int turn = 0; turn < 360; turn += 30) {
+			const uint8_t level = detailLevelFor(human->figure->detailLevels, density);
+			for (const auto& [clip, firstTurn] : {std::pair{"stand", 0}, std::pair{"sit", 45}}) {
+				for (int turn = firstTurn; turn < 360; turn += 90) {
 					const FigureMesh built = buildFigureMesh({
 						.figure = *human->figure,
 						.body = heaviest,
@@ -703,10 +708,11 @@ TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 						.clip = *human->figure->clip(clip),
 						.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
 						.pins = {.restTop = 0.34F},
-						.level = detailLevelFor(human->figure->detailLevels, density),
+						.level = level,
 						.view = human->view,
 					});
 					ASSERT_TRUE(built.error.empty()) << outfit.name << ": " << built.error;
+					EXPECT_EQ(built.level, level) << outfit.name << ", " << clip << " at " << turn;
 					if (built.mesh.vertices.size() > most) {
 						most = built.mesh.vertices.size();
 						where = outfit.name + ", " + clip + " at " + std::to_string(turn);

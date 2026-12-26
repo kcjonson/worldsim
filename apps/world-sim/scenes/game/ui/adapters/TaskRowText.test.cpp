@@ -51,6 +51,9 @@ namespace world_sim::adapters {
 		EXPECT_EQ(status(), "Blocked: needs a tool");
 		EXPECT_EQ(taskRowText(facts).detail, "Axe");
 		EXPECT_TRUE(taskRowText(facts).blocked);
+		facts.toolOwned = "the only Axe is Ana's";
+		EXPECT_EQ(status(), "Blocked: needs a tool");
+		EXPECT_EQ(taskRowText(facts).detail, "the only Axe is Ana's");
 		facts.missingTool.clear();
 		EXPECT_EQ(status(), "Waiting (nobody allowed has seen it)");
 		EXPECT_TRUE(taskRowText(facts).blocked);
@@ -70,6 +73,14 @@ namespace world_sim::adapters {
 		EXPECT_EQ(taskRowText(facts).status, "Needs materials") << "a site's own status, whatever the goal's";
 		EXPECT_EQ(taskRowText(facts).detail, "Mara");
 		EXPECT_TRUE(taskRowText(facts).blocked);
+		facts.missingTool = "Axe";
+		EXPECT_EQ(taskRowText(facts).status, "Needs materials") << "Mara is bringing some";
+		facts.workers.clear();
+		EXPECT_EQ(taskRowText(facts).status, "Blocked: needs a tool");
+		EXPECT_EQ(taskRowText(facts).detail, "Axe");
+		facts.toolOwned = "the only Axe is Ana's";
+		EXPECT_EQ(taskRowText(facts).detail, "the only Axe is Ana's");
+		facts.workers = "Mara";
 		facts.underConstruction = true;
 		EXPECT_EQ(taskRowText(facts).status, "Building");
 		EXPECT_EQ(taskRowText(facts).detail, "Mara (40%)");

@@ -3,6 +3,7 @@
 #include <core/IntegerDivision.h>
 #include <math/DeterministicMath.h>
 #include <world/globe/GroundAmounts.h>
+#include <world/globe/GroundSpecks.h>
 #include <world/globe/MeshSlope.h>
 #include <world/globe/WaterDepth.h>
 
@@ -29,7 +30,8 @@ namespace assets::globe {
 		constexpr std::size_t  kBorderStep = 8;	   // mesh points
 		constexpr double	   kCellMeters = 16.0; // of ground, that patches are found by
 		constexpr std::int64_t kSquarePoints = 32; // on a side
-		constexpr auto		   kSquareMargin = static_cast<std::int64_t>(kWaterByLandMeters);
+		// A shore has a say 8 m off, by the slopes there. That takes 11 with the mesh point beside the square, and dropSpecks less.
+		constexpr auto kSquareMargin = static_cast<std::int64_t>(kWaterByLandMeters);
 
 		// No mud is further than this from the water that it lies by.
 		constexpr double kMudMeters = 8.0;
@@ -315,6 +317,7 @@ namespace assets::globe {
 				 .depth = depth,
 				 .worldSeed = args.planet.world().params.seed}
 			);
+			dropSpecks(cover, mesh, square.points);
 			square.ground = std::make_unique<const world::globe::ChunkGround>(world::globe::ChunkGround{
 				.name = args.ground.name,
 				.points = square.points,

@@ -95,8 +95,8 @@ namespace {
 			return names;
 		}
 
-		[[nodiscard]] static FigureMesh mesh(const FigureBody& body, const std::vector<FigureWorn>& outfit, const char* clip, float phase, float turnDegrees, float density) {
-			return buildFigureMesh({
+		[[nodiscard]] static FigureMeshArgs argsOf(const FigureBody& body, const std::vector<FigureWorn>& outfit, const char* clip, float phase, float turnDegrees, float density) {
+			return {
 				.figure = *human->figure,
 				.body = body,
 				.outfit = outfit,
@@ -106,7 +106,10 @@ namespace {
 				.pins = {.handSurface = 0.9F},
 				.level = detailLevelFor(human->figure->detailLevels, density),
 				.view = human->view,
-			});
+			};
+		}
+		[[nodiscard]] static FigureMesh mesh(const FigureBody& body, const std::vector<FigureWorn>& outfit, const char* clip, float phase, float turnDegrees, float density) {
+			return buildFigureMesh(argsOf(body, outfit, clip, phase, turnDegrees, density));
 		}
 
 		[[nodiscard]] static bool hasColor(const FigureMesh& built, cedar::Color color) {
@@ -674,6 +677,8 @@ TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 		float			  top;
 		const PostureDef* posture;
 	};
+	constexpr std::array<const char*, 4> kClips = {"stand", "walk", "workAtSurface", "sleep"};
+	constexpr std::array<float, 4>		 kTurns = {0.0F, 65.0F, 180.0F, 290.0F};
 	std::vector<Seated> seats = {{0.2F, nullptr}, {0.34F, nullptr}, {0.5F, nullptr}};
 	ASSERT_FALSE(human->figure->postures.empty());
 	for (const PostureDef& posture : human->figure->postures) {
@@ -683,16 +688,22 @@ TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 		const std::vector<FigureWorn> outfit = human->wearing(name);
 		std::string					  counts;
 		for (const float density : human->figure->detailLevels) {
-			size_t most = 0;
-			for (const Build& build : kBuilds) {
-				const FigureBody body = human->built(build.girth, build.muscle);
-				for (const char* clip : {"stand", "walk", "workAtSurface", "sleep"}) {
-					for (const float turn : {0.0F, 65.0F, 180.0F, 290.0F}) {
-						const FigureMesh built = mesh(body, outfit, clip, 0.25F, turn, density);
-						ASSERT_TRUE(built.error.empty()) << name << ": " << built.error;
-						EXPECT_EQ(built.orderLoops, 0) << name << ", " << build.name << ", " << clip << " at " << turn;
-						most = std::max(most, built.mesh.vertices.size());
+			size_t		  most = 0;
+			const uint8_t level = detailLevelFor(human->figure->detailLevels, density);
+			for (size_t build = 0; build < kBuilds.size(); ++build) {
+				const FigureBody body = human->built(kBuilds[build].girth, kBuilds[build].muscle);
+				for (size_t clip = 0; clip < kClips.size(); ++clip) {
+					for (size_t turn = 0; turn < kTurns.size(); ++turn) {
+						EXPECT_EQ(figureOrderLoops(argsOf(body, outfit, kClips[clip], 0.25F, kTurns[turn], density)), 0)
+							<< name << ", " << kBuilds[build].name << ", " << kClips[clip] << " at " << kTurns[turn];
 					}
+					// To draw it takes most of the time, so each build is drawn in each clip at one turn, and each clip at all four.
+					const float		 turn = kTurns[(build + clip) % kTurns.size()];
+					const FigureMesh built = mesh(body, outfit, kClips[clip], 0.25F, turn, density);
+					ASSERT_TRUE(built.error.empty()) << name << ": " << built.error;
+					EXPECT_EQ(built.level, level) << name << ", " << kBuilds[build].name << ", " << kClips[clip] << " at " << turn;
+					EXPECT_EQ(built.orderLoops, 0) << name << ", " << kBuilds[build].name << ", " << kClips[clip] << " at " << turn;
+					most = std::max(most, built.mesh.vertices.size());
 				}
 			}
 			EXPECT_LT(most, 65535U) << name << " at " << density;
@@ -702,7 +713,7 @@ TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 		const FigureBody heavy = human->built(1.0F, 1.0F);
 		for (int turn = 0; turn < 12; ++turn) {
 			for (int frame = 0; frame < 8; ++frame) {
-				ASSERT_EQ(mesh(heavy, outfit, "walk", static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 30.0F + 15.0F, 4.0F).orderLoops, 0)
+				ASSERT_EQ(figureOrderLoops(argsOf(heavy, outfit, "walk", static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 30.0F + 15.0F, 4.0F)), 0)
 					<< name << " at " << turn * 30 + 15 << ", frame " << frame;
 			}
 		}

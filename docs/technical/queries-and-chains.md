@@ -701,7 +701,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 </behavior>
 
 <!-- human/temperature.xml: human/temperature -->
-<behavior id="temperature" label="Temperature">
+<behavior id="temperature" label="Getting comfortable">
   <need id="temperature" label="Temperature" seek="40" urgent="25" critical="15">
     <setBy provider="thermal_comfort"/>
   </need>
@@ -710,7 +710,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <!-- human/idling.xml: human/idling -->
 <behavior id="idling" label="Wandering">
   <idle chain="common/wander" searchesFor="hunger thirst" label="Looking for food or water" card="Seeking food/water"/>
-  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+  <idle chain="stroll" about="idle_place" keepHours="4" label="Wandering" card="Wandering"/>
   <chain id="stroll">
     <go query="stroll_point"/>
   </chain>
@@ -728,7 +728,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 
 <!-- common/wandering.xml: common/wandering, for a creature with no place of its own, a cow say -->
 <behavior id="wandering" label="Wandering">
-  <idle chain="wander" label="All needs satisfied" card="Wandering"/>
+  <idle chain="wander" label="Wandering" card="Wandering"/>
   <chain id="wander">
     <go query="wander_point"/>
   </chain>
@@ -1945,8 +1945,9 @@ delivers what the creature holds and needs no free hands. Any option on a strict
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
 the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
 does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
-sets each tree's wood down at the stump and hauls it once no mark is left. A need, an order, or an episode
-leaves it to him unless its chain needs free hands. A
+sets each tree's wood down at the stump and hauls it once no mark is left. An armful no task
+of his is carrying also goes down when he sets out to search for a need's source, and before a critical need
+whose chain needs free hands; any other need, an order, or an episode leaves it to him. A
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession-carry_in),
@@ -3884,6 +3885,7 @@ Made in building the wandering chain, each matching what colonists did before:
 - 2026-12-04: A `go` that is its chain's last step is walked to the movement's arrival, at its start as on the way.
 - 2026-12-04: A walk a chain ends with ends where the movement does, not within reach of its point.
 - 2026-12-04: The wandering row gives the option's text "All needs satisfied" (`label`) and the card's "Wandering" (`card`).
+- 2026-12-26: Both wander rows' `label` is "Wandering", as their `card` is: an activity line says what he is doing, not why.
 
 Made in building the wandering chain, where colonists differ from before:
 
