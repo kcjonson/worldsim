@@ -426,6 +426,11 @@ namespace {
 					[this] {
 						return m_drawingSystem ? ecs::sitesBeingCleared(*ecsWorld, m_drawingSystem->world())
 											   : std::vector<ecs::FootprintBounds>{};
+					},
+				.partsBeingCleared =
+					[this] {
+						return m_drawingSystem ? ecs::partsBeingCleared(*ecsWorld, m_drawingSystem->world())
+											   : std::vector<ecs::FootprintBounds>{};
 					}
 			});
 

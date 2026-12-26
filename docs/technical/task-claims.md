@@ -565,7 +565,8 @@ over, and is never a leg of a gathering. Each mark is its own goal, so two colon
 clear one site, each his own. What the clearer can't carry lies where the tree stood, on the site, and
 what he then lets go of lies where he stands. The game's planner lays goods on a footprint only when they are cut or let
 go of there and the foundation is still clearing or awaiting materials (`sitesBeingCleared`, `DropResourceCallback`);
-every other drop goes off it, as does one on a foundation under construction, where nothing marks it any more.
+every other drop goes off it, as does one on a foundation under construction, where nothing marks it any more, and one on a
+part of a floor being taken up.
 
 A loose pile on the footprint, or a placed thing that can be carried (a stone), is left for the deliveries while the
 blueprint still needs its material. Any other, and a thing somebody owns whatever it is, gets a Carry off mark, whose
@@ -588,9 +589,11 @@ with nothing to show for it; what could be carried is gone by then. A foundation
 the same way, trees and bushes included, and what could be carried, crates too, is set down beside it, since nobody worked it.
 
 A packaged item lying on the footprint is carried off by `carry_off_crate`, which holds Use(target) until it is lifted, as
-its placement does, so the two never fetch it at once. It is set down by the rule a colonist setting one down uses
-(walkable ground off every unbuilt footprint), whether he gets there or loses the job on the way, its placement, if it has
-one, unchanged. "On the footprint" is read from the item's position, while the app's set-down rule keeps its whole ground
+its placement does, so the two never fetch it at once. Only a colonist who has seen it there is sent for it. He carries it
+to its end as he does a load, stopped by the same things. It is set down by the rule a colonist setting one down uses:
+walkable ground off every unbuilt footprint, but for the one he stands on while that is still being cleared, a part of a
+floor whose work hasn't opened among them, where it lies beside him and is marked again. Its placement,
+if it has one, is unchanged. "On the footprint" is read from the item's position, while the app's set-down rule keeps its whole ground
 off (a box north of the position), so an item whose position lies just outside an edge on the +y side is left in place.
 Two are left where they are: one a colonist carries for another job, and one whose placement is on the footprint (it is
 installed there).

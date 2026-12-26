@@ -63,6 +63,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -394,13 +395,22 @@ namespace ecs::test {
 				world->addComponent<Packaged>(crate, Packaged{.targetPosition = test::pointFromLanding(target)});
 				return crate;
 			}
+			/// He has seen `crate` where it lies.
+			void sees(EntityID colonist, EntityID crate) {
+				world->getComponent<Memory>(colonist)->rememberCrate(
+					crate, placeKey(world->getComponent<ecs::Location>(crate)->point, assets::AssetRegistry::Get().getDefNameId(kShelf))
+				);
+			}
 			static constexpr const char* kShelf = "Shelf_ClearTest";
 
-			/// From here a colonist sets a crate down off every site, as the game's rule has it, and what the construction
-			/// system moves is noted in `jumped`.
+			/// From here a colonist sets a crate down where he stands, but off the sites the game's rule keeps it off, and what
+			/// the construction system moves is noted in `jumped`.
 			void layCrates() {
+				topology.setEntity(world->getComponent<Structure>(site)->graphId, site);
 				const auto offSites = [this](world::WorldPoint at) {
-					return groundOffSites(at, constructionSiteFootprints(topology), topology, nullptr, 0.5F).value_or(at);
+					std::vector<FootprintBounds> sites = sitesToKeepOff(at, constructionSiteFootprints(topology), sitesBeingCleared(*world, topology));
+					sites = sitesToKeepOff(at, std::move(sites), partsBeingCleared(*world, topology));
+					return anyFootprintContains(sites, at) ? groundOffSites(at, sites, topology, nullptr, 0.5F).value_or(at) : at;
 				};
 				world->getSystem<ActionSystem>().setSetDownSpotCallback(offSites);
 				world->getSystem<AIDecisionSystem>().setSetDownSpotCallback(offSites);
@@ -415,8 +425,7 @@ namespace ecs::test {
 			}
 
 			/// Other work for him: a bush the player has marked, off the site.
-			void giveOtherWork(EntityID colonist) {
-				const glm::vec2 bush{-4.0F, -4.0F};
+			void giveOtherWork(EntityID colonist, glm::vec2 bush = {-4.0F, -4.0F}) {
 				remember(*world->getComponent<Memory>(colonist), bush, kBush);
 				marks->registry().mark(
 					ecs::testing::shippedEntries().findMark("harvest"), assets::AssetRegistry::Get().getDefNameId(kBush), kLanding + bush, 0.0
@@ -481,6 +490,7 @@ namespace ecs::test {
 				const EntityID order = world->createEntity();
 				ecs::setPosition(*world, order, fromLanding(28.5F, 2.0F));
 				world->addComponent<Structure>(order, Structure{StructureKind::FloorRemoval, removal.id});
+				EXPECT_TRUE(topology.setRemovalEntity(removal.id, order));
 				StructureBlueprint blueprint;
 				blueprint.phase = StructureBlueprint::BuildPhase::Complete;
 				blueprint.workTotal = 5.0F;
@@ -1228,7 +1238,11 @@ namespace ecs::test {
 		pileAt(at, "Pebble");
 		deliverEverything();
 		layCrates();
-		crateAt({3.0F, 4.0F});
+		// One who has seen the crate, and isn't let to carry it.
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const EntityID				watcher = createColonist({-3.0F, 3.0F}, {});
+		setWorkPriority(*world, library.workRows, watcher, library.findWorkRow("clear_site"), WorkPrioritySetting{.forbidden = true});
+		sees(watcher, crateAt({3.0F, 4.0F}));
 
 		ASSERT_TRUE(runUntil([&] { return siteMark(at, "Pebble") != nullptr; }, 100));
 		runUntil([] { return false; }, 300);
@@ -1364,6 +1378,7 @@ namespace ecs::test {
 		const EntityID				crate = crateAt({28.0F, 1.0F});
 		const EntityID				kept = crateAt({22.0F, 5.0F});
 		const EntityID				colonist = createColonist({25.0F, 8.0F}, {});
+		sees(colonist, crate);
 		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
 		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), WorkPrioritySetting{.forbidden = true});
 
@@ -1381,6 +1396,59 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ecs::Location>(kept)->point, fromLanding(22.0F, 5.0F));
 		EXPECT_TRUE(jumped.empty());
 		EXPECT_EQ(siteMarkGoals(), 0U);
+	}
+
+	// A removal called off while a crate is on its way off the part: he puts it down where he is, and nothing of the order is
+	// left.
+	TEST_F(FootprintClearingTest, ACrateIsSetDownWhenItsFloorsRemovalIsCancelled) {
+		world->registerSystem<BuildGoalSystem>();
+		layCrates();
+		placeAroundTheSite({placed(kBush, {28.0F, -4.0F})}, {28.0F, 4.0F});
+		const EntityID order = orderPartRemoved();
+		const EntityID crate = crateAt({28.0F, 1.0F});
+		const EntityID colonist = createColonist({25.0F, 8.0F}, {});
+		sees(colonist, crate);
+		heldOnceLoaded = colonist;
+		ASSERT_TRUE(runUntil([&] { return holdsCrate(colonist, crate); }));
+		ecs::setPosition(*world, colonist, fromLanding(28.0F, 2.5F));
+
+		ASSERT_TRUE(construction->withdrawDemolition(order));
+		ASSERT_TRUE(topology.removeRemoval(world->getComponent<Structure>(order)->graphId));
+		world->destroyEntity(order);
+		giveOtherWork(colonist, {28.0F, -4.0F});
+		ASSERT_TRUE(runUntil([&] { return !holdsCrate(colonist, crate); }, 600));
+		EXPECT_LT(glm::distance(whereLies(crate), glm::vec2(28.0F, 2.5F)), 0.001F);
+		EXPECT_FALSE(world->getComponent<Packaged>(crate)->beingCarried);
+		EXPECT_EQ(marks->registry().regionMarkCount(order), 0U);
+		EXPECT_EQ(marks->registry().find(keyOf({28.0F, 1.0F}, kShelf)), nullptr);
+		EXPECT_EQ(marks->registry().find(keyOf(whereLies(crate), kShelf)), nullptr);
+		EXPECT_EQ(siteMarkGoals(), 0U);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(order), nullptr);
+		EXPECT_FALSE(carryingCrateOff(colonist));
+
+		heldOnceLoaded = kInvalidEntity;
+		world->getComponent<Packaged>(crate)->targetPosition = fromLanding(18.0F, 5.0F);
+		EXPECT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(crate); })) << "no claim is left on it";
+	}
+
+	// Let go of on a part still to be cleared, a crate lies there and is marked again.
+	TEST_F(FootprintClearingTest, ACrateLetGoOfOnAFloorPartLiesThereAndIsMarkedAgain) {
+		layCrates();
+		placeAroundTheSite({placed(kBush, {28.0F, -4.0F})}, {28.0F, 4.0F});
+		const EntityID order = orderPartRemoved();
+		const EntityID crate = crateAt({28.0F, 1.0F});
+		const EntityID colonist = createColonist({25.0F, 8.0F}, {});
+		sees(colonist, crate);
+		heldOnceLoaded = colonist;
+		ASSERT_TRUE(runUntil([&] { return holdsCrate(colonist, crate); }));
+		ecs::setPosition(*world, colonist, fromLanding(28.0F, 2.5F));
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		giveOtherWork(colonist, {28.0F, -4.0F});
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), WorkPrioritySetting{.forbidden = true});
+		ASSERT_TRUE(runUntil([&] { return !holdsCrate(colonist, crate); }, 600));
+		EXPECT_LT(glm::distance(whereLies(crate), glm::vec2(28.0F, 2.5F)), 0.001F);
+		EXPECT_TRUE(runUntil([&] { return marks->registry().regionMarkCount(order) == 1U && marks->registry().find(keyOf(whereLies(crate), kShelf)) != nullptr; }, 60));
+		EXPECT_FALSE(openToWork(order));
 	}
 
 	// Two colonists and more than an armful: each trip takes what he can carry, and none of it is lost.
@@ -1568,12 +1636,14 @@ namespace ecs::test {
 		const EntityID bound = crateAt({2.0F, 3.0F}, awayTarget);
 		const EntityID placedHere = crateAt({6.0F, 2.0F}, glm::vec2{6.0F, 2.0F});
 		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		sees(colonist, waiting);
+		sees(colonist, bound);
 		ASSERT_TRUE(runUntil([&] { return carryingCrateOff(colonist); }));
 		EXPECT_EQ(world->getComponent<Task>(colonist)->reason, "Clearing Shelf from build site");
 		const auto&			library = ecs::testing::shippedEntries();
 		const OpenWorkCount open = countOpenWork(*world, library);
 		EXPECT_EQ(WorkStalls(*world, library, open).of(library.findWorkRow("clear_site"), colonist).stall, WorkStall::EveryoneBusy)
-			<< "he could carry one, though nobody remembers a crate";
+			<< "he could carry one";
 		ASSERT_TRUE(runUntil([&] { return building(); }));
 		for (const EntityID crate : {waiting, bound}) {
 			EXPECT_FALSE(onRing(lShapedRing(), whereLies(crate))) << "at (" << whereLies(crate).x << ", " << whereLies(crate).y << ")";
@@ -1588,30 +1658,133 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ecs::Location>(bound)->point, kLanding + awayTarget);
 	}
 
-	// A crate in his arms holds the site until it is down. Told to clear no more sites, he puts it down off every one.
-	TEST_F(FootprintClearingTest, ACrateHoldsTheSiteUntilItIsSetDownWhereverHeStops) {
+	// A crate in his arms holds the site until it is down, and other work he could take waits until he has carried it off.
+	TEST_F(FootprintClearingTest, ACrateIsCarriedToTheEdgeBeforeOtherWork) {
 		plantTrees({}, {{-4.0F, -4.0F}});
 		layCrates();
-		const construction::CommitResult beside =
-			topology.commitFoundation(construction::test::landingFrame(), {{8000, 0}, {16000, 0}, {16000, 8000}, {8000, 8000}}, "wood");
-		ASSERT_TRUE(beside.ok());
-		const EntityID crate = crateAt({7.0F, 3.0F});
+		const EntityID crate = crateAt({4.0F, 4.0F});
 		deliverEverything();
 		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		sees(colonist, crate);
 		heldOnceLoaded = colonist;
 		ASSERT_TRUE(runUntil([&] { return holdsCrate(colonist, crate); }));
-
-		EXPECT_FALSE(runUntil([&] { return building() || !holdsCrate(colonist, crate); }, 200));
-		EXPECT_NE(siteMark({7.0F, 3.0F}, kShelf), nullptr);
-
+		// Work he would sooner do.
 		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
-		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("clear_site"), WorkPrioritySetting{.forbidden = true});
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("clear_site"), workPriorityAt(9));
 		giveOtherWork(colonist);
-		ASSERT_TRUE(runUntil([&] { return !holdsCrate(colonist, crate); }, 600));
-		EXPECT_FALSE(world->getComponent<Packaged>(crate)->beingCarried);
-		EXPECT_FALSE(onRing({{0, 0}, {16000, 0}, {16000, 8000}, {0, 8000}}, whereLies(crate)));
+
+		EXPECT_FALSE(runUntil([&] { return building() || !holdsCrate(colonist, crate); }, 600));
+		EXPECT_NE(siteMark({4.0F, 4.0F}, kShelf), nullptr);
+		heldOnceLoaded = kInvalidEntity;
+		ASSERT_TRUE(runUntil([&] { return !holdsCrate(colonist, crate); }, 300));
+		EXPECT_FALSE(onRing({{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}, whereLies(crate)));
 		EXPECT_TRUE(runUntil([&] { return building(); }, 300));
 		EXPECT_TRUE(jumped.empty());
+	}
+
+	// Whatever makes him let go of a crate on the way, it lies where he stands, and the site has it carried off from there.
+	TEST_F(FootprintClearingTest, ACrateHoldsTheSiteUntilItIsSetDownWhereverHeStops) {
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const auto					clearSite = library.findWorkRow("clear_site");
+		const std::array<glm::vec2, 3> bushes{{{-4.0F, -4.0F}, {-4.0F, -6.0F}, {-4.0F, -8.0F}}};
+		plantTrees({}, {bushes.begin(), bushes.end()});
+		layCrates();
+		const EntityID crate = crateAt({4.0F, 4.0F});
+		deliverEverything();
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		world->addComponent<Appearance>(colonist, Appearance{"Human"}); // his needs' chains
+		Need&		energy = world->getComponent<NeedsComponent>(colonist)->get("energy");
+		const float rested = energy.value;
+		auto&		decisions = world->getSystem<AIDecisionSystem>();
+		struct Stop {
+			const char*			  why;
+			std::function<void()> stop;
+			std::function<void()> after;
+		};
+		const std::array<Stop, 3> stops{{
+			{"his row is switched off",
+			 [&] { setWorkPriority(*world, library.workRows, colonist, clearSite, WorkPrioritySetting{.forbidden = true}); },
+			 [&] { setWorkPriority(*world, library.workRows, colonist, clearSite, workPriorityAt(5)); }},
+			{"a critical need",
+			 [&] { energy.value = 1.0F; },
+			 [&] {
+				 energy.value = rested;
+				 decisions.enterControl(colonist); // wakes him
+				 decisions.releaseControl(colonist);
+			 }},
+			{"a draft",
+			 [&] {
+				 ASSERT_EQ(decisions.enterControl(colonist), AIDecisionSystem::OrderRefusal::None);
+				 runUntil([] { return false; }, 60);
+				 setWorkPriority(*world, library.workRows, colonist, clearSite, WorkPrioritySetting{.forbidden = true});
+				 decisions.releaseControl(colonist);
+			 },
+			 [&] { setWorkPriority(*world, library.workRows, colonist, clearSite, workPriorityAt(5)); }},
+		}};
+		glm::vec2 stoppedAt{4.0F, 4.0F};
+		auto	  bush = bushes.begin();
+		for (const Stop& each : stops) {
+			SCOPED_TRACE(each.why);
+			sees(colonist, crate);
+			heldOnceLoaded = colonist;
+			ASSERT_TRUE(runUntil([&] { return holdsCrate(colonist, crate); }));
+			stoppedAt += glm::vec2{0.5F, 0.5F};
+			ecs::setPosition(*world, colonist, kLanding + stoppedAt);
+			giveOtherWork(colonist, *bush++);
+			each.stop();
+			ASSERT_TRUE(runUntil([&] { return !holdsCrate(colonist, crate); }, 600));
+			EXPECT_LT(glm::distance(whereLies(crate), stoppedAt), 0.001F) << "at (" << whereLies(crate).x << ", " << whereLies(crate).y << ")";
+			EXPECT_FALSE(world->getComponent<Packaged>(crate)->beingCarried);
+			EXPECT_TRUE(runUntil([&] { return siteMark(stoppedAt, kShelf) != nullptr; }, 60));
+			EXPECT_FALSE(building());
+			each.after();
+		}
+		sees(colonist, crate);
+		heldOnceLoaded = kInvalidEntity;
+		EXPECT_TRUE(runUntil([&] { return building(); }));
+		EXPECT_FALSE(onRing({{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}, whereLies(crate)));
+		EXPECT_TRUE(jumped.empty());
+	}
+
+	// A crate is carried off only by somebody who has seen it where it lies, and its mark says when nobody has, or when nobody
+	// who has can get to it.
+	TEST_F(FootprintClearingTest, ACrateNobodyHasSeenWaitsToBeSeen) {
+		placeBareChunk({4.0F, 4.0F});
+		layCrates();
+		const EntityID crate = crateAt({5.0F, 4.0F});
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		const auto&	   library = ecs::testing::shippedEntries();
+		const auto	   wait = [&] {
+			const Mark* mark = siteMark(whereLies(crate), kShelf);
+			return mark != nullptr ? std::optional(mark->wait) : std::nullopt;
+		};
+		const auto stall = [&] {
+			const OpenWorkCount open = countOpenWork(*world, library);
+			return WorkStalls(*world, library, open).of(library.findWorkRow("clear_site"), colonist).stall;
+		};
+		EXPECT_FALSE(runUntil([&] { return carryingCrateOff(colonist); }, 300));
+		EXPECT_EQ(wait(), MarkWait::Unseen);
+		EXPECT_EQ(stall(), WorkStall::None) << "work nobody knows of is not open";
+
+		const EntityID held = createColonist({1.0F, 2.0F}, {});
+		setWorkPriority(*world, library.workRows, held, library.findWorkRow("clear_site"), WorkPrioritySetting{.forbidden = true});
+		sees(held, crate);
+		world->update(0.016F);
+		EXPECT_EQ(wait(), MarkWait::None);
+		EXPECT_FALSE(runUntil([&] { return carryingCrateOff(colonist); }, 300)) << "what another has seen he has not";
+		EXPECT_EQ(stall(), WorkStall::Unseen);
+
+		const PlaceKey way = verdictKeyOf(EntityKey{crate}, world->getComponent<ecs::Location>(crate)->point);
+		world->getComponent<SourceReachMemo>(held)->recordVerdict(way, {}, 0);
+		world->update(0.016F);
+		EXPECT_EQ(wait(), MarkWait::Unreachable);
+
+		sees(colonist, crate);
+		ecs::setPosition(*world, crate, fromLanding(3.0F, 6.0F));
+		EXPECT_FALSE(runUntil([&] { return carryingCrateOff(colonist); }, 300)) << "moved since he saw it";
+		EXPECT_EQ(wait(), MarkWait::Unseen);
+		sees(colonist, crate);
+		EXPECT_TRUE(runUntil([&] { return carryingCrateOff(colonist); }, 300));
 	}
 
 	// With the site cancelled under him he puts the crate down, and nothing of the site's holds it: it can still be placed.
@@ -1621,6 +1794,7 @@ namespace ecs::test {
 		layCrates();
 		const EntityID crate = crateAt({5.0F, 4.0F});
 		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		sees(colonist, crate);
 		heldOnceLoaded = colonist;
 		ASSERT_TRUE(runUntil([&] { return holdsCrate(colonist, crate); }));
 		construction->resetBlueprintGoals(site);

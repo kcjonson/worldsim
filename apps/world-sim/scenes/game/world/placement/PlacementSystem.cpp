@@ -27,6 +27,7 @@
 #include <ecs/WorldSource.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
@@ -228,7 +229,8 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites),
-		  sitesBeingCleared(args.sitesBeingCleared) {
+		  sitesBeingCleared(args.sitesBeingCleared),
+		  partsBeingCleared(args.partsBeingCleared) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
@@ -630,11 +632,7 @@ namespace world_sim {
 		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
 		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
 		if (sitesBeingCleared && (fallback != at || order == ecs::DropOrder::WideFirst)) {
-			const std::vector<ecs::FootprintBounds> cleared = sitesBeingCleared();
-			std::erase_if(sites, [&](const ecs::FootprintBounds& site) {
-				return site.contains(at) &&
-					   std::ranges::any_of(cleared, [&site](const ecs::FootprintBounds& each) { return each.sameOutline(site); });
-			});
+			sites = ecs::sitesToKeepOff(at, std::move(sites), sitesBeingCleared());
 		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);
@@ -764,7 +762,12 @@ namespace world_sim {
 		// Worked in a frame at the colonist's feet.
 		const world::Frame						frame = world::Frame::at(atPoint);
 		const glm::vec2							at = frame.meters(atPoint);
-		const std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds>		sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		for (const auto* cleared : {&sitesBeingCleared, &partsBeingCleared}) {
+			if (*cleared) {
+				sites = ecs::sitesToKeepOff(atPoint, std::move(sites), (*cleared)());
+			}
+		}
 		const std::vector<ecs::GroundOccupant>	occupants = groundSurvey({}, sites).occupants;
 		const glm::vec2							center = worldview::packagedFootprintCenter(at);
 		const DropReach							within{

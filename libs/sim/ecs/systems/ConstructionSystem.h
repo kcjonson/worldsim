@@ -286,10 +286,11 @@ namespace ecs {
 		/// nothing is) asks for no more of.
 		void scanPiles(const FootprintBounds& bounds, const StructureBlueprint* wanted, SiteScan& scan) const;
 		/// The crates on `bounds` to be carried off, into `scan`: all but one to be installed there or where it lies. One in
-		/// somebody's arms is still where he lifted it while he carries it off for its mark here, which that keeps.
+		/// somebody's arms is still where he lifted it, until he sets it down or carries it to its placement: work begun
+		/// before then would have him set it down off `bounds`, metres away.
 		void scanCrates(const FootprintBounds& bounds, SiteScan& scan) const;
-		/// Whether a colonist carries `crate` for the goal `goalId`.
-		[[nodiscard]] bool carriedFor(EntityID crate, uint64_t goalId) const;
+		/// Whether whoever carries `crate` is taking it somewhere for another goal than `goalId`.
+		[[nodiscard]] bool carriedElsewhere(EntityID crate, uint64_t goalId) const;
 		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
 		[[nodiscard]] bool canBeCarriedOff(uint32_t defNameId) const;
 
@@ -491,8 +492,18 @@ namespace ecs {
 	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
 
 	/// The footprints among those whose loose things are still used or carried off: a foundation clearing its ground or
-	/// awaiting materials. Goods may lie there; under construction, or on a part being taken off, nobody would fetch them.
+	/// awaiting materials. Goods may lie there; under construction nobody would fetch them, and a part being taken off takes
+	/// none, as what comes off the walls over it would hold its floor.
 	[[nodiscard]] std::vector<FootprintBounds>
 	sitesBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
+
+	/// The parts of floors ordered away whose floor work has not opened: what lies there is still carried off.
+	[[nodiscard]] std::vector<FootprintBounds>
+	partsBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
+
+	/// Those of `sites` that what is let go of at `at` keeps off: all but one `at` is on that is among `cleared`, where it
+	/// lies to be carried off again.
+	[[nodiscard]] std::vector<FootprintBounds>
+	sitesToKeepOff(world::WorldPoint at, std::vector<FootprintBounds> sites, std::span<const FootprintBounds> cleared);
 
 } // namespace ecs

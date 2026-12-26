@@ -1029,10 +1029,13 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	EXPECT_TRUE(placement->ghostValid());
 }
 
-// A crate set down inside the site lands off it, and the footprint gate refuses inside it.
-TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
+// A crate let go of on a site still being cleared lies there, one let go of beside it keeps off it, and the footprint gate
+// refuses inside it.
+TEST_F(PlacementUnbuiltSiteTest, ACrateLiesOnASiteOnlyWhereItIsLetGoOf) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside)));
+	EXPECT_LE(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside))), inside), 0.001F);
+	const glm::vec2 beside{1.9F, 8.0F};
+	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(beside)));
 	EXPECT_FALSE(constructionSites.front().contains(ecs::test::pointFromLanding(worldview::packagedFootprintCenter(spot))));
 	EXPECT_TRUE(navigation->isValidPosition(pointFromLanding(worldview::packagedFootprintCenter(spot))));
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
@@ -1070,8 +1073,8 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
 }
 
-// Only a site that still has its loose things used or carried off takes goods: once building starts, or on a part of a floor
-// being taken up, they would lie there for good, so they go off it.
+// Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie
+// there for good, so they go off it. A part of a floor being taken up takes a crate until its floor work opens, and no goods.
 TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMaterials) {
 	using Phase = ecs::StructureBlueprint::BuildPhase;
 	ASSERT_TRUE(assets::loadTestViewConfig());
@@ -1093,7 +1096,8 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 		.worldSeed = 7,
 		.callbacks = {},
 		.constructionSites = [&topology] { return ecs::constructionSiteFootprints(topology); },
-		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); }
+		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); },
+		.partsBeingCleared = [this, &topology] { return ecs::partsBeingCleared(seen.world, topology); }
 	});
 	const glm::vec2 letGo{6.0F, 8.0F};
 	const auto		staysWhenLetGoOf = [&] {
@@ -1107,20 +1111,35 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 		 EXPECT_NE(stays, !piles.empty() && !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), pointFromLanding(piles.front().first)));
 		 return stays;
 	};
+	const auto crateStaysWhenLetGoOf = [&] {
+		for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			seen.world.destroyEntity(pile);
+		}
+		const world::WorldPoint spot = placement->crateSetDownSpot(pointFromLanding(letGo));
+		const bool				stays = glm::distance(metersFromLanding(spot), letGo) <= 0.001F;
+		EXPECT_NE(stays, !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), spot));
+		return stays;
+	};
 	for (const auto& [phase, stays] : {std::pair{Phase::Clearing, true}, std::pair{Phase::AwaitingMaterials, true}, std::pair{Phase::UnderConstruction, false}}) {
 		seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = phase;
 		EXPECT_EQ(staysWhenLetGoOf(), stays) << "phase " << static_cast<int>(phase);
+		EXPECT_EQ(crateStaysWhenLetGoOf(), stays) << "a crate, phase " << static_cast<int>(phase);
 	}
 
 	seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = Phase::Complete;
 	ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
-	ASSERT_TRUE(topology
-					.commitRemoval(
-						floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
-						construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
-					)
-					.ok());
+	const auto removal = topology.commitRemoval(
+		floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
+		construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
+	);
+	ASSERT_TRUE(removal.ok());
+	const ecs::EntityID order = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(order, ecs::StructureBlueprint{.demolishing = true});
+	ASSERT_TRUE(topology.setRemovalEntity(removal.id, order));
 	EXPECT_FALSE(staysWhenLetGoOf()) << "on a part being taken up";
+	EXPECT_TRUE(crateStaysWhenLetGoOf()) << "it is carried off before the floor work opens";
+	seen.world.getComponent<ecs::StructureBlueprint>(order)->teardownBegun = true;
+	EXPECT_FALSE(crateStaysWhenLetGoOf()) << "nobody would carry it off any more";
 }
 
 // The nav mesh still holds a felled tree's trunk as its goods land: they lie at its stump all the same.

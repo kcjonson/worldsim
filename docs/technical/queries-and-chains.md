@@ -789,7 +789,7 @@ bed as he falls asleep in it, when it isn't communal and he has none
 ([Gear laid by to sleep](#gear-laid-by-to-sleep)). A bed is claimed (`claims="use"` on both `do` steps) from selection
 until the sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
-gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
+gone (vision remembers a crated item only as a crate), and the sleep's `target_gone` ends it with what it has paid
 so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
@@ -2401,7 +2401,7 @@ completion is cleared.
 A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
 spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
 carries, or one with no spot, offers nothing (for a crate marked to be carried off, whose work is `carry_off_crate`, the
-spot is the ground its mark names, with no turn), and a thing the creature carries puts the option on `committed_work` and
+spot is the ground its mark names, with no turn, and nothing is offered to a creature that hasn't seen it there), and a thing the creature carries puts the option on `committed_work` and
 reads its entry's `carrying` text. The install puts it down at that destination, position and turn together. A work
 chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option
 names. The target an option of work names itself, with no query to pass over what claims take, shows Reserved while

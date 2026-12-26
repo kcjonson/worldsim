@@ -77,6 +77,8 @@ class PlacementSystem {
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
 		/// Those of them that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
 		std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
+		/// Those that a crate, too, may lie on (ecs::partsBeingCleared). Empty = none.
+		std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	};
 
 	PlacementSystem() = default;
@@ -239,9 +241,9 @@ class PlacementSystem {
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
-	/// a doorway), off every construction site, clear of the piles, crates, and sleepers already down, of every wall,
-	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
-	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
+	/// a doorway), off every construction site but one `at` is on that is still being cleared, where it is carried off
+	/// again, clear of the piles, crates, and sleepers already down, of every wall, planned or built, and of every placed
+	/// item's reserved region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
 	/// reach, reachable ground clear at its centre (isValidPosition): on top of something, a sleeper last, then over a
 	/// wall's edge. Only then any clear ground on that side of the walls, whose last resort is clearance alone, so a
 	/// set-down never fails.
@@ -265,6 +267,7 @@ class PlacementSystem {
 	Callbacks						   callbacks;
 	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
 	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
+	std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;

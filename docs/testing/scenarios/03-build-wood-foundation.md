@@ -141,7 +141,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    from build site" for it), the site leaves `Clearing` with it standing (he may still cut it later
    for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn is
    listed as a `carry_off` mark; a colonist reads "Clearing Storage Box from build site", carries it past the edge and sets it
-   down, and building starts only then. One lying in the notch has not moved. A pile of Stone on its floor is carried off; one in the notch stays.
+   down, and building starts only then. Turn Clear site off for him while he carries it over the floor: he puts it down where he
+   stands, and the `carry_off` mark is on it there. One lying in the notch has not moved. A pile of Stone on its floor is carried off; one in the notch stays.
 
 9. With the site built, give Bob an armful of wood (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`): if no storage container in the world still takes Wood, the next time he wanders he puts it down as a heap where he stands (`colonists[0].hands` empties, no deposit anywhere); if a storage container does take Wood, he carries it there instead.
 

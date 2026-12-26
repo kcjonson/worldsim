@@ -67,6 +67,11 @@ namespace ecs {
 		bool keepsGroundClear(StructureBlueprint::BuildPhase phase) {
 			return phase == StructureBlueprint::BuildPhase::Clearing || phase == StructureBlueprint::BuildPhase::AwaitingMaterials;
 		}
+
+		/// The floor of a part ordered away may be worked: it was bare, and is not looked over again. `goal` is the order's.
+		bool floorWorkOpen(const StructureBlueprint& order, const GoalTask* goal) {
+			return order.teardownBegun || (goal != nullptr && goal->status == GoalStatus::Available);
+		}
 	} // namespace
 
 	ConstructionDecision
@@ -407,7 +412,7 @@ namespace ecs {
 				// footprint is installed there; moving it off gains nothing.
 				if (!packaged.beingCarried && site.contains(location.point) &&
 					(!packaged.targetPosition.has_value() || !site.contains(*packaged.targetPosition))) {
-					lying.push_back({item, site.nearestOutside(location.point, kPileMoveMargin)});
+					lying.push_back({item, pastSites(location.point, site)});
 					break;
 				}
 			}
@@ -550,6 +555,25 @@ namespace ecs {
 		return sites;
 	}
 
+	std::vector<FootprintBounds> partsBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld) {
+		std::vector<FootprintBounds> parts;
+		for (const auto& removal : constructionWorld.removals()) {
+			const auto* blueprint = world.getComponent<StructureBlueprint>(removal.entity);
+			if (blueprint != nullptr && !floorWorkOpen(*blueprint, GoalTaskRegistry::Get().getGoalByDestination(removal.entity))) {
+				parts.emplace_back(removal.piece, removal.pieceHoles);
+			}
+		}
+		return parts;
+	}
+
+	std::vector<FootprintBounds>
+	sitesToKeepOff(world::WorldPoint at, std::vector<FootprintBounds> sites, std::span<const FootprintBounds> cleared) {
+		std::erase_if(sites, [&](const FootprintBounds& site) {
+			return site.contains(at) && std::ranges::any_of(cleared, [&site](const FootprintBounds& each) { return each.sameOutline(site); });
+		});
+		return sites;
+	}
+
 	std::uint64_t ConstructionSystem::navMeshEpoch() const {
 		const auto* navigation = world->tryGetSystem<NavigationSystem>();
 		return navigation != nullptr ? navigation->navMesh().epoch() : 0;
@@ -588,13 +612,14 @@ namespace ecs {
 		return scan;
 	}
 
-	bool ConstructionSystem::carriedFor(EntityID crate, uint64_t goalId) const {
+	bool ConstructionSystem::carriedElsewhere(EntityID crate, uint64_t goalId) const {
 		for (const auto& [colonist, inventory, task] : world->view<Inventory, Task>()) {
 			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(crate)) {
-				return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId == goalId;
+				return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.target.entity() == crate &&
+					   task.chain.goal.goalId != goalId;
 			}
 		}
-		return false;
+		return true;
 	}
 
 	void ConstructionSystem::scanCrates(const FootprintBounds& bounds, SiteScan& scan) const {
@@ -614,7 +639,7 @@ namespace ecs {
 			const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance.defName);
 			if (packaged.beingCarried) {
 				const Mark* mark = marks->registry().find(placeKey(location.point, defNameId));
-				if (mark == nullptr || mark->crate != crate || !carriedFor(crate, mark->goalId)) {
+				if (mark == nullptr || mark->crate != crate || carriedElsewhere(crate, mark->goalId)) {
 					continue;
 				}
 			}
@@ -1060,7 +1085,7 @@ namespace ecs {
 		// A part of a floor is worked bare, like a site about to be built: what lies on it is carried off before its work
 		// opens. Headless (no topology wired) there is no part to look over.
 		const auto* removal = ofFloor && m_constructionWorld != nullptr ? m_constructionWorld->getRemoval(structure.graphId) : nullptr;
-		const bool	open = blueprint.teardownBegun || (existing != nullptr && existing->status == GoalStatus::Available);
+		const bool	open = floorWorkOpen(blueprint, existing);
 		std::optional<FootprintBounds> part;
 		SiteScan					   lying;
 		if (removal != nullptr && cleared && !open) {
