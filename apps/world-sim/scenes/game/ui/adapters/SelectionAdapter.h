@@ -115,7 +115,7 @@ struct FoundationActions {
 /// @param actions Button callbacks (null callbacks drop their button).
 /// @param rooms The room records, for the count of rooms whose area shares area with its floor.
 [[nodiscard]] PanelContent adaptFoundation(
-	const ecs::World&							   world,
+	ecs::World&							   world,
 	const construction::ConstructionWorld& constructionWorld,
 	const FoundationSelection&					   selection,
 	const FoundationActions&					   actions,

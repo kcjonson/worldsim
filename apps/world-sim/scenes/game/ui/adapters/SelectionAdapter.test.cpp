@@ -771,6 +771,24 @@ namespace world_sim {
 		EXPECT_TRUE(needingTool().empty());
 		marks.setWait(ecs::placeKey(thing.position, thing.defNameId), ecs::MarkWait::NeedsTool);
 		EXPECT_EQ(needingTool(), std::vector<std::string>{"Oak Tree: Axe"});
+
+		// With the only axe known somebody's, the panel says whose.
+		assets::AssetDefinition axe;
+		axe.defName = "Test_SiteAxe";
+		axe.toolType = "Axe";
+		axe.category = assets::ItemCategory::Tool;
+		axe.itemProperties = assets::ItemProperties{};
+		registry.registerTestDefinition(std::move(axe));
+		const ecs::EntityID ana = world.createEntity();
+		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+		ecs::Inventory& hers = world.addComponent<ecs::Inventory>(ana, ecs::Inventory::createForColonist());
+		ecs::joinColony(world, ana);
+		ASSERT_EQ(addItem(world, hers, "Test_SiteAxe", 1), 1U);
+		std::vector<ecs::EntityID> axes;
+		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) { axes.push_back(stack.uniqueItem); });
+		ASSERT_EQ(axes.size(), 1U);
+		ecs::setOwner(world, axes.front(), ana);
+		EXPECT_EQ(needingTool(), std::vector<std::string>{"Oak Tree: the only Axe is Ana's"});
 		marks.dropRegion(foundationEntity);
 		EXPECT_EQ(state(), "Awaiting materials") << "until the pass that starts the work";
 		registry.clearDefinitions();
