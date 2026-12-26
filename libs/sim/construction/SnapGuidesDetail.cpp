@@ -93,13 +93,22 @@ namespace construction::snap_guides {
 			return context.tool == SnapTool::Wall && context.wallHalfThicknessMm > 0 ? flushInsetMeters(context.wallHalfThicknessMm) : 0.0;
 		}
 
-		// How far past `corner` a wall flush inside its edges runs, where the ring turns away from its inside there; else 0.
-		double flushOvershoot(Vec2d previous, Vec2d corner, Vec2d next, double windingSign, double insetMeters) {
+		// How far past `corner` a wall flush inside its edges runs, where the ring turns away from the floor on its left
+		// there; else 0.
+		double flushOvershoot(Vec2d previous, Vec2d corner, Vec2d next, double insetMeters) {
 			const Vec2d	 into = unit(corner - previous);
 			const Vec2d	 out = unit(next - corner);
-			const double turn = cross(into, out) * windingSign;
+			const double turn = cross(into, out);
 			const double openness = 1.0 + dot(into, out);
 			return turn < 0.0 && openness > kSpikeHalfAngleSine ? insetMeters * -turn / openness : 0.0;
+		}
+
+		std::size_t cornerCount(const geometry::RegionRings& outline) {
+			std::size_t count = 0;
+			for (const geometry::Ring& ring : outline) {
+				count += ring.size();
+			}
+			return count;
 		}
 
 		// Whether an edge runs along `angle` or square to it, within the direction tolerance.
@@ -409,35 +418,39 @@ namespace construction::snap_guides {
 
 		for (const Foundation& foundation : context.world->foundations()) {
 			const std::optional<geometry::RegionPolygon> inReach = inFrame(*context.frame, *context.world, foundation);
-			const std::size_t							 count = foundation.ring.size();
 			if (!inReach || distanceToBounds(context.cursor, inReach->outer) > range) {
-				order += count;
+				order += cornerCount(foundation.region());
 				continue;
 			}
-			const geometry::Ring& ring = inReach->outer;
-			const geometry::Ring& own = foundation.ringMillimeters;
-			for (std::size_t index = 0; index < count; ++index, ++order) {
-				const Vec2d raw = metersOf(ring[index]);
-				const Vec2d previous = metersOf(ring[(index + count - 1) % count]);
-				const Vec2d next = metersOf(ring[(index + 1) % count]);
-				Vec2d		point = raw;
-				if (inset) {
-					// Only a corner that could be in range pays for its inset (two point-in-polygon tests).
-					if (distanceBetween(context.cursor, raw) - insetReach(previous, raw, next, insetMeters) > range) {
+			const geometry::RegionRings rings(*inReach);
+			const geometry::RegionRings ownRings = foundation.region();
+			for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
+				const geometry::Ring& ring = rings[ringIndex];
+				const geometry::Ring& own = ownRings[ringIndex];
+				const std::size_t	  count = ring.size();
+				for (std::size_t index = 0; index < count; ++index, ++order) {
+					const Vec2d raw = metersOf(ring[index]);
+					const Vec2d previous = metersOf(ring[(index + count - 1) % count]);
+					const Vec2d next = metersOf(ring[(index + 1) % count]);
+					Vec2d		point = raw;
+					if (inset) {
+						// Only a corner that could be in range pays for its inset.
+						if (distanceBetween(context.cursor, raw) - insetReach(previous, raw, next, insetMeters) > range) {
+							continue;
+						}
+						point = metersOf(outerFaceFlushCorner(rings, ringIndex, index, context.wallHalfThicknessMm));
+					}
+					const double distance = distanceBetween(context.cursor, point);
+					if (distance > range) {
 						continue;
 					}
-					point = metersOf(outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm));
+					push(point, distance, foundation.structure);
+					study.cornerStructures.push_back({StructureKind::Foundation, foundation.id});
+					study.cornerEdges.push_back(runOf(context, foundation.structure, own[index], own[(index + count - 1) % count]));
+					study.cornerEdges.push_back(runOf(context, foundation.structure, own[index], own[(index + 1) % count]));
+					study.corners.back().structureCount = 1;
+					study.corners.back().edgeCount = 2;
 				}
-				const double distance = distanceBetween(context.cursor, point);
-				if (distance > range) {
-					continue;
-				}
-				push(point, distance, foundation.structure);
-				study.cornerStructures.push_back({StructureKind::Foundation, foundation.id});
-				study.cornerEdges.push_back(runOf(context, foundation.structure, own[index], own[(index + count - 1) % count]));
-				study.cornerEdges.push_back(runOf(context, foundation.structure, own[index], own[(index + 1) % count]));
-				study.corners.back().structureCount = 1;
-				study.corners.back().edgeCount = 2;
 			}
 		}
 
@@ -504,28 +517,32 @@ namespace construction::snap_guides {
 
 		for (const Foundation& foundation : context.world->foundations()) {
 			const std::optional<geometry::RegionPolygon> inReach = inFrame(*context.frame, *context.world, foundation);
-			const std::size_t							 count = foundation.ring.size();
 			if (!inReach || !inRange(inReach->outer)) {
-				order += count;
+				order += cornerCount(foundation.region());
 				continue;
 			}
-			const geometry::Ring& ring = inReach->outer;
-			const double		  windingSign = geometry::signedAreaSquareMeters(ring) < 0.0 ? -1.0 : 1.0;
-			for (std::size_t index = 0; index < count; ++index) {
-				const Vec2d before = metersOf(ring[(index + count - 1) % count]);
-				const Vec2d start = metersOf(ring[index]);
-				const Vec2d end = metersOf(ring[(index + 1) % count]);
-				const Vec2d after = metersOf(ring[(index + 2) % count]);
-				const Vec2d along = unit(end - start);
-				addEdge({
-					.structure = {StructureKind::Foundation, foundation.id},
-					.start = start,
-					.end = end,
-					.run = runOf(context, foundation.structure, foundation.ringMillimeters[index], foundation.ringMillimeters[(index + 1) % count]),
-					.inward = Vec2d{-along.y, along.x} * windingSign,
-					.flushBefore = flushOvershoot(before, start, end, windingSign, inset),
-					.flushPast = flushOvershoot(start, end, after, windingSign, inset),
-				});
+			const geometry::RegionRings rings(*inReach);
+			const geometry::RegionRings ownRings = foundation.region();
+			for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
+				const geometry::Ring& ring = rings[ringIndex];
+				const geometry::Ring& own = ownRings[ringIndex];
+				const std::size_t	  count = ring.size();
+				for (std::size_t index = 0; index < count; ++index) {
+					const Vec2d before = metersOf(ring[(index + count - 1) % count]);
+					const Vec2d start = metersOf(ring[index]);
+					const Vec2d end = metersOf(ring[(index + 1) % count]);
+					const Vec2d after = metersOf(ring[(index + 2) % count]);
+					const Vec2d along = unit(end - start);
+					addEdge({
+						.structure = {StructureKind::Foundation, foundation.id},
+						.start = start,
+						.end = end,
+						.run = runOf(context, foundation.structure, own[index], own[(index + 1) % count]),
+						.inward = Vec2d{-along.y, along.x},
+						.flushBefore = flushOvershoot(before, start, end, inset),
+						.flushPast = flushOvershoot(start, end, after, inset),
+					});
+				}
 			}
 		}
 		if (context.tool == SnapTool::Wall) {

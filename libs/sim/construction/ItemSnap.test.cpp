@@ -2,6 +2,7 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "ConstructionWorld.h"
+#include "CourtyardFloor.test.h"
 #include "SnapTestFixtures.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -99,6 +100,15 @@ TEST_F(ItemSnapTest, AFoundationEdgeInRangeTurnsTheItemSquareToIt) {
 	ASSERT_TRUE(alignment.has_value());
 	EXPECT_NEAR(static_cast<double>(*alignment % (90 * kQuantaPerDegree)), static_cast<double>(quanta(35.0)), 1.0)
 		<< "corners rounded to the mm";
+
+	ConstructionWorld			  round;
+	const construction::test::Lay lay{.degrees = 35.0};
+	construction::test::placeFloor(round, snap_test::landingFrame(), construction::test::courtyardFloor(lay));
+	const std::optional<uint32_t> inCourtyard =
+		itemAlignmentQuanta(round, snap_test::landingFrame(), metersFloatOf(lay.point(6000, 5000)), snapping());
+	ASSERT_TRUE(inCourtyard.has_value());
+	EXPECT_NEAR(static_cast<double>(*inCourtyard % (90 * kQuantaPerDegree)), static_cast<double>(quanta(35.0)), 1.0)
+		<< "a courtyard's edge";
 }
 
 TEST_F(ItemSnapTest, AltLeavesTheRawTurn) {

@@ -217,30 +217,24 @@ namespace construction {
 
 		constexpr double kInteriorProbeMillimeters = 10.0;
 
-		// Which side of a ring its floor is on.
-		enum class RingKind { Outer, Hole };
-
-		// Unit interior normal of ring edge `edgeIndex` (ring[i] -> ring[i+1]), pointing toward the polygon
-		// interior, or off a hole's onto the floor round it. The candidate left normal is flipped when a probe just
-		// off the edge midpoint lands off the floor, so this is correct for either winding without relying on a coordinate-handedness
-		// assumption. Zero for a degenerate (zero-length) edge. Read from differences of the ring's vertices
+		// Unit left normal of ring edge `edgeIndex` (ring[i] -> ring[i+1]): onto the floor from any edge of a region,
+		// a hole's included. Zero for a degenerate (zero-length) edge. Read from differences of the ring's vertices
 		// alone, so it is the same in every frame.
-		Vec2d inwardNormal(const geometry::Ring& ring, std::size_t edgeIndex, RingKind kind = RingKind::Outer) {
-			const Vec2i64& start = ring[edgeIndex];
-			const Vec2d	   run = world::differenceMillimeters(start, ring[(edgeIndex + 1) % ring.size()]);
-			const double   length = geometry::length(run);
-			if (length <= 0.0) {
-				return {};
-			}
-			Vec2d normal{-run.y / length, run.x / length};
-			// Disambiguate the interior side exactly: a 10 mm probe off the midpoint
-			// (well within any legal foundation, min spacing 0.5 m) that lands off the
-			// floor means we picked the exterior normal, so flip.
-			if (geometry::pointInPolygon(world::rounded(start, run * 0.5 + normal * kInteriorProbeMillimeters), ring) ==
-				(kind == RingKind::Hole ? geometry::PointInPolygon::Inside : geometry::PointInPolygon::Outside)) {
-				normal = normal * -1.0;
-			}
-			return normal;
+		Vec2d floorNormal(const geometry::Ring& ring, std::size_t edgeIndex) {
+			const Vec2d	 run = world::differenceMillimeters(ring[edgeIndex], ring[(edgeIndex + 1) % ring.size()]);
+			const double length = geometry::length(run);
+			return length <= 0.0 ? Vec2d{} : Vec2d{-run.y / length, run.x / length};
+		}
+
+		// The same for an outline by itself, of either winding: the normal is flipped when a 10 mm probe off the edge's
+		// midpoint (well within any legal foundation, min spacing 0.5 m) lands outside the ring.
+		Vec2d inwardNormal(const geometry::Ring& ring, std::size_t edgeIndex) {
+			const Vec2d normal = floorNormal(ring, edgeIndex);
+			const Vec2d run = world::differenceMillimeters(ring[edgeIndex], ring[(edgeIndex + 1) % ring.size()]);
+			const bool	outside =
+				geometry::pointInPolygon(world::rounded(ring[edgeIndex], run * 0.5 + normal * kInteriorProbeMillimeters), ring) ==
+				geometry::PointInPolygon::Outside;
+			return outside ? normal * -1.0 : normal;
 		}
 
 		// Below this (square millimetres) the two edges at a corner are parallel and their inset lines coincide.
@@ -249,8 +243,13 @@ namespace construction {
 		constexpr double kParallelEdgesCrossSquareMeters = 1e-12;
 
 		// The mitered meeting point of the inset lines of the two edges at `vertexIndex`, unrounded, as millimetres
-		// from that vertex: the same in every frame.
-		Vec2d flushCornerOffset(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm, RingKind kind = RingKind::Outer) {
+		// from that vertex: the same in every frame. `normalOf` is floorNormal or inwardNormal.
+		Vec2d flushCornerOffset(
+			const geometry::Ring& ring,
+			std::size_t			  vertexIndex,
+			std::int64_t		  halfThicknessMm,
+			Vec2d (*normalOf)(const geometry::Ring&, std::size_t)
+		) {
 			const std::size_t count = ring.size();
 			if (halfThicknessMm <= 0 || count < 3) {
 				return {}; // zero-thickness or degenerate ring: the corner is returned unchanged
@@ -261,8 +260,8 @@ namespace construction {
 			const std::size_t nextEdge = vertexIndex;							   // edge vertex -> next
 			const Vec2d		  directionIn = world::differenceMillimeters(ring[previousEdge], ring[vertexIndex]);
 			const Vec2d		  directionOut = world::differenceMillimeters(ring[vertexIndex], ring[(nextEdge + 1) % count]);
-			const Vec2d		  anchorIn = inwardNormal(ring, previousEdge, kind) * inset;
-			const Vec2d		  anchorOut = inwardNormal(ring, nextEdge, kind) * inset;
+			const Vec2d		  anchorIn = normalOf(ring, previousEdge) * inset;
+			const Vec2d		  anchorOut = normalOf(ring, nextEdge) * inset;
 
 			// Each incident edge offset inward by the inset defines a line; the corner is their
 			// intersection (the miter).
@@ -355,9 +354,10 @@ namespace construction {
 		// whichever comes second as overlapping. Either is the edge's band. On the inset line, the end is
 		// where a wall along that edge can start or end, and a wall along the whole edge passing it joins it
 		// there: it is within the rounding of that wall's centre line (WallJoin.h).
+		// Edges and corners are numbered over the whole outline, the outer ring's first and then each hole's.
 		struct EdgeBands {
-			const world::Frame* frame = nullptr;
-			geometry::Ring	   ring;
+			const world::Frame*		frame = nullptr;
+			geometry::RegionPolygon outline;
 			std::int64_t		  halfThicknessMm = 0;
 			double				  inset = 0.0;
 			double				  halfThickness = 0.0;
@@ -371,14 +371,52 @@ namespace construction {
 			// running nearly along an edge.
 			double reach = 0.0;
 
-			[[nodiscard]] Vec2d start(std::size_t edge) const { return metersOf(ring[edge]); }
-			[[nodiscard]] Vec2d end(std::size_t edge) const { return metersOf(ring[(edge + 1) % ring.size()]); }
+			struct Place {
+				std::size_t ring = 0;
+				std::size_t index = 0;
+			};
+
+			[[nodiscard]] std::size_t edgeCount() const {
+				std::size_t count = outline.outer.size();
+				for (const geometry::Ring& hole : outline.holes) {
+					count += hole.size();
+				}
+				return count;
+			}
+			[[nodiscard]] Place placeOf(std::size_t corner) const {
+				const geometry::RegionRings rings(outline);
+				Place						place{.ring = 0, .index = corner};
+				while (place.index >= rings[place.ring].size()) {
+					place.index -= rings[place.ring].size();
+					++place.ring;
+				}
+				return place;
+			}
+			// The corner `steps` on from `corner` round its own ring.
+			[[nodiscard]] std::size_t cornerAfter(std::size_t corner, std::size_t steps = 1) const {
+				const Place		  place = placeOf(corner);
+				const std::size_t count = geometry::RegionRings(outline)[place.ring].size();
+				return corner - place.index + (place.index + steps) % count;
+			}
+			[[nodiscard]] std::size_t cornerBefore(std::size_t corner) const {
+				return cornerAfter(corner, geometry::RegionRings(outline)[placeOf(corner).ring].size() - 1);
+			}
+			[[nodiscard]] const Vec2i64& cornerAt(std::size_t corner) const {
+				const Place place = placeOf(corner);
+				return geometry::RegionRings(outline)[place.ring][place.index];
+			}
+			[[nodiscard]] Vec2i64 insetCornerAt(std::size_t corner) const {
+				const Place place = placeOf(corner);
+				return outerFaceFlushCorner(outline, place.ring, place.index, halfThicknessMm);
+			}
+
+			[[nodiscard]] Vec2d start(std::size_t edge) const { return metersOf(cornerAt(edge)); }
+			[[nodiscard]] Vec2d end(std::size_t edge) const { return metersOf(cornerAt(cornerAfter(edge))); }
 			[[nodiscard]] Vec2d inwardNormalOf(std::size_t edge) const {
-				return inwardNormal(ring, edge);
+				const Place place = placeOf(edge);
+				return floorNormal(geometry::RegionRings(outline)[place.ring], place.index);
 			}
-			[[nodiscard]] Vec2d insetCorner(std::size_t vertex) const {
-				return metersOf(outerFaceFlushCorner(ring, vertex, halfThicknessMm));
-			}
+			[[nodiscard]] Vec2d insetCorner(std::size_t corner) const { return metersOf(insetCornerAt(corner)); }
 
 			// Whether a wall ending at `unplaced`, once placed, is in edge `edge`'s band. With no previous point
 			// the wall's direction is not known yet, and it is taken square to the edge.
@@ -403,7 +441,7 @@ namespace construction {
 				}
 				const Vec2d		  wallStart = previous && *previous != point ? *previous : point + normal;
 				const BandCorners body = bandCorners(wallStart, point, halfThickness);
-				const BandCorners flushWall = bandCorners(insetCorner(edge), insetCorner((edge + 1) % ring.size()), halfThickness);
+				const BandCorners flushWall = bandCorners(insetCorner(edge), insetCorner(cornerAfter(edge)), halfThickness);
 				// A wall whose start already meets the flush wall (a junction on its line, or a start left in
 				// the band) overlaps it there whatever its end does, so only the end face counts.
 				const BandCorners startFace{body[0], body[0], body[3], body[3]};
@@ -412,7 +450,7 @@ namespace construction {
 			}
 
 			[[nodiscard]] bool inAnyBand(Vec2d point) const {
-				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+				for (std::size_t edge = 0; edge < edgeCount(); ++edge) {
 					if (inBand(point, edge)) {
 						return true;
 					}
@@ -433,7 +471,7 @@ namespace construction {
 			}
 
 			[[nodiscard]] bool countsAny(Vec2d point, Vec2d unit) const {
-				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+				for (std::size_t edge = 0; edge < edgeCount(); ++edge) {
 					if (counts(point, edge, unit)) {
 						return true;
 					}
@@ -475,12 +513,12 @@ namespace construction {
 			if (directionLength <= 0.0) {
 				return std::nullopt;
 			}
-			const Vec2d			  unit = direction * (1.0 / directionLength);
-			const geometry::Ring& ring = bands.ring;
-			Vec2d				  slid = point;
-			for (std::size_t pass = 0; pass < ring.size(); ++pass) {
+			const Vec2d		  unit = direction * (1.0 / directionLength);
+			const std::size_t edgeCount = bands.edgeCount();
+			Vec2d			  slid = point;
+			for (std::size_t pass = 0; pass < edgeCount; ++pass) {
 				std::optional<double> slide;
-				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+				for (std::size_t edge = 0; edge < edgeCount; ++edge) {
 					if (!bands.counts(slid, edge, unit)) {
 						continue;
 					}
@@ -511,10 +549,10 @@ namespace construction {
 		std::optional<InsetCornerMove> insetCornerOutOfBands(
 			const ConstructionWorld& world, FoundationId foundation, const EdgeBands& bands, Vec2d point, const BandLimits& limits
 		) {
-			const std::size_t			   count = bands.ring.size();
+			const std::size_t			   count = bands.edgeCount();
 			std::optional<InsetCornerMove> nearest;
 			for (std::size_t vertex = 0; vertex < count; ++vertex) {
-				if (!bands.inBand(point, (vertex + count - 1) % count) || !bands.inBand(point, vertex)) {
+				if (!bands.inBand(point, bands.cornerBefore(vertex)) || !bands.inBand(point, vertex)) {
 					continue;
 				}
 				const Vec2d corner = bands.insetCorner(vertex);
@@ -572,16 +610,15 @@ namespace construction {
 			const double inset = snap_guides::flushInsetMeters(limits.halfThicknessMm);
 			return BandedFoundation{
 				.foundation = foundation,
-				.bands =
-					EdgeBands{
-						.frame = limits.frame,
-						.ring = std::move(region->outer),
-						.halfThicknessMm = limits.halfThicknessMm,
-						.inset = inset,
-						.halfThickness = static_cast<double>(limits.halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter),
-						.previous = limits.previous,
-						.reach = inset / std::tan(limits.sharpestAngleDegrees * 0.5 * std::numbers::pi / 180.0),
-					},
+				.bands = EdgeBands{
+					.frame = limits.frame,
+					.outline = std::move(*region),
+					.halfThicknessMm = limits.halfThicknessMm,
+					.inset = inset,
+					.halfThickness = static_cast<double>(limits.halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter),
+					.previous = limits.previous,
+					.reach = inset / std::tan(limits.sharpestAngleDegrees * 0.5 * std::numbers::pi / 180.0),
+				},
 			};
 		}
 
@@ -611,8 +648,8 @@ namespace construction {
 			if (const auto corner = insetCornerOutOfBands(world, foundationId, bands, point, limits)) {
 				SnapResult hit;
 				hit.kind = SnapKind::Vertex;
-				buildOn(hit, outerFaceFlushCorner(bands.ring, corner->vertex, limits.halfThicknessMm));
-				hit.rawCorner = metersFloatOf(bands.ring[corner->vertex]);
+				buildOn(hit, bands.insetCornerAt(corner->vertex));
+				hit.rawCorner = metersFloatOf(bands.cornerAt(corner->vertex));
 				return hit;
 			}
 			return result;
@@ -633,15 +670,15 @@ namespace construction {
 			// An inset corner lies inset / sin(a / 2) = sqrt(reach^2 + inset^2) from its ring vertex at the
 			// sharpest corner a foundation may have, a; the millimetre covers its rounding.
 			const double cornerFromVertex = std::sqrt(bands.reach * bands.reach + bands.inset * bands.inset) + catchMeters + 0.001;
-			for (std::size_t vertex = 0; vertex < bands.ring.size(); ++vertex) {
-				if (snap_guides::distanceBetween(metersOf(bands.ring[vertex]), point) > cornerFromVertex) {
+			for (std::size_t vertex = 0; vertex < bands.edgeCount(); ++vertex) {
+				if (snap_guides::distanceBetween(bands.start(vertex), point) > cornerFromVertex) {
 					continue;
 				}
 				const Vec2d corner = bands.insetCorner(vertex);
 				if (snap_guides::distanceBetween(corner, point) > catchMeters) {
 					continue;
 				}
-				const Vec2i64 stored = outerFaceFlushCorner(bands.ring, vertex, bands.halfThicknessMm);
+				const Vec2i64 stored = bands.insetCornerAt(vertex);
 				if (committedPoint(result) == stored) {
 					return result;
 				}
@@ -813,12 +850,11 @@ namespace construction {
 		}
 
 		// Staying on the foundation is a rule, not a helper. A wall end on the foundation but outside its inset
-		// ring (every edge moved in by the flush inset) leaves the next wall's band hanging over the edge, though
-		// the wall to it fits: that wall's band is square at its end. So whatever the helpers did, such an end
-		// goes straight onto the nearest point of the inset ring, an inset corner when it is outside both lines
-		// there. The flush inset bounds the move, the strip between the inset line and the edge; a point off
-		// the foundation, or farther in from a sharp corner's tip, stays and the validator refuses it.
-		// Straight across can swing the wall arriving at the end over an inner corner of the foundation. When it
+		// ring, or inside a hole's (every edge moved onto the floor by the flush inset), leaves the next wall's band hanging over the edge,
+		// though the wall to it fits: that wall's band is square at its end. So whatever the helpers did, such an end goes straight onto
+		// the nearest point of the inset ring, an inset corner when it is outside both lines there. The flush inset bounds the move, the
+		// strip between the inset line and the edge; a point off the foundation, or farther in from a sharp corner's tip, stays and the
+		// validator refuses it. Straight across can swing the wall arriving at the end over an inner corner of the foundation. When it
 		// would, and that wall fits as drawn, the end goes back along the wall's own line onto the ring instead,
 		// a shorter piece of a wall that fits, no farther back than a band move reaches; failing that, it stays. A
 		// longer slide would take the end somewhere the pointer never was.
@@ -838,18 +874,27 @@ namespace construction {
 			if (!inReach) {
 				return result;
 			}
-			const geometry::Ring& ring = inReach->outer;
-			const Vec2d			  point = metersOf(placedPoint);
-			const double		  flushInset = snap_guides::flushInsetMeters(halfThicknessMm);
-			if (!nearTheInsetRing(ring, point, flushInset)) {
-				return result;
+			const geometry::RegionRings rings(*inReach);
+			const Vec2d					point = metersOf(placedPoint);
+			const double				flushInset = snap_guides::flushInsetMeters(halfThicknessMm);
+			geometry::Ring&				insetRing = scratch().insetRing;
+			const auto					hangsOver = [&](std::size_t ringIndex) {
+				 if (!nearTheInsetRing(rings[ringIndex], point, flushInset)) {
+					 return false;
+				 }
+				 insetRing.clear();
+				 for (std::size_t vertex = 0; vertex < rings[ringIndex].size(); ++vertex) {
+					 insetRing.push_back(outerFaceFlushCorner(rings, ringIndex, vertex, halfThicknessMm));
+				 }
+				 return geometry::pointInPolygon(placedPoint, insetRing) ==
+						(ringIndex == 0 ? geometry::PointInPolygon::Outside : geometry::PointInPolygon::Inside);
+			};
+			// Rings stand at least the clearance apart, so one at most is near enough.
+			std::size_t ringIndex = 0;
+			while (ringIndex < rings.size() && !hangsOver(ringIndex)) {
+				++ringIndex;
 			}
-			geometry::Ring& insetRing = scratch().insetRing;
-			insetRing.clear();
-			for (std::size_t vertex = 0; vertex < ring.size(); ++vertex) {
-				insetRing.push_back(outerFaceFlushCorner(ring, vertex, halfThicknessMm));
-			}
-			if (geometry::pointInPolygon(placedPoint, insetRing) != geometry::PointInPolygon::Outside) {
+			if (ringIndex == rings.size()) {
 				return result;
 			}
 			const NearestOnRing nearest = nearestOnRing(insetRing, point);
@@ -863,7 +908,7 @@ namespace construction {
 				moved = SnapResult{};
 				moved.kind = SnapKind::Vertex;
 				buildOn(moved, insetRing[*nearest.corner]);
-				moved.rawCorner = metersFloatOf(ring[*nearest.corner]);
+				moved.rawCorner = metersFloatOf(rings[ringIndex][*nearest.corner]);
 			}
 			if (!limits.previous) {
 				return moved;
@@ -938,17 +983,14 @@ namespace construction {
 		if (vertexIndex >= ring.size()) {
 			return {}; // out-of-range index (covers an empty ring): nothing to inset
 		}
-		return world::rounded(ring[vertexIndex], flushCornerOffset(ring, vertexIndex, halfThicknessMm));
+		return world::rounded(ring[vertexIndex], flushCornerOffset(ring, vertexIndex, halfThicknessMm, &inwardNormal));
 	}
 
 	geometry::Vec2i64 outerFaceFlushCorner(
 		const geometry::RegionRings& outline, std::size_t ringIndex, std::size_t vertexIndex, std::int64_t halfThicknessMm
 	) {
-		if (ringIndex == 0) {
-			return outerFaceFlushCorner(outline.outer(), vertexIndex, halfThicknessMm);
-		}
-		const geometry::Ring& hole = outline[ringIndex];
-		return world::rounded(hole[vertexIndex], flushCornerOffset(hole, vertexIndex, halfThicknessMm, RingKind::Hole));
+		const geometry::Ring& ring = outline[ringIndex];
+		return world::rounded(ring[vertexIndex], flushCornerOffset(ring, vertexIndex, halfThicknessMm, &floorNormal));
 	}
 
 	geometry::Vec2d metersOf(const geometry::Vec2i64& millimeters) {
@@ -1006,6 +1048,12 @@ namespace construction {
 
 	namespace {
 
+		// Ring `ringIndex` of a foundation a scan in `frame` hit.
+		geometry::Ring ringOf(const ConstructionWorld& world, const world::Frame& frame, FoundationId foundation, std::size_t ringIndex) {
+			const geometry::RegionPolygon outline = *inFrame(frame, world, *world.get(foundation));
+			return geometry::RegionRings(outline)[ringIndex];
+		}
+
 		// Whether a scan restricted to `only` (none when invalid) reads `foundation`.
 		bool readsFoundation(FoundationId only, FoundationId foundation) {
 			return only == kInvalidFoundation || only == foundation;
@@ -1023,13 +1071,23 @@ namespace construction {
 				if (!region) {
 					continue;
 				}
-				const geometry::Ring& ring = region->outer;
-				for (std::size_t i = 0; i < ring.size(); ++i) {
-					const ::cedar::Vec2 corner = metersFloatOf(ring[i]);
-					const float			d = distanceMeters(cursor, corner);
-					if (d <= best) {
-						best = d;
-						nearest = FoundationCornerHit{.point = corner, .foundation = f.id, .vertexIndex = i, .distanceMeters = d, .corner = ring[i]};
+				const geometry::RegionRings rings(*region);
+				for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
+					const geometry::Ring& ring = rings[ringIndex];
+					for (std::size_t i = 0; i < ring.size(); ++i) {
+						const ::cedar::Vec2 corner = metersFloatOf(ring[i]);
+						const float			d = distanceMeters(cursor, corner);
+						if (d <= best) {
+							best = d;
+							nearest = FoundationCornerHit{
+								.point = corner,
+								.foundation = f.id,
+								.ringIndex = ringIndex,
+								.vertexIndex = i,
+								.distanceMeters = d,
+								.corner = ring[i],
+							};
+						}
 					}
 				}
 			}
@@ -1049,17 +1107,22 @@ namespace construction {
 				if (!region) {
 					continue;
 				}
-				const geometry::Ring& ring = region->outer;
-				const std::size_t	  n = ring.size();
-				for (std::size_t i = 0; i < n; ++i) {
-					const ::cedar::Vec2 a = metersFloatOf(ring[i]);
-					const ::cedar::Vec2 b = metersFloatOf(ring[(i + 1) % n]);
-					const ::cedar::Vec2 foot = closestOnSegment(cursor, a, b);
-					const float			d = distanceMeters(cursor, foot);
-					if (d <= best) {
-						best = d;
-						nearest = FoundationEdgeHit{.point = foot, .foundation = f.id, .edgeIndex = i, .distanceMeters = d};
-						nearestRing = ring;
+				const geometry::RegionRings rings(*region);
+				for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
+					const geometry::Ring& ring = rings[ringIndex];
+					const std::size_t	  n = ring.size();
+					for (std::size_t i = 0; i < n; ++i) {
+						const ::cedar::Vec2 a = metersFloatOf(ring[i]);
+						const ::cedar::Vec2 b = metersFloatOf(ring[(i + 1) % n]);
+						const ::cedar::Vec2 foot = closestOnSegment(cursor, a, b);
+						const float			d = distanceMeters(cursor, foot);
+						if (d <= best) {
+							best = d;
+							nearest = FoundationEdgeHit{
+								.point = foot, .foundation = f.id, .ringIndex = ringIndex, .edgeIndex = i, .distanceMeters = d
+							};
+							nearestRing = ring;
+						}
 					}
 				}
 			}
@@ -1452,7 +1515,7 @@ namespace construction {
 		}
 
 		if (const auto edge = nearestFoundationEdge(*world_, frame_, cursor, snapping_->edgeSnapRadiusMeters)) {
-			const geometry::Ring ring = inFrame(frame_, *world_, *world_->get(edge->foundation))->outer;
+			const geometry::Ring  ring = ringOf(*world_, frame_, edge->foundation, edge->ringIndex);
 			SnapResult			  hit;
 			hit.kind = SnapKind::Edge;
 			buildFrom(hit, edge->foot.from, edge->foot.offsetMillimeters);
@@ -1581,10 +1644,10 @@ namespace construction {
 			.clearanceMeters = millimetersToMeters(leastMeasuredMm(input.minParallelClearanceMm)),
 		};
 		if (const auto corner = nearestCornerOn(*world_, frame_, cursor, snapping_->vertexSnapRadiusMeters, input.wallFoundation)) {
-			const geometry::Ring ring = inFrame(frame_, *world_, *world_->get(corner->foundation))->outer;
-			SnapResult			  hit;
+			const geometry::RegionPolygon outline = *inFrame(frame_, *world_, *world_->get(corner->foundation));
+			SnapResult					  hit;
 			hit.kind = SnapKind::Vertex;
-			buildOn(hit, insetMm > 0 ? outerFaceFlushCorner(ring, corner->vertexIndex, insetMm) : ring[corner->vertexIndex]);
+			buildOn(hit, outerFaceFlushCorner(outline, corner->ringIndex, corner->vertexIndex, insetMm));
 			hit.rawCorner = corner->point;
 			BandLimits onCornerFoundation = slideLimits;
 			onCornerFoundation.foundation = corner->foundation;
@@ -1625,12 +1688,12 @@ namespace construction {
 		// inward by the half-thickness (outer-face-flush), and squaring is on that inset line.
 		// Near a corner the slide along the inset line stops at the inset corner.
 		if (const auto edge = nearestEdgeOn(*world_, frame_, cursor, snapping_->edgeSnapRadiusMeters, input.wallFoundation)) {
-			const geometry::Ring ring = inFrame(frame_, *world_, *world_->get(edge->foundation))->outer;
+			const geometry::Ring  ring = ringOf(*world_, frame_, edge->foundation, edge->ringIndex);
 			const Vec2d			  edgeStart = metersOf(ring[edge->edgeIndex]);
 			const Vec2d			  edgeEnd = metersOf(ring[(edge->edgeIndex + 1) % ring.size()]);
 			Vec2d				  offset{};
 			if (insetMm > 0) {
-				offset = inwardNormal(ring, edge->edgeIndex) * snap_guides::flushInsetMeters(insetMm);
+				offset = floorNormal(ring, edge->edgeIndex) * snap_guides::flushInsetMeters(insetMm);
 			}
 			// The foot moved in by the inset, built from the edge's start.
 			SnapResult hit;
