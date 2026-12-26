@@ -144,6 +144,14 @@ namespace ecs {
 			  return goods;
 		};
 
+		// A pickup takes the item itself (source and item are one def, a pile or a loose stone), and the player marks no such
+		// thing. A mark asks for the thing to go, so a cut on one gives all it would whatever room he has, as does a cut whose
+		// goods are left: refused for want of room, it would be cut again and again for nothing.
+		const bool	   cut = source.sourceDefName != source.itemDefName;
+		auto*		   marks = cut && world != nullptr ? world->tryGetSystem<MarkSystem>() : nullptr;
+		const PlaceKey sourceKey = placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName));
+		const bool	   givesAll = source.leavesGoods || (marks != nullptr && marks->registry().marked(sourceKey));
+
 		const ItemsClaimed claimed = claimedItems();
 		uint32_t		   added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
@@ -330,7 +338,7 @@ namespace ecs {
 			// whole pool in one pass and removes the bush: the pack takes all that fits (not one cut's
 			// yield) and the rest drops. The source must still stand before its pool pays, as for a
 			// single-shot source. Removing the source erases its pool, so the removal follows the draw.
-			const uint32_t	  request = clears ? UINT32_MAX : source.leavesGoods ? source.quantity : wanted;
+			const uint32_t	  request = clears ? UINT32_MAX : givesAll ? source.quantity : wanted;
 			const uint32_t	  packRoom = clears ? room : wanted;
 			const SourceState state = takeSource(SourceTake::Keep);
 			if (state != SourceState::Ready) {
@@ -377,8 +385,8 @@ namespace ecs {
 			// always falls -- even if the colonist's hands were already full (added == 0), the
 			// whole yield still drops and the source is removed, so no wood is lost and no stump
 			// lingers. Everything else (one-hand) stacks into the pack and only touches the
-			// source when something fits, except a region's clear, which removes it regardless
-			// and drops what doesn't fit, like a fell.
+			// source when something fits, except a marked thing's cut or a region's clear, which
+			// takes it regardless and drops what doesn't fit, like a fell.
 			const bool isTwoHand = ecs::itemIsTwoHand(harvestRegistry, source.itemDefName);
 
 			if (isTwoHand) {
@@ -418,8 +426,7 @@ namespace ecs {
 				}
 				// A cut gives its whole yield: what the pack can't take drops beside the plant as a loose pile,
 				// as a fell's overflow does, rather than being lost. A loose-item fetch takes only its own item.
-				const bool cut = source.sourceDefName != source.itemDefName;
-				if ((take > 0 || clears || source.leavesGoods) && takeSource(leaves) == SourceState::Ready) {
+				if ((take > 0 || clears || givesAll) && takeSource(leaves) == SourceState::Ready) {
 					const uint32_t yield = cut || clears ? source.quantity : take;
 					Goods		   goods = makeGoods(*world, source.itemDefName, yield);
 					goods.join(seat(goods.split(take)));
@@ -433,12 +440,9 @@ namespace ecs {
 			LOG_INFO(Engine, "[Action] Collected %u of %u x %s", added, source.quantity, source.itemDefName.c_str());
 		}
 		// A cut that landed on a marked thing is the work its mark asked for, whatever goal it was cut for; a pooled
-		// source's, once its pool is drawn dry or it is cleared. A pickup takes the item itself (source and item are one
-		// def, a pile or a loose stone), and the player marks no such thing.
-		if (took && !poolLeft && source.sourceDefName != source.itemDefName && world != nullptr) {
-			if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)), removed);
-			}
+		// source's, once its pool is drawn dry or it is cleared.
+		if (took && !poolLeft && marks != nullptr) {
+			marks->harvested(sourceKey, removed);
 		}
 		return took;
 	}

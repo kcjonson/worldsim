@@ -1352,6 +1352,68 @@ namespace ecs {
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
+		// ===== Marked things with no room =====
+
+		// A mark asks for the thing to go. With no room for any of what it gives, one-hand goods from a plant or from a bush
+		// that gives over several cuts, or room for part of it, it is all cut the once and what won't fit lies beside it.
+		TEST_F(DressingTest, WithNoRoomAMarkedThingIsCutOnceAndItsGoodsLieThere) {
+			registerItem("Keepsake", assets::ItemCategory::RawMaterial, 1).itemProperties->massKg = 0.01F;
+			registerItem("Stone", assets::ItemCategory::RawMaterial, 5);
+			uint32_t pool = 0;
+			actions->setDecrementResourceCallback([&pool](const std::string&, world::WorldPoint, uint32_t requested) {
+				const uint32_t removed = std::min(pool, requested);
+				pool -= removed;
+				return ActionSystem::ResourceDraw{.removed = removed, .depleted = pool == 0};
+			});
+			while (inventoryOf(ada).hasSpace()) {
+				setOwner(*world, store(ada, "Keepsake"), ada);
+			}
+			const auto lyingStone = [&] {
+				uint32_t units = 0;
+				for (auto [pile, stack, appearance] : world->view<ResourceStack, Appearance>()) {
+					units += appearance.defName == "Stone" ? stack.quantity : 0U;
+				}
+				return units;
+			};
+			enum class Case : uint8_t { NoRoom, NoRoomPooled, RoomForTwo };
+			uint32_t stoneCut = 0;
+			float	 at = 6.0F;
+			for (const Case which : {Case::NoRoom, Case::NoRoomPooled, Case::RoomForTwo}) {
+				SCOPED_TRACE(static_cast<int>(which));
+				if (which == Case::RoomForTwo) {
+					spend(*world, inventoryOf(ada).removeItem("Keepsake", 1));
+					addItem(inventoryOf(ada), "Stone", 3);
+					stoneCut += 3;
+				}
+				stoneCut += 4;
+				treeToChop(ada, {at, 0.0F});
+				at += 4.0F;
+				auto& cut = *const_cast<assets::AssetDefinition&>(*assets::AssetRegistry::Get().getDefinition("Tree")).capabilities.harvestable;
+				cut.amountMin = cut.amountMax = 4;
+				cut.totalResourceMin = cut.totalResourceMax = which == Case::NoRoomPooled ? 4 : 0;
+				pool = 4;
+				const auto& marks = world->getSystem<MarkSystem>().registry();
+				int			cuts = 0;
+				bool		cutting = false;
+				EXPECT_TRUE(runUntil(
+					[&] {
+						const Action& action = *world->getComponent<Action>(ada);
+						const bool	  cutsNow = action.isActive() && action.hasTakeSource() && action.takeSource().sourceDefName == "Tree";
+						cuts += cutsNow && !cutting ? 1 : 0;
+						cutting = cutsNow;
+						return marks.empty() && drops.empty();
+					},
+					3000
+				));
+				EXPECT_EQ(cuts, 1);
+				// What did fit she sets down in her own time, as nothing wants it.
+				if (which != Case::RoomForTwo) {
+					EXPECT_EQ(lyingStone(), stoneCut);
+				}
+				EXPECT_EQ(lyingStone() + inventoryOf(ada).getQuantity("Stone"), stoneCut);
+			}
+		}
+
 		// ===== Ten days =====
 
 		// Three colonists with packs and armour live ten days of needs, work, orders, and changes of clothes, now and then with a
@@ -1435,7 +1497,12 @@ namespace ecs {
 			std::vector<world::WorldPoint> stones;
 			std::mt19937					random(1601);
 			const auto	 oneIn = [&random](uint32_t count) { return random() % count == 0; };
-			int			 worked = 0;
+			// Every cut that took something from its tree.
+			int			 cuts = 0;
+			actions->setTakeSourceCallback([&cuts](const std::string& defName, world::WorldPoint, ActionSystem::SourceTake, float) {
+				cuts += defName == "AxeTree" ? 1 : 0;
+				return ActionSystem::SourceState::Ready;
+			});
 			int			 changes = 0;
 			int			 orders = 0;
 			auto		 day = clock.clockTime().day;
@@ -1489,7 +1556,6 @@ namespace ecs {
 					}
 					settler.laidBy = laidBy;
 					if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work) {
-						++worked;
 						ASSERT_EQ(laidBy, 0) << "at work without their gear";
 					}
 					if (oneIn(700)) {
@@ -1544,7 +1610,7 @@ namespace ecs {
 				EXPECT_TRUE(world->isAlive(item));
 				EXPECT_EQ(ownerOf(*world, item), owner);
 			}
-			EXPECT_GT(worked, 100);
+			EXPECT_GT(cuts, 100);
 			EXPECT_GT(changes, 50);
 			EXPECT_GT(orders, 10);
 			// A need or a job gets them up at night whatever they wear: a few times a day, over all of them.
