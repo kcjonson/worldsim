@@ -577,13 +577,13 @@ namespace assets::globe {
 
 		constexpr double kReachIn = 100.0;
 
-		// The first in its band from a number on that is grassland all through, and for as far past the border as it knows the
-		// biomes, with woods a little further. Few are, and to tell takes a chunk's ground, so the number asked for is one's.
-		std::optional<ChunkName> grassBesideWoods(const PlantWorld& on, std::int32_t from) {
-			constexpr auto		   kWoods = world::Biome::TemperateDeciduousForest;
-			const std::int32_t band = 40;
-			for (std::int32_t number = from; number < on.allChunks.chunksIn(band); ++number) {
-				const ChunkName				 name{.band = band, .number = number};
+		// The first in its band from a chunk on that is grassland all through, and for as far past the border as it knows the
+		// biomes, with woods a little further. Few are, and to tell takes a chunk's ground, so the test starts from such a
+		// chunk, and the search stops at once.
+		std::optional<ChunkName> grassBesideWoods(const PlantWorld& on, ChunkName from) {
+			constexpr auto kWoods = world::Biome::TemperateDeciduousForest;
+			for (std::int32_t number = from.number; number < on.allChunks.chunksIn(from.band); ++number) {
+				const ChunkName				 name{.band = from.band, .number = number};
 				const geometry::globe::Frame frame = on.allChunks.frame(name);
 				// Where woods hold more than about a third, some may stand.
 				const auto shareRound = [&](double meters) {
@@ -646,9 +646,9 @@ namespace assets::globe {
 							  }));
 		std::size_t reachedIn = 0;
 		std::size_t keptOff = 0;
-		const std::optional<ChunkName> found = grassBesideWoods(on, 4900);
-		ASSERT_TRUE(found);
-		const ChunkName name = *found;
+		const std::optional<ChunkName> besideWoods = grassBesideWoods(on, {.band = 60, .number = 2316});
+		ASSERT_TRUE(besideWoods);
+		const ChunkName name = *besideWoods;
 		std::map<std::uint64_t, ChunkName> in;
 		std::vector<Place>				   first;
 		std::vector<ChunkName>			   chunks = on.allChunks.neighbours(name);
