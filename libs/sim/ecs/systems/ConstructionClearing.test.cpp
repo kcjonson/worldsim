@@ -1617,7 +1617,7 @@ namespace ecs::test {
 	}
 
 	// A crate lying on the floor is carried off before building starts, and one the player has placed elsewhere is installed
-	// there afterwards. One in the notch stays, and so does one to be installed on the footprint itself.
+	// there first, never carried off. One in the notch stays, and so does one to be installed on the footprint itself.
 	TEST_F(FootprintClearingTest, ACrateOnTheFloorIsCarriedOffBeforeBuildingStarts) {
 		world->registerSystem<BuildGoalSystem>();
 		reshapeSite(lShapedRing());
@@ -1654,7 +1654,7 @@ namespace ecs::test {
 		EXPECT_TRUE(jumped.empty()) << "nothing moves by itself";
 		EXPECT_EQ(siteMarkGoals(), 0U);
 
-		ASSERT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(bound); })) << "its placement still stands";
+		ASSERT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(bound); })) << "it is installed where the player placed it";
 		EXPECT_EQ(world->getComponent<ecs::Location>(bound)->point, kLanding + awayTarget);
 	}
 

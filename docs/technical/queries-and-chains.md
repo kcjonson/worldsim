@@ -2355,7 +2355,7 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 | Work | Goal | Rung | Chain |
 |---|---|---|---|
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
-| `place_packaged` | place_packaged | `committed_work`, `goesFirst` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
+| `place_packaged` | place_packaged | `committed_work`, `goesFirst` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site but one he stands on that is still being cleared |
 
 The placement ships in `assets/config/work/placing.xml`, category `construction`:
 
@@ -2420,8 +2420,8 @@ completion is cleared.
 A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
 spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
 carries, or one with no spot, offers nothing (for a crate marked to be carried off, whose work is `carry_off_crate`, the
-spot is the ground its mark names, with no turn, and nothing is offered to a creature that hasn't seen it there), and a thing the creature carries puts the option on `committed_work` and
-reads its entry's `carrying` text. The install puts it down at that destination, position and turn together. A work
+spot is the ground its mark names, with no turn, and nothing is offered to a creature that hasn't seen it there), and for a thing the creature carries the option
+reads its entry's `carrying` text, on the entry's rung as before he lifted it. The install puts it down at that destination, position and turn together. A work
 chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option
 names. The target an option of work names itself, with no query to pass over what claims take, shows Reserved while
 another colonist holds the use a step of its chain would take on it; a use on a thing the creature carries is not taken,
