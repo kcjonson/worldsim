@@ -1086,8 +1086,7 @@ namespace world_sim {
 			}
 		}
 
-		// Render ghosts for all packaged items awaiting colonist delivery, at their target's turn
-		// (Skip items already being carried - they'll be placed shortly)
+		// Render ghosts for all packaged items waiting to be installed, carried or not, at their target's turn
 		if (ecsWorld != nullptr) {
 			for (auto [entity, packaged, appearance] : ecsWorld->view<ecs::Packaged, ecs::Appearance>()) {
 				if (const std::optional<PendingInstall> install = pendingInstall(*ecsWorld, entity, packaged)) {

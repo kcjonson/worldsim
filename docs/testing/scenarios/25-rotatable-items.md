@@ -234,6 +234,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 181. `ui/lint` reads `"count":0`.
 182. Click Place, then press E three times and click `<CX-3>,<CY+6>`: a see-through Shelf turned 45 waits there. Click the ghost: the Shelf's panel opens, reading "Packaged (waiting to be installed)", with Place and Cancel, and the outline is on the crate.
 183. Click Cancel: the ghost goes, the crate stays where it is, still selected, and the panel reads "Packaged (ready to place)" with no Cancel.
-184. Click Place, click `<CX-3>,<CY+6>` again, and `time?speed=1`. Once Bob is carrying the crate, click Cancel: he sets it down where he stands, still a crate, and nothing is installed at the spot.
-185. Click the crate, then Place, and click the spot once more: Bob carries it there and sets it up.
-186. Exit the game.
+184. Click Place, click `<CX-3>,<CY+6>` again, and `time?speed=1`. Once Bob is carrying the crate the see-through Shelf still waits at the spot: click it, and the same panel opens, "Packaged (waiting to be installed)" with Place and Cancel, and no outline. Click Cancel: the ghost goes, he sets the crate down where he stands, and nothing is installed at the spot.
+185. Click Place (the crate is still selected) and click the spot once more. Once Bob is at the spot setting it up (2 game minutes, 2 real seconds at speed 1, so `time?speed=0` as he arrives), click the see-through Shelf beside him, then Cancel, and `time?speed=1`: he finishes, and the crate is beside him, not installed.
+186. Click the crate, then Place, and click the spot. As he sets it up, pause, click the ghost, Place, click `<CX-3>,<CY+4>`, and let time run: nothing is installed at the first spot, and he takes the crate to the second and sets it up there, the see-through Shelf gone once it stands.
+187. Exit the game.

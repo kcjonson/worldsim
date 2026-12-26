@@ -531,7 +531,7 @@ TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 }
 
 // The ghost at the spot a crate waits to be installed at picks the crate's item, on the shape it is drawn there at its
-// target's turn; carried, the ghost is gone and so is the pick.
+// target's turn, until it is installed: in a colonist's hands too, unless it has no spot (a crate carried off a site).
 TEST_F(SelectionPartsTest, TheGhostOfAnItemWaitingToBeInstalledPicksIt) {
 	const glm::vec2		crateAt{5.0F, 5.0F};
 	const glm::vec2		ghostAt{9.0F, 5.0F};
@@ -555,7 +555,10 @@ TEST_F(SelectionPartsTest, TheGhostOfAnItemWaitingToBeInstalledPicksIt) {
 	EXPECT_EQ(clickAt(ghostAt + squareCorner), 0U) << "at the target's turn";
 
 	packaged.beingCarried = true;
-	EXPECT_EQ(clickAt(ghostAt), 0U);
+	EXPECT_EQ(clickAt(ghostAt), box) << "carried";
+	EXPECT_EQ(clickAt(worldview::packagedFootprintCenter(crateAt)), 0U) << "no longer where it lay";
+	packaged.targetPosition.reset();
+	EXPECT_EQ(clickAt(ghostAt), 0U) << "carried with no spot";
 }
 
 // A ghost draws over what lies under it, so it is picked first, and another click on the spot reaches the thing under it.

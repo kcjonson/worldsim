@@ -19,9 +19,10 @@ namespace world_sim {
 		uint32_t		  turnQuanta = 0;
 	};
 
-	/// The ghost of `entity`, whose crate is `packaged`; none with no spot chosen, or once a colonist carries it.
+	/// The ghost of `entity`, whose crate is `packaged`; none with no spot chosen. It stays while a colonist carries the crate
+	/// and sets it up.
 	[[nodiscard]] inline std::optional<PendingInstall> pendingInstall(const ecs::World& world, ecs::EntityID entity, const ecs::Packaged& packaged) {
-		if (!packaged.targetPosition.has_value() || packaged.beingCarried) {
+		if (!packaged.targetPosition.has_value()) {
 			return std::nullopt;
 		}
 		const auto* rotation = world.getComponent<ecs::Rotation>(entity);
