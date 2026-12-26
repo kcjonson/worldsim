@@ -1,7 +1,7 @@
 #pragma once
 
 // Where a player's move order goes (player-visibility.md 3.7): a seen click goes where
-// NavigationSystem::moveOrderPoint sends it (the click itself on walkable ground), an unseen one to the last point on the way
+// NavigationSystem::moveOrderPoint sends it (the click itself on walkable ground), an unseen one, or one that would send him to unseen ground, to the last point on the way
 // there from the colonist that is seen and that he has ground to, so the order is one order to one point: the edge of seen
 // ground, or the near bank of water that cuts him off from it. With player visibility off, every click is a seen one.
 

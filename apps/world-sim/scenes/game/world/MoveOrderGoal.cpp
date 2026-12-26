@@ -26,7 +26,11 @@ namespace world_sim {
 		const auto&						   navigation = world.getSystem<ecs::NavigationSystem>();
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
 		if (visibility == nullptr || visibility->isSeen(clicked)) {
-			return navigation.moveOrderPoint(clicked, location->point, body->radiusMeters);
+			const std::optional<world::WorldPoint> goal = navigation.moveOrderPoint(clicked, location->point, body->radiusMeters);
+			// The ground nearest a seen click on water can be unseen: he is sent as for an unseen click.
+			if (visibility == nullptr || !goal.has_value() || visibility->isSeen(*goal)) {
+				return goal;
+			}
 		}
 		const std::optional<world::WorldPoint> edge = visibility->lastSeenToward(location->point, clicked);
 		if (!edge.has_value()) {

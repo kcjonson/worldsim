@@ -88,6 +88,27 @@ TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterBecomesHisOwnBank) {
 	}
 }
 
+// From the far bank the river is seen past the last of his bank that is: he goes to seen ground on the way to the click.
+TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterByAnUnseenBankBecomesSeenGroundOnTheWay) {
+	const float				  farBankY = world_sim::testing::kCreekY + kRiverHalfWidthMeters;
+	const glm::vec2			  from{0.0F, farBankY + 5.0F};
+	const glm::vec2			  clicked{34.0F, kNearBankY + 2.0F};
+	const ecs::EntityID		  across = addColonist(from);
+	const std::optional<world::WorldPoint> bank = navigation.moveOrderPoint(pointFromLanding(clicked), pointFromLanding(from), ecs::AgentRadius{}.radiusMeters);
+	ASSERT_TRUE(visibility.isSeen(pointFromLanding(clicked)));
+	ASSERT_TRUE(bank.has_value());
+	ASSERT_FALSE(visibility.isSeen(*bank)) << "test setup: his bank nearest the click is unseen";
+	const std::optional<glm::vec2> goal = goalOf(across, clicked);
+	ASSERT_TRUE(goal.has_value());
+	EXPECT_TRUE(visibility.isSeen(pointFromLanding(*goal)));
+	EXPECT_TRUE(navigation.connected(pointFromLanding(from), pointFromLanding(*goal)));
+	EXPECT_GT(goal->y, farBankY);
+	EXPECT_GT(goal->x, 5.0F);
+
+	visibility.setRevealed(true);
+	EXPECT_EQ(world_sim::moveOrderGoal(world, across, pointFromLanding(clicked)), bank);
+}
+
 // The seen edge lies on the far bank, then in the river: either way he goes to the near bank, on the line he was sent.
 TEST_F(MoveOrderGoalTest, UnseenGoalAcrossARiverBecomesTheNearBank) {
 	for (const glm::vec2 clicked : {glm::vec2{0.0F, 200.0F}, glm::vec2{180.0F, 100.0F}}) {
