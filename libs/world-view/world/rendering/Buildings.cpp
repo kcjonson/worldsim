@@ -65,18 +65,24 @@ namespace worldview {
 		const bool closed = points.size() >= 3;
 		double	   nearest = points.size() == 1 ? glm::distance(at, points.front()) : kFar;
 		bool	   inside = false;
-		for (std::size_t end = closed ? 0 : 1; end < points.size(); ++end) {
-			const glm::dvec2 one = points[end == 0 ? points.size() - 1 : end - 1];
-			const glm::dvec2 other = points[end];
+		const auto passEdge = [&](glm::dvec2 one, glm::dvec2 other) {
 			nearest = std::min(nearest, distanceToEdge(at, one, other));
 			if (closed && (one.y > at.y) != (other.y > at.y) && at.x < one.x + (at.y - one.y) * (other.x - one.x) / (other.y - one.y)) {
 				inside = !inside;
+			}
+		};
+		for (std::size_t end = closed ? 0 : 1; end < points.size(); ++end) {
+			passEdge(points[end == 0 ? points.size() - 1 : end - 1], points[end]);
+		}
+		for (const std::vector<glm::dvec2>& hole : holes) {
+			for (std::size_t end = 0; end < hole.size(); ++end) {
+				passEdge(hole[end == 0 ? hole.size() - 1 : end - 1], hole[end]);
 			}
 		}
 		return inside ? 0.0 : nearest;
 	}
 
-	Buildings::Shape Buildings::shapeOf(const std::vector<world::WorldPoint>& points) {
+	Buildings::Shape Buildings::shapeOf(const world::PointRing& points, std::span<const world::PointRing> holes) {
 		Shape shape;
 		if (points.empty()) {
 			return shape;
@@ -86,6 +92,12 @@ namespace worldview {
 			shape.points.push_back(world::offsetExact(shape.from, point));
 			shape.low = glm::min(shape.low, shape.points.back());
 			shape.high = glm::max(shape.high, shape.points.back());
+		}
+		for (const world::PointRing& hole : holes) {
+			std::vector<glm::dvec2>& corners = shape.holes.emplace_back();
+			for (const world::WorldPoint& point : hole) {
+				corners.push_back(world::offsetExact(shape.from, point));
+			}
 		}
 		return shape;
 	}
@@ -117,8 +129,9 @@ namespace worldview {
 			std::vector<std::pair<std::size_t, std::size_t>>				joins;
 			for (const construction::FoundationId id : structure.foundations) {
 				floorOf.emplace(id, parts.size());
-				cornersOf.push_back(world.get(id)->ring);
-				parts.push_back(shapeOf(cornersOf.back()));
+				const construction::Foundation& foundation = *world.get(id);
+				cornersOf.push_back(foundation.ring);
+				parts.push_back(shapeOf(foundation.ring, foundation.holes));
 			}
 			for (const construction::SegmentId id : structure.walls) {
 				const construction::WallSegment&	wall = *world.getSegment(id);
@@ -149,7 +162,13 @@ namespace worldview {
 					}
 					// Two floors that touch without crossing have a corner of one on the other.
 					const auto cornerOn = [](const Shape& corners, const Shape& outline) {
-						return std::ranges::any_of(corners.points, [&](glm::dvec2 corner) { return outline.distance(corners.from + corner) <= kTouchMeters; });
+						const auto on = [&](glm::dvec2 corner) {
+							return outline.distance(corners.from + corner) <= kTouchMeters;
+						};
+						return std::ranges::any_of(corners.points, on) ||
+							   std::ranges::any_of(corners.holes, [&on](const std::vector<glm::dvec2>& hole) {
+								   return std::ranges::any_of(hole, on);
+							   });
 					};
 					if (cornerOn(parts[one], parts[other]) || cornerOn(parts[other], parts[one])) {
 						joins.emplace_back(one, other);
@@ -196,10 +215,14 @@ namespace worldview {
 		};
 		std::ranges::for_each(outline, touchesAt);
 		for (std::size_t shape = 0; shape < shapes.size() && !previewTouches; ++shape) {
-			for (const glm::dvec2& corner : shapes[shape].points) {
+			const auto cornerTouches = [&](glm::dvec2 corner) {
 				if (const world::WorldPoint place = shapes[shape].from + corner; preview.distance(place) <= kTouchMeters) {
 					touchesAt(place);
 				}
+			};
+			std::ranges::for_each(shapes[shape].points, cornerTouches);
+			for (const std::vector<glm::dvec2>& hole : shapes[shape].holes) {
+				std::ranges::for_each(hole, cornerTouches);
 			}
 		}
 	}

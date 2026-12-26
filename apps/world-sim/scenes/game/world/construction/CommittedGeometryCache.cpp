@@ -83,6 +83,29 @@ namespace world_sim {
 			return out;
 		}
 
+		std::vector<std::vector<cedar::Vec2>> dequantizeRings(const std::vector<geometry::Ring>& rings) {
+			std::vector<std::vector<cedar::Vec2>> out;
+			out.reserve(rings.size());
+			for (const geometry::Ring& ring : rings) {
+				out.push_back(dequantizeRing(ring));
+			}
+			return out;
+		}
+
+		// The fill of `ring` less `holes` into `mesh`; false where it has none.
+		bool tessellateFill(
+			cedar::Tessellator&							 tessellator,
+			const std::vector<cedar::Vec2>&				 ring,
+			const std::vector<std::vector<cedar::Vec2>>& holes,
+			cedar::TessellatedMesh&						 mesh
+		) {
+			std::vector<cedar::VectorPath> contours{cedar::VectorPath{ring, true}};
+			for (const std::vector<cedar::Vec2>& hole : holes) {
+				contours.emplace_back(hole, true);
+			}
+			return tessellator.Tessellate(std::span<const cedar::VectorPath>(contours), mesh) && mesh.indices.size() >= 3;
+		}
+
 	} // namespace
 
 	void CommittedGeometryCache::refresh(
@@ -125,9 +148,9 @@ namespace world_sim {
 		// An edge a built floor covers has no face, as it would have none once built. Only a built floor whose box
 		// comes within the lift of a blueprint's can cover any of its faces.
 		struct BuiltFloor {
-			const geometry::Ring* ring = nullptr;
-			geometry::Vec2i64	  least;
-			geometry::Vec2i64	  most;
+			const geometry::RegionPolygon* region = nullptr;
+			geometry::Vec2i64			   least;
+			geometry::Vec2i64			   most;
 		};
 		const auto boxOf = [](const geometry::Ring& ring) {
 			std::pair<geometry::Vec2i64, geometry::Vec2i64> box{ring.front(), ring.front()};
@@ -143,33 +166,32 @@ namespace world_sim {
 			if (record == nullptr) {
 				continue;
 			}
-			std::vector<geometry::Ring> builtOutlines;
+			std::vector<geometry::RegionPolygon> builtOutlines;
 			for (const ec::Foundation& built : world.foundations()) {
 				if (built.state == ec::FoundationState::Built) {
-					if (std::optional<geometry::Ring> builtOutline = ec::inFrame(geom.frame, world, built)) {
+					if (std::optional<geometry::RegionPolygon> builtOutline = ec::inFrame(geom.frame, world, built)) {
 						builtOutlines.push_back(std::move(*builtOutline));
 					}
 				}
 			}
 			std::vector<BuiltFloor> builtFloors;
-			for (const geometry::Ring& builtOutline : builtOutlines) {
-				const auto [least, most] = boxOf(builtOutline);
-				builtFloors.push_back({.ring = &builtOutline, .least = least, .most = most});
+			for (const geometry::RegionPolygon& builtOutline : builtOutlines) {
+				const auto [least, most] = boxOf(builtOutline.outer);
+				builtFloors.push_back({.region = &builtOutline, .least = least, .most = most});
 			}
-			const geometry::Ring& ring = record->ringMillimeters;
-			const auto [least, most] = boxOf(ring);
-			std::vector<geometry::Ring> builtRings;
+			const auto [least, most] = boxOf(record->ringMillimeters);
+			std::vector<geometry::RegionPolygon> floorsNear;
 			for (const BuiltFloor& built : builtFloors) {
 				if (built.most.x >= least.x - reach && built.least.x <= most.x + reach && built.most.y >= least.y - reach &&
 					built.least.y <= most.y + reach) {
-					builtRings.push_back(*built.ring);
+					floorsNear.push_back(*built.region);
 				}
 			}
-			const auto			  onRing = [&ring](const geometry::Vec2i64& point) {
-				   return geometry::vertexTouchesRing(point, ring, ec::kFoundationTouchToleranceMm);
+			const auto onRing = [region = record->region()](const geometry::Vec2i64& point) {
+				return geometry::vertexTouchesRegion(point, region, ec::kFoundationTouchToleranceMm);
 			};
 			std::vector<std::array<geometry::Vec2i64, 2>> lines;
-			for (const worldview::FloorFace& face : worldview::floorFaces({{.outer = ring, .holes = {}}}, liftMm, builtRings)) {
+			for (const worldview::FloorFace& face : worldview::floorFaces({record->region().copy()}, liftMm, floorsNear)) {
 				for (const geometry::RegionPolygon& piece : face.pieces) {
 					std::vector<const geometry::Ring*> loops{&piece.outer};
 					for (const geometry::Ring& hole : piece.holes) {
@@ -219,11 +241,12 @@ namespace world_sim {
 			g.id = f.id;
 			g.frame = world.structureFrame(f.structure);
 			g.ring = dequantizeRing(f.ringMillimeters);
+			g.holes = dequantizeRings(f.holesMillimeters);
 			// Triangulated in world space: the camera transform is affine, so the
 			// triangles stay valid once the vertices are projected each frame. A ring
 			// the tessellator refuses (past its 16-bit index range) is skipped, not
 			// drawn wrong.
-			if (!tessellator.Tessellate(cedar::VectorPath{g.ring, true}, mesh) || mesh.indices.size() < 3) {
+			if (!tessellateFill(tessellator, g.ring, g.holes, mesh)) {
 				LOG_WARNING(Game, "Foundation #%llu (%zu vertices) failed to tessellate, not rendered", static_cast<unsigned long long>(f.id), f.ring.size());
 				continue;
 			}
@@ -241,7 +264,8 @@ namespace world_sim {
 			RemovalGeom part;
 			part.frame = world.structureFrame(removal.structure);
 			part.ring = dequantizeRing(removal.pieceMillimeters);
-			if (!tessellator.Tessellate(cedar::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
+			part.holes = dequantizeRings(removal.pieceHolesMillimeters);
+			if (!tessellateFill(tessellator, part.ring, part.holes, mesh)) {
 				LOG_WARNING(Game, "Removal #%llu failed to tessellate, not rendered", static_cast<unsigned long long>(removal.id));
 				continue;
 			}

@@ -1355,8 +1355,9 @@ namespace queries {
 				const std::optional<world::WorldPoint> stand = haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation)
 																		: std::optional(goal.builderSpots[index]);
 				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
-				if (!stand.has_value() ||
-					!construction::standServesBuilderSpot(goal.builderSpots, index, *stand, goal.outline, minimumSpacing)) {
+				if (!stand.has_value() || !construction::standServesBuilderSpot(
+											  goal.builderSpots, index, *stand, goal.outline, minimumSpacing, goal.outlineHoles
+										  )) {
 					spotFreeButPassedOver = true;
 					return PassOverReason::Unreachable;
 				}

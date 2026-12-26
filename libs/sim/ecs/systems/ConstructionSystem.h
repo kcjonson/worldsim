@@ -233,7 +233,7 @@ namespace ecs {
 		uint32_t creditMaterialToSites(const std::string& defName, uint32_t amount);
 
 	  private:
-		/// The foundation's footprint, its ring: what the clear gate, the site's marks, and baring the ground
+		/// The foundation's footprint, its ring and holes: what the clear gate, the site's marks, and baring the ground
 		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
 

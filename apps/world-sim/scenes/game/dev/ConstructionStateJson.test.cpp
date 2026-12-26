@@ -1,7 +1,8 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
-#include "scenes/game/dev/JsonZero.test.h"
 #include "scenes/game/dev/DevCoordinate.h"
+#include "scenes/game/dev/JsonZero.test.h"
 #include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -44,6 +45,34 @@ TEST_F(ConstructionStateJsonTest, AFoundationsCornersKeepTheRingsOrderWithoutRep
 	ASSERT_TRUE(floor.ok());
 	const std::string json = world_sim::cornersJson(world.get(floor.id)->ring);
 	EXPECT_TRUE(world_sim::testing::containsNear(json, "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]")) << json;
+}
+
+TEST_F(ConstructionStateJsonTest, HolesAreCornersOfTheirOwn) {
+	construction::ConstructionWorld	 world;
+	const construction::FoundationId floor = construction::test::floorRoundACourtyard(world, construction::test::landingFrame());
+	const std::string				 hole = world_sim::cornersJson(world.get(floor)->holes.front());
+	EXPECT_EQ(world_sim::holesJson({}), "[]");
+	EXPECT_EQ(world_sim::holesJson(world.get(floor)->holes), "[" + hole + "]");
+
+	const geometry::Ring part = construction::test::boxRing({9000, 0}, {12000, 12000});
+	ASSERT_TRUE(world
+					.commitRemoval(
+						floor,
+						construction::test::landingFrame(),
+						part,
+						geometry::RegionPolygon{construction::test::boxRing({0, 0}, {9000, 12000}), {construction::test::kCourtyardOpen}}
+					)
+					.ok());
+	const construction::FloorRemoval& removal = world.removals().front();
+	const std::string				  json = world_sim::removalsJson(world, kNoBlueprint);
+	EXPECT_NE(
+		json.find(
+			"\"holes\":[],\"outline\":" + world_sim::cornersJson(removal.outline) +
+			",\"outlineHoles\":" + world_sim::holesJson(removal.outlineHoles)
+		),
+		std::string::npos
+	) << json;
+	EXPECT_EQ(removal.outlineHoles.size(), 1U);
 }
 
 TEST_F(ConstructionStateJsonTest, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {

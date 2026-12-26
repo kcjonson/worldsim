@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../core/Int128.h"
-#include "../core/Vec2d.h"
 #include "../core/Vec2i64.h"
 #include "../predicates/Predicates.h"
 
@@ -65,13 +64,6 @@ namespace geometry {
 	// Minimum distance between any pair of non-adjacent edges is at least
 	// thresholdMm: the anti-sliver clearance constraint. Exact comparison path.
 	ConstraintResult minEdgeClearance(const Ring& ring, std::int64_t thresholdMm);
-
-	// A point strictly inside a simple ring with non-zero area, in mm (double).
-	// Unlike the area centroid it cannot fall outside a concave ring (a U's
-	// notch): the horizontal line half a millimeter off the centroid's y never
-	// passes through a vertex, and the midpoint of its widest inside span is
-	// returned.
-	Vec2d interiorPoint(const Ring& ring);
 
 	// Convex hull by the monotone chain: counter-clockwise from the least point, no collinear vertices. Sorts
 	// and dedups points[0, count) in place and writes the hull into `hull`, which has room for 2 * count;

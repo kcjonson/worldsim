@@ -248,7 +248,7 @@ namespace ecs {
 		// Headless (no topology wired) there is no part to clear, as there is no footprint to bare.
 		const auto* removal = m_constructionWorld != nullptr ? m_constructionWorld->getRemoval(structure.graphId) : nullptr;
 		if (removal != nullptr) {
-			partsOpeningForRemoval.emplace_back(removal->piece);
+			partsOpeningForRemoval.emplace_back(removal->piece, removal->pieceHoles);
 		}
 	}
 
@@ -463,18 +463,18 @@ namespace ecs {
 		std::vector<FootprintBounds> sites;
 		for (const auto& foundation : world.foundations()) {
 			if (foundation.state != construction::FoundationState::Built) {
-				sites.emplace_back(foundation.ring);
+				sites.emplace_back(foundation.ring, foundation.holes);
 			}
 		}
 		for (const auto& removal : world.removals()) {
-			sites.emplace_back(removal.piece);
+			sites.emplace_back(removal.piece, removal.pieceHoles);
 		}
 		return sites;
 	}
 
 	FootprintBounds ConstructionSystem::footprintBounds(uint64_t foundationId) const {
 		const auto* foundation = m_constructionWorld->get(foundationId);
-		return FootprintBounds{foundation != nullptr ? foundation->ring : world::PointRing{}};
+		return foundation != nullptr ? FootprintBounds{foundation->ring, foundation->holes} : FootprintBounds{world::PointRing{}};
 	}
 
 	ConstructionSystem::SiteScan ConstructionSystem::scanSite(const FootprintBounds& bounds) const {
@@ -567,16 +567,18 @@ namespace ecs {
 		if (foundation == nullptr) {
 			return {};
 		}
-		const geometry::Ring ring = construction::ringFrame(foundation->ring).millimeters(foundation->ring);
+		const FootprintBounds bounds{foundation->ring, foundation->holes};
 		const auto&			 constraints = assets::ConstructionRegistry::Get().constraints();
-		const int			 count = construction::builderSpotCount(
-			 geometry::signedAreaSquareMeters(ring),
-			 construction::ringPerimeterMeters(ring),
-			  constraints.builderCapBase,
-			  constraints.builderCapPerSquareMeter,
-			  constraints.builderSpotMinSpacingMeters
-		  );
-		return construction::builderSpots(foundation->ring, count, kBuilderSpotInsetMeters);
+		const int			  count = construction::builderSpotCount(
+			geometry::regionAreaSquareMeters(bounds.millimeters),
+			construction::ringPerimeterMeters(bounds.millimeters),
+			constraints.builderCapBase,
+			constraints.builderCapPerSquareMeter,
+			constraints.builderSpotMinSpacingMeters
+		);
+		return construction::builderSpots(
+			foundation->ring, count, kBuilderSpotInsetMeters, constraints.builderSpotMinSpacingMeters, foundation->holes
+		);
 	}
 
 	std::vector<construction::WallStand> ConstructionSystem::wallStandsFor(const Structure& structure) const {
@@ -732,7 +734,7 @@ namespace ecs {
 				// cut took are demolished or cancelled first.
 				const auto* removal = m_constructionWorld->getRemoval(structure.graphId);
 				return removal == nullptr ||
-					   construction::wallsOutsideOutline(*m_constructionWorld, removal->target, removal->outline).empty();
+					   construction::wallsOutsideOutline(*m_constructionWorld, removal->target, removal->outline, removal->outlineHoles).empty();
 			}
 			case StructureKind::Opening:
 			case StructureKind::Room:

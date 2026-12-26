@@ -53,8 +53,9 @@ namespace ecs {
 			if (goal->parentGoalId != parent) {
 				goals.reparentGoal(mark.goalId, parent);
 			}
-			const bool sameRegion = region != nullptr ? goal->marked->region.has_value() && goal->marked->region->ring == region->footprint.ring
-													  : !goal->marked->region.has_value();
+			const bool sameRegion = region != nullptr
+										? goal->marked->region.has_value() && goal->marked->region->sameOutline(region->footprint)
+										: !goal->marked->region.has_value();
 			if (!sameRegion || goal->destinationPosition != destination) {
 				goals.updateGoal(mark.goalId, [&](GoalTask& kept) {
 					kept.destinationPosition = destination;
@@ -205,7 +206,7 @@ namespace ecs {
 		auto [entry, added] = regions.try_emplace(region.owner, RegionMarks{.region = region, .things = {}});
 		// Only a moved root or a reshaped footprint sends every mark's goal after it; otherwise only the marks it joins.
 		const bool moved =
-			added || entry->second.region.rootGoalId != region.rootGoalId || entry->second.region.footprint.ring != region.footprint.ring;
+			added || entry->second.region.rootGoalId != region.rootGoalId || !entry->second.region.footprint.sameOutline(region.footprint);
 		if (!added) {
 			entry->second.region = region;
 		}

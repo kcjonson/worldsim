@@ -1,6 +1,7 @@
 #include "scenes/game/world/construction/DrawingSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "scenes/game/world/construction/DrawingStatusHint.h"
+#include <construction/ConstructionPoints.test.h>
+#include <construction/CourtyardFloor.test.h>
 
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
@@ -1288,6 +1289,41 @@ TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment
 	click({10.0F, kCreekY - 5.0F});
 	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	assets::AssetRegistry::Get().clearDefinitions();
+}
+
+// A courtyard round the creek: an addition can't build over it, and a cut, which builds nothing, may cross it.
+TEST_F(DrawingFordTest, OverACourtyardsWaterACutPassesAndAnAdditionDoesNot) {
+	const geometry::RegionPolygon region{
+		geometry::Ring{
+			geometry::quantize({2.0F, kCreekY - 9.0F}),
+			geometry::quantize({18.0F, kCreekY - 9.0F}),
+			geometry::quantize({18.0F, kCreekY + 9.0F}),
+			geometry::quantize({2.0F, kCreekY + 9.0F})
+		},
+		{geometry::Ring{
+			geometry::quantize({6.0F, kCreekY - 5.0F}),
+			geometry::quantize({6.0F, kCreekY + 5.0F}),
+			geometry::quantize({14.0F, kCreekY + 5.0F}),
+			geometry::quantize({14.0F, kCreekY - 5.0F})
+		}}
+	};
+	const construction::FoundationId target =
+		construction::test::placeFloor(drawing->world(), construction::test::landingFrame(), region, construction::FoundationState::Built);
+	drawing->activateModifyTool(target);
+	click({6.0F, kCreekY - 3.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	click({10.0F, kCreekY});
+	EXPECT_EQ(drawing->status().pointCount, 1);
+	EXPECT_TRUE(lastToastSaysNotBuildable()) << lastToast();
+
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	click({8.0F, kCreekY - 9.0F});
+	click({8.0F, kCreekY});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
+	click({12.0F, kCreekY});
+	hover({12.0F, kCreekY - 9.0F});
+	EXPECT_TRUE(drawing->previewVerdict().trialOutlineValid) << drawing->status().message;
 }
 
 // The addition's outline is valid, but the piece it adds would build across the creek: the outline
@@ -2790,6 +2826,127 @@ TEST_F(DrawingCutTest, ACutHoveredBeforeAnotherChangeWentPendingPlacesNothing) {
 	EXPECT_EQ(lastToast(), "Can't modify foundation: finish the pending extension first");
 	EXPECT_TRUE(drawing->world().removals().empty());
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
+}
+
+// A floor round a courtyard is modified on the courtyard's edge as on its own, as a plan and once built, and its site
+// is never in the courtyard.
+TEST_F(DrawingCutTest, ModifyWorksOnACourtyardsEdge) {
+	const world::Frame&				 frame = construction::test::landingFrame();
+	const construction::FoundationId target = construction::test::placeFloor(drawing->world(), frame, construction::test::courtyardFloor());
+	drawing->spawnBlueprintEntity(target);
+	const auto siteOnFloor = [&](construction::FoundationId floor) {
+		const construction::Foundation& record = *drawing->world().get(floor);
+		return drawing->world().foundationAt(seen.world.getComponent<ecs::Location>(record.entity)->point) == floor;
+	};
+	EXPECT_TRUE(siteOnFloor(target));
+	EXPECT_EQ(siteOf(target).required.front().second, requiredFor(144.0F));
+
+	drawing->activateModifyTool(target);
+	hoverFreeform({4.05F, 5.0F});
+	EXPECT_EQ(drawing->snapshot().snap->kind, construction::SnapKind::Edge);
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).x, 4.0F, ecs::test::kPlaceRoundingMeters);
+	place({{4.0F, 5.0F}, {5.5F, 5.0F}, {5.5F, 8.0F}});
+	hoverFreeform({4.0F, 8.0F});
+	EXPECT_TRUE(drawing->previewVerdict().trialOutlineValid) << drawing->previewVerdict().refusalReason;
+	place({{4.0F, 8.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 148.5F, kFloorAreaRounding);
+	EXPECT_EQ(siteOf(target).required.front().second, requiredFor(148.5F));
+	EXPECT_TRUE(siteOnFloor(target));
+
+	siteOf(target).delivered = siteOf(target).required;
+	siteOf(target).workDone = siteOf(target).workTotal;
+	siteOf(target).phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
+
+	const auto across = drawing->applyModify(target, pointsFromLanding({{0.0F, 3.0F}, {4.0F, 4.5F}}), true);
+	EXPECT_FALSE(across.ok);
+	EXPECT_EQ(across.reason, "must end on the edge it started on");
+	const auto inside = drawing->applyModify(target, pointsFromLanding({{1.0F, 1.0F}, {3.0F, 1.0F}, {3.0F, 3.0F}, {1.0F, 3.0F}}), true);
+	EXPECT_FALSE(inside.ok);
+	EXPECT_EQ(inside.reason, "start on the foundation's edge");
+
+	// From the outer edge into the courtyard and back: the click on the courtyard's edge is one more point.
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{6.2F, 0.0F}, {6.2F, 4.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	place({{6.2F, 5.0F}, {8.0F, 5.0F}, {8.0F, 0.0F}});
+	EXPECT_EQ(lastToast(), "Removal placed: the part goes once its walls are down");
+	ASSERT_EQ(drawing->world().removals().size(), 1U);
+	EXPECT_NEAR(drawing->world().removalAreaSquareMeters(drawing->world().removals().front().id), 7.2F, kFloorAreaRounding);
+	ASSERT_TRUE(drawing->completeRemoval(drawing->world().removals().front().id).has_value());
+	EXPECT_TRUE(drawing->world().get(target)->holes.empty()) << "open to the outside";
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 141.3F, kFloorAreaRounding);
+	EXPECT_TRUE(siteOnFloor(target));
+}
+
+// Taken off with the floor round it, a courtyard is no place for the order's site.
+TEST_F(DrawingCutTest, AnOrderTakingInACourtyardStandsOnItsFloor) {
+	const construction::FoundationId target =
+		construction::test::placeFloor(drawing->world(), construction::test::landingFrame(), construction::test::courtyardFloor());
+	drawing->spawnBlueprintEntity(target);
+	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{3.0F, 0.0F}, {3.0F, 11.0F}, {9.0F, 11.0F}, {9.0F, 0.0F}}), true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	const world::WorldPoint site = seen.world.getComponent<ecs::Location>(outcome.entity)->point;
+	EXPECT_EQ(drawing->world().foundationAt(site), target);
+	EXPECT_TRUE(drawing->completeRemoval(outcome.removal).has_value());
+	EXPECT_NE(drawing->world().foundationAt(site), target) << "it stood on the part taken";
+}
+
+// Edge fill beside a courtyard walls the courtyard's edge, on the floor.
+TEST_F(DrawingCutTest, EdgeFillWallsACourtyardsEdges) {
+	const world::Frame&				 frame = construction::test::landingFrame();
+	const construction::FoundationId target =
+		construction::test::placeFloor(drawing->world(), frame, construction::test::courtyardFloor(), construction::FoundationState::Built);
+	drawing->activateWallTool();
+	for (const glm::vec2 beside : {glm::vec2{3.9F, 7.0F}, glm::vec2{6.0F, 10.1F}, glm::vec2{8.1F, 7.0F}, glm::vec2{6.0F, 3.9F}}) {
+		clickHolding(beside, true);
+		EXPECT_EQ(lastToast(), "Wall placed: edge fill (Wood)");
+	}
+	EXPECT_EQ(drawing->world().segments().size(), 4U);
+	EXPECT_EQ(drawing->world().vertices().size(), 4U) << "joined at the courtyard's corners";
+	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+	for (const construction::Vertex& vertex : drawing->world().vertices()) {
+		EXPECT_EQ(drawing->world().foundationAt(vertex.point), target);
+	}
+}
+
+// Rectangle and Freeform drawn a little off a courtyard's corners fill it to its edges.
+TEST_F(DrawingCutTest, AFloorDrawnInACourtyardFillsItToItsEdges) {
+	for (const bool rectangle : {true, false}) {
+		SCOPED_TRACE(rectangle ? "Rectangle" : "Freeform");
+		restartDrawing();
+		const construction::FoundationId target = construction::test::placeFloor(
+			drawing->world(), construction::test::landingFrame(), construction::test::courtyardFloor(), construction::FoundationState::Built
+		);
+		if (rectangle) {
+			drawing->activateRectangleTool();
+			for (const glm::vec2 corner : {glm::vec2{4.06F, 4.06F}, glm::vec2{7.95F, 9.93F}}) {
+				const glm::vec2 screen = seen.screenOf(corner);
+				drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
+				click(corner);
+			}
+		} else {
+			drawing->activateFoundationTool();
+			for (const glm::vec2 corner :
+				 {glm::vec2{4.06F, 4.06F},
+				  glm::vec2{7.95F, 4.05F},
+				  glm::vec2{7.95F, 9.93F},
+				  glm::vec2{4.05F, 9.94F},
+				  glm::vec2{4.0F, 4.0F}}) {
+				click(corner);
+			}
+		}
+		ASSERT_EQ(drawing->world().foundations().size(), 2U) << lastToast();
+		EXPECT_NEAR(drawing->world().areaSquareMeters(drawing->world().foundations().back().id), 24.0F, kFloorAreaRounding);
+		drawing->world().setState(drawing->world().foundations().back().id, construction::FoundationState::Built);
+		(void)drawing->world().mergeTouching({});
+		ASSERT_EQ(drawing->world().foundations().size(), 1U);
+		EXPECT_TRUE(drawing->world().get(target)->holes.empty());
+		EXPECT_NEAR(drawing->world().areaSquareMeters(target), 168.0F, kFloorAreaRounding);
+	}
 }
 
 // Dev verbs keep the rules the tools keep for a part being removed: no wall on it, no wall splitting a wall marked for

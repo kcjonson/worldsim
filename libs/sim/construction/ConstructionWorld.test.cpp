@@ -1317,3 +1317,118 @@ TEST(ConstructionWorldFloorDirectionTests, MergeKeepsIt) {
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 87.0F);
 	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
 }
+
+// ============================================================================
+// Floors with holes
+// ============================================================================
+
+namespace {
+
+	// 9 m square round a 3 m courtyard, the hole wound clockwise.
+	const Ring					  kCourtyardHole = boxCw(3000, 3000, 6000, 6000);
+	const geometry::RegionPolygon kRoundACourtyard{box(0, 0, 9000, 9000), {kCourtyardHole}};
+
+	cw::FoundationId roundACourtyard(ConstructionWorld& world) {
+		const CommitResult floor = world.commitFoundation(construction::test::landingFrame(), box(0, 0, 9000, 9000), "Wood");
+		EXPECT_TRUE(floor.ok());
+		EXPECT_EQ(world.reshapeFoundation(floor.id, construction::test::landingFrame(), kRoundACourtyard), CommitStatus::Ok);
+		return floor.id;
+	}
+
+} // namespace
+
+TEST(ConstructionWorldHoleTests, TheCourtyardIsNotFloorAndItsEdgeIs) {
+	ConstructionWorld	   world;
+	const cw::FoundationId floor = roundACourtyard(world);
+	EXPECT_EQ(world.get(floor)->region().copy(), kRoundACourtyard);
+	EXPECT_EQ(world.get(floor)->holes, std::vector<world::PointRing>{points(kCourtyardHole)});
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(floor), 72.0F);
+	EXPECT_EQ(world.lowestFoundationAt(at({4500, 4500})), kInvalidFoundation);
+	EXPECT_EQ(world.foundationAt(at({4500, 4500})), kInvalidFoundation);
+	EXPECT_FALSE(world.isOnFoundation(floor, at({4500, 4500})));
+	EXPECT_TRUE(world.isOnFoundation(floor, at({3000, 4500})));
+	EXPECT_EQ(world.lowestFoundationAt(at({1500, 4500})), floor);
+}
+
+TEST(ConstructionWorldHoleTests, AHoleIsRewoundAndMustLieInTheFloorClearOfTheRest) {
+	ConstructionWorld	   world;
+	const cw::FoundationId floor = roundACourtyard(world);
+	const Ring			   outer = box(0, 0, 9000, 9000);
+	const auto			   reshaped = [&](const std::vector<Ring>& holes) {
+		return world.reshapeFoundation(floor, construction::test::landingFrame(), geometry::RegionPolygon{outer, holes});
+	};
+	EXPECT_EQ(reshaped({box(3000, 3000, 6000, 6000)}), CommitStatus::Ok);
+	EXPECT_LT(geometry::signedAreaSquareMeters(world.get(floor)->holesMillimeters.front()), 0.0);
+	const auto version = world.version();
+	EXPECT_EQ(reshaped({boxCw(7000, 7000, 11000, 8000)}), CommitStatus::HoleMisplaced) << "across the outline";
+	EXPECT_EQ(reshaped({boxCw(20000, 0, 21000, 1000)}), CommitStatus::HoleMisplaced) << "outside";
+	EXPECT_EQ(reshaped({kCourtyardHole, boxCw(5000, 5000, 7000, 7000)}), CommitStatus::HoleMisplaced) << "over another";
+	EXPECT_EQ(reshaped({kCourtyardHole, boxCw(4000, 4000, 5000, 5000)}), CommitStatus::HoleMisplaced) << "in another";
+	EXPECT_EQ(reshaped({kCourtyardHole, boxCw(6000, 6000, 7000, 7000)}), CommitStatus::HoleMisplaced) << "meeting another at a corner";
+	EXPECT_EQ(reshaped({Ring{{3000, 3000}, {6000, 6000}, {6000, 3000}, {3000, 6000}}}), CommitStatus::NotSimple);
+	EXPECT_EQ(world.version(), version);
+	EXPECT_EQ(world.get(floor)->holesMillimeters.size(), 1U);
+	EXPECT_EQ(reshaped({kCourtyardHole, boxCw(7000, 7000, 8000, 8000)}), CommitStatus::Ok);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(floor), 71.0F);
+}
+
+TEST(ConstructionWorldHoleTests, AFloorStandsInACourtyardAndNotOverItsEdge) {
+	ConstructionWorld	   world;
+	const cw::FoundationId floor = roundACourtyard(world);
+	EXPECT_EQ(world.commitFoundation(construction::test::landingFrame(), box(2000, 4000, 5000, 5000), "Stone").status, CommitStatus::OverlapsExisting);
+	EXPECT_EQ(world.commitFoundation(construction::test::landingFrame(), box(-1000, -1000, 10000, 10000), "Stone").status, CommitStatus::OverlapsExisting);
+	const CommitResult inside = world.commitFoundation(construction::test::landingFrame(), box(3000, 3000, 6000, 6000), "Stone");
+	ASSERT_TRUE(inside.ok());
+	EXPECT_EQ(world.lowestFoundationAt(at({4500, 4500})), inside.id);
+	EXPECT_EQ(world.lowestFoundationAt(at({1500, 4500})), floor);
+}
+
+TEST(ConstructionWorldHoleTests, AnExtensionMayCloseRoundOpenGround) {
+	ConstructionWorld  world;
+	const CommitResult horseshoe = world.commitFoundation(
+		construction::test::landingFrame(), Ring{{0, 0}, {9000, 0}, {9000, 9000}, {6000, 9000}, {6000, 3000}, {3000, 3000}, {3000, 9000}, {0, 9000}}, "Wood"
+	);
+	ASSERT_TRUE(horseshoe.ok());
+	world.setState(horseshoe.id, FoundationState::Built);
+	const CommitResult across = world.commitExtension(horseshoe.id, construction::test::landingFrame(), box(3000, 6000, 6000, 9000));
+	ASSERT_TRUE(across.ok()) << static_cast<int>(across.status);
+	world.setState(across.id, FoundationState::Built);
+	(void)world.mergeTouching({});
+	ASSERT_EQ(world.foundations().size(), 1U);
+	EXPECT_EQ(world.foundations().front().ringMillimeters.size(), 4U);
+	ASSERT_EQ(world.foundations().front().holesMillimeters.size(), 1U);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(horseshoe.id), 72.0F);
+}
+
+// Joined, the slot and the ground outside would meet at one corner, so there is no one outline to give the floor.
+TEST(ConstructionWorldHoleTests, AFloorThatWouldMeetItselfAtACornerIsRefused) {
+	const Ring		   horseshoe{{0, 0}, {9000, 0}, {9000, 9000}, {6000, 9000}, {6000, 3000}, {3000, 3000}, {3000, 9000}, {0, 9000}};
+	const Ring		   lid = box(0, 9000, 6000, 12000);
+	ConstructionWorld  world;
+	const CommitResult floor = world.commitFoundation(construction::test::landingFrame(), horseshoe, "Wood");
+	ASSERT_TRUE(floor.ok());
+	EXPECT_EQ(world.commitFoundation(construction::test::landingFrame(), lid, "Wood").status, CommitStatus::NoOneOutline);
+	world.setState(floor.id, FoundationState::Built);
+	EXPECT_EQ(world.commitExtension(floor.id, construction::test::landingFrame(), lid).status, CommitStatus::BooleanPinchVertex);
+	EXPECT_EQ(world.foundations().size(), 1U);
+	EXPECT_TRUE(world.commitFoundation(construction::test::landingFrame(), lid, "Stone").ok()) << "of another material it never joins";
+}
+
+// A part taken off with a courtyard in it: the open ground is no part of the work, and what is left has no hole.
+TEST(ConstructionWorldHoleTests, ARemovalTakesACourtyardWithIt) {
+	ConstructionWorld	   world;
+	const cw::FoundationId floor = roundACourtyard(world);
+	world.setState(floor, FoundationState::Built);
+	const geometry::RegionPolygon piece{box(2000, 0, 9000, 9000), {kCourtyardHole}};
+	const cw::RemovalCommitResult removal = world.commitRemoval(floor, construction::test::landingFrame(), piece, box(0, 0, 2000, 9000));
+	ASSERT_TRUE(removal.ok());
+	EXPECT_FLOAT_EQ(world.removalAreaSquareMeters(removal.id), 54.0F);
+	EXPECT_EQ(world.removalAt(at({4500, 4500})), cw::kInvalidRemoval);
+	EXPECT_EQ(world.removalAt(at({7500, 4500})), removal.id);
+	EXPECT_EQ(world.removalMeeting(points(box(4000, 4000, 5000, 5000))), cw::kInvalidRemoval);
+	EXPECT_EQ(world.removalMeeting(points(box(5000, 4000, 7000, 5000))), removal.id);
+	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
+	EXPECT_TRUE(world.get(floor)->holesMillimeters.empty());
+	EXPECT_TRUE(world.get(floor)->holes.empty());
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(floor), 18.0F);
+}

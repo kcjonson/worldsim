@@ -60,6 +60,14 @@ namespace construction {
 	/// or one that crosses itself there, meets anything.
 	[[nodiscard]] bool ringsMeet(const std::vector<glm::vec2>& first, const std::vector<glm::vec2>& second);
 
+	/// Whether `ring` meets the ground inside `outer` and outside `holes`, as ringsMeet has it: one that lies in a hole, or
+	/// flush against its edge from inside it, doesn't.
+	[[nodiscard]] bool ringMeetsRegion(
+		const std::vector<glm::vec2>&			   ring,
+		const std::vector<glm::vec2>&			   outer,
+		const std::vector<std::vector<glm::vec2>>& holes
+	);
+
 	/// `ring` in metres, either winding, taken in by the whole tolerance (half where too narrow, none where too narrow
 	/// for that): what a test of the ground under an item reads, so an obstacle or a wall in the mesh that only touches
 	/// the item's edge doesn't refuse it.

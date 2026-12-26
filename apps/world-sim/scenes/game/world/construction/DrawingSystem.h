@@ -15,9 +15,9 @@
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
 //   FoundationModify: Modify on one existing foundation, drawn in Freeform. An open
-//     chain from the target's edge, outside it (an addition) or inside it (a cut,
+//     chain from the target's edge or a hole's of it, outside it (an addition) or inside it (a cut,
 //     with Ctrl held or the strip's toggle); validateModifyPoint per point, and the
-//     point landing on the edge again commits with the validateModify result the
+//     point landing on that edge again commits with the validateModify result the
 //     move already holds.
 //   Wall:       a polyline chain on a single host foundation
 //     (building-construction Walls). snapWall() / validateWallPoint /
@@ -48,10 +48,11 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/SnapEngine.h>
 
-#include <ecs/EntityID.h>
-#include <ecs/World.h>
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
+#include <ecs/EntityID.h>
+#include <ecs/World.h>
+#include <polygon/ChainSplice.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/Frame.h>
 
@@ -838,16 +839,19 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// Where `pointMillimeters` (`frame`'s millimetres, in doubles) lands on foundation `target` (geometry::attachPoint):
-		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
-		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
-		[[nodiscard]] std::optional<geometry::Vec2i64>
-		landOnTarget(
-			construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
+		/// Where `pointMillimeters` (`frame`'s millimetres, in doubles) lands on foundation `target`, and on which ring
+		/// (geometry::attachPoint): within the edge catch of its outline, on the corner nearest it within the vertex catch or the minimum
+		/// vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
+		[[nodiscard]] std::optional<geometry::RegionAttach> landOnTarget(
+			construction::FoundationId	  target,
+			const world::Frame&			  frame,
+			geometry::Vec2d				  pointMillimeters,
+			const assets::SnappingConfig& snapping
 		) const;
 
 		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
-		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
+		/// millimetre it landed on: the chain keeps that, and the float is for drawing. Nothing on another
+		/// ring than the chain started on, where it can't end.
 		std::optional<geometry::Vec2i64> attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
 
 		/// Modify's chain in millimetres: the first point as it landed, the rest quantized.

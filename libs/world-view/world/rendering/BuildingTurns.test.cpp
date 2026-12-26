@@ -26,6 +26,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/CourtyardFloor.test.h>
 #include <construction/FloorShape.h>
 #include <construction/WallShape.h>
 #include <ecs/PlaceRounding.test.h>
@@ -256,6 +257,40 @@ namespace {
 		ASSERT_NE(buildings.at(corner + glm::dvec2(-8.0, 0.0)), nullptr);
 		EXPECT_EQ(buildings.at(corner + glm::dvec2(-8.0, 0.0)), buildings.at(corner + glm::dvec2(0.0, 8.0)));
 		EXPECT_LT(glm::distance(buildings.at(corner + glm::dvec2(-8.0, 0.0))->size, glm::dvec2(9.0, 9.0)), static_cast<double>(kPlaceRoundingMeters));
+	}
+
+	// The open ground of a courtyard is no part of the building round it. A floor standing there is a building of its own
+	// until one touches the floor round it.
+	TEST_F(BuildingsTest, ACourtyardIsNotTheBuildings) {
+		for (const TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place.name);
+			start = construction::test::buildableAt(place);
+			world = construction::ConstructionWorld{};
+			buildings = worldview::Buildings{};
+			const world::Frame frame = world::Frame::at(start);
+			(void)construction::test::floorRoundACourtyard(world, frame);
+			buildings.sync(world);
+			ASSERT_EQ(buildings.count(), 1U);
+			const auto at = [&](double x, double y) {
+				return buildings.at(frame.point(glm::dvec2(x, y)));
+			};
+			const world::GroundPiece* const whole = at(2.0, 6.0);
+			ASSERT_NE(whole, nullptr);
+			EXPECT_EQ(at(10.0, 6.0), whole);
+			EXPECT_EQ(at(6.0, 6.0), nullptr);
+
+			const auto stand = [&](glm::dvec2 low, glm::dvec2 size) {
+				ASSERT_TRUE(world.commitFoundation(rectangle(frame, low, size), "Stone").ok());
+				buildings.sync(world);
+			};
+			stand({5.0, 5.0}, {1.0, 1.0});
+			EXPECT_EQ(buildings.count(), 2U);
+			ASSERT_NE(at(5.5, 5.5), nullptr);
+			EXPECT_NE(at(5.5, 5.5), at(2.0, 6.0));
+			stand({6.5, 6.5}, {1.5, 1.0});
+			EXPECT_EQ(buildings.count(), 2U);
+			EXPECT_EQ(at(7.0, 7.0), at(2.0, 6.0));
+		}
 	}
 
 	// A click on a turned building is on the place drawn there.

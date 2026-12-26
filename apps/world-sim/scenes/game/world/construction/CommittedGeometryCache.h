@@ -32,11 +32,12 @@ namespace world_sim {
 		construction::FoundationId id = construction::kInvalidFoundation;
 		world::Frame			   frame; // what every metre below is measured in
 		std::vector<cedar::Vec2> ring; // frame meters, CCW (the outline)
-		// Tessellation of `ring` (frame meters; may add vertices). Merges and notches
+		std::vector<std::vector<cedar::Vec2>> holes; // frame meters, CW, outlined as `ring` is
+		// Tessellation of `ring` less `holes` (frame meters; may add vertices). Merges and notches
 		// make concave foundations the normal case, so a vertex fan won't do.
 		std::vector<cedar::Vec2> fillVertices;
 		std::vector<uint16_t>		  fillIndices;
-		// The lines of its step below its south-facing edges, but for the part on `ring`: each face's lower edge and
+		// The lines of its step below its south-facing edges, but for the part on `ring` or a hole: each face's lower edge and
 		// the short lines at its ends, frame meters. Empty at a detail level that draws no faces.
 		std::vector<std::array<cedar::Vec2, 2>> stepLines;
 		cedar::Rect			  aabb; // frame meters, the ring's
@@ -58,6 +59,7 @@ namespace world_sim {
 	struct RemovalGeom {
 		world::Frame			   frame;
 		std::vector<cedar::Vec2> ring; // frame meters, CCW
+		std::vector<std::vector<cedar::Vec2>> holes; // frame meters, CW
 		std::vector<cedar::Vec2> fillVertices;
 		std::vector<uint16_t>		  fillIndices;
 		cedar::Rect			  aabb;
