@@ -598,9 +598,11 @@ for an L can be the inner edge that opens onto the notch.
 ### Build and Deconstruct
 
 A foundation takes one builder a spot. Its Build umbrella carries `builderSpots`, the points its
-builders work from, spaced round the ring and 0.5 m in from their own edge (along the bisector at a corner,
-on the ring where that would not be inside; `construction/BuilderSpots.h`; the count from `constraints.xml`
-`builderCapBase`, `builderCapPerSquareMeter`, and `builderSpotMinSpacingMeters`), set as the goal turns
+builders work from, spaced round the ring and round each hole, 0.5 m in from their own edge (along the
+bisector at a corner, on the ring where that would not be inside; `construction/BuilderSpots.h`), never
+nearer each other than `builderSpotMinSpacingMeters` round a hole: where the floor between two rings is too
+narrow for a spot of each, one moves along its ring or is left out. The count is from `constraints.xml`
+`builderCapBase`, `builderCapPerSquareMeter`, and `builderSpotMinSpacingMeters`. They are set as the goal turns
 Available and kept until it stops being Available, so an index names one spot for that whole time.
 
 The `build` work entry's option on such a goal is for one spot, its source, picked by the `builder_spot`

@@ -1041,7 +1041,7 @@ namespace construction {
 
 The stretch has no minimum past twice the tolerance, 8 mm. Two foundations whose edges leave a shared corner a degree apart are within the tolerance of each other for about 230 mm (4 mm over the tangent of a degree), so they are one group with a seam that long, drawn where their outlines are under 4 mm apart. The tools place such a pair only with edges of 40 m or more, since a vertex nearer than `pathingClearanceMeters`, 0.7 m, to the other ring must touch it. A longer minimum would part them, and with them two snapped foundations that share a short stretch honestly, so there is none. The grouping is the drawing's alone: placement reads `vertexTouchesRing` and never `ringsTouch`.
 
-A group's floor is `geometry::unionOfFills` over its members' rings, each with the points of every touching member inserted on its shared stretches. `unionRings` is not used: it refuses a result with a hole, a pinch, or a disjoint piece, and a group can have the first two. What each case gives:
+A group's floor is `geometry::unionOfFills` over its members' rings, each with the points of every touching member inserted on its shared stretches. `unionRegions` is not used: it refuses a result that touches itself at a point, and a group can have one. What each case gives:
 
 - Snapped edge to edge, square or on a diagonal 1 to 2 mm off after quantising: one group, one polygon, the 2 mm closed by the inserted points and `unionOfFills`' simplification, as the merge closes it.
 - Built foundations round a courtyard: one group, one polygon whose hole is the courtyard.
@@ -1169,7 +1169,7 @@ The sim, nav, sight, collision, placement, selection, hit-testing, the drawing t
 - `FloorDirectionIsTheLongestRun`: a 9 by 7 m rectangle turned 31 degrees runs along its 9 m sides; a rectangle with an extra collinear vertex in a long side the same.
 - `FloorDirectionFallsBackToTheBoundingRectangle`, fixtures by name: `Ellipse8x5At20` (an 8 by 5 m ellipse of 64 edges, long axis at 20 degrees) runs within 2.8 degrees of 20 degrees; `Ellipse8x5At0` runs within 2.8 degrees of east to west; `Circle4m64` (a 4 m circle of 64 edges) and `Octagon3m` (a regular 3 m octagon, each edge 1.24 m, under the 1.8 m run) run exactly (1, 0); `Ellipse8x5At20Nudged` (`Ellipse8x5At20` with one vertex moved 5 mm) runs within 2.8 degrees of 20 degrees as well.
 - `CornerTouchIsTwoGroups`: two built 4 by 4 m foundations meeting only at one corner are two groups, `ringsTouch` false both ways, and `foundationsTooClose` still accepts the pair.
-- `CourtyardIsOneGroupWithAHole`: four built foundations round a 4 by 4 m courtyard are one group whose floor is one polygon with one 4 by 4 m hole; the floor is `unionOfFills`', and `unionRings` on the same rings answers `ResultHasHole`.
+- `CourtyardIsOneGroupWithAHole`: four built foundations round a 4 by 4 m courtyard are one group whose floor is one polygon with one 4 by 4 m hole.
 - `DevPairCloseButApart`: two built foundations 0.02 m apart, placed by the dev verb, are two groups, and no face of the north one lies on the south one's floor.
 - `FloorDirectionTies`: a 5 by 5 m square and a 5 by 5.2 m rectangle run east to west; a 5 by 5.3 m one along its 5.3 m sides; a square turned 45 degrees runs from south-west to north-east; an L of two 6 m runs east to west.
 
