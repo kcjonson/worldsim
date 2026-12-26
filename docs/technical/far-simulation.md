@@ -26,7 +26,7 @@ Each is Kevin's, with the date it was given.
 11. Whoever turns up came from somewhere. "an event like "you see a strange figure in the distance" needs to have an origin and story behind it. that human like figure in the distance needs to be from somewhere, live somewhere, and probably go back there at some point." (2026-12-26)
 12. Other colonies can come to send trade caravans, which by design take days to get from one place to another. (2026-12-26)
 13. Places 100 km off are that far because they won't be found by exploring. The player hears of them, or meets who comes from them. (2026-12-26)
-14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. A raiding party has an origin, a hostile colony. Feral humans and wolf packs have neither an origin nor a colony, so requirement 11 is not about them. (2026-12-26)
+14. Raiding parties, feral humans, and hungry packs of wolves can all work the same way as visitors and caravans. A raiding party has an origin, a hostile colony. Feral humans and wolf packs have no colony and no story behind them, so requirement 11 is not about them, but a home can be a patch of wild land, not only a settlement. (2026-12-26)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -54,28 +54,27 @@ The far result has to be believable. It doesn't have to match what full simulati
 
 ### 2.2 People in records
 
-Each person in a record is someone, with a name, skills, health, belongings, and a home, and no moment-to-moment life. Requirement 11 needs it: the figure in the distance is one of the people of a real place, and is the same person if they come again. The cap on settlements and groups bounds the memory.
+Each person from a colony is someone, with a name, skills, health, belongings, and a home, and no moment-to-moment life. Requirement 11 needs it: the figure in the distance is one of the people of a real place, and is the same person if they come again. The cap on settlements and groups bounds the memory.
 
 ### 2.3 Journeys
 
-A journey has a purpose and a destination, and for a group that comes from a colony, a home and a way back. Who and what goes on it leaves the home's totals when it sets out, and what comes back is added when it returns.
+A journey has a home, a purpose, a destination, and a way back. The home is a colony or a patch of wild land. Who and what goes on it leaves the home's totals when it sets out, and what comes back is added when it returns.
 
-There is one kind of travelling group, and the code knows nothing of traders or wolves. What a group is comes from its data: who can be in it, whether it comes from a colony, why it sets out, what its members do on arrival, and what makes them turn back. What they do on arrival is behaviors, the same data that drives colonists ([Queries and Chains](./queries-and-chains.md)).
+There is one kind of travelling group, and the code knows nothing of traders or wolves. What a group is comes from its data: who can be in it, what sort of home it has, why it sets out, what its members do on arrival, and what makes them turn back. What they do on arrival is behaviors, the same data that drives colonists ([Queries and Chains](./queries-and-chains.md)).
 
-| Example | Comes from | Sets out because | Turns back when |
+| Example | Home | Sets out because | Turns back when |
 |---|---|---|---|
 | Trade caravan | a colony | it has goods to sell | it has traded |
 | Raiding party | a hostile colony | it wants what the colony has | it has it, or has lost too many |
-| Feral humans | nowhere | they are hungry | they have eaten, or are driven off |
-| Wolf pack | nowhere | it is hungry | it has eaten, or is driven off |
+| Feral humans | a patch of wild land | they are hungry | they have eaten, or are driven off |
+| Wolf pack | a patch of wild land | it is hungry | it has eaten, or is driven off |
 
 The examples show what the data has to be able to say. None is a decision that the game has them.
 
-- A group from nowhere is made by the event that sends it, some way off and out of sight. Once it has left and is out of sight again it is gone, and nothing is kept of it.
-
+- A group from wild land is taken out of the numbers the land implies there, and that place is a record from then on. Kill the pack, and there are fewer wolves where it came from. Its members are not named people with a history.
 - Someone who dies away from home doesn't come back to it, and the home is short of them and of what they carried.
 - A group has a pace in kilometres a game day, set in its data. A loaded caravan at 25 km a day takes four days over 100 km. That is a pace for crossing country, stops and nights included; once real, its people walk as anyone does.
-- A group with a home that turns back into a record out of sight carries on with its journey there.
+- A group that turns back into a record out of sight carries on with its journey home. One from wild land is counted back into its land when it gets there, and its record ends.
 
 ### 2.4 How a record comes to exist
 
