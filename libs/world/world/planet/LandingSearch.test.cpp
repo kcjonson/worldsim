@@ -136,17 +136,24 @@ namespace {
 
 } // namespace
 
-// By a river, by one near a pole, and by a lake.
-TEST(LandingSearch, TheWaterOfAPlanetsGroundIsItsWaterAlone) {
-	const auto	 world = makeCrossings(kEarthMeters, 400.0F);
+class LandingSearchEverywhere : public ::testing::TestWithParam<double> {};
+INSTANTIATE_TEST_SUITE_P(Earths, LandingSearchEverywhere, ::testing::Values(0.1, 1.0, 10.0));
+
+// By a lake, and on our Earth by a river and by one near a pole too.
+TEST_P(LandingSearchEverywhere, TheWaterOfAPlanetsGroundIsItsWaterAlone) {
+	const auto	 world = makeCrossings(GetParam() * kEarthMeters, 400.0F);
 	const TileId lake = world->grid->fromLatLon(-45.0, 180.0);
 	test_support::addLake(*world, lake);
 	const PlanetGround	  ground = groundOf(world);
 	std::array<TileId, 6> around{};
 	world->grid->neighbors(lake, around);
 	const Place byLake = resolveLanding(ground, provisions(), middlePlace(ground, around[0])).drop.place;
-	const Place nearPole = placeToward(ground.water().planet(), spotNearThePole(*world));
-	for (const Place& place : {middlePlace(ground, tileAt(*world, 0.0, 20.0)), nearPole, byLake}) {
+	std::vector<Place> places = {byLake};
+	if (GetParam() == 1.0) {
+		places.push_back(middlePlace(ground, tileAt(*world, 0.0, 20.0)));
+		places.push_back(placeToward(ground.water().planet(), spotNearThePole(*world)));
+	}
+	for (const Place& place : places) {
 		const world::globe::ChunkName	name = ground.chunks()->chunkAt(place);
 		const world::globe::ChunkGround whole = ground.make(name);
 		const world::globe::ChunkWater	alone = ground.makeWater(name);
@@ -161,9 +168,6 @@ TEST(LandingSearch, TheWaterOfAPlanetsGroundIsItsWaterAlone) {
 		}
 	}
 }
-
-class LandingSearchEverywhere : public ::testing::TestWithParam<double> {};
-INSTANTIATE_TEST_SUITE_P(Earths, LandingSearchEverywhere, ::testing::Values(0.1, 1.0, 10.0));
 
 TEST_P(LandingSearchEverywhere, ComesDownThirtyMetersFromItsRiver) {
 	const auto		   world = makeCrossings(GetParam() * kEarthMeters, 400.0F);

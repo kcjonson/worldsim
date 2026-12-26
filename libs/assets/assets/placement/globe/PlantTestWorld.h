@@ -10,6 +10,7 @@
 #include "assets/placement/PlacementExecutor.h"
 
 #include <test-support/RepoRoot.h>
+#include <world/Biome.h>
 #include <world/chunk/SurfaceFieldParams.h>
 #include <world/globe/ChunkGround.h>
 #include <world/globe/GroundAnswers.h>
@@ -179,19 +180,22 @@ namespace assets::globe::test_support {
 				return out;
 			};
 		}
-		std::vector<PlacedPlant> place(world::globe::ChunkName name) const {
+		Ground groundOf(world::globe::ChunkName name) const {
 			// Dry ground of one biome is asked for no more than that, and the whole of it takes most of the time.
-			if (onlyBiome && water.empty() && wadedWater.empty() && !readsSurfaces()) {
+			if (onlyBiome && !world::isBiomeWater(*onlyBiome) && water.empty() && wadedWater.empty() && !readsSurfaces()) {
 				const world::globe::MeshWindow known = allChunks.window(name, world::globe::kBiomesBeyondMeters);
-				const Ground				   on(
-					  *this,
-					  world::globe::ChunkGround{
-						  .name = name, .points = allChunks.window(name), .amounts = {}, .biomes = {known, known, {*onlyBiome}}
-					  }
-				  );
-				return placement->place(argsOf(on));
+				return Ground(
+					*this,
+					world::globe::ChunkGround{
+						.name = name, .points = allChunks.window(name), .amounts = {}, .biomes = {known, known, {*onlyBiome}}
+					}
+				);
 			}
-			return placeOnWhole(name);
+			return Ground(*this, name);
+		}
+		std::vector<PlacedPlant> place(world::globe::ChunkName name) const {
+			const Ground on = groundOf(name);
+			return placement->place(argsOf(on));
 		}
 		std::vector<PlacedPlant> placeOnWhole(world::globe::ChunkName name) const {
 			const Ground on(*this, name);
