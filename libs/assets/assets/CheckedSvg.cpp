@@ -208,8 +208,9 @@ namespace assets {
 			return std::nullopt;
 		}
 
-		/// The first shape whose crossings take it past the limits, the drawing coming to `tally` without them.
-		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, const SvgLimits& limits, Tally tally) {
+		/// The first shape whose crossings take it past the limits, the drawing coming to `tally` without them, and with them
+		/// after.
+		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, const SvgLimits& limits, Tally& tally) {
 			for (const cedar::LoadedSVGShape& shape : shapes) {
 				if (!shape.hasFill) {
 					continue;
@@ -332,6 +333,8 @@ namespace assets {
 		out.pastLimits = tangled(out.shapes, args.limits, tally);
 		if (out.pastLimits.has_value()) {
 			out.shapes.clear();
+		} else if (args.limits.sweepSteps != nullptr) {
+			*args.limits.sweepSteps = tally.sweepSteps;
 		}
 		return out;
 	}

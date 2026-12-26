@@ -1,7 +1,6 @@
 #include "assets/PartsAsset.h"
 
 #include "assets/AssetMarks.h"
-#include "assets/CheckedSvg.h"
 #include "assets/ItemView.h"
 #include "assets/LodSvg.h"
 #include "assets/NamedFiles.h"
@@ -444,7 +443,7 @@ namespace assets {
 			std::optional<uint32_t>	 face; ///< for a face's drawing, which of its part's faces
 			std::string				 partName;
 			DrawingUseCheck::Kind	 kind = DrawingUseCheck::Kind::Face;
-			size_t					 fills = 1; ///< how many times it is filled: a top or face, once a placement in each of rule 12's views showing it
+			size_t					 fills = 1; ///< how many times it is filled: once as it loads, and a top or face once a placement in each of rule 12's views showing it
 		};
 
 
@@ -722,7 +721,9 @@ namespace assets {
 						}
 						limits.widestStroke = std::min(limits.widestStroke, kLargestPartsLengthMeters / std::sqrt(scale.x * scale.y));
 					}
-					limits.mostSweepSteps /= std::max<size_t>(fills, 1);
+					size_t fileSteps = 0;
+					limits.mostSweepSteps = std::min(kMostSweepSteps, (kMostItemSweepSteps - sweepSteps) / fills);
+					limits.sweepSteps = &fileSteps;
 					// Rule 6: the engine's art check, what loadSVG would drop or draw as plain geometry.
 					std::vector<cedar::svg::Problem> problems;
 					cedar::svg::checkArt(file, bytes, problems);
@@ -775,13 +776,15 @@ namespace assets {
 							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
 								formatted(
 									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, "
-									"each shape flattens into at most %zu points, it tessellates into at most %zu vertices, and its time to fill is "
-									"shared by the %zu times the item's views do",
+									"each shape flattens into at most %zu points, it tessellates into at most %zu vertices, and the item's drawings "
+									"take at most %zu steps to fill together: this one, filled %zu times, may take what the ones before it left, %zu",
 									static_cast<double>(kLargestPartsLengthMeters),
 									static_cast<double>(kLargestPartsLengthMeters),
 									kMostShapePoints,
 									kMostDrawingVertices,
-									fills
+									kMostItemSweepSteps,
+									fills,
+									kMostItemSweepSteps - sweepSteps
 								),
 							resolved.string(),
 							fileParts
@@ -795,6 +798,8 @@ namespace assets {
 						}
 						continue;
 					}
+
+					sweepSteps += fileSteps * fills;
 
 					// A shape that fills but has no subpath of three points cannot be filled (a line, or a stroke-only element left on
 					// the default fill), and the mesh builder logs a tessellation failure for it each time the view is built.
@@ -978,6 +983,7 @@ namespace assets {
 			ValidationReport&			 report;
 			size_t						 mappedPoints = 0; ///< of every drawing kept, once a size
 			size_t						 areaPoints = 0;
+			size_t						 sweepSteps = 0; ///< of every drawing read, once a fill
 			bool						 areasRefused = false;
 		};
 
@@ -1662,7 +1668,6 @@ namespace assets {
 				continue;
 			}
 			use.target->reset();
-			use.fills = 0;
 			for (size_t placement = 0; placement < count; ++placement) {
 				if (asset.placements[placement].part == use.part) {
 					use.fills += use.face.has_value() ? turnsShowingArt(asset, placement, *use.face, turns, config.view) : turns.size();

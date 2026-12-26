@@ -63,6 +63,7 @@ namespace assets {
 		float				 widestStroke = 0.0F;
 		std::size_t			 mostVertices = kMostDrawingVertices; ///< the file's; more for a reader that spreads its shapes over meshes
 		std::size_t			 mostSweepSteps = kMostSweepSteps; ///< fewer for a reader that tessellates a shape more than once
+		std::size_t*		 sweepSteps = nullptr;			   ///< where the steps of a drawing within them are written, for a reader that holds several to one total
 	};
 
 	/// An SVG file's bytes, or as many as show parseSvg it is past kMostSvgBytes; nothing when it can't be opened.
@@ -74,7 +75,9 @@ namespace assets {
 	[[nodiscard]] std::optional<std::string> parseSvg(std::span<const std::byte> text, pugi::xml_document& document);
 
 	struct BoundedSvgArgs {
-		std::string_view svg; ///< UTF-8, of a document parseSvg took
+		/// A document parseSvg took: for a simple def its file's bytes as they are, for the others (LodSvg.h) written out
+		/// again in UTF-8.
+		std::string_view svg;
 		float			 curveTolerance = 1.0F; ///< in NanoSVG's units
 		std::string_view name;					///< what the log calls the SVG
 		SvgLimits		 limits;

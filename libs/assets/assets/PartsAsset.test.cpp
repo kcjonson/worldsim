@@ -1305,8 +1305,8 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) units"},
 		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 units wide"},
 		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has a shape that flattens into more than 8192 points"},
-		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 11188 times"},
-		{"CombOnManyFaces", box(unit) + "<placements>" + repeated(place("a"), 20) + "</placements>", drawing("0 0 100 100", filled(svg_paths::comb(1000, 100.0))), "", "pass 610080, which take too long to fill"},
+		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 43693 times"},
+		{"CombOnManyFaces", box(unit) + "<placements>" + repeated(place("a"), 20) + "</placements>", drawing("0 0 100 100", filled(svg_paths::comb(3000, 100.0))), "", "pass 2429280, which take too long to fill"},
 		{"LongComb", "", drawing("0 0 100 100", filled(svg_paths::comb(8194, 100.0))), "", "has a shape that flattens into more than 8192 points"},
 		{"ManyStops", "", drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "", "has 1025 gradients and stops"},
 		{"ManyStopsInUtf16", "", utf16(drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square)), "", "has 1025 gradients and stops"},
@@ -1382,6 +1382,40 @@ TEST_F(PartsAssetTest, Rule13AnyFiniteTurnIsATurn) {
 	ASSERT_EQ(def->parts->placements.size(), 2U);
 	EXPECT_NEAR(def->parts->placements[0].turnRadians, std::fmod(3e38F, 360.0F) * std::numbers::pi_v<float> / 180.0F, 1e-6F);
 	EXPECT_NEAR(def->parts->placements[1].turnRadians, -0.5F * std::numbers::pi_v<float>, 1e-6F) << "-450 degrees is -90";
+}
+
+// The time an item's drawings take to fill is one total, each drawing counted every time it is filled: an ordinary smooth
+// outline on a part placed many times fits in it, and drawings that each fit alone are refused once they pass it together.
+TEST_F(PartsAssetTest, Rule13AnItemsDrawingsShareOneTimeToFill) {
+	std::string outline;
+	for (int i = 0; i < 290; ++i) {
+		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 290.0F;
+		outline += (i == 0 ? "M" : " L") + number(50.0F * (1.0F + std::cos(angle))) + " " + number(5.0F * (1.0F + std::sin(angle)));
+	}
+	folder.write("Planks/plank.svg", bareSvg(1.0F, 0.1F, "<path fill=\"#808080\" d=\"" + outline + " Z\"/>"));
+	std::string planks;
+	for (int i = 0; i < 12; ++i) {
+		planks += place("plank", 0.0F, static_cast<float>(i) * 1.5F, static_cast<float>(i) * 3.7F);
+	}
+	writeDef(
+		"Planks",
+		"<parts><part name=\"plank\"><footprint>" + rect(-0.5F, -0.05F, 0.5F, 0.05F) + "</footprint><height bottom=\"0\" top=\"0.1\"/><top drawing=\"plank.svg\"/>"
+		"<sides color=\"#808080\"><face side=\"front back\" drawing=\"plank.svg\"/></sides></part></parts><placements>" + planks + "</placements>"
+	);
+	std::string parts;
+	std::string places;
+	for (const std::string name : {"a", "b"}) {
+		folder.write("Heavy/" + name + ".svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\"" + svg_paths::comb(4000, 100.0) + "\"/></svg>");
+		parts += "<part name=\"" + name + "\"><footprint>" + rect(0, 0, 1, 1) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"" + name +
+				 ".svg\"/><sides color=\"#000000\"/></part>";
+		places += place(name, static_cast<float>(name[0] - 'a') * 2.0F, 0);
+	}
+	writeDef("Heavy", "<parts>" + parts + "</parts><placements>" + places + "</placements>");
+	load("Planks", AssetChecks::Game);
+	EXPECT_TRUE(issues("Planks").empty()) << ::testing::PrintToString(issues("Planks"));
+	EXPECT_EQ(issues("Heavy").size(), 1U) << ::testing::PrintToString(issues("Heavy"));
+	EXPECT_TRUE(hasIssue("Heavy", "drawing 'b.svg' has filled shapes whose points, squared and added up, pass 5474836, which take too long to fill"));
+	EXPECT_TRUE(hasIssue("Heavy", "take at most 536870912 steps to fill together: this one, filled 25 times, may take what the ones before it left, 136870912"));
 }
 
 // Each row an item past one of rule 16's caps: refused by its message, naming the cap and the count, before the work it bounds.

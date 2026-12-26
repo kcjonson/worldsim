@@ -9,6 +9,7 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetValidator.h"
+#include "assets/CheckedSvg.h"
 
 #include <cedar/graphics/Color.h>
 #include <cedar/vector/SVGLoader.h>
@@ -289,6 +290,11 @@ namespace assets {
 	inline constexpr size_t kMostSweptEdges = 768;
 	/// The most points an item's drawings may hold once mapped, a drawing counted again for each size it covers.
 	inline constexpr size_t kMostMappedPoints = 250'000;
+
+	/// The most steps (kMostSweepSteps counts them) an item's drawings may take to fill together, each file counted every
+	/// time it is filled: once as it is loaded for each part and area that uses it, and once in each of rule 12's views for
+	/// each placement showing it. 4 drawings of the most steps.
+	inline constexpr size_t kMostItemSweepSteps = 4 * kMostSweepSteps;
 
 	/// The def elements a parts def may not have (rule 1).
 	inline constexpr std::array<const char*, 6> kElementsPartsRefuses = {"svgPath", "worldHeight", "variantCount", "placement", "collision", "generator"};
