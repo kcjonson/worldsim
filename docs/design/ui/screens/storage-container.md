@@ -59,7 +59,9 @@ One table: a row for each category the container can hold, and under it one for 
 - "The only Axe is Ana's", "Every Axe is Ana's", or "Every Axe is somebody's"
 - "No known source"
 
-A row with nothing wrong has no icon and no text, which covers a source being known, nothing to haul yet, and the container having no room. When each of these holds is in [Storage system](../../features/storage-system.md#container-configuration).
+When the container has no room for more, the icon is in the warning colour instead and says "No room for more". That comes before the others, since nothing else can help until there is room.
+
+A row with nothing wrong has no icon and no text, which covers a source being known and nothing to haul yet. When each of these holds is in [Storage system](../../features/storage-system.md#container-configuration).
 
 ### Contents
 
@@ -115,3 +117,5 @@ On "No limit" at full strength: "\"No Limit\" should be slightly greyed out, tak
 On the icon at the end of the row: "lets put the red ! in the current column".
 
 On a square of the garment's colour beside its name: "what are the red boxes?", and then: "I suppose we can get a small icon of the garmet in there. might need to be created as part of the asset."
+
+On a full container short of a minimum showing the icon with "No room for more": "yes, but maybe yellow". On greying a minimum of 0 the way "No limit" is: "nah, its fine".
