@@ -716,6 +716,37 @@ TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 	EXPECT_GT(lastPass, firstPass) << "passes are over all the same";
 }
 
+// A crowd waiting its turn goes on taking in what it sees at every pass, and what a new look shows is taken in at the next one.
+TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
+	constexpr std::uint32_t kInterval = 5;
+	std::vector<EntityID>	observers;
+	for (std::size_t index = 0; index < 15 * VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	spawnTarget(world, kEast);
+	vision.setUpdateInterval(1);
+	world.update(kFrame);
+	vision.setUpdateInterval(kInterval);
+	const auto howManyKnow = [&](glm::vec2 place) {
+		return static_cast<std::size_t>(std::ranges::count_if(observers, [&](EntityID observer) {
+			return remembers(world, observer, place);
+		}));
+	};
+	ASSERT_EQ(howManyKnow(kEast), 0U);
+	ASSERT_TRUE(walls.setDoorSetting(door, construction::DoorSetting::AlwaysOpen));
+	constexpr glm::vec2 kBeside{0.0F, 2.5F};
+	spawnTarget(world, kBeside);
+	for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	EXPECT_EQ(howManyKnow(kBeside), observers.size()) << "all of them at the first pass";
+	EXPECT_EQ(howManyKnow(kEast), VisionSystem::kDoorLooksPerFrame) << "those who have had their turn";
+	for (std::uint32_t frame = 0; frame < 4 * kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	EXPECT_EQ(howManyKnow(kEast), observers.size());
+}
+
 // Passes far closer together than a crowd takes to look: a door still shuts, once everybody has seen it open.
 TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
 	std::vector<EntityID> observers;

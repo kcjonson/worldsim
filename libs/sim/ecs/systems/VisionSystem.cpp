@@ -492,8 +492,8 @@ namespace ecs {
 			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
 		};
 
-		gatherSeeables();
 		if (isPass) {
+			gatherSeeables();
 			m_frameCounter = 0;
 			const std::optional<double> passBefore = std::exchange(passAt, time.simulationSeconds());
 			placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
@@ -538,7 +538,7 @@ namespace ecs {
 			// Mark-and-sweep keeps the map bounded.
 			std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
 		}
-		takeWaitingLooks(terms);
+		takeWaitingLooks(terms, isPass);
 		m_lastPassAt = waitingLooks.empty() ? passAt : waitingLooks.front().passBefore;
 
 		for (const Discovery& discovery : m_learnedScratch) {
@@ -549,7 +549,7 @@ namespace ecs {
 		m_learnedScratch.clear();
 	}
 
-	void VisionSystem::takeWaitingLooks(const PassTerms& terms) {
+	void VisionSystem::takeWaitingLooks(const PassTerms& terms, bool isPass) {
 		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerFrame, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
 			const auto* location = world->getComponent<Location>(look.observer);
@@ -561,8 +561,21 @@ namespace ecs {
 			const MoverTimer timer = world->moverTimer(look.observer);
 			VisibilityCache& entry = found->second;
 			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
-			const SightShape shape = shapeOf(entry);
-			lookOver(look.observer, location->point, memory->sightRadius, &shape, *memory, world->getComponent<Knowledge>(look.observer));
+		}
+		if (isPass) {
+			// Those whose turn is still to come, by the sight they have.
+			for (const WaitingLook& look : waitingLooks) {
+				const SightShape shape = shapeOf(m_visibilityCache.at(look.observer));
+				auto&			 memory = *world->getComponent<Memory>(look.observer);
+				lookOver(
+					look.observer,
+					world->getComponent<Location>(look.observer)->point,
+					memory.sightRadius,
+					&shape,
+					memory,
+					world->getComponent<Knowledge>(look.observer)
+				);
+			}
 		}
 		waitingLooks.erase(waitingLooks.begin(), taken);
 	}

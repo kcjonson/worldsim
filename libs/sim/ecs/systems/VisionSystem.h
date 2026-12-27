@@ -135,8 +135,8 @@ class VisionSystem : public ISystem {
 
 	/// The game time (TimeSystem::simulationSeconds) the last pass began at, once every look of it is over, those spread over
 	/// the frames after it too: each saw the doors as they stood then or later. A mover seen in a pass is stamped then or
-	/// later, so a sighting stamped no earlier is as fresh as any look that is over, which while a crowd looks again at a
-	/// door is up to its turns old. None before the first pass.
+	/// later, so a sighting stamped no earlier is one an observer's sight holds now, or held a few passes ago while a crowd
+	/// looks again at a door. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
 	/// Set the placement executor for entity queries, read only in chunks whose things are placed
@@ -274,8 +274,9 @@ class VisionSystem : public ISystem {
 	void meetDoors(const geometry::Ring& hard, std::int64_t reachMm, VisibilityCache& entry) const;
 	/// How far the nearest door that has opened or shut since his shape met it was from its eye. None when none has.
 	[[nodiscard]] std::optional<std::int64_t> nearestMovedDoorMm(const VisibilityCache& entry) const;
-	/// This frame's share of the looks a door asked for.
-	void takeWaitingLooks(const PassTerms& terms);
+	/// This frame's share of the looks a door asked for. What is in sight is taken in on a pass, by everybody waiting, whether
+	/// his turn has come or not: going through all there is to see costs too much for the frames between.
+	void takeWaitingLooks(const PassTerms& terms, bool isPass);
 
 	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
 	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
