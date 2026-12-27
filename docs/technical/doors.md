@@ -91,6 +91,10 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 - The locked or unlocked doorway goes out with the boxes of the landed patches (`takeLandedPatchBoxes`), so what stands by it is looked at again.
 - `WallSides` doesn't join the ground across a locked door.
 
+### 5.1 Doorways kept clear
+
+What lies in a built door's doorway is carried off by the code that clears building sites ([Region marks](./colony-orders.md#region-marks-clearing-through-marks)). A pile doesn't count as a body, so the door shuts over it meanwhile. Ground drops and crates set down keep off doorways as they do off sites (`ecs::builtDoorways`), wherever there is other ground.
+
 ## 6. Drawing
 
 [Walls with height, section 7.10](./rendering/walls-with-height.md#710-open-doors) is how an open door is drawn: clear from the ground to its head, with a jamb each side and the wall standing over the head in the full-height view. A door is drawn in the state the player last saw it in (`PlayerVisibilitySystem::showsDoorOpen`).

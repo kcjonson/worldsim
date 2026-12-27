@@ -46,13 +46,14 @@ Scenario 26's ground. `ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildableNow
 16. Draft him and lay 3 more the same way, set `locked-closed`, and click Release: the Wood stays where it is.
 17. Set `ordinary`, and with him outside, click `<DOOR>` and press Demolish. Once he works in the doorway, set `locked-closed`: he steps out at once and goes on from beside the door, it leaves `what=doors`, and the wall there is whole.
 18. Teleport him to (-38.5, 9.5), and at `time?speed=0`, `opening?type=Door&pt=-38.5,7&built=0`, click it, and click `Lock closed`: `what=doors` reads `locked-closed`, `state` null, with no lock and no `Door` row. `complete?id=<its entity>`: `closed`, `Door: Closed`, and the lock.
-19. `what=rooms` still lists the room. `/api/control?action=exit`.
+19. Set `ordinary`, `give?material=Wood&n=5&where=loose&at=-38.5,7`, and release Bob with work to do nearby: he carries the Wood out of the doorway first and sets it down beside it. The same with `<DOOR>` locked.
+20. `what=rooms` still lists the room. `/api/control?action=exit`.
 
 ---
 
 ## Pass / fail
 
-**Pass:** steps 1 to 19 read as written.
+**Pass:** steps 1 to 20 read as written.
 
 **Fail:** a door shuts on somebody, stays open with nobody needing it, or lets the room be seen while shut; a colonist goes through a locked door; somebody stays in the doorway of a locked door.
 

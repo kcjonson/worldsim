@@ -216,7 +216,7 @@ namespace ecs {
 			}
 
 			option.markBonus =
-				option.chainOffer < offers.size() && offers[option.chainOffer].markBonus : int16_t{0};
+				option.chainOffer < offers.size() ? offers[option.chainOffer].markBonus : int16_t{0};
 
 			// Task age bonus: old unclaimed goals rise within their tier. A chain option of work ages by the goal it serves,
 			// unless its entry says it does not age.
