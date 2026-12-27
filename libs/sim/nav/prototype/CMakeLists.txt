@@ -26,6 +26,7 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     Memory.cpp
     Pens.cpp
     Play.cpp
+    Room.cpp
     Runner.cpp
     Scenario.cpp
     Seam.cpp

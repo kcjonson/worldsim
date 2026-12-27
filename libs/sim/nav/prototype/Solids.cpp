@@ -56,6 +56,7 @@ namespace prototype {
 				freeSlots.pop_back();
 			}
 			Solid& solid = solids[static_cast<std::size_t>(slot)];
+			solid.id = add.id;
 			solid.outline = add.outline;
 			for (const geometry::globe::Place& corner : add.outline->ring) {
 				solid.corners.push_back(spotOf(planet, corner));
@@ -86,7 +87,8 @@ namespace prototype {
 		};
 		if (way.size() == 1) {
 			const PlainVector3& spot = way.front();
-			return !isAnyTooNear({spot, spot}, [&](const SpotLine& edge) { return edge.distanceTo(spot) < radiusMillimeters; }) && !holds(spot);
+			return !isAnyTooNear({spot, spot}, [&](const SpotLine& edge) { return edge.distanceTo(spot) < radiusMillimeters; }) &&
+				   !holds(spot);
 		}
 		for (std::size_t at = 1; at < way.size(); ++at) {
 			const SpotLine line{way[at - 1], way[at]};
@@ -109,7 +111,7 @@ namespace prototype {
 		const PlainVector3 first = cross(up, aside) * (1.0 / lengthOf(cross(up, aside)));
 		const PlainVector3 second = cross(up, first);
 		const auto		   flat = [&](const PlainVector3& corner) {
-			  return PlainVector2(dot(corner - spot, first), dot(corner - spot, second));
+			return PlainVector2(dot(corner - spot, first), dot(corner - spot, second));
 		};
 		const PlainVector3 low = spot - 1.0;
 		const PlainVector3 high = spot + 1.0;
@@ -125,6 +127,16 @@ namespace prototype {
 			}
 			return isInside;
 		});
+	}
+
+	std::vector<const NavOutline*> Solids::all() const {
+		std::vector<const NavOutline*> found;
+		for (const Solid& solid : solids) {
+			if (solid.outline != nullptr) {
+				found.push_back(solid.outline);
+			}
+		}
+		return found;
 	}
 
 	std::vector<const NavOutline*> Solids::allNear(const SpaceBox& box) const {

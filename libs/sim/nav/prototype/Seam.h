@@ -16,12 +16,18 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 // Where the detailed mesh and the sparse one meet. They share no corner and no triangle: sparse ground runs on underneath
 // detailed ground, and at the edge of that there are gates, places that both meshes have ground at, where an animal may go
 // over from one to the other.
+//
+// And round each solid that isn't wholly inside detailed ground there are places to turn, off its outer corners by the
+// walker's radius. A way over sparse ground knows of no solid, so it has to be put together of legs that turn there. They are
+// kept and searched as gates are, though most have no detailed ground to go over to.
 
 namespace prototype {
 
@@ -46,7 +52,7 @@ namespace prototype {
 	struct Gate {
 		geometry::globe::Place		  place;
 		geometry::globe::PlainVector3 spot;
-		Footing						  on;
+		Footing						  on; // sparse ground always, and -1 for a place to turn that is on no detailed ground
 	};
 
 	class Seam {
@@ -63,19 +69,19 @@ namespace prototype {
 
 		std::size_t gateCount() const { return gates; }
 
-		// Calls `visit` with each gate of an edge whose box meets this one, in no order to rely on.
+		// Calls `visit` with each gate whose edge or solid has a box that meets this one, in no order to rely on.
 		template <typename Visit>
 		void eachNear(const geometry::globe::SpaceBox& box, const Visit& visit) const {
 			for (const std::int32_t slot : grid.idsIn(box)) {
-				for (const Gate& gate : edges[static_cast<std::size_t>(slot)].gates) {
+				for (const Gate& gate : groups[static_cast<std::size_t>(slot)].gates) {
 					visit(gate);
 				}
 			}
 		}
 		template <typename Visit>
 		void each(const Visit& visit) const {
-			for (const Edge& edge : edges) {
-				for (const Gate& gate : edge.gates) {
+			for (const Group& group : groups) {
+				for (const Gate& gate : group.gates) {
 					visit(gate);
 				}
 			}
@@ -87,27 +93,39 @@ namespace prototype {
 
 	  private:
 		using Ends = std::pair<geometry::globe::Place, geometry::globe::Place>;
-		// A link of the detailed ground's edge.
-		struct Edge {
-			std::optional<Ends> ends; // none for a free slot
-			std::vector<Gate>	gates;
+		// What gates are there for: a link of the detailed ground's edge, or a solid.
+		using Origin = std::variant<Ends, OutlineId>;
+		struct Group {
+			std::optional<Origin> origin; // none for a free slot
+			std::vector<Gate>	  gates;
+		};
+		struct Making {
+			const TwoMeshes&				   meshes;
+			const geometry::nav::BeliefFilter& belief;
+			std::int64_t					   work = 0;
 		};
 
-		void makeGates(Edge& edge, const TwoMeshes& meshes, const geometry::nav::BeliefFilter& belief, std::int64_t& work) const;
-		void joinLabels(const TwoMeshes& meshes);
-		std::size_t rootOf(std::size_t label) const;
+		std::optional<Gate> gateAt(const geometry::globe::PlainVector3& middle, Making& making) const;
+		std::vector<Gate>	gatesOf(const Ends& ends, Making& making) const;
+		std::vector<Gate>
+		turnsRound(const std::vector<geometry::globe::PlainVector3>& corners, const geometry::globe::SpaceBox& box, Making& making) const;
+		std::vector<geometry::globe::PlainVector3> cornersOff(const std::vector<geometry::globe::PlainVector3>& corners) const;
+		void									   put(const Origin& origin, const geometry::globe::SpaceBox& box, std::vector<Gate> made);
+		void									   drop(std::int32_t slot);
+		void									   joinLabels(const TwoMeshes& meshes);
+		std::size_t								   rootOf(std::size_t label) const;
 
-		std::int64_t								  radiusMillimeters;
-		std::vector<Edge>							  edges;
-		std::vector<std::int32_t>					  freeEdges;
-		std::map<Ends, std::int32_t>				  edgeAt;
-		geometry::globe::SpaceGrid					  grid; // by a box round each edge and its gates
-		std::size_t									  gates = 0;
-		std::vector<geometry::globe::SpaceBox>		  changes;
-		bool										  isAllChanged = true;
-		std::vector<std::size_t>					  joined;		 // the sparse mesh's labels, and then the detailed one's
-		std::size_t									  sparseLabels = 0;
-		std::array<std::uint64_t, 2>				  labelEpochs{}; // that `joined` was made of
+		std::int64_t						   radiusMillimeters;
+		std::vector<Group>					   groups;
+		std::vector<std::int32_t>			   freeSlots;
+		std::map<Origin, std::int32_t>		   slotOf; // of those with gates
+		geometry::globe::SpaceGrid			   grid;   // by a box round all that a group's gates hang on
+		std::size_t							   gates = 0;
+		std::vector<geometry::globe::SpaceBox> changes;
+		bool								   isAllChanged = true;
+		std::vector<std::size_t>			   joined; // the sparse mesh's labels, and then the detailed one's
+		std::size_t							   sparseLabels = 0;
+		std::array<std::uint64_t, 2>		   labelEpochs{}; // that `joined` was made of
 	};
 
 } // namespace prototype

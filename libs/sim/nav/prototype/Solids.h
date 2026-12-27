@@ -37,22 +37,35 @@ namespace prototype {
 
 		std::size_t count() const { return slotOf.size(); }
 
+		// Calls `visit(id, corners, box)` with each solid whose box meets this one, by its slot.
+		template <typename Visit>
+		void eachNear(const geometry::globe::SpaceBox& box, const Visit& visit) const {
+			for (const std::int32_t slot : grid.idsIn(box)) {
+				const Solid& solid = solids[static_cast<std::size_t>(slot)];
+				visit(solid.id, solid.corners, grid.boxOf(slot));
+			}
+		}
+
 		// The outlines whose boxes meet one, by looking at every one of them and not in the grid, which is for the checks.
 		std::vector<const geometry::globe::NavOutline*> allNear(const geometry::globe::SpaceBox& box) const;
 
+		// In no order to rely on, for the checks.
+		std::vector<const geometry::globe::NavOutline*> all() const;
+
 	  private:
 		struct Solid {
+			OutlineId								   id = 0;
 			const geometry::globe::NavOutline*		   outline = nullptr;
 			std::vector<geometry::globe::PlainVector3> corners;
 		};
 
 		static bool isSolid(const geometry::globe::NavOutline& outline);
 
-		geometry::globe::Planet					planet;
-		std::vector<Solid>						solids;
-		std::vector<std::int32_t>				freeSlots;
+		geometry::globe::Planet						planet;
+		std::vector<Solid>							solids;
+		std::vector<std::int32_t>					freeSlots;
 		std::unordered_map<OutlineId, std::int32_t> slotOf;
-		geometry::globe::SpaceGrid				grid;
+		geometry::globe::SpaceGrid					grid;
 	};
 
 	// How near two lines on the ground come to each other, in millimetres. Nothing where they cross.
