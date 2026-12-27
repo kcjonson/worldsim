@@ -269,8 +269,8 @@ TEST(PlacementExecutorTests, EachRemovalReaderReadsEveryRemovalOnce) {
 	EXPECT_EQ(executor.removalsHeld(), 0U) << "a cursor let go releases what it had yet to read";
 }
 
-// A removal says exactly where the index held the entity, though it is asked for by a point that is a fraction of a
-// millimetre off, as a point made from the offset may be.
+// A removal says exactly where the index held the entity, though it is asked for by a point, which is a whole step of the
+// planet's lattice and so a fraction of a millimetre off.
 TEST(PlacementExecutorTests, ARemovalNamesTheOffsetTheIndexHeld) {
 	auto& registry = AssetRegistry::Get();
 	registry.clear();
@@ -287,7 +287,10 @@ TEST(PlacementExecutorTests, ARemovalNamesTheOffsetTheIndexHeld) {
 		result.add(tuft);
 		executor.storeChunkResult(std::move(result));
 
-		ASSERT_TRUE(executor.removeEntity(chunk, tuft.point(chunk), "Tuft"));
+		const world::WorldPoint asked = tuft.point(chunk);
+		ASSERT_NE(ChunkOffset::fromMeters(world::WorldGrid::active().metersFromMiddle(chunk, asked)), tuft.offset)
+			<< "the point asked for gives the offset back, so this shows nothing";
+		ASSERT_TRUE(executor.removeEntity(chunk, asked, "Tuft"));
 		std::vector<ChunkOffset> removed;
 		executor.readRemovals(cursor, [&](const PlacementExecutor::RemovedEntity& entry) { removed.push_back(entry.storedOffset); });
 		EXPECT_EQ(removed, std::vector{tuft.offset});

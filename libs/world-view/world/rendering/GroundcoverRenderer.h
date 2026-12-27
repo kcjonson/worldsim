@@ -33,7 +33,7 @@ namespace worldview {
 class GroundcoverRenderer {
   public:
 	/// Draws what `placement` places, and follows its removals from now on. Call render() every frame, whatever shows:
-	/// `placement` keeps each removal until this has read it. It must outlive this.
+	/// `placement` keeps each removal until this has read it. It must outlive every render().
 	explicit GroundcoverRenderer(assets::PlacementExecutor& placement);
 
 	void render(const assets::RenderContext& ctx, RenderStats& stats);
