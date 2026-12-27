@@ -34,7 +34,7 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 - Small scale (25 cm or less)
 - Non-interactive (purely visual)
 - Flat or low-profile
-- Performance: dense, many to an entity
+- Performance: dense; one entity draws a clump of several
 
 **Examples**:
 - Wildflowers (multiple species)

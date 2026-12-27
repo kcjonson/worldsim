@@ -139,7 +139,7 @@ namespace {
 		}
 	}
 
-	TEST(Floorboards, WorldAnchored) {
+	TEST(Floorboards, JointsStayBesideANeighbourAndAfterAMerge) {
 		const Ring					  ring = box(0, 0, 9000, 7000);
 		const std::vector<FloorJoint> alone = jointsOf(memberOf(ring));
 

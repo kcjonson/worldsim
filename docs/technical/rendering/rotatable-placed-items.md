@@ -36,7 +36,7 @@ screenX = x
 screenY = y - z * heightRatio
 ```
 
-Screen coordinates here are world metres in the camera's plan; the camera's scale and offset follow as for everything else. Consequences the rest of this document leans on:
+Screen coordinates here are metres of the drawn frame, in the camera's plan; the camera's scale and offset follow as for everything else. Consequences the rest of this document leans on:
 
 - Screen x is plan x, so a thing's drawing spans its footprint's x range (and its outline's half width). Two things whose footprints don't overlap in x don't overlap on screen.
 - A view ray (the points that land on one screen point) runs `(x, y + s * heightRatio, z + s)`: toward the viewer is south and up. Along one vertical screen line, of two solids whose plan footprints are disjoint, the one further south is nearer the viewer wherever both are crossed, whatever their heights; of two solids one above the other, the higher is nearer.
