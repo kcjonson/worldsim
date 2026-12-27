@@ -304,33 +304,25 @@ TEST(PlacementExecutorTests, ARemovalTakesTheTuftItNamesFromBesideAnother) {
 	PlacementExecutor			 executor(registry);
 	const RemovalCursor			 cursor = executor.followRemovals();
 	const world::ChunkCoordinate chunk = world::test::origin().chunk();
+	// Set out from the point asked for, which is on the planet's lattice: only the second is within reach of it.
+	const world::WorldPoint		 asked = world::WorldPoint::fromMiddle(chunk, {12.0, -8.0});
+	const glm::dvec2			 askedInChunk = world::WorldGrid::active().metersFromMiddle(chunk, asked);
 	PlacedEntity				 first;
 	first.defName = "Tuft";
-	first.offset = *ChunkOffset::fromMeters({12.0, -8.0});
+	first.offset = *ChunkOffset::fromMeters(askedInChunk + glm::dvec2(0.0013, 0.0));
 	PlacedEntity second = first;
-	second.offset = *ChunkOffset::fromMeters({12.0009, -8.0});
+	second.offset = *ChunkOffset::fromMeters(askedInChunk + glm::dvec2(0.0005, 0.0));
 	AsyncChunkPlacementResult result{};
 	result.coord = chunk;
 	result.add(first);
 	result.add(second);
 	executor.storeChunkResult(std::move(result));
 
-	// A point is rounded, so look for one that is within reach of the second alone.
-	const SpatialIndex&				 index = *executor.getChunkIndex(chunk);
-	std::optional<world::WorldPoint> asked;
-	for (double east = 12.0009; east < 12.003 && !asked; east += 0.0001) {
-		const world::WorldPoint	  point = world::WorldPoint::fromMiddle(chunk, {east, -8.0});
-		const PlacedEntity* const found = index.find(world::WorldGrid::active().metersFromMiddle(chunk, point), "Tuft");
-		if (found != nullptr && found->offset == second.offset) {
-			asked = point;
-		}
-	}
-	ASSERT_TRUE(asked) << "no point reaches the second alone, so this shows nothing";
-
-	ASSERT_TRUE(executor.removeEntity(chunk, *asked, "Tuft"));
+	ASSERT_TRUE(executor.removeEntity(chunk, asked, "Tuft"));
 	std::vector<ChunkOffset> removed;
 	executor.readRemovals(cursor, [&](const PlacementExecutor::RemovedEntity& entry) { removed.push_back(entry.storedOffset); });
 	EXPECT_EQ(removed, std::vector{second.offset});
+	const SpatialIndex& index = *executor.getChunkIndex(chunk);
 	EXPECT_NE(index.at(first.offset, "Tuft"), nullptr);
 	EXPECT_EQ(index.at(second.offset, "Tuft"), nullptr);
 }
