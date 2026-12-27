@@ -1,13 +1,8 @@
 #include "VersionRoutes.h"
 
-#include <globe/SpaceGrid.h>
-
-#include <glm/geometric.hpp>
-#include <glm/vec3.hpp>
+#include "WayCheck.h"
 
 #include <algorithm>
-#include <array>
-#include <cmath>
 #include <iterator>
 #include <thread>
 #include <utility>
@@ -19,54 +14,16 @@ namespace prototype {
 	using geometry::globe::KindView;
 	using geometry::globe::Place;
 	using geometry::globe::SearchArgs;
-	using geometry::globe::SpaceBox;
 	using geometry::nav::SearchProgress;
 
-	namespace {
-
-		bool isSameThere(std::int32_t triangle, const KindMesh& one, const KindMesh& other) {
-			const auto at = static_cast<std::size_t>(triangle);
-			if (at >= other.triangles().size() || !other.triangleLive(triangle) || one.isDetailed(triangle) != other.isDetailed(triangle)) {
-				return false;
-			}
-			const geometry::nav::NavTriangle& here = one.triangles()[at];
-			const geometry::nav::NavTriangle& there = other.triangles()[at];
-			if (here.faceBlocker != there.faceBlocker || here.faceOpening != there.faceOpening || here.edgeOpening != there.edgeOpening ||
-				here.edgeClearWidthMm != there.edgeClearWidthMm) {
-				return false;
-			}
-			for (std::size_t corner = 0; corner < 3; ++corner) {
-				if (one.vertices()[here.v[corner]] != other.vertices()[there.v[corner]]) {
-					return false;
-				}
-			}
-			return true;
-		}
-
-		// Whether every triangle a mover comes over or beside on its way is the same in both.
-		bool isWaySame(const std::vector<Place>& waypoints, const KindMesh& began, const KindMesh& newest) {
-			constexpr double kPieceMillimeters = 4000.0;
-			for (std::size_t leg = 0; leg + 1 < waypoints.size(); ++leg) {
-				const glm::dvec3 from(directionOf(waypoints[leg]));
-				const glm::dvec3 along = glm::dvec3(directionOf(waypoints[leg + 1])) - from;
-				const auto		 pieces = static_cast<int>(std::ceil(glm::length(along) / kPieceMillimeters));
-				Place			 start = waypoints[leg];
-				for (int piece = 1; piece <= pieces; ++piece) {
-					const Place	   end = piece == pieces ? waypoints[leg + 1]
-														 : placeToward(began.globe(), from + along * (static_cast<double>(piece) / pieces));
-					const SpaceBox box = boxRound(began.globe(), std::array{start, end}).grown(kMoverRadiusMillimeters + 1);
-					for (const std::int32_t triangle : began.trianglesNear(box)) {
-						if (began.triangleLive(triangle) && !isSameThere(triangle, began, newest)) {
-							return false;
-						}
-					}
-					start = end;
-				}
-			}
-			return true;
-		}
-
-	} // namespace
+	void Openings::note(const Batch& batch, bool isGroundNewToAnimals, bool hasChunksIn) {
+		// Without a structure or a tree felled, what a batch takes out is the water of a chunk that goes.
+		const bool isSolidGone =
+			batch.counted.removals > 0 || (!batch.structures.empty() && !batch.removes.empty()) || !batch.doorAdds.empty();
+		const bool hasGround = !batch.grounds.empty();
+		forColonists += isSolidGone || hasGround ? 1 : 0;
+		forAnimals += isSolidGone || (hasGround && isGroundNewToAnimals) || hasChunksIn ? 1 : 0;
+	}
 
 	VersionRoutes::VersionRoutes(Args args)
 		: args(std::move(args)) {}
@@ -78,7 +35,8 @@ namespace prototype {
 	}
 
 	// KindRoutes::request.
-	void VersionRoutes::ask(const RouteRequest& route, const MeshVersion& newest, std::uint32_t restarts) {
+	void VersionRoutes::ask(const RouteRequest& route, const MeshVersion& newest, std::uint32_t restarts, bool isNoWayAgain) {
+		counted.mostRestarts = std::max(counted.mostRestarts, restarts);
 		const KindMesh&					  mesh = *newest;
 		const geometry::nav::BeliefFilter belief = args.beliefOf(route.who);
 		const bool						  isTruth = belief.knownSegments == nullptr;
@@ -123,8 +81,16 @@ namespace prototype {
 			 .goalIndices = std::move(goalIndices),
 			 .isGoalComing = isGoalComing,
 			 .restarts = restarts,
+			 .isNoWayAgain = isNoWayAgain,
 			 .on = nullptr}
 		);
+	}
+
+	void VersionRoutes::beginOn(Search& search, const MeshVersion& newest) const {
+		if (search.on == nullptr) {
+			search.on = newest;
+			search.openings = args.openingsFor(search.route.who);
+		}
 	}
 
 	void VersionRoutes::serve(std::deque<Search>& queue, std::int64_t& left, Searcher& searcher) const {
@@ -215,10 +181,25 @@ namespace prototype {
 	void VersionRoutes::answer(Search& search, const MeshVersion& newest) {
 		const geometry::globe::PathResult& path = search.search.result();
 		const bool						   isFound = search.search.progress() == SearchProgress::Found;
-		if (isFound && search.on != newest && !isWaySame(path.points, *search.on, *newest)) {
-			ask(search.route, newest, search.restarts + 1);
+		const bool						   hasOpened = args.openingsFor(search.route.who) != search.openings;
+		if (!isFound && !search.isGoalComing && !search.isNoWayAgain && hasOpened) {
+			++counted.noWayAskedAgain;
+			ask(search.route, newest, search.restarts + 1, true);
 			return;
 		}
+		if (isFound && search.on != newest) {
+			if (!isStillOpen(path.points, *search.on, *newest, search.route.who == Traveller::Colonist)) {
+				++counted.wayClosed;
+				if (search.restarts < kMostRestarts) {
+					ask(search.route, newest, search.restarts + 1, search.isNoWayAgain);
+					return;
+				}
+				++counted.closedAtCap;
+			} else {
+				counted.mayBeLonger += hasOpened ? 1 : 0;
+			}
+		}
+		counted.noWayThenFound += isFound && search.isNoWayAgain ? 1 : 0;
 		RouteReply reply{
 			.id = search.route.id,
 			.outcome = search.isGoalComing ? nav::RouteOutcome::AwaitingMesh : nav::RouteOutcome::NoKnownWay,
@@ -261,10 +242,11 @@ namespace prototype {
 				free.push_back(at);
 			}
 		}
-		const std::int64_t left = args.budgets.search * args.budgets.searchTurn - underWay(step);
-		const auto		   turns = std::min(
-			{static_cast<std::int64_t>(free.size()), static_cast<std::int64_t>(waiting.size()), left / std::int64_t{nav::kRouteQuantum}}
-		);
+		const std::int64_t most = args.budgets.search * args.budgets.searchTurn;
+		const std::int64_t left = most - underWay(step);
+		// The least that is worth a turn, and all there is where that is less.
+		const std::int64_t quantum = std::min<std::int64_t>(nav::kRouteQuantum, most);
+		const auto turns = std::min({static_cast<std::int64_t>(free.size()), static_cast<std::int64_t>(waiting.size()), left / quantum});
 		if (turns <= 0) {
 			return;
 		}
@@ -275,13 +257,11 @@ namespace prototype {
 		}
 		const std::int64_t granted = left / turns;
 		// No more than each can give a quantum to: the rest may find another thread free sooner.
-		const auto dealt = std::min(static_cast<std::int64_t>(waiting.size()), turns * (granted / std::int64_t{nav::kRouteQuantum}));
+		const auto dealt = std::min(static_cast<std::int64_t>(waiting.size()), turns * (granted / quantum));
 		for (std::int64_t each = 0; each < dealt; ++each) {
 			Search search = std::move(waiting.front());
 			waiting.pop_front();
-			if (search.on == nullptr) {
-				search.on = newest;
-			}
+			beginOn(search, newest);
 			searchers[free[static_cast<std::size_t>(each % turns)]].searches.push_back(std::move(search));
 		}
 		for (std::size_t each = 0; each < static_cast<std::size_t>(turns); ++each) {
@@ -309,7 +289,7 @@ namespace prototype {
 		Searcher&			   searcher = searchers.front();
 		while (!waiting.empty()) {
 			for (Search& search : waiting) {
-				search.on = search.on == nullptr ? newest : std::move(search.on);
+				beginOn(search, newest);
 			}
 			searcher.searches = std::exchange(waiting, {});
 			searcher.granted = kEnough;

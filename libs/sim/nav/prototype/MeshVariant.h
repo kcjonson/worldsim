@@ -148,6 +148,8 @@ namespace prototype {
 		std::vector<geometry::globe::Place> waypoints; // from whichever end it was searched from
 	};
 
+	struct VersionCounts; // VersionCounts.h
+
 	class MeshVariant {
 	  public:
 		virtual ~MeshVariant() = default;
@@ -177,6 +179,9 @@ namespace prototype {
 		virtual std::vector<PatchRecord> takePatches() = 0;
 		virtual std::vector<SliceRecord> takeSlices() = 0;
 		virtual AskQueue::CoverTests	 coverTests() const = 0;
+
+		// Adds what a mesh kept in versions counted, once, at the end of a play. Waits for what still runs.
+		virtual void takeVersionCounts(VersionCounts& /*counts*/) {}
 
 		// For the checks, on a settled mesh.
 		virtual MeshFacts				   facts() const = 0;
