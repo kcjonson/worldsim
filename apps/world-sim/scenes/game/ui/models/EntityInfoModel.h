@@ -98,6 +98,7 @@ class EntityInfoModel {
 	struct Callbacks {
 		OpenCraftingDialogCallback onOpenCraftingDialog; // Open crafting dialog for station
 		std::function<void()> onPlace;			// Place packaged furniture
+		std::function<void()> onCancelInstall;	// Take back the spot packaged furniture was to be installed at
 		std::function<void()> onMoveFurniture;	// Move (re-package + relocate) placed furniture
 		OpenStorageConfigCallback onOpenStorageConfig;	// Open storage config dialog for containers
 		ResourceQueryCallback queryResources;	// Query remaining resource count for harvestable entities

@@ -224,8 +224,8 @@ namespace world_sim::adapters {
 		}
 
 		/// Whether a cut nobody could have the tool for is passed over: its root's open Haul brings the same item, with more of it
-		/// known loose or stored, or all that is still needed on its way. Goal status alone can't say so, since a known tree
-		/// keeps a Haul from reading no source after the last stored goods are lifted. `stock` is read on first need.
+		/// known loose or stored (a pile a colonist knows is gone is neither), or all that is still needed on its way.
+		/// Goal status alone can't say so, since a known tree keeps a Haul from reading no source after the last stored goods are lifted. `stock` is read on first need.
 		bool haulServesInstead(
 			ecs::World& world, const ecs::ColonyGoalWork& work, const ecs::GoalTask& cut, std::optional<std::unordered_set<uint32_t>>& stock
 		) {
@@ -241,7 +241,7 @@ namespace world_sim::adapters {
 					return true;
 				}
 				if (!stock.has_value()) {
-					stock = ecs::collectColonyStock(world, assets::AssetRegistry::Get());
+					stock = ecs::collectColonyStock(world, assets::AssetRegistry::Get(), ecs::collectKnownGone(world));
 				}
 				return stock->contains(cut.yieldDefNameId);
 			}

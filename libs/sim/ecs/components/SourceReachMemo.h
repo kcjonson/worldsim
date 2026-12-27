@@ -107,6 +107,17 @@ namespace ecs {
 			});
 		}
 
+		/// A stroll from `at` found no known way to its point on ground joined to his, so walls or his width part them.
+		void recordShutIn(world::WorldPoint at, const Key& now, std::uint64_t tick) { shutIn = ShutIn{.at = at, .key = now, .tick = tick}; }
+
+		/// Where he stood when a stroll last found no known way, while that holds: until his belief moves, or the epoch does,
+		/// kVerdictMinTicks after it was found at the soonest.
+		[[nodiscard]] std::optional<world::WorldPoint> shutInAt(const Key& now, std::uint64_t tick) const {
+			const bool holds = shutIn.has_value() && shutIn->key.beliefVersion == now.beliefVersion &&
+							   (shutIn->key.connectivityEpoch == now.connectivityEpoch || tick - shutIn->tick < kVerdictMinTicks);
+			return holds ? std::optional(shutIn->at) : std::nullopt;
+		}
+
 		/// The changes to the set of verdicts: its version moves whenever one is found or forgotten, so a query's
 		/// recorded wait can tell by one compare, and a reader that keeps its log (MarkSystem) is told which.
 		[[nodiscard]] const PlaceKeyChangeLog& verdictChanges() const { return changes; }
@@ -119,6 +130,11 @@ namespace ecs {
 		}
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
+
+		/// The packaged things and spots a placement's route found no way to, whether or not the verdict still holds, each with
+		/// the ticket of the route asked since and the belief it was asked under; gone once one finds a way
+		/// (AIDecisionSystem::chainRouteEnd).
+		std::vector<std::pair<PlaceKey, std::pair<std::uint64_t, std::uint64_t>>> failedInstalls;
 
 		/// How many times a need's next nearest-of round is doubled, kept by the query its first `go` asks: each round of
 		/// a need that found no known way names twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the
@@ -170,6 +186,12 @@ namespace ecs {
 			std::uint64_t	  tick = 0; // the AI update it was recorded in
 			world::WorldPoint at;		// where a creature stood when its verdict was found; unused for a place
 		};
+		struct ShutIn {
+			world::WorldPoint at;
+			Key				  key;
+			std::uint64_t	  tick = 0;
+		};
+		std::optional<ShutIn> shutIn;
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target
 		PlaceKeyChangeLog	 changes;

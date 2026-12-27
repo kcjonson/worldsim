@@ -3,6 +3,7 @@
 #include "WorldEntityResolve.h"
 
 #include "scenes/game/world/PlayerSight.h"
+#include "scenes/game/world/placement/PendingInstall.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -185,6 +186,16 @@ namespace {
 		return rest == 0.0F ? point : position + world::ViewTurn(static_cast<double>(rest)).toGround(point - position);
 	}
 
+	// True if the click is under a parts item standing at `itemPos`: its hit region is its view's at `turnQuanta`, the turn
+	// already in it, so placed with no rotation but `rest` (rotatable-placed-items 15). No cached silhouette: true.
+	bool itemUnderClick(uint32_t templateId, uint32_t turnQuanta, float rest, glm::vec2 itemPos, glm::vec2 worldPos) {
+		const assets::ItemSilhouette* item = assets::AssetRegistry::Get().itemSilhouette(templateId, turnQuanta);
+		if (item == nullptr || !item->silhouette.valid) {
+			return true;
+		}
+		return silhouetteRingsContain(item->silhouette, assets::InstanceTransform(itemPos, rest, 1.0F), worldPos);
+	}
+
 	// True if the click is under a dynamic ECS entity's rendered silhouette. Resolves the
 	// render defName (Appearance defName + facing suffix) and the instance transform
 	// exactly as DynamicEntityRenderSystem. Returns true (defer to the caller's
@@ -201,13 +212,7 @@ namespace {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t templateId = dynamicRenderTemplate(world, entity, appearance, view);
 		if (isPartsTemplate(templateId)) {
-			// A parts item's hit region is its view's at its turn, the turn already in it, so placed with no rotation
-			// (rotatable-placed-items 15).
-			const assets::ItemSilhouette* item = registry.itemSilhouette(templateId, turnOf(world, entity, view));
-			if (item == nullptr || !item->silhouette.valid) {
-				return true;
-			}
-			return silhouetteRingsContain(item->silhouette, assets::InstanceTransform(entityPos, viewOf(world, entity, view).itemRest(), 1.0F), worldPos);
+			return itemUnderClick(templateId, turnOf(world, entity, view), viewOf(world, entity, view).itemRest(), entityPos, worldPos);
 		}
 		const auto* sil = registry.getSilhouette(templateId);
 		if (sil == nullptr || !sil->valid) {
@@ -686,13 +691,45 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 	}
 
-	if (const ecs::EntityID closestStorage = furniture.entity; closestStorage != 0) {
-		auto* location = ecsWorld->getComponent<ecs::Location>(closestStorage);
-		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestStorage);
-		if (location != nullptr && appearance != nullptr) {
-			bool isPackaged = ecsWorld->getComponent<ecs::Packaged>(closestStorage) != nullptr;
-			candidates.emplace_back(FurnitureSelection{closestStorage, appearance->defName, location->point, isPackaged});
+	// The ghost of an item waiting to be installed picks that item. Ghosts draw over everything on the ground, so one comes
+	// before the furniture under it, which the next click on the spot reaches.
+	SelectionPick ghost;
+	for (auto [entity, packaging, appearance] : ecsWorld->view<ecs::Packaged, ecs::Appearance>()) {
+		const std::optional<PendingInstall> install = pendingInstall(*ecsWorld, entity, packaging);
+		if (!install.has_value()) {
+			continue;
 		}
+		const glm::vec2 stands = view.meters(install->point);
+		const float		distance = glm::distance(stands, worldPos);
+		const uint32_t	templateId = assets::AssetRegistry::Get().templateId(appearance.defName, {});
+		if (distance >= kSelectionRadius || !isPartsTemplate(templateId)) {
+			continue;
+		}
+		const worldview::StandingView seen = view.at(install->point);
+		const uint32_t				  turn = seen.itemTurn(install->turnQuanta);
+		if (!itemUnderClick(templateId, turn, seen.itemRest(), stands, worldPos)) {
+			continue;
+		}
+		const SelectionPick pick{
+			.entity = entity, .anchorY = frontAnchorAt(templateId, turn, seen.itemRest(), stands, worldPos), .distance = distance
+		};
+		if (pick.beats(ghost)) {
+			ghost = pick;
+		}
+	}
+
+	const auto addFurniture = [&](ecs::EntityID entity) {
+		const auto* location = ecsWorld->getComponent<ecs::Location>(entity);
+		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entity);
+		if (location != nullptr && appearance != nullptr) {
+			candidates.emplace_back(FurnitureSelection{entity, appearance->defName, location->point, ecsWorld->hasComponent<ecs::Packaged>(entity)});
+		}
+	};
+	if (ghost.entity != 0) {
+		addFurniture(ghost.entity);
+	}
+	if (furniture.entity != 0 && furniture.entity != ghost.entity) {
+		addFurniture(furniture.entity);
 	}
 
 	// Priority 1.8: Loose ground piles (ResourceStack). Same centroid pre-cull, then the

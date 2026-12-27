@@ -1708,10 +1708,19 @@ namespace ecs {
 		);
 	}
 
+	namespace {
+		bool wallBetween(const Anchored& around, world::WorldPoint second, const std::vector<BuiltBand>& built, BuiltBand::Spans BuiltBand::*open) {
+			const glm::vec2 to = around.meters(second);
+			return lineMeetsBand(kAsked, to, bandsNear(around, built, glm::length(to)), open);
+		}
+	} // namespace
+
 	bool NavigationSystem::wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const {
-		const Anchored	around{mesh, first};
-		const glm::vec2 to = around.meters(second);
-		return lineMeetsBand(kAsked, to, bandsNear(around, builtBands(builtWallBands, constructionWorld), glm::length(to)), &BuiltBand::reachSpans);
+		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld), &BuiltBand::reachSpans);
+	}
+
+	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const {
+		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld), &BuiltBand::doorSpans);
 	}
 
 	std::vector<geometry::globe::SpaceBox> NavigationSystem::takeLandedPatchBoxes() {

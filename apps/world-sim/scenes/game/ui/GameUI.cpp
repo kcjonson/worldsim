@@ -149,6 +149,7 @@ namespace world_sim {
 			.onPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
 			.onOpenCraftingDialog = args.onOpenCraftingDialog,
 			.onPlace = args.onPlaceFurniture,
+			.onCancelInstall = args.onCancelInstall,
 			.onMoveFurniture = args.onMoveFurniture,
 			.onOpenStorageConfig = args.onOpenStorageConfig,
 			.queryResources = args.queryResources,
@@ -312,6 +313,7 @@ namespace world_sim {
 			}
 		}
 		infoPanel.get()->update(ecsWorld, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection);
+		configStrip.get()->keepCardsRightOf(infoPanel.get()->isVisible() ? kEdge + EntityInfoView::kWidth : 0.0F);
 		if (taskListExpanded && selectedColonistId != 0) {
 			taskListPanel.get()->update(ecsWorld, selectedColonistId);
 		}

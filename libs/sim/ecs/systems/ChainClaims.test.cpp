@@ -18,6 +18,7 @@
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../UniqueItems.h"
+#include "../Wearing.h"
 #include "../WorkPriorities.h"
 #include "../WorkRowStats.h"
 #include "../World.h"
@@ -1114,6 +1115,100 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_FALSE(running(colonist, "place_packaged"));
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+	}
+
+	// A placement cancelled while he is setting the crate up installs nothing: one he carried is set down beside him, one
+	// already at its spot stays with his hands as they were, and he does not take it up again until it is given a spot. One
+	// given another spot or turn meanwhile is not installed at the old one either, and he goes on to install it at the new.
+	TEST_F(ChainClaimsTest, APlacementCancelledOrMovedDuringTheInstallLeavesTheCrate) {
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const glm::vec2 spot{8.0F, 0.0F};
+		const auto		crateAt = [&](glm::vec2 at) {
+			 const EntityID crate = world->createEntity();
+			 ecs::setPosition(*world, crate, kLanding + at);
+			 world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			 world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + spot});
+			 return crate;
+		};
+		const auto beginInstall = [&](EntityID colonist) {
+			ecs::setPosition(*world, colonist, kLanding + spot);
+			getTask(colonist)->state = TaskState::Arrived;
+			actions->update(0.25F);
+			return world->getComponent<Action>(colonist)->isActive();
+		};
+		const EntityID carried = crateAt(itemPos);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		act(colonist, itemPos);
+		ASSERT_EQ(placingLeg(colonist), 1U);
+		ASSERT_TRUE(beginInstall(colonist));
+		world->getComponent<Packaged>(carried)->targetPosition.reset();
+		decide(colonist);
+		act(colonist, spot);
+		const auto& inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_TRUE(world->hasComponent<Packaged>(carried));
+		EXPECT_FALSE(world->getComponent<Packaged>(carried)->beingCarried);
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(carried)->point, spot)) << "set down where he stands";
+		EXPECT_FALSE(inventory.carryingPackagedEntity.has_value());
+		EXPECT_FALSE(inventory.leftHand.has_value());
+		EXPECT_FALSE(inventory.rightHand.has_value());
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "over, not refused";
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged"));
+
+		world->getComponent<Packaged>(carried)->targetPosition = kLanding + itemPos;
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "place_packaged")) << "given a spot again";
+		world->destroyEntity(carried);
+		world->destroyEntity(colonist); // or he would take the next one first
+
+		const EntityID standing = crateAt(spot);
+		const EntityID installer = createColonist(spot);
+		decide(installer);
+		ASSERT_TRUE(running(installer, "place_packaged"));
+		ASSERT_TRUE(beginInstall(installer));
+		world->getComponent<Inventory>(installer)->rightHand = ItemStack{"AxePrimitive", 1};
+		world->getComponent<Packaged>(standing)->targetPosition.reset();
+		act(installer, spot);
+		EXPECT_TRUE(world->hasComponent<Packaged>(standing));
+		ASSERT_TRUE(world->getComponent<Inventory>(installer)->rightHand.has_value()) << "he never carried the crate";
+		EXPECT_EQ(world->getComponent<Inventory>(installer)->rightHand->defName, "AxePrimitive");
+		world->destroyEntity(standing);
+		world->destroyEntity(installer);
+
+		const std::pair<glm::vec2, float> newPlacements[] = {{{8.0F, 5.0F}, 0.5F}, {spot, 1.25F}};
+		for (const auto& [newSpot, newTurn] : newPlacements) {
+			const EntityID moved = crateAt(itemPos);
+			world->addComponent<Rotation>(moved, Rotation{0.0F});
+			world->getComponent<Packaged>(moved)->targetRotation = 0.5F;
+			const EntityID mover = createColonist({0.0F, 0.0F});
+			decide(mover);
+			act(mover, itemPos);
+			ASSERT_EQ(placingLeg(mover), 1U);
+			ASSERT_TRUE(beginInstall(mover));
+			world->getComponent<Packaged>(moved)->targetPosition = kLanding + newSpot;
+			world->getComponent<Packaged>(moved)->targetRotation = newTurn;
+			act(mover, spot);
+			ASSERT_TRUE(world->hasComponent<Packaged>(moved)) << "not at the spot and turn he began with";
+			EXPECT_FALSE(world->getComponent<Packaged>(moved)->beingCarried);
+			EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(moved)->point, spot)) << "set down where he stands";
+			EXPECT_FALSE(world->getComponent<Inventory>(mover)->carryingPackagedEntity.has_value());
+
+			decide(mover);
+			ASSERT_TRUE(running(mover, "place_packaged"));
+			if (placingLeg(mover) == 0U) {
+				act(mover, spot);
+			}
+			ASSERT_EQ(placingLeg(mover), 1U);
+			act(mover, newSpot);
+			EXPECT_FALSE(world->hasComponent<Packaged>(moved));
+			EXPECT_EQ(world->getComponent<ecs::Location>(moved)->point, kLanding + newSpot);
+			EXPECT_EQ(world->getComponent<Rotation>(moved)->radians, newTurn);
+			world->destroyEntity(moved);
+			world->destroyEntity(mover);
+		}
 	}
 
 	// A placement whose crate is destroyed, or installed by another, before he lifts it is let go at the next decision: he
@@ -3264,6 +3359,97 @@ namespace ecs::test {
 		EXPECT_EQ(most, 7U) << "never past the maximum";
 	}
 
+	// A minimum is a level to refill at. Food he cut for a storage container all goes in, past its minimum and up to its
+	// maximum, and none of it is his own; the berries he had before are. Other goods he cut past the minimum go to a higher
+	// storage container that takes them.
+	TEST_F(ChainFlowTest, AllTheFoodCutForAStorageContainerGoesIn) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		for (const auto& [maximum, expected] : {std::pair{0U, 10U}, std::pair{80U, 10U}, std::pair{8U, 8U}}) {
+			SCOPED_TRACE(maximum);
+			const EntityID container = ruledStorageContainer(
+				{0.0F, 8.0F}, {StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = 6, .maxAmount = maximum}}
+			);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 2);
+			remember(colonist, {-3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+			ASSERT_TRUE(runUntil([&] { return stored(container, "Berry") >= 6; }));
+			runUntil([] { return false; }, 300);
+			EXPECT_EQ(stored(container, "Berry"), expected);
+			EXPECT_EQ(carried(colonist, "Berry"), 12U - expected);
+			world->destroyEntity(colonist);
+			world->destroyEntity(container);
+		}
+		registerHarvestable("FullStickBush", "Stick", 5, 5);
+		const EntityID low = ruledStorageContainer(
+			{0.0F, 8.0F}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 6}}
+		);
+		const EntityID high = ruledStorageContainer({0.0F, 12.0F}, storageBoxRules(StoragePriority::High));
+		remember(createColonist({0.0F, 0.0F}), {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		EXPECT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(high, "Stick") == 10; }));
+		EXPECT_EQ(stored(low, "Stick"), 6U);
+	}
+
+	// A drink on the way in changes none of that, though a higher storage container would take what is past the minimum.
+	TEST_F(ChainFlowTest, AllTheFoodCutForAStorageContainerGoesInAfterADrink) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		const EntityID low = ruledStorageContainer(
+			{0.0F, 8.0F},
+			{StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low, .minAmount = 6}}
+		);
+		const EntityID high = ruledStorageContainer({0.0F, 12.0F}, storageBoxRules(StoragePriority::High));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 2);
+		remember(colonist, {-3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {-6.0F, 0.0F}, "Crate", assets::CapabilityType::Drinkable);
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Berry") == 12; }));
+		ASSERT_EQ(taskCargo(*getTask(colonist)), 10U);
+		world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 5.0F;
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "common/drink_at_water"); }));
+		ASSERT_EQ(stored(low, "Berry"), 0U);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Berry") > 0; }));
+		EXPECT_EQ(stored(low, "Berry"), 10U);
+		EXPECT_EQ(stored(high, "Berry"), 0U);
+		EXPECT_EQ(carried(colonist, "Berry"), 2U);
+	}
+
+	// Nor does what he cuts claim the slot others' goods are on their way to: what is past his room there is his own.
+	TEST_F(ChainFlowTest, FoodCutForAStorageContainerLeavesOthersTheRoomTheyWerePromised) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		const EntityID container = ruledStorageContainer(
+			{0.0F, 8.0F},
+			{StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = 40},
+			 StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}},
+			/*slots=*/2
+		);
+		addItem(*world->getComponent<Inventory>(container), "Berry", 38);
+		makePile({3.0F, 0.0F}, stickId, 2);
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runUntil([&] { return running(hauler, "haul_from_pile") && carried(hauler, "Stick") == 2; }));
+		ecs::setPosition(*world, hauler, fromLanding(3.0F, 0.0F));
+		getTask(hauler)->state = TaskState::Moving;
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(cutter), "Berry", 2);
+		remember(cutter, {-3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+		// The hauler is still on his way while the other cuts and brings his in, and decides on every frame, the one the cut lands
+		// before included.
+		bool keptHisHaul = true;
+		for (int frame = 0; frame < 6000 && stored(container, "Berry") == 38; ++frame) {
+			getTask(hauler)->timeSinceEvaluation = 1.0F;
+			world->update(0.016F);
+			keptHisHaul = keptHisHaul && taskCargo(*getTask(hauler)) == 2;
+			Task& task = *getTask(cutter);
+			if (task.state == TaskState::Moving) {
+				ecs::setPosition(*world, cutter, task.targetPosition);
+				task.state = TaskState::Arrived;
+			}
+		}
+		EXPECT_EQ(stored(container, "Berry"), 40U);
+		EXPECT_EQ(carried(cutter, "Berry"), 5U);
+		EXPECT_TRUE(keptHisHaul);
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Stick") == 2; }, 600));
+	}
+
 	// A Storage Box with the rules it starts with, one category rule for raw materials and one for food, has loose goods of
 	// both categories hauled to it, with no rule naming them.
 	TEST_F(ChainFlowTest, AStorageBoxStocksLooseGoodsOfEveryCategoryItsRulesTake) {
@@ -3743,7 +3929,7 @@ namespace ecs::test {
 		decide(colonist);
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) {
-			return option.storagePriorityBias == 7 * assets::PriorityConfig::Get().getStoragePriorityWeight();
+			return option.fillsMinimum && option.storagePriorityBias == 3 * assets::PriorityConfig::Get().getStoragePriorityWeight();
 		}));
 		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
 		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
@@ -3894,7 +4080,7 @@ namespace ecs::test {
 		rememberStick({-47.0F, 12.0F});
 		ASSERT_EQ(setsOutOn(first), "haul_from_pile");
 		ASSERT_EQ(setsOutOn(second), "haul_from_pile");
-		for (int decision = 0; decision < 6; ++decision) {
+		for (int decision = 0; decision < 40; ++decision) {
 			EXPECT_EQ(getTask(first)->chain.source.position, fromLanding(-57.0F, -15.0F)) << "decision " << decision;
 			EXPECT_EQ(getTask(second)->chain.source.position, fromLanding(30.0F, -42.0F)) << "decision " << decision;
 			decide(decision % 2 == 0 ? first : second);
@@ -4036,6 +4222,99 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
 		EXPECT_EQ(getTask(colonist)->chain.source.entity(), high);
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+	}
+
+	// The same with the shortage covered before he has turned: the higher one can give him nothing, so he goes on for the full
+	// load he set out for.
+	TEST_F(CraftFromStorageTest, ARefillKeepsItsSourceWhileAHigherOneCanGiveItNothing) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
+		setMinimum(low, "Stick", 3);
+		const EntityID equal = storageHolding({40.0F, 0.0F}, "Stick", 40, {colonist}, StoragePriority::Low);
+		const EntityID high = storageHolding({5.0F, 0.0F}, "Stick", 0, {colonist}, StoragePriority::High);
+		makePile({0.0F, 1.0F}, stoneId, 5);
+		remember(colonist, {0.0F, 1.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		ASSERT_EQ(getTask(colonist)->chain.source.entity(), equal);
+		addItem(*world->getComponent<Inventory>(high), "Stick", 40);
+		addItem(*world->getComponent<Inventory>(low), "Stick", 3);
+		ecs::storageChanged(*world);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), equal);
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+	}
+
+	// The same for a cut: another's full load covers the one Stone his three leave short, a higher storage container gets room
+	// for what lies past the minimum, and he learns of a rock nearer by more than the margin. It could give nothing, so he goes
+	// on to his own, past other work.
+	TEST_F(CraftFromStorageTest, ACutKeepsItsSourceWhileANearerOneCanGiveNothing) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		setMinimum(storageHolding({0.0F, 4.0F}, "Stone", 0, {cutter}, StoragePriority::Low), "Stone", 4);
+		const EntityID high = ruledStorageContainer(
+			{0.0F, -20.0F},
+			{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}},
+			/*slots=*/1
+		);
+		addItem(*world->getComponent<Inventory>(high), "Stick", 1);
+		remember(cutter, {0.0F, -20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(cutter, {40.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		storageHolding({0.0F, 8.0F}, "Stick", 0, {cutter}, StoragePriority::Low);
+		makePile({0.0F, 1.0F}, stickId, 5);
+		remember(cutter, {0.0F, 1.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(cutter), "cut_and_carry_in");
+		const EntityID hauler = createColonist({0.0F, 8.0F});
+		remember(hauler, {0.0F, 4.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		makePile({-8.0F, 0.0F}, stoneId, 6);
+		remember(hauler, {-8.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		takeOut(high, "Stick", 1);
+		for (int frame = 0; frame < 200; ++frame) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 6U);
+		remember(cutter, {10.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		decide(cutter);
+		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
+		EXPECT_EQ(getTask(cutter)->chain.source.position, fromLanding(40.0F, 0.0F));
+	}
+
+	// Out and back to the source he is on is 60 m, 50 with the margin off it: one 25.5 m the other way holds him, one 24.5 m
+	// turns him.
+	TEST_F(CraftFromStorageTest, APileOrAStorageContainerHoldsByTheInProgressMargin) {
+		for (const bool isStored : {false, true}) {
+			for (const float other : {25.5F, 24.5F}) {
+				SCOPED_TRACE(::testing::Message() << (isStored ? "in storage" : "lying loose") << ", the other at " << other);
+				const EntityID		  colonist = createColonist({0.0F, 0.0F});
+				std::vector<EntityID> made{storageHolding({0.0F, 0.0F}, "Stick", 0, {colonist}, StoragePriority::Low)};
+				setMinimum(made.front(), "Stick", 5);
+				const auto fiveSticks = [&](glm::vec2 at) {
+					if (isStored) {
+						made.push_back(storageHolding(at, "Stick", 5, {colonist}, StoragePriority::Low));
+						return;
+					}
+					made.push_back(makePile(at, stickId, 5));
+					remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+				};
+				const char* chain = isStored ? "haul_from_container" : "haul_from_pile";
+				fiveSticks({30.0F, 0.0F});
+				ASSERT_EQ(setsOutOn(colonist), chain);
+				fiveSticks({-other, 0.0F});
+				for (int frame = 0; frame < 200; ++frame) {
+					world->update(0.016F);
+				}
+				decide(colonist);
+				ASSERT_TRUE(running(colonist, chain));
+				EXPECT_EQ(getTask(colonist)->chain.source.position, other < 25.0F ? fromLanding(-other, 0.0F) : fromLanding(30.0F, 0.0F));
+				world->destroyEntity(colonist);
+				for (const EntityID each : made) {
+					destroyWorldEntity(*world, each);
+				}
+			}
+		}
 	}
 
 	// A higher storage container gets room for the Sticks while he is on his way to a full load of them, lying loose or in
@@ -5038,6 +5317,57 @@ namespace ecs::test {
 		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
 		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
 		EXPECT_EQ(stored(container, "Stick"), 2U);
+	}
+
+	// The site wants twenty and he is on his way to the one Stick he knows of when he learns of twenty the other way. For one
+	// unit the walks are too close to turn him; for all the site wants the twenty are far the cheaper. A storage container
+	// short of its minimum by twenty is the same, whether a rule for Sticks or one for their category sets it.
+	TEST_F(SiteFromStorageTest, ASourceTooSmallForTheSiteHoldsHimForNoLessThanTheSiteWants) {
+		struct Case {
+			const char* name;
+			const char* minimumRule; // null for a site
+			bool		isStored;
+		};
+		for (const auto& [name, minimumRule, isStored] :
+			 {Case{"a site, lying loose", nullptr, false},
+			  Case{"a site, in storage", nullptr, true},
+			  Case{"a minimum of Sticks", "Stick", false},
+			  Case{"a minimum of the category", "*", false}}) {
+			SCOPED_TRACE(name);
+			const EntityID wanting =
+				minimumRule == nullptr
+					? foundationWanting({0.0F, 6.0F}, "Stick", 20)
+					: ruledStorageContainer(
+						  {0.0F, 6.0F}, {StorageRule{.defName = minimumRule, .category = assets::ItemCategory::RawMaterial, .minAmount = 20}}
+					  );
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			if (minimumRule != nullptr) {
+				remember(colonist, {0.0F, 6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			}
+			const auto sticks = [&, inStorage = isStored](glm::vec2 at, uint32_t units) {
+				if (inStorage) {
+					return storageHolding(at, "Stick", units, {colonist});
+				}
+				remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+				return makePile(at, stickId, units);
+			};
+			const EntityID one = sticks({30.0F, 0.0F}, 1);
+			const char*	   chain = isStored ? "haul_from_container" : "haul_from_pile";
+			ASSERT_EQ(setsOutOn(colonist), chain);
+			ASSERT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 1U);
+			const EntityID twenty = sticks({-26.0F, 0.0F}, 20);
+			for (int frame = 0; frame < 200; ++frame) {
+				world->update(0.016F);
+			}
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, chain));
+			EXPECT_EQ(getTask(colonist)->chain.source.position, fromLanding(-26.0F, 0.0F));
+			EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 20U);
+			world->destroyEntity(colonist);
+			for (const EntityID each : {wanting, one, twenty}) {
+				destroyWorldEntity(*world, each);
+			}
+		}
 	}
 
 	// The pile is gone from what the colony knows the moment he lifts it: his goods still have their Haul, and both it and
@@ -8816,6 +9146,115 @@ namespace ecs::test {
 		EXPECT_LT(world->getComponent<ResourceStack>(cornerPile)->quantity, 5U) << "he ate from the pile in the corner";
 	}
 
+	// A placed crate walled off from him, or one bound for a spot that is, is given up once he has found no way, and he
+	// builds.
+	TEST_F(ClaimsOnRealRoutesTest, ACrateOrItsSpotOutOfReachHoldsNobodyUp) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		wallIn(construction, {6000, -2000}, {10000, 2000}, colonist);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const glm::vec2 within{8.0F, 0.0F};
+		const glm::vec2 outside{0.0F, 2.0F};
+		const EntityID	crate = world->createEntity();
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		for (const bool crateWithin : {true, false}) {
+			SCOPED_TRACE(crateWithin);
+			ecs::setPosition(*world, crate, kLanding + (crateWithin ? within : outside));
+			world->removeComponent<Packaged>(crate);
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + (crateWithin ? outside : within)});
+			getTask(colonist)->clear();
+			*world->getComponent<SourceReachMemo>(colonist) = SourceReachMemo{};
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, "place_packaged")) << "he knows of no wall in the way until he asks for a route";
+			const Site site = buildSite({-4.0F, 0.0F}, {{-3.0F, 0.0F}});
+			int	 lifts = 0;
+			bool held = false;
+			const auto* structure = world->getComponent<StructureBlueprint>(site.blueprint);
+			for (int tick = 0; tick < 3000 && structure->workDone < structure->workTotal; ++tick) {
+				world->update(kTick);
+				const bool holds = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+				lifts += holds && !held ? 1 : 0;
+				held = holds;
+			}
+			EXPECT_GE(structure->workDone, structure->workTotal) << "the site is built";
+			EXPECT_LE(lifts, crateWithin ? 0 : 1);
+			EXPECT_TRUE(world->hasComponent<Packaged>(crate));
+		}
+	}
+
+	// A crate bound for a room with no door yet, while others' walls go up elsewhere, some of them in his sight: he lifts it
+	// at most once and builds on, and installs it soon after a door opens, with building still to do.
+	TEST_F(ClaimsOnRealRoutesTest, ACrateForARoomWithNoDoorYetWaitsForTheDoorWhileHeBuilds) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   west = wallIn(construction, {6000, -2000}, {10000, 2000}, colonist);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, kLanding + glm::vec2{0.0F, 2.0F});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + glm::vec2{8.0F, 0.0F}});
+		std::vector<Site> sites;
+		for (const float north : {-6.0F, -3.0F, 0.0F, 3.0F, 6.0F}) {
+			sites.push_back(buildSite({-4.0F, north}, {{-3.0F, north}}));
+			world->getComponent<StructureBlueprint>(sites.back().blueprint)->workTotal = 300.0F;
+		}
+		const auto built = [&](const Site& site) {
+			const auto* structure = world->getComponent<StructureBlueprint>(site.blueprint);
+			return structure->workDone >= structure->workTotal;
+		};
+		int				 lifts = 0;
+		int				 epochMoves = 0;
+		bool			 held = false;
+		std::int64_t	 wallsUp = 0;
+		const auto		 tickOn = [&](int tick) {
+			if (tick % 20 == 0) {
+				const std::int64_t east = -30000 - 1000 * wallsUp++;
+				const auto		   wall = construction.commitSegment(
+					construction::test::landingFrame(), {east, 20000}, {east, 22000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+				);
+				ASSERT_TRUE(wall.ok());
+				construction.setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built);
+				if (tick % 400 == 0) {
+					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(wall.createdSegments.front()));
+				}
+			}
+			const std::uint64_t epoch = nav->connectivityEpoch();
+			world->update(kTick);
+			epochMoves += nav->connectivityEpoch() != epoch ? 1 : 0;
+			const bool holds = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+			lifts += holds && !held ? 1 : 0;
+			held = holds;
+		};
+		for (int tick = 0; tick < 6000 && !std::ranges::all_of(sites, built); ++tick) {
+			tickOn(tick);
+		}
+		EXPECT_TRUE(std::ranges::all_of(sites, built));
+		EXPECT_GT(epochMoves, 20);
+		EXPECT_LE(lifts, 1);
+		EXPECT_TRUE(world->hasComponent<Packaged>(crate));
+
+		// The door opens as a route to the spot is out, asked before he knew of it, and nothing else moves after.
+		const auto askedAgain = [&] {
+			const auto& failed = world->getComponent<SourceReachMemo>(colonist)->failedInstalls;
+			return !failed.empty() && nav->routeTicketLive(failed.front().second.first);
+		};
+		const Site later = buildSite({-4.0F, 9.0F}, {{-3.0F, 9.0F}});
+		world->getComponent<StructureBlueprint>(later.blueprint)->workTotal = 100000.0F;
+		for (int tick = 0; tick < 1200 && !askedAgain(); ++tick) {
+			tickOn(tick);
+		}
+		ASSERT_TRUE(askedAgain());
+		const auto door = construction.addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		for (int tick = 0; tick < 1200 && world->hasComponent<Packaged>(crate); ++tick) {
+			tickOn(1);
+		}
+		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+		EXPECT_LE(lifts, 2);
+		EXPECT_FALSE(built(later));
+	}
+
 	struct WoodToFetch {
 		const char* name;
 		bool		walledIn = false;
@@ -9464,8 +9903,8 @@ namespace ecs::test {
 	}
 
 	// Of two boxes short of their minimums at one level, his numbers pick: Hauling at 1 and Gathering at 9, he brings the
-	// pile. Short of nothing, the pile's box waits behind the rock's, though it stands a level higher.
-	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeOneALevelHigherWhateverHisNumbers) {
+	// pile. Short of nothing, the pile's box waits behind the rock's, though it is Critical and the rock's Low.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeAFullOneWhateverTheirLevelsAndHisNumbers) {
 		for (const bool pilesBoxShort : {true, false}) {
 			SCOPED_TRACE(pilesBoxShort ? "both short" : "the rock's alone short");
 			startOver();
@@ -9477,8 +9916,8 @@ namespace ecs::test {
 				};
 				ruledStorageContainer(at, {rule});
 			};
-			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::High, pilesBoxShort ? 3 : 0);
-			boxFor({5.0F, 5.0F}, "Pebble", StoragePriority::Medium, 3);
+			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::Critical, pilesBoxShort ? 3 : 0);
+			boxFor({5.0F, 5.0F}, "Pebble", pilesBoxShort ? StoragePriority::Medium : StoragePriority::Low, 3);
 			const EntityID colonist = createColonist({0.0F, 0.0F});
 			set(colonist, "hauling", workPriorityAt(1));
 			set(colonist, "gathering", workPriorityAt(9));
@@ -9542,6 +9981,60 @@ namespace ecs::test {
 			}
 			EXPECT_EQ(setsOutOn(colonist), setting.goesFor);
 			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the tree was a choice";
+		}
+	}
+
+	// The rock is slow work, so the pile is the cheaper trip whatever his numbers. With Gathering before Hauling he cuts all the
+	// same, and goes on with it; with the two on one number, or none set, he hauls the pile, ahead of the Sticks lying nearer.
+	TEST_F(WorkTableDecisionTest, WhoeverPutsGatheringFirstCutsThoughAPileIsTheCheaperTrip) {
+		struct Setting {
+			int			hauling = 0; // 0 for nothing set
+			int			gathering = 0;
+			const char* goesFor = "haul_from_pile";
+		};
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{9, 9}, Setting{1, 9}, Setting{9, 1, "cut_and_carry_in"}}) {
+			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 2, 2, /*durability=*/4000.0F);
+			setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 6);
+			makePile({-8.0F, 0.0F}, stoneId, 6);
+			makePile({-2.0F, 0.0F}, stickId, 6);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			remember(colonist, {-8.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {-2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+			remember(colonist, {8.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			if (setting.hauling != 0) {
+				set(colonist, "hauling", workPriorityAt(setting.hauling));
+				set(colonist, "gathering", workPriorityAt(setting.gathering));
+			}
+			ASSERT_EQ(setsOutOn(colonist), setting.goesFor);
+			EXPECT_EQ(getTask(colonist)->chain.goal.item, stoneId);
+			EXPECT_FALSE(runStill([&] { return !running(colonist, setting.goesFor); }));
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the rock was a choice";
+		}
+	}
+
+	// He is on his way to cut what a box lacks when another sets out for it with a full load of a pile only the other knows.
+	// The shortage is covered, and he goes on for what he set out for.
+	TEST_F(WorkTableDecisionTest, HeGoesOnToHisCutThoughAnotherCoversTheShortage) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 2);
+		makePile({-8.0F, 0.0F}, stoneId, 6);
+		makePile({2.0F, 0.0F}, stickId, 6);
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		remember(cutter, {8.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		remember(cutter, {2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(cutter), "cut_and_carry_in");
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {-8.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		ASSERT_EQ(getTask(hauler)->chain.goal.item, stoneId);
+		for (int decision = 0; decision < 40; ++decision) {
+			SCOPED_TRACE(decision);
+			decide(decision % 2 == 0 ? cutter : hauler);
+			ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
+			ASSERT_TRUE(running(hauler, "haul_from_pile"));
+			ASSERT_EQ(getTask(hauler)->chain.goal.item, stoneId);
 		}
 	}
 
@@ -10442,6 +10935,58 @@ namespace ecs::test {
 
 		[[nodiscard]] bool fetching(EntityID colonist) { return running(colonist, "get_tool"); }
 
+		/// He is at an action that lasts, whatever becomes of what he holds.
+		void busy(EntityID colonist) {
+			if (!world->hasComponent<Action>(colonist)) {
+				world->addComponent<Action>(colonist, Action{});
+			}
+			Action& action = *world->getComponent<Action>(colonist);
+			static const ActionValues kLasting{};
+			action = Action{};
+			action.values = &kLasting;
+			action.state = ActionState::InProgress;
+			action.duration = 1.0e9F;
+		}
+
+		void sendToSleep(EntityID colonist) {
+			world->getComponent<NeedsComponent>(colonist)->get("energy").value = 0.0F;
+			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(colonist)->asleep(); }));
+		}
+
+		/// He is at the take of `item` itself.
+		bool taking(EntityID colonist, EntityID item) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			return action.isActive() && action.hasTakeSource() && action.takeSource().uniqueItem == item;
+		}
+
+		/// What anybody lets go of lies as the game lays it: the thing itself, in a pile that has its place.
+		void layDownWhatIsLetGo() {
+			const auto lay = [this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+				const EntityID pile = world->createEntity();
+				ecs::setPosition(*world, pile, at);
+				makeLoosePile(*world, pile, at, std::move(goods));
+			};
+			ai->setDropResourceCallback(lay);
+			actions->setDropResourceCallback(lay);
+		}
+
+		/// A pack of `colonist`'s lying at `at`, laid by with an axe of theirs in it, and that axe.
+		std::pair<EntityID, EntityID> axeInLaidByPack(EntityID colonist, glm::vec2 at) {
+			registerItem("Backpack", 1, 1.0F, 1, false, assets::ItemCategory::Clothing);
+			assets::AssetDefinition backpack = *assets::AssetRegistry::Get().getDefinition("Backpack");
+			backpack.itemProperties->stackSize = 1;
+			backpack.garment = std::make_shared<assets::GarmentDef>();
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(backpack));
+			const EntityID pack =
+				world->getComponent<ResourceStack>(makePile(at, assets::AssetRegistry::Get().getDefNameId("Backpack"), 1))->uniqueItem;
+			setOwner(*world, pack, colonist);
+			LaidByPack laidBy{.colonist = colonist, .goods = Inventory::createForColonist()};
+			addItem(*world, laidBy.goods, "Axe", 1);
+			const EntityID axe = laidBy.goods.items.front().uniqueItem;
+			world->addComponent<LaidByPack>(pack, std::move(laidBy));
+			return {pack, axe};
+		}
+
 		/// Why nobody fells.
 		WorkStall whyNotFelled() {
 			const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
@@ -10463,6 +11008,17 @@ namespace ecs::test {
 				if (stack.defName == "Axe") {
 					axes.push_back(stack.uniqueItem);
 				}
+				return true;
+			});
+			return axes;
+		}
+
+		/// The axes lying about.
+		uint32_t looseAxes() {
+			uint32_t axes = 0;
+			world->visitEach<ResourceStack>([&](EntityID, const ResourceStack& pile) {
+				const auto* thing = world->getComponent<UniqueItem>(pile.uniqueItem);
+				axes += thing != nullptr && thing->defName == "Axe" ? pile.quantity : 0U;
 				return true;
 			});
 			return axes;
@@ -10678,50 +11234,126 @@ namespace ecs::test {
 	}
 
 	// His own lies past the distance anyone works at, or the walk by way of it to the tree does, or it was moved while he
-	// wasn't there to see: he does without, though shared ones lie and are stored by him. Once he owns none he goes for one of those.
-	TEST_F(FetchToolTest, AnOwnerWhoseOwnAxeIsOutOfReachDoesWithout) {
+	// wasn't there to see, which he finds out by going there. He goes for no other colonist's, and with no shared one he says
+	// what he lacks and does other work. A shared one is his from the take on, and only then is the old one anybody's.
+	TEST_F(FetchToolTest, AnOwnerWhoseOwnAxeIsOutOfReachTakesASharedOne) {
 		struct Away {
 			const char* name;
-			float		meters;
+			glm::vec2	at;
 			bool		moved;
 			WorkStall	told;
 		};
 		const std::vector<Away> aways{
-			{"past the limit", kWorkDistanceLimitMeters + 500.0F, false, WorkStall::Unreachable},
-			{"too far by way of it", -1500.0F, false, WorkStall::Unreachable},
-			{"moved unseen", 20.0F, true, WorkStall::Missing},
-		};
-		const std::vector<std::pair<const char*, std::function<void(EntityID his)>>> losses{
-			{"shared", [&](EntityID his) { giveTo(*world, his, kInvalidEntity); }},
-			{"given away", [&](EntityID his) { giveTo(*world, his, createColonist({0.0F, -3.0F})); }},
-			{"destroyed", [&](EntityID his) { destroyWorldEntity(*world, findItem(*world, his)->holder); }},
+			{"past the limit", {kWorkDistanceLimitMeters + 500.0F, 0.0F}, false, WorkStall::Unreachable},
+			{"too far by way of it", {-1500.0F, 0.0F}, false, WorkStall::Unreachable},
+			{"moved unseen", {20.0F, 0.0F}, true, WorkStall::Missing},
 		};
 		for (const Away& away : aways) {
-			for (const auto& [loss, lose] : losses) {
-				SCOPED_TRACE(std::string(away.name) + ", then " + loss);
+			for (const bool inStorage : {false, true}) {
+				SCOPED_TRACE(std::string(away.name) + (inStorage ? ", the shared one in storage" : ", the shared one loose"));
 				startOver();
-				followDestroyedHoldersAndOwners(*world);
 				wantWood(20);
 				const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
 				set(feller, "stock_tools", kWorkForbidden);
-				const EntityID his = looseAxe({away.meters, 0.0F}, {});
+				const EntityID his = looseAxe(away.at, {});
 				setOwner(*world, his, feller);
+				glm::vec2 now = away.at;
 				if (away.moved) {
-					const EntityID			pile = findItem(*world, his)->holder;
-					const world::WorldPoint there = kLanding + glm::vec2{away.meters, 10.0F};
-					ecs::setPosition(*world, pile, there);
-					actions->loosePiles().add(pile, axeId, there);
+					actions->setTakeSourceCallback([](const std::string& def, world::WorldPoint, ActionSystem::SourceTake, float) {
+						return def == "Axe" ? ActionSystem::SourceState::Gone : ActionSystem::SourceState::Ready;
+					});
+					now += glm::vec2{0.0F, 10.0F};
+					const EntityID pile = findItem(*world, his)->holder;
+					ecs::setPosition(*world, pile, kLanding + now);
+					actions->loosePiles().add(pile, axeId, kLanding + now);
 				}
-				looseAxe({5.0F, 0.0F}, {feller});
-				axeShelf({0.0F, 5.0F}, 1, 0, feller);
+				const EntityID ann = createColonist({0.0F, -3.0F});
+				world->addComponent<PlayerControlled>(ann, PlayerControlled{});
+				const EntityID hers = looseAxe({2.0F, 0.0F}, {feller});
+				setOwner(*world, hers, ann);
+				if (away.moved) {
+					EXPECT_TRUE(runStill([&] { return fetching(feller); })) << "for all he knows it is there";
+					EXPECT_TRUE(isNear(heading(feller), away.at));
+					ASSERT_TRUE(runLanding([&] { return !fetching(feller); }));
+				}
 				EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
 				EXPECT_EQ(whyNotFelled(), away.told);
-				EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), away.moved ? "Axe" : "");
-				lose(his);
-				ASSERT_TRUE(runStill([&] { return fetching(feller); }));
-				EXPECT_NEAR(glm::length(heading(feller)), 5.0F, 0.1F);
+				EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+				makePile({0.0F, 4.0F}, stoneId, 3);
+				remember(feller, {0.0F, 4.0F}, "Stone", assets::CapabilityType::Carryable);
+				ASSERT_TRUE(runStill([&] { return running(feller, "haul_from_pile"); })) << "he does other work";
+				EXPECT_EQ(ownerOf(*world, his), feller);
+
+				const EntityID shared = inStorage ? axesIn(axeShelf({0.0F, 5.0F}, 1, 0, feller)).front() : looseAxe({5.0F, 0.0F}, {feller});
+				ASSERT_TRUE(runLanding([&] { return fetching(feller) || axesOn(feller) > 0; }));
+				EXPECT_EQ(ownerOf(*world, his), feller) << "not before he has the other";
+				ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+				EXPECT_EQ(axesIn(feller), std::vector{shared});
+				EXPECT_EQ(ownerOf(*world, shared), feller);
+				EXPECT_EQ(ownerOf(*world, his), kInvalidEntity);
+				EXPECT_EQ(ownerOf(*world, hers), ann);
+
+				const EntityID bo = createFeller(now, {now + glm::vec2{10.0F, 0.0F}});
+				remember(bo, now, "Axe", assets::CapabilityType::Carryable);
+				makeStation(now + glm::vec2{0.0F, 8.0F}, {{"Wood", 4}}, 1);
+				ASSERT_TRUE(runLanding([&] { return axesOn(bo) > 0; }));
+				EXPECT_EQ(axesIn(bo), std::vector{his});
+				EXPECT_EQ(ownerOf(*world, his), bo);
+				EXPECT_EQ(axesIn(feller), std::vector{shared});
 			}
 		}
+	}
+
+	// Somebody is setting his own aside: he hasn't lost it, and goes for it once it is let go of.
+	TEST_F(FetchToolTest, AnOwnerWhoseAxeIsBeingSetAsideTakesNoOther) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID his = looseAxe({30.0F, 0.0F}, {feller});
+		setOwner(*world, his, feller);
+		looseAxe({5.0F, 0.0F}, {feller});
+		const EntityID other = createColonist({0.0F, -3.0F});
+		world->addComponent<PlayerControlled>(other, PlayerControlled{});
+		Task& task = *getTask(other);
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
+		task.claims.clear();
+		task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		ASSERT_TRUE(task.claims.push(Claim::use(his)));
+		ai->appendClaims(other, task);
+		decide(feller);
+		EXPECT_FALSE(fetching(feller));
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+		task.clear();
+		ai->appendClaims(other, task);
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+	}
+
+	// His own is a little past the limit and the shared one lies toward it. Walking there brings his own back within the limit,
+	// and he keeps to the one he set out for.
+	TEST_F(FetchToolTest, OnHisWayToASharedAxeHeDoesNotTurnBackForHisOwn) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID his = looseAxe({kWorkDistanceLimitMeters + 5.0F, 0.0F}, {feller});
+		setOwner(*world, his, feller);
+		remember(feller, {kWorkDistanceLimitMeters + 1.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+		const EntityID shared = looseAxe({30.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		ASSERT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+		const uint64_t setOutOn = getTask(feller)->instanceId;
+		ecs::setPosition(*world, feller, kLanding + glm::vec2{20.0F, 0.0F});
+		for (int decision = 0; decision < 5; ++decision) {
+			decide(feller);
+			world->update(0.016F);
+			ASSERT_TRUE(fetching(feller));
+			EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+			EXPECT_TRUE(isNear(heading(feller), glm::vec2(30.0F, 0.0F)));
+		}
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{shared});
+		EXPECT_EQ(ownerOf(*world, his), kInvalidEntity);
 	}
 
 	// Given one of his own on the way to a shared one, he turns to it.
@@ -10770,6 +11402,387 @@ namespace ecs::test {
 		EXPECT_EQ(axesIn(feller), std::vector{axe});
 	}
 
+	// The player gives him the axe a sleeper has, wherever on them it is or in the pack they laid by. He leaves the shared one
+	// beside him, walks to it, and takes it, and the sleeper sleeps on. Till it was given he left it alone.
+	TEST_F(FetchToolTest, GivenTheAxeASleeperHasHeTakesIt) {
+		for (const char* where : {"laid by", "pack", "belt", "hand"}) {
+			SCOPED_TRACE(where);
+			startOver();
+			wantWood(20);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID sleeper = createColonist({50.0F, 0.0F});
+			sendToSleep(sleeper);
+			layDownWhatIsLetGo();
+			EntityID axe = kInvalidEntity;
+			if (std::string_view(where) == "laid by") {
+				axe = axeInLaidByPack(sleeper, {60.0F, 0.0F}).second;
+			} else {
+				auto&	  inventory = *world->getComponent<Inventory>(sleeper);
+				ItemStack stack = stackOf(*world, "Axe");
+				axe = stack.uniqueItem;
+				if (std::string_view(where) == "pack") {
+					inventory.items.push_back(std::move(stack));
+				} else {
+					(std::string_view(where) == "belt" ? inventory.belt[0] : inventory.rightHand) = std::move(stack);
+				}
+			}
+			setOwner(*world, axe, sleeper);
+			EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+			EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+
+			const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+			giveTo(*world, axe, feller);
+			EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
+			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+			EXPECT_TRUE(isNear(heading(feller), glm::vec2(std::string_view(where) == "laid by" ? 60.0F : 50.0F, 0.0F)));
+			ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{axe});
+			EXPECT_TRUE(axesIn(sleeper).empty());
+			EXPECT_TRUE(world->getComponent<Action>(sleeper)->asleep());
+			EXPECT_EQ(ownerOf(*world, axe), feller);
+			EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
+			EXPECT_EQ(looseAxes(), 1U);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+		}
+	}
+
+	// The sleeper with the axe he was given is past the limit: he takes a shared one, and lets the given one go as he does. With
+	// none, the wood waits on an axe, he does other work, and it stays his.
+	TEST_F(FetchToolTest, GivenTheAxeOfASleeperTooFarOffHeTakesASharedOne) {
+		for (const bool laidBy : {false, true}) {
+			SCOPED_TRACE(laidBy ? "laid by" : "on them");
+			startOver();
+			wantWood(20);
+			constexpr glm::vec2 kFar{kWorkDistanceLimitMeters + 500.0F, 0.0F};
+			const EntityID		feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID sleeper = createColonist(kFar);
+			sendToSleep(sleeper);
+			EntityID axe = kInvalidEntity;
+			if (laidBy) {
+				axe = axeInLaidByPack(sleeper, kFar).second;
+			} else {
+				beltAxeOf(sleeper, sleeper);
+				axe = axesIn(sleeper).front();
+			}
+			giveTo(*world, axe, feller);
+			EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+			EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+			EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+			makePile({0.0F, 4.0F}, stoneId, 3);
+			remember(feller, {0.0F, 4.0F}, "Stone", assets::CapabilityType::Carryable);
+			EXPECT_TRUE(runStill([&] { return running(feller, "haul_from_pile"); })) << "he does other work";
+			EXPECT_EQ(ownerOf(*world, axe), feller);
+
+			const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+			ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{shared});
+			EXPECT_EQ(ownerOf(*world, shared), feller);
+			EXPECT_EQ(ownerOf(*world, axe), kInvalidEntity);
+		}
+	}
+
+	// He is on his way to the pack the axe he was given is in, and its owner is up and has it on again: he goes to them if they
+	// are at something there, and to where they set it down if they aren't.
+	TEST_F(FetchToolTest, TheAxeHeWasGivenIsPickedUpWithThePackWhileHeIsOnHisWay) {
+		for (const bool atSomething : {true, false}) {
+			SCOPED_TRACE(atSomething ? "at something" : "at nothing");
+			startOver();
+			wantWood(20);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID carrier = createColonist({60.0F, 0.0F});
+			world->addComponent<Colonist>(carrier, Colonist{"Ann"});
+			world->addComponent<PlayerControlled>(carrier, PlayerControlled{});
+			layDownWhatIsLetGo();
+			const auto [pack, axe] = axeInLaidByPack(carrier, {60.0F, 0.0F});
+			busy(carrier);
+			giveTo(*world, axe, feller);
+			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+
+			const EntityID pile = findItem(*world, pack)->holder;
+			ASSERT_TRUE(putOn(*world, carrier, liftFromPile(*world->getComponent<ResourceStack>(pile), "Backpack", 1)).empty());
+			world->destroyEntity(pile);
+			ecs::setPosition(*world, carrier, kLanding + glm::vec2{70.0F, 0.0F});
+			if (!atSomething) {
+				world->getComponent<Action>(carrier)->clear();
+			}
+			ASSERT_TRUE(runStill([&] { return fetching(feller) && isNear(heading(feller), glm::vec2(70.0F, 0.0F)); }));
+			ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{axe});
+			EXPECT_TRUE(axesIn(carrier).empty());
+			EXPECT_EQ(looseAxes(), 0U);
+			EXPECT_EQ(ownerOf(*world, axe), feller);
+		}
+	}
+
+	// He takes the axe he was given out of the hands of somebody cutting with it. Their cut ends there: the tree stands, and
+	// nothing of it is held for them. With another axe on them they cut on.
+	TEST_F(FetchToolTest, TheAxeHeWasGivenIsTakenFromSomebodyCuttingWithIt) {
+		for (const bool another : {false, true}) {
+			SCOPED_TRACE(another ? "with another on them" : "with no other");
+			startOver();
+			wantWood(20);
+			const EntityID carrier = createFeller({50.0F, 0.0F}, {{52.0F, 0.0F}});
+			set(carrier, "stock_tools", kWorkForbidden);
+			beltAxeOf(carrier, carrier);
+			const EntityID axe = axesIn(carrier).front();
+			const auto	   cutting = [&] {
+				const Action& action = *world->getComponent<Action>(carrier);
+				return action.isActive() && action.hasTakeSource() && action.takeSource().sourceDefName == "AxeOak";
+			};
+			ASSERT_TRUE(runLanding(cutting));
+			world->getComponent<Action>(carrier)->duration = 1.0e9F;
+			layDownWhatIsLetGo();
+			if (another) {
+				ItemStack second = stackOf(*world, "Axe");
+				setOwner(*world, second.uniqueItem, carrier);
+				world->getComponent<Inventory>(carrier)->belt[1] = std::move(second);
+			}
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			giveTo(*world, axe, feller);
+			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+			EXPECT_TRUE(cutting());
+			ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{axe});
+			EXPECT_EQ(cutting(), another);
+			EXPECT_EQ(claimedUnits(carrier, ClaimKind::Use), another ? 1U : 0U);
+			EXPECT_EQ(carried(carrier, "Wood"), 0U);
+			EXPECT_EQ(looseAxes(), 0U);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{axe});
+		}
+	}
+
+	// He is taking the axe he was given off a sleeper, or out of the pack they laid by, when the player shares it again or gives it to
+	// a third: it stays where it is.
+	TEST_F(FetchToolTest, AnAxeNoLongerHisIsNotTakenFromWhoeverHasIt) {
+		for (const bool laidBy : {false, true}) {
+			for (const bool toAThird : {false, true}) {
+				SCOPED_TRACE(std::string(laidBy ? "laid by" : "on them") + (toAThird ? ", given to a third" : ", shared"));
+				startOver();
+				wantWood(20);
+				const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+				set(feller, "stock_tools", kWorkForbidden);
+				const EntityID sleeper = createColonist({50.0F, 0.0F});
+				sendToSleep(sleeper);
+				const EntityID third = createColonist({0.0F, -3.0F});
+				world->addComponent<PlayerControlled>(third, PlayerControlled{});
+				EntityID axe = kInvalidEntity;
+				if (laidBy) {
+					axe = axeInLaidByPack(sleeper, {52.0F, 0.0F}).second;
+				} else {
+					beltAxeOf(sleeper, sleeper);
+					axe = axesIn(sleeper).front();
+				}
+				giveTo(*world, axe, feller);
+				ASSERT_TRUE(runLanding([&] { return taking(feller, axe); }));
+				giveTo(*world, axe, toAThird ? third : kInvalidEntity);
+				EXPECT_FALSE(runLanding([&] { return axesOn(feller) > 0; }, 300));
+				EXPECT_EQ(ownerOf(*world, axe), toAThird ? third : kInvalidEntity);
+				EXPECT_EQ(carrierOf(*world, axe), sleeper);
+				EXPECT_FALSE(running(feller, "cut_and_carry_in"));
+
+				const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+				ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+				EXPECT_EQ(axesIn(feller), std::vector{shared});
+			}
+		}
+	}
+
+	// Whoever has the axe he was given is off as he is taking it from them: he takes it where they are next at something, never
+	// from a distance.
+	TEST_F(FetchToolTest, WhoeverHasTheAxeHeWasGivenWalksOffAsHeTakesIt) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID carrier = createColonist({50.0F, 0.0F});
+		world->addComponent<PlayerControlled>(carrier, PlayerControlled{});
+		beltAxeOf(carrier, carrier);
+		const EntityID axe = axesIn(carrier).front();
+		busy(carrier);
+		giveTo(*world, axe, feller);
+		ASSERT_TRUE(runLanding([&] { return taking(feller, axe); }));
+		ecs::setPosition(*world, carrier, kLanding + glm::vec2{70.0F, 0.0F});
+		float apart = 0.0F; // as he takes it: he is off to the tree in that same frame
+		ASSERT_TRUE(runLanding([&] {
+			if (axesOn(feller) > 0) {
+				return true;
+			}
+			apart = world::distanceMeters(world->getComponent<Location>(feller)->point, world->getComponent<Location>(carrier)->point);
+			return false;
+		}));
+		EXPECT_EQ(axesIn(feller), std::vector{axe});
+		EXPECT_LT(apart, 2.0F);
+	}
+
+	// Given the axe a sleeper has, he goes to them and not to where he last saw it lie.
+	TEST_F(FetchToolTest, GivenAnAxeSomebodyHasHeForgetsWhereItLay) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID sleeper = createColonist({50.0F, 0.0F});
+		sendToSleep(sleeper);
+		const EntityID axe = looseAxe({5.0F, 0.0F}, {feller});
+		giveTo(*world, axe, feller);
+		giveTo(*world, axe, kInvalidEntity);
+		const EntityID pile = findItem(*world, axe)->holder;
+		Goods		   lifted = liftFromPile(*world->getComponent<ResourceStack>(pile), "Axe", 1);
+		ASSERT_TRUE(world->getComponent<Inventory>(sleeper)->stowToBelt(std::move(lifted)).empty());
+		world->destroyEntity(pile);
+		giveTo(*world, axe, feller);
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(50.0F, 0.0F)));
+	}
+
+	// Whoever has the axe he was given is gone before he gets there: he goes for the shared one.
+	TEST_F(FetchToolTest, WhoeverHasTheAxeHeWasGivenDiesWhileHeIsOnHisWay) {
+		followDestroyedHoldersAndOwners(*world);
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID sleeper = createColonist({50.0F, 0.0F});
+		sendToSleep(sleeper);
+		beltAxeOf(sleeper, sleeper);
+		const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+		giveTo(*world, axesIn(sleeper).front(), feller);
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(50.0F, 0.0F)));
+		world->destroyEntity(sleeper);
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{shared});
+	}
+
+	// The axe he was given is goods on somebody bringing it in: taken as they put it away, their haul ends with it.
+	TEST_F(FetchToolTest, TheAxeHeWasGivenIsTakenFromSomebodyHaulingIt) {
+		const EntityID shelf = ruledStorageContainer({0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}});
+		const EntityID hauler = createColonist({0.0F, 30.0F});
+		remember(hauler, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		const EntityID axe = looseAxe({0.0F, 32.0F}, {hauler});
+		ASSERT_TRUE(runLanding([&] { return axesOn(hauler) > 0 && world->getComponent<Action>(hauler)->isActive(); }));
+		world->getComponent<Action>(hauler)->duration = 1.0e9F;
+		layDownWhatIsLetGo();
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
+		giveTo(*world, axe, feller);
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{axe});
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+		EXPECT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 0U);
+		EXPECT_EQ(stored(shelf, "Axe") + axesOn(hauler) + looseAxes(), 0U);
+	}
+
+	// His own is in the pack he laid by, and he is up without it. Cutting with a shared one he has on him doesn't cost him it.
+	TEST_F(FetchToolTest, AnOwnAxeInThePackHeLaidByIsNotLost) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		const EntityID his = axeInLaidByPack(feller, {-5.0F, 0.0F}).second;
+		setOwner(*world, his, feller);
+		beltAxeOf(feller, kInvalidEntity);
+		const EntityID shared = axesIn(feller).front();
+		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+		EXPECT_EQ(ownerOf(*world, his), feller);
+		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
+	}
+
+	// Given the shared one he has on him, he has two, in reach or not: he took none in place of the old one, and cutting with
+	// what is his already lets go of nothing.
+	TEST_F(FetchToolTest, GivenTheAxeOnHimHeKeepsBothAsHeCuts) {
+		for (const bool inReach : {false, true}) {
+			SCOPED_TRACE(inReach ? "his old one in reach" : "his old one out of reach");
+			startOver();
+			wantWood(20);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID old = looseAxe({inReach ? 60.0F : kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
+			setOwner(*world, old, feller);
+			beltAxeOf(feller, kInvalidEntity);
+			const EntityID given = axesIn(feller).front();
+			giveTo(*world, given, feller);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(ownerOf(*world, given), feller);
+			EXPECT_EQ(ownerOf(*world, old), feller);
+		}
+	}
+
+	// He has given up on his own and the player gives him another: his old one is anybody's once he has that. One he could
+	// have had he keeps, since the player chose to give him a second.
+	TEST_F(FetchToolTest, GivenAnotherInPlaceOfOneHeGaveUpOnHeLetsTheOldOneGo) {
+		for (const bool inReach : {false, true}) {
+			SCOPED_TRACE(inReach ? "his old one in reach" : "his old one out of reach");
+			startOver();
+			wantWood(20);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID old = looseAxe({inReach ? 60.0F : kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
+			setOwner(*world, old, feller);
+			if (!inReach) {
+				EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+			}
+			const EntityID given = looseAxe({5.0F, 0.0F}, {feller});
+			giveTo(*world, given, feller);
+			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+			EXPECT_EQ(ownerOf(*world, old), feller) << "not before he has the other";
+			ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{given});
+			EXPECT_EQ(ownerOf(*world, given), feller);
+			EXPECT_EQ(ownerOf(*world, old), inReach ? feller : kInvalidEntity);
+		}
+	}
+
+	// By way of his own there is only a tree he can't cut now, and the one he could is too far. He takes the shared one.
+	TEST_F(FetchToolTest, AnOwnAxeThatServesOnlyATreeHeCantCutIsGivenUpOn) {
+		const glm::vec2 far{-1550.0F, 0.0F};
+		for (const bool claimed : {true, false}) {
+			SCOPED_TRACE(claimed ? "another is at it" : "it is regrowing");
+			startOver();
+			wantWood(20);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {far, {600.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			const EntityID his = looseAxe({-1500.0F, 0.0F}, {feller});
+			setOwner(*world, his, feller);
+			const EntityID shared = looseAxe({5.0F, 0.0F}, {feller});
+			if (claimed) {
+				const EntityID other = createColonist({-1550.0F, 1.0F});
+				world->addComponent<PlayerControlled>(other, PlayerControlled{});
+				Task& task = *getTask(other);
+				ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
+				task.claims.clear();
+				task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+				ASSERT_TRUE(task.claims.push(Claim::use(placeKey(kLanding + far, assets::AssetRegistry::Get().getDefNameId("AxeOak")))));
+			} else {
+				ai->setSourceRegrowthCallback([far](uint32_t, world::WorldPoint at, double) {
+					return isNear(world::offset(kLanding, at), far) ? std::optional<double>{1.0e9} : std::nullopt;
+				});
+			}
+			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+			EXPECT_TRUE(isNear(heading(feller), glm::vec2(5.0F, 0.0F)));
+			EXPECT_TRUE(isNear(tree(feller), glm::vec2(600.0F, 0.0F)));
+			ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+			EXPECT_EQ(axesIn(feller), std::vector{shared});
+			EXPECT_EQ(ownerOf(*world, his), kInvalidEntity);
+		}
+	}
+
+	// The nearest shared one is too far the other way from the only tree, and the next serves.
+	TEST_F(FetchToolTest, ASharedAxeByWayOfWhichTheTreeIsTooFarGivesWayToTheNext) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{1600.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		looseAxe({-500.0F, 0.0F}, {feller});
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+		const EntityID next = looseAxe({600.0F, 0.0F}, {feller});
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(600.0F, 0.0F)));
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{next});
+	}
+
 	// Given the very one he is walking to, he walks on and takes it, in the same task.
 	TEST_F(FetchToolTest, GivenTheAxeHeIsWalkingToHeWalksOn) {
 		for (const bool inStorage : {false, true}) {
@@ -10797,22 +11810,11 @@ namespace ecs::test {
 	// the same, though his own lies further on.
 	TEST_F(FetchToolTest, AnOwnerTakesTheSharedAxeInThePackHeLaidBy) {
 		wantWood(20);
-		registerItem("Backpack", 1, 1.0F, 1, false, assets::ItemCategory::Clothing);
-		assets::AssetDefinition backpack = *assets::AssetRegistry::Get().getDefinition("Backpack");
-		backpack.itemProperties->stackSize = 1;
-		backpack.garment = std::make_shared<assets::GarmentDef>();
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(backpack));
 		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
 		set(feller, "stock_tools", kWorkForbidden);
 		setOwner(*world, looseAxe({30.0F, 0.0F}, {feller}), feller);
 
-		const EntityID pack =
-			world->getComponent<ResourceStack>(makePile({5.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Backpack"), 1))->uniqueItem;
-		setOwner(*world, pack, feller);
-		LaidByPack laidBy{.colonist = feller, .goods = Inventory::createForColonist()};
-		ASSERT_EQ(addItem(*world, laidBy.goods, "Axe", 1), 1U);
-		const EntityID shared = laidBy.goods.items.front().uniqueItem;
-		world->addComponent<LaidByPack>(pack, std::move(laidBy));
+		const auto [pack, shared] = axeInLaidByPack(feller, {5.0F, 0.0F});
 		fileLaidByStep(*world, feller, pack, {});
 		ASSERT_TRUE(runStill([&] { return getTask(feller)->chain.entryKind == ChainEntryKind::Change; }));
 		refuseStart(feller);
@@ -10830,17 +11832,20 @@ namespace ecs::test {
 		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity) << "he has one of his own";
 	}
 
-	// A shared axe he hauls is one he could fell with, though his own is out of reach.
-	TEST_F(FetchToolTest, AnOwnerStillFellsWithASharedAxeHeCarries) {
+	// A shared axe he has on him is one he could fell with. With his own out of reach it is his from the cut on, and his own
+	// anybody's.
+	TEST_F(FetchToolTest, AnOwnerOutOfReachOfHisOwnFellsWithASharedAxeHeCarries) {
 		wantWood(20);
 		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
-		setOwner(*world, looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller}), feller);
+		const EntityID his = looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
+		setOwner(*world, his, feller);
 		addItem(*world, *world->getComponent<Inventory>(feller), "Axe", 1);
 		const EntityID shared = axesIn(feller).front();
 		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
 		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
 		EXPECT_EQ(axesIn(feller), std::vector{shared});
-		EXPECT_EQ(ownerOf(*world, shared), kInvalidEntity);
+		EXPECT_EQ(ownerOf(*world, shared), feller);
+		EXPECT_EQ(ownerOf(*world, his), kInvalidEntity);
 	}
 
 	// An axe that is somebody's lies beside a feller, who leaves it whatever its owner is doing, and goes for a shared one.
@@ -11093,6 +12098,70 @@ namespace ecs::test {
 		}
 	}
 
+	// His own is behind walls: with no other he does without and is told missing an axe, and he goes for a shared one once there
+	// is one.
+	TEST_F(FetchToolOnRealGroundTest, AnOwnerWalledOffFromHisAxeTakesASharedOne) {
+		NavigationSystem& nav = world->registerSystem<NavigationSystem>();
+		nav.setGround(ecs::testing::openLand());
+		nav.setPlacementData(&emptyPlacement.executor);
+		nav.setConstructionWorld(&construction);
+		ai->setNavigationSystem(&nav);
+		wantWood(20);
+		const EntityID feller = createFeller({-7.0F, 0.0F}, {{-12.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID his = looseAxe({8.0F, 0.0F}, {feller});
+		setOwner(*world, his, feller);
+		wallIn(construction, {6000, -2000}, {10000, 2000}, feller);
+		nav.finishPendingBuilds();
+		for (int frame = 0; frame < 100; ++frame) {
+			update(0.1F);
+		}
+		EXPECT_FALSE(running(feller, "cut_and_carry_in"));
+		EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "Axe");
+		const EntityID shared = looseAxe({-7.0F, 6.0F}, {feller});
+		EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), "");
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(axesIn(feller), std::vector{shared});
+		EXPECT_EQ(ownerOf(*world, shared), feller);
+		EXPECT_EQ(ownerOf(*world, his), kInvalidEntity);
+	}
+
+	// A route finds no way to his own, and he sets out for a shared one. The verdict runs out on the way, and he walks on.
+	TEST_F(FetchToolOnRealGroundTest, AVerdictOnHisOwnAxeThatRunsOutDoesNotTurnHimBack) {
+		NavigationSystem& nav = world->registerSystem<NavigationSystem>();
+		nav.setGround(ecs::testing::openLand());
+		nav.setPlacementData(&emptyPlacement.executor);
+		nav.setConstructionWorld(&construction);
+		ai->setNavigationSystem(&nav);
+		wantWood(20);
+		const EntityID feller = createFeller({-7.0F, 0.0F}, {{-12.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		const EntityID his = looseAxe({8.0F, 0.0F}, {feller});
+		setOwner(*world, his, feller);
+		looseAxe({-7.0F, 12.0F}, {feller});
+		nav.finishPendingBuilds();
+		const auto decideNow = [&] { decide(feller); };
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		ASSERT_TRUE(isNear(heading(feller), glm::vec2(8.0F, 0.0F)));
+		auto&				memory = *world->getComponent<Memory>(feller);
+		const SourceReachMemo::Key key{.connectivityEpoch = nav.connectivityEpoch(), .beliefVersion = memory.beliefVersion};
+		world->getComponent<SourceReachMemo>(feller)->recordVerdict(placeKey(kLanding + glm::vec2{8.0F, 0.0F}, axeId), key, 1);
+		getTask(feller)->navState = NavState::CantFindWayTo;
+		decideNow();
+		ASSERT_TRUE(fetching(feller));
+		EXPECT_TRUE(isNear(heading(feller), glm::vec2(-7.0F, 12.0F)));
+		const uint64_t setOutOn = getTask(feller)->instanceId;
+		++memory.beliefVersion;
+		for (int decision = 0; decision < 5; ++decision) {
+			decideNow();
+			ASSERT_TRUE(fetching(feller));
+			EXPECT_FALSE(world->getComponent<SourceReachMemo>(feller)->hasVerdict(placeKey(kLanding + glm::vec2{8.0F, 0.0F}, axeId)));
+			EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+			EXPECT_TRUE(isNear(heading(feller), glm::vec2(-7.0F, 12.0F)));
+		}
+	}
+
 	// He takes the one axe, cuts with it, and brings the wood in, all in the task he set out in, and keeps the axe.
 	TEST_P(AxeSourceTest, HeTakesOneAndCutsWithIt) {
 		const AxeSource& source = GetParam();
@@ -11286,11 +12355,11 @@ namespace ecs::test {
 		}
 	}
 
-	// The axe he is carrying to a Shelf is no use to one who owns another: he sets it down and goes for his own, and with that
-	// out of reach he carries on.
+	// The axe he is carrying to a Shelf is no use to one who owns another: he sets it down and goes for his own. With that out
+	// of reach he keeps the one he carries, and lets go of his own, but of none given to him since.
 	TEST_F(FetchToolTest, AnOwnerCarryingASharedAxeInGoesForHisOwn) {
-		for (const bool inReach : {true, false}) {
-			SCOPED_TRACE(inReach ? "in reach" : "out of reach");
+		for (const auto& [inReach, givenSince] : {std::pair{true, false}, std::pair{false, false}, std::pair{false, true}}) {
+			SCOPED_TRACE(inReach ? "in reach" : givenSince ? "out of reach, and given another since" : "out of reach");
 			startOver();
 			const EntityID shelf = ruledStorageContainer({0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}});
 			const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
@@ -11301,11 +12370,32 @@ namespace ecs::test {
 			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
 			ASSERT_TRUE(runStill([&] { return axesOn(feller) == 1U; }, 4000));
 			ASSERT_EQ(axesIn(feller), std::vector{hauled});
+			if (inReach) {
+				// While his own is on somebody he waits for it, whatever he hauls.
+				const EntityID other = createColonist({90.0F, 0.0F});
+				world->addComponent<PlayerControlled>(other, PlayerControlled{});
+				beltAxeOf(other, feller);
+				busy(other);
+				ObtainableTools tools(*world, assets::AssetRegistry::Get());
+				EXPECT_FALSE(tools.waysTo("Axe", feller, *world->getComponent<Memory>(feller)).has);
+				setOwner(*world, axesIn(other).front(), other);
+			}
 			makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
 			if (!inReach) {
-				EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in") || fetching(feller); }));
+				ASSERT_TRUE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+				EXPECT_FALSE(fetching(feller));
+				const EntityID given = givenSince ? looseAxe({70.0F, 0.0F}, {feller}) : kInvalidEntity;
+				giveTo(*world, given, feller);
+				ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
 				EXPECT_EQ(axesIn(feller), std::vector{hauled});
-				EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") == 1U; }));
+				EXPECT_EQ(stored(shelf, "Axe"), 0U);
+				if (givenSince) {
+					EXPECT_EQ(ownerOf(*world, given), feller) << "the player gave it to him";
+					EXPECT_EQ(ownerOf(*world, hauled), kInvalidEntity);
+					continue;
+				}
+				EXPECT_EQ(ownerOf(*world, hauled), feller);
+				EXPECT_EQ(ownerOf(*world, his), kInvalidEntity);
 				continue;
 			}
 			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
@@ -11457,6 +12547,327 @@ namespace ecs::test {
 		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") == 4U; }));
 		EXPECT_EQ(lying(woodId), 0U);
 		EXPECT_TRUE(runLanding([&] { return running(feller, "cut_marked"); })) << "and then the mark";
+	}
+
+	// A placed crate waiting to be installed against the colony's other work (`goesFirst`).
+	class InstallFirstTest : public WorkTableDecisionTest {
+	  protected:
+		void SetUp() override {
+			WorkTableDecisionTest::SetUp();
+			registerItem("Shelf", 2, 12.0F);
+		}
+
+		EntityID crateAt(glm::vec2 at, glm::vec2 spot) {
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, kLanding + at);
+			world->addComponent<Appearance>(crate, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + spot});
+			return crate;
+		}
+
+		/// A site 2 m off waiting for sticks, and a pile of them beside him that he knows.
+		void siteToSupply(EntityID colonist) {
+			constructionSite({2.0F, 2.0F}, "Stick", 4);
+			makePile({1.0F, 0.0F}, stickId, 4);
+			remember(colonist, {1.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		}
+
+		[[nodiscard]] bool carries(EntityID colonist, EntityID crate) const {
+			return world->getComponent<Inventory>(colonist)->carryingPackagedEntity == static_cast<uint64_t>(crate);
+		}
+
+		/// The colonist at the landing, having lifted a crate from 3 m east, bound for `spot`.
+		EntityID carrierOf(EntityID& crate, glm::vec2 spot) {
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			crate = crateAt({3.0F, 0.0F}, spot);
+			decide(colonist);
+			act(colonist, {3.0F, 0.0F});
+			EXPECT_TRUE(carries(colonist, crate));
+			return colonist;
+		}
+
+		static WorkPrioritySetting oneStepAboveOn() { return workPriorityAt(4); }
+	};
+
+	TEST_F(InstallFirstTest, ACrateIsInstalledBeforeBuilding) {
+		for (const float away : {3.0F, 20.0F, 55.0F}) {
+			SCOPED_TRACE(away);
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}}); // a foundation
+			buildSite({0.0F, 1.0F}, {});			 // a wall
+			crateAt({away, 0.0F}, {away, 4.0F});
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "place_packaged"));
+		}
+	}
+
+	// Late in a session every supply run has its whole age bonus.
+	TEST_F(InstallFirstTest, ACrateIsInstalledBeforeASiteIsSupplied) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		siteToSupply(colonist);
+		ai->update(100000.0F);
+		getTask(colonist)->clear();
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		crateAt({20.0F, 0.0F}, {20.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	TEST_F(InstallFirstTest, ACrateIsInstalledBeforeStorageIsFilledShortOfItsMinimumOrNot) {
+		for (const uint32_t minimum : {4U, 0U}) {
+			SCOPED_TRACE(minimum);
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			ruledStorageContainer(
+				{2.0F, 2.0F},
+				{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = minimum}}
+			);
+			makePile({1.0F, 0.0F}, stickId, 4);
+			remember(colonist, {1.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			crateAt({3.0F, 0.0F}, {3.0F, 4.0F});
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "place_packaged"));
+		}
+	}
+
+	// One step is enough at a like distance, whatever else at the crate's own number the crate goes before; beside a site
+	// far off, the crate at hand is nearer by more than the step.
+	TEST_F(InstallFirstTest, BuildingRankedOneStepAboveInstallingGoesFirst) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		set(colonist, "raise_structures", oneStepAboveOn());
+		const Site site = buildSite({5.0F, 0.0F}, {{4.5F, 0.0F}});
+		crateAt({5.0F, 1.0F}, {5.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build"));
+		siteToSupply(colonist);
+		ai->update(100000.0F);
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build")) << "supplying outscores it, and the crate goes before supplying";
+		GoalTaskRegistry::Get().removeGoal(site.umbrella);
+		world->destroyEntity(site.blueprint);
+		buildSite({50.0F, 0.0F}, {{49.5F, 0.0F}});
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	TEST_F(InstallFirstTest, AnUrgentNeedGoesBeforeBoth) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = carrierOf(crate, {40.0F, 0.0F});
+		buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+		remember(colonist, {3.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+		world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 15.0F;
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+	}
+
+	// A crate in his hands goes to its spot, however far, past a site and another crate at his feet.
+	TEST_F(InstallFirstTest, ACrateInHandIsNotLeftForASiteOrAnotherCrate) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = carrierOf(crate, {55.0F, 0.0F});
+		buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+		decide(colonist);
+		EXPECT_TRUE(carries(colonist, crate)) << "left for a site";
+		crateAt({3.0F, 0.5F}, {3.0F, 1.0F});
+		// Back from a need he has no task, and nothing holds him to the crate but that he carries it.
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_TRUE(carries(colonist, crate)) << "left for another crate";
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	// Set beforehand or on his way, a number for other work never ends a carry, however near he walks to that work.
+	TEST_F(InstallFirstTest, WorkRankedAboveDoesNotEndACarry) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		set(colonist, "raise_structures", workPriorityAt(3));
+		buildSite({40.0F, 0.0F}, {{39.5F, 0.0F}});
+		crate = crateAt({3.0F, 0.0F}, {55.0F, 0.0F});
+		decide(colonist);
+		act(colonist, {3.0F, 0.0F});
+		ASSERT_TRUE(carries(colonist, crate));
+		for (const float x : {15.0F, 26.0F, 32.0F, 38.0F, 45.0F}) {
+			SCOPED_TRACE(x);
+			ecs::setPosition(*world, colonist, fromLanding(x, 0.0F));
+			decide(colonist);
+			ASSERT_TRUE(carries(colonist, crate) && running(colonist, "place_packaged"));
+		}
+		set(colonist, "raise_structures", workPriorityAt(1));
+		decide(colonist);
+		EXPECT_TRUE(carries(colonist, crate));
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+	}
+
+	TEST_F(InstallFirstTest, ForbiddingInstallingEndsACarryForGood) {
+		EntityID	   crate = kInvalidEntity;
+		const EntityID colonist = carrierOf(crate, {40.0F, 0.0F});
+		const Site	   site = buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+		set(colonist, "furniture_install", kWorkForbidden);
+		decide(colonist);
+		EXPECT_FALSE(carries(colonist, crate));
+		EXPECT_TRUE(running(colonist, "build"));
+		GoalTaskRegistry::Get().removeGoal(site.umbrella);
+		world->destroyEntity(site.blueprint);
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged")) << "lifted again while forbidden";
+	}
+
+	// Each crate is lifted once, whatever stands by it: a second crate bound far the other way, a site, or a site he ranks
+	// above it that is too far off to come before the crate at his feet.
+	TEST_F(InstallFirstTest, EachCrateIsLiftedOnce) {
+		enum class Beside : uint8_t { Crate, Site, HigherSite };
+		for (const Beside beside : {Beside::Crate, Beside::Site, Beside::HigherSite}) {
+			SCOPED_TRACE(static_cast<int>(beside));
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID first = crateAt({3.0F, 0.0F}, {55.0F, 0.0F});
+			const EntityID second = beside == Beside::Crate ? crateAt({3.0F, 1.0F}, {-55.0F, 0.0F}) : kInvalidEntity;
+			if (beside == Beside::Site) {
+				buildSite({4.0F, 0.0F}, {{3.5F, 0.0F}});
+			} else if (beside == Beside::HigherSite) {
+				buildSite({3.0F, 25.0F}, {{3.0F, 24.5F}});
+				set(colonist, "raise_structures", oneStepAboveOn());
+			}
+			int	 lifts = 0;
+			bool held = false;
+			const auto installed = [&](EntityID crate) { return crate == kInvalidEntity || !world->hasComponent<Packaged>(crate); };
+			runUntil([&] {
+				const bool holds = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+				if (holds && !held) {
+					++lifts;
+					// One decision where he lifted it, as the walk to its spot has him make.
+					ecs::setPosition(*world, colonist, fromLanding(3.0F, 0.0F));
+					decide(colonist);
+				}
+				held = world->getComponent<Inventory>(colonist)->carryingPackagedEntity.has_value();
+				return lifts > 20 || (installed(first) && installed(second));
+			}, 60000);
+			EXPECT_EQ(lifts, beside == Beside::Crate ? 2 : 1);
+			EXPECT_TRUE(installed(first) && installed(second));
+		}
+	}
+
+	// A piece of building or a craft begun is finished before he goes for a crate.
+	TEST_F(InstallFirstTest, WorkBegunIsNotLeftForACrate) {
+		for (const char* chain : {"build", "craft_at_station"}) {
+			SCOPED_TRACE(chain);
+			startOver();
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			if (std::string_view(chain) == "build") {
+				buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}});
+			} else {
+				const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1, "Berry", 1000.0F);
+				addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+			}
+			const auto atIt = [&] { return running(colonist, chain) && world->getComponent<Action>(colonist)->isActive(); };
+			ASSERT_TRUE(runUntil(atIt));
+			crateAt({2.0F, 0.0F}, {2.0F, 4.0F});
+			decide(colonist);
+			EXPECT_TRUE(atIt());
+			decide(colonist);
+			EXPECT_TRUE(atIt());
+			EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 60000)) << "and then the crate";
+		}
+	}
+
+	// An armful on its way to a storage container is delivered before he goes for the crate.
+	TEST_F(InstallFirstTest, AnArmfulIsDeliveredBeforeACrateIsFetched) {
+		const EntityID container = ruledStorageContainer(
+			{30.0F, 0.0F}, {StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}}
+		);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		ASSERT_EQ(liftArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "carry_in"); }));
+		crateAt({2.0F, 0.0F}, {2.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "carry_in"));
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Wood") == 4U; }, 600));
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 600));
+	}
+
+	// So are goods that go in his pack: a crate placed on his way leaves them the colony's and bound for their container.
+	TEST_F(InstallFirstTest, FoodBoundForStorageIsDeliveredBeforeACrateIsFetched) {
+		const EntityID container = ruledStorageContainer(
+			{30.0F, 0.0F}, {StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}}
+		);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({1.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Berry"), 4);
+		remember(colonist, {1.0F, 0.0F}, "Berry", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+		act(colonist, {1.0F, 0.0F});
+		ASSERT_EQ(taskCargo(*getTask(colonist)), 4U);
+		ecs::setPosition(*world, colonist, fromLanding(25.0F, 0.0F));
+		crateAt({-25.0F, 0.0F}, {-25.0F, 4.0F});
+		decide(colonist);
+		EXPECT_EQ(taskCargo(*getTask(colonist)), 4U);
+		EXPECT_FALSE(running(colonist, "place_packaged"));
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 600));
+		EXPECT_EQ(stored(container, "Berry"), 4U);
+	}
+
+	// So are goods he put aside for a drink on the way: they go in before the crate beside the water. An armful he drinks
+	// after, unless he is dying of thirst, when he sets it down and it is his no longer.
+	TEST_F(InstallFirstTest, GoodsPutAsideForADrinkAreDeliveredBeforeACrateIsFetched) {
+		for (const auto& [item, thirst] : {std::pair{"Berry", 5.0F}, std::pair{"Wood", 15.0F}}) {
+			SCOPED_TRACE(item);
+			const bool drinksFirst = thirst < 10.0F;
+			startOver();
+			const EntityID container = ruledStorageContainer(
+				{30.0F, 0.0F}, {StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}}
+			);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			makePile({1.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId(item), 4);
+			remember(colonist, {1.0F, 0.0F}, item, assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			act(colonist, {1.0F, 0.0F});
+			ASSERT_EQ(taskCargo(*getTask(colonist)), 4U);
+			remember(colonist, {3.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+			world->getComponent<NeedsComponent>(colonist)->get("thirst").value = thirst;
+			decide(colonist);
+			ASSERT_EQ(running(colonist, "common/drink_at_water"), drinksFirst);
+			crateAt({3.0F, 4.0F}, {4.0F, 4.0F});
+			EXPECT_TRUE(runUntil([&] { return running(colonist, "place_packaged"); }, 6000));
+			EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("thirst").value, 50.0F);
+			EXPECT_EQ(stored(container, item), 4U);
+		}
+	}
+
+	TEST_F(InstallFirstTest, GoodsInHandGoToTheirSiteBeforeACrateIsFetched) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		constructionSite({30.0F, 0.0F}, "Stick", 2);
+		addItem(*world->getComponent<Inventory>(colonist), "Stick", 2);
+		crateAt({2.0F, 0.0F}, {2.0F, 4.0F});
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "carry_in"));
+	}
+
+	TEST_F(InstallFirstTest, OneInstallsWhileTheOtherBuilds) {
+		const EntityID ann = createColonist({0.0F, 0.0F});
+		const EntityID bo = createColonist({0.0F, 1.0F});
+		buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}, {1.5F, 0.0F}});
+		crateAt({20.0F, 0.0F}, {30.0F, 4.0F});
+		decideAll({ann, bo});
+		EXPECT_NE(running(ann, "place_packaged"), running(bo, "place_packaged"));
+		EXPECT_NE(running(ann, "build"), running(bo, "build"));
+	}
+
+	// A crate with no spot, in another's hands, or forbidden him holds nobody up.
+	TEST_F(InstallFirstTest, ACrateHeCannotInstallHoldsNobodyUp) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		buildSite({1.0F, 0.0F}, {{0.5F, 0.0F}});
+		world->getComponent<Packaged>(crateAt({2.0F, 0.0F}, {2.0F, 4.0F}))->targetPosition.reset();
+		world->getComponent<Packaged>(crateAt({3.0F, 0.0F}, {3.0F, 4.0F}))->beingCarried = true;
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build"));
+		crateAt({4.0F, 0.0F}, {4.0F, 4.0F});
+		set(colonist, "furniture_install", kWorkForbidden);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "build"));
 	}
 
 } // namespace ecs::test

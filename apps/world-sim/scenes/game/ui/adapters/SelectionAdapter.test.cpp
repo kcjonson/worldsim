@@ -27,6 +27,7 @@
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
 #include <outfits/ClothingConditions.h>
@@ -911,6 +912,29 @@ namespace world_sim {
 		EXPECT_EQ(buttonsOf(model.content()), std::vector<std::string>{"cancel_removal: Cancel"});
 	}
 
+	// A crate's panel offers Cancel, and says it is waiting, only while a spot is chosen for it.
+	TEST_F(SelectionAdapterTest, ACrateWaitingToBeInstalledCanBeCancelled) {
+		const ecs::EntityID crate = world.createEntity();
+		world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+		EntityInfoModel model;
+		const auto		show = [&](std::function<void()> onCancelInstall) -> const PanelContent& {
+			 (void)model.refresh(
+				 FurnitureSelection{.entityId = crate, .defName = "Box", .point = {}, .isPackaged = true}, world, assets::AssetRegistry::Get(),
+				 assets::RecipeRegistry::Get(), {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}
+			 );
+			 return model.content();
+		};
+		int cancelled = 0;
+		const auto cancel = [&cancelled] { ++cancelled; };
+		EXPECT_EQ(textOf(show(cancel), "Status"), "Packaged (ready to place)");
+		EXPECT_EQ(buttonsOf(model.content()), std::vector<std::string>{"place: Place"});
+
+		world.getComponent<ecs::Packaged>(crate)->targetPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+		EXPECT_EQ(textOf(show(cancel), "Status"), "Packaged (waiting to be installed)");
+		EXPECT_EQ(buttonsOf(model.content()), (std::vector<std::string>{"place: Place", "cancel_install: Cancel"}));
+		std::get<ActionButtonSlot>(model.content().slots.back()).onClick();
+		EXPECT_EQ(cancelled, 1);
+	}
 
 	// A world thing's panel carries its order button only when the game offers one, and the button is its press.
 	TEST(SelectionAdapterWorldEntity, TheOrderButtonIsASlotOnlyWhenOffered) {

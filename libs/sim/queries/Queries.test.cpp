@@ -410,6 +410,9 @@ namespace queries::test {
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({2.0F, 0.0F}, knife));
 		asked.toolType = "Spade";
 		EXPECT_EQ(run(asked).target(), nullptr);
+		asked.toolType = "Axe";
+		asked.ownToolOnly = true;
+		EXPECT_EQ(run(asked).target(), nullptr) << "none of them is the creature's";
 	}
 
 	TEST_F(QueriesTest, StorageContainerRowTakesEveryStorageContainerAndItemTheColonyKnows) {
@@ -2772,7 +2775,9 @@ namespace queries::test {
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::nullopt) << "no pack, no answer";
 		addItem(conditionWorld.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist()), "Berry", 2);
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(2.0))
-			<< "the per row reads carried_food: the edible units in his pack";
+			<< "the per row reads carried_food: the edible units he carries";
+		conditionWorld.getComponent<ecs::Inventory>(colonist)->leftHand = ecs::ItemStack{"Berry", 1};
+		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(3.0)) << "in his hands too";
 		EXPECT_EQ(rowConditions.number(*worked, {.world = conditionWorld, .colonist = colonist}), std::nullopt);
 		EXPECT_FALSE(rowConditions.holds(*crowded, {.world = conditionWorld, .colonist = colonist})) << "nothing answers it: Unknown, not applied";
 		const ecs::EntityID other = conditionWorld.createEntity();

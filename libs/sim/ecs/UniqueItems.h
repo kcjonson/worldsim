@@ -6,6 +6,7 @@
 // - /docs/technical/physical-stack-inventory.md (Items that are their own thing)
 
 #include "EntityID.h"
+#include "PlaceKey.h"
 
 #include <cstdint>
 #include <functional>
@@ -16,8 +17,10 @@
 
 namespace ecs {
 
+	class LoosePileIndex;
 	class World;
 	struct Inventory;
+	struct Memory;
 
 	/// What `entity` is to an owner: a pile's unique item, or `entity` itself.
 	[[nodiscard]] EntityID ownedThing(const World& world, EntityID entity);
@@ -49,8 +52,13 @@ namespace ecs {
 	void rememberOwnBed(World& world, EntityID bed);
 
 	/// The owner of `tool` knows where it is, seen or not: the pile it lies in, or the storage container that holds it unless
-	/// that is in its crate. Nothing for a tool with no owner, or on somebody.
+	/// that is in its crate. On somebody, it is no longer where they knew it to
+	/// be. Nothing for a tool with no owner.
 	void rememberOwnTool(World& world, EntityID tool);
+
+	/// Whether `colonist` last knew a tool of his to lie at `place` and nothing lies there now, which he learns by going there.
+	/// With no `piles` to read, what lies there isn't asked.
+	[[nodiscard]] bool looksForOwnToolAt(const World& world, const LoosePileIndex* piles, EntityID colonist, const Memory& memory, PlaceKey place);
 
 	/// What can be taken out of at `place`: a storage container's Inventory, or what is in the pack laid by there
 	/// (LaidByPack), whose place is its pile. Null for anything else.

@@ -233,7 +233,7 @@ namespace world_sim {
 			if (ecs::isWorkingStation(world, entity)) {
 				return CraftingStationSelection{entity, appearance->defName, location->point};
 			}
-			if (crate != nullptr && crate->beingCarried) {
+			if (crate != nullptr && crate->beingCarried && !crate->targetPosition.has_value()) {
 				return std::nullopt;
 			}
 			return FurnitureSelection{entity, appearance->defName, location->point, crate != nullptr};

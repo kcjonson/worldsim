@@ -178,7 +178,11 @@ namespace world_sim {
 
 		// The recipes.
 		recipeColumn = columns.addChild<sitka::Component>(
-			{.id = "crafting_recipes", .size = {kLeftColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll}
+			{.id = "crafting_recipes",
+			 .size = {kLeftColumnWidth, sitka::kAuto},
+			 .layout = scrolling,
+			 .overflow = sitka::Overflow::Scroll,
+			 .pointerEvents = sitka::PointerEvents::Auto} // for the wheel between what is in it
 		);
 		recipeColumn.addChild<sitka::Text>({.style = heading(theme), .text = "RECIPES"});
 		recipeList = column(recipeColumn, 0.0F);
@@ -187,7 +191,11 @@ namespace world_sim {
 		sitka::Layout centreLayout = scrolling;
 		centreLayout.flexGrow = 1.0F;
 		detailsColumn = columns.addChild<sitka::Component>(
-			{.id = "crafting_details", .size = {kCentreColumnWidth, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll}
+			{.id = "crafting_details",
+			 .size = {kCentreColumnWidth, sitka::kAuto},
+			 .layout = centreLayout,
+			 .overflow = sitka::Overflow::Scroll,
+			 .pointerEvents = sitka::PointerEvents::Auto} // for the wheel between what is in it
 		);
 		noSelection = detailsColumn.addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
@@ -250,7 +258,11 @@ namespace world_sim {
 
 		// The queue.
 		queueColumn = columns.addChild<sitka::Component>(
-			{.id = "crafting_queue", .size = {kRightColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll}
+			{.id = "crafting_queue",
+			 .size = {kRightColumnWidth, sitka::kAuto},
+			 .layout = scrolling,
+			 .overflow = sitka::Overflow::Scroll,
+			 .pointerEvents = sitka::PointerEvents::Auto} // for the wheel between what is in it
 		);
 		queueColumn.addChild<sitka::Text>({.style = heading(theme), .text = "QUEUE"});
 		emptyQueue = queueColumn.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "No items queued"});

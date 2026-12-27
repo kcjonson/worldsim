@@ -159,7 +159,8 @@ walkable face center).
 
 **Where a dropped thing lands.** A loose drop (inventory overflow, a fell's remainder, a cancelled
 site's materials) is laid by `ecs::resourcePileDrops`: a deterministic spiral out from the drop,
-stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off unbuilt sites, and
+stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off unbuilt sites (but one still being cleared that the
+drop is on, where it is carried off again, `ecs::sitesToKeepOff`), and
 clear of the piles, crates, and sleepers around, topping up same-item piles first, on the side of
 every built wall that he, or the place the goods came from, is on, and with room for the whole pile
 off walls and furniture while there is any (`PlacementSystem::dropPiles`). A crate, crafted or set down
@@ -167,7 +168,7 @@ by a colonist, goes by the same spiral through `PlacementSystem::crateSetDownSpo
 side from where he sets it down (connected to him over the mesh, so never beyond water, and in a
 straight line from him that crosses no built wall but the one he stands in, a doorway, since the
 mesh's components read every wall open), buildable now (off water and fords), its box clear of
-unbuilt sites, walls planned or built, and every placed
+unbuilt sites (with the same exception), walls planned or built, and every placed
 item's body, clearance, flat footprint, and use areas. A reachable spot further out is taken over
 an unreachable near one; with no buildable ground in reach it takes reachable clear ground, then on
 top of what lies there, a sleeper last, then over a wall's edge, and only with no reachable ground at

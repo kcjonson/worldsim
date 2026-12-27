@@ -7,7 +7,9 @@
 
 namespace ecs::testing {
 
-	inline constexpr double kLaidMeters = 1400.0;
+	// Every process of the suite makes its own land, a second or so a chunk in Debug, so it reaches only as far as the tests look:
+	// the farthest is a mover's ground round (790, 100).
+	inline constexpr double kLaidMeters = 800.0;
 
 	/// Ground made up within `meters` of the landing, all of it placed.
 	struct LaidGround {

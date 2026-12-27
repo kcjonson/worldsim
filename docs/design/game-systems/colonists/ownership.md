@@ -38,11 +38,20 @@ This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-fo
 
 ## Tools
 
-A tool lying about or in storage is shared until somebody equips it. A colonist whose work needs an axe and who has none fetches a shared one, and from then on it's theirs. They don't fetch a second.
+A tool lying about or in storage is shared until somebody equips it. A colonist whose work needs an axe and who has none fetches a shared one, and from then on it's theirs. They don't fetch a second while they can get their own.
 
 Colonists never take a tool from one another, whether its owner is working, idle, or asleep. With one axe in the colony, one colonist fells the trees until somebody makes another. Only the player can move it to someone else, by changing its owner.
 
+Once the player has given it to someone, that colonist goes and takes it from whoever has it, out of their hands, off their belt, or out of their pack, worn or lying beside their bed. It makes no difference whether they are asleep or working: a sleeper sleeps on, and a cut being made with it ends there. It has to be as near, and as reachable, as any tool they would fetch for that work. Somebody on the move sets it down where they are instead, and it's fetched from there.
+
 A tool its owner has set down is still theirs, and they go back for it when they need it. An interruption never costs them their tool: whatever they were hauling is dropped first.
+
+They give up on their own tool when they can't get to it, when it isn't where they last knew it to be, or when it, or every piece of the work they could do now by way of it, is farther than they go for work (2 km). If it was moved while they weren't looking they find that out by going there. Then:
+
+1. They go for a shared one they know of and can get to. It's theirs once they take it, and the old one is shared from that moment. If they never get there, the old one is still theirs.
+2. With no shared one either, the work stays where it is and says it needs an axe, and they do other work meanwhile.
+
+On the way to a shared one they don't turn back because their own is in reach again. Being given one by the player does turn them. A way that was shut is tried again after a while, so a tool behind a wall is fetched once there's a door.
 
 ## Owned storage
 
@@ -70,6 +79,7 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
+- it's a tool its owner has given up on, once they've taken another of its kind ([Tools](#tools)), whether they picked it themselves or the player gave it to them. One they could still get stays theirs, and so does an old one when the tool they were given was already on them, since they took nothing in its place. Either way they have two
 - it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing/conditions.md), meaning it's in the outfits those conditions trigger and about as warm
 
 A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.
@@ -115,5 +125,9 @@ Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared unt
 Kevin, 2026-12-23, replacing the part of that about tools: "Axes can't be passed around. That's too buggy. Will cause bad behavior. Like clothes, once tools are equipped they are owned by the colonist."
 
 Kevin, 2026-12-23, on clothes that come off: they stay on the colonist to swap back into, and what they don't want to carry "should go into storage containers before being dropped on the ground. a personal storage container before general storage".
+
+Kevin, 2026-12-26, on a tool its owner can't get back to: "lost axe - yes, there needs to be a heuristic here for when to find another axe. we don't want indefinite waits".
+
+Kevin, 2026-12-26, on whether Bob, given an axe in sleeping Ann's pack, should take a free one instead of waiting for her to wake: "yes, if you manually assign a tool from one person to another as long as the distance check it met, it can be taken." For a tool the player gives, this replaces what they said on 2026-12-22 about a sleeper's axe. One the player hasn't given is still never taken.
 
 Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".

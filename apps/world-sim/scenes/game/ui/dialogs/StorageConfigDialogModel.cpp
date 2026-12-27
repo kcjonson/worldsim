@@ -416,7 +416,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			return {.state = SourceState::NoRoom};
 		}
 		if (!looseSources.has_value()) {
-			looseSources = ecs::collectLooseSources(world);
+			looseSources = ecs::collectLooseSources(world, ecs::collectKnownGone(world));
 			stores = ecs::collectPullableStores(world, registry);
 		}
 		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName)) {

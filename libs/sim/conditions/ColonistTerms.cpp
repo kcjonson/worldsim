@@ -244,7 +244,7 @@ namespace conditions {
 			}));
 		}
 
-		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit),
+		/// The edible units in the pack and the hands, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit),
 		/// less food an episode he is in took to set down: that is the episode's, going down where he stands if it ends.
 		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("carried_food", ValueType::Number, {}, [](const TermCall& call) {
@@ -256,7 +256,7 @@ namespace conditions {
 				const auto* episode = call.context.world.getComponent<ecs::LowMoodEpisode>(call.context.colonist);
 				uint64_t	units = 0;
 				for (const std::string& food : registry.edibleItemNames()) {
-					const uint32_t held = inventory->getQuantity(food);
+					const uint32_t held = ecs::availableQuantity(*inventory, food);
 					units += held - std::min(held, ecs::setAsideUnits(episode, registry.getDefNameId(food)));
 				}
 				return TermValue::fromNumber(static_cast<float>(units));

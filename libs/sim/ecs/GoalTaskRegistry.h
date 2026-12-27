@@ -108,6 +108,8 @@ namespace ecs {
 		/// Set while a region owns the mark (MarkRegistry): the ground it clears. The cut removes the thing whatever it
 		/// gives, ripe or regrowing, and what can't be carried off drops where it stood.
 		std::optional<FootprintBounds> region;
+		/// Its root takes up a part of a floor rather than builds. The registry sets it as the goal is filed under its parent.
+		bool ofRemoval = false;
 	};
 
 	/// Whether `position` lies inside any of `sites` (FootprintBounds::contains).
@@ -125,7 +127,7 @@ namespace ecs {
 		GoalType type{};
 
 		// Destination (where items go / work happens)
-		EntityID		  destinationEntity = kInvalidEntity; // Storage, crafting station, build site; none for a mark's goal
+		EntityID		  destinationEntity = kInvalidEntity; // Storage, crafting station, build site; for a mark's goal, the crate it is on, if any
 		world::WorldPoint destinationPosition;
 		uint32_t		  destinationDefNameId = 0; // For display
 
@@ -166,10 +168,11 @@ namespace ecs {
 	}
 
 	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, a region's apart from
-	/// the player's, as every region is a build site's.
+	/// the player's, and a removed floor part's from a build site's.
 	struct MarkedPlaceGroup {
 		uint32_t defNameId = 0;
 		bool	 regions = false;
+		bool	 removals = false;
 
 		/// The group of a Marked goal; none for one on a creature.
 		[[nodiscard]] static std::optional<MarkedPlaceGroup> of(const GoalTask& goal);
@@ -404,6 +407,8 @@ namespace ecs {
 		void eraseGoal(std::unordered_map<uint64_t, GoalTask>::iterator found);
 		void addToIndices(const GoalTask& goal);
 		void removeFromIndices(const GoalTask& goal);
+		/// Set a mark's MarkedThing::ofRemoval from its parent, before it is indexed.
+		void noteRoot(GoalTask& goal) const;
 	};
 
 	/// How many more of an item a crafting station's next job needs: the recipe's count, all its lines together, less what the

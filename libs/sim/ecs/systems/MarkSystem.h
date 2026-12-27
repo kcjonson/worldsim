@@ -61,6 +61,9 @@ namespace ecs {
 		/// neither, or with no entries (warned of once).
 		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> regionKindOf(uint32_t defNameId);
 
+		/// The kind of mark a region has a crate carried off with. Invalid with no entries.
+		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> crateKind() const;
+
 		[[nodiscard]] MarkRegistry&		  registry() { return marks; }
 		[[nodiscard]] const MarkRegistry& registry() const { return marks; }
 
@@ -128,8 +131,8 @@ namespace ecs {
 		[[nodiscard]] const MarkRow* rowOf(const Mark& mark);
 		/// Which of `colony`, in its order, may do the work of `row`.
 		[[nodiscard]] std::vector<bool> whoMayWork(assets::EntryHandle<assets::WorkRow> row) const;
-		/// Which of `colony`, in its order, could have a tool of `toolType` (ObtainableTools::couldHave).
-		[[nodiscard]] std::vector<bool> whoCouldHave(ObtainableTools& tools, const std::string& toolType) const;
+		/// How each of `colony`, in its order, could come by a tool of `toolType` (ObtainableTools::waysTo).
+		[[nodiscard]] std::vector<ToolWays> toolWays(ObtainableTools& tools, const std::string& toolType) const;
 		[[nodiscard]] MarkWait			waitOf(const Mark& mark, double now, ObtainableTools& tools);
 		/// Read the waits of the marks in `unread`, and of those a change since the last reading reaches: in a colonist's
 		/// memory, sightings, or route verdicts, in who could have the tools their cuts take or may do their work, a regrowth
@@ -139,7 +142,7 @@ namespace ecs {
 		[[nodiscard]] auto creatureMarks() const {
 			return std::ranges::subrange(marks.all().lower_bound(MarkTarget{MoverKey{}}), marks.all().end());
 		}
-		/// Queue the read of the mark a route verdict's key names, if one is on it.
+		/// Queue the read of the mark a route verdict's key names, if one is on it, and of a crate's lying at the point it names.
 		void queueVerdictRead(const PlaceKey& key, std::vector<MarkTarget>& toRead) const;
 
 		MarkRegistry				marks;
@@ -161,11 +164,12 @@ namespace ecs {
 		/// The marked things only the spawned list holds.
 		std::set<PlaceKey> heldBySpawned;
 
-		/// What the waits were last read against: the colonists, who of them could have a tool of each type a wait has asked
-		/// (whoCouldHave) and may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, and
+		/// What the waits were last read against: the colonists, how each could come by a tool of each type a wait has asked
+		/// (toolWays), who may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, and
 		/// the placement index.
 		std::vector<MemberSeen>							   membersSeen;
-		std::unordered_map<std::string, std::vector<bool>> couldHaveTool;
+		std::unordered_map<std::string, std::vector<ToolWays>> waysToTool;
+		ReachMemory											   reachMemory;
 		std::vector<MarkRow>							   markRows;
 		uint64_t										   prioritiesSeen = 0; // workPrioritiesRevision
 		/// This update's colonists, kept to reuse its storage.

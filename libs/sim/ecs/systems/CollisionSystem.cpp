@@ -4,11 +4,14 @@
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Location.h"
+#include "../components/Movement.h"
 
 #include <world/coordinates/Frame.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
+
+#include <algorithm>
 
 namespace ecs {
 
@@ -25,6 +28,29 @@ static const glm::vec2 kFallbackDirs[8] = {
     {1.0f, 0.0f},  {kInvSqrt2, kInvSqrt2},   {0.0f, 1.0f},  {-kInvSqrt2, kInvSqrt2},
     {-1.0f, 0.0f}, {-kInvSqrt2, -kInvSqrt2}, {0.0f, -1.0f}, {kInvSqrt2, -kInvSqrt2},
 };
+
+// Two walking into each other would be pushed back evenly along their own ways for good. So the push is turned aside by
+// this share of its length, which gets them round each other, and of two alike the higher id takes 55% of it, which lets
+// one first to a corner both make for. Much more than that, and one can hold off three in a corridor, or be pushed through
+// a wall at 10x. Both come in evenly, not all at once, between these cosines of the way each walks to the way to the
+// other. The side turned to still flips at dead centre.
+static constexpr float kGlancingCosine = 0.85f;
+static constexpr float kHeadOnCosine = 0.95f;
+static constexpr float kPushAside = 0.1f;
+static constexpr float kYielderExtra = 0.2f; // times both shares, so a pinned one stays put
+
+// `velocity`, read in `own`, as it is in `other`.
+static glm::vec2 velocityIn(const world::Frame& other, const world::Frame& own, glm::vec2 velocity) {
+    const glm::dvec3 along = own.globe().east() * static_cast<double>(velocity.x) + own.globe().south() * static_cast<double>(velocity.y);
+    return {static_cast<float>(glm::dot(along, other.globe().east())), static_cast<float>(glm::dot(along, other.globe().south()))};
+}
+
+// How straight `velocity` heads along `direction`: 0 from glancing, or standing still, to 1 for head-on.
+static float headOnShare(glm::vec2 velocity, glm::vec2 direction) {
+    const float speed = glm::length(velocity);
+    const float cosine = speed > 0.0f ? glm::dot(velocity, direction) / speed : 0.0f;
+    return std::clamp((cosine - kGlancingCosine) / (kHeadOnCosine - kGlancingCosine), 0.0f, 1.0f);
+}
 
 void CollisionSystem::update(float /*deltaTime*/) {
     // Two relaxation iterations converge faster than one for dense clusters
@@ -74,6 +100,20 @@ void CollisionSystem::update(float /*deltaTime*/) {
                     n = kFallbackDirs[(entityA * 131u + entityB) % 8u];
                 }
 
+                const Velocity* velocityA = world->getComponent<Velocity>(entityA);
+                const Velocity* velocityB = world->getComponent<Velocity>(entityB);
+                float           headOn = velocityA != nullptr && velocityB != nullptr ? headOnShare(velocityA->value, n) : 0.0f;
+                if (headOn > 0.0f) {
+                    const glm::vec2 headingB = velocityIn(frame, world::Frame::at(locationB->point), velocityB->value);
+                    headOn = std::min(headOn, headOnShare(headingB, -n));
+                    if (headOn > 0.0f) {
+                        // To the side they already pass on, either one when dead centre.
+                        const glm::vec2 closing = velocityA->value - headingB;
+                        const float     side = closing.x * n.y - closing.y * n.x > 0.0f ? 1.0f : -1.0f;
+                        n = glm::normalize(n + side * headOn * kPushAside * glm::vec2(-n.y, n.x));
+                    }
+                }
+
                 // 5% separation bias so agents settle with a hair of clearance.
                 // Clamped to kMaxAgentRadius per iteration to prevent explosion
                 // from deep initial overlaps.
@@ -89,6 +129,9 @@ void CollisionSystem::update(float /*deltaTime*/) {
 
                 float wA = radiusA.invMass      / totalInvMass;
                 float wB = radiusCompB->invMass / totalInvMass;
+                const float extra = headOn * kYielderExtra * wA * wB;
+                wA -= extra;
+                wB += extra;
 
                 setPosition(*world, entityA, frame.point(-n * (pushDist * wA)));
                 setPosition(*world, entityB, frame.point(placeB + glm::dvec2(n * (pushDist * wB))));

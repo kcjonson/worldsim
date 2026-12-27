@@ -20,7 +20,7 @@ A mark is the player asking for a thing to be worked: a tree chopped, a bush har
 | icon | string | - | - | an icon in the UI icon set | yes | The badge and button icon. |
 | colour | string | - | - | a theme colour token name (mark-chop) | yes | The badge's plate colour. |
 | on | string | - | - | a capability: harvestable, huntable, carryable | yes | The capability a thing needs for this kind to take it. A kind on `huntable` marks a creature, and its mark follows the creature as it moves. |
-| regionOnly | boolean | - | false | true, false | no | Only a build site clearing its ground places this kind, on a thing that nothing harvests and that has the `on` capability; the player is never offered it. Its work lifts the thing and drops it at the `destination`, the ground the site picked. |
+| regionOnly | boolean | - | false | true, false | no | Only a build site clearing its ground, or a part of a floor to be taken up, places this kind, on a thing that nothing harvests and that has the `on` capability, or on a crate; the player is never offered it. Its work lifts the thing and drops it at the `destination`, the ground the site picked. |
 
 `<mark>` takes no child element.
 

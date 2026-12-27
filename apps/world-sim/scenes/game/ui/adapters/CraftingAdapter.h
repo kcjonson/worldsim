@@ -54,8 +54,9 @@ struct ObtainableMaterials {
 };
 
 /// Collect every material a colonist could bring to `station` now, and for those none could, the tool
-/// the colony lacks: its stock (ecs::collectColonyStock, what the station's own goals fetch from), what
-/// its members can cut (ecs::collectColonyHarvest), and what they carry and would bring (ecs::cargoToward),
+/// the colony lacks: its stock (ecs::collectColonyStock, what the station's own goals fetch from, less the
+/// piles a colonist knows are gone), what its members can cut (ecs::collectColonyHarvest), and what they carry
+/// and would bring (ecs::cargoToward),
 /// less what is claimed for any other destination. Another station's store is never one. Build this ONCE per
 /// UI refresh and reuse it for every availability check, rather than re-scanning the world per recipe input.
 [[nodiscard]] ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID station);
@@ -63,8 +64,8 @@ struct ObtainableMaterials {
 /// True iff the colony knows `itemDefName` lying somewhere a colonist would haul it into
 /// `destinationContainer` from: a loose pile, or another storage container it may be pulled out of (ecs::mayPull), one of a
 /// lower level, or of any level while the destination is short of its minimum (ecs::destinationRank), or one that is somebody's.
-/// Cutting is not asked about. `looseSources` is ecs::collectLooseSources(world) and `stores`
-/// ecs::collectPullableStores(world): a caller asking about several items builds both once.
+/// Cutting is not asked about. `looseSources` is ecs::collectLooseSources(world, ecs::collectKnownGone(world)) and
+/// `stores` ecs::collectPullableStores(world): a caller asking about several items builds both once.
 [[nodiscard]] bool isHaulSourceKnown(
 	const ecs::World& world, const std::unordered_set<uint32_t>& looseSources, std::span<const queries::KnownStorageContainer> stores,
 	ecs::EntityID destinationContainer, const std::string& itemDefName
