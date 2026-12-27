@@ -289,7 +289,6 @@ namespace ecs {
 			EXPECT_NEAR(*shut, kHoldOpen, 2.0 * static_cast<double>(kTick));
 		}
 
-		// Two through it one after the other, the second before the hold is out: it never shuts between them.
 		// A pile or a crate that reaches into the doorway opens its door and keeps it open whatever the setting, until it is gone,
 		// lifted, or too small to reach in. One that touches the wall's line and no more doesn't.
 		TEST_F(DoorSystemTest, AThingInItKeepsItOpenWhateverItsSetting) {
@@ -336,6 +335,7 @@ namespace ecs {
 			}
 		}
 
+		// Two through it one after the other, the second before the hold is out: it never shuts between them.
 		TEST_F(DoorSystemTest, StaysOpenBetweenTwoPassing) {
 			const EntityID first = walk({3.9F, -1.0F}, {{3.9F, 3.0F}});
 			const EntityID second = walk({4.1F, 3.0F}, {{4.1F, -3.0F}});

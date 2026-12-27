@@ -360,9 +360,9 @@ class PlacementSystem {
 	[[nodiscard]] ecs::GroundBox groundCoveredBy(ecs::EntityID thing) const;
 	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
 
-	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built. `frame` is the
-	/// drop's.
-	[[nodiscard]] ecs::DropGround::AtBox offWalls(const world::Frame& frame, const DropReach& within) const;
+	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built, and every
+	/// doorway: on another thing before it reaches into one, or it would be carried off again. `frame` is the drop's.
+	[[nodiscard]] ecs::DropGround::AtBox offWallsAndDoorways(const world::Frame& frame, const DropReach& within) const;
 
 	/// Whether it is off every construction site and every placed item's reserved region (its body among it), flat
 	/// footprint, and use area.

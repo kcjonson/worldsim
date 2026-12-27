@@ -597,8 +597,16 @@ namespace world_sim {
 		return survey;
 	}
 
-	ecs::DropGround::AtBox PlacementSystem::offWalls(const world::Frame& frame, const DropReach& within) const {
-		return [frame, rings = ringsNear(wallRings(frame), frame.meters(within.at), frame.meters(within.fallback), within.reach)](
+	ecs::DropGround::AtBox PlacementSystem::offWallsAndDoorways(const world::Frame& frame, const DropReach& within) const {
+		std::vector<std::vector<glm::vec2>> solid = wallRings(frame);
+		for (const ecs::FootprintBounds& doorway : doorways ? doorways() : std::vector<ecs::FootprintBounds>{}) {
+			if (std::ranges::all_of(doorway.ring, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
+				std::ranges::transform(doorway.ring, std::back_inserter(solid.emplace_back()), [&frame](const world::WorldPoint& point) {
+					return frame.meters(point);
+				});
+			}
+		}
+		return [frame, rings = ringsNear(solid, frame.meters(within.at), frame.meters(within.fallback), within.reach)](
 				   world::WorldPoint point, const ecs::GroundBox& covered
 			   ) {
 			const std::vector<glm::vec2> box = boxAround(frame.meters(point) + covered.center, covered.half);
@@ -708,7 +716,7 @@ namespace world_sim {
 			return navigation != nullptr && (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point))) &&
 				   (navigation->isValidPosition(point) || (atStump && point == at));
 		};
-		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offTheWalls = offWallsAndDoorways(frame, within);
 		const ecs::DropGround::AtBox offTheThings = offThings(frame, sites, within);
 		const auto planned = [&](const std::vector<ecs::GroundOccupant>& occupants, ecs::DropGround::AtPoint ground,
 								 ecs::DropGround::AtBox offWhat, ecs::DropSearch until) {
@@ -832,7 +840,7 @@ namespace world_sim {
 		const DropReach							within{
 										.at = atPoint, .fallback = frame.point(center), .reach = ecs::dropSearchReach(kCrateGround)
 		};
-		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offTheWalls = offWallsAndDoorways(frame, within);
 		const ecs::DropGround::AtBox offThePlanned = offThings(frame, sites, within);
 
 		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line

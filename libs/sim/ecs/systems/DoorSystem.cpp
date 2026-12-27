@@ -12,6 +12,7 @@
 #include "VisionSystem.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <construction/ItemClearance.h>
 #include <globe/Place.h>
 #include <world/coordinates/WorldGrid.h>
 
@@ -35,6 +36,9 @@ namespace {
 
 	// More than any pile or crate reaches from its point.
 	constexpr float kThingReachMeters = 3.0F;
+
+	// Ground set down flush with a doorway, which a drop takes for clear of it, is not in it.
+	constexpr float kFlushMeters = static_cast<float>(construction::kFlushToleranceMm) * 1e-3F + 1e-3F;
 } // namespace
 
 void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
@@ -321,7 +325,7 @@ void DoorSystem::lookAtThings() {
 			const Doorway&	doorway = doors[slot].doorway;
 			const GroundBox door{.half = glm::vec2(doorway.halfMeters), .along = glm::vec2(doorway.along)};
 			const GroundBox covered = thingGround ? thingGround(each.thing) : GroundBox{};
-			if (!groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(each.at), covered, 0.0F)) {
+			if (!groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(each.at), covered, -kFlushMeters)) {
 				return;
 			}
 			reaching.push_back({.thing = each.thing, .door = doors[slot].id});

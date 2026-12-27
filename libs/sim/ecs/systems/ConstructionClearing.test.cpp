@@ -1412,6 +1412,25 @@ namespace ecs::test {
 		)
 	);
 
+	// A pile whose point is beside the doorway is carried off while its ground reaches in, and left alone once it doesn't.
+	TEST_F(FootprintClearingTest, ADoorwayIsClearedOfWhatReachesIntoIt) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const auto [entity, door] = builtDoor();
+		float half = 0.4F;
+		world->getSystem<DoorSystem>().setThingGround([&half](EntityID) { return GroundBox{.half = {half, half}}; });
+		const glm::vec2 besideIt = kDoorAt + glm::vec2{0.0F, 0.4F};
+		ASSERT_FALSE(anyFootprintContains(builtDoorways(topology), kLanding + besideIt));
+		const EntityID pile = pileAt(besideIt, "Pebble");
+		const auto	   marked = [&, owner = entity] { return marks->registry().regionMarkCount(owner) == 1U; };
+		EXPECT_TRUE(runUntil(marked, 100));
+		half = 0.1F;
+		world->getComponent<ResourceStack>(pile)->quantity += 1;
+		EXPECT_TRUE(runUntil([&] { return !marked(); }, 100));
+		EXPECT_FALSE(runUntil(marked, 100));
+		EXPECT_TRUE(world->isAlive(pile));
+	}
+
 	// A door ordered down, or gone, has nothing carried out of its doorway.
 	TEST_F(FootprintClearingTest, ADoorwayIsNoLongerClearedOnceItsDoorComesDown) {
 		layDrops();
