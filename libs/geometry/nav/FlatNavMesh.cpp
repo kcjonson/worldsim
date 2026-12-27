@@ -294,13 +294,7 @@ namespace geometry::nav::search {
 
 		PathSurface(const NavView& /*mesh*/, const Vec2i64& /*start*/) {}
 
-		static NavView		reading(const NavView& mesh) { return mesh; }
-		static Vec2i64		local(const Vec2i64& p) { return p; }
-		static Vec2i64		global(const Vec2i64& p) { return p; }
 		static std::int32_t locate(const NavView& mesh, const Vec2i64& p) { return mesh.locate(p); }
-
-		static double costCap(double maxCost) { return maxCost; }
-		static bool	  capsReach() { return false; }
 
 		static Vec2d   spot(const Vec2i64& p) { return toD(p); }
 		static Vec2i64 rounded(const Vec2d& p) {
@@ -1082,21 +1076,18 @@ namespace geometry::nav {
 			NavTriangle nt;
 			nt.v			  = cdt.triangles[static_cast<std::size_t>(t)].v;
 			nt.neighbor		  = {-1, -1, -1};
-			nt.edgeProvenance = {kNoProvenance, kNoProvenance, kNoProvenance};
 			nt.edgeOpening	  = {kNoOpening, kNoOpening, kNoOpening};
 			nt.faceBlocker	  = face.blocker;
 			nt.faceOpening	  = face.opening;
 			result.triangles.push_back(nt);
 		}
 
-		// 6. Adjacency and edge provenance, straight from the CDT. A neighbor in a
+		// 6. Adjacency, straight from the CDT. A neighbor in a
 		// discarded face becomes a mesh boundary. Floor and wall faces share their band
 		// edges and so stay linked -- that link is what lets a belief query traverse INTO
 		// an unseen wall. Truth/belief gating then happens in the path query, not the
 		// topology: the mesh is one connected graph, the filter decides which edges to
-		// cross. A constrained edge carries the lowest provenanceId of the rings on it (a
-		// single id per nav input ring; nav rings rarely overlap coincidentally the way
-		// wall centerlines can).
+		// cross.
 		for (std::int32_t t = 0; t < cdtCount; ++t) {
 			const std::int32_t kept = keptIndex[static_cast<std::size_t>(t)];
 			if (kept < 0) {
@@ -1107,13 +1098,6 @@ namespace geometry::nav {
 			for (int e = 0; e < 3; ++e) {
 				if (tri.neighbor[e] >= 0) {
 					nt.neighbor[e] = keptIndex[static_cast<std::size_t>(tri.neighbor[e])];
-				}
-				if (tri.constraint[e] >= 0) {
-					const std::vector<std::int64_t>& tags = arrangement.edges[static_cast<std::size_t>(tri.constraint[e])].provenance;
-					for (std::size_t i = 0; i < tags.size(); ++i) {
-						const std::int64_t id = rings[static_cast<std::size_t>(tagRing(tags[i]))]->provenanceId;
-						nt.edgeProvenance[e]  = i == 0 ? id : std::min(nt.edgeProvenance[e], id);
-					}
 				}
 			}
 		}
@@ -1205,12 +1189,12 @@ namespace geometry::nav {
 	}
 
 	PathResult pathThrough(const NavView& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
-						   const BeliefFilter& belief, const PathLimits& limits) {
-		return search::pathOver(mesh.resolved(), start, goal, agentRadiusMm, belief, limits);
+						   const BeliefFilter& belief) {
+		return search::pathOver(mesh.resolved(), start, goal, agentRadiusMm, belief);
 	}
 	PathResult pathThrough(const NavMesh& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
-						   const BeliefFilter& belief, const PathLimits& limits) {
-		return pathThrough(navView(mesh), start, goal, agentRadiusMm, belief, limits);
+						   const BeliefFilter& belief) {
+		return pathThrough(navView(mesh), start, goal, agentRadiusMm, belief);
 	}
 
 } // namespace geometry::nav

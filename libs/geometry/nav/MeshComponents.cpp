@@ -24,15 +24,13 @@
 
 namespace geometry::nav {
 
-	MeshComponents::MeshComponents(const MeshComponentsArgs& args) : openTags(args.openTags) {}
+	namespace {
 
-	bool MeshComponents::passable(const NavTriangle& t) const {
-		return !isCommonKnowledgeTerrainFace(t) || std::find(openTags.begin(), openTags.end(), t.faceBlocker) != openTags.end();
-	}
+		bool passableAt(const TriangleTable& view, std::int32_t t) {
+			return view.isLive(t) && terrainTraversable(view.triangle(t));
+		}
 
-	bool MeshComponents::passableAt(const TriangleTable& view, std::int32_t t) const {
-		return view.isLive(t) && passable(view.triangle(t));
-	}
+	} // namespace
 
 	ComponentLabel MeshComponents::label(std::int32_t t) const {
 		return t >= 0 && static_cast<std::size_t>(t) < labels.size() ? labels[static_cast<std::size_t>(t)] : kNoComponent;

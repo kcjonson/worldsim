@@ -26,17 +26,14 @@
 //   Point               a mesh corner, a path's end, or a bend, as the caller has it
 //   Spot                a point as the string-pull reads it: a Point, one pulled in from a corner,
 //                       or a mix of two (+, -, and * a number are straight mixes)
-//   PathSurface(view, start), reading(view), local(point), global(point), locate(view, point)
-//                       what a search from `start` reads relative to
-//   costCap(maxCost), capsReach()
-//                       the longest walk worth trying, and whether a goal straight past it is
-//                       dropped unsearched
+//   PathSurface(view, start), locate(view, point)
 //   spot(point), rounded(spot), same(a, b), distance(a, b)
 //   turn(a, b, c)       above zero when c is left of the line from a to b, zero on it. What the
 //                       string-pull bends by.
 //   lean(a, b, c)       the same to within rounding, and linear in c. Only bounds read it.
-//   along(from, to, length, offset)
-//                       the spot `offset` of the way from one end of an edge `length` long
+//   pulledIn(from, to, offset, half)
+//                       the spot `offset` from `from` toward `to`, and no further than `to`, or than
+//                       the middle with `half`
 //   shortestCrossing(a, b, from, target)
 //                       the spot of [a, b] where the walk from -> spot -> target is shortest
 //   pastSight(apex, a, b, target)
@@ -876,16 +873,12 @@ namespace geometry::nav::search {
 		using Point	  = typename Surface::Point;
 		using Spot	  = typename Surface::Spot;
 
-		Sweep(const Surface& surface, const View& mesh, Ends<Point> endsIn, std::int64_t agentRadiusMm, const SearchBelief& beliefIn, double maxCost,
-			  Touched& touchedIn)
+		Sweep(const Surface& surface, const View& mesh, Ends<Point> endsIn, std::int64_t agentRadiusMm, const SearchBelief& beliefIn, Touched& touchedIn)
 			: surface(surface), ends(std::move(endsIn)), belief(beliefIn), touched(touchedIn) {
 			diameterMm = discDiameterMm(agentRadiusMm);
 			radiusMm   = agentRadiusMm;
 			radius	   = static_cast<double>(agentRadiusMm);
-			// Scores are bounds on unrounded walks and a cost is the rounded walk's, so the
-			// cap takes a millimetre's slack: a walk costing the cap to within rounding is kept.
-			costCap = maxCost + 1.0;
-			startSpot = surface.spot(ends.start);
+			startSpot  = surface.spot(ends.start);
 			for (const Point& g : ends.goals) {
 				goalSpots.push_back(surface.spot(g));
 			}
@@ -920,7 +913,6 @@ namespace geometry::nav::search {
 
 		std::int64_t nodesExpanded = 0; // labels popped and closed (each expanded once)
 		std::int64_t peakOpenSet   = 0;
-		bool		 limited	   = false; // a corridor was left untried for the cost cap
 
 	  private:
 		static constexpr int kStartEntry = 3;
@@ -998,7 +990,6 @@ namespace geometry::nav::search {
 		std::int64_t		 diameterMm	  = 0;
 		std::int64_t		 radiusMm	  = 0;
 		double				 radius		  = 0.0;
-		double				 costCap	  = 0.0;
 		Spot				 startSpot{};
 		std::vector<Spot>	 goalSpots;
 		bool				 goalsShareTriangle = true;
@@ -1098,12 +1089,6 @@ namespace geometry::nav::search {
 				return SearchProgress::Running;
 			}
 			open.pop();
-			// Scores pop in order and bound costs from below: past the cap nothing open can
-			// cost the cap or less.
-			if (cur.f > costCap) {
-				limited = true;
-				return SearchProgress::Exhausted;
-			}
 			labels[static_cast<std::size_t>(li)].closed = true;
 			++nodesExpanded; // a label closed exactly once: one real expansion
 			if (holdsGoal(ti)) {
@@ -1225,10 +1210,6 @@ namespace geometry::nav::search {
 				// discards below have kept the step.
 				auto passes = [&] { return apex < 0 || clearance.admits(mesh, ti, apex, diameterMm, radiusMm, belief, touched); };
 				const double score = this->score(next, step);
-				if (score > costCap) {
-					limited = limited || passes();
-					continue;
-				}
 				std::int32_t				slot   = -1; // the label this corridor takes over, if any
 				bool						beaten = false;
 				const std::array<double, 3> reach  = held.count > 0 ? reachOf(surface, next, step) : std::array<double, 3>{};
@@ -1342,9 +1323,8 @@ namespace geometry::nav::search {
 	template <typename View>
 	std::int32_t standingOn(const View& mesh, const typename View::Point& p, const BeliefFilter& belief) {
 		const PathSurface<View> surface(mesh, p);
-		const View				from = surface.reading(mesh);
-		const std::int32_t		tri	 = standOn(from, surface.locate(from, p), surface.local(p), belief, [](std::int32_t) {});
-		return tri >= 0 && traversable(from, tri, belief) ? tri : -1;
+		const std::int32_t		tri = standOn(mesh, surface.locate(mesh, p), p, belief, [](std::int32_t) {});
+		return tri >= 0 && traversable(mesh, tri, belief) ? tri : -1;
 	}
 
 	template <typename View>
@@ -1353,8 +1333,7 @@ namespace geometry::nav::search {
 		const typename View::Point& start,
 		const typename View::Point& goal,
 		std::int64_t				agentRadiusMm,
-		const BeliefFilter&			belief,
-		const PathLimits&			limits
+		const BeliefFilter&			belief
 	) {
 		assert(view.widthsCurrent() && "pathThrough: corridor widths lag behind a patch");
 		if (!view.widthsCurrent()) {
@@ -1369,16 +1348,15 @@ namespace geometry::nav::search {
 		if (components != nullptr) {
 			auto					ignore = [](std::int32_t) {};
 			const PathSurface<View> surface(view, start);
-			const View				from	 = surface.reading(view);
-			const std::int32_t		startTri = standOn(from, surface.locate(from, start), surface.local(start), held, ignore);
-			const std::int32_t		goalTri	 = standOn(from, surface.locate(from, goal), surface.local(goal), held, ignore);
+			const std::int32_t		startTri = standOn(view, surface.locate(view, start), start, held, ignore);
+			const std::int32_t		goalTri	 = standOn(view, surface.locate(view, goal), goal, held, ignore);
 			if (startTri >= 0 && goalTri >= 0 && startTri != goalTri && traversable(view, startTri, held) && traversable(view, goalTri, held) &&
 				!components->sameComponent(startTri, goalTri)) {
 				return {};
 			}
 		}
-		PathSearch<View> search({start, {goal}, agentRadiusMm, std::move(held), limits.maxCost, 0});
-		search.step(view, limits.maxWork == 0 ? kRunToEnd : limits.maxWork);
+		PathSearch<View> search({start, {goal}, agentRadiusMm, std::move(held), 0});
+		search.step(view, kRunToEnd);
 		return search.result();
 	}
 
@@ -1404,10 +1382,8 @@ namespace geometry::nav {
 		// wall gate's reads and lookups theirs). A step is charged at most its grant and one
 		// expansion; what its last expansion read past that is charged to the steps after it.
 		std::int64_t billed = 0;
-		// What the search measures on, and each goal as it reads it.
+		// What the search measures on.
 		std::optional<Surface> surface;
-		std::vector<Point>	   goalsFrom;
-		double				   costCap = 0.0; // args.maxCost, or less where the surface is smaller
 		// Where the ends stand: the start's triangle, and for each goal still in the search
 		// its index in args.goals and its triangle.
 		std::int32_t			  startTri = -1;
@@ -1419,68 +1395,48 @@ namespace geometry::nav {
 		std::int64_t		   phaseExpanded = 0; // a phase given up
 		std::int64_t		   phasePeak	 = 0;
 
-		void end(SearchProgress how, PathStop stop) {
-			progress	= how;
-			answer.stop = stop;
-		}
-
 		search::Ends<Point> forwardEnds() const {
-			search::Ends<Point> ends{surface->local(args.start), startTri, {}, goalTris};
+			search::Ends<Point> ends{args.start, startTri, {}, goalTris};
 			for (const std::int32_t g : liveGoals) {
-				ends.goals.push_back(goalsFrom[static_cast<std::size_t>(g)]);
+				ends.goals.push_back(args.goals[static_cast<std::size_t>(g)]);
 			}
 			return ends;
 		}
 
-		void begin(const View& meshIn) {
-			begun						= true;
-			const SearchBelief& belief	= args.belief;
-			auto				touch	= [&](std::int32_t t) { touched.add(t); };
-			surface.emplace(meshIn, args.start);
-			const View	mesh = surface->reading(meshIn);
-			const Point start = surface->local(args.start);
-			costCap = surface->costCap(args.maxCost);
+		void begin(const View& mesh) {
+			begun					   = true;
+			const SearchBelief& belief = args.belief;
+			auto				touch  = [&](std::int32_t t) { touched.add(t); };
+			surface.emplace(mesh, args.start);
 			// An end on a face this belief cannot cross (a start inside a wall the agent knows
 			// blocks) has no path: without this, A* could exit a blocked start through a floor
 			// neighbor and "escape" a wall.
-			startTri	   = search::standOn(mesh, surface->locate(mesh, args.start), start, belief, touch);
-			bool beyondCap = false;
+			startTri = search::standOn(mesh, surface->locate(mesh, args.start), args.start, belief, touch);
 			for (std::size_t g = 0; g < args.goals.size(); ++g) {
-				goalsFrom.push_back(surface->local(args.goals[g]));
-				// No walk within the cap reaches a goal farther than it in a straight line.
-				if (surface->capsReach() && surface->distance(surface->spot(start), surface->spot(goalsFrom.back())) > costCap + 1.0) {
-					beyondCap = true;
-					continue;
-				}
-				const std::int32_t tri = search::standOn(mesh, surface->locate(mesh, args.goals[g]), goalsFrom.back(), belief, touch);
+				const std::int32_t tri = search::standOn(mesh, surface->locate(mesh, args.goals[g]), args.goals[g], belief, touch);
 				if (tri >= 0 && search::traversable(mesh, tri, belief)) {
 					liveGoals.push_back(static_cast<std::int32_t>(g));
 					goalTris.push_back(tri);
 				}
 			}
 			if (startTri < 0 || !search::traversable(mesh, startTri, belief) || liveGoals.empty()) {
-				end(SearchProgress::Exhausted, beyondCap && liveGoals.empty() && startTri >= 0 ? PathStop::LimitReached : PathStop::NoPath);
+				progress = SearchProgress::Exhausted;
 				return;
 			}
 			if (liveGoals.size() == 1 && goalTris[0] == startTri) {
-				const Point& to		= goalsFrom[static_cast<std::size_t>(liveGoals[0])];
-				const double length = surface->distance(surface->spot(start), surface->spot(to));
-				if (length > costCap + 1.0) {
-					end(SearchProgress::Exhausted, PathStop::LimitReached);
-					return;
-				}
-				end(SearchProgress::Found, PathStop::Found);
+				const Point& to	 = args.goals[static_cast<std::size_t>(liveGoals[0])];
+				progress		 = SearchProgress::Found;
 				goal			 = liveGoals[0];
 				answer.reachable = true;
-				answer.points	 = {surface->global(start), surface->global(to)};
-				answer.cost		 = length;
+				answer.points	 = {args.start, to};
+				answer.cost		 = surface->distance(surface->spot(args.start), surface->spot(to));
 				return;
 			}
 			if (liveGoals.size() == 1 && args.goalSidePhase > 0) {
-				search::Ends<Point> back{goalsFrom[static_cast<std::size_t>(liveGoals[0])], goalTris[0], {start}, {startTri}};
-				phase = std::make_unique<Sweep>(*surface, mesh, std::move(back), args.agentRadiusMm, belief, costCap, touched);
+				search::Ends<Point> back{args.goals[static_cast<std::size_t>(liveGoals[0])], goalTris[0], {args.start}, {startTri}};
+				phase = std::make_unique<Sweep>(*surface, mesh, std::move(back), args.agentRadiusMm, belief, touched);
 			} else {
-				forward = std::make_unique<Sweep>(*surface, mesh, forwardEnds(), args.agentRadiusMm, belief, costCap, touched);
+				forward = std::make_unique<Sweep>(*surface, mesh, forwardEnds(), args.agentRadiusMm, belief, touched);
 			}
 		}
 
@@ -1499,43 +1455,36 @@ namespace geometry::nav {
 		void finish(Sweep& sweep, SearchProgress how, bool fromGoal) {
 			answer.nodesExpanded = phaseExpanded + sweep.nodesExpanded;
 			answer.peakOpenSet	 = std::max(phasePeak, sweep.peakOpenSet);
+			progress			 = how;
 			if (how == SearchProgress::Found) {
-				end(how, PathStop::Found);
 				answer.cost		 = sweep.answer(answer.points);
 				answer.reachable = true;
-				for (Point& point : answer.points) {
-					point = surface->global(point);
-				}
 				if (fromGoal) {
 					std::reverse(answer.points.begin(), answer.points.end());
 					goal = liveGoals[0];
 				} else {
 					goal = liveGoals[static_cast<std::size_t>(sweep.answerGoal())];
 				}
-			} else {
-				// Every corridor tried and none reaches, unless the cost cap left some untried.
-				end(how, sweep.limited ? PathStop::LimitReached : PathStop::NoPath);
 			}
 			phase.reset();
 			forward.reset();
 		}
 
-		SearchProgress step(const View& meshIn, std::uint32_t n) {
+		SearchProgress step(const View& mesh, std::uint32_t n) {
 			if (progress != SearchProgress::Running) {
 				return progress;
 			}
-			assert(meshIn.widthsCurrent() && "SearchState: corridor widths lag behind a patch");
-			if (!meshIn.widthsCurrent()) {
+			assert(mesh.widthsCurrent() && "SearchState: corridor widths lag behind a patch");
+			if (!mesh.widthsCurrent()) {
 				return progress; // stale widths could route a disc through a gap it does not fit
 			}
 			if (!begun) {
-				begin(meshIn);
+				begin(mesh);
 				if (progress != SearchProgress::Running) {
 					count(answer);
 					return progress;
 				}
 			}
-			const View		   mesh	 = surface->reading(meshIn);
 			const std::int64_t grant = static_cast<std::int64_t>(n) * kWorkPerExpansion;
 			const std::int64_t owed	 = done() - billed;
 			if (owed >= grant) {
@@ -1560,7 +1509,7 @@ namespace geometry::nav {
 				phaseExpanded = phase->nodesExpanded;
 				phasePeak	  = phase->peakOpenSet;
 				phase.reset();
-				forward = std::make_unique<Sweep>(*surface, mesh, forwardEnds(), args.agentRadiusMm, args.belief, costCap, touched);
+				forward = std::make_unique<Sweep>(*surface, mesh, forwardEnds(), args.agentRadiusMm, args.belief, touched);
 			}
 			const SearchProgress how = forward->step(mesh, stars, clearance, left, std::numeric_limits<std::int64_t>::max());
 			if (how != SearchProgress::Running) {
@@ -1605,12 +1554,11 @@ namespace geometry::nav {
 		if (impl->progress != SearchProgress::Running) {
 			return impl->answer;
 		}
-		Result stopped;
-		stopped.stop		  = PathStop::LimitReached;
-		stopped.nodesExpanded = impl->expanded();
-		impl->count(stopped);
-		stopped.peakOpenSet	  = std::max({impl->phasePeak, impl->phase != nullptr ? impl->phase->peakOpenSet : 0, impl->forward != nullptr ? impl->forward->peakOpenSet : 0});
-		return stopped;
+		Result soFar;
+		soFar.nodesExpanded = impl->expanded();
+		impl->count(soFar);
+		soFar.peakOpenSet = std::max({impl->phasePeak, impl->phase != nullptr ? impl->phase->peakOpenSet : 0, impl->forward != nullptr ? impl->forward->peakOpenSet : 0});
+		return soFar;
 	}
 
 	template <typename View>

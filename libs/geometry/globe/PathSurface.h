@@ -41,14 +41,8 @@ namespace geometry::nav::search {
 
 		PathSurface(const globe::NavView& mesh, const globe::Place& start);
 
-		const globe::NavView& reading(const globe::NavView& mesh) const { return mesh; }
-		const globe::Place&	  local(const globe::Place& place) const { return place; }
-		const globe::Place&	  global(const globe::Place& place) const { return place; }
 		// The triangle that holds a place, but one of floor if that isn't and rounding may have moved the place out of it.
 		std::int32_t locate(const globe::NavView& mesh, const globe::Place& place) const;
-
-		double				  costCap(double maxCost) const { return maxCost; }
-		static constexpr bool capsReach() { return true; }
 
 		Spot spot(const globe::Place& place) const {
 			const globe::PlainVector3 gap(directionOf(place) - origin);

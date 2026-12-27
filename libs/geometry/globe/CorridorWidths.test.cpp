@@ -207,7 +207,7 @@ TEST(GlobeCorridorWidths, SurviveTheStampWrapping) {
 	const Frame			   frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
 	std::mt19937_64		   random(7);
 	constexpr std::int64_t kWidest = 2'000;
-	PatchableMesh		   mesh(planet, {.maxClearanceMillimeters = kWidest, .componentOpenTags = {}});
+	PatchableMesh		   mesh(planet, {.maxClearanceMillimeters = kWidest});
 	mesh.applyPatch({.adds = scattered(frame, random, 40.0, 50)});
 	mesh.refreshWidths();
 	const NavView	 read = mesh.view();
@@ -240,7 +240,7 @@ TEST(GlobeCorridorWidths, AreWhatAMeasurementGives) {
 			const Planet&			planet = all[at % all.size()];
 			const Frame				frame(planet, placeAtLatitudeLongitude(planet, kSpots[at].latitude, kSpots[at].longitude));
 			std::vector<NavOutline> outlines = scattered(frame, random, size, count);
-			PatchableMesh			mesh(planet, {.maxClearanceMillimeters = kWidest, .componentOpenTags = {}});
+			PatchableMesh			mesh(planet, {.maxClearanceMillimeters = kWidest});
 			// The last few in patches of their own, one of them taken away again, for the widths a patch leaves to be brought
 			// up to date.
 			const PatchReport first = mesh.applyPatch({.adds = {outlines.begin(), outlines.end() - 3}});
