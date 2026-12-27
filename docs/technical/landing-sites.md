@@ -46,7 +46,7 @@ using BiomeProvisionTable = std::array<BiomeProvisions, static_cast<std::size_t>
 
 `worldgen` cannot link `assets`, so the table is built by the caller and passed in, the same split as `canopyCoverFromDefinitions` (`CanopyCover.h`). For every definition with a `placement` and a `harvestable` capability, and every biome `b`:
 
-- `const BiomePlacement* placement = definition.placement.findBiome(worldgen::biomeToString(b))`. Skip it when null, and when `placement->nearTileType` is set (a `near="Mud"` entry): the planet can't see mud, so a conditional placement is not counted.
+- `const BiomePlacement* placement = definition.placement.findBiome(worldgen::biomeToString(b))`. Skip it when null, and when `placement->nearSurface` is set (a `near="Mud"` entry): the planet can't see mud, so a conditional placement is not counted.
 - Its density is `spawnChance / (samplePitch * samplePitch) * 1e6` rolls a square kilometer, times the plants a successful roll places. A `Clumped` placement places a clump of `clumpSizeMin` to `clumpSizeMax`, uniformly, as `PlacementExecutor` draws it, so it counts the mean, `(clumpSizeMin + clumpSizeMax) / 2`; any other placement counts one. Spaced flora (trees) are counted as candidates before the grove field's scale and the spacing thin them, the measure `canopyCoverFromDefinitions` uses.
 - The density adds to food when the yield item (`registry.getDefinition(harvestable.yieldDefName)`) `isEdible()`, and to wood when the yield item's definition declares the group `kWoodItemGroup` (`"wood"`) in its XML. Both answers come from the item's own definition, never from its name, so a new edible item or a second kind of timber counts by declaring itself. (The flora group `wood_sources` is not the test: it also holds bushes that yield sticks, which can't be built with.)
 
@@ -256,7 +256,7 @@ The regression scenarios run on Quick Start, and several depend on where the cre
 
 ## 10. Constants
 
-In `LandingSite.h` unless named otherwise.
+In `LandingRules.h` (`libs/worldgen/worldgen/globe/`) unless named otherwise.
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -277,15 +277,15 @@ In `LandingSite.h` unless named otherwise.
 | `kMinimumWoodSourcesPerSquareKilometer` | 100.0 | wood: the same |
 | `kAmpleFoodSourcesPerSquareKilometer` | 700.0 | food for the ample provisions term of the score |
 | `kAmpleWoodSourcesPerSquareKilometer` | 1000.0 | wood for the same |
-| `kFreshWaterScore`, `kCoastalScore` (`LandingSite.cpp`) | 3, 1 | the score's water term; rain-fed adds nothing |
-| `kAmpleRainfallScore`, `kModerateRainfallScore`, `kDesertRainfallScore` (`LandingSite.cpp`) | 2, 1, -1 | the score's rainfall term; the desert term on a rain-fed tile only |
-| `kUnlivableTemperatureScore`, `kBrutalTemperatureScore` (`LandingSite.cpp`) | -1, -2 | the score's temperature term when not livable, and when brutal |
-| `kNoFoodScore`, `kNoWoodScore` (`LandingSite.cpp`) | -1, -1 | a biome without food, without wood |
-| `kAmpleProvisionsScore` (`LandingSite.cpp`) | 1 | ample food and wood |
-| `kEasyScoreMinimum`, `kModerateScoreMinimum`, `kHardScoreMinimum` (`LandingSite.cpp`) | 4, 2, 0 | the least score of each bucket; below the last is Harsh |
+| `kFreshWaterScore`, `kCoastalScore` (`LandingRules.cpp`) | 3, 1 | the score's water term; rain-fed adds nothing |
+| `kAmpleRainfallScore`, `kModerateRainfallScore`, `kDesertRainfallScore` (`LandingRules.cpp`) | 2, 1, -1 | the score's rainfall term; the desert term on a rain-fed tile only |
+| `kUnlivableTemperatureScore`, `kBrutalTemperatureScore` (`LandingRules.cpp`) | -1, -2 | the score's temperature term when not livable, and when brutal |
+| `kNoFoodScore`, `kNoWoodScore` (`LandingRules.cpp`) | -1, -1 | a biome without food, without wood |
+| `kAmpleProvisionsScore` (`LandingRules.cpp`) | 1 | ample food and wood |
+| `kEasyScoreMinimum`, `kModerateScoreMinimum`, `kHardScoreMinimum` (`LandingRules.cpp`) | 4, 2, 0 | the least score of each bucket; below the last is Harsh |
 | `kLakeShoreInsetMeters` | 20.0 | lake anchor's distance inside the land tile from the lake edge |
-| `kLandingWaterDistanceMeters` (`LandingRules.h`) | 30.0 | the drop's distance from the nearest water's edge |
-| `kLandingWaterDistanceToleranceMeters` (`LandingRules.h`) | 3.0 | how far off that distance a clear drop may be: one step of the search grid |
+| `kLandingWaterDistanceMeters` | 30.0 | the drop's distance from the nearest water's edge |
+| `kLandingWaterDistanceToleranceMeters` | 3.0 | how far off that distance a clear drop may be: one step of the search grid |
 | `kLakeEdgeToleranceMeters` | 0.5 | how closely the bisection finds the edge between a land tile and a lake tile |
 | `kWoodItemGroup` (`BiomeProvisions.h`) | `"wood"` | the group an item declares to count as wood |
 | `kSuggestedMarkerRadius` (`WorldCreatorScene.cpp`) | 6 ui px | marker size |

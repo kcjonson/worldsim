@@ -10,6 +10,7 @@
 #include "components/Action.h"
 #include "components/Attributes.h"
 #include "components/ClothesChange.h"
+#include "components/DecisionTrace.h"
 #include "components/Inventory.h"
 #include "components/Knowledge.h"
 #include "components/LowMood.h"
@@ -21,6 +22,7 @@
 #include "components/Posture.h"
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
+#include "components/StorageConfiguration.h"
 #include "components/Task.h"
 #include "components/Thoughts.h"
 #include "components/Traits.h"
@@ -151,8 +153,19 @@ namespace ecs {
 			edits.operator()<Posture>(ChecksumPart::Needs, {[](Posture& posture) { posture.forced = "lying"; }});
 			edits.operator()<MovementTarget>(ChecksumPart::Routes, {[](MovementTarget& target) { target.progress.askedAgain = true; }});
 			edits.operator()<SourceReachMemo>(
-				ChecksumPart::Routes, {[](SourceReachMemo& memo) { memo.failedInstalls.push_back({PlaceKey{}, {1, 2}}); }}
+				ChecksumPart::Routes,
+				{[](SourceReachMemo& memo) { memo.waysToProve.emplace_back(); },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().container = 7; }}
 			);
+			edits.operator()<StorageConfiguration>(
+				ChecksumPart::Goals,
+				{[](StorageConfiguration& storage) { storage.takeCategory(assets::ItemCategory::Food); },
+				 [](StorageConfiguration& storage) { storage.refuseItem("Berry", assets::ItemCategory::Food); },
+				 [](StorageConfiguration& storage) {
+					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
+				 }}
+			);
+			edits.operator()<DecisionTrace>(ChecksumPart::Tasks, {[](DecisionTrace& trace) { trace.refillNext.emplace(); }});
 			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
 			edits.operator()<Task>(
 				ChecksumPart::Tasks,
@@ -160,6 +173,10 @@ namespace ecs {
 				 [](Task& task) { task.boundForSleep = !task.boundForSleep; },
 				 [](Task& task) { task.criticalNeedsAtDecision += 1; },
 				 [](Task& task) { task.abandoned.emplace_back(); },
+				 [](Task& task) { task.abandonedThing = 7; },
+				 [](Task& task) { task.abandonedThingOwner = 7; },
+				 [](Task& task) { task.chain.goal.uniqueItem = 7; },
+				 [](Task& task) { task.chain.goal.owner = 7; },
 				 [](Task& task) { task.chain.stepStartedAt += 1.0; },
 				 [](Task& task) { task.chain.liesDown = !task.chain.liesDown; },
 				 [](Task& task) { task.chain.goal.expectedYield += 1; }}

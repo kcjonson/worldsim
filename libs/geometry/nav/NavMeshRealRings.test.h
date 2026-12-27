@@ -7,8 +7,8 @@
 // open grass between them.
 //
 // All coordinates are area-local millimetres. Provenance ids are water=-1,
-// placed obstacle=-2, border=-3. Expected sizes (asserted in NavMesh.test.cpp's
-// RealYConfluence_OpenGrassIsFloor so a truncated fixture fails loudly): border = 4
+// placed obstacle=-2, border=-3. Expected sizes (asserted in MeshComponents.test.cpp's
+// RealRingsObstaclesInAndOut so a truncated fixture fails loudly): border = 4
 // verts, water = 564 verts, obstacles = 637 rings.
 
 #include "../core/Vec2i64.h"

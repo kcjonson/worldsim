@@ -1,8 +1,9 @@
 #pragma once
 
-// The part of the world a frame can show (player-visibility.md 3.4): boxes in world meters that hold
-// everything not under the cover's opaque fill. Drawing culls against it where it culls against the
-// view, so nothing is drawn only to be covered. With the cover off it is one box holding everything.
+// The part of the world a frame can show (player-visibility.md 3.4): boxes that hold everything not
+// under the cover's opaque fill, in meters of the frame drawn (RenderFrame.h). Drawing culls against it where
+// it culls against the view, so nothing is drawn only to be covered. With the cover off it is one box holding
+// everything.
 
 #include <algorithm>
 #include <limits>
@@ -11,7 +12,7 @@
 
 namespace assets {
 
-/// Visible world bounds (meters) for sub-chunk / entity culling.
+/// Visible bounds for sub-chunk / entity culling, in meters of a frame or from a chunk's middle along its axes.
 struct VisibleBounds {
 	float minX = 0, maxX = 0, minY = 0, maxY = 0;
 };
@@ -27,15 +28,6 @@ class DrawBound {
 	}
 
 	void add(const VisibleBounds& box) { boxes.push_back(box); }
-
-	/// The same bound with every box moved by `shift` metres: the bound as another frame measures it.
-	[[nodiscard]] DrawBound shifted(float shiftX, float shiftY) const {
-		DrawBound moved;
-		for (const VisibleBounds& box : boxes) {
-			moved.boxes.push_back({box.minX + shiftX, box.maxX + shiftX, box.minY + shiftY, box.maxY + shiftY});
-		}
-		return moved;
-	}
 
 	/// The box holding all of the bound inside `region`, each box grown by `margin` first: the
 	/// bounding box of the union of those that meet the region, each cut to it. None when none meets it.

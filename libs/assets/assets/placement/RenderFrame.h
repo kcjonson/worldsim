@@ -39,10 +39,8 @@ namespace assets {
 
 		/// How every place stands turned in the frame.
 		[[nodiscard]] const world::GroundTurn& ground() const { return groundTurn; }
-		/// A chunk's turn, and the same from its axes to the frame's. An upright drawn with the chunk's camera takes the
-		/// turn off its rotation.
-		[[nodiscard]] float			  turnOf(world::ChunkCoordinate chunk) const { return static_cast<float>(groundTurn.of(chunk)); }
-		[[nodiscard]] world::ViewTurn axesOf(world::ChunkCoordinate chunk) const { return world::ViewTurn(groundTurn.of(chunk)); }
+		/// A chunk's turn. An upright drawn with the chunk's camera takes it off its rotation.
+		[[nodiscard]] float turnOf(world::ChunkCoordinate chunk) const { return static_cast<float>(groundTurn.of(chunk)); }
 
 		/// A point in the frame.
 		[[nodiscard]] glm::vec2 meters(world::WorldPoint point) const;

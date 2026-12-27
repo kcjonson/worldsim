@@ -9,6 +9,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
@@ -228,20 +229,15 @@ namespace world_sim {
 				return jobs != nullptr && jobs->removeJob(text("recipe"), onlyMaterial()) ? std::string() : "no such job is queued";
 			}
 
-			std::string store() {
-				const auto container = thing();
-				auto*	   storage = container ? world.getComponent<ecs::StorageConfiguration>(*container) : nullptr;
-				if (storage == nullptr) {
-					return kNoThing;
-				}
+			[[nodiscard]] static std::optional<std::vector<ecs::StorageRule>> storageRules(std::string_view value) {
 				std::vector<ecs::StorageRule> rules;
-				for (const std::string_view rule : splitValue(line.value("rules"), ';')) {
+				for (const std::string_view rule : splitValue(value, ';')) {
 					const std::vector<std::string_view> parts = splitValue(rule, ':');
 					std::array<double, 4>				numbers{};
 					for (std::size_t part = 0; part < numbers.size(); ++part) {
 						const auto number = parts.size() == numbers.size() + 1 ? readNumber(parts[part + 1]) : std::nullopt;
 						if (!number) {
-							return kUnreadable;
+							return std::nullopt;
 						}
 						numbers[part] = *number;
 					}
@@ -253,7 +249,38 @@ namespace world_sim {
 						 .maxAmount = static_cast<std::uint32_t>(numbers[3])}
 					);
 				}
-				storage->rules = std::move(rules);
+				return rules;
+			}
+			[[nodiscard]] static std::optional<std::vector<ecs::RefusedItem>> refusedItems(std::string_view value) {
+				std::vector<ecs::RefusedItem> refused;
+				for (const std::string_view item : splitValue(value, ';')) {
+					const std::vector<std::string_view> parts = splitValue(item, ':');
+					const auto							category = parts.size() == 2 ? readNumber(parts[1]) : std::nullopt;
+					if (!category) {
+						return std::nullopt;
+					}
+					refused.push_back(
+						{.defName = std::string(parts[0]), .category = static_cast<assets::ItemCategory>(static_cast<int>(*category))}
+					);
+				}
+				return refused;
+			}
+			std::string store() {
+				const auto container = thing();
+				auto*	   storage = container ? world.getComponent<ecs::StorageConfiguration>(*container) : nullptr;
+				if (storage == nullptr) {
+					return kNoThing;
+				}
+				auto rules = storageRules(line.value("rules"));
+				auto refused = refusedItems(line.value("refused"));
+				auto untaken = storageRules(line.value("untaken"));
+				if (!rules || !refused || !untaken) {
+					return kUnreadable;
+				}
+				storage->rules = std::move(*rules);
+				storage->refusedItems = std::move(*refused);
+				storage->untakenCategories = std::move(*untaken);
+				ecs::storageChanged(world);
 				return {};
 			}
 

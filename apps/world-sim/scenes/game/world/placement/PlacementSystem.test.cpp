@@ -655,17 +655,17 @@ TEST_F(PlacementFordTest, AGhostOnAPartBeingRemovedIsRefused) {
 		 return geometry::quantize({corner.x + x, corner.y + y});
 	};
 	const auto floor =
-		floors.commitFoundation(construction::test::points(geometry::Ring{millimetres(0, 0), millimetres(8, 0), millimetres(8, 8), millimetres(0, 8)}), "Wood");
+		construction::test::commitFoundation(floors, construction::test::points(geometry::Ring{millimetres(0, 0), millimetres(8, 0), millimetres(8, 8), millimetres(0, 8)}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(floors.setState(floor.id, construction::FoundationState::Built));
-	ASSERT_TRUE(floors
-					.commitRemoval(
-						floor.id,
-						construction::test::points(geometry::Ring{millimetres(4, 4), millimetres(8, 4), millimetres(8, 8), millimetres(4, 8)}),
-						construction::test::points(geometry::Ring{
-							millimetres(0, 0), millimetres(8, 0), millimetres(8, 4), millimetres(4, 4), millimetres(4, 8), millimetres(0, 8)
-						})
-					)
+	ASSERT_TRUE(construction::test::commitRemoval(
+					floors,
+					floor.id,
+					construction::test::points(geometry::Ring{millimetres(4, 4), millimetres(8, 4), millimetres(8, 8), millimetres(4, 8)}),
+					construction::test::points(geometry::Ring{
+						millimetres(0, 0), millimetres(8, 0), millimetres(8, 4), millimetres(4, 4), millimetres(4, 8), millimetres(0, 8)
+					})
+	)
 					.ok());
 	placement->cancel();
 	placement->selectBuildItem("TestPartsBox");
@@ -1256,7 +1256,7 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 	));
 	construction::ConstructionWorld topology;
 	const auto						floor =
-		topology.commitFoundation(construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 14000}, {2000, 14000}}), "wood");
+		construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 14000}, {2000, 14000}}), "wood");
 	ASSERT_TRUE(floor.ok());
 	const ecs::EntityID site = seen.world.createEntity();
 	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
@@ -1303,8 +1303,8 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 
 	seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = Phase::Complete;
 	ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
-	const auto removal = topology.commitRemoval(
-		floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
+	const auto removal = construction::test::commitRemoval(
+		topology, floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
 		construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
 	);
 	ASSERT_TRUE(removal.ok());

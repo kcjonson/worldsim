@@ -99,7 +99,7 @@ class SelectionSystem {
 	/// are built by buildEntityOutline and drawn inside the entity depth-sort pass.
 	void renderIndicator(int viewportW, int viewportH);
 
-	/// Build the selected entity's silhouette outline in world space for injection
+	/// Build the selected entity's silhouette outline in the view's meters for injection
 	/// into the entity depth-sort render pass (so a nearer entity occludes it).
 	/// Returns an invalid outline (valid=false) for construction/room/no selection.
 	[[nodiscard]] worldview::SelectionOutline buildEntityOutline() const;
@@ -164,10 +164,10 @@ class SelectionSystem {
 	mutable std::vector<geometry::Ring> compositeOutlineInput;
 	mutable std::vector<geometry::Ring> compositeOutlineRings;
 
-	/// One outline for several overlapping sprites: fold `worldRingsMm` (world-space mm) pairwise
+	/// One outline for several overlapping sprites: fold `ringsMm` (the view's millimeters) pairwise
 	/// through geometry::unionRegions until no pair merges. A pair it rejects (disjoint or touching at
 	/// a point), or that encloses a hole, stays two rings and both are stroked.
-	[[nodiscard]] const std::vector<geometry::Ring>& unionCompositeRings(std::vector<geometry::Ring> worldRingsMm) const;
+	[[nodiscard]] const std::vector<geometry::Ring>& unionCompositeRings(std::vector<geometry::Ring> ringsMm) const;
 
 	// Broad-phase pick radius only (centroid pre-cull); the precise silhouette test
 	// decides the actual hit. Dynamic ECS types scan globally and pre-cull to it. World

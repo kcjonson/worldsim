@@ -67,12 +67,28 @@ namespace ecs {
 	/// Those tools, in no order.
 	[[nodiscard]] std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType);
 
+	/// What `colonist` gives up for a slot he needs: a spare, a one-hand tool of his in `inventory` with another of its type
+	/// that stays. One the player gave him stays, and so does the one at work: `lifted`, out of a hand this moment, or else the
+	/// one in a hand. Of the rest one in the pack goes before one on the belt, and that before one in a hand. None is one
+	/// that he hauls to storage, or that a step of his clothes names.
+	/// kInvalidEntity when he has no spare.
+	[[nodiscard]] EntityID
+	toolToPartWith(const World& world, EntityID colonist, const Inventory& inventory, EntityID lifted = kInvalidEntity);
+
+	/// Whether `colonist`, with `inventory` on him, could take `item`, a tool, for himself: there is room for it
+	/// (roomForTool), or a spare makes room (toolToPartWith).
+	[[nodiscard]] bool canTakeTool(const World& world, EntityID colonist, const Inventory& inventory, uint32_t item);
+
 	/// Who has `tool` on them, or in the pack they laid by to sleep; kInvalidEntity for nobody.
 	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
 
+	/// Whether `mover`'s work is moving `item` itself, on the way to it or with it in hand: it comes to rest by itself, and its
+	/// owner has only to wait.
+	[[nodiscard]] bool isMovingThing(const World& world, EntityID mover, EntityID item);
+
 	/// What `colonist` takes `tool` from while a fellow colonist has it: them, or the pile of the pack they laid by. Only one the
 	/// player gave him, and only while they are at something where they stand, asleep included: on the move they set it down
-	/// (AIDecisionSystem::setDownOthersThings). kInvalidEntity otherwise, and while they carry it off a site.
+	/// (AIDecisionSystem::setDownWhatIsNotHisToKeep). kInvalidEntity otherwise, and while their work is moving it.
 	[[nodiscard]] EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool);
 
 	/// Whether `tool`, which `colonist` owns, is on somebody else who is about to set it down, or was let go of and doesn't lie

@@ -62,7 +62,6 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 
 	// The container's display name, its def's <label>.
 	containerLabel = assets::AssetRegistry::Get().labelOf(containerDefName);
-	containerOwner.clear();
 
 	// Reset selection and pending form state
 	selectedItem.clear();
@@ -94,7 +93,6 @@ void StorageConfigDialogModel::clear() {
 	currentContainerId = ecs::EntityID{0};
 	currentContainerDefName.clear();
 	containerLabel.clear();
-	containerOwner.clear();
 	valid = false;
 	selectedItem.clear();
 	selectedItemRules.clear();
@@ -208,9 +206,6 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 		return false;
 	}
 
-	// Adding "Stone: max 10" removes "All Raw Materials: unlimited", so the container takes only what is named.
-	std::erase_if(config->rules, [&](const ecs::StorageRule& rule) { return rule.isWildcard() && rule.category == itemData->category; });
-
 	ecs::StorageRule rule{
 		.defName = selectedItem,
 		.category = itemData->category,
@@ -236,6 +231,7 @@ bool StorageConfigDialogModel::addCategoryWildcard(ecs::World& world) {
 	}
 
 	config->setRule(acceptAll(itemData->category));
+	config->takeCategory(itemData->category);
 	ecs::storageChanged(world);
 	return true;
 }
@@ -257,6 +253,7 @@ void StorageConfigDialogModel::addAllCategories(ecs::World& world) {
 
 	for (const auto category : containerCategories) {
 		config->setRule(acceptAll(category));
+		config->takeCategory(category);
 	}
 	ecs::storageChanged(world);
 }
@@ -342,7 +339,7 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
 	if (inventory != nullptr) {
 		for (auto& item : items) {
-			item.currentCount = ecs::sharedQuantity(world, *inventory, item.defName);
+			item.currentCount = inventory->getQuantity(item.defName);
 		}
 	}
 
@@ -357,15 +354,8 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 }
 
 void StorageConfigDialogModel::updateContainerName(const ecs::World& world) {
-	std::string owner = ownerName(world, currentContainerId);
-	if (owner == containerOwner) {
-		return;
-	}
-	containerOwner = std::move(owner);
-	containerLabel = assets::AssetRegistry::Get().labelOf(currentContainerDefName);
-	if (!containerOwner.empty()) {
-		containerLabel += " (" + containerOwner + "'s)";
-	}
+	containerLabel =
+		oneLine({.kind = assets::AssetRegistry::Get().labelOf(currentContainerDefName), .owner = ownerMark(world, currentContainerId)});
 }
 
 void StorageConfigDialogModel::updateOwnedItems(const ecs::World& world, const assets::AssetRegistry& registry) {
@@ -403,9 +393,11 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	// out of the toast set (and re-toasts once if added back later while still unsourced).
 	std::unordered_set<std::string> configuredSpecificItems;
 
-	// One memory walk for loose piles, one for cuts, and one storage container listing serve every item this refresh asks about.
+	// One memory walk for loose piles, one for cuts, one storage container listing, and one walk for owned things serve every
+	// item this refresh asks about.
 	std::optional<std::unordered_set<uint32_t>>	looseSources;
 	std::vector<queries::KnownStorageContainer> stores;
+	std::optional<std::unordered_set<uint32_t>>	ownedToHaul;
 	std::optional<ecs::ColonyHarvest>			harvest;
 	std::unordered_map<std::string, std::string> toolOwned; // toolOwnedText by tool type: rules share their tools
 	const auto& registry = assets::AssetRegistry::Get();
@@ -420,6 +412,12 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			stores = ecs::collectPullableStores(world, registry);
 		}
 		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName)) {
+			return {.state = SourceState::Known};
+		}
+		if (!ownedToHaul.has_value()) {
+			ownedToHaul = ecs::collectOwnedToHaul(world, registry, currentContainerId);
+		}
+		if (ownedToHaul->contains(item)) {
 			return {.state = SourceState::Known};
 		}
 		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Harvest) == 0) {
@@ -487,6 +485,11 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 			selectedCategory = item.category;
 			break;
 		}
+	}
+
+	// No rule takes a ruled-out item, its category's included
+	if (!config->acceptsItem(selectedItem, selectedCategory)) {
+		return;
 	}
 
 	// Find all rules that match the selected item

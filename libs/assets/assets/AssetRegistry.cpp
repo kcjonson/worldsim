@@ -1148,8 +1148,8 @@ namespace assets {
 						bp.spacing.minDistance = static_cast<float>(spacingNode.child("minDistance").text().as_double(2.0));
 					}
 
-					// Tile-type proximity (e.g., <biome name="Wetland" near="Water" distance="2">)
-					bp.nearTileType = biomeNode.attribute("near").as_string();
+					// Surface proximity (e.g., <biome name="Wetland" near="Water" distance="2">)
+					bp.nearSurface = biomeNode.attribute("near").as_string();
 					bp.nearDistance = biomeNode.attribute("distance").as_float(0.0F);
 
 					def.placement.biomes.push_back(std::move(bp));
@@ -1189,8 +1189,8 @@ namespace assets {
 						if (rel.kind == RelationshipKind::Affinity) {
 							rel.strength = relNode.attribute("strength").as_float(1.5F);
 						} else if (rel.kind == RelationshipKind::Avoids) {
-							// A penalty only lowers the chance; only affinities raise it, so a border strip rolled at the
-							// most the affinities lift a def holds every candidate a neighbour places
+							// A penalty only lowers the chance; only affinities raise it, so PlantPlacement bounds a
+							// spot's chance by the affinities alone
 							rel.penalty = std::clamp(relNode.attribute("penalty").as_float(0.5F), 0.0F, 1.0F);
 						} else if (rel.kind == RelationshipKind::Requires) {
 							std::string effect = relNode.attribute("effect").as_string();

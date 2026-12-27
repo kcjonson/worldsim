@@ -25,7 +25,7 @@ namespace world_sim {
 		bool				   angleSteps = false;
 		bool				   guidesFromShape = false;
 		bool				   alignToExistingBuildings = false;
-		bool				   guidesFromWorldAxes = false;
+		bool				   guidesFromNorthAndSouth = false;
 		bool				   guideCrossings = false;
 		bool				   commonLengths = false;
 		bool				   guideDistances = false;
@@ -91,7 +91,7 @@ namespace world_sim {
 				.angleSteps = drawing.angleSteps,
 				.guidesFromShape = drawing.guidesFromShape,
 				.alignToExistingBuildings = drawing.alignToExistingBuildings,
-				.guidesFromWorldAxes = drawing.guidesFromWorldAxes,
+				.guidesFromNorthAndSouth = drawing.guidesFromNorthAndSouth,
 				.guideCrossings = drawing.guideCrossings,
 				.commonLengths = drawing.commonLengths,
 				.roundLengths = drawing.roundLengths,
@@ -110,7 +110,7 @@ namespace world_sim {
 				.angleSteps = defaults.angleSteps,
 				.guidesFromShape = defaults.guidesFromShape,
 				.alignToExistingBuildings = defaults.alignToExistingBuildings,
-				.guidesFromWorldAxes = defaults.guidesFromWorldAxes,
+				.guidesFromNorthAndSouth = defaults.guidesFromNorthAndSouth,
 				.guideCrossings = defaults.guideCrossings,
 				.commonLengths = defaults.commonLengths,
 				.guideDistances = defaults.guideDistances,

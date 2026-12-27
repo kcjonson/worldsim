@@ -366,11 +366,9 @@ namespace construction {
 		world::Frame			  frame;
 		std::vector<FoundationId> foundations; // ascending id
 		std::vector<SegmentId>	  walls;	   // ascending id
-		std::vector<RemovalId>	  removals;	   // ascending id
 
 		[[nodiscard]] bool holdsFoundation(FoundationId id) const;
 		[[nodiscard]] bool holdsWall(SegmentId id) const;
-		[[nodiscard]] bool holdsRemoval(RemovalId id) const;
 	};
 
 	class ConstructionWorld {
@@ -379,22 +377,20 @@ namespace construction {
 
 		// Every commit takes whole millimetres in a frame and stores them in its structure's. A tool that works in
 		// frameAt() hands over the numbers that are stored; from any other frame each corner is rounded once, through its
-		// place. The forms that take places read them in the frame at the first of them.
+		// place.
 
 		// Commit a new foundation from a ring.
 		// Validates structural invariants, normalizes winding to CCW, rejects on
 		// any violation (including interior overlap with an existing foundation),
 		// and on success allocates a stable id and stores the record.
 		CommitResult commitFoundation(const world::Frame& frame, const geometry::Ring& ring, std::string material);
-		CommitResult commitFoundation(const world::PointRing& ring, std::string material);
 
 		// --- Editing (Modify / whole demolish) -----------------------------
 
 		// Replace the foundation's outline and holes with `region`, re-validating the
 		// structural invariants and overlap against every other foundation. They
-		// are left unchanged when the replacement is rejected. The form that takes places leaves no hole.
+		// are left unchanged when the replacement is rejected.
 		CommitStatus reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::RegionRings& region);
-		CommitStatus reshapeFoundation(FoundationId id, const world::PointRing& ring);
 
 		// An addition to a BUILT foundation: the added region becomes its own
 		// blueprint foundation (an extension) that merges into `target` once built.
@@ -408,7 +404,6 @@ namespace construction {
 		// fail. The two can close round open ground, which is a hole once they are one. The extension is exempt from the overlap check
 		// against its own target: they share edges, and the booleans round to 1 mm.
 		CommitResult commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring);
-		CommitResult commitExtension(FoundationId target, const world::PointRing& ring);
 
 		// Makes every two built floors that share a stretch of outline one: an extension and its target, and any two of one
 		// material, whichever was drawn or built first. The older keeps its id, its boards, and its entity, and its ring
@@ -435,7 +430,7 @@ namespace construction {
 		// `ring` with a gap or an overlap of at most kFloorGapClosedMm between it and a floor beside it closed, its corners
 		// moved onto that floor's outline, in `frame`'s millimetres. Two floors can be turned from each other by a hair, and
 		// the wedge between them is nothing a player drew. `of` is the floor it changes, if any. The tools fit an outline
-		// once, to show it, and the overloads that take a frame commit that very outline; those that take points fit it.
+		// once, to show it, and commit that very outline.
 		[[nodiscard]] geometry::Ring fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of = kInvalidFoundation) const;
 
 		// A drawn rectangle beside its neighbours, still a rectangle: turned whole to face as the floor it is drawn along,
@@ -471,10 +466,9 @@ namespace construction {
 		// one with a pending extension or removal, and a piece or outline that fails
 		// the structural invariants (the outline judged against every other
 		// foundation). While the order is pending the target's ring is frozen (no
-		// extension, no second removal), so completing it cannot fail. The form that takes places takes no holes.
+		// extension, no second removal), so completing it cannot fail.
 		RemovalCommitResult
 		commitRemoval(FoundationId target, const world::Frame& frame, const geometry::RegionRings& piece, const geometry::RegionRings& outline);
-		RemovalCommitResult commitRemoval(FoundationId target, const world::PointRing& piece, const world::PointRing& outline);
 
 		// The order's work is done: the target's ring becomes the stored outline and
 		// the record is erased. The caller despawns the order's entity.
@@ -500,9 +494,9 @@ namespace construction {
 		// The removal whose piece holds `point` strictly inside, or kInvalidRemoval.
 		RemovalId removalAt(const world::WorldPoint& point) const;
 
-		// The first removal whose piece shares area with `ring` (sharing an edge or
-		// a point does not count), or kInvalidRemoval.
-		RemovalId removalMeeting(const world::PointRing& ring) const;
+		// The first removal whose piece shares area with `ring`, in `frame`'s millimetres (sharing an
+		// edge or a point does not count), or kInvalidRemoval.
+		RemovalId removalMeeting(const world::Frame& frame, const geometry::Ring& ring) const;
 
 		// --- Queries --------------------------------------------------------
 
@@ -689,10 +683,9 @@ namespace construction {
 		// builds alike wherever it is (world-coordinates.md sections 4, 5 and 10). Gathered by the first call after the
 		// version moves, into a mutable cache: main thread only.
 		[[nodiscard]] const std::vector<StructureGroup>& structures() const;
-		// The structure holding foundation, wall, or removal `id`; null for an unknown id.
+		// The structure holding foundation or wall `id`; null for an unknown id.
 		[[nodiscard]] const StructureGroup* structureOfFoundation(FoundationId id) const;
 		[[nodiscard]] const StructureGroup* structureOfWall(SegmentId id) const;
-		[[nodiscard]] const StructureGroup* structureOfRemoval(RemovalId id) const;
 		// The frame of structure `id`, which must be one a piece names.
 		[[nodiscard]] const world::Frame& structureFrame(StructureId id) const;
 		// The frame a new piece begun at `point` is stored in: the one of the foundation under it or the structure it would

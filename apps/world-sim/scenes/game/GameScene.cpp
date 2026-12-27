@@ -87,7 +87,6 @@
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
-#include <ecs/components/Colony.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PointText.h>
@@ -151,7 +150,6 @@ namespace {
 			m_entityRenderer = std::move(loadedState->entityRenderer);
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			m_placementExecutor = std::move(loadedState->placementExecutor);
-			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
 			devLanding.emplace(landingSite->origin);
@@ -184,6 +182,7 @@ namespace {
 				.onZoomReset = [this]() { m_camera->setZoomIndex(world::kDefaultZoomIndex); },
 				.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); },
 				.onColonistSelected = [this](ecs::EntityID entityId) { m_selectionSystem->selectColonist(entityId); },
+				.onSelected = [this](const world_sim::Selection& selection) { m_selectionSystem->setSelection(selection); },
 				.onColonistFollowed =
 					[this](ecs::EntityID entityId) {
 						// Center camera on colonist position
@@ -1117,7 +1116,7 @@ namespace {
 			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
 			roomFills.sync(ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms());
 
-			// Time tile rendering
+			// Time the ground
 			auto tileStart = Clock::now();
 			m_tileGpuTimer.begin();
 			int framebufferWidth = 0;
@@ -1179,7 +1178,7 @@ namespace {
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
 			// world draws, under every overlay, preview, marker and ghost drawn after it.
-			m_visibilityCover->render(*ecsWorld, *m_camera, w, h, kPixelsPerMeter, frameSeconds);
+			m_visibilityCover->render(*ecsWorld, *m_camera, w, h, kPixelsPerMeter, frameSeconds, m_wallLook);
 
 			// In-progress drawing preview (rubber-band, snap guides, opening ghost)
 			// rides above the entities like the placement ghost; committed
@@ -1550,20 +1549,18 @@ namespace {
 			ecsWorld = &simulation->entities();
 			ecsWorld->registerSystem<worldview::DynamicEntityRenderSystem>(); // Priority 900
 
-			// The clearing center is the colony's home anchor. Store it once here, in the one
-			// place that owns colony state for the session; every other consumer reads it from
-			// m_colony.originPosition rather than keeping its own copy.
-			m_colony.originPosition = simulation->land(landingSite->drop.place, m_party);
-			LOG_INFO(Game, "Colony origin set to %s", ecs::pointText(m_colony.originPosition).c_str());
+			// Where the crew stands, cleared round them.
+			const world::WorldPoint clearingCenter = simulation->land(landingSite->drop.place, m_party);
+			LOG_INFO(Game, "Landing clearing at %s", ecs::pointText(clearingCenter).c_str());
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
-			m_camera->setCenter(m_colony.originPosition);
+			m_camera->setCenter(clearingCenter);
 
 			// The clearing center is also the region minimap's fixed window center;
 			// hand it over with the landing coordinates once, here, where it is final.
 			const worldgen::LatLon landingDegrees = worldgen::globe::latLonOf(landingSite->origin);
 			gameUI->setMinimapContext(
-				m_colony.originPosition, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
+				clearingCenter, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
 			);
 		}
 
@@ -2161,10 +2158,6 @@ namespace {
 		std::optional<world_sim::DevLanding>	devLanding;
 		// Where planet time 0 is in the orbit, from the landing; the TimeSystem's clock starts there.
 		worldgen::ClockStart clockStart;
-		// The colony: home anchor for the session. Single source of truth for the colony
-		// origin (the cleared, on-mesh clearing center), set once at landing. Read by the
-		// camera-home sync and pushed to AIDecisionSystem for the off-mesh recovery snap.
-		ecs::Colony m_colony;
 		// Crew assembled in PartySelect, forwarded through GameWorldState.
 		// Empty -> single default colonist.
 		std::vector<world_sim::PartyMember>				   m_party;

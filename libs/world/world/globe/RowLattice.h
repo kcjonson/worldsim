@@ -7,8 +7,8 @@
 namespace world::globe {
 
 	// Points on the planet in rows a fixed distance apart, counted north from the equator, each row cut into a whole number
-	// of steps round its circle from longitude 0, about as long as the rows are apart. The mesh is one of these, and so is
-	// every noise (docs/technical/world-coordinates.md sections 2.1 and 2.3).
+	// of steps round its circle from longitude 0, about as long as the rows are apart. The mesh is one of these, and noise
+	// is read on them too (docs/technical/world-coordinates.md sections 2.1 and 2.3).
 	//
 	// The rows stop where fewer than three points would be left, 0.4 to 1.5 rows short of a pole, and the pole follows as a
 	// row of one point.

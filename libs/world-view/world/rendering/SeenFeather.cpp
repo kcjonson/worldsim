@@ -549,7 +549,7 @@ namespace worldview {
 			take(shape.box); // the edges last until the record changes, for the cuts to come
 		}
 		const geometry::globe::SeenGroundInFrame record(seen.record().mesh(), cluster.frame.globe(), cluster.recordEdges);
-		record.meshEdgesNear(read.low, read.high, scratch, edges);
+		record.meshEdgesNear(read.low, read.high, edges);
 		const auto meets = [](const DirectedEdge& edge, const CutBox& box) {
 			const Vec2i64 low{std::min(edge.first.x, edge.second.x), std::min(edge.first.y, edge.second.y)};
 			const Vec2i64 high{std::max(edge.first.x, edge.second.x), std::max(edge.first.y, edge.second.y)};

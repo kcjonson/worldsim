@@ -272,7 +272,7 @@ TEST_F(SnapGuides, GuideParallelToNearbyRotatedFoundation) {
 	expectPoint(result.point, 3.990660, 3.007363);
 }
 
-TEST_F(SnapGuides, GuideDrawnShapeBeatsCloserWorldAxis) {
+TEST_F(SnapGuides, GuideDrawnShapeBeatsCloserNorthAndSouth) {
 	const Vec2				onLine = polar(kWorkedPoint1, 120.0, 0.533);
 	const Vec2				cursor = polar(onLine, 30.0, 0.25);
 	const std::vector<Vec2> points{kWorkedPoint0, kWorkedPoint1};
@@ -282,11 +282,11 @@ TEST_F(SnapGuides, GuideDrawnShapeBeatsCloserWorldAxis) {
 
 	snapping.priorityRule = assets::GuidePriorityRule::Closest;
 	const SnapResult closest = snap(points, cursor);
-	EXPECT_EQ(closest.guides[0].source, GuideSource::WorldAxes);
+	EXPECT_EQ(closest.guides[0].source, GuideSource::NorthAndSouth);
 	expectPoint(closest.point, 5.196, 3.586591);
 }
 
-TEST_F(SnapGuides, GuideNearbyStructureBeatsWorldAxes) {
+TEST_F(SnapGuides, GuideNearbyStructureBeatsNorthAndSouth) {
 	built.addFoundation(rectangle(5.0, -4.0, 37.0, 4.0, 3.0));
 	const Vec2	 cursor = polar(polar(kWorkedPoint0, 37.0, 5.0), 127.0, 0.1);
 	const double cursorY = static_cast<double>(cursor.y);
@@ -295,7 +295,7 @@ TEST_F(SnapGuides, GuideNearbyStructureBeatsWorldAxes) {
 	EXPECT_EQ(result.kind, SnapKind::GuideCrossing);
 	EXPECT_EQ(result.guides[0].source, GuideSource::NearbyStructure);
 	EXPECT_LT(distanceFromLine(kWorkedPoint0, 37.0, result.point), 1e-3);
-	EXPECT_EQ(result.guides[1].source, GuideSource::WorldAxes);
+	EXPECT_EQ(result.guides[1].source, GuideSource::NorthAndSouth);
 	expectPoint(result.point, 4.258224, 3.209);
 }
 
@@ -467,7 +467,7 @@ TEST_F(SnapGuides, WallGuideUsesInsetCorners) {
 	std::size_t		 kept = 0;
 	std::size_t		 merged = 0;
 	for (const snap_guides::GuideLine& line : guides.lines) {
-		if (line.source == GuideSource::WorldAxes && line.relation == GuideRelation::Parallel && line.captured()) {
+		if (line.source == GuideSource::NorthAndSouth && line.relation == GuideRelation::Parallel && line.captured()) {
 			kept += line.status == GuideLineStatus::Kept ? 1 : 0;
 			merged += line.status == GuideLineStatus::Merged ? 1 : 0;
 		}
@@ -555,12 +555,12 @@ TEST_F(SnapGuides, EachHelperAloneTurnsItsCandidatesOn) {
 	const GuideStudy aligned = study(points, cursor, align);
 	EXPECT_EQ(countLines(aligned, GuideSource::NearbyStructure), 6U);
 	EXPECT_EQ(aligned.cornersUsed, 2U);
-	EXPECT_EQ(countLines(aligned, GuideSource::WorldAxes), 0U);
+	EXPECT_EQ(countLines(aligned, GuideSource::NorthAndSouth), 0U);
 
 	DrawingAids world = allAidsOff();
-	world.guidesFromWorldAxes = true;
+	world.guidesFromNorthAndSouth = true;
 	const GuideStudy axes = study(points, cursor, world);
-	EXPECT_EQ(countLines(axes, GuideSource::WorldAxes), 4U);
+	EXPECT_EQ(countLines(axes, GuideSource::NorthAndSouth), 4U);
 	EXPECT_EQ(axes.cornersUsed, 0U);
 
 	DrawingAids angle = allAidsOff();
@@ -595,7 +595,7 @@ TEST_F(SnapGuides, CrossingsSwitch) {
 // --- One rule each ------------------------------------------------------------------
 
 TEST_F(SnapGuides, GuideThroughShapePointRanksBeforeCloserCorner) {
-	// Parallel world guides 0.35 m apart (past the merge distance): y = 0 through the
+	// Parallel east-west guides 0.35 m apart (past the merge distance): y = 0 through the
 	// placed point, y = 0.35 through a committed corner, nearer the cursor.
 	built.addFoundation({{3.0, 0.35}, {5.0, 0.35}, {5.0, 2.0}, {3.0, 2.0}});
 	const SnapResult result = snap({{0.0F, 0.0F}}, {1.5F, 0.2F});
@@ -637,7 +637,7 @@ TEST_F(SnapGuides, GuideCrossingLedByItsShapePointLine) {
 TEST_F(SnapGuides, GuideMergeDistance) {
 	const auto keptEastWest = [](const GuideStudy& guides) {
 		return std::count_if(guides.lines.begin(), guides.lines.end(), [](const snap_guides::GuideLine& line) {
-			return line.source == GuideSource::WorldAxes && line.relation == GuideRelation::Parallel &&
+			return line.source == GuideSource::NorthAndSouth && line.relation == GuideRelation::Parallel &&
 				   line.status == GuideLineStatus::Kept;
 		});
 	};
@@ -654,7 +654,7 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 	const GuideStudy merged = studyGuides(snapping, close.world, points, cursor, guideAidsOn());
 	EXPECT_EQ(keptEastWest(merged), 1);
 	const auto throughCorner = std::find_if(merged.lines.begin(), merged.lines.end(), [](const snap_guides::GuideLine& line) {
-		return line.source == GuideSource::WorldAxes && line.relation == GuideRelation::Parallel &&
+		return line.source == GuideSource::NorthAndSouth && line.relation == GuideRelation::Parallel &&
 			   line.node.kind == GuideNodeKind::CommittedCorner && line.captured();
 	});
 	ASSERT_NE(throughCorner, merged.lines.end());
@@ -669,12 +669,12 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 
 TEST_F(SnapGuides, GuideCrossingOnNodeOfMergedLineIgnored) {
 	// The kept lines are x = 3 through (3, 5) and y = 0 through (0, 0). They cross at the
-	// corner (3, 0), whose own two world guides merged into them; neither kept line was
+	// corner (3, 0), whose own two north and south guides merged into them; neither kept line was
 	// generated through it.
 	built.addFoundation({{3.0, 0.0}, {5.0, 0.0}, {5.0, 2.0}, {3.0, 2.0}});
 	DrawingAids aids = allAidsOff();
 	aids.alignToExistingBuildings = true;
-	aids.guidesFromWorldAxes = true;
+	aids.guidesFromNorthAndSouth = true;
 	aids.guideCrossings = true;
 	const std::vector<Vec2> points{{3.0F, 5.0F}, {0.0F, 0.0F}};
 	const Vec2				cursor{2.72F, -0.29F};
@@ -791,7 +791,7 @@ TEST_F(SnapGuides, WallChainPointWindow) {
 		chain.push_back(index == 1 ? Vec2{-5.0F, 10.0F} : Vec2{static_cast<float>(index), static_cast<float>((index % 2) * 3)});
 	}
 	DrawingAids aids = allAidsOff();
-	aids.guidesFromWorldAxes = true;
+	aids.guidesFromNorthAndSouth = true;
 	SnapInput input = wallInput(aids);
 	input.maxPoints = 32;
 
@@ -828,33 +828,33 @@ TEST_F(SnapGuides, WallChainPointWindow) {
 	EXPECT_NE(snapWall(chain, {-4.9F, 6.0F}, input).kind, SnapKind::GuideLine);
 }
 
-// --- The world axes, and what ships ----------------------------------------------------
-// The fourth corner of an axis-aligned rectangle locks to both axes once world-axis guides
+// --- North and south, and what ships ---------------------------------------------------
+// The fourth corner of an axis-aligned rectangle locks to both axes once north and south guides
 // and crossings are on; with every helper off (helpersOffAids, the Basic and Freeform presets)
 // that corner is the pointer's, the length rounded.
 
 namespace {
-	DrawingAids worldAxesAndCrossings() {
+	DrawingAids northAndSouthAndCrossings() {
 		DrawingAids aids;
-		aids.guidesFromWorldAxes = true;
+		aids.guidesFromNorthAndSouth = true;
 		aids.guideCrossings = true;
 		return aids;
 	}
 } // namespace
 
-TEST_F(SnapGuides, WorldAxesAndCrossingsLandFourthCornerOnBothAxes) {
-	// The lock is a crossing of two world guides: the north-south line through (0, 0) and the
+TEST_F(SnapGuides, NorthAndSouthAndCrossingsLandFourthCornerOnBothAxes) {
+	// The lock is a crossing of two of these guides: the north-south line through (0, 0) and the
 	// east-west line through (6, 6). Each is square to the shape's edge at its node, so each
 	// carries a marker.
 	const std::vector<Vec2> points{{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 6.0F}};
 	const Vec2				cursor{0.2F, 5.85F};
 	for (const bool wallTool : {false, true}) {
-		const SnapResult result = snapWith(wallTool, points, cursor, worldAxesAndCrossings());
+		const SnapResult result = snapWith(wallTool, points, cursor, northAndSouthAndCrossings());
 		EXPECT_EQ(result.kind, SnapKind::GuideCrossing) << wallTool;
 		expectPoint(result.point, 0.0, 6.0);
 		ASSERT_EQ(result.guideCount, 2U) << wallTool;
 		const SnapGuide& vertical = result.guides[0];
-		EXPECT_EQ(vertical.source, GuideSource::WorldAxes);
+		EXPECT_EQ(vertical.source, GuideSource::NorthAndSouth);
 		EXPECT_EQ(vertical.relation, GuideRelation::Perpendicular);
 		expectPoint(vertical.from, 0.0, 0.0);
 		EXPECT_EQ(vertical.to.x, result.point.x);
@@ -864,7 +864,7 @@ TEST_F(SnapGuides, WorldAxesAndCrossingsLandFourthCornerOnBothAxes) {
 		EXPECT_TRUE(vertical.rightAngle);
 		expectPoint(vertical.rightAngleEdgeDirection, 1.0, 0.0, 1e-6F);
 		const SnapGuide& horizontal = result.guides[1];
-		EXPECT_EQ(horizontal.source, GuideSource::WorldAxes);
+		EXPECT_EQ(horizontal.source, GuideSource::NorthAndSouth);
 		EXPECT_EQ(horizontal.relation, GuideRelation::Parallel);
 		expectPoint(horizontal.from, 6.0, 6.0);
 		EXPECT_EQ(horizontal.to.x, result.point.x);
@@ -876,24 +876,24 @@ TEST_F(SnapGuides, WorldAxesAndCrossingsLandFourthCornerOnBothAxes) {
 	}
 }
 
-TEST_F(SnapGuides, WorldAxesLockEitherAxis) {
-	// Near one world guide and far from the other: the east-west line through (6, 6), then
+TEST_F(SnapGuides, NorthAndSouthLockEitherAxis) {
+	// Near one guide and far from the other: the east-west line through (6, 6), then
 	// the north-south line through (0, 0).
 	const std::vector<Vec2> points{{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 6.0F}};
 	for (const bool wallTool : {false, true}) {
-		const SnapResult eastWest = snapWith(wallTool, points, {3.0F, 5.85F}, worldAxesAndCrossings());
+		const SnapResult eastWest = snapWith(wallTool, points, {3.0F, 5.85F}, northAndSouthAndCrossings());
 		EXPECT_EQ(eastWest.kind, SnapKind::GuideLine) << wallTool;
 		expectPoint(eastWest.point, 3.0, 6.0);
 		ASSERT_EQ(eastWest.guideCount, 1U) << wallTool;
-		EXPECT_EQ(eastWest.guides[0].source, GuideSource::WorldAxes);
+		EXPECT_EQ(eastWest.guides[0].source, GuideSource::NorthAndSouth);
 		EXPECT_EQ(eastWest.guides[0].relation, GuideRelation::Parallel);
 		expectPoint(eastWest.guides[0].from, 6.0, 6.0);
 
-		const SnapResult northSouth = snapWith(wallTool, points, {0.2F, 3.0F}, worldAxesAndCrossings());
+		const SnapResult northSouth = snapWith(wallTool, points, {0.2F, 3.0F}, northAndSouthAndCrossings());
 		EXPECT_EQ(northSouth.kind, SnapKind::GuideLine) << wallTool;
 		expectPoint(northSouth.point, 0.0, 3.0);
 		ASSERT_EQ(northSouth.guideCount, 1U) << wallTool;
-		EXPECT_EQ(northSouth.guides[0].source, GuideSource::WorldAxes);
+		EXPECT_EQ(northSouth.guides[0].source, GuideSource::NorthAndSouth);
 		EXPECT_EQ(northSouth.guides[0].relation, GuideRelation::Perpendicular);
 		expectPoint(northSouth.guides[0].from, 0.0, 0.0);
 	}
@@ -939,7 +939,7 @@ TEST_F(SnapGuides, ALeaningEdgesGuideRunsAlongIt) {
 						SCOPED_TRACE(std::to_string(degrees) + " degrees, side " + std::to_string(side) + ", " + std::to_string(meters) + " m");
 						const SnapResult floor = engine.snap(points, cursor, foundationInput());
 						ASSERT_EQ(floor.kind, SnapKind::GuideLine);
-						EXPECT_EQ(floor.guides[0].source, GuideSource::WorldAxes);
+						EXPECT_EQ(floor.guides[0].source, GuideSource::NorthAndSouth);
 						EXPECT_LE(millimetersOffLine(committedPoint(floor), start, end), 2.0);
 
 						const SnapResult wall = engine.snapWall(points, polar(cursor, along + 90.0, 0.1), wallInput());
@@ -1028,7 +1028,7 @@ TEST_F(SnapGuides, EdgesWithinRoundingOfAnAxisGiveTheAxis) {
 	built.addFoundation(geometry::Ring{{0, 0}, {8000, 1}, {7999, 6000}, {1, 6002}});
 	const GuideStudy guides = study({{-5.0F, 3.0F}}, {-2.0F, 0.1F});
 	EXPECT_EQ(countLines(guides, GuideSource::NearbyStructure), 0U);
-	EXPECT_EQ(countLines(guides, GuideSource::WorldAxes), 2U * (1U + guides.cornersUsed));
+	EXPECT_EQ(countLines(guides, GuideSource::NorthAndSouth), 2U * (1U + guides.cornersUsed));
 	for (const snap_guides::GuideLine& line : guides.lines) {
 		EXPECT_EQ(line.angle, line.relation == GuideRelation::Parallel ? 0.0 : std::numbers::pi / 2.0);
 	}
@@ -1041,7 +1041,7 @@ TEST_F(SnapGuides, WhatBeginsOnALeaningEdgeIsSquareToIt) {
 	DrawingAids stepsOnly;
 	stepsOnly.angleSteps = true;
 	DrawingAids axesOnly;
-	axesOnly.guidesFromWorldAxes = true;
+	axesOnly.guidesFromNorthAndSouth = true;
 	for (const double degrees : {0.134, -0.134, 0.9, -0.9}) {
 		const Vec2			 east = polar({0.0F, 0.0F}, degrees, 8.0);
 		const Vec2			 farCorner = polar(east, degrees + 90.0, 6.0);

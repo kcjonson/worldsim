@@ -54,7 +54,8 @@ namespace world_sim {
 		out << "[";
 		bool first = true;
 		for (const construction::FloorRemoval& removal : world.removals()) {
-			const std::size_t wallsLeft = construction::wallsOutsideOutline(world, removal.target, removal.outline, removal.outlineHoles).size();
+			const std::size_t wallsLeft =
+				construction::wallsOutsideOutline(world, removal.target, world.structureFrame(removal.structure), removal.outlineRegion()).size();
 			out << (first ? "" : ",") << "{\"id\":" << removal.id << ",\"target\":" << removal.target
 				<< ",\"entity\":" << static_cast<unsigned long long>(removal.entity)
 				<< ",\"area\":" << jsonNumber(world.removalAreaSquareMeters(removal.id)) << ",\"wallsLeft\":" << wallsLeft

@@ -409,7 +409,7 @@ namespace geometry::globe {
 				}
 			}
 			const nav::ComponentLabel label = labels.label(triangle);
-			if (!labels.passable(at)) {
+			if (!nav::terrainTraversable(at)) {
 				if (label != nav::kNoComponent) {
 					return wrong("is blocked and has a label");
 				}
@@ -429,7 +429,7 @@ namespace geometry::globe {
 				walk.pop_back();
 				++size;
 				for (const std::int32_t next : tris[index(from)].neighbor) {
-					if (next >= 0 && flooded[index(next)] == nav::kNoComponent && labels.passable(tris[index(next)])) {
+					if (next >= 0 && flooded[index(next)] == nav::kNoComponent && nav::terrainTraversable(tris[index(next)])) {
 						if (labels.label(next) != label) {
 							return wrong("has another label than ground beside it");
 						}

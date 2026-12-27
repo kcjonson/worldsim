@@ -75,8 +75,6 @@
 
 #include <assets/placement/SpatialIndex.h>
 
-#include <glm/vec2.hpp>
-
 #include <cstddef>
 #include <cstdint>
 #include <world/chunk/ChunkCoordinate.h>

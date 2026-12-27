@@ -76,7 +76,7 @@ namespace ecs {
 		}
 	}
 
-	bool nowhereToStand(World& world, EntityID entity) {
+	bool nowhereToStand(const World& world, EntityID entity) {
 		const PlacedItemSystem* system = world.tryGetSystem<PlacedItemSystem>();
 		if (system == nullptr) {
 			return false;

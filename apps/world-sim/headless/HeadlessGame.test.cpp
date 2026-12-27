@@ -8,6 +8,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/Attributes.h>
@@ -159,9 +160,13 @@ namespace {
 					});
 					ASSERT_NE(container, ecs::kInvalidEntity);
 					shows(ChecksumPart::Goals, [&] {
-						entities.getComponent<ecs::StorageConfiguration>(container)->rules = {
-							{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 3, .maxAmount = 9}
-						};
+						auto& storage = *entities.getComponent<ecs::StorageConfiguration>(container);
+						storage.clear();
+						storage.takeCategory(assets::ItemCategory::Food);
+						storage.refuseItem("Berry", assets::ItemCategory::Food);
+						storage.setRule({.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 3, .maxAmount = 9});
+						EXPECT_FALSE(storage.refusedItems.empty() || storage.untakenCategories.empty());
+						ecs::storageChanged(entities);
 					});
 					shows(ChecksumPart::Inventories, [&] { ecs::setCommunal(entities, sharedBed); });
 					shows(ChecksumPart::Inventories, [&] { ecs::giveTo(entities, ownBed, first); });

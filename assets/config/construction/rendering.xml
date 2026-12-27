@@ -95,7 +95,7 @@
     <guideColorMode>one</guideColorMode>
     <guideColorShape>#8CC4FFFF</guideColorShape>
     <guideColorNearby>#FFAD5CFF</guideColorNearby>
-    <guideColorWorld>#7FE0A6FF</guideColorWorld>
+    <guideColorNorthAndSouth>#7FE0A6FF</guideColorNorthAndSouth>
     <guideColorLength>#F29AD8FF</guideColorLength>   <!-- bySource: the common-length marks -->
     <guideDistanceDecimals>2</guideDistanceDecimals>
     <guideLabelPx>11.0</guideLabelPx>

@@ -153,7 +153,7 @@ namespace {
 		static void build(construction::ConstructionWorld& world, std::uint32_t turnQuanta, const Site& site = {}) {
 			const auto at = [&](std::int64_t x, std::int64_t y) { return site.frame.point(turnedPlace({x, y}, turnQuanta) - site.from); };
 			const construction::CommitResult floor =
-				world.commitFoundation({at(-2300, -1800), at(2300, -1800), at(2300, 1800), at(-2300, 1800)}, "Wood");
+				construction::test::commitFoundation(world, {at(-2300, -1800), at(2300, -1800), at(2300, 1800), at(-2300, 1800)}, "Wood");
 			ASSERT_TRUE(floor.ok());
 			world.setState(floor.id, FoundationState::Built);
 			const auto wall = [&](world::WorldPoint from, world::WorldPoint to) {

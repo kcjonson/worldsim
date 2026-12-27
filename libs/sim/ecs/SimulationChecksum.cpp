@@ -11,6 +11,7 @@
 #include "components/ChosenClothes.h"
 #include "components/ClothesChange.h"
 #include "components/Communal.h"
+#include "components/DecisionTrace.h"
 #include "components/Inventory.h"
 #include "components/Knowledge.h"
 #include "components/LaidByPack.h"
@@ -245,9 +246,9 @@ namespace ecs {
 					   if (shutIn.has_value()) {
 						   hash.addAll(shutIn->at, shutIn->tick, shutIn->key.beliefVersion);
 					   }
-					   addEach(hash, memo.failedInstalls, [](StateHash& into, const auto& failed) {
-						   add(into, failed.first);
-						   into.addAll(failed.second.first != 0, failed.second.second);
+					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
+						   add(into, way.target);
+						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
 					   });
 					   addEach(hash, memo.queryRoundWidening, [](StateHash& into, const SourceReachMemo::QueryWidening& widening) {
 						   into.addAll(widening.query, widening.times);
@@ -440,9 +441,9 @@ namespace ecs {
 			}
 			hash.addAll(
 				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.goal.expectedYield,
-				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.stepStartedAt, chain.takenItem, chain.takenQuantity,
-				chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff, chain.goodsTaken, chain.goodsClaimed,
-				chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
+				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
+				chain.takenItem, chain.takenQuantity, chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff,
+				chain.goodsTaken, chain.goodsClaimed, chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
 			);
 		}
 
@@ -484,7 +485,7 @@ namespace ecs {
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
 							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen,
 							   task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
-							   task.urgentNeedsAtDecision, task.liftedTools
+							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
 							   into.addAll(cargo.itemDefNameId, cargo.quantity);
@@ -506,6 +507,13 @@ namespace ecs {
 					   add(hash, order.target);
 				   }) +
 				   sumOver<PlayerControlled>(world, [](StateHash& /*hash*/, const PlayerControlled& /*controlled*/) {}) +
+				   // The one part of a trace that others decide by.
+				   sumOver<DecisionTrace>(world, [](StateHash& hash, const DecisionTrace& trace) {
+					   hash.add(trace.refillNext.has_value());
+					   if (trace.refillNext.has_value()) {
+						   hash.addAll(trace.refillNext->rootGoalId, trace.refillNext->item, trace.refillNext->units);
+					   }
+				   }) +
 				   clothesToChange(world);
 		}
 
@@ -635,9 +643,14 @@ namespace ecs {
 				}
 			});
 			sum += sumOver<StorageConfiguration>(world, [](StateHash& hash, const StorageConfiguration& storage) {
-				for (const StorageRule& rule : storage.rules) {
-					hash.addAll(rule.defName, rule.category, rule.priority, rule.minAmount, rule.maxAmount);
+				for (const std::vector<StorageRule>* rules : {&storage.rules, &storage.untakenCategories}) {
+					addEach(hash, *rules, [](StateHash& into, const StorageRule& rule) {
+						into.addAll(rule.defName, rule.category, rule.priority, rule.minAmount, rule.maxAmount);
+					});
 				}
+				addEach(hash, storage.refusedItems, [](StateHash& into, const RefusedItem& refused) {
+					into.addAll(refused.defName, refused.category);
+				});
 			});
 			sum += sumOver<WorkPriorities>(world, [](StateHash& hash, const WorkPriorities& priorities) {
 				for (const WorkPrioritySetting& setting : priorities.settings) {

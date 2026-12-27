@@ -113,7 +113,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | Actions | `ActionSystem::update` | every frame | `kActionReachMeters` 0.4 m (`ActionSystem.cpp`) | G for progress, F for the arrival check | arrival check runs, progress stops |
 | Removal and spawn drains | `DeferredEditsSystem::update` at 800 | every frame, work when queued | none | F | runs |
 | Render data collect | `DynamicEntityRenderSystem::update` | every frame | none | F | runs |
-| Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 3 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
+| Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 2 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
 | Placement | `AsyncChunkProcessor::update` queues a job | per generated chunk not yet placed | none | W | runs |
 | Entity bake | `ViewBakes::update` queues a job | per placed chunk entering the view, or placed again in it; a bake that throws is tried again 30 then 60 frames later, given up after the third | none | W | runs |
 | Ground pictures | `GroundPictures` queues a job | per chunk of the view whose ground, and its neighbours', is made, and again when any of that is made again | none | W | runs |
@@ -133,6 +133,8 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 ### When a colonist decides
 
 `AIDecisionSystem::shouldReEvaluate` is called once per colonist per AI update, after route upkeep, and not for a player-controlled colonist. While it returns false the colonist's `timeSinceEvaluation` grows by raw `deltaTime`; every path that evaluates resets it, and `ActionSystem` resets it when it clears a task. Another system asks for a decision at the AI's next update through `requestDecision(Task&)` (`AIDecisionSystem.h`), which sets it to the float maximum so condition 4 passes: `ActionSystem` after a landed cut, after a pickup by a colonist already carrying goods from earlier legs of the gathering, and after a gathering's first pickup when it leaves him short of what is wanted with room for more. A colonist awaiting a route stands with his movement off and his task Moving, so no condition fires for him every frame: a route answer adds no decision, and a "no known way" answer sets `CantFindWayTo`, which is condition 3. [Colonist AI Behavior](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides) gives the player-facing version.
+
+None of it holds for a colonist carrying one owned thing to a storage container he has no way to, or no room to stand at, unless an action runs: the haul finds it another storage container or ends, and he decides after that.
 
 Conditions, in order:
 

@@ -137,10 +137,9 @@ namespace geometry::globe {
 	}
 
 	void appendSeenEdges(const SeenGround& seen, const Frame& around, std::int64_t reach, std::vector<FlatEdge>& out) {
-		std::vector<std::int32_t> scratch;
-		SeenEdgesRead			  read;
-		std::vector<FlatEdge>	  found;
-		SeenGroundInFrame(seen.mesh(), around, read).meshEdgesNear({-reach, -reach}, {reach, reach}, scratch, found);
+		SeenEdgesRead		  read;
+		std::vector<FlatEdge> found;
+		SeenGroundInFrame(seen.mesh(), around, read).meshEdgesNear({-reach, -reach}, {reach, reach}, found);
 		out.insert(out.end(), found.begin(), found.end());
 	}
 

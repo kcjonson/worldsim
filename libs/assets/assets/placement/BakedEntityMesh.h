@@ -1,6 +1,6 @@
 #pragma once
 
-// CPU-side bake of placed entities into world-space sub-chunk vertex arrays.
+// CPU-side bake of placed entities into sub-chunk vertex arrays, in metres from the chunk's middle.
 // Runs as a chunk job when a placed chunk enters the view (worldview::ViewBakes), or on the
 // render thread for the re-bake of one sub-region a short static was removed from or marked in;
 // GL upload lives in BakedChunkRenderer. Touches no GL state.

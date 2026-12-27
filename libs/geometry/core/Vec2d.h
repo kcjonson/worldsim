@@ -2,10 +2,8 @@
 
 #include <cmath>
 
-// Double-precision 2D point or vector for geometry built before quantization,
-// such as river centerlines in world meters. cedar::Vec2 is float, whose
-// spacing is already 3 cm a few hundred kilometers from the origin, too coarse
-// to quantize to the millimeter. Committed geometry is still Vec2i64.
+// Double-precision 2D point or vector, for points of a frame worked out before they
+// are rounded to the millimeter. Committed geometry is Vec2i64.
 
 namespace geometry {
 
@@ -26,7 +24,7 @@ namespace geometry {
 
 	// Not std::hypot, which is not correctly rounded and differs across standard
 	// libraries; sqrt is, so this is bit-identical everywhere.
-	// World-meter magnitudes are nowhere near overflowing the squares.
+	// Meters from a frame's origin are nowhere near overflowing the squares.
 	inline double length(const Vec2d& v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 
 } // namespace geometry

@@ -310,7 +310,7 @@ TEST(ActionFromEntryTest,DrinkActionCreation) {
 	// The drink's rows: thirst, then its side effect
 	ASSERT_EQ(action.values->effects.size(), 2U);
 	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed("thirst"));
-	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F); // Full thirst restoration from water tiles
+	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F); // Full thirst restoration from water
 	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed("bladder"));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, -15.0F); // negative = drains bladder
 }
@@ -791,7 +791,7 @@ TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 	world->update(3.0F);
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
-	// Thirst should be fully restored (water tiles are inexhaustible)
+	// Thirst should be fully restored (water is inexhaustible)
 	EXPECT_GT(needs->get("thirst").value, 50.0F);
 	EXPECT_FLOAT_EQ(needs->get("thirst").value, 100.0F); // Full restoration
 }

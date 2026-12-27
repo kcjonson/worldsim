@@ -5484,7 +5484,7 @@ namespace ecs::test {
 		Inventory store = Inventory::createForStorage();
 		store.maxCapacity = 8;
 		world->addComponent<Inventory>(container, std::move(store));
-		StorageConfiguration config;
+		StorageConfiguration config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
 		config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		remember(colonist, {30.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
@@ -7293,9 +7293,9 @@ namespace ecs::test {
 		EXPECT_TRUE(uniqueItemFaults(*world).empty());
 	}
 
-	// Ana's hatchet in it is no part of a storage container's minimum: a low one that holds hers alone is still short, and
-	// draws the shared one out of a higher one. A higher one short but for hers gives none.
-	TEST_F(ChainOwnerTest, WhatIsSomebodysMeetsNoMinimum) {
+	// Ana's hatchet counts toward a storage container's minimum: a low one that holds hers alone is not short, and draws the
+	// shared one out of a higher one only once it wants two. The higher one gives it up though hers alone keeps its minimum.
+	TEST_F(ChainOwnerTest, WhatIsSomebodysMeetsAMinimumToo) {
 		const EntityID hauler = createTester({0.0F, 2.0F});
 		const auto	   holding = [&](glm::vec2 at, StoragePriority priority, uint32_t minimum, const std::vector<EntityID>& owners) {
 			const StorageRoot root = ruledRoot(hauler, at, "Hatchet", 0, priority, minimum);
@@ -7308,8 +7308,8 @@ namespace ecs::test {
 		const StorageRoot high = holding({4.0F, 0.0F}, StoragePriority::High, 1, {kInvalidEntity, ana});
 		storageChanged(*world);
 		run(5.0F);
-		EXPECT_EQ(sharedQuantity(*world, inventory(high.container), "Hatchet"), 1U) << "its minimum";
-		setMinimum(high.container, 0);
+		EXPECT_EQ(sharedQuantity(*world, inventory(high.container), "Hatchet"), 1U) << "the low one has its minimum";
+		setMinimum(low.container, 2);
 		ASSERT_TRUE(runUntil([&] { return sharedQuantity(*world, inventory(low.container), "Hatchet") == 1U; }, 60.0F));
 		EXPECT_EQ(inventory(low.container).getQuantity("Hatchet"), 2U);
 		EXPECT_EQ(inventory(high.container).getQuantity("Hatchet"), 1U) << "Ana's";
@@ -7317,7 +7317,7 @@ namespace ecs::test {
 	}
 
 	// Fetched by its id for another storage container, a shared hatchet leaves the minimum as one fetched by name does, as
-	// he sets out and as he lifts it. Ana's own is no part of the minimum.
+	// he sets out and as he lifts it. Ana's own counts toward the minimum.
 	TEST_F(ChainOwnerTest, ATakeByIdForStorageLeavesTheMinimum) {
 		EntityID					container = kInvalidEntity;
 		const std::vector<EntityID> stored = hatchetsStoredAt({5.0F, 0.0F}, {kInvalidEntity, kInvalidEntity, ana}, container);
@@ -7330,22 +7330,23 @@ namespace ecs::test {
 			const ChainGoal goal{.goalId = high.goal, .rootGoalId = high.goal, .item = id("Hatchet")};
 			return startChainAt(colonist, "take_target", 0, *targetOfItem(*world, registry, colonist, item), {.goal = goal});
 		};
-		setMinimum(container, 1);
-		EXPECT_EQ(takeable(bo, stored[0], true), 1U);
 		setMinimum(container, 2);
+		EXPECT_EQ(takeable(bo, stored[0], true), 1U);
+		setMinimum(container, 3);
 		EXPECT_EQ(takeable(bo, stored[0], true), 0U);
 		EXPECT_EQ(takeable(bo, stored[0], false), 1U);
-		EXPECT_EQ(takeable(ana, stored[2], true), 1U);
+		EXPECT_EQ(takeable(ana, stored[2], true), 0U);
 
 		ASSERT_TRUE(goFor(bo, stored[0]));
 		ASSERT_TRUE(runUntil([&] { return !running(bo, "take_target"); }));
-		EXPECT_TRUE(holdsItem(inventory(container), stored[0])) << "the minimum was two when he got there";
-		setMinimum(container, 1);
+		EXPECT_TRUE(holdsItem(inventory(container), stored[0])) << "the minimum was three when he got there";
+		setMinimum(container, 2);
 		ASSERT_TRUE(goFor(bo, stored[0]));
 		ASSERT_TRUE(runUntil([&] { return action(bo).isActive(); }));
-		setMinimum(container, 2);
+		setMinimum(container, 3);
 		ASSERT_TRUE(runUntil([&] { return !running(bo, "take_target"); }));
 		EXPECT_TRUE(holdsItem(inventory(container), stored[0])) << "raised as he bent down";
+		setMinimum(container, 0);
 		ASSERT_TRUE(goFor(ana, stored[2]));
 		ASSERT_TRUE(runUntil([&] { return !running(ana, "take_target"); }));
 		EXPECT_TRUE(holdsItem(inventory(ana), stored[2]));

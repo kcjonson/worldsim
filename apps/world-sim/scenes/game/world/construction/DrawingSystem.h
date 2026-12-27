@@ -5,7 +5,7 @@
 // Sibling of PlacementSystem (building-construction D11). Owns the structure
 // tools' state machines, the SnapEngine and ConstructionValidator (both engine
 // pure-logic), and the app-level ConstructionWorld topology store. Click-by-
-// click polygon drawing in world meters; on close it quantizes the ring,
+// click polygon drawing in frame meters; on close it quantizes the ring,
 // commits to ConstructionWorld, and spawns the ECS blueprint entity.
 //
 // The tools share the one state machine, selected by activeTool_:
@@ -580,7 +580,7 @@ namespace world_sim {
 	  private:
 		// --- Nav-mesh placement validity (shared by foundation + wall + opening) ---
 
-		/// Whether `p` (world meters) is a placeable point for the active tool, a foundation's or a wall's:
+		/// Whether `p` (frame meters) is a placeable point for the active tool, a foundation's or a wall's:
 		/// its terrain is buildable (NavigationSystem::isPointBuildableOnceCleared), clearable entities
 		/// included, since the foundation clears them before anything is built on it. Never nearer a pole than
 		/// anything is built (construction::tooCloseToPole). The rest stays
@@ -684,7 +684,7 @@ namespace world_sim {
 		/// Record the click that just placed something with the active tool (restsOnLastPlacement).
 		void recordPlacement(construction::OpeningId opening = construction::kInvalidOpening);
 
-		/// Screen pixels per world meter at the current zoom (mirrors the render path:
+		/// Screen pixels per meter at the current zoom (mirrors the render path:
 		/// kPixelsPerMeter * camera zoom). 1.0 fallback if no camera.
 		[[nodiscard]] float pixelsPerWorldMeter() const;
 
@@ -722,7 +722,7 @@ namespace world_sim {
 		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
 		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
 
-		/// Origin-close catch radius in world meters at the current zoom, the same on screen at every zoom.
+		/// Origin-close catch radius in meters at the current zoom, the same on screen at every zoom.
 		/// Drives the snap and the dotted close ring, drawn at this radius so it shows the catch exactly.
 		[[nodiscard]] float effectiveOriginCloseRadiusMeters() const;
 
@@ -828,12 +828,12 @@ namespace world_sim {
 			const std::vector<std::string>&	 judgedRefusals
 		) const;
 
-		/// Radius (world meters) around the start vertex within which a click that would
+		/// Radius (meters) around the start vertex within which a click that would
 		/// otherwise be rejected closes the shape instead (the "snap not block" rescue).
 		/// Covers the non-adjacent edge-clearance dead-zone; never below the close radius.
 		[[nodiscard]] float closeRescueRadiusMeters() const;
 
-		/// Whether `p` (world meters) is within `radiusMeters` of the first placed point.
+		/// Whether `p` (frame meters) is within `radiusMeters` of the first placed point.
 		/// False when no points are placed.
 		[[nodiscard]] bool nearStartVertex(cedar::Vec2 p, float radiusMeters) const;
 
@@ -854,13 +854,13 @@ namespace world_sim {
 		) const;
 
 		/// Land the snapped point on foundation `target` (landOnTarget), moving it there, and return the
-		/// millimetre it landed on: the chain keeps that, and the float is for drawing. Nothing on another
-		/// ring than the one `start`, the chain's first point, is on, where it can't end.
+		/// millimetre it landed on. Nothing on another ring than the one the first of `placed`, the chain so far, is
+		/// on, where it can't end.
 		std::optional<geometry::Vec2i64> attachToTarget(
-			construction::FoundationId				target,
-			const std::optional<geometry::Vec2i64>& start,
-			construction::SnapResult&				snapped,
-			const assets::SnappingConfig&			snapping
+			construction::FoundationId		target,
+			const std::vector<cedar::Vec2>& placed,
+			construction::SnapResult&		snapped,
+			const assets::SnappingConfig&	snapping
 		) const;
 
 		/// Freeform: the shape a click at the snapped point finishes when the first point is on a foundation's edge and
@@ -872,9 +872,6 @@ namespace world_sim {
 		[[nodiscard]] bool closesOnEdge() const {
 			return activeTool_ == ToolKind::Foundation && willClose_ && !snapMemoEdgeClose_.empty();
 		}
-
-		/// Modify's chain in millimetres: the first point as it landed, the rest quantized.
-		[[nodiscard]] geometry::Ring modifyChainMm() const;
 
 		/// After the move's snap: refuse every point while the target takes no change in the
 		/// current mode, and while the snapped point lands on the outline after the first,
@@ -1209,11 +1206,9 @@ namespace world_sim {
 		bool								 subtractHeld_ = false;
 		construction::ValidationResult		 modifyTargetRefusal_;
 		construction::FoundationModifyResult modifyPreview_;
-		// Where the snapped point and the chain's first point landed on the target, in millimetres, and
-		// the memo's copy for the snap it holds. Far from the origin a float moves the millimetre.
+		// Where the snapped point landed on the target, in millimetres, and the memo's copy for the snap it holds.
 		std::optional<geometry::Vec2i64> cursorAttachMm_;
 		std::optional<geometry::Vec2i64> snapMemoAttachMm_;
-		std::optional<geometry::Vec2i64> modifyStartMm_;
 
 		// What mergeTouchingFloors last looked at: the store's version, and how many structures were ordered down.
 		using MergeState = std::pair<std::uint64_t, std::size_t>;

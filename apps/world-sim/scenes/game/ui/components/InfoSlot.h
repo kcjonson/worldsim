@@ -8,6 +8,7 @@
 
 #include <ecs/EntityID.h>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -54,8 +55,45 @@ namespace world_sim {
 		std::function<void(const std::string&)> onChoose;
 	};
 
+	/// How many of a storage container's slots are in use
+	struct StorageFullness {
+		std::uint32_t usedSlots = 0;
+		std::uint32_t slots = 0;
+		bool		  operator==(const StorageFullness&) const = default;
+	};
+
+	/// A placed storage container: how full it is, what is in it, and what it is short of
+	struct StorageSlot {
+		struct Held {
+			std::string	  defName;
+			std::string	  label;
+			std::uint32_t count = 0;
+			bool		  operator==(const Held&) const = default;
+		};
+		/// An item short of its minimum
+		struct Wanted {
+			std::string	  defName;
+			std::string	  label;
+			std::uint32_t held = 0; // how many count toward the minimum
+			std::uint32_t minimum = 0;
+			std::uint32_t onTheWay = 0;
+			bool		  operator==(const Wanted&) const = default;
+		};
+		using OpenItemCallback = std::function<void(const std::string& defName)>;
+
+		StorageFullness		fullness;
+		std::vector<Held>	current;	// one a kind, the largest count first, then by name
+		std::vector<Wanted> callingFor; // by name; none for a container somebody owns
+		OpenItemCallback	onOpenItem; // a press on an item in `current`
+
+		// Whether both show the same, whatever a press does.
+		bool operator==(const StorageSlot& other) const {
+			return fullness == other.fullness && current == other.current && callingFor == other.callingFor;
+		}
+	};
+
 	/// Union of all slot types - adapters return vectors of these
-	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot>;
+	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot, StorageSlot>;
 
 	/// Colonist data for the tabbed panel: header (name/mood/task) + Needs/Bio/Gear
 	/// tabs + the Draft/Go-to action row. Produced by adaptColonistStatus.
@@ -84,6 +122,7 @@ namespace world_sim {
 	struct PanelContent {
 		std::string title;
 		std::string subtitle; // dim line under the title (world entities: resource status)
+		std::function<void()> onBack; // the arrow over the title, which goes back to what this was opened from; none: no arrow
 
 		// Generic entities: slots rendered top-to-bottom
 		std::vector<InfoSlot> slots;

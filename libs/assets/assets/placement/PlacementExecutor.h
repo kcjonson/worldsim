@@ -101,7 +101,6 @@ namespace assets {
 	/// What a chunk is placed by: the ground it was made with, shared so it outlives an unload.
 	struct ChunkPlacementContext {
 		world::ChunkCoordinate							coord;
-		uint64_t										worldSeed = 0;
 		std::shared_ptr<const world::PlanetGround>		planet;
 		std::shared_ptr<const world::globe::KeptGround> ground;
 		world::SurfaceFieldParams						field;
@@ -129,7 +128,6 @@ namespace assets {
 	/// Result of async chunk computation (includes spatial index for later storage)
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
-		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
 		std::vector<PlacedEntity> entities;
 		SpatialIndex			  spatialIndex{};
 		std::vector<RolledPool>	  pools; ///< In the order of their keys

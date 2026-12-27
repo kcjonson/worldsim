@@ -36,7 +36,7 @@ namespace assets {
 	// Largest rect measured in one call, along each side.
 	inline constexpr float kFloraMaxSpanMeters = 500.0F;
 
-	// Largest world coordinate (either axis, either sign) a flora query accepts: 2^24 m, where
+	// Furthest east or south of the landing, either sign, a flora query accepts: 2^24 m, where
 	// a float stops holding whole metres. It leaves room for the
 	// crown padding and the near search half-size added to a query before it is gathered.
 	inline constexpr float kFloraMaxCoordMeters = 16777216.0F;
@@ -102,7 +102,7 @@ namespace assets {
 		std::vector<FloraDefMeasure> otherTallOccluders; // the rest, by defName; not in the totals or the cover
 	};
 
-	// Whether the point is finite and within kFloraMaxCoordMeters of the origin on both axes.
+	// Whether the point is finite and within kFloraMaxCoordMeters of the landing on both axes.
 	// Check it before converting a query position to a chunk.
 	[[nodiscard]] bool floraPointWithinWorld(float x, float y);
 

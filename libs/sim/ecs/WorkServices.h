@@ -9,8 +9,6 @@
 
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/vec2.hpp>
-
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -107,6 +105,7 @@ namespace ecs {
 	constexpr int8_t kGatheringRankHaulsHisTool = -2;  // a haul of the tool a cut open to him would fetch
 	constexpr int8_t kGatheringRankDearerSource = -1;  // a cut or a pile some other way to the goods beats
 	constexpr int8_t kGatheringRankTopUp = 1;		   // the source he adds to his goods from before walking them in
+	constexpr int8_t kGatheringRankEndsTrip = 1;	   // the carry-in in its place, once he adds no more
 	constexpr int8_t kGatheringRankChosenDelivery = 2; // the carry-in the colonist has chosen to walk
 
 	/// What a leg's rank depends on.
@@ -118,13 +117,16 @@ namespace ecs {
 		bool dearer = false;
 		/// A carry-in: the delivery he has chosen to walk, to this destination.
 		bool deliveryChosen = false;
+		/// A carry-in: a storage container waits for him to fill it to its minimum, and his trip fills none.
+		bool endsTrip = false;
 	};
 
-	/// The gathering rank of a leg: the chosen carry-in first, then the source that tops his trip up, then anything no leg
-	/// of a trip, the cheapest source of a fresh trip, and a carry-in not chosen yet, then every dearer source.
+	/// The gathering rank of a leg: the chosen carry-in first, then the source that tops his trip up or the
+	/// carry-in that ends it, then anything no leg of a trip, the cheapest source of a fresh trip, and a carry-in not chosen
+	/// yet, then every dearer source.
 	[[nodiscard]] constexpr int8_t gatheringRank(GatheringLeg leg, const GatheringStanding& standing) {
 		if (leg == GatheringLeg::CarryIn) {
-			return standing.deliveryChosen ? kGatheringRankChosenDelivery : int8_t{0};
+			return standing.deliveryChosen ? kGatheringRankChosenDelivery : standing.endsTrip ? kGatheringRankEndsTrip : int8_t{0};
 		}
 		return standing.topsUp ? kGatheringRankTopUp : standing.dearer ? kGatheringRankDearerSource : int8_t{0};
 	}

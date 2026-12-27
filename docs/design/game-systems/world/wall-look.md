@@ -148,7 +148,7 @@ Doors and windows share one set of thickness presets, Regular the default:
 | Regular | 0.08 m |
 | Thick | 0.12 m |
 
-A closed door's leaf fills its opening on the face. An open door leaves its opening clear from the ground to its head, so what stands in it or behind it shows through. When a door is open or closed is the door's own design.
+A closed door's leaf fills its opening on the face. An open door leaves its opening clear from the ground to its head, so what stands in it or behind it shows through. When a door is open or closed is in [Doors](./doors.md) (not built); until then every door is drawn closed.
 
 ## Shadows
 
@@ -278,4 +278,10 @@ Selecting, hit-testing, snapping, and every drawing tool act on the plan footpri
 
 ## Player visibility
 
-The player visibility cover draws over walls as over everything else: lifted caps and faces are covered where they reach over ground the player has not seen. Sight is blocked at the footprint.
+Sight is blocked at the footprint, and the player visibility cover draws over walls as over everything else: lifted caps and faces are hidden where they reach over ground the player has not seen.
+
+On seen ground, a wall is lit or dark by who sees it now, not by the ground it is drawn over:
+
+- A face is one surface, the same from its foot to its top. It is lit where a colonist on its side sees it, and dark as the ground before it when the only colonists who see the wall are behind it.
+- The glass of a window, and a doorway, are lit when a colonist sees the wall from either side. From inside, the light on the ground outside starts under them.
+- The cap is lit when a colonist sees either side of the wall.

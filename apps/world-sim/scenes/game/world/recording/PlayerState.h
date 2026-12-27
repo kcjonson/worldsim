@@ -87,7 +87,7 @@ namespace world_sim {
 		ecs::GameSpeed										   speed = ecs::GameSpeed::Normal;
 		std::map<ecs::MarkTarget, PlayersMark>				   marks;
 		std::map<ecs::EntityID, Queue>						   queues;
-		std::map<ecs::EntityID, std::vector<ecs::StorageRule>> storage;
+		std::map<ecs::EntityID, ecs::StorageConfiguration>	   storage;
 		std::map<ecs::EntityID, ecs::Owner>					   owners;
 		std::set<ecs::EntityID>								   communal;
 		std::map<ecs::EntityID, Thing>						   things;

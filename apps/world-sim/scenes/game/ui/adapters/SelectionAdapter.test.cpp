@@ -3,6 +3,7 @@
 
 #include "ColonistAdapter.h"
 #include "CraftingAdapter.h"
+#include "StorageAdapter.h"
 
 #include "scenes/game/ui/models/EntityInfoModel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
@@ -30,6 +31,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <outfits/ClothingConditions.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -50,6 +52,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -68,7 +72,9 @@ namespace world_sim {
 		}
 		void TearDown() override { assets::MoodConfig::Get().clear(); }
 
-		ecs::World world;
+		ecs::World					  world;
+		adapters::StorageSummaryModel storageSummary;
+		double						  nowMs = 0.0;
 	};
 
 	TEST_F(SelectionAdapterTest, ColonistMoodLabelIsTheBandHeHolds) {
@@ -106,7 +112,8 @@ namespace world_sim {
 		ecs::joinColony(world, ana);
 		const auto choiceOf = [&](const char* defName, ecs::EntityID entity, bool packaged) -> std::optional<ChoiceSlot> {
 			const PanelContent panel = adaptFurniture(
-				world, registry, FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
+				world, registry, storageSummary, nowMs,
+				FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
 				[this](ecs::EntityID item, ecs::EntityID owner) { ecs::setOwner(world, item, owner); },
 				[this](ecs::EntityID bed) { ecs::setCommunal(world, bed); }
 			);
@@ -271,6 +278,39 @@ namespace world_sim {
 		};
 		EXPECT_TRUE(hasWornBy(pile, "Shirt"));
 		EXPECT_FALSE(hasWornBy(axe, "Axe"));
+
+		// By itself, wherever it is, a thing has the panel it has on the ground, and its menus do the same.
+		const auto rowsOf = [](const PanelContent& panel) {
+			std::vector<std::string> rows{panel.title};
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* text = std::get_if<TextSlot>(&slot)) {
+					rows.push_back(text->label + " " + text->value);
+				} else if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					rows.push_back(choice->label + " " + choice->value + " of " + std::to_string(choice->options.size()));
+				}
+			}
+			return rows;
+		};
+		const WearerChosenCallback wear = [this, &registry](ecs::EntityID item, ecs::EntityID wearer) { chooseWearer(world, registry, item, wearer); };
+		for (const auto& [entity, defName, menus] : {std::tuple{pile, "Shirt", 2}, std::tuple{axe, "Axe", 1}}) {
+			const ecs::EntityID item = world.getComponent<ecs::ResourceStack>(entity)->uniqueItem;
+			const auto			byItself = [&, thing = ItemSelection{.entityId = item}] { return adaptItem(world, registry, thing, give, wear); };
+			const auto			onGround = [&, name = std::string(defName), laid = entity] {
+				 return adaptResourcePile(world, registry, ResourcePileSelection{.entityId = laid, .defName = name, .point = {}}, give, wear);
+			};
+			EXPECT_EQ(rowsOf(byItself()), rowsOf(onGround()));
+			int chosen = 0;
+			for (const InfoSlot& slot : byItself().slots) {
+				if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					choice->onChoose(std::to_string(static_cast<uint64_t>(bo)));
+					++chosen;
+				}
+			}
+			EXPECT_EQ(chosen, menus);
+			EXPECT_EQ(ecs::ownerOf(world, item), bo);
+			EXPECT_EQ(rowsOf(byItself()), rowsOf(onGround()));
+		}
+		EXPECT_EQ(ecs::colonyOutfits(world)->toldToWear(world.getComponent<ecs::ResourceStack>(pile)->uniqueItem), bo);
 		registry.clearDefinitions();
 	}
 
@@ -360,7 +400,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheFoundationPanelOffersModifyButNotWhileDemolishingOrOnAnExtension) {
 		construction::ConstructionWorld topology;
 		const auto						foundation =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(foundation.ok());
 		const ecs::EntityID entity = world.createEntity();
 		world.addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{});
@@ -375,7 +415,7 @@ namespace world_sim {
 		topology.setState(foundation.id, construction::FoundationState::Built);
 		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions, {}))) << "built";
 		const auto extension =
-			topology.commitExtension(foundation.id, construction::test::points(geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}));
+			construction::test::commitExtension(topology, foundation.id, construction::test::points(geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}));
 		ASSERT_TRUE(extension.ok());
 		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions, {})))
 			<< "built, an extension pending: the tool says so";
@@ -411,7 +451,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheRemovalPanelReadsItsStateWhatComesBackAndCancelUntilTheFloorIsBeingTakenUp) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const ecs::EntityID floorEntity = world.createEntity();
@@ -426,8 +466,8 @@ namespace world_sim {
 		const auto across = topology.commitSegment(construction::test::landingFrame(), {5000, 3000}, {7000, 3000}, "Wood", "Standard", floor.id, topology.version());
 		ASSERT_TRUE(inPart.ok() && across.ok());
 		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
-		const auto removal = topology.commitRemoval(
-			floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+		const auto removal = construction::test::commitRemoval(
+			topology, floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
 			construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 		);
 		ASSERT_TRUE(removal.ok());
@@ -526,7 +566,7 @@ namespace world_sim {
 		}
 
 		construction::FoundationId commitFoundation(const std::vector<cedar::Vec2>& meters) {
-			const auto made = topology.commitFoundation(construction::test::pointsAtMeters(meters), "Wood");
+			const auto made = construction::test::commitFoundation(topology, construction::test::pointsAtMeters(meters), "Wood");
 			EXPECT_TRUE(made.ok());
 			return made.id;
 		}
@@ -892,11 +932,11 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheModelShowsARemoval) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
-		const auto removal = topology.commitRemoval(
-			floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+		const auto removal = construction::test::commitRemoval(
+			topology, floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
 			construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 		);
 		ASSERT_TRUE(removal.ok());
@@ -904,7 +944,7 @@ namespace world_sim {
 		EXPECT_EQ(
 			model.refresh(
 				FloorRemovalSelection{removal.id}, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), {.onCancelRemoval = [] {}},
-				&topology
+				nowMs, &topology
 			),
 			EntityInfoModel::UpdateType::Show
 		);
@@ -920,7 +960,7 @@ namespace world_sim {
 		const auto		show = [&](std::function<void()> onCancelInstall) -> const PanelContent& {
 			 (void)model.refresh(
 				 FurnitureSelection{.entityId = crate, .defName = "Box", .point = {}, .isPackaged = true}, world, assets::AssetRegistry::Get(),
-				 assets::RecipeRegistry::Get(), {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}
+				 assets::RecipeRegistry::Get(), {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}, nowMs
 			 );
 			 return model.content();
 		};
@@ -934,6 +974,193 @@ namespace world_sim {
 		EXPECT_EQ(buttonsOf(model.content()), (std::vector<std::string>{"place: Place", "cancel_install: Cancel"}));
 		std::get<ActionButtonSlot>(model.content().slots.back()).onClick();
 		EXPECT_EQ(cancelled, 1);
+	}
+
+	// A storage container with things of three kinds of raw material and a tool, and Bo to own it.
+	class StoragePanelTest : public SelectionAdapterTest {
+	  protected:
+		void SetUp() override {
+			SelectionAdapterTest::SetUp();
+			ecs::GoalTaskRegistry::Get().clear();
+			for (const auto& [defName, label, category] :
+				 {std::tuple{"Test_PanelWood", "Wood", assets::ItemCategory::RawMaterial},
+				  std::tuple{"Test_PanelStick", "Stick", assets::ItemCategory::RawMaterial},
+				  std::tuple{"Test_PanelReed", "Reed", assets::ItemCategory::RawMaterial},
+				  std::tuple{"Test_PanelAxe", "Axe", assets::ItemCategory::Tool}}) {
+				assets::AssetDefinition definition;
+				definition.defName = defName;
+				definition.label = label;
+				definition.category = category;
+				definition.itemProperties = assets::ItemProperties{};
+				definition.itemProperties->stackSize = category == assets::ItemCategory::Tool ? 1 : 10;
+				registry.registerTestDefinition(definition);
+			}
+			assets::AssetDefinition definition;
+			definition.defName = "Test_PanelBox";
+			definition.label = "Storage Box";
+			definition.capabilities.storage = assets::StorageCapability{.maxCapacity = 5};
+			registry.registerTestDefinition(definition);
+
+			box = world.createEntity();
+			world.addComponent<ecs::Appearance>(box, ecs::Appearance{"Test_PanelBox"});
+			world.addComponent<ecs::Inventory>(box, ecs::Inventory{}).maxCapacity = 5;
+			world.addComponent<ecs::StorageConfiguration>(
+				box, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial, assets::ItemCategory::Tool})
+			);
+			bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::joinColony(world, bo);
+		}
+		void TearDown() override {
+			ecs::GoalTaskRegistry::Get().clear();
+			SelectionAdapterTest::TearDown();
+		}
+
+		[[nodiscard]] PanelContent panel(bool packaged = false) {
+			return adaptFurniture(
+				world, registry, storageSummary, nowMs,
+				FurnitureSelection{.entityId = box, .defName = "Test_PanelBox", .point = {}, .isPackaged = packaged}, [] {}, [] {}, [] {},
+				[](ecs::EntityID, ecs::EntityID) {}, [](ecs::EntityID) {}, [] {}
+			);
+		}
+		// The bar and the lists; null without them.
+		[[nodiscard]] static const StorageSlot* storageIn(const PanelContent& content) {
+			const auto found = std::ranges::find_if(content.slots, [](const InfoSlot& slot) { return std::holds_alternative<StorageSlot>(slot); });
+			return found != content.slots.end() ? &std::get<StorageSlot>(*found) : nullptr;
+		}
+		[[nodiscard]] std::vector<std::string> current() {
+			std::vector<std::string> lines;
+			const PanelContent		 content = panel();
+			for (const StorageSlot::Held& item : storageIn(content)->current) {
+				lines.push_back(item.label + " " + std::to_string(item.count));
+			}
+			return lines;
+		}
+		[[nodiscard]] std::vector<std::string> callingFor() {
+			std::vector<std::string> lines;
+			const PanelContent		 content = panel();
+			for (const StorageSlot::Wanted& item : storageIn(content)->callingFor) {
+				lines.push_back(
+					item.label + " " + std::to_string(item.held) + " / " + std::to_string(item.minimum) + ", " + std::to_string(item.onTheWay)
+				);
+			}
+			return lines;
+		}
+		void put(const char* defName, std::uint32_t quantity) {
+			ecs::Inventory& store = *world.getComponent<ecs::Inventory>(box);
+			if (std::string_view(defName) == "Test_PanelAxe") {
+				ASSERT_EQ(ecs::addItem(world, store, defName, quantity), quantity);
+			} else {
+				ASSERT_EQ(ecs::addItem(store, defName, quantity), quantity);
+			}
+		}
+		void keep(const char* defName, std::uint32_t minimum, assets::ItemCategory category = assets::ItemCategory::RawMaterial) {
+			world.getComponent<ecs::StorageConfiguration>(box)->setRule({.defName = defName, .category = category, .minAmount = minimum});
+		}
+
+		using Lines = std::vector<std::string>;
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		ecs::EntityID		   box = ecs::kInvalidEntity;
+		ecs::EntityID		   bo = ecs::kInvalidEntity;
+	};
+
+	TEST_F(StoragePanelTest, CurrentCountsEachKindTheLargestFirstAndThenByName) {
+		PanelContent content = panel();
+		EXPECT_EQ(content.title, "Storage Box");
+		ASSERT_EQ(content.slots.size(), 4U);
+		EXPECT_TRUE(std::holds_alternative<ChoiceSlot>(content.slots[0]));
+		ASSERT_TRUE(std::holds_alternative<StorageSlot>(content.slots[1]));
+		EXPECT_EQ(buttonsOf(content), (Lines{"configure: Configure", "move: Move"}));
+		EXPECT_EQ(storageIn(content)->fullness.usedSlots, 0U);
+		EXPECT_EQ(storageIn(content)->fullness.slots, 5U);
+		EXPECT_TRUE(storageIn(content)->current.empty());
+		EXPECT_TRUE(storageIn(content)->callingFor.empty());
+
+		put("Test_PanelWood", 2);
+		put("Test_PanelAxe", 2);
+		put("Test_PanelStick", 14);
+		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"}));
+		content = panel();
+		EXPECT_EQ(storageIn(content)->fullness.usedSlots, 5U) << "two stacks of Stick, one of Wood, and a slot for each Axe";
+
+		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items[1].uniqueItem, bo);
+		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"})) << "somebody's own is one of its kind";
+	}
+
+	TEST_F(StoragePanelTest, CallingForListsWhatIsShortOfItsMinimumWithWhatIsOnItsWay) {
+		keep("Test_PanelWood", 10);
+		keep("Test_PanelStick", 20);
+		keep("Test_PanelReed", 3);
+		put("Test_PanelStick", 14);
+		put("Test_PanelReed", 3);
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 0", "Wood 0 / 10, 0"}));
+
+		ecs::GoalTask goal;
+		goal.type = ecs::GoalType::Haul;
+		goal.owner = ecs::GoalOwner::StorageGoalSystem;
+		goal.destinationEntity = box;
+		goal.destinationPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+		const std::uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+		ecs::Task			carrying;
+		ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
+		world.addComponent<ecs::Task>(bo, std::move(carrying));
+		nowMs += 190.0;
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 0", "Wood 0 / 10, 0"})) << "counted 5 times a second";
+		nowMs += 10.0;
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
+
+		// Within the interval from here on: each change to the container is counted at once.
+		auto& claims = world.getComponent<ecs::Task>(bo)->claims;
+		claims.clear();
+		keep("Test_PanelStick", 25);
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 25, 0", "Wood 0 / 10, 0"})) << "its rules changed";
+		keep("Test_PanelStick", 20);
+		ASSERT_TRUE(claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
+		put("Test_PanelStick", 4);
+		claims.clear();
+		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 0", "Wood 0 / 10, 0"})) << "what arrived is not on its way too";
+		ASSERT_TRUE(claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 2)));
+		static_cast<void>(storageSummary.refresh(world, registry, world.createEntity(), nowMs));
+		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 2", "Wood 0 / 10, 0"})) << "another container was selected";
+		put("Test_PanelStick", 2);
+		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"});
+
+		keep("Test_PanelAxe", 1, assets::ItemCategory::Tool);
+		EXPECT_EQ(callingFor(), (Lines{"Axe 0 / 1, 0", "Wood 0 / 10, 0"}));
+		put("Test_PanelAxe", 1);
+		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items.back().uniqueItem, bo);
+		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"}) << "somebody's own counts toward the minimum";
+
+		ecs::setOwner(world, box, bo);
+		EXPECT_EQ(panel().title, "Storage Box (Bo's)");
+		EXPECT_EQ(callingFor(), Lines{}) << "somebody's own is brought nothing shared";
+	}
+
+	// Until a category's minimum is a total (WOR-1854), it calls for no item by name.
+	TEST_F(StoragePanelTest, AnItemThatFollowsItsCategoryIsNotCalledFor) {
+		keep("*", 10);
+		put("Test_PanelStick", 4);
+		EXPECT_EQ(callingFor(), Lines{});
+		keep("Test_PanelStick", 6);
+		EXPECT_EQ(callingFor(), Lines{"Stick 4 / 6, 0"});
+	}
+
+	TEST_F(StoragePanelTest, ACratesPanelSaysItIsPackedInPlaceOfWhatItHolds) {
+		keep("Test_PanelWood", 10);
+		put("Test_PanelStick", 4);
+		world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
+		ecs::setOwner(world, box, bo);
+		PanelContent content = panel(true);
+		EXPECT_EQ(content.title, "Storage Box (Bo's)");
+		EXPECT_EQ(storageIn(content), nullptr);
+		EXPECT_EQ(textOf(content, "Status"), "Packaged (ready to place)");
+		EXPECT_EQ(buttonsOf(content), Lines{"place: Place"});
+
+		world.getComponent<ecs::Packaged>(box)->targetPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+		content = panel(true);
+		EXPECT_EQ(textOf(content, "Status"), "Packaged (waiting to be installed)");
+		EXPECT_EQ(buttonsOf(content), (Lines{"place: Place", "cancel_install: Cancel"}));
 	}
 
 	// A world thing's panel carries its order button only when the game offers one, and the button is its press.

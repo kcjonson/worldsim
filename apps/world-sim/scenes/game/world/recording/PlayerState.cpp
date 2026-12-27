@@ -55,6 +55,25 @@ namespace world_sim {
 			});
 		}
 
+		bool sameStorage(const ecs::StorageConfiguration& one, const ecs::StorageConfiguration& other) {
+			return sameRules(one.rules, other.rules) && sameRules(one.untakenCategories, other.untakenCategories) &&
+				   one.refusedItems == other.refusedItems;
+		}
+
+		std::string itemValue(const std::string& defName, assets::ItemCategory category) {
+			return defName + ':' + std::to_string(static_cast<int>(category));
+		}
+
+		std::string rulesValue(const std::vector<ecs::StorageRule>& rules) {
+			std::string text;
+			for (const ecs::StorageRule& rule : rules) {
+				text += (text.empty() ? "" : ";") + itemValue(rule.defName, rule.category) + ':' +
+						std::to_string(static_cast<int>(rule.priority)) + ':' + std::to_string(rule.minAmount) + ':' +
+						std::to_string(rule.maxAmount);
+			}
+			return text;
+		}
+
 		/// Writes the orders of one gap between two updates.
 		class Difference {
 		  public:
@@ -296,42 +315,48 @@ namespace world_sim {
 			}
 
 			void storageRules() {
-				for (const auto& [container, rules] : after.storage) {
-					const std::vector<ecs::StorageRule>* held = heldIn(before.storage, container);
-					if (held == nullptr || sameRules(*held, rules)) {
+				for (const auto& [container, storage] : after.storage) {
+					const ecs::StorageConfiguration* held = heldIn(before.storage, container);
+					if (held == nullptr || sameStorage(*held, storage)) {
 						continue; // a new one starts with its definition's
 					}
-					std::string text;
-					for (const ecs::StorageRule& rule : rules) {
-						text += (text.empty() ? "" : ";") + rule.defName + ':' + std::to_string(static_cast<int>(rule.category)) + ':' +
-								std::to_string(static_cast<int>(rule.priority)) + ':' + std::to_string(rule.minAmount) + ':' +
-								std::to_string(rule.maxAmount);
+					std::string refused;
+					for (const ecs::RefusedItem& item : storage.refusedItems) {
+						refused += (refused.empty() ? "" : ";") + itemValue(item.defName, item.category);
 					}
 					Values values = thing(container);
-					values.emplace_back("rules", text);
+					values.emplace_back("rules", rulesValue(storage.rules));
+					values.emplace_back("refused", refused);
+					values.emplace_back("untaken", rulesValue(storage.untakenCategories));
 					write("store", std::move(values));
 				}
 			}
 
+			void owner(ecs::EntityID id, const std::string& whose) {
+				// A garment or a tool lies in a pile or is held, so nothing here says which one it is.
+				if (!before.things.contains(id) && !after.things.contains(id)) {
+					unrecorded("owner of an item");
+					return;
+				}
+				Values values = thing(id);
+				values.emplace_back("colonist", whose);
+				write("owner", std::move(values));
+			}
 			void owners() {
 				for (const ecs::EntityID bed : after.communal) {
 					if (!before.communal.contains(bed)) {
 						write("communal", thing(bed));
 					}
 				}
-				for (const auto& [id, owner] : after.owners) {
+				for (const auto& [id, now] : after.owners) {
 					const ecs::Owner* held = heldIn(before.owners, id);
-					if (held == nullptr || !(*held == owner)) {
-						Values values = thing(id);
-						values.emplace_back("colonist", colonist(owner.colonist));
-						write("owner", std::move(values));
+					if (held == nullptr || !(*held == now)) {
+						owner(id, colonist(now.colonist));
 					}
 				}
-				for (const auto& [id, owner] : before.owners) {
+				for (const auto& [id, held] : before.owners) {
 					if (!after.owners.contains(id) && !after.communal.contains(id)) {
-						Values values = thing(id);
-						values.emplace_back("colonist", "none");
-						write("owner", std::move(values));
+						owner(id, "none");
 					}
 				}
 			}
@@ -417,7 +442,7 @@ namespace world_sim {
 			return true;
 		});
 		world.visitEach<ecs::StorageConfiguration>([&](ecs::EntityID container, const ecs::StorageConfiguration& storage) {
-			state.storage.emplace(container, storage.rules);
+			state.storage.emplace(container, storage);
 			return true;
 		});
 		world.visitEach<ecs::Owner>([&](ecs::EntityID thing, const ecs::Owner& owner) {

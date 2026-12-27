@@ -33,15 +33,13 @@ namespace geometry {
 	// triangulation keeps every triangle CCW), matching orientation()'s sign
 	// convention. The result is the sign of the standard lifted 3x3 determinant.
 	//
-	// Precondition: coordinates are region-local. The determinant is degree 4 in
+	// Precondition: the points are near each other. The determinant is degree 4 in
 	// the coordinate differences, so unlike orientation() it stays exact only
 	// while every pairwise difference satisfies |dx|, |dy| <= ~2^30 mm (about a
 	// thousand km): the int64 sub-products then stay under 2^61 and the three
-	// Int128 terms sum under 2^124. The navmesh triangulates in a frame rebased
-	// to its region origin, so local coordinates are a few km and never approach
-	// this bound. Exceeding it overflows the signed int64 sub-products, which is
-	// undefined behavior (not a defined wraparound), so callers must rebase to a
-	// local frame first.
+	// Int128 terms sum under 2^124. Exceeding it overflows the signed int64
+	// sub-products, which is undefined behavior (not a defined wraparound). Places on
+	// the planet have globe::inCircle, which has no such bound.
 	InCircle inCircle(const Vec2i64& a, const Vec2i64& b, const Vec2i64& c, const Vec2i64& d);
 
 	// Exact angular comparison of two direction vectors `u` and `v` measured

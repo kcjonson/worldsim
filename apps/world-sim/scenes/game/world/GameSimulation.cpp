@@ -78,7 +78,7 @@ namespace world_sim {
 
 	namespace {
 
-		/// Radius (world meters) of the open clearing carved around each colonist's landing spot.
+		/// Radius of the open clearing carved around each colonist's landing spot, in meters from the spot.
 		/// The party ring plus the widest crown's reach (a veteran oak, 4.9 m across at scale 1.2),
 		/// so no tree left standing hides a colonist under its crown at landing.
 		constexpr float kLandingClearRadius = 4.5F;
@@ -494,9 +494,8 @@ namespace world_sim {
 	}
 
 	world::WorldPoint GameSimulation::land(world::WorldPoint drop, std::span<const PartyMember> party) {
-		// The drop comes from the planet's river model, which can disagree with the shores the navmesh reads, and can have
-		// trees and rocks right on top of it. Either strands the colonist, so where each member stands is picked on
-		// walkable ground and cleared round.
+		// The drop can have trees or rocks right on top of it, which would strand a colonist, so where each member stands is
+		// picked on walkable ground and cleared round.
 		const std::size_t						crewSize = std::max<std::size_t>(party.size(), 1);
 		const ecs::NavigationSystem::GroupSpawn landing =
 			prepareLandingClearing(drop, crewSize, ecsWorld.getSystem<ecs::NavigationSystem>());

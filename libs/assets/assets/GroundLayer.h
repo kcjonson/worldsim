@@ -6,8 +6,8 @@
 
 // The limits a ground def's bake must fit. AssetValidator rejects a def that breaks one when the
 // library loads; GroundTileBaker and GroundTileBank refuse one before they allocate anything.
-// No power of two is needed for the layer: the validator's pixelsPerMeter rule already makes it one,
-// and the mip chain and the array textures take any size.
+// The layer needn't be a power of two (3 m at 64 px/m is 192 texels): the mip chain halves rounding down, as
+// GL's does, and the array textures take any size.
 
 namespace assets {
 

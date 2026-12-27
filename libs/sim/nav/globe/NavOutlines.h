@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-// What the round planet's nav mesh is made of, with the tags NavInputBuilder.h gives them on the flat one.
+// What the round planet's nav mesh is made of, with the tags NavInputBuilder.h gives them.
 
 namespace nav::globe {
 

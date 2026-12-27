@@ -3,7 +3,6 @@
 // What every look for a tool a cut takes asks, the decision's and one made again on the way alike, so the two agree about
 // what may be got. The places it looks are the rows of the query the fetch chain names.
 
-#include "../InventoryMass.h"
 #include "../Ownership.h"
 #include "../components/ChainProgress.h"
 
@@ -18,12 +17,13 @@
 
 namespace ecs {
 
-	/// Which tools a colonist could take for himself: those he has somewhere to put.
+	/// Which tools a colonist could take for himself: those he has somewhere to put, or a spare to part with for.
 	struct ToolSearch {
-		const Inventory&			 inventory;
-		const assets::AssetRegistry& registry;
+		const World&	 world;
+		EntityID		 colonist = kInvalidEntity;
+		const Inventory& inventory;
 
-		[[nodiscard]] bool operator()(uint32_t item) const { return roomForTool(inventory, registry, item); }
+		[[nodiscard]] bool operator()(uint32_t item) const { return canTakeTool(world, colonist, inventory, item); }
 	};
 
 	/// Whose tool a look is for.

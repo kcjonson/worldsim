@@ -151,7 +151,7 @@ namespace geometry::nav {
 			reached[i] = reached[i] != 0 || first < last ? 1 : 0;
 		};
 
-		record.meshEdgesNear(boxLow, boxHigh, scratch.edgeIds, scratch.meshEdges);
+		record.meshEdgesNear(boxLow, boxHigh, scratch.meshEdges);
 		for (const auto& [edgeStart, edgeEnd] : scratch.meshEdges) {
 			if (std::max(edgeStart.x, edgeEnd.x) < boxLow.x || boxHigh.x < std::min(edgeStart.x, edgeEnd.x) || std::max(edgeStart.y, edgeEnd.y) < boxLow.y ||
 				boxHigh.y < std::min(edgeStart.y, edgeEnd.y)) {

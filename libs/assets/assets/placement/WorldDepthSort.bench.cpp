@@ -79,8 +79,7 @@ static void BM_WorldDepthGather_SteadyView(benchmark::State& state) {
 	const assets::DrawBound			   everywhere = assets::DrawBound::everywhere();
 	const assets::RenderFrame ctxFrame(scene.camera, 1920, 1080, 16.0F);
 	const glm::vec2				   landing = ctxFrame.meters(middle()); // the actors are measured from there
-	const assets::DrawBound ctxBound = everywhere.shifted(landing.x, landing.y);
-	const assets::RenderContext		   ctx{scene.executor, scene.viewChunks, &scene.actors, ctxFrame, ctxBound, landing};
+	const assets::RenderContext		   ctx{scene.executor, scene.viewChunks, &scene.actors, ctxFrame, everywhere, landing};
 	assets::WorldDepthGather		   gather;
 	std::vector<assets::DepthSortItem> items;
 	gather.gather(ctx, {}, items); // builds each chunk's sorted statics once, as the first frame over a view does

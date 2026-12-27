@@ -4,8 +4,8 @@
 //
 // Draw-time UX validation for the foundation and wall tools (building-
 // construction D11). Pure logic, engine-lib so it is unit-testable without the
-// app: given the in-progress geometry (float world meters) and a candidate, it
-// quantizes to integer mm and runs the geometry constraint primitives.
+// app: given the in-progress geometry and a candidate, in whole millimeters
+// of the validator's frame, it runs the geometry constraint primitives.
 // Reject-don't-repair (D4): a violation reports a reason and the offending
 // vertex/edge; nothing is fixed.
 //
@@ -194,11 +194,11 @@ namespace construction {
 		const geometry::RegionRings& region
 	);
 
-	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline` and off its `holes`, in
-	// the world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
-	// the outline's first point.
+	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline` (`frame`'s
+	// millimetres) and off its holes, in the world's order: what a cut leaving `outline` takes, and what a pending
+	// removal waits on. Judged in the frame of the host's structure.
 	[[nodiscard]] std::vector<SegmentId> wallsOutsideOutline(
-		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
+		const ConstructionWorld& world, FoundationId host, const world::Frame& frame, const geometry::RegionRings& outline
 	);
 
 	// A wall the seam rule judges as added: its centre line in integer mm, half thickness, and host. As a chain's open

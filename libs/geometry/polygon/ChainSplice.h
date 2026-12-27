@@ -22,8 +22,7 @@
 namespace geometry {
 
 	// An end of the chain counts as on the outline within this distance, which covers a point on a
-	// slanted edge rounded to the millimetre grid (at most half a millimetre off in each axis). Found
-	// with attachPoint, in doubles, the millimetre survives the float metres the tools hold it in.
+	// slanted edge rounded to the millimetre grid (at most half a millimetre off in each axis).
 	constexpr std::int64_t kChainAttachToleranceMm = 1;
 
 	enum class ChainSide {

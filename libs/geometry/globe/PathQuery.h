@@ -35,8 +35,7 @@ namespace geometry::globe {
 		const Place&			 start,
 		const Place&			 goal,
 		std::int64_t			 agentRadiusMillimeters,
-		const nav::BeliefFilter& belief = {},
-		const nav::PathLimits&	 limits = {}
+		const nav::BeliefFilter& belief = {}
 	);
 
 	std::int32_t standingTriangle(const NavView& mesh, const Place& place, const nav::BeliefFilter& belief = {});

@@ -5,9 +5,9 @@ Status: Design
 
 ## Overview
 
-The world generation system produces a **spherical planet data model** that serves as the "source of truth" for all terrain, climate, and biome information. The 2D gameplay samples this model to provide infinite, consistent terrain as the player explores.
+The world generation system produces a **spherical planet data model** that serves as the "source of truth" for all terrain, climate, and biome information. The 2D gameplay samples this model to provide consistent terrain anywhere on the planet.
 
-**Key Architectural Decision**: Spherical tiles store **single definitive biomes** (sharp boundaries). Blending happens during 2D sampling, not in the world data. This makes world generation simpler, data smaller, and sampling faster.
+**Key Architectural Decision**: Spherical tiles store **single definitive biomes** (sharp boundaries). Blending happens when the ground is made, not in the world data. This makes world generation simpler, data smaller, and sampling faster.
 
 This document describes **what data is produced** (conceptually) and **how the 2D game uses it**, without specifying implementation details.
 
@@ -17,10 +17,10 @@ This document describes **what data is produced** (conceptually) and **how the 2
 - World generation creates a complete 3D sphere subdivided into tiles
 - Each tile has properties (elevation, biome, climate, etc.)
 - Each tile stores ONE definitive biome (no transition data)
-- The 2D game "samples" this sphere at specific coordinates
-- Blending between biomes happens during 2D sampling at tile boundaries
+- The 2D game "samples" this sphere at a place on the ground
+- Blending between biomes happens when the ground is made, near the line between two tiles
 - Walking in 2D = moving along the sphere's surface
-- The world wraps (walk far enough east → return to starting point)
+- The planet is round (walk far enough east → return to starting point)
 
 **Analogy**: The spherical world is like a globe with colored regions. The 2D game is like looking through a magnifying glass that smoothly blends colors where regions meet.
 
@@ -43,8 +43,7 @@ This document describes **what data is produced** (conceptually) and **how the 2
 
 **Scale Perspective**:
 - Medium resolution spherical tile (n=1449): ~5km across
-- 2D gameplay tile: ~1m across
-- **One spherical tile contains ~25 million 2D tiles!**
+- **One spherical tile is ~25 km² of ground!**
 
 **Technical implementation**: The sphere is divided using a Goldberg polyhedron
 grid — 20 icosahedron faces paired into 10 rhombi, each subdivided into an n×n
@@ -230,13 +229,13 @@ Position 600m from boundary (inside Tile B):
   → 100% Temperate Grassland
 ```
 
-**Blend Width**: 500m to each side today
+**Blend Width**: about 500m to each side today, the same for every pair of biomes. Realistic widths are wanted: kilometres, and different for each pair (WOR-1801, "Biomes blend over realistic distances: kilometres, not 500 m")
 - Wider blend: More gradual ecotones, softer transitions
 - Narrower blend: Sharper boundaries, more distinct regions
 
-**Different Blends for Different Biome Pairs** (future):
-- Forest → Grassland: Wide gradual transition (500m)
-- Desert → Ocean: Sharp coastline (50m)
+**Different Blends for Different Biome Pairs** (wanted, not built):
+- Forest → Grassland: Wide gradual transition (kilometres)
+- Desert → Ocean: Sharp coastline
 - Mountain → Alpine: Elevation-based (varies with slope)
 
 **2D Rendering**:
@@ -307,11 +306,11 @@ Position 600m from boundary (inside Tile B):
 - The ground: an icy, barren landscape
 - A colonist who walks a lap round the pole is back quickly (the circle is small)
 
-## World Wrapping
+## Going Round the Planet
 
-**East-West Wrapping**:
-- Walking east continuously → eventually wrap around planet
-- Spherical longitude wraps: 179.9°E → 180° → -179.9°W → ... → 0° → back to start
+**East and West**:
+- Walking east continuously → eventually back where you started
+- Longitude, for showing, goes 179.9°E → 180° → 179.9°W → ... → 0° → back to start
 - There is no line to cross and nothing to teleport: the ground goes on round the planet
 
 **Over the Poles**:
@@ -396,7 +395,7 @@ Spherical tile #52341: "Deciduous forest, 320m elevation"
 6. Tile #1006: Rain shadow, semi-desert, 400m elevation, low precipitation
 7. Tile #1007: Desert, hot desert, 250m elevation, very low precipitation
 
-**2D Gameplay Experience** (smooth transitions via sampling):
+**2D Gameplay Experience** (with the transitions as built, about 1km in all):
 - **Km 0-29**: Pure temperate rainforest (Tile #1001, far from boundaries)
 - **Km 29-30**: Rainforest → Temperate forest transition (boundary blending)
 - **Km 30-59**: Pure temperate forest (Tile #1002)
@@ -412,8 +411,8 @@ Spherical tile #52341: "Deciduous forest, 320m elevation"
 - **Km 180-200**: Pure hot desert (Tile #1007)
 
 **Data Driving Experience**:
-- Sharp boundaries in spherical data (~1km transitions during sampling)
-- 99% of journey is "pure" biome (fast rendering)
+- Sharp boundaries in spherical data
+- Most of the journey is "pure" biome
 - Smooth, realistic transitions at boundaries (blending)
 - All consistent with spherical world model
 - Player experiences continuous, believable world
@@ -434,14 +433,12 @@ Spherical tile #52341: "Deciduous forest, 320m elevation"
 - Easier serialization
 
 ✅ **Faster Sampling**:
-- 99%+ of queries: Fast path (single tile lookup)
-- <1% of queries: Slow path (neighbor queries + blend)
-- Average query time: Much faster
+- Far from any line, one tile answers
+- Near one, the neighbors have a say too
 
 ✅ **More Realistic**:
 - Large pure regions (matches real ecology - forests are mostly forest)
-- Narrow ecotones at boundaries (matches real transition zones)
-- Scale-appropriate (transitions ~500m, not 30km)
+- Ecotones at boundaries, to be as wide as they are on Earth (WOR-1801)
 
 ✅ **More Flexible**:
 - Adjust blend width without regenerating world
@@ -477,17 +474,16 @@ Spherical tile #52341: "Deciduous forest, 320m elevation"
 - Ocean in all directions beyond island
 - Expansion requires boats (if implemented) or island-hopping
 
-**2D Gameplay**: Island boundaries clear (ocean tiles surround land tiles)
+**2D Gameplay**: Island boundaries clear (water all round the land)
 
 ### Crossing the Date Line
 
 **Scenario**: Player crosses 180° longitude (International Date Line equivalent)
 
 **Implications**:
-- Longitude wraps: 179.9°E → -179.9°W
-- Should be seamless in 2D view
+- Longitude is only for showing. The readout goes from 179.9°E to 179.9°W
 
-**2D Gameplay**: No visible discontinuity (chunk loading handles wrap)
+**2D Gameplay**: Nothing happens. The ground knows no longitude line
 
 ## Future Enhancements
 
@@ -507,7 +503,7 @@ Spherical tile #52341: "Deciduous forest, 320m elevation"
 - Similar to modern open-world games
 
 **Adaptive Blending**:
-- Biome pair-specific blend distances (forest-grass: 500m, desert-ocean: 50m)
+- Blend distances for each biome pair, in kilometres (WOR-1801)
 - Elevation-influenced blending (steep mountains: sharper transitions)
 - Seasonal variation in blend appearance
 
@@ -516,18 +512,15 @@ Spherical tile #52341: "Deciduous forest, 320m elevation"
 **Key Takeaways**:
 
 1. **Spherical tiles store single definitive biomes** - No transition data in world model
-2. **Blending happens during 2D sampling** - At spherical tile boundaries only
-3. **Most queries are trivial (99%+)** - Fast path returns pure biome instantly
-4. **Boundary queries blend neighbors** - Slow path for <1% of queries
-5. **Large pure regions** - Realistic (forests are mostly forest, not constantly transitioning)
-6. **Scale-appropriate transitions** - ~500m ecotones at ~5km tile boundaries
-7. **Simpler, faster, more flexible** - Than storing transitions in world data
+2. **Blending happens when the ground is made** - Near the lines between spherical tiles only
+3. **Large pure regions** - Realistic (forests are mostly forest, not constantly transitioning)
+4. **Transitions** - About 500m to each side as built; kilometres are wanted (WOR-1801)
+5. **Simpler, faster, more flexible** - Than storing transitions in world data
 
 **This architecture enables**:
 - Smaller world data (no transition storage)
 - Faster generation (no transition calculation)
-- Faster sampling (99% fast path)
-- More realistic ecology (large pure regions, narrow ecotones)
+- More realistic ecology (large pure regions, with ecotones between them)
 - Flexible presentation (adjust blending without regenerating)
 - Clean separation (world defines truth, 2D renders visuals)
 

@@ -53,7 +53,7 @@ replaces is marked, and the rest still stand.
     - Whether answers depend on the machine: no; given the same chunk arrival ticks every answer lands on the same tick (4.8).
     - How large the buffer of rule 32 is: one 16 m cell (4.4). (Replaced by entry 116: `kSightBufferMeters` keeps its value, now set by what it must cover, 4.11; there are no cells.)
     - A target cut off from the start by ground no mover has meshed reads "no known way" until meshed ground joins them (4.10).
-    - Mover footprints and labels: a footprint's tag reads open for labels, so a footprint never splits a component (WOR-710 (Step 7: Mover footprints in the mesh) builds the footprints).
+    - Mover footprints and labels: labels are to read a footprint as open, so that a footprint never splits a component. Not built: WOR-710 (Step 7: Mover footprints in the mesh) builds the footprints and the rule that reads them open, in `terrainTraversable` or `MeshComponents` (a negative tag blocks today).
     - Still open: how a route is planned to a goal beyond meshed ground. Rule 26 says the mover heads that way and meshes as it goes, not how the route is planned; WOR-776 (Nav: build a path toward a goal whose ground is not meshed yet).
 37. Since the mesh only grows, its cost per object movers cannot path through is part of bringing the code to the design (section 6). Paging unused parts of a very large mesh out to disk is a possible later follow-up and not part of the design: WOR-800 (Nav: page unused parts of a very large mesh out to disk (later, maybe)). Mesh paged out would come back unchanged.
 38. The geography mesh (also called the regional mesh) is Tier 1 of [pathfinding-architecture.md](./pathfinding-architecture.md), a separate mesh from the nav mesh, here called the real mesh where the two are contrasted. It is computed when the world loads and always exists. It is much less detailed than the real mesh. The real mesh is a detail view of the geography mesh, as game tiles are a detail view of world tiles. The two must be aligned. One is derived from the other and then filled in. What it is built from, its resolution, which mesh is derived from which in implementation terms, how alignment works, and what the geography mesh answers are to be designed under WOR-802 (Geography mesh (Tier 1): computed at load, always exists). It is not the coarse layer that rule 31 removes. As built it does not exist (1.1). It is built later, as its own work under WOR-802, after the nav correction, because long-distance travel is not being done yet; until then the real mesh answers only for ground movers have meshed.
@@ -99,7 +99,7 @@ The rulings of the morning of 2026-11-11, which narrowed the rules above (sectio
 The correction of 2026-11-12 (section 10, entries 99 to 113) brought the code to rules 18 and 22
 to 34, and the meshed-area work of 2026-11-13 (entry 116) to rules 39 to 42. As built now:
 
-- The camera has no effect on the mesh. It still loads chunks to draw them (3 by 3 around it in the game, kept to 5 by 5), but only a mover's mesh limit (or the landing's) brings ground and placed obstacles in, so a chunk only the camera loaded gets nothing (4.4). Collision and the forward snap act wherever a placed obstacle is in the mesh, on every mover.
+- The camera has no effect on the mesh. It still loads chunks to draw them, but only a mover's mesh limit (or the landing's) brings ground and placed obstacles in, so a chunk only the camera loaded gets nothing (4.4). Collision and the forward snap act wherever a placed obstacle is in the mesh, on every mover.
 - Ground is the union of mesh limits, each a polygon holding the disc of a mover's sight distance plus `kSightBufferMeters`, and the mesh ends at its edge, the meshed area. Placed obstacles are found by entity in each limit. Each mover holds chunks by the reach of his limit (4.4, 4.5).
 - Nothing leaves the mesh but what leaves the world: a placed obstacle removed, a wall or door taken down, water re-derived. No chunk unload, cap, or trim takes anything out (4.1).
 - Placed obstacles block. No search is given prices (4.2).
@@ -121,7 +121,7 @@ Still open:
 - **The geography mesh.** WOR-802 (Geography mesh (Tier 1): computed at load, always exists) comes later: long-distance travel is not being done yet. Until it exists the real mesh answers only for ground movers have meshed (rule 38).
 - **Goals beyond meshed ground.** WOR-776 (Nav: build a path toward a goal whose ground is not meshed yet). A route to a goal off meshed ground, or cut off from the start by ground no mover has meshed, answers "no known way" at once, unless the goal lies in a limit on its way in, which answers `AwaitingMesh` (4.6, 4.10).
 - **Player visibility.** WOR-754 (Player visibility: unexplored areas (visible, seen, unseen)) is built. The player can still pan to ground no colonist has seen, where it is black. A move order onto unseen ground walks the colonist to the edge of seen ground on the way to the click, and a placement or drawing there is refused (rules 27 and 35).
-- **Mover footprints.** WOR-710 (Step 7: Mover footprints in the mesh) is not built. Labels can already read a footprint tag as open (`MeshComponentsArgs::openTags`), so a mover in a doorway need never split a component; what a blocked mover does is question 2 (section 8).
+- **Mover footprints.** WOR-710 (Step 7: Mover footprints in the mesh) is not built. A mover in a doorway need not split a component, if labels are made to read its footprint as open; what a blocked mover does is question 2 (section 8).
 - **Queries outside the sim tick wait on the route slice.** A nav query made outside the tick (the build tool's cursor, placement, the nav overlay) joins the patch job, which waits for the tick's route slice, so it can wait up to a slice (about 8 ms) longer while a search runs. WOR-804 (queries outside the tick waiting on the route slice).
 
 **No longer arises: a route search that cannot finish.** Kevin allowed, for now, a route search at
@@ -307,7 +307,9 @@ obstacle" (snap forward, 4.7) from "in water" (the AI's off-mesh recovery).
 
 Walls and doors are global: the nav update diffs them by content whenever
 `ConstructionWorld::version` moves and patches them in at once. A door is a tag edit on the
-triangles along its portal, applied in the patch job.
+triangles along its portal, applied in the patch job. That is for a door built or taken out: one
+opening, closing, or locking edits nothing in the mesh ([Doors](./doors.md#5-nav-collision-and-reach),
+not built).
 
 **The structural layer (deleted 2026-11-12).** Until the correction a second, structural mesh of
 ground, water, walls and doors sat beside the nav mesh. Reach, the reach forests, the far route
@@ -466,7 +468,7 @@ the edges that get their constraint back; the game never does either.
 **Mover footprints** (not built: WOR-710 (Step 7: Mover footprints in the mesh)). Every mover has
 a footprint ring, sized from its clearance. It blocks every mover but its owner: the path query
 already filters faces per agent for belief, and "this face is my own footprint" is one more case
-of that filter. Its tag goes in the labels' open tags (4.6), so someone standing in a doorway
+of that filter. The labels have to read its tag as open (4.6), so someone standing in a doorway
 never changes what is connected, only what is passable right now, and removing or moving a
 footprint must count as non-opening or the label epoch would move every tick. Footprint patches
 would land every tick a mover moves, and a patch reuses freed triangle ids at once, so every
@@ -576,7 +578,7 @@ range, the larger of 128 m and it, and gives back every chunk past `moverFarRang
 256 m and twice it. A colonist takes 128 m and keeps 256 m; a mover that sees farther holds farther,
 so every chunk his newest limit needs is held. A limit is served only where every chunk under it is
 held by a mover (`heldBy(coord, HoldKind::Mover)`): a building's or the camera's hold grows no mesh.
-The camera holds the chunks within one chunk of its own and keeps those within two, to draw them. A
+The camera holds the chunks it shows, their neighbours, and those it is about to pan to, to draw them. A
 chunk unloads when its last hold goes, which does nothing to the mesh (4.1).
 
 The hold range never shrinks below 128 m because chunks carry the placement data the nav system
@@ -603,8 +605,8 @@ Every query reads the one mesh (rule 31) and first joins the patch job in flight
 mesh and brought up to date on the patch worker after every patch from the patch's report (its
 freed, new, and border triangles): a local check that the hole's boundary still meets, a
 lockstep flood of both sides when it does not with the smaller side relabelled, and the smaller
-side relabelled on a merge. For labels a triangle is passable when it is floor, any wall face
-(walls read open, so labels hold for every belief), or a tag listed in `openTags`; water and
+side relabelled on a merge. For labels a triangle is passable when it is floor or any wall face
+(walls read open, so labels hold for every belief); water and
 placed obstacles block. Labels have no width. So:
 
 - different labels: no mover of any size or belief can cross between the two on meshed ground;
@@ -708,8 +710,8 @@ Elsewhere, where it does not admit him, the path search judges the pair against 
 A junction or seam closure counts when the belief knows any wall of its group. Every triangle the
 gate asks the belief about is reported as touched, so a patch there restarts the search. Its answer
 is kept for the search, as is each pair's verdict, and the asks count as work. The gate runs after
-the cheaper discards (the cost cap, a beaten label), so it is asked only of pairs the search would
-otherwise take.
+the cheaper discards (a beaten label, or a state already full of better ones), so it is asked only of
+pairs the search would otherwise take.
 
 What this leaves, as behaviour:
 - The start and goal triangles are exempt from the width gates, for walls as for water and placed
@@ -849,7 +851,7 @@ Beyond the mesh are two things, and neither is this epic:
 **Measured costs, of the flat mesh.** [World Coordinates](./world-coordinates.md) section 13.1 has the budget the round one is held to. Each is one run, RelWithDebInfo, headless, on the dev machine with other work
 running, so none is a baseline. Dense ground is a field of 0.064 placed obstacles per square metre.
 
-Per retake (`BM_LimitWalk`, a 300 m walk retaking at `kLimitRetakeStepMm`, the limit's patch plus
+Per retake (a 300 m walk retaking at `NavFeed::kRetakeStepMeters`, the limit's patch plus
 its width refresh, ms):
 
 | Ground | Mean | p99 | Max |
@@ -879,7 +881,7 @@ No stride stopped short on any row.
 The landing (`BM_Landing`): 122.7 ms at load, of which the patch job is 118 (patch 88.9, widths
 29.2); 5,622 placed obstacles and 44,150 triangles.
 
-Hanging water (`BM_HangingWater`, per retake, mean / p99 ms, with water against without): beside a
+Hanging water (per retake, mean / p99 ms, with water against without): beside a
 lake 0.33 / 0.53 against 0.11 / 0.16; inside it 0.52 / 0.77 against 0.14 / 0.15.
 
 Rings over one spot (`BM_PatchOverRings` in `PatchableMesh.bench.cpp`, 2026-11-14, both load checks
@@ -1075,12 +1077,12 @@ game depends on it.
 Questions 1, 3 and 4 are answered by rules 22 and 23: there is no camera-driven detail and no
 off-camera tier, and an object movers cannot path through blocks. Question 5 is answered by rule
 32 for the mesh and by the per-mover hold range for chunks (4.5). They stay as written for the
-record. Question 2 is open and is WOR-710's (Step 7: Mover footprints in the mesh). Labels read a
-footprint as open, so a mover in the only doorway never changes whether two places are connected,
-only whether the mover behind it has a route right now.
+record. Question 2 is open and is WOR-710's (Step 7: Mover footprints in the mesh). Labels are
+to read a footprint as open, by a rule that comes with it, so that a mover in the only doorway never
+changes whether two places are connected, only whether the mover behind it has a route right now.
 
 1. **Flora that seals.** Trees can close a gap or ring a spot that the structural layer says is reachable. Options: the mover walks through the flora at a high path cost when there is no way around (visible, rare, and the same thing it would do off camera), or flora stays a hard wall and the answer differs on and off camera. Only the first satisfies rule 6. Confirm.
-2. **A mover in the way.** A footprint is impassable, so a colonist standing in the only doorway blocks it. Labels read footprints as open, so the goal stays connected. What does the blocked mover do: wait and retry when the footprint moves, or ask the blocker to step aside? Waiting is the simple answer and can deadlock two movers in a corridor; the pathfinding doc's door queues and avoidance are the longer one. To be settled under WOR-710 (Step 7: Mover footprints in the mesh).
+2. **A mover in the way.** A footprint is impassable, so a colonist standing in the only doorway blocks it. Labels are to read footprints as open (not built), so the goal stays connected. What does the blocked mover do: wait and retry when the footprint moves, or ask the blocker to step aside? Waiting is the simple answer and can deadlock two movers in a corridor; the pathfinding doc's door queues and avoidance are the longer one. To be settled under WOR-710 (Step 7: Mover footprints in the mesh).
 3. **Footprints off camera.** As detail-class obstacles, footprints don't block where detail is off, so off-camera movers pass through each other on the mesh while collision still separates them. Confirm, or say footprints block everywhere.
 4. **Detail off camera around working colonists.** A colonist chopping off camera stands inside the trunk and is moved out if the view arrives. Acceptable under rule 5 as written. Confirm it doesn't meet the "affects gameplay" bar.
 5. **Load range around a mover.** Enough chunks for its vision and goal range, likely the chunks within about 128 m. The memory cost per off-camera group gets measured in step 2.

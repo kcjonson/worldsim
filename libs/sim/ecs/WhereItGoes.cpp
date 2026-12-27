@@ -1,9 +1,11 @@
 #include "WhereItGoes.h"
 
+#include "EntityPosition.h"
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StoreOrDrop.h"
 #include "UniqueItems.h"
+#include "WorkServices.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/ClothesChange.h"
@@ -14,6 +16,8 @@
 #include "components/StorageConfiguration.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
+#include "systems/ColonyStock.h"
+#include "systems/PlacedItemSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/figure/FigureGarments.h>
@@ -60,9 +64,14 @@ namespace ecs {
 			const bool counted = inPack || isIt(inventory.leftHand) || isIt(inventory.rightHand);
 			return carriedCargoMassKg(inventory, registry) + (counted ? 0.0F : registry.getItemMassKg(defName)) <= inventory.carryCapacityKg;
 		}
+
+		/// Its id last, so the pick doesn't hang on the order they are walked in.
+		[[nodiscard]] std::tuple<float, float, EntityID> byWorth(const StorageChoice& choice) {
+			return {-choice.worth, choice.meters, choice.container};
+		}
 	} // namespace
 
-	bool containerTakes(const World& world, EntityID colonist, EntityID container, EntityID item) {
+	bool containerTakes(const World& world, EntityID container, EntityID item) {
 		const auto* thing = world.getComponent<UniqueItem>(item);
 		const auto* config = world.getComponent<StorageConfiguration>(container);
 		const auto* store = world.getComponent<Inventory>(container);
@@ -71,11 +80,64 @@ namespace ecs {
 			world.hasComponent<WorkQueue>(container)) {
 			return false;
 		}
-		if (const EntityID owner = ownerOf(world, container); owner != kInvalidEntity && (owner != colonist || ownerOf(world, item) != owner)) {
+		if (const EntityID owner = ownerOf(world, container); owner != kInvalidEntity && owner != ownerOf(world, item)) {
 			return false;
 		}
 		const auto* definition = assets::AssetRegistry::Get().getDefinition(thing->defName);
-		return definition != nullptr && storageRoomFor(world, *config, *store, thing->defName, definition->category) > 0;
+		return definition != nullptr && storageRoomFor(*config, *store, thing->defName, definition->category) > 0;
+	}
+
+	void rankStorage(std::vector<StorageChoice>& choices) {
+		std::ranges::sort(choices, {}, [](const StorageChoice& choice) {
+			return std::tuple(!choice.own, !choice.own && !choice.isShort, byWorth(choice));
+		});
+		std::vector<StorageChoice> ranked;
+		ranked.reserve(choices.size());
+		const auto firstShared = std::ranges::find(choices, false, &StorageChoice::own);
+		auto	   own = choices.begin();
+		auto	   shared = firstShared;
+		while (own != firstShared || shared != choices.end()) {
+			const bool ownNext = shared == choices.end() || (own != firstShared && byWorth(*own) < byWorth(*shared));
+			ranked.push_back(ownNext ? *own++ : *shared++);
+		}
+		choices = std::move(ranked);
+	}
+
+	std::vector<StorageChoice> storageFor(const World& world, EntityID item, EntityID source, world::WorldPoint from, float within) {
+		std::vector<StorageChoice> choices;
+		const auto*				   thing = world.getComponent<UniqueItem>(item);
+		if (thing == nullptr) {
+			return choices;
+		}
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const uint32_t				 kind = registry.getDefNameId(thing->defName);
+		world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
+			const auto* at = world.getComponent<Location>(container);
+			const float meters = at != nullptr ? metersApart(from, at->point) : 0.0F;
+			if (at == nullptr || meters > within || !containerTakes(world, container, item) || nowhereToStand(world, container)) {
+				return true;
+			}
+			const bool isShort = unitsBelowMinimum(world, registry, container, kind) > 0;
+			if (mayPull(world, registry, item, source, container, isShort)) {
+				choices.push_back({
+					.container = container,
+					.worth = storageWorth(world, registry, item, container, from),
+					.meters = meters,
+					.own = ownerOf(world, container) != kInvalidEntity,
+					.isShort = isShort,
+				});
+			}
+			return true;
+		});
+		rankStorage(choices);
+		return choices;
+	}
+
+	EntityID
+	bestStorageFor(const World& world, EntityID item, EntityID source, world::WorldPoint from, float within, const ContainerReach& admits) {
+		const std::vector<StorageChoice> choices = storageFor(world, item, source, from, within);
+		const auto best = std::ranges::find_if(choices, [&](const StorageChoice& choice) { return !admits || admits(choice.container); });
+		return best != choices.end() ? best->container : kInvalidEntity;
 	}
 
 	PutAwayPlace whereItGoes(const World& world, EntityID colonist, EntityID item, float within, const ContainerReach& canReach) {
@@ -89,28 +151,17 @@ namespace ecs {
 		if (room && !slotTaken(world, colonist, *inventory, item)) {
 			return {.kind = PutAwayPlace::Kind::OnThem};
 		}
-		// Theirs before shared, then the nearest, then by id so the pick doesn't hang on the order they are walked in.
-		const auto*						  memory = world.getComponent<Memory>(colonist);
-		const assets::AssetRegistry&	  registry = assets::AssetRegistry::Get();
-		std::tuple<bool, float, EntityID> best{true, 0.0F, kInvalidEntity};
-		world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
-			const auto* at = world.getComponent<Location>(container);
-			const auto* appearance = world.getComponent<Appearance>(container);
-			if (at == nullptr) {
-				return true;
-			}
-			const bool	shared = ownerOf(world, container) == kInvalidEntity;
-			const auto	apart = static_cast<float>(world::distanceMeters(standing->point, at->point));
-			const bool	known = !shared || (memory != nullptr && appearance != nullptr &&
-											memory->knowsWorldEntity(at->point, registry.getDefNameId(appearance->defName)));
-			const std::tuple<bool, float, EntityID> candidate{shared, apart, container};
-			const bool nearer = std::get<EntityID>(best) == kInvalidEntity || candidate < best;
-			if (apart <= within && known && nearer && containerTakes(world, colonist, container, item) && (!canReach || canReach(container))) {
-				best = candidate;
-			}
-			return true;
-		});
-		if (const EntityID container = std::get<EntityID>(best); container != kInvalidEntity) {
+		const auto* memory = world.getComponent<Memory>(colonist);
+		const auto	admits = [&](EntityID container) {
+			 const auto* at = world.getComponent<Location>(container);
+			 const auto* appearance = world.getComponent<Appearance>(container);
+			 const bool	 known = ownerOf(world, container) != kInvalidEntity ||
+								(memory != nullptr && appearance != nullptr &&
+								 memory->knowsWorldEntity(at->point, assets::AssetRegistry::Get().getDefNameId(appearance->defName)));
+			 return known && (!canReach || canReach(container));
+		};
+		if (const EntityID container = bestStorageFor(world, item, kInvalidEntity, standing->point, within, admits);
+			container != kInvalidEntity) {
 			return {.kind = PutAwayPlace::Kind::Container, .container = container};
 		}
 		return {.kind = room ? PutAwayPlace::Kind::OnThem : PutAwayPlace::Kind::Ground};
