@@ -246,17 +246,17 @@ namespace ecs {
 	}
 
 	const MarkSystem::MarkRow* MarkSystem::rowOf(const Mark& mark) {
-		const bool region = mark.owner() == MarkOwner::Region;
-		const auto known = std::ranges::find_if(markRows, [&](const MarkRow& each) {
-			return each.kind == mark.kind && each.defNameId == mark.defNameId && each.region == region;
-		});
-		if (known != markRows.end()) {
-			return &*known;
-		}
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const GoalTask*			goal = goals.getGoal(mark.goalId);
 		if (entries == nullptr || goal == nullptr) {
 			return nullptr;
+		}
+		const MarkedFor purpose = markedFor(*goal);
+		const auto		known = std::ranges::find_if(markRows, [&](const MarkRow& each) {
+			return each.kind == mark.kind && each.defNameId == mark.defNameId && each.purpose == purpose;
+		});
+		if (known != markRows.end()) {
+			return &*known;
 		}
 		const auto work = std::ranges::find_if(entries->work, [&](const assets::WorkEntry& each) {
 			return each.goal == assets::WorkGoal::Marked && each.mark.has_value() && each.mark->handle == mark.kind;
@@ -268,7 +268,7 @@ namespace ecs {
 			{.world = *world, .library = *entries, .definitions = assets::AssetRegistry::Get(), .recipes = assets::RecipeRegistry::Get()},
 			{.work = {static_cast<uint32_t>(work - entries->work.begin())}, .goal = *goal, .root = *goals.getGoal(goals.rootOf(goal->id))}
 		);
-		return &markRows.emplace_back(MarkRow{.kind = mark.kind, .defNameId = mark.defNameId, .region = region, .row = row, .may = whoMayWork(row)});
+		return &markRows.emplace_back(MarkRow{.kind = mark.kind, .defNameId = mark.defNameId, .purpose = purpose, .row = row, .may = whoMayWork(row)});
 	}
 
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to

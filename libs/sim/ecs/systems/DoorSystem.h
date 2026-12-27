@@ -69,6 +69,9 @@ class DoorSystem : public ISystem {
 
 	[[nodiscard]] std::unordered_set<construction::OpeningId> openOnes() const;
 
+	/// The door whose doorway `point` is in, as of the last update.
+	[[nodiscard]] std::optional<construction::OpeningId> doorwayAt(const world::WorldPoint& point) const;
+
 	/// None as for stateOf. By the setting as last taken up, so one changed in a pause waits it out.
 	[[nodiscard]] std::optional<Passage> passageOf(construction::OpeningId door) const;
 

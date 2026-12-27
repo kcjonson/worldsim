@@ -216,7 +216,7 @@ namespace ecs {
 			}
 
 			option.markBonus =
-				option.chainOffer < offers.size() && offers[option.chainOffer].marked ? priorityConfig.getMarkBonus() : int16_t{0};
+				option.chainOffer < offers.size() && offers[option.chainOffer].markBonus : int16_t{0};
 
 			// Task age bonus: old unclaimed goals rise within their tier. A chain option of work ages by the goal it serves,
 			// unless its entry says it does not age.
@@ -276,8 +276,8 @@ namespace ecs {
 		// No goal is made before the clock starts, so none is older than it.
 		const float createdAt = goal != nullptr ? goal->createdAt : 0.0F;
 		const float age = work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
-		const float bonus = static_cast<float>(tuning.getMarkBonus());
-		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
+		const float mark = goal == nullptr ? static_cast<float>(std::max({int16_t{0}, tuning.getMarkBonus(), tuning.getDoorwayBonus()}))
+										   : static_cast<float>(markBonusOf(*goal));
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
 		return distance + skill + age + mark + priority;

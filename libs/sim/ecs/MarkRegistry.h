@@ -70,12 +70,12 @@ namespace ecs {
 		[[nodiscard]] const MoverKey* creature() const { return std::get_if<MoverKey>(&target); }
 	};
 
-	/// A region that clears its ground through marks: a foundation blueprint, by its entity. Its marks' goals are children
-	/// of its root goal, so their work falls under the region's row, and what their cuts can't carry off drops where it
+	/// A region that clears its ground through marks: a foundation blueprint, or a built door's doorway, by its entity. Its
+	/// marks' goals are children of its root goal, if it has one, so their work falls under the region's row, and what their cuts can't carry off drops where it
 	/// stood.
 	struct MarkRegion {
-		EntityID		owner = kInvalidEntity;
-		uint64_t		rootGoalId = 0;
+		EntityID				owner = kInvalidEntity;
+		std::optional<uint64_t> rootGoalId; // none for a doorway, which no work waits on
 		FootprintBounds footprint;
 	};
 

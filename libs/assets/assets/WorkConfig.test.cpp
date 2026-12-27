@@ -71,7 +71,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
     </InProgress>
     <TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>
     <StoragePriority><weight>300</weight></StoragePriority>
-    <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus>
+    <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
     <WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority>
   </Bonuses>
@@ -169,14 +169,14 @@ namespace {
 	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"
 								 "<InProgress><bonus>50</bonus></InProgress><TaskAge><bonusPerMinute>1</bonusPerMinute>"
 								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight></"
-								 "StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+								 "StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses>";
 
 	std::string priorityTuningWith(const std::string& maxDistance, const std::string& extra = "") {
 		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + maxDistance +
 			   "<maxFactor>300</maxFactor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" +
 			   "<TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>" +
-			   "<StoragePriority><weight>300</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+			   "<StoragePriority><weight>300</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>";
 	}
 
@@ -212,6 +212,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.getStoragePriorityWeight(), 300);
 	EXPECT_EQ(config.getOwnContainerWeight(), 1000);
 	EXPECT_EQ(config.getMarkBonus(), 60);
+	EXPECT_EQ(config.getDoorwayBonus(), 600);
 	EXPECT_FLOAT_EQ(config.getHarvestedLean(), 0.2F);
 	EXPECT_EQ(config.workValueAt(1), 900);
 	EXPECT_EQ(config.workValueOn(), 500);
@@ -414,7 +415,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>32767</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);
@@ -432,7 +433,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>-32769</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);

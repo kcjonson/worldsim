@@ -889,7 +889,7 @@ namespace ecs::test {
 				EXPECT_GE(own, option.score) << "goal " << goal.id << " at " << meters << " m";
 				EXPECT_GE(MarkPruning::ceiling(*world, colonist, workIndex, meters, nullptr), own) << "goal " << goal.id;
 				++checked;
-				(earnsMarkBonus(goal) ? playerChecked : regionChecked) = true;
+				(markedFor(goal) == MarkedFor::Player ? playerChecked : regionChecked) = true;
 			}
 		}
 		EXPECT_GT(checked, 0);

@@ -232,6 +232,7 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites),
+		  doorways(args.doorways),
 		  sitesBeingCleared(args.sitesBeingCleared),
 		  partsBeingCleared(args.partsBeingCleared) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
@@ -445,6 +446,14 @@ namespace world_sim {
 		placementMode.updateGhost(position, turnQuanta, !refusal.has_value());
 	}
 
+	std::vector<ecs::FootprintBounds> PlacementSystem::groundKeptClear() const {
+		std::vector<ecs::FootprintBounds> grounds = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		if (doorways) {
+			std::ranges::move(doorways(), std::back_inserter(grounds));
+		}
+		return grounds;
+	}
+
 	bool PlacementSystem::insideConstructionSite(world::WorldPoint point) const {
 		return constructionSites && ecs::anyFootprintContains(constructionSites(), point);
 	}
@@ -655,7 +664,7 @@ namespace world_sim {
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		const uint32_t				   cap = def != nullptr && def->itemProperties.has_value() ? def->itemProperties->stackSize : UINT32_MAX;
 
-		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds> sites = groundKeptClear();
 		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
 		if (fallback != at || order == ecs::DropOrder::WideFirst) {
 			if (sitesBeingCleared) {
@@ -796,7 +805,7 @@ namespace world_sim {
 		// Worked in a frame at the colonist's feet.
 		const world::Frame						frame = world::Frame::at(atPoint);
 		const glm::vec2							at = frame.meters(atPoint);
-		std::vector<ecs::FootprintBounds>		sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds>		sites = groundKeptClear();
 		for (const auto* cleared : {&sitesBeingCleared, &partsBeingCleared}) {
 			if (*cleared) {
 				sites = ecs::sitesToKeepOff(atPoint, std::move(sites), (*cleared)());

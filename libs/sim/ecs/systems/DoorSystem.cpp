@@ -67,6 +67,13 @@ std::unordered_set<cons::OpeningId> DoorSystem::openOnes() const {
 	return open;
 }
 
+std::optional<cons::OpeningId> DoorSystem::doorwayAt(const world::WorldPoint& point) const {
+	constexpr float				   kPointMeters = 0.01F; // past the rounding a body's touch leaves out
+	std::optional<cons::OpeningId> found;
+	visitDoorwaysHolding(point, kPointMeters, [&](std::size_t slot) { found = found.value_or(doors[slot].id); });
+	return found;
+}
+
 std::optional<DoorSystem::Passage> DoorSystem::passageOf(cons::OpeningId door) const {
 	const Door* found = find(door);
 	if (found == nullptr) {

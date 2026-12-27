@@ -3418,8 +3418,7 @@ namespace ecs {
 		};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = wanted};
 		offer.ages = work.ages;
-		// A mark a region holds ranks as the region's own work, the player's too: no mark bonus.
-		offer.marked = earnsMarkBonus(goal);
+		offer.markBonus = markBonusOf(goal);
 		offer.gatheringLeg = leaves ? std::nullopt : gatheringLegToward(workIndex, &root);
 		const bool cuts = offer.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = offer.gatheringLeg == GatheringLeg::Pile;

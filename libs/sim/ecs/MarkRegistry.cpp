@@ -49,7 +49,7 @@ namespace ecs {
 		if (!mark.regions.empty()) {
 			region = &regions.at(mark.regions.front()).region;
 		}
-		const std::optional<uint64_t> parent = region != nullptr ? std::optional(region->rootGoalId) : std::nullopt;
+		const std::optional<uint64_t> parent = region != nullptr ? region->rootGoalId : std::nullopt;
 		const world::WorldPoint		  destination = mark.setDownAt.has_value() ? *mark.setDownAt
 													: region != nullptr		   ? region->footprint.interiorPoint()
 																			   : mark.position;
@@ -358,7 +358,8 @@ namespace ecs {
 			}
 		} else {
 			for (const auto& [owner, region] : regions) {
-				if (goals.getGoal(region.region.rootGoalId) != nullptr) {
+				// With no root, its marks' goals are this registry's alone to remove, as the player's are.
+				if (!region.region.rootGoalId.has_value() || goals.getGoal(*region.region.rootGoalId) != nullptr) {
 					continue;
 				}
 				for (const PlaceKey& thing : region.things) {

@@ -280,23 +280,35 @@ namespace ecs {
 		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const;
 		/// What lies on a part of a floor to be carried off before it is taken up: its loose piles and crates.
 		[[nodiscard]] SiteScan scanPart(const FootprintBounds& part) const;
-		/// The loose piles on `bounds` to be carried off, into `scan`: each the marks can have carried and `wanted` (null:
-		/// nothing is) asks for no more of.
-		void scanPiles(const FootprintBounds& bounds, const StructureBlueprint* wanted, SiteScan& scan) const;
-		/// The crates on `bounds` to be carried off, into `scan`: all but one to be installed there or where it lies. One in
+		/// The ground a loose thing lies on that is to be cleared, the blueprint there whose materials stay, if any, and the
+		/// scan it goes in; no scan where there is none.
+		struct ScannedGround {
+			const FootprintBounds*	  bounds = nullptr;
+			const StructureBlueprint* wanted = nullptr;
+			SiteScan*				  scan = nullptr;
+		};
+		/// Every loose pile and crate once, each into the scan of the ground `groundAt` names for where it lies.
+		template <typename GroundAt> void scanLoose(const GroundAt& groundAt) const;
+		/// The loose piles to be carried off: each the marks can have carried and `wanted` asks for no more of.
+		template <typename GroundAt> void scanPiles(const GroundAt& groundAt) const;
+		/// The crates to be carried off: all but one to be installed there or where it lies. One in
 		/// somebody's arms is still where he lifted it, until he sets it down or carries it to its placement: work begun
-		/// before then would have him set it down off `bounds`, metres away.
-		void scanCrates(const FootprintBounds& bounds, SiteScan& scan) const;
+		/// before then would have him set it down off that ground, metres away.
+		template <typename GroundAt> void scanCrates(const GroundAt& groundAt) const;
 		/// Whether whoever carries `crate` is taking it somewhere for another goal than `goalId`.
 		[[nodiscard]] bool carriedElsewhere(EntityID crate, uint64_t goalId) const;
 		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
 		[[nodiscard]] bool canBeCarriedOff(uint32_t defNameId) const;
 
 		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of `rootGoalId`,
-		/// its umbrella or its Deconstruct goal.
+		/// its umbrella or its Deconstruct goal; a doorway has none.
 		/// Where a loose thing goes is found as it is marked, and again when the structures change or while nowhere was.
 		/// Nothing with no mark system.
-		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t rootGoalId, const SiteScan& scan);
+		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, std::optional<uint64_t> rootGoalId, const SiteScan& scan);
+		/// Have what lies in a built door's doorway carried off, as from a site (doors.md).
+		void clearDoorways();
+		/// The ground what is carried off is not set down on: the construction sites and the built doors' doorways.
+		[[nodiscard]] std::vector<FootprintBounds> groundKeptClear() const;
 		/// Let go every mark the site `blueprintEntity` holds.
 		void dropSiteMarks(EntityID blueprintEntity);
 
@@ -456,6 +468,7 @@ namespace ecs {
 		/// once (completeBlueprintNow), whose loose things nobody carried off
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		std::vector<FootprintBounds> sitesCompletedAtOnce;
+		std::vector<EntityID>		 doorwaysMarked; // the doors whose doorways hold marks
 		static constexpr float		 kPileMoveMargin = 0.5F;
 		/// The topology version and the closed doors' revision the marks' set-down spots were last found at, and the nav
 		/// mesh's epoch, which counts for a thing with no spot alone.
@@ -491,6 +504,9 @@ namespace ecs {
 	/// materials, or under construction), in the world's foundation order, then every part of a floor a
 	/// pending removal is taking off: the ground a drop keeps off and furniture is never set up on.
 	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
+
+	/// The doorway of every built door, which what is let go of keeps off where there is other ground.
+	[[nodiscard]] std::vector<FootprintBounds> builtDoorways(const construction::ConstructionWorld& world);
 
 	/// The footprints among those whose loose things are still used or carried off: a foundation clearing its ground or
 	/// awaiting materials. Goods may lie there; under construction nobody would fetch them.

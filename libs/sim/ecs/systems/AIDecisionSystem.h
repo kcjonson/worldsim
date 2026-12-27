@@ -275,8 +275,8 @@ struct ChainOffer {
 	bool	 restGoesHigher = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
-	/// It works a player's mark: its score gains the mark bonus.
-	bool marked = false;
+	/// What the mark it works adds to its score (markBonusOf).
+	int16_t markBonus = 0;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
 	bool leavesGoods = false;
 	/// Its query knows a source, and a start on each it ranked failed a short while ago (chainRefused): no option now, but

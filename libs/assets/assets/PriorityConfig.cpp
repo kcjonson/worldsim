@@ -97,6 +97,7 @@ namespace assets {
 		storagePriorityConfig = StoragePriorityConfig{};
 		ownContainerConfig = OwnContainerConfig{};
 		markBonusConfig = MarkBonusConfig{};
+		doorwayBonusConfig = DoorwayBonusConfig{};
 		harvestedLeanConfig = HarvestedLeanConfig{};
 		workPriorityConfig = WorkPriorityConfig{};
 		taskAgeConfig = TaskAgeBonusConfig{};
@@ -158,6 +159,9 @@ namespace assets {
 
 		markBonusConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("MarkBonus"), "MarkBonus", "bonus", kInt16Min, kInt16Max));
+
+		doorwayBonusConfig.bonus =
+			static_cast<int16_t>(reader.childInteger(node.child("DoorwayBonus"), "DoorwayBonus", "bonus", 0, kInt16Max));
 
 		const pugi::xml_node leanNode = node.child("HarvestedLean");
 		harvestedLeanConfig.share = reader.childNumber(leanNode, "HarvestedLean", "share");

@@ -267,6 +267,35 @@ namespace ecs::test {
 		EXPECT_TRUE(registry.empty());
 	}
 
+	// A region with no root, a doorway: its marks' goals have no parent, and stay while others' goals go, until it is dropped.
+	TEST_F(MarkRegistryTest, ARegionWithNoRootKeepsItsMarksUntilItIsDropped) {
+		MarkRegion doorway = region(kLowSite, 0);
+		doorway.rootGoalId.reset();
+		const uint64_t other = buildRoot();
+		registry.keepRegion(doorway, bushesAt({{1.0F, 1.0F}}), 0.0);
+		const GoalTask* goal = goalOf(markAt({1.0F, 1.0F}));
+		ASSERT_NE(goal, nullptr);
+		EXPECT_FALSE(goal->parentGoalId.has_value());
+		EXPECT_EQ(markedFor(*goal), MarkedFor::Doorway);
+
+		GoalTaskRegistry::Get().removeGoalWithChildren(other);
+		registry.forgetOrphans();
+		EXPECT_NE(goalOf(markAt({1.0F, 1.0F})), nullptr);
+
+		registry.dropRegion(kLowSite);
+		EXPECT_TRUE(registry.empty());
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(), 0U);
+
+		// Joined by a site, it is the first owner's work, and its own again once that one leaves.
+		const uint64_t root = buildRoot();
+		registry.keepRegion(region(kLowSite, root), bushesAt({{1.0F, 1.0F}}), 1.0);
+		doorway.owner = kHighSite;
+		registry.keepRegion(doorway, bushesAt({{1.0F, 1.0F}}), 1.0);
+		EXPECT_EQ(markedFor(*goalOf(markAt({1.0F, 1.0F}))), MarkedFor::BuildSite);
+		registry.dropRegion(kLowSite);
+		EXPECT_EQ(markedFor(*goalOf(markAt({1.0F, 1.0F}))), MarkedFor::Doorway);
+	}
+
 	// A harvest that removes the thing completes its mark for every owner. One that leaves it standing to regrow completes
 	// only the player's: a region's mark stays, the same goal, until the thing is cleared.
 	TEST_F(MarkRegistryTest, AHarvestSettlesARegionsMarkOnlyWhenItRemovesTheThing) {

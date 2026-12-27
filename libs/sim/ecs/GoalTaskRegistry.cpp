@@ -10,6 +10,7 @@
 
 #include "nav/NavInputBuilder.h"
 #include <assets/AssetRegistry.h>
+#include <assets/PriorityConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ItemClearance.h>
@@ -61,12 +62,36 @@ namespace ecs {
 
 	} // namespace
 
+	MarkedFor markedFor(const GoalTask& goal) {
+		if (!goal.marked.has_value() || !goal.marked->region.has_value()) {
+			return MarkedFor::Player;
+		}
+		if (!goal.parentGoalId.has_value()) {
+			return MarkedFor::Doorway;
+		}
+		return goal.marked->ofRemoval ? MarkedFor::FloorRemoval : MarkedFor::BuildSite;
+	}
+
+	int16_t markBonusOf(const GoalTask& goal) {
+		if (goal.type != GoalType::Marked) {
+			return 0;
+		}
+		switch (markedFor(goal)) {
+			case MarkedFor::Player:
+				return assets::PriorityConfig::Get().getMarkBonus();
+			case MarkedFor::Doorway:
+				return assets::PriorityConfig::Get().getDoorwayBonus();
+			case MarkedFor::BuildSite:
+			case MarkedFor::FloorRemoval:
+				break;
+		}
+		return 0;
+	}
+
 	std::optional<MarkedPlaceGroup> MarkedPlaceGroup::of(const GoalTask& goal) {
 		const auto* place = goal.marked.has_value() ? std::get_if<PlaceKey>(&goal.marked->key) : nullptr;
 		return place != nullptr
-				   ? std::optional(MarkedPlaceGroup{
-						 .defNameId = place->defNameId, .regions = goal.parentGoalId.has_value(), .removals = goal.marked->ofRemoval
-					 })
+				   ? std::optional(MarkedPlaceGroup{.defNameId = place->defNameId, .purpose = markedFor(goal)})
 				   : std::nullopt;
 	}
 

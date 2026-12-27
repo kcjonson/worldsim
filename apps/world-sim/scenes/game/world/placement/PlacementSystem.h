@@ -75,7 +75,9 @@ class PlacementSystem {
 		Callbacks						 callbacks;
 		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
-		/// Those of them that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
+		/// The built doors' doorways (ecs::builtDoorways), which a ground drop keeps off too. Empty = there are none.
+		std::function<std::vector<ecs::FootprintBounds>()> doorways{};
+		/// Those of the sites that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
 		std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 		/// Those that only what a colonist lets go of may lie on (ecs::partsBeingCleared). Empty = none.
 		std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
@@ -171,6 +173,9 @@ class PlacementSystem {
 	/// Furniture is never set up there: the structure would be built around it, or the floor taken from
 	/// under it. A built foundation's floor is fine.
 	[[nodiscard]] bool insideConstructionSite(world::WorldPoint point) const;
+
+	/// What a ground drop keeps off: the construction sites and the doorways.
+	[[nodiscard]] std::vector<ecs::FootprintBounds> groundKeptClear() const;
 
 	/// Whether `defName` may be set up at `point` turned `turnQuanta`: not on a construction site
 	/// (insideConstructionSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
@@ -273,6 +278,7 @@ class PlacementSystem {
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
 	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+	std::function<std::vector<ecs::FootprintBounds>()> doorways{};
 	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;

@@ -179,17 +179,17 @@ namespace ecs {
 		std::vector<construction::WallStand> wallStands;
 	};
 
-	/// Whether work on `goal` earns the mark bonus: a player's mark, not a region's.
-	[[nodiscard]] inline bool earnsMarkBonus(const GoalTask& goal) {
-		return goal.type == GoalType::Marked && goal.marked.has_value() && !goal.marked->region.has_value();
-	}
+	/// What a mark clears its thing for.
+	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway };
+	[[nodiscard]] MarkedFor markedFor(const GoalTask& goal);
 
-	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, a region's apart from
-	/// the player's, and a removed floor part's from a build site's.
+	/// What a mark adds to its work's score: for the player, or for a doorway to be kept clear. A site's ranks as its build.
+	[[nodiscard]] int16_t markBonusOf(const GoalTask& goal);
+
+	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, for one purpose.
 	struct MarkedPlaceGroup {
-		uint32_t defNameId = 0;
-		bool	 regions = false;
-		bool	 removals = false;
+		uint32_t  defNameId = 0;
+		MarkedFor purpose = MarkedFor::Player;
 
 		/// The group of a Marked goal; none for one on a creature.
 		[[nodiscard]] static std::optional<MarkedPlaceGroup> of(const GoalTask& goal);

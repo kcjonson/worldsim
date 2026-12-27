@@ -70,6 +70,11 @@ namespace assets {
 		int16_t bonus = 0;
 	};
 
+	/// Clearing a doorway (doors.md): what carrying a thing out of one adds to that work's within-rung score.
+	struct DoorwayBonusConfig {
+		int16_t bonus = 0;
+	};
+
 	/// The lean toward goods already harvested when a colonist weighs where to get them (queries::SupplyTrip): `share` is how
 	/// much less than its time their trip costs him, from 0 to below 1.
 	struct HarvestedLeanConfig {
@@ -158,6 +163,9 @@ namespace assets {
 		/// The within-rung score a player mark adds to its work option.
 		[[nodiscard]] int16_t getMarkBonus() const { return markBonusConfig.bonus; }
 
+		/// The within-rung score that clearing a doorway adds to its work option.
+		[[nodiscard]] int16_t getDoorwayBonus() const { return doorwayBonusConfig.bonus; }
+
 		/// How much less than its time a trip for goods already harvested costs, as a share of it.
 		[[nodiscard]] float getHarvestedLean() const { return harvestedLeanConfig.share; }
 
@@ -217,6 +225,7 @@ namespace assets {
 		StoragePriorityConfig storagePriorityConfig;
 		OwnContainerConfig	  ownContainerConfig;
 		MarkBonusConfig		  markBonusConfig;
+		DoorwayBonusConfig	  doorwayBonusConfig;
 		HarvestedLeanConfig	  harvestedLeanConfig;
 		WorkPriorityConfig	  workPriorityConfig;
 		TaskAgeBonusConfig	  taskAgeConfig;
