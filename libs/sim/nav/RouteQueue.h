@@ -6,9 +6,9 @@
 
 namespace nav {
 
-	// Work a slice may do, in expansions' worth (SearchState::work; the wall gate's reads and
-	// lookups cost fractions of one, PathQuery.h's kWorkPerClearanceRead and
-	// kWorkPerClearanceLookup over kWorkPerExpansion): about 8 ms of route worker a tick, half a
+	// Work a slice may do, in expansions' worth (SearchState::work; what the wall gate
+	// asks, and following corridors and comparing them, cost fractions of one, by PathQuery.h's
+	// rates over kWorkPerExpansion): about 8 ms of route worker a tick, half a
 	// 60 Hz frame, leaving the rest for the patch job and slow searches. A count, so answers
 	// land on the same slice on any machine.
 	constexpr std::uint32_t kRouteWorkPerSlice = 18000;
