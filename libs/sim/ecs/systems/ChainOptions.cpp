@@ -3549,7 +3549,7 @@ namespace ecs {
 		}
 		const auto& steps = library->chains[look.fetch.index].steps;
 		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
-		const ToolSearch search{decision.forWork(), m_registry};
+		const ToolSearch search{*world, decision.entity, decision.forWork()};
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;

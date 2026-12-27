@@ -1183,7 +1183,7 @@ namespace ecs {
 		request.sharedOnly = sharedGoodsOnly(actor.task.chain.entryKind);
 		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
 		const auto&				  registry = assets::AssetRegistry::Get();
-		const ToolSearch		  search{actor.inventory, registry};
+		const ToolSearch		  search{*world, actor.entity, actor.inventory};
 		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;

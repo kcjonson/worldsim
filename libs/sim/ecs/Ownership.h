@@ -67,6 +67,17 @@ namespace ecs {
 	/// Those tools, in no order.
 	[[nodiscard]] std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType);
 
+	/// What `colonist` gives up for a slot he needs: a spare, a one-hand tool of his in `inventory` with another of its type
+	/// that stays. The one in a hand stays before one on the belt, and that before one in the pack; `lifted`, out of a hand
+	/// this moment, stays before all. Neither is one that he hauls to storage, or that a step of his clothes names.
+	/// kInvalidEntity when he has no spare.
+	[[nodiscard]] EntityID
+	toolToPartWith(const World& world, EntityID colonist, const Inventory& inventory, EntityID lifted = kInvalidEntity);
+
+	/// Whether `colonist`, with `inventory` on him, could take `item`, a tool, for himself: there is room for it
+	/// (roomForTool), or a spare makes room (toolToPartWith).
+	[[nodiscard]] bool canTakeTool(const World& world, EntityID colonist, const Inventory& inventory, uint32_t item);
+
 	/// Who has `tool` on them, or in the pack they laid by to sleep; kInvalidEntity for nobody.
 	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
 

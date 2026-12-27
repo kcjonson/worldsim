@@ -299,8 +299,8 @@ Inbound names. Everything else a colonist carries is cargo for any root that wan
 A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
 seated in a hand, on the belt, or in the pack, no weight counted, no claim or record carries it, and he keeps it when the
-cut is called off. An armful wants both hands, so with every belt slot and pack slot taken he puts the tool down where he
-cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. A shared
+cut is called off. An armful wants both hands, so with every belt slot and pack slot taken, and no counted stack or
+spare tool to go instead, he puts the tool down where he cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. A shared
 one he used while he owns another of its type is the exception: set down, it is anybody's, and he doesn't go back for it.
 Before the take a shared tool is one unit under SourceQuantity, on the pile or the storage container, and his own is held by its id under Use, beside the cut's own Use, Inbound, and In-flight: the four claims a
 task may hold.

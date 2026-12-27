@@ -472,6 +472,43 @@ namespace ecs {
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
+		// Of the tools she is full of, one is a second of its kind: it goes for good, and the others never leave her.
+		TEST_F(DressingTest, WithNoRoomASpareToolMakesWayForGood) {
+			registerItem("Axe", assets::ItemCategory::Tool, 1);
+			const EntityID		  coat = store(wardrobe({6.0F, 0.0F}), "Coat");
+			std::vector<EntityID> tools;
+			const auto			  toolOfHers = [&](const std::string& kind) {
+				   assets::AssetDefinition definition = *assets::AssetRegistry::Get().getDefinition("Axe");
+				   definition.defName = kind;
+				   definition.toolType = kind;
+				   assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+				   ItemStack stack = stackOf(*world, kind);
+				   tools.push_back(stack.uniqueItem);
+				   setOwner(*world, tools.back(), ada);
+				   return stack;
+			};
+			Inventory& inventory = inventoryOf(ada);
+			inventory.maxCapacity = 2;
+			inventory.leftHand = toolOfHers("Pickaxe");
+			inventory.rightHand = toolOfHers("Hammer");
+			inventory.belt[0] = toolOfHers("Saw");
+			inventory.belt[1] = toolOfHers("Shovel");
+			inventory.items = {toolOfHers("Trowel")};
+			inventory.items.push_back(toolOfHers("Pickaxe"));
+			tellAda({on(coat)});
+			ASSERT_TRUE(runUntil([&] {
+				for (const EntityID tool : tools) {
+					EXPECT_TRUE(tool == tools.back() || whereIs(tool).holder == ada);
+				}
+				return !isChanging(*world, ada);
+			}));
+			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
+			runFrames(300);
+			EXPECT_EQ(whereIs(tools.back()).place, ItemPlace::Pile);
+			EXPECT_EQ(ownerOf(*world, tools.back()), ada);
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+
 		// The coat she takes off has no room on her: it lies beside her, then goes to the box like any other.
 		TEST_F(DressingTest, WithNoRoomWhatComesOffStillGoesInStorage) {
 			registerItem("Axe", assets::ItemCategory::Tool, 1);

@@ -8,6 +8,7 @@
 #include "WhereItGoes.h"
 #include "WorkServices.h"
 #include "World.h"
+#include "components/ClothesChange.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
 #include "components/Owner.h"
@@ -331,6 +332,65 @@ TEST_F(OwnClothesTest, OnlyTheirOwnToolStaysWithThem) {
 		setOwner(world, axe, owner);
 		storeOrDropHeld(world, colonist, takeItem(held(), axe), fromLanding(0.0F, 0.0F), {});
 		EXPECT_EQ(holdsItem(held(), axe), owner == colonist);
+	}
+}
+
+// Belt and pack full of their own tools, and no counted stack to go: a second axe leaves its slot to the one from the hand,
+// for the box when it takes tools.
+TEST_F(OwnClothesTest, ASpareToolMakesWayForTheOneInHand) {
+	for (const char* name : {"Axe", "Hammer", "Saw"}) {
+		registerItem(name, 1, 1, assets::ItemCategory::Tool).toolType = name;
+		assets::AssetRegistry::Get().registerTestDefinition(assets::AssetDefinition{*assets::AssetRegistry::Get().getDefinition(name)});
+	}
+	const EntityID other = world.createEntity();
+	world.addComponent<Colonist>(other, Colonist{"Ben"});
+	world.addComponent<Task>(colonist);
+	held().rightHand.reset();
+	held().maxCapacity = 1;
+	const auto ownStack = [this](const char* name) {
+		ItemStack stack = stackOf(world, name);
+		setOwner(world, stack.uniqueItem, colonist);
+		return stack;
+	};
+	enum class Second : uint8_t { OnBelt, InPack, NoneThere, SomebodyElses, HauledToStorage, ToBeTakenBack };
+	for (const Second second : {Second::OnBelt, Second::InPack, Second::NoneThere, Second::SomebodyElses, Second::HauledToStorage, Second::ToBeTakenBack}) {
+		for (const bool boxTakesTools : {true, false}) {
+			SCOPED_TRACE(::testing::Message() << static_cast<int>(second) << boxTakesTools);
+			dropped.clear();
+			world.getComponent<Inventory>(box)->items.clear();
+			*world.getComponent<StorageConfiguration>(box) =
+				StorageConfiguration::createAcceptAll({boxTakesTools ? assets::ItemCategory::Tool : assets::ItemCategory::Clothing});
+			held().leftHand = ownStack("Axe");
+			const EntityID inHand = held().leftHand->uniqueItem;
+			held().belt[0] = ownStack("Hammer");
+			held().belt[1] = ownStack(second == Second::OnBelt ? "Axe" : "Saw");
+			held().items.clear();
+			held().items.push_back(ownStack(second == Second::OnBelt ? "Saw" : second == Second::NoneThere ? "Coat" : "Axe"));
+			const EntityID last = second == Second::OnBelt ? held().belt[1]->uniqueItem : held().items.front().uniqueItem;
+			if (second == Second::SomebodyElses) {
+				setOwner(world, last, other);
+			}
+			Task& task = *world.getComponent<Task>(colonist);
+			task.chain.depth = second == Second::HauledToStorage ? 1 : 0;
+			task.chain.goal.uniqueItem = second == Second::HauledToStorage ? last : kInvalidEntity;
+			world.removeComponent<ClothesChange>(colonist);
+			if (second == Second::ToBeTakenBack) {
+				world.addComponent<ClothesChange>(colonist).steps = {{.kind = ClothesStep::Kind::TakeBack, .item = last, .putOnFor = {}}};
+			}
+
+			freeHands();
+			const bool spare = second == Second::OnBelt || second == Second::InPack;
+			EXPECT_TRUE(held().hasHandsFree(2));
+			EXPECT_EQ(holdsItem(held(), inHand), spare);
+			EXPECT_EQ(holdsItem(held(), last), !spare);
+			EXPECT_EQ(held().getQuantity("Saw") + (held().belt[1].has_value() && held().belt[1]->defName == "Saw" ? 1U : 0U), 1U);
+			const EntityID gone = spare ? last : inHand;
+			EXPECT_EQ(holdsItem(*world.getComponent<Inventory>(box), gone), boxTakesTools);
+			EXPECT_EQ(dropped.size(), boxTakesTools ? 0U : 1U);
+			if (boxTakesTools) {
+				EXPECT_EQ(ownerOf(world, gone), colonist);
+			}
+		}
 	}
 }
 

@@ -110,6 +110,10 @@ namespace ecs {
 			if (clothesStepFor(*world, actor.entity, kind, garment) == nullptr) {
 				continue;
 			}
+			// A spare goes for good: he has no use for it to pick it up again.
+			if (partWithSpareTool(*world, actor.entity, actor.position, m_onDropResource)) {
+				return;
+			}
 			if (const EntityID thing = thingToSetDown(*world, actor.entity); thing != kInvalidEntity) {
 				LOG_INFO(
 					Engine, "[Action] Entity %llu sets down %s to have a hand for a garment", static_cast<unsigned long long>(actor.entity),

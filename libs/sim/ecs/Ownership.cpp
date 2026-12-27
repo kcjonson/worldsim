@@ -5,6 +5,7 @@
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Action.h"
+#include "components/ClothesChange.h"
 #include "components/Inventory.h"
 #include "components/LaidByPack.h"
 #include "components/Memory.h"
@@ -128,6 +129,35 @@ namespace ecs {
 			return true;
 		});
 		return his;
+	}
+
+	EntityID toolToPartWith(const World& world, EntityID colonist, const Inventory& inventory, EntityID lifted) {
+		const auto*				 change = world.getComponent<ClothesChange>(colonist);
+		const auto*				 task = world.getComponent<Task>(colonist);
+		const EntityID			 hauled = task != nullptr && task->chain.active() ? task->chain.goal.uniqueItem : kInvalidEntity;
+		std::vector<std::string> kept{toolTypeOf(world, lifted)};
+		EntityID				 spare = kInvalidEntity;
+		forEachStackIn(colonist, inventory, [&](const PlacedStack& stack) {
+			const EntityID item = stack.uniqueItem;
+			std::string	   toolType = toolTypeOf(world, item);
+			if (toolType.empty() || item == hauled || ownerOf(world, item) != colonist ||
+				itemIsTwoHand(assets::AssetRegistry::Get(), stack.defName) ||
+				(change != nullptr && std::ranges::find(change->steps, item, &ClothesStep::item) != change->steps.end())) {
+				return;
+			}
+			if (std::ranges::find(kept, toolType) == kept.end()) {
+				kept.push_back(std::move(toolType));
+			} else {
+				spare = item;
+			}
+		});
+		return spare;
+	}
+
+	bool canTakeTool(const World& world, EntityID colonist, const Inventory& inventory, uint32_t item) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		return roomForTool(inventory, registry, item) || (!itemIsTwoHand(registry, registry.getDefName(item)) &&
+														  toolToPartWith(world, colonist, inventory) != kInvalidEntity);
 	}
 
 	EntityID carrierOf(const World& world, EntityID tool) {

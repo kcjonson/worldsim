@@ -52,10 +52,21 @@ namespace ecs {
 		const std::function<void(EntityID container)>& stored = {}
 	);
 
+	/// `colonist` lets go of a tool he has a second of (toolToPartWith), with `lifted` out of his hand, for the slot it is in:
+	/// storeOrDrop takes it, still his. Whether there was one.
+	bool partWithSpareTool(
+		World&										   world,
+		EntityID									   colonist,
+		world::WorldPoint							   position,
+		const DropResourceCallback&					   drop,
+		EntityID									   lifted = kInvalidEntity,
+		const std::function<void(EntityID container)>& stored = {}
+	);
+
 	/// storeOrDrop for `goods` lifted out of a hand of `colonist`. A garment, whoever's it is, stays with him instead, as
-	/// handsCanBeFreed counts on: in the pack, whatever it weighs, where a counted stack goes in its place when no slot is
-	/// free (slotToMakeWay), or back in the hand when none can. So does his own one-hand tool, but with no slot to be had
-	/// it is set down, still his.
+	/// handsCanBeFreed counts on: in the pack, whatever it weighs, where a counted stack (slotToMakeWay) or else a spare tool
+	/// (partWithSpareTool) goes in its place when no slot is free, or back in the hand when none can. So does his own one-hand
+	/// tool, but with no slot to be had it is set down, still his.
 	void storeOrDropHeld(
 		World&										   world,
 		EntityID									   colonist,

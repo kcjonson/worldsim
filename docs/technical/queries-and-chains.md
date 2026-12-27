@@ -2078,8 +2078,10 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - A haul to storage of the tool the cut would fetch, from that same pile, ranks after the cut
   (`AIDecisionSystem::rankToolHauls`), or he would carry it to a far Shelf and come back for it. Where the player's
   numbers put the haul's row first, they decide, and a haul of a tool no cut open to him wants is as any other.
-- He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack. A two-hand
-  tool has nowhere to go while he works, so none is fetched.
+- He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack, or, short of
+  those, a spare to part with for its slot: a one-hand tool of his with another of its type on him (`toolToPartWith`,
+  Ownership.h). The take puts the spare in a storage container within reach that takes it, or at his feet, still his. A
+  two-hand tool has nowhere to go while he works, so none is fetched.
 - The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,
   all a task holds. A second colonist finds the tool taken, and is offered no source that takes it unless there is
   another.
@@ -2102,7 +2104,8 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   somebody is at it. The work table tells one that is there but out of reach as "unreachable".
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
   chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
-  with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
+  with every belt slot and pack slot taken, and no counted stack or spare tool to go instead, does an armful push it out
+  of his hands onto the ground
   ([Provisions and equipment](./task-claims.md#provisions-and-equipment)).
 - An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the same line or neither
   does. Only that line names a chain that gets a tool; the loader refuses any other use of one.
@@ -2731,7 +2734,8 @@ the sleep takes them from, and not once they are about to drop.
   and the next step is taken meanwhile.
 - An owner knows where their own things are, wherever those were moved to. A shared garment is only fetched from where
   they remember a pile or a storage container; once they remember neither, the step is over.
-- With no hand, belt, or pack slot free for the garment they set one thing of their own down, fetch it, and pick that up
+- With no hand, belt, or pack slot free for the garment, a spare tool goes for good (`toolToPartWith`). Without one they set
+  one thing of their own down, fetch it, and pick that up
   again right after (`TakeBack`). With nothing they can set down, the step is over once it is the last.
 - One dropped from the list after they had taken it up, or while they are taking it, is put away like anything that came
   off, and is shared again if it was shared when they took it. So is one that was on its way to be put away or taken

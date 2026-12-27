@@ -146,6 +146,29 @@ namespace ecs {
 		return quantity - remaining;
 	}
 
+	bool partWithSpareTool(
+		World&										   world,
+		EntityID									   colonist,
+		world::WorldPoint							   position,
+		const DropResourceCallback&					   drop,
+		EntityID									   lifted,
+		const std::function<void(EntityID container)>& stored
+	) {
+		Inventory&	   inventory = *world.getComponent<Inventory>(colonist);
+		const EntityID spare = toolToPartWith(world, colonist, inventory, lifted);
+		if (spare == kInvalidEntity) {
+			return false;
+		}
+		LOG_INFO(
+			Engine,
+			"[Action] Entity %llu parts with item %llu, a spare, for its slot",
+			static_cast<unsigned long long>(colonist),
+			static_cast<unsigned long long>(spare)
+		);
+		storeOrDrop(world, takeItem(inventory, spare), position, drop, stored);
+		return true;
+	}
+
 	void storeOrDropHeld(
 		World&										   world,
 		EntityID									   colonist,
@@ -157,20 +180,25 @@ namespace ecs {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 def = registry.getDefinition(goods.defName());
 		Inventory&					 holder = *world.getComponent<Inventory>(colonist);
+		const EntityID				 item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
+		const bool					 garment = def != nullptr && def->garment != nullptr;
 		const bool ownTool = def != nullptr && def->category == assets::ItemCategory::Tool && !itemIsTwoHand(registry, goods.defName()) &&
-							 !goods.uniqueItems().empty() && ownerOf(world, goods.uniqueItems().front()) == colonist &&
-							 (holder.hasSpace() || slotToMakeWay(holder, registry).has_value());
-		if (!ownTool && (def == nullptr || def->garment == nullptr)) {
-			storeOrDrop(world, std::move(goods), position, drop, stored);
-			return;
-		}
-		if (!holder.hasSpace()) {
-			if (const auto slot = slotToMakeWay(holder, registry)) {
-				storeOrDrop(world, holder.takeFromSlot(*slot, holder.items[*slot].quantity), position, drop, stored);
+							 item != kInvalidEntity && ownerOf(world, item) == colonist;
+		if (garment || ownTool) {
+			if (!holder.hasSpace()) {
+				if (const auto slot = slotToMakeWay(holder, registry)) {
+					storeOrDrop(world, holder.takeFromSlot(*slot, holder.items[*slot].quantity), position, drop, stored);
+				} else if (partWithSpareTool(world, colonist, position, drop, item, stored)) {
+					goods = holder.stowToBelt(std::move(goods));
+				}
 			}
+			goods = holder.addItem(std::move(goods));
 		}
-		[[maybe_unused]] const Goods left = holder.pickUp(holder.addItem(std::move(goods)));
-		assert(left.empty() && "the hand it came from is free");
+		if (garment) {
+			goods = holder.pickUp(std::move(goods));
+			assert(goods.empty() && "the hand it came from is free");
+		}
+		storeOrDrop(world, std::move(goods), position, drop, stored);
 	}
 
 } // namespace ecs

@@ -13159,4 +13159,145 @@ namespace ecs::test {
 		EXPECT_EQ(ownerOf(*world, axe), kInvalidEntity);
 	}
 
+	/// Bob, his hands, belt, and pack full of tools of his own, each of its own kind, and a tree that takes the axe at (5, 0).
+	class SpareToolTest : public HaulForOwnerTest {
+	  protected:
+		void SetUp() override {
+			HaulForOwnerTest::SetUp();
+			// The drops land at the end of the frame, as the game's do.
+			const auto later = [this](Goods goods, world::WorldPoint at, world::WorldPoint) { letGo.emplace_back(std::move(goods), at); };
+			ai->setDropResourceCallback(later);
+			actions->setDropResourceCallback(later);
+			set(bob, "hauling", kWorkForbidden);
+			wantWood(6);
+			remember(bob, {10.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+		}
+
+		void TearDown() override {
+			for (auto& [goods, at] : std::exchange(letGo, {})) {
+				spend(*world, std::move(goods));
+			}
+			HaulForOwnerTest::TearDown();
+		}
+
+		ItemStack toolOfHis(const std::string& name) {
+			if (assets::AssetRegistry::Get().getDefinition(name) == nullptr) {
+				assets::AssetDefinition definition = *assets::AssetRegistry::Get().getDefinition("Axe");
+				definition.defName = name;
+				definition.label = name;
+				definition.toolType = name;
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+			}
+			ItemStack stack = stackOf(*world, name);
+			setOwner(*world, stack.uniqueItem, bob);
+			return stack;
+		}
+
+		void fillBob() {
+			Inventory& inventory = pack();
+			inventory.maxCapacity = 2;
+			inventory.leftHand = toolOfHis("Pickaxe");
+			inventory.rightHand = toolOfHis("Hammer");
+			inventory.belt[0] = toolOfHis("Saw");
+			inventory.belt[1] = toolOfHis("Shovel");
+			inventory.items = {toolOfHis("Trowel"), toolOfHis("Sickle")};
+		}
+
+		/// The last thing in his pack is a second pickaxe from now on.
+		EntityID giveHimASpare() {
+			spend(*world, pack().takeFromSlot(1, 1));
+			pack().items.push_back(toolOfHis("Pickaxe"));
+			return pack().items.back().uniqueItem;
+		}
+
+		Inventory& pack() { return *world->getComponent<Inventory>(bob); }
+
+		[[nodiscard]] std::vector<EntityID> toolsOn() {
+			std::vector<EntityID> tools;
+			forEachHeldStack(pack(), [&](const ItemStack& stack) {
+				if (stack.uniqueItem != kInvalidEntity) {
+					tools.push_back(stack.uniqueItem);
+				}
+				return true;
+			});
+			return tools;
+		}
+
+		template <typename Done> bool run(Done done, int maxFrames = 3000) {
+			return runLanding(
+				[&] {
+					for (auto& [goods, at] : std::exchange(letGo, {})) {
+						const EntityID pile = world->createEntity();
+						ecs::setPosition(*world, pile, at);
+						world->addComponent<Appearance>(pile, Appearance{goods.defName()});
+						makeLoosePile(*world, pile, at, std::move(goods));
+					}
+					return done();
+				},
+				maxFrames
+			);
+		}
+
+		std::vector<std::pair<Goods, world::WorldPoint>> letGo;
+	};
+
+	// The second pickaxe makes the room for the axe, and nothing else leaves him: not one tool while each is the only one of its
+	// kind. It goes on the Shelf at hand, or lies at his feet until somebody hauls it, and he never goes back for it.
+	TEST_F(SpareToolTest, ASpareMakesRoomForTheToolTheWorkTakes) {
+		for (const bool shelfAtHand : {false, true}) {
+			SCOPED_TRACE(shelfAtHand);
+			startOver();
+			fillBob();
+			const EntityID axe = looseAxe({5.0F, 0.0F}, {bob});
+			const std::vector<EntityID> first = toolsOn();
+			ASSERT_EQ(first.size(), 6U);
+			EXPECT_FALSE(run([&] { return fetching(bob); }, 300));
+			EXPECT_EQ(whyNotFelled(), WorkStall::NoRoom);
+			EXPECT_EQ(toolsOn(), first);
+
+			const EntityID		  spare = giveHimASpare();
+			std::vector<EntityID> kept = toolsOn();
+			std::erase(kept, spare);
+			const EntityID atHand = shelfAtHand ? shelf({5.0F, 1.0F}) : kInvalidEntity;
+			ASSERT_TRUE(run([&] { return carries(bob, axe); }));
+			const auto keepsTheRest = [&] {
+				return !carries(bob, spare) && carries(bob, axe) && std::ranges::all_of(kept, [&](EntityID tool) { return carries(bob, tool); });
+			};
+			EXPECT_TRUE(keepsTheRest());
+			ASSERT_TRUE(run([&] { return lying(woodId) > 0; })) << "he fells with it";
+			EXPECT_TRUE(keepsTheRest());
+			EXPECT_EQ(ownerOf(*world, spare), bob);
+
+			const EntityID lies = holderOf(spare);
+			if (shelfAtHand) {
+				EXPECT_EQ(lies, atHand);
+			} else {
+				ASSERT_TRUE(world->hasComponent<ResourceStack>(lies));
+				EXPECT_TRUE(isNear(world::offset(kLanding, world->getComponent<Location>(lies)->point), glm::vec2(5.0F, 0.0F)));
+			}
+			EXPECT_FALSE(run([&] { return holderOf(spare) != lies; }, 1500)) << "he leaves it there";
+			EXPECT_TRUE(keepsTheRest());
+			if (!shelfAtHand) {
+				const EntityID cyd = createColonist({0.0F, 3.0F});
+				remember(cyd, {5.0F, 0.0F}, "Pickaxe", assets::CapabilityType::Carryable);
+				const EntityID later = shelf({12.0F, 0.0F});
+				EXPECT_TRUE(run([&] { return holderOf(spare) == later; }));
+				EXPECT_FALSE(run([&] { return holderOf(spare) != later; }, 1500));
+				EXPECT_EQ(ownerOf(*world, spare), bob);
+			}
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+	}
+
+	// With a slot to spare he keeps both, a Shelf that wants them beside him or not.
+	TEST_F(SpareToolTest, WithRoomForItASpareStaysOnHim) {
+		shelf({5.0F, 1.0F}, StoragePriority::Critical);
+		pack().items = {toolOfHis("Pickaxe"), toolOfHis("Pickaxe")};
+		const std::vector<EntityID> both = toolsOn();
+		const EntityID				axe = looseAxe({5.0F, 0.0F}, {bob});
+		ASSERT_TRUE(run([&] { return lying(woodId) > 0; }));
+		run([] { return false; }, 1500);
+		EXPECT_TRUE(carries(bob, axe) && carries(bob, both[0]) && carries(bob, both[1]));
+	}
+
 } // namespace ecs::test

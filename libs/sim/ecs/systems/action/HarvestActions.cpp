@@ -166,7 +166,7 @@ namespace ecs {
 		// it cuts drops.
 		const uint32_t room =
 			source.leavesGoods	 ? 0U
-			: source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
+			: source.asEquipment ? (canTakeTool(*world, taker, inventory, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
 								 : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
 		const auto	   seat = [&](Goods goods) {
@@ -182,6 +182,9 @@ namespace ecs {
 				  return inventory.addItem(std::move(goods));
 			  }
 			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
+			  if (!goods.empty() && !roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(goods.defName()))) {
+				  partWithSpareTool(*world, taker, colonistPosition, m_onDropResource);
+			  }
 			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
 			  if (goods.empty()) {
 				  const auto* task = world->getComponent<Task>(taker);
