@@ -1311,6 +1311,80 @@ TEST_F(VisibilityCoverPixelsTest, AWallsDarkSideEndsWhereTheWallDoes) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
+// A house of two rooms with a colonist in the west one: the outer face of the south wall, which nobody sees, is dark along both
+// rooms, where it is drawn over the floor he sees too.
+TEST_F(VisibilityCoverPixelsTest, AnUnseenWallOverLitGroundIsDark) {
+	startWalls();
+	constexpr float kScale = 80.0F;
+	for (const double degrees : {0.0, 20.0, -30.0}) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		const auto	 turned = [angle](glm::dvec2 meters) {
+			  return glm::dvec2(meters.x * std::cos(angle) - meters.y * std::sin(angle), meters.x * std::sin(angle) + meters.y * std::cos(angle));
+		};
+		const auto build = [&](std::vector<glm::dvec2> points, const std::string& thickness) {
+			std::vector<Vec2i64> corners;
+			for (const glm::dvec2 point : points) {
+				const glm::dvec2 at = turned(point) * 1000.0;
+				corners.emplace_back(std::llround(at.x), std::llround(at.y));
+			}
+			buildWall(corners, thickness);
+		};
+		build({{-3.4, 0.0}, {-3.4, -4.2}, {3.4, -4.2}, {3.4, 0.0}}, "Light");
+		build({{3.4, 0.0}, {-3.4, 0.0}}, "Heavy");
+		build({{0.5, 0.0}, {0.5, -4.2}}, "Light");
+		const ecs::EntityID inside = addColonist(glm::vec2(turned({-1.5, -2.4})));
+		world.update(0.016F);
+		world.update(0.016F);
+		const std::vector<std::uint8_t> pixels = drawn(kScale);
+		const double liftMeters = static_cast<double>(worldview::wallLiftFor(worldview::WallLook::FullHeight, assets::GameViewConfig::Get().config())) *
+								  static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters);
+		int			 lit = 0;
+		for (double along = -2.8; along <= 2.8; along += 0.0125) {
+			for (double up = 0.08; up < 0.95; up += 0.03) {
+				const glm::ivec2 at(glm::dvec2(kSide * 0.5) + (turned({along, 0.15 - 0.06 * up}) - glm::dvec2(0.0, liftMeters * up)) * static_cast<double>(kScale));
+				const int		 light = pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4];
+				if (light > 145 && lit++ < 4) {
+					ADD_FAILURE() << "light " << light << " at " << along << " along, " << up << " up, turned by " << degrees;
+				}
+			}
+		}
+		EXPECT_EQ(lit, 0) << "turned by " << degrees;
+		world.destroyEntity(inside);
+		while (!walls.segments().empty()) {
+			ASSERT_TRUE(walls.removeSegment(walls.segments().back().id));
+		}
+	}
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A room at the edge of the seen ground, with a wall running on from it out over ground nobody has seen: the wall is as black
+// as that ground, though it is joined to walls the colonist inside sees.
+TEST_F(VisibilityCoverPixelsTest, AnUnseenWallOverUnseenGroundIsHidden) {
+	startWalls();
+	buildWall(std::array<Vec2i64, 6>{{{59000, 0}, {59000, 2000}, {55000, 2000}, {55000, -2000}, {59000, -2000}, {59000, 0}}});
+	buildWall(std::array<Vec2i64, 2>{{{59000, 0}, {63800, 0}}});
+	addColonist({57.0F, 0.0F});
+	camera.setCenter(kLanding + glm::dvec2(60.0, 0.0));
+	world.update(0.016F);
+	world.update(0.016F);
+	constexpr float					kScale = 80.0F;
+	const std::vector<std::uint8_t> pixels = drawn(kScale);
+	const auto						pixelAt = [&](glm::dvec2 meters) {
+		 const glm::ivec2 at(glm::dvec2(kSide * 0.5) + meters * static_cast<double>(kScale));
+		 return std::span(pixels).subspan((static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4, 3);
+	};
+	ASSERT_GT(int{pixelAt({-3.0, 1.0})[0]}, 250) << "the room";
+	EXPECT_LT(pixelAt({-0.6, 0.0})[0], 60) << "the wall over seen ground nobody sees, as dim as it";
+	int shown = 0;
+	for (double x = 1.5; x < 3.95; x += 0.0125) {
+		for (double y = -2.0; y < 2.0; y += 0.0125) {
+			shown += std::ranges::equal(pixelAt({x, y}), pixelAt({3.9, 3.9})) ? 0 : 1;
+		}
+	}
+	EXPECT_EQ(shown, 0) << "pixels of the wall past the seen ground";
+	assets::ConstructionRegistry::Get().clear();
+}
+
 // Seen ground far off the middle of a wide view, where each piece stands turned as its own ground does.
 TEST_F(VisibilityCoverPixelsTest, SeenGroundFarFromTheMiddleIsDrawn) {
 	visibility.revealLanding(kLanding + glm::dvec2(430.0, 0.0), 60.0F);

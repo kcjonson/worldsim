@@ -787,7 +787,6 @@ namespace worldview {
 		return std::clamp((behind - thicknessMm) / kWallTurnedMm, 0.0, 1.0);
 	}
 
-
 	bool StandingRun::holdsAny(std::span<const construction::SegmentId> ascending) const {
 		return std::ranges::any_of(pieces, [ascending](const Piece& piece) { return anyIn(piece.walls, ascending); });
 	}
@@ -821,15 +820,20 @@ namespace worldview {
 		if (!prism.outline.simple) {
 			return run;
 		}
+		const WallFaces faces = wallFaces(prism);
 
+		// The pieces an edge of each segment's can be on: a planned wall's is, at the junction it shares with a built one.
 		std::vector<std::vector<std::size_t>> piecesOf(count);
-		const auto							  addPiece = [&](const geometry::Ring& ring, std::span<const std::size_t> segments) {
-			   StandingRun::Piece piece{.ring = ring};
+		const auto							  addPiece = [&](const geometry::Ring& ring, std::span<const std::size_t> meeting) {
+			   StandingRun::Piece			  piece{.ring = ring};
+			   const std::vector<std::size_t> segments = builtOf(meeting);
+			   for (const std::size_t segment : meeting) {
+				   piecesOf[segment].push_back(run.pieces.size());
+			   }
 			   // A junction runs the way of a wall that goes on through it.
 			   std::size_t through = segments.front();
 			   for (const std::size_t segment : segments) {
 				   piece.walls.push_back(shape.segments[segment]);
-				   piecesOf[segment].push_back(run.pieces.size());
 				   for (const std::size_t other : segments) {
 					   if (other < segment && isAlong(directionOf(shape.geometrySegments[segment]), directionOf(shape.geometrySegments[other]))) {
 						   through = segment;
@@ -860,8 +864,8 @@ namespace worldview {
 			bandOf[segment] = band;
 		}
 		for (std::size_t index = 0; index < shape.bands.junctions.size(); ++index) {
-			if (const std::vector<std::size_t> built = builtOf(shape.bands.junctionSegments[index]); !built.empty()) {
-				const std::size_t junction = addPiece(shape.bands.junctions[index], built);
+			if (const std::vector<std::size_t>& meeting = shape.bands.junctionSegments[index]; !builtOf(meeting).empty()) {
+				const std::size_t junction = addPiece(shape.bands.junctions[index], meeting);
 				for (const geometry::Vec2i64& vertex : shape.bands.junctionVertices[index]) {
 					for (const End& end : endsAt[vertex]) {
 						run.joints.push_back({.first = junction, .second = end.band, .at = end.at});
@@ -877,7 +881,7 @@ namespace worldview {
 		}
 		for (const geometry::WallFill& closure : shape.fills) {
 			if (const std::vector<std::size_t> built = builtOf(closure.segments); !built.empty()) {
-				const std::size_t fill = addPiece(closure.ring, built);
+				const std::size_t fill = addPiece(closure.ring, closure.segments);
 				glm::dvec2		  middle{0.0};
 				for (const geometry::Vec2i64& corner : closure.ring) {
 					middle += toDouble(corner) / static_cast<double>(closure.ring.size());
@@ -912,7 +916,7 @@ namespace worldview {
 				const glm::dvec2				   foot = toDouble(joined[edge].from);
 				const glm::dvec2				   along = glm::normalize(toDouble(joined[edge].to) - foot);
 				const double					   insetMm = static_cast<double>(prism.insetsMm[loopIndex][edge]);
-				const std::vector<StandingPolygon> polygons = facePolygons(prism.faces[loopIndex][edge], foot, along, insetMm);
+				const std::vector<StandingPolygon> polygons = facePolygons(faces[loopIndex][edge], foot, along, insetMm);
 				const auto						   alongIt = [&](const StandingCorner& corner) { return glm::dot(corner.ground - foot, along); };
 				bool							   more = true;
 				for (std::size_t taken = 0; more && taken < loop.size(); ++taken) {
@@ -956,15 +960,9 @@ namespace worldview {
 
 	StandingWalls::StandingWalls(std::span<const SeenRun> seen) {
 		std::vector<std::pair<glm::dvec2, glm::dvec2>> boxes;
-		std::vector<std::vector<std::size_t>>		   wallOf; // of each run's pieces
 		for (const SeenRun& run : seen) {
-			std::vector<std::size_t>& places = wallOf.emplace_back(run.run->pieces.size(), kNoWall);
-			for (std::size_t index = 0; index < places.size(); ++index) {
-				const StandingRun::Piece& piece = run.run->pieces[index];
-				if (!anyIn(piece.walls, run.walls)) {
-					continue;
-				}
-				places[index] = walls.size();
+			const std::size_t firstWall = walls.size();
+			for (const StandingRun::Piece& piece : run.run->pieces) {
 				Wall& wall = walls.emplace_back();
 				wall.ids = piece.walls;
 				wall.axis = run.turn.toView(piece.axis);
@@ -986,8 +984,11 @@ namespace worldview {
 				}
 			}
 			for (const StandingRun::Joint& joint : run.run->joints) {
-				if (places[joint.first] != kNoWall && places[joint.second] != kNoWall) {
-					joints.push_back({.first = places[joint.first], .second = places[joint.second], .at = run.place(joint.at)});
+				// No light runs on into a wall nobody sees.
+				const std::size_t first = firstWall + joint.first;
+				const std::size_t second = firstWall + joint.second;
+				if (isAnyOf(first, run.walls) && isAnyOf(second, run.walls)) {
+					joints.push_back({.first = first, .second = second, .at = run.place(joint.at)});
 				}
 			}
 		}
@@ -1001,17 +1002,13 @@ namespace worldview {
 				}
 			}
 		}
-		for (std::size_t index = 0; index < seen.size(); ++index) {
-			const SeenRun&										 run = seen[index];
+		std::size_t wall = 0;
+		for (const SeenRun& run : seen) {
 			std::vector<std::vector<const StandingRun::Face*>> facesOf(run.run->pieces.size());
 			for (const StandingRun::Face& face : run.run->faces) {
 				facesOf[face.piece].push_back(&face);
 			}
-			for (std::size_t piece = 0; piece < facesOf.size(); ++piece) {
-				const std::size_t wall = wallOf[index][piece];
-				if (wall == kNoWall) {
-					continue;
-				}
+			for (std::size_t piece = 0; piece < facesOf.size(); ++piece, ++wall) {
 				walls[wall].firstReading = allReadings.size();
 				measure(walls[wall], run, run.run->pieces[piece].openings);
 				for (const StandingRun::Face* face : facesOf[piece]) {
@@ -1079,10 +1076,14 @@ namespace worldview {
 		// A stretch ends where a door or window does.
 		std::vector<double> ends{wall.low.x, wall.high.x};
 		for (const WallOpening& opening : openings) {
-			const auto [from, to] = std::minmax({wall.alongOf(run.place(opening.from)), wall.alongOf(run.place(opening.to))});
-			wall.openings.push_back({.from = std::max(from, wall.low.x), .to = std::min(to, wall.high.x), .sill = opening.sill, .head = opening.head});
-			ends.push_back(wall.openings.back().from);
-			ends.push_back(wall.openings.back().to);
+			const auto [low, high] = std::minmax({wall.alongOf(run.place(opening.from)), wall.alongOf(run.place(opening.to))});
+			const double from = std::clamp(low, wall.low.x, wall.high.x);
+			const double to = std::clamp(high, wall.low.x, wall.high.x);
+			if (from < to) {
+				wall.openings.push_back({.from = from, .to = to, .sill = opening.sill, .head = opening.head});
+				ends.push_back(from);
+				ends.push_back(to);
+			}
 		}
 		std::ranges::sort(ends);
 		const auto addStation = [&](double along) {

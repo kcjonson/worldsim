@@ -51,8 +51,9 @@ namespace assets {
 	/// kFeatherMitreLimit offsets (under 29 degrees) is cut square across its bisector instead: each outer line runs an
 	/// offset past the ring point, the ramp along the cut as along the edges, with a vertex for each segment there; the
 	/// inner lines keep one, held at the limit. A corner at the end of an edge too short for the cut (its far end turns
-	/// the other way and draws the line back further) is held at the limit whole. Each vertex takes `color` with its alpha times the line's coverage;
-	/// `out` is given a colour a vertex. A ring of fewer than three distinct points draws nothing.
+	/// the other way and draws the line back further) is held at the limit whole. Each vertex takes `color` with its
+	/// alpha times the line's coverage; `out` is given a colour a vertex. A ring of fewer than three distinct points
+	/// draws nothing.
 	///
 	/// An edge shorter than its two mitres reach along it would turn a line back on itself. Where the edge's two
 	/// neighbours' lines meet instead, the line's two ends go there. Where they do not (the ring's two sides run

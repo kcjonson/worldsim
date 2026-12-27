@@ -232,16 +232,17 @@ namespace worldview {
 		[[nodiscard]] double hiddenFrom(glm::dvec2 eye) const;
 	};
 
-	// The walls the colonists see, as drawn (7.5). A side is as dark as the ground beside it to whoever sees it best, and dark
-	// to a colonist behind it whatever ground he sees past it; the top is as dark as the lighter of its sides, and where walls
-	// meet a lit top fades into a dark one. A door or window has the lighter of the two sides, since sight passes through it.
+	// The walls the colonists see and those joined to them, as drawn (7.5). A side is as dark as the ground beside it
+	// to whoever sees it best, and dark to a colonist behind it whatever ground he sees past it; the top is as dark as the
+	// lighter of its sides, and where seen walls meet a lit top fades into a dark one. A door or window has the lighter of the
+	// two sides, since sight passes through it. What no colonist sees is dark.
 	class StandingWalls {
 	  public:
 		StandingWalls() = default;
 		// Keeps nothing of the runs.
 		explicit StandingWalls(std::span<const SeenRun> seen);
 
-		// How many pieces of walls are seen, and whether one is of any of some walls, given ascending.
+		// How many pieces of walls there are, and whether one is of any of some walls, given ascending.
 		[[nodiscard]] std::size_t size() const { return walls.size(); }
 		[[nodiscard]] bool		  isAnyOf(std::size_t wall, std::span<const construction::SegmentId> some) const;
 		[[nodiscard]] const std::vector<WallReading>& readings() const { return allReadings; }
@@ -253,8 +254,6 @@ namespace worldview {
 		void append(std::span<const double> darkness, glm::dvec2 lift, std::vector<ValueTriangle>& out) const;
 
 	  private:
-		static constexpr std::size_t kNoWall = static_cast<std::size_t>(-1);
-
 		struct Side {
 			glm::dvec2 from{0.0};
 			glm::dvec2 outward{0.0};
@@ -275,7 +274,7 @@ namespace worldview {
 			double		from = 0.0; // along the axis
 			double		to = 0.0;
 		};
-		// A seen piece, measured along its axis.
+		// A piece, measured along its axis.
 		struct Wall {
 			std::vector<construction::SegmentId> ids;
 			std::vector<Side>					 sides;

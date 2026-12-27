@@ -2062,7 +2062,7 @@ namespace worldview {
 						static_cast<double>(build.config.walls.strokeWallFraction) * static_cast<double>(thinnestMm) * 0.001;
 				}
 				featherMeters = 1.0 / density;
-				if (!inset(notched.loops)) {
+				if (!inset(notched.loops, true)) {
 					return false;
 				}
 				if (how.wireframe) {
@@ -2075,7 +2075,7 @@ namespace worldview {
 
 				drawFaces();
 				if (capCuts.size() != cuts.size() &&
-					!inset(geometry::notchOutline(outlines.regions[region], capCuts).loops)) {
+					!inset(geometry::notchOutline(outlines.regions[region], capCuts).loops, false)) {
 					return false;
 				}
 				drawCap();
@@ -2089,14 +2089,17 @@ namespace worldview {
 		  private:
 			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
 
-			/// The prism of `outline`, whose edges are its loops from here on. False when it is a defect.
-			[[nodiscard]] bool inset(std::vector<std::vector<geometry::RegionEdge>> outline) {
+			/// The prism of `outline`, whose edges are its loops from here on, and its faces where they are drawn from it.
+			/// False when it is a defect.
+			[[nodiscard]] bool inset(std::vector<std::vector<geometry::RegionEdge>> outline, bool hasFaces) {
 				WallPrism standingPrism = wallPrism(build.shape, std::move(outline), taperMm, liftMeters, faceMinimum);
+				if (hasFaces) {
+					faceRings = wallFaces(standingPrism);
+				}
 				loops = std::move(standingPrism.loops);
 				insetsMm = std::move(standingPrism.insetsMm);
 				segmentInsetMm = std::move(standingPrism.segmentInsetMm);
 				prism = std::move(standingPrism.outline);
-				faceRings = std::move(standingPrism.faces);
 				work.booleanPoints += prism.booleanPoints;
 				return prism.simple;
 			}
@@ -3156,7 +3159,7 @@ namespace worldview {
 			std::vector<std::vector<geometry::RegionEdge>> loops;
 			std::vector<std::vector<std::int64_t>>	 insetsMm;
 			geometry::InsetOutline					 prism;
-			std::vector<std::vector<std::vector<std::vector<geometry::RaisedPoint>>>> faceRings; // WallPrism::faces
+			WallFaces																  faceRings;
 			cedar::Color						 capColor;
 			std::vector<std::vector<glm::vec2>>		 capRings;
 			cedar::TessellatedMesh				 capMesh; // the cap as drawn
@@ -4064,16 +4067,24 @@ namespace worldview {
 			}
 			prism.outline = geometry::insetOutline(points, prism.insetsMm);
 		}
-		prism.faces.resize(prism.loops.size());
 		for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
 			for (std::size_t edge = 0; edge < prism.loops[loop].size(); ++edge) {
-				const std::int64_t insetMm = prism.insetsMm[loop][edge];
 				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
 				if (prism.loops[loop][edge].kind != geometry::RegionEdgeKind::Seam) {
 					std::int64_t& held = prism.segmentInsetMm[prism.loops[loop][edge].index];
-					held = std::max(held, insetMm);
+					held = std::max(held, prism.insetsMm[loop][edge]);
 				}
-				std::vector<std::vector<geometry::RaisedPoint>>& rings = prism.faces[loop].emplace_back();
+			}
+		}
+		return prism;
+	}
+
+	WallFaces wallFaces(const WallPrism& prism) {
+		WallFaces faces(prism.loops.size());
+		for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
+			for (std::size_t edge = 0; edge < prism.loops[loop].size(); ++edge) {
+				const std::int64_t								 insetMm = prism.insetsMm[loop][edge];
+				std::vector<std::vector<geometry::RaisedPoint>>& rings = faces[loop].emplace_back();
 				// A face with no inset has no ground of its own: it stands on its edge's line (section 5.4).
 				if (insetMm <= 0) {
 					rings = prism.outline.upright[loop][edge];
@@ -4087,7 +4098,7 @@ namespace worldview {
 				}
 			}
 		}
-		return prism;
+		return faces;
 	}
 
 	WallView buildWallView(const WallBuild& build) {

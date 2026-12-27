@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -1370,9 +1371,10 @@ namespace {
 		Vec2i64							   to;
 		std::int64_t					   halfMm = 100;
 		std::vector<worldview::WallOpening> openings{};
+		bool							   isBuilt = true;
 	};
 
-	// Of a plan, by the walls seen: the first `seenWalls`, or all.
+	// Of a plan, the first `seenWalls` of it seen, or all.
 	worldview::StandingWalls standingWalls(const std::vector<PlanWall>& plan, std::size_t seenWalls = 100) {
 		construction::WallGraphShape					  shape;
 		std::vector<std::vector<worldview::WallOpening>> openings;
@@ -1380,7 +1382,7 @@ namespace {
 			shape.segments.push_back(shape.segments.size() + 1);
 			shape.geometrySegments.push_back({wall.from, wall.to, wall.halfMm});
 			shape.taperMm.push_back(std::llround(kWallTaper * 2.0 * static_cast<double>(wall.halfMm)));
-			shape.built.push_back(1);
+			shape.built.push_back(wall.isBuilt ? 1 : 0);
 			openings.push_back(wall.openings);
 		}
 		shape.bands = geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
@@ -1389,14 +1391,20 @@ namespace {
 		return worldview::StandingWalls(std::span(&seen, 1));
 	}
 
+	// By viewers who see the first `seenWalls` walls, or all.
 	std::vector<ValueTriangle> drawnWalls(const std::vector<PlanWall>& plan, const std::vector<Viewer>& viewers, std::size_t seenWalls = 100) {
-		const worldview::StandingWalls walls = standingWalls(plan, seenWalls);
+		const worldview::StandingWalls		walls = standingWalls(plan, seenWalls);
+		std::vector<construction::SegmentId> seen(std::min(seenWalls, plan.size()));
+		std::iota(seen.begin(), seen.end(), construction::SegmentId{1});
 		std::vector<double>			   darkness(walls.readings().size(), 1.0);
 		for (const Viewer& viewer : viewers) {
 			const worldview::DrawnGround ground{.bright = viewer.bright, .rim = {}, .featherMm = 1500.0, .bands = {}};
-			for (std::size_t index = 0; index < darkness.size(); ++index) {
-				const worldview::WallReading& reading = walls.readings()[index];
-				darkness[index] = std::min(darkness[index], std::max(reading.hiddenFrom(viewer.eye), ground.darknessAt(reading.ground)));
+			for (std::size_t wall = 0; wall < walls.size(); ++wall) {
+				const auto [first, last] = walls.isAnyOf(wall, seen) ? walls.readingsOf(wall) : std::pair<std::size_t, std::size_t>{};
+				for (std::size_t index = first; index < last; ++index) {
+					const worldview::WallReading& reading = walls.readings()[index];
+					darkness[index] = std::min(darkness[index], std::max(reading.hiddenFrom(viewer.eye), ground.darknessAt(reading.ground)));
+				}
 			}
 		}
 		std::vector<ValueTriangle> pieces;
@@ -1440,7 +1448,8 @@ TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
 	const std::vector<ValueTriangle> oneSeen = drawnWalls(walls, {south}, 1);
 	EXPECT_EQ(paintedAt(oneSeen, {2000.0, -800.0}), 0.0) << "its top, the other wall unseen";
 	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -800.0}), 0.0) << "and the corner's";
-	EXPECT_FALSE(paintedAt(oneSeen, {4100.0, -2000.0}).has_value()) << "the unseen wall keeps the ground's darkness";
+	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -1040.0}), 1.0) << "whose light stops where the unseen wall's top begins";
+	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -2000.0}), 1.0) << "the unseen wall is dark, whatever ground it is drawn over";
 
 	const std::vector<ValueTriangle> fromNorth = drawnWalls(walls, {north});
 	EXPECT_EQ(paintedAt(fromNorth, {2000.0, -800.0}), 0.0) << "its top";
@@ -1450,6 +1459,26 @@ TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
 	EXPECT_FALSE(paintedAt(fromNorth, {2000.0, 201.0}).has_value()) << "and nothing dark on the ground at its foot";
 	EXPECT_EQ(paintedAt(drawnWalls(walls, {north, south}), {2000.0, -300.0}), 0.0) << "seen by one of two";
 	EXPECT_EQ(paintedAt(drawnWalls(walls, {}), {2000.0, -800.0}), 1.0) << "seen by nobody";
+}
+
+// A house goes up wall by wall: what is built of a corner, a crossing or a run is covered, and the walls only planned are not.
+TEST(CoverPieces, ABuiltWallBesideAPlannedOneIsCoveredAlone) {
+	const Viewer around{.eye = {-1000.0, 3000.0}, .bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}}};
+	for (const glm::dvec2 planned : {glm::dvec2{0, 3000}, {0, -3000}, {3000, 0}, {3000, 700}, {-2000, 2500}}) {
+		for (const bool plannedFirst : {false, true}) {
+			std::vector<PlanWall> walls = {
+				{.from = {0, 0}, .to = {-4000, 0}, .halfMm = 150},
+				{.from = {0, 0}, .to = {std::llround(planned.x), std::llround(planned.y)}, .halfMm = 75, .isBuilt = false}
+			};
+			if (plannedFirst) {
+				std::swap(walls[0], walls[1]);
+			}
+			const std::vector<ValueTriangle> pieces = drawnWalls(walls, {around});
+			EXPECT_EQ(paintedAt(pieces, {-3000.0, -300.0}), 0.0) << "the built wall's face, " << planned.x << ", " << planned.y;
+			EXPECT_FALSE(paintedAt(pieces, {planned.x * 0.8, planned.y * 0.8 - 100.0}).has_value()) << "the planned wall, " << planned.x << ", " << planned.y;
+		}
+	}
+	EXPECT_TRUE(drawnWalls({{.from = {0, 0}, .to = {-4000, 0}, .isBuilt = false}}, {around}).empty()) << "nothing built";
 }
 
 // The two walls of an inner corner lean apart, and their faces are covered to the line where they meet.

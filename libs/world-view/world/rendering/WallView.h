@@ -139,12 +139,10 @@ namespace worldview {
 		std::vector<std::vector<std::int64_t>>		   insetsMm; ///< per loop and edge
 		std::vector<std::int64_t>					   segmentInsetMm; ///< per segment, the most of any of its edges
 		geometry::InsetOutline						   outline;
-		/// Per loop and edge, its face: rings on the ground, each point with how far up it is.
-		std::vector<std::vector<std::vector<std::vector<geometry::RaisedPoint>>>> faces;
 	};
 
 	/// The prism of the loops of a region of `shape`: its edges joined, each given its inset from `taperMm`, per segment,
-	/// and the cap and faces from them. A visible face narrower than `faceMinimum` metres on the screen, up which the walls
+	/// and the outline inset by them. A visible face narrower than `faceMinimum` metres on the screen, up which the walls
 	/// rise by `liftMeters`, is held at it. A loop with a part narrower than its insets (what is left of a short wall, at a
 	/// join) can inset away to a defect: that loop then stands straight, with no taper, and the others keep theirs. The
 	/// outline is not simple when it is a defect even so.
@@ -152,6 +150,10 @@ namespace worldview {
 		const construction::WallGraphShape& shape, std::vector<std::vector<geometry::RegionEdge>> loops, std::span<const std::int64_t> taperMm,
 		double liftMeters, double faceMinimum
 	);
+
+	/// Per loop and edge of a prism, its face: rings on the ground, each point with how far up it is.
+	using WallFaces = std::vector<std::vector<std::vector<std::vector<geometry::RaisedPoint>>>>;
+	[[nodiscard]] WallFaces wallFaces(const WallPrism& prism);
 
 	/// Builds the view. A region at step 0 has nothing standing: a blueprint one is its wireframe alone, and a built
 	/// one, torn down to nothing, draws nothing.
