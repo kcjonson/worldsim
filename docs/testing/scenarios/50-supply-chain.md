@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. Step 24 (WOR-1862) is unverified, and steps 5 and 22 were changed for WOR-1862 and not run since.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -15,7 +15,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 2. P opens the work table. Tick Show all work, then P twice, so it opens with every row in view. Set the three as in [scenario 44](44-work-priorities-table.md), steps 4 to 6: Ann without Hauling, Crafting, or Construction; Bob with Stock alone; Cid with Crafting and Workbenches alone. Everyone reads `~` in Food, Crafting, Gathering, and Hauling. Close it.
 3. Run. Ann fells a tree, the logs lie at its stump, and she walks to the next with no logs on her.
 4. Bob carries the logs to the box, 13 at most a trip.
-5. Ann stops once the box and the logs on the ground hold 60 Wood. The box ends at 60 or over, and nobody has work: the table reads "3 idle".
+5. In the box's Configure, untick everything but Wood, or Bob goes on bringing in the stones lying about. Ann stops once the box and the logs on the ground hold 60 Wood. The box ends at 60 or over, and nobody has work: the table reads "3 idle".
 6. Select the bench, open its crafting, and queue 15 Wooden Chairs. Cid takes Wood from the box, two at a time, and the chairs come out as crates round the bench.
 7. The box falls under 60. Ann goes for a tree by herself. Bob hauls the logs, and the box is at 60 or over again.
 8. Fifteen crates. Bob made none of them, and Ann carried no logs.
@@ -46,3 +46,7 @@ A refill before more stones, in a fresh launch with Bob alone at -20,-25: a `def
 One total between two gatherers, in a fresh launch, paused, with nobody holding an axe: Bob at -20,-25, Ann at -28,-25, a `def=StorageBox` at -20,-28, and `/api/dev/spawn?def=Flora_WoodyBush&at=-26,-30&n=5&scatter=3`. The box: `item=SmallStone&takes=0`, `item=PlantFiber&takes=0`, then `item=*&category=RawMaterial&min=10`.
 
 23. Run. Both pick the bushes and carry in, and neither starts another cut once 10 raw materials are in the box or on their way to it, counting what a cut under way will give. A bush gives one stick a cut, so the storage container ends at exactly 10.
+
+Other work before a far stone, in a fresh launch, paused, with Bob alone at -20,-50 and no box: with `/api/dev/give?where=loose&n=1` a `SmallStone` at -20,-65. Run a second so that he sees it (he sees about 40 m), and pause. Teleport him to -20,-25, then a `def=StorageBox` at -20,-28, a `SmallStone` at -21,-25, and a `Stick` at -14,-25.
+
+24. Run. Bob takes the near stone, brings it to the box, then fetches the stick, and goes for the far stone last, after any stones that lay nearer already, to the east. His task queue (select him, Tasks) shows each haul's distance, level, and waiting.

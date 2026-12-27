@@ -49,8 +49,8 @@ inline constexpr uint8_t kStoragePriorityLevels = static_cast<uint8_t>(StoragePr
 
 /// Where a storage container of `priority` for an item ranks as somewhere to bring it: its level, and above every level
 /// while it `refills` (it is short of its minimum of the item or of its category), those short still by level among
-/// themselves. It pulls from storage containers whose own level is below it, so a short one from any. Work toward it is
-/// chosen in the same order (EvaluatedOption::fillsMinimum, then the level in its score).
+/// themselves. It pulls from storage containers whose own level is below it, so a short one from any. It is what may go where,
+/// never which job comes first: that is a score (EvaluatedOption::computeScore).
 [[nodiscard]] constexpr uint8_t destinationRank(StoragePriority priority, bool refills) {
 	return static_cast<uint8_t>(static_cast<uint8_t>(priority) + (refills ? kStoragePriorityLevels : 0U));
 }

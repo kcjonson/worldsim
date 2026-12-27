@@ -48,6 +48,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <queue>
 #include <stop_token>
@@ -441,38 +442,80 @@ namespace ecs {
 			return std::nullopt;
 		}
 
+		constexpr float kRingMeters			 = 0.5F;
+		constexpr float kSettledWithinMeters = 0.05F;
+
 		// Nearest point to `meters` within sqrt(limitDistanceSquared) where a disc of `r` stands clear (pushedClear) and
 		// `accept` takes: per crossable face `faceOk` passes, `meters` itself when it lies there, else its nearest point
-		// nudged into the face, and the face's centroid, each pushed clear.
+		// nudged into the face, and the face's centroid, each pushed clear. Where `mayGo` refuses one of them, the nearest
+		// it takes can be anywhere in the face: points kRingMeters apart on rings round `meters` are tried, and the best
+		// point is then settled to kSettledWithinMeters.
 		template <typename FaceOk, typename Accept>
 		std::optional<glm::vec2> nearestStandableWhere(const Anchored& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands,
-													   float limitDistanceSquared, FaceOk faceOk, Accept accept) {
+													   float limitDistanceSquared, FaceOk faceOk, Accept accept,
+													   const std::function<bool(glm::vec2)>& mayGo = {}) {
 			std::optional<glm::vec2> best;
-			float					 bestD2	  = 0.0F;
-			const auto				 consider = [&](std::optional<glm::vec2> p) {
-				  if (!p.has_value()) {
-					  return;
-				  }
-				  const std::optional<glm::vec2> clear = pushedClear(mesh, *p, r, bands);
-				  if (clear.has_value() && dist2(meters, *clear) <= limitDistanceSquared && (!best.has_value() || dist2(meters, *clear) < bestD2) &&
-					  accept(*clear)) {
-					  best	 = clear;
-					  bestD2 = dist2(meters, *clear);
-				  }
+			float					 bestD2			  = 0.0F;
+			bool					 isRefused		  = false; // by mayGo, in the face at hand
+			bool					 isAnywhereRefused = false;
+			const auto				 settled = [&] { return best.has_value() ? bestD2 : limitDistanceSquared; };
+			const auto consider = [&](std::optional<glm::vec2> p) {
+				const std::optional<glm::vec2> clear = p.has_value() ? pushedClear(mesh, *p, r, bands) : std::nullopt;
+				const bool isNearer = clear.has_value() && (best.has_value() ? dist2(meters, *clear) < bestD2 : dist2(meters, *clear) <= limitDistanceSquared);
+				if (!isNearer || !accept(*clear)) {
+					return;
+				}
+				if (mayGo != nullptr && !mayGo(*clear)) {
+					isRefused = true;
+					return;
+				}
+				best   = clear;
+				bestD2 = dist2(meters, *clear);
+			};
+			const auto considerRings = [&](const TriangleMeters& tri, glm::vec2 centroid, float nearestMeters) {
+				// The face lies in a circle round its centroid, and so in that circle's angle as seen from `meters`.
+				const float		across	 = std::sqrt(std::max({dist2(centroid, tri.a), dist2(centroid, tri.b), dist2(centroid, tri.c)}));
+				const glm::vec2 toMiddle = centroid - meters;
+				const float		farthest = glm::length(toMiddle) + across;
+				const float		half	 = glm::length(toMiddle) > across ? std::asin(across / glm::length(toMiddle)) : std::numbers::pi_v<float>;
+				const float		first	 = std::atan2(toMiddle.y, toMiddle.x) - half;
+				for (float ring = nearestMeters + kRingMeters * 0.5F; ring < farthest && ring * ring < settled(); ring += kRingMeters) {
+					for (float turned = 0.0F; turned <= 2.0F * half; turned += kRingMeters / ring) {
+						const glm::vec2 point = meters + glm::vec2{std::cos(first + turned), std::sin(first + turned)} * ring;
+						if (triangleDist2(point, tri) == 0.0F && mayGo(point)) {
+							consider(point);
+						}
+					}
+				}
 			};
 			const std::int32_t start = mesh.locate(meters);
 			nearestFirst(mesh, meters, start, [&](std::int32_t t, const TriangleMeters& tri) {
 				if (crossableFace(mesh.mesh, t) && faceOk(t)) {
+					isRefused = false;
 					const glm::vec2 centroid = (tri.a + tri.b + tri.c) / 3.0F;
-					consider(start == t
-								 ? std::optional<glm::vec2>(meters)
-								 : intoFace(mesh, t, closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point, centroid));
+					const glm::vec2 nearest = start == t ? meters : closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point;
+					consider(start == t ? std::optional<glm::vec2>(meters) : intoFace(mesh, t, nearest, centroid));
 					if (!best.has_value() || bestD2 > 0.0F) { // nothing is nearer than where it was asked
 						consider(intoFace(mesh, t, centroid, centroid));
 					}
+					if (isRefused) {
+						isAnywhereRefused = true;
+						considerRings(tri, centroid, glm::distance(meters, nearest));
+					}
 				}
-				return best.has_value() ? bestD2 : limitDistanceSquared;
+				return settled();
 			});
+			for (float step = kRingMeters * 0.5F; isAnywhereRefused && best.has_value() && step > kSettledWithinMeters; step *= 0.5F) {
+				// A push along a wall can go on winning a hair: that is as good as settled.
+				for (float before = std::numeric_limits<float>::infinity(); std::sqrt(bestD2) < before - 0.1F * step;) {
+					before				 = std::sqrt(bestD2);
+					const glm::vec2 from = *best;
+					for (int index = 0; index < 8; ++index) {
+						const float angle = std::numbers::pi_v<float> * 0.25F * static_cast<float>(index);
+						consider(from + glm::vec2{std::cos(angle), std::sin(angle)} * step);
+					}
+				}
+			}
 			return best;
 		}
 
@@ -1100,6 +1143,17 @@ namespace ecs {
 			}
 		}
 		dropLeavers();
+		// Whoever is shoved into a locked doorway while another still holds it open.
+		const DoorSystem*		   doors = world != nullptr ? world->tryGetSystem<DoorSystem>() : nullptr;
+		const nav::ClosedDoorList& locked = closedDoors.closedTo(nav::RouteMover::Person);
+		if (doors == nullptr || locked == nullptr) {
+			return;
+		}
+		for (const std::uint64_t door : *locked) {
+			if (const auto state = doors->stateOf(door); state.has_value() && state->isOpen) {
+				addLeavers(door, nav::RouteMover::Person);
+			}
+		}
 	}
 
 	void NavigationSystem::restampForDoors(const nav::ClosedDoors::Changes& changes) {
@@ -1121,15 +1175,7 @@ namespace ecs {
 
 		for (const nav::RouteMover kind : nav::kRouteMovers) {
 			for (const construction::OpeningId door : changeFor(kind).closed) {
-				const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door);
-				if (!doorway.has_value()) {
-					continue;
-				}
-				for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
-					if (kindOf(entity) == kind && doorway->holdsPartOf(location.point, static_cast<double>(agent.radiusMeters))) {
-						leavers.push_back({.mover = entity, .door = door});
-					}
-				}
+				addLeavers(door, kind);
 			}
 		}
 
@@ -1149,6 +1195,37 @@ namespace ecs {
 					break; // stale, so he asks again as he walks
 			}
 		}
+	}
+
+	void NavigationSystem::addLeavers(construction::OpeningId door, nav::RouteMover kind) {
+		const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door);
+		if (!doorway.has_value()) {
+			return;
+		}
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+			if (kindOf(entity) == kind && doorway->holdsPartOf(location.point, static_cast<double>(agent.radiusMeters)) &&
+				std::ranges::none_of(leavers, [&](const Leaver& leaver) { return leaver.mover == entity && leaver.door == door; })) {
+				leavers.push_back({.mover = entity, .door = door});
+			}
+		}
+	}
+
+	std::optional<world::WorldPoint> NavigationSystem::stepOutOfLockedDoorway(EntityID mover) const {
+		const auto leaver = std::ranges::find(leavers, mover, &Leaver::mover);
+		if (leaver == leavers.end() || kindOf(mover) != nav::RouteMover::Person || constructionWorld == nullptr) {
+			return std::nullopt;
+		}
+		const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, leaver->door);
+		const Location*				 location = world->getComponent<Location>(mover);
+		const AgentRadius*			 agent = world->getComponent<AgentRadius>(mover);
+		if (!doorway.has_value() || location == nullptr || agent == nullptr ||
+			!doorway->holdsPartOf(location->point, static_cast<double>(agent->radiusMeters))) {
+			return std::nullopt;
+		}
+		// Past the margin discFitsAt asks for, so rounding never fails a free place. He stops once he is out, short of it.
+		constexpr float kPastTheWall = 2.0F * kStandMarginMeters;
+		const auto [nearer, farther] = doorway->placesBeside(location->point, static_cast<double>(agent->radiusMeters), kPastTheWall);
+		return !discFitsAt(nearer, agent->radiusMeters) && discFitsAt(farther, agent->radiusMeters) ? farther : nearer;
 	}
 
 	void NavigationSystem::dropLeavers() {
@@ -1665,24 +1742,28 @@ namespace ecs {
 		return mesh.locate(point.place()) >= 0;
 	}
 
+	NavigationSystem::BeliefAtStart NavigationSystem::beliefFrom(world::WorldPoint start, const gnav::BeliefFilter& belief, EntityID mover) const {
+		BeliefAtStart his{.belief = belief};
+		his.belief.closedOpenings = doorsClosedTo(mover);
+		if (const std::int32_t face = his.belief.closedOpenings != nullptr ? mesh.locate(start.place()) : -1;
+			face >= 0 && geometry::globe::standingTriangle(mesh.view(), start.place(), his.belief) < 0) {
+			const std::int64_t opening = mesh.triangles()[static_cast<std::size_t>(face)].faceOpening;
+			if (opening != gnav::kNoOpening && nav::holds(his.belief.closedOpenings, static_cast<construction::OpeningId>(opening))) {
+				his.leaves						  = static_cast<construction::OpeningId>(opening);
+				std::vector<std::uint64_t> others = *his.belief.closedOpenings;
+				std::erase(others, his.leaves);
+				his.belief.closedOpenings = std::make_shared<const std::vector<std::uint64_t>>(std::move(others));
+			}
+		}
+		return his;
+	}
+
 	nav::RouteTicket NavigationSystem::requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
 												   const gnav::BeliefFilter& belief, EntityID mover) {
 		join();
-		gnav::BeliefFilter his = belief;
-		his.closedOpenings	   = doorsClosedTo(mover);
-		// Shoved into a closed doorway, he may leave it as one it closed on may.
-		if (const std::int32_t face = his.closedOpenings != nullptr ? mesh.locate(start.place()) : -1;
-			face >= 0 && geometry::globe::standingTriangle(mesh.view(), start.place(), his) < 0) {
-			const std::int64_t opening = mesh.triangles()[static_cast<std::size_t>(face)].faceOpening;
-			if (opening != gnav::kNoOpening && nav::holds(his.closedOpenings, static_cast<construction::OpeningId>(opening))) {
-				const auto				   door	  = static_cast<construction::OpeningId>(opening);
-				std::vector<std::uint64_t> others = *his.closedOpenings;
-				std::erase(others, door);
-				his.closedOpenings = std::make_shared<const std::vector<std::uint64_t>>(std::move(others));
-				if (mover != kInvalidEntity && world != nullptr) {
-					leavers.push_back({.mover = mover, .door = door});
-				}
-			}
+		const BeliefAtStart his = beliefFrom(start, belief, mover);
+		if (his.leaves != construction::kInvalidOpening && mover != kInvalidEntity && world != nullptr) {
+			leavers.push_back({.mover = mover, .door = his.leaves});
 		}
 		std::vector<Place> goalPlaces;
 		goalPlaces.reserve(goals.size());
@@ -1694,7 +1775,7 @@ namespace ecs {
 			{.start				= start.place(),
 			 .goals				= goalPlaces,
 			 .radiusMillimeters = radiusMm(agentRadiusMeters),
-			 .belief			= his,
+			 .belief			= his.belief,
 			 .mover				= kindOf(mover),
 			 .askedBy			= mover},
 			[this](const Place& place) { return feed != nullptr && feed->isComing(place); }
@@ -2003,30 +2084,55 @@ namespace ecs {
 	}
 
 	std::optional<world::WorldPoint>
-	NavigationSystem::moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters) const {
-		if (isValidPosition(clicked)) {
-			return clicked;
-		}
+	NavigationSystem::moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief,
+									 EntityID mover, const std::function<bool(world::WorldPoint)>& mayGo) const {
+		const bool isGround = isValidPosition(clicked);
 		// Inside a placed obstacle he is on no ground of his own: the ground nearest him is where he steps out.
 		std::optional<world::WorldPoint> ground = from;
 		if (componentAt(from) == geometry::nav::kNoComponent) {
 			ground = nearestPathablePoint(from, agentRadiusMeters);
 		}
 		if (!ground.has_value()) {
-			return std::nullopt;
+			// His own ground is on its way into the mesh, and what he can walk to isn't known before it is there.
+			return isGround ? std::optional<world::WorldPoint>(clicked) : std::nullopt;
 		}
+		geometry::globe::ReachFrom reach(
+			mesh.view(), ground->place(), clicked.place(), radiusMm(agentRadiusMeters), beliefFrom(*ground, belief, mover).belief
+		);
+		// The label tells of most ground he can't walk to, the far side of a river too, without a walk over the mesh.
 		const geometry::nav::ComponentLabel his = componentAt(*ground);
-		const Anchored						around{mesh, clicked};
-		const std::vector<BuiltBand>		bands	   = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), kEveryBandMeters);
-		const bool							inObstacle = isOnMesh(clicked);
-		// He stands on such ground himself, so nothing farther than he is can be the nearest.
-		const float limit = glm::length(around.meters(*ground)) + 2.0F * agentRadiusMeters;
-		return around.answer(nearestStandableWhere(
-			around, kAsked, agentRadiusMeters, bands, limit * limit, [&](std::int32_t triangle) { return mesh.components().label(triangle) == his; },
-			[&](glm::vec2 point) {
-				return mesh.components().label(around.locate(point)) == his && !(inObstacle && lineMeetsBand(kAsked, point, bands, &BuiltBand::doorSpans));
+		if (isGround) {
+			const WorldStandPoints stands = standPointsBeside(clicked, from, agentRadiusMeters);
+			for (std::size_t index = 0; index < stands.size(); ++index) {
+				if (componentAt(stands[index]) == his && reach.reaches(stands[index].place())) {
+					return clicked;
+				}
 			}
-		));
+		}
+		const Anchored				 around{mesh, clicked};
+		const std::vector<BuiltBand> bands = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), kEveryBandMeters);
+		const auto isWalkedTo = [&](std::int32_t triangle) { return mesh.components().label(triangle) == his && reach.reachesTriangle(triangle); };
+		const auto nearestWithin = [&](float meters, const auto& accept) {
+			return nearestStandableWhere(
+				around, kAsked, agentRadiusMeters, bands, meters * meters, isWalkedTo,
+				[&](glm::vec2 point) {
+					return accept(point) && isWalkedTo(around.locate(point));
+				},
+				mayGo == nullptr ? std::function<bool(glm::vec2)>{} : [&](glm::vec2 point) { return mayGo(*around.answer(point)); }
+			);
+		};
+		// No farther off than he is, but past where he steps out of a placed obstacle he stands in.
+		const float limit = glm::length(around.meters(*ground)) + (*ground == from ? 0.0F : 2.0F * agentRadiusMeters);
+		if (const std::optional<PlacedObstacle> obstacle = isGround ? std::nullopt : placedObstacleAt(clicked)) {
+			const float					   beside = glm::length(obstacle->centre) + obstacle->extent + 4.0F * agentRadiusMeters;
+			const std::optional<glm::vec2> onItsSide = nearestWithin(std::min(beside, limit), [&bands](glm::vec2 point) {
+				return !lineMeetsBand(kAsked, point, bands, &BuiltBand::doorSpans);
+			});
+			if (onItsSide.has_value()) {
+				return around.answer(onItsSide);
+			}
+		}
+		return around.answer(nearestWithin(limit, [](glm::vec2) { return true; }));
 	}
 
 	WorldStandPoints NavigationSystem::standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const {

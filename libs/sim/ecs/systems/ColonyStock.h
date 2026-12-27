@@ -101,6 +101,7 @@ namespace ecs {
 		struct Room {
 			const GoalTask* root = nullptr; ///< none while it takes no more of the item
 			bool			isShort = false;
+			float			missingShare = 0.0F;
 		};
 		[[nodiscard]] const Room& roomIn(EntityID container, uint32_t item);
 

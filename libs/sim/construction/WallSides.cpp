@@ -189,22 +189,6 @@ namespace construction {
 		return bandOf(world, segment, [&](const Vertex& vertex) { return meters(vertex.id == segment.v0 ? inReach->start : inReach->end); });
 	}
 
-	std::optional<std::array<geometry::Vec2i64, 2>>
-	pointsBesideOpening(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening) {
-		const WallSegment* host = world.getSegment(opening.segment);
-		if (host == nullptr) {
-			return std::nullopt;
-		}
-		const std::optional<geometry::Vec2i64> first = vertexInFrame(frame, world, host->v0);
-		const std::optional<geometry::Vec2i64> second = vertexInFrame(frame, world, host->v1);
-		if (!first || !second) {
-			return std::nullopt;
-		}
-		return std::array{
-			sideProbe(*first, *second, opening.t, true, kSideProbeMillimeters), sideProbe(*first, *second, opening.t, false, kSideProbeMillimeters)
-		};
-	}
-
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {
 		if (const StructureGroup* structure = world.structureOfWall(segmentId)) {
 			*this = WallClosure(world, segmentId, BuiltSeamClosures(world, *structure));
@@ -246,15 +230,17 @@ namespace construction {
 		regionRoots.resize(rooms.size() + 1);
 		std::iota(regionRoots.begin(), regionRoots.end(), std::size_t{0});
 		for (const Opening& opening : world.openings()) {
-			if (opening.state != FoundationState::Built || !isDoor(opening) || opening.setting == DoorSetting::LockedClosed) {
+			const WallSegment* host = world.getSegment(opening.segment);
+			if (opening.state != FoundationState::Built || !isDoor(opening) || opening.setting == DoorSetting::LockedClosed || host == nullptr) {
 				continue;
 			}
-			const std::optional<std::array<geometry::Vec2i64, 2>> beside = pointsBesideOpening(world, frame, opening);
-			if (!beside) {
+			const std::optional<geometry::Vec2i64> hostFirst = vertexInFrame(frame, world, host->v0);
+			const std::optional<geometry::Vec2i64> hostSecond = vertexInFrame(frame, world, host->v1);
+			if (!hostFirst || !hostSecond) {
 				continue;
 			}
-			const std::size_t one = rootOf(regionRoots, regionAt(rooms, (*beside)[0]));
-			const std::size_t other = rootOf(regionRoots, regionAt(rooms, (*beside)[1]));
+			const std::size_t one = rootOf(regionRoots, regionAt(rooms, sideProbe(*hostFirst, *hostSecond, opening.t, true, kSideProbeMillimeters)));
+			const std::size_t other = rootOf(regionRoots, regionAt(rooms, sideProbe(*hostFirst, *hostSecond, opening.t, false, kSideProbeMillimeters)));
 			regionRoots[one] = other;
 		}
 		for (std::size_t region = 0; region < regionRoots.size(); ++region) {

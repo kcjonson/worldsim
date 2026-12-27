@@ -711,8 +711,6 @@ namespace assets {
 		std::string delivering;
 		/// The card's text once a take has lifted the goal's goods; left out, `card`.
 		std::string deliveringCard;
-		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
-		bool ages = true;
 		/// Its option goes before the other work of its rung, whatever the scores, except work the player ranks above it
 		/// (`goesFirst`, false when left out).
 		bool goesFirst = false;

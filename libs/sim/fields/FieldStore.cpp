@@ -1,6 +1,7 @@
 #include "FieldStore.h"
 
 #include <construction/ConstructionValidator.h>
+#include <construction/ConstructionWorld.h>
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
 
@@ -57,7 +58,9 @@ namespace fields {
 			code = ValidationCode::AreaTooLarge;
 		} else if (construction::pointsTooClose(ring, /*closed=*/true, limits)) {
 			code = ValidationCode::VerticesTooClose;
-		} else if (construction::edgesMeeting(ring, /*closed=*/true)) {
+		} else if (construction::edgesMeeting(ring, /*closed=*/true) ||
+				   construction::cornerNearEdge(ring, construction::kFoundationTouchToleranceMm)) {
+			// Read in another frame, an outline nearer to itself than this could touch, and then overlap nothing.
 			code = ValidationCode::SelfIntersects;
 		} else if (construction::isAreaTooSmall(std::abs(geometry::signedAreaSquareMeters(ring)), perimeterMeters(ring), limits)) {
 			code = ValidationCode::AreaTooSmall;

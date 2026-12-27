@@ -32,13 +32,18 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
 #include <ecs/components/Location.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/ShippedConfig.test.h>
+#include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -727,10 +732,47 @@ TEST_F(PlacementFordTest, AGhostOnAFieldIsRefusedByItsName) {
 	hover(corner + glm::vec2{8.7F, 6.0F});
 	EXPECT_TRUE(placement->ghostValid()) << "beside it";
 
-	seen.world.update(0.016F);
+	// The placing ordered before the field, by a colonist beside the crate. The chains outlive the world, whose actions read them.
+	static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
+		ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
+	);
+	ASSERT_TRUE(chains.errors.empty()) << chains.errors.front();
+	seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+	ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), chains);
+	const ecs::EntityID colonist = seen.addColonist(corner + glm::vec2{-4.0F, 2.0F}, 10.0F);
+	seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+	seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+	seen.world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	ecs::ChainTarget lifted;
+	lifted.identity = ecs::EntityKey{crate};
+	lifted.position = seen.world.getComponent<ecs::Location>(crate)->point;
+	lifted.goal = lifted.position;
+	ecs::ChainTarget spot;
+	spot.identity = ecs::PointPlace{};
+	spot.position = pointFromLanding(target);
+	spot.goal = spot.position;
+	ASSERT_EQ(
+		ecs::testing::startChainAt(
+			seen.world, ecs::testing::shippedEntries(), colonist, "place_packaged", 0,
+			{.target = lifted, .destination = spot, .entryKind = ecs::ChainEntryKind::Work}
+		),
+		ecs::ChainRun::Running
+	);
+	seen.world.update(0.1F);
+	seen.world.update(2.0F);
+	ASSERT_EQ(seen.world.getComponent<ecs::Inventory>(colonist)->carryingPackagedEntity, static_cast<std::uint64_t>(crate));
+	// Nothing here walks him, so he is put at the spot.
+	ecs::setPosition(seen.world, colonist, pointFromLanding(target));
+	auto* task = seen.world.getComponent<ecs::Task>(colonist);
+	task->state = ecs::TaskState::Arrived;
+	task->targetPosition = pointFromLanding(target);
+	seen.world.getComponent<ecs::Action>(colonist)->clear();
+	seen.world.update(0.1F);
+	seen.world.update(2.0F);
+	EXPECT_FALSE(seen.world.hasComponent<ecs::Packaged>(crate)) << "set up on the field";
+	EXPECT_EQ(seen.world.getComponent<ecs::Location>(crate)->point, pointFromLanding(target));
 	EXPECT_TRUE(seen.world.isAlive(standing));
-	ASSERT_TRUE(seen.world.hasComponent<ecs::Packaged>(crate));
-	EXPECT_EQ(seen.world.getComponent<ecs::Packaged>(crate)->targetPosition, pointFromLanding(target)) << "ordered before the field";
 	placement->setDrawnAreas(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }

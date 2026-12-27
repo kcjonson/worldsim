@@ -5,6 +5,7 @@
 #include "Place.h"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -39,6 +40,33 @@ namespace geometry::globe {
 	);
 
 	std::int32_t standingTriangle(const NavView& mesh, const Place& place, const nav::BeliefFilter& belief = {});
+
+	// Which places a disc can walk to from one, by the search's own gates (belief, closed doors, widths), worked out only as
+	// far as it is asked. It walks from both ends at once, so a small room shut off from the rest costs what the room holds.
+	// The mesh may not change while it lives, and its widths must be current.
+	class ReachFrom {
+	  public:
+		// Nothing is reached from a start this belief can't stand on. The walk heads for `toward` first.
+		ReachFrom(
+			const NavView&			 mesh,
+			const Place&			 start,
+			const Place&			 toward,
+			std::int64_t			 agentRadiusMillimeters,
+			const nav::BeliefFilter& belief = {}
+		);
+		~ReachFrom();
+		ReachFrom(const ReachFrom&) = delete;
+		ReachFrom& operator=(const ReachFrom&) = delete;
+
+		// Whether pathThrough finds a path to it.
+		bool reaches(const Place& goal);
+		// The same for a goal standing in a triangle.
+		bool reachesTriangle(std::int32_t triangle);
+
+	  private:
+		struct Impl;
+		std::unique_ptr<Impl> impl;
+	};
 
 	// Whether a path comes this near an outline anywhere, or runs inside it: whether ground closed there is in its way.
 	bool passesWithin(const Planet& planet, std::span<const Place> path, const std::vector<Place>& outline, double meters);

@@ -3,8 +3,10 @@
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Location.h>
+#include <ecs/components/Memory.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Task.h>
+#include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 
@@ -15,6 +17,18 @@ namespace world_sim {
 		constexpr double kStepBackMeters = 0.5;
 		// Nearer than this he is as good as there already.
 		constexpr double kWorthWalkingMeters = 1.0;
+
+		// The point itself when he has a way there, else the seen one nearest it that he has. He has a place and a body.
+		std::optional<world::WorldPoint> nearestWalkTo(ecs::World& world, ecs::EntityID colonist, world::WorldPoint point) {
+			const auto*						  memory = world.getComponent<ecs::Memory>(colonist);
+			const geometry::nav::BeliefFilter belief =
+				memory != nullptr ? geometry::nav::BeliefFilter{&memory->knownSegments, &memory->knownOpenings} : geometry::nav::BeliefFilter{};
+			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
+			return world.getSystem<ecs::NavigationSystem>().moveOrderPoint(
+				point, world.getComponent<ecs::Location>(colonist)->point, world.getComponent<ecs::AgentRadius>(colonist)->radiusMeters, belief, colonist,
+				[visibility](world::WorldPoint goal) { return visibility == nullptr || visibility->isSeen(goal); }
+			);
+		}
 	} // namespace
 
 	std::optional<world::WorldPoint> moveOrderGoal(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clicked) {
@@ -26,11 +40,7 @@ namespace world_sim {
 		const auto&						   navigation = world.getSystem<ecs::NavigationSystem>();
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
 		if (visibility == nullptr || visibility->isSeen(clicked)) {
-			const std::optional<world::WorldPoint> goal = navigation.moveOrderPoint(clicked, location->point, body->radiusMeters);
-			// The ground nearest a seen click on water can be unseen: he is sent as for an unseen click.
-			if (visibility == nullptr || !goal.has_value() || visibility->isSeen(*goal)) {
-				return goal;
-			}
+			return nearestWalkTo(world, colonist, clicked);
 		}
 		const std::optional<world::WorldPoint> edge = visibility->lastSeenToward(location->point, clicked);
 		if (!edge.has_value()) {
@@ -46,26 +56,52 @@ namespace world_sim {
 		for (double back = 0.0; wayMeters - back >= kWorthWalkingMeters; back += kStepBackMeters) {
 			const world::WorldPoint point = world::lerp(*edge, location->point, back / wayMeters);
 			if (navigation.componentAt(point) == his && navigation.discFitsAt(point, body->radiusMeters) && visibility->isSeen(point)) {
-				return point;
+				return nearestWalkTo(world, colonist, point);
 			}
 		}
 		return std::nullopt;
 	}
 
-	bool MoveOrderWatch::takeNoWay(ecs::World& world) {
+	std::optional<world::WorldPoint> MoveOrder::give(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clickedAt) {
+		walker = ecs::kInvalidEntity;
+		if (world.getComponent<ecs::Location>(colonist) == nullptr) {
+			return std::nullopt;
+		}
+		clicked = clickedAt;
+		return send(world, colonist, moveOrderGoal(world, colonist, clicked));
+	}
+
+	void MoveOrder::follow(ecs::World& world) {
 		if (walker == ecs::kInvalidEntity) {
-			return false;
+			return;
 		}
 		// Let go of, he decides for himself, and no route of his is the player's.
-		const auto* task = world.hasComponent<ecs::PlayerControlled>(walker) ? world.getComponent<ecs::Task>(walker) : nullptr;
-		const bool walks = task != nullptr && task->state == ecs::TaskState::Moving;
-		// Under direct control he makes no decisions, so a wait on the snap has no end of its own to report.
-		const bool held = walks && task->awaitingSnap && task->routeWaitTicks >= ecs::Task::kFindingWayTicks;
-		const bool failed = held || (walks && task->navState == ecs::NavState::CantFindWayTo);
-		if (failed || !walks) {
+		auto* task = world.hasComponent<ecs::PlayerControlled>(walker) ? world.getComponent<ecs::Task>(walker) : nullptr;
+		if (task == nullptr || task->state != ecs::TaskState::Moving) {
 			walker = ecs::kInvalidEntity;
+			return;
 		}
-		return failed;
+		if (task->navState != ecs::NavState::CantFindWayTo) {
+			return;
+		}
+		if (isStopping) {
+			// Not even his own place takes him (he is held in something): he stands there, with nothing said of it.
+			task->state = ecs::TaskState::Arrived;
+			task->navState = ecs::NavState::Traveling;
+			walker = ecs::kInvalidEntity;
+			return;
+		}
+		// With a way there still, it is one he can't follow (MovementSystem gave it up): he is as near as he gets.
+		const bool isWayOpen = nearestWalkTo(world, walker, goal) == goal;
+		send(world, walker, isWayOpen ? std::nullopt : moveOrderGoal(world, walker, clicked));
+	}
+
+	std::optional<world::WorldPoint> MoveOrder::send(ecs::World& world, ecs::EntityID colonist, std::optional<world::WorldPoint> to) {
+		isStopping = !to.has_value();
+		goal = to.value_or(world.getComponent<ecs::Location>(colonist)->point);
+		const std::optional<world::WorldPoint> ordered = world.getSystem<ecs::AIDecisionSystem>().issuePlayerMoveOrder(colonist, goal);
+		walker = ordered.has_value() ? colonist : ecs::kInvalidEntity;
+		return ordered;
 	}
 
 } // namespace world_sim

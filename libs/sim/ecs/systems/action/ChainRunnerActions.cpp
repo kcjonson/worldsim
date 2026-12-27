@@ -433,7 +433,11 @@ namespace ecs {
 				collection.clears = true;
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
-				started.duration = harvestable.durability;
+				// Never quite nothing: two cutters' work, or the rounding of one's, can come to the whole.
+				constexpr float kLeastWorkLeft = 0.001F;
+				started.duration = harvestable.durability > 0.0F
+									   ? std::max(harvestable.durability - m_cutWork.doneOn(*target.thing()), kLeastWorkLeft)
+									   : 0.0F;
 			}
 			if (!harvestable.requiredToolType.empty()) {
 				const std::string& toolType = harvestable.requiredToolType;
