@@ -118,15 +118,15 @@ namespace world_sim {
 					event.consume();
 				} else if (event.type == Type::Char && !isDigit(event.codepoint)) {
 					event.consume();
+				} else if (event.type == Type::Down && event.key == sitka::Key::V &&
+						   (event.mods & (sitka::ModControl | sitka::ModSuper)) != 0) {
+					typePastedDigits();
+					event.consume();
 				} else {
-					const bool isPaste =
-						event.type == Type::Down && event.key == sitka::Key::V && (event.mods & (sitka::ModControl | sitka::ModSuper)) != 0;
-					const std::string before = getText();
-					if (before == "0" && (event.type == Type::Char || isPaste)) {
+					if (event.type == Type::Char && getText() == "0") {
 						selectAll(); // or 25 put before it would be 250
 					}
 					sitka::TextInput::handleKey(event);
-					dropPastedText(before);
 				}
 			}
 
@@ -142,16 +142,14 @@ namespace world_sim {
 				unedited = getText();
 			}
 
-			void dropPastedText(const std::string& before) {
-				std::string digits = getText();
-				if (std::erase_if(digits, [](char character) { return !isDigit(static_cast<unsigned char>(character)); }) == 0) {
-					return;
-				}
-				if (digits.empty()) { // pasted over the whole number, with no digit in it
-					setText(before);
-					selectAll();
-				} else {
-					setText(std::move(digits));
+			// As if they were typed, so what holds none leaves the number and the selection alone.
+			void typePastedDigits() {
+				const auto& read = getContext()->clipboard().read;
+				for (const char character : read ? read() : std::string{}) {
+					if (isDigit(static_cast<unsigned char>(character))) {
+						sitka::KeyEvent digit{.type = sitka::KeyEvent::Type::Char, .codepoint = static_cast<unsigned char>(character)};
+						handleKey(digit);
+					}
 				}
 			}
 

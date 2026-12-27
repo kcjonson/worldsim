@@ -37,6 +37,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -613,44 +614,86 @@ namespace ecs {
 					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank);
 					comingOf[{stocking.root->id, categoryOf(stocking.item)}] += stocking.coming.units - before;
 				}
-				// What an item is short of is cut for by itself. Any of a category's cuts would do for what the category alone is: the
-				// first whose row somebody is allowed, or the first of all when nobody is allowed any.
+				// What an item is short of is cut for by itself. What its category is short of past those is one more task, which any
+				// of the category's cuts would do for: one open already that somebody can do and that may bring that much, or else the
+				// first somebody can do, the first somebody is allowed, or the first of all.
+				const auto wantsCut = [&](Stocking& each) {
+					return each.cut != nullptr && !each.opensCut && needOf(each).left(NeedBasis::Harvest, arriving(each)) > 0;
+				};
+				const auto ownShortage = [&](const Stocking& each) {
+					return each.need->storage.has_value() ? each.need->storage->ownShortage(arriving(each)) : 0U;
+				};
+				std::map<InCategory, uint32_t> ownShort;
+				std::vector<Stocking*>		   opened;
+				for (Stocking& each : stockings) {
+					if (wantsCut(each) && (ownShortage(each) > 0 || worked.contains(each.cut->id))) {
+						each.opensCut = true;
+						ownShort[{each.root->id, categoryOf(each.item)}] += ownShortage(each);
+						opened.push_back(&each);
+					}
+				}
 				std::set<InCategory> cutFor;
-				const auto			 openCuts = [&](const auto& isTurn) {
+				for (const Stocking* each : opened) {
+					const InCategory category{each->root->id, categoryOf(each->item)};
+					const auto&		 level = each->need->storage;
+					const uint32_t	 ofCategory = level.has_value() ? level->categoryShort(arriving(*each)) : 0U;
+					const uint32_t	 rest = ofCategory - std::min(ofCategory, ownShort[category]);
+					// Its own maximum can keep an item from bringing the rest.
+					const auto bringsRest = [&] { return level->shortage(arriving(*each)) - ownShortage(*each) >= rest; };
+					if (rest == 0 || (bringsRest() && (worked.contains(each->cut->id) || someoneMayCut(*each, true)))) {
+						cutFor.insert(category);
+					}
+				}
+				const auto openFirst = [&](const auto& isFit) {
 					for (Stocking& each : stockings) {
 						const InCategory category{each.root->id, categoryOf(each.item)};
-						if (each.cut != nullptr && !each.opensCut && needOf(each).left(NeedBasis::Harvest, arriving(each)) > 0 && isTurn(each, category)) {
+						if (!cutFor.contains(category) && wantsCut(each) && isFit(each)) {
 							each.opensCut = true;
 							cutFor.insert(category);
 						}
 					}
 				};
-				openCuts([&](const Stocking& each, const InCategory&) {
-					return worked.contains(each.cut->id) || (each.need->storage.has_value() && each.need->storage->ownShortage(arriving(each)) > 0);
-				});
-				openCuts([&](const Stocking& each, const InCategory& category) { return !cutFor.contains(category) && someoneMayCut(each); });
-				openCuts([&](const Stocking&, const InCategory& category) { return !cutFor.contains(category); });
+				openFirst([&](const Stocking& each) { return someoneMayCut(each, true); });
+				openFirst([&](const Stocking& each) { return someoneMayCut(each, false); });
+				openFirst([](const Stocking&) { return true; });
 				for (Stocking& each : stockings) {
 					openGoods(*each.root, each.item, std::move(each.coming), *each.root, each.opensCut ? each.cut : nullptr);
 				}
 			}
 
-			/// Whether any colonist is allowed the row `stocking`'s cut falls under.
-			[[nodiscard]] bool someoneMayCut(const Stocking& stocking) {
+			/// Whether any colonist is allowed the row `stocking`'s cut falls under and, with `ableToo`, could do the cut: knows
+			/// something of that kind to cut for it, and has or could get what it takes.
+			[[nodiscard]] bool someoneMayCut(const Stocking& stocking, bool ableToo) {
 				const WorkHandle work = kinds.forGoal(assets::WorkGoal::Harvest);
 				if (!work.valid()) {
 					return false;
 				}
+				const uint32_t	source = sourceOf(stocking.item);
 				const RowHandle row = goalWorkRow(
-					reading,
-					{.work = work, .goal = *stocking.cut, .root = *stocking.root, .item = stocking.item, .source = sourceOf(stocking.item)}
+					reading, {.work = work, .goal = *stocking.cut, .root = *stocking.root, .item = stocking.item, .source = source}
 				);
-				bool isAllowed = false;
-				world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
-					isAllowed = !workPriorityOf(world, colonist, row).setting.forbidden;
-					return !isAllowed;
+				const auto [found, asked] = mayCut.try_emplace({row.index, stocking.item, ableToo}, false);
+				if (asked) {
+					world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+						found->second = !workPriorityOf(world, colonist, row).setting.forbidden && (!ableToo || couldCutLike(source, stocking.item, colonist));
+						return !found->second;
+					});
+				}
+				return found->second;
+			}
+
+			/// Whether `colonist` knows something that yields `item`, cut the way `source` is, that they could cut.
+			[[nodiscard]] bool couldCutLike(uint32_t source, uint32_t item, EntityID colonist) {
+				const auto* memory = world.getComponent<Memory>(colonist);
+				if (source == 0 || memory == nullptr) {
+					return false;
+				}
+				const auto kindOf = [&](uint32_t definition) -> const std::string& {
+					return definitions.getDefinitionById(definition)->capabilities.harvestable->orderKind;
+				};
+				return std::ranges::any_of(memory->definitionsWith(assets::CapabilityType::Harvestable), [&](uint32_t known) {
+					return definitions.harvestYieldId(known) == item && kindOf(known) == kindOf(source) && tools.couldCut(known, colonist, *memory);
 				});
-				return isAllowed;
 			}
 
 			/// Things somebody owns that belong in a storage container, each toward the one it is being hauled to or the best
@@ -1054,6 +1097,7 @@ namespace ecs {
 			std::optional<std::vector<uint32_t>>						looseKnown;
 			std::optional<std::unordered_set<PlaceKey>>				knownGone;
 			std::unordered_map<uint32_t, uint32_t>						sources;
+			std::map<std::tuple<std::size_t, uint32_t, bool>, bool>		mayCut; // by row, item, and whether they must be able to
 		};
 
 		/// The definition work on `goal` cuts, whose tool it takes: the marked thing's, or `source`; 0 for work that cuts
