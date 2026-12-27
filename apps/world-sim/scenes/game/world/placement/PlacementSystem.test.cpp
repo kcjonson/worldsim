@@ -2209,8 +2209,8 @@ TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
 	doorways.emplace_back(pointsFromLanding(doorway));
 	for (const bool isCrowded : {false, true}) {
 		SCOPED_TRACE(isCrowded ? "crowded" : "open ground");
-		for (int column = -14; isCrowded && column <= 14; ++column) {
-			for (int row = -14; row <= 14; ++row) {
+		for (int column = -26; isCrowded && column <= 26; ++column) {
+			for (int row = -26; row <= 26; ++row) {
 				if (std::abs(column) > 1 || std::abs(row) > 1) {
 					const ecs::EntityID crate = seen.world.createEntity();
 					ecs::setPosition(seen.world, crate, pointFromLanding(center + glm::vec2{static_cast<float>(column), static_cast<float>(row)} * 0.6F));
@@ -2229,7 +2229,7 @@ TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
 				at - covered.half, {at.x + covered.half.x, at.y - covered.half.y}, at + covered.half, {at.x - covered.half.x, at.y + covered.half.y}
 			};
 			EXPECT_FALSE(construction::ringsMeet(box, doorway)) << "wood at (" << at.x << ", " << at.y << ")";
-			EXPECT_LT(glm::distance(at, center), 9.0F);
+			EXPECT_LT(glm::distance(at, center), 4.0F);
 			piles.push_back(pile);
 		}
 		EXPECT_FALSE(piles.empty());

@@ -893,7 +893,7 @@ namespace ecs::test {
 
 		ASSERT_TRUE(decide(colonist));
 		EXPECT_EQ(selectedGoal(colonist), markOn(playerTree).goalId);
-		EXPECT_EQ(markOptions(colonist), 2) << "the region's mark, read first, and the player's";
+		EXPECT_EQ(markOptions(colonist), 1) << "the player's, read first, and the region's could not beat it";
 	}
 
 	// The walk over the marks goes on while one farther off could still win by the player's priority for its row: clearing a
