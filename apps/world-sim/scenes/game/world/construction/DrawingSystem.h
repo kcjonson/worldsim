@@ -1029,7 +1029,8 @@ namespace world_sim {
 		// Area tools: true when the next click will CLOSE the shape rather than place a
 		// vertex -- the explicit origin-close (lastSnap_ Origin), a point back on the edge the
 		// shape started on (closeOnEdge), or the near-start "snap not block" rescue (a
-		// would-be-rejected vertex near the start whose closed ring is valid). Recomputed every move; suppresses the invalid highlight.
+		// would-be-rejected vertex near the start whose closed ring is valid). Recomputed
+		// every move; suppresses the invalid highlight.
 		// In the Rectangle tool, true while the first corner and the snapped cursor span a
 		// rectangle: the next release commits it.
 		bool willClose_ = false;

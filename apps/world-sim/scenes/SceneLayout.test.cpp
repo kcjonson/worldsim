@@ -413,7 +413,7 @@ namespace world_sim::testing {
 			std::unique_ptr<GameUI>			 gameUI;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
-			std::vector<assets::DrawingMode>		 pickedModes;
+			std::vector<assets::DrawingMode> pickedModes;
 		};
 
 		constexpr const char* kFailureScene = "load_failure";
