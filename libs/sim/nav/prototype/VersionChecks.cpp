@@ -15,6 +15,7 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -396,54 +397,86 @@ namespace prototype {
 		}
 
 		CheckResult checkCopying() {
-			constexpr double				   kHalf = 100.0;
-			constexpr std::size_t			   kUsual = 400;
-			constexpr std::size_t			   kMany = 3000;
-			constexpr int					   kMeasured = 200;
-			constexpr double				   kMostGrowth = 1.5; // a guess, until it has been run with either order of ids
-			const SmallMesh					   mesh(kHalf);
-			std::mt19937					   random(5);
-			MeshVersion						   newest = mesh.ground();
-			std::vector<geometry::nav::RingId> standing;
-			const auto						   patch = [&](std::size_t adds, std::size_t removes) {
+			constexpr double	  kHalf = 100.0;
+			constexpr std::size_t kTilesAcross = 10;
+			constexpr double	  kTileHalf = kHalf / kTilesAcross;
+			constexpr double	  kReach = 0.9 * kTileHalf; // from the middle of a tile to where a box may begin
+			constexpr std::size_t kEach = 12;				// boxes on a tile
+			constexpr std::size_t kTiles = kTilesAcross * kTilesAcross;
+			constexpr int		  kPatches = 1000;
+			constexpr double	  kMostGrowth = 1.5; // it is 1.2, and 2.8 with ids in the game's order
+			struct Box {
+				geometry::nav::RingId ring;
+				glm::dvec2			  low;
+			};
+			const SmallMesh	 mesh(kHalf);
+			std::mt19937	 random(5);
+			MeshVersion		 newest = mesh.ground();
+			std::vector<Box> standing;
+			std::int64_t	 copied = 0;
+			std::int64_t	 changed = 0;
+			const auto		 anywhere = [&random](const glm::dvec2& middle) {
+				  const auto part = [&random] {
+					  return static_cast<double>(random()) * 0x1.0p-32 * 2.0 - 1.0;
+				  };
+				  const double east = part();
+				  return middle + glm::dvec2(east, part()) * kReach;
+			};
+			const auto patch = [&](const std::vector<glm::dvec2>& lows, const std::vector<geometry::nav::RingId>& removes) {
 				PatchEdits edits;
-				for (std::size_t each = 0; each < removes; ++each) {
-					std::swap(standing[random() % standing.size()], standing.back());
-					edits.removes.push_back(standing.back());
-					standing.pop_back();
-				}
-				const auto anywhere = [&random] {
-					return (static_cast<double>(random()) * 0x1.0p-32 * 2.0 - 1.0) * (kHalf - 2.0);
-				};
-				for (std::size_t each = 0; each < adds; ++each) {
-					const double	 east = anywhere();
-					const glm::dvec2 low(east, anywhere());
+				edits.removes = removes;
+				for (const glm::dvec2& low : lows) {
 					edits.adds.push_back(mesh.box(low, low + glm::dvec2(0.5)));
 				}
 				auto [next, report] = mesh.made(newest, edits);
-				standing.insert(standing.end(), report.added.begin(), report.added.end());
-				newest = std::move(next);
-				return newest->shares().copiedBytes();
-			};
-			const auto copiedEach = [&] {
-				std::int64_t copied = 0;
-				for (int each = 0; each < kMeasured; ++each) {
-					copied += patch(1, 1);
+				for (std::size_t each = 0; each < lows.size(); ++each) {
+					standing.push_back({report.added[each], lows[each]});
 				}
-				return static_cast<double>(copied) / kMeasured;
+				newest = std::move(next);
+				copied += newest->shares().copiedBytes();
+				changed += static_cast<std::int64_t>(report.changes.size());
 			};
-			constexpr std::size_t kTogether = 100;
-			while (standing.size() < kUsual) {
-				patch(kTogether, 0);
+			const auto middleOf = [](std::size_t tile) {
+				return glm::dvec2(2 * (tile % kTilesAcross) + 1, 2 * (tile / kTilesAcross) + 1) * kTileHalf - kHalf;
+			};
+			// What stands on some tiles goes and as many boxes as given come on each, as where someone walks.
+			const auto renew = [&](const std::vector<std::pair<std::size_t, std::size_t>>& tiles) {
+				std::vector<geometry::nav::RingId> removes;
+				std::vector<glm::dvec2>			   lows;
+				for (const auto& [tile, count] : tiles) {
+					const glm::dvec2 middle = middleOf(tile);
+					std::erase_if(standing, [&](const Box& box) {
+						const glm::dvec2 off = box.low - middle;
+						const bool		 isOnIt = std::max(std::abs(off.x), std::abs(off.y)) < kTileHalf;
+						if (isOnIt) {
+							removes.push_back(box.ring);
+						}
+						return isOnIt;
+					});
+					for (std::size_t each = 0; each < count; ++each) {
+						lows.push_back(anywhere(middle));
+					}
+				}
+				patch(lows, removes);
+			};
+			const auto renewAll = [&] {
+				copied = 0;
+				changed = 0;
+				for (std::size_t tile = 0; tile < kTiles; ++tile) {
+					renew({{tile, kEach}});
+				}
+				return static_cast<double>(copied) / static_cast<double>(changed);
+			};
+			renewAll();
+			const double early = renewAll();
+			// Two places far apart in each, and more or less on them than before.
+			for (int each = 0; each < kPatches; ++each) {
+				const std::size_t first = random() % kTiles;
+				const std::size_t second = (first + kTiles / 2) % kTiles;
+				const std::size_t count = random() % (3 * kEach);
+				renew({{first, count}, {second, random() % (3 * kEach)}});
 			}
-			const double early = copiedEach();
-			while (standing.size() < kMany) {
-				patch(kTogether, 0);
-			}
-			while (standing.size() > kUsual) {
-				patch(0, kTogether);
-			}
-			const double			 late = copiedEach();
+			const double			 late = renewAll();
 			std::vector<std::string> faults;
 			if (late > kMostGrowth * early) {
 				faults.emplace_back("a patch copies more the longer it goes on");
@@ -454,7 +487,7 @@ namespace prototype {
 			return resultOf(
 				"a patch copies no more after much has come and gone",
 				faults,
-				std::to_string(early) + " bytes each at first, and " + std::to_string(late) + " later"
+				std::to_string(early) + " bytes for each triangle changed at first, and " + std::to_string(late) + " later"
 			);
 		}
 
