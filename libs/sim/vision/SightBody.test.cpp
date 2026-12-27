@@ -321,7 +321,7 @@ namespace {
 
 } // namespace
 
-// A side is a body face when both its ends are within the clips' drift of one face (sight-softening.md
+// A side is a body face when it lies within the clips' drift of one face, or of several end to end (sight-softening.md
 // 7.2): the whole west face, and the face with its ends moved 20 mm off; not a side running on past the
 // corner into open air, one 40 mm off, one across the doorway between the south face's two runs, nor
 // one that leaves the face across open ground.
@@ -335,6 +335,18 @@ TEST(SightBody, ASideIsAFaceWithinTheClipsDriftAndNoFurther) {
 	EXPECT_TRUE(sideIsRim(bodies, {}, {-140, 3000}, {-140, 0})) << "40 mm off";
 	EXPECT_TRUE(sideIsRim(bodies, {}, {3000, 3100}, {1000, 3100})) << "across the doorway";
 	EXPECT_TRUE(sideIsRim(bodies, {}, {-100, 2000}, {-2000, 0})) << "off across the ground";
+}
+
+// A shut door's leaf, a millimetre behind its wall's faces and run into the jambs, makes one face with them; with it open, the
+// side across is rim.
+TEST(SightBody, ASideAlongAWallAndItsShutDoorIsAFace) {
+	SightBody wall;
+	wall.faces = {{{0, 0}, {3000, 0}}, {{4000, 0}, {8000, 0}}};
+	SightBody leaf;
+	leaf.faces = {{{2990, -1}, {4010, -1}}};
+	EXPECT_FALSE(sideIsRim(std::vector<SightBody>{wall, leaf}, {}, {0, 0}, {8000, 0}));
+	EXPECT_FALSE(sideIsRim(std::vector<SightBody>{wall, leaf}, {}, {8000, 0}, {0, 0}));
+	EXPECT_TRUE(sideIsRim(std::vector<SightBody>{wall}, {}, {0, 0}, {8000, 0}));
 }
 
 // A cutting ring that crosses the west face at 18 degrees leaves a sliver of rim beside the crossing,
