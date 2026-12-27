@@ -3,6 +3,7 @@
 #include "Checks.h"
 #include "InPlaceMesh.h"
 #include "Memory.h"
+#include "SeparateMesh.h"
 #include "WorkBook.h"
 
 #include <algorithm>
@@ -25,6 +26,8 @@ namespace prototype {
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Apart); }},
 			{"merged", "the same with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Merged); }},
+			{"separate", "variant three: active chunks' ground and water in a mesh of their own, and animals' routes over both by gates", true, true, true,
+			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<SeparateMesh>(args); }},
 		};
 		return all;
 	}

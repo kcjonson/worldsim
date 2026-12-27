@@ -30,10 +30,9 @@ namespace prototype {
 		// Once there is an answer, and once only. `epochs.patches` is the version it is an answer on.
 		std::optional<RouteAnswer> take(nav::RouteTicket ticket);
 
-		void note(const GroundChanges& changes, const geometry::globe::Planet& planet);
-		bool admit(std::uint32_t step);
-		bool hasSearches() const { return !running.empty(); }
-		void runSlice(const JoinedGround& ground, std::int64_t most);
+		void		 note(const GroundChanges& changes, const geometry::globe::Planet& planet);
+		bool		 admit(std::uint32_t step);
+		void		 runSlice(const JoinedGround& ground, std::int64_t most);
 		std::int64_t workSoFar() const { return work.load(std::memory_order_acquire); }
 		// Work done for all of them together, which the slice pays for before any of them, or the ones after it.
 		void owe(std::int64_t spent) { owed += spent; }
