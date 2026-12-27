@@ -36,7 +36,7 @@ Waiting counts from when a thing was put down, dropped, or cut. A stone the worl
 
 What is missing below a minimum leaves out what others are already bringing.
 
-A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round.
+A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
 
 The weights are in `priority-tuning.xml`.
 
