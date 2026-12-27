@@ -51,12 +51,6 @@ namespace ecs {
 	/// nearly always wanders, so his card reads "Wandering".
 	[[nodiscard]] bool isIdle(const World& world, const assets::EntryLibrary& library, EntityID colonist);
 
-	/// The level of each category that `container` takes anything of and keeps a minimum of, with nothing of any one item in
-	/// it: what is there, and what the category is short of. `totals` is as for storageLevelOf.
-	[[nodiscard]] std::vector<StorageLevel> categoriesKept(
-		const World& world, const assets::AssetRegistry& registry, EntityID container, std::optional<CategoryTotals>* totals = nullptr
-	);
-
 	/// A piece of open work.
 	struct OpenWork {
 		assets::EntryHandle<assets::WorkRow> row;

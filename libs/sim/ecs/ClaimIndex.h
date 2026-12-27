@@ -161,6 +161,14 @@ namespace ecs {
 			return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
 		}
 
+		/// Calls `visit(itemDefNameId)` for each claim on goods in flight to the goal, so an item several bring comes up again.
+		template <typename Visit>
+		void forEachItemInFlight(uint64_t rootGoalId, ClaimExclusion exclude, Visit&& visit) const {
+			forEachItemOf(keyOf(KeyTag::InFlightOfAny, ClaimTarget::goal(rootGoalId), 0), exclude, [&](const Entry& entry) {
+				visit(entry.claim.itemDefNameId());
+			});
+		}
+
 		/// The highest-ranked other holder of a Use target, if any.
 		[[nodiscard]] std::optional<ClaimHolder> useHolder(ClaimTarget target, ClaimExclusion exclude) const;
 

@@ -4097,7 +4097,7 @@ namespace ecs::test {
 	}
 
 	// Sticks short of their own six come before the Reeds beside him, and meet the category's six by themselves. Somebody who
-	// knows only Reeds leaves the rest of the six to him who is bringing Sticks, and cuts once nobody is.
+	// knows only Reeds leaves room for the Sticks that are on their way and no more: he who brings them may never get there.
 	TEST_F(CategoryRefillTest, AnItemShortOfItsOwnMinimumComesFirstInItsCategory) {
 		const EntityID container = ruledStorageContainer(
 			{0.0F, 6.0F},
@@ -4109,11 +4109,16 @@ namespace ecs::test {
 		ASSERT_EQ(setsOutOn(first), "cut_and_carry_in");
 		EXPECT_EQ(goesTo(first), fromLanding(-30.0F, 0.0F));
 
+		const uint32_t coming = claimedUnits(first, ClaimKind::InFlight);
+		ASSERT_GT(coming, 0U);
+		ASSERT_LT(coming, 6U);
+
 		const EntityID second = createColonist({0.5F, 0.0F});
 		knowsPlant(second, {4.0F, 0.0F}, "ReedBed");
 		standStill();
 		ASSERT_TRUE(running(first, "cut_and_carry_in"));
-		EXPECT_FALSE(running(second, "cut_and_carry_in"));
+		ASSERT_TRUE(running(second, "cut_and_carry_in")) << "kept from it by a claim on some of the Sticks";
+		EXPECT_LE(coming + claimedUnits(second, ClaimKind::InFlight), 6U);
 		world->destroyEntity(second);
 
 		ASSERT_TRUE(runUntil([&] { return stored(container, "Stick") >= 6; }));
@@ -4248,6 +4253,41 @@ namespace ecs::test {
 			return false;
 		}, 300);
 		EXPECT_EQ(fewest, 10U);
+	}
+
+	// Its Stone and its Stick each stand one above a minimum of their own, and a total of ten lets only one of the two go. He
+	// who waits on the other's sets out as soon as the player lifts the total, though neither has any more to spare by itself.
+	TEST_F(CraftFromStorageTest, AChangedTotalIsSeenThoughNoItemHasMoreToSpare) {
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({0.5F, 0.0F});
+		const EntityID giver = storageHolding({0.0F, 10.0F}, "Stone", 6, {first, second});
+		addItem(*world->getComponent<Inventory>(giver), "Stick", 5);
+		setMinimum(giver, "Stone", 5);
+		setMinimum(giver, "Stick", 4);
+		const auto keepInAll = [&](uint32_t minimum) {
+			world->getComponent<StorageConfiguration>(giver)->setRule(
+				StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}
+			);
+			ecs::storageChanged(*world);
+		};
+		keepInAll(10);
+		ruledStorageContainer(
+			{12.0F, 10.0F},
+			{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High},
+			 StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}}
+		);
+		const auto pulling = [&] { return running(first, "haul_from_container") + running(second, "haul_from_container"); };
+		for (int frame = 0; frame < 200 && pulling() == 0; ++frame) {
+			world->update(0.016F);
+		}
+		decideAll({first, second});
+		ASSERT_EQ(pulling(), 1);
+		const EntityID other = running(first, "haul_from_container") ? second : first;
+		ASSERT_NE(chainOptionOf(other, "haul_from_container", OptionStatus::Reserved), nullptr);
+
+		keepInAll(0);
+		EXPECT_TRUE(setsOutToStorage(other));
+		EXPECT_EQ(pulling(), 2);
 	}
 
 	// A shelf keeps one Axe, of its own rule or its category's, and holds Ana's and a shared one. While somebody is on the way
@@ -11060,6 +11100,7 @@ namespace ecs::test {
 
 #ifdef DEVELOPMENT_BUILD
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
+		uint64_t suppliesCounted() const { return ai->m_needs.goodsAbout.suppliesCounted; }
 #endif
 		/// The start he just made failed on the first thing it walked to.
 		void refuseStart(EntityID colonist) {
@@ -11141,6 +11182,9 @@ namespace ecs::test {
 		EXPECT_FALSE(cut);
 		EXPECT_EQ(lying(woodId), kTreeYield);
 		EXPECT_EQ(lying(resin), 0U);
+		const auto children = GoalTaskRegistry::Get().getChildGoals(GoalTaskRegistry::Get().getGoalByDestination(container)->id);
+		EXPECT_TRUE(std::ranges::none_of(children, [&](const GoalTask* child) { return child->yieldDefNameId == woodId; }))
+			<< "the only oak is felled, so the wood counts with no cut open for it";
 
 		// Two more are wanted than the wood comes to.
 		set(oaks, "gathering", kWorkForbidden);
@@ -11149,6 +11193,47 @@ namespace ecs::test {
 		);
 		ecs::storageChanged(*world);
 		EXPECT_TRUE(runStill([&] { return running(pines, "cut_and_leave"); }));
+	}
+
+	// Twenty Wood are wanted by one storage container by name, and six raw materials by another. The six that lie there are
+	// the first one's, so the pine is cut for the second.
+	TEST_F(CutAndLeaveTest, GoodsAnotherContainerWantsByNameLeaveTheCategoryShort) {
+		registerItem("Resin", 1, 0.5F);
+		registerTree("Pine", "Resin", kTreeYield);
+		setMinimum(ruledStorageContainer({0.0F, 8.0F}, {}), "Wood", 20);
+		const EntityID container = ruledStorageContainer({4.0F, 8.0F}, storageBoxRules());
+		world->getComponent<StorageConfiguration>(container)->setRule(
+			StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = kTreeYield}
+		);
+		// He may do nothing, but knows an oak, which keeps a cut for Wood open.
+		set(createChopper({-1.0F, 0.0F}, {{-30.0F, 0.0F}}), "gathering", kWorkForbidden);
+		const EntityID pines = createChopper({0.0F, 0.0F}, {});
+		makePile({-6.0F, 0.0F}, woodId, kTreeYield);
+		remember(pines, {-6.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		remember(pines, {10.0F, 0.0F}, "Pine", assets::CapabilityType::Harvestable);
+		EXPECT_TRUE(runStill([&] { return running(pines, "cut_and_leave"); }));
+	}
+
+	// Wood short of its own minimum, and six of it being cut to be left: a pull of Stone for the category leaves room for
+	// those six, and is made once the category is short of more than them, however much Wood is still lacking.
+	TEST_F(CutAndLeaveTest, APullForTheCategoryLeavesRoomForWhatIsBeingCut) {
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		const auto	   keep = [&](uint32_t minimum) {
+			world->getComponent<StorageConfiguration>(container)->setRule(
+				StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}
+			);
+			setMinimum(container, "Wood", minimum);
+		};
+		keep(kTreeYield);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const EntityID hauler = createColonist({1.0F, 0.0F});
+		storageHolding({6.0F, 0.0F}, "Stone", 20, {hauler});
+		ecs::storageChanged(*world);
+		EXPECT_FALSE(setsOutToStorage(hauler));
+		keep(kTreeYield + 4);
+		EXPECT_TRUE(setsOutToStorage(hauler));
+		EXPECT_TRUE(running(chopper, "cut_and_leave"));
 	}
 
 	// What there is comes before a tree. A bench beside a box that holds its wood is not a chopper's to cut for. The box
@@ -11483,6 +11568,25 @@ namespace ecs::test {
 		decide(chopper);
 		EXPECT_GE(optionsOn(chopper, "cut_and_leave"), 4U);
 		EXPECT_EQ(shortfallsCounted() - before, 1U);
+	}
+
+	// So is what the goods about would meet of a category, however many storage containers are short of it.
+	TEST_F(CutAndLeaveTest, WhatMeetsACategoryIsCountedOnceADecision) {
+		registerItem("Resin", 1, 0.5F);
+		registerTree("Pine", "Resin", kTreeYield);
+		for (const float east : {0.0F, 4.0F, 8.0F}) {
+			world->getComponent<StorageConfiguration>(ruledStorageContainer({east, 8.0F}, storageBoxRules()))
+				->setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
+		}
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		remember(chopper, {-30.0F, 9.0F}, "Pine", assets::CapabilityType::Harvestable);
+		makePile({-6.0F, 0.0F}, stoneId, 2);
+		remember(chopper, {-6.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const uint64_t before = suppliesCounted();
+		decide(chopper);
+		EXPECT_GE(optionsOn(chopper, "cut_and_leave"), 6U) << "each yield for each storage container";
+		EXPECT_EQ(suppliesCounted() - before, 3U) << "Wood, Resin, and Stone";
 	}
 #endif
 

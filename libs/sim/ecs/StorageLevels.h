@@ -17,6 +17,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace assets {
 	class AssetRegistry;
@@ -120,6 +121,12 @@ namespace ecs {
 	/// for a caller asking about many of its items, are counted when empty and read after.
 	[[nodiscard]] StorageLevel storageLevelOf(
 		const World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item, std::optional<CategoryTotals>* totals = nullptr
+	);
+
+	/// The level of each category that `container` takes anything of and keeps a minimum of, with nothing of any one item in
+	/// it: what is there, and what the category is short of. `totals` is as for storageLevelOf.
+	[[nodiscard]] std::vector<StorageLevel> categoriesKept(
+		const World& world, const assets::AssetRegistry& registry, EntityID container, std::optional<CategoryTotals>* totals = nullptr
 	);
 
 	/// What every task `self` leaves out is bringing to the storage root `rootGoalId`, cuts not yet landed included. `his`, the

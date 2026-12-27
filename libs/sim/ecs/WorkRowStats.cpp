@@ -1034,37 +1034,6 @@ namespace ecs {
 			   });
 	}
 
-	std::vector<StorageLevel> categoriesKept(
-		const World& world, const assets::AssetRegistry& registry, EntityID container, std::optional<CategoryTotals>* totals
-	) {
-		std::vector<StorageLevel> levels;
-		const auto*				  config = world.getComponent<StorageConfiguration>(container);
-		const auto*				  inventory = world.getComponent<Inventory>(container);
-		if (config == nullptr || inventory == nullptr) {
-			return levels;
-		}
-		std::optional<CategoryTotals>  counted;
-		std::optional<CategoryTotals>& kept = totals != nullptr ? *totals : counted;
-		for (uint8_t index = 1; index < static_cast<uint8_t>(assets::ItemCategory::Count); ++index) {
-			const auto		  category = static_cast<assets::ItemCategory>(index);
-			const StorageRule values = config->categoryValues(category);
-			if (values.keptMinimum() == 0 || std::ranges::find(config->rules, category, &StorageRule::category) == config->rules.end()) {
-				continue;
-			}
-			if (!kept.has_value()) {
-				kept.emplace(*config, *inventory, registry);
-			}
-			levels.push_back({
-				.takes = true,
-				.category = category,
-				.categoryHeld = kept->of(category),
-				.categoryMinimum = values.keptMinimum(),
-				.categoryMaximum = values.maxAmount > 0 ? values.maxAmount : StorageLevel::kNoLimit,
-			});
-		}
-		return levels;
-	}
-
 	OpenWorkCount countOpenWork(World& world, const assets::EntryLibrary& library) {
 		return OpenWorkCounter(world, library).take();
 	}

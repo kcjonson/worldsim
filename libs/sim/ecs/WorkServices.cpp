@@ -1,8 +1,6 @@
 #include "WorkServices.h"
 
-#include "GoalTaskRegistry.h"
 #include "Ownership.h"
-#include "StorageLevels.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Task.h"
@@ -19,13 +17,6 @@ namespace ecs {
 			return 0;
 		}
 		return cargoToward(task, root, item, held, carriedAsOwn(registry.getDefinitionById(item)));
-	}
-
-	uint32_t refillLeft(
-		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
-	) {
-		const StorageLevel level = storageLevelOf(world, registry, root.destinationEntity, item);
-		return level.shortage() > 0 ? level.shortage(arrivingAt(claims, registry, level, root.id, item, self)) : 0U;
 	}
 
 	bool deliveringTo(const Task& task, uint64_t root, uint32_t item) {

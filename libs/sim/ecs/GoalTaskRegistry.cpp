@@ -85,10 +85,6 @@ namespace ecs {
 		return wanted > held ? wanted - held : 0U;
 	}
 
-	uint32_t storageNeed(const World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis) {
-		return RootNeed{.storage = stockedLevel(world, container, itemDefNameId)}.left(basis);
-	}
-
 	FootprintBounds::FootprintBounds(const world::PointRing& footprintRing, std::span<const world::PointRing> footprintHoles) {
 		if (footprintRing.empty()) {
 			return;
@@ -449,6 +445,12 @@ namespace ecs {
 		World& world, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis, ClaimExclusion exclude
 	) const {
 		return leftOf(rootNeed(world, rootGoalId, itemDefNameId), claims, rootGoalId, itemDefNameId, basis, exclude, nullptr);
+	}
+
+	void GoodsAbout::clear() {
+		cutsLeft.clear();
+		items = {};
+		supplies.clear();
 	}
 
 	void RemainingNeedCache::invalidate() {

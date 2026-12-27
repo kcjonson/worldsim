@@ -24,6 +24,7 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -446,11 +447,35 @@ namespace ecs {
 	/// remaining need, and what a deposit into the station is metered to.
 	[[nodiscard]] uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId);
 
-	/// How many more of an item a storage container wants, whether or not its goal is raised yet: to haul in (Stock), what
-	/// its rules and its room take; to cut (Harvest), what the item lacks of its own minimum or its category of the category's,
-	/// and no more than there is room for. 0 for a packaged one. A storage root's remaining need, and what the storage
-	/// dialog judges a rule by.
-	[[nodiscard]] uint32_t storageNeed(const World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis);
+	/// Goods bound for no goal that would still meet what the storage containers near a colonist are short of: lying loose,
+	/// stored, or being cut to be left. One decision counts each the first time one of its cuts asks.
+	struct GoodsAbout {
+		/// A cut under way whose goods will be left where they are cut, and the most it gives.
+		struct CutLeft {
+			EntityID cutter = kInvalidEntity;
+			uint32_t item = 0;
+			uint32_t most = 0;
+		};
+		/// One item's goods against what is asked of it.
+		struct Supply {
+			uint32_t			  item = 0;
+			bool				  withLoose = false; ///< what lies loose counts
+			std::vector<uint32_t> asked;			 ///< by each storage root near him, in their order
+			uint32_t			  met = 0;			 ///< of all that together, what the goods come to
+			/// Of the same, what the goods of its category's other items come to, for the roots that would have either.
+			std::optional<uint32_t> metByOthers;
+		};
+		std::vector<CutLeft> cutsLeft;
+		/// The items there are any goods of, without what lies loose and with it.
+		std::array<std::optional<std::vector<uint32_t>>, 2> items;
+		std::vector<Supply>									supplies;
+#ifdef DEVELOPMENT_BUILD
+		/// Supplies worked out since construction; tests read it to show each is worked out once a decision.
+		uint64_t suppliesCounted = 0;
+#endif
+
+		void clear();
+	};
 
 	/// GoalTaskRegistry::rootNeed answered once per (root, item) for one pass, filled the
 	/// first time each is asked, with what a storage container holds of its categories counted once per root. A pass is one AI update. Deposits and consumed inputs land in
@@ -477,6 +502,9 @@ namespace ecs {
 			World& world, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis, ClaimExclusion self,
 			const Task* his = nullptr
 		);
+
+		/// What the decision under way has counted; the AI clears it before each colonist's work options.
+		GoodsAbout goodsAbout;
 
 #ifdef DEVELOPMENT_BUILD
 		/// Needs worked out since construction; tests read it to show each is worked out once per pass.

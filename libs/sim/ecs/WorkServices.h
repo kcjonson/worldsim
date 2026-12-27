@@ -22,10 +22,7 @@ namespace assets {
 
 namespace ecs {
 
-	class ClaimIndex;
 	class World;
-	struct ClaimExclusion;
-	struct GoalTask;
 	struct Inventory;
 	struct Task;
 
@@ -68,12 +65,6 @@ namespace ecs {
 		const uint32_t quantity = std::min(cargo, available);
 		return toContainer && quantity > 0 ? std::min(quantity, containerRoom()) : quantity;
 	}
-
-	/// How much of `item` a storage root is short of toward the item's minimum or its category's (StorageLevel::shortage), net
-	/// of the in-flight of every task `self` leaves out: goods others are bringing count as there, his own do not.
-	[[nodiscard]] uint32_t refillLeft(
-		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
-	);
 
 	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);

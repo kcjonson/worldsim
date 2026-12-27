@@ -2356,7 +2356,11 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   containers what is over. So two choppers together never pass the need by more than one plant. A colonist who carries his
   own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
   (`countLying`), and only until it covers the need. What is short by a category's total is met by a cut of any of its
-  items, so the cuts of the others count there too (`AIDecisionSystem::stillToCut`).
+  items, so whatever there is of the others counts there too, cut, lying, or stored, whether or not any cut is still open for
+  it (`AIDecisionSystem::stillToCut`). Goods another storage container wants by name are that one's first. Each item is
+  counted once a decision (`GoodsAbout`), however many storage containers are short.
+- **Beside an item short of its own minimum**, what is cut or pulled for the category alone leaves room for what of that
+  item is on its way or being cut to be left, and not for all it lacks: he who has claimed some may never get there.
 - **Stored goods count for whoever may take them**, by the rules a fetch follows (`ecs::leavesMinimum`,
   `ecs::destinationRank`). A bench or a site may take the last unit, so one beside a box at its minimum is never his to
   cut for; the box is once goods have gone out of it. A storage container short of its minimum may draw on any other,

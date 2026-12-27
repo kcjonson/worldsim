@@ -29,6 +29,7 @@
 // BM_CategoryMinimumDecision: the same with the raw materials' minimum at range(3), 0 for none, every fifth Storage Box
 // holding one of the items and every colonist remembering bushes of five more. With a minimum each box is short of its
 // category, so that a decision offers a cut for each yield and a pull for each kind stored; the two together say what that costs.
+// Every other colonist may not haul, so he leaves what he cuts and counts what lies about, and the rest count what he is cutting.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -44,6 +45,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
+#include "../WorkPriorities.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
@@ -622,6 +624,9 @@ namespace {
 				homes.push_back(home);
 			}
 			if (rawMinimum.has_value()) {
+				for (std::size_t c = 0; c < colonists.size(); c += 2) {
+					ecs::setWorkPriority(world, chains->library.workRows, colonists[c], chains->library.findWorkRow("hauling"), ecs::kWorkForbidden);
+				}
 				// Polled again now that somebody knows what can be cut and what the boxes hold.
 				const auto container = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Storage));
 				for (auto [box, rules, at] : world.view<ecs::StorageConfiguration, ecs::Location>()) {

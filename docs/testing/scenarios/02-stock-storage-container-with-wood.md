@@ -199,7 +199,7 @@ On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
 On a fresh launch, trees near, paused: an axe in Bob's hand, a `StorageBox` 5 m off, and `/api/dev/spawn?def=Flora_WoodyBush&at=<BX+3>,<BY+3>&n=2&scatter=2`. The box: `item=SmallStone&takes=0`, then `item=*&category=RawMaterial&min=10&max=12`.
 
 49. Select the box and open Tasks: its panel reads "Raw Materials 0 / 10" under Calling for, one line for them all.
-50. Resume: Bob cuts bushes and trees, and stops cutting once the box holds 10 raw materials, or 10 are on their way, in any mix. Whatever he left lying is hauled in up to 12 and no further.
+50. Resume: Bob cuts bushes and trees, and stops cutting once the box holds 10 raw materials, or 10 are on their way, in any mix. The last cut may bring more than was lacking: nothing from a Woody Bush, which gives one stick a cut, but a tree gives up to 30 Wood. Whatever he left lying is hauled in up to 12 and no further.
 51. Drop 10 `Stick` beside the box: it ends at 12 raw materials in all, and the other sticks stay on the ground.
 
 ---
