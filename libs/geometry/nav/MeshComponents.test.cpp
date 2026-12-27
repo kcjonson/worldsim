@@ -1,7 +1,9 @@
 #include "nav/MeshComponents.h"
 
 #include "nav/NavMesh.h"
+#include "nav/NavMeshDumpRings.test.h"
 #include "nav/NavMeshRealRings.test.h"
+#include "nav/RingOracle.test.h"
 #include "globe/Frame.h"
 #include "globe/PatchableMesh.h"
 #include "globe/PlacePredicates.h"
@@ -582,6 +584,89 @@ TEST(MeshComponents, RealRingsObstaclesInAndOut) {
 	visitedPerPatch << static_cast<double>(totals.visited) / static_cast<double>(totals.patches) << " over " << totals.patches << " patches, "
 					<< totals.splits << " splits";
 	RecordProperty("VisitedPerPatch", visitedPerPatch.str());
+}
+
+namespace {
+
+	std::vector<NavInputPolygon> polygonsOf(const std::vector<testdata::DumpRing>& dump) {
+		std::vector<NavInputPolygon> polygons;
+		for (const testdata::DumpRing& ring : dump) {
+			polygons.push_back({ring.ring, ring.blocked, ring.provenanceId, kNoOpening, ring.holeCapable});
+		}
+		return polygons;
+	}
+
+	// Every point of a one-metre lattice inside the ground and clear of the outlines is on the mesh, and open where no ring blocks it.
+	void expectOpenWhereNothingBlocks(const std::vector<NavInputPolygon>& polygons) {
+		constexpr std::int64_t kStepMillimeters	 = 1000;
+		constexpr std::int64_t kClearMillimeters = 5;
+		PatchableMesh		   mesh(earth());
+		patch(mesh, adding(polygons));
+		EXPECT_TRUE(matchesFlood(mesh));
+
+		const std::vector<Vec2i64>& ground = polygons.front().ring;
+		ASSERT_FALSE(polygons.front().blocked);
+		const auto [west, east]	  = std::ranges::minmax(ground, {}, &Vec2i64::x);
+		const auto [north, south] = std::ranges::minmax(ground, {}, &Vec2i64::y);
+		const RingOracle   oracle(polygons);
+		int				   open	   = 0;
+		int				   blocked = 0;
+		int				   offMesh = 0;
+		int				   wrong   = 0;
+		std::ostringstream where;
+		for (std::int64_t y = north.y + kStepMillimeters / 2 + 3; y < south.y; y += kStepMillimeters) {
+			for (std::int64_t x = west.x + kStepMillimeters / 2 + 7; x < east.x; x += kStepMillimeters) {
+				const Vec2i64 point{x, y};
+				if (!oracle.insideBorder(point) || oracle.nearEdge(point, kClearMillimeters)) {
+					continue;
+				}
+				const bool		   isBlocked = oracle.blocked(point);
+				const std::int32_t triangle	 = mesh.locate(frame().toPlace(point));
+				++(isBlocked ? blocked : open);
+				if (triangle < 0) {
+					++offMesh;
+				} else if (terrainTraversable(mesh.view().triangle(triangle)) == isBlocked) {
+					++wrong;
+				} else {
+					continue;
+				}
+				if (offMesh + wrong <= 8) {
+					where << " (" << x << ", " << y << ")";
+				}
+			}
+		}
+		EXPECT_GT(open, 0);
+		EXPECT_GT(blocked, 0);
+		EXPECT_EQ(offMesh, 0) << "of " << open + blocked << where.str();
+		EXPECT_EQ(wrong, 0) << "of " << open + blocked << where.str();
+	}
+
+} // namespace
+
+// Three branches of a river that meet, with 637 obstacles on the grass between them.
+TEST(MeshComponents, RealYConfluenceIsOpenWhereNothingBlocks) {
+	std::vector<NavInputPolygon> polygons{bounds(testdata::realBorderRing()), blocked(testdata::realWaterRing(), kWater, true)};
+	for (const std::vector<Vec2i64>& obstacle : testdata::realObstacleRings()) {
+		polygons.push_back(blocked(obstacle));
+	}
+	expectOpenWhereNothingBlocks(polygons);
+}
+
+// Two pieces of a river that meet only at a corner.
+TEST(MeshComponents, RealStreamingPinchIsOpenWhereNothingBlocks) {
+	ASSERT_EQ(testdata::streamingPinchDump().size(), 3U) << "fixture corrupted";
+	expectOpenWhereNothingBlocks(polygonsOf(testdata::streamingPinchDump()));
+}
+
+// 305 obstacles on one piece of land.
+TEST(MeshComponents, RealManyObstaclesAreOpenWhereNothingBlocks) {
+	ASSERT_EQ(testdata::manyObstaclesDump().size(), 517U) << "fixture corrupted";
+	expectOpenWhereNothingBlocks(polygonsOf(testdata::manyObstaclesDump()));
+}
+
+TEST(MeshComponents, RealControlIsOpenWhereNothingBlocks) {
+	ASSERT_EQ(testdata::controlDump().size(), 644U) << "fixture corrupted";
+	expectOpenWhereNothingBlocks(polygonsOf(testdata::controlDump()));
 }
 
 // Ground 200 by 40 with posts every 10, so a bar across it re-derives only the triangles
