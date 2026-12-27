@@ -539,13 +539,13 @@ namespace ecs {
 		const std::size_t share		 = std::max(kDoorLooksPerFrame, (waitingLooks.size() + framesLeft - 1) / framesLeft);
 		const auto		  taken		 = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(share, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
-			const MoverTimer timer = world->moverTimer(look.observer);
 			const auto* location = world->getComponent<Location>(look.observer);
 			auto*		memory	 = world->getComponent<Memory>(look.observer);
 			const auto	found	 = m_visibilityCache.find(look.observer);
 			if (location == nullptr || memory == nullptr || found == m_visibilityCache.end()) {
 				continue; // gone since the pass began
 			}
+			const MoverTimer timer = world->moverTimer(look.observer);
 			VisibilityCache& entry = found->second;
 			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
 			const SightShape shape = shapeOf(entry);

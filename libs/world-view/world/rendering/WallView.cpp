@@ -4236,7 +4236,7 @@ namespace worldview {
 			};
 
 			/// Adds a piece to those of its place, joined to every one there it can be: on one plane, with one coverage
-			/// running through both.
+			/// running through both. Their colours are not compared: a phase whose order is free has one.
 			static void hold(CutPiece piece, std::vector<CutPiece>& pieces) {
 				const auto pointsOf = [](const Piece& of) {
 					std::vector<glm::dvec2> points;
@@ -4715,7 +4715,7 @@ namespace worldview {
 					.maxY = std::numeric_limits<float>::lowest(),
 				};
 				const auto base = static_cast<std::uint32_t>(held.positions.size());
-				for (const glm::vec2 position : piece.positions.empty() ? piece.openPositions : piece.positions) {
+				for (const glm::vec2 position : piece.positions) {
 					range.minX = std::min(range.minX, position.x);
 					range.maxX = std::max(range.maxX, position.x);
 					range.minY = std::min(range.minY, position.y);
@@ -4758,7 +4758,7 @@ namespace worldview {
 					 .doorPieceCount = static_cast<std::uint32_t>(view.doorPieces.size()) - firstDoorPiece}
 				);
 			}
-			if (!held.positions.empty() || !held.openPositions.empty()) {
+			if (!held.positions.empty()) {
 				close();
 			}
 		}
