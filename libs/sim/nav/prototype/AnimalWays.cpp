@@ -41,6 +41,9 @@ namespace prototype {
 
 		constexpr int	 kMostSplits = 3;
 		constexpr double kMostNotJudged = 0.01;
+		constexpr std::size_t kMostTight = 2;		  // a case
+		constexpr double	  kMostOverByTight = 1.5; // metres over the bound
+		constexpr double	  kSameByApart = 0.25;	  // as a way that is put together goes by gates
 		// A way that is put together goes round corners at a centimetre more than the radius, and the game's own nearer than it.
 		constexpr double kSameByGatesMeters = 0.05;
 		constexpr double kMostForBend = 0.04;
@@ -102,6 +105,41 @@ namespace prototype {
 		}
 		std::string text(const std::optional<double>& meters) {
 			return meters ? std::to_string(*meters) + " m" : "no way";
+		}
+		std::string text(const std::vector<glm::dvec2>& spots) {
+			std::string all;
+			for (const glm::dvec2& spot : spots) {
+				char one[60];
+				std::snprintf(one, sizeof one, "%s%.3f %.3f", all.empty() ? "" : ", ", spot.x, spot.y);
+				all += one;
+			}
+			return all;
+		}
+
+		// Spots round the outward corners of a ring, so near that a way from one to the next stays `held` from it.
+		void addTurns(const std::vector<glm::dvec2>& ring, double held, std::vector<glm::dvec2>& spots) {
+			constexpr double kLeastTurn = 0.001;
+			constexpr double kMostTurn = 0.4;
+			double			 area = 0.0;
+			for (std::size_t at = 0; at < ring.size(); ++at) {
+				const glm::dvec2& next = ring[(at + 1) % ring.size()];
+				area += ring[at].x * next.y - ring[at].y * next.x;
+			}
+			const double round = area > 0.0 ? 1.0 : -1.0;
+			for (std::size_t at = 0; at < ring.size(); ++at) {
+				const glm::dvec2 before = ring[at] - ring[(at + ring.size() - 1) % ring.size()];
+				const glm::dvec2 after = ring[(at + 1) % ring.size()] - ring[at];
+				const double	 turn = std::atan2(before.x * after.y - before.y * after.x, glm::dot(before, after)) * round;
+				if (glm::length(before) == 0.0 || turn < kLeastTurn) {
+					continue;
+				}
+				const double first = std::atan2(-before.x * round, before.y * round); // straight out from the edge before
+				const double count = std::ceil(turn / kMostTurn);
+				for (double each = 0.0; each < count; ++each) {
+					const double angle = first + round * turn * (each + 0.5) / count;
+					spots.push_back(ring[at] + glm::dvec2(std::cos(angle), std::sin(angle)) * (held / std::cos(turn / count / 2.0)));
+				}
+			}
 		}
 
 		// The shortest that a mesh's searches find, as the game's own can miss it from one end.
@@ -350,18 +388,13 @@ namespace prototype {
 		return false;
 	}
 
-	bool AnimalWays::hasTooLittleRoom(const RouteRequest& route, const std::vector<Place>& way, const Ground& ground) const {
+	std::optional<AnimalWays::Pinch>
+	AnimalWays::pinchOn(const RouteRequest& route, const std::vector<Place>& way, const Ground& ground) const {
 		constexpr double kStep = 0.02;
 		const glm::dvec2 start = map.frame().toMeters(route.start);
 		const glm::dvec2 goal = map.frame().toMeters(route.goals.front());
 		for (std::size_t at = 1; at < way.size(); ++at) {
-			std::vector<std::vector<glm::dvec2>> rings;
-			for (const NavOutline* outline : ground.solids.nearWay({way[at - 1], way[at]}, ground.version)) {
-				std::vector<glm::dvec2>& ring = rings.emplace_back();
-				for (const Place& corner : outline->ring) {
-					ring.push_back(map.frame().toMeters(corner));
-				}
-			}
+			const std::vector<Ring> rings = ringsNear({way[at - 1], way[at]}, ground);
 			const glm::dvec2 from = map.frame().toMeters(way[at - 1]);
 			const glm::dvec2 leg = map.frame().toMeters(way[at]) - from;
 			const int		 steps = std::max(1, static_cast<int>(std::ceil(glm::length(leg) / kStep)));
@@ -371,15 +404,123 @@ namespace prototype {
 				if (std::min(glm::length(spot - start), glm::length(spot - goal)) < 2.0 * kRadiusMeters) {
 					continue;
 				}
-				const auto isTooNear = [&](const std::vector<glm::dvec2>& ring) {
-					return distanceTo(ring, spot) < kRadiusMeters - kSameByGatesMeters;
-				};
-				if (std::ranges::any_of(rings, isTooNear) && ground.detailed.locate(map.frame().toPlace(spot)) < 0) {
-					return true;
+				double nearest = std::numeric_limits<double>::infinity();
+				for (const Ring& ring : rings) {
+					nearest = std::min(nearest, distanceTo(ring, spot));
+				}
+				if (nearest < kRadiusMeters - kSameByGatesMeters && ground.detailed.locate(map.frame().toPlace(spot)) < 0) {
+					return Pinch{.spot = spot, .meters = nearest};
 				}
 			}
 		}
-		return false;
+		return std::nullopt;
+	}
+
+	std::vector<AnimalWays::Ring> AnimalWays::ringsNear(const std::vector<Place>& places, const Ground& ground) const {
+		std::vector<Ring> rings;
+		for (const NavOutline* outline : ground.solids.nearWay(places, ground.version)) {
+			Ring& ring = rings.emplace_back();
+			for (const Place& corner : outline->ring) {
+				ring.push_back(map.frame().toMeters(corner));
+			}
+		}
+		return rings;
+	}
+
+	double AnimalWays::stepOffMeters(const Place& end, const Ground& ground) const {
+		constexpr double kSlack = 0.01;
+		if (ground.detailed.locate(end) >= 0) {
+			return 0.0;
+		}
+		const glm::dvec2 at = map.frame().toMeters(end);
+		double			 nearest = kRadiusMeters;
+		int				 beside = 0; // that may be in the way of stepping straight off
+		for (const Ring& ring : ringsNear({end}, ground)) {
+			const double meters = distanceTo(ring, at);
+			nearest = std::min(nearest, meters);
+			beside += meters < 2.0 * kRadiusMeters + kSlack ? 1 : 0;
+		}
+		if (nearest >= kRadiusMeters) {
+			return 0.0;
+		}
+		return 2.0 * (beside > 1 ? 2.0 * kRadiusMeters : kRadiusMeters + kSlack - nearest);
+	}
+
+	std::optional<double> AnimalWays::shortestApart(
+		const RouteRequest& route, const std::vector<Ring>& rings, double most, const Ground& ground
+	) const {
+		constexpr double		kHeld = kRadiusMeters + 0.005;
+		constexpr double		kRounding = 0.01;
+		constexpr double		kPiece = 0.05;
+		constexpr double		kStep = 0.25;
+		std::vector<glm::dvec2> spots{map.frame().toMeters(route.start), map.frame().toMeters(route.goals.front())};
+		const std::array		ends{spots[0], spots[1]};
+		for (const Ring& ring : rings) {
+			addTurns(ring, kHeld, spots);
+		}
+		const auto isOpenBy = [&](const Ring& ring, const glm::dvec2& from, const glm::dvec2& to) {
+			if (metersBetween(from, to, ring) >= kRadiusMeters - kRounding) {
+				return true;
+			}
+			const int pieces = std::max(1, static_cast<int>(std::ceil(glm::length(to - from) / kPiece)));
+			for (int piece = 0; piece < pieces; ++piece) {
+				const glm::dvec2 first = from + (to - from) * (static_cast<double>(piece) / pieces);
+				const glm::dvec2 last = from + (to - from) * (static_cast<double>(piece + 1) / pieces);
+				double			 allowed = kRadiusMeters;
+				for (const glm::dvec2& end : ends) {
+					if (glm::length((first + last) * 0.5 - end) < 2.0 * kRadiusMeters) {
+						allowed = std::min(allowed, distanceTo(ring, end));
+					}
+				}
+				const double meters = metersBetween(first, last, ring);
+				if (meters == 0.0 || meters < allowed - kRounding) {
+					return false;
+				}
+			}
+			return true;
+		};
+		const auto isOpen = [&](const glm::dvec2& from, const glm::dvec2& to) {
+			if (!std::ranges::all_of(rings, [&](const Ring& ring) { return isOpenBy(ring, from, to); })) {
+				return false;
+			}
+			const int steps = std::max(1, static_cast<int>(std::ceil(glm::length(to - from) / kStep)));
+			for (int step = 0; step <= steps; ++step) {
+				const glm::dvec2 spot = from + (to - from) * (static_cast<double>(step) / steps);
+				if (map.isWater(spot) || !ground.activeChunks.contains(map.chunkAt(map.frame().toPlace(spot)))) {
+					return false;
+				}
+			}
+			return true;
+		};
+		// The nearest to the goal first, by the straight way there.
+		std::vector<double> best(spots.size(), std::numeric_limits<double>::infinity());
+		std::vector<bool>	isDone(spots.size(), false);
+		const auto			throughTo = [&](std::size_t spot) {
+			 return best[spot] + glm::length(spots[spot] - ends[1]);
+		};
+		best[0] = 0.0;
+		while (true) {
+			std::size_t next = spots.size();
+			for (std::size_t spot = 0; spot < spots.size(); ++spot) {
+				if (!isDone[spot] && best[spot] < std::numeric_limits<double>::infinity() &&
+					(next == spots.size() || throughTo(spot) < throughTo(next))) {
+					next = spot;
+				}
+			}
+			if (next == spots.size() || throughTo(next) > most) {
+				return std::nullopt;
+			}
+			if (next == 1) {
+				return best[1];
+			}
+			isDone[next] = true;
+			for (std::size_t to = 0; to < spots.size(); ++to) {
+				const double length = best[next] + glm::length(spots[to] - spots[next]);
+				if (!isDone[to] && length < best[to] && length + glm::length(spots[to] - ends[1]) <= most && isOpen(spots[next], spots[to])) {
+					best[to] = length;
+				}
+			}
+		}
 	}
 
 	// The length of a way of `merged`'s with each crossing of the edge moved to the nearest gate, or nothing where that can't
@@ -435,11 +576,16 @@ namespace prototype {
 	void AnimalWays::judge(Tick tick, const Meshes& on, const Ground& ground) {
 		constexpr std::size_t	kMostLately = 60;
 		constexpr std::uint32_t kRimWays = 150;
+		constexpr std::uint32_t kMostSearched = 2 * kRimWays;
+		constexpr std::uint32_t kMostTried = 40 * kRimWays;
 		for (std::size_t at = lately.size() > kMostLately ? lately.size() - kMostLately : 0; at < lately.size(); ++at) {
 			judgeOne(play.routes[lately[at]], on, ground);
 		}
 		lately.clear();
-		for (std::uint32_t count = 0; count < kRimWays && !ground.grounds.empty(); ++count) {
+		// Much of an old path is over chunks that aren't active, where there is nothing to hold a way against its bound.
+		std::uint32_t held = 0;
+		std::uint32_t searched = 0;
+		for (std::uint32_t tried = 0; tried < kMostTried && searched < kMostSearched && held < kRimWays && !ground.grounds.empty(); ++tried) {
 			const auto share = [this] {
 				return static_cast<double>(random()) * 0x1.0p-32;
 			};
@@ -451,39 +597,130 @@ namespace prototype {
 			const auto	 spot = [&](double way, double meters) {
 				  return map.frame().toPlace(middle + glm::dvec2(std::cos(way), std::sin(way)) * meters);
 			};
-			judgeOne(
-				{.id = static_cast<std::uint32_t>(play.routes.size()) + count,
+			const Place start = spot(angle, inside);
+			const Place goal = spot(angle + turn, beyond);
+			if (!ground.activeChunks.contains(map.chunkAt(start)) || !ground.activeChunks.contains(map.chunkAt(goal))) {
+				continue;
+			}
+			++searched;
+			const bool isHeld = judgeOne(
+				{.id = static_cast<std::uint32_t>(play.routes.size()) + tried,
 				 .who = Traveller::Animal,
-				 .start = spot(angle, inside),
-				 .goals = {spot(angle + turn, beyond)},
+				 .start = start,
+				 .goals = {goal},
 				 .askedAt = tick},
 				on,
 				ground
 			);
+			held += isHeld ? 1 : 0;
 		}
 	}
 
-	void AnimalWays::judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground) {
-		const auto wanted = bestOn(on.merged, route);
-		if (!wanted) {
+	void AnimalWays::compareOne(
+		const RouteRequest&			   route,
+		const std::optional<FoundWay>& exact,
+		const std::optional<FoundWay>& merged,
+		const Meshes&				   on
+	) {
+		if (!exact) {
 			return;
+		}
+		++compared;
+		const Walk walk = on.walk(route, *exact);
+		if (!walk.fault.empty()) {
+			wrong.add(nameOf(route) + text(exact->lengthMeters) + ", " + walk.fault);
+		}
+		if (!merged) {
+			wrong.add(nameOf(route) + text(exact->lengthMeters) + " and on one mesh no way");
+			return;
+		}
+		const double same = !play.crossings.empty() ? kSameByWallsMeters : (walk.isTight ? kSameTightMeters : kSameMeters);
+		if (exact->lengthMeters >= merged->lengthMeters - same) {
+			return;
+		}
+		// As in `add`.
+		const auto walked = walkedOn(on.merged, route, exact->waypoints);
+		if (walked && *walked < exact->lengthMeters + kSameByLegsMeters && *walked < merged->lengthMeters) {
+			++comparedExcused;
+		} else {
+			wrong.add(
+				nameOf(route) + text(exact->lengthMeters) + " and on one mesh " + text(merged->lengthMeters) +
+				", and the same way walked there " + text(walked)
+			);
+		}
+	}
+
+	void AnimalWays::judgeTight(
+		const RouteRequest& route, const FoundWay& exact, const FoundWay& merged, double bound, const Pinch& pinch, const Ground& ground
+	) {
+		constexpr double   kBeside = 1.0;
+		constexpr double   kRound = 3.0;
+		const auto		   spotsOf = [&](const std::vector<Place>& way) {
+			Ring spots;
+			for (const Place& place : way) {
+				spots.push_back(map.frame().toMeters(place));
+			}
+			return spots;
+		};
+		const Ring exactSpots = spotsOf(exact.waypoints);
+		const Ring mergedSpots = spotsOf(merged.waypoints);
+		// All that is solid some way round both.
+		std::vector<Place> round;
+		for (const Ring* spots : {&exactSpots, &mergedSpots}) {
+			for (const glm::dvec2& spot : *spots) {
+				for (const glm::dvec2& off : {glm::dvec2(-kRound, -kRound), glm::dvec2(kRound, kRound)}) {
+					round.push_back(map.frame().toPlace(spot + off));
+				}
+			}
+		}
+		const std::vector<Ring> rings = ringsNear(round, ground);
+		const auto				shortest = shortestApart(route, rings, exact.lengthMeters, ground);
+		const double			over = exact.lengthMeters - bound;
+
+		char at[120];
+		std::snprintf(at, sizeof at, "; too tight at %.3f east %.3f south, %.3f m from something solid: ", pinch.spot.x, pinch.spot.y, pinch.meters);
+		std::string told = at + nameOf(route) + text(exact.lengthMeters) + " by " + text(exactSpots) + ", on one mesh " +
+						   text(merged.lengthMeters) + " by " + text(mergedSpots) + ", by the check's gates " + text(bound) +
+						   ", and with no mesh " + (shortest ? text(shortest) : "none shorter") + ", solid beside it";
+		for (const Ring& ring : rings) {
+			if (distanceTo(ring, pinch.spot) < kBeside) {
+				told += " (" + text(ring) + ")";
+			}
+		}
+		if (over > kMostOverByTight || (shortest && exact.lengthMeters > *shortest + kSameByApart)) {
+			detours.add(told);
+		} else {
+			++tooTight;
+			tightList += told;
+		}
+	}
+
+	bool AnimalWays::judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground) {
+		const auto	 wanted = bestOn(on.merged, route);
+		RouteRequest plain = route; // what a hopeless one is made to cost is nothing here
+		plain.isHopeless = false;
+		const auto exact = bestOn(on.exact, plain);
+		compareOne(route, exact, wanted, on);
+		if (!wanted) {
+			return false;
 		}
 		if (isOverInactive(wanted->waypoints, ground)) {
 			++overInactive;
-			return;
+			return false;
 		}
 		++judged;
 		const auto most = lengthByGates(route, wanted->waypoints, on, ground, 0);
 		if (!most) {
 			++notJudged;
-			return;
+			return true;
 		}
-		const double same = kSameByGatesMeters + kMostForBend * static_cast<double>(wanted->waypoints.size() - 1);
-		const auto	 exact = bestOn(on.exact, route);
-		if (exact && exact->lengthMeters > *most + same && hasTooLittleRoom(route, wanted->waypoints, ground)) {
-			++notJudged;
-			++tooTight;
-			return;
+		const double same = kSameByGatesMeters + kMostForBend * static_cast<double>(wanted->waypoints.size() - 1) +
+							stepOffMeters(route.start, ground) + stepOffMeters(route.goals.front(), ground);
+		if (exact && exact->lengthMeters > *most + same) {
+			if (const auto pinch = pinchOn(route, wanted->waypoints, ground)) {
+				judgeTight(route, *exact, *wanted, *most, *pinch, ground);
+				return true;
+			}
 		}
 		if (exact) {
 			mostOver = std::max(mostOver, exact->lengthMeters - *most);
@@ -494,6 +731,7 @@ namespace prototype {
 				", and on one mesh " + text(wanted->lengthMeters)
 			);
 		}
+		return true;
 	}
 
 	std::vector<CheckResult> AnimalWays::results() const {
@@ -527,11 +765,23 @@ namespace prototype {
 		CheckResult byGates = detours.result(
 			"the best animals' ways are as long as one mesh's by gates the check finds",
 			std::to_string(judged) + " judged, the most over its bound " + std::to_string(mostOver) + " m, " + std::to_string(notJudged) +
-				" of them that couldn't be (" + std::to_string(tooTight) + " as the one mesh's way has too little room), and " +
-				std::to_string(overInactive) + " more left out over chunks that aren't active"
+				" of them that couldn't be, " + std::to_string(tooTight) + " longer as the one mesh's way has too little room" +
+				(tooTight > kMostTight ? ", TOO MANY" : "") + ", and " + std::to_string(overInactive) +
+				" more left out over chunks that aren't active"
 		);
-		byGates.isPassed = byGates.isPassed && judged > 0 && static_cast<double>(notJudged) <= kMostNotJudged * static_cast<double>(judged);
+		byGates.isPassed = byGates.isPassed && judged > 0 && tooTight <= kMostTight &&
+						   static_cast<double>(notJudged) <= kMostNotJudged * static_cast<double>(judged);
+		byGates.detail += tightList;
 		all.push_back(std::move(byGates));
+
+		const bool	isTooMany = comparedExcused > std::max<std::size_t>(2, static_cast<std::size_t>(kMostExcused * static_cast<double>(compared)));
+		CheckResult best = wrong.result(
+			"the best ways, those over the edge of detailed ground too, touch nothing solid and are no shorter than on one mesh",
+			std::to_string(compared) + " walked and compared, " + std::to_string(comparedExcused) +
+				" where the one mesh has a shorter way than it gave" + (isTooMany ? ", TOO MANY" : "")
+		);
+		best.isPassed = best.isPassed && compared > 0 && !isTooMany;
+		all.push_back(std::move(best));
 		return all;
 	}
 

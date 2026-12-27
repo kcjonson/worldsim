@@ -27,6 +27,9 @@
 // 3. The best of them are no longer than `merged`'s way made to go over the edge of detailed ground at places this check finds
 //    for itself, by the rule for gates and from the recorded country: one for each 4 m of the edge.
 // 4. The others are no longer than the best ones by more than they are let off with.
+//
+// `merged` can go where a walker doesn't fit, as its search tests no width in the triangles a way begins and ends in. Then 3 has
+// nothing to hold a way against but the shortest there is by the recorded country alone, and such ways are few and told of whole.
 
 namespace prototype {
 
@@ -47,9 +50,10 @@ namespace prototype {
 			const SearchWays&	onMerged);
 
 		struct Meshes {
-			SearchWays exact;
-			SearchWays merged;
-			SearchWays detailed;
+			SearchWays											 exact;
+			SearchWays											 merged;
+			SearchWays											 detailed;
+			std::function<Walk(const RouteRequest&, const FoundWay&)> walk; // of a way of `exact`'s, past all that is solid
 		};
 
 		struct Ground {
@@ -59,8 +63,8 @@ namespace prototype {
 			std::uint64_t						  version = 0;
 			const std::set<std::int32_t>&		  activeChunks;
 		};
-		// 3, on the ground as it now is, for the last of the requests added since the last time, and for short ways over the edge
-		// of detailed ground: few animals go over it.
+		// All but 4, on the ground as it now is, for the last of the requests added since the last time, and for short ways over the
+		// edge of detailed ground: few animals go over it. And that the best ways touch nothing solid.
 		void judge(Tick tick, const Meshes& on, const Ground& ground);
 
 		std::vector<CheckResult> results() const;
@@ -80,7 +84,31 @@ namespace prototype {
 			std::vector<glm::dvec2> spots;
 		};
 
-		void				  judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground);
+		// Where a walker doesn't fit, and how near he comes there.
+		struct Pinch {
+			glm::dvec2 spot;
+			double	   meters = 0.0;
+		};
+		using Ring = std::vector<glm::dvec2>;
+
+		// Whether there was a way to hold against its bound.
+		bool judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground);
+		// Whether 1 and 2 hold for a best way, and it touches nothing solid.
+		void compareOne(
+			const RouteRequest&			   route,
+			const std::optional<FoundWay>& exact,
+			const std::optional<FoundWay>& merged,
+			const Meshes&				   on
+		);
+		// Of a way that is longer than its bound, where one mesh's goes through a pinch: whether it is as short as can be.
+		void judgeTight(const RouteRequest& route, const FoundWay& exact, const FoundWay& merged, double bound, const Pinch& pinch, const Ground& ground);
+		std::vector<Ring> ringsNear(const std::vector<geometry::globe::Place>& places, const Ground& ground) const;
+		// What stepping straight off a solid may add to a way at an end that is nearer to one than the radius.
+		double stepOffMeters(const geometry::globe::Place& end, const Ground& ground) const;
+		// The shortest way for a walker, by the recorded country and no mesh, or none if that is longer than `most`. Within his width
+		// of an end he may be as near to a solid as he is there. Water counts only where his middle would be in it.
+		std::optional<double>
+		shortestApart(const RouteRequest& route, const std::vector<Ring>& rings, double most, const Ground& ground) const;
 		std::string			  nameOf(const RouteRequest& route) const;
 		Crossings			  crossingsOf(const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
 		std::optional<double> lengthByGates(
@@ -92,7 +120,8 @@ namespace prototype {
 		) const;
 		// Whether a way of one mesh's goes, off detailed ground, where its walker doesn't fit. Its search tests no width in the
 		// triangles a way begins and ends in, and those can be metres long.
-		bool hasTooLittleRoom(const RouteRequest& route, const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
+		std::optional<Pinch>
+		pinchOn(const RouteRequest& route, const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
 		std::optional<geometry::globe::Place> gateNearest(const glm::dvec2& crossing, const Ground& ground) const;
 		bool								  isClear(const geometry::globe::Place& place, const Ground& ground) const;
 		bool								  isOverInactive(const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
@@ -115,10 +144,15 @@ namespace prototype {
 
 		std::size_t judged = 0;
 		std::size_t notJudged = 0;
-		std::size_t tooTight = 0; // of those that couldn't be judged
+		std::size_t tooTight = 0;
+		std::string tightList;
 		std::size_t overInactive = 0;
 		double		mostOver = 0.0; // of its bound, in metres
 		Faults		detours;
+
+		std::size_t compared = 0; // with `merged`'s, of those that judge asks for
+		std::size_t comparedExcused = 0;
+		Faults		wrong;
 	};
 
 	// That a variant keeps the solids there are and no others, by count and rings.

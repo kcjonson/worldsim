@@ -842,10 +842,24 @@ namespace prototype {
 						game.add(route, searchOn(tested.mesh(), tested.mesh().version()), onGames, false);
 					}
 					if (ways) {
-						const auto on = [](const Settled& each) { return searchOn(each.mesh(), each.mesh().version()); };
+						const auto		   on = [](const Settled& each) { return searchOn(each.mesh(), each.mesh().version()); };
+						const Settled&	   strict = exact ? *exact : tested;
+						const auto		   walk = [&](const RouteRequest& route, const FoundWay& way) {
+							const std::uint64_t version = strict.mesh().version();
+							const RouteReply	answer{
+								   .id = route.id,
+								   .outcome = nav::RouteOutcome::Routed,
+								   .goal = 0,
+								   .lengthMeters = way.lengthMeters,
+								   .version = version,
+								   .begunOn = version,
+								   .waypoints = way.waypoints
+							   };
+							return strict.mesh().walkPast(answer, route, version, known.nearWay(way.waypoints, tested.mesh().version()));
+						};
 						ways->judge(
 							tick,
-							{.exact = on(exact ? *exact : tested), .merged = on(*twin), .detailed = on(*detailed)},
+							{.exact = on(strict), .merged = on(*twin), .detailed = on(*detailed), .walk = walk},
 							{.detailed = alone.mesh, .grounds = in, .solids = known, .version = tested.mesh().version(), .activeChunks = tested.activeChunks()}
 						);
 					}
