@@ -15,6 +15,7 @@
 #include <test-support/RepoRoot.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -65,6 +66,13 @@ namespace {
 		ASSERT_NE(opening, construction::kInvalidOpening);
 		world.setOpeningState(opening, state);
 	}
+
+	const auto everyDoor = [](construction::OpeningId) {
+		return true;
+	};
+	const auto noDoor = [](construction::OpeningId) {
+		return false;
+	};
 
 	// Four walls round a floor from `low`, `size` across between their middles; the north one is the first.
 	SegmentId buildRoom(ConstructionWorld& world, Vec2i64 low, std::int64_t size) {
@@ -263,6 +271,26 @@ namespace {
 		}
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
 
+		// The materials with an opening 0.9 m wide that sight doesn't pass.
+		static void addOpaqueOpening(const std::string& name, bool isPathable) {
+			std::ifstream	  shipped(test_support::repoRoot() / "assets/config/construction/materials.xml");
+			std::string		  materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+			const std::size_t end = materials.find("</Opening>");
+			ASSERT_NE(end, std::string::npos);
+			materials.insert(
+				end,
+				"<Type name=\"" + name + "\"><material>Wood</material><widthMeters>0.9</widthMeters><pathable>" +
+					(isPathable ? "true" : "false") +
+					"</pathable><transparentToSight>false</transparentToSight><costItems>2.0</costItems><workUnits>40.0</workUnits>"
+					"<sillMeters>0</sillMeters><headMeters>2.0</headMeters></Type>"
+			);
+			const test_support::TempFolder folder("wall-sight");
+			const std::filesystem::path	   path = folder.path() / "materials.xml";
+			std::ofstream(path) << materials;
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().loadMaterials(path.string()));
+		}
+
 		static StructureOutline::Edge edge(Vec2i64 from, Vec2i64 to, SegmentId wall = 1) { return {from, to, wall}; }
 
 		static std::vector<StructureOutline::Edge> block(Vec2i64 low, Vec2i64 high, SegmentId wall = 1) {
@@ -401,6 +429,7 @@ TEST_P(RoundWallSight, WallsAreTheirOutlines) {
 		StructureOutline outline = outlineOf(ground, world);
 		outline.joins.clear();
 		walls.set(1, frame, outline);
+		walls.setOpenDoors(everyDoor);
 		std::size_t edgeCount = 0;
 		for (const auto& graph : outline.graphs) {
 			edgeCount += graph.size();
@@ -492,6 +521,7 @@ TEST_P(RoundWallSight, LooksEndAtTheWalls) {
 		ConstructionWorld world;
 		scene.make(world);
 		walls.set(1, ground.frame, outlineOf(ground, world));
+		walls.setOpenDoors(everyDoor);
 		compareLooks(scene.solids, eyes, {-3'000, -3'000}, {14'000, 9'000}, compared);
 	}
 	EXPECT_GT(compared.spots, 100'000);
@@ -534,6 +564,7 @@ TEST_P(RoundWallSight, HousesOfTheirOwnFramesStandAsOneTown) {
 			eyes.push_back(low + Vec2i64{4'630, 4'590});
 		}
 	}
+	walls.setOpenDoors(everyDoor);
 	Compared compared;
 	compareLooks(solids, eyes, {-2'000, -2'000}, {16'500, 16'500}, compared);
 	EXPECT_GT(compared.spots, 50'000);
@@ -779,26 +810,133 @@ TEST_P(RoundWallSight, OnlyWhatIsInReachIsGiven) {
 
 // A built opening that sight doesn't pass leaves its wall whole.
 TEST_P(RoundWallSight, AnOpaqueOpeningLeavesTheWallWhole) {
-	std::ifstream	  shipped(test_support::repoRoot() / "assets/config/construction/materials.xml");
-	std::string		  materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
-	const std::size_t end = materials.find("</Opening>");
-	ASSERT_NE(end, std::string::npos);
-	materials.insert(end, R"(<Type name="Shutter"><material>Wood</material><widthMeters>0.6</widthMeters><pathable>false</pathable>
-		<transparentToSight>false</transparentToSight><costItems>2.0</costItems><workUnits>40.0</workUnits>
-		<sillMeters>0</sillMeters><headMeters>2.0</headMeters></Type>)");
-	const test_support::TempFolder folder("wall-sight");
-	const std::filesystem::path	   path = folder.path() / "materials.xml";
-	std::ofstream(path) << materials;
-	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().loadMaterials(path.string()));
-
+	ASSERT_NO_FATAL_FAILURE(addOpaqueOpening("Shutter", false));
 	ConstructionWorld world;
 	const SegmentId	  wall = build(world, {0, 0}, {4'000, 0});
 	open(world, wall, 0.5F, "Shutter");
 	walls.set(1, ground.frame, outlineOf(ground, world));
+	walls.setOpenDoors(everyDoor);
 	EXPECT_EQ(walls.edgeCount(), 4U);
-	EXPECT_EQ(walls.openingsWithin(ground.frame, 10'000).size(), 1U);
+	ASSERT_EQ(walls.openingsWithin(ground.frame, 10'000).size(), 1U);
+	EXPECT_FALSE(walls.openingsWithin(ground.frame, 10'000).front().hasLeaf);
 	EXPECT_FALSE(sees({2'000, 3'000}, {2'000, -3'000}));
+}
+
+// A door is shut until it is said to be open, and only its leaf comes and goes.
+TEST_P(RoundWallSight, ADoorOpensAndShuts) {
+	ASSERT_NO_FATAL_FAILURE(addOpaqueOpening("SolidDoor", true));
+	ConstructionWorld world;
+	const SegmentId	  wall = build(world, {0, 0}, {8'000, 0});
+	open(world, wall, 0.25F, "SolidDoor");
+	open(world, wall, 0.75F, "SolidDoor");
+	walls.set(1, ground.frame, outlineOf(ground, world));
+	const Frame eye = ground.eyeAt({4'000, 3'000});
+	const auto	doors = walls.openingsWithin(eye, kSightMm);
+	ASSERT_EQ(doors.size(), 2U);
+	const construction::OpeningId first = doors.front().id;
+	const std::uint64_t			  before = walls.generation();
+	const auto					  isSeenBehind = [&](std::int64_t along) {
+		 return sees({along, 3'000}, {along, -3'000});
+	};
+	const auto isShut = [&](std::size_t index) {
+		return walls.openingsWithin(eye, kSightMm)[index].isShut;
+	};
+	EXPECT_TRUE(doors.front().hasLeaf);
+	EXPECT_TRUE(isShut(0) && isShut(1));
+	EXPECT_FALSE(isSeenBehind(2'000));
+	EXPECT_FALSE(isSeenBehind(6'000));
+	EXPECT_EQ(walls.within(eye, kSightMm).size(), 3U) << "the wall and two leaves";
+
+	// A leaf is no wall's to remember, and is opaque however small.
+	walls.setOpaqueLeastDiameterMm(5'000);
+	std::vector<vision::SightBody> near;
+	for (const std::int32_t id : walls.within(eye, kSightMm)) {
+		near.push_back(walls.sightBody(id, eye));
+		EXPECT_EQ(near.back().kind, BodyKind::Opaque);
+	}
+	EXPECT_EQ(walls.wallEdges(near, kSightMm).size(), 12U);
+	walls.setOpaqueLeastDiameterMm(vision::SightTunables{}.wallOpaqueLeastDiameterMm);
+	const std::uint64_t standing = walls.generation();
+	EXPECT_GT(standing, before) << "the least size is no door's";
+
+	// Left out of one look, the door is open to that look alone.
+	const std::vector<std::int32_t> leaf = walls.leavesOf(std::array{first});
+	ASSERT_EQ(leaf.size(), 1U);
+	const Ring withoutLeaf = geometry::computeVisibilityPolygon({0, 0}, kSightMm, bodies.facing(eye, kSightMm, leaf).edges);
+	EXPECT_NE(withoutLeaf, lookFrom(eye));
+
+	int asked = 0;
+	walls.setOpenDoors([&](construction::OpeningId door) {
+		++asked;
+		return door == first;
+	});
+	EXPECT_EQ(asked, 2);
+	EXPECT_FALSE(isShut(0));
+	EXPECT_TRUE(isShut(1));
+	EXPECT_TRUE(isSeenBehind(2'000));
+	EXPECT_FALSE(isSeenBehind(6'000));
+	EXPECT_EQ(lookFrom(eye), withoutLeaf);
+	EXPECT_TRUE(walls.leavesOf(std::array{first}).empty());
+	EXPECT_FALSE(bodies.insideSolid(ground.at({2'000, 0})));
+
+	walls.setOpenDoors(noDoor);
+	EXPECT_FALSE(isSeenBehind(2'000));
+	EXPECT_TRUE(bodies.insideSolid(ground.at({2'000, 0})));
+	EXPECT_EQ(walls.generation(), standing);
+
+	// With an open door its leaf isn't there to be taken, and with a shut one it goes with its wall.
+	walls.setOpenDoors([&](construction::OpeningId door) { return door == first; });
+	walls.remove(1);
+	EXPECT_EQ(walls.edgeCount(), 0U);
+	EXPECT_TRUE(bodies.within(eye, kSightMm).empty());
+}
+
+// No line slips between a shut leaf and its jambs, for a wall of any thickness, at any slant, from right by the wall or far off, and
+// in line with a jamb. The door leaves the looks near it as short as the wall does alone.
+TEST_P(RoundWallSight, NothingIsSeenPastAShutDoor) {
+	ASSERT_NO_FATAL_FAILURE(addOpaqueOpening("SolidDoor", true));
+	constexpr int kSlants = 24;
+	int			  looks = 0;
+	int			  openLooks = 0;
+	for (const std::string& thickness : std::vector<std::string>{"Light", "Standard", "Heavy"}) {
+		for (int slant = 0; slant < kSlants; ++slant) {
+			SCOPED_TRACE(thickness + ", slant " + std::to_string(slant));
+			const double	 turn = 0.05 + 0.25 * slant;
+			const glm::dvec2 along(std::cos(turn), std::sin(turn));
+			const glm::dvec2 across(-along.y, along.x);
+			const auto		 spot = [&](double far, double out) {
+				  const glm::dvec2 at = along * far + across * out;
+				  return Vec2i64{std::llround(at.x), std::llround(at.y)};
+			};
+			ConstructionWorld world;
+			const SegmentId	  wall = build(world, spot(-4'000.0, 0.0), spot(4'000.0, 0.0), thickness);
+			const auto		  side = static_cast<double>(construction::halfThicknessMm(*world.getSegment(wall)));
+			open(world, wall, 0.5F, "SolidDoor");
+			walls.set(1, ground.frame, outlineOf(ground, world));
+			for (const double facing : {1.0, -1.0}) {
+				const auto seesPast = [&](const Frame& eye) {
+					return std::ranges::any_of(lookFrom(eye), [&](const Vec2i64& corner) {
+						const Vec2i64	 seen = ground.backFrom(eye, corner);
+						const glm::dvec2 at(static_cast<double>(seen.x), static_cast<double>(seen.y));
+						return std::abs(glm::dot(at, along)) < 3'950.0 && glm::dot(at, across) * facing < side - 5.0;
+					});
+				};
+				for (const double out : {4.0, 40.0, 400.0, 2'500.0, 9'000.0}) {
+					for (const double far : {-2'900.0, -700.0, -452.0, -450.0, -447.0, -130.0, 10.0, 455.0, 1'600.0}) {
+						EXPECT_FALSE(seesPast(ground.eyeAt(spot(far, facing * (side + out))))) << "from " << far << ", " << out << " off";
+						++looks;
+					}
+				}
+				const Frame before = ground.eyeAt(spot(200.0, facing * 2'500.0));
+				EXPECT_TRUE(bodies.facing(before, kSightMm).backsHidden);
+				walls.setOpenDoors(everyDoor);
+				openLooks += seesPast(before) ? 1 : 0;
+				walls.setOpenDoors(noDoor);
+			}
+		}
+	}
+	EXPECT_EQ(looks, 3 * kSlants * 2 * 5 * 9);
+	EXPECT_EQ(openLooks, 3 * kSlants * 2) << "an open door is seen through";
 }
 
 INSTANTIATE_TEST_SUITE_P(Spots, RoundWallSight, ::testing::ValuesIn(kSpots), [](const auto& spot) { return std::string(spot.param.name); });

@@ -22,21 +22,33 @@ namespace vision::globe {
 		// eye sees are each rounded, by up to 0.71 mm toward the wall.
 		constexpr std::int64_t kOutsideMillimeters = 3;
 
-		// The gap's stretch on one face of a wall: `side` is 1 for the left and -1 for the right.
-		StructureOutline::Opening::Face faceOf(const geometry::WallSegment& wall, const geometry::WallGap& gap, double side) {
+		// How far a leaf runs into the wall at each end, past what any rounding can part them by. Openings are kept far further
+		// from each other and from a wall's ends (openingMarginMeters).
+		constexpr std::int64_t kIntoJambMillimeters = 5;
+
+		// The gap's stretch along a wall, `out` to the left of its middle, or to the right of it below zero.
+		StructureOutline::Opening::Face stretchOf(const geometry::WallSegment& wall, const geometry::WallGap& gap, std::int64_t out) {
 			const Vec2i64 way = wall.b - wall.a;
 			const double  length = std::sqrt(geometry::dot(way, way).toDouble());
 			const double  alongX = static_cast<double>(way.x) / length;
 			const double  alongY = static_cast<double>(way.y) / length;
-			const double  out = side * static_cast<double>(wall.halfThicknessMm + kOutsideMillimeters);
+			const auto	  leftward = static_cast<double>(out);
 			const auto	  at = [&](std::int64_t along) {
 				   const double distance = std::clamp(static_cast<double>(along), 0.0, length);
-				   return wall.a +
-						  Vec2i64{
-							  geometry::roundHalfUp(alongX * distance - alongY * out), geometry::roundHalfUp(alongY * distance + alongX * out)
-						  };
+				   return wall.a + Vec2i64{
+									   geometry::roundHalfUp(alongX * distance - alongY * leftward),
+									   geometry::roundHalfUp(alongY * distance + alongX * leftward)
+								   };
 			};
 			return {at(gap.fromMm), at(gap.toMm)};
+		}
+
+		// As thick as the wall, so that its faces run on from the wall's.
+		geometry::Ring leafOf(const geometry::WallSegment& wall, const geometry::WallGap& gap) {
+			const geometry::WallGap				  fitted{.fromMm = gap.fromMm - kIntoJambMillimeters, .toMm = gap.toMm + kIntoJambMillimeters};
+			const StructureOutline::Opening::Face left = stretchOf(wall, fitted, wall.halfThicknessMm);
+			const StructureOutline::Opening::Face right = stretchOf(wall, fitted, -wall.halfThicknessMm);
+			return {right.start, right.end, left.end, left.start};
 		}
 
 		void addSolids(WallGraphOutline& graph, std::vector<geometry::Ring> more) {
@@ -110,10 +122,15 @@ namespace vision::globe {
 			for (std::size_t index = 0; index < found->second.openings.size(); ++index) {
 				const assets::OpeningTypeDef& type = *found->second.types[index];
 				const geometry::WallGap&	  gap = found->second.gaps[index];
+				const std::int64_t			  outside = half + kOutsideMillimeters;
 				outline.openings.push_back(
-					{.id = found->second.openings[index], .left = faceOf(wall, gap, 1.0), .right = faceOf(wall, gap, -1.0)}
+					{.id = found->second.openings[index],
+					 .left = stretchOf(wall, gap, outside),
+					 .right = stretchOf(wall, gap, -outside),
+					 .leaf = type.pathable && !type.transparentToSight ? leafOf(wall, gap) : geometry::Ring{},
+					 .wall = built.id}
 				);
-				if (type.transparentToSight) {
+				if (type.transparentToSight || type.pathable) {
 					gaps.push_back(gap);
 				}
 			}
