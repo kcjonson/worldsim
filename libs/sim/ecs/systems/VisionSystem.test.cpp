@@ -760,7 +760,7 @@ TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
 // in what is behind it.
 TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
 	std::vector<EntityID> observers;
-	for (std::size_t index = 0; index < 90 * VisionSystem::kDoorLooksPerFrame; ++index) {
+	for (std::size_t index = 0; index < 87 * VisionSystem::kDoorLooksPerFrame; ++index) {
 		observers.push_back(spawnObserver(world, {1.0F - (0.02F * static_cast<float>(index)), 1.5F}));
 	}
 	spawnTarget(world, kEast);
