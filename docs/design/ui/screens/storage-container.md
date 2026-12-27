@@ -51,7 +51,7 @@ One table: a row for each category the container can hold, and under it one for 
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
-**Typing a number.** Clicking into a minimum or maximum selects the number, so typing replaces it, and a second click places the caret.
+**Typing a number.** Getting into a minimum or maximum, by a click or Tab, selects the number, so typing replaces it, and a second click places the caret. Enter or leaving the field takes the number. Escape puts the old one back.
 
 **Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, and changing the category's changes every item under it that still has the same one. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's changes. An item set back to its category's priority follows it again.
 

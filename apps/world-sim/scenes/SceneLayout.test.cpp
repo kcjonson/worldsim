@@ -3856,6 +3856,10 @@ namespace world_sim::testing {
 		press("configuration_item_Wood_minimum");
 		type(U"1");
 		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "501");
+		key(sitka::Key::Escape);
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "50");
+		type(U"7");
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "7") << "Escape selects the number it puts back";
 		key(sitka::Key::Enter);
 		type(U"12");
 		key(sitka::Key::Enter);
@@ -3886,10 +3890,18 @@ namespace world_sim::testing {
 		EXPECT_GT(context.overlays().size(), overlaysBefore) << "its menu stays open";
 		key(sitka::Key::Escape);
 
+		// A 0 is typed over wherever the caret is.
+		press("configuration_item_Stick_minimum");
+		press("configuration_item_Stick_minimum");
+		key(sitka::Key::Home);
+		type(U"25");
+		EXPECT_EQ(textOf("configuration_item_Stick_minimum"), "25");
+		key(sitka::Key::Escape);
+		type(U"12");
+		key(sitka::Key::Enter);
+
 		// Paste goes over the number as typing does, and one with no digit in it leaves the number alone.
-		static_cast<sitka::Component*>(shown("configuration_item_Stick_minimum"))->focus();
-		frame();
-		for (const auto& [pasted, read] : {std::pair{"none", "0"}, std::pair{"25", "25"}}) {
+		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"25", "25"}}) {
 			platform->setClipboardText(pasted);
 			platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
 			frame();

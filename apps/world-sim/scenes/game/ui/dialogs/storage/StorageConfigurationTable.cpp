@@ -119,7 +119,12 @@ namespace world_sim {
 				} else if (event.type == Type::Char && !isDigit(event.codepoint)) {
 					event.consume();
 				} else {
+					const bool isPaste =
+						event.type == Type::Down && event.key == sitka::Key::V && (event.mods & (sitka::ModControl | sitka::ModSuper)) != 0;
 					const std::string before = getText();
+					if (before == "0" && (event.type == Type::Char || isPaste)) {
+						selectAll(); // or 25 put before it would be 250
+					}
 					sitka::TextInput::handleKey(event);
 					dropPastedText(before);
 				}
