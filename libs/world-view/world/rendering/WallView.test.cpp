@@ -22,6 +22,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/resources/RenderTarget.h>
 
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -1683,7 +1684,8 @@ namespace {
 	// 12 m and one of 100 m cover the same area in the opening's colours and in the blueprint's, and none falls back to
 	// flat. Two headings, one of them 1,000,000 m from the origin: a notch search that lays its line through two
 	// rounded points loses the Standard and the Heavy wall's notches at every one of these, and geometry's
-	// WallNotch.AnyAngleLengthAndPlaceOnThePlanet sweeps the angles, the lengths to 200 m, and the places.
+	// WallNotch.AnyAngleLengthAndPlaceOnThePlanet sweeps the angles, the lengths to 200 m, and the places. With the door
+	// open nothing in its colour is left where it stands, and the window and the unbuilt one are drawn as they were.
 	TEST_F(WallViewTest, LongWallsAtAnyAngleDrawTheirOpenings) {
 		struct Pairing {
 			const char* wall;
@@ -1710,6 +1712,7 @@ namespace {
 				for (const Pairing& pairing : {Pairing{"Standard", "Regular"}, Pairing{"Heavy", "Thin"}, Pairing{"Light", "Thick"}}) {
 					double shortestOpeningArea = 0.0;
 					double shortestBlueprintArea = 0.0;
+					double shortestOpenArea = 0.0;
 					for (const double lengthMeters : {12.0, 100.0}) {
 						const double  radians = heading.degrees * std::numbers::pi / 180.0;
 						const Vec2i64 end{
@@ -1740,10 +1743,38 @@ namespace {
 							openingArea += isOpeningTint(tint) ? area : 0.0;
 							blueprintArea += isBlueprintTint(tint) ? area : 0.0;
 						}
+						const worldview::WallView open = drawnWith(drawn, {door});
+						double					  openArea = 0.0;
+						double					  openBlueprintArea = 0.0;
+						const ChunkTally		  openTally = tallyOf(open);
+						for (const auto& [tint, area] : openTally.areaByColor) {
+							openArea += isOpeningTint(tint) ? area : 0.0;
+							openBlueprintArea += isBlueprintTint(tint) ? area : 0.0;
+						}
+						// From the graph's origin, a metre along the wall.
+						const glm::dvec2 doorAt{
+							static_cast<double>(heading.start.x - origin.x) * 0.001 + std::cos(radians), static_cast<double>(heading.start.y - origin.y) * 0.001 + std::sin(radians)
+						};
+						const auto ofTheDoor = [&](const worldview::WallView& of) {
+							std::size_t found = 0;
+							eachStripTriangle(of, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+								const bool beside = std::all_of(corners.begin(), corners.end(), [&](const DrawnVertex& corner) {
+									return glm::length(glm::dvec2(corner.x, corner.y) - doorAt) < 1.0;
+								});
+								found += beside && tonedFrom(corners[0].color, openingColor) ? 1 : 0;
+							});
+							return found;
+						};
 						if (lengthMeters == 12.0) {
 							shortestOpeningArea = openingArea;
 							shortestBlueprintArea = blueprintArea;
+							shortestOpenArea = openArea;
 						}
+						EXPECT_GT(ofTheDoor(drawn), 0U) << label;
+						EXPECT_EQ(ofTheDoor(open), 0U) << label;
+						EXPECT_LT(openArea, openingArea) << label;
+						EXPECT_NEAR(openArea, shortestOpenArea, shortestOpenArea * 0.01) << label;
+						EXPECT_NEAR(openBlueprintArea, blueprintArea, 1e-6) << label;
 						EXPECT_GT(openingArea, 0.0) << label;
 						EXPECT_GT(blueprintArea, 0.0) << label;
 						EXPECT_NEAR(openingArea, shortestOpeningArea, shortestOpeningArea * 0.01) << label;
@@ -2462,7 +2493,8 @@ namespace {
 	// at the doorway, and south of them when he stands as clear of its north face. And a door's elevation drawn up
 	// the screen over a wall north of its own stays in its own wall's strip: of two walls 0.5 m apart at full height
 	// with a door in the southern one, nothing of the door is in the northern wall's strip, which a colonist between
-	// the two draws after.
+	// the two draws after. With the door open nothing of the wall is drawn over the doorway's near face from the ground to
+	// the head, and what is drawn beside it, its jambs and the wall over the head, sorts as the shut door did.
 	TEST_F(WallViewTest, ADoorSortsWithItsWallAtTheDoorway) {
 		config.walls.notchMinimumPixels = 1.0F;
 		static constexpr double kColonistRadius = 0.3;
@@ -2511,6 +2543,25 @@ namespace {
 					});
 					EXPECT_GT(besideTheSouthern, 0U) << label;
 					EXPECT_GT(besideTheNorthern, 0U) << label;
+
+					const worldview::WallView open = drawnWith(drawn, {door});
+					const double wallHeight = static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters);
+					const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+					const double head = wallLook == worldview::WallLook::FullHeight ? static_cast<double>(shape.notches.front().headMm) * 0.001 / wallHeight : 1.0;
+					const glm::dvec2 nearFace = glm::dvec2{static_cast<double>(start.x + end.x), static_cast<double>(start.y + end.y)} * 0.0005 + south * kHalfWall;
+					for (const double up : {0.05, 0.3, 0.6, 0.85}) {
+						EXPECT_EQ(drawnOver(open, origin, nearFace - glm::dvec2{0.0, lift * head * up}), 0U) << label << ", " << up << " of the way to the head";
+					}
+					eachStripTriangle(open, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+						const double middle = (static_cast<double>(corners[0].x) + corners[1].x + corners[2].x) / 3.0;
+						const double anchor = open.strips[strip].range.anchorLocalY;
+						if (std::abs(middle - southFeet.x) <= kColonistRadius) {
+							EXPECT_LT(anchor, southFeet.y) << label << ", open, strip " << strip;
+						}
+						if (std::abs(middle - northFeet.x) <= kColonistRadius) {
+							EXPECT_GT(anchor, northFeet.y) << label << ", open, strip " << strip;
+						}
+					});
 				}
 			}
 		}
