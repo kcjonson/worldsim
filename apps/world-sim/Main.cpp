@@ -57,7 +57,7 @@ int main(int argc, char* argv[]) {
 		std::printf("  --background         Open the window behind the others, unfocused\n");
 		std::printf("  --no-settings        Neither read nor save the settings file: default window, 100%% interface; keep no world landed on\n");
 		if constexpr (app::kDevServerCompiledIn) {
-			std::printf("  --record-orders=<f>  Write the player's orders to a file, for world-sim-replay\n");
+			std::printf("  --record-orders=<f>  Write the player's orders to a file (written over), for world-sim-replay\n");
 		}
 		std::printf("  --help               Show this help message\n");
 	}

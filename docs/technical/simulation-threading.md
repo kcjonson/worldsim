@@ -192,12 +192,13 @@ A running game answers the same, for whatever is on the screen, in Debug and Rel
 
 It leaves out, so a difference that begins there shows only in what comes of it:
 
-- what plants still hold and when they grow back, the outfits and conditions the player has made, and whether the dev tools let building go on for nothing
+- which plants stand, what they still hold, and when they grow back, the outfits and conditions the player has made, and whether the dev tools let building go on for nothing
+- the counters for the next entity, goal, and claim ids
 - what systems keep for themselves from one update to the next (timers, how far a pass over the movers has come), but for the random generators, the marks, and the jobs held for colonists who are dressing
 - what is only drawn, shown, or read by the drawing tools
 - caches, indexes, and version numbers, and the nav mesh
 
-`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. A second game in one run gets a file of its own, `orders-2.txt` after `orders.txt`. The flag is there only in builds with the dev server.
+`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
 
 `world-sim-replay <file>` plays a recording twice without a window, by a fixed step, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
 

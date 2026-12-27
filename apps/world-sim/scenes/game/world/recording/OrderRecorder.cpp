@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,7 @@ namespace world_sim {
 			LOG_ERROR(Game, "The orders can't be recorded: %s can't be written", file.string().c_str());
 			return nullptr;
 		}
+		LOG_INFO(Game, "Recording orders to %s", file.string().c_str());
 		return std::unique_ptr<OrderRecorder>(new OrderRecorder(std::move(out), args));
 	}
 
@@ -106,13 +108,14 @@ namespace world_sim {
 
 	std::unique_ptr<OrderRecorder> OrderRecordings::next(const OrderRecorder::Args& args) {
 		std::filesystem::path file = first;
-		if (begun > 0) {
+		std::error_code		  unreadable; // then the open fails too, and says so
+		for (int number = 2; begun && (file == first || std::filesystem::exists(file, unreadable)); ++number) {
 			file.replace_filename(first.stem());
-			file += "-" + std::to_string(begun + 1);
+			file += "-" + std::to_string(number);
 			file += first.extension();
 		}
 		std::unique_ptr<OrderRecorder> recorder = OrderRecorder::begin(file, args);
-		begun += recorder != nullptr ? 1 : 0;
+		begun = begun || recorder != nullptr;
 		return recorder;
 	}
 

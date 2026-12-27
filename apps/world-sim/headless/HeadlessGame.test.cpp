@@ -222,8 +222,11 @@ namespace {
 
 			entities.getComponent<ecs::Attributes>(first)->strength += 1.0F; // as the dev tools do
 			recorder->beforeUpdate();
+			const auto left = folder.path() / "orders-2.txt";
+			std::ofstream(left) << "from another run";
 			EXPECT_NE(recordings.next(recorded), nullptr);
-			EXPECT_TRUE(std::filesystem::exists(folder.path() / "orders-2.txt"));
+			EXPECT_EQ(std::filesystem::file_size(left), std::string_view("from another run").size());
+			EXPECT_TRUE(std::filesystem::exists(folder.path() / "orders-3.txt"));
 			EXPECT_EQ(OrderRecordings(folder.path()).next(recorded), nullptr); // no file can be written there
 		}
 

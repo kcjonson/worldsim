@@ -467,7 +467,7 @@ Use a **unique non-default port** (default 8081) to avoid collision with other w
 running game instance. Reaches the game scene in ~5 s; colonist "Bob" spawns in
 TemperateDeciduousForest near a river, with no axe.
 
-`--record-orders=<file>` (builds with the dev server) writes the player's orders to a file that `world-sim-replay` plays again
+`--record-orders=<file>` (builds with the dev server) writes the player's orders to a file that `world-sim-replay` plays again, over whatever the file held
 ([Checking a game against itself](../technical/simulation-threading.md#checking-a-game-against-itself)).
 
 ### Confirm ready

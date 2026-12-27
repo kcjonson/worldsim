@@ -61,7 +61,8 @@ namespace world_sim {
 		ecs::SimulationChecksum				   sumBefore;
 	};
 
-	/// A file for each game of one run: `orders.txt`, then `orders-2.txt` and so on.
+	/// A file for each game of one run. The first is `file`, written over if it is there; each later one takes the first of
+	/// `orders-2.txt`, `orders-3.txt` and so on that no file has.
 	class OrderRecordings {
 	  public:
 		explicit OrderRecordings(std::filesystem::path file)
@@ -72,7 +73,7 @@ namespace world_sim {
 
 	  private:
 		std::filesystem::path first;
-		int					  begun = 0;
+		bool				  begun = false;
 	};
 
 } // namespace world_sim
