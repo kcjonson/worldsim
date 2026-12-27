@@ -77,8 +77,8 @@ namespace vision {
 			return geometry::withinDistanceOfSegment(from, start, end, kFaceDriftMm) && geometry::withinDistanceOfSegment(to, start, end, kFaceDriftMm);
 		}
 
-		// Whether faces end to end cover the side, each part of it within kFaceDriftMm of one. A shut door's leaf lies a
-		// millimetre behind its wall's faces, so rounded in an eye's frame the three can be one straight side.
+		// Whether faces end to end cover the side, each part of it within kFaceDriftMm of one. A shut door's leaf runs
+		// from corner to corner of its wall's faces, so rounded in an eye's frame the three can be one straight side.
 		bool liesOnFaces(const geometry::Vec2i64& from, const geometry::Vec2i64& to, std::span<const SightBody> bodies) {
 			const glm::dvec2 start = toDouble(from);
 			const glm::dvec2 along = toDouble(to) - start;

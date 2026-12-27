@@ -624,12 +624,12 @@ TEST_F(SolidDoorTest, ADoorIsMetThroughAnother) {
 	}
 }
 
-// The looks a door asks of a crowd are spread over the frames until the next pass, the nearest to it first, and no pass is
-// over until all of them are.
-TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
+// The looks a door asks of a crowd are spread over the frames that follow, past the next pass when they are many, the nearest to
+// it first, and no pass is over until all of them are.
+TEST_F(SolidDoorTest, ACrowdLooksAgainAFewAFrame) {
 	constexpr std::uint32_t kInterval = 5;
 	constexpr std::size_t	kShare = VisionSystem::kDoorLooksPerFrame;
-	for (const std::size_t crowd : {kShare, (2 * kShare) + 3, 10 * kShare}) {
+	for (const std::size_t crowd : {kShare, (2 * kShare) + 3, 25 * kShare}) {
 		SCOPED_TRACE(crowd);
 		vision.setUpdateInterval(1);
 		std::vector<EntityID> observers;
@@ -650,10 +650,9 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
 			ASSERT_EQ(vision.polygonBuildCount(), buildsBefore) << "frame " << frame;
 			world.update(kFrame);
 		}
-		const double	  passAt = time.simulationSeconds();
-		const std::size_t share = std::max(kShare, (crowd + kInterval - 1) / kInterval);
-		std::size_t		  looked = std::min(share, crowd);
-		std::uint32_t	  frames = 1;
+		double		passAt = time.simulationSeconds();
+		std::size_t looked = std::min(kShare, crowd);
+		std::uint32_t frames = 1;
 		while (true) {
 			ASSERT_EQ(vision.polygonBuildCount(), buildsBefore + looked);
 			for (std::size_t index = 0; index < crowd; ++index) {
@@ -666,10 +665,20 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
 				break;
 			}
 			EXPECT_EQ(vision.lastPassAt(), passBefore) << "looks are waiting";
-			ASSERT_LT(frames, kInterval) << "all before the next pass";
 			world.update(kFrame);
-			++frames;
-			looked = std::min(looked + share, crowd);
+			if (frames++ % kInterval == 0) {
+				passAt = time.simulationSeconds();
+			}
+			looked = std::min(looked + kShare, crowd);
+		}
+		if (frames > 1) {
+			EXPECT_EQ(vision.lastPassAt(), passBefore) << "what the last looks show is taken in at the next pass";
+			for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+				world.update(kFrame);
+				if (frames++ % kInterval == 0) {
+					passAt = time.simulationSeconds();
+				}
+			}
 		}
 		EXPECT_EQ(vision.lastPassAt(), std::optional(passAt)) << "as of when the pass began";
 
@@ -679,6 +688,95 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
 			world.destroyEntity(observer);
 		}
 	}
+}
+
+// A door that never rests keeps asking looks of those near it, and the farthest of the crowd still has his in his turn.
+TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
+	constexpr std::uint32_t kInterval = 5;
+	constexpr std::size_t	kCrowd = 20 * VisionSystem::kDoorLooksPerFrame;
+	vision.setUpdateInterval(1);
+	std::vector<EntityID> observers;
+	for (std::size_t index = 0; index < kCrowd; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	world.update(kFrame);
+	world.update(kFrame);
+	std::vector<std::uint64_t> before;
+	for (const EntityID observer : observers) {
+		before.push_back(vision.sightShape(observer)->buildRevision);
+	}
+	vision.setUpdateInterval(kInterval);
+	double		 lastPass = vision.lastPassAt().value_or(0.0);
+	const double firstPass = lastPass;
+	for (std::uint32_t frame = 0; frame < kInterval + (kCrowd / VisionSystem::kDoorLooksPerFrame); ++frame) {
+		const bool opens = frame / kInterval % 2 == 0;
+		if (frame % kInterval == 0) {
+			ASSERT_TRUE(walls.setDoorSetting(door, opens ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed));
+		}
+		world.update(kFrame);
+		ASSERT_EQ(isOpen(door), opens) << "frame " << frame;
+		ASSERT_TRUE(vision.lastPassAt().has_value());
+		EXPECT_GE(*vision.lastPassAt(), lastPass) << "frame " << frame;
+		lastPass = *vision.lastPassAt();
+	}
+	for (std::size_t index = 0; index < kCrowd; ++index) {
+		EXPECT_GT(vision.sightShape(observers[index])->buildRevision, before[index]) << index;
+	}
+	EXPECT_GT(lastPass, firstPass) << "passes are over all the same";
+}
+
+// A crowd waiting its turn goes on taking in what it sees at every pass, and what a new look shows is taken in at the next one.
+TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
+	constexpr std::uint32_t kInterval = 5;
+	std::vector<EntityID>	observers;
+	for (std::size_t index = 0; index < 15 * VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	spawnTarget(world, kEast);
+	vision.setUpdateInterval(1);
+	world.update(kFrame);
+	vision.setUpdateInterval(kInterval);
+	const auto howManyKnow = [&](glm::vec2 place) {
+		return static_cast<std::size_t>(std::ranges::count_if(observers, [&](EntityID observer) {
+			return remembers(world, observer, place);
+		}));
+	};
+	ASSERT_EQ(howManyKnow(kEast), 0U);
+	ASSERT_TRUE(walls.setDoorSetting(door, construction::DoorSetting::AlwaysOpen));
+	constexpr glm::vec2 kBeside{0.0F, 2.5F};
+	spawnTarget(world, kBeside);
+	for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	EXPECT_EQ(howManyKnow(kBeside), observers.size()) << "all of them at the first pass";
+	EXPECT_EQ(howManyKnow(kEast), VisionSystem::kDoorLooksPerFrame) << "those who have had their turn";
+	for (std::uint32_t frame = 0; frame < 4 * kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	EXPECT_EQ(howManyKnow(kEast), observers.size());
+}
+
+// A crowd that takes longer to look than a door is held open, over many passes: it shuts, but not before every one of them has taken
+// in what is behind it.
+TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
+	std::vector<EntityID> observers;
+	for (std::size_t index = 0; index < 87 * VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.02F * static_cast<float>(index)), 1.5F}));
+	}
+	spawnTarget(world, kEast);
+	world.update(kFrame);
+	vision.setUpdateInterval(5);
+	const EntityID passer = spawnMover(world, kDoorway);
+	world.update(kFrame);
+	ASSERT_TRUE(isOpen(door));
+	setPosition(world, passer, kLanding + glm::vec2{40.0F, 1.5F});
+	int frames = 0;
+	for (; frames < 600 && isOpen(door); ++frames) {
+		world.update(kFrame);
+	}
+	EXPECT_FALSE(isOpen(door));
+	EXPECT_GT(frames, 90) << "a turn each for all of them, longer than it is held";
+	EXPECT_TRUE(std::ranges::all_of(observers, [&](EntityID observer) { return remembers(world, observer, kEast); }));
 }
 
 // Somebody leaves a doorway in front of a crowd: the door waits until every one of them has had the look that saw it open.

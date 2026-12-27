@@ -1141,6 +1141,14 @@ namespace {
 		return dist[1];
 	}
 
+	// In expansions, at the rates of kWorkPerExpansion.
+	std::int64_t workOf(const PathResult& walk) {
+		return (walk.nodesExpanded * kWorkPerExpansion + walk.clearanceReads * kWorkPerClearanceRead +
+				walk.clearanceLookups * kWorkPerClearanceLookup + walk.portalsPulled * kWorkPerPortalPulled +
+				walk.stretchesCompared * kWorkPerStretchCompared) /
+			   kWorkPerExpansion;
+	}
+
 	double walkLength(const PathResult& p) {
 		double length = 0.0;
 		for (std::size_t i = 1; i < p.points.size(); ++i) {
@@ -1194,9 +1202,8 @@ TEST(PathQuery, ShortestWalkMatchesVisibilityGraph) {
 	EXPECT_EQ(checked, 80);
 }
 
-// A corridor that takes over another's label is measured by its own lengths. By those the label had, a longer
-// corridor beats a shorter one here, and the walk is 69 mm longer.
-TEST(PathQuery, ATakenOverLabelHasItsOwnLengths) {
+// Posts where a corridor judged by lengths that are not its own beats a shorter one, for a walk 69 mm longer.
+TEST(PathQuery, ALongerCorridorDropsNoShorterOne) {
 	const std::vector<Rect> rects{{2200, 700, 2400, 2500}, {2600, 3100, 2700, 3200}, {3800, 2600, 4000, 3900}, {3300, 3200, 3400, 3300}};
 	const Vec2i64			start{4500, 3800};
 	const Vec2i64			goal{1600, 1000};
@@ -1463,12 +1470,10 @@ TEST(PathQuery, SlotThroughUnheldWallsIsMeasuredFromInsideThem) {
 	constexpr std::int64_t					kRadius = 300;
 	const PathResult						walk	= pathThrough(mesh, {-2500, 0}, {2500, 0}, kRadius, BeliefFilter{&held, &doors});
 	ASSERT_TRUE(walk.reachable);
-	// Run to the end, the work billed is every expansion and every ask of the gate at its rate.
+	// Run to the end, the work billed is all that was done.
 	EXPECT_GT(walk.clearanceReads, 0);
 	EXPECT_GT(walk.clearanceLookups, 0);
-	const std::int64_t done = static_cast<std::int64_t>(walk.nodesExpanded) * kWorkPerExpansion + walk.clearanceReads * kWorkPerClearanceRead +
-							  walk.clearanceLookups * kWorkPerClearanceLookup;
-	EXPECT_EQ(done / kWorkPerExpansion, static_cast<std::int64_t>(walk.work));
+	EXPECT_EQ(workOf(walk), static_cast<std::int64_t>(walk.work));
 	for (std::size_t i = 0; i + 1 < walk.points.size(); ++i) {
 		const Vec2i64& from = walk.points[i];
 		const Vec2i64& to	= walk.points[i + 1];
@@ -1583,15 +1588,17 @@ namespace {
 		std::vector<std::int32_t> touched;
 	};
 
-	// The search run to its end in slices of `slice` expansions; each call may do one
+	// The search run to its end in slices of `slice` work; each call may do one expansion
 	// more, the goal it accepts.
 	SearchRun runInSlices(const NavView& view, const SearchArgs& args, std::uint32_t slice) {
 		SearchState	   search(args);
 		SearchProgress progress = SearchProgress::Running;
 		do {
-			const std::int64_t before = search.expansions();
+			const std::int64_t expanded = search.expansions();
+			const std::int64_t work = search.work();
 			progress				  = search.step(view, slice);
-			EXPECT_LE(search.expansions() - before, static_cast<std::int64_t>(slice) + 1);
+			EXPECT_LE(search.expansions() - expanded, static_cast<std::int64_t>(slice) + 1);
+			EXPECT_LE(search.work() - work, static_cast<std::int64_t>(slice) + 1);
 		} while (progress == SearchProgress::Running);
 		const std::span<const std::int32_t> touched = search.touchedTriangles();
 		return {progress, search.result(), search.goalIndex(), search.expansions(), {touched.begin(), touched.end()}};
@@ -1603,6 +1610,8 @@ namespace {
 		EXPECT_EQ(a.result.cost, b.result.cost) << what;
 		EXPECT_EQ(a.result.nodesExpanded, b.result.nodesExpanded) << what;
 		EXPECT_EQ(a.result.peakOpenSet, b.result.peakOpenSet) << what;
+		EXPECT_EQ(a.result.portalsPulled, b.result.portalsPulled) << what;
+		EXPECT_EQ(a.result.stretchesCompared, b.result.stretchesCompared) << what;
 		EXPECT_EQ(a.goal, b.goal) << what;
 		EXPECT_EQ(a.expansions, b.expansions) << what;
 		EXPECT_EQ(a.touched, b.touched) << what;
@@ -1613,6 +1622,21 @@ namespace {
 		return {start, std::move(goals), radius, copyBelief(belief), goalSidePhase};
 	}
 
+	// Rows of bricks across the way, each row over the gaps of the last: ways round them that bend at different corners
+	// come to one edge together, three and more of them that no other beats.
+	std::vector<Rect> brickRows() {
+		std::mt19937	  rng(12);
+		std::vector<Rect> out;
+		for (std::int64_t row = 0; row < 8; ++row) {
+			for (std::int64_t x = row % 2 == 0 ? 200 : 350; x + 80 < 6000; x += 300) {
+				const std::int64_t left = x + static_cast<std::int64_t>(rng() % 10);
+				const std::int64_t low = 500 + row * 350 + static_cast<std::int64_t>(rng() % 10);
+				out.push_back({left, low, left + 50, low + 100});
+			}
+		}
+		return out;
+	}
+
 	struct SearchCase {
 		const NavMesh* mesh;
 		SearchArgs	   args;
@@ -1621,9 +1645,16 @@ namespace {
 
 	// Searches over the fixtures above: found and exhausted, from the start only, from the
 	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated,
-	// and through a gap between walls that the wall clearance passes or refuses.
-	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom,
-										const NavMesh& wallGap) {
+	// through a gap between walls that the wall clearance passes or refuses, and through rows of
+	// bricks, from open ground and from a brick's corner.
+	std::vector<SearchCase> searchCases(
+		const NavMesh& referee,
+		const NavMesh& obstacleRow,
+		const NavMesh& sealedRoom,
+		const NavMesh& doorRoom,
+		const NavMesh& wallGap,
+		const NavMesh& bricks
+	) {
 		static const std::unordered_set<std::uint64_t> walls{kSegN, kSegS, kSegW, kSegE};
 		static const std::unordered_set<std::uint64_t> door{kDoorOp};
 		static const std::unordered_set<std::uint64_t> noDoors;
@@ -1652,6 +1683,12 @@ namespace {
 				out.push_back({&wallGap, argsFor(belowWallGap(400), {aboveWallGap(400)}, radius, BeliefFilter{&bothWalls, &noDoors}, phase),
 							   "wall gap, both walls held, radius " + std::to_string(radius) + " phase " + std::to_string(phase)});
 			}
+			const Rect corner = brickRows()[2];
+			for (const std::int64_t radius : {0, 100}) {
+				const std::string how = " radius " + std::to_string(radius) + " phase " + std::to_string(phase);
+				out.push_back({&bricks, argsFor({200, 200}, {{5800, 3800}}, radius, {}, phase), "bricks" + how});
+				out.push_back({&bricks, argsFor({corner.x0, corner.y0}, {{5800, 3800}}, radius, {}, phase), "bricks from a corner" + how});
+			}
 		}
 		return out;
 	}
@@ -1667,8 +1704,9 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 	const NavMesh sealedRoom = buildNavMesh(buildBoxRoom(false));
 	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
 	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
+	const NavMesh bricks = buildRefereeMesh(brickRows());
 	int			  switched	 = 0;
-	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap)) {
+	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap, bricks)) {
 		const NavView	view = navView(*c.mesh);
 		const SearchRun whole = runInSlices(view, c.args, kRunToEnd);
 		for (const std::uint32_t slice : {1U, 7U, 1000U}) {
@@ -1693,8 +1731,7 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 	EXPECT_GT(switched, 5) << "some searches must outrun the goal-side phase and switch to the start";
 }
 
-// A step does the work it is given and stops with no answer yet. A disc of radius 0 asks for
-// no widths, so its work is its expansions.
+// A step does the work it is given and stops with no answer yet.
 TEST(PathQuerySearch, AStepDoesTheWorkItIsGiven) {
 	const NavMesh	 mesh = buildRefereeMesh(refereeRects());
 	const NavView	 view = navView(mesh);
@@ -1703,16 +1740,19 @@ TEST(PathQuerySearch, AStepDoesTheWorkItIsGiven) {
 	const PathResult whole = pathThrough(view, start, goal, 0);
 	ASSERT_TRUE(whole.reachable);
 	ASSERT_GT(whole.work, 5U);
-	EXPECT_EQ(whole.work, static_cast<std::uint32_t>(whole.nodesExpanded));
+	EXPECT_EQ(workOf(whole), static_cast<std::int64_t>(whole.work));
+	EXPECT_GT(whole.portalsPulled, 0);
+	EXPECT_GT(whole.stretchesCompared, 0);
 
 	SearchState search(argsFor(start, {goal}, 0, {}, 0));
 	EXPECT_EQ(search.step(view, 4), SearchProgress::Running);
-	EXPECT_EQ(search.work(), 4);
-	EXPECT_EQ(search.expansions(), 4);
+	EXPECT_GE(search.work(), 4);
+	EXPECT_LE(search.work(), 5);
+	EXPECT_GT(search.expansions(), 0);
+	EXPECT_LE(search.expansions(), 4);
 	EXPECT_FALSE(search.result().reachable);
-	EXPECT_EQ(search.result().nodesExpanded, 4);
-	// One short of all the work: the goal is still accepted on the pop after.
-	EXPECT_EQ(search.step(view, whole.work - 5), SearchProgress::Found);
+	EXPECT_EQ(search.result().nodesExpanded, search.expansions());
+	EXPECT_EQ(search.step(view, whole.work - 4), SearchProgress::Found);
 	EXPECT_EQ(search.work(), whole.work);
 	EXPECT_EQ(search.result().points, whole.points);
 }
@@ -1848,7 +1888,8 @@ TEST(PathQuerySearch,TouchedTrianglesAreAllItReads) {
 	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
 	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
 	int			  wrecked	 = 0;
-	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap)) {
+	const NavMesh bricks = buildRefereeMesh(brickRows());
+	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap, bricks)) {
 		const SearchRun run = runInSlices(navView(*c.mesh), c.args, kRunToEnd);
 		const std::unordered_set<std::int32_t> touched(run.touched.begin(), run.touched.end());
 		EXPECT_EQ(touched.size(), run.touched.size()) << c.name << ": each id once";
