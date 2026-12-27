@@ -354,7 +354,7 @@ decision, which is what knows whether anything takes them:
   stays with it.
 
 What is somebody's own is no cargo: a thing he or another colonist owns is never counted, noted, or set down here, nor is
-anything he wears. Another's thing he hauls is set down by `setDownOthersThings`, as soon as the haul ends ([Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing)). A thing
+anything he wears. A thing he hauls by its id, another's or his own, is set down by `setDownWhatIsNotHisToKeep`, as soon as the haul ends ([Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing)). A thing
 with an id that is set down is the same thing where it lies.
 
 So a marked bush's sticks that nothing takes lie beside the bush, and he goes on to the next mark. Sticks something takes
