@@ -2240,6 +2240,8 @@ whole trip and the way on from its container to the one his load goes to, less t
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
 The delivery is chosen from then on, so nothing on its rung turns him from it, and he never puts his goods down to go sooner.
+A load whose claims ended with it still on him (the player took him over; `Task::abandoned`) is brought in the same way,
+with nothing added to it.
 A gathering for a craft or a build site is left alone: it goes on while its next source is worth adding from.
 
 The other work has to be some he could do (`workOnceDelivered`): offered to him, so with a source he knows, a way there and on

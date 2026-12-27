@@ -5315,8 +5315,8 @@ namespace ecs::test {
 	};
 
 	// The examples of hauling-priority.md with a stone in hand. The goods lie straight past him as seen from the containers, so
-	// each adds its distance twice to his walk in, however far that is; one for a container the other way adds the way there and
-	// back too. Where the coat wins he brings his stone in and takes the
+	// each adds its distance twice to his walk in, however far that is; one for another container adds the way between the two
+	// as well, a metre when they stand side by side. Where the coat wins he brings his stone in and takes the
 	// coat next, never putting the stone down for it.
 	TEST_F(HaulingScoreTest, WithGoodsInHandHeChoosesAsTheSpecsExamplesSay) {
 		struct Example {
@@ -5335,7 +5335,7 @@ namespace ecs::test {
 			for (const Example& each : {
 					 Example{"a stone near by", 15.0F, 275.0F, 221.0F, 0.0, true, true, false},
 					 Example{"a stone farther off", 40.0F, 83.0F, 221.0F, 0.0, true, true, true},
-					 Example{"the same, the coat for another container", 40.0F, 83.0F, 221.0F, 0.0, true, false, true},
+					 Example{"the same, the coat for another container", 40.0F, 83.0F, 215.0F, 0.0, true, false, true},
 					 Example{"the same, the coat's container far past it", 40.0F, 83.0F, -354.0F, 0.0, true, false, false, 100.0F},
 					 Example{"a stone far off", 150.0F, -325.0F, 221.0F, 0.0, true, true, true},
 					 Example{"a stone far off and nothing else", 150.0F, -325.0F, 0.0F, 0.0, false, true, false},
@@ -5373,6 +5373,61 @@ namespace ecs::test {
 					EXPECT_EQ(stored(stoneBox, "Stone"), 1U) << "he put the stone down, or went for the other first";
 				}
 			}
+		}
+	}
+
+	// Goods for storage that something took him off are brought in before a Stick close by that scores better, whichever way they
+	// outlived their haul: on its record after a need or a sleep, or with no haul left once the player lets him go.
+	TEST_F(HaulingScoreTest, ALoadHeWasTakenOffIsBroughtInBeforeABetterHaul) {
+		enum class Takes : uint8_t { Need, Sleep, Player };
+		struct Case {
+			const char* name;
+			Takes		takes;
+			const char* item;
+		};
+		// An armful is put down to sleep, so only what a hand holds is his after one.
+		for (const Case& each :
+			 {Case{"a need, in one hand", Takes::Need, "Stone"}, Case{"a need, an armful", Takes::Need, "Wood"},
+			  Case{"a sleep, in one hand", Takes::Sleep, "Stone"}, Case{"the player, in one hand", Takes::Player, "Stone"},
+			  Case{"the player, an armful", Takes::Player, "Wood"}}) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			const EntityID				  box = boxFor({0.0F, 0.0F}, each.item, 0);
+			const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
+			const std::array<EntityID, 1> hauler{createColonist({60.0F, 0.0F})};
+			makeHuman(hauler[0]);
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			remember(hauler[0], {63.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {60.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId(each.item), 2);
+			ASSERT_TRUE(lift(hauler, each.item));
+			ASSERT_EQ(carried(hauler[0], each.item), 2U);
+
+			auto& needs = *world->getComponent<NeedsComponent>(hauler[0]);
+			switch (each.takes) {
+				case Takes::Need:
+					needs.get("digestion").value = 5.0F;
+					decide(hauler[0]);
+					ASSERT_NE(getTask(hauler[0])->chain.needs, 0U);
+					ASSERT_TRUE(getTask(hauler[0])->suspended.has_value());
+					break;
+				case Takes::Sleep:
+					needs.get("energy").value = 5.0F;
+					decide(hauler[0]);
+					ASSERT_TRUE(running(hauler[0], "human/sleep"));
+					getTask(hauler[0])->clear();
+					needs.get("energy").value = 100.0F;
+					break;
+				case Takes::Player:
+					ai->enterControl(hauler[0]);
+					world->update(0.016F);
+					ai->releaseControl(hauler[0]);
+					break;
+			}
+			ASSERT_EQ(carried(hauler[0], each.item), 2U);
+			lay(hauler, {62.0F, 0.0F}, stickId, 1);
+			ASSERT_TRUE(runUntil([&] { return stored(box, each.item) + stored(nearBox, "Stick") > 0; }));
+			EXPECT_EQ(stored(box, each.item), 2U) << "he went for the Stick first";
+			EXPECT_TRUE(runUntil([&] { return stored(nearBox, "Stick") == 1; }));
 		}
 	}
 

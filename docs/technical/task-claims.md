@@ -529,7 +529,9 @@ packaged item is never put down as a pile (`place_packaged`, below).
 
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
 committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
-felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds.
+felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds. Work on the rung of its
+carry-in to storage never comes to that: goods on his record, or noted as abandoned, are brought in before it
+(`AIDecisionSystem::weighTopUps`).
 
 ### Place a packaged item (`place_packaged`)
 

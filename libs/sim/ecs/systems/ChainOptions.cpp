@@ -3161,7 +3161,9 @@ namespace ecs {
 			}
 			const ChainOffer& offer = chainOffers[delivery.chainOffer];
 			const ChainGoal&  goal = offer.goal;
-			if (!offer.stocks || offer.gatheringLeg != GatheringLeg::CarryIn || !gathersFor(task, goal.rootGoalId, goal.item)) {
+			// A load whose claims ended with it still on him goes in as well, or a better haul would have him put it down.
+			const bool leftOnHim = std::ranges::find(task.abandoned, goal.item, &AbandonedCargo::itemDefNameId) != task.abandoned.end();
+			if (!offer.stocks || offer.gatheringLeg != GatheringLeg::CarryIn || (!leftOnHim && !gathersFor(task, goal.rootGoalId, goal.item))) {
 				continue;
 			}
 			const auto topUp = std::ranges::find_if(options, [&](const EvaluatedOption& option) {
@@ -3255,7 +3257,7 @@ namespace ecs {
 			if (!goal.refills || goal.uniqueItem != kInvalidEntity || work == nullptr || !work->source.has_value()) {
 				return std::nullopt;
 			}
-			const auto ask = [&, asked = offer](std::size_t alternates) mutable {
+			auto ask = [&, asked = offer](std::size_t alternates) mutable {
 				return askChainQuery(
 					decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, alternates, std::nullopt, std::nullopt,
 					std::nullopt
