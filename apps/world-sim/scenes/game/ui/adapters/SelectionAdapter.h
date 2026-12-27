@@ -6,6 +6,7 @@
 // into generic slot descriptions that EntityInfoView can render.
 // This decouples the panel from specific data sources.
 
+#include "scenes/game/ui/adapters/OwnerChoice.h"
 #include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/ui/components/InfoSlot.h"
 #include "scenes/game/world/orders/MarkOrder.h"
@@ -48,12 +49,6 @@ struct WorldEntityPanelArgs {
 /// Convert world entity data into panel content
 [[nodiscard]] PanelContent adaptWorldEntity(const assets::AssetRegistry& registry, const WorldEntitySelection& selection, const WorldEntityPanelArgs& args);
 
-/// Give `item` to a colonist, or share it (kInvalidEntity).
-using OwnerChosenCallback = std::function<void(ecs::EntityID item, ecs::EntityID colonist)>;
-
-/// Set `bed` communal.
-using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
-
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
 /// Shows [Cancel] button for packaged furniture waiting to be installed at a chosen spot
@@ -67,6 +62,7 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
 /// @param onCancelInstall Callback for taking back the spot packaged furniture was to be installed at (nullable: no button)
+/// @param onOpenItem Callback for a press on an item a storage container holds, with its defName
 [[nodiscard]] PanelContent adaptFurniture(
 	ecs::World& world,
 	const assets::AssetRegistry& registry,
@@ -78,7 +74,8 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 	const std::function<void()>& onConfigure = {},
 	const OwnerChosenCallback& onOwnerChosen = {},
 	const CommunalChosenCallback& onCommunalChosen = {},
-	const std::function<void()>& onCancelInstall = {}
+	const std::function<void()>& onCancelInstall = {},
+	const StorageSlot::OpenItemCallback& onOpenItem = {}
 );
 
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,

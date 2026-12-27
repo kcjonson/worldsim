@@ -53,6 +53,7 @@ namespace world_sim {
 			std::function<void()>				   onCancelInstall;
 			std::function<void()>				   onMoveFurniture;
 			OpenStorageConfigCallback			   onOpenStorageConfig;
+			EntityInfoModel::OpenStorageContentsCallback onOpenStorageContents; // a press on an item a container holds
 			EntityInfoModel::ResourceQueryCallback queryResources;
 			std::function<void()>				   onDemolishFoundation;
 			std::function<void()>				   onDemolishBuilding;

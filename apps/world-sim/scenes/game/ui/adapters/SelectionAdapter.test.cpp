@@ -1040,8 +1040,8 @@ namespace world_sim {
 		EXPECT_TRUE(std::holds_alternative<ChoiceSlot>(content.slots[0]));
 		ASSERT_TRUE(std::holds_alternative<StorageSlot>(content.slots[1]));
 		EXPECT_EQ(buttonsOf(content), (Lines{"configure: Configure", "move: Move"}));
-		EXPECT_EQ(storageIn(content)->usedSlots, 0U);
-		EXPECT_EQ(storageIn(content)->slots, 5U);
+		EXPECT_EQ(storageIn(content)->fullness.usedSlots, 0U);
+		EXPECT_EQ(storageIn(content)->fullness.slots, 5U);
 		EXPECT_TRUE(storageIn(content)->current.empty());
 		EXPECT_TRUE(storageIn(content)->callingFor.empty());
 
@@ -1050,7 +1050,7 @@ namespace world_sim {
 		put("Test_PanelStick", 14);
 		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"}));
 		content = panel();
-		EXPECT_EQ(storageIn(content)->usedSlots, 5U) << "two stacks of Stick, one of Wood, and a slot for each Axe";
+		EXPECT_EQ(storageIn(content)->fullness.usedSlots, 5U) << "two stacks of Stick, one of Wood, and a slot for each Axe";
 
 		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items[1].uniqueItem, bo);
 		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"})) << "somebody's own is one of its kind";

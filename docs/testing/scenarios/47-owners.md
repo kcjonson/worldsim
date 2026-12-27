@@ -1,7 +1,7 @@
 # Scenario 47: Owners
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. 2026-12-26 (RelWithDebInfo), steps 13 to 18, and 18 again with Ana asleep on a Straw Bed in a walled room. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. 2026-12-26 (RelWithDebInfo), steps 13 to 18, and 18 again with Ana asleep on a Straw Bed in a walled room. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground. The Contents tab in step 6 and the dialog's menu in step 12 are unverified
 
 A thing that belongs to a colonist is left alone by everybody else, and a shared one is hauled and stored as ever ([Ownership](../../design/game-systems/colonists/ownership.md)).
 
@@ -16,13 +16,13 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 3. Open the menu: "Shared", "Bob", and "Ana", all on the screen, and `/api/ui/lint` counts 0. Pick Ana: the menu shows her, and the axe's `owner` is her id.
 4. Select the shelf, press Configure, and pick "Primitive Axe": under the rule, "The only Primitive Axe is Ana's", and no "No known source" toast. With the dialog open, a second loose axe at `<X+5>,<Y+3>` and `/api/dev/owner?thing=<it>&colonist=<Bob>`: "Every Primitive Axe is somebody's". `/api/dev/owner?thing=<it>`: "Source known [OK]". Escape closes the dialog.
 5. `/api/dev/give?material=Stick&n=20&where=loose&at=<X+3>,<Y-3>`. Wait: the second axe is in the shelf, all 20 sticks are in the storage box, and Ana's axe lies where it was.
-6. Select the shelf and press Configure: "Primitive Axe" reads "1/~". With the dialog open, `/api/dev/owner?thing=<the shelf's axe>&colonist=<Ana>`: it reads "0/~", the Storage panel at the top right lists no axe, and the axe is still in the shelf. Escape.
+6. Select the shelf and press Configure: "Primitive Axe" reads "1/~". With the dialog open, `/api/dev/owner?thing=<the shelf's axe>&colonist=<Ana>`: it reads "0/~", the Storage panel at the top right lists no axe, and the axe is still in the shelf. On Contents its row has "Ana" under Owner. Escape.
 7. Select Ana's axe on the ground (the first) and pick Shared. Wait: it is in the shelf too.
 8. `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=X,Y` puts a third axe on the belt of whoever is nearest. Set that colonist's energy to 3, and at `time?speed=2` wait until they sleep. Give the axe to the other colonist with `/api/dev/owner`: its `owner` is the new one at once, and it stays on the sleeper's belt. `time?speed=3`: when they wake they set it down where they stand, and it lies there.
 9. With the third axe Ana's, `/api/dev/kill?colonist=<Ana>`: neither it nor the one she had in the shelf has an owner. Wait: Bob has put it in the shelf.
 10. `/api/dev/give?material=Stick&n=5&where=loose&at=<X+3>,<Y-3>`, still paused. Select the sticks: their panel has no owner.
 11. Select the storage box: "Owner:" beside a menu with "Shared" and each colonist, and no "Communal". Pick Bob: the menu shows him, the panel is titled "Storage Box (Bob's)", and it has no Calling for (no state view has a container's owner). `/api/dev/spawn?def=StorageBox&at=<X+6>,<Y+4>`, and give it the first box's rule with `/api/dev/storage`. Wait: every stick is in the new box, the five loose ones included, and Bob's holds none.
-12. Pick Shared on Bob's box: its panel says "Shared", its title is "Storage Box" again, and it can be given away again.
+12. Press Configure on Bob's box: the dialog is titled "Storage Box (Bob's)", with the same menu under it. Pick Shared there and press Escape: the panel says "Shared", its title is "Storage Box" again, and it can be given away again.
 
 Steps 13 to 18 start from a fresh launch, with the first colonist, Bob, awake beside trees he has seen, and speed 0.
 

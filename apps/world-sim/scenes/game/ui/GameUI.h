@@ -171,6 +171,8 @@ namespace world_sim {
 		void			   hideCraftingDialog();
 		[[nodiscard]] bool isCraftingDialogVisible() const;
 		void			   showStorageConfigDialog(ecs::EntityID containerId, const std::string& containerDefName);
+		// The same dialog on what is in the container, at an item.
+		void			   showStorageContents(ecs::EntityID containerId, const std::string& containerDefName, const std::string& itemDefName);
 		void			   hideStorageConfigDialog();
 		[[nodiscard]] bool isStorageConfigVisible() const;
 		// The work table; with a colonist, at his column.

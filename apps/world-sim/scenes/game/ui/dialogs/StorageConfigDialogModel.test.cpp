@@ -1,6 +1,7 @@
 // The storage dialog's rule edits reach the storage container list colonists' chains read.
 
 #include "StorageConfigDialogModel.h"
+#include "storage/StorageContents.h"
 
 #include "scenes/game/ui/adapters/ResourcesAdapter.h"
 
@@ -453,6 +454,90 @@ namespace world_sim {
 			}
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
 			EXPECT_TRUE(model.ownedItems().empty());
+		}
+
+		// The Contents tab's rows: categories in the container's order with any it doesn't hold last, one row for all that is
+		// alike however many slots it fills, and one of its own for each owner, two of the same name included.
+		TEST_F(StorageConfigDialogModelTest, TheContentsHaveARowForEachStackOfThingsAlike) {
+			auto&		registry = assets::AssetRegistry::Get();
+			const auto	define = [&registry](const char* defName, const char* label, assets::ItemCategory category, uint32_t stackSize) {
+				 assets::AssetDefinition definition;
+				 definition.defName = defName;
+				 definition.label = label;
+				 definition.category = category;
+				 definition.capabilities.carryable = assets::CarryableCapability{1};
+				 definition.itemProperties = assets::ItemProperties{};
+				 definition.itemProperties->stackSize = stackSize;
+				 registry.registerTestDefinition(std::move(definition));
+			};
+			define(kAxe, "Axe", assets::ItemCategory::Tool, 1);
+			define(kWood, "Wood", assets::ItemCategory::RawMaterial, 50);
+			assets::AssetDefinition shelf;
+			shelf.defName = kToolShelf;
+			shelf.capabilities.storage = assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::Tool}};
+			registry.registerTestDefinition(std::move(shelf));
+
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			StorageContents contents;
+			const auto		reread = [&](const char* defName = kStorageContainer) { return contents.refresh(world, registry, container, defName); };
+			// "Tools: Axe 2 of Wood (Ana)", a row a string.
+			const auto listed = [&contents] {
+				std::vector<std::string> rows;
+				for (const ContentsCategory& category : contents.categories()) {
+					for (const ContentsRow& row : category.rows) {
+						rows.push_back(
+							std::string(assets::itemCategoryLabel(category.category)) + ": " + row.label + " " + std::to_string(row.count) +
+							(row.material.empty() ? "" : " of " + row.material) + (row.owner.empty() ? "" : " (" + row.owner + ")")
+						);
+					}
+				}
+				return rows;
+			};
+			const auto headings = [&contents] {
+				std::vector<std::string> shown;
+				for (const ContentsColumn& column : contents.columns()) {
+					shown.emplace_back(column.heading);
+				}
+				return shown;
+			};
+			using Words = std::vector<std::string>;
+
+			ASSERT_EQ(addItem(stored, kStone, 56), 56U);
+			ASSERT_EQ(addItem(world, stored, kAxe, 4), 4U);
+			ASSERT_TRUE(stored.addItem(ecs::makeGoods(world, kAxe, 1, kWood)).empty());
+			EXPECT_TRUE(reread());
+			EXPECT_EQ(listed(), (Words{std::string("Raw Materials: ") + kStone + " 60", "Tools: Axe 4", "Tools: Axe 1 of Wood"}));
+			EXPECT_EQ(headings(), Words{"Material"}) << "no Owner while nothing is anybody's";
+			EXPECT_FALSE(reread()) << "nothing has changed";
+
+			std::vector<ecs::EntityID> axes;
+			for (const ecs::ItemStack& stack : stored.items) {
+				if (stack.defName == kAxe && materialOf(world, stack.uniqueItem).empty()) {
+					axes.push_back(stack.uniqueItem);
+				}
+			}
+			ASSERT_EQ(axes.size(), 4U);
+			for (std::size_t each = 0; each < 2; ++each) {
+				const ecs::EntityID ana = world.createEntity();
+				world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+				ecs::setOwner(world, axes[each], ana);
+			}
+			EXPECT_TRUE(reread());
+			EXPECT_EQ(
+				listed(),
+				(Words{std::string("Raw Materials: ") + kStone + " 60", "Tools: Axe 2", "Tools: Axe 1 (Ana)", "Tools: Axe 1 (Ana)", "Tools: Axe 1 of Wood"})
+			);
+			EXPECT_EQ(headings(), (Words{"Material", "Owner"}));
+
+			StorageContents onShelf;
+			EXPECT_TRUE(onShelf.refresh(world, registry, container, kToolShelf));
+			ASSERT_EQ(onShelf.categories().size(), 2U);
+			EXPECT_EQ(onShelf.categories().front().category, assets::ItemCategory::Tool);
+			EXPECT_EQ(onShelf.categories().back().category, assets::ItemCategory::RawMaterial) << "what it doesn't hold comes last";
+			stored.items.clear();
+			EXPECT_TRUE(reread());
+			EXPECT_TRUE(contents.categories().empty());
+			EXPECT_TRUE(contents.columns().empty());
 		}
 
 		TEST_F(StorageConfigDialogModelTest, AnOwnedContainerIsNamedForItsOwner) {

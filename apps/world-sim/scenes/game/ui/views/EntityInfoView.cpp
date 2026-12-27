@@ -1,12 +1,12 @@
 #include "EntityInfoView.h"
 
+#include "scenes/game/ui/components/ChoiceRow.h"
 #include "scenes/game/ui/components/StorageSummary.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/components/Needs.h>
 
 #include <sitka/Context.h>
-#include <sitka/components/Select.h>
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,6 @@ namespace world_sim {
 		constexpr float kIconButtonSize = 18.0F;
 		constexpr float kActionButtonHeight = 26.0F;
 		constexpr float kSlotButtonHeight = 28.0F;
-		constexpr float kChoiceWidth = 180.0F;
 		constexpr float kLogMaxHeight = 240.0F;
 		constexpr float kScrollbarReserve = 10.0F;
 
@@ -54,65 +53,6 @@ namespace world_sim {
 			std::function<void()> onClick;
 			ChoiceSlot			  choice;
 			StorageSlot			  storage;
-		};
-
-		std::vector<sitka::SelectOption> selectOptions(const std::vector<ChoiceSlot::Option>& options) {
-			std::vector<sitka::SelectOption> made;
-			made.reserve(options.size());
-			for (const ChoiceSlot::Option& option : options) {
-				made.push_back({.label = option.label, .value = option.value});
-			}
-			return made;
-		}
-
-		// A choice's label with its Select beside it.
-		class ChoiceRow : public sitka::Component {
-		  public:
-			struct Args {
-				UI_COMMON_ARGS
-				ChoiceSlot choice;
-			};
-
-			explicit ChoiceRow(const Args& args)
-				: choice(args.choice) {}
-
-			// Closes the open menu only when what it offers has changed.
-			void show(const ChoiceSlot& shown) {
-				sitka::Select* field = select.get();
-				if (field == nullptr) {
-					return;
-				}
-				if (shown.options != choice.options) {
-					field->setOptions(selectOptions(shown.options));
-				}
-				if (field->getValue() != shown.value) {
-					field->setValue(shown.value);
-				}
-				choice = shown;
-			}
-
-			[[nodiscard]] const char* typeName() const override { return "ChoiceRow"; }
-
-		  protected:
-			void onMount() override {
-				sitka::Component::onMount();
-				const sitka::Theme& theme = getContext()->getTheme();
-				setLayout({.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space2), .alignItems = sitka::AlignItems::Center});
-				addChild<sitka::Text>(
-					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text}), .text = choice.label + ":"}
-				);
-				select = addChild<sitka::Select>({
-					.size = {kChoiceWidth, sitka::kAuto},
-					.options = selectOptions(choice.options),
-					.value = choice.value,
-					.controlSize = sitka::ControlSize::Sm,
-					.onChange = [this](const std::string& chosen) { choice.onChoose(chosen); },
-				});
-			}
-
-		  private:
-			ChoiceSlot				   choice;
-			sitka::Ref<sitka::Select> select;
 		};
 
 		std::vector<SlotRow> rowsOf(const std::vector<InfoSlot>& slots, std::uint32_t generation) {
@@ -170,6 +110,7 @@ namespace world_sim {
 			  .onCancelInstall = args.onCancelInstall,
 			  .onMoveFurniture = args.onMoveFurniture,
 			  .onOpenStorageConfig = args.onOpenStorageConfig,
+			  .onOpenStorageContents = args.onOpenStorageContents,
 			  .queryResources = args.queryResources,
 			  .onDemolishFoundation = args.onDemolishFoundation,
 			  .onDemolishBuilding = args.onDemolishBuilding,

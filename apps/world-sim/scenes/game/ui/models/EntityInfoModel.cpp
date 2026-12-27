@@ -230,9 +230,15 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 				cb(entityId, defName);
 			};
 		}
+		StorageSlot::OpenItemCallback onOpenItem;
+		if (callbacks.onOpenStorageContents) {
+			onOpenItem = [open = callbacks.onOpenStorageContents, container = furnitureSel->entityId, containerDefName = furnitureSel->defName](
+							 const std::string& item
+						 ) { open(container, containerDefName, item); };
+		}
 		contentData = adaptFurniture(
 			world, assetRegistry, storageSummary, nowMs, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure,
-			callbacks.onOwnerChosen, callbacks.onCommunalChosen, callbacks.onCancelInstall
+			callbacks.onOwnerChosen, callbacks.onCommunalChosen, callbacks.onCancelInstall, onOpenItem
 		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {

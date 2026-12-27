@@ -17,6 +17,8 @@ namespace ecs {
 
 namespace world_sim::adapters {
 
+	[[nodiscard]] StorageFullness storageFullness(const ecs::World& world, ecs::EntityID container);
+
 	/// The summary of the container the panel is on. What it holds and is short of is read on every call. What is on its way
 	/// takes every colonist's claims, so it is counted 5 times a second, and at once when the rest of the summary changes: a
 	/// delivery is never shown both in the container and on its way.

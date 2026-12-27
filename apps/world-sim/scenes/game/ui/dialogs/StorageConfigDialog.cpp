@@ -3,6 +3,7 @@
 #include "DialogSize.h"
 #include "tabs/ItemNameLine.h"
 
+#include "scenes/game/ui/adapters/StorageAdapter.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
@@ -18,6 +19,9 @@ namespace world_sim {
 
 	namespace {
 
+		constexpr const char* kConfigurationTab = "storage_configuration";
+		constexpr const char* kContentsTab = "storage_contents";
+
 		constexpr float kColumnGap = 12.0F;
 		constexpr float kLeftColumnWidth = 200.0F;
 		constexpr float kCentreColumnWidth = 264.0F; // the form's Max field with Unlimited beside it
@@ -30,6 +34,8 @@ namespace world_sim {
 		constexpr float kSectionGap = 6.0F;
 		constexpr float kOwnedPad = 8.0F; // ListRow's, so an owned row lines up under its item
 		constexpr float kScrollbarReserve = 16.0F; // so a count never sits under the scrollbar
+		constexpr float kConfigurationWidth =
+			kLeftColumnWidth + kScrollbarReserve + kCentreColumnWidth + kRightColumnWidth + 2.0F * kColumnGap;
 
 		sitka::Style heading(const sitka::Theme& theme) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
@@ -202,16 +208,29 @@ namespace world_sim {
 
 	StorageConfigDialog::StorageConfigDialog(const Args& args)
 		: onClose(args.onClose),
-		  onNotify(args.onNotify) {}
+		  onNotify(args.onNotify),
+		  onOwnerChosen(args.onOwnerChosen) {}
 
-	void StorageConfigDialog::open(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, int player) {
+	void StorageConfigDialog::open(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName) {
+		contentsAt.reset();
+		openOn(opener, containerId, containerDefName);
+	}
+
+	void StorageConfigDialog::openContents(
+		sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, const std::string& itemDefName
+	) {
+		contentsAt = itemDefName;
+		openOn(opener, containerId, containerDefName);
+	}
+
+	void StorageConfigDialog::openOn(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName) {
 		model.setContainer(containerId, containerDefName);
 		// Every category opens expanded, once the next refresh has them.
 		expandedCategories.clear();
 		fresh = true;
 		titledName = model.containerName();
 		if (sitka::Dialog* shown = dialog.get()) {
-			shown->setTitle(title());
+			shown->setTitle(titledName);
 			return;
 		}
 		sized = false;
@@ -219,7 +238,7 @@ namespace world_sim {
 			opener,
 			{
 				.id = "storage_dialog",
-				.title = title(),
+				.title = titledName,
 				.panelSize = {sitka::kAuto, sitka::kAuto},
 				.onClose =
 					[this] {
@@ -228,16 +247,11 @@ namespace world_sim {
 							onClose();
 						}
 					},
-			},
-			player
+			}
 		);
 		if (sitka::Dialog* shown = dialog.get()) {
 			build(*shown);
 		}
-	}
-
-	std::string StorageConfigDialog::title() const {
-		return titledName + " - Storage Settings";
 	}
 
 	void StorageConfigDialog::close() {
@@ -253,14 +267,35 @@ namespace world_sim {
 		dialog = {};
 		model.clear();
 		world = nullptr;
+		registry = nullptr;
 	}
 
 	void StorageConfigDialog::build(sitka::Dialog& shown) {
-		const sitka::Theme&			 theme = shown.getContext()->getTheme();
-		const sitka::Ref<sitka::Component> columns = shown.content().addChild<sitka::Component>({
+		const sitka::Ref<sitka::Component> head = shown.content().addChild<sitka::Component>(
+			{.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kSectionGap}}
+		);
+		ownerRow = head.addChild<sitka::Component>(
+			{.visible = static_cast<bool>(onOwnerChosen),
+			 .layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column}}
+		);
+		fullness = head.addChild<FullnessBar>({.id = "storage_dialog_fullness"});
+		tabs = shown.content().addChild<sitka::TabBar>({
+			.id = "storage_tabs",
+			.tabs = {{.id = kConfigurationTab, .label = "Configuration"}, {.id = kContentsTab, .label = "Contents"}},
+			.onSelect = [this](const std::string& tabId) { showTab(tabId); },
+		});
+		configurationTab = shown.content().addChild<sitka::Component>({
 			.size = {sitka::kAuto, 0.0F},
 			.layout = {.display = sitka::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
 		});
+		buildConfiguration(configurationTab);
+		contentsTab = shown.content().addChild<StorageContentsTable>(
+			{.id = "storage_contents_table", .visible = false, .layout = {.flexGrow = 1.0F}, .contents = &contents, .pictures = &pictures}
+		);
+	}
+
+	void StorageConfigDialog::buildConfiguration(const sitka::Ref<sitka::Component>& columns) {
+		const sitka::Theme&			 theme = columns.get()->getContext()->getTheme();
 		const sitka::Layout			 stack{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 4.0F};
 
 		// The items, by category.
@@ -375,17 +410,19 @@ namespace world_sim {
 		);
 	}
 
-	void StorageConfigDialog::update(ecs::World& newWorld, const assets::AssetRegistry& registry) {
+	void StorageConfigDialog::update(ecs::World& newWorld, const assets::AssetRegistry& newRegistry) {
 		if (!isOpen()) {
 			return;
 		}
 		world = &newWorld;
-		const StorageConfigDialogModel::UpdateType change = model.refresh(newWorld, registry);
+		registry = &newRegistry;
+		const StorageConfigDialogModel::UpdateType change = model.refresh(newWorld, newRegistry);
 		// Its owner is read from the world, and can change while it is open.
 		if (model.containerName() != titledName) {
 			titledName = model.containerName();
-			dialog.get()->setTitle(title());
+			dialog.get()->setTitle(titledName);
 		}
+		showHead(newWorld);
 
 		// A toast once per (container, item) whose specific-item rule is short of its minimum and just lost its
 		// source, or waits on a tool; the model de-dupes.
@@ -407,10 +444,19 @@ namespace world_sim {
 			showItems();
 			showForm(model.selectedItemData());
 			showRules();
+			contentsTab.get()->openEveryCategory();
+			showContents();
 			if (!sized) {
 				sizeToContent();
 			}
+			showTab(contentsAt ? kContentsTab : kConfigurationTab);
+			if (contentsAt) {
+				contentsTab.get()->reveal(*contentsAt);
+			}
 			return;
+		}
+		if (contentsTab.get()->isVisible() && contents.refresh(newWorld, newRegistry, model.containerId(), model.containerDefName())) {
+			contentsTab.get()->show();
 		}
 		using UpdateType = StorageConfigDialogModel::UpdateType;
 		const bool rulesMoved = change == UpdateType::Rules || change == UpdateType::Full || stale;
@@ -426,6 +472,36 @@ namespace world_sim {
 		stale = false;
 	}
 
+	void StorageConfigDialog::showHead(const ecs::World& shownWorld) {
+		fullness.get()->show(adapters::storageFullness(shownWorld, model.containerId()));
+		if (!onOwnerChosen) {
+			return;
+		}
+		const ChoiceSlot choice = ownerChoice(shownWorld, model.containerId(), onOwnerChosen);
+		if (ChoiceRow* menu = owner.get()) {
+			menu->show(choice);
+			return;
+		}
+		owner = ownerRow.addChild<ChoiceRow>({.id = "storage_dialog_owner", .choice = choice});
+	}
+
+	void StorageConfigDialog::showTab(const std::string& tabId) {
+		tabs.get()->setSelectedId(tabId);
+		const bool isContents = tabId == kContentsTab;
+		configurationTab.get()->setVisible(!isContents);
+		contentsTab.get()->setVisible(isContents);
+		if (isContents) {
+			showContents();
+		}
+	}
+
+	void StorageConfigDialog::showContents() {
+		if (world != nullptr) {
+			(void)contents.refresh(*world, *registry, model.containerId(), model.containerDefName());
+			contentsTab.get()->show();
+		}
+	}
+
 	// Every category is open, so the list is at its longest. The form shows once an item is chosen, so the first item's
 	// is measured too, and every item's is as tall.
 	void StorageConfigDialog::sizeToContent() {
@@ -437,6 +513,10 @@ namespace world_sim {
 			measure();
 			showForm(model.selectedItemData());
 		}
+		showTab(kContentsTab);
+		contentsTab.get()->setMinSize({kConfigurationWidth, sitka::kAuto}); // the width its rows wrap in, once the dialog has it
+		size.measure({contentsTab.get()->scroller()});
+		contentsTab.get()->setMinSize({});
 		size.hold();
 		sized = true;
 	}

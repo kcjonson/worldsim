@@ -17,7 +17,6 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
-#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/Ownership.h>
@@ -215,49 +214,6 @@ namespace world_sim {
 		return content;
 	}
 
-	namespace {
-		constexpr const char* kSharedLabel = "Shared";
-		constexpr const char* kCommunalLabel = "Communal";
-		constexpr const char* kCommunalValue = "communal";
-
-		/// Whose `item` is, and everyone it can be given to: the colony's colonists, and its owner if they have left it.
-		/// With `onCommunalChosen` (a bed's), it can be set communal too.
-		ChoiceSlot ownerChoice(
-			const ecs::World& world, ecs::EntityID item, const OwnerChosenCallback& onOwnerChosen, const CommunalChosenCallback& onCommunalChosen = {}
-		) {
-			const ecs::EntityID owner = ecs::ownerOf(world, item);
-			const auto			valueOf = [](ecs::EntityID colonist) {
-				 return colonist != ecs::kInvalidEntity ? std::to_string(static_cast<uint64_t>(colonist)) : std::string{};
-			};
-			ChoiceSlot choice{.label = "Owner", .options = {{.label = kSharedLabel, .value = valueOf(ecs::kInvalidEntity)}}, .value = valueOf(owner)};
-			if (onCommunalChosen) {
-				choice.options.push_back({.label = kCommunalLabel, .value = kCommunalValue});
-				if (ecs::isCommunal(world, item)) {
-					choice.value = kCommunalValue;
-				}
-			}
-			std::vector<ecs::EntityID> colonists;
-			world.visitEach<ecs::Colonist>([&](ecs::EntityID entity, const ecs::Colonist&) {
-				if (entity == owner || ecs::isColonyMember(world, entity)) {
-					colonists.push_back(entity);
-				}
-				return true;
-			});
-			std::ranges::sort(colonists);
-			for (const ecs::EntityID colonist : colonists) {
-				choice.options.push_back({.label = world.getComponent<ecs::Colonist>(colonist)->name, .value = valueOf(colonist)});
-			}
-			choice.onChoose = [onOwnerChosen, onCommunalChosen, item](const std::string& value) {
-				if (value == kCommunalValue) {
-					onCommunalChosen(item);
-					return;
-				}
-				onOwnerChosen(item, value.empty() ? ecs::kInvalidEntity : static_cast<ecs::EntityID>(std::stoull(value)));
-			};
-			return choice;
-		}
-	} // namespace
-
 	PanelContent adaptFurniture(
 		ecs::World&							 world,
 		const assets::AssetRegistry&		 registry,
@@ -269,7 +225,8 @@ namespace world_sim {
 		const std::function<void()>&		 onConfigure,
 		const OwnerChosenCallback&			 onOwnerChosen,
 		const CommunalChosenCallback&		 onCommunalChosen,
-		const std::function<void()>&		 onCancelInstall
+		const std::function<void()>&		 onCancelInstall,
+		const StorageSlot::OpenItemCallback& onOpenItem
 	) {
 		PanelContent content;
 		const auto* def = registry.getDefinition(selection.defName);
@@ -288,7 +245,9 @@ namespace world_sim {
 		if (selection.isPackaged) {
 			content.slots.push_back(TextSlot{"Status", awaitsInstall ? "Packaged (waiting to be installed)" : "Packaged (ready to place)"});
 		} else if (isStorage) {
-			content.slots.push_back(storageSummary.refresh(world, registry, selection.entityId, nowMs));
+			StorageSlot summary = storageSummary.refresh(world, registry, selection.entityId, nowMs);
+			summary.onOpenItem = onOpenItem;
+			content.slots.push_back(std::move(summary));
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}

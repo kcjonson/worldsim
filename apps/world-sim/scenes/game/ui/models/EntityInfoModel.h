@@ -94,6 +94,10 @@ class EntityInfoModel {
 	/// Callback to open storage config dialog for a container
 	using OpenStorageConfigCallback = std::function<void(ecs::EntityID, const std::string&)>;
 
+	/// Callback to open it on what the container holds, at an item
+	using OpenStorageContentsCallback =
+		std::function<void(ecs::EntityID container, const std::string& containerDefName, const std::string& itemDefName)>;
+
 	/// Callbacks needed for content generation. Colonist actions (Draft, Go to,
 	/// details) live on the view; the model only wires entity-action buttons.
 	struct Callbacks {
@@ -102,6 +106,7 @@ class EntityInfoModel {
 		std::function<void()> onCancelInstall;	// Take back the spot packaged furniture was to be installed at
 		std::function<void()> onMoveFurniture;	// Move (re-package + relocate) placed furniture
 		OpenStorageConfigCallback onOpenStorageConfig;	// Open storage config dialog for containers
+		OpenStorageContentsCallback onOpenStorageContents; // Open it on its contents, at an item
 		ResourceQueryCallback queryResources;	// Query remaining resource count for harvestable entities
 		std::function<void()>	   onDemolishFoundation;  // Demolish just the (clear) foundation
 		std::function<void()>	   onDemolishBuilding;	  // Demolish the whole building (walls + openings + foundation)
