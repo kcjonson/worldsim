@@ -12,6 +12,7 @@
 #include "World.h"
 #include "components/DecisionTrace.h"
 #include "components/Inventory.h"
+#include "components/Location.h"
 #include "components/Memory.h"
 #include "components/PlayerControlled.h"
 #include "components/ResourceStack.h"
@@ -286,9 +287,11 @@ namespace ecs {
 					assets::EntryHandle<assets::MarkEntry> kind;
 					uint32_t							   defNameId = 0;
 					bool								   region = false;
+					bool								   removal = false;
 					RowHandle							   row;
 				};
-				// Marks fall under a row by their kind, their thing, and whether a site asked: a few rows however many marks.
+				// Marks fall under a row by their kind, their thing, and who asked (nobody's site, a build site, or a floor being
+				// taken up): a few rows however many marks.
 				std::vector<MarkRow> rows;
 				goals.forEachGoalOfType(GoalType::Marked, [&](const GoalTask& goal) {
 					++count.reads.goals;
@@ -304,13 +307,15 @@ namespace ecs {
 					}
 					const bool region = goal.marked->region.has_value();
 					auto	   known = std::ranges::find_if(rows, [&](const MarkRow& each) {
-						  return each.kind == goal.marked->kind && each.defNameId == goal.destinationDefNameId && each.region == region;
+						  return each.kind == goal.marked->kind && each.defNameId == goal.destinationDefNameId && each.region == region &&
+								 each.removal == goal.marked->ofRemoval;
 					  });
 					if (known == rows.end()) {
 						rows.push_back(
 							{.kind = goal.marked->kind,
 							 .defNameId = goal.destinationDefNameId,
 							 .region = region,
+							 .removal = goal.marked->ofRemoval,
 							 .row = goalWorkRow(reading, {.work = work, .goal = goal, .root = root})}
 						);
 						known = std::prev(rows.end());
@@ -621,12 +626,15 @@ namespace ecs {
 			}
 
 			/// Shared units of `item` lying in the piles the colony remembers, less what is already spoken for and what somebody
-			/// is on their way for by its id. A pile gone since it was seen is one unit: the colony still believes in it, and
-			/// somebody will go to look.
+			/// is on their way for by its id. A pile gone since it was seen is one unit, as the colony still believes in it and
+			/// somebody will go to look, but none once a member knows it is gone.
 			[[nodiscard]] uint32_t& looseUnits(uint32_t item) {
 				const auto [found, asked] = loose.try_emplace(item, 0U);
 				if (asked && std::ranges::binary_search(looseItems(), item)) {
 					auto*						 actions = world.tryGetSystem<ActionSystem>();
+					if (!knownGone.has_value()) {
+						knownGone = collectKnownGone(world);
+					}
 					std::unordered_set<PlaceKey> read;
 					for (auto [colonist, memory, member] : colonyMemories(world)) {
 						for (const PlaceKey key : memory.worldEntitiesOfDef(item)) {
@@ -636,7 +644,7 @@ namespace ecs {
 							++count.reads.piles;
 							const world::WorldPoint at = memory.getWorldEntity(key)->position;
 							if (actions == nullptr || actions->loosePiles().any(world, item, at) == kInvalidEntity) {
-								++found->second;
+								found->second += knownGone->contains(key) ? 0U : 1U;
 							} else if (const EntityID pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById); pile != kInvalidEntity) {
 								found->second += world.getComponent<ResourceStack>(pile)->quantity;
 							}
@@ -656,12 +664,12 @@ namespace ecs {
 
 			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
 			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any, down to
-			/// nothing; a storage container only an item one of its rules names, from one of a level below its rank, which keeps its
+			/// nothing; a storage container only an item its goal names, from one it may pull it out of (mayPull), which keeps its
 			/// own minimum. So one that is short, holding nothing past its minimum, never takes from itself.
 			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) const {
 				if (rank.has_value()) {
 					const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
-					if (!named || from.priority >= *rank) {
+					if (!named || !mayPull(world, definitions, from.storageContainer, from.priority, root.destinationEntity, *rank, item)) {
 						return 0;
 					}
 				}
@@ -713,6 +721,7 @@ namespace ecs {
 			std::unordered_map<uint32_t, std::vector<Stored>>			stored;
 			std::unordered_map<uint32_t, uint32_t>						loose;
 			std::optional<std::vector<uint32_t>>						looseKnown;
+			std::optional<std::unordered_set<PlaceKey>>				knownGone;
 			std::unordered_map<uint32_t, uint32_t>						sources;
 		};
 
@@ -769,13 +778,23 @@ namespace ecs {
 		const OpenWorkCount&				   count = counter.counted();
 		WorkStalls							   stalls(world, library, count);
 		std::vector<OpenWorkCounter::Shortage> notComing;
+		const auto							   someoneIdle = [&](assets::EntryHandle<assets::WorkRow> row) {
+			bool idle = false;
+			world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+				idle = !workPriorityOf(world, colonist, row).setting.forbidden && isIdle(world, library, colonist);
+				return !idle;
+			});
+			return idle;
+		};
 		for (const OpenWorkCounter::Shortage& each : shortages) {
 			bool comes = false;
 			for (std::size_t index = 0; index < count.work.size(); ++index) {
 				const OpenWork& work = count.work[index];
 				if (work.rootGoalId == each.root->id && work.item == each.item) {
 					const uint32_t units = work.goalId == each.root->id ? each.units : each.toCut;
-					waits[work.goalId].push_back({.item = each.item, .units = units, .reason = stalls.ofPiece(index)});
+					waits[work.goalId].push_back(
+						{.item = each.item, .units = units, .reason = stalls.ofPiece(index), .someoneIdle = someoneIdle(work.row)}
+					);
 					comes = true;
 				}
 			}
@@ -1060,8 +1079,10 @@ namespace ecs {
 		if (goal.marked.has_value()) {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
-			const bool	seen = who.memory != nullptr &&
-							  (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity) : who.memory->getWorldEntity(*thing) != nullptr);
+			const bool	crate = goal.destinationEntity != kInvalidEntity;
+			const bool	seen = who.memory != nullptr && (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity)
+														 : crate			 ? who.memory->knowsCrate(goal.destinationEntity, *thing)
+																			 : who.memory->getWorldEntity(*thing) != nullptr);
 			if (!seen) {
 				return {};
 			}
@@ -1070,7 +1091,10 @@ namespace ecs {
 				return {.standing = Standing::NoTool, .tool = toolNamed(goal.destinationDefNameId)};
 			}
 			taking = toolNamed(goal.destinationDefNameId);
-			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
+			const auto* lying = crate ? world.getComponent<Location>(goal.destinationEntity) : nullptr;
+			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity)
+						 : lying != nullptr	 ? verdictKeyOf(EntityKey{goal.destinationEntity}, lying->point)
+											 : *thing);
 		} else {
 			// Its row is by the kind of cut, so only a source of that kind is one.
 			if (work.source != 0) {

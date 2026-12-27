@@ -68,6 +68,7 @@ namespace ecs {
 			}
 		}
 
+		makeSpawns();
 		removeKilled();
 		settleLaidByPacks();
 

@@ -9,6 +9,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
+#include "../../RandomDraw.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
@@ -26,6 +27,7 @@
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
 #include "../ColonyStock.h"
+#include "../MarkSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/figure/FigureDef.h>
@@ -34,7 +36,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <random>
 #include <variant>
 
 namespace ecs {
@@ -393,14 +394,13 @@ namespace ecs {
 		collection.sourceDefName = def->defName;
 		if (def->capabilities.harvestable.has_value()) {
 			const auto& harvestable = *def->capabilities.harvestable;
-			if (!ecs::holdsToolToCut(actor.inventory, registry, def)) {
+			if (!ecs::holdsOwnToolToCut(*world, actor.entity, actor.inventory, task, registry, def)) {
 				LOG_DEBUG(Engine, "[Chain] Cannot cut %s without a %s", def->defName.c_str(), harvestable.requiredToolType.c_str());
 				return DoStart::Refused;
 			}
 			uint32_t yield = harvestable.amountMin;
 			if (harvestable.amountMax > harvestable.amountMin) {
-				std::uniform_int_distribution<uint32_t> roll(harvestable.amountMin, harvestable.amountMax);
-				yield = roll(m_rng);
+				yield += static_cast<uint32_t>(drawIndex(m_rng, static_cast<std::size_t>(harvestable.amountMax - harvestable.amountMin) + 1U));
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(
@@ -417,19 +417,23 @@ namespace ecs {
 			collection.quantity = yield;
 			collection.destroySource = harvestable.destructive;
 			collection.regrowthTime = harvestable.regrowthTime;
-			// What he can't carry drops where he stands to work the source. A cut for a region's mark clears the thing, and
-			// what he can't carry of it drops just outside the region's footprint.
-			collection.dropAt = actor.position;
+			// What he can't carry drops where he stands to work the source, or where a thing a region marks stood, on the
+			// region's ground (DropResourceCallback), whatever goal he cuts it for.
+			const auto* markSystem = world->tryGetSystem<MarkSystem>();
+			const Mark* mark = markSystem != nullptr ? markSystem->registry().find(*target.thing()) : nullptr;
+			collection.dropAt = mark != nullptr && mark->owner() == MarkOwner::Region ? known->position : actor.position;
 			const AIDecisionSystem* decisions = decisionSystem();
 			collection.leavesGoods = decisions != nullptr && decisions->leavesItsGoods(task);
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
 			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
 				goal->marked->region.has_value()) {
 				collection.clears = true;
-				collection.dropAt = goal->marked->region->nearestOutside(known->position, kClearDropMargin);
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
 				started.duration = harvestable.durability;
+			}
+			if (!harvestable.requiredToolType.empty()) {
+				ownToolEquipped(*world, actor.entity, sharedToolToEquip(*world, actor.inventory, task, registry, harvestable.requiredToolType));
 			}
 		} else {
 			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.
@@ -446,6 +450,8 @@ namespace ecs {
 			collection.itemDefName = def->defName;
 			collection.quantity = target.uniqueItem != kInvalidEntity ? 1U : quantity;
 			collection.uniqueItem = target.uniqueItem;
+			const AIDecisionSystem* decisions = decisionSystem();
+			collection.setsAside = decisions != nullptr && decisions->carriesOff(task);
 			collection.destroySource = true;
 			collection.asEquipment = asEquipment;
 		}

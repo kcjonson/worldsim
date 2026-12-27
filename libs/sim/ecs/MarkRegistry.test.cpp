@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -56,6 +57,55 @@ namespace ecs::test {
 
 		MarkRegistry registry;
 	};
+
+	// A thing a region has carried off is bound for where it is set down, which follows what the region last named; with
+	// nowhere named its goal stands on the region.
+	TEST_F(MarkRegistryTest, AMarksGoalFollowsWhereItsRegionSetsTheThingDown) {
+		const glm::vec2			 at{2.0F, 2.0F};
+		const MarkRegion		 site = region(kLowSite, buildRoot());
+		std::vector<RegionThing> things = bushesAt({at});
+		things.front().setDownAt = kLanding + glm::vec2{-0.5F, 2.0F};
+		registry.keepRegion(site, things, 0.0);
+		ASSERT_NE(goalOf(markAt(at)), nullptr);
+		const uint64_t goalId = markAt(at)->goalId;
+		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, *things.front().setDownAt);
+
+		things.front().setDownAt = kLanding + glm::vec2{2.0F, -0.5F};
+		(void)registry.takeUnread();
+		registry.keepRegion(site, things, 1.0);
+		EXPECT_EQ(markAt(at)->goalId, goalId);
+		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, *things.front().setDownAt);
+		EXPECT_EQ(registry.takeUnread().size(), 1U) << "its wait is read again";
+		registry.keepRegion(site, things, 2.0);
+		EXPECT_TRUE(registry.takeUnread().empty());
+
+		things.front().setDownAt.reset();
+		registry.keepRegion(site, things, 3.0);
+		EXPECT_EQ(goalOf(markAt(at))->destinationPosition, site.footprint.interiorPoint());
+	}
+
+	// Two crates of one kind on one spot have one key: one is marked, whichever the scan lists first, and the other once that
+	// one is gone, under a goal of its own.
+	TEST_F(MarkRegistryTest, OfTwoCratesOnOneSpotOneIsMarkedAtATime) {
+		const glm::vec2			 at{2.0F, 2.0F};
+		const MarkRegion		 site = region(kLowSite, buildRoot());
+		std::vector<RegionThing> things = bushesAt({at, at});
+		things[0].crate = 21;
+		things[1].crate = 22;
+		registry.keepRegion(site, things, 0.0);
+		const uint64_t goalId = markAt(at)->goalId;
+		EXPECT_EQ(goalOf(markAt(at))->destinationEntity, 21U);
+
+		std::ranges::reverse(things);
+		registry.keepRegion(site, things, 1.0);
+		EXPECT_EQ(markAt(at)->goalId, goalId) << "he may be carrying it";
+
+		things.pop_back();
+		registry.keepRegion(site, things, 2.0);
+		EXPECT_EQ(goalOf(markAt(at))->destinationEntity, 22U);
+		EXPECT_EQ(registry.size(), 1U);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 1U);
+	}
 
 	// A region joining a mark the player placed keeps his kind and moves the mark's goal under the region's root in place:
 	// the same goal, so a cut under way on it carries on. Its wait is read again for its new owner.
@@ -178,6 +228,24 @@ namespace ecs::test {
 		ASSERT_NE(markAt(inside), nullptr);
 		EXPECT_EQ(markAt(inside)->goalId, keptGoal);
 		EXPECT_EQ(goalOf(markAt(inside))->marked->region->ring, smaller.footprint.ring);
+	}
+
+	// A hole opened in the region's floor is a change of its outline, whose marks' goals follow it.
+	TEST_F(MarkRegistryTest, AHoleInTheRegionReachesItsGoals) {
+		const uint64_t root = buildRoot();
+		MarkRegion	   site = region(kLowSite, root);
+		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 0.0);
+		const world::Frame frame = world::Frame::at(kLanding);
+		site.footprint = FootprintBounds{
+			site.footprint.ring, std::vector<world::PointRing>{frame.ring({{4000, 4000}, {4000, 6000}, {6000, 6000}, {6000, 4000}})}
+		};
+		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 1.0);
+		const GoalTask* goal = goalOf(markAt({1.0F, 1.0F}));
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->marked->region->holes, site.footprint.holes);
+		const uint64_t version = registry.version();
+		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 2.0);
+		EXPECT_EQ(registry.version(), version);
 	}
 
 	// The count is the things the region marks, and a pass that finds what the last one did touches nothing.

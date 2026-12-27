@@ -98,6 +98,7 @@ class EntityInfoModel {
 	struct Callbacks {
 		OpenCraftingDialogCallback onOpenCraftingDialog; // Open crafting dialog for station
 		std::function<void()> onPlace;			// Place packaged furniture
+		std::function<void()> onCancelInstall;	// Take back the spot packaged furniture was to be installed at
 		std::function<void()> onMoveFurniture;	// Move (re-package + relocate) placed furniture
 		OpenStorageConfigCallback onOpenStorageConfig;	// Open storage config dialog for containers
 		ResourceQueryCallback queryResources;	// Query remaining resource count for harvestable entities
@@ -109,6 +110,7 @@ class EntityInfoModel {
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
 		MarkOrderCallbacks		   markOrders;		  // A world thing's order button and its press
 		std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // Give an item to a colonist, or share it
+		std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; // Tell a colonist to wear a garment, or nobody
 		std::function<void(ecs::EntityID bed)> onCommunalChosen; // Set a bed communal
 	};
 

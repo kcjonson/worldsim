@@ -134,29 +134,12 @@ namespace ecs {
 		return forEachHeldStack(inv, [&visit](const ItemStack& stack) { return visit(stack.defName); });
 	}
 
-	/// Does the inventory hold an item that provides `toolType` (e.g. "Axe")? Empty toolType always passes (the work
-	/// needs no tool).
-	[[nodiscard]] inline bool
-	inventoryHoldsToolType(const Inventory& inv, const assets::AssetRegistry& registry, const std::string& toolType) {
-		if (toolType.empty()) {
-			return true;
-		}
-		return !forEachHeldItem(inv, [&](const std::string& defName) {
-			return registry.getToolType(registry.getDefNameId(defName)) != toolType;
-		});
-	}
-
 	/// The tool type a cut of `definition` needs; empty when it needs none or is no harvestable. The one reading of the
 	/// tool gate: the decision's cut, the harvest as it starts, and a mark's wait (MarkSystem) all ask it.
 	[[nodiscard]] inline const std::string& toolToCut(const assets::AssetDefinition* definition) {
 		static const std::string kNone;
 		return definition != nullptr && definition->capabilities.harvestable.has_value() ? definition->capabilities.harvestable->requiredToolType
 																						   : kNone;
-	}
-
-	/// Whether `inv` holds the tool a cut of `definition` needs.
-	[[nodiscard]] inline bool holdsToolToCut(const Inventory& inv, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition) {
-		return inventoryHoldsToolType(inv, registry, toolToCut(definition));
 	}
 
 	/// How many units of `defName` an empty colonist with `carryCapacityKg` carries in one trip.
@@ -206,6 +189,16 @@ namespace ecs {
 		return taken;
 	}
 
+	/// Units in the pack and the hands of the stacks `accept` takes.
+	template <typename Accept>
+	[[nodiscard]] uint32_t unitsCarried(const Inventory& inv, Accept&& accept) {
+		uint32_t units = unitsInHands(inv, accept);
+		for (const ItemStack& stack : inv.items) {
+			units += accept(stack) ? stack.quantity : 0U;
+		}
+		return units;
+	}
+
 	/// Quantity of `defName` held in the hands.
 	[[nodiscard]] inline uint32_t handHeldQuantity(const Inventory& inv, const std::string& defName) {
 		return unitsInHands(inv, [&defName](const ItemStack& stack) { return stack.defName == defName; });
@@ -214,7 +207,7 @@ namespace ecs {
 	/// All of `defName` in the backpack and the hands, whoever's it is: what a lift or a put moved is read with this.
 	/// What work may draw on is sharedQuantity (Ownership.h).
 	[[nodiscard]] inline uint32_t availableQuantity(const Inventory& inv, const std::string& defName) {
-		return inv.getQuantity(defName) + handHeldQuantity(inv, defName);
+		return unitsCarried(inv, [&defName](const ItemStack& stack) { return stack.defName == defName; });
 	}
 
 	/// Up to `quantity` of `defName` out of the hands, whoever's it is.

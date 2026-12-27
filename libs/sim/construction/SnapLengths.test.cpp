@@ -3,11 +3,12 @@
 // aids on, as the prototype's page runs them. Expected points are the prototype's outputs for
 // the same inputs; D12's names are kept where a case is D12's.
 
+#include "CourtyardFloor.test.h"
 #include "SnapEngine.h"
-#include <construction/ConstructionPoints.test.h>
 #include "SnapGuidesDetail.h"
 #include "SnapLengthsDetail.h"
 #include "SnapTestFixtures.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -127,6 +128,12 @@ TEST_F(CommonLengths, FirstShackGivesTwoLengths) {
 		EXPECT_EQ(study.groups[study.ranked[rank]].memberCount, 2U);
 	}
 	expectLengths(keptLengths(study), {3.0, 4.0});
+}
+
+TEST_F(CommonLengths, ACourtyardLendsItsEdgesToo) {
+	construction::test::placeFloor(built.world, snap_test::landingFrame(), construction::test::courtyardFloor());
+	expectLengths(keptLengths(lengths({}, {6.0F, 5.0F})), {4.0, 6.0, 12.0, 14.0});
+	expectLengths(keptLengths(lengths({}, {6.0F, 3.0F}, snap_guides::SnapTool::Wall)), {4.204, 6.204, 11.796, 13.796});
 }
 
 TEST_F(CommonLengths, CatchFromShortAndLong) {

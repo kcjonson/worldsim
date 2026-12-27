@@ -233,11 +233,13 @@ A job (`CraftingJob`) has the one material it was ordered in (`onlyMaterial`), i
 none of it, a colonist can cut it, or the units the colony has cover what the station lacks and what every other craft made
 of it, and every building site that takes it, still waits for of the same goods. The units are those in known piles and
 storage containers, minimums included, and in the colonists' packs and hands, a pack laid by to sleep included, less what
-others have claimed. Only a colonist who can get to the station brings any there (`AIDecisionSystem::listWhoCanSupply`), so
-only what one of those carries or can get to counts, the station and the goods both within the work limit of 2 km. Whether
-one can get to goods is asked as it is before a tree is cut (`AIDecisionSystem::someoneCanFetch`): cloth across a river
-doesn't count, though nobody has tried for it, and though somebody lives over there. Owned things and other stations'
-stores don't count.
+others have claimed; those in a pack its owner has no way back to are out of reach. Only a colonist who can get to the
+station brings any there (`AIDecisionSystem::listWhoCanSupply`), so only what one of those carries or can get to counts, the
+station and the goods both within the work limit of 2 km. Somebody farther off counts while they are bringing it goods, or
+have put that down to eat or sleep. Of what another station waits for, only what it must take of these goods is held back:
+what it can be brought from elsewhere comes off first. Whether one can get to goods is asked as it is before a
+tree is cut (`AIDecisionSystem::someoneCanFetch`): cloth across a river doesn't count, though nobody has tried for it, and
+though somebody lives over there. Owned things and other stations' stores don't count.
 
 **Settling.** At each poll an unsettled job lists every cloth there is enough of (`openMaterials`), and each is a source
 like any other: the colonist picks between them by the whole cost of the trip. The first cloth somebody sets out for, or
@@ -249,8 +251,11 @@ of none, the job waits on one `NoSource` Haul naming them all, and no cloth is b
 starts over, the station puts out what it holds, and it settles on another cloth or waits. When the rest is there and only
 out of reach, it lets go only for a cloth that will do, and otherwise keeps what it has: a way found lacking is asked about
 again as the ground changes, and the same cloth would go in and out each time. Stations are read in turn, and what one
-puts out counts for those read after it (`CraftMaterials::puttingOut`), so of two that each hold half a coat the first gives
-its half up and the second finishes with it.
+puts out is out of reach the same way for those read after it (`CraftMaterials::puttingOut`) until a colonist sees it
+(`CraftingGoalSystem::unseenGoods`), so of two that each hold half a coat the first gives its half up and the second keeps
+its own and finishes with both. No unit starts on goods nobody has seen, and nobody is sent for them. Each poll looks
+whether they still lie there, and when they are gone, or a day has passed with nobody coming upon them, the second lets go
+too.
 
 What an order in a named cloth still lacks is promised to it, whenever it was placed, so a later order in Reed Cloth can take
 the cloth a bench that has begun was counting on, and that bench then lets its own go.

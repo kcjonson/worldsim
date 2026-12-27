@@ -10,7 +10,7 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <core/Vec2i64.h>
-#include <polygon/Polygon.h>
+#include <polygon/Region.h>
 
 #include <cstdint>
 #include <optional>
@@ -36,11 +36,13 @@ namespace construction {
 	// `points` of `from` in `to`'s millimetres: the same numbers where the frames are one, else each through its place;
 	// nullopt where `to` does not reach them all.
 	[[nodiscard]] std::optional<geometry::Ring> movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::Ring& points);
+	[[nodiscard]] std::optional<geometry::RegionPolygon>
+	movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::RegionRings& region);
 
-	// Whether two floors stand on the same ground, both in one frame. What is within kFoundationTouchToleranceMm only
+	// Whether two floors stand on the same ground, both in one frame; one in the other's courtyard does not. What is within kFoundationTouchToleranceMm only
 	// touches: an edge the two share can cross by a millimetre or two where a merge straightened an outline, or where the
 	// two were rounded in different numbers.
-	[[nodiscard]] bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other);
+	[[nodiscard]] bool sharesGround(const geometry::RegionRings& floor, const geometry::RegionRings& other);
 
 	// Every piece `frame` reaches whole, as one group read in `frame`: what a tool or a check working in a frame at its
 	// subject reads (a validator, a snap, a drawn wall's outline).
@@ -66,12 +68,13 @@ namespace construction {
 
 	// A stored removal in a frame's millimetres.
 	struct RemovalInFrame {
-		geometry::Ring piece;
-		geometry::Ring outline;
+		geometry::RegionPolygon piece;
+		geometry::RegionPolygon outline;
 	};
 
 	// A piece of `world` in `frame`; nullopt where the frame does not reach it all, or a wall's vertex is missing.
-	[[nodiscard]] std::optional<geometry::Ring> inFrame(const world::Frame& frame, const ConstructionWorld& world, const Foundation& foundation);
+	[[nodiscard]] std::optional<geometry::RegionPolygon>
+	inFrame(const world::Frame& frame, const ConstructionWorld& world, const Foundation& foundation);
 	[[nodiscard]] std::optional<RemovalInFrame> inFrame(const world::Frame& frame, const ConstructionWorld& world, const FloorRemoval& removal);
 	[[nodiscard]] std::optional<geometry::Vec2i64> inFrame(const world::Frame& frame, const ConstructionWorld& world, const Vertex& vertex);
 	[[nodiscard]] std::optional<WallInFrame>	   inFrame(const world::Frame& frame, const ConstructionWorld& world, const WallSegment& wall);

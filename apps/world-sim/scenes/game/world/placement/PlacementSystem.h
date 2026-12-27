@@ -75,6 +75,10 @@ class PlacementSystem {
 		Callbacks						 callbacks;
 		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+		/// Those of them that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
+		std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
+		/// Those that only what a colonist lets go of may lie on (ecs::partsBeingCleared). Empty = none.
+		std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	};
 
 	PlacementSystem() = default;
@@ -90,19 +94,28 @@ class PlacementSystem {
 	// --- New Item Flow ---
 
 	/// Begin placing a new `defName` in place of whatever was being placed, its ghost at the turn last used for it this
-	/// game.
+	/// game. What a click leaves on the pointer is afterPlacing's.
 	void selectBuildItem(const std::string& defName);
+
+	/// Whether the ghost of a new `defName` stays on the pointer once one is placed: a thing to sleep on does, since each
+	/// colonist wants one; anything else ends placement.
+	[[nodiscard]] static AfterPlacing afterPlacing(const std::string& defName);
 
 	// --- Furniture Relocation Flow ---
 
-	/// Begin relocating an existing packaged entity, its ghost at the entity's own turn.
+	/// Begin relocating an existing packaged entity, its ghost at the turn chosen for the spot it waits for, or its own when
+	/// it has none. Placement ends by itself once the entity is installed or gone.
 	void beginRelocation(ecs::EntityID entityId, const std::string& defName);
+
+	/// Takes back the spot a packaged `entity` was to be installed at, and ends picking one for it: it stays a crate, to be
+	/// placed again. A colonist carrying it sets it down (AIDecisionSystem).
+	void cancelInstall(ecs::EntityID entity);
 
 	// --- Input Handling ---
 
 	/// The pointer moved, in the window's logical px. With a press held on the world the item stays where the
 	/// press was and, once the pointer is past the click distance, turns to face it; otherwise the ghost follows
-	/// the pointer. `freeform` (Alt) drops the turn snaps.
+	/// the pointer. `freeform` (Alt) drops the turn snaps. Ends the placement of a crate that is one no longer.
 	void handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform);
 
 	/// A left press on the world while placing: fixes the ghost's position for a drag. True when it was taken.
@@ -120,7 +133,8 @@ class PlacementSystem {
 	void dropPress();
 
 	/// The left button is up this frame: a press whose release never reached the world (the interface took it, or
-	/// the window lost focus) is dropped, and so is the record of a press placement was cancelled under.
+	/// the window lost focus) is dropped, and so is the record of a press placement was cancelled under. Ends the
+	/// placement of a crate that is one no longer too, since no move comes while the pointer is over the interface.
 	void leftButtonUp();
 
 	/// Whether this left release belongs to a press held when placement was cancelled (a right release or Escape
@@ -215,24 +229,32 @@ class PlacementSystem {
 	/// (a doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
 	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at, const DropReach& within) const;
 
+	/// Whether no placed thing's collider reaches `point`: what stood there is gone, though the nav mesh may still hold it.
+	[[nodiscard]] bool nothingPlacedBlocks(world::WorldPoint point) const;
+
 	/// Lays `goods` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
 	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
-	/// wall that `at` or `fallback` is on, off every construction site and clear of what already lies there (groundSurvey),
+	/// wall that `at` or `fallback` is on, off every construction site but one `at` is on that is still being cleared (gear laid by keeps off that too, and
+	/// with `keepsOffParts`, for what comes off a structure, so do goods on a part of a floor being taken up), and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
 	/// it lies on top of something before that rectangle crosses a wall. A def with no
-	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep, which goes as near as it can. The
+	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep and a load carried
+	/// off a site, which go as near as they can. The
 	/// single loose-drop path: every sim drop callback, a cancelled site's salvage, and the dev `give where=loose`.
+	/// A drop that would reach into a ford is laid on the bank instead, when dry ground joined to `fallback` holds all
+	/// of it with nothing lain on and at most two ring steps farther off; a pile already in the ford then gets no more.
 	void dropPiles(
-		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst
+		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst,
+		bool keepsOffParts = false
 	);
 
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
-	/// a doorway), off every construction site, clear of the piles, crates, and sleepers already down, of every wall,
-	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
-	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
+	/// a doorway), off every construction site but one `at` is on that is still being cleared, where it is carried off
+	/// again, clear of the piles, crates, and sleepers already down, of every wall, planned or built, and of every placed
+	/// item's reserved region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
 	/// reach, reachable ground clear at its centre (isValidPosition): on top of something, a sleeper last, then over a
 	/// wall's edge. Only then any clear ground on that side of the walls, whose last resort is clearance alone, so a
 	/// set-down never fails.
@@ -255,6 +277,8 @@ class PlacementSystem {
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
 	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
+	std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;
@@ -262,6 +286,9 @@ class PlacementSystem {
 
 	/// Entity being relocated (0 = spawning new, non-zero = relocating)
 	ecs::EntityID relocatingEntityId{0};
+
+	/// Ends placement when the entity being relocated has been installed or is gone.
+	void cancelIfCrateGone();
 
 	/// A left press held on the world: where the item stays while a drag turns it, and the press in screen px.
 	struct Press {

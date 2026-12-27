@@ -187,6 +187,7 @@ namespace asset_manager {
 				// Room on the right for the scrollbar, so wrapped text never runs under it.
 				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = {0.0F, kGap, 0.0F, 0.0F}},
 				.overflow = sitka::Overflow::Scroll,
+				.pointerEvents = sitka::PointerEvents::Auto,
 			}));
 			return;
 		}
@@ -223,6 +224,8 @@ namespace asset_manager {
 					.id = "am_ground_bake",
 					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .flexGrow = 1.0F},
 					.overflow = sitka::Overflow::Scroll,
+					// A container passes the pointer through by default, and then the wheel only scrolls over its text.
+					.pointerEvents = sitka::PointerEvents::Auto,
 					.defName = defName,
 					.coordinateSystem = coordinateSystem,
 				});
@@ -239,6 +242,7 @@ namespace asset_manager {
 				// Room on the right for the scrollbar.
 				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = {0.0F, kGap, 0.0F, 0.0F}},
 				.overflow = sitka::Overflow::Scroll,
+				.pointerEvents = sitka::PointerEvents::Auto,
 			}));
 			return;
 		}

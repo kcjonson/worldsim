@@ -115,9 +115,8 @@ A colonist with no tool for a cut goes and gets one on the way to it: one he has
 container, whichever is nearest.
 
 - The one he took is [his](./ownership.md#tools) from then on: nobody else takes it or counts on it, awake or asleep, and
-  with one axe there is one feller. For a second to fell there has to be a second axe. The code holds to this only while
-  he has it on him: it doesn't record him as the owner yet, so one he sets down is anybody's
-  (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it").
+  with one axe there is one feller. For a second to fell there has to be a second axe. One he sets down is still his,
+  and he goes back for it when his work needs it.
 - One on the ground or in storage is shared until somebody equips it, unless it has an owner already. Whoever's work needs
   one takes a shared one, and never somebody else's.
 - One he only carries as goods, to a Shelf say, isn't his. It goes where it was going, or is put down on the way if
@@ -144,7 +143,7 @@ A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: 
 - **Backpack:** what's on their back, how many of its slots are used, and a row for each stack with its amount and weight. Clothes they carry to swap into are rows here too. With nothing on their back there's no pack to list.
 - **Carrying:** the weight they carry against what they can.
 
-What they [own](./ownership.md) but don't have on them is a section of its own, to the right of a vertical divider. Kevin, 2026-12-23: "owned should be its own section (vertical divider) and could get REALLY long." So it has a count, scrolls by itself, and never makes the dialog taller. Things are grouped by where they are, each place with its own count and closed or opened by a click: a storage container by its name, or the ground. Things in one place that read the same, by kind, material, and colour, share a row with a count, "Shirt, Rust Linen x12". Kevin, 2026-12-23, asked about identical owned things: "One row". The counts beside a place and beside the title are of things, not rows. A belt or pack with many slots scrolls the left side the same way, with the weight always in view.
+What they [own](./ownership.md) but don't have on them is a section of its own, to the right of a vertical divider. Kevin, 2026-12-23: "owned should be its own section (vertical divider) and could get REALLY long." So it has a count, scrolls by itself, and never makes the dialog taller. Things are grouped by where they are, each place with its own count and closed or opened by a click: a storage container by its name, or the ground. Things in one place that read the same, by kind, material, and colour, share a row with a count, "Shirt, Material One x12". Kevin, 2026-12-23, asked about identical owned things: "One row". The counts beside a place and beside the title are of things, not rows. A belt or pack with many slots scrolls the left side the same way, with the weight always in view.
 
 What they're wearing isn't listed here; that's Equipped. The player only looks here, there's nothing to set.
 

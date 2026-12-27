@@ -27,7 +27,7 @@ namespace world_sim {
 		std::string				 background = "No background";
 		float					 mood = 100.0F; // 0-100
 		std::string				 moodLabel;		// band name from the mood config, e.g. "Content"
-		std::string				 currentTask;	// "Going to food", "Re-routing"
+		std::string				 currentTask;	// "Eating", "Re-routing"
 		std::vector<TendencyLine> tendencies; // strongest first
 	};
 

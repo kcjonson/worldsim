@@ -64,10 +64,26 @@ namespace ecs {
 			return {};
 		}
 		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinitionById(defNameId);
-		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+		if (definition == nullptr) {
 			return {};
 		}
-		return entries->findMark(definition->capabilities.harvestable->orderKind);
+		if (definition->capabilities.harvestable.has_value()) {
+			return entries->findMark(definition->capabilities.harvestable->orderKind);
+		}
+		const auto carried = std::ranges::find_if(entries->marks, [&](const assets::MarkEntry& kind) {
+			return kind.regionOnly && definition->capabilities.has(kind.on);
+		});
+		return carried != entries->marks.end() ? assets::EntryHandle<assets::MarkEntry>{static_cast<uint32_t>(carried - entries->marks.begin())}
+											   : assets::EntryHandle<assets::MarkEntry>{};
+	}
+
+	assets::EntryHandle<assets::MarkEntry> MarkSystem::crateKind() const {
+		for (std::size_t index = 0; entries != nullptr && index < entries->marks.size(); ++index) {
+			if (entries->marks[index].regionOnly && entries->marks[index].on == assets::CapabilityType::Carryable) {
+				return {static_cast<uint32_t>(index)};
+			}
+		}
+		return {};
 	}
 
 	void MarkSystem::killed(const MoverKey& creature) {
@@ -256,22 +272,29 @@ namespace ecs {
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to
 	// be got, as ObtainableTools reads it, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
 	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its own key
-	// (creatureVerdictKey); no tool hunts it yet, and it regrows nothing.
+	// (creatureVerdictKey); no tool hunts it yet, and it regrows nothing. So does a crate, its verdict under the point it lies at.
 	MarkWait MarkSystem::waitOf(const Mark& mark, double now, ObtainableTools& tools) {
 		++readCount.waits;
-		if (const MoverKey* creature = mark.creature()) {
-			const PlaceKey verdict = creatureVerdictKey(creature->entity);
-			bool		   seen = false;
-			bool		   wayKnown = false;
+		const auto waitOfSighted = [this](const PlaceKey& verdict, const auto& knows) {
+			bool seen = false;
+			bool wayKnown = false;
 			for (const Member& member : colony) {
-				if (member.memory->knowsDynamicEntity(creature->entity)) {
+				if (knows(*member.memory)) {
 					seen = true;
 					wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(verdict);
 				}
 			}
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
+		};
+		if (const MoverKey* creature = mark.creature()) {
+			return waitOfSighted(creatureVerdictKey(creature->entity), [creature](const Memory& memory) { return memory.knowsDynamicEntity(creature->entity); });
 		}
-		const PlaceKey&	   target = std::get<PlaceKey>(mark.target);
+		const PlaceKey& target = std::get<PlaceKey>(mark.target);
+		if (mark.crate != kInvalidEntity) {
+			const MarkWait wait =
+				waitOfSighted(verdictKeyOf(EntityKey{mark.crate}, mark.position), [&](const Memory& memory) { return memory.knowsCrate(mark.crate, target); });
+			return wait != MarkWait::Unseen && !mark.setDownAt.has_value() ? MarkWait::NoSpot : wait;
+		}
 		const std::string& tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(mark.defNameId));
 		const std::vector<bool>* equipped = nullptr;
 		const std::vector<bool>* may = nullptr;
@@ -308,6 +331,9 @@ namespace ecs {
 		if (!couldCut) {
 			return MarkWait::NeedsTool;
 		}
+		if (!mark.setDownAt.has_value() && entries != nullptr && entries->marks[mark.kind.index].regionOnly) {
+			return MarkWait::NoSpot;
+		}
 		// A region's cut removes the thing whether it is ripe or not. A regrowth starts only through a harvest, which takes
 		// the player's mark off (harvested), so a mark's ripening is read when it is placed and again when it runs out.
 		if (mark.owner() == MarkOwner::Player && placementExecutor != nullptr && placementExecutor->regrowthEntryCount() > 0) {
@@ -324,6 +350,18 @@ namespace ecs {
 		const MarkTarget target = creature != kInvalidEntity ? MarkTarget{MoverKey{creature}} : MarkTarget{key};
 		if (marks.marked(target)) {
 			toRead.push_back(target);
+		}
+		// A key with no definition is a point's: the way to a crate lying there.
+		if (creature == kInvalidEntity && key.defNameId == 0) {
+			for (auto near = marks.all().lower_bound(target); near != marks.all().end(); ++near) {
+				const auto* place = std::get_if<PlaceKey>(&near->first);
+				if (place == nullptr || static_cast<const world::WorldCell&>(*place) != static_cast<const world::WorldCell&>(key)) {
+					break;
+				}
+				if (near->second.crate != kInvalidEntity) {
+					toRead.push_back(near->first);
+				}
+			}
 		}
 	}
 

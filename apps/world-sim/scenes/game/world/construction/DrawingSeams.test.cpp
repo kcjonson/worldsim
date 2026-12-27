@@ -345,6 +345,41 @@ TEST_F(DrawingWallNeighboursTest, AChainStartedOnTheNeighboursSideOfASharedCorne
 	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
 }
 
+// The seam along the edge of what is seen: the first foundation's side of it unexplored, the chain goes on the second.
+// The pointer holds still while the ground is explored and back, and the chain follows on the next move.
+TEST_F(DrawingWallNeighboursTest, AStillPointersFoundationFollowsTheGroundAsItIsNow) {
+	freshTool(96.0F);
+	const float seam = -world_sim::testing::kSeenRadiusMeters;
+	seen.camera.setCenter(pointFromLanding(glm::vec2{seam, 0.0F}));
+	const auto floorAt = [&](float west, float east) {
+		const auto floor = drawing->world().commitFoundation(
+			construction::test::pointsAtMeters({{west, -1.0F}, {east, -1.0F}, {east, 1.0F}, {west, 1.0F}}), "Wood"
+		);
+		EXPECT_TRUE(floor.ok());
+		drawing->world().setState(floor.id, construction::FoundationState::Built);
+		return floor.id;
+	};
+	const construction::FoundationId unexplored = floorAt(seam - 5.0F, seam);
+	const construction::FoundationId explored = floorAt(seam, seam + 5.0F);
+	const float						 hair = 1.0F / 96.0F;
+	seen.visibility.setRevealed(true);
+	drawing->activateWallTool();
+	clickWith(*drawing, {seam - hair, -1.0F + hair});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	const glm::vec2 still{seam - hair, 1.0F - hair};
+	hover(still);
+	ASSERT_EQ(drawing->snapshot().wallHost, unexplored) << "the pointer's side";
+	seen.visibility.setRevealed(false);
+	ASSERT_FALSE(seen.visibility.isSeen(pointFromLanding(glm::vec2{seam - 0.1F, 0.9F})));
+	ASSERT_TRUE(seen.visibility.isSeen(pointFromLanding(glm::vec2{seam + 0.1F, 0.9F})));
+	hover(still);
+	EXPECT_EQ(drawing->snapshot().wallHost, explored);
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
+	seen.visibility.setRevealed(true);
+	hover(still);
+	EXPECT_EQ(drawing->snapshot().wallHost, unexplored);
+}
+
 // Two clicks at the ends of the shared edge leave the chain open to both foundations. A third at the second
 // foundation's far corner settles it there; Backspace removes that point, both are open again, and the chain
 // goes on round the first.

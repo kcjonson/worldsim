@@ -1,0 +1,17 @@
+--- a/src/luaconf.h
++++ b/src/luaconf.h
+@@ -794,6 +794,14 @@
+ ** without modifying the main part of the file.
+ */
+ 
++/*
++** world-sim: a script gives the same result on every launch. Lua seeds its
++** string hash, so the order of pairs(), and table.sort with the time and
++** addresses.
++*/
++#define luai_makeseed(L)		((void)(L), 0u)
++#define l_randomizePivot()	(~0u)
++
+ 
+ 
+ 

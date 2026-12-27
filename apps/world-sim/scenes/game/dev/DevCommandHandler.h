@@ -178,6 +178,7 @@ namespace world_sim {
 		DevRefusal devDress(const DevCall& cmd);
 		/// outfit, condition, clothing: the player's clothing setup (ClothingCommand.h).
 		DevRefusal devOutfit(const DevCall& cmd);
+		DevRefusal devOutfits(const DevCall& cmd);
 		DevRefusal devCondition(const DevCall& cmd);
 		DevRefusal devClothing(const DevCall& cmd);
 		/// stow?item=&in=: puts one garment in a colonist's pack or a storage container (stowGarmentItem).

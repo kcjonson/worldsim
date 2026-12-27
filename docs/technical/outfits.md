@@ -1,6 +1,6 @@
 # Outfits
 
-**Status:** Built, and colonists dress by it ([When they choose](#when-they-choose)). The Equipped tab of a colonist's details sets their slots and assigned outfit, and the Conditions screen (`ConditionsDialog` in `apps/world-sim/scenes/game/ui/dialogs`) the conditions. The screen for outfits isn't built. The dev server's `outfit`, `condition`, and `clothing` verbs set all three up ([Testing](../testing/README.md)).
+**Status:** Built, and colonists dress by it ([When they choose](#when-they-choose)). The Equipped tab of a colonist's details sets their slots and assigned outfit, the Conditions screen (`ConditionsDialog` in `apps/world-sim/scenes/game/ui/dialogs`) the conditions, and the Outfits screen (`OutfitsDialog`, beside it) the outfits. Nothing in the game opens the Outfits screen yet, only the dev server's `outfits` verb. The dev server's `outfit`, `condition`, and `clothing` verbs set all three up ([Testing](../testing/README.md)).
 
 The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md), [Conditions](../design/game-systems/colonists/clothing/conditions.md), and [Dressing](../design/game-systems/colonists/clothing/dressing.md). It is in `libs/sim/outfits`. It answers one question: given what the player set up, what is so right now, and the garments a colonist could reach, what would they have on, and why not something that was asked for?
 

@@ -32,8 +32,10 @@
 #include <ecs/components/MemoryQueries.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/Owner.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
 #include <ecs/components/Transform.h>
@@ -2770,7 +2772,9 @@ namespace queries::test {
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::nullopt) << "no pack, no answer";
 		addItem(conditionWorld.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist()), "Berry", 2);
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(2.0))
-			<< "the per row reads carried_food: the edible units in his pack";
+			<< "the per row reads carried_food: the edible units he carries";
+		conditionWorld.getComponent<ecs::Inventory>(colonist)->leftHand = ecs::ItemStack{"Berry", 1};
+		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(3.0)) << "in his hands too";
 		EXPECT_EQ(rowConditions.number(*worked, {.world = conditionWorld, .colonist = colonist}), std::nullopt);
 		EXPECT_FALSE(rowConditions.holds(*crowded, {.world = conditionWorld, .colonist = colonist})) << "nothing answers it: Unknown, not applied";
 		const ecs::EntityID other = conditionWorld.createEntity();
@@ -3124,6 +3128,50 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).entity(), 51U) << "only a storage container strictly below the destination's priority is pulled from";
 		goal.destinationRank.reset();
 		EXPECT_EQ(pickOf(run(asked)).entity(), 50U) << "a destination that is no storage container takes from the nearest, whatever its priority";
+	}
+
+	// A category's rule pulls nothing out of shared storage; one naming the item, at the same level, does. The crated one is
+	// passed over, so that there is a wait.
+	TEST_F(QueriesTest, ADestinationsRuleComingToNameTheItemEndsTheWait) {
+		behaviorQuery = false;
+		load(
+			"",
+			R"(<query id="pull"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		world.world = &conditionWorld;
+		const ecs::EntityID crated = conditionWorld.createEntity();
+		conditionWorld.addComponent<ecs::Owner>(crated, ecs::Owner{.colonist = kSelf});
+		const ecs::EntityID source = conditionWorld.createEntity();
+		const ecs::EntityID destination = conditionWorld.createEntity();
+		const auto category = assets::AssetRegistry::Get().getDefinitionById(berry)->category;
+		auto& rules = conditionWorld.addComponent<ecs::StorageConfiguration>(destination);
+		rules.setRule({.defName = "*", .category = category, .priority = ecs::StoragePriority::High});
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = crated,
+			 .key = ecs::test::numberedKey(400),
+			 .position = fromLanding(1.0F, 0.0F),
+			 .item = berry,
+			 .quantity = 4,
+			 .packaged = true},
+			{.storageContainer = source,
+			 .key = ecs::test::numberedKey(500),
+			 .position = fromLanding(2.0F, 0.0F),
+			 .item = berry,
+			 .quantity = 4,
+			 .priority = 0}
+		};
+		world.storageContainers = containers;
+		const QueryGoal goal{
+			.goalId = 9, .destination = destination, .destinationPosition = fromLanding(20.0F, 0.0F), .item = berry, .destinationRank = 2
+		};
+		QueryRequest asked = request("pull");
+		asked.goal = &goal;
+		EXPECT_EQ(run(asked).target(), nullptr);
+		ASSERT_TRUE(run(asked).fromWait);
+		rules.setRule({.defName = "Berry", .category = category, .priority = ecs::StoragePriority::High});
+		const QueryResult named = run(asked);
+		EXPECT_FALSE(named.fromWait);
+		EXPECT_EQ(pickOf(named).entity(), source);
 	}
 
 } // namespace queries::test

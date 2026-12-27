@@ -191,7 +191,9 @@ decision (`AIDecisionSystem`) and the chain runner (`ActionSystem`) read them wh
 A need is a `<need>` entry of a behavior, with its three levels and how its level moves (`<drains>` or
 `<setBy>`), and a creature has the needs of the behaviors it includes, each with the `<moodCost>` its
 `<creature>` block gives. An action's `<restore>` and `<consume>` name any need some behavior or creature
-brings, a mod's included; any other name is an error, and a creature without the need is not restored.
+brings, a mod's included; any other name is an error, and a creature without the need is not restored. A creature whose
+needs, idle rows, or low moods run a chain with an open-ended action (`upTo`) toward a need it lacks is an error too: the
+action would end at once and be picked again every decision.
 
 Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the human's needs, in
 the creature's order, into its need list: each need's id, label, levels, drain, and mood cost. That order is the one

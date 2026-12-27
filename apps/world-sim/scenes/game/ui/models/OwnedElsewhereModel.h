@@ -23,7 +23,7 @@ namespace world_sim {
 
 	/// Things in one place that are alike: of one definition and one material, which is their colour too.
 	struct OwnedThings {
-		std::string name; // "Shirt, Rust Linen"
+		std::string name; // "Shirt, Material One"
 		std::string defName;
 		std::string material;
 		std::size_t count = 0;

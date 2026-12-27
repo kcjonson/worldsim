@@ -22,7 +22,7 @@ namespace world_sim {
 		}
 		for (uint32_t index = 0; index < entries.marks.size(); ++index) {
 			const assets::CapabilityType on = entries.marks[index].on;
-			if (on != assets::CapabilityType::Harvestable && def->capabilities.has(on)) {
+			if (on != assets::CapabilityType::Harvestable && !entries.marks[index].regionOnly && def->capabilities.has(on)) {
 				return {.index = index};
 			}
 		}

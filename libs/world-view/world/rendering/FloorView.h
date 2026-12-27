@@ -54,7 +54,7 @@ namespace worldview {
 		/// The edge's unit normal away from the floor, in the plan (y down the screen).
 		glm::dvec2 outward{0.0, 0.0};
 		/// What shows of it, in plan millimetres on the ground: the edge dropped `liftMm` down the screen, less the
-		/// floor and every ring of `covered`.
+		/// floor and every floor of `covered`.
 		std::vector<geometry::RegionPolygon> pieces;
 	};
 
@@ -64,7 +64,7 @@ namespace worldview {
 	/// nothing left has no face. `cuts` are where an edge passes from one member's floor to another's of another
 	/// colour, so each face is one member's.
 	[[nodiscard]] std::vector<FloorFace> floorFaces(
-		const std::vector<geometry::RegionPolygon>& floor, std::int64_t liftMm, const std::vector<geometry::Ring>& covered,
+		const std::vector<geometry::RegionPolygon>& floor, std::int64_t liftMm, const std::vector<geometry::RegionPolygon>& covered,
 		const std::vector<geometry::Vec2i64>& cuts = {}
 	);
 

@@ -511,6 +511,27 @@ TEST(GroundTileBankTest, AThrowingStepFailsItsDefWithTheMessageAndTheBakeMovesOn
 	registry.clearDefinitions();
 }
 
+TEST(GroundTileBankTest, AFailedScriptIsAnErrorWithItsFileAndReason) {
+	GlFixture gl;
+	SKIP_OR_FAIL_WITHOUT_GL(gl);
+	const TempDir t;
+	loadTestDef(t);
+	t.write("Tile/gen.lua", "error('no stones left')\n");
+
+	GroundTileBank bank({});
+	int			   steps = 0;
+	while (bank.bakeNext()) {
+		ASSERT_LT(++steps, 8);
+	}
+	std::string line;
+	for (const std::string& error : bank.errors()) {
+		line += error.find("Ground_BakeTest") != std::string::npos ? error : "";
+	}
+	EXPECT_NE(line.find("gen.lua:1: no stones left"), std::string::npos) << line;
+	EXPECT_EQ(line.find("the log says why"), std::string::npos) << line;
+	assets::AssetRegistry::Get().clearDefinitions();
+}
+
 // The bank's BC3 arrays take every level of every variant, the 2x2 and 1x1 levels' single padded
 // blocks included, without a GL error; the driver reads them back as BC3 with sRGB color.
 TEST(GroundTileBankTest, UploadsEveryLevelAsBc3) {

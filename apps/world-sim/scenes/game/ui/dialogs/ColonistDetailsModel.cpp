@@ -28,7 +28,6 @@
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -50,16 +49,6 @@ namespace world_sim {
 				}
 			}
 			return nullptr;
-		}
-
-		/// The label of the first need a need chain serves; none for any other task, a search for a source of one included.
-		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
-			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
-			if (needs == nullptr || !task.chain.active() || task.chain.needs == 0 || task.chain.idleRow != nullptr) {
-				return std::nullopt;
-			}
-			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
-			return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
 		}
 	} // namespace
 
@@ -236,10 +225,10 @@ namespace world_sim {
 							bioData.currentTask = *order;
 							break;
 						}
-						// A chain serving a need goes to it; one serving none reads as the decision named it, as it does
-						// at its spot.
-						if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
-							bioData.currentTask = "Going to " + *need;
+						// A chain serving a need reads as its behavior, one serving none as the decision named it, both as
+						// they do at its spot.
+						if (const std::string* behavior = adapters::servedBehaviorLabel(world, colonistId, *task)) {
+							bioData.currentTask = *behavior;
 						} else {
 							bioData.currentTask = task->reason.empty() ? std::string("Going to target") : task->reason;
 						}
@@ -247,10 +236,10 @@ namespace world_sim {
 					}
 				}
 			} else {
-				// Not moving (Pending/Arrived): a need chain by the need it serves, an order by its label; any other, the
+				// Not moving (Pending/Arrived): a need chain by its behavior, an order by its label; any other, the
 				// option it was started from, as the decision named it.
-				if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
-					bioData.currentTask = "Fulfilling " + *need;
+				if (const std::string* behavior = adapters::servedBehaviorLabel(world, colonistId, *task)) {
+					bioData.currentTask = *behavior;
 				} else if (order != nullptr) {
 					bioData.currentTask = *order;
 				} else {

@@ -9,8 +9,6 @@
     <target query="station_to_foul"/>
     <!-- Something to relieve, or the act would leave a pile from nothing. -->
     <requires when="need(bladder) &lt; 80 or need(digestion) &lt; 80"/>
-    <!-- Just had a craft interrupted x2: craft events answer it. -->
-    <weight when="recent_event(self, craft_interrupted, 2)" multiply="2"/>
     <!-- Unobserved x2. -->
     <weight when="not observed" multiply="2"/>
     <effect chain="foul_station"/>

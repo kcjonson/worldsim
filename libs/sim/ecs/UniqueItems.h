@@ -26,8 +26,8 @@ namespace ecs {
 	[[nodiscard]] EntityID ownerOf(const World& world, EntityID entity);
 
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it. A bed
-	/// is communal no longer, whoever gave it. A colonist has one bed, so one given another lets go of the first, and he
-	/// knows where the new one stands.
+	/// is communal no longer, whoever gave it. A colonist has one bed, so one given another lets go of the first. He
+	/// knows where a bed or a tool he is given is.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
 	/// The same as the player's own choice (Owner::given).
@@ -47,6 +47,10 @@ namespace ecs {
 
 	/// The owner of `bed` knows where it stands, seen or not, unless it is in its crate. Nothing for a bed with no owner.
 	void rememberOwnBed(World& world, EntityID bed);
+
+	/// The owner of `tool` knows where it is, seen or not: the pile it lies in, or the storage container that holds it unless
+	/// that is in its crate. Nothing for a tool with no owner, or on somebody.
+	void rememberOwnTool(World& world, EntityID tool);
 
 	/// What can be taken out of at `place`: a storage container's Inventory, or what is in the pack laid by there
 	/// (LaidByPack), whose place is its pile. Null for anything else.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../EntityID.h"
 #include "../ISystem.h"
 
 #include <world/Surface.h>
@@ -14,6 +15,11 @@ class GroundKeeper;
 }
 
 namespace ecs {
+
+class NavigationSystem;
+struct Location;
+struct MovementTarget;
+struct NavPath;
 
 /// Processes entities with MovementTarget to set their velocity.
 /// Priority: 100 (runs before PhysicsSystem)
@@ -41,6 +47,12 @@ public:
     [[nodiscard]] float groundSpeedScale(world::WorldPoint position) const;
 
 private:
+    /// Called for a mover told to walk kStallLooks metres who has not left the spot he is on. He learns the built walls he
+    /// is against, as sight teaches them, and the AI asks for his route again for that. Knowing them all, he stands and
+    /// his route is asked for again once; held on the same spot again, it is answered as no known way,
+    /// which is held against the target only when no other mover is what he is against.
+    void stall(EntityID entity, const Location& location, MovementTarget& target, NavPath& route, NavigationSystem* nav);
+
     const construction::ConstructionWorld* constructionWorld = nullptr;
     const world::globe::GroundKeeper*      ground = nullptr;
     world::SurfaceSpeedModifiers           landModifiers{};

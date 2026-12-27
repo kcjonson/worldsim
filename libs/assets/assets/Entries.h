@@ -619,7 +619,7 @@ namespace assets {
 		std::string noRoom;
 	};
 
-	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes and how its
+	/// A kind of mark put on a thing (assets/config/orders/marks.xml): the capability it takes and how its
 	/// badge looks. A harvestable names its kind (`order`), which is also the kind of cut the work table's rows match; the
 	/// work entry that does it (`mark`) holds its text and its chain.
 	struct MarkEntry {
@@ -629,6 +629,8 @@ namespace assets {
 		std::string	   icon;
 		std::string	   colour;
 		CapabilityType on = CapabilityType::Harvestable;
+		/// Only a region clearing its ground places it: the player is never offered it.
+		bool regionOnly = false;
 	};
 
 	/// A row of the player's work table (work-priorities.md). EntryLibrary::workRows holds them in display order, each
@@ -711,6 +713,9 @@ namespace assets {
 		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
+		/// Its option goes before the other work of its rung, whatever the scores, except work the player ranks above it
+		/// (`goesFirst`, false when left out).
+		bool goesFirst = false;
 		/// Its uninterruptable action stops once its own goal or its root goal is gone (`stopsWhenWithdrawn`, false when left
 		/// out): the job was taken back. Left out, work under way finishes as any uninterruptable action does.
 		bool stopsWhenWithdrawn = false;

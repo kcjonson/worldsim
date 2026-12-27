@@ -13,6 +13,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
+#include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
 #include "../../World.h"
@@ -20,6 +21,8 @@
 #include "../../components/AgentRadius.h"
 #include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
+#include "../../components/LaidByPack.h"
+#include "../../components/Location.h"
 #include "../../components/LowMood.h"
 #include "../../components/Memory.h"
 #include "../../components/Mood.h"
@@ -33,12 +36,12 @@
 #include "../../components/Task.h"
 #include "../../components/Thoughts.h"
 #include "../../components/Traits.h"
-#include "../../components/Location.h"
 #include "../../components/Transform.h"
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
 #include "../ColonyStock.h"
+#include "../DeliveryStands.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
 #include "../PlacedItemSystem.h"
@@ -583,6 +586,35 @@ namespace ecs {
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
 	}
 
+	void ActionSystem::chooseDeliveryStands(const ChainActor& actor, ChainTarget& target) const {
+		if (!takesDeliveriesAnywhere(*world, target.entity())) {
+			return;
+		}
+		const auto*		navigation = world->tryGetSystem<NavigationSystem>();
+		const auto*		radius = world->getComponent<AgentRadius>(actor.entity);
+		const Deliverer who{
+			.position = actor.position,
+			.label = navigation != nullptr ? navigation->componentAt(actor.position) : geometry::nav::kNoComponent,
+			.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+		};
+		std::vector<world::WorldPoint> stands =
+			deliveryStands(*world, constructionWorld, navigation, target.entity(), target.position, who, SourceChoices::kCapacity);
+		// One he was held short of has a verdict of its own. With none left he heads for the site's own place, whose verdict is
+		// the site's.
+		if (const auto* reach = world->getComponent<SourceReachMemo>(actor.entity)) {
+			std::erase_if(stands, [&](const world::WorldPoint& stand) { return reach->hasVerdict(verdictKeyOf(target.identity, stand)); });
+		}
+		if (stands.empty()) {
+			return;
+		}
+		const PlaceKey site = verdictKeyOf(target.identity, target.position);
+		for (const world::WorldPoint& stand : stands) {
+			actor.task.sourceChoices.push({.target = stand, .goal = stand, .sourceKey = site});
+		}
+		target.position = stands.front();
+		target.goal = stands.front();
+	}
+
 	ChainRun ActionSystem::runSteps(const ChainActor& actor, const ChainTarget* given) {
 		constexpr uint32_t kUnseenSpellsAnUpdate = 3;
 		Task&			   task = actor.task;
@@ -658,6 +690,10 @@ namespace ecs {
 					target.goal = target.goal + world::offsetExact(target.position, *at);
 					target.position = *at;
 				}
+				task.sourceChoices.clear();
+				if (go->to == assets::StepTarget::Destination) {
+					chooseDeliveryStands(actor, target);
+				}
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
 				progress.liesDown = false;
@@ -677,6 +713,7 @@ namespace ecs {
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
 				if ((!walkEndsChain(task) && besideCreature(actor, target, go->follow)) || world::distanceMeters(actor.position, target.goal) <= done) {
+					task.sourceChoices.clear();
 					nextStep(task);
 					continue;
 				}
@@ -896,6 +933,10 @@ namespace ecs {
 		if (go != nullptr) {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
+				if (fetchesForAFullContainer(task)) {
+					endChain(actor, "the storage container it fetches for takes no more of its goods");
+					return;
+				}
 				// A target gone on the way (a remembered thing forgotten, a storage container or entity no longer there, a creature that
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
@@ -1164,6 +1205,14 @@ namespace ecs {
 		if (usesSomebodyElses(actor, *acting, target)) {
 			return true;
 		}
+		// Given a tool of his own on the way to a shared one, he goes for that instead.
+		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr && target.uniqueItem == kInvalidEntity &&
+			ownsTool(*world, actor.entity, toolToCut(assets::AssetRegistry::Get().getDefinitionById(actor.task.chain.source.defNameId)))) {
+			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
+			if (laidBy == nullptr || laidBy->colonist != actor.entity) {
+				return true;
+			}
+		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
@@ -1361,9 +1410,9 @@ namespace ecs {
 		ChainTarget& walked = task.chain.stepTarget;
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
 		// A place's identity is only its draw or spot index and it has no entity: a place is the same one within
-		// kSameSpotMeters.
+		// kSameSpotMeters. A thing that has become his since is now asked for by its id.
 		const bool same =
-			again.resolved() && again.kind() == walked.kind() &&
+			again.resolved() && again.kind() == walked.kind() && again.uniqueItem == walked.uniqueItem &&
 			(walked.kind() == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
 													   : again.identity == walked.identity);
 		if (!again.resolved() || same) {
@@ -1564,7 +1613,7 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
-		// A tool taken for the cut is his from here on, and none of the goods the chain carries.
+		// A tool taken for the cut is equipment, and none of the goods the chain carries.
 		if (toolFetchOf(*chainWiring.library, progress) != nullptr) {
 			if (lifted.quantity == 0) {
 				endChain(actor, "there was no tool to take");
@@ -1631,6 +1680,12 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
+		// So does a load carried off.
+		if (decisions != nullptr && decisions->carriesOff(task)) {
+			progress.carriesOff = true;
+			fileClaims(actor);
+			return true;
+		}
 		// Forbidden to carry them since he began the cut, he holds goods nothing claims, set down at his next decision.
 		if (goods && decisions != nullptr && decisions->carryingForbiddenSince(actor.entity, task)) {
 			endChain(actor, "he may no longer carry its goods in");
@@ -1678,15 +1733,32 @@ namespace ecs {
 		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
 		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
-		// root that needs none of it is no delivery.
+		// root that needs none of it is no delivery. Food cut for a storage container all goes in, past its minimum and up to
+		// its maximum and its room net of what others are bringing: any left unclaimed would be his own (carriedAsOwn), where
+		// other goods find a storage container at his next decision.
 		if (cut) {
+			const bool allGoesIn = root->owner == GoalOwner::StorageGoalSystem &&
+								   carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item));
 			uint32_t accepted = std::numeric_limits<uint32_t>::max();
+			if (allGoesIn) {
+				StorageContainerRoomCache rooms;
+				accepted = rooms.roomNetOfInbound(
+					*world,
+					assets::AssetRegistry::Get(),
+					decisions != nullptr ? decisions->claimIndex() : kNoClaims,
+					ClaimExclusion::of(task),
+					root->destinationEntity,
+					lifted.item
+				);
+			}
 			for (const Claim& claim : task.claims) {
-				if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
+				if (!allGoesIn && claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
 					accepted = claim.quantity();
 				}
 			}
-			carried = std::min({std::min(handed + progress.takenQuantity, heldUnits(actor, lifted.item)), accepted, need});
+			carried = std::min(
+				{handed + progress.takenQuantity, heldUnits(actor, lifted.item), accepted, allGoesIn ? wants(NeedBasis::Stock) : need}
+			);
 			if (carried == 0) {
 				endChain(actor, "the root needs none of what its cut landed");
 				return false;
@@ -1741,6 +1813,19 @@ namespace ecs {
 			requestDecision(task);
 		}
 		return true;
+	}
+
+	bool ActionSystem::fetchesForAFullContainer(const Task& task) const {
+		const ChainProgress& progress = task.chain;
+		const ChainGoal&	 goal = progress.goal;
+		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.cargo > 0 || progress.goodsTaken ||
+			progress.stepTarget.entity() == progress.destination.entity()) {
+			return false;
+		}
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const GoalTask*			root = goals.getGoal(goal.rootGoalId);
+		return root != nullptr && root->owner == GoalOwner::StorageGoalSystem &&
+			   goals.remainingNeed(*world, goal.rootGoalId, goal.item, NeedBasis::Stock) == 0;
 	}
 
 	bool ActionSystem::gathers(const Task& task) {
@@ -1838,25 +1923,14 @@ namespace ecs {
 			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
-			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
-			// both hands and counts once. Food is an item's property, not a capability of the thing.
+			// Each stack counted as it is, one definition lookup a stack and nothing allocated. Food is an item's property, not
+			// a capability of the thing.
 			const auto countsDefinition = [&](const assets::AssetDefinition* def, const auto& defNameId) {
 				return def != nullptr && (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(defNameId(), capability));
 			};
-			const auto counts = [&](const ItemStack& stack) {
+			held = unitsCarried(inventory, [&](const ItemStack& stack) {
 				return countsDefinition(registry.getDefinition(stack.defName), [&] { return registry.getDefNameId(stack.defName); });
-			};
-			for (const ItemStack& stack : inventory.items) {
-				held += counts(stack) ? stack.quantity : 0U;
-			}
-			if (inventory.leftHand.has_value() && counts(*inventory.leftHand)) {
-				held += inventory.leftHand->quantity;
-			}
-			const bool mirrored = inventory.leftHand.has_value() && inventory.rightHand.has_value() &&
-								  inventory.leftHand->defName == inventory.rightHand->defName && ecs::itemIsTwoHand(registry, inventory.rightHand->defName);
-			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
-				held += inventory.rightHand->quantity;
-			}
+			});
 			if (episode != nullptr && episode->takenItem != 0 &&
 				countsDefinition(registry.getDefinitionById(episode->takenItem), [&] { return episode->takenItem; })) {
 				held -= std::min(held, setAsideUnits(episode, episode->takenItem));
@@ -1955,21 +2029,27 @@ namespace ecs {
 
 	void ActionSystem::dropTaken(const ChainActor& actor, bool toGround) {
 		ChainProgress& progress = actor.task.chain;
+		if (const EntityID crate = progress.target.entity();
+			crate != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(crate)) {
+			setDownPackage(*world, actor.inventory, actor.position, onSetDownSpot);
+			return;
+		}
 		if (progress.takenItem == 0 || progress.takenQuantity == 0) {
 			return;
 		}
+		const DropResourceCallback& lay = progress.carriesOff ? m_onLayGearBy : m_onDropResource;
 		if (progress.takenUniqueItem != kInvalidEntity) {
 			// The very one he took goes, never another like it; with no drop callback it stays with him.
-			if (m_onDropResource && holdsItem(actor.inventory, progress.takenUniqueItem)) {
+			if (lay && holdsItem(actor.inventory, progress.takenUniqueItem)) {
 				Goods taken = takeItem(actor.inventory, progress.takenUniqueItem);
 				if (toGround) {
-					m_onDropResource(std::move(taken), actor.position, actor.position);
+					lay(std::move(taken), actor.position, actor.position);
 				} else {
 					ecs::storeOrDrop(*world, std::move(taken), actor.position, m_onDropResource);
 				}
 			}
 		} else if (toGround) {
-			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity);
+			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity, lay);
 		} else {
 			const std::string& name = assets::AssetRegistry::Get().getDefName(progress.takenItem);
 			ecs::storeOrDrop(*world, removeShared(*world, actor.inventory, name, progress.takenQuantity), actor.position, m_onDropResource);
@@ -1995,6 +2075,10 @@ namespace ecs {
 	}
 
 	uint32_t ActionSystem::dropOnGround(EntityID entity, uint32_t item, uint32_t quantity) {
+		return dropOnGround(entity, item, quantity, m_onDropResource);
+	}
+
+	uint32_t ActionSystem::dropOnGround(EntityID entity, uint32_t item, uint32_t quantity, const DropResourceCallback& lay) {
 		auto*		inventory = world->getComponent<Inventory>(entity);
 		const auto* position = world->getComponent<Location>(entity);
 		if (inventory == nullptr || position == nullptr || item == 0 || quantity == 0) {
@@ -2002,7 +2086,7 @@ namespace ecs {
 		}
 		const std::string& name = assets::AssetRegistry::Get().getDefName(item);
 		// Taken from him only when it can land: with no drop callback the goods would leave the world.
-		if (!m_onDropResource) {
+		if (!lay) {
 			LOG_WARNING(
 				Engine, "[Chain] Entity %llu: no drop callback, so %u %s stay with him rather than landing on the ground",
 				static_cast<unsigned long long>(entity), quantity, name.c_str()
@@ -2012,7 +2096,7 @@ namespace ecs {
 		Goods		   goods = removeShared(*world, *inventory, name, quantity);
 		const uint32_t removed = goods.quantity();
 		if (removed > 0) {
-			m_onDropResource(std::move(goods), position->point, position->point);
+			lay(std::move(goods), position->point, position->point);
 		}
 		return removed;
 	}

@@ -2530,8 +2530,8 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
-		EXPECT_EQ(harvestOption->storagePriorityBias, 5 * assets::PriorityConfig::Get().getStoragePriorityWeight())
-			<< "not ranked as stocking a Medium storage container short of its minimum, above every level";
+		EXPECT_EQ(harvestOption->storagePriorityBias, assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a Medium storage container";
+		EXPECT_TRUE(harvestOption->fillsMinimum);
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2600,8 +2600,8 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
-		EXPECT_EQ(pull->storagePriorityBias, 6 * assets::PriorityConfig::Get().getStoragePriorityWeight())
-			<< "not ranked as stocking a High storage container short of its minimum, above every level";
+		EXPECT_EQ(pull->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a High storage container";
+		EXPECT_TRUE(pull->fillsMinimum);
 	}
 
 #ifdef DEVELOPMENT_BUILD
@@ -2909,6 +2909,68 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
 		EXPECT_EQ(std::get<PlaceKey>(task->chain.source.identity), committedTarget)
 			<< "a source nearer by less than the margin took the running cut";
+	}
+
+	// With no room for what a cut gives, the cut is listed as having no room only for a colonist who could do it with his
+	// hands free: he knows a thing to cut, may cut it, and has its tool or knows of one to get.
+	TEST_F(AIDecisionSystemTest, AFullArmfulHidesOnlyACutHeCouldOtherwiseDo) {
+		auto& registry = assets::AssetRegistry::Get();
+		const uint32_t treeId = registerHarvestableYielding(registry, "Flora_ArmfulTree", "ArmfulWood").harvestableId;
+		auto&		   tree = const_cast<assets::AssetDefinition&>(*registry.getDefinition("Flora_ArmfulTree"));
+		tree.capabilities.harvestable->requiredToolType = "Axe";
+		tree.capabilities.harvestable->orderKind = "chop";
+		auto& wood = const_cast<assets::AssetDefinition&>(*registry.getDefinition("ArmfulWood"));
+		wood.handsRequired = 2;
+		wood.itemProperties->massKg = 2.5F;
+		assets::AssetDefinition axe;
+		axe.defName = "ArmfulAxe";
+		axe.label = axe.defName;
+		axe.handsRequired = 1;
+		axe.category = assets::ItemCategory::Tool;
+		axe.toolType = "Axe";
+		axe.capabilities.carryable = assets::CarryableCapability{1};
+		axe.itemProperties = assets::ItemProperties{};
+		axe.itemProperties->stackSize = 1;
+		axe.itemProperties->massKg = 1.0F;
+		registry.registerTestDefinition(std::move(axe));
+		makeStockingHarvest({2.0F, 2.0F}, "ArmfulWood", /*minAmount=*/200);
+
+		enum class Axe : uint8_t { None, InThePack, Lying };
+		const auto listed = [&](bool knowsTree, Axe axeIs, bool mayCut) {
+			const EntityID colonist = createHuman({0.0F, 0.0F});
+			satisfyAllNeeds(*getNeeds(colonist));
+			auto&		   inventory = *world->getComponent<Inventory>(colonist);
+			const uint32_t armful = ecs::cargoUnitsPerTrip(registry, "ArmfulWood", inventory.carryCapacityKg);
+			inventory.leftHand = ItemStack{"ArmfulWood", armful};
+			inventory.rightHand = ItemStack{"ArmfulWood", armful};
+			if (knowsTree) {
+				addKnownEntity(colonist, {10.0F, 0.0F}, treeId, assets::CapabilityType::Harvestable);
+			}
+			if (axeIs == Axe::InThePack) {
+				spend(*world, inventory.addItem(makeGoods(*world, "ArmfulAxe", 1)));
+			} else if (axeIs == Axe::Lying) {
+				const EntityID pile = world->createEntity();
+				ecs::setPosition(*world, pile, fromLanding(0.0F, 6.0F));
+				makeLoosePile(*world, pile, fromLanding(0.0F, 6.0F), makeGoods(*world, "ArmfulAxe", 1));
+				addKnownEntity(colonist, {0.0F, 6.0F}, registry.getDefNameId("ArmfulAxe"), assets::CapabilityType::Carryable);
+			}
+			if (!mayCut) {
+				const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+				setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow("gathering"), kWorkForbidden);
+			}
+			world->update(0.016F);
+			const EvaluatedOption* cut = findOption(*getTrace(colonist), [&](const EvaluatedOption& option) {
+				return onChain(option, "cut_and_carry_in") && option.status == OptionStatus::NoRoom;
+			});
+			EXPECT_FALSE(running(colonist, "cut_and_carry_in"));
+			world->destroyEntity(colonist);
+			return cut != nullptr;
+		};
+		EXPECT_TRUE(listed(true, Axe::InThePack, true));
+		EXPECT_FALSE(listed(true, Axe::None, true)) << "he has no axe and knows of none";
+		EXPECT_FALSE(listed(true, Axe::InThePack, false)) << "the player forbids him the cut";
+		EXPECT_FALSE(listed(false, Axe::InThePack, true)) << "he knows no tree";
+		EXPECT_TRUE(listed(true, Axe::Lying, true)) << "he could get the axe";
 	}
 
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
@@ -4009,6 +4071,59 @@ namespace ecs::test {
 		}
 	}
 
+	// With his belt full he never loses his own axe to what he hauls: it takes the last pack slot, or the slot of a load set
+	// down for it, and with neither it stays in his hand.
+	TEST_F(ChainInterruptionFixture, WithBeltAndPackFullHisOwnAxeStaysWithHim) {
+		struct Load {
+			const char* name;
+			const char* inPack;
+			const char* inOtherHand;
+			uint32_t	slots;
+			const char* hauled;
+			uint32_t	claimed;
+			uint32_t	setDown;
+			bool		keptInHand;
+		};
+		for (const Load& load :
+			 {Load{"the last slot", nullptr, "Axe", 1, "Axe", 1, 1, false}, Load{"the axe he hauls in the pack", "Axe", nullptr, 1, "Axe", 1, 1, false},
+			  Load{"sticks he hauls in the pack", "Stick", nullptr, 1, "Stick", 3, 3, false},
+			  Load{"more sticks than are claimed", "Stick", nullptr, 1, "Stick", 2, 3, false},
+			  Load{"other goods in the pack", "Berry", "Axe", 1, "Axe", 1, 1, true}}) {
+			for (const bool ownInRight : {true, false}) {
+				SCOPED_TRACE(std::string(load.name) + ", his own in the " + (ownInRight ? "right" : "left") + " hand");
+				const EntityID colonist = createColonist({5.0F, 5.0F});
+				auto*		   inventory = world->getComponent<Inventory>(colonist);
+				inventory->belt[0] = ItemStack{"Knife", 1};
+				inventory->belt[1] = ItemStack{"Hammer", 1};
+				inventory->maxCapacity = load.slots;
+				if (load.inPack != nullptr) {
+					addItem(*world, *inventory, load.inPack, std::string(load.inPack) == "Stick" ? 3 : 1);
+				}
+				auto& ownHand = ownInRight ? inventory->rightHand : inventory->leftHand;
+				ownHand = stackOf(*world, "Axe");
+				const EntityID own = ownHand->uniqueItem;
+				setOwner(*world, own, colonist);
+				if (load.inOtherHand != nullptr) {
+					(ownInRight ? inventory->leftHand : inventory->rightHand) = stackOf(*world, load.inOtherHand);
+				}
+				Task*		   task = armMidHaulCarryingAxe(colonist);
+				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(load.hauled);
+				task->chain.goal.item = item;
+				ASSERT_TRUE(task->claims.push(Claim::inbound(900, item, load.claimed)));
+				ASSERT_TRUE(task->claims.push(Claim::inFlight(5, item, load.claimed)));
+				droppedTotal = 0;
+				interruptForHarvest(colonist, *task);
+
+				inventory = world->getComponent<Inventory>(colonist);
+				EXPECT_TRUE(holdsItem(*inventory, own));
+				EXPECT_EQ(inventory->isHolding("Axe"), load.keptInHand);
+				EXPECT_EQ(droppedTotal, load.setDown);
+				EXPECT_EQ(droppedDef, load.hauled);
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), item), 0U);
+			}
+		}
+	}
+
 	// One Stick in each hand: both units leave the hands, by belt, then pack, then ground.
 	TEST_F(ChainInterruptionFixture, StickPairBothStowToBeltWhenBeltFree) {
 		auto  colonist = createColonist({5.0F, 5.0F});
@@ -5092,6 +5207,10 @@ namespace ecs::test {
 		constexpr float	 kRiverHalfWidth = 3.0F;
 		constexpr double kPastTheLand = 2600.0;
 
+		// Ground laid for tests that stay beside their water, and past the end of a river they go round.
+		constexpr double kBesideWaterMeters = 400.0;
+		constexpr double kPastTheEndMeters = 100.0;
+
 		struct StraightWater {
 			double west;
 			double east;
@@ -5103,7 +5222,7 @@ namespace ecs::test {
 		// placement data into it, so each is made once per process and shared by every test that wires it.
 		class WateredLand {
 		  public:
-			explicit WateredLand(std::initializer_list<StraightWater> waters, double meters = ecs::testing::kLaidMeters)
+			WateredLand(std::initializer_list<StraightWater> waters, double meters)
 				: made(world::WorldGrid::active().planet()) {
 				for (const StraightWater& water : waters) {
 					// East as it is at the landing, which beside a pole is another way at the shore.
@@ -5127,14 +5246,15 @@ namespace ecs::test {
 		};
 
 		world::globe::GroundKeeper* pondLand() {
-			static WateredLand land({{.west = kPond.x - kPondHalfSide, .east = kPond.x + kPondHalfSide, .y = kPond.y, .halfWidth = kPondHalfSide}});
+			static WateredLand land({{.west = kPond.x - kPondHalfSide, .east = kPond.x + kPondHalfSide, .y = kPond.y, .halfWidth = kPondHalfSide}}, kBesideWaterMeters);
 			return land.keeper();
 		}
 
 		world::globe::GroundKeeper* twoRiverLand() {
 			static WateredLand land(
 				{{.west = -kPastTheLand, .east = kPastTheLand, .y = kRiverY, .halfWidth = kRiverHalfWidth},
-				 {.west = -kPastTheLand, .east = kPastTheLand, .y = -kRiverY, .halfWidth = kRiverHalfWidth}}
+				 {.west = -kPastTheLand, .east = kPastTheLand, .y = -kRiverY, .halfWidth = kRiverHalfWidth}},
+				kBesideWaterMeters
 			);
 			return land.keeper();
 		}
@@ -5441,7 +5561,7 @@ namespace ecs::test {
 		ASSERT_FALSE(nav->hasMesh()) << "the first decision must run before any mesh exists";
 		const Task* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->reason, "Gathering food (inventory empty)");
+		ASSERT_EQ(task->reason, "Gathering food");
 		ASSERT_EQ(task->state, TaskState::Moving);
 		ASSERT_FALSE(getMovementTarget(colonist)->active) << "the route is held until a mesh exists";
 		EXPECT_EQ(task->navState, NavState::AwaitingMesh) << "the held route shows as waiting, not traveling";
@@ -5461,7 +5581,7 @@ namespace ecs::test {
 			routed = followingRoute(colonist);
 		}
 		EXPECT_TRUE(routed) << "no route " << kTicksAfterMesh << " ticks after the mesh landed";
-		EXPECT_EQ(task->reason, "Gathering food (inventory empty)") << "the same task, now routed";
+		EXPECT_EQ(task->reason, "Gathering food") << "the same task, now routed";
 		EXPECT_EQ(task->navState, NavState::Traveling);
 		const auto* navPath = world->getComponent<NavPath>(colonist);
 		ASSERT_NE(navPath, nullptr) << "no route was ever attached";
@@ -5845,6 +5965,60 @@ namespace ecs::test {
 		}
 		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 5.0F) << "the drink task ended undone";
 		EXPECT_LT(getNeeds(colonist)->get("energy").value, 25.0F) << "the interrupted sleep paid out";
+	}
+
+	// Thirsty, the water 20 m off, he gets tired enough to sleep on the way. The ground he could sleep on is always nearer,
+	// so he would lie down, be up again as soon as he had slept past the level he lay down at, and turn to the water again,
+	// every few steps. He goes on to the water, on either rung, unless he is about to drop or loses his way to it.
+	TEST_F(NeedActionInPlaceTest, HeFinishesTheNeedHeSetOutForUnlessAnotherTurnsCritical) {
+		const glm::vec2 start{-18.0F, 6.0F};
+		const glm::vec2 water{2.0F, 6.0F};
+		const auto		colonist = createActingColonist(start);
+		const auto		metersToWater = [&] {
+			 return world::distanceMeters(world->getComponent<Location>(colonist)->point, kLanding + water);
+		};
+		// Sets out thirsty, then a few steps on is tired.
+		const auto tiredOnTheWay = [&](float thirst, float rested, float tired) {
+			ecs::setPosition(*world, colonist, kLanding + start);
+			getTask(colonist)->clear();
+			world->getComponent<Action>(colonist)->clear();
+			satisfyAllNeeds(*getNeeds(colonist));
+			getNeeds(colonist)->get("hygiene").value = 100.0F;
+			setNeedValue(colonist, "thirst", thirst);
+			setNeedValue(colonist, "energy", rested);
+			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
+			for (int tick = 0; tick < 5; ++tick) {
+				world->update(kTick);
+			}
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+			setNeedValue(colonist, "energy", tired);
+		};
+		struct Rung {
+			float thirst;
+			float rested;
+			float tired;
+		};
+		for (const Rung& rung : {Rung{45.0F, 31.0F, 29.8F}, Rung{24.0F, 21.0F, 19.8F}}) {
+			SCOPED_TRACE(rung.tired);
+			ASSERT_NO_FATAL_FAILURE(tiredOnTheWay(rung.thirst, rung.rested, rung.tired));
+			for (int tick = 0; tick < 15; ++tick) {
+				world->update(kTick);
+				ASSERT_TRUE(running(colonist, "common/drink_at_water")) << "tick " << tick;
+			}
+			// Nearer, the bonus for work under way would keep him on his way by itself.
+			ASSERT_GT(metersToWater(), 10.0) << "test setup";
+		}
+		for (const bool wayLost : {false, true}) {
+			SCOPED_TRACE(wayLost ? "way lost" : "about to drop");
+			ASSERT_NO_FATAL_FAILURE(tiredOnTheWay(45.0F, 31.0F, wayLost ? 28.0F : 5.0F));
+			if (wayLost) {
+				getTask(colonist)->navState = NavState::CantFindWayTo;
+			}
+			for (int tick = 0; tick < 10 && !running(colonist, "human/sleep"); ++tick) {
+				world->update(kTick);
+			}
+			EXPECT_TRUE(running(colonist, "human/sleep"));
+		}
 	}
 
 	// A long craft at a station 2 m from him, its one Berry in the store and its craft goal open, as the crafting goal
@@ -8387,7 +8561,7 @@ namespace ecs::test {
 				EXPECT_FLOAT_EQ(spot.score, -spot.distance) << seed;
 			}
 		}
-		EXPECT_EQ(spotFrom({600.0F, 0.0F}, 1), std::nullopt);
+		EXPECT_EQ(spotFrom({300.0F, 0.0F}, 1), std::nullopt);
 	}
 
 	// The north bank of the south river is noisy, so the probes are placed by the measured distance to water at x 0, 0.25 m
@@ -8950,6 +9124,28 @@ namespace ecs::test {
 			return colonist;
 		}
 
+		/// The points he set off for and the routes that failed, as he idles for `ticks`.
+		struct Strolls {
+			std::vector<glm::vec2> walked;
+			int					   failed = 0;
+		};
+		[[nodiscard]] Strolls strollsOver(EntityID colonist, int ticks) {
+			Strolls strolls;
+			for (int i = 0; i < ticks; ++i) {
+				const NavState before = getTask(colonist)->navState;
+				world->update(kTick);
+				const Task& task = *getTask(colonist);
+				strolls.failed += task.navState == NavState::CantFindWayTo && before != NavState::CantFindWayTo ? 1 : 0;
+				if (wandering(colonist) && followingRoute(colonist)) {
+					const glm::vec2 to = world::offset(kLanding, task.chain.stepTarget.position);
+					if (strolls.walked.empty() || strolls.walked.back() != to) {
+						strolls.walked.push_back(to);
+					}
+				}
+			}
+			return strolls;
+		}
+
 		void rememberWalls(EntityID colonist, const std::vector<construction::SegmentId>& walls) {
 			for (const auto id : walls) {
 				world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
@@ -9458,7 +9654,7 @@ namespace ecs::test {
 		constexpr float kFordRiverY = 6.0F;
 
 		template <int kFordX> world::globe::GroundKeeper* fordLand() {
-			static WateredLand land({{.west = -kPastTheLand, .east = kFordX, .y = kFordRiverY, .halfWidth = kRiverHalfWidth}});
+			static WateredLand land({{.west = -kPastTheLand, .east = kFordX, .y = kFordRiverY, .halfWidth = kRiverHalfWidth}}, kFordX + kPastTheEndMeters);
 			return land.keeper();
 		}
 	} // namespace
@@ -10209,7 +10405,7 @@ namespace ecs::test {
 	class AIDecisionNarrowRiverTest : public AIDecisionFirstMeshTest {
 	  protected:
 		[[nodiscard]] world::globe::GroundKeeper* land() const override {
-			static WateredLand narrow({{.west = -kPastTheLand, .east = 600.0, .y = 4.0, .halfWidth = 1.0}});
+			static WateredLand narrow({{.west = -kPastTheLand, .east = 600.0, .y = 4.0, .halfWidth = 1.0}}, 600.0 + kPastTheEndMeters);
 			return narrow.keeper();
 		}
 	};
@@ -13646,6 +13842,57 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_LE(glm::distance(world::offset(kLanding, atLocation.point), kWater), 1.0F) << "never arrived";
+	}
+
+	// Shut in a room by walls he knows, he strolls about inside it: the first point drawn past a wall fails its route, and
+	// none is drawn there again until he learns of a way out (WOR-1261).
+	TEST_F(AIDecisionWallTest, AColonistShutInARoomWandersInsideIt) {
+		constexpr float		   kHalf = 3.0F;
+		constexpr std::int64_t kCorner = 3000;
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-kCorner, -kCorner}, {kCorner, -kCorner}, {kCorner, kCorner}, {-kCorner, kCorner}}}, true);
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+
+		const Strolls shut = strollsOver(colonist, 600);
+		EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
+		EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
+		for (const glm::vec2 to : shut.walked) {
+			EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
+		}
+
+		const construction::OpeningId door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		EXPECT_TRUE(std::ranges::any_of(strollsOver(colonist, 600).walked, [&](glm::vec2 to) {
+			return std::max(std::abs(to.x), std::abs(to.y)) > kHalf;
+		})) << "with a door he wanders out";
+	}
+
+	// A room too small for any point a stroll's distance off: he stands in it, and asks for no route past its walls, nor
+	// through a window in one.
+	TEST_F(AIDecisionWallTest, AColonistShutInARoomTooSmallToStrollInStands) {
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-1000, -1000}, {1000, -1000}, {1000, 1000}, {-1000, 1000}}}, true);
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+
+		const Strolls shut = strollsOver(colonist, 600);
+		EXPECT_LE(shut.failed, 1);
+		EXPECT_TRUE(shut.walked.empty());
+
+		const construction::OpeningId window = construction.addOpening(walls[0], 0.5F, "Window", "Wood", "Regular");
+		ASSERT_NE(window, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(window, construction::FoundationState::Built));
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(window));
+		const Strolls windowed = strollsOver(colonist, 600);
+		EXPECT_LE(windowed.failed, 1) << "a point through the window was drawn again";
+		EXPECT_TRUE(windowed.walked.empty());
 	}
 
 	// A wander point 6 cm from a built wall's face, closer than the wall lets his disc stand: he walks to

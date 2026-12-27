@@ -16,6 +16,7 @@
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
+#include "scenes/landing/LandingSiteDetailsPanel.h"
 #include "scenes/shared/LoadFailureView.h"
 #include "scenes/shared/SalalUi.h"
 
@@ -429,6 +430,71 @@ namespace world_sim::testing {
 			}
 		};
 
+		constexpr const char* kLandingScene = "landing_details_panel";
+
+		// The world creator's landing pane on its own: the scene shows it over a made world, which needs worldgen's run.
+		class LandingDetailsScene final : public app::Scene {
+		  public:
+			[[nodiscard]] const char* name() const override { return kLandingScene; }
+			void					  render(float /*alpha*/) override {}
+
+			void onEnter(app::App& /*app*/) override {
+				theme::apply(ui());
+				panel.mount(
+					root().addChild<sitka::Component>({
+						.size = {320.0F, sitka::percent(100.0F)},
+						.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column},
+					}),
+					ui().getTheme()
+				);
+				panel.show({
+					.coords = "14.7 N  79.2 W",
+					.biomeName = "Temperate Deciduous Forest",
+					.tempRange = "9 to 22 C",
+					.rainfall = "620 mm/yr",
+					.difficulty = 2,
+					.recommended = true,
+					.verdict = "Fresh water at the landing",
+				});
+			}
+
+		  private:
+			LandingSiteDetailsPanel panel;
+		};
+
+		// The shipped construction config with `addition` put into materials.xml before its first `anchor`, loaded while
+		// this lives.
+		struct ShippedConstructionWith {
+			std::filesystem::path	 folder = test_support::repoRoot() / "assets" / "config" / "construction";
+			test_support::TempFolder temporary{"hud-construction-config"};
+			bool					 loaded = false;
+
+			ShippedConstructionWith(std::string_view anchor, std::string_view addition) {
+				std::ifstream	  shipped(folder / "materials.xml");
+				std::string		  materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+				const std::size_t before = materials.find(anchor);
+				if (before == std::string::npos) {
+					return;
+				}
+				materials.insert(before, addition);
+				std::ofstream(temporary.path() / "materials.xml") << materials;
+				assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+				registry.clear();
+				loaded = registry.loadMaterials((temporary.path() / "materials.xml").string()) &&
+						 registry.loadConstraints((folder / "constraints.xml").string()) &&
+						 registry.loadSnapping((folder / "snapping.xml").string());
+				registry.loadRendering((folder / "rendering.xml").string());
+			}
+
+			~ShippedConstructionWith() {
+				assets::ConstructionRegistry::Get().clear();
+				assets::ConstructionRegistry::Get().load(folder.string());
+			}
+
+			ShippedConstructionWith(const ShippedConstructionWith&) = delete;
+			ShippedConstructionWith& operator=(const ShippedConstructionWith&) = delete;
+		};
+
 		class SceneLayout : public SceneTest {
 		  protected:
 			void SetUp() override {
@@ -658,6 +724,26 @@ namespace world_sim::testing {
 				});
 			}
 
+			// What of the drawing tools' strip is under the selected entity's panel or the zoom column, at every window size and
+			// interface size.
+			[[nodiscard]] std::string configStripCrowding() {
+				return everywhere([this](const WindowSize& window) {
+					(void)app::lintAt(*app, *platform, window.width, window.height);
+					std::vector<std::string> found;
+					const sitka::Component*	 strip = shown("construction_config_strip");
+					if (strip == nullptr || shown("entity_panel") == nullptr) {
+						found.emplace_back("no strip or no entity panel");
+						return found;
+					}
+					for (const sitka::Component* part : childrenOf(*strip)) {
+						if (part->isShown()) {
+							overlaps(*part, {"entity_panel", "zoom_panel"}, found);
+						}
+					}
+					return found;
+				});
+			}
+
 			// A line in `found` for each shown component of `ids` that `component` overlaps.
 			void overlaps(const sitka::Component& component, std::initializer_list<std::string_view> ids, std::vector<std::string>& found)
 				const {
@@ -853,6 +939,23 @@ namespace world_sim::testing {
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		// The colonist is selected, so its panel is up.
 		EXPECT_EQ(debugReadoutCrowding(), "");
+	}
+
+	TEST_F(SceneLayout, TheStoragePanelShowsNoEmptyBoxForContainersHoldingNothing) {
+		HudScene& scene = openHud();
+		press("resources_header");
+		EXPECT_EQ(shown("resources_content"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		auto* stored = scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().storageContainer);
+		ASSERT_NE(stored, nullptr);
+		addItem(*stored, "Stick", 3);
+		// Past the panel's half second refresh.
+		for (int tick = 0; tick < 40; ++tick) {
+			frame();
+		}
+		EXPECT_NE(shown("resource_row_Stick"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
@@ -1147,19 +1250,38 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("toast_stack"), nullptr);
 	}
 
-	// The foundation tools' strip carries the tool picker beside the material cards.
+	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
+	// <Wall> has no floor, so only the wall tool offers it.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachFoundationToolOn) {
+		const ShippedConstructionWith config("</Wall>", R"(<Material name="Material One">
+			<costRatePerSquareMeter>2.0</costRatePerSquareMeter><workRatePerSquareMeter>540.0</workRatePerSquareMeter><hp>40.0</hp>
+			<flammability>0.8</flammability><beauty>1.0</beauty><speedModifier>1.0</speedModifier>
+			<pattern><palette><color>#808080FF</color></palette></pattern>
+			<Preset name="Standard"><thicknessMeters>0.20</thicknessMeters><workMultiplier>6.0</workMultiplier>
+				<costMultiplier>1.0</costMultiplier><hpMultiplier>1.0</hpMultiplier><insulation>0.4</insulation></Preset>
+		</Material>)");
+		ASSERT_TRUE(config.loaded);
+		ASSERT_NE(assets::ConstructionRegistry::Get().getWallMaterial("Material One"), nullptr);
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateRectangleTool(); });
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
 		ASSERT_NE(shown("config_strip_tool_Rectangle"), nullptr);
+		EXPECT_NE(shown("config_strip_card_Wood"), nullptr);
+		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		scene.drawing().activateFoundationTool();
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
+		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
+		scene.drawing().activateWallTool();
+		frame();
+		EXPECT_NE(shown("config_strip_card_Material One"), nullptr);
+		scene.drawing().activateRectangleTool();
+		frame();
+		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 	}
 
 	// A card fires the pick with its tool, and the picked card follows the tool on.
@@ -1208,28 +1330,8 @@ namespace world_sim::testing {
 	// picked from the strip, where the tool still holds the wall, and is enabled with no wall under the tool. No shipped
 	// preset is over a shipped wall, so the config here has one more, 0.25 m, over the Standard wall's 0.20 m.
 	TEST_F(SceneLayout, AnOpeningThicknessTheWallCannotTakeIsDisabledOnThatWallAndPickedFromTheStrip) {
-		const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
-		struct ShippedConfigAgain {
-			std::filesystem::path folder;
-			~ShippedConfigAgain() {
-				assets::ConstructionRegistry::Get().clear();
-				assets::ConstructionRegistry::Get().load(folder.string());
-			}
-		};
-		const ShippedConfigAgain shippedAgain{folder};
-		std::ifstream			 shipped(folder / "materials.xml");
-		std::string				 materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
-		const std::size_t		 firstType = materials.find("<Type");
-		ASSERT_NE(firstType, std::string::npos);
-		materials.insert(firstType, "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
-		const test_support::TempFolder temporary("strip-opening-thickness");
-		std::ofstream(temporary.path() / "materials.xml") << materials;
-		assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
-		registry.clear();
-		ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
-		ASSERT_TRUE(registry.loadConstraints((folder / "constraints.xml").string()));
-		ASSERT_TRUE(registry.loadSnapping((folder / "snapping.xml").string()));
-		registry.loadRendering((folder / "rendering.xml").string());
+		const ShippedConstructionWith config("<Type", "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
+		ASSERT_TRUE(config.loaded);
 
 		HudScene& scene = openHud([](HudScene& opened) {
 			construction::ConstructionWorld& built = opened.drawing().world();
@@ -1559,7 +1661,7 @@ namespace world_sim::testing {
 		const auto choicesTop = [this] { return shown("slot_choices")->screenBounds().y; };
 		const float before = choicesTop();
 		const ecs::EntityID owner = scene.addColonist("Bartholomew-Maximilian");
-		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "CharcoalWool"}}});
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "MaterialOne"}}});
 		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), owner);
 		outfits::BySlot<outfits::SlotAnswer> answers;
 		answers[static_cast<std::size_t>(assets::ClothingSlot::Outerwear)].notWorn = outfits::NotWorn{
@@ -1739,6 +1841,117 @@ namespace world_sim::testing {
 		}
 		ASSERT_TRUE(bare.has_value()) << "no world showing beside the panels";
 		EXPECT_FALSE(wheelTakenAt(*bare));
+	}
+
+	// A wheel turned over a gap in a scrolling pane, clear of what is in it, scrolls it. Each is held to under half its
+	// content's height, so that it has somewhere to scroll.
+	TEST_F(SceneLayout, TheWheelScrollsAPaneFromBetweenWhatIsInIt) {
+		const auto scrollsFromAGap = [this](std::string_view id) {
+			SCOPED_TRACE(id);
+			frame();
+			sitka::Component* pane = shown(id);
+			ASSERT_NE(pane, nullptr);
+			pane->setMaxSize({sitka::kAuto, (pane->getSize().y - emptyUnder(*pane)) * 0.45F});
+			frame();
+			frame();
+			ASSERT_GT(pane->getScrollMax().y, 0.0F);
+			sitka::Context&				top = app->scenes().top()->ui();
+			const cedar::Rect			box = pane->screenBounds();
+			std::optional<cedar::Vec2> gap;
+			for (float y = box.y + 1.0F; y < box.bottom() && !gap; y += 1.0F) {
+				for (float x = box.x + 1.0F; x < box.right() && !gap; x += 2.0F) {
+					bool onScrollbar = false;
+					const sitka::Component* hit = top.find(top.hitTest({x, y}, &onScrollbar));
+					bool inside = false;
+					for (const sitka::Component* above = hit; above != nullptr && above != pane; above = above->parent().get()) {
+						inside = inside || above->parent().get() == pane;
+					}
+					if (!onScrollbar && !inside) {
+						gap = cedar::Vec2{x, y};
+					}
+				}
+			}
+			ASSERT_TRUE(gap.has_value());
+			platform->clock().advance(1.0); // past the time a wheel stays with the scroller it began on
+			const double	time = platform->clock().now();
+			const glm::vec2 point = glm::vec2{gap->x, gap->y} * app->uiLayoutScale();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .time = time, .position = point});
+			(void)top.dispatch({.type = sitka::InputEvent::Type::Scroll, .time = time, .position = point, .scroll = {0.0F, -1.0F}});
+			EXPECT_GT(pane->getScroll().y, 0.0F);
+		};
+
+		go(scenes::Settings.name);
+		scrollsFromAGap("settings_list");
+		go(scenes::PartySelect.name);
+		scrollsFromAGap("roster_list");
+		scrollsFromAGap("dossier_content");
+		go(scenes::WorldCreator.name);
+		scrollsFromAGap("parameters");
+		app->scenes().add(kFailureScene, [] { return std::make_unique<FailureScene>(); });
+		go(kFailureScene);
+		scrollsFromAGap("load_failure_messages");
+		app->scenes().add(kLandingScene, [] { return std::make_unique<LandingDetailsScene>(); });
+		go(kLandingScene);
+		scrollsFromAGap("landing_details");
+
+		HudScene&			scene = openHud();
+		GameUI&				hud = scene.hud();
+		const ecs::EntityID ada = scene.entities().colonist;
+		auto*				stored = scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().storageContainer);
+		for (const char* item : {"Stick", "SmallStone", "PlantFiber", "Wood"}) {
+			addItem(*stored, item, 1);
+		}
+		press("resources_header");
+		press("tasks_header");
+		hud.toggleTaskList();
+		press("tab_log");
+		// Past the storage panel's half second refresh.
+		for (int tick = 0; tick < 40; ++tick) {
+			frame();
+		}
+		for (const char* id : {"resources_scroll", "tasks_scroll", "task_list_content", "entity_info_log"}) {
+			scrollsFromAGap(id);
+		}
+		hud.showColonistDetails(ada);
+		frame();
+		scrollsFromAGap("dossier_tab_area");
+		press("tab_dossier_equipped");
+		scrollsFromAGap("equipped_sidebar");
+		hud.hideColonistDetails();
+		hud.showCraftingDialog(scene.entities().station, "CraftingArea");
+		frame();
+		for (const char* id : {"crafting_recipes", "crafting_details", "crafting_queue"}) {
+			scrollsFromAGap(id);
+		}
+		hud.hideCraftingDialog();
+		hud.showStorageConfigDialog(scene.entities().storageContainer, "StorageBox");
+		press("storage_item_Wood");
+		for (const char* id : {"storage_items", "storage_form", "storage_rules"}) {
+			scrollsFromAGap(id);
+		}
+		hud.hideStorageConfigDialog();
+		hud.showWorkPriorities();
+		frame();
+		press("work_filter");
+		scrollsFromAGap("filter_colonists");
+		hud.hideWorkPriorities();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		for (const char* name : {"Winter", "Summer", "Pyjamas"}) {
+			colony.createOutfit(name);
+		}
+		const std::string row =
+			"condition_" + std::to_string(static_cast<std::uint32_t>(*colony.addCondition(ada, {.definition = "sleep"})));
+		hud.showConditions(ada);
+		frame();
+		frame();
+		press("conditions_copy");
+		scrollsFromAGap("copy_clothing_names");
+		hud.hideConditions();
+		hud.showConditions(ada);
+		frame();
+		frame();
+		press(row + "_outfits");
+		scrollsFromAGap("condition_outfit_names");
 	}
 
 	// A long log neither grows the dossier nor moves it: it opens at the size it opened at with a short one, and its Log
@@ -1978,6 +2191,182 @@ namespace world_sim::testing {
 		clickAt({dialogPanel("conditions").get()->screenBounds().x + 40.0F, dialogPanel("conditions").get()->screenBounds().y + 12.0F});
 		press(row + "_undo");
 		EXPECT_FALSE(colony.conditionsOf(ada).front().outfits.empty());
+	}
+
+	// The whole way through it: an outfit made and named, two slots ticked, copied, the copy renamed, and deleted.
+	TEST_F(SceneLayout, AnOutfitIsMadeTickedCopiedAndDeleted) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		EXPECT_NE(shown("outfits_none"), nullptr);
+		EXPECT_EQ(shown("outfit_open"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+		const cedar::Vec2 held = dialogPanel("outfits").get()->getSize();
+		const auto		  type = [this](const std::string& letters) {
+			   for (const char letter : letters) {
+				   platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+			   }
+			   frame();
+		};
+		const auto key = [this](sitka::Key pressed) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+		};
+		const auto names = [&colony] {
+			std::vector<std::string> all;
+			for (const outfits::Outfit& each : colony.outfits()) {
+				all.push_back(each.name);
+			}
+			return all;
+		};
+		using Names = std::vector<std::string>;
+
+		press("outfit_new");
+		frame();
+		EXPECT_EQ(names(), Names{"New outfit"});
+		type("Logging");
+		key(sitka::Key::Enter);
+		EXPECT_EQ(names(), Names{"Logging"});
+		press("slot_Footwear");
+		frame();
+		press("type_Boots_box");
+		press("slot_Outerwear");
+		frame();
+		press("type_Jackets_box");
+		frame();
+		const auto ticked = [&](std::size_t outfit, assets::ClothingSlot slot) {
+			return !colony.outfits()[outfit].slots[static_cast<std::size_t>(slot)].noneTicked();
+		};
+		EXPECT_TRUE(ticked(0, assets::ClothingSlot::Footwear));
+		EXPECT_TRUE(ticked(0, assets::ClothingSlot::Outerwear));
+		EXPECT_FALSE(ticked(0, assets::ClothingSlot::Tops));
+
+		// Named by going elsewhere, and by closing the dialog.
+		press("outfit_copy");
+		frame();
+		EXPECT_EQ(names(), (Names{"Logging", "Logging copy"}));
+		type("logging");
+		press("slot_Tops");
+		frame();
+		EXPECT_EQ(names(), (Names{"Logging", "Logging copy"})) << "a name another has";
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging copy");
+		press("outfit_name");
+		type(" two");
+		key(sitka::Key::Escape);
+		EXPECT_FALSE(scene.hud().isOutfitsVisible());
+		EXPECT_EQ(names(), (Names{"Logging", "Logging copy two"}));
+
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging copy two");
+		EXPECT_EQ(dialogPanel("outfits").get()->getSize(), held);
+		EXPECT_TRUE(ticked(1, assets::ClothingSlot::Footwear));
+		press("outfit_delete");
+		frame();
+		EXPECT_EQ(names(), Names{"Logging"});
+		press("outfit_delete");
+		frame();
+		EXPECT_NE(shown("outfits_none"), nullptr);
+		EXPECT_EQ(dialogPanel("outfits").get()->getSize(), held);
+	}
+
+	// Held down for a while, a press just after a name is typed does what it would have: taking the name re-sorts the list,
+	// which waits for the release.
+	TEST_F(SceneLayout, APressHeldRightAfterANameIsTypedStillLands) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.createOutfit("Alpha");
+		const outfits::OutfitId logging = colony.createOutfit("Logging");
+		scene.hud().showOutfits();
+		frame();
+		frame();
+		const auto nameAndHold = [this](const std::string& name, const std::string& id) {
+			for (const char letter : name) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+			}
+			frame();
+			const cedar::Rect box = shown(id)->screenBounds();
+			const cedar::Vec2 place = cedar::Vec2{box.x + (box.width / 2.0F), box.y + (box.height / 2.0F)} * app->uiLayoutScale();
+			using Type = sitka::InputEvent::Type;
+			platform->push({.type = Type::PointerMove, .position = place});
+			platform->push({.type = Type::PointerDown, .position = place});
+			frame();
+			frame();
+			platform->push({.type = Type::PointerUp, .position = place});
+			frame();
+			frame();
+		};
+		const auto names = [&colony] {
+			std::vector<std::string> all;
+			for (const outfits::Outfit& each : colony.outfits()) {
+				all.push_back(each.name);
+			}
+			return all;
+		};
+		using Names = std::vector<std::string>;
+
+		press("outfit_new");
+		frame();
+		nameAndHold("Combat", "outfit_" + std::to_string(static_cast<std::uint32_t>(logging)));
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat"}));
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), "Logging");
+		std::vector<std::string> listed;
+		for (const sitka::Text* row : textsUnder(*shown("outfits_rows"))) {
+			if (!row->getText().empty()) {
+				listed.push_back(row->getText());
+			}
+		}
+		EXPECT_EQ(listed, (Names{"Alpha", "Combat", "Logging"})) << "caught up on the release";
+
+		press("outfit_new");
+		frame();
+		nameAndHold("Digging", "outfit_copy");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Digging copy"}));
+		nameAndHold("Felling", "outfit_new");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Felling", "New outfit"}));
+		nameAndHold("Hauling", "outfit_delete");
+		EXPECT_EQ(names(), (Names{"Alpha", "Logging", "Combat", "Digging", "Felling"}));
+	}
+
+	// More outfits than there is room for, one with the longest name: the list scrolls, nothing else does, and a new one is
+	// in view.
+	TEST_F(SceneLayout, TheOutfitsScreenHoldsTogetherFull) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			outfits::ColonyOutfits& colony = *ecs::colonyOutfits(opened.ecsWorld());
+			const outfits::OutfitId longest = colony.createOutfit(std::string(28, 'W'));
+			for (int index = 0; index < 60; ++index) {
+				colony.createOutfit(std::format("Outfit {}", index));
+			}
+			for (std::size_t slot = 0; slot < assets::kClothingSlotNames.size(); ++slot) {
+				colony.setSlot(
+					longest, static_cast<assets::ClothingSlot>(slot), outfits::TypeTicks::startOf(static_cast<assets::ClothingSlot>(slot))
+				);
+			}
+			opened.hud().showOutfits();
+		});
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({{.id = "outfits_rows"}}), "");
+		const outfits::OutfitId longest = ecs::colonyOutfits(scene.ecsWorld())->outfits().front().id;
+		press("outfit_new");
+		frame();
+		const auto inView = [this](outfits::OutfitId id) {
+			const cedar::Rect row = shown("outfit_" + std::to_string(static_cast<std::uint32_t>(id)))->screenBounds();
+			const cedar::Rect list = shown("outfits_rows")->screenBounds();
+			return row.y >= list.y && row.y + row.height <= list.y + list.height;
+		};
+		EXPECT_TRUE(inView(ecs::colonyOutfits(scene.ecsWorld())->outfits().back().id));
+		shown("outfits_rows")->scrollTo({0.0F, 100000.0F});
+		frame();
+		ASSERT_TRUE(inView(longest));
+		press("outfit_" + std::to_string(static_cast<std::uint32_t>(longest)));
+		frame();
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("outfit_name"))->getText(), std::string(28, 'W'));
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	// Whatever was open over their list goes with them, so nothing in it is done to the colony's.
@@ -3205,13 +3594,16 @@ namespace world_sim::testing {
 	}
 
 	// With every helper on (the tallest legend) and the task list open over the entity panel, for each tool, open and
-	// collapsed: the HUD lints clean and the key guide meets nothing round it.
+	// collapsed: the HUD lints clean and the key guide meets nothing round it. The strip's cards stay clear of the selected
+	// entity's panel, and go back to a centred strip's start once nothing is selected.
 	TEST_F(SceneLayout, TheKeyGuideHoldsTogetherOpenAndCollapsedWithEachTool) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawingSettings = everyHelperOn(); });
 		scene.hud().toggleTaskList();
 		const construction::FoundationId floor = commitFloor(scene.drawing());
 		for (const DrawingToolOn& tool : everyDrawingTool()) {
 			tool.activate(scene.drawing(), floor);
+			frame();
+			EXPECT_EQ(configStripCrowding(), "") << tool.name;
 			for (const bool collapsed : {false, true}) {
 				if (scene.drawing().keyGuideCollapsed() != collapsed) {
 					scene.drawing().toggleKeyGuide();
@@ -3223,6 +3615,23 @@ namespace world_sim::testing {
 				EXPECT_EQ(keyGuideCrowding(), "") << tool.name << (collapsed ? ", collapsed" : ", open");
 			}
 		}
+
+		const auto cardsStart = [this] {
+			(void)app::lintAt(*app, *platform, 1600, 1000);
+			for (const sitka::Component* part : childrenOf(*shown("construction_config_strip"))) {
+				if (part->isShown()) {
+					return part->screenBounds().x;
+				}
+			}
+			return 0.0F;
+		};
+		app->setUiScale(1.2F);
+		const float moved = cardsStart();
+		// The strip is 60% of the canvas, centred, and its cards start its padding in.
+		const float centred = (app->scenes().top()->ui().getCanvas().x * 0.2F) + 12.0F;
+		EXPECT_GT(moved, centred + kOverlapTolerance);
+		scene.selection = NoSelection{};
+		EXPECT_NEAR(cardsStart(), centred, kOverlapTolerance);
 	}
 
 	TEST_F(SceneLayout, TheKeyGuideShowsOnlyWhileAToolIsOnAndTheSettingIs) {
@@ -3510,6 +3919,22 @@ namespace world_sim::testing {
 		EXPECT_GE(linesOf("entity_info_task_name"), 1.9F);
 		EXPECT_GE(linesOf("entity_info_name"), 1.9F);
 		EXPECT_EQ(list->screenBounds().height, before.height) << "the panel is " << shown("entity_panel")->getSize().y;
+	}
+
+	TEST_F(SceneLayout, AColonyWithNobodyLeftShowsNoCardsAndLintsClean) {
+		HudScene& scene = openHud();
+		scene.selection = NoSelection{};
+		ecs::leaveColony(scene.ecsWorld(), scene.entities().colonist);
+		ecs::leaveColony(scene.ecsWorld(), scene.entities().newcomer);
+		frame();
+		frame();
+		EXPECT_EQ(shown("colonist_cards"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		const ecs::EntityID arrival = scene.addColonist("Mary Somerville");
+		frame();
+		frame();
+		EXPECT_NE(shown(cardId(arrival)), nullptr);
 	}
 
 	// Someone selected elsewhere (in the world, say) comes into view by the least scroll that does it; a card the

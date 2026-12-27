@@ -51,6 +51,15 @@ namespace nav::globe {
 		return id;
 	}
 
+	RouteTicket RouteQueue::refuse() {
+		const RouteTicket id = nextTicket++;
+		tickets[id] = {.answer = RouteAnswer{}, .answeredAt = tick};
+		++counts.requests;
+		++counts.answeredAtOnce;
+		counts.outstanding = tickets.size();
+		return id;
+	}
+
 	void RouteQueue::cancel(RouteTicket ticket) {
 		tickets.erase(ticket);
 		std::erase_if(inbox, [ticket](const Route& route) { return route.ticket == ticket; });

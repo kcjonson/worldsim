@@ -1,6 +1,7 @@
 // Lua Engine Implementation
 // Initializes sol2 Lua state and registers asset generation API bindings.
 
+#include "assets/NamedFiles.h"
 #include "assets/lua/LuaEngine.h"
 #include "assets/lua/ScriptState.h"
 
@@ -142,6 +143,11 @@ namespace assets {
 				break;
 			}
 			if (regular && it->path().extension() == ".lua") {
+				if (!systemEncodes(it->path())) {
+					result.files.clear();
+					result.error = "A script in the prelude folder " + dir.string() + " " + kUnencodableName;
+					return result;
+				}
 				result.files.push_back(it->path());
 			}
 		}

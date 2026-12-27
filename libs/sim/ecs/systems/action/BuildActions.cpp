@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../ConstructionSystem.h"
 
 #include "../../ChainEntries.h"
 #include "../../ChunkHolding.h"
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ecs {
@@ -60,6 +62,9 @@ namespace ecs {
 			} else {
 				LOG_WARNING(Engine, "[Action] No structure-completed callback set - structure state not flipped");
 			}
+			if (auto* sites = world->tryGetSystem<ConstructionSystem>()) {
+				sites->structureBuilt();
+			}
 		}
 		return true;
 	}
@@ -82,7 +87,8 @@ namespace ecs {
 			index->value,
 			spot.goal,
 			foundation != nullptr ? &foundation->ring : nullptr,
-			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
+			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters,
+			foundation != nullptr ? std::span<const world::PointRing>(foundation->holes) : std::span<const world::PointRing>{}
 		);
 	}
 

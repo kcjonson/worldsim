@@ -3,20 +3,12 @@
 #include "scenes/game/ui/components/CutSelectLabel.h"
 #include "scenes/game/ui/components/CutText.h"
 
-#include <assets/AssetRegistry.h>
-#include <assets/ConstructionRegistry.h>
-#include <world/rendering/FigureKey.h>
-#include <world/rendering/FigureStage.h>
-#include <world/rendering/ItemViewDrawing.h>
-
 #include <sitka/Context.h>
 #include <sitka/components/Tooltip.h>
 #include <sitka/shapes/Text.h>
 #include <sitka/theme/Variants.h>
 
 #include <algorithm>
-#include <cstdint>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,71 +24,6 @@ namespace world_sim {
 		const char* const kConditionsOf = "'s conditions"; // after a name
 
 	} // namespace
-
-	// The colonist, standing and facing the viewer in what he wears, by the mesh the world draws him with. One scale for
-	// every colonist, so a tall one is taller here too. Built when he or the loaded definitions change.
-	class EquippedFigure : public sitka::Component {
-	  public:
-		struct Args {
-			UI_COMMON_ARGS
-		};
-
-		[[nodiscard]] const char* typeName() const override { return "EquippedFigure"; }
-
-		void show(const EquippedPerson& value) {
-			if (value != person) {
-				person = value;
-				shown.reset();
-			}
-		}
-
-	  protected:
-		void onMount() override { setSize({sitka::percent(100.0F), sitka::percent(100.0F)}); }
-
-		void render() override {
-			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			if (!shown.has_value() || generation != registry.generation()) {
-				build(registry);
-			}
-			if (shown->pieces.empty()) {
-				return;
-			}
-			const glm::vec2 extent = box.high - box.low;
-			const glm::vec2 middle = (box.high + box.low) / 2.0F;
-			const float		scale = std::min(size.x / extent.x, size.y / extent.y);
-			const worldview::ItemScreenFrame frame{
-				.pivot = {size.x * 0.5F - middle.x * scale, size.y * 0.5F - middle.y * scale}, .pixelsPerMeter = scale
-			};
-			const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
-			for (const cedar::TessellatedMesh& piece : shown->pieces) {
-				worldview::drawItemView(piece, frame, look, {.opacity = opacity(), .key = drawKey()});
-			}
-		}
-
-	  private:
-		void build(const assets::AssetRegistry& registry) {
-			shown.emplace();
-			const assets::AssetDefinition* def = registry.getDefinition(person.defName);
-			if (def == nullptr || def->figure == nullptr) {
-				return;
-			}
-			if (generation != registry.generation() || boxDef != person.defName) {
-				box = worldview::stageBox(*def, std::string(assets::kStandClip), std::string(), assets::Viewpoint::Front, 1);
-				boxDef = person.defName;
-				generation = registry.generation();
-			}
-			const assets::FigureLook look = worldview::personLook(
-				*def, person.body.has_value() ? &*person.body : nullptr, person.worn.has_value() ? &*person.worn : nullptr
-			);
-			shown = worldview::FigureStager{}.build(worldview::stageFigure(*def->figure, worldview::openingPicks(*def->figure), 0.0F), look);
-		}
-
-		EquippedPerson							   person;
-		std::optional<worldview::StagedFigure> shown;
-		worldview::StageBox					   box;
-		std::string							   boxDef;		   ///< the figure def `box` is of
-		std::optional<uint64_t>				   generation; ///< the registry's when `box` and `shown` were built
-	};
 
 	EquippedTabView::EquippedTabView(const Args& newArgs)
 		: args(newArgs) {}
@@ -130,7 +57,7 @@ namespace world_sim {
 		slots = middle.addChild<ClothingSlotBoxes>(
 			{.id = "equipped_slots", .size = {0.0F, sitka::kAuto}, .layout = {.flexGrow = 1.0F}, .onSelect = args.onSelect}
 		);
-		figure = slots.get()->middle().addChild<EquippedFigure>({.id = "equipped_figure"});
+		figure = slots.get()->middle().addChild<ClothingFigure>({.id = "equipped_figure"});
 		sidebar = middle.addChild<ClothingSlotSidebar>(
 			{.id = "equipped_sidebar",
 			 .size = {kSidebarWidth, ClothingSlotBoxes::kHeight},

@@ -930,14 +930,16 @@ namespace {
 			}
 		}
 
-		EntityID addColonist(glm::vec2 at) {
+		EntityID addColonist(glm::vec2 at, float metersPerSecond = 2.0F) {
 			const EntityID colonist = world.createEntity();
 			ecs::setPosition(world, colonist, kLanding + at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
 			world.getComponent<Memory>(colonist)->owner = colonist;
-			world.addComponent<MovementTarget>(colonist, MovementTarget{.target = kLanding + (at + glm::vec2{1000.0F, 0.0F}), .speed = 2.0F, .active = true});
+			world.addComponent<MovementTarget>(
+				colonist, MovementTarget{.target = kLanding + (at + glm::vec2{1000.0F, 0.0F}), .speed = metersPerSecond, .active = true}
+			);
 			return colonist;
 		}
 
@@ -947,7 +949,7 @@ namespace {
 		void step(EntityID colonist, float sideways) {
 			const float seconds = frameSeconds();
 			const glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point);
-			ecs::setPosition(world, colonist, kLanding + glm::vec2{at.x + 2.0F * seconds * time.speedScale(), sideways});
+			ecs::setPosition(world, colonist, kLanding + glm::vec2{at.x + world.getComponent<MovementTarget>(colonist)->speed * seconds * time.speedScale(), sideways});
 			world.update(seconds);
 		}
 
@@ -1195,24 +1197,25 @@ INSTANTIATE_TEST_SUITE_P(
 );
 
 // The spread past softLegToleranceMm ends a leg, the tolerance scaled by the distance between builds
-// at the game's speed alone: 500 mm at 1x, 1,667 mm at 10x, at any frame rate (sight-softening.md 6.6).
+// at his pace and the game's speed: 500 mm at 2 m/s, 1,667 mm at ten times that, at any frame rate (sight-softening.md 6.6).
 // Walking straight past a clump, a leg whose ranges spread 600 to 1,600 mm ends by the spread at 1x
 // and not at 10x, at 60 and at 20 frames a second with jittery frames; past a denser clump, spreading
-// more than 1,700 mm, it ends by the spread at 10x too.
-TEST(PlayerVisibilitySystem, TheSpreadEndsALegByTheGameSpeedsTolerance) {
-	EXPECT_EQ(vision::legToleranceMm(500, 1.0), 500);
-	EXPECT_EQ(vision::legToleranceMm(500, 10.0), 1667);
-	EXPECT_EQ(vision::legToleranceMm(500, 0.0), 500) << "paused";
+// more than 1,700 mm, it ends by the spread at 10x too. A colonist ten times as quick at 1x is as one at 10x.
+TEST(PlayerVisibilitySystem, TheSpreadEndsALegByHisPacesTolerance) {
+	EXPECT_EQ(vision::legToleranceMm(500, 2.0), 500);
+	EXPECT_EQ(vision::legToleranceMm(500, 20.0), 1667);
+	EXPECT_EQ(vision::legToleranceMm(500, 23.0), 1917) << "10x on a floor of 1.15";
+	EXPECT_EQ(vision::legToleranceMm(500, 0.0), 500) << "paused, or never walked";
 
 	// The most any side's range spread over the walk, and the legs the spread ended.
-	const auto walkPast = [](GameSpeed speed, int trunks, float framesPerSecond) {
+	const auto walkPast = [](GameSpeed speed, int trunks, float framesPerSecond, float metersPerSecond = 2.0F) {
 		ForestColony colony;
 		colony.time.setSpeed(speed);
 		colony.framesPerSecond = framesPerSecond;
 		for (int trunk = 0; trunk < trunks; ++trunk) {
 			colony.place({9.0F + 0.9F * static_cast<float>(trunk % 4), 6.0F + 0.9F * static_cast<float>(trunk / 4)}, 0.6F);
 		}
-		const EntityID		colonist = colony.addColonist({0.0F, 0.0F});
+		const EntityID		colonist = colony.addColonist({0.0F, 0.0F}, metersPerSecond);
 		vision::SightRanges least{};
 		vision::SightRanges most{};
 		least.fill(std::numeric_limits<std::int64_t>::max());
@@ -1241,6 +1244,9 @@ TEST(PlayerVisibilitySystem, TheSpreadEndsALegByTheGameSpeedsTolerance) {
 		EXPECT_GT(endedAtOne, 0U) << "a " << spreadAtOne << " mm spread ends the leg at 1x, " << framesPerSecond << " frames a second";
 		EXPECT_EQ(endedAtTen, 0U) << "a " << spreadAtTen << " mm spread does not at 10x, " << framesPerSecond << " frames a second";
 	}
+	const auto [spreadQuick, endedQuick] = walkPast(GameSpeed::Normal, 2, 60.0F, 20.0F);
+	ASSERT_GT(spreadQuick, 600);
+	EXPECT_EQ(endedQuick, 0U) << "a " << spreadQuick << " mm spread does not at 20 m/s at 1x";
 	const auto [spreadDense, endedDense] = walkPast(GameSpeed::VeryFast, 8, 60.0F);
 	ASSERT_GT(spreadDense, 1700);
 	EXPECT_GT(endedDense, 0U) << "a " << spreadDense << " mm spread ends it at 10x";

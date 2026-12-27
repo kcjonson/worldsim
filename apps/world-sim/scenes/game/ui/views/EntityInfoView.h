@@ -50,6 +50,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>	   onPriorities;	// opens the work table at the colonist's column
 			OpenCraftingDialogCallback			   onOpenCraftingDialog;
 			std::function<void()>				   onPlace;
+			std::function<void()>				   onCancelInstall;
 			std::function<void()>				   onMoveFurniture;
 			OpenStorageConfigCallback			   onOpenStorageConfig;
 			EntityInfoModel::ResourceQueryCallback queryResources;
@@ -61,6 +62,7 @@ namespace world_sim {
 			std::function<void()>				   onCancelRemoval;
 			MarkOrderCallbacks					   markOrders;
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // gives an item to a colonist, or shares it
+			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; // tells a colonist to wear a garment, or nobody
 			std::function<void(ecs::EntityID bed)> onCommunalChosen; // sets a bed communal
 		};
 

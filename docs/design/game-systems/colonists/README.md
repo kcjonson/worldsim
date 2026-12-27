@@ -73,5 +73,5 @@ For the first playable prototype:
 ## Related Topics
 
 - [Entity Capabilities](../world/entity-capabilities.md) — How entities fulfill needs
-- [Player Control](../features/player-control.md) — the player_order rung
-- [Storage System](../features/storage-system.md) — Hauling work type
+- [Player Control](../../features/player-control.md) — the player_order rung
+- [Storage System](../../features/storage-system.md) — Hauling work type

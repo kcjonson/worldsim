@@ -513,32 +513,29 @@ An outfit is a list of garments that don't clash, in any order. A `<wear>` may n
 
 ```xml
 <outfit name="Guard">
-  <wear garment="Shirt" material="TaupeWool"/>
-  <wear garment="Trousers" material="CharcoalWool"/>
+  <wear garment="Shirt" material="MaterialOne"/>
+  <wear garment="Trousers" material="MaterialTwo"/>
   <wear garment="Boots"/>
   <wear garment="Breastplate"/>
   <wear garment="Helmet"/>
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt in Sand Linen, Trousers in Khaki Twill, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt in Material One, Trousers in Material Two, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
 
 What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 
 ```xml
 <wardrobe>
-  <start outfit="Settler" weight="5"/>
-  <start outfit="Coat" weight="2"/>
-  <start outfit="Jacket" weight="2"/>
-  <start outfit="Traveller" weight="1"/>
-  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen PlumCotton MossWool SandLinen BrickCotton BlueDenim"/>
-  <materials garment="Trousers" values="NavyTwill KhakiTwill CharcoalWool OliveTwill"/>
-  <materials garment="Boots" values="Leather"/>
+  <start outfit="Settler" weight="1"/>
+  <materials garment="Shirt" values="MaterialOne"/>
+  <materials garment="Trousers" values="MaterialTwo"/>
+  <materials garment="Boots" values="MaterialTwo"/>
   <!-- and a row for each of the other garments -->
 </wardrobe>
 ```
 
-A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<materials>` lists what a garment may be made of on somebody new, and the garment's colours follow from it. A material the outfit's own `<wear>` names stands, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit, each garment made of what the outfit says or else the first material of its group by name (`assets::usualMaterial`). Both the weights and the lists are this stage's, to be judged by the owner.
+A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: every outfit but Settler is on the def for the dev verb and for what the game later hands out. A `<materials>` lists what a garment may be made of on somebody new, and the garment's colours follow from it. A material the outfit's own `<wear>` names stands, so the Guard's and the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit, each garment made of what the outfit says or else the first material of its group by name (`assets::usualMaterial`). The Human has one start and one material a garment, so everyone lands dressed alike.
 
 Outfits listed on the figure def are starting sets. What a colonist wears is per-colonist data (4.13).
 
@@ -1114,30 +1111,30 @@ Where the first build's time went, at 24 px/m: over half to seams, a fifth to cu
 
 These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh in the tables below is 16,946 vertices (the Coat at 96 px/m; a covered sleeper has far fewer, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
 
-**Each shipped outfit**, the most vertices any of its meshes has over the lean, heavy, brawny, and heavy and brawny ends of the body, standing, walking, working at a surface, and asleep, at four turns (`FigureGarments.test.cpp` prints them and holds each under 65,535):
+**Each shipped outfit**, the most vertices any of its meshes has over the lean, heavy, brawny, and heavy and brawny ends of the body, standing, walking, working at a surface, and asleep. Four turns are shared out over the builds and the clips: each build is drawn in each clip at one turn, and each clip at all four (`FigureGarments.test.cpp` prints the counts and holds each under 65,535, and checks the drawing order for loops at all four turns of every build in every clip):
 
 | Outfit | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Underclothes | 230 | 348 | 2,580 | 9,601 | 12,175 |
-| Settler | 370 | 506 | 3,296 | 11,982 | 13,104 |
-| Coat | 549 | 671 | 4,635 | 15,789 | 16,946 |
-| Jacket | 452 | 584 | 3,519 | 14,035 | 15,168 |
-| Guard | 497 | 685 | 3,904 | 15,033 | 16,511 |
-| Traveller | 412 | 560 | 3,633 | 13,353 | 14,592 |
+| Underclothes | 228 | 296 | 2,580 | 9,596 | 12,175 |
+| Settler | 336 | 448 | 3,267 | 11,867 | 12,963 |
+| Coat | 549 | 680 | 4,635 | 15,789 | 16,946 |
+| Jacket | 452 | 562 | 3,519 | 13,922 | 14,988 |
+| Guard | 468 | 695 | 3,877 | 15,033 | 16,474 |
+| Traveller | 384 | 502 | 3,628 | 13,292 | 14,429 |
 
-**Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing and walking at twelve turns (`FigureHead.test.cpp` prints them and holds each under 65,535):
+**Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing at four turns and walking at the four between them, eight in all (`FigureHead.test.cpp` prints them and holds each under 65,535):
 
 | Style | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Bald | 320 | 418 | 3,129 | 11,274 | 11,958 |
-| Crop | 354 | 468 | 3,323 | 11,732 | 12,644 |
-| Short | 354 | 468 | 3,323 | 11,831 | 12,801 |
-| Bun | 354 | 468 | 3,481 | 12,072 | 13,195 |
-| Bob | 354 | 468 | 3,210 | 11,637 | 12,587 |
-| Long | 354 | 468 | 3,333 | 11,979 | 12,988 |
-| Crest | 354 | 468 | 4,006 | 12,845 | 14,046 |
+| Bald | 303 | 418 | 3,090 | 11,200 | 11,872 |
+| Crop | 337 | 468 | 3,284 | 11,682 | 12,568 |
+| Short | 337 | 468 | 3,284 | 11,771 | 12,709 |
+| Bun | 337 | 468 | 3,450 | 12,016 | 13,109 |
+| Bob | 337 | 468 | 3,155 | 11,609 | 12,560 |
+| Long | 337 | 468 | 3,275 | 11,969 | 12,988 |
+| Crest | 337 | 468 | 3,943 | 12,802 | 13,973 |
 
-The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. The most any head costs on any body: the crest with a full beard on the heavy and brawny body is 17,450 vertices at most over every outfit, standing and seated (in the Coat, standing), a little over a quarter of the limit; the same test holds it, and fails on a build that reports an error. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
+The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. The most any head costs on any body: the crest with a full beard on the heavy and brawny body is 17,374 vertices at most over every outfit, standing and seated at four turns each (in the Coat, standing), a little over a quarter of the limit; the same test holds it, and fails on a build that reports an error. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
 
 The heaviest outfit, the Coat, is a little over a quarter of the way to the limit.
 
@@ -1393,7 +1390,7 @@ What it shows is `world-view/.../FigureStage.cpp/.h/.test.cpp`, which has no ui 
 - **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip, posture, or view fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
 - **When it builds.** A step of the cycle is built when it is first shown and kept until a pick changes, so nothing is built while nothing changes, and a clip that has played round once is not built again.
 
-`EquippedTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and what he wears, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The garment worn on the back, a pack or a cape, is not in its Worn list: the Inventory tab has it, over what is in the pack.
+`ClothingFigure.cpp` draws the colonist's own figure on the Equipped tab where its fixed silhouette was: his `ecs::Body` and what he wears, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The garment worn on the back, a pack or a cape, is not in its Worn list: the Inventory tab has it, over what is in the pack.
 
 Two faults of earlier stages showed at this size and are fixed for the game too: scalp at the crown of a style whose cover met the head's edge between two quads (5.6), and a line one pixel wide down a sitter where a chair's strip ran past his cut (5.9).
 

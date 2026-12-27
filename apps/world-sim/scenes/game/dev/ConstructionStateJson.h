@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace world_sim {
 
@@ -20,8 +21,11 @@ namespace world_sim {
 	/// repeated at the end.
 	std::string cornersJson(const world::PointRing& ring);
 
-	/// Every pending floor removal as a JSON array: its foundation (`target`), the part's area and corners, the
-	/// outline it leaves, how many walls on the foundation still reach over the part (`wallsLeft`), `state`
+	/// The holes of a foundation or of a removal's part or outline as a JSON array of corner arrays, empty for none.
+	std::string holesJson(const std::vector<world::PointRing>& holes);
+
+	/// Every pending floor removal as a JSON array: its foundation (`target`), the part's area, corners, and holes,
+	/// the outline it leaves and that one's holes, how many walls on the foundation still reach over the part (`wallsLeft`), `state`
 	/// ("waitingOnWalls" while any does, then "removing"), and with an entity its blueprint fragment, whose
 	/// workDone counts down as the floor is taken off.
 	std::string removalsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment);

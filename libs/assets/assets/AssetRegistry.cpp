@@ -498,16 +498,22 @@ namespace assets {
 
 		/// The SVG of an SVG ground def's variant that `seed` picks (seed modulo their count), read as the paths a
 		/// generator draws. Logs and returns false when the file can't be read or breaks a ground SVG rule, which
-		/// the validator reports too.
-		bool readGroundSvgVariant(const AssetDefinition& def, uint32_t seed, GeneratedAsset& out) {
+		/// the validator reports too; `error`, when given, receives the first reason.
+		bool readGroundSvgVariant(const AssetDefinition& def, uint32_t seed, GeneratedAsset& out, std::string* error) {
+			const auto fail = [&def, error](const std::string& reason) {
+				LOG_ERROR(Engine, "Ground AssetDef '%s' %s", def.defName.c_str(), reason.c_str());
+				if (error != nullptr && error->empty()) {
+					*error = reason;
+				}
+			};
 			if (def.svgPaths.empty()) {
-				LOG_ERROR(Engine, "Ground AssetDef '%s' is an SVG def with no <svgPath>", def.defName.c_str());
+				fail("is an SVG def with no <svgPath>");
 				return false;
 			}
 			const std::string file = def.resolvePath(def.svgPaths[seed % def.svgPaths.size()]).string();
 			const std::optional<std::string> bytes = readSvgFile(file);
 			if (!bytes.has_value()) {
-				LOG_ERROR(Engine, "Ground AssetDef '%s' can't read its SVG %s", def.defName.c_str(), file.c_str());
+				fail("can't read its SVG " + file);
 				return false;
 			}
 			std::vector<std::string> issues;
@@ -519,7 +525,7 @@ namespace assets {
 				issues
 			);
 			for (const std::string& issue : issues) {
-				LOG_ERROR(Engine, "Ground AssetDef '%s' %s: %s", def.defName.c_str(), file.c_str(), issue.c_str());
+				fail(file + ": " + issue);
 			}
 			return issues.empty();
 		}
@@ -1716,25 +1722,29 @@ namespace assets {
 		return loadedCount > 0;
 	}
 
-	size_t AssetRegistry::loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress) {
+	size_t AssetRegistry::loadDefinitionsFromFolders(
+		const std::vector<std::string>& folderPaths, AssetChecks checks, const std::function<void(int)>& onProgress
+	) {
 		stopSilhouettePrewarm(); // it adds to what a build reads
 		namespace fs = std::filesystem;
 
 		// Record load-blocking failures in the report too: in async mode the splash
 		// observes done==true and then reads getValidationReport() to gate, so an
 		// early return must leave the report reflecting the failure, not stale state.
-		if (!fs::exists(folderPath)) {
-			LOG_ERROR(Engine, "Asset definitions folder not found: %s", folderPath.c_str());
-			m_validationReport.issues.clear();
-			m_validationReport.add(Severity::Error, "", "", "Asset definitions folder not found", folderPath);
-			return 0;
-		}
+		for (const std::string& folderPath : folderPaths) {
+			if (!fs::exists(folderPath)) {
+				LOG_ERROR(Engine, "Asset definitions folder not found: %s", folderPath.c_str());
+				m_validationReport.issues.clear();
+				m_validationReport.add(Severity::Error, "", "", "Asset definitions folder not found", folderPath);
+				return 0;
+			}
 
-		if (!fs::is_directory(folderPath)) {
-			LOG_ERROR(Engine, "Path is not a directory: %s", folderPath.c_str());
-			m_validationReport.issues.clear();
-			m_validationReport.add(Severity::Error, "", "", "Asset path is not a directory", folderPath);
-			return 0;
+			if (!fs::is_directory(folderPath)) {
+				LOG_ERROR(Engine, "Path is not a directory: %s", folderPath.c_str());
+				m_validationReport.issues.clear();
+				m_validationReport.add(Severity::Error, "", "", "Asset path is not a directory", folderPath);
+				return 0;
+			}
 		}
 
 		m_validationReport.issues.clear();
@@ -1750,58 +1760,60 @@ namespace assets {
 		size_t filesProcessed = 0;
 		std::vector<std::string> loadedNames;
 
-		// Recursively iterate through all files in the folder
-		// Only load "primary" XML files that match the FolderName/FolderName.xml pattern
-		try {
-			for (const auto& entry : fs::recursive_directory_iterator(folderPath)) {
-				if (!entry.is_regular_file()) {
-					continue;
-				}
+		for (const std::string& folderPath : folderPaths) {
+			// Recursively iterate through all files in the folder
+			// Only load "primary" XML files that match the FolderName/FolderName.xml pattern
+			try {
+				for (const auto& entry : fs::recursive_directory_iterator(folderPath)) {
+					if (!entry.is_regular_file()) {
+						continue;
+					}
 
-				// Only process .xml files
-				if (entry.path().extension() != ".xml") {
-					continue;
-				}
-				if (!systemEncodes(entry.path())) {
-					continue; // AssetValidator reports it
-				}
+					// Only process .xml files
+					if (entry.path().extension() != ".xml") {
+						continue;
+					}
+					if (!systemEncodes(entry.path())) {
+						continue; // AssetValidator reports it
+					}
 
-				// Check if this is a primary XML file (FolderName/FolderName.xml pattern)
-				// This prevents loading helper XMLs or non-primary definition files
-				std::string filename = entry.path().stem().string();
-				std::string parentFolder = entry.path().parent_path().filename().string();
-				if (filename != parentFolder) {
-					LOG_DEBUG(
-						Engine,
-						"Skipping non-primary XML: %s (filename '%s' != parent '%s')",
-						entry.path().string().c_str(),
-						filename.c_str(),
-						parentFolder.c_str()
-					);
-					continue;
-				}
+					// Check if this is a primary XML file (FolderName/FolderName.xml pattern)
+					// This prevents loading helper XMLs or non-primary definition files
+					std::string filename = entry.path().stem().string();
+					std::string parentFolder = entry.path().parent_path().filename().string();
+					if (filename != parentFolder) {
+						LOG_DEBUG(
+							Engine,
+							"Skipping non-primary XML: %s (filename '%s' != parent '%s')",
+							entry.path().string().c_str(),
+							filename.c_str(),
+							parentFolder.c_str()
+						);
+						continue;
+					}
 
-				filesProcessed++;
-				size_t beforeCount = definitions.size();
+					filesProcessed++;
+					size_t beforeCount = definitions.size();
 
-				if (parseDefinitions(entry.path().string(), checks, loadedNames)) {
-					size_t loaded = definitions.size() - beforeCount;
-					totalLoaded += loaded;
-					LOG_DEBUG(Engine, "Loaded %zu definitions from %s", loaded, entry.path().string().c_str());
-					if (onProgress) {
-						onProgress(static_cast<int>(definitions.size()));
+					if (parseDefinitions(entry.path().string(), checks, loadedNames)) {
+						size_t loaded = definitions.size() - beforeCount;
+						totalLoaded += loaded;
+						LOG_DEBUG(Engine, "Loaded %zu definitions from %s", loaded, entry.path().string().c_str());
+						if (onProgress) {
+							onProgress(static_cast<int>(definitions.size()));
+						}
 					}
 				}
+			} catch (const std::system_error& e) { // a filesystem_error, or a path the system's encoding can't hold
+				LOG_ERROR(Engine, "Filesystem error scanning '%s': %s", folderPath.c_str(), e.what());
+				m_validationReport.issues.clear();
+				m_validationReport.add(Severity::Error, "", "", std::string("Filesystem error scanning assets: ") + e.what(), folderPath);
+				return totalLoaded;
 			}
-		} catch (const std::system_error& e) { // a filesystem_error, or a path the system's encoding can't hold
-			LOG_ERROR(Engine, "Filesystem error scanning '%s': %s", folderPath.c_str(), e.what());
-			m_validationReport.issues.clear();
-			m_validationReport.add(Severity::Error, "", "", std::string("Filesystem error scanning assets: ") + e.what(), folderPath);
-			return totalLoaded;
 		}
 
 		LOG_INFO(
-			Engine, "Asset folder scan complete: %zu definitions from %zu XML files in %s", totalLoaded, filesProcessed, folderPath.c_str()
+			Engine, "Asset folder scan complete: %zu definitions from %zu XML files in %zu folder(s)", totalLoaded, filesProcessed, folderPaths.size()
 		);
 
 		// Build group index from loaded definitions
@@ -1827,7 +1839,7 @@ namespace assets {
 		// Validate on load so the game (at launch) and the Asset Manager share one
 		// report, after what loading itself found (a collision polygon the nav mesh can't take).
 		// No GL; safe on the load worker thread.
-		const ValidationReport validated = AssetValidator::validate(folderPath, m_sharedScriptsPath);
+		const ValidationReport validated = AssetValidator::validate(std::vector<fs::path>(folderPaths.begin(), folderPaths.end()), m_sharedScriptsPath);
 		m_validationReport.issues.insert(m_validationReport.issues.end(), validated.issues.begin(), validated.issues.end());
 		prewarmTreeVariants(loadedNames);
 		LOG_INFO(
@@ -1837,7 +1849,7 @@ namespace assets {
 		return totalLoaded;
 	}
 
-	void AssetRegistry::beginLoadAsync(const std::string& folderPath, AssetChecks checks, std::function<void()> afterDefinitions) {
+	void AssetRegistry::beginLoadAsync(const std::vector<std::string>& folderPaths, AssetChecks checks, std::function<void()> afterDefinitions) {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
@@ -1845,8 +1857,8 @@ namespace assets {
 		m_loadProgress.done.store(false);
 		m_loadProgress.started.store(true, std::memory_order_release);
 
-		m_loadThread = std::thread([this, folderPath, checks, afterDefinitions = std::move(afterDefinitions)]() {
-			loadDefinitionsFromFolder(folderPath, checks, [this](int loaded) { m_loadProgress.defsLoaded.store(loaded); });
+		m_loadThread = std::thread([this, folderPaths, checks, afterDefinitions = std::move(afterDefinitions)]() {
+			loadDefinitionsFromFolders(folderPaths, checks, [this](int loaded) { m_loadProgress.defsLoaded.store(loaded); });
 			if (afterDefinitions) {
 				afterDefinitions();
 			}
@@ -2894,10 +2906,10 @@ namespace assets {
 		}
 	}
 
-	void AssetRegistry::checkCollisionVariantIndependence(ValidationReport& report) {
+	void AssetRegistry::checkCollisionVariantIndependence(ValidationReport& report, const DefFilter& isWanted) {
 		std::vector<const AssetDefinition*> defs;
 		for (const auto& [name, def] : definitions) {
-			if (def.assetType == AssetType::Procedural && def.role != AssetRole::Ground) {
+			if (def.assetType == AssetType::Procedural && def.role != AssetRole::Ground && (!isWanted || isWanted(def))) {
 				defs.push_back(&def);
 			}
 		}
@@ -2939,7 +2951,7 @@ namespace assets {
 		}
 	}
 
-	void AssetRegistry::checkDetailLevels(ValidationReport& report) {
+	void AssetRegistry::checkDetailLevels(ValidationReport& report, const DefFilter& isWanted) {
 		struct Job {
 			uint32_t	  templateId = 0;
 			uint8_t		  level = 0;
@@ -2949,7 +2961,7 @@ namespace assets {
 		std::vector<std::string> names;
 		// A parts def's levels are its item views', not its template's.
 		for (const auto& [name, def] : definitions) {
-			if (!def.detailLevels.empty() && def.assetType != AssetType::Parts) {
+			if (!def.detailLevels.empty() && def.assetType != AssetType::Parts && (!isWanted || isWanted(def))) {
 				names.push_back(name);
 			}
 		}
@@ -3029,6 +3041,77 @@ namespace assets {
 						""
 					);
 				}
+			}
+		}
+	}
+
+	void AssetRegistry::checkGeneratorRuns(ValidationReport& report, const DefFilter& isWanted) {
+		struct Job {
+			const AssetDefinition* def = nullptr;
+			TreeTraits			   traits;
+			uint8_t				   level = 0;
+			std::string			   mark;
+			size_t				   defIndex = 0; // in defs
+			BuiltTemplate		   built;
+		};
+		std::vector<const AssetDefinition*> defs;
+		for (const auto& [name, def] : definitions) {
+			if (def.assetType == AssetType::Procedural && def.role != AssetRole::Ground && !scriptMissing(def) && (!isWanted || isWanted(def))) {
+				defs.push_back(&def);
+			}
+		}
+		std::sort(defs.begin(), defs.end(), [](const AssetDefinition* a, const AssetDefinition* b) { return a->defName < b->defName; });
+
+		std::vector<Job> jobs;
+		for (size_t defIndex = 0; defIndex < defs.size(); ++defIndex) {
+			const AssetDefinition& def = *defs[defIndex];
+			if (def.role == AssetRole::Groundcover) {
+				for (uint16_t seed = 0; seed < std::max<uint32_t>(def.variantCount, 1U); ++seed) {
+					jobs.push_back({.def = &def, .traits = {.ageClass = 0, .variant = seed}, .defIndex = defIndex});
+				}
+				continue;
+			}
+			std::vector<std::string> marks = def.marks;
+			if (def.ageClasses.empty() && def.detailLevels.empty()) {
+				marks.insert(marks.begin(), std::string());
+			}
+			for (const std::string& mark : marks) {
+				for (size_t ageClass = 0; ageClass < std::max<size_t>(def.ageClasses.size(), 1); ++ageClass) {
+					const uint32_t variants = def.ageClasses.empty() ? std::max<uint32_t>(def.variantCount, 1U) : def.ageClasses[ageClass].variants;
+					for (uint16_t variant = 0; variant < variants; ++variant) {
+						for (size_t level = 0; level < std::max<size_t>(def.detailLevels.size(), 1); ++level) {
+							jobs.push_back(
+								{.def = &def,
+								 .traits = {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant},
+								 .level = static_cast<uint8_t>(level),
+								 .mark = mark,
+								 .defIndex = defIndex}
+							);
+						}
+					}
+				}
+			}
+		}
+		foundation::TaskPool	  pool;
+		const std::vector<size_t> firstFailing = buildToFirstFailure(pool, jobs, defs.size(), [this](const Job& job) {
+			if (job.def->role != AssetRole::Groundcover) {
+				return buildTemplate(*job.def, job.traits, job.level, job.mark);
+			}
+			// As GroundcoverRenderer builds a tuft: the variant is the seed.
+			BuiltTemplate  tuft;
+			GeneratedAsset drawn;
+			std::string	   reason;
+			if (!generateAsset(job.def->defName, job.traits.variant, drawn, {}, &reason)) {
+				tuft.error = "Failed to generate " + describeTemplate(*job.def, job.traits, 0) + ": " + reason;
+			}
+			return tuft;
+		});
+		for (const size_t failing : firstFailing) {
+			if (failing < jobs.size()) {
+				const Job& job = jobs[failing];
+				report.add(
+					Severity::Error, job.def->defName, "generator", (job.mark.empty() ? "" : "Under the mark '" + job.mark + "': ") + job.built.error, ""
+				);
 			}
 		}
 	}
@@ -3346,11 +3429,19 @@ namespace assets {
 		return generator->generate(ctx, def->params, outAsset) || refuse("the generator '" + def->generatorName + "' failed");
 	}
 
-	bool AssetRegistry::buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark) {
+	bool AssetRegistry::buildPaths(
+		const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark, std::string* error
+	) {
 		outPaths = {};
+		if (error != nullptr) {
+			error->clear();
+		}
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
 			LOG_ERROR(Engine, "buildPaths: definition not found: %s", defName.c_str());
+			if (error != nullptr) {
+				*error = "no def has the name";
+			}
 			return false;
 		}
 		const auto					 start = std::chrono::steady_clock::now();
@@ -3358,8 +3449,8 @@ namespace assets {
 			std::isinf(maxPixelsPerMeter) ? std::nullopt : std::optional<uint8_t>(detailLevelFor(def->detailLevels, maxPixelsPerMeter));
 		GeneratedAsset asset;
 		const bool drawn = def->role == AssetRole::Ground && def->assetType == AssetType::Simple
-							   ? readGroundSvgVariant(*def, seed, asset)
-							   : generateAsset(defName, seed, asset, {}, nullptr, level, def->drawsMark(mark) ? mark : std::string_view{});
+							   ? readGroundSvgVariant(*def, seed, asset, error)
+							   : generateAsset(defName, seed, asset, {}, error, level, def->drawsMark(mark) ? mark : std::string_view{});
 		if (!drawn) {
 			return false;
 		}

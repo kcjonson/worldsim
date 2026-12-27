@@ -80,7 +80,7 @@ namespace ecs::test {
 
 	// The same shirt, by its id and its cloth, on, in the pack, in a storage container, and on somebody else.
 	TEST_F(WearingTest, AGarmentKeepsItsIdAndMaterialWhereverItGoes) {
-		const WornLooks looks{{{.defName = "Shirt", .material = "ReedCloth"}, {.defName = "Boots", .material = "Leather"}}};
+		const WornLooks looks{{{.defName = "Shirt", .material = "ReedCloth"}, {.defName = "Boots", .material = "MaterialTwo"}}};
 		dressIn(world, ada, looks);
 		EXPECT_EQ(wornLooks(world, of(ada)), looks);
 		const EntityID shirt = wornItems(of(ada)).front();

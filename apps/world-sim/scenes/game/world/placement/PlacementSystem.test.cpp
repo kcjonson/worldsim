@@ -3,6 +3,7 @@
 
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/GroundRefusal.h"
+#include "BaseShader.h"
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
@@ -14,6 +15,8 @@
 #include <assets/TurnQuanta.h>
 #include <assets/UseAreaRoom.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemClearance.h>
 #include <core/Vec2i64.h>
@@ -30,8 +33,10 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
@@ -42,6 +47,7 @@
 #include <ecs/systems/OpenLand.test.h>
 #include <world/globe/MadeUpGround.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
 #include <world/rendering/TemplateBounds.h>
@@ -298,6 +304,23 @@ TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 	EXPECT_LT(glm::distance(metersFromLanding(*target), onTheBank), 0.01F);
 }
 
+// A click straight after Move, with no pointer move and no update between, places at the click.
+TEST_F(PlacementFordTest, AClickRightAfterMoveTakesTheClickedSpot) {
+	placement->cancel();
+	const ecs::EntityID item = seen.world.createEntity();
+	ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY - 3.0F}));
+	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
+	placement->beginRelocation(item, kBox);
+
+	const glm::vec2 onTheBank{10.0F, kCreekY + 2.0F};
+	const glm::vec2 click = seen.screenOf(onTheBank);
+	ASSERT_TRUE(placement->handlePress(click.x, click.y, kViewportWidth, kViewportHeight));
+	ASSERT_TRUE(placement->handleRelease(click.x, click.y, kViewportWidth, kViewportHeight, false));
+	const std::optional<world::WorldPoint> target = seen.world.getComponent<ecs::Packaged>(item)->targetPosition;
+	ASSERT_TRUE(target.has_value());
+	EXPECT_LT(glm::distance(metersFromLanding(*target), onTheBank), 0.01F);
+}
+
 // The shipped box is set up by its body: refused where its front reaches the ford, accepted wholly on the bank.
 TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAccepted) {
 	const std::filesystem::path boxXml = test_support::repoRoot() / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
@@ -435,6 +458,51 @@ TEST_F(PlacementFordTest, TurnKeysTurnTheItemAndItIsPlacedAtThatTurn) {
 
 	placement->selectBuildItem("TestPartsBox");
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(29.0)) << "the last turn used for it";
+}
+
+// After a pick from a panel the pointer is still over the panel: nothing is drawn until it reaches the world, and the turn
+// keys turn the item meanwhile.
+TEST_F(PlacementFordTest, NoGhostIsDrawnUntilThePointerGivesItAPosition) {
+	loadTestPartsBox();
+	cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+	cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
+	{
+		const auto views = std::make_unique<worldview::InstancedEntityRenderer>();
+		const auto drawn = [&] {
+			cedar::Primitives::beginFrameStats();
+			cedar::Primitives::beginFrame();
+			placement->render(*views, kViewportWidth, kViewportHeight, 1.0F);
+			cedar::Primitives::endFrame();
+			return cedar::Primitives::getStats().triangleCount;
+		};
+		placement->selectBuildItem("TestPartsBox");
+		EXPECT_EQ(drawn(), 0U);
+		EXPECT_TRUE(placement->handleTurnKey(1, false));
+		EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(15.0));
+		EXPECT_FALSE(placement->ghostValid());
+		EXPECT_EQ(drawn(), 0U);
+
+		hover({10.0F, kCreekY + 3.0F});
+		EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(15.0));
+		EXPECT_GT(drawn(), 0U);
+	}
+	cedar::Primitives::shutdown();
+}
+
+// Whether the last placement was left or finished, a new pick's ghost has no position until the pointer moves.
+TEST_F(PlacementFordTest, ANewPickForgetsWhereTheLastGhostStood) {
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(placement->ghostPosition().isSomewhere());
+	placement->selectBuildItem(kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "picked over one being placed";
+
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "a crate's Place after one was placed";
 }
 
 // A wall built beside a still ghost reaches it on the next update: the construction world's revision is part of what
@@ -713,6 +781,91 @@ TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne
 	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
 }
 
+// A thing to sleep on stays on the pointer at its turn after each click, so several go down in a row, none on the spot just
+// taken, until Escape; anything else, a station among them, ends placement after one.
+TEST_F(PlacementFordTest, OnlyAThingToSleepOnStaysOnThePointerOncePlaced) {
+	constexpr const char*	kSleepingSpot = "Test_PlacementSleepingSpot";
+	assets::AssetDefinition spot = partsSquare(kSleepingSpot, kBoxHalfExtent);
+	spot.capabilities.sleepable = assets::SleepableCapability{};
+	assets::AssetRegistry::Get().registerTestDefinition(spot);
+	constexpr const char*	kStation = "Test_PlacementStation";
+	assets::AssetDefinition station = partsSquare(kStation, kBoxHalfExtent);
+	station.capabilities.craftable = assets::CraftableCapability{};
+	assets::AssetRegistry::Get().registerTestDefinition(station);
+	const auto placed = [this](const char* defName) {
+		size_t count = 0;
+		for (auto [entity, appearance] : seen.world.view<ecs::Appearance>()) {
+			count += appearance.defName == defName ? 1U : 0U;
+		}
+		return count;
+	};
+
+	placement->selectBuildItem(kSleepingSpot);
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(placement->handleTurnKey(1, false));
+	const uint32_t turn = placement->ghostTurnQuanta();
+	ASSERT_NE(turn, 0U);
+	for (const float x : {10.0F, 13.0F, 16.0F}) {
+		hover({x, kCreekY + 3.0F});
+		ASSERT_TRUE(release()) << "at x " << x;
+		EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
+		EXPECT_EQ(placement->selectedDefName(), kSleepingSpot);
+		EXPECT_EQ(placement->ghostTurnQuanta(), turn);
+		EXPECT_TRUE(placement->ghostPosition().isSomewhere()) << "kept between placings";
+		EXPECT_FALSE(release()) << "a second click on the spot just taken";
+	}
+	EXPECT_EQ(placed(kSleepingSpot), 3U);
+	placement->cancel();
+	EXPECT_FALSE(placement->isActive());
+
+	placement->selectBuildItem(kStation);
+	hover({10.0F, kCreekY + 6.0F});
+	ASSERT_TRUE(release());
+	EXPECT_FALSE(placement->isActive());
+	EXPECT_EQ(placed(kStation), 1U);
+
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kSleepingSpot);
+	hover({13.0F, kCreekY + 6.0F});
+	ASSERT_TRUE(release());
+	EXPECT_FALSE(placement->isActive()) << "a crate is one item";
+}
+
+// Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
+// and can be placed again.
+TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
+	placement->cancel();
+	const world::WorldPoint lies = ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F});
+	const ecs::EntityID		item = seen.world.createEntity();
+	ecs::setPosition(seen.world, item, lies);
+	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{kBox, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{});
+	const ecs::Packaged& packaged = *seen.world.getComponent<ecs::Packaged>(item);
+	const auto			 place = [&] {
+		placement->beginRelocation(item, kBox);
+		hover({10.0F, kCreekY + 3.0F});
+		return release();
+	};
+	ASSERT_TRUE(place());
+	ASSERT_TRUE(packaged.targetPosition.has_value());
+
+	placement->beginRelocation(item, kBox);
+	placement->cancelInstall(item);
+	EXPECT_FALSE(placement->isActive());
+	EXPECT_FALSE(packaged.targetPosition.has_value());
+	EXPECT_FALSE(packaged.targetRotation.has_value());
+	EXPECT_EQ(seen.world.getComponent<ecs::Location>(item)->point, lies);
+
+	ASSERT_TRUE(place());
+	EXPECT_TRUE(packaged.targetPosition.has_value());
+
+	placement->selectBuildItem(kBox);
+	placement->cancelInstall(item);
+	EXPECT_TRUE(placement->isActive()) << "another item on the pointer stays there";
+}
+
 // A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target. The
 // click that places the new item sets none.
 TEST_F(PlacementFordTest, PickingAnItemDuringAMoveLeavesTheMovedOneAsEscapeDoes) {
@@ -759,6 +912,51 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	ASSERT_TRUE(packaged->targetPosition.has_value());
 	ASSERT_TRUE(packaged->targetRotation.has_value()) << "set with the position";
 	EXPECT_EQ(assets::turnQuantaFromRadians(*packaged->targetRotation), assets::turnQuantaFromDegrees(60.0));
+
+	placement->beginRelocation(item, "TestPartsBox");
+	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(60.0)) << "the turn chosen for the spot it waits for";
+}
+
+// Picking another spot for a crate ends by itself once it is installed or gone: at the next update with the pointer over
+// the world or the interface, during a drag, and at a click that comes before one.
+TEST_F(PlacementFordTest, PickingASpotEndsOnceTheCrateIsInstalledOrGone) {
+	const glm::vec2 spot{10.0F, kCreekY + 3.0F};
+	const auto		beginMove = [&] {
+		placement->cancel();
+		const ecs::EntityID item = seen.world.createEntity();
+		ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
+		seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{});
+		placement->beginRelocation(item, kBox);
+		hover(spot);
+		placement->leftButtonUp();
+		EXPECT_TRUE(placement->isActive()) << "still a crate";
+		return item;
+	};
+
+	seen.world.removeComponent<ecs::Packaged>(beginMove());
+	hover(spot);
+	EXPECT_FALSE(placement->isActive()) << "installed, the pointer still";
+
+	seen.world.destroyEntity(beginMove());
+	placement->leftButtonUp();
+	EXPECT_FALSE(placement->isActive()) << "gone, the pointer over the interface";
+
+	const ecs::EntityID dragged = beginMove();
+	const glm::vec2		press = seen.screenOf(spot);
+	ASSERT_TRUE(placement->handlePress(press.x, press.y, kViewportWidth, kViewportHeight));
+	seen.world.removeComponent<ecs::Packaged>(dragged);
+	hover({12.0F, kCreekY + 3.0F});
+	EXPECT_FALSE(placement->isActive()) << "installed during a drag";
+	EXPECT_TRUE(placement->takeReleaseOfCancelledPress()) << "the drag's release selects nothing";
+
+	seen.world.removeComponent<ecs::Packaged>(beginMove());
+	EXPECT_FALSE(release()) << "nothing to place";
+	EXPECT_FALSE(placement->isActive());
+
+	placement->selectBuildItem(kBox);
+	hover(spot);
+	placement->leftButtonUp();
+	EXPECT_TRUE(placement->isActive()) << "a new item is no crate";
 }
 
 namespace {
@@ -915,19 +1113,24 @@ namespace {
 			}
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
+			placeFlora();
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
 				.world = &seen.world,
 				.camera = &seen.camera,
-				.placementExecutor = nullptr,
+				.placementExecutor = &emptyPlacement.executor,
 				.navigation = navigation,
 				.worldSeed = 7,
 				.callbacks = {},
-				.constructionSites = [this] { return constructionSites; }
+				.constructionSites = [this] { return constructionSites; },
+				.sitesBeingCleared = [this] { return constructionSites; }
 			});
 			placement->selectBuildItem(kBox);
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+
+		// What stands in the world as it is meshed.
+		virtual void placeFlora() {}
 
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
@@ -936,6 +1139,15 @@ namespace {
 		}
 
 		bool release() { return placement->handleRelease(hovered.x, hovered.y, kViewportWidth, kViewportHeight, false); }
+
+		// Every loose pile, where it lies and what it holds.
+		std::vector<std::pair<glm::vec2, uint32_t>> lying() {
+			std::vector<std::pair<glm::vec2, uint32_t>> piles;
+			for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+				piles.emplace_back(metersFromLanding(location.point), stack.quantity);
+			}
+			return piles;
+		}
 
 		glm::vec2 hovered{0.0F, 0.0F};
 
@@ -946,6 +1158,35 @@ namespace {
 		std::vector<ecs::FootprintBounds>			constructionSites{
 			  ecs::FootprintBounds{construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}})}
 		  };
+	};
+
+	class PlacementTrunkOnSiteTest : public PlacementUnbuiltSiteTest {
+	  protected:
+		explicit PlacementTrunkOnSiteTest(glm::vec2 trunkAt = {4.0F, 8.0F}) : cut(trunkAt) {}
+
+		void placeFlora() override {
+			assets::AssetDefinition trunk;
+			trunk.defName = kTrunk;
+			trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(trunk));
+			assets::AsyncChunkPlacementResult result;
+			result.coord = stump.chunk();
+			assets::PlacedEntity tree;
+			tree.defName = kTrunk;
+			tree.offset = assets::ChunkOffset::of(stump);
+			result.spatialIndex.insert(tree);
+			emptyPlacement.executor.storeChunkResult(std::move(result));
+		}
+
+		static constexpr const char* kTrunk = "Flora_StumpTestTree";
+		const glm::vec2				 cut;
+		const world::WorldPoint		 stump = pointFromLanding(cut);
+	};
+
+	// The trunk so near the creek that a pile at its stump is clear of the water by a few centimetres.
+	class PlacementTrunkByTheStreamTest : public PlacementTrunkOnSiteTest {
+	  protected:
+		PlacementTrunkByTheStreamTest() : PlacementTrunkOnSiteTest({14.0F, kCreekY - 0.9F}) {}
 	};
 
 } // namespace
@@ -975,13 +1216,207 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	EXPECT_TRUE(placement->ghostValid());
 }
 
-// A crate set down inside the site lands off it, and the footprint gate refuses inside it.
-TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
+// A crate let go of on a site still being cleared lies there, one let go of beside it keeps off it, and the footprint gate
+// refuses inside it.
+TEST_F(PlacementUnbuiltSiteTest, ACrateLiesOnASiteOnlyWhereItIsLetGoOf) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside)));
+	EXPECT_LE(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside))), inside), 0.001F);
+	const glm::vec2 beside{1.9F, 8.0F};
+	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(beside)));
 	EXPECT_FALSE(constructionSites.front().contains(ecs::test::pointFromLanding(worldview::packagedFootprintCenter(spot))));
 	EXPECT_TRUE(navigation->isValidPosition(pointFromLanding(worldview::packagedFootprintCenter(spot))));
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
+}
+
+// Goods cut or let go of on a site lie on it where they were, and join a pile there; the site beside it still keeps them
+// off, and gear laid by for the night goes off every site.
+TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	constructionSites.emplace_back(construction::test::points(geometry::Ring{{-6000, 6000}, {2000, 6000}, {2000, 14000}, {-6000, 14000}}));
+	const glm::vec2 cut{4.0F, 8.0F};
+	const glm::vec2 cutter{5.0F, 8.0F};
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cut), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_LE(glm::distance(lying().front().first, cut), 0.001F);
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(cut), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_EQ(lying().front().second, 8U);
+
+	const glm::vec2 byTheOther{2.2F, 11.0F};
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(byTheOther), pointFromLanding(cutter));
+	ASSERT_EQ(lying().size(), 2U);
+	EXPECT_GE(lying().back().first.x, 2.0F);
+
+	const glm::vec2 letGo{7.0F, 8.0F};
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo));
+	ASSERT_EQ(lying().size(), 3U);
+	EXPECT_LE(glm::distance(lying().back().first, letGo), 0.001F);
+
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::CloseFirst);
+	ASSERT_EQ(lying().size(), 4U) << "it tops up no pile on a site";
+	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
+}
+
+// Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie
+// there for good, so they go off it. So does a part of a floor being taken up until its floor work opens, but nothing that came off a
+// structure over it.
+TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMaterials) {
+	using Phase = ecs::StructureBlueprint::BuildPhase;
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	construction::ConstructionWorld topology;
+	const auto						floor =
+		topology.commitFoundation(construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 14000}, {2000, 14000}}), "wood");
+	ASSERT_TRUE(floor.ok());
+	const ecs::EntityID site = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
+	topology.setEntity(floor.id, site);
+	placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
+		.world = &seen.world,
+		.camera = &seen.camera,
+		.placementExecutor = &emptyPlacement.executor,
+		.navigation = navigation,
+		.worldSeed = 7,
+		.callbacks = {},
+		.constructionSites = [&topology] { return ecs::constructionSiteFootprints(topology); },
+		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); },
+		.partsBeingCleared = [this, &topology] { return ecs::partsBeingCleared(seen.world, topology); }
+	});
+	const glm::vec2 letGo{6.0F, 8.0F};
+	const auto		staysWhenLetGoOf = [&](bool offAStructure = false) {
+		 for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			 seen.world.destroyEntity(pile);
+		 }
+		 placement->dropPiles(
+			 ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::WideFirst, offAStructure
+		 );
+		 const auto piles = lying();
+		 EXPECT_EQ(piles.size(), 1U);
+		 const bool stays = !piles.empty() && glm::distance(piles.front().first, letGo) <= 0.001F;
+		 EXPECT_NE(stays, !piles.empty() && !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), pointFromLanding(piles.front().first)));
+		 return stays;
+	};
+	const auto crateStaysWhenLetGoOf = [&] {
+		for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			seen.world.destroyEntity(pile);
+		}
+		const world::WorldPoint spot = placement->crateSetDownSpot(pointFromLanding(letGo));
+		const bool				stays = glm::distance(metersFromLanding(spot), letGo) <= 0.001F;
+		EXPECT_NE(stays, !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), spot));
+		return stays;
+	};
+	for (const auto& [phase, stays] : {std::pair{Phase::Clearing, true}, std::pair{Phase::AwaitingMaterials, true}, std::pair{Phase::UnderConstruction, false}}) {
+		seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = phase;
+		EXPECT_EQ(staysWhenLetGoOf(), stays) << "phase " << static_cast<int>(phase);
+		EXPECT_EQ(crateStaysWhenLetGoOf(), stays) << "a crate, phase " << static_cast<int>(phase);
+	}
+
+	seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = Phase::Complete;
+	ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+	const auto removal = topology.commitRemoval(
+		floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
+		construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
+	);
+	ASSERT_TRUE(removal.ok());
+	const ecs::EntityID order = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(order, ecs::StructureBlueprint{.demolishing = true});
+	ASSERT_TRUE(topology.setRemovalEntity(removal.id, order));
+	EXPECT_TRUE(staysWhenLetGoOf()) << "on a part being taken up";
+	EXPECT_FALSE(staysWhenLetGoOf(/*offAStructure=*/true)) << "a wall's salvage would hold the floor under it";
+	EXPECT_TRUE(crateStaysWhenLetGoOf()) << "it is carried off before the floor work opens";
+	seen.world.getComponent<ecs::StructureBlueprint>(order)->teardownBegun = true;
+	EXPECT_FALSE(staysWhenLetGoOf());
+	EXPECT_FALSE(crateStaysWhenLetGoOf()) << "nobody would carry it off any more";
+}
+
+// The nav mesh still holds a felled tree's trunk as its goods land: they lie at its stump all the same.
+TEST_F(PlacementTrunkOnSiteTest, WhatAFelledTreeGivesLiesAtItsStump) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	ASSERT_FALSE(navigation->isValidPosition(stump)) << "the trunk is in the mesh";
+	ASSERT_TRUE(emptyPlacement.executor.removeEntity(stump.chunk(), stump, kTrunk));
+	ASSERT_FALSE(navigation->isValidPosition(stump)) << "the mesh has yet to hear of it";
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), stump, pointFromLanding({4.8F, 8.0F}));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_LE(glm::distance(lying().front().first, cut), 0.001F) << "at (" << lying().front().first.x << ", " << lying().front().first.y << ")";
+}
+
+// More than one pile holds: only what would reach the water goes elsewhere.
+TEST_F(PlacementTrunkByTheStreamTest, TheFirstPileStaysAtTheStumpWhenTheRestWouldReachTheStream) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	ASSERT_TRUE(emptyPlacement.executor.removeEntity(stump.chunk(), stump, kTrunk));
+	ASSERT_FALSE(navigation->isValidPosition(stump)) << "the mesh has yet to hear of it";
+	const uint32_t stack = assets::AssetRegistry::Get().getDefinition("Wood")->itemProperties->stackSize;
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", stack * 4), stump, pointFromLanding(cut - glm::vec2{0.0F, 0.8F}));
+	bool atStump = false;
+	for (const auto& [pile, quantity] : lying()) {
+		atStump = atStump || glm::distance(pile, cut) < 0.001F;
+		EXPECT_GT(std::abs(pile.y - kCreekY), 0.85F) << "reaching the stream, at (" << pile.x << ", " << pile.y << ")";
+	}
+	EXPECT_TRUE(atStump);
+}
+
+// One that still stands (a part of its yield taken) keeps the goods out of its trunk.
+TEST_F(PlacementTrunkOnSiteTest, WhatAStandingTreeGivesLiesBesideIt) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), stump, pointFromLanding({4.8F, 8.0F}));
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_GT(glm::distance(lying().front().first, cut), 0.2F);
+}
+
+// The open ground of a courtyard is no part of the site: what is dropped there stays there, whole.
+TEST_F(PlacementUnbuiltSiteTest, WhatIsPutDownInACourtyardStaysInIt) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	const geometry::Ring open{{5000, 9000}, {5000, 13000}, {9000, 13000}, {9000, 9000}};
+	constructionSites = {ecs::FootprintBounds{
+		construction::test::points(geometry::Ring{{2000, 6000}, {12000, 6000}, {12000, 16000}, {2000, 16000}}),
+		std::vector<world::PointRing>{construction::test::points(open)}
+	}};
+	const auto expectInTheCourtyard = [](glm::vec2 low, glm::vec2 high, const char* what) {
+		EXPECT_TRUE(low.x > 4.99F && low.y > 8.99F && high.x < 9.01F && high.y < 13.01F)
+			<< what << " from (" << low.x << ", " << low.y << ") to (" << high.x << ", " << high.y << ")";
+	};
+	for (const glm::vec2 at : {glm::vec2{7.0F, 11.0F}, glm::vec2{5.2F, 11.0F}, glm::vec2{8.8F, 9.3F}}) {
+		SCOPED_TRACE("at (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ")");
+		const glm::vec2 crate = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at))));
+		const glm::vec2 half{worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F};
+		expectInTheCourtyard(crate - half, crate + half, "crate");
+
+		placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at));
+		std::vector<ecs::EntityID> piles;
+		for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const cedar::Rect	   drawn = worldview::pileBounds(
+				 worldview::templateBounds(registry.getTemplate("Wood", {})),
+				 1.0F,
+				 worldview::pileItem(registry.getDefinition("Wood")),
+				 stack.quantity
+			 );
+			const glm::vec2 low = metersFromLanding(location.point) + glm::vec2{drawn.x, drawn.y};
+			expectInTheCourtyard(low, low + glm::vec2{drawn.width, drawn.height}, "wood");
+			piles.push_back(pile);
+		}
+		EXPECT_EQ(piles.size(), 1U);
+		for (const ecs::EntityID pile : piles) {
+			seen.world.destroyEntity(pile);
+		}
+	}
 }
 
 namespace {
@@ -1399,6 +1834,64 @@ TEST_F(DropBySleeperTest, OnOpenGroundItLiesClearOfHim) {
 	}
 }
 
+// A fordable stream is walkable, so a pile could lie in it; it goes to the bank while the bank has room.
+TEST_F(DropBySleeperTest, ADropBesideOrInTheStreamLiesOutOfTheWater) {
+	const glm::vec2 onTheEdge{10.0F, kCreekY - kCreekHalfWidthMeters - 0.1F};
+	const glm::vec2 wading{12.0F, kCreekY};
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(wading))) << "the creek is a ford, walkable ground";
+	for (const glm::vec2 at : {onTheEdge, wading}) {
+		const glm::vec2 spot = droppedWood(at);
+		EXPECT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(woodRectangle(spot, 4)))))
+			<< "wood at (" << spot.x << ", " << spot.y << ") reaches into the creek";
+		EXPECT_LT(glm::distance(spot, at), 3.0F) << "on the nearest bank";
+		for (auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			seen.world.destroyEntity(pile);
+			break;
+		}
+	}
+}
+
+// Clear of the stream as drawn, though a full stack there would reach it.
+TEST_F(DropBySleeperTest, APileClearOfTheStreamStaysWhereItWasDropped) {
+	const float		depth = woodRectangle({0.0F, 0.0F}, 4)[2].y;
+	const glm::vec2 at{14.0F, kCreekY - kCreekHalfWidthMeters - depth - 0.05F};
+	EXPECT_LT(glm::distance(droppedWood(at), at), 0.01F);
+}
+
+TEST_F(DropBySleeperTest, APileAlreadyInTheStreamIsNotToppedUp) {
+	droppedWood({14.0F, kCreekY + 8.0F});
+	const glm::vec2 wading{12.0F, kCreekY};
+	ecs::EntityID	wet = ecs::kInvalidEntity;
+	for (auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+		wet = pile;
+	}
+	ecs::setPosition(seen.world, wet, pointFromLanding(wading));
+
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(wading), pointFromLanding(wading));
+	EXPECT_EQ(seen.world.getComponent<ecs::ResourceStack>(wet)->quantity, 4U);
+	EXPECT_EQ(woodPiles().size(), 2U);
+}
+
+// The stream rule reads fords only: a trunk the pile's rectangle reaches moves nothing.
+TEST_F(DropBySleeperTest, ATrunkBesideADropMovesNeitherThePileNorItsTopUp) {
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunk;
+	trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+	assets::AssetRegistry::Get().registerTestDefinition(trunk);
+	const glm::vec2 at{14.0F, kCreekY + 8.0F};
+	const glm::vec2 trunkAt{at.x + 0.45F, at.y};
+	placement->spawnEntity(kTrunk, pointFromLanding(trunkAt), 0);
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	ASSERT_FALSE(navigation->isValidPosition(pointFromLanding(trunkAt))) << "the trunk is in the mesh";
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(at)));
+
+	EXPECT_LT(glm::distance(droppedWood(at), at), 0.01F);
+	EXPECT_LT(glm::distance(droppedWood(at), at), 0.01F) << "topped up, not laid apart";
+}
+
 // The spot is flat, so walkable, and is where he walked to: only the item's outlines and where he is drawn keep the pile
 // off. A crate goes by the same survey.
 TEST_F(DropBySleeperTest, OnASleepingSpotItLiesOffHimAndTheSpot) {
@@ -1601,6 +2094,12 @@ namespace {
 	};
 
 } // namespace
+
+TEST_F(DropByDeepWaterTest, ADropWhoseRectangleOverhangsDeepWaterStaysWhereItIs) {
+	const glm::vec2 onTheEdge{10.0F, kCreekY - kDeepHalfWidth - 0.1F};
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(onTheEdge)));
+	EXPECT_LT(glm::distance(droppedWood(onTheEdge), onTheEdge), 0.01F);
+}
 
 // A strip of bank with walls on three sides and deep water on the fourth, all but covered by a sleeper: a crate set down
 // there lies over him, not on the clear bank he cannot reach. The walls stop at the water, since the ground under a wall

@@ -13,6 +13,7 @@
 #include "components/Owner.h"
 #include "components/Packaged.h"
 #include "components/ResourceStack.h"
+#include "components/StorageConfiguration.h"
 #include "components/UniqueItem.h"
 
 #include <assets/AssetRegistry.h>
@@ -48,6 +49,18 @@ namespace ecs {
 			return std::to_string(static_cast<unsigned long long>(entity));
 		}
 
+		/// `colonist` knows the `defName` standing or lying at `placed`, seen or not, unless it is in its crate.
+		void rememberPlaced(World& world, EntityID colonist, EntityID placed, const std::string& defName) {
+			const auto* location = world.getComponent<Location>(placed);
+			auto*		memory = world.getComponent<Memory>(colonist);
+			if (memory == nullptr || location == nullptr || world.hasComponent<Packaged>(placed)) {
+				return;
+			}
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const std::uint32_t			 defNameId = registry.getDefNameId(defName);
+			memory->rememberWorldEntity(location->point, defNameId, registry.getCapabilityMask(defNameId));
+		}
+
 		void makeOwner(World& world, EntityID thing, Owner owner) {
 			if (!world.isAlive(thing)) {
 				return;
@@ -66,6 +79,7 @@ namespace ecs {
 				}
 				world.addComponent<Owner>(thing, owner);
 				rememberOwnBed(world, thing);
+				rememberOwnTool(world, thing);
 			}
 			if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
 				colony->ownerChanged(thing, owner.colonist);
@@ -119,14 +133,28 @@ namespace ecs {
 	}
 
 	void rememberOwnBed(World& world, EntityID bed) {
-		const auto* location = world.getComponent<Location>(bed);
-		auto*		memory = world.getComponent<Memory>(ownerOf(world, bed));
-		if (memory == nullptr || location == nullptr || world.hasComponent<Packaged>(bed) || !isBed(world, bed)) {
+		if (isBed(world, bed)) {
+			rememberPlaced(world, ownerOf(world, bed), bed, world.getComponent<Appearance>(bed)->defName);
+		}
+	}
+
+	void rememberOwnTool(World& world, EntityID tool) {
+		const EntityID owner = ownerOf(world, tool);
+		const auto*	   item = world.getComponent<UniqueItem>(tool);
+		const auto*	   definition = item != nullptr ? assets::AssetRegistry::Get().getDefinition(item->defName) : nullptr;
+		if (owner == kInvalidEntity || definition == nullptr || definition->toolType.empty()) {
 			return;
 		}
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const std::uint32_t			 defNameId = registry.getDefNameId(world.getComponent<Appearance>(bed)->defName);
-		memory->rememberWorldEntity(location->point, defNameId, registry.getCapabilityMask(defNameId));
+		const std::optional<ItemWhere> where = findItem(world, tool);
+		if (!where.has_value()) {
+			return;
+		}
+		const auto* appearance = world.getComponent<Appearance>(where->holder);
+		if (where->place == ItemPlace::Pile) {
+			rememberPlaced(world, owner, where->holder, item->defName);
+		} else if (appearance != nullptr && world.hasComponent<StorageConfiguration>(where->holder)) {
+			rememberPlaced(world, owner, where->holder, appearance->defName);
+		}
 	}
 
 	const Inventory* goodsAt(const World& world, EntityID place) {

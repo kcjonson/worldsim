@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
@@ -138,14 +139,22 @@ namespace assets {
 			fail(nameIn(primary, base) + ": not readable XML: " + primaryParsed.description());
 			return found;
 		}
+		// One the game may not open is no helper; the asset load reports it.
 		std::set<std::filesystem::path> helpers;
+		NamedFiles						namedFiles;
+		const auto						addHelper = [&](const std::string& written) {
+			 const NamedFiles::Resolved helper = namedFiles.resolve({.written = written, .folder = base, .shared = std::nullopt});
+			 if (helper.problem.empty()) {
+				 helpers.insert(helper.path.lexically_normal());
+			 }
+		};
 		for (const pugi::xml_node assetDef : definition.child("AssetDefinitions").children("AssetDef")) {
 			const std::string motion = assetDef.child_value("motion");
 			if (!motion.empty()) {
-				helpers.insert((base / motion).lexically_normal());
+				addHelper(motion);
 			}
 			for (const std::string& file : figureFileNames(assetDef)) {
-				helpers.insert((base / file).lexically_normal());
+				addHelper(file);
 			}
 		}
 		std::erase_if(files, [&helpers](const std::filesystem::path& file) { return helpers.contains(file); });

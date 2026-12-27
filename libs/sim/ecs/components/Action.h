@@ -142,8 +142,12 @@ namespace ecs {
 		/// regrowing, and its whole pool is drawn.
 		bool clears = false;
 
-		/// Where the yield the colonist can't carry drops: beside the source when unset; a region's clear
-		/// drops it just outside the region's footprint, off the ground the site will stand on.
+		/// The take is for a region's mark: `uniqueItem` is lifted though it is somebody else's, to be set down off the ground
+		/// the region clears, still his.
+		bool setsAside = false;
+
+		/// Where the yield the colonist can't carry drops: beside the source when unset, and where the source
+		/// stood when a region marks it.
 		std::optional<world::WorldPoint> dropAt;
 
 		/// The cut's goods are left where they are cut (AIDecisionSystem::leavesItsGoods): its whole yield drops at `dropAt`,

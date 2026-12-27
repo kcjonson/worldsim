@@ -692,14 +692,20 @@ TEST_F(PlacedObstacleCollisionSystemTest, APushEndsOnClearGround) {
 	const PlacedEntity	  placed = placeNotched(executor);
 	const world::PointRing ring = nav::placedObstacleRing(kLanding + kNotchedAt, placed, AssetRegistry::Get().getDefinition(kNotchedDefName)->collisionFor(0));
 	World				  world;
+	// He brings the ground in, and the others come once it is there: each would bring in his own, all but the same.
+	spawnAgent(world, kNotchedAt + glm::vec2{5.0F, 0.0F});
 	std::vector<EntityID> agents;
+	PlacedObstacleCollisionSystem& sys = wire(world, executor);
+	const NavigationSystem&		   nav = world.getSystem<NavigationSystem>();
 	for (const world::WorldPoint& start : startsBeside(ring, {0.0007F, 0.0013F, 0.005F, 0.1F, 0.3F})) {
-		if (std::abs(metersOutside(start, ring)) > kOnRingMeters) { // on it he is let be
+		const double outside = metersOutside(start, ring);
+		if (outside < -kOnRingMeters) {
+			ASSERT_FALSE(nav.isValidPosition(start)) << "the obstacle is not in the mesh";
+		}
+		if (std::abs(outside) > kOnRingMeters) { // on it he is let be
 			agents.push_back(spawnAgent(world, world::offset(kLanding, start)));
 		}
 	}
-	PlacedObstacleCollisionSystem& sys = wire(world, executor);
-	const NavigationSystem&		   nav = world.getSystem<NavigationSystem>();
 	EXPECT_GT(agents.size(), 300U);
 	sys.update(0.0F);
 	std::vector<world::WorldPoint> pushedTo;

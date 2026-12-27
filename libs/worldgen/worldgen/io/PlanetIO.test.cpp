@@ -5,11 +5,15 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <numeric>
+#include <stop_token>
+#include <vector>
 
 namespace worldgen {
 namespace {
@@ -239,6 +243,73 @@ TEST_F(PlanetIOTest, CorruptedArrayByteFailsHashCheck) {
 	flipByteAt(filePath, static_cast<std::streamoff>(fileSize) - 10);
 
 	EXPECT_EQ(loadPlanet(filePath), nullptr);
+}
+
+TEST_F(PlanetIOTest, ReadReportsProgressToTheWholeFile) {
+	ASSERT_TRUE(savePlanet(makeTestWorld(), filePath));
+	std::vector<float> shares;
+	const PlanetRead read = readPlanet(filePath, {}, [&](float share) { shares.push_back(share); });
+	ASSERT_NE(read.world, nullptr) << read.problem;
+	EXPECT_EQ(shares.size(), 7u) << "one a field, each smaller than a piece";
+	EXPECT_TRUE(std::ranges::is_sorted(shares));
+	EXPECT_EQ(shares.back(), 1.0f);
+}
+
+TEST_F(PlanetIOTest, AStoppedReadEndsAtOnceWithNoWorldAndNoProblem) {
+	ASSERT_TRUE(savePlanet(makeTestWorld(), filePath));
+	std::stop_source stopping;
+	int				 pieces = 0;
+	const PlanetRead read = readPlanet(filePath, stopping.get_token(), [&](float) {
+		++pieces;
+		stopping.request_stop();
+	});
+	EXPECT_EQ(read.world, nullptr);
+	EXPECT_EQ(read.problem, "");
+	EXPECT_EQ(pieces, 1);
+}
+
+// One field, elevation, of 8.46 MB: a full 8 MB piece and the rest.
+GeneratedWorld makeWorldWithAFieldOfTwoPieces() {
+	GeneratedWorld world = makeTestWorld();
+	world.params.gridSubdivision = 460;
+	world.validFields = static_cast<uint32_t>(WorldField::Elevation);
+	world.data.elevation.resize(10u * 460u * 460u + 2u);
+	std::iota(world.data.elevation.begin(), world.data.elevation.end(), 0.0f);
+	world.worldHash = computeWorldDataHash(world.validFields, world.data);
+	return world;
+}
+
+TEST_F(PlanetIOTest, AFieldOfTwoPiecesComesBackWhole) {
+	const GeneratedWorld world = makeWorldWithAFieldOfTwoPieces();
+	ASSERT_TRUE(savePlanet(world, filePath));
+	int				 pieces = 0;
+	const PlanetRead read = readPlanet(filePath, {}, [&](float) { ++pieces; });
+	ASSERT_NE(read.world, nullptr) << read.problem;
+	EXPECT_EQ(pieces, 2);
+	EXPECT_TRUE(read.world->data.elevation == world.data.elevation);
+}
+
+TEST_F(PlanetIOTest, AStopInTheMiddleOfAFieldEndsTheRead) {
+	ASSERT_TRUE(savePlanet(makeWorldWithAFieldOfTwoPieces(), filePath));
+	std::stop_source   stopping;
+	std::vector<float> shares;
+	const PlanetRead   read = readPlanet(filePath, stopping.get_token(), [&](float share) {
+		shares.push_back(share);
+		stopping.request_stop();
+	});
+	EXPECT_EQ(read.world, nullptr);
+	EXPECT_EQ(read.problem, "");
+	ASSERT_EQ(shares.size(), 1u);
+	EXPECT_LT(shares[0], 1.0f);
+}
+
+TEST_F(PlanetIOTest, ProblemNamesTheFileAndTheReason) {
+	ASSERT_TRUE(savePlanet(makeTestWorld(), filePath));
+	flipByteAt(filePath, static_cast<std::streamoff>(std::filesystem::file_size(filePath)) - 10);
+	const PlanetRead read = readPlanet(filePath);
+	EXPECT_EQ(read.world, nullptr);
+	EXPECT_NE(read.problem.find("planet.wspl"), std::string::npos) << read.problem;
+	EXPECT_NE(read.problem.find("is damaged"), std::string::npos) << read.problem;
 }
 
 TEST_F(PlanetIOTest, BadMagicReturnsNull) {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Breastplate - a steel breastplate drawn on the body, with pauldrons, bracers, and greaves of plate, measured in metres. -->
+<!-- Breastplate - a breastplate drawn on the body, with pauldrons, bracers, and greaves of plate, measured in metres. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Breastplate</defName>

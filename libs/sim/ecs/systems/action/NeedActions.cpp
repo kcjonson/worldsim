@@ -1,6 +1,7 @@
 #include "../ActionSystem.h"
 
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../PointText.h"
 #include "../../StoreOrDrop.h"
 #include "../../EntityPosition.h"
@@ -33,8 +34,7 @@ namespace ecs {
 		const std::string* aside = asideUnits > 0 ? &registry.getDefName(asideItem) : nullptr;
 		const std::string* first = nullptr;
 		for (const std::string& food : registry.edibleItemNames()) {
-			const bool spare = aside != nullptr && food == *aside ? inventory.getQuantity(food) > asideUnits : inventory.hasItem(food);
-			if (!spare) {
+			if (availableQuantity(inventory, food) <= (aside != nullptr && food == *aside ? asideUnits : 0U)) {
 				continue;
 			}
 			if (named == nullptr || food == *named) {
@@ -54,7 +54,7 @@ namespace ecs {
 			return false;
 		}
 		const auto&	   registry = assets::AssetRegistry::Get();
-		const uint32_t removed = spend(*world, inventory.removeItem(*unit, row.count));
+		const uint32_t removed = spend(*world, removeShared(*world, inventory, *unit, row.count));
 		action.context.consumedDefNameId = registry.getDefNameId(*unit);
 		const auto quality = [&](uint32_t definition) {
 			const assets::AssetDefinition* def = definition != 0 ? registry.getDefinitionById(definition) : nullptr;
@@ -69,22 +69,31 @@ namespace ecs {
 	}
 
 	bool ActionSystem::applySpawn(const SpawnRow& row, world::WorldPoint standing, Inventory& inventory) {
-		auto&		registry = assets::AssetRegistry::Get();
-		const auto* def = registry.getDefinition(row.def);
-		const char* name = def != nullptr ? def->label.c_str() : row.def.c_str();
 		if (row.intoHands) {
+			auto&		registry = assets::AssetRegistry::Get();
+			const auto* def = registry.getDefinition(row.def);
 			giveItemToColonist(inventory, registry, makeGoods(*world, row.def, 1), [&](Goods goods) {
 				storeOrDrop(*world, std::move(goods), standing, m_onDropResource);
 			});
-			LOG_INFO(Engine, "[Action] Spawned %s into the hands", name);
+			LOG_INFO(Engine, "[Action] Spawned %s into the hands", def != nullptr ? def->label.c_str() : row.def.c_str());
 			return true;
 		}
-		auto spawned = world->createEntity();
-		setPosition(*world, spawned, standing);
-		world->addComponent<Rotation>(spawned, Rotation{0.0F});
-		world->addComponent<Appearance>(spawned, Appearance{row.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		LOG_INFO(Engine, "[Action] Spawned %s at %s", name, pointText(standing).c_str());
+		spawns.push_back({.def = row.def, .standing = standing});
 		return true;
+	}
+
+	void ActionSystem::makeSpawns() {
+		for (const GroundSpawn& spawn : spawns) {
+			const auto* def = assets::AssetRegistry::Get().getDefinition(spawn.def);
+			auto		spawned = world->createEntity();
+			setPosition(*world, spawned, spawn.standing);
+			world->addComponent<Rotation>(spawned, Rotation{0.0F});
+			world->addComponent<Appearance>(spawned, Appearance{spawn.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			LOG_INFO(
+				Engine, "[Action] Spawned %s at %s", def != nullptr ? def->label.c_str() : spawn.def.c_str(), pointText(spawn.standing).c_str()
+			);
+		}
+		spawns.clear();
 	}
 
 } // namespace ecs

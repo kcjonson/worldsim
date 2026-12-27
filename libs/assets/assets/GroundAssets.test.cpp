@@ -708,6 +708,25 @@ TEST(LuaPreludeTest, APreludePathThatIsNotAFolderFailsAndNamesItAndSoDoesTheGene
 	EXPECT_EQ(engine.getLastError(), prelude.error);
 }
 
+#ifdef _WIN32
+TEST(LuaPreludeTest, AScriptWhoseNameTheSystemsEncodingCantHoldIsAnErrorNamingTheFolder) {
+	const TempDir t;
+	t.write("lib/a.lua", "x = 1\n");
+	t.write("gen.lua", "-- never reached\n");
+	std::ofstream(t.root / "lib" / L"\xD83C.lua") << "y = 1\n"; // half a surrogate pair, which no code page holds
+
+	LuaEngine engine;
+	ASSERT_TRUE(engine.initialize(t.root / "lib"));
+	GeneratedAsset out;
+	EXPECT_FALSE(engine.executeGenerator((t.root / "gen.lua").string(), GenerationContext{}, GeneratorParams{}, out));
+	EXPECT_EQ(
+		engine.getLastError(), "A script in the prelude folder " + (t.root / "lib").string() +
+								   " has a name the system's encoding can't hold, so the game can't open it; rename it"
+	);
+	EXPECT_TRUE(LuaEngine::preludeFiles(t.root / "lib").files.empty());
+}
+#endif
+
 TEST(LuaPreludeTest, ABrokenPreludeFileIsALoadErrorThatNamesIt) {
 	const TempDir t;
 	t.write("lib/a.lua", "x = 1\n");

@@ -41,7 +41,7 @@ Children: `<color>` (one or more, the first `<color name="main"/>`), any number 
 
 #### What it is made of
 
-Each garment is made of one item, its material, and takes its main colour from it. A Shirt has `materialGroup="cloth"`, so one Shirt def is a Rust Linen shirt or a Reed Cloth one, and the game lists it as "Shirt, Rust Linen (Ada's)". The garment knows no cloth by name.
+Each garment is made of one item, its material, and takes its main colour from it. A Shirt has `materialGroup="cloth"`, so one Shirt def is a Material One shirt or a Reed Cloth one, and the game lists it as "Shirt, Material One (Ada's)". The garment knows no cloth by name.
 
 A material is any item def in the group, with a `<color>` in its `<item>`. Anything else in the group, such as an ore boulder a mod puts in `metal`, is there for its placement. This file alone is a new cloth, which every cloth garment can be made of. Put it in a folder of its name, `assets/world/materials/TealSilk/TealSilk.xml`:
 
@@ -72,12 +72,12 @@ The script draws the item itself, a bolt in the item's `<color>`. To land settle
 
 | Group | Materials | Garments |
 |---|---|---|
-| cloth | Reed Cloth, which colonists weave, and the cloth settlers bring: Rust, Ochre, Sand, and Cream Linen; Slate, Plum, and Brick Cotton; Moss, Charcoal, Brown, and Taupe Wool; Navy, Khaki, and Olive Twill; Blue Denim | Underclothes, Shirt, Trousers, LongCoat, PaddedJacket |
-| leather | Leather | Shoes, Boots |
-| metal | Steel | Breastplate, Helmet |
-| canvas | Canvas | Backpack |
+| cloth | Reed Cloth, which colonists weave, Material One, and Material Two | Underclothes, Shirt, Trousers, LongCoat, PaddedJacket |
+| leather | Material Two | Shoes, Boots |
+| metal | Material Two | Breastplate, Helmet |
+| canvas | Material Two | Backpack |
 
-Nothing in the game makes any of these but Reed Cloth yet. They are in `assets/world/materials/`.
+Material One and Material Two are stand-ins for what settlers land in. Nothing in the game makes any of these but Reed Cloth yet. They are in `assets/world/materials/`.
 
 A recipe that makes a garment takes its material, and the garment is made of whichever cloth went in. This input is four of any one cloth, and the player reads it as "Any Cloth":
 
@@ -381,7 +381,7 @@ An outfit is on the figure's def, not the garment's: a list of garments that don
 ```xml
 <outfit name="Settler">
   <wear garment="Shirt"/>
-  <wear garment="Trousers" material="CharcoalWool"/>
+  <wear garment="Trousers" material="MaterialTwo"/>
   <wear garment="Shoes"/>
 </outfit>
 ```

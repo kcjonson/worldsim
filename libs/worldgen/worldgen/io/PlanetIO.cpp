@@ -3,15 +3,19 @@
 #include <cedar/utils/Log.h>
 #include <utils/WorldHash.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <limits>
+#include <new>
 #include <optional>
 #include <string>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 static_assert(std::endian::native == std::endian::little,
@@ -32,6 +36,8 @@ constexpr uint32_t kFormatVersion = 5;
 // 5.16 GiB file), the game's measured peak was 5.74 GB, inside the 8 GiB
 // kMaxPlanetDataBytes limit generation checks (world-coordinates.md, Decisions).
 constexpr uint32_t kMaxPlateCount = 1u << 16;
+// What is read between two looks at the stop token: some milliseconds' worth.
+constexpr size_t kPieceBytes = size_t{8} << 20;
 
 struct Writer {
 	std::ostream& out;
@@ -67,18 +73,11 @@ struct Reader {
 		in.read(static_cast<char*>(data), static_cast<std::streamsize>(len));
 	}
 
-	template <typename T>
-	void span(std::vector<T>& v) {
-		static_assert(std::is_trivially_copyable_v<T>);
-		in.read(reinterpret_cast<char*>(v.data()),
-			static_cast<std::streamsize>(v.size() * sizeof(T)));
-	}
-
 	bool good() const { return static_cast<bool>(in); }
 };
 
-// For a log line. path::string() throws on Windows for a name outside the code page, a user's own among them,
-// and u8string() for one that isn't valid Unicode.
+// For a log line, and the problem the player reads. path::string() throws on Windows for a name outside the code
+// page, a user's own among them, and u8string() for one that isn't valid Unicode.
 std::string pathText(const std::filesystem::path& path) {
 	try {
 		const std::u8string text = path.u8string();
@@ -212,28 +211,29 @@ bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) 
 	return true;
 }
 
-std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& path) {
+PlanetRead readPlanet(
+	const std::filesystem::path& path, const std::stop_token& stop, const std::function<void(float)>& onProgress
+) {
+	const auto failed = [&path](const std::string& reason) {
+		return PlanetRead{.problem = "The planet file '" + pathText(path) + "' " + reason};
+	};
+
 	std::ifstream in(path, std::ios::binary);
 	if (!in) {
-		LOG_ERROR(World, "loadPlanet: cannot open %s", path.string().c_str());
-		return nullptr;
+		return failed("can't be opened");
 	}
 	Reader r{in};
 
 	char magic[4] = {};
 	r.bytes(magic, sizeof(magic));
 	if (!r.good() || std::memcmp(magic, kMagic, sizeof(kMagic)) != 0) {
-		LOG_ERROR(World, "loadPlanet: %s is not a planet file (bad magic)",
-			path.string().c_str());
-		return nullptr;
+		return failed("is not a planet file");
 	}
 
 	uint32_t version = 0;
 	r.scalar(version);
 	if (!r.good() || version != kFormatVersion) {
-		LOG_ERROR(World, "loadPlanet: %s has unsupported format version %u (expected %u)",
-			path.string().c_str(), version, kFormatVersion);
-		return nullptr;
+		return failed(std::format("has format version {}, and this game reads version {}", version, kFormatVersion));
 	}
 
 	auto world = std::make_shared<GeneratedWorld>();
@@ -258,15 +258,12 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	p.tectonicPlateCount = tectonicPlateCount;
 
 	if (!r.good()) {
-		LOG_ERROR(World, "loadPlanet: %s truncated in header", path.string().c_str());
-		return nullptr;
+		return failed("ends in the middle of its header");
 	}
 	// The same check generation makes, so a file can never hold a planet the
 	// creator couldn't have made (a NaN tilt, a gridSubdivision over the cap).
 	if (const std::optional<std::string> problem = p.validate()) {
-		LOG_ERROR(World, "loadPlanet: %s has invalid parameters: %s",
-			path.string().c_str(), problem->c_str());
-		return nullptr;
+		return failed("has invalid parameters: " + *problem);
 	}
 	const uint32_t n = p.gridSubdivision;
 
@@ -276,13 +273,10 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	r.scalar(world->validFields);
 	r.scalar(world->worldHash);
 	if (!r.good()) {
-		LOG_ERROR(World, "loadPlanet: %s truncated in header", path.string().c_str());
-		return nullptr;
+		return failed("ends in the middle of its header");
 	}
 	if (world->validFields & ~kAllWorldFields) {
-		LOG_ERROR(World, "loadPlanet: %s has unknown field bits 0x%x",
-			path.string().c_str(), world->validFields & ~kAllWorldFields);
-		return nullptr;
+		return failed(std::format("has unknown field bits {:#x}", world->validFields & ~kAllWorldFields));
 	}
 
 	WorldSummary& s = world->summary;
@@ -293,9 +287,7 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	uint32_t histogramCount = 0;
 	r.scalar(histogramCount);
 	if (!r.good() || histogramCount != s.biomeHistogram.size()) {
-		LOG_ERROR(World, "loadPlanet: %s biome histogram size %u, expected %zu",
-			path.string().c_str(), histogramCount, s.biomeHistogram.size());
-		return nullptr;
+		return failed(std::format("counts {} biomes, and this game has {}", histogramCount, s.biomeHistogram.size()));
 	}
 	for (uint32_t& count : s.biomeHistogram) {
 		r.scalar(count);
@@ -304,9 +296,7 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	uint32_t plateCount = 0;
 	r.scalar(plateCount);
 	if (!r.good() || plateCount > kMaxPlateCount) {
-		LOG_ERROR(World, "loadPlanet: %s has invalid plate count %u",
-			path.string().c_str(), plateCount);
-		return nullptr;
+		return failed(std::format("has an invalid plate count, {}", plateCount));
 	}
 	world->plates.resize(plateCount);
 	for (PlateInfo& plate : world->plates) {
@@ -323,20 +313,58 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	r.scalar(tileCount);
 	const uint32_t expectedTiles = 10u * n * n + 2u; // Goldberg: + 2 poles
 	if (!r.good() || tileCount != expectedTiles) {
-		LOG_ERROR(World, "loadPlanet: %s tile count %u does not match subdivision %u (expected %u)",
-			path.string().c_str(), tileCount, n, expectedTiles);
-		return nullptr;
+		return failed(std::format("has {} tiles, and its subdivision {} needs {}", tileCount, n, expectedTiles));
 	}
 
-	world->data.allocate(tileCount);
-	forEachFieldArray(world->data, [&](WorldField field, auto& arr) {
+	// One tile, for the value each field has where the file leaves it out.
+	world->data.allocate(1);
+	uint64_t totalBytes = 0;
+	forEachFieldArray(world->data, [&](WorldField field, const auto& arr) {
 		if (world->validFields & static_cast<uint32_t>(field)) {
-			r.span(arr);
+			totalBytes += uint64_t{tileCount} * sizeof(arr[0]);
 		}
 	});
+
+	// Memory, bytes and hash a piece at a time, so a stop is answered within one. The hash is computeWorldDataHash's.
+	uint64_t readBytes = 0;
+	uint64_t dataHash = foundation::kFnvOffset;
+	const auto readField = [&](WorldField field, auto& arr) {
+		if (stop.stop_requested() || !r.good()) {
+			return;
+		}
+		if ((world->validFields & static_cast<uint32_t>(field)) == 0) {
+			const auto unset = arr[0];
+			arr.assign(tileCount, unset);
+			return;
+		}
+		constexpr size_t kPieceTiles = kPieceBytes / sizeof(arr[0]);
+		uint64_t		 fieldHash = foundation::kFnvOffset;
+		arr.clear();
+		arr.reserve(tileCount);
+		while (arr.size() < tileCount && r.good() && !stop.stop_requested()) {
+			const size_t begin = arr.size();
+			const size_t count = std::min<size_t>(kPieceTiles, tileCount - begin);
+			const size_t bytes = count * sizeof(arr[0]);
+			arr.resize(begin + count);
+			r.bytes(&arr[begin], bytes);
+			fieldHash = foundation::hashBytes(&arr[begin], bytes, fieldHash);
+			readBytes += bytes;
+			if (onProgress) {
+				onProgress(static_cast<float>(static_cast<double>(readBytes) / static_cast<double>(totalBytes)));
+			}
+		}
+		dataHash = foundation::hashCombine(dataHash, fieldHash);
+	};
+	try {
+		forEachFieldArray(world->data, readField);
+	} catch (const std::bad_alloc&) {
+		return failed(std::format("needs {:.1f} GB of memory, more than is free", static_cast<double>(totalBytes) / 1e9));
+	}
+	if (stop.stop_requested()) {
+		return {};
+	}
 	if (!r.good()) {
-		LOG_ERROR(World, "loadPlanet: %s truncated in field arrays", path.string().c_str());
-		return nullptr;
+		return failed("ends in the middle of its field arrays");
 	}
 	// Exact-size check: the field arrays must run to EOF. r.good() above already
 	// caught truncation (too small); a successful peek here means trailing bytes
@@ -344,26 +372,27 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	// rather than trusting peek alone so a stream error can't masquerade as EOF.
 	in.get();
 	if (!in.eof()) {
-		LOG_ERROR(World, "loadPlanet: %s has trailing data after field arrays",
-			path.string().c_str());
-		return nullptr;
+		return failed("has more data after its field arrays");
 	}
 
-	const uint64_t recomputed = computeWorldDataHash(world->validFields, world->data);
-	if (recomputed != world->worldHash) {
-		LOG_ERROR(World, "loadPlanet: %s hash mismatch (stored %llx, recomputed %llx)",
-			path.string().c_str(),
-			static_cast<unsigned long long>(world->worldHash),
-			static_cast<unsigned long long>(recomputed));
-		return nullptr;
+	if (dataHash != world->worldHash) {
+		return failed(std::format("is damaged: its hash is {:x}, and its data gives {:x}", world->worldHash, dataHash));
 	}
 
 	setPlanet(*world, p, world->orbitalAlignment);
 	world->grid = std::make_shared<const SphereGrid>(n);
 
-	LOG_INFO(World, "loadPlanet: loaded %s (%u tiles, %u plates, fields 0x%x)",
-		path.string().c_str(), tileCount, plateCount, world->validFields);
-	return world;
+	LOG_INFO(World, "readPlanet: read %s (%u tiles, %u plates, fields 0x%x)",
+		pathText(path).c_str(), tileCount, plateCount, world->validFields);
+	return {.world = std::move(world)};
+}
+
+std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& path) {
+	PlanetRead read = readPlanet(path);
+	if (!read.world) {
+		LOG_ERROR(World, "loadPlanet: %s", read.problem.c_str());
+	}
+	return std::move(read.world);
 }
 
 } // namespace worldgen

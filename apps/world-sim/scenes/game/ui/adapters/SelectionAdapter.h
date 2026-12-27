@@ -6,6 +6,7 @@
 // into generic slot descriptions that EntityInfoView can render.
 // This decouples the panel from specific data sources.
 
+#include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/ui/components/InfoSlot.h"
 #include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
@@ -51,11 +52,14 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
+/// Shows [Cancel] button for packaged furniture waiting to be installed at a chosen spot
 /// Shows [Configure] button for storage containers
-/// A bed, in its crate or out of it, has an Owner choice: Shared, Communal, or one of the colony's colonists.
+/// A bed or a storage container, in its crate or out of it, has an Owner choice: Shared, one of the colony's colonists, or,
+/// for a bed, Communal.
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
+/// @param onCancelInstall Callback for taking back the spot packaged furniture was to be installed at (nullable: no button)
 [[nodiscard]] PanelContent adaptFurniture(
 	const ecs::World& world,
 	const assets::AssetRegistry& registry,
@@ -64,18 +68,20 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 	const std::function<void()>& onMoveFurniture = {},
 	const std::function<void()>& onConfigure = {},
 	const OwnerChosenCallback& onOwnerChosen = {},
-	const CommunalChosenCallback& onCommunalChosen = {}
+	const CommunalChosenCallback& onCommunalChosen = {},
+	const std::function<void()>& onCancelInstall = {}
 );
 
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,
 /// and total mass when the item has itemProperties. Read live from the entity's
 /// ResourceStack so the panel tracks a colonist hauling from it. A garment or a tool that
-/// is its own thing has an Owner choice too: Shared, or one of the colony's colonists.
+/// is its own thing has an Owner choice too: Shared, or one of the colony's colonists. A garment has a Worn by choice too.
 [[nodiscard]] PanelContent adaptResourcePile(
 	const ecs::World& world,
 	const assets::AssetRegistry& registry,
 	const ResourcePileSelection& selection,
-	const OwnerChosenCallback& onOwnerChosen = {}
+	const OwnerChosenCallback& onOwnerChosen = {},
+	const WearerChosenCallback& onWearerChosen = {}
 );
 
 /// Convert a loose ground thing (a bio pile) into panel content: its label.
@@ -112,7 +118,7 @@ struct FoundationActions {
 /// @param actions Button callbacks (null callbacks drop their button).
 /// @param rooms The room records, for the count of rooms whose area shares area with its floor.
 [[nodiscard]] PanelContent adaptFoundation(
-	const ecs::World&							   world,
+	ecs::World&							   world,
 	const construction::ConstructionWorld& constructionWorld,
 	const FoundationSelection&					   selection,
 	const FoundationActions&					   actions,

@@ -159,7 +159,8 @@ walkable face center).
 
 **Where a dropped thing lands.** A loose drop (inventory overflow, a fell's remainder, a cancelled
 site's materials) is laid by `ecs::resourcePileDrops`: a deterministic spiral out from the drop,
-stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off unbuilt sites, and
+stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off unbuilt sites (but one still being cleared that the
+drop is on, where it is carried off again, `ecs::sitesToKeepOff`), and
 clear of the piles, crates, and sleepers around, topping up same-item piles first, on the side of
 every built wall that he, or the place the goods came from, is on, and with room for the whole pile
 off walls and furniture while there is any (`PlacementSystem::dropPiles`). A crate, crafted or set down
@@ -167,7 +168,7 @@ by a colonist, goes by the same spiral through `PlacementSystem::crateSetDownSpo
 side from where he sets it down (connected to him over the mesh, so never beyond water, and in a
 straight line from him that crosses no built wall but the one he stands in, a doorway, since the
 mesh's components read every wall open), buildable now (off water and fords), its box clear of
-unbuilt sites, walls planned or built, and every placed
+unbuilt sites (with the same exception), walls planned or built, and every placed
 item's body, clearance, flat footprint, and use areas. A reachable spot further out is taken over
 an unreachable near one; with no buildable ground in reach it takes reachable clear ground, then on
 top of what lies there, a sleeper last, then over a wall's edge, and only with no reachable ground at
@@ -235,6 +236,8 @@ One shared truth (the tiers above), per-agent sparse deltas:
 Truth navmesh constraint edges carry structure IDs. A path query takes the agent's memory as a **filter predicate**: an edge is crossable iff believed-absent or believed-passable. One mesh, one component graph; belief costs a sparse-set lookup per wall face touched by the search, not a second navmesh. Where walls meet, the junction polygon belongs to all of them: its faces carry a tag of their own (the meeting vertex, in the mesh's blocker group range) whose blocker group lists every wall there, and a belief that knows any of those walls finds the junction solid. Only those faces pay more: one lookup of the group, then a set lookup per wall in it. It is crossable in belief only when none of them is known, so an unseen interior wall meeting a seen outer wall never opens a way through the outer wall's corner.
 
 The plan-walk-see-replan loop is the classic **freespace assumption** from the D* family of planners: plan optimistically through unknown space, walk, let VisionSystem update memory, replan when newly-seen geometry cuts the current corridor. At colony scale a full replan on contradiction is fine; D* Lite-style incremental repair is the documented optimization if replan volume ever bites. The "colonist walks toward the new wall, sees it, re-routes" behavior is this loop working, with no special case.
+
+When sight misses what holds him, being held is the news. `MovementSystem` counts the metres a mover on a route is told to walk; about six of them without getting half a metre from where he is means he is held. He learns the built walls and openings his body touches, which re-plans as sight does. If he knew them all, his route is asked for again from there once, and held on that spot again it fails as no known way. That is held against the target, as any such answer is, unless another mover was what he was against: two in a doorway don't write off the bed behind it. A new goal starts the count over; a creature he follows stays the same goal as it moves. Each time writes one warning.
 
 Believed reachability is optimistic by construction (unknown walls don't partition space), so Tier 1's answer splits in two: *unreachable in truth* (the pathfinder's no, used for goal validity the AI is allowed to know about, e.g. its own faction's built geometry) versus *no believed route* (the agent's no). The AI treats them differently: the latter triggers search or give-up, never a silent failure.
 

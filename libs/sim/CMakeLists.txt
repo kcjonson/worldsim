@@ -42,6 +42,7 @@ add_library(sim
     ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
+    ecs/systems/DeliveryStands.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
     ecs/systems/PlayerVisibilitySystem.cpp
     ecs/systems/NavigationSystem.cpp
@@ -61,6 +62,7 @@ add_library(sim
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
+    ecs/GroundOffSites.cpp
     ecs/GoalWorkRow.cpp
     ecs/Goods.cpp
     ecs/Ownership.cpp
@@ -216,24 +218,86 @@ if(BUILD_TESTING)
             target_compile_options(sim-tests PRIVATE -O0 -g)
         endif()
         # gtest shards, as worldgen's heavy bucket runs, so `ctest -j4` runs them side by side:
-        # gtest deals the tests out round-robin by index, so NavigationSystemTest's split
-        # evenly with no suite list to maintain.
+        # gtest deals a group's tests out round-robin by index, so NavigationSystemTest's split evenly.
         #
+        # The suites that share made-up land (openLand, and the pond, rivers and fords of
+        # AIDecisionSystem.test.cpp) go together, since each process makes the land it uses again, a
+        # second or more a chunk in Debug. A suite that belongs in a list and is not there only costs
+        # the time to make its land in more shards: each group's filter leaves out what the ones before
+        # it took, and the last takes all the rest, so every test runs once whatever the lists say.
+        set(simTestsByWater
+            AIDecision*FordTest
+            AIDecisionNarrowRiverTest
+            AIDecisionRiverTest
+            AIDecisionTwoWatersTest
+            AIDecisionWallBuildRiverTest
+            BedOwnerTest
+            LongCraftTest
+            LongOrderTest
+            NeedActionInPlaceTest
+            PlayerOrderTest
+            ReliefOnArrivalTest
+            RelievingSpotTest
+            SearchForASourceTest
+        )
+        set(simTestsOnOpenLand
+            AIDecisionFirstMeshTest
+            AIDecisionHarvestStandTest
+            AIDecisionHaulLegTest
+            AIDecisionSystemTest
+            AIDecisionUseAreaTest
+            AIDecisionWallBuildTest
+            AIDecisionWallTest
+            AIDecisionWalledWaterTest
+            ChainDeliveryTest
+            ChainMesh*Test
+            ChoosingClothesTest
+            ClaimsOnRealRoutesTest
+            ClothCraftOnRealGroundTest
+            CutAndLeave/WoodToFetchTest
+            CutAndLeaveOnRealGroundTest
+            DressingOnGroundTest
+            EnjoyNatureTest
+            FetchToolOnRealGroundTest
+            FickleNatureTest
+            ForwardSnapTest
+            KindsOfRecreationTest
+            NavigationSystemTest
+            OpenAndForest/SeenRecordOnALongWalk
+            Orders/AIDecisionSeamCrewTest
+            PlacedObstacleCollisionSystemTest
+            ToWhoseBedTest
+            TwoLegNatureTest
+            UnlistedKindOfRecreationTest
+            VisionSystemTest
+        )
+        list(TRANSFORM simTestsByWater APPEND ".*")
+        list(TRANSFORM simTestsOnOpenLand APPEND ".*")
+        list(JOIN simTestsByWater ":" simTestsByWater)
+        list(JOIN simTestsOnOpenLand ":" simTestsOnOpenLand)
+
         # TIMEOUT is per shard, and it is the only hang guard: the navigation waits block in
         # NavigationSystem::finishPendingBuilds until every build lands, with no wall-clock
         # budget of their own.
-        # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): all of it took 5080 and
-        # 6330 s, and the slowest of four 1363 and 1809 s. Dealt into twelve by a local run's times,
-        # the slowest has 12% of it: about 760 s in the slower run, doubled 1520, and 3800 s is 2.5x that.
+        # Calibration (2026-12-26, Debug, Windows CI, ctest -j4, before the land was shared): the
+        # slowest even shard took 1098 s of about 7420. Doubled 2196, and 5500 s is 2.5x that.
         # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
-        set(SIM_TESTS_SHARDS 12)
-        math(EXPR simTestsLastShard "${SIM_TESTS_SHARDS} - 1")
-        foreach(shard RANGE ${simTestsLastShard})
-            worldsim_add_test(sim-tests-${shard} sim-tests)
-            worldsim_test_data(sim-tests-${shard} assets/config)
-            set_tests_properties(sim-tests-${shard} PROPERTIES
-                TIMEOUT 3800
-                ENVIRONMENT "GTEST_TOTAL_SHARDS=${SIM_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
-        endforeach()
+        set(simTestsShard 0)
+        function(add_sim_tests_shards count filter)
+            math(EXPR last "${count} - 1")
+            foreach(index RANGE ${last})
+                set(name sim-tests-${simTestsShard})
+                worldsim_add_test(${name} sim-tests)
+                worldsim_test_data(${name} assets/config)
+                set_tests_properties(${name} PROPERTIES
+                    TIMEOUT 5500
+                    ENVIRONMENT "GTEST_FILTER=${filter};GTEST_TOTAL_SHARDS=${count};GTEST_SHARD_INDEX=${index}")
+                math(EXPR simTestsShard "${simTestsShard} + 1")
+            endforeach()
+            set(simTestsShard ${simTestsShard} PARENT_SCOPE)
+        endfunction()
+        add_sim_tests_shards(1 "${simTestsByWater}")
+        add_sim_tests_shards(4 "${simTestsOnOpenLand}-${simTestsByWater}")
+        add_sim_tests_shards(7 "-${simTestsByWater}:${simTestsOnOpenLand}")
     endif()
 endif()

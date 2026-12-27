@@ -34,6 +34,9 @@ namespace ecs {
 	}
 
 	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
+		if (ownerOf(world, storageContainer) != kInvalidEntity) {
+			return held;
+		}
 		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
 		const auto*	   definition = registry.getDefinitionById(item);
 		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
@@ -50,6 +53,23 @@ namespace ecs {
 			   unitsAboveMinimum(
 				   world, registry, storageContainer, registry.getDefNameId(thing->defName), sharedQuantity(world, *store, thing->defName)
 			   ) > 0;
+	}
+
+	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
+		const auto*		   config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto*		   definition = registry.getDefinitionById(item);
+		const StorageRule* rule = config != nullptr && definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
+		return rule != nullptr && !rule->isWildcard();
+	}
+
+	bool mayPull(
+		const World& world, const assets::AssetRegistry& registry, EntityID source, uint8_t sourceLevel, EntityID destination, uint8_t destinationRank,
+		uint32_t item
+	) {
+		if (ownerOf(world, source) != kInvalidEntity) {
+			return true;
+		}
+		return sourceLevel < destinationRank && isNamedByRule(world, registry, destination, item);
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {
@@ -71,7 +91,37 @@ namespace ecs {
 		return stores;
 	}
 
-	std::unordered_set<uint32_t> collectLooseSources(World& world) {
+	void forgetGone(World& world, Memory& memory, world::WorldPoint at, uint32_t defNameId) {
+		memory.forgetWorldEntity(at, defNameId);
+		if (!assets::AssetRegistry::Get().hasCapability(defNameId, assets::CapabilityType::Carryable)) {
+			return;
+		}
+		const auto remembered = [&](const PlaceKey& key) {
+			for (auto [colonist, other, member] : colonyMemories(world)) {
+				if (other.getWorldEntity(key) != nullptr) {
+					return true;
+				}
+			}
+			return false;
+		};
+		// Swept before the new one is noted, or at the cap one of no use would push out one that is.
+		for (auto [holder, held, member] : colonyMemories(world)) {
+			std::erase_if(held.knownGone, [&](const PlaceKey& key) { return !remembered(key); });
+		}
+		if (const PlaceKey key = placeKey(at, defNameId); remembered(key)) {
+			memory.noteGone(key);
+		}
+	}
+
+	std::unordered_set<PlaceKey> collectKnownGone(World& world) {
+		std::unordered_set<PlaceKey> gone;
+		for (auto [colonist, memory, member] : colonyMemories(world)) {
+			gone.insert(memory.knownGone.begin(), memory.knownGone.end());
+		}
+		return gone;
+	}
+
+	std::unordered_set<uint32_t> collectLooseSources(World& world, const std::unordered_set<PlaceKey>& knownGone) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 actions = world.tryGetSystem<ActionSystem>();
 		const LoosePileIndex*		 piles = actions != nullptr ? &actions->loosePiles() : nullptr;
@@ -83,8 +133,12 @@ namespace ecs {
 				}
 				// Counted goods are always shared. What he remembers and has gone still counts, as he will walk there for it.
 				const bool ownable = piles != nullptr && canHaveOwner(registry.getDefinitionById(item));
-				const bool shared = !ownable || std::ranges::any_of(memory.rememberedOfDefinition(item)->keys, [&](const PlaceKey& key) {
-					return piles->mayHoldShared(world, item, memory.getWorldEntity(key)->position);
+				const bool shared = (!ownable && knownGone.empty()) || std::ranges::any_of(memory.rememberedOfDefinition(item)->keys, [&](const PlaceKey& key) {
+					const world::WorldPoint at = memory.getWorldEntity(key)->position;
+					if (knownGone.contains(key) && (piles == nullptr || piles->any(world, item, at) == kInvalidEntity)) {
+						return false;
+					}
+					return !ownable || piles->mayHoldShared(world, item, at);
 				});
 				if (shared) {
 					loose.insert(item);
@@ -128,8 +182,8 @@ namespace ecs {
 		return anyShared ? std::vector<EntityID>{} : owners;
 	}
 
-	std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry) {
-		std::unordered_set<uint32_t> stock = collectLooseSources(world);
+	std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry, const std::unordered_set<PlaceKey>& knownGone) {
+		std::unordered_set<uint32_t> stock = collectLooseSources(world, knownGone);
 		for (const queries::KnownStorageContainer& stored : collectReachableStores(world, registry)) {
 			// Only what can be carried is fetched.
 			if (registry.hasCapability(stored.item, assets::CapabilityType::Carryable)) {

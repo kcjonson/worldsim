@@ -5,14 +5,13 @@
 // setup to others and open their conditions. What they carry, the pack on their back included, is the Inventory tab's.
 // Built once on mount; update() sets the kept children, and what the player does goes to Args. Its size never changes.
 
+#include "scenes/game/ui/clothing/ClothingFigure.h"
 #include "scenes/game/ui/clothing/ClothingSlotBoxes.h"
 #include "scenes/game/ui/clothing/ClothingSlotSidebar.h"
 #include "scenes/game/ui/clothing/CopyClothingMenu.h"
 
 #include <assets/figure/FigureDef.h>
 #include <ecs/EntityID.h>
-#include <ecs/components/Body.h>
-#include <ecs/figure/WornLooks.h>
 #include <outfits/ColonyOutfits.h>
 #include <outfits/TypeTicks.h>
 
@@ -27,17 +26,6 @@
 
 namespace world_sim {
 
-	class EquippedFigure; // in EquippedTabView.cpp
-
-	// Who the tab draws: a figure def, and the person of it. None of a body or of worn is the def's own.
-	struct EquippedPerson {
-		std::string					  defName;
-		std::optional<ecs::Body>	  body;
-		std::optional<ecs::WornLooks> worn;
-
-		bool operator==(const EquippedPerson&) const = default;
-	};
-
 	struct EquippedData {
 		struct OutfitChoice {
 			std::string label;
@@ -46,7 +34,7 @@ namespace world_sim {
 			bool operator==(const OutfitChoice&) const = default;
 		};
 
-		EquippedPerson						  person;
+		ClothingPerson						  person;
 		std::vector<OutfitChoice>			  outfits;	// Auto first
 		std::string							  assigned; // a value of `outfits`
 		outfits::BySlot<ClothingSlotBoxData>  slots;
@@ -88,7 +76,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Select>				outfit;
 		sitka::Ref<sitka::Text>					outfitProbe; // measures an outfit's name, which the field can't cut
 		sitka::Ref<ClothingSlotBoxes>			slots;
-		sitka::Ref<EquippedFigure>				figure;
+		sitka::Ref<ClothingFigure>				figure;
 		sitka::Ref<ClothingSlotSidebar>			sidebar;
 		sitka::Ref<sitka::Button>				copyButton;
 		sitka::Ref<sitka::Button>				conditionsButton;

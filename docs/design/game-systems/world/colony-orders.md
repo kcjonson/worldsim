@@ -29,7 +29,7 @@ The Orders menu in the command bar ([In-game screen](../../ui/screens/in-game.md
 A marked job is colony work on the `committed_work` rung, the same rung as builds and crafts, plus a mark bonus in its score worth about one step of priority (60 points, 12 m of walking by default; tuning in `assets/config/arbitration/`). So at similar distances a colonist takes the marked tree before the build, but a build right beside him still wins over a marked tree far away. It never outranks an urgent need, a player order, or work a colonist has started.
 
 - **Demand goes to marked things first.** When a build site, a craft, or a storage container calls for wood and there are marked trees, the colonist cutting for it picks a marked tree before an unmarked one, even one well out of his way: the mark is the player saying which trees to take. Stone from marked rocks and food from marked plants work the same way. Cutting a marked tree for a goal completes its mark.
-- **No demand, still done.** With nothing calling for the yield, marked jobs are still offered, and the colonist does them by the ordinary ranking. The yield goes to whatever wants it (a goal or a storage container with room, as one trip), and otherwise drops as a loose pile at the spot for storage to haul later.
+- **No demand, still done.** With nothing calling for the yield, marked jobs are still offered, and the colonist does them by the ordinary ranking. The yield goes to whatever wants it (a goal or a storage container with room, as one trip), and otherwise drops as a loose pile at the spot for storage to haul later. A colonist with no room for the yield still does the job: he takes what fits and the rest lies there.
 - **Work priorities.** Each order kind's work row governs it like any work: a colonist with Fell trees forbidden never takes a chop mark, and when the table lands, his priority on the row is the score term it is for any work. Until the table is built every colonist takes every mark.
 - **Discovery.** Only things the player can see can be marked, so some colonist knows each of them. A colonist who has never seen a marked thing isn't offered it ([Discovery gating](../colonists/memory.md)).
 - **Tools.** A chop mark waits while no colonist has an axe or could go and get one: a colonist without one fetches it on the way to the tree. Until then the mark stays and its hover says why ("No one can fell trees: needs an axe").
@@ -119,7 +119,7 @@ From the moment it's drawn until its building starts, a foundation blueprint kee
 
 - **Something new arrives** (a plant spawns or spreads in, a rock is set there): the region marks it as soon as it's there. It doesn't wait for the last delivery to notice.
 - **The build is held up**: material hauling and building wait while any of the region's marks are outstanding.
-- **Loose items** set down on the footprint are moved off when building starts, as they are today. Hauling them off sooner belongs to the Haul order's spec.
+- **Loose items** on the footprint that the build has no use for are carried off by a colonist, to the nearest ground outside, before building starts.
 
 When building starts, anything still on the footprint is bared, its marks go, and keep-clear ends. From then on the floor is the barrier: nothing grows on a built or half-built floor ([Wild plant spread](./wild-plant-spread.md)), so nothing can come back.
 

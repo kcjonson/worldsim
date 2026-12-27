@@ -238,6 +238,30 @@ namespace {
 		}
 	}
 
+	// The boards and their joints stop at a hole's edge, square to the rows and not.
+	TEST(Floorboards, StopAtAHole) {
+		for (const double degrees : {0.0, 37.0}) {
+			FloorMember member = memberOf(turned(box(0, 0, 9000, 7000), degrees));
+			member.holes = {turned({{3000, 2000}, {3000, 5000}, {6000, 5000}, {6000, 2000}}, degrees)};
+			const geometry::RegionRings floor{member.ring, member.holes};
+			double						length = 0.0;
+			for (const FloorJoint& joint : jointsOf(member)) {
+				for (const std::array<glm::dvec2, 2>& span : joint.spans) {
+					for (const double along : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+						const Vec2i64 point = rounded(glm::mix(span[0], span[1], along));
+						EXPECT_TRUE(
+							geometry::pointInRegion(point, floor) != geometry::PointInPolygon::Outside ||
+							geometry::vertexTouchesRegion(point, floor, 2)
+						) << degrees
+						  << ": " << point.x << "," << point.y;
+					}
+					length += glm::distance(span[0], span[1]) * 0.001;
+				}
+			}
+			EXPECT_GT(length, 54.0 / 0.25 * 0.9) << degrees << ": a metre of row joint for each 0.25 m² of its 54";
+		}
+	}
+
 	TEST(Floorboards, DirectionsMeetAtTheSeam) {
 		// Boards east to west beside boards north to south: each one's joints stop at the seam along x 8 m.
 		const FloorMember wide = memberOf(box(0, 0, 8000, 6000));

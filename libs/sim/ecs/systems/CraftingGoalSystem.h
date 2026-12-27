@@ -21,6 +21,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -52,6 +53,17 @@ namespace ecs {
 		/// Get count of crafting goals at the last poll
 		[[nodiscard]] size_t getActiveGoalCount() const { return activeGoalCount; }
 
+		/// Goods a station put out on the ground, not yet known to any colonist.
+		struct UnseenGoods {
+			uint32_t		  item = 0;
+			uint32_t		  quantity = 0;
+			world::WorldPoint at;		   ///< the station's place, which they landed by
+			double			  since = 0.0; ///< TimeSystem::simulationSeconds as they went out
+		};
+		/// What the stations put out within the last day that still lay there unseen at the last poll. It is no source for
+		/// anybody: a station that has begun waits for it to be found (CraftMaterials::enoughOnceReached).
+		[[nodiscard]] std::span<const UnseenGoods> unseenGoods() const { return unseen; }
+
 		/// Lays what a station puts out by it. Unwired, a station keeps what it holds.
 		void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
 
@@ -69,8 +81,12 @@ namespace ecs {
 		/// count what it put out.
 		void putOut(EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, CraftMaterials& materials);
 
-		DropResourceCallback onDropResource;
-		std::vector<EntityID> craftedStations;
+		/// Drops from `unseen` what a colonist has seen, what is gone, and what nobody came upon in a day.
+		void checkUnseenGoods();
+
+		DropResourceCallback	 onDropResource;
+		std::vector<EntityID>	 craftedStations;
+		std::vector<UnseenGoods> unseen;
 
 		// Throttle updates (not needed every frame)
 		uint32_t				 frameCounter = 0;

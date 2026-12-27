@@ -67,6 +67,7 @@ namespace world_sim {
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F},
 				 .flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 		show();
 	}

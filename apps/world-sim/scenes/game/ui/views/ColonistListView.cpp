@@ -73,6 +73,7 @@ namespace world_sim {
 				item.setSelected(colonist.id == selectedId);
 			}
 		);
+		cards.get()->setVisible(!colonists.empty());
 		if (held.has_value()) {
 			getContext()->layout();
 			scrollTo({0.0F, cardOf(held->id)->getBounds().y - held->top});

@@ -194,8 +194,9 @@ namespace worldview {
 		[[nodiscard]] std::optional<GroundTileBake> begin(const std::string& defName) const;
 
 		/// Every variant's paths, one generator run or SVG read and one tessellation each, all at once on the
-		/// pool; sets bake.pathsMs. Nullopt (logged) when a generator fails or an SVG breaks a rule.
-		[[nodiscard]] std::optional<std::vector<GroundVariantPaths>> buildPaths(GroundTileBake& bake) const;
+		/// pool; sets bake.pathsMs. Nullopt (logged) when a generator fails or an SVG breaks a rule, with which variant and
+		/// why in `error` when given.
+		[[nodiscard]] std::optional<std::vector<GroundVariantPaths>> buildPaths(GroundTileBake& bake, std::string* error = nullptr) const;
 
 		/// Every variant's mip 0 heights, drawn from its paths and ranked over all of them, into each one's
 		/// heights; sets bake.heightsMs. False (logged) when a variant drew nothing or a render target

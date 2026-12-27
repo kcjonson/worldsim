@@ -12,6 +12,7 @@
 #include <assets/ViewConfig.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/CourtyardFloor.test.h>
 #include <construction/FloorShape.h>
 #include <construction/StructureFrame.h>
 #include <world/camera/WorldCamera.h>
@@ -276,5 +277,24 @@ TEST_F(TurnedShapesTest, ATurnedViewsFloorIsThatOfAHouseBuiltTurned) {
 		);
 		EXPECT_GT(compared.drawn, 5000U);
 		EXPECT_LT(static_cast<double>(compared.apart), 0.01 * static_cast<double>(compared.drawn)) << compared.apart << " of " << compared.drawn;
+	}
+}
+
+TEST_F(TurnedShapesTest, AFloorsHoleTurnsWithIt) {
+	construction::ConstructionWorld world;
+	(void)construction::test::floorRoundACourtyard(world, construction::test::landingFrame());
+	const construction::FloorGroup straight =
+		construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), 100).front();
+	for (const std::uint32_t turn : kTurns) {
+		const construction::FloorGroup turned = worldview::turnedShape(straight, turn);
+		ASSERT_EQ(turned.floor.size(), 1U);
+		const geometry::RegionPolygon&	   floor = turned.floor.front();
+		const std::vector<geometry::Ring>& before = straight.members.front().holes;
+		ASSERT_EQ(floor.holes.size(), 1U);
+		ASSERT_EQ(turned.members.front().holes.size(), before.size());
+		for (std::size_t corner = 0; corner < before.front().size(); ++corner) {
+			EXPECT_EQ(turned.members.front().holes.front()[corner], turnedPlace(before.front()[corner], turn)) << turn;
+		}
+		EXPECT_NEAR(geometry::regionAreaSquareMeters(floor), 128.0, 0.05) << turn;
 	}
 }

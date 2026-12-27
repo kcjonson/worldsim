@@ -4,8 +4,10 @@
 #include "ActionSystem.h"
 #include <construction/ConstructionPoints.test.h>
 #include "BuildGoalSystem.h"
+#include "ColonyStock.h"
 #include "ChainWiring.test.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../Ownership.h"
@@ -1967,10 +1969,6 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	ASSERT_TRUE(inventory->carryingPackagedEntity.has_value()) << "phase 1 must pick the storage container up";
 	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(container));
 
-	// The player re-targets the crate in his arms: he installs it at the target he took, position and turn together.
-	world->getComponent<ecs::Packaged>(container)->targetPosition = fromLanding(6.0F, 6.0F);
-	world->getComponent<ecs::Packaged>(container)->targetRotation = 2.5F;
-
 	// --- Arrive at the target and install ---
 	ecs::setPosition(*world, colonist, kLanding + targetPos);
 	task->state = TaskState::Arrived;
@@ -2278,10 +2276,6 @@ TEST_F(FellingTest, HeldAxeStowedToBeltFreeingHandsForWoodArmful) {
 	EXPECT_EQ(lastDropDef, "Wood");
 	EXPECT_EQ(lastDropQty, 16U) << "30 yield - 14 carried = 16";
 	EXPECT_EQ(removeCalls, 1) << "Tree felled in one action";
-
-	// The axe stays valid for the harvest tool-check from the belt, so the colonist keeps chopping.
-	EXPECT_TRUE(ecs::inventoryHoldsToolType(*inventory, assets::AssetRegistry::Get(), "Axe"))
-		<< "Belted axe still satisfies the chop tool-check";
 }
 
 // Stow fallback: hands hold an axe but the belt is already FULL (both slots). The axe can't be
@@ -2762,6 +2756,60 @@ TEST_F(LoosePileHaulTest, ArmfulDrainsPileAcrossTwoPickupsThenRemoves) {
 	EXPECT_EQ(removeCalls, 1) << "Depleted pile fires the remove callback exactly once";
 	EXPECT_EQ(lastRemovedEntity, pile) << "Removal targets the exact drained pile entity";
 	EXPECT_FALSE(world->isAlive(pile)) << "Pile entity destroyed once drained to zero";
+}
+
+// Whoever takes the last of a pile somebody else remembers knows it is gone, and nobody else learns of it. With units left,
+// or once nobody remembers the place, there is nothing to know (WOR-1674).
+TEST_F(LoosePileHaulTest, WhoeverTakesTheLastOfAPileKnowsItIsGone) {
+	auto&					registry = assets::AssetRegistry::Get();
+	assets::AssetDefinition wood = *registry.getDefinition("Wood");
+	wood.capabilities.carryable = assets::CarryableCapability{1};
+	registry.registerTestDefinition(std::move(wood));
+	const uint32_t	woodId = registry.getDefNameId("Wood");
+	const glm::vec2 pilePos{1.0F, 1.0F};
+	const PlaceKey	key = placeKey(kLanding + pilePos, woodId);
+	const EntityID	ann = createColonist({40.0F, 0.0F});
+	const EntityID	bob = createColonist(pilePos);
+	for (const EntityID who : {ann, bob}) {
+		joinColony(*world, who);
+		world->getComponent<Memory>(who)->rememberWorldEntity(kLanding + pilePos, woodId, registry.getCapabilityMask(woodId));
+	}
+	spawnPile(16, pilePos);
+
+	pickUpPile(bob, pilePos);
+	EXPECT_TRUE(world->getComponent<Memory>(bob)->knownGone.empty()) << "two are left";
+	world->getComponent<Inventory>(bob)->leftHand.reset();
+	world->getComponent<Inventory>(bob)->rightHand.reset();
+	pickUpPile(bob, pilePos);
+	EXPECT_EQ(world->getComponent<Memory>(bob)->knownGone, std::vector<PlaceKey>{key});
+	EXPECT_TRUE(world->getComponent<Memory>(ann)->knownGone.empty());
+	EXPECT_NE(world->getComponent<Memory>(ann)->getWorldEntity(key), nullptr) << "she still believes in it";
+
+	forgetGone(*world, *world->getComponent<Memory>(ann), kLanding + pilePos, woodId);
+	EXPECT_TRUE(world->getComponent<Memory>(ann)->knownGone.empty());
+	EXPECT_TRUE(world->getComponent<Memory>(bob)->knownGone.empty()) << "nobody remembers it any more";
+
+	// With as many places noted as he keeps, one nobody else remembers drops none of them, and makes room if noted before.
+	const auto placeOf = [](size_t index) { return kLanding + glm::vec2{static_cast<float>(index), 20.0F}; };
+	const auto rememberedBy = [&](EntityID who, size_t index) {
+		world->getComponent<Memory>(who)->rememberWorldEntity(placeOf(index), woodId, registry.getCapabilityMask(woodId));
+	};
+	std::vector<PlaceKey> noted;
+	for (size_t index = 0; index < Memory::kMaxKnownGone; ++index) {
+		rememberedBy(ann, index);
+		forgetGone(*world, *world->getComponent<Memory>(bob), placeOf(index), woodId);
+		noted.push_back(placeKey(placeOf(index), woodId));
+	}
+	ASSERT_EQ(world->getComponent<Memory>(bob)->knownGone, noted);
+	forgetGone(*world, *world->getComponent<Memory>(bob), placeOf(100), woodId);
+	EXPECT_EQ(world->getComponent<Memory>(bob)->knownGone, noted);
+
+	world->getComponent<Memory>(ann)->forgetWorldEntity(placeOf(5), woodId);
+	rememberedBy(ann, 101);
+	forgetGone(*world, *world->getComponent<Memory>(bob), placeOf(101), woodId);
+	noted.erase(noted.begin() + 5);
+	noted.push_back(placeKey(placeOf(101), woodId));
+	EXPECT_EQ(world->getComponent<Memory>(bob)->knownGone, noted);
 }
 
 // Two Wood piles in one 0.1 m cell share the world key a colonist remembers that spot by. Both stay
@@ -3846,7 +3894,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		cap.durability = 60.0F;
 		cap.destructive = true;
 		cap.regrowthTime = 0.0F;
-		cap.requiredToolType = ""; // empty => inventoryHoldsToolType passes for a tool-less colonist
+		cap.requiredToolType = ""; // empty => no tool needed
 		tree.capabilities.harvestable = cap;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 

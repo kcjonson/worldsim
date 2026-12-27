@@ -8,7 +8,7 @@ namespace world_sim {
 PlacementMode::PlacementMode(const Args& args)
 	: m_onPlace(args.onPlace) {}
 
-void PlacementMode::selectItem(const std::string& defName, uint32_t turnQuanta) {
+void PlacementMode::selectItem(const std::string& defName, uint32_t turnQuanta, AfterPlacing after) {
 	if (m_state != PlacementState::None) {
 		return;
 	}
@@ -16,7 +16,9 @@ void PlacementMode::selectItem(const std::string& defName, uint32_t turnQuanta) 
 		return;
 	}
 	m_selectedDefName = defName;
+	m_ghostPosition = {};
 	m_ghostTurnQuanta = turnQuanta;
+	m_afterPlacing = after;
 	m_state = PlacementState::Placing;
 	// Invalid until the first ghost update reports a placeable spot under the cursor.
 	m_isValidPlacement = false;
@@ -59,6 +61,12 @@ bool PlacementMode::tryPlace() {
 	);
 
 	m_onPlace(m_selectedDefName, m_ghostPosition, m_ghostTurnQuanta);
+
+	if (m_afterPlacing == AfterPlacing::PlaceAnother) {
+		// The spot is taken now, until the next ghost update says otherwise.
+		m_isValidPlacement = false;
+		return true;
+	}
 
 	// Return to normal state after placing
 	m_state = PlacementState::None;

@@ -11,6 +11,7 @@
 #include <world/coordinates/WorldPoint.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
+#include <polygon/Region.h>
 
 #include <array>
 #include <cstdint>
@@ -66,9 +67,10 @@ namespace construction {
 
 	struct FloorMember {
 		FoundationId	  id = kInvalidFoundation;
-		/// The foundation's ring with the corners of every touching member that lie on its outline inserted, so a
+		/// The foundation's outline and holes with the corners of every touching member that lie on its outline inserted, so a
 		/// stretch two members share is shared corner for corner.
 		geometry::Ring	  ring;
+		std::vector<geometry::Ring> holes;
 		std::string		  material;
 		geometry::Vec2i64 floorDirection;
 	};
@@ -78,20 +80,20 @@ namespace construction {
 		std::vector<FloorMember>					  members;	  // ascending id
 		std::vector<geometry::RegionPolygon>		  floor;	  // the members' union
 		std::vector<std::array<geometry::Vec2i64, 2>> seams;	  // the stretches two members share
-		std::vector<geometry::Ring>					  neighbours; // other groups' built rings within the face reach of the floor
+		std::vector<geometry::RegionPolygon>		  neighbours; // other groups' built floors within the face reach of the floor
 		geometry::Vec2i64							  origin;	  // the floor's lexicographically smallest vertex
 		world::WorldPoint							  originPoint; // `origin` as a world point
 		std::uint64_t								  shapeHash = 0; // members' ids, rings, materials, directions, and neighbours' rings
 	};
 
-	/// Every Built foundation of `structure`, grouped where two touch (`geometry::ringsTouch` at
+	/// Every Built foundation of `structure`, grouped where two touch (`geometry::regionsTouch` at
 	/// kFoundationTouchToleranceMm), in ascending order of each group's least id. `faceReachMm` is how far below a
-	/// floor its step's face can reach, over every detail level: another group's ring within it is the group's
+	/// floor its step's face can reach, over every detail level: another group's floor within it is the group's
 	/// neighbour. Geometry is in the structure's frame's millimetres.
 	[[nodiscard]] std::vector<FloorGroup>
 	floorGroups(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t faceReachMm);
 
-	/// A hash of everything floorGroups reads of the world: each Built foundation's id, ring, material, and board
+	/// A hash of everything floorGroups reads of the world: each Built foundation's id, rings, material, and board
 	/// direction. A wall, an opening, or a blueprint foundation moves ConstructionWorld::version() and leaves this
 	/// as it was, so a reader that keeps the groups asks for them again only when it moves.
 	[[nodiscard]] std::uint64_t builtFloorsHash(const ConstructionWorld& world);

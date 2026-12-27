@@ -84,7 +84,7 @@ namespace construction {
 		[[nodiscard]] const world::Frame&	 frame() const { return structure_.frame; }
 		[[nodiscard]] const StructureGroup& structure() const { return structure_; }
 		// The outline of `foundation` in the frame; empty for one left out.
-		[[nodiscard]] const geometry::Ring& outline(FoundationId foundation) const;
+		[[nodiscard]] const geometry::RegionPolygon& outline(FoundationId foundation) const;
 
 		[[nodiscard]] bool empty() const { return pairs.empty(); }
 		// The foundations meeting `foundation` at a seam; empty when none does.
@@ -102,7 +102,7 @@ namespace construction {
 		};
 		StructureGroup									  structure_;
 		std::int64_t									  reach = 0;
-		std::map<FoundationId, geometry::Ring>			  outlines;
+		std::map<FoundationId, geometry::RegionPolygon>	  outlines;
 		std::vector<MeetingPair>						  pairs;
 		std::map<FoundationId, std::vector<FoundationId>> partners;
 	};
@@ -146,8 +146,8 @@ namespace construction {
 	[[nodiscard]] SeamState seamState(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, std::int64_t clearanceMm);
 
 	// The corner of `outline` that a wall end at `end`, of a wall `halfThicknessMm` thick either side, stands flush at.
-	[[nodiscard]] std::optional<std::size_t>
-	cornerFlushAt(const geometry::Ring& outline, const geometry::Vec2i64& end, std::int64_t halfThicknessMm);
+	[[nodiscard]] std::optional<geometry::Vec2i64>
+	cornerFlushAt(const geometry::RegionRings& outline, const geometry::Vec2i64& end, std::int64_t halfThicknessMm);
 
 	// The stretch of `wall`'s centre line, in millimetres from its v0, that `closure`'s fill lies beside: the fill's
 	// projection onto it, clipped to the wall. A closure end to end is the wall's when it closes on a corner the wall
@@ -156,9 +156,9 @@ namespace construction {
 	[[nodiscard]] std::optional<std::pair<double, double>>
 	seamClosureStretch(const ConstructionWorld& world, const world::Frame& frame, const SeamClosure& closure, SegmentId wall);
 
-	// Strict minimum distance between two wall bands (geometry::band rings, or a bare centre line of two points) is
-	// below `thresholdMm`, probing every corner of each against the other's edges both ways: exact for two
+	// Strict minimum distance between two wall bands (geometry::band rings, or a bare centre line of two points), or the
+	// outlines of two floors, is below `thresholdMm`, probing every corner of each against the other's edges both ways: exact for two
 	// convex rings that do not overlap.
-	[[nodiscard]] bool bandsCloserThan(const geometry::Ring& first, const geometry::Ring& second, std::int64_t thresholdMm);
+	[[nodiscard]] bool bandsCloserThan(const geometry::RegionRings& first, const geometry::RegionRings& second, std::int64_t thresholdMm);
 
 } // namespace construction

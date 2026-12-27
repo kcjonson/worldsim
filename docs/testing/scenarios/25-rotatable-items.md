@@ -15,7 +15,7 @@ The test item is `TestPartsBox`: a box 1.2 m wide (local x), 0.6 m deep and 0.8 
 
 Read Bob's `id`, `x` and `y` from `/api/state?what=colonists` (BID, BX, BY) and pick a row of open ground near him; call its west end RX,RY.
 
-Obstacles and refusals (steps 34 on), on open ground clear of trees west of the Quick Start landing: kill every box; spawn a `TestPartsBox` at `-52,-1` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `-52,3` turned 0; `package?def=TestPartsBox&at=-58,3&target=-45,3.5` (a crate waiting to be installed at -45,3.5); `walls?pts=-43.5,-3;-43.5,1&host=0&built=1`; `foundation?pts=-56,2;-42,2;-42,5;-56,5&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=-55,-1`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate. Steps 38 to 56 are done with the camera at zoom 6 on `-50,1`.
+Obstacles and refusals (steps 34 on), on open ground clear of trees west of the Quick Start landing: kill every box; spawn a `TestPartsBox` at `-52,-1` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `-52,3` turned 0; `walls?pts=-43.5,-3;-43.5,1&host=0&built=1`; `foundation?pts=-56,2;-42,2;-42,5;-56,5&material=Wood&built=1` (it clears any trees there); `package?def=TestPartsBox&at=-58,3&target=-45,3.5` (a crate waiting to be installed at -45,3.5). Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=-55,-1`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate. Steps 38 to 56 are done with the camera at zoom 6 on `-50,1`.
 
 Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area (-52,1 at the Quick Start landing), with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
 
@@ -93,7 +93,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 40. Move it across the built wall at `-43.5,-1`: red with "A wall is in the way".
 41. Move it in front of the bench at `-52,3.6`: red with "Too close".
 42. Move it to `-52,4.6`, past the bench's clearance: no label, `valid` true.
-43. Move it to `-52,4.35`: it slides to `-52,4.15`, flush against the clearance's edge, and stays valid.
+43. At zoom 5 (the flush slide's reach is in screen pixels, 0.3 m there; a much closer zoom doesn't catch from here), move it to `-52,4.35`: it slides to `-52,4.15`, flush against the clearance's edge, and stays valid.
 44. Move it to `-50.75,3`: it slides to `-50.6,3`, flush beside the bench's body, and stays valid.
 45. Press Esc: placement ends.
 46. Pick Wall in the Build menu: the wall tool is active (`what=drawing` `tool` `wall`). Press H to fold the key guide, which otherwise covers clicks.
@@ -230,6 +230,13 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 177. `spawn?def=StorageBox&at=<CX+8>,<CY-2>&n=1&scatter=0`: placed.
 178. `spawn?def=Workbench&at=<CX+8>,<CY-2.85>&n=1&scatter=0&turn=0`, its strip over the box: a 400 naming "Too close".
 179. `spawn?def=Workbench&at=<CX+8>,<CY-3.5>&n=1&scatter=0&turn=180`, its back to the box and its strip facing away: placed.
-180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place, as before.
+180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place and no Cancel.
 181. `ui/lint` reads `"count":0`.
-182. Exit the game.
+182. Click Place, then press E three times and click `<CX-3>,<CY+6>`: a see-through Shelf turned 45 waits there. Click the ghost: the Shelf's panel opens, reading "Packaged (waiting to be installed)", with Place and Cancel, and the outline is on the crate.
+183. Click Cancel: the ghost goes, the crate stays where it is, still selected, and the panel reads "Packaged (ready to place)" with no Cancel.
+184. Click Place, click `<CX-3>,<CY+6>` again, and `time?speed=1`. Once Bob is carrying the crate the see-through Shelf still waits at the spot: click it, and the same panel opens, "Packaged (waiting to be installed)" with Place and Cancel, and no outline. Click Cancel: the ghost goes, he sets the crate down where he stands, and nothing is installed at the spot.
+185. Click Place (the crate is still selected) and click the spot once more. Once Bob is at the spot setting it up (2 game minutes, 2 real seconds at speed 1, so `time?speed=0` as he arrives), click the see-through Shelf beside him, then Cancel, and `time?speed=1`: he finishes, and the crate is beside him, not installed.
+186. Click the crate, then Place, and click the spot. As he sets it up, pause, click the ghost, Place, click `<CX-3>,<CY+4>`, and let time run: nothing is installed at the first spot, and he takes the crate to the second and sets it up there, the see-through Shelf gone once it stands.
+187. `package?def=Shelf&at=<CX+2>,<CY+4>&target=<CX-3>,<CY+7>&turn=45`. As Bob sets it up, pause, click the ghost, then Place, and move the pointer over open ground: the ghost on the pointer is turned 45. Let time run without clicking: as the Shelf is installed the ghost leaves the pointer, and `what=placement` no longer reads `placing`.
+188. Exit the game.
+189. In a fresh game at the setup of step 107, `time?speed=0`, `foundation?pts=<BX+3>,<BY>;<BX+7>,<BY>;<BX+7>,<BY+3>;<BX+3>,<BY+3>&material=Wood&built=0`, `give?material=Wood&n=80&where=site`, `spawn?def=StorageBox&at=<BX-4>,<BY>&n=1&scatter=0`, `give?material=Stick&n=5&where=loose&at=<BX-2>,<BY+2>`, `package?def=Shelf&at=<BX>,<BY+8>&target=<BX>,<BY+12>`, then `time?speed=1`: the first colonist to take work places the shelf, and the foundation and the sticks wait for it or for the others. Exit the game.

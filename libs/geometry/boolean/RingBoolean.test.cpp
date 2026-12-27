@@ -52,98 +52,147 @@ namespace {
 // Union: shared-edge cases first (the normal Add case, the riskiest code).
 // ---------------------------------------------------------------------------
 
-TEST(UnionRings, FullSharedEdgeMergesToRectangleCollinearMidpointsDropped) {
+TEST(UnionRegions, FullSharedEdgeMergesToRectangleCollinearMidpointsDropped) {
 	const Ring a = square(0, 0, 1000, 1000);
 	const Ring b = square(1000, 0, 2000, 1000);
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
 
 	// The shared edge is gone and the collinear midpoints at (1000,0)/(1000,1000)
 	// are removed by simplification: a clean 4-vertex 2x1 rectangle.
-	EXPECT_EQ(r.ring.size(), 4u);
-	EXPECT_TRUE(sameRing(r.ring, square(0, 0, 2000, 1000)));
-	EXPECT_EQ(area2(r.ring), 4'000'000);
-	EXPECT_TRUE(isSimple(r.ring).pass);
+	EXPECT_EQ(r.region.outer.size(), 4u);
+	EXPECT_TRUE(sameRing(r.region.outer, square(0, 0, 2000, 1000)));
+	EXPECT_EQ(area2(r.region.outer), 4'000'000);
+	EXPECT_TRUE(isSimple(r.region.outer).pass);
 }
 
-TEST(UnionRings, PartialSharedEdgeGivesEightVertexStaircase) {
+TEST(UnionRegions, PartialSharedEdgeGivesEightVertexStaircase) {
 	const Ring a = square(0, 0, 1000, 1000);
 	const Ring b = square(1000, 500, 2000, 1500); // shares x=1000, y in [500,1000]
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
 
 	const Ring expected = {
 		{0, 0}, {1000, 0}, {1000, 500}, {2000, 500}, {2000, 1500}, {1000, 1500}, {1000, 1000}, {0, 1000},
 	};
-	EXPECT_EQ(r.ring.size(), 8u);
-	EXPECT_TRUE(sameRing(r.ring, expected));
-	EXPECT_EQ(area2(r.ring), 4'000'000); // two disjoint-area squares
-	EXPECT_TRUE(isSimple(r.ring).pass);
+	EXPECT_EQ(r.region.outer.size(), 8u);
+	EXPECT_TRUE(sameRing(r.region.outer, expected));
+	EXPECT_EQ(area2(r.region.outer), 4'000'000); // two disjoint-area squares
+	EXPECT_TRUE(isSimple(r.region.outer).pass);
 }
 
-TEST(UnionRings, SharedVertexOnlyIsPinchRejection) {
+TEST(UnionRegions, SharedVertexOnlyIsPinchRejection) {
 	const Ring a = square(0, 0, 1000, 1000);
 	const Ring b = square(1000, 1000, 2000, 2000); // touch only at corner (1000,1000)
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	EXPECT_EQ(r.status, BooleanStatus::PinchVertex);
 }
 
-TEST(UnionRings, ProperOverlapGivesLShapeWithExpectedArea) {
+TEST(UnionRegions, ProperOverlapGivesLShapeWithExpectedArea) {
 	const Ring a = square(0, 0, 1000, 1000);
 	const Ring b = square(500, 500, 1500, 1500);
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
 
 	// 1,000,000 + 1,000,000 - 250,000 overlap = 1,750,000 -> doubled 3,500,000.
-	EXPECT_EQ(area2(r.ring), 3'500'000);
-	EXPECT_EQ(r.ring.size(), 8u); // L-shape
-	EXPECT_TRUE(isSimple(r.ring).pass);
+	EXPECT_EQ(area2(r.region.outer), 3'500'000);
+	EXPECT_EQ(r.region.outer.size(), 8u); // L-shape
+	EXPECT_TRUE(isSimple(r.region.outer).pass);
 }
 
-TEST(UnionRings, IdenticalRingsReturnThatRing) {
+TEST(UnionRegions, IdenticalRingsReturnThatRing) {
 	const Ring a = square(0, 0, 1000, 1000);
 
-	const BooleanResult r = unionRings(a, a);
+	const BooleanResult r = unionRegions(a, a);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
-	EXPECT_TRUE(sameRing(r.ring, a));
-	EXPECT_EQ(area2(r.ring), 2'000'000);
+	EXPECT_TRUE(sameRing(r.region.outer, a));
+	EXPECT_EQ(area2(r.region.outer), 2'000'000);
 }
 
-TEST(UnionRings, BInsideAReturnsA) {
+TEST(UnionRegions, BInsideAReturnsA) {
 	const Ring a = square(0, 0, 2000, 2000);
 	const Ring b = square(500, 500, 1500, 1500);
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
-	EXPECT_TRUE(sameRing(r.ring, a));
-	EXPECT_EQ(area2(r.ring), 8'000'000);
+	EXPECT_TRUE(sameRing(r.region.outer, a));
+	EXPECT_EQ(area2(r.region.outer), 8'000'000);
 }
 
-TEST(UnionRings, DisjointRejected) {
+TEST(UnionRegions, DisjointRejected) {
 	const Ring a = square(0, 0, 1000, 1000);
 	const Ring b = square(2000, 2000, 3000, 3000);
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	EXPECT_EQ(r.status, BooleanStatus::Disjoint);
 }
 
-TEST(UnionRings, ConcaveUPlusBarClosingItRejectedAsHole) {
+TEST(UnionRegions, ConcaveUPlusBarClosingItLeavesAHole) {
 	// A U-shape opening upward, plus a bar across the top forming an enclosed
-	// void. Union encloses a hole -> rejected.
+	// void. The void is the hole.
 	const Ring u = {
 		{0, 0}, {3000, 0}, {3000, 3000}, {2000, 3000}, {2000, 1000}, {1000, 1000}, {1000, 3000}, {0, 3000},
 	};
 	const Ring bar = square(0, 3000, 3000, 4000); // caps the opening at the top
 
-	const BooleanResult r = unionRings(u, bar);
-	EXPECT_EQ(r.status, BooleanStatus::ResultHasHole);
+	const BooleanResult r = unionRegions(u, bar);
+	ASSERT_EQ(r.status, BooleanStatus::Ok);
+	EXPECT_TRUE(sameRing(r.region.outer, square(0, 0, 3000, 4000)));
+	ASSERT_EQ(r.region.holes.size(), 1U);
+	EXPECT_EQ(canonical(r.region.holes[0]), (Ring{{1000, 1000}, {1000, 3000}, {2000, 3000}, {2000, 1000}}));
 }
 
-TEST(UnionRings, NearCollinearCrossingSliverCollapsesButStaysSimple) {
+namespace {
+
+	// 9 by 9 m round a 3 by 3 m courtyard.
+	const RegionPolygon kCourtyard{square(0, 0, 9000, 9000), {{{3000, 3000}, {3000, 6000}, {6000, 6000}, {6000, 3000}}}};
+
+} // namespace
+
+TEST(UnionRegions, AFloorFillingACourtyardWholeLeavesNoHole) {
+	const BooleanResult r = unionRegions(kCourtyard, square(3000, 3000, 6000, 6000));
+	ASSERT_EQ(r.status, BooleanStatus::Ok);
+	EXPECT_TRUE(sameRing(r.region.outer, kCourtyard.outer));
+	EXPECT_TRUE(r.region.holes.empty());
+}
+
+TEST(UnionRegions, AFloorFillingACourtyardInPartLeavesASmallerHole) {
+	const BooleanResult r = unionRegions(square(3000, 3000, 4000, 6000), kCourtyard);
+	ASSERT_EQ(r.status, BooleanStatus::Ok);
+	EXPECT_TRUE(sameRing(r.region.outer, kCourtyard.outer));
+	ASSERT_EQ(r.region.holes.size(), 1U);
+	EXPECT_EQ(canonical(r.region.holes[0]), (Ring{{4000, 3000}, {4000, 6000}, {6000, 6000}, {6000, 3000}}));
+}
+
+TEST(UnionRegions, AFloorAcrossACourtyardMakesTwoHoles) {
+	const BooleanResult r = unionRegions(kCourtyard, square(4000, 3000, 5000, 6000));
+	ASSERT_EQ(r.status, BooleanStatus::Ok);
+	EXPECT_EQ(r.region.holes.size(), 2U);
+}
+
+TEST(UnionRegions, AFloorBesideAFloorWithAHoleKeepsTheHole) {
+	const BooleanResult r = unionRegions(kCourtyard, square(9000, 0, 12000, 9000));
+	ASSERT_EQ(r.status, BooleanStatus::Ok);
+	EXPECT_TRUE(sameRing(r.region.outer, square(0, 0, 12000, 9000)));
+	ASSERT_EQ(r.region.holes.size(), 1U);
+	EXPECT_TRUE(sameRing(r.region.holes[0], kCourtyard.holes[0]));
+}
+
+TEST(UnionRegions, AFloorStandingClearInACourtyardIsDisjoint) {
+	EXPECT_EQ(unionRegions(kCourtyard, square(4000, 4000, 5000, 5000)).status, BooleanStatus::Disjoint);
+}
+
+TEST(UnionRegions, AHoleMeetingTheOuterRingAtACornerIsAPinch) {
+	// The U's slot and the open ground outside meet at (2000, 3000) alone.
+	const Ring u = {{0, 0}, {3000, 0}, {3000, 3000}, {2000, 3000}, {2000, 1000}, {1000, 1000}, {1000, 3000}, {0, 3000}};
+	EXPECT_EQ(unionRegions(u, square(0, 3000, 2000, 4000)).status, BooleanStatus::PinchVertex);
+}
+
+TEST(UnionRegions, NearCollinearCrossingSliverCollapsesButStaysSimple) {
 	// B is a thin slab overlapping A's top edge; its bottom edge runs at a very
 	// shallow angle (30 mm rise over 60,000 mm) just inside A, so the two side
 	// edges cross A's top edge and the bottom-edge crossings round to the grid.
@@ -152,24 +201,24 @@ TEST(UnionRings, NearCollinearCrossingSliverCollapsesButStaysSimple) {
 	const Ring a = square(0, 0, 100000, 100000);
 	const Ring b = {{20000, 99000}, {80000, 99030}, {80000, 101000}, {20000, 101000}};
 
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
-	EXPECT_TRUE(isSimple(r.ring).pass);
+	EXPECT_TRUE(isSimple(r.region.outer).pass);
 
 	// True union: 100000^2 + 60000 x 1000 bump = 10,060,000,000. Allow a small
 	// rounding band for the collapsed near-collinear sliver.
-	const std::int64_t got	= area2(r.ring) / 2;
+	const std::int64_t got	= area2(r.region.outer) / 2;
 	const std::int64_t want = 10'060'000'000;
 	EXPECT_LT(std::llabs(got - want), 100'000);
 }
 
-TEST(UnionRings, InvalidInputRejected) {
+TEST(UnionRegions, InvalidInputRejected) {
 	const Ring degenerate = {{0, 0}, {1000, 0}};	  // fewer than 3 vertices
 	const Ring a		  = square(0, 0, 1000, 1000);
-	EXPECT_EQ(unionRings(degenerate, a).status, BooleanStatus::InvalidInput);
+	EXPECT_EQ(unionRegions(degenerate, a).status, BooleanStatus::InvalidInput);
 
 	const Ring selfIntersecting = {{0, 0}, {1000, 1000}, {1000, 0}, {0, 1000}}; // bowtie
-	EXPECT_EQ(unionRings(selfIntersecting, a).status, BooleanStatus::InvalidInput);
+	EXPECT_EQ(unionRegions(selfIntersecting, a).status, BooleanStatus::InvalidInput);
 }
 
 // ---------------------------------------------------------------------------
@@ -209,38 +258,49 @@ TEST(BooleanProperties, UnionAreaEqualsSumMinusIntersectionAxisAligned) {
 	const Ring a = square(0, 0, 1000, 1000);
 	const Ring b = square(400, 400, 1400, 1400);
 
-	const BooleanResult u = unionRings(a, b);
+	const BooleanResult u = unionRegions(a, b);
 	ASSERT_EQ(u.status, BooleanStatus::Ok);
 	// Overlap is 600x600 = 360,000. Union = 2,000,000 - 360,000 = 1,640,000.
-	EXPECT_EQ(area2(u.ring), 3'280'000);
-	EXPECT_TRUE(isSimple(u.ring).pass);
+	EXPECT_EQ(area2(u.region.outer), 3'280'000);
+	EXPECT_TRUE(isSimple(u.region.outer).pass);
 }
 
 // ---------------------------------------------------------------------------
 // Adversarial cases: bridge shapes, two-stretch shared edges, status reachability.
 // ---------------------------------------------------------------------------
 
-TEST(UnionRings, BridgeAcrossSlotEnclosesHoleRejected) {
+TEST(UnionRegions, BridgeAcrossSlotEnclosesAHole) {
 	// A is a U with tall prongs (slot interior x in [20,40], y in [20,60]). B is a
 	// bar spanning the slot at y in [40,50], sharing a vertical edge stretch on each
 	// prong's inner wall (x=20 and x=40, two disjoint shared stretches). The union
-	// caps the slot, enclosing the region below the bar as a void: must reject.
+	// caps the slot, enclosing the region below the bar as a void.
 	Ring a = {{0, 0}, {60, 0}, {60, 60}, {40, 60}, {40, 20}, {20, 20}, {20, 60}, {0, 60}};
 	Ring b = {{20, 40}, {40, 40}, {40, 50}, {20, 50}};
-	const BooleanResult r = unionRings(a, b);
-	EXPECT_FALSE(r.ok());
-	EXPECT_EQ(r.status, BooleanStatus::ResultHasHole) << "status=" << static_cast<int>(r.status);
+	const BooleanResult r = unionRegions(a, b);
+	ASSERT_TRUE(r.ok()) << "status=" << static_cast<int>(r.status);
+	EXPECT_EQ(r.region.outer.size(), 8U);
+	ASSERT_EQ(r.region.holes.size(), 1U);
+	EXPECT_EQ(canonical(r.region.holes[0]), (Ring{{20, 20}, {20, 40}, {40, 40}, {40, 20}}));
 }
 
-TEST(UnionRings, TwoDisjointEdgeStretchesNoHoleMerges) {
+TEST(UnionRegions, TwoDisjointEdgeStretchesNoHoleMerges) {
 	// Control: B fills the entire slot mouth (x in [20,40], y in [20,60]), sharing
 	// the same two vertical stretches but enclosing nothing. The union is a solid
 	// rectangle 60x60 and must succeed.
 	Ring a = {{0, 0}, {60, 0}, {60, 60}, {40, 60}, {40, 20}, {20, 20}, {20, 60}, {0, 60}};
 	Ring b = square(20, 20, 40, 60);
-	const BooleanResult r = unionRings(a, b);
+	const BooleanResult r = unionRegions(a, b);
 	ASSERT_TRUE(r.ok()) << "status=" << static_cast<int>(r.status);
-	EXPECT_EQ(area2(r.ring), 60 * 60 * 2);
+	EXPECT_EQ(area2(r.region.outer), 60 * 60 * 2);
+}
+
+TEST(RingsInteriorOverlap, AHoleIsNotInterior) {
+	EXPECT_FALSE(ringsInteriorOverlap(kCourtyard, square(4000, 4000, 5000, 5000))) << "clear in the hole";
+	EXPECT_FALSE(ringsInteriorOverlap(square(3000, 3000, 6000, 6000), kCourtyard)) << "filling the hole";
+	EXPECT_TRUE(ringsInteriorOverlap(kCourtyard, square(2000, 4000, 4000, 5000))) << "over the hole's edge";
+	EXPECT_TRUE(ringsInteriorOverlap(kCourtyard, square(-1000, -1000, 10000, 10000))) << "round it all, the hole in it";
+	EXPECT_TRUE(ringsInteriorOverlap(square(2000, 2000, 7000, 7000), kCourtyard)) << "round the hole";
+	EXPECT_TRUE(ringsInteriorOverlap(kCourtyard, square(1000, 1000, 2000, 2000))) << "in the solid part";
 }
 
 TEST(RingsInteriorOverlap, RingEntersThroughSharedEdge) {

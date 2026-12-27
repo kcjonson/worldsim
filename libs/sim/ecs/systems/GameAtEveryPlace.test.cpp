@@ -162,7 +162,7 @@ namespace ecs {
 			}
 			placeNothingElsewhere(executor, world::test::chunksAround(origin.chunk(), 3));
 			world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
-			ground.stand(origin.place(), 600.0);
+			ground.stand(origin.place(), 150.0);
 			placeEveryChunk(ground.keeper());
 
 			// A built wall north to south, its door not built yet.
@@ -363,7 +363,7 @@ namespace ecs {
 	} // namespace
 
 	TEST_F(GameAtEveryPlace, TheSameSceneIsPlayedTheSame) {
-		const Played base = playScene(world::test::kLandingPlace);
+		const Played base = playScene(world::test::kTestPlaces.front());
 		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
 			SCOPED_TRACE(place.name);
 			// A hundred metres from a pole the harvester's north, which his idle walk's heading is drawn from, is 3 degrees off
@@ -371,7 +371,7 @@ namespace ecs {
 			const bool northTurns = std::abs(place.latitude) > 89.9;
 			const int  ticksOff = northTurns ? 2 : 1;
 			const int  spotsOff = northTurns ? 8 : 4;
-			const Played there = playScene(place);
+			const Played there = &place == &world::test::kTestPlaces.front() ? base : playScene(place);
 			EXPECT_TRUE(there.treeSeen) << "the harvester never saw the tree";
 			EXPECT_GE(there.harvestedAt, 0) << "the tree was never harvested";
 			EXPECT_GE(there.builtAt, 0) << "the door was never built";

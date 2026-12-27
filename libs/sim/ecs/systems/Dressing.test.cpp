@@ -4,6 +4,12 @@
 #include "Dressing.test.h"
 #include "PlacedItemSystem.h"
 
+#include <outfits/ClothingConditions.h>
+#include <outfits/ColonyOutfits.h>
+#include <outfits/OutfitWeights.h>
+
+#include <assets/figure/GarmentTypes.h>
+
 using ecs::test::DressingTest;
 using ecs::test::kLanding;
 
@@ -1066,6 +1072,113 @@ namespace ecs {
 			expectNothingLostOrDoubled("the haul done");
 		}
 
+		/// Ada asleep with her pack beside her, too rested to be kept from work, and Bo up with nothing to do as a tree that both
+		/// know of is marked for chopping.
+		class OneTreeForTwoTest : public ToBedTest {
+		  protected:
+			void SetUp() override {
+				ToBedTest::SetUp();
+				makeBed({5.0F, 0.0F});
+				setNeed(ada, "energy", 22.0F);
+				beforeBed();
+				fallAsleep();
+				bo = createColonist({8.0F, 4.0F});
+				runFrames(5);
+				treeToChop(ada, kTree);
+				remember(bo, kTree, "Tree", assets::CapabilityType::Harvestable);
+			}
+
+			virtual void beforeBed() {}
+
+			/// Until she is at the tree, with neither her in bed again nor Bo at it on the way.
+			void expectSheGetsToIt() {
+				bool boWorked = false;
+				bool backToBed = false;
+				ASSERT_TRUE(runUntil([&] {
+					boWorked = boWorked || works(bo);
+					backToBed = backToBed || world->getComponent<Task>(ada)->boundForSleep;
+					return works(ada) || boWorked || backToBed;
+				}));
+				EXPECT_FALSE(boWorked);
+				EXPECT_FALSE(backToBed);
+				EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
+			}
+
+			[[nodiscard]] bool works(EntityID colonist) {
+				const Task& task = *world->getComponent<Task>(colonist);
+				return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work;
+			}
+
+			static constexpr glm::vec2 kTree{9.0F, 3.0F};
+			EntityID				   bo = kInvalidEntity;
+		};
+
+		// The tree she gets up for is hers while she puts her pack on.
+		TEST_F(OneTreeForTwoTest, TheOneWhoGetsUpForItKeepsItWhileSheDresses) {
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			expectSheGetsToIt();
+			EXPECT_EQ(whereIs(armour).place, ItemPlace::Worn);
+		}
+
+		/// She sleeps in a nightshirt.
+		class OneTreeInANightshirtTest : public OneTreeForTwoTest {
+		  protected:
+			void beforeBed() override {
+				using assets::ClothingSlot;
+				registerGarment("Nightshirt", {ClothingSlot::Tops, ClothingSlot::Bottoms}).everyday = false;
+				definitions = outfits::loadClothingConditions(testing::repoConfig() / "outfits" / "conditions", testing::shippedVocabulary(), {}).conditions;
+				weights = outfits::loadOutfitWeights(testing::repoConfig() / "outfits" / "weights.xml").weights;
+				setUpColonyOutfits(*world, definitions);
+				ai->setClothesRules(testing::shippedVocabulary(), weights);
+				wearing(ada, "Trousers");
+				nightshirt = store(ada, "Nightshirt");
+				setOwner(*world, nightshirt, ada);
+				outfits::ColonyOutfits& colony = *colonyOutfits(*world);
+				const outfits::OutfitId night = colony.createOutfit("Night");
+				for (const ClothingSlot slot : {ClothingSlot::Tops, ClothingSlot::Bottoms}) {
+					outfits::TypeTicks ticks;
+					ticks.set({.branches = {}, .garment = "Nightshirt"}, true, assets::garmentTypes(assets::AssetRegistry::Get(), slot));
+					colony.setSlot(night, slot, ticks);
+				}
+				outfits::TriggeringCondition asleep;
+				asleep.definition = "sleep";
+				asleep.outfits = {night};
+				colony.addCondition(std::move(asleep));
+			}
+
+			outfits::ClothingConditions definitions;
+			outfits::OutfitWeights		weights;
+			EntityID					nightshirt = kInvalidEntity;
+		};
+
+		// The day's clothes are chosen once her pack is on, with nothing under way, and it is still hers.
+		TEST_F(OneTreeInANightshirtTest, SheKeepsItWhileSheChangesIntoTheDaysClothesToo) {
+			ASSERT_EQ(whereIs(nightshirt).place, ItemPlace::Worn);
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			expectSheGetsToIt();
+			EXPECT_NE(whereIs(nightshirt).place, ItemPlace::Worn);
+			EXPECT_EQ(whereIs(shirt).place, ItemPlace::Worn);
+		}
+
+		// Hunger takes her from it halfway dressed, and the tree is anybody's again.
+		TEST_F(OneTreeForTwoTest, ANeedThatTakesHerFromItLeavesItToTheOther) {
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			runFrames(5);
+			ASSERT_FALSE(works(bo));
+			setNeed(ada, "hunger", 5.0F);
+			ASSERT_TRUE(runUntil([&] { return works(bo); }));
+			EXPECT_FALSE(works(ada));
+		}
+
+		// So it is once the player steers her.
+		TEST_F(OneTreeForTwoTest, TakingControlOfHerLeavesItToTheOther) {
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			runFrames(5);
+			ASSERT_FALSE(works(bo));
+			ASSERT_EQ(ai->enterControl(ada), AIDecisionSystem::OrderRefusal::None);
+			EXPECT_TRUE(runUntil([&] { return works(bo); }, 120));
+		}
+
 		/// ToBedTest with beds that stand in the world, where whose they are is read.
 		class ToWhoseBedTest : public ToBedTest {
 		  protected:
@@ -1075,6 +1188,38 @@ namespace ecs {
 				world->registerSystem<PlacedItemSystem>();
 			}
 		};
+
+		// A wall between her and her full pack in the morning: she hauls the stone without it, since it is not on her to be in
+		// the way, and it counts again once there is a way to it.
+		TEST_F(ToWhoseBedTest, AFullPackThereIsNoWayToTakesNoRoomFromWork) {
+			fillPack(PackIs::FullOfThings);
+			makeBed({5.0F, 0.0F});
+			fallAsleep();
+			ASSERT_EQ(whereIs(pack).place, ItemPlace::Pile);
+			stoneWanted(WantedFor::Craft);
+			const PlaceKey lies =
+				placeKey(world->getComponent<Location>(whereIs(pack).holder)->point, assets::AssetRegistry::Get().getDefNameId("Backpack"));
+			const auto wallItOff = [&] {
+				world->getComponent<SourceReachMemo>(ada)->recordVerdict(
+					lies, {.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(ada)->beliefVersion}, 0
+				);
+			};
+			EXPECT_TRUE(withLaidByPacks(*world, ada, inventoryOf(ada)).has_value());
+			wallItOff();
+			EXPECT_FALSE(withLaidByPacks(*world, ada, inventoryOf(ada)).has_value());
+			wake();
+			ASSERT_TRUE(runUntil([&] {
+				wallItOff();
+				return inventoryOf(ada).hasItem("Stone") || inventoryOf(ada).isHolding("Stone");
+			}));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Pile);
+
+			++world->getComponent<Memory>(ada)->beliefVersion;
+			requestDecision(*world->getComponent<Task>(ada));
+			ASSERT_TRUE(runUntil([&] { return withLaidByPacks(*world, ada, inventoryOf(ada)).has_value(); }));
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
+		}
 
 		// Whoever's the bed is, the gear comes off beside it and goes on again in the morning, and she comes to own the shared one.
 		TEST_F(ToWhoseBedTest, InHerOwnBedOrACommunalOneTheGearWaitsBesideIt) {
@@ -1207,6 +1352,70 @@ namespace ecs {
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
+		// ===== Marked things with no room =====
+
+		// A mark asks for the thing to go. With no room for what it gives, or room for part of it, it is cut all the same and
+		// what won't fit lies beside it: a plant in one cut, a bush that gives over several in as many, marked until the last.
+		TEST_F(DressingTest, WithNoRoomAMarkedThingIsCutOnceAndItsGoodsLieThere) {
+			registerItem("Keepsake", assets::ItemCategory::RawMaterial, 1).itemProperties->massKg = 0.01F;
+			registerItem("Stone", assets::ItemCategory::RawMaterial, 5);
+			uint32_t pool = 0;
+			actions->setDecrementResourceCallback([&pool](const std::string&, world::WorldPoint, uint32_t requested) {
+				const uint32_t removed = std::min(pool, requested);
+				pool -= removed;
+				return ActionSystem::ResourceDraw{.removed = removed, .depleted = pool == 0};
+			});
+			while (inventoryOf(ada).hasSpace()) {
+				setOwner(*world, store(ada, "Keepsake"), ada);
+			}
+			const auto lyingStone = [&] {
+				uint32_t units = 0;
+				for (auto [pile, stack, appearance] : world->view<ResourceStack, Appearance>()) {
+					units += appearance.defName == "Stone" ? stack.quantity : 0U;
+				}
+				return units;
+			};
+			enum class Case : uint8_t { NoRoom, NoRoomPooled, RoomForTwo };
+			uint32_t stoneCut = 0;
+			float	 at = 6.0F;
+			for (const Case which : {Case::NoRoom, Case::NoRoomPooled, Case::RoomForTwo}) {
+				SCOPED_TRACE(static_cast<int>(which));
+				if (which == Case::RoomForTwo) {
+					spend(*world, inventoryOf(ada).removeItem("Keepsake", 1));
+					addItem(inventoryOf(ada), "Stone", 3);
+					stoneCut += 3;
+				}
+				const bool pooled = which == Case::NoRoomPooled;
+				stoneCut += pooled ? 12 : 4;
+				treeToChop(ada, {at, 0.0F});
+				at += 4.0F;
+				auto& cut = *const_cast<assets::AssetDefinition&>(*assets::AssetRegistry::Get().getDefinition("Tree")).capabilities.harvestable;
+				cut.amountMin = cut.amountMax = 4;
+				cut.totalResourceMin = cut.totalResourceMax = pooled ? 12 : 0;
+				pool = pooled ? 12 : 0;
+				const auto& marks = world->getSystem<MarkSystem>().registry();
+				int			cuts = 0;
+				bool		cutting = false;
+				EXPECT_TRUE(runUntil(
+					[&] {
+						const Action& action = *world->getComponent<Action>(ada);
+						const bool	  cutsNow = action.isActive() && action.hasTakeSource() && action.takeSource().sourceDefName == "Tree";
+						cuts += cutsNow && !cutting ? 1 : 0;
+						cutting = cutsNow;
+						EXPECT_FALSE(marks.empty() && pool > 0) << "the mark went before the last cut";
+						return marks.empty() && drops.empty();
+					},
+					3000
+				));
+				EXPECT_EQ(cuts, pooled ? 3 : 1);
+				// What did fit she sets down in her own time, as nothing wants it.
+				if (which != Case::RoomForTwo) {
+					EXPECT_EQ(lyingStone(), stoneCut);
+				}
+				EXPECT_EQ(lyingStone() + inventoryOf(ada).getQuantity("Stone"), stoneCut);
+			}
+		}
+
 		// ===== Ten days =====
 
 		// Three colonists with packs and armour live ten days of needs, work, orders, and changes of clothes, now and then with a
@@ -1290,7 +1499,12 @@ namespace ecs {
 			std::vector<world::WorldPoint> stones;
 			std::mt19937					random(1601);
 			const auto	 oneIn = [&random](uint32_t count) { return random() % count == 0; };
-			int			 worked = 0;
+			// Every cut that took something from its tree.
+			int			 cuts = 0;
+			actions->setTakeSourceCallback([&cuts](const std::string& defName, world::WorldPoint, ActionSystem::SourceTake, float) {
+				cuts += defName == "AxeTree" ? 1 : 0;
+				return ActionSystem::SourceState::Ready;
+			});
 			int			 changes = 0;
 			int			 orders = 0;
 			auto		 day = clock.clockTime().day;
@@ -1344,7 +1558,6 @@ namespace ecs {
 					}
 					settler.laidBy = laidBy;
 					if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work) {
-						++worked;
 						ASSERT_EQ(laidBy, 0) << "at work without their gear";
 					}
 					if (oneIn(700)) {
@@ -1399,7 +1612,7 @@ namespace ecs {
 				EXPECT_TRUE(world->isAlive(item));
 				EXPECT_EQ(ownerOf(*world, item), owner);
 			}
-			EXPECT_GT(worked, 100);
+			EXPECT_GT(cuts, 100);
 			EXPECT_GT(changes, 50);
 			EXPECT_GT(orders, 10);
 			// A need or a job gets them up at night whatever they wear: a few times a day, over all of them.

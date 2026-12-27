@@ -27,6 +27,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <numbers>
 
 namespace world_sim {
 
@@ -59,15 +60,15 @@ namespace world_sim {
 		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, kGround);
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
-		EXPECT_NEAR(ecs::test::metersFromLanding(markers.front().headTop).x, 3.0F, ecs::test::kPlaceRoundingMeters);
-		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headTop).y, 4.0F + ecs::test::kPlaceRoundingMeters) << "at or above where he stands";
+		EXPECT_NEAR(ecs::test::metersFromLanding(markers.front().headEnd).x, 3.0F, ecs::test::kPlaceRoundingMeters);
+		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headEnd).y, 4.0F + ecs::test::kPlaceRoundingMeters) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
 		EXPECT_TRUE(episodeMarkers(world, boxes, kGround).empty()) << "the marker goes as the episode ends";
 	}
 
-	// Over a skeleton figure the marker stands on the crown of his head as his pose draws it (skeleton-figures.md,
-	// section 5.12): high above his feet while he stands, and by his head on the ground once he lies asleep.
+	// By a skeleton figure the marker stands clear of his head as his pose draws it (skeleton-figures.md, section 5.12):
+	// above it while he stands or works, and beyond it the way it points once he lies asleep.
 	TEST(EpisodeMarkersTest, TheMarkerStandsOnAFiguresCrown) {
 		const testing::HumanFigureAssets human;
 		ASSERT_TRUE(human.loaded);
@@ -80,10 +81,11 @@ namespace world_sim {
 		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
 		world.update(0.016F);
 
-		const glm::vec2 standing = ecs::test::metersFromLanding(episodeMarkers(world, boxes, kGround).front().headTop);
+		const glm::vec2 standing = ecs::test::metersFromLanding(episodeMarkers(world, boxes, kGround).front().headEnd);
 		EXPECT_NEAR(standing.x, 3.0F, 0.1F);
 		EXPECT_LT(standing.y, 4.0F - 0.6F) << "his 1.72 m is 0.6 m up the screen";
 		EXPECT_GT(standing.y, 4.0F - 0.9F);
+		EXPECT_EQ(episodeMarkers(world, boxes, kGround).front().away, glm::vec2(0.0F, -1.0F));
 
 		// Asleep where he stood, heading +x: he lies with his head behind his hips.
 		const ecs::ActionValues sleeping{.asleep = true, .motion = "sleep"};
@@ -93,9 +95,46 @@ namespace world_sim {
 		world.getComponent<ecs::Action>(sulking)->values = &sleeping;
 		world.getComponent<ecs::Task>(sulking)->state = ecs::TaskState::Arrived;
 		world.update(0.016F);
-		const glm::vec2 lying = ecs::test::metersFromLanding(episodeMarkers(world, boxes, kGround).front().headTop);
+		const glm::vec2 lying = ecs::test::metersFromLanding(episodeMarkers(world, boxes, kGround).front().headEnd);
 		EXPECT_LT(lying.x, 3.0F - 0.5F) << "over his head, not his hips";
 		EXPECT_GT(lying.y, 4.0F - 0.35F) << "his head is on the ground";
+
+		EXPECT_NEAR(episodeMarkers(world, boxes, kGround).front().away.x, -1.0F, 0.05F);
+
+		// Posed from his first frame, so he is at his heading at once. Asleep, the marker goes the way his head points,
+		// which is opposite to his heading; at work on his feet it goes up.
+		const ecs::ActionValues working{.motion = "work"};
+		const auto posed = [&](const char* name, glm::vec2 at, float heading, const ecs::ActionValues& values) {
+			const ecs::EntityID colonist = colonistAt(world, name, at);
+			testing::drawAsHuman(world, colonist);
+			world.getComponent<ecs::Rotation>(colonist)->radians = heading;
+			world.addComponent<ecs::LowMoodEpisode>(colonist, ecs::LowMoodEpisode{});
+			world.addComponent<ecs::Action>(colonist, ecs::Action{});
+			world.addComponent<ecs::Task>(colonist, ecs::Task{});
+			world.getComponent<ecs::Action>(colonist)->values = &values;
+			world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+			return colonist;
+		};
+		constexpr float		kQuarterTurn = std::numbers::pi_v<float> / 2.0F;
+		const ecs::EntityID headDown = posed("Mara", {6.0F, 4.0F}, -kQuarterTurn, sleeping);
+		const ecs::EntityID headUp = posed("Rin", {9.0F, 4.0F}, kQuarterTurn, sleeping);
+		const ecs::EntityID diagonal = posed("Ada", {12.0F, 4.0F}, -kQuarterTurn / 2.0F, sleeping);
+		const ecs::EntityID worker = posed("Grace", {15.0F, 4.0F}, -kQuarterTurn, working);
+		world.update(0.016F);
+		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, kGround);
+		const auto markerOf = [&markers](ecs::EntityID colonist) { return *std::ranges::find(markers, colonist, &EpisodeMarker::colonist); };
+		const auto endOf = [&markerOf](ecs::EntityID colonist) { return ecs::test::metersFromLanding(markerOf(colonist).headEnd); };
+
+		EXPECT_NEAR(markerOf(headDown).away.y, 1.0F, 0.05F);
+		EXPECT_GT(endOf(headDown).y, 4.0F + 0.5F) << "past his head, not at his chin";
+		EXPECT_NEAR(markerOf(headUp).away.y, -1.0F, 0.05F);
+		EXPECT_LT(endOf(headUp).y, 4.0F - 0.5F);
+		EXPECT_NEAR(markerOf(diagonal).away.x, -0.707F, 0.2F);
+		EXPECT_NEAR(markerOf(diagonal).away.y, 0.707F, 0.2F);
+		EXPECT_LT(endOf(diagonal).x, 12.0F - 0.3F);
+		EXPECT_GT(endOf(diagonal).y, 4.0F + 0.3F);
+		EXPECT_EQ(markerOf(worker).away, glm::vec2(0.0F, -1.0F));
+		EXPECT_LT(endOf(worker).y, 4.0F - 0.3F) << "above him, whatever he leans";
 	}
 
 	// The marker flashes as each burst of an episode in bursts begins, for a fixed real time from the frame that first

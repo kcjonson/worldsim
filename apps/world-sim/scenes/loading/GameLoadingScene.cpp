@@ -12,6 +12,7 @@
 #include "GameWorldState.h"
 #include "SceneTypes.h"
 #include "UserSettings.h"
+#include "scenes/loading/PlanetReader.h"
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/shared/LandingSiteSurvey.h"
 #include "scenes/shared/LoadFailureView.h"
@@ -40,7 +41,6 @@
 #include <world/rendering/VisibilityCoverRenderer.h>
 
 #include <worldgen/data/Biome.h>
-#include <worldgen/io/PlanetIO.h>
 #include <worldgen/orbit/PlanetClock.h>
 #include <worldgen/globe/PlaceLatLon.h>
 #include <worldgen/globe/PlanetLanding.h>
@@ -49,6 +49,7 @@
 #include <sitka/shapes/Text.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <optional>
@@ -60,12 +61,14 @@ namespace {
 	constexpr const char* kSceneName = "gameloading";
 	// Ground that can't be made is tried this many updates before the load gives up: past the keeper's own last try.
 	constexpr int kUpdatesToGiveUp = 200;
+	// The bar's share for everything up to a planet to land on; the ground has the rest.
+	constexpr float kPlanetProgress = 0.3F;
 
 	namespace tokens = world_sim::tokens;
 	namespace family = sitka::tokens::font::family;
 
 	/// Loading phases
-	enum class LoadingPhase { BakingGround, PreparingPlanet, ChoosingSite, Initializing, Failed, LoadingGround, Complete, Cancelling };
+	enum class LoadingPhase { BakingGround, PreparingPlanet, ReadingPlanet, ChoosingSite, Initializing, Failed, LoadingGround, Complete, Cancelling };
 
 	class GameLoadingScene : public app::Scene {
 	  public:
@@ -118,6 +121,10 @@ namespace {
 					preparePlanet();
 					break;
 
+				case LoadingPhase::ReadingPlanet:
+					readPlanet();
+					break;
+
 				case LoadingPhase::ChoosingSite:
 					chooseSite();
 					break;
@@ -156,7 +163,6 @@ namespace {
 			LOG_INFO(Game, "GameLoadingScene - Exiting");
 			siteSurvey.cancel();
 			asyncProcessor.reset();
-			// Note: worldState is moved to GameWorldState::SetPending() before exit
 		}
 
 		std::string exportState() const override {
@@ -293,11 +299,10 @@ namespace {
 		void preparePlanet() {
 			if (startConfig->world) {
 				phase = LoadingPhase::Initializing;
-				progress = 0.3F;
+				progress = kPlanetProgress;
 				return;
 			}
 
-			updateStatusText("Loading planet...");
 			auto resolved = cedar::findResource(world_sim::kQuickstartPlanetResource);
 			if (!resolved) {
 				// Best-effort: show the primary expected path (exe-relative) so the user
@@ -310,15 +315,25 @@ namespace {
 				return;
 			}
 
-			auto planet = worldgen::loadPlanet(*resolved);
-			if (!planet) {
-				fail({"The quickstart planet at '" + resolved->string() + "' failed to load; the log names why."});
+			updateStatusText("Loading planet...");
+			progressBeforeRead = progress;
+			world_sim::quickstartPlanetReader().start(*resolved);
+			phase = LoadingPhase::ReadingPlanet;
+		}
+
+		void readPlanet() {
+			world_sim::PlanetReader& reader = world_sim::quickstartPlanetReader();
+			progress = std::lerp(progressBeforeRead, kPlanetProgress, reader.progress());
+			const worldgen::PlanetRead* const read = reader.result();
+			if (read == nullptr) {
 				return;
 			}
-
-			LOG_INFO(Game, "GameLoadingScene - Loaded quickstart planet (n=%u)", planet->params.gridSubdivision);
-			progress = 0.3F;
-			adoptQuickstartPlanet(std::move(planet));
+			if (!read->world) {
+				fail({read->problem});
+				return;
+			}
+			LOG_INFO(Game, "GameLoadingScene - Loaded quickstart planet (n=%u)", read->world->params.gridSubdivision);
+			adoptQuickstartPlanet(read->world);
 		}
 
 		// Quick Start lands on the first suggested site with its biome preference, found on the survey's worker.
@@ -461,8 +476,7 @@ namespace {
 			}
 
 			const world_sim::WorldGround::Readiness readiness = ground.readiness();
-			// The planet was 0-30% of the bar.
-			progress = 0.3F + 0.7F * static_cast<float>(readiness.ready) / static_cast<float>(readiness.wanted);
+			progress = kPlanetProgress + (1.0F - kPlanetProgress) * static_cast<float>(readiness.ready) / static_cast<float>(readiness.wanted);
 			if (readiness.isAll() && viewBaked) {
 				LOG_INFO(Game, "GameLoadingScene - %zu chunks in view ready", inView.size());
 				phase = LoadingPhase::Complete;
@@ -477,13 +491,10 @@ namespace {
 
 			// The processor runs on the ground keeper's workers, which the game takes with the state
 			asyncProcessor.reset();
-			world_sim::GameWorldState::SetPending(std::move(worldState));
-
-			// Switch to game scene
-			owner->scenes().switchTo(world_sim::scenes::Game.name);
+			world_sim::GameWorldState::HandOver(*owner, std::move(worldState));
 		}
 
-		/// Cancel loading - waits for async tasks to complete with UI feedback
+		/// Cancel loading. The planet's read goes on, for the menu's backdrop.
 		void cancelLoading() {
 			siteSurvey.cancel();
 			// Waits for the placements that are running, and no more
@@ -497,6 +508,7 @@ namespace {
 		// Loading state
 		LoadingPhase			 phase = LoadingPhase::Initializing;
 		float					 progress = 0.0F;
+		float					 progressBeforeRead = 0.0F; // the ground bake's, when this scene had one to do
 		int						 updatesFailing = 0; // on end, with ground that can't be made
 		std::vector<std::string> failureMessages; // why the load failed, once phase is Failed
 
