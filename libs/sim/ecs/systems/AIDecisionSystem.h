@@ -205,6 +205,9 @@ struct ChainOffer {
 	ChainTarget source;
 	ChainTarget destination;
 	ChainGoal	goal;
+	/// What a fetch or a cut would bring with hands enough: goal.quantity before what he can lift now bounds it
+	/// (sizeWorkOption). None for an option not sized so.
+	std::optional<uint32_t> quantityBeforeLift;
 	/// The first target the chain walks to (or acts at), once resolved: what a start that fails is refused on.
 	ChainTarget first;
 	/// An idle row's option, whose target is resolved only when the selection reaches it in rank order, so a decision
@@ -552,7 +555,8 @@ public:
 	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
 	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
 
-	/// `task` carries a marked thing off (WorkChains::carriesOff).
+	/// `task` moves a thing for its owner: a marked one off a site (WorkChains::carriesOff), or one to storage by its id
+	/// (ChainGoal::uniqueItem).
 	[[nodiscard]] bool carriesOff(const Task& task) const;
 
 	/// `task` runs a cut that was to carry its goods in, with none in hand yet from a cut before it, and the player has since
@@ -861,10 +865,14 @@ private:
 		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
 	);
 
-	/// A thing he holds that was given to somebody else goes to the ground where he stands, and one in a pack he laid by
-	/// beside that pack, once he is awake and between actions, so whatever he uses next is his to use and its owner can reach it. The cargo claims it was part of go with
-	/// it, and so does the haul when it was the last of them.
-	void setDownOthersThings(EntityID entity, struct Task& task, struct Inventory& inventory);
+	/// Somebody else's thing that he holds goes to the ground where he stands, and so does one he was hauling, his own
+	/// included, once the haul has ended (Task::abandonedThing), unless it was given to him on the way or a step of his clothes names it. One in a pack he laid
+	/// by goes beside that pack. All once he is awake and between actions, so whatever he uses next is his to use and its
+	/// owner can reach it. The cargo claims it was part of go with it, and so does the haul when it was the last of them.
+	void setDownWhatIsNotHisToKeep(EntityID entity, struct Task& task, struct Inventory& inventory);
+
+	/// Whether the work of `selected` takes `item`, a tool of his in `inventory`, and he has no other of his own for it there.
+	[[nodiscard]] bool isToolFor(EntityID entity, const struct Inventory& inventory, const EvaluatedOption& selected, EntityID item) const;
 
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
@@ -1235,6 +1243,9 @@ private:
 		enum class Kind : uint8_t { Offered, NotNow, Over };
 		Kind		kind = Kind::Over;
 		const char* givenUp = nullptr;
+		/// Not now, for somebody's work is moving it (isMovingThing), and he could fetch it from where it lies, or once it is
+		/// carried from where it goes: it is to be waited for, and nothing chosen in its place.
+		bool onItsWay = false;
 	};
 	/// Each judges its step and changes nothing; `offer` takes the step's targets when it is Offered. The first is for what
 	/// he goes to and takes up, to put on or to have back, from `where` it is (findItem); `last` says no other step can still make room for it.
@@ -1461,6 +1472,22 @@ private:
 	/// an item asked about again.
 	void findFetchers(const ChainDecision& decision, uint32_t item);
 
+	/// The row and the player's priority for the work options from `firstOption` on, once what each takes is settled: a cut's
+	/// row is by what is cut.
+	void settleWorkRows(
+		const ChainDecision&  decision,
+		std::size_t			  firstOption,
+		const GoalTask&		  goal,
+		const GoalTask&		  root,
+		uint32_t			  item,
+		struct DecisionTrace& trace
+	);
+
+	/// Offer the haul entry `workIndex` for a thing somebody owns that belongs in another storage container
+	/// (StorageGoalSystem::ownedHauls), by its id: the first in rank order that he could fetch, to the best container he can
+	/// bring it to, and the one he is on.
+	void offerOwnedHauls(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
+
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
@@ -1559,6 +1586,9 @@ private:
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
 	[[nodiscard]] std::optional<world::WorldPoint> chainRouteEnd(const ChainDecision& decision, const ChainTarget& target);
+	/// Whether chainRouteEnd, having found none, is sure of it. It isn't while the route that would prove a way is out, nor
+	/// when he or the ground there is off the mesh (isRouteEndUnknown): then it is none for now.
+	[[nodiscard]] bool knowsNoWay(const ChainDecision& decision, const ChainTarget& target);
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
 	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
@@ -1590,8 +1620,23 @@ private:
 	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
 	/// one root and item, the one whose trip costs him least a unit, less what a player's mark and the player's priority for
 	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
-	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
+	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less, or a storage
+	/// container he could fill is short of its minimum and his trip fills none (endTripsForRefill); then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
+
+	/// The carry-in of goods he gathers toward no minimum comes before every source while a refill waits for him
+	/// (refillOnceDelivered), so he brings them in and then goes for it. Work on another rung than the refill's, for a craft
+	/// or a build site, is left as it is.
+	void endTripsForRefill(const ChainDecision& decision, struct DecisionTrace& trace) const;
+
+	/// The refill `option` stands for, once the colonist has put down all he holds of `delivered`: work of this decision that
+	/// fills a storage container short of its minimum, for which he has the source, the way, and then the room. None for any
+	/// other option, or when what others bring, or go for next (DecisionTrace::refillNext), covers the shortage.
+	[[nodiscard]] std::optional<DecisionTrace::RefillNext>
+	refillOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered) const;
+
+	/// Note in `trace`, its selection made, the refill he goes for after the carry-in he selected.
+	void noteRefillNext(const ChainDecision& decision, struct DecisionTrace& trace) const;
 
 	/// A haul into storage of the very tool a cut offered him would fetch comes after that cut: the tool goes with him to the
 	/// work, not off to a storage container he would take it out of again. One the player puts before the cut, by his numbers

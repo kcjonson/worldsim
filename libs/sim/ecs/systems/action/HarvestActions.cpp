@@ -75,7 +75,7 @@ namespace ecs {
 
 	bool ActionSystem::applyTake(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		if (action.hasPackagedThing()) {
-			return liftPackaged(action, inventory);
+			return liftPackaged(taker, action, inventory);
 		}
 		if (!action.hasTakeSource()) {
 			return refuseWithoutTarget(action, "take");
@@ -83,14 +83,14 @@ namespace ecs {
 		return takeFromSource(taker, action, colonistPosition, inventory, memory);
 	}
 
-	bool ActionSystem::drawToHand(Inventory& inventory, EntityID item, world::WorldPoint colonistPosition) {
+	bool ActionSystem::drawToHand(EntityID taker, Inventory& inventory, EntityID item, world::WorldPoint colonistPosition) {
 		if (!holdsItem(inventory, item)) {
 			return false;
 		}
 		Goods		  goods = takeItem(inventory, item);
 		const uint8_t hands = itemIsTwoHand(assets::AssetRegistry::Get(), goods.defName()) ? 2 : 1;
 		if (!inventory.hasHandsFree(hands)) {
-			stowHeldToolsForArmful(inventory, colonistPosition);
+			stowHeldToolsForArmful(taker, inventory, colonistPosition);
 		}
 		goods = inventory.pickUp(std::move(goods), hands);
 		const bool drawn = goods.empty();
@@ -143,7 +143,7 @@ namespace ecs {
 				return false;
 			}
 			if (source.sourceStorageId == static_cast<uint64_t>(taker)) {
-				return drawToHand(inventory, source.uniqueItem, colonistPosition);
+				return drawToHand(taker, inventory, source.uniqueItem, colonistPosition);
 			}
 			// Somebody he takes it from may have been told to keep it, or have moved off from where he came up to them.
 			const auto holder = static_cast<EntityID>(source.sourceStorageId);
@@ -166,7 +166,7 @@ namespace ecs {
 		// it cuts drops.
 		const uint32_t room =
 			source.leavesGoods	 ? 0U
-			: source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
+			: source.asEquipment ? (canTakeTool(*world, taker, inventory, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
 								 : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
 		const auto	   seat = [&](Goods goods) {
@@ -182,6 +182,9 @@ namespace ecs {
 				  return inventory.addItem(std::move(goods));
 			  }
 			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
+			  if (!goods.empty() && !roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(goods.defName()))) {
+				  partWithSpareTool(*world, taker, colonistPosition, m_onDropResource);
+			  }
 			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
 			  if (goods.empty()) {
 				  const auto* task = world->getComponent<Task>(taker);
@@ -276,7 +279,7 @@ namespace ecs {
 			// violate the two-hand invariant, then the deposit leg's removeFromHands would find empty
 			// hands and strand the good -- breaking the Wood storage-container-to-storage-container case.
 			if (ecs::itemIsTwoHand(harvestRegistry, source.itemDefName)) {
-				stowHeldToolsForArmful(inventory, colonistPosition);
+				stowHeldToolsForArmful(taker, inventory, colonistPosition);
 				goods = ecs::addArmful(inventory, harvestRegistry, std::move(goods));
 			} else {
 				goods = seat(std::move(goods));
@@ -350,7 +353,7 @@ namespace ecs {
 			if (twoHandPile) {
 				// A two-hand armful needs both hands; stow any held one-hand tool (belt -> pack -> drop)
 				// so an axe in hand doesn't block the lift.
-				stowHeldToolsForArmful(inventory, colonistPosition);
+				stowHeldToolsForArmful(taker, inventory, colonistPosition);
 			}
 			// Off the live component, so the pile tracks what is left, and back on it what he can't hold.
 			Goods		   goods = liftFromPile(*pile.stack, source.itemDefName, twoHandPile ? requested : std::min(requested, room));
@@ -450,7 +453,7 @@ namespace ecs {
 					// (belt -> pack -> drop) first so the wood goes into the hands rather than dropping.
 					Goods felled = makeGoods(*world, source.itemDefName, source.quantity);
 					if (!source.leavesGoods) {
-						stowHeldToolsForArmful(inventory, colonistPosition);
+						stowHeldToolsForArmful(taker, inventory, colonistPosition);
 						felled = ecs::addArmful(inventory, harvestRegistry, std::move(felled));
 					}
 					added = source.quantity - felled.quantity();

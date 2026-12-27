@@ -3,34 +3,59 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "GoalSystemHelpers.h"
+#include "PlacedItemSystem.h"
 
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PlaceKey.h"
+#include "../StoreOrDrop.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
+#include "../WorkServices.h"
 #include "../World.h"
+#include "../components/ChainProgress.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
+#include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/UniqueItem.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/PriorityConfig.h>
 
 #include <algorithm>
 
 namespace ecs {
 
-	bool leavesMinimum(uint64_t rootGoalId) {
+	namespace {
+
+		/// Whether a colony member remembers the `item` that lies in `pile`.
+		[[nodiscard]] bool isRemembered(World& world, EntityID pile, uint32_t item) {
+			const auto* at = world.getComponent<Location>(pile);
+			for (auto [colonist, memory, member] : colonyMemories(world)) {
+				if (at != nullptr && memory.knowsWorldEntity(at->point, item)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+	} // namespace
+
+	bool leavesMinimum(const World& world, uint64_t rootGoalId) {
 		if (rootGoalId == 0) {
 			return false;
 		}
 		const GoalTask* root = GoalTaskRegistry::Get().getGoal(rootGoalId);
-		return root == nullptr || root->owner == GoalOwner::StorageGoalSystem;
+		return root == nullptr ||
+			   (root->owner == GoalOwner::StorageGoalSystem && ownerOf(world, root->destinationEntity) == kInvalidEntity);
 	}
 
 	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
@@ -40,19 +65,25 @@ namespace ecs {
 		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
 		const auto*	   definition = registry.getDefinitionById(item);
 		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
-		return held > minimum ? held - minimum : 0U;
+		const auto*	   store = minimum > 0 ? world.getComponent<Inventory>(storageContainer) : nullptr;
+		if (store == nullptr) {
+			return held;
+		}
+		const uint32_t withOwned = held + store->getQuantity(definition->defName) - sharedQuantity(world, *store, definition->defName);
+		return std::min(held, withOwned - std::min(withOwned, minimum));
 	}
 
 	bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item) {
-		if (!mayTake(world, kInvalidEntity, item)) {
+		if (ownerOf(world, storageContainer) != kInvalidEntity) {
 			return true;
 		}
 		const auto* thing = world.getComponent<UniqueItem>(item);
 		const auto* store = world.getComponent<Inventory>(storageContainer);
-		return thing != nullptr && store != nullptr &&
-			   unitsAboveMinimum(
-				   world, registry, storageContainer, registry.getDefNameId(thing->defName), sharedQuantity(world, *store, thing->defName)
-			   ) > 0;
+		const auto* config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto* definition = thing != nullptr ? registry.getDefinition(thing->defName) : nullptr;
+		return definition != nullptr && store != nullptr &&
+			   store->getQuantity(thing->defName) >
+				   (config != nullptr ? config->getMinAmountFor(thing->defName, definition->category) : 0U);
 	}
 
 	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
@@ -69,6 +100,130 @@ namespace ecs {
 			return true;
 		}
 		return sourceLevel < destinationRank && isNamedByRule(world, registry, destination, item);
+	}
+
+	float
+	storageWorth(const World& world, const assets::AssetRegistry& registry, EntityID thing, EntityID container, world::WorldPoint from) {
+		const auto*	   item = world.getComponent<UniqueItem>(thing);
+		const auto*	   definition = item != nullptr ? registry.getDefinition(item->defName) : nullptr;
+		const auto*	   config = world.getComponent<StorageConfiguration>(container);
+		const auto*	   at = world.getComponent<Location>(container);
+		const EntityID owner = ownerOf(world, container);
+		if (definition == nullptr || config == nullptr || at == nullptr) {
+			return 0.0F;
+		}
+		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		const int					  level =
+			static_cast<int>(config->getPriorityFor(definition->defName, definition->category)) * tuning.getStoragePriorityWeight();
+		const int ownBonus = owner != kInvalidEntity && owner == ownerOf(world, thing) ? tuning.getOwnContainerWeight() : 0;
+		return static_cast<float>(level + ownBonus) + tuning.calculateDistanceFactor(metersApart(from, at->point));
+	}
+
+	bool mayPull(
+		const World&				 world,
+		const assets::AssetRegistry& registry,
+		EntityID					 thing,
+		EntityID					 source,
+		EntityID					 destination,
+		bool						 refills
+	) {
+		const auto* item = world.getComponent<UniqueItem>(thing);
+		const auto* definition = item != nullptr ? registry.getDefinition(item->defName) : nullptr;
+		const auto* to = world.getComponent<StorageConfiguration>(destination);
+		if (definition == nullptr || to == nullptr || source == destination || !to->acceptsItem(definition->defName, definition->category)) {
+			return false;
+		}
+		const EntityID owner = ownerOf(world, thing);
+		const EntityID sourceOwner = ownerOf(world, source);
+		const EntityID destinationOwner = ownerOf(world, destination);
+		if (destinationOwner != kInvalidEntity && destinationOwner != owner) {
+			return false;
+		}
+		const auto* from = world.getComponent<StorageConfiguration>(source);
+		if (from == nullptr || !from->acceptsItem(definition->defName, definition->category) ||
+			(sourceOwner != kInvalidEntity && sourceOwner != owner)) {
+			return true;
+		}
+		const StoragePriority sourceLevel = from->getPriorityFor(definition->defName, definition->category);
+		const StoragePriority level = to->getPriorityFor(definition->defName, definition->category);
+		// A colonist's own containers are never refilled, so only their levels count between them.
+		if (sourceOwner != kInvalidEntity) {
+			return destinationOwner != kInvalidEntity && level > sourceLevel;
+		}
+		// Somebody's own container should generally always win over a shared one, so it takes their things out of one of any
+		// level, by a rule for their category too, and down past its minimum: the shared one then calls for another. The
+		// distance is all that holds a move back, where the shared one is Critical and theirs Low and far.
+		if (destinationOwner != kInvalidEntity) {
+			const auto* at = world.getComponent<Location>(source);
+			return at != nullptr &&
+				   storageWorth(world, registry, thing, destination, at->point) > storageWorth(world, registry, thing, source, at->point);
+		}
+		return isBeyondMinimum(world, registry, source, thing) && mayPull(
+																	  world,
+																	  registry,
+																	  source,
+																	  static_cast<uint8_t>(sourceLevel),
+																	  destination,
+																	  destinationRank(level, refills),
+																	  registry.getDefNameId(definition->defName)
+																  );
+	}
+
+	OpenStorage::OpenStorage(
+		World& storageWorld, const assets::AssetRegistry& definitions, StorageContainerRoomCache& roomCache, const ClaimIndex& claimIndex,
+		ClaimExclusion asker, const ChainGoal* runningGoal
+	)
+		: world(storageWorld),
+		  registry(definitions),
+		  rooms(roomCache),
+		  claims(claimIndex),
+		  self(asker),
+		  running(runningGoal) {}
+
+	const OpenStorage::Room& OpenStorage::roomIn(EntityID container, uint32_t item) {
+		const auto [at, isNew] = asked.try_emplace({container, item});
+		Room& room = at->second;
+		if (!isNew) {
+			return room;
+		}
+		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(container);
+		const auto*		config = world.getComponent<StorageConfiguration>(container);
+		const auto*		store = world.getComponent<Inventory>(container);
+		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || root->status != GoalStatus::Available || config == nullptr ||
+			store == nullptr || world.hasComponent<Packaged>(container)) {
+			return room;
+		}
+		const assets::AssetDefinition& definition = *registry.getDefinitionById(item);
+		if (storageRoomFor(*config, *store, definition.defName, definition.category) > claims.inboundItems(container, item, self) &&
+			rooms.roomNetOfInbound(world, registry, claims, self, container, item) > 0) {
+			room.root = root;
+			// Somebody's own container asks nothing of the colony.
+			room.isShort = ownerOf(world, container) == kInvalidEntity && refillLeft(world, registry, claims, self, *root, item) > 0;
+		}
+		return room;
+	}
+
+	std::vector<OpenStorage::Way> OpenStorage::waysFor(EntityID thing, EntityID source, std::span<const StorageChoice> choices) {
+		const uint32_t			   item = registry.getDefNameId(world.getComponent<UniqueItem>(thing)->defName);
+		std::vector<StorageChoice> open;
+		for (StorageChoice choice : choices) {
+			const Room& room = roomIn(choice.container, item);
+			if (room.root == nullptr) {
+				continue;
+			}
+			const bool refilling = running != nullptr && running->uniqueItem == thing && running->rootGoalId == room.root->id && running->refills &&
+								   ownerOf(world, choice.container) == kInvalidEntity;
+			choice.isShort = room.isShort || refilling;
+			if (mayPull(world, registry, thing, source, choice.container, choice.isShort)) {
+				open.push_back(choice);
+			}
+		}
+		rankStorage(open);
+		std::vector<Way> ways;
+		for (const StorageChoice& choice : open) {
+			ways.push_back({.root = roomIn(choice.container, item).root, .choice = choice});
+		}
+		return ways;
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {
@@ -147,6 +302,33 @@ namespace ecs {
 		return loose;
 	}
 
+	bool isKnownAt(World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, const ItemWhere& where, uint32_t item) {
+		if (where.place == ItemPlace::Pile) {
+			return isRemembered(world, where.holder, item);
+		}
+		return world.hasComponent<StorageConfiguration>(where.holder) && !world.hasComponent<Packaged>(where.holder) &&
+			   knowledge.knows(world, registry, where.holder) && !nowhereToStand(world, where.holder);
+	}
+
+	std::unordered_set<uint32_t> collectOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination) {
+		std::unordered_set<uint32_t> items;
+		ColonyStorageKnowledge		 knowledge;
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			const EntityID owner = ownerOf(world, stack.uniqueItem);
+			if (owner == kInvalidEntity || world.hasComponent<LaidByPack>(stack.uniqueItem) || isInClothesSteps(world, owner, stack.uniqueItem) ||
+				!containerTakes(world, destination, stack.uniqueItem)) {
+				return;
+			}
+			const uint32_t item = registry.getDefNameId(stack.defName);
+			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
+			if (!items.contains(item) && isKnownAt(world, registry, knowledge, {.holder = stack.holder, .place = stack.place}, item) &&
+				mayPull(world, registry, stack.uniqueItem, source, destination, unitsBelowMinimum(world, registry, destination, item) > 0)) {
+				items.insert(item);
+			}
+		});
+		return items;
+	}
+
 	std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item) {
 		const std::string&	   name = registry.getDefName(item);
 		ColonyStorageKnowledge knowledge;
@@ -155,18 +337,9 @@ namespace ecs {
 		if (!canHaveOwner(registry.getDefinitionById(item))) {
 			return owners;
 		}
-		const auto remembered = [&](EntityID pile) {
-			const auto* at = world.getComponent<Location>(pile);
-			for (auto [colonist, memory, member] : colonyMemories(world)) {
-				if (at != nullptr && memory.knowsWorldEntity(at->point, item)) {
-					return true;
-				}
-			}
-			return false;
-		};
 		const auto known = [&](const PlacedStack& stack) {
 			if (stack.place == ItemPlace::Pile) {
-				return remembered(stack.holder);
+				return isRemembered(world, stack.holder, item);
 			}
 			return world.hasComponent<ColonyMember>(stack.holder) || world.hasComponent<LaidByPack>(stack.holder) ||
 				   (world.hasComponent<StorageConfiguration>(stack.holder) && knowledge.knows(world, registry, stack.holder));

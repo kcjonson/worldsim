@@ -468,9 +468,12 @@ namespace ecs {
 			if (hasOn(decision.inventory, told.item)) {
 				continue;
 			}
-			// Nowhere is on its way between two places: put down, and not yet on the ground.
+			// Nowhere is on its way between two places: put down, and not yet on the ground. One they wait for isn't kept from them.
 			const std::optional<ItemWhere> where = findItem(*world, told.item);
-			if (!where.has_value() || (where->holder != decision.entity && world->hasComponent<Colonist>(where->holder))) {
+			const bool					   kept = where.has_value() ? where->holder != decision.entity && world->hasComponent<Colonist>(where->holder) &&
+																 !isMovingThing(*world, where->holder, told.item)
+															   : clothesStepFor(*world, decision.entity, ClothesStep::Kind::PutOn, told.item) == nullptr;
+			if (kept) {
 				asked.keptFromThem.push_back(told.item);
 			}
 		}
@@ -567,11 +570,16 @@ namespace ecs {
 				continue;
 			}
 			if (inReach && step == nullptr) {
-				ChainOffer offer;
-				if (!knowsPlaceOf(*world, decision.entity, candidate.item, where.holder)) {
+				ChainOffer		  offer;
+				const bool		  known = knowsPlaceOf(*world, decision.entity, candidate.item, where.holder);
+				const StepOutlook outlook =
+					known ? outlookOnFetching(
+								decision, {.kind = ClothesStep::Kind::PutOn, .item = candidate.item, .putOnFor = {}}, where, false, offer
+							)
+						  : StepOutlook{};
+				if (!known) {
 					candidate.distance = kOutOfReach;
-				} else if (outlookOnFetching(decision, {.kind = ClothesStep::Kind::PutOn, .item = candidate.item, .putOnFor = {}}, where, false, offer).kind !=
-						   StepOutlook::Kind::Offered) {
+				} else if (outlook.kind != StepOutlook::Kind::Offered && !outlook.onItsWay) {
 					candidate.distance = kOutOfReach;
 					chosen.lacking.outOfReach.push_back(candidate.item);
 				}
@@ -629,12 +637,13 @@ namespace ecs {
 			}
 			const ChosenClothes::Lacking::Kind kind{m_registry.getDefNameId(thing->defName), thing->material};
 			const auto*						   at = world->getComponent<Location>(stack.holder);
-			if (!wouldDo(kind.first) || std::ranges::find(lacking.offered, kind) != lacking.offered.end() || at == nullptr) {
+			const bool told = colony.toldToWear(stack.uniqueItem) == decision.entity;
+			if (!wouldDo(kind.first) || (!told && std::ranges::find(lacking.offered, kind) != lacking.offered.end()) || at == nullptr) {
 				return;
 			}
 			const EntityID whose = whoseToWear(*world, spokenFor, stack.uniqueItem, stack.holder);
 			const float	   meters = metersApart(decision.position, at->point);
-			if ((whose == kInvalidEntity || whose == decision.entity) && meters <= lacking.farthest &&
+			if ((whose == kInvalidEntity || whose == decision.entity) && (told || meters <= lacking.farthest) &&
 				mayTake(*world, decision.entity, stack.holder) && knowsPlaceOf(*world, decision.entity, stack.uniqueItem, stack.holder)) {
 				there.push_back({.meters = meters, .item = stack.uniqueItem, .where = {.holder = stack.holder, .place = stack.place}});
 			}
@@ -643,9 +652,10 @@ namespace ecs {
 		lacking.outOfReach.clear();
 		for (const There& each : there) {
 			// One given up on is worth another try only once nothing stands in its way.
-			ChainOffer offer;
-			if (outlookOnFetching(decision, {.kind = ClothesStep::Kind::PutOn, .item = each.item, .putOnFor = {}}, each.where, true, offer).kind ==
-				StepOutlook::Kind::Offered) {
+			ChainOffer		  offer;
+			const StepOutlook outlook =
+				outlookOnFetching(decision, {.kind = ClothesStep::Kind::PutOn, .item = each.item, .putOnFor = {}}, each.where, true, offer);
+			if (outlook.kind == StepOutlook::Kind::Offered || outlook.onItsWay) {
 				std::erase(chosen.gaveUp, each.item);
 				return true;
 			}
@@ -685,7 +695,14 @@ namespace ecs {
 			}
 			lacksAny = lacksAny || isBare[slot] || !unmet[slot].empty();
 		}
-		if (!lacksAny) {
+		// What they were told to wear and gave up on is wanted, whatever else they have on.
+		for (const outfits::ToldToWear& told : colony.clothingOf(decision.entity).told) {
+			const auto* thing = world->getComponent<UniqueItem>(told.item);
+			if (thing != nullptr && std::ranges::find(chosen.gaveUp, told.item) != chosen.gaveUp.end()) {
+				lacking.wouldDo.push_back(m_registry.getDefNameId(thing->defName));
+			}
+		}
+		if (!lacksAny && lacking.wouldDo.empty()) {
 			return;
 		}
 		for (const std::string& defName : m_registry.getDefinitionNames()) {

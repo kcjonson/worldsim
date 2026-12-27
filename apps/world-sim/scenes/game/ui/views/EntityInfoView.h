@@ -5,7 +5,7 @@
 //   buttons), a TabBar (Needs, Bio, Gear, and Log, the colonist's thoughts) over the chosen tab's body, and an action row (Draft or
 //   Release, Go to, and Priorities, which opens the work table at his column).
 // - Anything else: the title and a dim subtitle with the close button, then the model's InfoSlot rows,
-//   built again when the selection's structure changes and updated in place when only values do.
+//   built again when another thing is selected and updated in place while the same one is.
 // kWidth wide unless its size says otherwise; its height follows the content.
 
 #include "scenes/game/ui/components/NeedBar.h"

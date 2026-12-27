@@ -70,7 +70,8 @@ namespace ecs {
 
 		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier
 		// before the score, higher first. The carry-in the colonist has chosen to walk (2) comes before a
-		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
+		// source worth adding to the goods he carries (1), whose place the carry-in takes while a storage container he
+		// could fill is short of its minimum and the trip fills none, and both before any option that is no leg of a trip
 		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
 		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
 		// everything else in the tier (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the cheaper
@@ -260,6 +261,16 @@ namespace ecs {
 		/// isColonyMember first.
 		NeedMask needsWithNoSource = 0;
 
+		/// The refill he goes for once the goods he is bringing in are down, and the units he would bring; none while he is on
+		/// no delivery. No claim holds it, so anybody free may take it first, but nobody else cuts a trip short for what it
+		/// covers.
+		struct RefillNext {
+			uint64_t rootGoalId = 0;
+			uint32_t item = 0;
+			uint32_t units = 0;
+		};
+		std::optional<RefillNext> refillNext;
+
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
 
@@ -269,6 +280,7 @@ namespace ecs {
 			options.clear();
 			rowsOff.reset();
 			needsWithNoSource = 0;
+			refillNext.reset();
 		}
 
 		/// Get the currently selected option (first with Selected status)

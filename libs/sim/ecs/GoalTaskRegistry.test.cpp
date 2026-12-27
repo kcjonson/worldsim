@@ -365,8 +365,8 @@ namespace ecs::test {
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 3U) << "the next unit needs them again";
 	}
 
-	// What somebody owns fills no need, in a storage container or a station: the colony still wants its own.
-	TEST_F(RemainingNeedTest, SomebodysOwnItemFillsNoNeed) {
+	// What somebody owns takes up a storage container's maximum like anything else, and fills no need of a station.
+	TEST_F(RemainingNeedTest, SomebodysOwnItemFillsStorageButNoStation) {
 		assets::AssetDefinition coatDefinition;
 		coatDefinition.defName = "Coat";
 		coatDefinition.category = assets::ItemCategory::RawMaterial;
@@ -399,7 +399,7 @@ namespace ecs::test {
 		for (const EntityID holder : {container, station}) {
 			setOwner(world, world.getComponent<Inventory>(holder)->items[0].uniqueItem, ana);
 		}
-		EXPECT_EQ(registry.remainingNeed(world, stocking, coat, NeedBasis::Stock), 2U);
+		EXPECT_EQ(registry.remainingNeed(world, stocking, coat, NeedBasis::Stock), 1U);
 		EXPECT_EQ(registry.remainingNeed(world, craft, coat, NeedBasis::Stock), 2U);
 	}
 
