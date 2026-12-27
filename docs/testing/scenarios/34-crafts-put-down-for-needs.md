@@ -68,6 +68,19 @@ Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work dow
     walk or a drink while it runs.
 13. Then he walks to the river and drinks (`action` reads `common/drink`), and his Thirst rises past 50.
 
+### A felling put down
+
+Start with no marks. Trees and their ids are in `/api/dev/flora?rect=<x0>,<y0>,<x1>,<y1>`; Bob needs an axe (the one crafted above will do).
+
+14. Set his needs to 95 and speed 3. Select a big tree near Bob and press Chop: he goes to it and his `action` reads `harvest`.
+15. Once his roster tile's bar is between a third and two thirds, set speed 1 and his Hunger to 40 (an ordinary need): he goes on chopping.
+16. Set his Thirst to 24: within a couple of seconds he stops chopping and walks off to drink. The tree stands, and no wood lies by it.
+17. While he is away, mark a second tree of the same kind nearer the water than the first.
+18. Wait until he has drunk and eaten: he goes back to the first tree, and the bar starts about where it stopped, not from empty.
+19. Set speed 3 and wait: the tree falls after only the time that was left, and gives one tree's wood, once.
+20. Let him start on the second tree and press Cancel chop partway: he stops, and it stands. Press Chop again: the bar carries on from there.
+21. Set his Hunger to 24 with only a berry bush for food, and while he picks set his Thirst to 24: he finishes picking first.
+
 The game ships no long order yet (relieve here is the only one), so an ordered craft or build put down for an urgent
 need and taken up again is covered by `LongOrderTest` in `libs/sim`, not here; add its steps when a long order ships.
 
@@ -77,7 +90,8 @@ need and taken up again is covered by `LongOrderTest` in `libs/sim`, not here; a
 
 **Pass:** an urgent thirst takes Bob off the craft before it is critical, the craft's work is kept
 through the drink and through a night's sleep, he sleeps on through an urgent need, the axe is
-finished, and a very thirsty Bob carries out an order to relieve himself before he drinks.
+finished, a very thirsty Bob carries out an order to relieve himself before he drinks, and a tree he leaves half felled
+needs only the other half.
 
 **Fail:** Bob crafts on with Thirst at 24 until it is critical (below 10); `workDone` drops to 0 or
 lower than it was when he left; an urgent need wakes him; the craft never finishes; or Bob drinks before he

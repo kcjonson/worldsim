@@ -36,7 +36,7 @@ read that, not the `(tier N, score N)` part before it.
 2. Pause (`/api/control?action=pause`).
 3. Read Bob's `needs.hunger` and `needs.thirst`: note them as `H0` and `T0`.
 4. Set Bob's Energy to 25 (`/api/dev/need?colonist=<id>&need=Energy&value=25`).
-5. Resume (`/api/control?action=resume`): Bob's `action` turns `human/sleep`, at once or when the action he was in ends (a fresh Bob is often mid-`Harvest`, which a need that isn't critical doesn't interrupt).
+5. Resume (`/api/control?action=resume`): Bob's `action` turns `human/sleep`, at once or when the action he was in ends (a fresh Bob is often mid-`Harvest`, which a need that isn't urgent, below 20, doesn't put down).
 6. Read the log: an `[AI]` line for Bob reads "Energy at 24% (using ground)" or "Energy at 25% (using ground)".
 7. That line's final point is his own position.
 8. Read the log again: an `[Action]` line reads "Started human/sleep action (28800.0s duration)".
