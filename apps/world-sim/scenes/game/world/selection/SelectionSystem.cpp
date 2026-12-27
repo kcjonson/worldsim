@@ -304,7 +304,7 @@ namespace {
 					// click-cycling holds).
 					return {type, static_cast<std::uint64_t>(std::hash<world::WorldPoint>{}(s.point) ^ std::hash<std::string>{}(s.defName))};
 				} else {
-					// NoSelection never appears in a candidate list.
+					// No click lands on NoSelection, a room, or an item in a container.
 					return {type, 0};
 				}
 			},
@@ -1173,7 +1173,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			entityId = groundSel->entityId;
 		}
 		if (entityId == 0) {
-			return outline; // construction / room / no selection: not entity-backed
+			return outline; // construction / room / an item by itself / no selection: nothing of its own drawn
 		}
 		// An animal selected by its held hunt badge is out of sight: an outline would show where it has gone.
 		if (std::holds_alternative<AnimalSelection>(selection) && !PlayerSight::of(*ecsWorld).seesCreature(*ecsWorld, entityId)) {

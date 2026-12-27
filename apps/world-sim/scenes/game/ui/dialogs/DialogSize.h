@@ -16,7 +16,8 @@ namespace world_sim {
 	  public:
 		explicit DialogSize(const sitka::Dialog& dialog);
 
-		// Lays the dialog out as it is now and keeps the tallest content of `scrollers`, which lie side by side.
+		// Lays the dialog out as it is now, and keeps the height it takes to show all of each of `scrollers`, which lie side
+		// by side. A dialog with tabs is measured on each.
 		void measure(std::initializer_list<const sitka::Component*> scrollers);
 
 		// Gives the panel the size measured, capped at 92% x 88% of the window; past the cap the scrollers scroll.
@@ -25,8 +26,7 @@ namespace world_sim {
 	  private:
 		sitka::Rectangle& panel;
 		float			  width = 0.0F;
-		float			  around = 0.0F; // the panel's height besides the scrollers
-		float			  tallest = 0.0F;
+		float			  height = 0.0F;
 	};
 
 } // namespace world_sim

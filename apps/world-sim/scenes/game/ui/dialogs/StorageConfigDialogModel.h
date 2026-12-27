@@ -222,7 +222,6 @@ class StorageConfigDialogModel {
 	ecs::EntityID currentContainerId{0};
 	std::string	  currentContainerDefName;
 	std::string	  containerLabel;
-	std::string	  containerOwner; // the name containerLabel carries, empty for a shared container
 	bool		  valid = false;
 
 	// Container capabilities
