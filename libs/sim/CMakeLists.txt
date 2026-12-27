@@ -127,6 +127,7 @@ add_library(sim
     construction/WallShape.cpp
     construction/WallSides.cpp
     construction/WallStand.cpp
+    nav/ClosedDoors.cpp
     nav/NavInputBuilder.cpp
     nav/globe/GroundNear.cpp
     nav/globe/NavFeed.cpp
