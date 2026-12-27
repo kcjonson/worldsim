@@ -327,7 +327,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 
 | Kind | Who | What it holds |
 |---|---|---|
-| Mover | Every colonist and animal | Chunks near it: taken within 128 m or its own range, whichever is more; given back past 256 m or twice its range |
+| Mover | Every colonist, and any other mover but a wild animal | Chunks near it: taken within 128 m or its own range, whichever is more; given back past 256 m or twice its range |
 | Building | Foundations, walls, openings, rooms | The chunks under its outline |
 | Site | Construction and removal orders | The same, plus as far as it looks for things in the way |
 | Furniture, Crate | Things set up, and things waiting to be | The chunks under it |

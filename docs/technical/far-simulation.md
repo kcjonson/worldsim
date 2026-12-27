@@ -36,6 +36,11 @@ Each is Kevin's, with the date it was given.
 21. Hunting skill decides how well a hunter finds an animal he can't see. "a really really good hunter would be able to follow it to its current location even if he can't see it and a really crappy hunter might set off in the wrong direction to search for it and everything in between." (2026-12-26)
 22. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26)
 23. A hunter guesses only after going to the last known location. "maybe at extremely high skill levels the hunter could skip that?" (2026-12-26; the second part is offered as "maybe")
+24. Hunted-out ground recovers. Not every kind of animal lives in a herd; some travel alone. There has to be a balance against over-hunting, so new animals don't come just because none are there now: "maybe some sort of timer?" (2026-12-26)
+25. About 15 deer per square kilometre is a good starting point. (2026-12-26)
+26. A hunter searches for as long as no need calls him away: "eventually they'll get tired and need to poop/eat/sleep/drink etc". (2026-12-26)
+27. Colonists who know of the same animal can hunt it together. With the whole colony set to hunting at high priority and one deer marked, "I would expect the whole colony goes at once to that one deer". With five deer marked, five colonists should take one each. (2026-12-26)
+28. The hunter can bring his kill home, "but perhaps thats its own priority work item", and the player can set it either way. (2026-12-26)
 
 The player's own people are outside this document. Sending a party of them a long way is a spec of its own, and should ideally be real travel: exploring, making ground, and loading and unloading as they go, not a record. (2026-12-26) A colony and an outpost on the far side of the planet both run in full, watched or not ([World Coordinates](./world-coordinates.md), rule 12).
 
@@ -43,7 +48,7 @@ The player's own people are outside this document. Sending a party of them a lon
 
 | State | What it is | Used for | Cost |
 |---|---|---|---|
-| Real | Entities in the world, run by the same systems as colonists | Anything near a colonist | Every frame in sight, now and then out of it (3.2) |
+| Real | Entities in the world, run by the same systems as colonists | Anything near a colonist | Every frame in sight, now and then out of it (3.3) |
 | Record | Who, where, what they are doing, and when that ends | Travelling groups, settlements, animals that play has changed | Only when its next moment comes |
 | Implied | Nothing stored: the land and the seed give the answer | Animals nobody has met | None |
 
@@ -55,7 +60,7 @@ A record holds the game time of its next event, and records wait in one queue or
 
 - A travelling group's record is its members, its route, and when it set out. Where it is now is worked out from those. It wakes at a stop, on arrival, and where its route meets active ground.
 - A settlement wakes at a coarse interval, about once a day to start with, to bring its people, food, and stock up to date.
-- An animal record never wakes. It is brought up to date when a colonist comes near, from the time that has passed.
+- An animal's place at any time is worked out, not simulated (3.2). Its group has an entry in the queue only while it is close enough to walk onto colonist ground.
 
 A record keeps no ground active and adds nothing to the nav mesh.
 
@@ -126,68 +131,95 @@ Two ways, making the same thing: when the planet is set up at the first landing,
 
 **Record to Real** happens where active ground begins, before any colonist could see it. Active ground reaches at least 128 m from a colonist and sight reaches 30 m, so there are about 100 m of walking in which to do it.
 
-**Real to Record** happens out of every colonist's sight, past the band of requirement 8.
+**Real to Record** happens out of every colonist's sight. For animals it is where colonist ground ends (3.1). For people it is not settled (requirement 8).
 
 - Nothing appears, vanishes, or jumps in view.
 - What was true stays true both ways: the same people, wounds, goods, and buildings.
-- Creatures that are real because a colonist is near don't keep ground active by themselves. Otherwise they would never go back to being records. Today every mover and every building holds its ground, so this needs a rule by owner.
+- Creatures that are real because a colonist is near don't keep ground active by themselves. Otherwise they would never go back to being records. Wild animals already hold none; every other mover does today, so people from elsewhere need a rule by owner.
 
 ### 3.1 The low resolution mesh
 
-Proposed, from requirements 18 and 19. A mover other than a colonist is real while it is on a chunk that a colonist keeps active. What it walks on depends on where it is:
+Proposed, from requirements 18 and 19. **Colonist ground** is the chunks that a colonist keeps active: taken when he comes within 128 m, given back when he is past 256 m. That gap is what stops things at the edge from switching back and forth. A mover other than a colonist is real while it is on colonist ground. What it walks on depends on where it is:
 
 | Where | Reaches | Walks on |
 |---|---|---|
 | Near colonists | 46 m, and wherever colonists have been | the nav mesh: trees, walls, and water |
-| The rest of their active chunks | at least 128 m, often several hundred, since chunks load whole | the low resolution mesh: rivers and ponds, later cliffs and the like |
+| The rest of colonist ground | at least 128 m, often several hundred, since chunks load whole | the low resolution mesh: rivers and ponds, later cliffs and the like |
 | Past those | the planet | nothing: it is a record or implied |
 
 - The mesh is made and dropped with its chunk, from the exact water outlines the chunk already has. Water that can be waded is crossed as it is on the nav mesh. It holds no trees.
 - **The nav mesh wins** wherever both exist. A mover that finds a wall in its way there goes round or gives up.
-- **One route can use both**: over the low resolution mesh to the nav mesh's edge, then on over the nav mesh. They join at points that come from the terrain, not at chunk corners (Kevin, 2026-11-12). This is the hardest part to get right.
+- **One route can use both.** It crosses wherever open ground on the nav mesh's edge meets ground that isn't meshed. That edge is ragged, has holes and separate islands, and moves as colonists walk, so the crossing is found when the route is asked for and asked for again when the mesh there changes. This is the hardest part to get right.
+- **Animals may use all of the nav mesh.** Today they can step only on the part round a colonist, and would stand still on the rest.
 - **At the last active chunk** a mover that keeps going becomes a record, and has really left.
 - **Colonists don't use it.** It would take them round rivers they have never seen.
-- **Only colonists' chunks count.** Buildings keep ground active too, but animals round an empty outpost are not simulated.
+- **Only colonists' chunks count.** Buildings keep ground active too, but animals round an empty outpost are not simulated. The ground can say who holds a chunk, but tells its readers only of changes between the simulation and the view, so it needs a feed of its own for colonists.
 
 This changes the earlier plan for Tier 1, a geography mesh made at load that always exists. That can wait until something needs a route across country while it is a record, as a caravan will.
 
-### 3.2 How often a mover is updated
+### 3.2 Animals coming and going
+
+Proposed, from requirements 3, 24, and 25.
+
+- **Animals live in groups of one or more.** An animal that travels alone is a group of one, by the same rules. The land and the seed give each chunk its groups.
+- **A group has a home and a place it grazes round.** The place moves 100 to 300 m now and then, always within reach of the home and never across water that can't be waded. It follows from the seed and the game time, so it is known for a group nobody is simulating, and is the same whoever asks. A group therefore doesn't drift off for good, and the ground round a settled colony doesn't empty.
+- **Groups walk in as well as out.** When the next place of a group near colonist ground lies on it, the group becomes real at the edge and walks in.
+- **Every animal has an identity that lasts**: its chunk, its group, and which one it is. Marks, memories, and claims use that and not the entity, which goes when the animal stops being real. Only death ends a mark.
+- **Each animal changes state by itself.** A group with some members on colonist ground is part real, and its record holds the rest.
+- **When it is forgotten.** An animal stays a record while it is hurt, marked, or remembered by a living colonist. After that the land's answer stands again. An animal that has been killed is never given again.
+- **Recovery.** A chunk keeps count of its animals killed, for each kind. One comes back after 10 game days, then the next, one at a time, so ground hunted lightly recovers soon and ground hunted bare takes long. It is slower, by half to start with, while the chunks round it are short too. What returns is a new animal, which walks in from out of sight. Animals that have only wandered off count as nothing missing.
+- **How many**: 15 deer per square kilometre in deciduous forest to start with. The old herds came to about 55.
+
+The camera places animals today, once a session for each chunk, and nothing takes them away. This replaces all of that.
+
+### 3.3 How often a mover is updated
 
 Proposed, from requirement 20. The mesh follows from where a mover is, and how often it is updated follows from whether a colonist can see it. The camera has no part in either: something a colonist sees and the player isn't looking at is simulated the same, and only its drawing is skipped.
 
 - **In a colonist's sight**: every frame.
-- **Out of sight**: its place at any moment is worked out from its route and when it set out. It is updated when it arrives, chooses what to do next, or comes to the nav mesh's edge.
-- **Coming into sight**: movers near a colonist's sight are checked about once a second of real time, farther ones less often, and always early enough that they walk into view and don't appear in it. Faster game speeds have to check more often.
-- **Acting on something real**, as a raider attacking from out of sight: every frame, seen or not. A hunted animal that nobody sees isn't one of these, since its hunter goes by where he last saw it.
+- **Out of sight**: its place at any moment is worked out from its route and when it set out. It leaves everything that goes through movers one by one (sight, collision, physics), since the place stored on it is out of date. One function answers where it is now, and anything that asks uses that.
+- **What wakes it**: it arrives; it chooses what to do next; it comes to the nav mesh's edge; the nav mesh grows or changes over it or over the rest of its route; a chunk on its route is dropped. If the mesh has grown over it and it stands in a tree, it moves to the nearest place it can stand, still out of sight.
+- **Coming into sight**: each one's next check is set by how long it and the nearest colonist would need to close the gap between it and his sight, so it depends on neither the game speed nor the frame rate. Its place is written back before sight is worked out.
+- **Acting on something real**, as a raider attacking from out of sight: every frame, seen or not. A hunted animal that nobody sees isn't one of these, since its hunter goes by what he knows.
+- **Bodies don't collide** out of sight.
 - **Colonists**: every frame, always.
 
-### 3.3 Hunting what is out of sight
+### 3.4 Hunting what is out of sight
 
-What is built: a colonist takes a hunt if he saw the animal in the last 30 game minutes, walks to where he last saw it, and follows it while it is in sight. If he gets there and can't see it, he forgets that sighting and gives up. The mark stays, and any colonist who sees the animal can take the hunt.
+What is built: a colonist takes a hunt if he saw the animal in the last 30 game minutes, walks to where he last saw it, and follows it while it is in sight. If he gets there and can't see it, he forgets that sighting and gives up. The mark stays, and any colonist who sees the animal can take the hunt. One animal has one hunter.
 
-Proposed, from requirements 21 to 23, in place of giving up at once:
+Proposed, from requirements 21 to 23 and 26, in place of giving up at once:
 
 1. He goes to the last known spot first, and looks round from there. Only a hunter in about the top tenth of the skill's range skips this, and makes his first guess from where he stands when he takes the hunt.
-2. He guesses where the animal is now. The guess is its real place, moved by an error in any direction. Skill sets how large the error can be, and the longer since he saw it, the larger it gets.
+2. He guesses where the animal is now. The guess is its real place, moved by an error in any direction.
 3. He walks to the guess, looking as he goes. If he sees the animal, the hunt goes on as usual.
-4. If he gets there and doesn't, he guesses again, until he reaches the limit.
-5. At the limit he forgets the sighting and goes back to work. The mark stays, and nobody is sent to look again until someone sees the animal.
+4. If he gets there and doesn't, he guesses again, for as long as no urgent need calls him away.
+5. When one does, the search is over: he forgets the sighting. The mark stays, and he goes again only once he has seen the animal again.
 
-| Skill | Largest error, as a share of how far off the animal is | What he does |
+| Skill | Largest error of the first guess, as a share of how far off the animal is | What he does |
 |---|---|---|
 | Highest | none | walks straight to it |
 | Middle | half | heads roughly the right way, and may need a few guesses |
 | Lowest | twice | may set off the wrong way entirely |
 
-The error slides between these with no steps; skipping the last known spot is the one thing that starts at a set skill. The numbers are guesses to tune in play, as is the limit of 30 game minutes of searching.
+The error slides between these with no steps; skipping the last known spot is the one thing that starts at a set skill. A sighting's age makes the error larger, by half again at most. An error's size is drawn evenly from none to the largest. Later guesses are never off by more than the distance left, or even the worst hunter would on average move away from the animal. The numbers are guesses to tune in play.
 
-- **A guess sticks** until he has walked to it. He can't stand and guess again for a better one.
-- An urgent need ends the search, as it ends other work.
-- An animal keeps its identity and its mark as a record, so it is the same one if it is found again.
+- **A guess sticks** until he has walked to it. It is kept with his sighting, so taking the mark off and putting it back doesn't give him another.
+- **A guess he can't stand on** moves to the nearest ground he can. Ground nobody has walked has no nav mesh, so he goes as far toward it as he can and carries on as more is meshed. If water he can see bars the way, that guess is used up.
+- **Called away before he reaches the last known spot**, he keeps the sighting, since he hasn't looked yet.
+- **How old a sighting may be** is hunting's own setting, three game days to start with. The 30 minute one also says who counts as company, and stays as it is. The mark's reason for waiting reads the same setting as the hunt.
+- **The limit on how far he goes for work** is measured to where he last saw the animal, not to where it is.
 
-With this, a hunt can start from a sighting up to a few game days old, three to start with, and ranks high while the sighting is fresh ([Colony orders](../design/game-systems/world/colony-orders.md)).
+### 3.5 Hunting together, and the kill
 
-Deer can come back before any of this is built, with hunting as it is now.
+Proposed, from requirements 27 and 28.
+
+- **Several colonists can hunt one animal**, each by his own sighting and his own guesses, so a party spreads out as it searches. Beside the animal, their work on the kill adds up.
+- **An animal nobody is hunting comes first.** A colonist joins a hunt under way only when he knows of no marked animal without a hunter. So five colonists take five deer, and one deer gets them all.
+- **Joining gets no push for a fresh sighting** ([Colony orders](../design/game-systems/world/colony-orders.md)), so colonists join when their own numbers put hunting first, and one deer doesn't empty a colony left at the defaults.
+- **The kill is handled as a felled tree is.** The hunter carries the carcass to storage as part of the same trip, unless his work table has the row for storing carcasses off. Then he leaves it where it fell, for whoever has that row on. The row is new, Carcasses, under Hauling > Stock.
+
+Deer come back with 3.1 to 3.3. This section and 3.4 follow, and until then hunting works as it is built.
 
 ## 4. Another colony
 
@@ -233,7 +265,7 @@ To measure on the round planet, before the band and the caps are set:
 3. Turning a record into a whole colony: total time, and the longest the main thread waits.
 4. The record queue at 1x and 10x game speed.
 5. The low resolution mesh: time to make one chunk's and its size, dry and with a river.
-6. Movers out of sight (3.2), at growing counts.
+6. Movers out of sight (3.3), at growing counts.
 
 Whatever is built gets perf tests against main.
 
@@ -242,9 +274,8 @@ Whatever is built gets perf tests against main.
 - **Feelings and leaders** (2.4) are written out from how Kevin leans in requirement 15. How a new leader is chosen, and what moves an opinion and by how much, are gameplay to design. Opinions get a spec of their own (the epic "Spec: opinions, how people feel about each other and about other colonies").
 - **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
-- **How many animals there are.** The old herds came to about 55 deer per square kilometre in deciduous forest, which Kevin thought dense. About 5 is proposed, so that finding deer takes some exploring and isn't guaranteed.
 - **Trails** (requirement 22). Nothing records where a mover has been, only the route ahead of it. Left until an effect needs one.
-- **How herds move.** A deer walks 2 to 7 m, grazes, and does it again, so a herd hardly leaves where it was put. Proposed: a herd has a place it grazes round, which moves 100 to 300 m now and then. That is what brings animals into and out of sight.
+- **Whether hunters tell each other** when one of them sees the animal. As proposed they don't, as with everything else a colonist knows.
 - **The caps** on settlements and travelling groups.
 - **What happens to a colony after the player's colonists leave** (4.4) is a proposal.
 - **Bringing a deer to the player**, for hunting or an event. Kevin has put this off until it is known to be needed. A record that is given somewhere to go would do it.

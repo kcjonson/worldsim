@@ -40,7 +40,7 @@ One colonist works one marked thing at a time; two never fell the same tree.
 ## Life of a mark
 
 - **Done:** the work completes, and the mark goes with it. A harvested plant that regrows is no longer marked; mark it again to harvest it again.
-- **Gone:** the thing is removed some other way (cleared, burnt, wandered off the map), and the mark goes with it.
+- **Gone:** the thing is removed some other way (cleared, burnt), and the mark goes with it. An animal that wanders off keeps its mark.
 - **Taken back:** the player unmarks it (below). A colonist walking to it or working on it stops at once and picks other work; a part-chopped tree loses its progress.
 - **Changed:** a new mark on a marked thing replaces the old one. Only Hunt can be on a moving thing, and its mark follows the animal.
 
@@ -88,7 +88,7 @@ Hunting is new, so this spec brings its basic form:
 - **Animals.** A first wild animal species, placed in suitable biomes, that wanders, eats, and can be selected. It doesn't attack or flee in this first version. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, only those in the visible area are fully simulated.
 - **The hunt.** A colonist takes a Hunt mark like any marked job once he has seen the animal lately: he walks to where he saw it, following it while it's in sight, and once within reach he hunts it, which takes time scaled by his skill (about 20 game minutes untrained). If it's gone from sight when he gets to where he last saw it, he gives up until someone sees it again. While a hunter is working on it the animal stands still. When the work finishes the animal dies. An animal no one can find a way to shows its mark as can't be reached, as a place does.
 - **A hunt runs to its end.** Like an eat or a harvest cut, the kill is short enough that it isn't broken off: a need that turns critical while he hunts waits until the kill is done. Longer work (crafts) stays interruptible; this is the exception for a short action.
-- **The carcass.** It drops a carcass, an item counted by weight like any other, which storage hauls. Butchering it into meat is a later spec under Cooking > Butchering.
+- **The carcass.** It drops a carcass, an item counted by weight like any other, which storage hauls. Not built: the hunter carries it in himself, unless the row for storing carcasses (Hauling > Stock > Carcasses) is off for him, as with a felled tree (Kevin, 2026-12-26). Butchering it into meat is a later spec under Cooking > Butchering.
 - **Hunting** is its own row at the top level of the work table, above Food and not under it, since there are reasons to hunt that aren't food, like culling predators, and what is hunted decides what food can be made (Kevin, 2026-12-26). As built it is still under Food. No weapon is needed yet.
 
 ### Last seen (not built)
@@ -107,8 +107,9 @@ A list of the animals being hunted and of those the colonists remember, put toge
 
 ### When a hunt is taken (not built)
 
-- **A sighting is good for a few game days** (Kevin, 2026-12-26), three to start with. It is 30 game minutes as built, which would leave `Hunt` doing nothing on most rows of the Animals panel. Older than that, the animal stays listed as "Not seen lately". This needs hunters who can search ([Far simulation](../../../technical/far-simulation.md), 3.3), or they would walk a long way to an empty spot and give up.
-- **Hunting is pretty high priority, since it is time sensitive, but nobody drops everything for it** (Kevin, 2026-12-26). Proposed: a colonist finishes the job he is on, and then a hunt comes ahead of other ordered work at the same work priority, even when that work is nearer. The push is strongest just after the sighting and fades over the three days to that of any other mark. The player's work priorities still outrank it, and so do urgent needs.
+- **A sighting is good for a few game days** (Kevin, 2026-12-26), three to start with. It is 30 game minutes as built, which would leave `Hunt` doing nothing on most rows of the Animals panel. Older than that, the animal stays listed as "Not seen lately". This needs hunters who can search ([Far simulation](../../../technical/far-simulation.md), 3.4), or they would walk a long way to an empty spot and give up.
+- **Hunting is pretty high priority, since it is time sensitive, but nobody drops everything for it** (Kevin, 2026-12-26). Proposed: a colonist finishes the job he is on, and a hunt on a fresh sighting is then scored as though the animal were right beside him, however far off it is. So it beats other ordered work at the same work priority, near or far. As the sighting ages over the three days, the score slides to what the real distance gives. The player's numbers count as they do for any job beside him: work set a step or more higher wins when it is close, and needs several steps when it is far. Urgent needs come before both.
+- **Several can hunt one animal, and animals without a hunter go first** ([Far simulation](../../../technical/far-simulation.md), 3.5).
 
 ## Not in this design
 
