@@ -2274,6 +2274,74 @@ namespace ecs::test {
 		EXPECT_EQ(axesStored(), 0U);
 	}
 
+	// The storage container reaches its limit of axes while he carries one to it. With no other work he walks on and sets it
+	// down there; other work of the same rung takes him off the delivery, and he sets it down where he stands.
+	TEST_F(EquipmentTest, AToolCarriedToAContainerAtItsLimitIsSetDownThereOrWhereOtherWorkTakesHimOffIt) {
+		for (const bool otherWork : {false, true}) {
+			for (const bool categoryToo : {false, true}) {
+				SCOPED_TRACE(::testing::Message() << "other work " << otherWork << ", its category taken too " << categoryToo);
+				drops.clear();
+				lifted.clear();
+				ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand));
+				if (categoryToo) {
+					world->getComponent<StorageConfiguration>(container)->rules.push_back(StorageRule{.defName = "*", .category = assets::ItemCategory::Tool});
+				}
+				EntityID box = kInvalidEntity;
+				if (otherWork) {
+					const glm::vec2 boxPos{0.0F, -10.0F};
+					box = world->createEntity();
+					ecs::setPosition(*world, box, kLanding + boxPos);
+					world->addComponent<Inventory>(box, Inventory::createForStorage());
+					StorageConfiguration stones;
+					stones.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+					world->addComponent<StorageConfiguration>(box, std::move(stones));
+					GoalTask umbrella;
+					umbrella.type = GoalType::Haul;
+					umbrella.owner = GoalOwner::StorageGoalSystem;
+					umbrella.destinationEntity = box;
+					umbrella.destinationPosition = kLanding + boxPos;
+					umbrella.acceptedDefNameIds = {stoneId};
+					GoalTaskRegistry::Get().createGoal(std::move(umbrella));
+					const EntityID pile = world->createEntity();
+					ecs::setPosition(*world, pile, kLanding + glm::vec2{-5.0F, 0.0F});
+					makeLoosePile(*world, pile, stoneId, kLanding + glm::vec2{-5.0F, 0.0F}, 3);
+					remember(colonist, {-5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+				}
+				const glm::vec2 onTheWay{2.0F, 5.0F};
+				ecs::setPosition(*world, colonist, kLanding + onTheWay);
+				getTask(colonist)->state = TaskState::Moving;
+				decide(colonist);
+				ASSERT_TRUE(running(colonist, "haul_from_pile"));
+				ASSERT_EQ(taskCargo(*getTask(colonist)), 1U) << "the stones took him off a delivery that is still wanted";
+
+				addItem(*world, *world->getComponent<Inventory>(container), "Axe", 1);
+				world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
+				storageChanged(*world);
+				decide(colonist);
+				glm::vec2 setDownAt = onTheWay;
+				if (!otherWork) {
+					EXPECT_EQ(taskCargo(*getTask(colonist)), 1U) << "he did not walk on with it";
+					EXPECT_TRUE(drops.empty());
+					act(colonist, kContainerPos);
+					setDownAt = kContainerPos;
+				}
+				decide(colonist);
+				ASSERT_EQ(drops.size(), 1U);
+				EXPECT_EQ(drops[0].uniqueItem, lifted[0]);
+				EXPECT_NEAR(glm::distance(drops[0].position, setDownAt), 0.0F, 0.1F);
+				EXPECT_EQ(axesStored(), 1U);
+				EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
+				for (const EntityID gone : {container, box}) {
+					if (gone != kInvalidEntity) {
+						GoalTaskRegistry::Get().removeGoalByDestination(gone);
+						world->destroyEntity(gone);
+					}
+				}
+				world->destroyEntity(colonist);
+			}
+		}
+	}
+
 	// A delivery that ends with its axe still on him leaves the axe on the ground, a pile the storage container
 	// can ask for again, and never among his own.
 	TEST_F(EquipmentTest, ACancelledToolDeliveryIsSetDownAndHauledAgain) {

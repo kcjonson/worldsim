@@ -143,7 +143,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 24. Teleport Bob beside it again (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): his task reads the haul again, and once he has picked the axe up `what=colonists` shows two on him (`inventory.AxePrimitive` 2 with his own in a hand, 1 with it on his belt).
 
-25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): he walks on to the Shelf with it, the Shelf refuses it (the log reads "Deposited 0 of 1 x AxePrimitive into storage"), and he puts it down there: the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies beside the Shelf.
+25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): with something else to haul he sets it down where he stands; with nothing else he walks on, the Shelf refuses it (the log reads "Deposited 0 of 1 x AxePrimitive into storage"), and he sets it down there. Either way the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies at that spot.
 
 26. Read `what=colonists`: Bob carries only the axe he had, in `hands` or on `belt`.
 
@@ -155,7 +155,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 30. Open the Tasks panel: within a few seconds the storage container's "Haul Wood" row is listed (short of no minimum, it lists only while a colonist knows loose Wood or carries some toward the storage container).
 
-31. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules and the loose heaps are still there.
+31. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): the loose heaps stay, and the row "Haul Wood, Stick, Raw Materials, Food, Clothing" reads "Working - Bob" or "Unassigned - known to Bob" while he knows loose stones there is still room for. With none it leaves the panel.
 
 ## Two fellers and one axe
 
@@ -188,7 +188,7 @@ On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
 
 42. Pause. Spawn Ann beside Bob, forbid her `hauling` and him `gathering`, and spawn a `StorageBox` 5 m off. Open the Tasks panel and run two seconds: the box has a row ("Unassigned - known to Bob") only if Bob has seen something loose.
 43. Give it `item=Wood&min=60&max=100` and `item=MushroomStew&min=4&max=10` and run two seconds: its row "Haul Wood, Mushroom Stew, Raw Materials, Food, Clothing" reads "Waiting (no known source) - needs 4 Mushroom Stew", dimmed; while Bob still brings in something he had picked up, "Working - Bob; needs 4 Mushroom Stew: no known source". "Cut for Wood" reads "Blocked: needs a tool - Axe; needs 60": there are trees.
-44. Teleport Ann 60 m off, drop 64 loose Wood by her (`give?material=Wood&n=64&where=loose&at=...`), and run three seconds: the box's row reads "Waiting (nobody allowed has seen it) - needs 60 Wood; needs 4 Mushroom Stew: no known source", and the "Cut for Wood" row is gone, as the Wood there is would do. Nothing in the panel says where it is.
+44. Teleport Ann 60 m off, drop 64 loose Wood by her (`give?material=Wood&n=64&where=loose&at=...`), and run three seconds: the box's row reads "Working - Bob; needs 60 Wood: nobody allowed has seen it; needs 4 Mushroom Stew: no known source" while Bob brings in something else ("Waiting (nobody allowed has seen it) - needs 60 Wood; needs 4 Mushroom Stew: no known source" when he knows of nothing for it), and the "Cut for Wood" row is gone, as the Wood there is would do. Nothing in the panel says where it is.
 45. Forbid Bob `hauling` too: "Waiting (nobody allowed)". Set it back to `on`: as before.
 46. Teleport Bob to the Wood: the row reads "Working - Bob; needs 4 Mushroom Stew: no known source", and there is no "Cut for Wood" row. Once the box holds 60 neither row speaks of Wood; the box's is back to the Mushroom Stew, as in step 43.
 47. Give the box `item=MushroomStew&min=0&max=10`: its row no longer speaks of Mushroom Stew, and once Bob has brought in the last loose thing he has seen that it takes (Wood, or any other raw material, food, or clothing), it has no row.
