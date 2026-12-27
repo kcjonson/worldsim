@@ -154,8 +154,8 @@ namespace assets {
 	// PlacementExecutor, dynamics in DynamicEntityRenderSystem), so this does no
 	// per-entity string/mesh lookups.
 	//
-	// Each chunk's statics are kept as Uprights sorted between frames, rebuilt when its index
-	// changes and laid out again when the chunk has turned by a couple of degrees, so a frame culls
+	// Each chunk's statics are kept as Uprights sorted between frames, rebuilt when its tall
+	// entities change and laid out again when the chunk has turned by a couple of degrees, so a frame culls
 	// the stretch of each list the view's rows can reach, sorts what a turn since has put out of
 	// order, and merges them, instead of querying every static in view. The result is the same sequence
 	// a stable sort of the chunks' queries, in the view's order, then the wall stretches, then

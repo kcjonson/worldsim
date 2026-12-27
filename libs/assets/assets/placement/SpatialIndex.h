@@ -135,7 +135,7 @@ namespace assets {
 
 		/// Changes when a tall entity (PlacedEntity::isTallOccluder) is inserted, removed or given another template, and
 		/// with every clear, and is never shared with another index: what tells a reader keeping copies of the tall ones
-		/// to read them again. A short entity leaves it still, though filing one may move the tall ones in memory.
+		/// to read them again. A short entity leaves it still, though filing or removing one may move the tall ones in memory.
 		[[nodiscard]] uint64_t tallVersion() const { return m_tallVersion.value; }
 
 		/// Changes with every insert, remove and clear, never with a template, and is never shared with another index:
