@@ -59,7 +59,7 @@ namespace ecs {
 				const std::optional<uint32_t> live =
 					m_loosePiles != nullptr
 						? takeableUnits(
-							  *world, *m_loosePiles, m_registry, target, leavesMinimum(task.chain.goal.rootGoalId), {.index = &m_claims, .self = self}
+							  *world, *m_loosePiles, m_registry, target, leavesMinimum(*world, task.chain.goal.rootGoalId), {.index = &m_claims, .self = self}
 						  )
 						: std::nullopt;
 				const uint64_t wanted = claim.quantity() + othersClaimed;
@@ -109,7 +109,7 @@ namespace ecs {
 			std::ranges::find(episode->wantedBy, holder.colonist) == episode->wantedBy.end()) {
 			episode->wantedBy.push_back(holder.colonist);
 		}
-		requestDecision(*task);
+		requestDecision(*task, DecisionCause::Bump);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: bumped by entity %llu", static_cast<unsigned long long>(holder.colonist),
 			static_cast<unsigned long long>(bumper)

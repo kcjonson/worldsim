@@ -655,11 +655,6 @@ Vec3d SphereGrid::unitVectorFromLatLon(double latDeg, double lonDeg) {
     return {cosLat * cos(lon), cosLat * sin(lon), sin(lat)};
 }
 
-void SphereGrid::latLonFromUnitVector(Vec3d direction, double& latDeg, double& lonDeg) {
-    latDeg = safeAsin(direction.z) * k180OverPi;
-    lonDeg = detAtan2(direction.y, direction.x) * k180OverPi;
-}
-
 TileId SphereGrid::fromLatLon(double latDeg, double lonDeg) const {
     return fromUnitVector(unitVectorFromLatLon(latDeg, lonDeg));
 }
@@ -675,7 +670,9 @@ Vec3d SphereGrid::tileCenter(TileId t) const {
 }
 
 void SphereGrid::latLonOf(TileId t, double& latDeg, double& lonDeg) const {
-    latLonFromUnitVector(tileCenter(t), latDeg, lonDeg);
+    const Vec3d direction = tileCenter(t);
+    latDeg = safeAsin(direction.z) * k180OverPi;
+    lonDeg = detAtan2(direction.y, direction.x) * k180OverPi;
 }
 
 float SphereGrid::tileWidthMeters(TileId t, double planetRadiusMeters) const {

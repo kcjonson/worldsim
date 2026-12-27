@@ -176,7 +176,8 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	// the moved position against the other). Same pattern as WallCollisionSystem.
 	for (int iteration = 0; iteration < 2; ++iteration) {
 		// AgentRadius only picks out agents; the push is the centre's.
-		for ([[maybe_unused]] auto [entity, location, agentRadius] : world->view<Location, AgentRadius>()) {
+		for (auto [entity, location, agentRadius] : world->view<Location, AgentRadius>()) {
+			const MoverTimer timer = world->moverTimer(entity);
 			if (detail->snapHolds(entity)) {
 				continue;
 			}

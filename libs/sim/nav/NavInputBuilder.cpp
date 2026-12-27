@@ -27,8 +27,6 @@ namespace nav {
 
 		namespace gnav = geometry::nav;
 
-		constexpr std::int64_t kTileMm = geometry::kMillimetersPerMeter; // 1 tile == 1 m == 1000 mm
-
 		// `key` as an offset into the tag range `range`, stopping the game when it does not fit.
 		std::int64_t tagInRange(std::int64_t range, std::uint64_t key) {
 			assert(range < kBlockerGroupTagRanges);
@@ -69,7 +67,7 @@ namespace nav {
 
 		// How far the pad can add to a collider's reach: its corner, at scale 1.
 		float padCornerReachMeters() {
-			return std::sqrt(2.0F) * static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(kTileMm);
+			return std::sqrt(2.0F) * static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 		}
 
 	} // namespace
@@ -100,11 +98,11 @@ namespace nav {
 		// scale, a polygon as its points.
 		const assets::InstanceTransform transform({0.0F, 0.0F}, entity.rotation, entity.scale);
 		const auto						cornerAt = [&](glm::vec2 local) {
-			 const glm::dvec2 millimeters = glm::dvec2(transform.toWorld(local)) * static_cast<double>(kTileMm);
+			 const glm::dvec2 millimeters = glm::dvec2(transform.toWorld(local)) * static_cast<double>(geometry::kMillimetersPerMeter);
 			 return geometry::Vec2i64{std::llround(millimeters.x), std::llround(millimeters.y)};
 		};
 		if (collision.type == assets::CollisionShapeType::Rect) {
-			const float		pad	  = static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(kTileMm);
+			const float		pad	  = static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 			const glm::vec2 reach = collision.halfExtentsMeters + glm::vec2{pad, pad};
 			ring.reserve(4);
 			for (const glm::vec2 corner : {glm::vec2{-1.0F, -1.0F}, glm::vec2{1.0F, -1.0F}, glm::vec2{1.0F, 1.0F}, glm::vec2{-1.0F, 1.0F}}) {

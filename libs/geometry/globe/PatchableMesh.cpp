@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cstdlib>
 #include <iterator>
-#include <limits>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -1197,7 +1196,7 @@ namespace geometry::globe {
 			std::vector<std::int32_t> flipped;
 			mesh.legalize(rimEdges, flipped);
 			for (const std::int32_t triangle : flipped) {
-				note(triangle, nav::kTriangleFlipped | nav::kTriangleFreed | nav::kTriangleCreated);
+				note(triangle, nav::kTriangleFreed | nav::kTriangleCreated);
 				noteBox(triangle); // flips only cut the same ground otherwise
 				for (const std::int32_t neighbor : mesh.tris[index(triangle)].neighbor) {
 					if (neighbor >= 0) {
@@ -1291,8 +1290,7 @@ namespace geometry::globe {
 	PatchableMesh::PatchableMesh(const Planet& planet, const PatchableMeshArgs& args)
 		: planet(planet),
 		  maxClearance(args.maxClearanceMillimeters),
-		  onlyGrows(args.onlyGrows),
-		  labels({.openTags = args.componentOpenTags}) {}
+		  onlyGrows(args.onlyGrows) {}
 
 	bool PatchableMesh::fits(std::span<const Change* const> changes) const {
 		const auto goingOf = [this](const Change& change) -> std::span<const Place> {
@@ -1634,16 +1632,6 @@ namespace geometry::globe {
 		}
 	}
 
-	std::int64_t PatchableMesh::provenanceOf(const Link& link) const {
-		std::int64_t lowest = std::numeric_limits<std::int64_t>::max();
-		for (const LinkSource& source : link.sources) {
-			if (link.groundLeft != link.groundRight || blocked(source)) {
-				lowest = std::min(lowest, outlines[index(lines[index(static_cast<std::int32_t>(source.line))].ring)]->drawn.provenanceId);
-			}
-		}
-		return lowest;
-	}
-
 	std::vector<EdgeSource> PatchableMesh::edgeSources(std::int32_t triangle, int edge) const {
 		std::vector<EdgeSource> found;
 		if (const std::int32_t at = edgeLinks[index(triangle)][index(edge)]; at >= 0) {
@@ -1660,13 +1648,10 @@ namespace geometry::globe {
 	}
 
 	void PatchableMesh::setEdge(std::int32_t triangle, int edge, std::int32_t neighbor, std::int32_t link) {
-		NavTriangle& at = tris[index(triangle)];
-		at.neighbor[index(edge)] = neighbor;
+		tris[index(triangle)].neighbor[index(edge)] = neighbor;
 		edgeLinks[index(triangle)][index(edge)] = link;
-		at.edgeProvenance[index(edge)] = nav::kNoProvenance;
 		if (link >= 0) {
 			Link& along = links[index(link)];
-			at.edgeProvenance[index(edge)] = provenanceOf(along);
 			along.halfEdges[sideOnLink(along, triangle, edge)] = triangle * 3 + edge;
 		}
 	}
@@ -1842,9 +1827,6 @@ namespace geometry::globe {
 				}
 				if ((neighbor >= 0) != (side == 0 ? along.groundRight : along.groundLeft)) {
 					return wrong("has ground across an edge and no neighbour, or the other way about");
-				}
-				if (at.edgeProvenance[index(edge)] != provenanceOf(along)) {
-					return wrong("has the wrong provenance on an edge");
 				}
 			}
 		}

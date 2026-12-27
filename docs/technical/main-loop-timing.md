@@ -115,7 +115,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | Actions | `ActionSystem::update` | every frame | `kActionReachMeters` 0.4 m (`ActionSystem.cpp`) | G for progress, F for the arrival check | arrival check runs, progress stops |
 | Removal and spawn drains | `DeferredEditsSystem::update` at 800 | every frame, work when queued | none | F | runs |
 | Render data collect | `DynamicEntityRenderSystem::update` | every frame | none | F | runs |
-| Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 3 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
+| Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 2 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
 | Placement | `AsyncChunkProcessor::update` queues a job | per generated chunk not yet placed | none | W | runs |
 | Entity bake | `ViewBakes::update` queues a job | per placed chunk entering the view, or placed again in it; a bake that throws is tried again 30 then 60 frames later, given up after the third | none | W | runs |
 | Ground pictures | `GroundPictures` queues a job | per chunk of the view whose ground, and its neighbours', is made, and again when any of that is made again | none | W | runs |
@@ -134,18 +134,22 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 
 ### When a colonist decides
 
-`AIDecisionSystem::shouldReEvaluate` is called once per colonist per AI update, after route upkeep, and not for a player-controlled colonist. While it returns false the colonist's `timeSinceEvaluation` grows by raw `deltaTime`; every path that evaluates resets it, and `ActionSystem` resets it when it clears a task. Another system asks for a decision at the AI's next update through `requestDecision(Task&)` (`AIDecisionSystem.h`), which sets it to the float maximum so condition 4 passes: `ActionSystem` after a landed cut, after a pickup by a colonist already carrying goods from earlier legs of the gathering, and after a gathering's first pickup when it leaves him short of what is wanted with room for more. A colonist awaiting a route stands with his movement off and his task Moving, so no condition fires for him every frame: a route answer adds no decision, and a "no known way" answer sets `CantFindWayTo`, which is condition 3. [Colonist AI Behavior](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides) gives the player-facing version.
+`AIDecisionSystem::shouldReEvaluate` is called once per colonist per AI update, after route upkeep, and not for a player-controlled colonist. While it returns false the colonist's `timeSinceEvaluation` grows by raw `deltaTime`; every path that evaluates resets it, and `ActionSystem` resets it when it clears a task. Another system asks for a decision at the AI's next update through `requestDecision(Task&)` (`AIDecisionSystem.h`), which sets it to the float maximum, condition 1: `ActionSystem` after a landed cut, after a pickup by a colonist already carrying goods from earlier legs of the gathering, and after a gathering's first pickup when it leaves him short of what is wanted with room for more. A colonist awaiting a route stands with his movement off and his task Moving, so no condition fires for him every frame: a route answer adds no decision, and a "no known way" answer sets `CantFindWayTo`, which is condition 5. [Colonist AI Behavior](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides) gives the player-facing version.
+
+None of it holds for a colonist carrying one owned thing to a storage container he has no way to, or no room to stand at, unless an action runs: the haul finds it another storage container or ends, and he decides after that.
 
 Conditions, in order:
 
 | # | Condition | Kind | Every frame while |
 |---|---|---|---|
-| 1 | no active task | level | the colonist has no task, normally one frame: the decision gives it one |
-| 2 | task Arrived | level | the task is Arrived, which lasts the whole of every action (eat, sleep, harvest, build, craft, a haul at its source); `ActionSystem` keeps Arrived until the action completes or the task clears |
-| 3 | `NavState::CantFindWayTo` and not `Task::routeFailureDecided` | edge | never: the decision that follows sets `routeFailureDecided` when the task it leaves is still a failed route, so a pick that fails again waits for the interval |
-| 4 | `timeSinceEvaluation >= kReEvalInterval` | timer | never |
-| 5 | a need critical now that wasn't at the last decision (`Task::criticalNeedsAtDecision`, one bit per need), unless the task serves a need that is itself critical | edge | never: the decision records the mask, so a need that stays critical waits for the interval |
-| 6 | a wander (an idle row's chain walking to a place its query drew) that is Moving with its movement target active | level | the colonist walks a wander leg; a wander with movement off (awaiting its route or ground still to be meshed) does not fire |
+| 1 | a decision asked for (`requestDecision`) | edge | never: the decision resets the timer |
+| 2 | a need critical now that wasn't at the last decision (`Task::criticalNeedsAtDecision`, one bit per need), unless the task serves a need that is itself critical; then the same for one urgent now (`Task::urgentNeedsAtDecision`), unless the task serves an urgent one | edge | never: the decision records both masks, so a need that stays critical or urgent waits for the interval |
+| 3 | no active task; at the interval only, when a start was refused or he holds with no option (`Task::decideAtInterval`) | level | the colonist has no task, normally one frame: the decision gives it one |
+| 4 | task Arrived | level | the task is Arrived, which lasts the whole of every action (eat, sleep, harvest, build, craft, a haul at its source); `ActionSystem` keeps Arrived until the action completes or the task clears |
+| 5 | `NavState::CantFindWayTo` and not `Task::routeFailureDecided` | edge | never: the decision that follows sets `routeFailureDecided` when the task it leaves is still a failed route, so a pick that fails again waits for the interval |
+| 6 | `timeSinceEvaluation >= kReEvalInterval` | timer | never |
+| 7 | what the task works on, takes from, or brings to has nowhere to stand (`servesNowhereToStand`) | level | never: the decision drops the task |
+| 8 | a wander (an idle row's chain walking to a place its query drew) that is Moving with its movement target active | level | the colonist walks a wander leg; a wander with movement off (awaiting its route or ground still to be meshed) does not fire |
 
 So a colonist decides every frame with no task (one frame; the no-option hold and a refused start wait for the timer), for the length of every action, and on a walking wander. Everything else runs on the 0.5 s timer: walking to work, a critical need with nothing reachable to serve it, a route that keeps failing, the no-option hold.
 
@@ -189,7 +193,7 @@ The decision's readers: the `DecisionTrace` component, read the same frame by `T
 | Claim index | AI, rebuilt at the update's first decider, appended by each acceptance, retired on switch and recovery | later deciders in the update; the chain runner in `ActionSystem` at 350 | the same frame if anyone decided this frame, otherwise as of the last frame someone did; `ActionSystem`'s own changes reach it at the next rebuild |
 | Per-update AI caches (remaining need, storage container rooms, the stations' craft readings, the builder stands) | AI | AI | invalidated at the update's start, and per storage container when a colonist puts goods in it inside the update |
 | Task and movement target | AI at 60 | Movement 100, Physics 200, `ActionSystem` 350 | the same frame: a target at the colonist's own position is Arrived at once and its action starts the same frame |
-| Arrival | Movement (0.1 m from the last waypoint); `ActionSystem` (0.4 m from the target, after the collision pushes) | AI condition 2, `ActionSystem` | `ActionSystem` the same frame; AI the next frame |
+| Arrival | Movement (0.1 m from the last waypoint); `ActionSystem` (0.4 m from the target, after the collision pushes) | AI condition 4, `ActionSystem` | `ActionSystem` the same frame; AI the next frame |
 | Route requests | AI at 60 (`NavigationSystem::requestRoute`, a ticket) | the route queue, at the next nav update's admit | searched from frame N+1's slice; a short search's answer is takeable at frame N+2's nav update and taken by the AI at 60 that frame; a long one takes as many slices as its work needs. Answered at once (an end off the mesh, or no goal sharing the start's label) is takeable the same frame |
 | Route answers | `AIDecisionSystem::takeRouteAnswer`: Routed attaches the route (Traveling), `AwaitingMesh` parks the task in `AwaitingMesh` with the awaited-ground epoch stamped at the ask, `NoKnownWay` sets `CantFindWayTo` (or waits while the snap holds him) | Movement; the info panel (`GameUI::update`, after the ECS in the same `GameScene::update`); the AI | Movement and the panel the same frame; the AI's decision on `CantFindWayTo` the same frame or its next update |
 | Placed-obstacle removals | `ecs::takeWorldSource` in `ActionSystem` removes the entity from the placement index at once and logs the removal (`PlacementExecutor::readRemovals`) | the nav gather | the next frame's nav update gathers it and its `endTick` launches it; queries see it the frame after |
@@ -289,12 +293,11 @@ Ranked by how likely a rate or order change breaks something.
 
 ## What cannot be observed
 
-What exists: `/api/metrics` with frame time over 60 frames, the main loop's section times, draw counts, and `ecsSystems` (per-system milliseconds of the last frame only, no window and no count of work done); the `/api/state` views; `[AI]` INFO per task switch; `[Action]` INFO per action start and completion; `[Nav]` DEBUG per route answer dropped untaken; chunk load DEBUG with its latency. `NavigationSystem::navQueryStats` counts patches and the ground, water and wall patches among them, and `NavigationSystem::routeStats` counts requests, answers, restarts, drops, slices with their work and time, and ticks held, but no view exposes either.
+What exists: `/api/metrics` with frame time over 60 frames, the main loop's section times, draw counts, and `ecsSystems` (per-system milliseconds of the last frame only); the `/api/state` views, `cost` (each system's time since a reset, and each colonist's share) and `decisions` (by cause, and those that changed anything) among them ([Getting the numbers](./simulation-threading.md#getting-the-numbers)); `[AI]` INFO per task switch; `[Action]` INFO per action start and completion; `[Nav]` DEBUG per route answer dropped untaken; chunk load DEBUG with its latency. `NavigationSystem::navQueryStats` counts patches and the ground, water and wall patches among them, and `NavigationSystem::routeStats` counts requests, answers, restarts, drops, slices with their work and time, and ticks held, but no view exposes either.
 
 Nothing counts or times:
 
-- decisions per second by cause (the six conditions above), and how many colonists sit in each every-frame state;
-- decisions that kept the task against those that switched (only switches log);
+- how many colonists sit in each every-frame state;
 - decision-trace builds and `TaskListView` rebuilds;
 - claim index rebuilds, their size and time, frames with no decider;
 - path requests by outcome (routed, waiting, blocked) and A* time;

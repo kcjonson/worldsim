@@ -8,8 +8,10 @@
 // with partial coverage (docs/masks.md). Nothing is rendered to a texture, and nothing drawn is read
 // by the sim.
 
+#include "CoverPieces.h"
 #include "DrawnShadows.h"
 #include "SeenFeather.h"
+#include "WallView.h"
 #include "globe/GroundPictures.h"
 
 #include "world/camera/WorldCamera.h"
@@ -139,6 +141,8 @@ namespace worldview {
 			std::size_t bandPieces		= 0;
 			std::size_t featherRebuilds = 0; // colonists whose feather or bands were built this frame
 			std::size_t bandRebuilds	= 0;
+			std::size_t wallReadings	= 0; // places beside walls whose darkness was worked out this frame, over every colonist
+			std::size_t wallPieces		= 0; // built this frame
 			std::size_t softRingsBuilt	= 0; // colonists' rings of soft bodies built this frame
 			std::size_t softRingsDue	= 0; // rings due, built or carried over
 			std::size_t softBodiesBuilt = 0; // soft bodies those rings built
@@ -157,18 +161,28 @@ namespace worldview {
 		};
 
 		// How the last frame's tint was composed (7.5): one group a colonist in view, each darkened in, and
-		// every piece in it lightened in and clipped to its colonist's bright shape.
+		// every piece in it lightened in and clipped to its colonist's bright shape; and over them all what is drawn of the
+		// walls the colonists see, in place of what is under it.
 		struct TintShape {
 			std::size_t groups						   = 0;
 			std::size_t bodies						   = 0; // the solid things lit whole
+			std::size_t walls						   = 0;
 			bool		everyGroupDarkens			   = true;
 			bool		everyPieceInsideItsBrightShape = true;
 		};
 
 		// Brings the uploaded record up to date in view where it has changed, builds the frame's pieces and
 		// draws the two fills. Nothing is drawn or uploaded while the player visibility system is revealed.
-		// `frameSeconds` is the time since the last frame.
-		void render(ecs::World& world, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float pixelsPerMeter, float frameSeconds);
+		// `frameSeconds` is the time since the last frame, and `wallLook` how the walls are drawn.
+		void render(
+			ecs::World&				  world,
+			const world::WorldCamera& camera,
+			int						  viewportWidth,
+			int						  viewportHeight,
+			float					  pixelsPerMeter,
+			float					  frameSeconds,
+			WallLook				  wallLook
+		);
 
 		// The last frame's layers, colonists, and counts.
 		[[nodiscard]] const Layers&						layers() const { return frameLayers; }
@@ -186,6 +200,7 @@ namespace worldview {
 		struct ColonistState {
 			DrawnShadows			  shadows;
 			world::WorldPoint		  lastStanding;
+			std::uint64_t			  lastDrawnFrame = 0;
 			bool					  hasOffsets = false;
 			std::vector<std::int64_t> lastOffsets;
 			geometry::Ring			  bright;
@@ -195,6 +210,10 @@ namespace worldview {
 			bool					  featherBuilt = false;
 			std::int64_t			  featherWidthMm = 0;
 			std::vector<ValueTriangle> featherPieces;
+			std::vector<construction::SegmentId> walls; // DrawnShape::walls
+			std::uint64_t				  wallsRevision = 0;
+			std::vector<double>			  wallDarkness; // at each reading, 1 at those of walls he sees nothing of
+			std::uint64_t				  wallDarknessOf = 0; // seenWallsMade when they were read
 			std::vector<cedar::InstancedMeshHandle>										  followMeshes; // his feather and bands
 			std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings> softMeshes;
 			std::array<world::Frame, DrawnShadows::kSoftRings>							  softFrames;
@@ -206,6 +225,29 @@ namespace worldview {
 			world::WorldPoint standing;
 			bool			  featherChanged = false;
 			bool			  hasBodies = false;
+			bool			  wallsChanged = false;
+			bool			  moved = false;
+		};
+		// A structure's built walls as drawn, a run a graph.
+		struct StandingStructure {
+			construction::StructureId id = construction::kInvalidStructure;
+			world::Frame			  frame;
+			std::vector<StandingRun>  runs;
+		};
+		// What is drawn of the walls any colonist in view sees, each wall once, over every colonist's part of the tint.
+		struct SeenWalls {
+			std::vector<construction::SegmentId>	walls;	   // ascending
+			std::uint64_t							version = 0; // of the construction world
+			std::vector<StandingStructure>			structures; // of `version` and `look`, each made once a wall of it is seen
+			std::vector<SeenRun>					runs;	   // of the structures, with their covers so far
+			std::vector<ecs::EntityID>				colonists; // by whose sight `darkness` is
+			std::vector<double>						darkness;  // at each reading, as last drawn
+			world::WorldPoint						place;	   // on the first of them
+			world::Frame							frame;	   // at it
+			StandingWalls							standing;
+			WallLook								look = WallLook::ShortWalls;
+			glm::dvec2								lift{0.0}; // as last drawn
+			std::vector<cedar::InstancedMeshHandle> meshes;
 		};
 		struct DueBody {
 			DrawnShadows::Due due;
@@ -220,6 +262,7 @@ namespace worldview {
 			std::uint64_t							frameNumber = 0;
 		};
 
+		void updateWalls(const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook);
 		void updateBlocks(const vision::globe::SeenArea& seen);
 		void retire(std::vector<cedar::InstancedMeshHandle>& uploaded);
 		void uploadPieces(std::span<const ValueTriangle> pieces, std::vector<cedar::InstancedMeshHandle>& into);
@@ -230,7 +273,8 @@ namespace worldview {
 			int								   viewportWidth,
 			int								   viewportHeight,
 			float							   pixelsPerMeter,
-			float							   frameSeconds
+			float							   frameSeconds,
+			WallLook						   wallLook
 		);
 
 		std::map<geometry::globe::SeenCell, RecordBlock>   blocks; // by a cell's name, in blocks
@@ -242,12 +286,16 @@ namespace worldview {
 		TintShape										   frameTint;
 		std::map<ecs::EntityID, ColonistState>			   states;
 		SeenFeather										   feather;
+		SeenWalls										   seenWalls;
+		std::uint64_t									   seenWallsMade = 0; // how many times
 		std::vector<geometry::globe::FlatTriangle>		   triangles;
 		std::vector<geometry::globe::SpaceBox>			   changed;
 		// Replaced meshes, by the frame they were replaced, until the GPU is surely done with them.
 		std::deque<std::pair<std::uint64_t, std::vector<cedar::InstancedMeshHandle>>> retired;
 		// Reused each frame.
 		std::vector<InView>					inView;
+		std::vector<construction::SegmentId> wallScratch;
+		std::vector<double>					darknessScratch;
 		std::vector<DrawnShadows::Due>		dueOfOne;
 		std::vector<DueBody>				due;
 		std::vector<ValueTriangle>			pieceScratch;

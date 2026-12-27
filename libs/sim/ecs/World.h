@@ -4,7 +4,9 @@
 #include "ChunkHolds.h"
 #include "ISystem.h"
 #include "Registry.h"
+#include "SystemCosts.h"
 #include "View.h"
+#include "components/WildAnimal.h"
 
 #include <algorithm>
 #include <cassert>
@@ -15,11 +17,6 @@
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
-
-// Enable ECS system timing (set to 0 for release builds if profiling not needed)
-#ifndef ECS_ENABLE_SYSTEM_TIMING
-#define ECS_ENABLE_SYSTEM_TIMING 1
-#endif
 
 namespace ecs {
 
@@ -220,25 +217,32 @@ public:
         systemTimings.clear();
         // Note: capacity is retained from previous frames, no allocation after first frame
 
-        for (auto& system : systems) {
-            auto start = std::chrono::high_resolution_clock::now();
-            system->update(deltaTime);
-            auto end = std::chrono::high_resolution_clock::now();
+        for (size_t index = 0; index < systems.size(); ++index) {
+            SystemCost& cost = costs[index];
+            runningCost = &cost;
+            const auto start = std::chrono::steady_clock::now();
+            systems[index]->update(deltaTime);
+            const double milliseconds = millisecondsSince(start);
+            runningCost = nullptr;
 
-            auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-            systemTimings.push_back({
-                system->name(),
-                duration.count() / 1000.0F
-            });
+            ++cost.updates;
+            cost.updateMilliseconds += milliseconds;
+            cost.longestUpdateMilliseconds = std::max(cost.longestUpdateMilliseconds, milliseconds);
+            systemTimings.push_back({cost.name, static_cast<float>(milliseconds)});
+        }
+        for (size_t index = 0; index < systems.size(); ++index) {
+            const auto start = std::chrono::steady_clock::now();
+            systems[index]->endTick();
+            costs[index].endTickMilliseconds += millisecondsSince(start);
         }
 #else
         for (auto& system : systems) {
             system->update(deltaTime);
         }
-#endif
         for (auto& system : systems) {
             system->endTick();
         }
+#endif
         // Debug only: a holder whose chunks don't match its position was moved by a write that skipped setPosition.
         assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition, or its ChunkHolder was written without setChunkHolder");
     }
@@ -246,6 +250,28 @@ public:
     /// Get timing information from last update (for profiling)
     [[nodiscard]] const std::vector<SystemTiming>& getSystemTimings() const {
         return systemTimings;
+    }
+
+    /// What each system has cost since resetSystemCosts, in the order they run.
+    [[nodiscard]] const std::vector<SystemCost>& systemCosts() const { return costs; }
+
+    void resetSystemCosts() {
+        for (SystemCost& cost : costs) {
+            cost = SystemCost{.name = cost.name};
+        }
+    }
+
+    /// Whether the systems that loop over movers time each one: two clock readings a mover in each such system, so
+    /// it is off until somebody measures.
+    void timeMovers(bool on) { moversTimed = on; }
+    [[nodiscard]] bool timesMovers() const { return moversTimed; }
+
+    /// Times `mover`'s turn in the running system's loop, until the end of the scope that holds it.
+    [[nodiscard]] MoverTimer moverTimer(EntityID mover) {
+        if (!moversTimed || runningCost == nullptr) {
+            return MoverTimer(nullptr);
+        }
+        return MoverTimer(&runningCost->of(hasComponent<WildAnimal>(mover) ? MoverKind::Animal : MoverKind::Colonist));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -273,6 +299,10 @@ private:
                       return a->priority() < b->priority();
                   });
 
+        costs.clear();
+        for (const auto& system : systems) {
+            costs.push_back({.name = system->name()});
+        }
         sorted = true;
     }
 
@@ -282,6 +312,9 @@ private:
     std::vector<std::unique_ptr<ISystem>> systems;
     std::unordered_map<std::type_index, ISystem*> systemMap;
     std::vector<SystemTiming> systemTimings;
+    std::vector<SystemCost> costs;
+    SystemCost* runningCost = nullptr;
+    bool moversTimed = false;
     bool sorted = false;
 };
 

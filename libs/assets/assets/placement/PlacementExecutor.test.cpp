@@ -101,7 +101,7 @@ TEST(PlacementExecutorTests, NothingIsPlacedBeforeInitialize) {
 	registry.clear();
 
 	const PlacementExecutor executor(registry);
-	const auto				result = executor.computeChunkEntities({.coord = world::test::chunkAt(0, 0), .worldSeed = 12345});
+	const auto				result = executor.computeChunkEntities({.coord = world::test::chunkAt(0, 0)});
 	EXPECT_TRUE(result.entities.empty());
 }
 
@@ -383,7 +383,7 @@ namespace {
 		bp.spawnChance = spawnChance;
 		bp.distribution = dist;
 		bp.spacing.minDistance = minDist;
-		bp.nearTileType = nearType;
+		bp.nearSurface = nearType;
 		bp.nearDistance = nearDist;
 		d.placement.biomes.push_back(bp);
 		return d;

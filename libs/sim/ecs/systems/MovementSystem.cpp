@@ -185,6 +185,7 @@ void MovementSystem::update(float deltaTime) {
     // Process all entities with movement targets
     for (auto [entity, location, vel, target] :
          world->view<Location, Velocity, MovementTarget>()) {
+        const MoverTimer timer = world->moverTimer(entity);
         // An inactive target means standing still, whoever switched it off (arrival here, an
         // in-place need action, a nav hold, taking control). Zeroing here, before PhysicsSystem
         // integrates, is the one stop: a colonist never coasts on the last stride's velocity.

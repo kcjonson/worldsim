@@ -145,7 +145,7 @@ float GetTessellationTolerance(float screenSize) {
 
 ## Zoom-Based LOD
 
-**For tile-based game with camera zoom**:
+**For a top-down game with camera zoom**:
 
 ```cpp
 enum ZoomLevel {
@@ -162,15 +162,11 @@ LODLevel GetLODFromZoom(float cameraZoom) {
 }
 ```
 
-## Tile-Specific LOD
+## Ground LOD
 
-**Different LOD for tile backgrounds vs entities**:
+**Different LOD for the ground vs entities**:
 
-- **Tile Backgrounds (Tier 1)**: Pre-rasterized at multiple resolutions
-  - 128×128 for zoom close
-  - 64×64 for zoom normal
-  - 32×32 for zoom far
-  - 16×16 for zoom very far
+- **Ground (Tier 1)**: Baked at one density a surface (64 or 128 px a metre) and mipmapped ([Ground Textures](../ground-textures.md))
 
 - **Entities (Tier 3)**: Dynamic tessellation quality
 

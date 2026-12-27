@@ -205,7 +205,7 @@ namespace worldview {
 
 			const auto& cache = cacheIt->second;
 
-			// A chunk's meshes are measured from its corner along its axes: culled there, and drawn with its camera.
+			// A chunk's meshes are measured from its middle along its axes: culled there, and drawn with its camera.
 			const assets::VisibleBounds vis = ctx.frame.visibleIn(coord, assets::kMinCullMarginMeters);
 			bool passBegun = false;
 
@@ -235,7 +235,7 @@ namespace worldview {
 					continue;
 				}
 				if (!passBegun) {
-					// The base shader in baked world-space mode, blending on; the VAO draws below are ours
+					// The base shader in baked mode, blending on; the VAO draws below are ours
 					cedar::Primitives::beginBakedPass(ctx.frame.cameraOf(coord), cedar::Primitives::BakedVertices::Upright);
 					passBegun = true;
 					currentAlpha = 1.0F;

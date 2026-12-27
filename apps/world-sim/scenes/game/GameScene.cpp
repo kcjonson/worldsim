@@ -15,13 +15,13 @@
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/world/Arrival.h"
-#include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
+#include "scenes/game/world/GameSimulation.h"
+#include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
-#include "scenes/game/world/placement/PendingSpawns.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/mood/EpisodeMarkers.h"
 #include "scenes/game/world/PlayerSight.h"
@@ -49,7 +49,6 @@
 #include <cstdio>
 #include <cedar/graphics/Rect.h>
 #include <limits>
-#include <numbers>
 #include <cedar/metrics/GPUTimer.h>
 #include <cedar/metrics/MetricsCollector.h>
 #include <cedar/metrics/PerformanceMetrics.h>
@@ -73,11 +72,8 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/DetailLevels.h>
-#include <assets/GroundSpeedModifiers.h>
-#include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
-#include <assets/TerrainConfig.h>
 #include <assets/placement/AsyncChunkProcessor.h>
 #include <assets/placement/PlacementExecutor.h>
 
@@ -86,71 +82,23 @@
 #include <core/Vec2i64.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
-#include <ecs/ColonyClothing.h>
-#include <ecs/ColonyMembership.h>
 #include <ecs/components/Location.h>
-#include <ecs/figure/BodyRoll.h>
-#include <ecs/GoalTaskRegistry.h>
 #include <ecs/Goods.h>
-#include <ecs/SystemSeeds.h>
-#include <ecs/UniqueItems.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
-#include <ecs/WorldSource.h>
-#include <ecs/components/Action.h>
-#include <ecs/components/AgentRadius.h>
-#include <ecs/components/AnimationState.h>
-#include <ecs/components/Appearance.h>
-#include <ecs/components/Attributes.h>
-#include <ecs/components/Body.h>
-#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
-#include <ecs/components/Colony.h>
-#include <ecs/components/DecisionTrace.h>
-#include <ecs/components/Inventory.h>
-#include <ecs/components/Knowledge.h>
-#include <ecs/components/Memory.h>
-#include <ecs/components/Movement.h>
-#include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
-#include <ecs/components/Room.h>
-#include <ecs/components/Skills.h>
-#include <ecs/components/SourceReachMemo.h>
-#include <ecs/components/Structure.h>
-#include <ecs/components/StructureBlueprint.h>
-#include <ecs/components/StructureHealth.h>
-#include <ecs/components/Task.h>
-#include <ecs/components/Traits.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PointText.h>
-#include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
-#include <ecs/systems/ActionSystem.h>
-#include <ecs/systems/BuildGoalSystem.h>
-#include <ecs/systems/CollisionSystem.h>
-#include <ecs/systems/ConstructionSystem.h>
-#include <ecs/systems/CraftingGoalSystem.h>
-#include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/MarkSystem.h>
-#include <ecs/systems/MoodSystem.h>
-#include <ecs/systems/MovementSystem.h>
 #include <ecs/systems/NavigationSystem.h>
-#include <ecs/systems/PlacedItemSystem.h>
-#include <ecs/systems/PostureSystem.h>
-#include <ecs/systems/NeedsDecaySystem.h>
-#include <ecs/systems/PhysicsSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/RoomDetectionSystem.h>
-#include <ecs/systems/PlacedObstacleCollisionSystem.h>
-#include <ecs/systems/StorageGoalSystem.h>
-#include <ecs/systems/ThoughtSourceSystem.h>
-#include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
-#include <ecs/systems/WallCollisionSystem.h>
-#include <ecs/systems/WorkHistorySystem.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 
 #include <cstdlib>
@@ -160,7 +108,6 @@
 #include <random>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -203,7 +150,6 @@ namespace {
 			m_entityRenderer = std::move(loadedState->entityRenderer);
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			m_placementExecutor = std::move(loadedState->placementExecutor);
-			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
 			devLanding.emplace(landingSite->origin);
@@ -236,6 +182,7 @@ namespace {
 				.onZoomReset = [this]() { m_camera->setZoomIndex(world::kDefaultZoomIndex); },
 				.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); },
 				.onColonistSelected = [this](ecs::EntityID entityId) { m_selectionSystem->selectColonist(entityId); },
+				.onSelected = [this](const world_sim::Selection& selection) { m_selectionSystem->setSelection(selection); },
 				.onColonistFollowed =
 					[this](ecs::EntityID entityId) {
 						// Center camera on colonist position
@@ -416,32 +363,16 @@ namespace {
 			initializeECS();
 
 			// Initialize PlacementSystem (after ECS so we have the world)
-			m_placementSystem = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
-				.world = ecsWorld.get(),
-				.camera = m_camera.get(),
-				.placementExecutor = m_placementExecutor.get(),
-				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
-				.worldSeed = ground->worldSeed(),
-				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
-				.constructionSites = [this] { return constructionSites(); },
-				.sitesBeingCleared =
-					[this] {
-						return m_drawingSystem ? ecs::sitesBeingCleared(*ecsWorld, m_drawingSystem->world())
-											   : std::vector<ecs::FootprintBounds>{};
-					},
-				.partsBeingCleared =
-					[this] {
-						return m_drawingSystem ? ecs::partsBeingCleared(*ecsWorld, m_drawingSystem->world())
-											   : std::vector<ecs::FootprintBounds>{};
-					}
-			});
+			m_placementSystem = std::make_unique<world_sim::PlacementSystem>(simulation->placementArgs(
+				*m_camera, ground->worldSeed(), {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }}
+			));
 
 			// Initialize DrawingSystem (foundation tool). Sibling of PlacementSystem;
 			// owns the app's ConstructionWorld topology store. Created before the
 			// SelectionSystem so the latter can hold a pointer to that store for
 			// foundation hit-testing.
 			m_drawingSystem = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
-				.world = ecsWorld.get(),
+				.world = ecsWorld,
 				.camera = m_camera.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.validColor = ui().getTheme().get(world_sim::tokens::color::statusOk),
@@ -463,207 +394,24 @@ namespace {
 				}
 			});
 
-			// Now that DrawingSystem owns the ConstructionWorld, give ConstructionSystem a handle
-			// to it and wire the structure-lifecycle callbacks. ConstructionSystem lives in
-			// libs/sim and doesn't know ConstructionWorld topology state; these callbacks are
-			// the cross-layer signal (same pattern as ActionSystem's other callbacks).
-			{
-				auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
-				constructionSystem.setConstructionWorld(&m_drawingSystem->world());
-				m_placementSystem->setConstructionWorld(&m_drawingSystem->world());
-
-				// NavigationSystem reads the same ConstructionWorld (walls/doors) to build
-				// its navmesh input; wired here for the same reason ConstructionSystem is.
-				ecsWorld->getSystem<ecs::NavigationSystem>().setConstructionWorld(&m_drawingSystem->world());
-
-				// The walls that block a colonist's sight, and with their openings, what he remembers once he has seen them.
-				ecsWorld->getSystem<ecs::VisionSystem>().setConstructionWorld(&m_drawingSystem->world());
-				// Their footprints join what the player has seen.
-				ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().setConstructionWorld(&m_drawingSystem->world());
-
-				ecsWorld->getSystem<ecs::DoorSystem>().setConstructionWorld(&m_drawingSystem->world());
-
-				// WallCollisionSystem reads the same store for its built-wall safety net.
-				ecsWorld->getSystem<ecs::WallCollisionSystem>().setConstructionWorld(&m_drawingSystem->world());
-
-				// MovementSystem scales a mover's speed by the ground under him, which construction answers for built floors.
-				ecsWorld->getSystem<ecs::MovementSystem>().setConstructionWorld(&m_drawingSystem->world());
-
-				auto& actionSys = ecsWorld->getSystem<ecs::ActionSystem>();
-
-				// A wall does not complete over a colonist the player controls or with its builder shut in;
-				// ActionSystem reads its band and sides here, and says when a controlled colonist holds one.
-				actionSys.setConstructionWorld(&m_drawingSystem->world());
-				// A lone builder spot's stand point is judged against its floor, at selection as the build action does.
-				ecsWorld->getSystem<ecs::AIDecisionSystem>().setConstructionWorld(&m_drawingSystem->world());
-				actionSys.setWallHeldCallback([this](ecs::EntityID /*blueprintEntity*/, ecs::EntityID colonist) {
-					const auto* person = ecsWorld->getComponent<ecs::Colonist>(colonist);
-					const std::string who = person != nullptr && !person->name.empty() ? person->name : "A colonist";
-					gameUI->pushNotification("Wall waiting", who + " is standing in it", sitka::ToastSeverity::Info);
-				});
-
-				// Build complete: flip the structure to Built (bumps ConstructionWorld version,
-				// so the render picks up the new style next frame) and toast the player. Walls
-				// and foundations share this callback; the Structure kind selects which topology
-				// mutator to call. The SAME callback is given to both ActionSystem (normal builds)
-				// and ConstructionSystem (DEV free-build), so a free-built structure flips state
-				// and renders identically to a normally-built one.
-				auto structureCompleted = [this](ecs::EntityID blueprintEntity) {
-					const auto* structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
-					if (structure == nullptr || structure->graphId == 0) {
-						LOG_WARNING(Game, "Structure-completed: entity %u has no topology link", static_cast<uint32_t>(blueprintEntity));
-						return;
-					}
-					if (structure->kind == ecs::StructureKind::Wall) {
-						m_drawingSystem->world().setSegmentState(structure->graphId, construction::FoundationState::Built);
-						gameUI->pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info);
-						LOG_INFO(
-							Game,
-							"Wall segment #%llu built (entity %u)",
-							static_cast<unsigned long long>(structure->graphId),
-							static_cast<uint32_t>(blueprintEntity)
-						);
-						return;
-					}
-					if (structure->kind == ecs::StructureKind::Opening) {
-						m_drawingSystem->world().setOpeningState(structure->graphId, construction::FoundationState::Built);
-						gameUI->pushNotification("Construction complete", "Opening built", sitka::ToastSeverity::Info);
-						LOG_INFO(
-							Game,
-							"Opening #%llu built (entity %u)",
-							static_cast<unsigned long long>(structure->graphId),
-							static_cast<uint32_t>(blueprintEntity)
-						);
-						return;
-					}
-					m_drawingSystem->world().setState(structure->graphId, construction::FoundationState::Built);
-					LOG_INFO(
-						Game,
-						"Foundation #%llu built (entity %u)",
-						static_cast<unsigned long long>(structure->graphId),
-						static_cast<uint32_t>(blueprintEntity)
-					);
-
-					const auto* built = m_drawingSystem->world().get(structure->graphId);
-					const bool	extends = built != nullptr && built->mergeTarget != construction::kInvalidFoundation;
-					gameUI->pushNotification("Construction complete", extends ? "Foundation extended" : "Foundation built", sitka::ToastSeverity::Info);
-				};
-				actionSys.setStructureCompletedCallback(structureCompleted);
-				constructionSystem.setStructureCompletedCallback(structureCompleted);
-
-				// Deconstruct complete: drop the topology record now (the Structure kind selects
-				// which mutator; a wall surfaces its openings' entities too) and DEFER the entity
-				// destruction. This callback fires from inside ActionSystem::update's live view
-				// iteration; destroying here would swap-and-pop the shared component pools and corrupt
-				// that iteration, so entities go on the queue drainDeferredEdits empties (see
-				// DeferredEditsSystem). This is the SINGLE removal path: the demolish buttons only mark
-				// structures; the work-driven deconstruct lands here. The SAME lambda is wired to
-				// ConstructionSystem for the no-work edge case (a marked blueprint with workDone <= 0
-				// is removed immediately through here). Material return splits by path: a built teardown
-				// salvages refundPercent% of its delivered[] HERE at completion (below); a no-work cancel
-				// dumps 100% at order-time inside ConstructionSystem and clears delivered[] (so the salvage
-				// below reads empty for it).
-				auto structureDeconstructed = [this](ecs::EntityID blueprintEntity) {
-					const auto*		structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
-					const world::WorldPoint dropPos = ecs::placeOf(*ecsWorld, blueprintEntity);
-
-					// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
-					// then, and the order is destroyed only then: refused, it stays and waits again.
-					if (structure != nullptr && structure->kind == ecs::StructureKind::FloorRemoval) {
-						const std::optional<world_sim::DrawingSystem::Manifest> salvage =
-							m_drawingSystem->completeRemoval(structure->graphId);
-						if (!salvage.has_value()) {
-							return;
-						}
-						for (const auto& [defName, salvageQty] : *salvage) {
-							dropOffStructure(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
-						}
-						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
-						m_pendingEntityRemoval.push_back(blueprintEntity);
-						return;
-					}
-
-					// Salvage refundPercent% of a BUILT structure's delivered[] manifest as loose piles queued
-					// HERE, at tear-down completion (the structure is gone), not at the demolish-order tick when it
-					// was still standing. The entity is still alive (destruction is deferred to the queue), so
-					// delivered[] and Location read fine. A no-work cancel already dumped 100% and cleared
-					// delivered[] at order-time in ConstructionSystem, so this reads empty for it and drops
-					// nothing -- no double-dump.
-					if (const auto* blueprint = ecsWorld->getComponent<ecs::StructureBlueprint>(blueprintEntity);
-						blueprint != nullptr && !blueprint->delivered.empty()) {
-						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
-						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-							dropOffStructure(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
-						}
-					}
-
-					if (structure != nullptr && structure->graphId != 0) {
-						auto& constructionWorld = m_drawingSystem->world();
-						switch (structure->kind) {
-							case ecs::StructureKind::Opening:
-								constructionWorld.removeOpening(structure->graphId);
-								LOG_INFO(
-									Game,
-									"Opening #%llu deconstructed (entity %u)",
-									static_cast<unsigned long long>(structure->graphId),
-									static_cast<uint32_t>(blueprintEntity)
-								);
-								break;
-							case ecs::StructureKind::Wall: {
-								// removeSegment hands back the openings still on the wall (a
-								// cancelled blueprint wall is removed with its opening records);
-								// queue their mirror entities too.
-								std::vector<ecs::EntityID> removedOpeningEntities;
-								constructionWorld.removeSegment(structure->graphId, &removedOpeningEntities);
-								for (const ecs::EntityID openingEntity : removedOpeningEntities) {
-									m_pendingEntityRemoval.push_back(openingEntity);
-								}
-								LOG_INFO(
-									Game,
-									"Wall segment #%llu deconstructed (entity %u)",
-									static_cast<unsigned long long>(structure->graphId),
-									static_cast<uint32_t>(blueprintEntity)
-								);
-								break;
-							}
-							case ecs::StructureKind::Foundation:
-							case ecs::StructureKind::Room:
-								constructionWorld.removeFoundation(structure->graphId);
-								LOG_INFO(
-									Game,
-									"Foundation #%llu deconstructed (entity %u)",
-									static_cast<unsigned long long>(structure->graphId),
-									static_cast<uint32_t>(blueprintEntity)
-								);
-								break;
-							case ecs::StructureKind::FloorRemoval:
-								// Completed above, before any salvage.
-								break;
-						}
-					}
-					m_pendingEntityRemoval.push_back(blueprintEntity);
-				};
-				actionSys.setStructureDeconstructedCallback(structureDeconstructed);
-				constructionSystem.setStructureDeconstructedCallback(structureDeconstructed);
-
-				// Room detection watches the same ConstructionWorld: when a closed loop of
-				// built walls forms, it spawns a room entity and toasts the player. Identity
-				// (id/name) persists across edits inside the system; here we only feed it the
-				// topology handle and the room-formed seam (sim can't touch UI).
-				auto& roomSystem = ecsWorld->getSystem<ecs::RoomDetectionSystem>();
-				roomSystem.setConstructionWorld(&m_drawingSystem->world());
-				roomSystem.setRoomFormedCallback([this](ecs::EntityID room) {
-					const auto* roomComp = ecsWorld->getComponent<ecs::Room>(room);
-					gameUI->pushNotification("Room formed", roomComp != nullptr ? roomComp->name : "New room", sitka::ToastSeverity::Info);
-					LOG_INFO(
-						Game, "Room formed: %s (entity %u)", roomComp != nullptr ? roomComp->name.c_str() : "?", static_cast<uint32_t>(room)
-					);
+			simulation->connect(*m_drawingSystem, *m_placementSystem);
+			if (auto* recordings = app.context<world_sim::GameContext>().orderRecordings; app::kDevServerCompiledIn && recordings != nullptr) {
+				recorder = recordings->next({
+					.start =
+						{.sessionSeed = sessionSeed,
+						 .worldSeed = ground->worldSeed(),
+						 .drop = landingSite->drop.place,
+						 .clockStart = clockStart,
+						 .party = m_party},
+					.world = *ecsWorld,
+					.construction = m_drawingSystem->world(),
+					.entries = entries,
 				});
 			}
 
 			// Initialize SelectionSystem (after ECS, PlacementExecutor, and DrawingSystem)
 			m_selectionSystem = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
-				.world = ecsWorld.get(),
+				.world = ecsWorld,
 				.camera = m_camera.get(),
 				.placementExecutor = m_placementExecutor.get(),
 				.constructionWorld = &m_drawingSystem->world(),
@@ -686,7 +434,7 @@ namespace {
 			// borrows the colonist-spawn helper (also used at world init) and the loose-drop path
 			// via callbacks.
 			m_devHandler = std::make_unique<world_sim::DevCommandHandler>(world_sim::DevCommandContext{
-				.world = ecsWorld.get(),
+				.world = ecsWorld,
 				.drawing = m_drawingSystem.get(),
 				.placement = m_placementSystem.get(),
 				.selection = m_selectionSystem.get(),
@@ -716,9 +464,9 @@ namespace {
 				},
 				.planet = m_planet,
 				.landing = &*landingSite,
-				.spawnColonists = [this](std::span<const world_sim::Arrival> arrivals) { return spawnColonists(arrivals); },
+				.spawnColonists = [this](std::span<const world_sim::Arrival> arrivals) { return simulation->spawnColonists(arrivals); },
 				.dropLoose = [this](ecs::Goods goods, world::WorldPoint at) { m_placementSystem->dropPiles(std::move(goods), at, at); },
-				.queuedItems = [this] { return m_pendingSpawns.uniqueItems(); },
+				.queuedItems = [this] { return simulation->queuedItems(); },
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
 			m_devRegistrations = m_devHandler->registerWith(owner->devServer());
@@ -881,7 +629,7 @@ namespace {
 			// routes when toggled on (N). Reads the NavigationSystem mesh + per-entity
 			// NavPath components live; off by default.
 			m_navOverlay = std::make_unique<world_sim::NavOverlay>(world_sim::NavOverlay::Args{
-				.world = ecsWorld.get(),
+				.world = ecsWorld,
 				.camera = m_camera.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 			});
@@ -889,7 +637,7 @@ namespace {
 			// Vision debug overlay: draws each colonist's sight and the bodies that
 			// bound it when toggled on (V). Off by default.
 			m_visionOverlay = std::make_unique<world_sim::VisionOverlay>(world_sim::VisionOverlay::Args{
-				.world = ecsWorld.get(),
+				.world = ecsWorld,
 				.camera = m_camera.get(),
 				.vision = &ecsWorld->getSystem<ecs::VisionSystem>(),
 			});
@@ -1286,12 +1034,18 @@ namespace {
 				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
 				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
+			if (app::kDevServerCompiledIn && recorder != nullptr) {
+				recorder->beforeUpdate();
+			}
 			ecsWorld->update(dt);
 			ground->letGoOfLanding(); // the crew took holds of their own in that update
 			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
 				toastNoWay(m_controlledColonist);
 			}
 			m_drawingSystem->mergeTouchingFloors();
+			if (app::kDevServerCompiledIn && recorder != nullptr) {
+				recorder->afterUpdate(static_cast<double>(dt));
+			}
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(
@@ -1362,7 +1116,7 @@ namespace {
 			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
 			roomFills.sync(ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms());
 
-			// Time tile rendering
+			// Time the ground
 			auto tileStart = Clock::now();
 			m_tileGpuTimer.begin();
 			int framebufferWidth = 0;
@@ -1424,7 +1178,7 @@ namespace {
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
 			// world draws, under every overlay, preview, marker and ghost drawn after it.
-			m_visibilityCover->render(*ecsWorld, *m_camera, w, h, kPixelsPerMeter, frameSeconds);
+			m_visibilityCover->render(*ecsWorld, *m_camera, w, h, kPixelsPerMeter, frameSeconds, m_wallLook);
 
 			// In-progress drawing preview (rubber-band, snap guides, opening ghost)
 			// rides above the entities like the placement ghost; committed
@@ -1571,12 +1325,12 @@ namespace {
 			// Clean up subsystems (order matters - systems may reference ECS/Camera)
 			m_placementSystem.reset();
 			m_selectionSystem.reset();
+			recorder.reset();
 			m_drawingSystem.reset();
 
 			gameUI.reset();
-			m_pendingSpawns.discard(*ecsWorld);
-			ecsWorld.reset();
-			queryEvaluator.reset();
+			ecsWorld = nullptr;
+			simulation.reset();
 			rowConditions = {};
 			clothingConditions = {};
 			colonistRules = {};
@@ -1756,435 +1510,65 @@ namespace {
 			return nullptr;
 		}
 
-		/// Initialize ECS world with systems and spawn initial entities.
+		/// The simulation over the loaded ground, what it tells the player, and the crew's landing.
 		void initializeECS() {
-			LOG_INFO(Game, "Initializing ECS World");
-
-			ecsWorld = std::make_unique<ecs::World>();
-
 			std::random_device entropy;
-			const uint64_t	   sessionSeed = (uint64_t{entropy()} << 32) | entropy();
-			const auto		   systemSeeds = ecs::deriveSystemSeeds(sessionSeed);
-			LOG_INFO(Game, "Session seed: %llu", static_cast<unsigned long long>(sessionSeed));
-
-			// Register systems in priority order (lower = runs first)
-			auto& assetRegistry = assets::AssetRegistry::Get();
-			auto& recipeRegistry = assets::RecipeRegistry::Get();
-			ecsWorld->registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
+			sessionSeed = (uint64_t{entropy()} << 32) | entropy();
+			simulation = std::make_unique<world_sim::GameSimulation>(world_sim::GameSimulation::Args{
+				.rules =
+					{.colonists = colonistRules,
+					 .actions = actionEntries,
+					 .entries = entries,
+					 .chains = chainEntries,
+					 .rowConditions = rowConditions,
+					 .clothingConditions = clothingConditions,
+					 .outfitWeights = outfitWeights,
+					 .needLevels = needLevels},
+				.ground = ground->keeper(),
+				.placement = *m_placementExecutor,
 				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
 				.clockStart = clockStart,
-			}); // Priority 10 - runs first
-			ecsWorld->registerSystem<ecs::ThoughtSystem>(*colonistRules.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
-			ecsWorld->registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());			// Priority 12 - mood follows needs and thoughts
-			ecsWorld->registerSystem<ecs::DoorSystem>();									// Priority 44 - doors open and close before sight
-			ecsWorld->registerSystem<ecs::VisionSystem>();									// Priority 45
-			ecsWorld->registerSystem<ecs::PlayerVisibilitySystem>();							// Priority 46
-			ecsWorld->registerSystem<ecs::NeedsDecaySystem>();								// Priority 50
-			ecsWorld->registerSystem<ecs::MarkSystem>();									// Priority 54 - the player's marks, each a goal
-			ecsWorld->registerSystem<ecs::StorageGoalSystem>();								// Priority 55 - goals before AI
-			ecsWorld->registerSystem<ecs::CraftingGoalSystem>();							// Priority 56 - goals before AI
-			ecsWorld->registerSystem<ecs::BuildGoalSystem>();								// Priority 57 - goals before AI
-			ecsWorld->registerSystem<ecs::ConstructionSystem>();							// Priority 58 - foundation lifecycle goals
-			ecsWorld->registerSystem<ecs::RoomDetectionSystem>();							// Priority 59 - derive rooms from built walls
-			ecsWorld->registerSystem<ecs::NavigationSystem>();								// Priority 51 - cached navmesh + path queries
-			ecsWorld->registerSystem<ecs::PlacedItemSystem>();							// Priority 52 - placed items and install targets, for placement
-			// Priority 60
-			ecsWorld->registerSystem<ecs::AIDecisionSystem>(assetRegistry, recipeRegistry, systemSeeds.aiDecision);
-			ecsWorld->registerSystem<ecs::MovementSystem>();								// Priority 100
-			ecsWorld->registerSystem<ecs::PhysicsSystem>();									// Priority 200
-			ecsWorld->registerSystem<ecs::CollisionSystem>();			// Priority 250 - positional separation after physics
-			ecsWorld->registerSystem<ecs::WallCollisionSystem>();		// Priority 260 - wall safety-net after agent separation
-			ecsWorld->registerSystem<ecs::PlacedObstacleCollisionSystem>(); // Priority 270 - placed-obstacle safety-net after wall collision
-			ecsWorld->registerSystem<ecs::ActionSystem>(actionEntries, systemSeeds.action); // Priority 350
-			ecsWorld->registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());		// Priority 360 - the stance a mood gives
-			ecsWorld->registerSystem<ecs::ThoughtSourceSystem>(*colonistRules.thoughtTypes, systemSeeds.thoughtSource)
-				.listenTo(ecsWorld->getSystem<ecs::ActionSystem>(), ecsWorld->getSystem<ecs::VisionSystem>()); // Priority 360
-			ecsWorld->registerSystem<ecs::WorkHistorySystem>();								// Priority 370 - the work table's hours and open work
-			ecsWorld->registerSystem<world_sim::DeferredEditsSystem>([this] { drainDeferredEdits(); }); // Priority 800
+				.sessionSeed = sessionSeed,
+				.notices = {
+					.toast = [this](const std::string& title, const std::string& message, sitka::ToastSeverity severity) {
+						gameUI->pushNotification(title, message, severity);
+					},
+					.nowhereToStand = [this](const std::string& defName) { toastNowhereToStand(defName); },
+					// The sim has already released him, so the scene lets go of him too and tells the player as it does when
+					// he would take one in an episode.
+					.controlTaken = [this](ecs::EntityID colonist) {
+						forgetControlOf(colonist);
+						toastNeedsAMoment(colonist);
+					},
+					.colonist = [this](ecs::EntityID colonist, const std::string& message, assets::ToastLevel level) {
+						toastColonist(colonist, message, level);
+					},
+					.destroying = [this](ecs::EntityID entity) { forgetControlOf(entity); },
+				},
+			});
+			ecsWorld = &simulation->entities();
 			ecsWorld->registerSystem<worldview::DynamicEntityRenderSystem>(); // Priority 900
 
-			// Wire up VisionSystem with placement data for entity queries
-			auto& visionSystem = ecsWorld->getSystem<ecs::VisionSystem>();
-			visionSystem.setPlacementData(m_placementExecutor.get());
-			visionSystem.setGround(&ground->keeper());
-
-			// Wire up "Aha!" notification callback for recipe discoveries
-			visionSystem.addDiscoveryObserver([this](const ecs::VisionSystem::Discovery& discovery) {
-				if (discovery.kind != ecs::VisionSystem::DiscoveryKind::Recipe) {
-					return;
-				}
-				gameUI->pushNotification("Aha!", "Discovered: " + discovery.recipeLabel, sitka::ToastSeverity::Info);
-				LOG_INFO(Game, "Recipe discovered: %s", discovery.recipeLabel.c_str());
-			});
-
-			// Wire NavigationSystem resources (same data VisionSystem consumes). The
-			// ConstructionWorld pointer is wired after DrawingSystem is created, back in
-			// initialize(), exactly like ConstructionSystem. The mesh follows the movers;
-			// the camera has no say in it.
-			// The world's holders hold their chunks here, whichever systems the world runs.
-			ecsWorld->chunkHolds().attach(&ground->keeper());
-			auto& navSystem = ecsWorld->getSystem<ecs::NavigationSystem>();
-			navSystem.setGround(&ground->keeper());
-
-			// Every mover walks at the terrain's pace where no built floor is; each surface's modifier is resolved here,
-			// once, from the ground defs, and the wading pace comes from the terrain config.
-			ecsWorld->getSystem<ecs::MovementSystem>().setGround(
-				&ground->keeper(), assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
-			);
-			navSystem.setPlacementData(m_placementExecutor.get());
-
-			// Tier-3 placed-obstacle safety net gathers placed colliders locally each frame.
-			auto& placedObstacleCollisionSystem = ecsWorld->getSystem<ecs::PlacedObstacleCollisionSystem>();
-			placedObstacleCollisionSystem.setPlacementData(m_placementExecutor.get());
-			placedObstacleCollisionSystem.setDetailSource(&navSystem);
-
-			// Wire up AIDecisionSystem with the ground for toilet location queries
-			auto& aiDecisionSystem = ecsWorld->getSystem<ecs::AIDecisionSystem>();
-			aiDecisionSystem.setGround(&ground->keeper());
-
-			// AI resolves a navmesh route for every move; with no route possible the colonist holds
-			// (pre-mesh / off-area) or stops (believed wall), and an off-mesh colonist snaps to
-			// valid ground. There is no straight-line beeline in the running game.
-			aiDecisionSystem.setNavigationSystem(&navSystem);
-
-			// Wire ConstructionSystem with placement data for footprint-clearing queries. The
-			// ConstructionWorld pointer and completion callbacks are wired after DrawingSystem
-			// (which owns the ConstructionWorld) is created, back in initialize().
-			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
-			constructionSystem.setPlacementData(m_placementExecutor.get(), &ground->keeper());
-			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
-
-			// An item a colonist can no longer use, told once as it becomes blocked.
-			ecsWorld->getSystem<ecs::PlacedItemSystem>().setBlockedCallback([this](ecs::EntityID entity, const std::string& defName) {
-				LOG_INFO(Game, "Item %llu (%s) blocked: nowhere to stand", static_cast<unsigned long long>(entity), defName.c_str());
-				toastNowhereToStand(defName);
-			});
-
-			// Wire up ActionSystem for "item crafted" notifications
-			auto& actionSystem = ecsWorld->getSystem<ecs::ActionSystem>();
-			actionSystem.setItemCraftedCallback([this](const std::string& itemLabel, bool crated) {
-				gameUI->pushNotification("Crafted", crated ? itemLabel + " (crated, needs placing)" : itemLabel, sitka::ToastSeverity::Info);
-				LOG_INFO(Game, "Item crafted notification: %s", itemLabel.c_str());
-			});
-
-			// Crafted furniture comes out in a crate set down by the station, with no target: it stays a crate until
-			// the player places it. ENQUEUE only, since this fires from inside the ActionSystem view loop.
-			actionSystem.setSpawnPackagedAtCallback([this](const std::string& defName, world::WorldPoint stationPos) {
-				m_pendingSpawns.addCrate(defName, stationPos);
-			});
-
-			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
-			// carry, a cancelled build site's staged materials, what a station has no more use for) lands as a ResourceStack pile, not
-			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
-			// drain runs PlacementSystem::dropPiles (the single loose-drop path) in drainDeferredEdits.
-			auto enqueueResourceDrop = [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
-				m_pendingSpawns.addDrop(std::move(goods), at, fallback);
-			};
-			actionSystem.setDropResourceCallback(enqueueResourceDrop);
-			actionSystem.setLayGearByCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
-				m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::CloseFirst);
-			});
-			constructionSystem.setDropResourceCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
-				dropOffStructure(std::move(goods), at, fallback);
-			});
-			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
-			ecsWorld->getSystem<ecs::CraftingGoalSystem>().setDropResourceCallback(enqueueResourceDrop);
-			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
-			actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
-			constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
-			const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
-				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
-			};
-			aiDecisionSystem.setSourceRegrowthCallback(regrowingUntil);
-			// An episode takes a colonist from the player's direct control: the sim has already released him, so the scene
-			// lets go of him too and tells the player as it does when he would take one in an episode.
-			aiDecisionSystem.setControlTakenCallback([this](ecs::EntityID colonist) {
-				if (colonist == m_controlledColonist) {
-					m_controlledColonist = 0;
-					m_moveMarkerTtl = 0.0F;
-				}
-				toastNeedsAMoment(colonist);
-			});
-			ecsWorld->getSystem<ecs::MoodSystem>().setBandDropCallback([this](ecs::EntityID colonist, const assets::MoodBand& band) {
-				toastColonist(colonist, band.name, band.toast);
-			});
-			// An episode's toast comes as its act begins, so one that never gets that far tells the player nothing; a band's
-			// quiet hours are the band toast's own and hold none of these back.
-			actionSystem.setEpisodeActCallback([this, &decisions = aiDecisionSystem](ecs::EntityID colonist) {
-				if (const std::optional<ecs::AIDecisionSystem::EpisodeToast> toast = decisions.episodeToastOf(colonist)) {
-					toastColonist(colonist, toast->text, toast->level);
-				}
-			});
-
-			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
-			// evaluator, which forgets a creature once it is destroyed.
-			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds, rowConditions);
-			aiDecisionSystem.setChains(entries, *queryEvaluator, rowConditions);
-			aiDecisionSystem.setClothesRules(*colonistRules.vocabulary, outfitWeights);
-			ecsWorld->getSystem<ecs::NeedsDecaySystem>().setRates(entries, rowConditions);
-			// A foundation clearing its ground marks each thing with the kind its harvestable names.
-			ecsWorld->getSystem<ecs::MarkSystem>().setEntries(&entries);
-			ecsWorld->getSystem<ecs::WorkHistorySystem>().setEntries(&entries);
-			actionSystem.setChains({
-				.library = &entries,
-				.chains = &chainEntries,
-				.evaluator = queryEvaluator.get(),
-				.ground = &ground->keeper(),
-				.regrowth = regrowingUntil,
-				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
-				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
-			});
-			ecs::followDestroyedHoldersAndOwners(*ecsWorld);
-			ecs::setUpColonyOutfits(*ecsWorld, clothingConditions);
-			ecsWorld->addDestroyObserver([evaluator = queryEvaluator.get()](ecs::EntityID entity) { evaluator->forget(entity); });
-
-			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action
-			// completes, reporting what it was just before: gone, standing, or regrowing.
-			actionSystem.setTakeSourceCallback(
-				[this](const std::string& defName, world::WorldPoint at, ecs::ActionSystem::SourceTake take, float regrowthSeconds) {
-					return ecs::takeWorldSource(*m_placementExecutor, *ecsWorld, m_pendingEntityRemoval, defName, at, take, regrowthSeconds);
-				}
-			);
-
-			// Wire up ActionSystem to remove a specific entity by id (a loose pile drained to
-			// zero). The system already holds the exact entity, so there is no position scan to
-			// alias between two same-material piles. Queue for the deferred drain like the others.
-			actionSystem.setRemoveEntityByIdCallback([this](ecs::EntityID entity) { m_pendingEntityRemoval.push_back(entity); });
-
-
-			// Wire up ActionSystem to withdraw from harvestable resource pools. Returns how much
-			// was actually taken plus whether the pool is now empty (so the tree gets removed).
-			actionSystem.setDecrementResourceCallback(
-				[this](const std::string& defName, world::WorldPoint at, uint32_t requested) -> ecs::ActionSystem::ResourceDraw {
-					const uint32_t			removed = m_placementExecutor->decrementResourceCount(at, defName, requested);
-					const bool				depleted = !m_placementExecutor->getResourceCount(at, defName).has_value();
-					return {removed, depleted};
-				}
-			);
-
-			// The drop point picked in GameLoadingScene comes from the 2D river-channel
-			// model, which can disagree with the terrain rings the navmesh reads, and it
-			// can have trees/rocks placed right on top of it. Either strands the colonist
-			// and makes the off-mesh recovery snap fire at spawn. prepareLandingClearing()
-			// fixes it at the source: pick where each member stands on walkable terrain,
-			// remove the placed entities around them so there is an open clearing, and
-			// return those points with the clearing center.
-			const size_t							crewSize = std::max<size_t>(m_party.size(), 1);
-			const world::WorldPoint					drop = landingSite->drop.place;
-			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
-			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
-			// from the same radius as nav's landing limit.
-			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
-			// The clearing center is the colony's home anchor. Store it once here, in the one
-			// place that owns colony state for the session; every other consumer reads it from
-			// m_colony.originPosition rather than keeping its own copy.
-			m_colony.originPosition = landing.center;
-			LOG_INFO(Game, "Colony origin set to %s", ecs::pointText(m_colony.originPosition).c_str());
+			// Where the crew stands, cleared round them.
+			const world::WorldPoint clearingCenter = simulation->land(landingSite->drop.place, m_party);
+			LOG_INFO(Game, "Landing clearing at %s", ecs::pointText(clearingCenter).c_str());
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
-			m_camera->setCenter(m_colony.originPosition);
+			m_camera->setCenter(clearingCenter);
 
 			// The clearing center is also the region minimap's fixed window center;
 			// hand it over with the landing coordinates once, here, where it is final.
 			const worldgen::LatLon landingDegrees = worldgen::globe::latLonOf(landingSite->origin);
 			gameUI->setMinimapContext(
-				m_colony.originPosition, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
-			);
-
-			// Spawn the crew on the points the landing picked: each on clear ground of its
-			// own, spread apart so members don't stack. An empty party (Quick Start, direct
-			// scene jumps) spawns the single default colonist.
-			std::vector<world_sim::Arrival> arrivals;
-			for (size_t i = 0; i < crewSize; ++i) {
-				arrivals.push_back({.point = landing.points[i], .name = m_party.empty() ? "Bob" : m_party[i].name});
-			}
-			const std::vector<ecs::EntityID> crew = spawnColonists(arrivals);
-			for (size_t i = 0; i < m_party.size(); ++i) {
-				// Replace the default starting skills with the member's rolled set.
-				if (auto* skills = ecsWorld->getComponent<ecs::Skills>(crew[i])) {
-					skills->clear();
-					for (const auto& [skillName, level] : m_party[i].skills) {
-						skills->setLevel(skillName, level);
-					}
-				}
-			}
-
-			// The crew saw the landing area as they came down (player-visibility rule 17): each knows
-			// what is within the nav landing limit's radius of the drop. The loading scene waited for that area's
-			// chunks, and groupSpawnPoints cleared round the crew, so nothing cleared is remembered.
-			for (const ecs::EntityID member : crew) {
-				visionSystem.rememberArea(member, drop, ecs::NavigationSystem::kLandingSightMeters);
-				if (const auto* memory = ecsWorld->getComponent<ecs::Memory>(member)) {
-					LOG_DEBUG(
-						Game,
-						"Landing memory: entity %llu knows %zu thing(s) of cap %zu",
-						static_cast<unsigned long long>(member),
-						memory->worldEntityCount(),
-						ecs::Memory::kMaxWorldEntities
-					);
-				}
-			}
-
-			LOG_INFO(Game, "ECS initialized with %zu colonist(s)", crewSize);
-		}
-
-		/// Radius (world meters) of the open clearing carved around each colonist's landing spot.
-		/// The party ring plus the widest crown's reach (a veteran oak, 4.9 m across at scale 1.2),
-		/// so no tree left standing hides a colonist under its crown at landing.
-		static constexpr float kLandingClearRadius = 4.5F;
-		/// A party stands on a ring this far from the clearing center.
-		static constexpr float kPartyRingRadius = 1.5F;
-		/// Members never land closer than this, center to center (agent radius 0.3 m).
-		static constexpr float kPartyMinSeparation = 0.8F;
-		/// Every spawn point is walkable with this much clear ground around it: an agent's disc.
-		static constexpr float kSpawnClearance = 0.3F;
-
-		/// Turn the raw drop point into guaranteed-clear, on-mesh spawns for a crew of `crewSize`:
-		///  1. pick the points on the ground nav mesh (the chunks' water rings, no entities):
-		///     the clearing center is the nearest spot to the drop whose whole party ring stands on
-		///     clear ground, so the ring never straddles a shore, and each member's point is clear
-		///     ground of its own, kPartyMinSeparation from the others;
-		///  2. clear the placed entities within kLandingClearRadius of every point, which the nav mesh
-		///     takes out before groupSpawnPoints returns, so the crew drops onto open ground.
-		[[nodiscard]] ecs::NavigationSystem::GroupSpawn
-		prepareLandingClearing(world::WorldPoint rawSpawn, size_t crewSize, ecs::NavigationSystem& navSystem) {
-			ecs::NavigationSystem::GroupSpawn landing = navSystem.groupSpawnPoints(
-				rawSpawn,
-				crewSize,
-				kPartyRingRadius,
-				kPartyMinSeparation,
-				kSpawnClearance,
-				[this](const ecs::NavigationSystem::GroupSpawn& spawn) {
-					clearLandingArea(spawn.center, kLandingClearRadius);
-					for (const world::WorldPoint& p : spawn.points) {
-						if (world::distanceMeters(spawn.center, p) > kLandingClearRadius - kSpawnClearance) {
-							clearLandingArea(p, kLandingClearRadius);
-						}
-					}
-				}
-			);
-			if (landing.center != rawSpawn) {
-				LOG_INFO(
-					Game,
-					"Landing: drop %s -> clearing center %s",
-					ecs::pointText(rawSpawn).c_str(),
-					ecs::pointText(landing.center).c_str()
-				);
-			}
-			return landing;
-		}
-
-		/// Remove every placed entity (trees, rocks, ...) within `radius` of `center` so the spawn
-		/// drops into an open clearing. Entities near the radius can straddle a chunk boundary, so we
-		/// gather from every chunk the clearing circle overlaps, not just the spawn chunk. They leave
-		/// the placement index, the one source the navmesh and the renderer read: the renderer bakes
-		/// the sub-regions that lost a static again by itself.
-		void clearLandingArea(world::WorldPoint center, float radius) {
-			// Copy out each in-radius entity first: removeEntity mutates the index, which would
-			// invalidate the query's pointers mid-loop.
-			struct Victim {
-				world::ChunkCoordinate chunk;
-				std::string			   defName;
-				world::WorldPoint	   point;
-			};
-			std::vector<Victim> victims;
-			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(center, radius)) {
-				victims.push_back({hit.chunk, hit.entity->defName, hit.point});
-			}
-			size_t								 removed = 0;
-			std::vector<world::ChunkCoordinate> touched;
-			for (const Victim& victim : victims) {
-				if (m_placementExecutor->removeEntity(victim.chunk, victim.point, victim.defName)) {
-					++removed;
-				}
-				if (std::find(touched.begin(), touched.end(), victim.chunk) == touched.end()) {
-					touched.push_back(victim.chunk);
-				}
-			}
-			const size_t touchedChunks = touched.size();
-
-			LOG_INFO(
-				Game,
-				"Landing: cleared %zu ent(s) within %.1f m of %s across %zu chunk(s)",
-				removed,
-				radius,
-				ecs::pointText(center).c_str(),
-				touchedChunks
+				clearingCenter, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
 			);
 		}
 
-		std::vector<ecs::EntityID> spawnColonists(std::span<const world_sim::Arrival> arrivals) {
-			return world_sim::spawnDressed(*ecsWorld, arrivals, [this](const world_sim::Arrival& arrival, ecs::WornLooks& clothes) {
-				return spawnColonist(arrival.point, arrival.name, clothes);
-			});
-		}
-
-		/// A new colonist at the given position, undressed: what they start in is rolled into `clothes`.
-		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName, ecs::WornLooks& clothes) {
-			auto entity = ecsWorld->createEntity();
-			const assets::CreatureEntry* human = entries.findCreature(ecs::kHumanDefinition);
-
-			ecs::setPosition(*ecsWorld, entity, newPosition);
-			// He lands facing the viewer: a heading down the screen.
-			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{std::numbers::pi_v<float> / 2.0F});
-			ecsWorld->addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
-			ecs::MovementTarget movement{.active = false};
-			if (human != nullptr && human->walkSpeed) {
-				movement.speed = *human->walkSpeed;
+		void forgetControlOf(ecs::EntityID colonist) {
+			if (colonist == m_controlledColonist) {
+				m_controlledColonist = 0;
+				m_moveMarkerTtl = 0.0F;
 			}
-			ecsWorld->addComponent<ecs::MovementTarget>(entity, movement);
-			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{}); // Clip phase and eased turn
-			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-			ecsWorld->addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
-			ecs::joinColony(*ecsWorld, entity);
-			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
-			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
-
-			// Roll attributes, traits, the body, what he wears, and his hair from one generator seeded per entity, so
-			// colonists vary deterministically. Each is rolled after the ones before it, so it changes none of them.
-			std::mt19937		  colonistRng(static_cast<uint32_t>(entity));
-			const ecs::Attributes attributes = ecs::rollAttributes(*colonistRules.attributes, colonistRng);
-			ecsWorld->addComponent<ecs::Attributes>(entity, attributes);
-			ecsWorld->addComponent<ecs::Traits>(entity, ecs::rollTraits(*colonistRules.traits, colonistRng));
-			if (const assets::AssetDefinition* figure = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
-				figure != nullptr && figure->figure != nullptr) {
-				ecs::Body body = ecs::rollBody(*figure->figure, colonistRng);
-				clothes = ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng);
-				ecs::rollHair(*figure->figure, body, colonistRng);
-				ecsWorld->addComponent<ecs::Body>(entity, body);
-			}
-
-			// Carry weight scales with Strength (an average colonist lands at the prior 35kg).
-			auto inventory = ecs::Inventory::createForColonist();
-			inventory.carryCapacityKg = ecs::Attributes::carryCapacityKg(attributes.strength);
-			ecsWorld->addComponent<ecs::Inventory>(entity, std::move(inventory));
-			ecsWorld->addComponent<ecs::Knowledge>(entity, ecs::Knowledge{});
-			ecs::Memory& memory = ecsWorld->addComponent<ecs::Memory>(entity, ecs::Memory{.owner = entity});
-			if (human != nullptr && human->sightRadius) {
-				memory.sightRadius = *human->sightRadius;
-			}
-			ecsWorld->addComponent<ecs::Task>(entity, ecs::Task{});
-			ecsWorld->addComponent<ecs::DecisionTrace>(entity, ecs::DecisionTrace{});
-			ecsWorld->addComponent<ecs::SourceReachMemo>(entity, ecs::SourceReachMemo{});
-			ecsWorld->addComponent<ecs::Action>(entity, ecs::Action{});
-			ecsWorld->addComponent<ecs::AgentRadius>(entity, ecs::AgentRadius{});
-
-			// Add skills with default starting values
-			// Skills range 0-20 (see SkillLevels in Skills.h)
-			ecs::Skills skills;
-			skills.setLevel("Farming", 3.0F);	   // Novice farmer
-			skills.setLevel("Crafting", 2.0F);	   // Novice crafter
-			skills.setLevel("Construction", 1.0F); // Barely trained builder
-			// Medicine: 0 (untrained) - omitted from map
-			ecsWorld->addComponent<ecs::Skills>(entity, std::move(skills));
-
-			LOG_INFO(
-				Game,
-				"Spawned colonist '%s' in %s",
-				newName.c_str(),
-				ecs::pointText(newPosition).c_str()
-			);
-			return entity;
 		}
 
 		/// Hands over the chunks placed since the last frame and queues placement jobs for newly generated ones,
@@ -2399,52 +1783,10 @@ namespace {
 			LOG_INFO(Game, "Canceled job '%s' at station '%s'", recipeDefName.c_str(), stationSel->defName.c_str());
 		}
 
-		/// Every construction site (ecs::constructionSiteFootprints): what a ground drop keeps off and
-		/// what furniture is never set up on.
-		std::vector<ecs::FootprintBounds> constructionSites() const {
-			return m_drawingSystem ? ecs::constructionSiteFootprints(m_drawingSystem->world()) : std::vector<ecs::FootprintBounds>{};
-		}
-
-		/// Queue what comes off a structure, taken down or cancelled: it keeps off a part of a floor being taken up, where it
-		/// would hold the floor under it.
-		void dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
-			m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::WideFirst, /*keepsOffParts=*/true);
-		}
-
-		/// Destroy the queued entities, then land the queued drops. Systems and input handlers queue both
-		/// rather than destroy or spawn mid-iteration, which would swap-and-pop or reallocate the component
-		/// pools under a live view. DeferredEditsSystem calls this inside the tick, after NavigationSystem has
-		/// joined its patch job and before endTick starts the next, so a drop's nav probes never wait for one.
-		/// Removals go first: a pile drained this tick must be gone before a drop could top it up.
-		void drainDeferredEdits() {
-			if (!m_pendingEntityRemoval.empty()) {
-				for (ecs::EntityID entity : m_pendingEntityRemoval) {
-					// Drop control if the controlled colonist is being destroyed, so a recycled
-					// entity index can't later resolve m_controlledColonist to a different live entity.
-					if (entity == m_controlledColonist) {
-						m_controlledColonist = 0;
-						m_moveMarkerTtl = 0.0F;
-					}
-					ecs::destroyWorldEntity(*ecsWorld, entity);
-				}
-				m_pendingEntityRemoval.clear();
-			}
-
-			// Crafted furniture lands as a crate set down by the station; a loose drop routes through
-			// PlacementSystem::dropPiles (merge, then stack-capped split). Each crate is surveyed after the one
-			// before it is down, so a run of them sits side by side.
-			m_pendingSpawns.land(
-				[this](const std::string& crate, world::WorldPoint station) { m_placementSystem->spawnCrate(crate, station); },
-				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts) {
-					m_placementSystem->dropPiles(std::move(goods), at, fallback, order, keepsOffParts);
-				}
-			);
-		}
-
 		/// A removal a demolition order or Cancel dropped: its order entity goes to the deferred destroy.
 		void despawnCancelledRemoval(ecs::EntityID order) {
 			if (order != ecs::kInvalidEntity) {
-				m_pendingEntityRemoval.push_back(order);
+				simulation->removeLater(order);
 			}
 		}
 
@@ -2816,22 +2158,17 @@ namespace {
 		std::optional<world_sim::DevLanding>	devLanding;
 		// Where planet time 0 is in the orbit, from the landing; the TimeSystem's clock starts there.
 		worldgen::ClockStart clockStart;
-		// The colony: home anchor for the session. Single source of truth for the colony
-		// origin (the cleared, on-mesh clearing center), set once at landing. Read by the
-		// camera-home sync and pushed to AIDecisionSystem for the off-mesh recovery snap.
-		ecs::Colony m_colony;
 		// Crew assembled in PartySelect, forwarded through GameWorldState.
 		// Empty -> single default colonist.
 		std::vector<world_sim::PartyMember>				   m_party;
 		// The thought types ThoughtSystem creates from, and the vocabulary their conditions are written in.
-		// Declared before ecsWorld, so the systems that read them are destroyed first.
+		// Declared before the simulation, so the systems that read them are destroyed first.
 		ecs::ColonistRules								   colonistRules;
 		// The action entries ActionSystem's factories and AIDecisionSystem's hands rule read. Declared before
-		// ecsWorld, like the rules.
+		// the simulation, like the rules.
 		ecs::ActionEntries									actionEntries;
-		// The behavior library, its chains resolved for the runner, its rows' conditions compiled against the rules'
-		// vocabulary, and the one query evaluator the decision and the runner share. Declared before ecsWorld, which
-		// holds handles into them.
+		// The behavior library, its chains resolved for the runner, and its rows' conditions compiled against the rules'
+		// vocabulary. Declared before the simulation, which holds handles into them.
 		assets::EntryLibrary								entries;
 		ecs::ChainEntries									chainEntries;
 		conditions::RowConditions							rowConditions;
@@ -2845,7 +2182,6 @@ namespace {
 		// The chunks whose herds were placed this session, and the chunk changes placeHerds reads them from.
 		ecs::HerdChunks										herdChunks;
 		std::shared_ptr<world::globe::GroundChanges>				herdChanges;
-		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
 		// How built walls are drawn; short walls when a game starts, never saved (walls-with-height 10.1).
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
@@ -2859,8 +2195,11 @@ namespace {
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
 
-		// ECS World containing all dynamic entities
-		std::unique_ptr<ecs::World> ecsWorld;
+		std::unique_ptr<world_sim::GameSimulation> simulation;
+		std::uint64_t							   sessionSeed = 0; // the simulation's generators start from it
+		std::unique_ptr<world_sim::OrderRecorder>  recorder;		// with --record-orders
+		// The simulation's world of all dynamic entities.
+		ecs::World* ecsWorld = nullptr;
 
 		// Async chunk processor (shared implementation with GameLoadingScene)
 		std::unique_ptr<assets::AsyncChunkProcessor> m_asyncProcessor;
@@ -2941,13 +2280,6 @@ namespace {
 		// the scene is on the stack.
 		std::unique_ptr<world_sim::DevCommandHandler> m_devHandler;
 		std::vector<app::DevServer::Registration>	  m_devRegistrations;
-
-		// Entities queued for destruction, drained by drainDeferredEdits so we
-		// never destroyEntity mid-view-iteration (deconstruct callback, demolish).
-		std::vector<ecs::EntityID> m_pendingEntityRemoval;
-
-		// Landed by drainDeferredEdits, after the removal drain: a crate by spawnCrate, a drop by dropPiles.
-		world_sim::PendingSpawns m_pendingSpawns;
 	};
 
 } // namespace

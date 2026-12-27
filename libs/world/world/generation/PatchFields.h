@@ -10,7 +10,7 @@
 
 namespace world::generation {
 
-	/// The fields the generators read, one seed each.
+	/// The fields the ground's patches are read from, one seed each.
 	enum class PatchField : uint8_t {
 		Moisture,	  ///< grass variants (grassland, forest)
 		Outcrop,	  ///< rock outcrops, forest dirt and mountain snow

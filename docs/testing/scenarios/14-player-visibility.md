@@ -68,7 +68,10 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 51. Teleport Bob to (242, 10) and wait a second: (257, 10) reads seen and visible, (274, 10) neither. Teleport him on to (304, 10) and wait a second: (319, 10) reads seen and visible, (336, 10) neither.
 52. Teleport him to (-23, -29) and view (333, 10) at zoom 6: trees drawn up to the seen edge, none cut off along the chunk border at x 337.
 53. Jump 4 km east and back: the same picture.
-54. Build a wall from (-14, -35) to (-14, -29), 9 m east of Bob, and zoom 20 on it: the tint starts at its west face.
-55. Look at its top: an even mid brown.
-56. Turn reveal on: the top turns light tan. Turn reveal off.
-57. Click Release, then exit.
+54. Build a wall from (-14, -35) to (-14, -29), 9 m east of Bob, and zoom 20 on it: the tint starts past it, on its east side.
+55. Look at its top: light tan, even.
+56. Turn reveal on: the top stays as it was. Turn reveal off.
+57. Build a closed room from (-25.8, -41.8) to (-18.2, -37.2) with a door in the middle of its south wall and a window 2.5 m to either side. Teleport Bob to (-22.8, -39.5), set the walls to full height, and view (-22, -39.5) at zoom 30: the walls' faces inside the room are lit from foot to top, each evenly. The south wall's outer face is dark but for the glass and the door, and light falls on the ground from under them.
+58. Teleport him to (-23, -33): the south wall's outer face is lit from foot to top, each other face he can't see is dark, and no light or dark fleck shows on any wall.
+59. Set the walls to short: the same faces are lit and dark.
+60. Click Release, then exit.

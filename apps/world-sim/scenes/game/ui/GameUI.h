@@ -65,6 +65,7 @@ namespace world_sim {
 			std::function<void()>					onZoomReset;
 			std::function<void()>					onSelectionCleared;
 			std::function<void(ecs::EntityID)>		onColonistSelected;
+			std::function<void(const Selection&)>	onSelected; ///< Called to select a thing from the ui: one a container holds, or that container again
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
@@ -171,6 +172,8 @@ namespace world_sim {
 		void			   hideCraftingDialog();
 		[[nodiscard]] bool isCraftingDialogVisible() const;
 		void			   showStorageConfigDialog(ecs::EntityID containerId, const std::string& containerDefName);
+		// The same dialog on what is in the container, at an item.
+		void			   showStorageContents(ecs::EntityID containerId, const std::string& containerDefName, const std::string& itemDefName);
 		void			   hideStorageConfigDialog();
 		[[nodiscard]] bool isStorageConfigVisible() const;
 		// The work table; with a colonist, at his column.

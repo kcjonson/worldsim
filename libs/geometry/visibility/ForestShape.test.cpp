@@ -1,4 +1,5 @@
 #include "visibility/ForestShape.h"
+#include "visibility/ForestRanges.test.h"
 
 #include "predicates/Predicates.h"
 #include "visibility/SightPolygon.h"
@@ -21,6 +22,7 @@ using geometry::kSightSides;
 using geometry::Ring;
 using geometry::SightSideValues;
 using geometry::Vec2i64;
+using geometry::testing::forestRanges;
 
 namespace {
 
@@ -289,7 +291,7 @@ TEST(ForestShape, EqualRangesGiveTheSightPolygon) {
 	for (const std::int64_t radius : radii) {
 		for (const Vec2i64 centre : {Vec2i64{0, 0}, Vec2i64{-123457, 98765}, Vec2i64{37123456, -18456789}}) {
 			if (radius > kSightMm - geometry::forestFloorMm(kSightMm, ForestTunables{})) {
-				EXPECT_EQ(geometry::forestRanges(centre, kSightMm, radius, {}, ForestTunables{}), equalRanges(radius))
+				EXPECT_EQ(forestRanges(centre, kSightMm, radius, {}, ForestTunables{}), equalRanges(radius))
 					<< "radius " << radius;
 			}
 			const Ring shape = geometry::forestShape(centre, equalRanges(radius));
@@ -343,7 +345,7 @@ TEST(ForestShape, VerticesSitAtTheirCrossings) {
 		const std::vector<ForestBody> clump = clumpOf40(standEye, kClumpMiddles[static_cast<std::size_t>(stand) % kClumpMiddles.size()]);
 		bodies.insert(bodies.end(), clump.begin(), clump.end());
 		for (const std::int64_t radiusMm : {kSightMm, std::int64_t{32200}}) {
-			worst = std::max(worst, worstVertexDisplacement(standEye, geometry::forestRanges(standEye, kSightMm, radiusMm, bodies, steep)));
+			worst = std::max(worst, worstVertexDisplacement(standEye, forestRanges(standEye, kSightMm, radiusMm, bodies, steep)));
 		}
 	}
 	EXPECT_LE(worst, 4.0);
@@ -363,7 +365,7 @@ TEST(ForestShape, LoneBodyLosesNothingToConvexity) {
 					 squareWidthFactor(sideMm),
 					 kFractionOne}
 				};
-				const SightSideValues ranges = geometry::forestRanges(eye, kSightMm, kSightMm, bodies, ForestTunables{});
+				const SightSideValues ranges = forestRanges(eye, kSightMm, kSightMm, bodies, ForestTunables{});
 				const Ring			  shape = geometry::forestShape(eye, ranges);
 				EXPECT_EQ(shape.size(), kSightSides) << sideMm << " at " << distanceMm;
 				for (std::size_t side = 0; side < kSightSides; ++side) {
@@ -387,7 +389,7 @@ TEST(ForestShape, ConvexAndHoldsTheFloor) {
 		const Vec2i64 eye{static_cast<std::int64_t>(rng() % 2000000) - 1000000, static_cast<std::int64_t>(rng() % 2000000) - 1000000};
 		const std::vector<ForestBody> bodies = randomStand(rng, eye);
 		for (const std::int64_t radiusMm : {kSightMm, std::int64_t{32200}}) {
-			const SightSideValues			 ranges = geometry::forestRanges(eye, kSightMm, radiusMm, bodies, tunables);
+			const SightSideValues			 ranges = forestRanges(eye, kSightMm, radiusMm, bodies, tunables);
 			const geometry::ForestHalfPlanes halfPlanes = geometry::forestHalfPlanes(ranges);
 			const Ring						 shape = geometry::forestShape(eye, ranges);
 			expectShapeMatchesHalfPlanes(eye, ranges, 3.0, "stand " + std::to_string(stand));
@@ -426,7 +428,7 @@ TEST(ForestShape, PointTestAgreesWithEveryHalfPlane) {
 	rangeSets.push_back(dip);
 	for (int stand = 0; stand < 12; ++stand) {
 		const Vec2i64 eye{static_cast<std::int64_t>(rng() % 200000), static_cast<std::int64_t>(rng() % 200000)};
-		rangeSets.push_back(geometry::forestRanges(eye, kSightMm, kSightMm, randomStand(rng, eye), ForestTunables{}));
+		rangeSets.push_back(forestRanges(eye, kSightMm, kSightMm, randomStand(rng, eye), ForestTunables{}));
 	}
 	const Vec2i64 point{-31000, 47000};
 	for (const SightSideValues& ranges : rangeSets) {
@@ -491,7 +493,7 @@ TEST(ForestShape, TunablesAtTheirRangeEdges) {
 			const std::int64_t	  floorMm = geometry::forestFloorMm(kSightMm, tunables);
 			const SightSideValues raw = geometry::forestRawDepth(eye, kSightMm, bodies, tunables);
 			const SightSideValues limited = geometry::forestLimitedDepth(raw, kSightMm, tunables);
-			const SightSideValues ranges = geometry::forestRanges(eye, kSightMm, kSightMm, bodies, tunables);
+			const SightSideValues ranges = forestRanges(eye, kSightMm, kSightMm, bodies, tunables);
 			for (std::size_t side = 0; side < kSightSides; ++side) {
 				ASSERT_GE(ranges[side], floorMm) << label << " side " << side;
 				ASSERT_LE(ranges[side], kSightMm) << label << " side " << side;
@@ -536,7 +538,7 @@ TEST(ForestShape, ShapeIsPinned) {
 		const Vec2i64 centre{static_cast<std::int64_t>(rng() % 64000) - 32000, static_cast<std::int64_t>(rng() % 64000) - 32000};
 		bodies.push_back({eye + centre, squareWidthFactor(280 + static_cast<std::int64_t>(rng() % 900)), kFractionOne});
 	}
-	const Ring				  shape = geometry::forestShape(eye, geometry::forestRanges(eye, kSightMm, 32200, bodies, ForestTunables{}));
+	const Ring				  shape = geometry::forestShape(eye, forestRanges(eye, kSightMm, 32200, bodies, ForestTunables{}));
 	std::vector<std::int64_t> flat;
 	for (const Vec2i64& vertex : shape) {
 		flat.push_back(vertex.x);

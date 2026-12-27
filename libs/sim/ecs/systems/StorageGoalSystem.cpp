@@ -1,16 +1,22 @@
 #include "StorageGoalSystem.h"
 
+#include "AIDecisionSystem.h"
 #include "ColonyHarvest.h"
 #include "PlacedItemSystem.h"
 
+#include "../ClothesChange.h"
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
+#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Owner.h"
 #include "../components/Packaged.h"
+#include "../components/ResourceStack.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
 
@@ -18,8 +24,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -45,6 +53,19 @@ namespace ecs {
 		}
 	} // namespace
 
+	bool isStillToHaul(const World& world, const OwnedHaul& haul) {
+		const EntityID owner = ownerOf(world, haul.item);
+		if (owner == kInvalidEntity || isInClothesSteps(world, owner, haul.item)) {
+			return false;
+		}
+		if (haul.from.place == ItemPlace::Pile) {
+			const auto* pile = world.getComponent<ResourceStack>(haul.from.holder);
+			return pile != nullptr && pile->quantity > 0 && pile->uniqueItem == haul.item;
+		}
+		const Inventory* store = goodsAt(world, haul.from.holder);
+		return store != nullptr && holdsItem(*store, haul.item);
+	}
+
 	void StorageGoalSystem::update(float /*deltaTime*/) {
 		if (world == nullptr) {
 			return;
@@ -58,6 +79,7 @@ namespace ecs {
 		}
 		frameCounter = 0;
 		ownersSeen = owners;
+		listOwnedHauls();
 
 		auto& registry = GoalTaskRegistry::Get();
 		auto& assetRegistry = assets::AssetRegistry::Get();
@@ -89,9 +111,8 @@ namespace ecs {
 		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
 			 world->view<StorageConfiguration, Inventory, Location>()) {
-			// A storage container with no rules, a packaged one (being placed or moved, it wants nothing), or somebody's own,
-			// which the colony never stocks, has no storage goal
-			if (!config.hasRules() || world->hasComponent<Packaged>(entity) || ownerOf(*world, entity) != kInvalidEntity) {
+			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
+			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
 				removeStorageGoalTree(entity);
 				storagesWithGoals.erase(entity);
 				continue;
@@ -110,7 +131,11 @@ namespace ecs {
 			// The goal accepts what every rule accepts: each item a rule names and each category a category rule takes.
 			std::vector<uint32_t>			  acceptedDefNameIds;
 			std::vector<assets::ItemCategory> acceptedCategories;
+			const bool						  shared = ownerOf(*world, entity) == kInvalidEntity;
 			for (const auto& rule : config.rules) {
+				if (!shared) {
+					break; // the colony never stocks somebody's own
+				}
 				if (rule.isWildcard()) {
 					if (std::ranges::find(acceptedCategories, rule.category) == acceptedCategories.end()) {
 						acceptedCategories.push_back(rule.category);
@@ -121,10 +146,18 @@ namespace ecs {
 			}
 			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own.
 			for (const uint32_t item : toMoveOut) {
-				if (std::ranges::find(acceptedCategories, assetRegistry.getDefinitionById(item)->category) != acceptedCategories.end() &&
+				const assets::AssetDefinition* definition = assetRegistry.getDefinitionById(item);
+				if (shared && config.acceptsItem(definition->defName, definition->category) &&
 					std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
 					acceptedDefNameIds.push_back(item);
 				}
+			}
+
+			// Given to somebody, it is another goal, so goods on their way to the colony's go elsewhere at once.
+			if (!shared && existingGoal != nullptr &&
+				!(existingGoal->acceptedDefNameIds.empty() && existingGoal->acceptedCategories.empty())) {
+				removeStorageGoalTree(entity);
+				existingGoal = nullptr;
 			}
 
 			uint64_t umbrellaId = 0;
@@ -170,6 +203,67 @@ namespace ecs {
 		}
 	}
 
+	void StorageGoalSystem::listOwnedHauls() {
+		hauls.clear();
+		thingsWeighed = 0;
+		// The highest level at which a kind of thing is taken in its owner's own storage containers, and the highest rank
+		// (destinationRank) in the shared ones: one already there has nowhere better, however near another is (mayPull).
+		struct Best {
+			std::optional<StoragePriority> own;
+			uint8_t						   sharedRank = 0;
+		};
+		const assets::AssetRegistry&					 registry = assets::AssetRegistry::Get();
+		std::map<std::pair<EntityID, uint32_t>, Best> bests;
+		const auto										 bestFor = [&](EntityID owner, const assets::AssetDefinition& definition) -> const Best& {
+			  const uint32_t item = registry.getDefNameId(definition.defName);
+			  const auto [at, isNew] = bests.try_emplace({owner, item});
+			  if (isNew) {
+				  world->visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration& config) {
+					  const EntityID whose = ownerOf(*world, container);
+					  if (!config.acceptsItem(definition.defName, definition.category) || (whose != kInvalidEntity && whose != owner)) {
+						  return true;
+					  }
+					  const StoragePriority level = config.getPriorityFor(definition.defName, definition.category);
+					  if (whose == owner) {
+						  at->second.own = std::max(at->second.own.value_or(level), level);
+					  } else {
+						  const bool isShort = unitsBelowMinimum(*world, registry, container, item) > 0;
+						  at->second.sharedRank = std::max(at->second.sharedRank, destinationRank(level, isShort));
+					  }
+					  return true;
+				  });
+			  }
+			  return at->second;
+		};
+		const auto isWellPlaced = [&](const PlacedStack& stack, EntityID owner) {
+			const auto*	   config = stack.place != ItemPlace::Pile ? world->getComponent<StorageConfiguration>(stack.holder) : nullptr;
+			const auto*	   definition = registry.getDefinition(stack.defName);
+			const EntityID whose = ownerOf(*world, stack.holder);
+			if (config == nullptr || definition == nullptr || !config->acceptsItem(definition->defName, definition->category) ||
+				(whose != kInvalidEntity && whose != owner)) {
+				return false;
+			}
+			const StoragePriority level = config->getPriorityFor(definition->defName, definition->category);
+			const Best&			  best = bestFor(owner, *definition);
+			return whose == owner ? level >= best.own : !best.own.has_value() && static_cast<uint8_t>(level) >= best.sharedRank;
+		};
+		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
+			const auto* at = world->getComponent<Location>(stack.holder);
+			const bool	rests = stack.place == ItemPlace::Pile || world->hasComponent<StorageConfiguration>(stack.holder);
+			const EntityID owner = ownerOf(*world, stack.uniqueItem);
+			if (owner == kInvalidEntity || at == nullptr || !rests || world->hasComponent<LaidByPack>(stack.uniqueItem) ||
+				isInClothesSteps(*world, owner, stack.uniqueItem) || isWellPlaced(stack, owner)) {
+				return;
+			}
+			++thingsWeighed;
+			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
+			std::vector<StorageChoice> choices = storageFor(*world, stack.uniqueItem, source, at->point, kWorkDistanceLimitMeters);
+			if (!choices.empty()) {
+				hauls.push_back({.item = stack.uniqueItem, .from = {.holder = stack.holder, .place = stack.place}, .choices = std::move(choices)});
+			}
+		});
+	}
+
 	void StorageGoalSystem::reconcileStockingHarvests(
 		GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId,
 		std::optional<ColonyHarvest>& harvestThisPoll
@@ -177,20 +271,15 @@ namespace ecs {
 		// One Harvest child per specific-item rule whose minimum the storage container lacks, while a colonist knows
 		// a harvestable that yields the item. The child only marks that cutting is open for the item;
 		// how much more to cut is the umbrella's remaining need toward the minimum, net of in-flight.
-		// Category wildcard rules never drive harvest.
+		// The need to cut is 0 for an item the container doesn't seek (StorageConfiguration::seeksItem).
 		const auto stocksItem = [&](uint32_t itemDefNameId) {
-			for (const auto& rule : config.rules) {
-				if (!rule.isWildcard() && rule.minAmount > 0 && assetRegistry.getDefNameId(rule.defName) == itemDefNameId) {
-					if (registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) == 0) {
-						return false;
-					}
-					if (!harvestThisPoll.has_value()) {
-						harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
-					}
-					return harvestThisPoll->knows(itemDefNameId);
-				}
+			if (registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) == 0) {
+				return false;
 			}
-			return false;
+			if (!harvestThisPoll.has_value()) {
+				harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
+			}
+			return harvestThisPoll->knows(itemDefNameId);
 		};
 
 		std::vector<uint32_t> stocked;

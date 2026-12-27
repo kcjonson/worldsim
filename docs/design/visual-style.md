@@ -30,7 +30,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 - Living, breathing world aesthetic
 
 **Unique at Scale**
-- Thousands of tiles, each visually distinct
+- Every stretch of ground visually distinct
 - Infinite exploration without repetition
 - Screenshots feel unique, not generic
 - Players share discoveries of beautiful locations
@@ -38,7 +38,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 ### Why Procedural Generation?
 
 **Art Production Efficiency**
-- Goal: Hand-crafted aesthetic without manually painting thousands of tiles
+- Goal: Hand-crafted aesthetic without manually painting a planet
 - Leverage code to create variety and uniqueness
 - NOT about reducing asset count for performance
 - NOT about parametric design minimalism
@@ -67,7 +67,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 - Terrain rendering we admire
 
 **NOT Our Style**:
-- Perfect grids (avoid obvious tile boundaries)
+- Perfect grids (no boundaries that show)
 - Pixel art (using vector graphics instead)
 - Photorealistic (stylistic choice)
 - Heavily stylized/cartoony (unless decided otherwise)
@@ -106,7 +106,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 **Grass**
 - Color range: [OPEN QUESTION: Yellow-green to blue-green? Single green tone?]
 - Seasonal: follows the place's season phase ([Planet orbit and rotation](../technical/planet-orbit-and-rotation.md#9-seasons)): bright green as sunlight rises toward its peak, yellower round the peak, brown-green as it falls
-- Variation: Per-tile color shifts, biome-based hue changes
+- Variation: Color shifts from place to place, biome-based hue changes
 - Lushness: Healthy saturated vs dry desaturated
 
 **Sand**
@@ -127,41 +127,41 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 - Context: Farmland (rich) vs bare earth vs paths (packed, lighter)
 - State: Wet (dark) vs dry (lighter)
 
-## Tile Visual Goals
+## Ground Visual Goals
 
 ### Appearance at Different Zoom Levels
 
-**Zoomed In (1-2 tiles visible)**
+**Zoomed In** (at the closest zoom a 1920 pixel wide view shows 12 m of ground)
 - Rich detail: textures, decorations, subtle variations
 - Individual grass tufts, pebbles, cracks visible
 - SVG decorations prominent and clear
 - Procedural noise patterns create texture
 - Hand-crafted feel most important
 
-**Medium Zoom (10-20 tiles visible)**
+**Medium Zoom** (80 m, at 100%)
 - Terrain types clearly distinguishable
 - Transitions and edges are visual focal points
 - Decorations add visual interest and life
 - Overall terrain "feel" and character readable
 - Composition of terrain types creates landscapes
 
-**Zoomed Out (50+ tiles visible)**
+**Zoomed Out** (960 m, at the farthest)
 - Terrain as color masses and biomes
 - Coastlines and biome boundaries define composition
-- Individual tile detail less critical
+- Individual detail less critical
 - Overall world geography visible
 - Beauty in macro patterns
 
 ### Visual Complexity & Detail
 
 **Detail Density** [OPEN QUESTION]:
-- How "busy" should tiles be?
+- How "busy" should the ground be?
 - Smooth and clean vs detailed and textured
 - Balance: visually interesting without overwhelming
 - Varies by terrain type (water simpler, grass richer)
 
 **Decoration Density** [OPEN QUESTION]:
-- How many flowers/pebbles per grass tile?
+- How many flowers/pebbles to a square metre of grass?
 - Sparse (occasional elegant accents) vs dense (lush abundance)
 - Varies by terrain type and biome
 - Clustered naturally vs scattered uniformly
@@ -233,7 +233,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 ### Visual Continuity
 
 **Seamless Chunks**
-- Tile boundaries invisible to player
+- Chunk borders invisible to player
 - Noise and patterns flow across chunk borders
 - Decorations don't cluster or gap at edges
 - World feels like one continuous surface
@@ -254,7 +254,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 ### Variety vs Repetition
 
 **Healthy Variety**
-- No "I've seen this exact tile 100 times" feeling
+- No "I've seen this exact spot 100 times" feeling
 - Every coastline interesting and unique
 - Decorations varied (multiple flower types, rock sizes, colors)
 - Exploration reveals new beautiful compositions
@@ -290,8 +290,8 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 - Visual examples needed for comparison
 
 **3. Detail and Decoration Density**
-- How many decorations per tile?
-- How much color variation per tile?
+- How many decorations to a square metre?
+- How much color variation from place to place?
 - Texture complexity level?
 - Balance point: interesting vs overwhelming
 
@@ -304,20 +304,18 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 **5. Noise and Pattern Scales**
 - How large/small should procedural patterns be?
 - Visual scale of variation (subtle vs obvious)
-- Relationship to tile size
 - Zoom level considerations
 
 ## Related Documentation
 
 **Game Design**:
-- [terrain-types.md](./terrain-types.md) - Catalog of terrain types with visual descriptions
-- [terrain-transitions.md](./terrain-transitions.md) - How different terrains visually blend
-- [procedural-variation.md](./procedural-variation.md) - Philosophy of variation and uniqueness
-- [features/tiles/svg-decorations.md](./features/tiles/svg-decorations.md) - SVG decoration visual role
+- [Biome ground covers](./features/game-view/biome-ground-covers.md) - Catalog of ground covers with visual descriptions
+- [Biome transitions](./features/game-view/tile-transitions.md) - How the ground looks where biomes meet
+- [Procedural variation](./features/game-view/procedural-variation.md) - Philosophy of variation and uniqueness
+- [SVG decorations](./features/vector-graphics/svg-decorations.md) - SVG decoration visual role
 
 **Technical Implementation**:
-- [/docs/technical/tiles/architecture.md](../technical/tiles/architecture.md) - How to implement visual goals
-- [/docs/technical/tiles/edge-blending-options.md](../technical/tiles/edge-blending-options.md) - Technical approaches to visual transitions
+- [Ground textures](../technical/ground-textures.md) - How the ground is drawn, and how two lands meet
 
 ## Revision History
 

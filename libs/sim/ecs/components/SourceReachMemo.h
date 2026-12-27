@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -131,10 +133,21 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
 
-		/// The packaged things and spots a placement's route found no way to, whether or not the verdict still holds, each with
-		/// the ticket of the route asked since and the belief it was asked under; gone once one finds a way
-		/// (AIDecisionSystem::chainRouteEnd).
-		std::vector<std::pair<PlaceKey, std::pair<std::uint64_t, std::uint64_t>>> failedInstalls;
+		/// Where work that lifts a thing first found no way, whether or not the verdict still holds: the packaged things and spots
+		/// of a placement, and the storage containers somebody's own thing was hauled to. Gone once a route finds a way
+		/// (AIDecisionSystem::chainRouteEnd), or its storage container no longer stands there.
+		struct WayToProve {
+			PlaceKey		  target;
+			EntityID		  container = kInvalidEntity; ///< none for a placement's
+			world::WorldPoint at;						  ///< where that stood
+			std::uint64_t	  ticket = 0;				  ///< of the route asked since
+			std::uint64_t	  beliefVersion = 0;		  ///< it was asked under
+		};
+		std::vector<WayToProve> waysToProve;
+
+		[[nodiscard]] bool hasWayToProve(PlaceKey target) const {
+			return std::ranges::find(waysToProve, target, &WayToProve::target) != waysToProve.end();
+		}
 
 		/// How many times a need's next nearest-of round is doubled, kept by the query its first `go` asks: each round of
 		/// a need that found no known way names twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the
@@ -155,6 +168,27 @@ namespace ecs {
 		[[nodiscard]] std::uint8_t& queryWideningOf(std::uint32_t query) {
 			const auto found = std::ranges::find(queryRoundWidening, query, &QueryWidening::query);
 			return found != queryRoundWidening.end() ? found->times : queryRoundWidening.emplace_back(QueryWidening{.query = query}).times;
+		}
+
+		struct Verdict {
+			PlaceKey		  target;
+			std::uint64_t	  tick = 0; // the AI update it was recorded in
+			world::WorldPoint at;		// where a creature stood when its verdict was found; unused for a place
+		};
+		struct ShutIn {
+			world::WorldPoint at;
+			Key				  key;
+			std::uint64_t	  tick = 0;
+		};
+
+		// The memo as it stands, for a checksum of the simulation.
+
+		/// Sorted by target.
+		[[nodiscard]] std::span<const Verdict>	   held() const { return verdicts; }
+		[[nodiscard]] const std::optional<ShutIn>& lastShutIn() const { return shutIn; }
+		/// Verdicts from before this AI update go as each grows old enough; none while none is to go.
+		[[nodiscard]] std::optional<std::uint64_t> forgetsBefore() const {
+			return sweepPending ? std::optional(staleBefore) : std::nullopt;
 		}
 
 	  private:
@@ -181,16 +215,6 @@ namespace ecs {
 			}
 		}
 
-		struct Verdict {
-			PlaceKey		  target;
-			std::uint64_t	  tick = 0; // the AI update it was recorded in
-			world::WorldPoint at;		// where a creature stood when its verdict was found; unused for a place
-		};
-		struct ShutIn {
-			world::WorldPoint at;
-			Key				  key;
-			std::uint64_t	  tick = 0;
-		};
 		std::optional<ShutIn> shutIn;
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target

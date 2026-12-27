@@ -75,10 +75,10 @@ namespace ecs {
 		}
 		const std::string& item = def->defName;
 		if (basis == NeedBasis::Stock) {
-			return storageRoomFor(world, *config, *inventory, item, def->category);
+			return storageRoomFor(*config, *inventory, item, def->category);
 		}
 		const uint32_t minimum = config->getNamedMinAmountFor(item, def->category);
-		const uint32_t held = sharedQuantity(world, *inventory, item);
+		const uint32_t held = inventory->getQuantity(item);
 		return minimum > held ? std::min(minimum - held, inventory->addableCount(item)) : 0U;
 	}
 

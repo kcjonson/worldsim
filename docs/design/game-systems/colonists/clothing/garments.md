@@ -14,9 +14,9 @@ On the ground a garment is its **front view** with nobody in it: a shirt lying f
 
 With no wearer, an open collar shows the inside of the back, in a darker shade, where it would show skin. A tailcoat's tails show below its front the same way.
 
-## Icon
+## In a list
 
-Each garment's asset has an icon of its own, for lists such as a [storage container's contents](../../../ui/screens/storage-container.md#contents). It's drawn to read at the height of a line of text, which the front view isn't: boots shrunk that far are two blocks. It uses the garment's named colours, so it takes the material's colour the way the garment does.
+A list, such as a [storage container's contents](../../../ui/screens/storage-container.md#contents), shows a garment's own art: the same front view, in the colours of the material it's made of. At the height of a line of text, at 100% scale, a coat keeps its lapels and belt and leaves out its buttons and stitching. A screen or interface at a higher scale has more pixels in the same space, so the picture is drawn finer, buttons included. There's no separate icon to draw.
 
 ## What it protects against
 

@@ -27,7 +27,7 @@ namespace ecs {
 		shareLeftBehind(world, human);
 		forgetClothing(world, human);
 		if (Task* task = world.getComponent<Task>(human)) {
-			requestDecision(*task);
+			requestDecision(*task, DecisionCause::LeftColony);
 		}
 		const Colonist* person = world.getComponent<Colonist>(human);
 		LOG_INFO(

@@ -2,7 +2,7 @@
 
 // Nav mesh inputs captured from the running quickstart game. Each function returns one
 // capture's polygons in input order: the border, then water, then placed obstacle
-// colliders. World millimetres; provenance ids are water=-1, placed obstacle=-2, border=-3.
+// colliders. Millimetres on a flat plane; provenance ids are water=-1, placed obstacle=-2, border=-3.
 //
 //   streamingPinchDump  A 64 m half-extent area centred at (5330, 4200) mm, with only the
 //                       two diagonal chunks' clipped river pieces present. They meet at
@@ -10,7 +10,7 @@
 //   manyObstaclesDump   The same area with every chunk's water: 4 water rings and 512
 //                       placed obstacles, 305 of them holes in one land face.
 //   controlDump         The same area with 639 placed obstacles.
-//   farRegionDump       An area at x = 70 km, so absolute coordinates near 7e7 mm: two
+//   farRegionDump       An area at x = 70 km, so coordinates near 7e7 mm: two
 //                       hole-capable waterline rings sharing a chunk-border edge, plus 10
 //                       placed obstacles.
 

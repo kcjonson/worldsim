@@ -46,7 +46,7 @@ namespace ecs {
 		// One thing by its id goes whole, whoever's it is, and stays whose it was.
 		if (receiver.uniqueItem != kInvalidEntity) {
 			const auto container = static_cast<EntityID>(receiver.receiverEntityId);
-			if (!holdsItem(inventory, receiver.uniqueItem) || !containerTakes(*world, putter, container, receiver.uniqueItem)) {
+			if (!holdsItem(inventory, receiver.uniqueItem) || !containerTakes(*world, container, receiver.uniqueItem)) {
 				LOG_DEBUG(Engine, "[Action] %s was not put away: it is gone, or its storage container no longer takes it", receiver.itemDefName.c_str());
 				return false;
 			}
@@ -54,6 +54,7 @@ namespace ecs {
 			assert(left.empty() && "a storage container that takes it has room");
 			storageChanged(*world);
 			garmentMoved(*world, receiver.uniqueItem);
+			rememberOwnTool(*world, receiver.uniqueItem);
 			LOG_INFO(
 				Engine, "[Action] Put %s away in storage %llu", receiver.itemDefName.c_str(), static_cast<unsigned long long>(receiver.receiverEntityId)
 			);
@@ -152,7 +153,9 @@ namespace ecs {
 				const auto* itemDef = registry.getDefinition(receiver.itemDefName);
 				added = std::min(
 					added,
-					storageRoomFor(*world, *config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
+					storageRoomFor(
+						*config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None
+					)
 				);
 			}
 			if (added > 0) {
@@ -180,7 +183,7 @@ namespace ecs {
 		return false;
 	}
 
-	bool ActionSystem::liftPackaged(const Action& action, Inventory& inventory) {
+	bool ActionSystem::liftPackaged(EntityID taker, const Action& action, Inventory& inventory) {
 		const auto& lifted = action.packagedThing();
 		const auto	packagedEntity = static_cast<EntityID>(lifted.packagedEntityId);
 		const auto* packaged = world->getComponent<Packaged>(packagedEntity);
@@ -189,7 +192,7 @@ namespace ecs {
 		}
 
 		// Hand clearing: stow items to backpack, drop if can't fit
-		clearHandsForTwoHandedPickup(inventory, action.targetPosition);
+		clearHandsForTwoHandedPickup(taker, inventory, action.targetPosition);
 		if (!inventory.hasHandsFree(2)) {
 			LOG_DEBUG(Engine, "[Action] No room for the clothes in hand, so the crate stays");
 			return false;
@@ -278,6 +281,7 @@ namespace ecs {
 	}
 
 	void ActionSystem::clearHandItem(
+		EntityID				  colonist,
 		std::optional<ItemStack>& handSlot,
 		Inventory&				  inventory,
 		world::WorldPoint		  dropPosition,
@@ -316,20 +320,16 @@ namespace ecs {
 			Engine, "[Action] Got rid of %u x %s from %s hand (%s)", held.quantity(), itemName.c_str(), handName,
 			canBackpack ? "backpack full" : "2-handed item"
 		);
-		ecs::storeOrDropHeld(*world, inventory, std::move(held), dropPosition, m_onDropResource);
+		ecs::storeOrDropHeld(*world, colonist, std::move(held), dropPosition, m_onDropResource);
 	}
 
-	void ActionSystem::stowHeldToolsForArmful(Inventory& inventory, world::WorldPoint dropPosition) {
+	void ActionSystem::stowHeldToolsForArmful(EntityID colonist, Inventory& inventory, world::WorldPoint dropPosition) {
 		// A held one-hand tool blocks a two-hand armful (both hands needed). Move it out of the way
 		// (belt -> pack -> storage within reach -> drop). A tool is quantity 1, so a drop is a
 		// single loose axe at the colonist's feet.
-		ecs::stowHeldOneHandItemsToFreeHands(
-			inventory,
-			assets::AssetRegistry::Get(),
-			[this, &inventory, dropPosition](Goods goods) {
-				ecs::storeOrDropHeld(*world, inventory, std::move(goods), dropPosition, m_onDropResource);
-			}
-		);
+		ecs::stowHeldOneHandItemsToFreeHands(inventory, assets::AssetRegistry::Get(), [this, colonist, dropPosition](Goods goods) {
+			ecs::storeOrDropHeld(*world, colonist, std::move(goods), dropPosition, m_onDropResource);
+		});
 	}
 
 	void ActionSystem::setDownForSleep(const ChainActor& actor) {
@@ -346,7 +346,7 @@ namespace ecs {
 		}
 	}
 
-	void ActionSystem::clearHandsForTwoHandedPickup(Inventory& inventory, world::WorldPoint dropPosition) {
+	void ActionSystem::clearHandsForTwoHandedPickup(EntityID colonist, Inventory& inventory, world::WorldPoint dropPosition) {
 		// A two-hand armful mirrors one stack across both hands; clearing each hand
 		// independently would get rid of it twice. Handle the mirror once: put the whole
 		// armful away (or drop it as one loose pile), free both hands.
@@ -356,8 +356,8 @@ namespace ecs {
 			ecs::storeOrDrop(*world, inventory.putDown(), dropPosition, m_onDropResource);
 			return;
 		}
-		clearHandItem(inventory.leftHand, inventory, dropPosition, "left");
-		clearHandItem(inventory.rightHand, inventory, dropPosition, "right");
+		clearHandItem(colonist, inventory.leftHand, inventory, dropPosition, "left");
+		clearHandItem(colonist, inventory.rightHand, inventory, dropPosition, "right");
 	}
 
 } // namespace ecs

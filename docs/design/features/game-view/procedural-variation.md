@@ -5,18 +5,18 @@ Status: Design / Philosophy
 
 ## Overview
 
-Procedural variation is the system that ensures no two tiles, coastlines, or forest edges look identical - creating a world that feels hand-crafted and unique at every location. This document defines **why** we need variation, **what** should vary, and **what** must stay consistent.
+Procedural variation is the system that ensures no two meadows, coastlines, or forest edges look identical - creating a world that feels hand-crafted and unique at every location. This document defines **why** we need variation, **what** should vary, and **what** must stay consistent.
 
-**Core Philosophy**: Use code to achieve hand-crafted uniqueness at massive scale. Every tile should feel intentionally placed, not obviously generated.
+**Core Philosophy**: Use code to achieve hand-crafted uniqueness at massive scale. Every place should feel intentionally made, not obviously generated.
 
-**Context**: Procedural variation adds micro-detail to tiles that already have biome data from the [3D World Generation System](../world-generation/README.md). The 3D world determines "what" (meadow, forest, desert), variation determines "how it looks" (this specific meadow tile's unique appearance).
+**Context**: Procedural variation adds micro-detail to ground that already has its biome from the [3D World Generation System](../world-generation/README.md). The 3D world determines "what" (meadow, forest, desert), variation determines "how it looks" (this specific meadow's unique appearance).
 
 ## Why Procedural Variation Matters
 
 ### The Problem We're Solving
 
 **Without Variation**:
-- Every grass tile looks identical
+- All grass looks identical
 - All coastlines have the same curve
 - Forest edges are uniform
 - Players see repetition everywhere
@@ -25,7 +25,7 @@ Procedural variation is the system that ensures no two tiles, coastlines, or for
 - Exploration becomes boring
 
 **With Variation**:
-- Each grass tile slightly different color, different decorations
+- Grass slightly different in color from place to place, with different decorations
 - Every coastline unique and interesting
 - Forest edges vary in tree placement and density
 - World feels alive, hand-crafted
@@ -66,27 +66,27 @@ Procedural variation is the system that ensures no two tiles, coastlines, or for
 
 **Example**:
 - Artist: "Meadow grass is yellow-green to blue-green, with wildflowers"
-- Code: Each tile samples different shade, different flower placement
-- Result: 10,000 unique meadow tiles, all recognizably "meadow"
+- Code: Each place has a different shade, different flower placement
+- Result: Countless unique meadows, all recognizably "meadow"
 
 ## What Should Vary
 
 ### Ground Appearance
 
 **Color Variation**:
-- Each tile: slightly different shade within biome palette
-- Meadow: Some tiles yellow-green, others blue-green
+- Each place: slightly different shade within biome palette
+- Meadow: Some places yellow-green, others blue-green
 - Forest floor: Some darker brown, others reddish-brown
 - Range: Noticeable but subtle (±10-20% lightness/saturation)
 
 **Texture Patterns**:
 - Grass blade orientation varies
 - Forest floor: different leaf/needle patterns
-- Rock: crack patterns unique per tile
+- Rock: crack patterns unique to the place
 - Sand: ripple directions and spacing vary
 
 **Coverage Density**:
-- Grass coverage: some tiles lusher, others sparser
+- Grass coverage: some places lusher, others sparser
 - Forest floor: leaf thickness varies
 - Not uniform - organic variation
 
@@ -96,7 +96,7 @@ Procedural variation is the system that ensures no two tiles, coastlines, or for
 - Flowers: never in perfect grid
 - Trees: clustered naturally, not evenly spaced
 - Rocks: scattered organically
-- Each tile: different placement pattern
+- Each place: different placement pattern
 
 **Rotation Variation**:
 - Trees rotated randomly
@@ -112,22 +112,15 @@ Procedural variation is the system that ensures no two tiles, coastlines, or for
 
 **Selection Variation** (when multiple options exist):
 - Meadow might have 5 flower types
-- Each meadow tile: different mix of which flowers
+- Each meadow: different mix of which flowers
 - Forest: different tree species mix
 - Variety within biome
 
 ### Biome Blend Variation
 
-**Same Percentages, Different Appearance**:
-```
-Tile A: { meadow: 70%, forest: 30% }
-Tile B: { meadow: 70%, forest: 30% }
-
-But visually different:
-- Tile A: Pine trees clustered on left, grass on right
-- Tile B: Pine trees scattered throughout
-- Different procedural seed → different pattern
-```
+**Same Mix, Different Appearance**, for two places that are each meadow 70%, forest 30%:
+- One: Pine trees clustered on one side, grass on the other
+- The other: Pine trees scattered throughout
 
 **Ecotone Uniqueness**:
 - Same biome transition, endless variations
@@ -139,8 +132,8 @@ But visually different:
 ### Recognizability
 
 **Biomes Must Be Identifiable**:
-- All meadow tiles recognizably "meadow" (green grass)
-- All forest tiles clearly "forest" (brown floor, trees)
+- All meadow recognizably "meadow" (green grass)
+- All forest clearly "forest" (brown floor, trees)
 - Variation within bounds - never crosses into ambiguity
 - Player instant recognition: "This is grass terrain"
 
@@ -152,10 +145,9 @@ But visually different:
 ### Gameplay Properties
 
 **Consistent Mechanics**:
-- All meadow tiles: same movement speed
-- All sand tiles: same building difficulty
-- Variation is visual only, not gameplay-affecting
-- Exception: Biome blend tiles interpolate properties
+- The same ground cover: same movement speed everywhere
+- All sand: same building difficulty
+- Variation within a cover is visual only, not gameplay-affecting
 
 **Resource Consistency**:
 - Meadow always has grass resources
@@ -168,20 +160,20 @@ But visually different:
 **Coherent Ecosystem**:
 - Meadow decorations: flowers, grass, compatible elements
 - Forest decorations: mushrooms, ferns, forest-appropriate
-- No desert cacti in meadow (unless blend tile)
+- No desert cacti in meadow (unless the two biomes meet there)
 - Biome theming maintained
 
 ## Layers of Variation
 
-### Per-Tile Variation
+### Variation by Place
 
-**Unique Seed Per Tile**:
-- Each tile gets deterministic seed from world position
-- Same position always generates same appearance
-- Different positions generate different seeds
+**From the Place and the Seed**:
+- What a place looks like is worked out from where it is on the planet and the planet's seed
+- Same place, same appearance
+- Different places, different appearance
 
 **Deterministic**:
-- Re-visiting same tile: looks identical
+- Re-visiting a place: looks identical
 - Not random each time
 - Consistent world
 
@@ -221,7 +213,7 @@ But visually different:
 ### Too Little Variation
 
 **Symptoms**:
-- Tiles look copy-pasted
+- Ground looks copy-pasted
 - Boring, repetitive
 - "I've seen this before" feeling
 - World feels artificial
@@ -242,7 +234,7 @@ But visually different:
 
 **Characteristics**:
 - Instantly recognizable biomes
-- But every tile unique
+- But every place unique
 - Coherent aesthetic
 - Endless visual interest
 - Natural, organic feeling
@@ -259,10 +251,10 @@ But visually different:
 ### Seed-Based Generation
 
 **Deterministic Randomness**:
-- Tile at (x, y) always gets same seed
-- Seed generates "random" numbers
-- Same seed = same results
-- Different seeds = different results
+- A plant or rock has a key of its own on the planet, from its place and its kind
+- The key and the planet's seed generate its "random" numbers
+- Same place = same results
+- Different places = different results
 
 **Benefits**:
 - Consistent world
@@ -272,8 +264,8 @@ But visually different:
 ### Noise Functions
 
 **Continuous Variation**:
-- Sample noise at world coordinates
-- Smooth gradients across tiles
+- Sample noise at a place on the planet
+- Smooth gradients across the ground
 - Natural-looking patterns
 - Color shifts, density variations
 
@@ -347,22 +339,10 @@ But visually different:
 
 ### Consistency Requirements
 
-**4. Cross-Tile Continuity**:
-- Should adjacent tiles coordinate decorations?
-- Or each tile completely independent?
-- Prevent clustering at tile edges?
-
-**5. Regional vs Per-Tile**:
+**4. Regional vs Local**:
 - Some variation regional (entire forest darker)?
-- Or purely per-tile (each tile independent)?
+- Or purely local?
 - Balance between macro and micro variation?
-
-### Performance Constraints
-
-**6. Variation Complexity**:
-- How much computation per tile acceptable?
-- Simpler variation for distant tiles (LOD)?
-- Cache variation results?
 
 ## Related Documentation
 
@@ -372,7 +352,7 @@ But visually different:
 
 **2D Game View** (this folder):
 - [Game View Overview](./README.md) - How 2D rendering works
-- [biome-influence-system.md](./biome-influence-system.md) - Biome blending creates variation
+- [biome-influence-system.md](./biome-influence-system.md) - Where biomes meet
 - [biome-ground-covers.md](./biome-ground-covers.md) - What ground covers vary
 - [tile-transitions.md](./tile-transitions.md) - Transition appearance variation
 

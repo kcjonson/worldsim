@@ -69,6 +69,10 @@ namespace ecs {
 			// The opaque placed bodies he sees that stand whole inside his rim, each a ring of its own, grown to hold what
 			// is drawn past the collider. His sight ends at their near sides, so the outline never holds them.
 			std::vector<geometry::Ring> bodies;
+			// The walls he sees some of, or of a door or window in them, which his sight ends at too, ascending: the cover sets
+			// how dark what is drawn of them is. `wallsRevision` moves when they do.
+			std::vector<construction::SegmentId> walls;
+			std::uint64_t						 wallsRevision = 0;
 		};
 		// The ground drawn bright for `colonist` this frame (player-visibility.md 3.4, sight-softening.md
 		// 6.3): off the polygon path the eased forest shape round zero in the frame where he stands, whose
@@ -82,6 +86,8 @@ namespace ecs {
 		// The shape is kept until his build, his place, his eased rim, or the tunables it reads change, and
 		// the pointer is good until the next call for him or the next update.
 		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist) const;
+		// What DrawnShape::walls are walls of; null with no structures.
+		[[nodiscard]] const construction::ConstructionWorld* construction() const { return constructionWorld; }
 		// The whole outline is seen.
 		[[nodiscard]] bool covers(const std::vector<world::WorldPoint>& outline) const;
 		// The seen point on the segment from `from` to `to` nearest `to`; `to` when it is seen. None
@@ -137,6 +143,8 @@ namespace ecs {
 		void enterStructures(const VisionSystem::SightShape& shape);
 		using Footprint = std::vector<geometry::globe::Place>; // closed
 		void enterFootprint(const Footprint& ring);
+		// The walls the polygon of `shape` touched, and those of the openings it did, ascending.
+		[[nodiscard]] std::vector<construction::SegmentId> wallsSeen(const VisionSystem::SightShape& shape) const;
 		// Rebuilds the footprints by structure when the construction world has changed.
 		void refreshFootprints();
 
@@ -165,6 +173,8 @@ namespace ecs {
 			bool	   drawn = false;
 			DrawnKey   key;
 			DrawnShape shape;
+			// The polygon the shape's walls were taken from.
+			std::optional<std::uint64_t> wallsPolygon;
 		};
 
 		vision::globe::SeenArea		 seen;

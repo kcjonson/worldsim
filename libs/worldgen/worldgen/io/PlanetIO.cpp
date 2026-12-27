@@ -34,7 +34,7 @@ constexpr uint32_t kFormatVersion = 5;
 // Subdivision cap is shared with PlanetParams::validate() so file loads and
 // generation reject the same out-of-range n. At the cap, n=4096 (167.8M tiles, a
 // 5.16 GiB file), the game's measured peak was 5.74 GB, inside the 8 GiB
-// kMaxPlanetDataBytes limit generation checks (world-coordinates.md, Decisions).
+// kMaxPlanetDataBytes limit generation checks.
 constexpr uint32_t kMaxPlateCount = 1u << 16;
 // What is read between two looks at the stop token: some milliseconds' worth.
 constexpr size_t kPieceBytes = size_t{8} << 20;

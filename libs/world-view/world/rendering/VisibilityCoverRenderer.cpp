@@ -1,8 +1,12 @@
 #include "VisibilityCoverRenderer.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/ConstructionRegistry.h"
+#include "assets/ViewConfig.h"
 #include "assets/placement/RenderContext.h"
 
+#include <construction/ConstructionWorld.h>
+#include <construction/WallShape.h>
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Location.h>
@@ -49,13 +53,6 @@ namespace worldview {
 		// What the partial masks need of the window (salal docs/masks.md).
 		constexpr GLint kAlphaBitsNeeded = 8;
 		constexpr GLint kDepthBitsNeeded = 24;
-
-		cedar::Vec2 toWorldMeters(const geometry::Vec2i64& millimetres) {
-			return {
-				static_cast<float>(static_cast<double>(millimetres.x) / static_cast<double>(geometry::kMillimetersPerMeter)),
-				static_cast<float>(static_cast<double>(millimetres.y) / static_cast<double>(geometry::kMillimetersPerMeter))
-			};
-		}
 
 		constexpr double kMillimeters = static_cast<double>(geometry::kMillimetersPerMeter);
 
@@ -109,6 +106,31 @@ namespace worldview {
 				screen.push_back(map(point));
 			}
 			return {screen.data() + first, points.size()};
+		}
+
+		// Per segment of a shape, its built doors and windows that sight passes through, up to where the wall view draws them.
+		std::vector<std::vector<WallOpening>> openingsSeenThrough(
+			const construction::ConstructionWorld& construction, const construction::WallGraphShape& shape, WallLook look, double heightMm
+		) {
+			std::vector<std::vector<WallOpening>> openings(shape.segments.size());
+			for (const construction::WallNotchSpec& notch : shape.notches) {
+				if (!notch.built) {
+					continue;
+				}
+				const assets::OpeningTypeDef* type = assets::ConstructionRegistry::Get().getOpeningType(construction.getOpening(notch.opening)->type);
+				if (type == nullptr || !type->transparentToSight) {
+					continue;
+				}
+				const auto segment = std::ranges::lower_bound(shape.segments, notch.segment) - shape.segments.begin();
+				// Over an opening in a short wall no wall is drawn (wall-look.md, Doors and windows).
+				openings[static_cast<std::size_t>(segment)].push_back(
+					{.from = toDouble(notch.from),
+					 .to = toDouble(notch.to),
+					 .sill = static_cast<double>(notch.sillMm) / heightMm,
+					 .head = look == WallLook::ShortWalls ? 1.0 : static_cast<double>(notch.headMm) / heightMm}
+				);
+			}
+			return openings;
 		}
 
 		// A shape's rim sides as edges with its inside on the left, into `out`. Its doubled area is taken about its first
@@ -321,7 +343,8 @@ namespace worldview {
 
 	// Each colonist in view: his bright shape and the feather on its rim sides, built in its frame
 	// and uploaded with his bands when either changes; then his due soft bodies, over every
-	// colonist in view, the most turned first (waiting counted as turn), up to kDrawnShadowPiecesPerFrame pieces.
+	// colonist in view, the most turned first (waiting counted as turn), up to kDrawnShadowPiecesPerFrame pieces;
+	// and what is drawn of the walls they see (updateWalls).
 	void VisibilityCoverRenderer::gather(
 		ecs::World&					 world,
 		ecs::PlayerVisibilitySystem& visibility,
@@ -329,7 +352,8 @@ namespace worldview {
 		int							 viewportWidth,
 		int							 viewportHeight,
 		float						 pixelsPerMeter,
-		float						 frameSeconds
+		float						 frameSeconds,
+		WallLook					 wallLook
 	) {
 		const cedar::Rect view{0.0F, 0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)};
 		frameColonists.clear();
@@ -359,9 +383,11 @@ namespace worldview {
 			const double   walkedMm =
 				state.lastStanding.isSomewhere() && state.lastStanding != location.point ? world::distanceMeters(state.lastStanding, location.point) * kMillimeters : 0.0;
 			state.lastStanding = location.point;
+			const bool movedUnseen = walkedMm > 0.0 && state.lastDrawnFrame + 1 != frameNumber;
+			state.lastDrawnFrame = frameNumber;
 
 			// The feather: the same shape in the frame where he stands needs nothing new, and moves with him.
-			InView colonistInView{.entity = entity, .state = &state, .standing = location.point};
+			InView colonistInView{.entity = entity, .state = &state, .standing = location.point, .moved = walkedMm > 0.0};
 			if (!state.featherBuilt || drawn->outline != state.bright || drawn->rim != state.rim || state.featherWidthMm != tunables.sightFeatherMm) {
 				state.bright = drawn->outline;
 				state.rim = drawn->rim;
@@ -376,6 +402,12 @@ namespace worldview {
 			}
 
 			state.bodies = drawn->bodies;
+
+			if (state.wallsRevision != drawn->wallsRevision) {
+				state.walls = drawn->walls;
+				state.wallsRevision = drawn->wallsRevision;
+				colonistInView.wallsChanged = true;
+			}
 
 			ColonistCover cover{
 				.colonist = entity,
@@ -411,7 +443,7 @@ namespace worldview {
 					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - standing));
 				}
 				state.shadows.update(
-					*bodies, sight->buildRevision, bodies->eye->millimeters(location.point), walkedMm, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
+					*bodies, sight->buildRevision, bodies->eye->millimeters(location.point), walkedMm, movedUnseen, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
 				);
 				colonistInView.hasBodies = true;
 				cover.shadows			 = &state.shadows;
@@ -515,7 +547,7 @@ namespace worldview {
 		}
 
 		// A colonist's pieces are kept while he is a colony member, in view or out of it, so coming back into
-		// view builds nothing and no ease starts again.
+		// view where he was builds nothing.
 		for (auto it = states.begin(); it != states.end();) {
 			if (!ecs::isColonyMember(world, it->first)) {
 				retire(it->second.followMeshes);
@@ -528,6 +560,172 @@ namespace worldview {
 			}
 		}
 		frameCounts.colonists = frameColonists.size();
+		updateWalls(visibility, camera.ground(), featherMm, wallLook);
+	}
+
+	// The walls the colonists in view see, each reading the least any of them gives it. A colonist's own are worked out
+	// again when he moves or what he sees does, and the pieces built again only when that changes a reading or the walls are
+	// drawn otherwise.
+	void VisibilityCoverRenderer::updateWalls(
+		const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook
+	) {
+		wallScratch.clear();
+		for (const InView& colonist : inView) {
+			wallScratch.insert(wallScratch.end(), colonist.state->walls.begin(), colonist.state->walls.end());
+		}
+		std::ranges::sort(wallScratch);
+		wallScratch.erase(std::unique(wallScratch.begin(), wallScratch.end()), wallScratch.end());
+		const construction::ConstructionWorld* construction = visibility.construction();
+		if (wallScratch.empty() || construction == nullptr) {
+			retire(seenWalls.meshes);
+			seenWalls = SeenWalls{};
+			return;
+		}
+		const assets::ViewConfig& viewConfig = assets::GameViewConfig::Get().config();
+		const double heightMm = static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * kMillimeters;
+		const double liftMm = static_cast<double>(wallLiftFor(wallLook, viewConfig)) * heightMm;
+		const bool	 otherShapes = seenWalls.version != construction->version() || seenWalls.look != wallLook;
+		const bool	 otherWalls = otherShapes || wallScratch != seenWalls.walls;
+		if (otherWalls) {
+			if (otherShapes) {
+				seenWalls.structures.clear();
+			}
+			seenWalls.walls = wallScratch;
+			seenWalls.version = construction->version();
+			seenWalls.look = wallLook;
+			std::vector<std::size_t> holding;
+			for (const construction::StructureGroup& structure : construction->structures()) {
+				if (std::ranges::none_of(seenWalls.walls, [&structure](construction::SegmentId wall) { return structure.holdsWall(wall); })) {
+					continue;
+				}
+				const auto known = std::ranges::find(seenWalls.structures, structure.id, &StandingStructure::id);
+				holding.push_back(static_cast<std::size_t>(known - seenWalls.structures.begin()));
+				if (known != seenWalls.structures.end()) {
+					continue;
+				}
+				StandingStructure& standing = seenWalls.structures.emplace_back(StandingStructure{.id = structure.id, .frame = structure.frame, .runs = {}});
+				for (const construction::WallGraphShape& shape :
+					 construction::wallGraphShapes(*construction, structure, static_cast<double>(viewConfig.walls.taperFraction))) {
+					standing.runs.push_back(standingRun(shape, openingsSeenThrough(*construction, shape, wallLook, heightMm)));
+				}
+			}
+			seenWalls.runs.clear();
+			for (const std::size_t index : holding) {
+				const StandingStructure& structure = seenWalls.structures[index];
+				for (const StandingRun& run : structure.runs) {
+					if (!run.holdsAny(seenWalls.walls)) {
+						continue;
+					}
+					if (seenWalls.runs.empty()) {
+						seenWalls.place = structure.frame.point(run.pieces.front().ring.front());
+						seenWalls.frame = world::Frame::at(seenWalls.place);
+					}
+					seenWalls.runs.push_back(
+						{.run = &run,
+						 .walls = seenWalls.walls,
+						 .turn = world::ViewTurn(structure.frame.turnTo(seenWalls.frame)),
+						 .offsetMm = seenWalls.frame.metersExact(structure.frame.origin()) * kMillimeters}
+					);
+				}
+			}
+		}
+		// The sight is up to a few frames older than the walls, which may all be gone.
+		if (seenWalls.runs.empty()) {
+			retire(seenWalls.meshes);
+			seenWalls.standing = {};
+			return;
+		}
+		// The first wall's own building's, so that it lies on that building as drawn.
+		const glm::dvec2 lift = footingWith(ground, seenWalls.place, seenWalls.frame).axes.toGround(glm::dvec2{0.0, -liftMm});
+		// Turned less than a millimetre at the top, it is the same lift.
+		const bool otherLift = glm::distance(seenWalls.lift, lift) > 1.0;
+		const bool otherColonists = !std::ranges::equal(seenWalls.colonists, inView, {}, {}, &InView::entity);
+		const bool otherLight =
+			otherColonists || std::ranges::any_of(inView, [](const InView& colonist) { return colonist.featherChanged || colonist.moved; });
+		bool isRemade = false;
+		if (otherWalls || otherLift || otherLight) {
+			std::vector<std::vector<glm::dvec2>> lit;
+			for (std::size_t index = 0; index < inView.size(); ++index) {
+				const world::Frame&	  his = frameColonists[index].frame;
+				const world::ViewTurn turn(his.turnTo(seenWalls.frame));
+				const glm::dvec2	  offset = seenWalls.frame.metersExact(his.origin()) * kMillimeters;
+				const auto			  add = [&](const geometry::Ring& ring) {
+					   std::ranges::transform(ring, std::back_inserter(lit.emplace_back()), [&](const geometry::Vec2i64& point) {
+						   return turn.toView(toDouble(point)) + offset;
+					   });
+				};
+				add(inView[index].state->bright);
+				std::ranges::for_each(inView[index].state->bodies, add);
+			}
+			for (SeenRun& run : seenWalls.runs) {
+				isRemade = run.cover(lift, lit) || isRemade;
+			}
+			if (isRemade) {
+				seenWalls.standing = StandingWalls(seenWalls.runs);
+				++seenWallsMade;
+			}
+		}
+
+		bool changedDarkness = isRemade || otherColonists;
+		for (std::size_t index = 0; index < inView.size(); ++index) {
+			const InView&  colonist = inView[index];
+			ColonistState& state = *colonist.state;
+			const bool	   bands = colonist.hasBodies && state.shadows.counts().bandsRebuilt;
+			if (state.wallDarknessOf == seenWallsMade && !colonist.wallsChanged && !colonist.moved && !colonist.featherChanged && !bands) {
+				continue;
+			}
+			changedDarkness = changedDarkness || colonist.wallsChanged || !state.walls.empty();
+			state.wallDarkness.assign(seenWalls.standing.readings().size(), 1.0);
+			state.wallDarknessOf = seenWallsMade;
+			if (state.walls.empty()) {
+				continue;
+			}
+			edgeScratch.clear();
+			appendRimEdges(state.bright, state.rim, edgeScratch);
+			// Walls in sight put him on the polygon path, where his bright shape is in the frame his shadows are.
+			DrawnGround beside{.bright = state.bright, .rim = edgeScratch, .featherMm = featherMm, .bands = {}};
+			if (colonist.hasBodies) {
+				std::ranges::transform(state.shadows.edges(), std::back_inserter(beside.bands), &DrawnShadows::EdgeDrawn::band);
+			}
+			const world::Frame&	  his = frameColonists[index].frame;
+			const world::ViewTurn turn(seenWalls.frame.turnTo(his));
+			const glm::dvec2	  offset = his.metersExact(seenWalls.place) * kMillimeters;
+			const glm::dvec2	  eye = seenWalls.frame.metersExact(colonist.standing) * kMillimeters;
+			for (std::size_t wall = 0; wall < seenWalls.standing.size(); ++wall) {
+				if (!seenWalls.standing.isAnyOf(wall, state.walls)) {
+					continue;
+				}
+				const auto [first, last] = seenWalls.standing.readingsOf(wall);
+				for (std::size_t index = first; index < last; ++index) {
+					const WallReading& reading = seenWalls.standing.readings()[index];
+					const double	   hidden = reading.hiddenFrom(eye);
+					state.wallDarkness[index] = hidden >= 1.0 ? 1.0 : std::max(hidden, beside.darknessAt(turn.toView(reading.ground) + offset));
+				}
+				frameCounts.wallReadings += last - first;
+			}
+		}
+
+		if (!changedDarkness && !otherLift) {
+			return;
+		}
+		seenWalls.colonists.clear();
+		darknessScratch.assign(seenWalls.standing.readings().size(), 1.0);
+		for (const InView& colonist : inView) {
+			seenWalls.colonists.push_back(colonist.entity);
+			for (std::size_t reading = 0; reading < darknessScratch.size(); ++reading) {
+				darknessScratch[reading] = std::min(darknessScratch[reading], colonist.state->wallDarkness[reading]);
+			}
+		}
+		if (!isRemade && !otherLift && darknessScratch == seenWalls.darkness) {
+			return;
+		}
+		seenWalls.lift = lift;
+		std::swap(seenWalls.darkness, darknessScratch);
+		pieceScratch.clear();
+		seenWalls.standing.append(seenWalls.darkness, lift, pieceScratch);
+		uploadPieces(pieceScratch, seenWalls.meshes);
+		frameCounts.wallPieces = pieceScratch.size();
+		frameCounts.piecesBuilt += pieceScratch.size();
 	}
 
 	void VisibilityCoverRenderer::render(
@@ -536,7 +734,8 @@ namespace worldview {
 		int						  viewportWidth,
 		int						  viewportHeight,
 		float					  pixelsPerMeter,
-		float					  frameSeconds
+		float					  frameSeconds,
+		WallLook				  wallLook
 	) {
 		++frameNumber;
 		frameCounts = Counts{};
@@ -575,7 +774,7 @@ namespace worldview {
 		frameCounts.seenMicroseconds = microsecondsSince(seenStart);
 
 		const auto buildStart = std::chrono::steady_clock::now();
-		gather(world, *visibility, camera, viewportWidth, viewportHeight, pixelsPerMeter, frameSeconds);
+		gather(world, *visibility, camera, viewportWidth, viewportHeight, pixelsPerMeter, frameSeconds, wallLook);
 		frameCounts.buildMicroseconds = microsecondsSince(buildStart);
 
 		const auto			   composeStart = std::chrono::steady_clock::now();
@@ -612,7 +811,8 @@ namespace worldview {
 		screenPoints.clear();
 		screenPoints.reserve(pointCount);
 		// The tint (7.5): the view at 1, then a group a colonist, darkened in, holding his bright shape and the solid
-		// things he sees at 0, and over it his feather and drawn shadows, each clipped to his bright shape.
+		// things he sees at 0, and over it his feather and drawn shadows, each clipped to his bright shape. What is drawn of the
+		// walls they see comes last and takes the place of all of it: a wall stands over ground lit otherwise than it is.
 		const std::array<cedar::Vec2, 4> viewCorners = {
 			cedar::Vec2{view.x, view.y}, cedar::Vec2{view.x + view.width, view.y}, cedar::Vec2{view.x + view.width, view.y + view.height},
 			cedar::Vec2{view.x, view.y + view.height}
@@ -664,6 +864,14 @@ namespace worldview {
 														   group.children[child].blend == Primitives::MixBlendMode::Lighten;
 			}
 			tint.push_back(std::move(group));
+		}
+		if (!seenWalls.meshes.empty()) {
+			const Primitives::WorldCamera wallCamera = cameraOf(footingWith(ground, seenWalls.place, seenWalls.frame));
+			for (const cedar::InstancedMeshHandle& mesh : seenWalls.meshes) {
+				tint.push_back({.mesh = {mesh, wallCamera}});
+			}
+			frameCounts.tintElements += seenWalls.meshes.size();
+			frameTint.walls = seenWalls.standing.size();
 		}
 		frameLayers.brightShapes = frameColonists.size();
 

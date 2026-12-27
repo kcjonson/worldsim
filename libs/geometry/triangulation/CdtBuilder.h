@@ -15,8 +15,7 @@
 //   Point;
 //   orientation(vertices, a, b, p) and inCircle(vertices, a, b, c, p), by index, as predicates/Predicates.h has them;
 //   sameWay(vertices, a, b, p): of a p on the line through a and b, whether it is on b's side of a;
-//   addFrame(vertices): puts four corners counter-clockwise round the vertices;
-//   kRestoresAtEnd: whether every edge is tested once more at the end (restoreDelaunay).
+//   addFrame(vertices): puts four corners counter-clockwise round the vertices.
 
 namespace geometry {
 
@@ -116,32 +115,6 @@ namespace geometry {
 						return; // blocked by a crossing constraint (precondition violated)
 					}
 					a = reached;
-				}
-			}
-
-			// Lawson flips over every unconstrained edge until each is locally Delaunay.
-			// Constraint recovery already yields the constrained Delaunay triangulation, so
-			// this normally flips nothing; it is what guarantees the property regardless.
-			void restoreDelaunay() {
-				stack.clear();
-				for (std::int32_t t = 0; t < static_cast<std::int32_t>(tris.size()); ++t) {
-					for (int i = 0; i < 3; ++i) {
-						if (tri(t).neighbor[i] > t) {
-							stack.push_back({t, i});
-						}
-					}
-				}
-				while (!stack.empty()) {
-					const auto [t, i] = stack.back();
-					stack.pop_back();
-					if (!isIllegal(t, i)) {
-						continue;
-					}
-					const std::int32_t u = flip(t, i);
-					stack.push_back({t, 0});
-					stack.push_back({t, 1});
-					stack.push_back({u, 1});
-					stack.push_back({u, 2});
 				}
 			}
 
@@ -561,9 +534,6 @@ namespace geometry {
 				if (a < vertices.size() && b < vertices.size() && a != b) {
 					builder.insertConstraint(static_cast<std::int32_t>(c), a, b);
 				}
-			}
-			if constexpr (Kind::kRestoresAtEnd) {
-				builder.restoreDelaunay();
 			}
 		}
 

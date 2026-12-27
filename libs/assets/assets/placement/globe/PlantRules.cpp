@@ -43,11 +43,11 @@ namespace assets::globe {
 					continue;
 				}
 				const BiomePlacement& placement = *growth.placement;
-				if (!placement.nearTileType.empty()) {
-					const std::optional<world::Surface> surface = world::surfaceFromString(placement.nearTileType);
+				if (!placement.nearSurface.empty()) {
+					const std::optional<world::Surface> surface = world::surfaceFromString(placement.nearSurface);
 					if (!surface) {
 						LOG_WARNING(
-							Engine, "%s grows near '%s', which is no surface", rule.def->defName.c_str(), placement.nearTileType.c_str()
+							Engine, "%s grows near '%s', which is no surface", rule.def->defName.c_str(), placement.nearSurface.c_str()
 						);
 						growth.placement = nullptr;
 						continue;

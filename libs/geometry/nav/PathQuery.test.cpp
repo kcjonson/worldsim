@@ -1535,87 +1535,6 @@ TEST(PathQuery, WallFreeGroundIsJudgedByTheStoredWidthAlone) {
 	EXPECT_EQ(compared, 2000);
 }
 
-// --- Limits on a query ----------------------------------------------------------
-
-// maxCost: a path costing at most the cap (to within a millimetre) is the path found
-// without one; a cap further below its cost returns no path and says the limit stopped it; a goal walled off returns NoPath
-// when everything that could reach it cost under the cap, LimitReached when the cap cut
-// corridors off first.
-TEST(PathQuery, MaxCostFindsPathsWithinItAndNoOthers) {
-	const NavMesh	 m = obstacleRowMesh(200);
-	const Vec2i64	 start{10100, 4000};
-	const Vec2i64	 goal{10100, 8000};
-	const PathResult free = pathThrough(m, start, goal, 300);
-	ASSERT_EQ(free.stop, PathStop::Found);
-	for (const double cap : {free.cost - 0.5, free.cost, free.cost * 2.0}) {
-		const PathResult capped = pathThrough(m, start, goal, 300, {}, {.maxCost = cap});
-		EXPECT_EQ(capped.stop, PathStop::Found);
-		EXPECT_EQ(capped.points, free.points);
-		EXPECT_DOUBLE_EQ(capped.cost, free.cost);
-	}
-	const PathResult under = pathThrough(m, start, goal, 300, {}, {.maxCost = free.cost - 1.5});
-	EXPECT_EQ(under.stop, PathStop::LimitReached);
-	EXPECT_FALSE(under.reachable);
-	EXPECT_TRUE(under.points.empty());
-
-	NavMeshInput in;
-	in.polygons.push_back({{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, false, 1});
-	in.polygons.push_back({{{3000, 3000}, {7000, 3000}, {7000, 7000}, {3000, 7000}}, true, -5});
-	in.polygons.push_back({{{3000, 3000}, {7000, 3000}, {7000, 3200}, {3000, 3200}}, true, -6});
-	const NavMesh  walled = buildNavMesh(in);
-	const Vec2i64 inside{5000, 5000};
-	// The rock fills the square: the goal is on it, an untraversable face, so NoPath at once.
-	EXPECT_EQ(pathThrough(walled, {1000, 1000}, inside, 0, {}, {.maxCost = 1.0}).stop, PathStop::NoPath);
-}
-
-// A goal sealed in a room the belief knows: the open set runs dry (NoPath) with no cap or
-// a cap above everything reachable, and a low cap stops it first (LimitReached).
-TEST(PathQuery, SealedGoalStopsOnTheCapOrRunsDry) {
-	const NavMesh					  m = buildNavMesh(buildBoxRoom(/*withDoor=*/false));
-	std::unordered_set<std::uint64_t> segs{static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegS), static_cast<std::uint64_t>(kSegW),
-										   static_cast<std::uint64_t>(kSegE)};
-	std::unordered_set<std::uint64_t> noOps;
-	const BeliefFilter				  belief{&segs, &noOps};
-	const PathResult				  dry = pathThrough(m, kOutside, kInside, 0, belief);
-	EXPECT_EQ(dry.stop, PathStop::NoPath);
-	EXPECT_EQ(pathThrough(m, kOutside, kInside, 0, belief, {.maxCost = 1.0e9}).stop, PathStop::NoPath);
-	const PathResult capped = pathThrough(m, kOutside, kInside, 0, belief, {.maxCost = 10.0});
-	EXPECT_EQ(capped.stop, PathStop::LimitReached);
-	EXPECT_LE(capped.work, dry.work);
-}
-
-// maxWork: the same query stops at the same place every time, after exactly that
-// much work, which for a disc of radius 0 (no clearance reads) is that many expansions; a
-// limit above what the search needs changes nothing.
-TEST(PathQuery, MaxWorkStopsDeterministically) {
-	const NavMesh	 m	  = buildRefereeMesh(refereeRects());
-	const Vec2i64	 a{200, 200};
-	const Vec2i64	 b{5800, 3800};
-	const PathResult full = pathThrough(m, a, b, 0);
-	ASSERT_EQ(full.stop, PathStop::Found);
-	ASSERT_GT(full.work, 4u);
-	EXPECT_EQ(full.work, static_cast<std::uint32_t>(full.nodesExpanded));
-	const PathResult cut  = pathThrough(m, a, b, 0, {}, {.maxWork = 4});
-	const PathResult again = pathThrough(m, a, b, 0, {}, {.maxWork = 4});
-	EXPECT_EQ(cut.stop, PathStop::LimitReached);
-	EXPECT_EQ(cut.work, 4u);
-	EXPECT_EQ(again.work, cut.work);
-	EXPECT_EQ(again.peakOpenSet, cut.peakOpenSet);
-	const PathResult roomy = pathThrough(m, a, b, 0, {}, {.maxWork = full.work + 1});
-	EXPECT_EQ(roomy.stop, PathStop::Found);
-	EXPECT_EQ(roomy.points, full.points);
-	EXPECT_EQ(roomy.nodesExpanded, full.nodesExpanded);
-	// The goal accepted on the pop after the count: Found, not stopped. Exactly at the
-	// count it is found as without one.
-	const PathResult exact = pathThrough(m, a, b, 0, {}, {.maxWork = full.work});
-	EXPECT_EQ(exact.stop, PathStop::Found);
-	EXPECT_EQ(exact.points, full.points);
-	const PathResult atGoal = pathThrough(m, a, b, 0, {}, {.maxWork = full.work - 1});
-	EXPECT_EQ(atGoal.stop, PathStop::Found);
-	EXPECT_EQ(atGoal.points, full.points);
-	EXPECT_EQ(atGoal.work, full.work);
-}
-
 // --- Searches run a slice at a time -----------------------------------------------
 
 namespace {
@@ -1644,7 +1563,6 @@ namespace {
 
 	void expectSameRun(const SearchRun& a, const SearchRun& b, const std::string& what) {
 		EXPECT_EQ(a.progress, b.progress) << what;
-		EXPECT_EQ(a.result.stop, b.result.stop) << what;
 		EXPECT_EQ(a.result.points, b.result.points) << what;
 		EXPECT_EQ(a.result.cost, b.result.cost) << what;
 		EXPECT_EQ(a.result.nodesExpanded, b.result.nodesExpanded) << what;
@@ -1655,8 +1573,8 @@ namespace {
 	}
 
 	SearchArgs argsFor(const Vec2i64& start, std::vector<Vec2i64> goals, std::int64_t radius, const BeliefFilter& belief = {},
-					   std::uint32_t goalSidePhase = kGoalSidePhase, double maxCost = std::numeric_limits<double>::infinity()) {
-		return {start, std::move(goals), radius, copyBelief(belief), maxCost, goalSidePhase};
+					   std::uint32_t goalSidePhase = kGoalSidePhase) {
+		return {start, std::move(goals), radius, copyBelief(belief), goalSidePhase};
 	}
 
 	struct SearchCase {
@@ -1666,7 +1584,7 @@ namespace {
 	};
 
 	// Searches over the fixtures above: found and exhausted, from the start only, from the
-	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated, cost-capped,
+	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated,
 	// and through a gap between walls that the wall clearance passes or refuses.
 	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom,
 										const NavMesh& wallGap) {
@@ -1690,7 +1608,6 @@ namespace {
 			out.push_back({&obstacleRow, argsFor({10100, 4000}, {{10100, 8000}}, 300, {}, phase), "row phase " + std::to_string(phase)});
 			out.push_back({&sealedRoom, argsFor(kOutside, {kInside}, 0, BeliefFilter{&walls, &noDoors}, phase), "sealed room phase " + std::to_string(phase)});
 			out.push_back({&doorRoom, argsFor(kOutside, {kInside}, 150, BeliefFilter{&walls, &door}, phase), "door room phase " + std::to_string(phase)});
-			out.push_back({&obstacleRow, argsFor({10100, 4000}, {{10100, 8000}}, 300, {}, phase, 100.0), "capped row phase " + std::to_string(phase)});
 			for (const std::int64_t radius : {150, 300}) {
 				out.push_back({&wallGap, argsFor(belowWallGap(400), {aboveWallGap(400)}, radius, {}, phase),
 							   "wall gap radius " + std::to_string(radius) + " phase " + std::to_string(phase)});
@@ -1722,7 +1639,7 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 			expectSameRun(runInSlices(view, c.args, slice), whole, c.name + " in slices of " + std::to_string(slice));
 		}
 		if (c.args.goalSidePhase == 0 && c.args.goals.size() == 1) {
-			const PathResult once = pathThrough(view, c.args.start, c.args.goals[0], c.args.agentRadiusMm, {}, {.maxCost = c.args.maxCost});
+			const PathResult once = pathThrough(view, c.args.start, c.args.goals[0], c.args.agentRadiusMm);
 			if (c.args.belief.truth) {
 				EXPECT_EQ(once.points, whole.result.points) << c.name;
 				EXPECT_EQ(once.nodesExpanded, whole.result.nodesExpanded) << c.name;
@@ -1740,6 +1657,30 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 	EXPECT_GT(switched, 5) << "some searches must outrun the goal-side phase and switch to the start";
 }
 
+// A step does the work it is given and stops with no answer yet. A disc of radius 0 asks for
+// no widths, so its work is its expansions.
+TEST(PathQuerySearch, AStepDoesTheWorkItIsGiven) {
+	const NavMesh	 mesh = buildRefereeMesh(refereeRects());
+	const NavView	 view = navView(mesh);
+	const Vec2i64	 start{200, 200};
+	const Vec2i64	 goal{5800, 3800};
+	const PathResult whole = pathThrough(view, start, goal, 0);
+	ASSERT_TRUE(whole.reachable);
+	ASSERT_GT(whole.work, 5U);
+	EXPECT_EQ(whole.work, static_cast<std::uint32_t>(whole.nodesExpanded));
+
+	SearchState search(argsFor(start, {goal}, 0, {}, 0));
+	EXPECT_EQ(search.step(view, 4), SearchProgress::Running);
+	EXPECT_EQ(search.work(), 4);
+	EXPECT_EQ(search.expansions(), 4);
+	EXPECT_FALSE(search.result().reachable);
+	EXPECT_EQ(search.result().nodesExpanded, 4);
+	// One short of all the work: the goal is still accepted on the pop after.
+	EXPECT_EQ(search.step(view, whole.work - 5), SearchProgress::Found);
+	EXPECT_EQ(search.work(), whole.work);
+	EXPECT_EQ(search.result().points, whole.points);
+}
+
 // A goal sealed in a room the belief knows: from the goal the search runs dry at once;
 // from the start alone it floods everything outside first.
 TEST(PathQuerySearch,GoalSidePhaseFindsASealedGoalCheaply) {
@@ -1750,7 +1691,7 @@ TEST(PathQuerySearch,GoalSidePhaseFindsASealedGoalCheaply) {
 	const SearchRun phase = runInSlices(view, argsFor(kOutside, {kInside}, 0, BeliefFilter{&walls, &noDoors}), kRunToEnd);
 	const SearchRun ahead = runInSlices(view, argsFor(kOutside, {kInside}, 0, BeliefFilter{&walls, &noDoors}, 0), kRunToEnd);
 	EXPECT_EQ(phase.progress, SearchProgress::Exhausted);
-	EXPECT_EQ(phase.result.stop, PathStop::NoPath);
+	EXPECT_FALSE(phase.result.reachable);
 	EXPECT_EQ(ahead.progress, SearchProgress::Exhausted);
 	EXPECT_LT(phase.expansions * 4, ahead.expansions);
 	// Found from the goal side, the walk still runs from the start.

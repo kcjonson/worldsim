@@ -135,12 +135,15 @@ namespace world_sim {
 		/// required one left out, or a value of the wrong kind or out of its range (DevParams.h), and when it did not do what
 		/// it was asked, but for thought (created false) and mark (count 0), which say so in an ok answer. Most answer
 		/// {"status":"ok","verb":...} otherwise, with what they did, and flora answers with its measurement. The views are
-		/// camera, clothing, colonists, construction, doors, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// camera, checksum, clothing, colonists, construction, cost, decisions, doors, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
 		// --- write verbs ---
 		DevRefusal devFreeBuild(const DevCall& cmd);
+		// cost?movers=1|0&reset=1: time each mover apart, which costs something itself, or stop; reset= starts the counts of
+		// the cost and decisions views again
+		DevRefusal devCost(const DevCall& cmd);
 		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
 		DevRefusal devReveal(const DevCall& cmd);
 		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt&madeOf=: answers ok with
@@ -187,8 +190,8 @@ namespace world_sim {
 		/// posture?colonist=&posture=: holds one colonist in one of the human's postures whatever his mood, until
 		/// posture=mood gives it back to his mood.
 		DevRefusal devPosture(const DevCall& cmd);
-		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM in the landing's time
-		// zone (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
+		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM on the planet's
+		// clock (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
 		// stands still; skip advances planet time by minutes (no unit, or m), hours (h) or solar days (d).
 		DevRefusal devTime(const DevCall& cmd);
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
@@ -248,13 +251,13 @@ namespace world_sim {
 		// answers ok with what it changed (the extension of a built foundation, the removal a cut ordered, the entity
 		// carrying the work, and the outline's area), or a 400 with the reason the tool would give.
 		DevRefusal devFoundationModify(const DevCall& cmd);
-		// flora?rect=x0,y0,x1,y1 (world metres, default the camera's view): the trees in the rect
+		// flora?rect=x0,y0,x1,y1 (metres from the landing, default the camera's view): the trees in the rect
 		// per def and age class, canopy cover, and expected wood (assets::measureFlora). With
 		// age=<name>&near=x,y (and optionally def=) it lists the nearest trees of that age class
 		// instead (assets::nearestTreesOfAge). A route, not a state view, because a state
 		// provider is given no query parameters.
 		app::DevResponse devFlora(const DevCall& cmd);
-		// ground?pts=x0,y0;x1,y1;... (world metres): what each point is to the nav mesh (onMesh; valid:
+		// ground?pts=x0,y0;x1,y1;... (dev coordinates): what each point is to the nav mesh (onMesh; valid:
 		// clear to stand on; buildable: a foundation or a wall may go there once a tree or rock on it is
 		// cleared, isPointBuildableOnceCleared; buildableNow: furniture may go there as the ground stands,
 		// isAreaBuildableNow on the point) beside what its chunk's ground answers there, and the
@@ -277,8 +280,9 @@ namespace world_sim {
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.
 		DevRefusal	devCraft(const DevCall& cmd);
-		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest storage container. A
-		// named item's category comes from its definition (category= may only repeat it); an unknown
+		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=&takes=: sets a rule of the nearest storage container
+		// (StorageConfiguration::setRule: a category's takes nothing more), or with takes= only ticks or unticks the item or
+		// the category. A named item's category comes from its definition (category= may only repeat it); an unknown
 		// item is a 400. category= picks the wildcard's category, RawMaterial by default.
 		app::DevResponse devStorage(const DevCall& cmd);
 		// thought?colonist=<id>&type=<thought type>&subject=<entity id>: creates the thought the way a source

@@ -187,9 +187,9 @@ The game world responds dynamically to player and NPC actions. Vegetation bends,
 ### Interaction Zones
 
 **Radius**:
-- Small entity: 1-2 tiles affected
-- Medium entity: 2-4 tiles affected
-- Large entity: 4-8 tiles affected
+- Small entity: 1-2 m affected
+- Medium entity: 2-4 m affected
+- Large entity: 4-8 m affected
 
 **Update Frequency**:
 - Only update vegetation near moving entities

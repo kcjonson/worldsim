@@ -20,6 +20,12 @@ namespace world_sim {
 		return owner != nullptr ? owner->name : std::string{};
 	}
 
+	/// Whose `entity` is, after its name: "(Ana's)"; empty when it is shared.
+	inline std::string ownerMark(const ecs::World& world, ecs::EntityID entity) {
+		const std::string owner = ownerName(world, entity);
+		return owner.empty() ? std::string{} : "(" + owner + "'s)";
+	}
+
 	/// The defName of what the unique item `item` is made of; empty for one made of several things, and for no item.
 	inline std::string materialOf(const ecs::World& world, ecs::EntityID item) {
 		const auto* data = world.getComponent<ecs::UniqueItem>(item);
@@ -40,11 +46,7 @@ namespace world_sim {
 	};
 
 	inline ItemName itemName(const ecs::World& world, const assets::AssetRegistry& registry, const ecs::ItemStack& stack) {
-		const std::string owner = ownerName(world, stack.uniqueItem);
-		return {
-			.kind = kindLabel(registry, stack.defName, materialOf(world, stack.uniqueItem)),
-			.owner = owner.empty() ? std::string{} : "(" + owner + "'s)",
-		};
+		return {.kind = kindLabel(registry, stack.defName, materialOf(world, stack.uniqueItem)), .owner = ownerMark(world, stack.uniqueItem)};
 	}
 
 	/// itemName where `colonist`'s own things are listed, which only names the owner of what is somebody else's.

@@ -168,20 +168,4 @@ namespace geometry {
 		return depthMm;
 	}
 
-	SightSideValues forestRanges(
-		const Vec2i64&				eye,
-		std::int64_t				sightMm,
-		std::int64_t				radiusMm,
-		std::span<const ForestBody> bodies,
-		const ForestTunables&		tunables
-	) {
-		assert(radiusMm > sightMm - forestFloorMm(sightMm, tunables) && radiusMm < kForestRadiusLimitMm);
-		const SightSideValues depthMm = forestLimitedDepth(forestRawDepth(eye, sightMm, bodies, tunables), sightMm, tunables);
-		SightSideValues		  rangeMm{};
-		for (std::size_t side = 0; side < kSightSides; ++side) {
-			rangeMm[side] = radiusMm - depthMm[side];
-		}
-		return rangeMm;
-	}
-
 } // namespace geometry

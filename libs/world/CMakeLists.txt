@@ -50,7 +50,7 @@ target_include_directories(world
 
 target_compile_features(world PUBLIC cxx_std_20)
 
-# The game world: chunks, tiles, terrain and the world camera. No renderer, no ui.
+# The game world: places, chunks, the ground and the world camera. No renderer, no ui.
 target_link_libraries(world
     PUBLIC
         salal::foundation

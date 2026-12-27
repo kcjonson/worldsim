@@ -7,6 +7,8 @@
 #include "world/rendering/DrawnShadows.h"
 #include "world/rendering/VisibilityCoverRenderer.h"
 
+#include <offset/WallOffset.h>
+#include <visibility/Visibility.h>
 #include <vision/globe/LaidGround.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -16,7 +18,9 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -197,6 +201,7 @@ namespace {
 				revision,
 				build.there({std::llround(eye.x), std::llround(eye.y)}),
 				walkedMm,
+				false,
 				seconds,
 				kOpenBright,
 				brightReachMm,
@@ -568,6 +573,31 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 	drawn.step(next, 2, {-3000.0, 1200.0}, 0.0, tunables);
 	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(1000.0, 1000.0)));
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
+
+	// Next drawn farther off than the ease's walk, then standing: the new build's edge starts at its own corner.
+	for (const double walkedMm : {2200.0, 0.0}) {
+		drawn.step(sight, 3, {-3000.0, -1000.0}, walkedMm, tunables);
+		EXPECT_EQ(drawn.shadows.edges()[0].followedCorner, 3U);
+		EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(0.0, 1000.0)));
+		EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
+	}
+
+	// A jump drawn first over the old build, then its own build. Between the line of a shallow notch's ends and its
+	// near face's line both ends are corners: the old build follows the near one, the new build's edge is the far one.
+	const std::vector<Vec2i64>			  notched = {{-2000, -2000}, {2000, -2000}, {2000, 0}, {0, -400}, {-2000, 0}};
+	const std::vector<vision::SightBody>  wall = {bodyOf(notched, vision::BodyKind::Opaque, 0)};
+	const std::vector<vision::ShadowEdge> nearEnd = {{.body = 0, .corner = 4, .litTurn = 1}};
+	const std::vector<vision::ShadowEdge> farEnd = {{.body = 0, .corner = 2, .litTurn = 1}};
+	const Sight before{.bodies = &wall, .shadowEdges = &nearEnd, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-5000, -1800}};
+	const Sight after{.bodies = &wall, .shadowEdges = &farEnd, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-5000, 200}};
+	Drawn		jumping;
+	jumping.step(before, 1, {-5000.0, -1800.0}, 0.0, tunables);
+	jumping.step(before, 1, {-5000.0, 200.0}, 2000.0, tunables);
+	ASSERT_EQ(jumping.shadows.edges()[0].followedCorner, 4U);
+	jumping.step(after, 2, {-5000.0, 200.0}, 0.0, tunables);
+	EXPECT_EQ(jumping.shadows.edges()[0].followedCorner, 2U);
+	EXPECT_TRUE(isAt(jumping.apex(), glm::dvec2(2000.0, 0.0)));
+	EXPECT_EQ(jumping.shadows.edges()[0].ease, 1.0);
 }
 
 // Limit 8e on a ring of many faces (a 24-sided rock 1 m round, 5 m off): walking south past it, the
@@ -627,6 +657,192 @@ TEST(CoverPieces, ACornerSwitchOnAManySidedRingNeverSnaps) {
 		lastFollowed = edge.followedCorner;
 	}
 	EXPECT_GE(switches, 3) << "the walk crosses several faces' lines";
+}
+
+namespace {
+
+	Vec2i64 whole(glm::dvec2 point) {
+		return {std::llround(point.x), std::llround(point.y)};
+	}
+
+	// Standard strokes `lengthMm` long end to end from the origin, the first along +x and each next turned `bend`
+	// more toward +y, as the walls' own outline has them: the inside of the bends faces +y.
+	vision::SightBody bentWall(int strokeCount, double lengthMm, double bend) {
+		std::vector<geometry::WallSegment> strokes;
+		glm::dvec2						   from{0.0};
+		for (int stroke = 0; stroke < strokeCount; ++stroke) {
+			const glm::dvec2 to = along(bend * static_cast<double>(stroke), lengthMm, from);
+			strokes.push_back({whole(from), whole(to), 100});
+			from = to;
+		}
+		const std::vector<std::vector<geometry::WallGap>> noGaps(strokes.size());
+		const geometry::WallPiecesAndOutline			  drawn =
+			geometry::wallPiecesAndOutline(strokes, noGaps, geometry::resolveWallBands(strokes, 4.0));
+		std::vector<Vec2i64> corners;
+		Vec2i64				 at = drawn.outline.front().from;
+		do {
+			corners.push_back(at);
+			at = std::ranges::find(drawn.outline, at, &geometry::OutlineEdge::from)->to;
+		} while (at != corners.front() && corners.size() <= drawn.outline.size());
+		return bodyOf(corners, vision::BodyKind::Opaque, 0);
+	}
+
+	// Whether the straight line from `eye` to `point` crosses none of the body's edges.
+	bool isOpen(const vision::SightBody& body, glm::dvec2 eye, glm::dvec2 point) {
+		const auto turn = [](glm::dvec2 first, glm::dvec2 second) { return first.x * second.y - first.y * second.x; };
+		return std::ranges::none_of(body.edges, [&](const geometry::OccluderSegment& edge) {
+			const glm::dvec2 from(edge.a.x, edge.a.y);
+			const glm::dvec2 to(edge.b.x, edge.b.y);
+			return turn(point - eye, from - eye) * turn(point - eye, to - eye) < 0.0 &&
+				   turn(to - from, eye - from) * turn(to - from, point - from) < 0.0;
+		});
+	}
+
+	double distanceToBody(const vision::SightBody& body, glm::dvec2 point) {
+		double least = 1e9;
+		for (const geometry::OccluderSegment& edge : body.edges) {
+			const glm::dvec2 from(edge.a.x, edge.a.y);
+			const glm::dvec2 way = glm::dvec2(edge.b.x, edge.b.y) - from;
+			const double	 share = std::clamp(glm::dot(point - from, way) / glm::dot(way, way), 0.0, 1.0);
+			least = std::min(least, glm::length(point - from - share * way));
+		}
+		return least;
+	}
+
+	struct WalkPast {
+		double worstStepSquareMetres = 0.0; // the floor in sight that a new build darkens or clears at once, by its value
+		double worstStepAt = 0.0;			// where he was
+		double farthestApexMm = 0.0;		// off the wall
+	};
+
+	// Walks an eye across the line of the first stroke, `pastMm` past the wall's end, a frame every 33 mm and a build
+	// every 15 frames from its own polygon and tags. Only the bands lit on the side of the bend are read.
+	WalkPast walkPast(const vision::SightBody& wall, double pastMm, double way, int phase) {
+		const std::vector<vision::SightBody> bodies = {wall};
+		const vision::SightTunables			 tunables;
+		constexpr double					 kStepMm = 33.0;
+		constexpr std::int64_t				 kLeadMm = 670;
+		Drawn								 drawn;
+		std::vector<vision::ShadowEdge>		 edges;
+		std::uint64_t						 revision = 0;
+		Vec2i64								 buildEye{0, 0};
+		std::vector<glm::dvec2>				 lastApices;
+		WalkPast							 result;
+		for (int frame = 0; frame < 90; ++frame) {
+			const glm::dvec2 eye{-pastMm, way * (kStepMm * static_cast<double>(frame) - 1485.0)};
+			const bool		 rebuilt = frame == 0 || (frame + phase) % 15 == 0;
+			if (rebuilt) {
+				buildEye = whole(eye);
+				edges = vision::tagShadowEdges(geometry::computeVisibilityPolygon(buildEye, 30800, wall.edges), buildEye, bodies);
+				++revision;
+			}
+			const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = kLeadMm, .reachMm = 30800, .eyeCentre = buildEye};
+			drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables);
+			std::vector<glm::dvec2> apices;
+			for (const worldview::DrawnShadows::EdgeDrawn& edge : drawn.shadows.edges()) {
+				if (edge.band.litTurn == 1) {
+					apices.push_back(drawn.told(edge.band.apex));
+					result.farthestApexMm = std::max(result.farthestApexMm, distanceToBody(wall, apices.back()));
+				}
+			}
+			if (rebuilt && frame > 0) {
+				// Both from where he stands now, so his own step is not counted.
+				const auto bandsFrom = [&](const std::vector<glm::dvec2>& corners) {
+					std::vector<ValueTriangle> pieces;
+					for (const glm::dvec2& corner : corners) {
+						const worldview::ShadowBand band =
+							worldview::shadowBandAt(eye, corner, 1, static_cast<double>(kLeadMm), tunables);
+						worldview::appendShadowBand(band, 60000.0, pieces);
+					}
+					return pieces;
+				};
+				const std::vector<ValueTriangle> now = bandsFrom(apices);
+				const std::vector<ValueTriangle> before = bandsFrom(lastApices);
+				double							 changed = 0.0;
+				for (double x = 50.0; x < 16000.0; x += 200.0) {
+					for (double y = -1000.0; y < 6000.0; y += 100.0) {
+						if (isOpen(wall, eye, {x, y})) {
+							changed += 0.02 * std::abs(valueOrZero(now, {x, y}) - valueOrZero(before, {x, y}));
+						}
+					}
+				}
+				if (changed > result.worstStepSquareMetres) {
+					result.worstStepSquareMetres = changed;
+					result.worstStepAt = eye.y;
+				}
+			}
+			lastApices = apices;
+		}
+		return result;
+	}
+
+	// Whether a build whose edge is at corner `to` takes up the band drawn at corner `from`, rather than starting at `to`.
+	bool easesBetween(const std::vector<Vec2i64>& corners, std::uint32_t from, std::uint32_t to, Vec2i64 fromEye, Vec2i64 toEye) {
+		const std::vector<vision::SightBody> bodies = {bodyOf(corners, vision::BodyKind::Opaque, 0)};
+		const vision::SightTunables			 tunables;
+		Drawn								 drawn;
+		const auto							 build = [&](std::uint32_t corner, std::uint64_t revision, Vec2i64 eye) {
+			 const std::vector<vision::ShadowEdge> edges = {{.body = 0, .corner = corner, .litTurn = 1}};
+			 const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = eye};
+			 drawn.step(sight, revision, glm::dvec2(eye.x, eye.y), 0.0, tunables);
+			 EXPECT_EQ(drawn.shadows.edges()[0].followedCorner, corner);
+		};
+		build(from, 1, fromEye);
+		build(to, 2, toEye);
+		const bool	  eases = drawn.shadows.edges()[0].ease < 1.0;
+		const Vec2i64 start = corners[eases ? from : to];
+		EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(start.x, start.y)));
+		return eases;
+	}
+
+} // namespace
+
+// A wall bent a little, once or in a curve of several strokes, walked past its end across the bend's inside, both
+// ways: his silhouette switches between the wall's two ends across the shallow notch, and no build snaps the band,
+// whether it shows both ends, as one does from between the line of the ends and the near stroke's, or skips that.
+// Adding or dropping one end's band outright changes up to 50 square metres of the floor he sees.
+TEST(CoverPieces, ABentWallsBandNeverSnapsAsHePassesItsEnd) {
+	struct Bent {
+		int	   strokes;
+		double lengthMm;
+		double bend;
+		double notchMm;
+	};
+	for (const Bent& bent : {Bent{2, 4000.0, 10.0, 350.0}, Bent{4, 2000.0, 4.0, 280.0}}) {
+		const vision::SightBody wall = bentWall(bent.strokes, bent.lengthMm, bent.bend * kDegree);
+		for (const double pastMm : {1500.0, 3000.0}) {
+			for (const double way : {-1.0, 1.0}) {
+				for (const int phase : {0, 4}) {
+					const WalkPast walk = walkPast(wall, pastMm, way, phase);
+					EXPECT_LT(walk.worstStepSquareMetres, 2.0) << bent.strokes << " strokes, " << pastMm << " past the end, way " << way
+															   << ", phase " << phase << ", at y " << walk.worstStepAt;
+					EXPECT_LT(walk.farthestApexMm, bent.notchMm + 50.0) << bent.strokes << " strokes";
+				}
+			}
+		}
+	}
+}
+
+// Which notches an ease crosses (3.1): one at most 0.6 m deep, however sharp its bend and however many corners it has.
+TEST(CoverPieces, AnEaseCrossesOnlyAShallowNotch) {
+	for (const std::int64_t half : {700, 2000, 6000}) {
+		for (const auto& [depth, eases] : {std::pair<std::int64_t, bool>{590, true}, {610, false}}) {
+			// Corner 2 is the notch's far end, the last its near end: a V's one bend between them, a U's two, and a
+			// U's with a shallow bend on the way to a deep one.
+			const std::vector<std::vector<Vec2i64>> notches = {
+				{{-half, -2000}, {half, -2000}, {half, 0}, {0, -depth}, {-half, 0}},
+				{{-half, -2000}, {half, -2000}, {half, 0}, {half - 300, -depth}, {300 - half, -depth}, {-half, 0}},
+				{{-half, -2000}, {half, -2000}, {half, 0}, {half / 2, -200}, {-half / 2, -depth}, {-half, 0}}
+			};
+			const Vec2i64 above{-half - 3000, 200};
+			const Vec2i64 below{-half - 3000, -200};
+			for (const std::vector<Vec2i64>& notched : notches) {
+				const auto near = static_cast<std::uint32_t>(notched.size() - 1);
+				EXPECT_EQ(easesBetween(notched, 2, near, above, below), eases) << "half " << half << ", depth " << depth << ", " << near;
+				EXPECT_EQ(easesBetween(notched, near, 2, below, above), eases) << "half " << half << ", depth " << depth << ", back, " << near;
+			}
+		}
+	}
 }
 
 // The drawn shadows reach no farther than the least of drawnShadowReachMm and his bright shape.
@@ -892,7 +1108,7 @@ TEST(CoverPieces, ABodyLeavingARingStaysUntilItsNewRingHoldsIt) {
 	std::uint64_t				frame = 1;
 	const SightThere			there(sight);
 	const auto					update = [&](double eyeX, double walked) {
-		 shadows.update(*there, 1, {std::llround(eyeX), 0}, walked, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
+		 shadows.update(*there, 1, {std::llround(eyeX), 0}, walked, false, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
 	};
 	update(0.0, 0.0);
 	for (std::size_t ring = 0; ring < worldview::DrawnShadows::kSoftRings; ++ring) {
@@ -1107,6 +1323,11 @@ namespace {
 TEST(CoverPieces, AnEaseNeverCrossesAnLsNotch) {
 	const std::vector<Vec2i64> corners = {{0, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 6000}, {0, 6000}};
 	expectNoEaseAcrossTheNotch(corners, 2, 4, {10000.0, -2500.0}, {10000.0, -1500.0});
+
+	// Nor from one arm's inner tip to the other's outer one, round the outer corner and the first arm's end cap.
+	const std::vector<Vec2i64> thin = {{0, -100}, {4100, -100}, {4100, 4000}, {3900, 4000}, {3900, 100}, {0, 100}};
+	EXPECT_FALSE(easesBetween(thin, 5, 2, {-3000, -200}, {-3000, 5000}));
+	EXPECT_FALSE(easesBetween(thin, 2, 5, {-3000, 5000}, {-3000, -200}));
 }
 
 // Close round a thin wall's end (4 m long, 0.15 m thick), a build tags the silhouette's end at the far
@@ -1157,4 +1378,312 @@ TEST(CoverPieces, AnEaseNeverCrossesAUsNotch) {
 		{0, 0}, {6000, 0}, {6000, 6000}, {4000, 6000}, {4000, 2000}, {2000, 2000}, {2000, 6000}, {0, 6000}
 	};
 	expectNoEaseAcrossTheNotch(corners, 7, 2, {12000.0, 6300.0}, {12000.0, 5700.0});
+}
+
+namespace {
+
+	constexpr glm::dvec2 kWallLift{0.0, -900.0};
+	constexpr double	 kWallTaper = 0.2;
+
+	// Someone who sees the walls: where he stands and the ground bright to him.
+	struct Viewer {
+		glm::dvec2	   eye{0.0};
+		geometry::Ring bright;
+	};
+
+	// A built wall along its middle line.
+	struct PlanWall {
+		Vec2i64							   from;
+		Vec2i64							   to;
+		std::int64_t					   halfMm = 100;
+		std::vector<worldview::WallOpening> openings{};
+		bool							   isBuilt = true;
+	};
+
+	// Of a plan, the first `seenWalls` of it seen, or all.
+	worldview::StandingWalls standingWalls(const std::vector<PlanWall>& plan, std::size_t seenWalls = 100, const std::vector<Viewer>& viewers = {}) {
+		construction::WallGraphShape					  shape;
+		std::vector<std::vector<worldview::WallOpening>> openings;
+		for (const PlanWall& wall : plan) {
+			shape.segments.push_back(shape.segments.size() + 1);
+			shape.geometrySegments.push_back({wall.from, wall.to, wall.halfMm});
+			shape.taperMm.push_back(std::llround(kWallTaper * 2.0 * static_cast<double>(wall.halfMm)));
+			shape.built.push_back(wall.isBuilt ? 1 : 0);
+			openings.push_back(wall.openings);
+		}
+		shape.bands = geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
+		const worldview::StandingRun run = worldview::standingRun(shape, openings);
+		worldview::SeenRun			 seen{.run = &run, .walls = std::span(shape.segments).first(std::min(seenWalls, plan.size()))};
+		std::vector<std::vector<glm::dvec2>> lit;
+		for (const Viewer& viewer : viewers) {
+			std::ranges::transform(viewer.bright, std::back_inserter(lit.emplace_back()), [](const Vec2i64& point) {
+				return glm::dvec2(static_cast<double>(point.x), static_cast<double>(point.y));
+			});
+		}
+		seen.cover(kWallLift, lit);
+		return worldview::StandingWalls(std::span(&seen, 1));
+	}
+
+	// By viewers who see the first `seenWalls` walls, or all.
+	std::vector<ValueTriangle> drawnWalls(const std::vector<PlanWall>& plan, const std::vector<Viewer>& viewers, std::size_t seenWalls = 100) {
+		const worldview::StandingWalls		walls = standingWalls(plan, seenWalls, viewers);
+		std::vector<construction::SegmentId> seen(std::min(seenWalls, plan.size()));
+		std::iota(seen.begin(), seen.end(), construction::SegmentId{1});
+		std::vector<double>			   darkness(walls.readings().size(), 1.0);
+		for (const Viewer& viewer : viewers) {
+			const worldview::DrawnGround ground{.bright = viewer.bright, .rim = {}, .featherMm = 1500.0, .bands = {}};
+			for (std::size_t wall = 0; wall < walls.size(); ++wall) {
+				const auto [first, last] = walls.isAnyOf(wall, seen) ? walls.readingsOf(wall) : std::pair<std::size_t, std::size_t>{};
+				for (std::size_t index = first; index < last; ++index) {
+					const worldview::WallReading& reading = walls.readings()[index];
+					darkness[index] = std::min(darkness[index], std::max(reading.hiddenFrom(viewer.eye), ground.darknessAt(reading.ground)));
+				}
+			}
+		}
+		std::vector<ValueTriangle> pieces;
+		walls.append(darkness, kWallLift, pieces);
+		return pieces;
+	}
+
+	// The value the last piece painted over the point leaves there, or nothing when none covers it.
+	std::optional<double> paintedAt(const std::vector<ValueTriangle>& pieces, glm::dvec2 point) {
+		for (std::size_t index = pieces.size(); index-- > 0;) {
+			if (const std::optional<double> value = valueAt({pieces[index]}, point)) {
+				return value;
+			}
+		}
+		return std::nullopt;
+	}
+
+} // namespace
+
+// A wall 4 m long and 200 mm thick with a corner at its east end and a wall north from there, standing 900 mm up the
+// screen, and ground in sight on one side only: its face and its top are each lit or dark whole, and light fades along the
+// top of the wall nobody sees; nothing past what is drawn of it is covered.
+TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
+	const std::vector<PlanWall> walls = {{.from = {0, 100}, .to = {4100, 100}}, {.from = {4100, 100}, .to = {4100, -4000}}};
+	const Viewer south{.eye = {2000.0, 3000.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 9000}, {-9000, 9000}}};
+	const Viewer north{.eye = {2000.0, -3000.0}, .bright = {{-9000, -9000}, {4000, -9000}, {4000, 0}, {-9000, 0}}};
+
+	const std::vector<ValueTriangle> fromSouth = drawnWalls(walls, {south});
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, 190.0}), 0.0) << "the foot of its face";
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, -600.0}), 0.0) << "high on its face";
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, -800.0}), 0.0) << "its top";
+	EXPECT_EQ(paintedAt(fromSouth, {4100.0, -800.0}), 0.0) << "the corner's top";
+	EXPECT_NEAR(paintedAt(fromSouth, {4100.0, -1200.0}).value_or(-1.0), 0.5, 0.01) << "300 mm on, half the fade";
+	EXPECT_EQ(paintedAt(fromSouth, {4100.0, -2000.0}), 1.0) << "the top of the wall he sees nothing of";
+	EXPECT_FALSE(paintedAt(fromSouth, {2000.0, -870.0}).has_value()) << "past the top's far edge, which leans in by 40 mm";
+	EXPECT_EQ(paintedAt(fromSouth, {2000.0, 201.0}), 0.0) << "over the edge of the lit ground at its foot";
+	EXPECT_FALSE(paintedAt(fromSouth, {2000.0, 210.0}).has_value()) << "the ground before it";
+	EXPECT_EQ(paintedAt(fromSouth, {5.0, -800.0}), 0.0) << "its top, to the wall's open end";
+	EXPECT_EQ(paintedAt(fromSouth, {5.0, -600.0}), 0.0) << "and its face";
+
+	const std::vector<ValueTriangle> oneSeen = drawnWalls(walls, {south}, 1);
+	EXPECT_EQ(paintedAt(oneSeen, {2000.0, -800.0}), 0.0) << "its top, the other wall unseen";
+	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -800.0}), 0.0) << "and the corner's";
+	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -1040.0}), 1.0) << "whose light stops where the unseen wall's top begins";
+	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -2000.0}), 1.0) << "the unseen wall is dark, whatever ground it is drawn over";
+
+	const std::vector<ValueTriangle> fromNorth = drawnWalls(walls, {north});
+	EXPECT_EQ(paintedAt(fromNorth, {2000.0, -800.0}), 0.0) << "its top";
+	for (const double up : {190.0, 100.0, -300.0, -650.0}) {
+		EXPECT_DOUBLE_EQ(paintedAt(fromNorth, {2000.0, up}).value_or(-1.0), 1.0) << "the face he is behind, over dark ground and lit alike, at " << up;
+	}
+	EXPECT_FALSE(paintedAt(fromNorth, {2000.0, 201.0}).has_value()) << "and nothing dark on the ground at its foot";
+	EXPECT_EQ(paintedAt(drawnWalls(walls, {north, south}), {2000.0, -300.0}), 0.0) << "seen by one of two";
+	EXPECT_EQ(paintedAt(drawnWalls(walls, {}), {2000.0, -800.0}), 1.0) << "seen by nobody";
+}
+
+// A house goes up wall by wall: what is built of a corner, a crossing or a run is covered, and the walls only planned are not.
+TEST(CoverPieces, ABuiltWallBesideAPlannedOneIsCoveredAlone) {
+	const Viewer around{.eye = {-1000.0, 3000.0}, .bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}}};
+	for (const glm::dvec2 planned : {glm::dvec2{0, 3000}, {0, -3000}, {3000, 0}, {3000, 700}, {-2000, 2500}}) {
+		for (const bool plannedFirst : {false, true}) {
+			std::vector<PlanWall> walls = {
+				{.from = {0, 0}, .to = {-4000, 0}, .halfMm = 150},
+				{.from = {0, 0}, .to = {std::llround(planned.x), std::llround(planned.y)}, .halfMm = 75, .isBuilt = false}
+			};
+			if (plannedFirst) {
+				std::swap(walls[0], walls[1]);
+			}
+			const std::vector<ValueTriangle> pieces = drawnWalls(walls, {around});
+			EXPECT_EQ(paintedAt(pieces, {-3000.0, -300.0}), 0.0) << "the built wall's face, " << planned.x << ", " << planned.y;
+			EXPECT_FALSE(paintedAt(pieces, {planned.x * 0.8, planned.y * 0.8 - 100.0}).has_value()) << "the planned wall, " << planned.x << ", " << planned.y;
+		}
+	}
+	EXPECT_TRUE(drawnWalls({{.from = {0, 0}, .to = {-4000, 0}, .isBuilt = false}}, {around}).empty()) << "nothing built";
+}
+
+// The two walls of an inner corner lean apart, and their faces are covered to the line where they meet.
+TEST(CoverPieces, AnInnerCornerIsCoveredWhole) {
+	const std::vector<PlanWall>		 walls = {{.from = {0, 100}, .to = {4100, 100}}, {.from = {4100, 100}, .to = {4100, 4000}}};
+	const Viewer					 inside{.eye = {2000.0, 2000.0}, .bright = {{-9000, 200}, {4000, 200}, {4000, 9000}, {-9000, 9000}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {inside});
+	for (double up = 190.0; up > -730.0; up -= 40.0) {
+		for (const double along : {3990.0, 4002.0, 4020.0, 4035.0, 4050.0}) {
+			EXPECT_EQ(paintedAt(pieces, {along, up}), 0.0) << along << ", " << up;
+		}
+	}
+}
+
+// Where a wall bends a little into the next, the end of each face at the bend is as dark as its own wall's.
+TEST(CoverPieces, EachFaceAtASlightBendKeepsItsOwnDarkness) {
+	const std::vector<PlanWall> walls = {{.from = {-4000, -150}, .to = {33, -150}, .halfMm = 150}, {.from = {33, -150}, .to = {3658, 1540}, .halfMm = 150}};
+	// Before the first wall, and past the back of the second.
+	const Viewer					 viewer{.eye = {3000.0, 700.0}, .bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {viewer});
+	EXPECT_EQ(paintedAt(pieces, {-1000.0, -500.0}), 0.0) << "the first wall's face";
+	EXPECT_EQ(paintedAt(pieces, {11.5, -940.0}), 0.0) << "its end";
+	EXPECT_EQ(paintedAt(pieces, {18.0, -940.0}), 1.0) << "the end of the second's";
+	EXPECT_EQ(paintedAt(pieces, {1000.0, 0.0}), 1.0) << "the second's face";
+}
+
+// The ground that lights the two faces of an inner corner is read in the room, never in the other wall, whatever the angle
+// between them and however the room is turned; and beside a short wall with a sharp corner at each end.
+TEST(CoverPieces, AnInnerCornersFacesAreLitByTheGroundInTheRoom) {
+	const auto turned = [](glm::dvec2 point, double degrees) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		return glm::dvec2(point.x * std::cos(angle) - point.y * std::sin(angle), point.x * std::sin(angle) + point.y * std::cos(angle));
+	};
+	const auto roundedRing = [&](const std::vector<glm::dvec2>& corners, double turn) {
+		geometry::Ring ring;
+		for (const glm::dvec2 corner : corners) {
+			const glm::dvec2 at = turned(corner, turn);
+			ring.emplace_back(std::llround(at.x), std::llround(at.y));
+		}
+		return ring;
+	};
+	struct Case {
+		double between; // degrees
+		double length;	// of the first wall
+		double turn;
+	};
+	for (const Case& room : {Case{90, 4000, 0}, {90, 4000, 7}, {90, 4000, 13}, {90, 4000, 20}, {60, 4000, 0}, {35, 4000, 20}, {20, 4000, 0}, {135, 4000, 10}, {45, 300, 0}}) {
+		// The first wall lies along the top of the room, and a wall goes down from each of its ends.
+		const double			   half = room.length * 0.5;
+		const double			   down = room.between < 90.0 ? std::min(4000.0, half / std::cos(room.between * std::numbers::pi / 180.0)) : 4000.0;
+		const auto				   rightWay = turned({-1.0, 0.0}, -room.between);
+		const auto				   rightOut = turned({0.0, -1.0}, 180.0 - room.between);
+		const glm::dvec2		   right{half, 0.0};
+		const auto				   mirrored = [](std::vector<glm::dvec2> corners) {
+			for (glm::dvec2& corner : corners) {
+				corner.x = -corner.x;
+			}
+			return corners;
+		};
+		// Each wall's middle line, 100 mm out from the room's side, runs on past the room's corner to meet the other's.
+		const double				  past = 100.0 / std::tan(room.between * std::numbers::pi / 360.0);
+		const glm::dvec2			  corner{half + past, -100.0};
+		const std::vector<glm::dvec2> middles{corner, corner + rightWay * (past + down)};
+		const geometry::Ring		 rightWall = roundedRing(middles, room.turn);
+		const geometry::Ring		 leftWall = roundedRing(mirrored(middles), room.turn);
+		const std::vector<PlanWall>	 walls = {
+			{.from = leftWall[0], .to = rightWall[0]}, {.from = rightWall[0], .to = rightWall[1]}, {.from = leftWall[0], .to = leftWall[1]}
+		};
+		const glm::dvec2				bottom = right + rightWay * (room.between < 90.0 ? down : 2.0 * down);
+		const geometry::Ring			inTheRoom = roundedRing({right, bottom, mirrored({bottom})[0], -right}, room.turn);
+		const worldview::StandingWalls	standing = standingWalls(walls);
+		const std::array<std::pair<std::size_t, glm::dvec2>, 3> inwards{{{0, {0.0, 1.0}}, {1, -rightOut}, {2, {rightOut.x, -rightOut.y}}}};
+		for (const auto& [wall, inward] : inwards) {
+			int read = 0;
+			const auto [first, last] = standing.readingsOf(wall);
+			for (const worldview::WallReading& reading : std::span(standing.readings()).subspan(first, last - first)) {
+				if (glm::dot(reading.outward, turned(inward, room.turn)) < 0.99) {
+					continue;
+				}
+				++read;
+				EXPECT_TRUE(geometry::pointInPolygon({std::llround(reading.ground.x), std::llround(reading.ground.y)}, inTheRoom) == geometry::PointInPolygon::Inside)
+					<< room.between << " degrees, turned by " << room.turn << ", wall " << wall << " at " << reading.ground.x << ", " << reading.ground.y;
+				EXPECT_NEAR(reading.hiddenFrom(reading.ground), 0.0, 1e-9) << "to someone standing there";
+			}
+			EXPECT_GE(read, 2);
+		}
+	}
+}
+
+// From inside, only the glass of a window is lit on a wall's face, and a doorway down to the ground, though the ground
+// before them is bright too.
+TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
+	const std::vector<worldview::WallOpening> openings = {
+		{.from = {1000.0, 100.0}, .to = {1600.0, 100.0}, .sill = 0.4, .head = 0.8},
+		{.from = {3300.0, 100.0}, .to = {2400.0, 100.0}, .sill = 0.0, .head = 0.8},
+	};
+	// The bright shape goes out through both openings, wider the farther out.
+	const Viewer inside{
+		.eye = {2000.0, -3000.0},
+		.bright = {{-9000, -9000}, {9000, -9000}, {9000, 0}, {3300, 0}, {5000, 9000}, {2400, 9000}, {2400, 0}, {1600, 0}, {1600, 9000}, {-1000, 9000}, {1000, 0}, {-9000, 0}},
+	};
+	const std::vector<ValueTriangle> pieces = drawnWalls({{.from = {0, 100}, .to = {5000, 100}, .openings = openings}}, {inside});
+	const auto						 onFace = [&pieces](double along, double share) {
+		  return paintedAt(pieces, {along, 200.0 + share * (-900.0 - 40.0)});
+	};
+	EXPECT_EQ(onFace(1300.0, 0.6), 0.0) << "the glass";
+	EXPECT_EQ(onFace(1010.0, 0.42), 0.0) << "to its lower corner";
+	EXPECT_EQ(onFace(1590.0, 0.78), 0.0) << "and its upper one";
+	EXPECT_EQ(onFace(1300.0, 0.38), 1.0) << "the wall under it, which the ground before it does not light";
+	EXPECT_EQ(onFace(1300.0, 0.82), 1.0) << "the wall over it";
+	EXPECT_EQ(onFace(990.0, 0.6), 1.0) << "beside it";
+	EXPECT_EQ(onFace(2850.0, 0.01), 0.0) << "the doorway at the ground";
+	EXPECT_EQ(onFace(2850.0, 0.78), 0.0) << "and at its head";
+	EXPECT_EQ(onFace(2850.0, 0.82), 1.0) << "the wall over it";
+	EXPECT_EQ(onFace(3310.0, 0.3), 1.0) << "past its jamb";
+}
+
+// A street of joined walls with a room at its near end, one wall of it seen: what is covered is what is drawn by that wall and over
+// the lit ground, however long the street.
+TEST(CoverPieces, UnseenWallsAreCoveredOnlyWhereLightCouldShowThroughThem) {
+	const Viewer inside{.eye = {2000.0, -1500.0}, .bright = {{100, -2900}, {3900, -2900}, {3900, 0}, {100, 0}}};
+	const auto	 coveredOf = [&](std::int64_t houses) {
+		  std::vector<PlanWall> street = {{.from = {0, 100}, .to = {4000, 100}}, {.from = {0, 100}, .to = {0, -3000}}, {.from = {4000, 100}, .to = {4000, -3000}}};
+		  for (std::int64_t house = 1; house <= houses; ++house) {
+			  street.push_back({.from = {house * 4000, 100}, .to = {(house + 1) * 4000, 100}});
+			  street.push_back({.from = {(house + 1) * 4000, 100}, .to = {(house + 1) * 4000, -3000}});
+		  }
+		  return standingWalls(street, 1, {inside}).size();
+	};
+	EXPECT_EQ(coveredOf(2), coveredOf(12));
+
+	// A wall across the floor's south end stands up over it, joined to no wall near the seen one.
+	const std::vector<PlanWall> walls = {{.from = {0, -3000}, .to = {4000, -3000}}, {.from = {4000, -3000}, .to = {4000, 100}}, {.from = {4000, 100}, .to = {0, 100}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {inside}, 1);
+	EXPECT_DOUBLE_EQ(paintedAt(pieces, {2000.0, -400.0}).value_or(0.0), 1.0);
+}
+
+// A wall in front, given first: its dark face is painted over the foot of the lit one behind it.
+TEST(CoverPieces, ANearerWallIsPaintedOverAFartherOne) {
+	const Viewer between{.eye = {2000.0, 450.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 700}, {-9000, 700}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(
+		{{.from = {0, 800}, .to = {4000, 800}}, {.from = {0, 100}, .to = {4000, 100}}},
+		{between}
+	);
+	EXPECT_EQ(paintedAt(pieces, {2000.0, -300.0}), 0.0) << "the farther one's face";
+	EXPECT_EQ(paintedAt(pieces, {2000.0, -100.0}), 0.0) << "the nearer one's top";
+	EXPECT_EQ(paintedAt(pieces, {2000.0, 100.0}), 1.0) << "the nearer one's face";
+}
+
+// A side stays as lit as its ground until he is past the wall's far side, and goes dark over the next 150 mm he walks.
+TEST(CoverPieces, ASideGoesDarkAsHeWalksRoundBehindIt) {
+	const worldview::WallReading reading{.ground = {0.0, 350.0}, .outward = {0.0, 1.0}, .thicknessMm = 200.0};
+	EXPECT_EQ(reading.hiddenFrom({9000.0, 3000.0}), 0.0);
+	EXPECT_EQ(reading.hiddenFrom({9000.0, 100.0}), 0.0) << "level with the wall";
+	EXPECT_EQ(reading.hiddenFrom({9000.0, 0.0}), 0.0) << "level with its far side";
+	EXPECT_NEAR(reading.hiddenFrom({9000.0, -75.0}), 0.5, 1e-9);
+	EXPECT_EQ(reading.hiddenFrom({9000.0, -150.0}), 1.0);
+}
+
+// The ground beside a wall goes dark by the same fades the ground does: the feather in from the rim, and a shadow's fin.
+TEST(CoverPieces, TheGroundBesideAWallFadesAsItIsDrawn) {
+	const geometry::Ring				 bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}};
+	const std::vector<worldview::DirectedEdge> rim = {{{9000, -9000}, {9000, 9000}}};
+	const vision::SightTunables			 tunables;
+	const worldview::ShadowBand			 band = worldview::shadowBandAt({0.0, 0.0}, {0.0, 4000.0}, 1, 200.0, tunables);
+	const worldview::DrawnGround		 ground{.bright = bright, .rim = rim, .featherMm = 1500.0, .bands = {band}};
+	std::vector<ValueTriangle>			 pieces;
+	worldview::appendFeather(rim, 1500.0, 0.0, pieces);
+	worldview::appendShadowBand(band, 30000.0, pieces);
+	for (double across = -8900.0; across <= 8900.0; across += 50.0) {
+		const glm::dvec2 point{across, 8000.0};
+		EXPECT_NEAR(ground.darknessAt(point), valueOrZero(pieces, point), 0.02) << across;
+	}
+	EXPECT_EQ(ground.darknessAt({9500.0, 0.0}), 1.0);
 }

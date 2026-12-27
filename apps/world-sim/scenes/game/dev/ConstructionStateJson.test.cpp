@@ -44,7 +44,7 @@ namespace {
 
 TEST_F(ConstructionStateJsonTest, AFoundationsCornersKeepTheRingsOrderWithoutRepeatingTheFirst) {
 	construction::ConstructionWorld world;
-	const construction::CommitResult floor = world.commitFoundation(construction::test::pointsAtMeters(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}), "Wood");
+	const construction::CommitResult floor = construction::test::commitFoundation(world, construction::test::pointsAtMeters(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	const std::string json = world_sim::cornersJson(world.get(floor.id)->ring);
 	EXPECT_TRUE(world_sim::testing::containsNear(json, "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]")) << json;

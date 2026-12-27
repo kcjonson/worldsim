@@ -19,6 +19,7 @@
 #include "../ItemCounts.test.h"
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
 #include "../UniqueItems.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
@@ -746,8 +747,9 @@ namespace ecs::test {
 			EXPECT_EQ(stockedWithWood(), Containers{critical}) << "the low one has its minimum, so it neither gives nor takes";
 		}
 
-		// Somebody's own axe is no stock: none is open for it lying loose, it meets no minimum, and a colonist who has seen only
+		// Somebody's own axe is no stock: none is open for it lying loose, and a colonist who has seen only
 		// hers has not seen the shared one there is to haul.
+		// Hers is hauled by its id, and never counted among what the colony has to give out.
 		TEST_F(WorkHistoryTest, SomebodysOwnThingIsNoStock) {
 			using enum assets::ItemCategory;
 			const EntityID ann = colonist();
@@ -756,7 +758,7 @@ namespace ecs::test {
 			setOwner(world, hers, ann);
 			const EntityID shed = container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::High}});
 			raiseGoals();
-			EXPECT_EQ(at(history->table(), "stock_tools").open, 0U);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U) << "to be put away for her";
 			setOwner(world, hers, kInvalidEntity);
 			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
 			setOwner(world, hers, ann);
@@ -766,13 +768,15 @@ namespace ecs::test {
 			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
 			const EntityID bob = colonist();
 			forbid(ann, "hauling");
-			knows(bob, "Axe", {4.0F, 0.0F});
 			puts(bob, ChainEntryKind::Need, "human/sleep");
 			EXPECT_EQ(why("stock_tools").stall, WorkStall::Unseen);
+			const PlaceKey owned = knows(bob, "Axe", {4.0F, 0.0F});
+			EXPECT_EQ(why("stock_tools").stall, WorkStall::EveryoneBusy) << "hers is there to put away";
+			world.getComponent<SourceReachMemo>(bob)->recordVerdict(owned, {}, 0);
+			EXPECT_EQ(why("stock_tools").stall, WorkStall::Unreachable);
 			const PlaceKey shared = knows(bob, "Axe", {12.0F, 0.0F});
-			EXPECT_EQ(why("stock_tools").stall, WorkStall::EveryoneBusy);
+			EXPECT_EQ(why("stock_tools").stall, WorkStall::EveryoneBusy) << "the shared one he can get to";
 			world.getComponent<SourceReachMemo>(bob)->recordVerdict(shared, {}, 0);
-			EXPECT_EQ(why("stock_tools").stall, WorkStall::Unreachable) << "the way to hers is no way to it";
 
 			const EntityID low = container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::Low, .minAmount = 1}});
 			raiseGoals();
@@ -787,9 +791,14 @@ namespace ecs::test {
 			Goods		   axe = makeGoods(world, "Axe", 1);
 			const EntityID stored = axe.uniqueItems().front();
 			ASSERT_TRUE(world.getComponent<Inventory>(low)->addItem(std::move(axe)).empty());
+			raiseGoals();
 			EXPECT_EQ(stocked(), std::vector{shed});
 			setOwner(world, stored, ann);
-			EXPECT_EQ(stocked(), std::vector{low}) << "hers in it is no part of the minimum";
+			EXPECT_EQ(stocked(), std::vector{shed}) << "hers in it counts toward the minimum";
+			world.getComponent<StorageConfiguration>(low)->rules.front().minAmount = 2;
+			ecs::storageChanged(world);
+			raiseGoals();
+			EXPECT_EQ(stocked(), std::vector{low});
 			ClaimIndex claims;
 			claims.rebuild(world);
 			EXPECT_EQ(said(history->refillWaits(claims), goalOf(low)), Said{"1 Axe, unreachable"});

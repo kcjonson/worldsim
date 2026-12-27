@@ -235,7 +235,7 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	EXPECT_FLOAT_EQ(r.preview.guideColor.a, 1.0F);
 	EXPECT_NEAR(r.preview.guideColorShape.r, 0x8C / 255.0F, 0.001F);
 	EXPECT_NEAR(r.preview.guideColorNearby.g, 0xAD / 255.0F, 0.001F);
-	EXPECT_NEAR(r.preview.guideColorWorld.b, 0xA6 / 255.0F, 0.001F);
+	EXPECT_NEAR(r.preview.guideColorNorthAndSouth.b, 0xA6 / 255.0F, 0.001F);
 	EXPECT_NEAR(r.preview.guideColorLength.g, 0x9A / 255.0F, 0.001F);
 	EXPECT_EQ(r.preview.guideDistanceDecimals, 2);
 	EXPECT_FLOAT_EQ(r.preview.guideLabelPx, 11.0F);
@@ -567,7 +567,7 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_TRUE(shipped.angleSteps);
 	EXPECT_TRUE(shipped.guidesFromShape);
 	EXPECT_TRUE(shipped.alignToExistingBuildings);
-	EXPECT_TRUE(shipped.guidesFromWorldAxes);
+	EXPECT_TRUE(shipped.guidesFromNorthAndSouth);
 	EXPECT_TRUE(shipped.guideCrossings);
 	EXPECT_TRUE(shipped.commonLengths);
 	EXPECT_TRUE(shipped.guideDistances);
@@ -619,7 +619,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <angleSteps>true</angleSteps>
     <guidesFromShape>true</guidesFromShape>
     <alignToExistingBuildings>true</alignToExistingBuildings>
-    <guidesFromWorldAxes>true</guidesFromWorldAxes>
+    <guidesFromNorthAndSouth>true</guidesFromNorthAndSouth>
     <guideCrossings>true</guideCrossings>
     <commonLengths>true</commonLengths>
     <guideDistances>true</guideDistances>
@@ -676,7 +676,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_TRUE(d.angleSteps);
 	EXPECT_TRUE(d.guidesFromShape);
 	EXPECT_TRUE(d.alignToExistingBuildings);
-	EXPECT_TRUE(d.guidesFromWorldAxes);
+	EXPECT_TRUE(d.guidesFromNorthAndSouth);
 	EXPECT_TRUE(d.guideCrossings);
 	EXPECT_TRUE(d.commonLengths);
 	EXPECT_TRUE(d.guideDistances);
@@ -697,7 +697,7 @@ TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
     <guideColorMode>bySource</guideColorMode>
     <guideColorShape>#10203080</guideColorShape>
     <guideColorNearby>#40506090</guideColorNearby>
-    <guideColorWorld>#708090A0</guideColorWorld>
+    <guideColorNorthAndSouth>#708090A0</guideColorNorthAndSouth>
     <guideColorLength>#B0C0D0C0</guideColorLength>
     <guideDistanceDecimals>3</guideDistanceDecimals>
     <guideLabelPx>13.0</guideLabelPx>
@@ -726,7 +726,7 @@ TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
 	EXPECT_EQ(p.guideColorMode, GuideColorMode::BySource);
 	expectColor(p.guideColorShape, 0x10, 0x20, 0x30, 0x80);
 	expectColor(p.guideColorNearby, 0x40, 0x50, 0x60, 0x90);
-	expectColor(p.guideColorWorld, 0x70, 0x80, 0x90, 0xA0);
+	expectColor(p.guideColorNorthAndSouth, 0x70, 0x80, 0x90, 0xA0);
 	expectColor(p.guideColorLength, 0xB0, 0xC0, 0xD0, 0xC0);
 	EXPECT_EQ(p.guideDistanceDecimals, 3);
 	EXPECT_FLOAT_EQ(p.guideLabelPx, 13.0F);

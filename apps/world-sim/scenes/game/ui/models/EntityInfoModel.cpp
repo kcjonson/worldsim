@@ -3,6 +3,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 #include "scenes/game/ui/adapters/SelectionAdapter.h"
 #include "scenes/game/world/PlayerSight.h"
+#include "scenes/game/world/selection/LiveSelection.h"
 
 #include <ecs/SpawnedThings.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -66,6 +67,8 @@ bool CachedSelection::matches(const Selection& selection) const {
 				return type == Type::ResourcePile && pileId == sel.entityId;
 			} else if constexpr (std::is_same_v<T, GroundThingSelection>) {
 				return type == Type::GroundThing && groundThingId == sel.entityId;
+			} else if constexpr (std::is_same_v<T, ItemSelection>) {
+				return type == Type::Item && itemId == sel.entityId;
 			} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
 				return type == Type::WallSegment && wallSegmentId == sel.id;
 			} else if constexpr (std::is_same_v<T, OpeningSelection>) {
@@ -93,6 +96,7 @@ void CachedSelection::update(const Selection& selection) {
 			furnitureId = ecs::EntityID{0};
 			pileId = ecs::EntityID{0};
 			groundThingId = ecs::EntityID{0};
+			itemId = ecs::EntityID{0};
 			animalId = ecs::EntityID{0};
 			worldEntityDef.clear();
 			stationDefName.clear();
@@ -132,6 +136,9 @@ void CachedSelection::update(const Selection& selection) {
 			} else if constexpr (std::is_same_v<T, GroundThingSelection>) {
 				type = Type::GroundThing;
 				groundThingId = sel.entityId;
+			} else if constexpr (std::is_same_v<T, ItemSelection>) {
+				type = Type::Item;
+				itemId = sel.entityId;
 			} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
 				type = Type::WallSegment;
 				wallSegmentId = sel.id;
@@ -163,6 +170,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	const assets::AssetRegistry&		   assetRegistry,
 	const assets::RecipeRegistry&		   recipeRegistry,
 	const Callbacks&							   callbacks,
+	double										   nowMs,
 	const construction::ConstructionWorld* constructionWorld,
 	const ecs::RoomDetectionSystem*				   roomDetection
 ) {
@@ -193,13 +201,6 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 
 	// Determine update type (structure update if selection changed or layout mode changed)
 	bool needsStructure = selectionChanged || wasColonist != isColonistFlag;
-
-	// Capture the previous content shape before regenerating. A Values update only rewrites
-	// existing slots in place; it can't add or remove them. So when the slot count changes
-	// for the same selection - e.g. a station's "no materials found" warning appearing or
-	// clearing while it stays selected - force a Structure rebuild instead, or the new slots
-	// never render (and stale ones linger).
-	const size_t prevSlotCount = contentData.slots.size();
 
 	// A selection's order button and its press (MarkOrder.h): a world thing's, or a wild animal's.
 	std::optional<MarkButton> markButton;
@@ -236,13 +237,24 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 				cb(entityId, defName);
 			};
 		}
+		StorageSlot::OpenItemCallback onOpenItem;
+		if (callbacks.onOpenStorageContents) {
+			onOpenItem = [open = callbacks.onOpenStorageContents, container = furnitureSel->entityId, containerDefName = furnitureSel->defName](
+							 const std::string& item
+						 ) { open(container, containerDefName, item); };
+		}
 		contentData = adaptFurniture(
-			world, assetRegistry, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure, callbacks.onOwnerChosen,
-			callbacks.onCommunalChosen, callbacks.onCancelInstall
+			world, assetRegistry, storageSummary, nowMs, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure,
+			callbacks.onOwnerChosen, callbacks.onCommunalChosen, callbacks.onCancelInstall, onOpenItem
 		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
 		contentData = adaptResourcePile(world, assetRegistry, *pileSel, callbacks.onOwnerChosen, callbacks.onWearerChosen);
+	} else if (const auto* itemSel = std::get_if<ItemSelection>(&selection)) {
+		contentData = adaptItem(world, assetRegistry, *itemSel, callbacks.onOwnerChosen, callbacks.onWearerChosen);
+		if (itemSel->container != ecs::kInvalidEntity && callbacks.onSelected) {
+			contentData.onBack = [select = callbacks.onSelected, container = furnitureSelection(world, itemSel->container)] { select(container); };
+		}
 	} else if (const auto* groundSel = std::get_if<GroundThingSelection>(&selection)) {
 		// A spawned harvestable (a dev-spawned rock, a sapling) is the world thing it would be if world generation had put
 		// it down: the same panel, its order button included.
@@ -286,11 +298,6 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		}
 	} else if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
 		contentData = worldThingContent(*worldSel);
-	}
-
-	// A change in slot composition (not just values) needs a full relayout.
-	if (contentData.slots.size() != prevSlotCount) {
-		needsStructure = true;
 	}
 
 	// Return appropriate update type

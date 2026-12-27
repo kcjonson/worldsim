@@ -89,11 +89,6 @@ namespace construction {
 			});
 		}
 
-		// A ring of places in the frame at its first, or empty when that doesn't reach them all.
-		geometry::Ring inOwnFrame(const world::PointRing& ring) {
-			return ring.empty() ? geometry::Ring{} : inFrame(ringFrame(ring), ring).value_or(geometry::Ring{});
-		}
-
 		bool ringsMeet(const geometry::Ring& ring, const geometry::Ring& other) {
 			for (std::size_t edge = 0; edge < ring.size(); ++edge) {
 				for (std::size_t otherEdge = 0; otherEdge < other.size(); ++otherEdge) {
@@ -250,17 +245,6 @@ namespace construction {
 		return CommitStatus::Ok;
 	}
 
-	CommitResult ConstructionWorld::commitFoundation(const world::PointRing& ring, std::string material) {
-		if (ring.size() < 3) {
-			return {CommitStatus::TooFewVertices, kInvalidFoundation};
-		}
-		const geometry::Ring own = inOwnFrame(ring);
-		if (own.empty()) {
-			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
-		}
-		return commitFoundation(ringFrame(ring), fitted(ringFrame(ring), own), std::move(material));
-	}
-
 	CommitResult ConstructionWorld::commitFoundation(const world::Frame& frame, const geometry::Ring& ring, std::string material) {
 		if (ring.size() < 3) {
 			return {CommitStatus::TooFewVertices, kInvalidFoundation};
@@ -291,17 +275,6 @@ namespace construction {
 		foundations_.push_back(std::move(foundation));
 		piecesChanged();
 		return {CommitStatus::Ok, id};
-	}
-
-	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::PointRing& ring) {
-		if (find(id) == nullptr) {
-			return CommitStatus::UnknownFoundation;
-		}
-		if (ring.size() < 3) {
-			return CommitStatus::TooFewVertices;
-		}
-		const geometry::Ring own = inOwnFrame(ring);
-		return own.empty() ? CommitStatus::StructureTooLarge : reshapeFoundation(id, ringFrame(ring), fitted(ringFrame(ring), own, id));
 	}
 
 	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::RegionRings& region) {
@@ -336,20 +309,6 @@ namespace construction {
 		setRegion(floor, berth->frame, std::move(berth->region));
 		piecesChanged();
 		return CommitStatus::Ok;
-	}
-
-	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::PointRing& ring) {
-		if (find(target) == nullptr) {
-			return {CommitStatus::UnknownFoundation, kInvalidFoundation};
-		}
-		if (ring.empty()) {
-			return {CommitStatus::TooFewVertices, kInvalidFoundation};
-		}
-		const geometry::Ring own = inOwnFrame(ring);
-		if (own.empty()) {
-			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
-		}
-		return commitExtension(target, ringFrame(ring), fitted(ringFrame(ring), own, target));
 	}
 
 	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring) {
@@ -430,22 +389,6 @@ namespace construction {
 		pruneStructures();
 		piecesChanged();
 		return true;
-	}
-
-	RemovalCommitResult
-	ConstructionWorld::commitRemoval(FoundationId target, const world::PointRing& piece, const world::PointRing& outline) {
-		if (find(target) == nullptr) {
-			return {CommitStatus::UnknownFoundation, kInvalidRemoval};
-		}
-		if (piece.empty() || outline.empty()) {
-			return {CommitStatus::TooFewVertices, kInvalidRemoval};
-		}
-		const geometry::Ring				own = inOwnFrame(piece);
-		const std::optional<geometry::Ring> ownOutline = inFrame(ringFrame(piece), outline);
-		if (own.empty() || !ownOutline) {
-			return {CommitStatus::StructureTooLarge, kInvalidRemoval};
-		}
-		return commitRemoval(target, ringFrame(piece), own, *ownOutline);
 	}
 
 	RemovalCommitResult ConstructionWorld::commitRemoval(
@@ -573,15 +516,10 @@ namespace construction {
 		return kInvalidRemoval;
 	}
 
-	RemovalId ConstructionWorld::removalMeeting(const world::PointRing& ring) const {
-		if (ring.empty()) {
-			return kInvalidRemoval;
-		}
-		const world::Frame	 frame = ringFrame(ring);
-		const geometry::Ring local = frame.millimeters(ring);
+	RemovalId ConstructionWorld::removalMeeting(const world::Frame& frame, const geometry::Ring& ring) const {
 		for (const FloorRemoval& removal : removals_) {
 			const std::optional<RemovalInFrame> stored = inFrame(frame, *this, removal);
-			if (stored && geometry::ringsInteriorOverlap(local, stored->piece)) {
+			if (stored && geometry::ringsInteriorOverlap(ring, stored->piece)) {
 				return removal.id;
 			}
 		}
@@ -1197,7 +1135,7 @@ namespace construction {
 		if (!groupsRead_ || groupsVersion_ != version_) {
 			groups_.clear();
 			for (const Structure& structure : structures_) {
-				groups_.push_back({.id = structure.id, .frame = structure.frame, .foundations = {}, .walls = {}, .removals = {}});
+				groups_.push_back({.id = structure.id, .frame = structure.frame, .foundations = {}, .walls = {}});
 			}
 			const auto groupOf = [this](StructureId id) -> StructureGroup& { return *std::ranges::lower_bound(groups_, id, {}, &StructureGroup::id); };
 			for (const Foundation& foundation : foundations_) {
@@ -1205,9 +1143,6 @@ namespace construction {
 			}
 			for (const WallSegment& wall : segments_) {
 				groupOf(wall.structure).walls.push_back(wall.id);
-			}
-			for (const FloorRemoval& removal : removals_) {
-				groupOf(removal.structure).removals.push_back(removal.id);
 			}
 			groupsVersion_ = version_;
 			groupsRead_ = true;
@@ -1239,12 +1174,6 @@ namespace construction {
 	const StructureGroup* ConstructionWorld::structureOfWall(SegmentId id) const {
 		const auto& groups = structures();
 		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsWall(id); });
-		return it == groups.end() ? nullptr : &*it;
-	}
-
-	const StructureGroup* ConstructionWorld::structureOfRemoval(RemovalId id) const {
-		const auto& groups = structures();
-		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsRemoval(id); });
 		return it == groups.end() ? nullptr : &*it;
 	}
 

@@ -1,7 +1,7 @@
 // Perf tooling: the capture a session runs on its own change, and the steps of the nightly batch.
 // docs/testing/README.md ("Performance") is the rule; docs/testing/nightly-perf-batch.md the batch.
 //
-//   capture   --port 8081 (--view river|river-cover|coast|desert|town | --x 40 --y 40) [--zooms 3,1.5] [--no-scroll]
+//   capture   --port 8081 [--view river|river-cover|coast|desert|town | --x 26 --y 4] [--zooms 3,1.5] [--no-scroll]
 //             [--pan] [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
@@ -746,7 +746,11 @@ function onlyGamePid() {
 async function captureCommand(options) {
 	const port = options.port ? Number(options.port) : 8081;
 	if (typeof options.view === 'string' && !(options.view in kViews)) fail(`unknown view: ${options.view}`);
-	const place = typeof options.view === 'string' ? await viewCapture(port, options.view) : { x: Number(options.x ?? 256), y: Number(options.y ?? 256) };
+	// With no --view, the place --x and --y give, and the river's for one left out.
+	const named = typeof options.view === 'string';
+	const given = !named && options.x !== undefined && options.y !== undefined;
+	const stand = given ? null : await viewCapture(port, named ? options.view : 'river');
+	const place = named ? stand : { x: Number(options.x ?? stand.x), y: Number(options.y ?? stand.y) };
 	const result = await capture({
 		port, gamePid: onlyGamePid(), log: progress, ...place,
 		zooms: typeof options.zooms === 'string' ? options.zooms.split(',').map(Number) : place.zooms ?? kDefaultZooms,

@@ -1,6 +1,6 @@
 #pragma once
 
-// EntityRenderer - Renders placed entities on top of chunk tiles.
+// EntityRenderer - Renders placed entities on top of the ground.
 // Uses view frustum culling for efficiency, and draws only the chunks it is given, those in view whose ground is drawn:
 // what drawing a chunk holds is built when it enters the view and dropped when no view holds the chunk (ViewBakes).
 //

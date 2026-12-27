@@ -18,6 +18,7 @@
 #include "scenes/game/dev/ItemsStateJson.h"
 #include "scenes/game/dev/RoomStateJson.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/SimulationJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
@@ -272,6 +273,7 @@ namespace world_sim {
 		};
 		verb("freebuild", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
 		verb("construction", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
+		verb("cost", {DevParam::flag("movers"), DevParam::flag("reset")}, &DevCommandHandler::devCost);
 		verb("reveal", {DevParam::flag("on")}, &DevCommandHandler::devReveal);
 		verb("colonist", colonistParams(kMostSpawned), &DevCommandHandler::devColonist);
 		verb("need",
@@ -363,7 +365,7 @@ namespace world_sim {
 		route("ground", {DevParam::text("pts").required()}, [this](const DevCall& cmd) { return devGround(cmd); });
 		route("storage",
 			 {DevParam::text("at"), DevParam::text("item"), DevParam::text("category"), DevParam::text("priority"),
-			  DevParam::whole("min"), DevParam::whole("max")},
+			  DevParam::whole("min"), DevParam::whole("max"), DevParam::flag("takes")},
 			 [this](const DevCall& cmd) { return devStorage(cmd); });
 		route("thought",
 			 {DevParam::id("colonist").required(), DevParam::text("type").required(), DevParam::id("subject")},
@@ -414,6 +416,18 @@ namespace world_sim {
 		}));
 		registrations.push_back(server.stateProvider("rooms", [this] {
 			return roomStateJson(m_ctx.world->getSystem<ecs::RoomDetectionSystem>().rooms(), *m_ctx.roomFills, *m_ctx.roomShade);
+		}));
+		registrations.push_back(server.stateProvider("cost", [this] {
+			const ecs::World& world = *m_ctx.world;
+			return costJson(
+				world.systemCosts(), {.colonists = world.count<ecs::Colonist>(), .animals = world.count<ecs::WildAnimal>()}, world.timesMovers()
+			);
+		}));
+		registrations.push_back(server.stateProvider("decisions", [this] {
+			return decisionsJson(m_ctx.world->getSystem<ecs::AIDecisionSystem>().decisionCounts());
+		}));
+		registrations.push_back(server.stateProvider("checksum", [this] {
+			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world()));
 		}));
 		view("placement", &DevCommandHandler::serializePlacement);
 		view("stations", &DevCommandHandler::serializeStations);
@@ -543,6 +557,17 @@ namespace world_sim {
 		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
 		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
 		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devCost(const DevCall& cmd) {
+		if (hasParam(cmd, "movers")) {
+			m_ctx.world->timeMovers(devFlag(param(cmd, "movers")));
+		}
+		if (devFlag(param(cmd, "reset"))) {
+			m_ctx.world->resetSystemCosts();
+			m_ctx.world->getSystem<ecs::AIDecisionSystem>().resetDecisionCounts();
+		}
 		return {};
 	}
 
@@ -1780,7 +1805,7 @@ namespace world_sim {
 			!clear.ok()) {
 			return refuse("foundation: " + construction::validationReason(clear.code));
 		}
-		const auto commit = constructionWorld.commitFoundation(frame.ring(ring), material);
+		const auto commit = constructionWorld.commitFoundation(frame, constructionWorld.fitted(frame, ring), material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
 		}
@@ -1942,7 +1967,7 @@ namespace world_sim {
 			const float		  nearX = nearMeters.x;
 			const float		  nearY = nearMeters.y;
 			if (!assets::floraPointWithinWorld(nearX, nearY)) {
-				return badRequest("flora: near must be within 16777216 m of the origin on both axes");
+				return badRequest("flora: near must be within 16777216 m of the landing on both axes");
 			}
 			const std::string defName = param(cmd, "def");
 			gather({nearX - kNearSearchMeters, nearY - kNearSearchMeters, nearX + kNearSearchMeters, nearY + kNearSearchMeters});
@@ -1973,7 +1998,7 @@ namespace world_sim {
 			float y1 = 0.0F;
 			if (std::sscanf(param(cmd, "rect").c_str(), "%f,%f,%f,%f", &x0, &y0, &x1, &y1) != 4 || !std::isfinite(x0) ||
 				!std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) {
-				return badRequest("flora: rect must be x0,y0,x1,y1 in world metres");
+				return badRequest("flora: rect must be x0,y0,x1,y1 in metres from the landing");
 			}
 			rect = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
 		} else {
@@ -1986,7 +2011,7 @@ namespace world_sim {
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
-			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the origin");
+			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the landing");
 		}
 
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
@@ -2342,6 +2367,17 @@ namespace world_sim {
 			return reject(refusal);
 		}
 
+		if (const std::string takes = param(cmd, "takes"); !takes.empty()) {
+			const bool taken = devFlag(takes);
+			if (defName == "*") {
+				taken ? storageConfig->takeCategory(category) : storageConfig->refuseCategory(category);
+			} else {
+				taken ? storageConfig->takeItem(defName, category) : storageConfig->refuseItem(defName, category);
+			}
+			ecs::storageChanged(*m_ctx.world);
+			return app::DevResponse{.body = R"({"status":"ok","verb":"storage"})"};
+		}
+
 		ecs::StoragePriority priority = ecs::StoragePriority::Medium;
 		const std::string	 priorityStr = param(cmd, "priority", "Medium");
 		if (equalsIgnoreCase(priorityStr, "Low")) {
@@ -2358,11 +2394,6 @@ namespace world_sim {
 
 		const auto minAmount = static_cast<uint32_t>(std::strtol(param(cmd, "min", "0").c_str(), nullptr, 10));
 		const auto maxAmount = static_cast<uint32_t>(std::strtol(param(cmd, "max", "0").c_str(), nullptr, 10));
-
-		// As the storage dialog does: a rule naming an item replaces its category's wildcard.
-		if (defName != "*") {
-			std::erase_if(storageConfig->rules, [&](const ecs::StorageRule& existing) { return existing.isWildcard() && existing.category == category; });
-		}
 
 		ecs::StorageRule rule;
 		rule.defName = defName;
@@ -2902,7 +2933,7 @@ namespace world_sim {
 			out << "}";
 		}
 
-		// Openings: the wall each is on, where along it, that point in world meters, its build state and, with an entity, its phase and progress.
+		// Openings: the wall each is on, where along it, that point in meters from the landing, its build state and, with an entity, its phase and progress.
 		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
 			<< "}";
 	}
@@ -2962,14 +2993,26 @@ namespace world_sim {
 			out << ",\"inventory\":" << totalsJson(inventory.items) << ",\"slots\":" << inventory.getSlotCount() << ",\"maxSlots\":" << inventory.maxCapacity;
 
 			// Storage rules
+			const auto writeRules = [&out](const std::vector<ecs::StorageRule>& rules) {
+				bool firstRule = true;
+				for (const ecs::StorageRule& rule : rules) {
+					out << (firstRule ? "" : ",");
+					firstRule = false;
+					out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
+						<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
+						<< ",\"max\":" << rule.maxAmount << "}";
+				}
+			};
 			out << ",\"rules\":[";
-			bool firstRule = true;
-			for (const auto& rule : storageConfig.rules) {
-				out << (firstRule ? "" : ",");
-				firstRule = false;
-				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
-					<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
-					<< ",\"max\":" << rule.maxAmount << "}";
+			writeRules(storageConfig.rules);
+			// The values kept for categories that aren't taken; none of these takes anything.
+			out << "],\"untakenCategories\":[";
+			writeRules(storageConfig.untakenCategories);
+			out << "],\"refused\":[";
+			bool firstRefused = true;
+			for (const ecs::RefusedItem& refused : storageConfig.refusedItems) {
+				out << (firstRefused ? "" : ",") << "\"" << jsonEscape(refused.defName) << "\"";
+				firstRefused = false;
 			}
 			out << "]}";
 		}

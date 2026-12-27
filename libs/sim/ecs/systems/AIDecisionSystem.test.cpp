@@ -4827,11 +4827,7 @@ namespace ecs::test {
 			auto container = world->createEntity();
 			ecs::setPosition(*world, container, kLanding + at);
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
-			StorageConfiguration config;
-			for (StorageRule& rule : rules) {
-				config.setRule(std::move(rule));
-			}
-			world->addComponent<StorageConfiguration>(container, std::move(config));
+			world->addComponent<StorageConfiguration>(container, StorageConfiguration{.rules = std::move(rules)});
 			return container;
 		};
 		const glm::vec2 categoryAt{4.0F, 4.0F};
@@ -10104,7 +10100,7 @@ namespace ecs::test {
 			runConstruction();
 			const auto square = [this](std::int64_t left) {
 				const geometry::Ring ring{{left, 2000}, {left + 4000, 2000}, {left + 4000, 6000}, {left, 6000}};
-				const auto			 commit = construction.commitFoundation(construction::test::points(ring), "Wood");
+				const auto			 commit = construction::test::commitFoundation(construction, construction::test::points(ring), "Wood");
 				EXPECT_TRUE(commit.ok());
 				construction.setState(commit.id, construction::FoundationState::Built);
 				return commit.id;
@@ -13689,6 +13685,32 @@ namespace ecs::test {
 		requestDecision(*getTask(colonist));
 		world->update(kShortTick);
 		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decided) << "no decision at the next update";
+	}
+
+	// The same walk to water, counted: the decision that set him off changed what he does, the bump's kept him walking.
+	TEST_F(AIDecisionFirstMeshTest, DecisionsAreCountedByCauseAndByWhetherTheyChangedAnything) {
+		constexpr float kShortTick = 0.01F;
+		const auto		colonist   = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		setNeedValue(colonist, "thirst", 30.0F);
+		addKnownEntity(colonist, {40.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		world->update(kShortTick);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).changed, 1U);
+		for (int tick = 0; tick < 2 * kRouteAnswerTicks && !followingRoute(colonist); ++tick) {
+			world->update(kShortTick);
+		}
+		ASSERT_TRUE(followingRoute(colonist));
+
+		decisions.resetDecisionCounts();
+		requestDecision(*getTask(colonist), DecisionCause::Bump);
+		world->update(kShortTick);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Bump).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Bump).changed, 0U);
 	}
 
 	// A replacement route that bends round an obstacle (east along y = 0, then south past its corner) lands

@@ -6,6 +6,7 @@
 // into generic slot descriptions that EntityInfoView can render.
 // This decouples the panel from specific data sources.
 
+#include "scenes/game/ui/adapters/OwnerChoice.h"
 #include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/ui/components/InfoSlot.h"
 #include "scenes/game/world/orders/MarkOrder.h"
@@ -19,6 +20,10 @@
 #include <functional>
 #include <optional>
 #include <span>
+
+namespace world_sim::adapters {
+	class StorageSummaryModel;
+}
 
 namespace world_sim {
 
@@ -44,32 +49,33 @@ struct WorldEntityPanelArgs {
 /// Convert world entity data into panel content
 [[nodiscard]] PanelContent adaptWorldEntity(const assets::AssetRegistry& registry, const WorldEntitySelection& selection, const WorldEntityPanelArgs& args);
 
-/// Give `item` to a colonist, or share it (kInvalidEntity).
-using OwnerChosenCallback = std::function<void(ecs::EntityID item, ecs::EntityID colonist)>;
-
-/// Set `bed` communal.
-using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
-
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
 /// Shows [Cancel] button for packaged furniture waiting to be installed at a chosen spot
 /// Shows [Configure] button for storage containers
+/// A placed storage container shows how full it is, what is in it, and what it is short of (StorageSlot); its title has its
+/// owner's name.
 /// A bed or a storage container, in its crate or out of it, has an Owner choice: Shared, one of the colony's colonists, or,
 /// for a bed, Communal.
+/// @param storageSummary Asked at `nowMs` for a placed storage container's summary
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
 /// @param onCancelInstall Callback for taking back the spot packaged furniture was to be installed at (nullable: no button)
+/// @param onOpenItem Callback for a press on an item a storage container holds, with its defName
 [[nodiscard]] PanelContent adaptFurniture(
-	const ecs::World& world,
+	ecs::World& world,
 	const assets::AssetRegistry& registry,
+	adapters::StorageSummaryModel& storageSummary,
+	double nowMs,
 	const FurnitureSelection& selection,
 	const std::function<void()>& onPlace = {},
 	const std::function<void()>& onMoveFurniture = {},
 	const std::function<void()>& onConfigure = {},
 	const OwnerChosenCallback& onOwnerChosen = {},
 	const CommunalChosenCallback& onCommunalChosen = {},
-	const std::function<void()>& onCancelInstall = {}
+	const std::function<void()>& onCancelInstall = {},
+	const StorageSlot::OpenItemCallback& onOpenItem = {}
 );
 
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,
@@ -80,6 +86,15 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 	const ecs::World& world,
 	const assets::AssetRegistry& registry,
 	const ResourcePileSelection& selection,
+	const OwnerChosenCallback& onOwnerChosen = {},
+	const WearerChosenCallback& onWearerChosen = {}
+);
+
+/// Convert one garment or tool into the panel it has as a pile on the ground, wherever it is.
+[[nodiscard]] PanelContent adaptItem(
+	const ecs::World& world,
+	const assets::AssetRegistry& registry,
+	const ItemSelection& selection,
 	const OwnerChosenCallback& onOwnerChosen = {},
 	const WearerChosenCallback& onWearerChosen = {}
 );

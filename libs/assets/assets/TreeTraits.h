@@ -1,13 +1,7 @@
 #pragma once
 
 // Per-tree traits (docs/technical/asset-system/tree-variety.md, R1): which age class a
-// placed tree is and which mesh variant it draws, as a pure function of its def, world
-// position, and the world seed. Placement, harvest, selection, and dev spawn all have
-// a def and a position, so they agree without saving anything or drawing from the
-// chunk's placement RNG.
-
-#include "world/coordinates/WorldCell.h"
-#include "world/coordinates/WorldPoint.h"
+// placed tree is and which mesh variant it draws (placement/globe/PlantTraits.h works them out).
 
 #include <cstdint>
 
@@ -21,13 +15,6 @@ namespace assets {
 
 		bool operator==(const TreeTraits&) const = default;
 	};
-
-	/// The size of the cells a tree's traits are drawn from (docs/technical/world-coordinates.md section 8).
-	inline constexpr world::CellSize kTraitCellSize = *world::CellSize::fromMillimeters(100);
-
-	/// The traits of an instance of `def` at a spot: from its trait cell, so callers holding slightly different
-	/// places for one tree agree, with the age and grove fields read once for the cell.
-	[[nodiscard]] TreeTraits computeTreeTraits(const AssetDefinition& def, world::WorldPoint point, uint64_t worldSeed);
 
 	/// What an age is worked out from, each 0 to 1.
 	struct AgeReads {

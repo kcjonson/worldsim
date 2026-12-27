@@ -907,7 +907,10 @@ namespace ecs {
 				// cut took are demolished or cancelled first.
 				const auto* removal = m_constructionWorld->getRemoval(structure.graphId);
 				return removal == nullptr ||
-					   construction::wallsOutsideOutline(*m_constructionWorld, removal->target, removal->outline, removal->outlineHoles).empty();
+					   construction::wallsOutsideOutline(
+						   *m_constructionWorld, removal->target, m_constructionWorld->structureFrame(removal->structure), removal->outlineRegion()
+					   )
+						   .empty();
 			}
 			case StructureKind::Opening:
 			case StructureKind::Room:

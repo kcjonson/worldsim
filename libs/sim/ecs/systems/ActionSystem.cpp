@@ -43,6 +43,7 @@ namespace ecs {
 		// on its job or blueprint for whoever takes it up next.
 		for (auto [entity, location, task, action, needs, memory, inventory] :
 			 world->view<Location, Task, Action, NeedsComponent, Memory, Inventory>()) {
+			const MoverTimer timer = world->moverTimer(entity);
 
 			if (task.chain.active()) {
 				runChain(

@@ -407,7 +407,7 @@ namespace ecs {
 			endEpisode(entity, "it only gives thoughts", true);
 			return;
 		}
-		requestDecision(task);
+		requestDecision(task, DecisionCause::Episode);
 		if (takenFromControl && onControlTaken) {
 			onControlTaken(entity);
 		}

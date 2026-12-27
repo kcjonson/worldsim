@@ -60,6 +60,10 @@ namespace ecs {
 		uint32_t source = 0;
 		/// The storage containers it would take from.
 		std::vector<PlaceKey> stores;
+		/// Where things of somebody's lie that it takes by their ids.
+		std::vector<PlaceKey> ownedPlaces;
+		/// The roots of the other storage containers such a thing could go to, for somebody who can't get to this one.
+		std::vector<uint64_t> otherRoots;
 		/// Some of it is in a colonist's hands or pack, on its way in.
 		bool inHand = false;
 	};
@@ -92,6 +96,8 @@ namespace ecs {
 	///     still short after that and a colonist knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes
 	///     from, and one cut while it is short of its minimum after that
+	///   - a storage container and an item some of which is somebody's and belongs in it (StorageGoalSystem::ownedHauls): one
+	///     supply, the same one as for shared goods of the item
 	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work: a craft or a
 	/// build before a storage container, and those by destinationRank, one short of its minimum before the rest. Goods in
 	/// hand come off what is wanted and are the work of whoever holds them, in his row: a feller carrying in what he cut is

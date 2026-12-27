@@ -5,7 +5,7 @@
 // entries were dropped and why, how they grouped, which groups were kept). Not for use
 // outside SnapEngine.cpp and the tests.
 //
-// Positions are double world meters, as in SnapGuidesDetail.h. The vectors in LengthStudy
+// Positions are double meters in the snap's world::Frame, as in SnapGuidesDetail.h. The vectors in LengthStudy
 // are cleared, never shrunk, so a study reused across calls stops allocating once it has
 // seen its largest input.
 

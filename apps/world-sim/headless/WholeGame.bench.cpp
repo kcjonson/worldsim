@@ -1,0 +1,141 @@
+// What a whole game costs a frame: every system at once, on the Quick Start landing, with colonists cutting, hauling, and
+// building, and deer beside them. docs/technical/simulation-threading.md (Cost) says how these fill its table.
+//
+// Each run lands anew and plays kSettleSeconds before it counts, so the mesh round the landing is made and everybody has
+// something to do. The counters are per frame, and per mover and frame where they say so; those are timed on frames of
+// their own after the rest, since timing each mover costs something too.
+
+#include "HeadlessGame.h"
+#include "MadeUpWork.h"
+
+#include <ecs/DecisionCounts.h>
+#include <ecs/SystemCosts.h>
+#include <ecs/TestPlanet.test.h>
+#include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/TimeSystem.h>
+
+#include <benchmark/benchmark.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace world_sim {
+
+	namespace {
+
+		constexpr float		  kStepSeconds = 1.0F / 60.0F;
+		constexpr std::size_t kSettleSteps = 20 * 60;
+		constexpr std::size_t kCountedSteps = 30 * 60;
+		constexpr std::size_t kMoverSteps = 10 * 60;
+
+		struct Shared {
+			GameData										data;
+			std::shared_ptr<const worldgen::GeneratedWorld> planet = readPlanet();
+			std::optional<RecordedStart>					start = planet != nullptr ? quickStartOn(planet) : std::nullopt;
+		};
+		const Shared& shared() {
+			static const Shared once;
+			return once;
+		}
+
+		void perMover(benchmark::State& state, const char* name, double milliseconds, std::size_t movers) {
+			if (movers > 0) {
+				state.counters[std::string("us/") + name] = 1000.0 * milliseconds / static_cast<double>(kMoverSteps * movers);
+			}
+		}
+
+		void BM_WholeGame(benchmark::State& state) {
+			const auto colonists = static_cast<std::size_t>(state.range(0));
+			const auto deer = static_cast<std::size_t>(state.range(1));
+			const auto speed = state.range(2) == 10 ? ecs::GameSpeed::VeryFast : ecs::GameSpeed::Normal;
+			if (!shared().data.errors().empty()) {
+				state.SkipWithError(shared().data.errors().front());
+				return;
+			}
+			if (!shared().start) {
+				state.SkipWithMessage("no planet (WORLDSIM_PLANET)");
+				return;
+			}
+			for (auto _ : state) {
+				HeadlessGame game(
+					{.data = shared().data,
+					 .planet = shared().planet,
+					 .game = {.start = *shared().start, .orders = {}},
+					 .stepSeconds = kStepSeconds}
+				);
+				if (const std::string why = giveWork(game, {.colonists = colonists, .deer = deer}); !why.empty()) {
+					state.SkipWithError(why);
+					return;
+				}
+				ecs::World& entities = game.entities();
+				auto&		decisions = entities.getSystem<ecs::AIDecisionSystem>();
+				entities.getSystem<ecs::TimeSystem>().setSpeed(speed);
+				for (std::size_t step = 0; step < kSettleSteps; ++step) {
+					game.step();
+				}
+
+				entities.resetSystemCosts();
+				decisions.resetDecisionCounts();
+				std::vector<double> frames;
+				frames.reserve(kCountedSteps);
+				for (std::size_t step = 0; step < kCountedSteps; ++step) {
+					const auto start = std::chrono::steady_clock::now();
+					game.step();
+					frames.push_back(ecs::millisecondsSince(start));
+				}
+				double all = 0.0;
+				for (const double frame : frames) {
+					all += frame;
+				}
+				state.SetIterationTime(all / 1000.0);
+				std::ranges::sort(frames);
+				state.counters["frame_ms"] = all / static_cast<double>(kCountedSteps);
+				state.counters["frame_p99_ms"] = frames[frames.size() * 99 / 100];
+				for (const ecs::SystemCost& cost : entities.systemCosts()) {
+					state.counters[std::string("ms/") + cost.name] =
+						(cost.updateMilliseconds + cost.endTickMilliseconds) / static_cast<double>(kCountedSteps);
+				}
+				for (const ecs::MoverKind kind : {ecs::MoverKind::Colonist, ecs::MoverKind::Animal}) {
+					const std::string		 who = kind == ecs::MoverKind::Colonist ? "colonists" : "deer";
+					const ecs::DecisionCount total = decisions.decisionCounts().total(kind);
+					state.counters["decisions/" + who] = static_cast<double>(total.made) / static_cast<double>(kCountedSteps);
+					state.counters["changed/" + who] = static_cast<double>(total.changed) / static_cast<double>(kCountedSteps);
+				}
+
+				entities.timeMovers(true);
+				entities.resetSystemCosts();
+				decisions.resetDecisionCounts();
+				for (std::size_t step = 0; step < kMoverSteps; ++step) {
+					game.step();
+				}
+				double colonistMilliseconds = 0.0;
+				double deerMilliseconds = 0.0;
+				for (const ecs::SystemCost& cost : entities.systemCosts()) {
+					colonistMilliseconds += cost.colonists.milliseconds;
+					deerMilliseconds += cost.animals.milliseconds;
+				}
+				if (const ecs::DecisionCount timed = decisions.decisionCounts().total(ecs::MoverKind::Colonist); timed.made > 0) {
+					state.counters["us/decision"] = 1000.0 * timed.milliseconds / static_cast<double>(timed.made);
+				}
+				perMover(state, "colonist", colonistMilliseconds, colonists);
+				perMover(state, "deer", deerMilliseconds, deer);
+			}
+		}
+
+	} // namespace
+
+	BENCHMARK(BM_WholeGame)
+		->ArgNames({"colonists", "deer", "speed"})
+		->ArgsProduct({{1, 10, 30, 50}, {0}, {1, 10}})
+		->ArgsProduct({{1}, {30, 100}, {1, 10}})
+		->Iterations(1)
+		->UseManualTime()
+		->Unit(benchmark::kMillisecond);
+
+} // namespace world_sim

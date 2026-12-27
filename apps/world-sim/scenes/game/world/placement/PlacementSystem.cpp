@@ -5,14 +5,15 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
-#include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <assets/placement/globe/PlantTraits.h>
 #include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
@@ -1126,7 +1127,9 @@ namespace world_sim {
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
 		if (assetDef != nullptr && placementExecutor != nullptr) {
-			appearance.traits = assets::computeTreeTraits(*assetDef, point, worldSeed);
+			const double			   radiusMeters = static_cast<double>(world::WorldGrid::active().planet().radiusMillimeters()) * 1e-3;
+			const world::globe::Groves groves(radiusMeters, worldSeed);
+			appearance.traits = assets::globe::plantTraits({.def = *assetDef, .groves = groves, .place = point.place(), .worldSeed = worldSeed});
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

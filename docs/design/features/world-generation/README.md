@@ -5,7 +5,7 @@ Status: Design
 
 ## Overview
 
-The World Generation System creates procedural 3D spherical planets with realistic geological, atmospheric, and biological features. Players customize planet parameters, observe the generation process from a space view, and then play on the generated world using a 2D tile-based interface that samples the spherical surface.
+The World Generation System creates procedural 3D spherical planets with realistic geological, atmospheric, and biological features. Players customize planet parameters, observe the generation process from a space view, and then play on the generated world looking straight down on the ground, which is made from the spherical surface.
 
 **Why a 3D Spherical World?**:
 - **Realism**: Authentic planetary features (poles, equator, climate zones)
@@ -25,14 +25,13 @@ World-sim generates worlds in **two distinct phases**:
 - Planet displays global features: continents, oceans, mountains, climate zones
 - Player can regenerate with different parameters or save when satisfied
 
-### Phase 2: 2D Gameplay (Tile-Based Colony Sim)
+### Phase 2: 2D Gameplay (Colony Sim)
 - Game transitions to top-down 2D view
-- World data is sampled at player's landing coordinates
-- Existing tile-based rendering system displays local terrain
-- Infinite world loads chunks by sampling the spherical data model
+- The ground is made from the planet, starting where the player lands
+- More is made in chunks, near whoever needs it
 - Player builds colony on the procedurally generated terrain
 
-**Key Insight**: The spherical world is the "source of truth" - the 2D game samples this 3D data model to provide infinite, consistent terrain.
+**Key Insight**: The spherical world is the "source of truth" - the 2D game samples this 3D data model to provide consistent terrain anywhere on the planet.
 
 ## Generation Process (High-Level)
 
@@ -81,7 +80,7 @@ Each phase builds on the previous, creating a scientifically plausible world.
 
 **2D Game View & Rendering** (how 3D world data is rendered in 2D gameplay):
 - [Game View Overview](../game-view/README.md) - Complete 2D rendering system
-- [biome-influence-system.md](../game-view/biome-influence-system.md) - Biome blending in tiles
+- [biome-influence-system.md](../game-view/biome-influence-system.md) - Where biomes meet, and how wide
 - [biome-ground-covers.md](../game-view/biome-ground-covers.md) - How biomes appear visually in 2D
 - [tile-transitions.md](../game-view/tile-transitions.md) - Visual transitions between biomes
 - [procedural-variation.md](../game-view/procedural-variation.md) - Variation within biomes
@@ -106,7 +105,7 @@ Each phase builds on the previous, creating a scientifically plausible world.
 
 ### World Sampling
 **Q**: How does the 2D game sample the 3D sphere?
-**A**: The sphere is subdivided into spherical tiles (~5km across). The 2D game loads *chunks* (512×512 gameplay tiles, 512m square) by sampling the spherical data at specific coordinates. Chunks load on-demand as the player explores, creating an infinite-feeling world. See [data-model.md](./data-model.md) for complete sampling details.
+**A**: The sphere is subdivided into spherical tiles (~5km across). The ground is made in *chunks*, about 512 m by 512 m, near colonists, animals, buildings, and the camera, each from the planet at that place. See [data-model.md](./data-model.md).
 
 **Q**: What happens at the poles?
 **A**: The ground there is whatever the planet has: ice, tundra, a lake, or open sea. Everything is its usual size and distances are true, so a lap round a pole is a short walk. Within 50 km of a pole the player can't land, and no floor, wall, furniture, or field can be placed ("the ground is unbuildable"). Colonists can walk there and drop things. At the exact pole stands the Polar Rock, which is slightly funny (proposed: a plain grey rock about 2 m across, so its name is the joke).

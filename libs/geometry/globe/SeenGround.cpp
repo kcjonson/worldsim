@@ -358,12 +358,7 @@ namespace geometry::globe {
 		return mesh.groundCovers(placesOf(frame, outline));
 	}
 
-	void SeenGroundInFrame::meshEdgesNear(
-		const Vec2i64& low,
-		const Vec2i64& high,
-		std::vector<std::int32_t>& /*scratch*/,
-		std::vector<std::pair<Vec2i64, Vec2i64>>& out
-	) const {
+	void SeenGroundInFrame::meshEdgesNear(const Vec2i64& low, const Vec2i64& high, std::vector<std::pair<Vec2i64, Vec2i64>>& out) const {
 		const bool isRead = read.eye == frame.origin() && read.epoch == mesh.epoch() && read.low.x <= low.x && read.low.y <= low.y &&
 							read.high.x >= high.x && read.high.y >= high.y;
 		if (!isRead) {
@@ -408,7 +403,7 @@ namespace geometry::globe {
 			high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
 		}
 		constexpr Vec2i64 kReach{kStraightenMillimeters + kPushMillimeters, kStraightenMillimeters + kPushMillimeters};
-		seen.meshEdgesNear(low - kReach, high + kReach, frontierScratch.edgeIds, frontierScratch.meshEdges);
+		seen.meshEdgesNear(low - kReach, high + kReach, frontierScratch.meshEdges);
 		cornerScratch.clear();
 		std::ranges::transform(frontierScratch.meshEdges, std::back_inserter(cornerScratch), [](const auto& edge) { return edge.first; });
 		const Ring				 outline = straightened(shape.outline, cornerScratch);

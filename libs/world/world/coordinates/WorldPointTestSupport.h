@@ -1,6 +1,6 @@
 #pragma once
 
-// Test helpers for world points (docs/technical/world-coordinates.md section 10).
+// Test helpers for world points (docs/technical/world-coordinates.md section 12).
 // A fixture installs a planet for its length, then builds points in metres from a test
 // origin so literals stay readable:
 //

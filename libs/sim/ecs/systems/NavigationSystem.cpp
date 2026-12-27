@@ -214,11 +214,6 @@ namespace ecs {
 			return tri >= 0 && faceOk(mesh.triangles()[static_cast<std::size_t>(tri)]);
 		}
 
-		// Walkable for the most optimistic belief: only common-knowledge terrain (water, placed obstacles) blocks.
-		bool terrainWalkable(const Anchored& mesh, glm::vec2 meters) {
-			return pointOnFace(mesh.mesh, mesh.place(meters), [](const gnav::NavTriangle& t) { return gnav::terrainTraversable(t); });
-		}
-
 		// The tag a placed obstacle's ring carries. Its faces block routes.
 		bool isDetailTag(std::int64_t tag) {
 			return tag == nav::kProvenancePlaced;

@@ -142,8 +142,8 @@ namespace ecs {
 		/// regrowing, and its whole pool is drawn.
 		bool clears = false;
 
-		/// The take is for a region's mark: `uniqueItem` is lifted though it is somebody else's, to be set down off the ground
-		/// the region clears, still his.
+		/// The take moves `uniqueItem` for its owner, off the ground a region clears or to storage: it is lifted though it is
+		/// somebody else's, still theirs.
 		bool setsAside = false;
 
 		/// Where the yield the colonist can't carry drops: beside the source when unset, and where the source

@@ -95,6 +95,7 @@ namespace assets {
 		distanceFactorConfig = DistanceFactorConfig{};
 		inProgressConfig = InProgressBonusConfig{};
 		storagePriorityConfig = StoragePriorityConfig{};
+		ownContainerConfig = OwnContainerConfig{};
 		markBonusConfig = MarkBonusConfig{};
 		harvestedLeanConfig = HarvestedLeanConfig{};
 		workPriorityConfig = WorkPriorityConfig{};
@@ -151,6 +152,9 @@ namespace assets {
 
 		storagePriorityConfig.weight =
 			static_cast<int16_t>(reader.childInteger(node.child("StoragePriority"), "StoragePriority", "weight", kInt16Min, kInt16Max));
+
+		ownContainerConfig.weight =
+			static_cast<int16_t>(reader.childInteger(node.child("OwnContainer"), "OwnContainer", "weight", 0, kInt16Max));
 
 		markBonusConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("MarkBonus"), "MarkBonus", "bonus", kInt16Min, kInt16Max));

@@ -4,7 +4,7 @@
 //
 // Computes spawn order for entities based on "requires" relationships defined
 // in asset XMLs. For example, if mushrooms "require nearby Tree", trees must
-// spawn first so the spatial index contains them when mushrooms are placed.
+// spawn first, so that they are already placed when the mushrooms are tried.
 //
 // Algorithm: Topological sort via depth-first search (Kahn's algorithm variant)
 // - Build graph from asset relationship data

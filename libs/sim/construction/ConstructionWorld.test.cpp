@@ -255,7 +255,7 @@ TEST(ConstructionWorldTests, HousesOnEverySideOfThePlanetAreEachFoundWhereTheySt
 	ConstructionWorld				 world;
 	std::vector<cw::FoundationId> floors;
 	for (const world::WorldPoint& place : places) {
-		const CommitResult commit = world.commitFoundation(world::Frame::at(place).ring(box(0, 0, 8000, 6000)), "Wood");
+		const CommitResult commit = world.commitFoundation(world::Frame::at(place), box(0, 0, 8000, 6000), "Wood");
 		ASSERT_TRUE(commit.ok());
 		floors.push_back(commit.id);
 	}
@@ -1172,34 +1172,6 @@ TEST(ConstructionWorldExtensionTests, MergeUnionsRingRehostsWallsAndRemovesExten
 	EXPECT_EQ(world.pendingExtensionOf(target), kInvalidFoundation);
 }
 
-// The dev verbs hand pieces over as places rather than in the building's millimetres: they are stored within the
-// places' rounding of what a tool stores.
-TEST(ConstructionWorldExtensionTests, PiecesGivenAsPlacesAreStoredWithinTheirRounding) {
-	const auto expectNear = [](const Ring& stored, const Ring& drawn) {
-		ASSERT_EQ(stored.size(), drawn.size());
-		for (std::size_t corner = 0; corner < drawn.size(); ++corner) {
-			const Vec2i64 off = stored[corner] - drawn[corner];
-			EXPECT_LE(std::max(std::abs(off.x), std::abs(off.y)), ecs::test::kPlaceRoundingMillimeters);
-		}
-	};
-	ConstructionWorld	   world;
-	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
-	const CommitResult	   beside = world.commitFoundation(points(box(9000, 0, 12000, 4000)), "Wood");
-	ASSERT_TRUE(beside.ok());
-	expectNear(world.get(beside.id)->ringMillimeters, box(9000, 0, 12000, 4000));
-	EXPECT_EQ(world.structures().size(), 1U);
-	ASSERT_EQ(world.reshapeFoundation(beside.id, points(box(9000, 0, 13000, 4000))), CommitStatus::Ok);
-	expectNear(world.get(beside.id)->ringMillimeters, box(9000, 0, 13000, 4000));
-
-	const CommitResult extension = world.commitExtension(target, points(box(4000, 0, 7000, 4000)));
-	ASSERT_TRUE(extension.ok());
-	expectNear(world.get(extension.id)->ringMillimeters, box(4000, 0, 7000, 4000));
-
-	const SegmentCommitResult wall = world.commitSegment(construction::test::landingFrame(), {500, 1000}, {3500, 1000}, "Wood", "Standard", target, world.version());
-	ASSERT_TRUE(wall.ok());
-	expectNear({world.getSegment(wall.id)->lineStart, world.getSegment(wall.id)->lineEnd}, {{500, 1000}, {3500, 1000}});
-}
-
 TEST(ConstructionWorldExtensionTests, RemovingTargetDetachesExtension) {
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
@@ -1235,8 +1207,8 @@ TEST(ConstructionWorldRemovalTests, CommitKeepsTheOutlineUntilTheRemovalComplete
 	EXPECT_EQ(world.removalAt(at({3500, 1000})), removal.id);
 	EXPECT_EQ(world.removalAt(at({2000, 1000})), cw::kInvalidRemoval);
 	EXPECT_EQ(world.removalAt(at({3000, 1000})), cw::kInvalidRemoval) << "on the cut line";
-	EXPECT_EQ(world.removalMeeting(points(box(2500, 500, 3500, 1500))), removal.id);
-	EXPECT_EQ(world.removalMeeting(points(box(2000, 500, 3000, 1500))), cw::kInvalidRemoval) << "flush along the cut line";
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(2500, 500, 3500, 1500)), removal.id);
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(2000, 500, 3000, 1500)), cw::kInvalidRemoval) << "flush along the cut line";
 
 	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 	EXPECT_EQ(world.pendingRemovalOf(target), cw::kInvalidRemoval);
@@ -1464,8 +1436,8 @@ TEST(ConstructionWorldHoleTests, ARemovalTakesACourtyardWithIt) {
 	EXPECT_FLOAT_EQ(world.removalAreaSquareMeters(removal.id), 54.0F);
 	EXPECT_EQ(world.removalAt(at({4500, 4500})), cw::kInvalidRemoval);
 	EXPECT_EQ(world.removalAt(at({7500, 4500})), removal.id);
-	EXPECT_EQ(world.removalMeeting(points(box(4000, 4000, 5000, 5000))), cw::kInvalidRemoval);
-	EXPECT_EQ(world.removalMeeting(points(box(5000, 4000, 7000, 5000))), removal.id);
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(4000, 4000, 5000, 5000)), cw::kInvalidRemoval);
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(5000, 4000, 7000, 5000)), removal.id);
 	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 	EXPECT_TRUE(world.get(floor)->holesMillimeters.empty());
 	EXPECT_TRUE(world.get(floor)->holes.empty());

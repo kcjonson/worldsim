@@ -42,14 +42,14 @@ namespace {
 
 	// --- Tuning ---
 	constexpr int	kVariantCount = 24;       // distinct tuft meshes (variety, no stamp)
-	constexpr float kFieldWidthM = 200.0F;    // world meters (also tile count; kTileSize = 1m)
+	constexpr float kFieldWidthM = 200.0F;    // meters from the field's corner (also tile count; kTileSize = 1m)
 	constexpr float kFieldHeightM = 120.0F;
 	constexpr float kPixelsPerMeter = 16.0F;
 	constexpr float kCameraZoom = 8.0F;       // zoomed in so patches read (game is more top-down)
 	constexpr float kGroundcoverOpenness = 1.0F; // resting tuft scale; 1.0 = full (reveal parked)
 	constexpr float kGroundcoverReach = 0.55F; // max local vertex distance from a tuft base (m)
-	constexpr float kCursorRadiusM = 4.0F;    // interaction radius (world m)
-	constexpr float kCursorStrengthM = 0.6F;  // tip push at the cursor (world m)
+	constexpr float kCursorRadiusM = 4.0F;    // interaction radius (m from the cursor)
+	constexpr float kCursorStrengthM = 0.6F;  // tip push at the cursor (m)
 	constexpr const char* kTuneBiome = "TemperateGrassland"; // which placement config to drive the field
 
 	cedar::Color lerpColor(const cedar::Color& a, const cedar::Color& b, float t) {
