@@ -530,6 +530,7 @@ namespace asset_manager {
 					const auto		   parsed = std::from_chars(text.data(), end, degrees);
 					const bool		   whole = parsed.ec == std::errc() && parsed.ptr == end && std::isfinite(degrees);
 					setPartsTurn(whole ? assets::turnQuantaFromDegrees(std::fmod(degrees, 360.0)) : partsTurnQuanta);
+					turnEntry.get()->selectAll();
 				},
 		});
 		controls.addChild<sitka::Button>({
