@@ -107,10 +107,11 @@ namespace geometry::globe {
 		const Place&			 start,
 		const Place&			 goal,
 		std::int64_t			 agentRadiusMillimeters,
-		const nav::BeliefFilter& belief
+		const nav::BeliefFilter& belief,
+		std::uint32_t			 goalSidePhase
 	) {
 		// Not pathOver, which asks the labels of all ground whoever it is for.
-		nav::PathSearch<KindView> search({start, {goal}, agentRadiusMillimeters, nav::copyBelief(belief), nav::PathLimits{}.maxCost, 0});
+		nav::PathSearch<KindView> search({start, {goal}, agentRadiusMillimeters, nav::copyBelief(belief), nav::PathLimits{}.maxCost, goalSidePhase});
 		search.step(mesh.resolved(), nav::kRunToEnd);
 		return search.result();
 	}

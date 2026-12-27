@@ -101,7 +101,22 @@ namespace prototype {
 		  play(play),
 		  movers(play.walkers.size()),
 		  heldByColonists(play.chunksBefore.begin(), play.chunksBefore.end()),
-		  huts(map.country().buildings.size()) {}
+		  huts(map.country().buildings.size()) {
+		for (const StructureAsk& ask : play.structures) {
+			const StructureOutlines& stage = map.country().buildings[static_cast<std::size_t>(ask.building)].stages[static_cast<std::size_t>(ask.stage)];
+			for (const NavOutline& wall : stage.walls) {
+				if (wall.provenanceId > 0 && wall.blockerGroup.empty()) {
+					wallTags.insert(static_cast<std::uint64_t>(wall.provenanceId));
+				}
+				for (const std::int64_t blocker : wall.blockerGroup) {
+					wallTags.insert(static_cast<std::uint64_t>(blocker));
+				}
+				if (wall.openingId != geometry::nav::kNoOpening) {
+					openingTags.insert(static_cast<std::uint64_t>(wall.openingId));
+				}
+			}
+		}
+	}
 
 	void AskQueue::ask(const Requests& requests) {
 		for (const std::int32_t chunk : requests.chunksForsaken) {
@@ -187,15 +202,17 @@ namespace prototype {
 	Batch AskQueue::gather(const GatherArgs& args) {
 		Batch batch;
 		// Before the removals, so that what a hut stands on goes with its first wall as far as the budget lets it.
-		gatherStructures(batch);
-		const auto going = static_cast<std::ptrdiff_t>(std::min(args.removals, static_cast<std::int64_t>(felled.size())));
-		for (auto tree = felled.begin(); tree != felled.begin() + going; ++tree) {
-			const auto found = obstacles.find(*tree);
+		gatherStructures(args, batch);
+		std::erase_if(felled, [&](Obstacle tree) {
+			if (batch.counted.removals >= args.removals || (args.mayTake && !args.mayTake(tree->key.place))) {
+				return false;
+			}
+			const auto found = obstacles.find(tree);
 			remove(found->second, batch);
 			obstacles.erase(found);
-		}
-		felled.erase(felled.begin(), felled.begin() + going);
-		batch.counted.removals = going;
+			++batch.counted.removals;
+			return true;
+		});
 
 		std::int64_t solidBudget = args.solids;
 		std::int64_t served = 0;
@@ -204,6 +221,10 @@ namespace prototype {
 			if (isStranded(ask)) {
 				batch.done.push_back({.kind = AskKind::Ground, .id = ask.id, .isDropped = true});
 				return true;
+			}
+			// First, or areas with versions of their own would each have every ground tested again.
+			if (args.mayTake && !args.mayTake(ask.centre)) {
+				return false;
 			}
 			if (each.comparedWith != args.coverVersion) {
 				each.comparedWith = args.coverVersion;
@@ -217,13 +238,14 @@ namespace prototype {
 					return true;
 				}
 			}
-			if (args.mayTake && !args.mayTake(ask)) {
-				return false;
-			}
 			const Mover* mover = ask.mover < 0 ? nullptr : &movers[static_cast<std::size_t>(ask.mover)];
 			if (mover == nullptr || (mover->isUrgent && ask.number == mover->asked)) {
-				std::int64_t all = GatherArgs::kAll;
-				return serve(ask, all, batch);
+				std::int64_t	   all = GatherArgs::kAll;
+				const std::int64_t solidsBefore = batch.counted.solids;
+				serve(ask, all, batch);
+				++batch.counted.urgentGrounds;
+				batch.counted.urgentSolids += batch.counted.solids - solidsBefore;
+				return true;
 			}
 			if (args.holdGrounds && mover->served) {
 				return false;
@@ -240,11 +262,14 @@ namespace prototype {
 		return batch;
 	}
 
-	void AskQueue::gatherStructures(Batch& batch) {
-		for (const std::uint32_t id : structuresAsked) {
-			open(batch);
+	void AskQueue::gatherStructures(const GatherArgs& args, Batch& batch) {
+		std::erase_if(structuresAsked, [&](std::uint32_t id) {
 			const StructureAsk& ask = play.structures[id];
 			const Building&		building = map.country().buildings[static_cast<std::size_t>(ask.building)];
+			if (args.mayTake && !args.mayTake(building.middle)) {
+				return false;
+			}
+			open(batch);
 			Hut&				hut = huts[static_cast<std::size_t>(ask.building)];
 			if (hut.stage < 0) {
 				for (const nav::globe::ObstacleKey& key : building.cleared) {
@@ -280,20 +305,9 @@ namespace prototype {
 					restOn(each, batch);
 				}
 			}
-			for (const NavOutline& wall : now.walls) {
-				if (wall.provenanceId > 0 && wall.blockerGroup.empty()) {
-					wallTags.insert(static_cast<std::uint64_t>(wall.provenanceId));
-				}
-				for (const std::int64_t blocker : wall.blockerGroup) {
-					wallTags.insert(static_cast<std::uint64_t>(blocker));
-				}
-				if (wall.openingId != geometry::nav::kNoOpening) {
-					openingTags.insert(static_cast<std::uint64_t>(wall.openingId));
-				}
-			}
 			batch.structures.push_back(id);
-		}
-		structuresAsked.clear();
+			return true;
+		});
 	}
 
 	bool AskQueue::serve(const GroundAsk& ask, std::int64_t& solidBudget, Batch& batch) {

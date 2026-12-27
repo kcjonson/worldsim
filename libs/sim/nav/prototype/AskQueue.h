@@ -86,8 +86,9 @@ namespace prototype {
 		std::function<bool(const GroundAsk&)> isCovered;
 		std::uint64_t						  coverVersion = 0;
 
-		// Which ground may go in this batch, for a variant that changes areas side by side. Any, without it.
-		std::function<bool(const GroundAsk&)> mayTake;
+		// Whether what is at a place may go in this batch, for a variant that changes areas side by side: the middle of an ask's
+		// ground or of a building, or where a felled tree stood. Anything, without it. What is left is for another batch.
+		std::function<bool(const geometry::globe::Place&)> mayTake;
 	};
 
 	class AskQueue {
@@ -111,7 +112,8 @@ namespace prototype {
 		bool isComing(const geometry::globe::Place& place) const; // detailed ground there
 		bool hasWork() const { return !waiting.empty() || !felled.empty() || !structuresAsked.empty(); }
 
-		// All the walls and openings there are, for whoever knows them all.
+		// All the walls and openings there are or will be in this play, for whoever knows them all. Those to come do no harm in a
+		// belief, and a search asked for before a wall is up doesn't walk through it.
 		const std::unordered_set<std::uint64_t>& walls() const { return wallTags; }
 		const std::unordered_set<std::uint64_t>& openings() const { return openingTags; }
 
@@ -168,7 +170,7 @@ namespace prototype {
 		void	  noteServed(const GroundAsk& ask);
 		bool	  isStranded(const GroundAsk& ask) const;
 		bool	  serve(const GroundAsk& ask, std::int64_t& solidBudget, Batch& batch);
-		void	  gatherStructures(Batch& batch);
+		void	  gatherStructures(const GatherArgs& args, Batch& batch);
 		void	  addWater(std::int32_t chunk, Batch& batch);
 		OutlineId add(const geometry::globe::NavOutline& outline, Batch& batch);
 		void	  remove(OutlineId id, Batch& batch);

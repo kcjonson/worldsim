@@ -3,6 +3,7 @@
 #include "FakeMesh.h"
 #include "Runner.h"
 #include "Stage.h"
+#include "WorkBook.h"
 
 #include <globe/PathQuery.h>
 #include <nav/globe/NavFeed.h>
@@ -13,11 +14,14 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -42,6 +46,12 @@ namespace prototype {
 		constexpr double kSameMeters = 0.01; // corners are rounded to millimetres
 		// Some 2 cm is seen. Trees left out of one of two meshes have shown as little as 9.
 		constexpr double kMostByTightBends = 0.05;
+		// The most that the game's own search may be wrong by before a difference is held against the variant.
+		constexpr double kMostBySearchBug = 0.25;
+		// Round the ends of Walls.h, sharp bends on an open plain: 5.7 cm is seen, and a wrong wall is metres.
+		constexpr double kMostByTightWalls = 0.1;
+		// How far apart every two states of Walls.h have to be.
+		constexpr double kApartByWalls = 1.0;
 
 		// A variant played with everything finished at every tick, so that nobody waits or stops.
 		class Settled {
@@ -240,8 +250,9 @@ namespace prototype {
 			return off;
 		}
 
-		// One mesh's best way for a request, of there and back. The game's search can give a longer way than there is, and then
-		// often only in one of the two directions; a mesh whose two disagree shows that fault, whatever the other mesh says.
+		// One mesh's best way for a request, of a search from the start and one from the goal. The game's search can give a longer
+		// way than there is, and then often only in one of the two directions; a mesh whose two disagree shows that fault, whatever
+		// the other mesh says. An answer is no third: it is one of the two over again, and mostly the one from the goal.
 		struct BothWays {
 			std::optional<double> there;
 			std::optional<double> back;
@@ -253,6 +264,9 @@ namespace prototype {
 		};
 		bool isSame(const std::optional<double>& one, const std::optional<double>& other) {
 			return one.has_value() == other.has_value() && (!one || std::abs(*one - *other) <= kSameMeters);
+		}
+		std::optional<double> metersOf(const RouteReply& answer) {
+			return answer.outcome == nav::RouteOutcome::Routed ? std::optional(answer.lengthMeters) : std::nullopt;
 		}
 		std::string metersText(const std::optional<double>& meters) {
 			return meters ? std::to_string(*meters) + " m" : "no way";
@@ -266,7 +280,7 @@ namespace prototype {
 				  what(what) {}
 
 			// `isTight` where one of the two walks cuts a corner (WalkCheck.h): then their lengths can differ by a little.
-			void add(const RouteRequest& route, const BothWays& has, const BothWays& wanted, bool isTight) {
+			void add(const RouteRequest& route, const BothWays& has, const BothWays& wanted, bool isTight, double mostByTight = kMostByTightBends) {
 				++asked;
 				routed += wanted.best() ? 1 : 0;
 				const bool isFault = !has.agrees() || !wanted.agrees();
@@ -277,11 +291,13 @@ namespace prototype {
 				if (isEqual) {
 					return;
 				}
-				const double apart = has.best() && wanted.best() ? std::abs(*has.best() - *wanted.best()) : 0.0;
-				if (isFault) {
+				// Never between a way and none.
+				const double apart =
+					has.best() && wanted.best() ? std::abs(*has.best() - *wanted.best()) : std::numeric_limits<double>::infinity();
+				if (isFault && apart < kMostBySearchBug) {
 					++excused;
 					most = std::max(most, apart);
-				} else if (isTight && apart > 0.0 && apart < kMostByTightBends) {
+				} else if (isTight && apart < mostByTight) {
 					++tight;
 					mostTight = std::max(mostTight, apart);
 				} else if (different++ < kListed) {
@@ -325,9 +341,25 @@ namespace prototype {
 
 		BothWays waysOf(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
 			return {
-				.there = answer.outcome == nav::RouteOutcome::Routed ? std::optional(answer.lengthMeters) : std::nullopt,
-				.back = mesh.searchAgain(answer.version, route, true)
+				.there = mesh.searchAgain(answer.version, route, SearchWay::FromStart),
+				.back = mesh.searchAgain(answer.version, route, SearchWay::FromGoal)
 			};
+		}
+
+		// Whether an answer is to the bit what a search made like it gives on the version it names, and if not, what is wrong.
+		std::string notAsSearchedAgain(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
+			const auto has = metersOf(answer);
+			const auto again = mesh.searchAgain(answer.version, route, SearchWay::AsAsked);
+			if (has == again) {
+				return "";
+			}
+			std::string text = metersText(has) + ", and searched again on the version it names " + metersText(again);
+			if (has && again) {
+				char apart[40];
+				std::snprintf(apart, sizeof apart, ", %.3g m apart", *has - *again);
+				text += apart;
+			}
+			return text;
 		}
 
 		// Plays by counted work, on every step's due results and no real time. `shake` puts pauses of up to so many
@@ -336,13 +368,18 @@ namespace prototype {
 			std::vector<std::tuple<Step, int, std::uint32_t, double>> log; // what landed or was answered at which step
 			std::vector<std::string>								  faults;
 			std::int64_t											  answered = 0;
-			std::int64_t											  searchBugs = 0;
-			double													  mostByBug = 0.0; // metres, between an answer and the same search again
+			std::int64_t											  stale = 0; // that go through what the newest version has changed
+			std::int64_t											  otherOnNewest = 0; // walls' crossings with another length on the newest version
+			WorkSums												  work;
+			std::map<std::uint32_t, std::pair<Step, Step>>			  crossings; // of those: asked first and answered
+			std::vector<std::pair<Step, std::uint32_t>>				  structures; // landed when
 			std::int64_t											  stops = 0;
 			std::int64_t											  restarts = 0;	// searches begun again
 			std::int64_t											  overtaken = 0; // answers on a version that wasn't the newest
 		};
-		Played playCounted(MeshVariant& variant, const Play& play, const Budgets& budgets, bool isChecked, double shake) {
+		Played playCounted(
+			MeshVariant& variant, bool changesInPlace, const Play& play, const Budgets& budgets, bool isChecked, double shake
+		) {
 			Played				 played;
 			Stage				 stage(play, false);
 			const Steps			 steps(play, budgets);
@@ -352,6 +389,10 @@ namespace prototype {
 			std::vector<int>	 replies(play.routes.size(), 0);
 			std::set<std::uint32_t> awaiting;
 			std::set<std::uint32_t> open;
+			std::vector<std::uint64_t> askedOn(play.routes.size(), 0); // the version that was newest when each was asked, the last time
+			std::vector<PatchRecord>   patches;
+			std::vector<SliceRecord>   slices;
+			const std::set<std::uint32_t> crossings(play.crossings.begin(), play.crossings.end());
 			std::mt19937		 random(7);
 			const auto			 wrong = [&](const std::string& what) {
 				if (played.faults.size() < 5) {
@@ -380,6 +421,9 @@ namespace prototype {
 				for (const Landing& landing : variant.takeLandings()) {
 					played.log.emplace_back(step, static_cast<int>(landing.kind), landing.id, landing.isDropped ? 1.0 : 0.0);
 					hasGround = hasGround || landing.kind != AskKind::Structure;
+					if (landing.kind == AskKind::Structure) {
+						played.structures.emplace_back(step, landing.id);
+					}
 					if (landing.kind == AskKind::Ground) {
 						if (++landings[landing.id] > 1) {
 							wrong("ground " + std::to_string(landing.id) + " landed twice");
@@ -389,14 +433,19 @@ namespace prototype {
 						}
 					}
 				}
+				const auto askRoute = [&](std::uint32_t route) {
+					askedOn[route] = variant.version();
+					variant.askRoute(play.routes[route]);
+				};
 				for (const std::uint32_t route : requests.routes) {
 					open.insert(route);
-					variant.askRoute(play.routes[route]);
+					if (crossings.contains(route)) {
+						played.crossings[route] = {step, kNever};
+					}
+					askRoute(route);
 				}
 				if (hasGround) {
-					for (const std::uint32_t route : std::exchange(awaiting, {})) {
-						variant.askRoute(play.routes[route]);
-					}
+					std::ranges::for_each(std::exchange(awaiting, {}), askRoute);
 				}
 				std::vector<RouteReply> answers;
 				variant.takeAnswers(answers);
@@ -409,37 +458,58 @@ namespace prototype {
 					played.log.emplace_back(step, 10 + static_cast<int>(answer.outcome), answer.id, answer.lengthMeters);
 					++played.answered;
 					played.restarts += answer.restarts;
-					played.overtaken += answer.version != variant.version() ? 1 : 0;
+					const std::uint64_t newest = variant.version();
+					played.overtaken += answer.version < newest ? 1 : 0;
+					if (crossings.contains(answer.id)) {
+						played.crossings[answer.id].second = step;
+					}
 					const std::string name = "route " + std::to_string(answer.id) + " at step " + std::to_string(step) + ": ";
 					if (++replies[answer.id] > 1) {
 						wrong(name + "answered twice");
+					}
+					// The length alone can't tell, where two versions have the same.
+					if (changesInPlace ? answer.begunOn > answer.version : answer.begunOn != answer.version) {
+						wrong(name + "its search began on version " + std::to_string(answer.begunOn) + ", and it names " + std::to_string(answer.version));
+					}
+					if (answer.version < askedOn[answer.id]) {
+						wrong(name + "names a version from before it was asked");
+					}
+					if (!changesInPlace && answer.version > newest) {
+						wrong(name + "names a version that hasn't landed");
 					}
 					if (!isChecked) {
 						continue;
 					}
 					const RouteRequest& route = play.routes[answer.id];
-					const BothWays		again{.there = variant.searchAgain(answer.version, route, false), .back = variant.searchAgain(answer.version, route, true)};
-					const auto			has = answer.outcome == nav::RouteOutcome::Routed ? std::optional(answer.lengthMeters) : std::nullopt;
-					// A search that ran over patches it didn't read should be the same as one that didn't. Where the version
-					// disagrees with itself there is no saying which is right, only whether there is a way.
-					if (!isSame(has, again.there)) {
-						const std::string differs = name + metersText(has) + ", and searched again on its version " + metersText(again.there);
-						if (again.agrees() || has.has_value() != again.there.has_value()) {
-							wrong(differs + ", back " + metersText(again.back));
-						} else {
-							played.mostByBug = std::max(played.mostByBug, std::abs(*has - *again.there));
-						}
+					if (const std::string differs = notAsSearchedAgain(answer, route, variant); !differs.empty()) {
+						wrong(name + differs);
 					}
-					played.searchBugs += again.agrees() ? 0 : 1;
-					if (has) {
-						if (const Walk walk = variant.walkOf(answer, route); !walk.fault.empty()) {
-							wrong(name + walk.fault);
+					if (answer.version < newest && crossings.contains(answer.id)) {
+						played.otherOnNewest += isSame(metersOf(answer), variant.searchAgain(newest, route, SearchWay::AsAsked)) ? 0 : 1;
+					}
+					if (answer.outcome != nav::RouteOutcome::Routed) {
+						continue;
+					}
+					if (const Walk walk = variant.walkOf(answer, route, answer.version); !walk.fault.empty()) {
+						wrong(name + walk.fault);
+					}
+					// Whoever asked sets out on the ground as it now is.
+					if (answer.version < newest) {
+						if (const Walk walk = variant.walkOf(answer, route, newest); !walk.fault.empty()) {
+							++played.stale;
+							wrong(name + "stale, on the newest version " + walk.fault);
 						}
 					}
 				}
 				variant.endStep();
-				variant.takePatches();
-				variant.takeSlices();
+				for (PatchRecord& patch : variant.takePatches()) {
+					patch.landedAt = step;
+					patches.push_back(patch);
+				}
+				for (SliceRecord& slice : variant.takeSlices()) {
+					slice.landedAt = step;
+					slices.push_back(slice);
+				}
 				if (shake > 0.0 && random() % 8U == 0) {
 					std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(shake * static_cast<double>(random() % 1000U) / 1000.0));
 				}
@@ -458,8 +528,18 @@ namespace prototype {
 			if (!open.empty()) {
 				wrong(std::to_string(open.size()) + " routes had no answer 4,000 steps after the end, route " + std::to_string(*open.begin()) + " first");
 			}
+			played.work = sumWork(budgets, patches, slices);
+			std::ranges::for_each(played.work.faults, wrong);
 			played.stops = static_cast<std::int64_t>(stage.stops().size());
 			return played;
+		}
+
+		std::string workText(const WorkSums& work) {
+			const Counted& most = work.mostBegun;
+			char		   shares[80];
+			std::snprintf(shares, sizeof shares, "%.2f of the patches allowed and %.2f of the search", work.mostUnderWay, work.mostSearchUnderWay);
+			return "the most begun in a step " + std::to_string(most.grounds) + " grounds, " + std::to_string(most.solids) + " solids, " +
+				   std::to_string(most.removals) + " removals, " + std::to_string(most.chunks) + " chunks; the most under way " + shares;
 		}
 
 		CheckResult resultOf(const char* name, const std::vector<std::string>& faults, std::string detail) {
@@ -467,6 +547,57 @@ namespace prototype {
 				detail += "; " + fault;
 			}
 			return {.name = name, .isPassed = faults.empty(), .detail = std::move(detail)};
+		}
+
+		// That every two states of the walls give their way lengths far enough apart, or a wrong version on an answer wouldn't
+		// show. `lengths` has one list for each kind of traveller.
+		CheckResult wallsTellVersionsApart(const CountryMap& map, const Play& play, const std::map<Traveller, std::vector<double>>& lengths) {
+			CheckResult result{.name = "each state of the walls gives their way a length of its own", .isPassed = lengths.size() == 2};
+			for (const auto& [who, all] : lengths) {
+				double least = std::numeric_limits<double>::infinity();
+				result.detail += who == Traveller::Colonist ? "colonists" : "; animals";
+				for (std::size_t at = 0; at < all.size(); ++at) {
+					char text[20];
+					std::snprintf(text, sizeof text, " %.2f", all[at]);
+					result.detail += text;
+					for (std::size_t other = 0; other < at; ++other) {
+						least = std::min(least, std::abs(all[at] - all[other]));
+					}
+				}
+				result.detail += " m, the nearest two " + std::to_string(least) + " apart";
+				result.isPassed = result.isPassed && all.size() == play.structures.size() + 1 && least >= kApartByWalls;
+			}
+			const auto		   chunkOf = [&](std::size_t wall) { return map.chunkAt(map.country().buildings[wall].middle); };
+			const std::int32_t start = map.chunkAt(map.country().crossing.front());
+			if (chunkOf(0) != start || chunkOf(1) == start) {
+				result.isPassed = false;
+				result.detail += "; one wall should be in the start's chunk and the other not";
+			}
+			return result;
+		}
+
+		// That walls did land before, during, and after searches for their way, the one far from the start too.
+		CheckResult wallsMovedUnderSearches(const std::string& load, const Play& play, const Played& played) {
+			std::int64_t				before = 0;
+			std::int64_t				after = 0;
+			std::array<std::int64_t, 2> during{};
+			for (const auto& [route, steps] : played.crossings) {
+				for (const auto& [step, id] : played.structures) {
+					const auto wall = static_cast<std::size_t>(play.structures[id].building);
+					before += step < steps.first ? 1 : 0;
+					after += step > steps.second ? 1 : 0;
+					during[wall] += step > steps.first && step <= steps.second ? 1 : 0;
+				}
+			}
+			const std::int64_t noticed = played.restarts + played.overtaken;
+			return {
+				.name = load + "walls moved before, during, and after searches for their way",
+				.isPassed = before > 0 && after > 0 && during[0] > 0 && during[1] > 0 && noticed > 0,
+				.detail = std::to_string(played.crossings.size()) + " searches, " + std::to_string(before) + " moves before one, " +
+						  std::to_string(during[0]) + " and " + std::to_string(during[1]) + " during, " + std::to_string(after) + " after; " +
+						  std::to_string(played.restarts) + " restarts, " + std::to_string(played.overtaken) + " answers on an older version, " +
+						  std::to_string(played.otherOnNewest) + " of them with another length on the newest"
+			};
 		}
 
 	} // namespace
@@ -493,6 +624,15 @@ namespace prototype {
 		Comparison		 animals(map, "animals' answers as with one kind of ground");
 		Comparison		 game(map, "colonists' ways as on the game's own mesh, at each comparison");
 		std::string		 walkFault;
+		std::string		 answerFault;
+		std::size_t		 searchedAgain = 0;
+		std::map<Traveller, std::vector<double>> wallLengths;
+		const auto		 searchAgain = [&](const RouteReply& answer, const RouteRequest& route) {
+			  ++searchedAgain;
+			  if (const std::string differs = notAsSearchedAgain(answer, route, tested.mesh()); answerFault.empty() && !differs.empty()) {
+				  answerFault = "route " + std::to_string(answer.id) + ": " + differs;
+			  }
+		};
 		std::size_t		 tightWalks = 0;
 		double			 nearest = kMoverRadiusMillimeters / 1000.0;
 		double			 off = 0.0;
@@ -516,35 +656,42 @@ namespace prototype {
 		for (Tick tick = 0; tick < ticks; ++tick) {
 			std::vector<RouteReply> answers = tested.tick(tick);
 			answered += answers.size();
+			if (!play.crossings.empty() && (tick == 0 || !play.world[tick].structures.empty())) {
+				for (const std::size_t each : {0U, 1U}) { // one of either traveller
+					const RouteRequest& route = play.routes[play.crossings[each]];
+					const auto			way = tested.mesh().searchAgain(tested.mesh().version(), route, SearchWay::AsAsked);
+					wallLengths[route.who].push_back(way.value_or(0.0));
+				}
+			}
 			grounds.insert(grounds.end(), tested.groundsAsked().begin(), tested.groundsAsked().end());
 			const std::vector<RouteReply> plain = detailed ? detailed->tick(tick) : std::vector<RouteReply>{};
 			const std::vector<RouteReply> other = twin ? twin->tick(tick) : std::vector<RouteReply>{};
 			for (std::size_t at = 0; at < answers.size(); ++at) {
 				const RouteReply&	answer = answers[at];
 				const RouteRequest& route = play.routes[answer.id];
-				const Walk walk = tested.mesh().walkOf(answer, route);
+				const Walk walk = tested.mesh().walkOf(answer, route, answer.version);
 				if (walkFault.empty() && !walk.fault.empty()) {
 					walkFault = "route " + std::to_string(answer.id) + ": " + walk.fault;
 				}
 				tightWalks += walk.isTight ? 1 : 0;
 				nearest = std::min(nearest, walk.nearestMeters);
 				if (route.who == Traveller::Colonist) {
+					searchAgain(answer, route);
 					off += entry.keepsKindsApart || !entry.hasSparseGround ? metersOffDetailed(map, play, answer, grounds) : 0.0;
 					if (entry.keepsKindsApart && detailed) {
 						colonists.add(route, waysOf(answer, route, tested.mesh()), waysOf(plain.at(at), route, detailed->mesh()),
-									  walk.isTight || detailed->mesh().walkOf(plain[at], route).isTight);
+									  walk.isTight || detailed->mesh().walkOf(plain[at], route, plain[at].version).isTight);
 					}
 					lately.push_back(answer);
 				} else if (twin) {
-					// Back only where there is something to settle: a hopeless one floods the mesh each time.
-					const auto there = [](const RouteReply& reply) {
-						return reply.outcome == nav::RouteOutcome::Routed ? std::optional(reply.lengthMeters) : std::nullopt;
-					};
-					if (isSame(there(answer), there(other.at(at)))) {
-						animals.add(route, {there(answer), there(answer)}, {there(answer), there(answer)}, false);
+					// More searches only where there is something to settle: a hopeless one floods the mesh each time.
+					if (const auto has = metersOf(answer); isSame(has, metersOf(other.at(at)))) {
+						animals.add(route, {has, has}, {has, has}, false);
 					} else {
+						searchAgain(answer, route);
 						animals.add(route, waysOf(answer, route, tested.mesh()), waysOf(other[at], route, twin->mesh()),
-									walk.isTight || twin->mesh().walkOf(other[at], route).isTight);
+									walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight,
+									play.crossings.empty() ? kMostByTightBends : kMostByTightWalls);
 					}
 				}
 			}
@@ -584,7 +731,7 @@ namespace prototype {
 						};
 						const std::uint64_t now = tested.mesh().version();
 						game.add(
-							route, {tested.mesh().searchAgain(now, route, false), tested.mesh().searchAgain(now, route, true)}, {on(false), on(true)}, false
+							route, {tested.mesh().searchAgain(now, route, SearchWay::FromStart), tested.mesh().searchAgain(now, route, SearchWay::FromGoal)}, {on(false), on(true)}, false
 						);
 					}
 				}
@@ -598,6 +745,14 @@ namespace prototype {
 					   " m of colonists' off detailed ground, " + std::to_string(tightWalks) + " that cut a corner, the nearest at " +
 					   std::to_string(nearest) + " m" + (walkFault.empty() ? "" : "; " + walkFault)}
 		);
+		results.push_back(
+			{.name = "answers are to the bit what the same search gives again",
+			 .isPassed = answerFault.empty(),
+			 .detail = std::to_string(searchedAgain) + " searched again" + (answerFault.empty() ? "" : "; " + answerFault)}
+		);
+		if (!play.crossings.empty()) {
+			results.push_back(wallsTellVersionsApart(map, play, wallLengths));
+		}
 		results.push_back(game.result());
 		if (entry.hasSparseGround) {
 			if (entry.keepsKindsApart) {
@@ -645,19 +800,22 @@ namespace prototype {
 			return entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keeps = keeps});
 		};
 		const auto	 first = make(Kept::Few);
-		const Played played = playCounted(*first, play, budgets, true, 0.0);
+		const Played played = playCounted(*first, entry.changesInPlace, play, budgets, true, 0.0);
 		results.push_back(resultOf(
-			(load + "each answer is right on the version it names, and each ground lands once").c_str(), played.faults,
+			(load + "each answer is exact on the version it names and open on the newest, and each ground lands once").c_str(), played.faults,
 			std::to_string(played.answered) + " answers, " + std::to_string(played.stops) + " stops, " + std::to_string(played.restarts) +
-				" restarts, " + std::to_string(played.overtaken) + " on an older version, " + std::to_string(played.searchBugs) +
-				" search bugs, by which an answer and the same search again differ by up to " + std::to_string(played.mostByBug) + " m"
+				" restarts, " + std::to_string(played.overtaken) + " on an older version, " + std::to_string(played.stale) + " stale; " +
+				workText(played.work)
 		));
+		if (!play.crossings.empty() && budgets.search < Budgets::ofPlay().search) {
+			results.push_back(wallsMovedUnderSearches(load, play, played));
+		}
 		results.push_back(compareFacts((load + "the mesh as made fresh").c_str(), map, first->facts(), first->factsMadeFresh()));
 		const std::string wrong = first->validate();
 		results.push_back({.name = load + "the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
 
 		const auto		  second = make(Kept::None);
-		const Played	  shaken = playCounted(*second, play, budgets, false, 16.0);
+		const Played	  shaken = playCounted(*second, entry.changesInPlace, play, budgets, false, 16.0);
 		const std::size_t same = static_cast<std::size_t>(std::ranges::mismatch(played.log, shaken.log).in1 - played.log.begin());
 		CheckResult		  steady{
 				  .name = load + "the same lands at the same steps however fast it runs",
@@ -676,16 +834,24 @@ namespace prototype {
 		const Budgets			 budgets = Budgets::ofPlay();
 		WaitClock				 waits;
 		FakeMesh				 fake({.map = map, .play = play, .waits = waits, .budgets = budgets});
-		const Played			 played = playCounted(fake, play, budgets, false, 0.0);
+		const Played			 played = playCounted(fake, false, play, budgets, false, 0.0);
 		const FakeMesh::Seen&	 seen = fake.seen();
 		std::vector<CheckResult> results;
 		results.push_back(resultOf(
 			"every ask lands once and every route is answered once", played.faults,
-			std::to_string(seen.landed) + " batches, " + std::to_string(played.answered) + " answers"
+			std::to_string(seen.landed) + " batches, " + std::to_string(played.answered) + " answers; " + workText(played.work)
 		));
 		const auto atLeast = [&](const char* name, std::int64_t has, std::int64_t wanted) {
 			results.push_back({.name = name, .isPassed = has >= wanted, .detail = std::to_string(has)});
 		};
+		results.push_back(
+			{.name = "walls and felled trees only in batches of their own area", .isPassed = seen.strays == 0, .detail = std::to_string(seen.strays) + " strays"}
+		);
+		if (!play.crossings.empty()) {
+			// The one with trees to fell, and too little ground for the rest.
+			atLeast("felled trees taken out", seen.removals, 1);
+			return results;
+		}
 		atLeast("batches out at once", seen.mostOut, 3);
 		atLeast("batches out at once in one area", seen.mostOutInArea, 2);
 		atLeast("areas with a batch out at once", seen.mostAreas, 2);
@@ -696,7 +862,7 @@ namespace prototype {
 		results.push_back({.name = "what landed is what the queue says is in", .isPassed = wrong.empty(), .detail = wrong});
 
 		const VariantEntry entry{
-			"fake", "", false, true, [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<FakeMesh>(args); }
+			"fake", "", false, true, false, [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<FakeMesh>(args); }
 		};
 		const Row  row = prototype::play(entry, map, play, {.budgets = budgets}, {});
 		const auto number = [&row](const char* name) {
@@ -705,7 +871,7 @@ namespace prototype {
 		results.push_back(
 			{.name = "a timed run of it loses nothing",
 			 .isPassed = number("grounds_never_in") == "0" && number("colonist_never") == "0" && number("animal_never") == "0" &&
-						 number("misses") == "0" && number("patches") != "0",
+						 number("misses") == "0" && number("patches") != "0" && number("rule_faults") == "0",
 			 .detail = number("patches") + " patches"}
 		);
 		return results;

@@ -20,12 +20,14 @@ namespace geometry::globe {
 
 	using KindSearch = nav::PathSearch<KindView>;
 
+	// `goalSidePhase` is SearchArgs', and nothing without one: from the start only.
 	PathResult pathThrough(
 		const KindView&			 mesh,
 		const Place&			 start,
 		const Place&			 goal,
 		std::int64_t			 agentRadiusMillimeters,
-		const nav::BeliefFilter& belief = {}
+		const nav::BeliefFilter& belief = {},
+		std::uint32_t			 goalSidePhase = 0
 	);
 
 	std::int32_t standingTriangle(const KindView& mesh, const Place& place, const nav::BeliefFilter& belief = {});

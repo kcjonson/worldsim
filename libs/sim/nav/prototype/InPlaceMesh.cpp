@@ -77,7 +77,8 @@ namespace prototype {
 		  sparse(sparse),
 		  mesh(args.map.country().planet, {.componentOpenTags = {}, .hasSparseGround = sparse == SparseGround::Apart}),
 		  asks(args.map, args.play),
-		  routes(args.budgets.mostHeldSteps) {}
+		  routes(args.budgets.mostHeldSteps),
+		  landedVersion(mesh.epoch()) {}
 
 	InPlaceMesh::~InPlaceMesh() {
 		patchWorker.wait();
@@ -127,7 +128,7 @@ namespace prototype {
 	InPlaceMesh::Patch InPlaceMesh::gather(const GatherArgs& budget, std::int64_t chunkBudget) {
 		Patch	   change;
 		GatherArgs args = budget;
-		args.isCovered = [this](const GroundAsk& ask) { 
+		args.isCovered = [this](const GroundAsk& ask) {
 			return sparse == SparseGround::Merged ? asks.isCoveredByGrounds(ask) : mesh.groundCovers(ask.outline.ring);
 		};
 		args.coverVersion = mesh.epoch();
@@ -156,10 +157,7 @@ namespace prototype {
 		}
 		change.record.startedAt = now;
 		change.record.dueAt = now + budgets.stepsFor(change.batch.counted);
-		change.record.grounds = static_cast<std::int32_t>(change.batch.counted.grounds);
-		change.record.solids = static_cast<std::int32_t>(change.batch.counted.solids);
-		change.record.removals = static_cast<std::int32_t>(change.batch.counted.removals);
-		change.record.structures = static_cast<std::int32_t>(change.batch.structures.size());
+		change.record.count(change.batch);
 		return change;
 	}
 
@@ -181,6 +179,7 @@ namespace prototype {
 
 	void InPlaceMesh::join(Patch& change) {
 		change.isJoined = true;
+		change.version = mesh.epoch();
 		rings.landed(change.batch, change.patched);
 		if (change.patched.added.size() != change.edits.adds.size()) {
 			throw std::logic_error("a patch refused some of what was asked");
@@ -207,6 +206,7 @@ namespace prototype {
 			landings.push_back({event.isIn ? AskKind::ChunkIn : AskKind::ChunkOut, static_cast<std::uint32_t>(event.chunk)});
 		}
 		patches.push_back(change.record);
+		landedVersion = change.version;
 	}
 
 	void InPlaceMesh::makeAndLand(Patch change) {
@@ -239,12 +239,14 @@ namespace prototype {
 		if (isLater()) {
 			return false;
 		}
-		slice->isLate = true;
-		const Waiting waiting(waits, WaitFor::Due);
-		while (routeWorker.isBusy() && !isLater()) {
-			std::this_thread::yield();
+		{
+			const Waiting waiting(waits, WaitFor::Due);
+			while (routeWorker.isBusy() && !isLater()) {
+				std::this_thread::yield();
+			}
 		}
-		return !isLater();
+		slice->isLate = !isLater();
+		return slice->isLate;
 	}
 
 	void InPlaceMesh::noteReports() {
@@ -273,7 +275,7 @@ namespace prototype {
 				slice = SliceRecord{.startedAt = now};
 				routeWorker.start([this] {
 					const WorkTimer timer(slice->time);
-					routes.runSlice(mesh.view(), budgets.search * budgets.span);
+					routes.runSlice(mesh.view(), budgets.search * budgets.searchTurn);
 				});
 			}
 		}
@@ -324,9 +326,6 @@ namespace prototype {
 			.isHopeless = route.isHopeless,
 			.start = route.start, .goals = route.goals, .radiusMillimeters = kMoverRadiusMillimeters, .belief = beliefOf(route.who)
 		};
-		if (keeps != Kept::None && route.who == Traveller::Animal) {
-			beliefs[route.id] = {.walls = asks.walls(), .openings = asks.openings()};
-		}
 		const nav::RouteTicket ticket = routes.request(mesh, ask, [&](const Place& place) {
 			return asks.isComing(place) || (route.who == Traveller::Animal && isChunkComing(place));
 		});
@@ -346,6 +345,7 @@ namespace prototype {
 				 .goal = answer->goalIndex,
 				 .lengthMeters = answer->lengthMeters,
 				 .version = answer->epochs.patches,
+				 .begunOn = answer->begunOn,
 				 .restarts = answer->restarts,
 				 .expansions = answer->expansions,
 				 .waypoints = std::move(answer->waypoints)}
@@ -440,28 +440,25 @@ namespace prototype {
 		}
 		const auto found = std::ranges::find_if(versions, [version](const auto& each) { return each->epoch() == version; });
 		if (found == versions.end()) {
-			throw std::logic_error("an answer names a version nobody has kept");
+			throw std::logic_error("a version is asked for that nobody has kept");
 		}
 		return *found;
 	}
 
-	std::optional<double> InPlaceMesh::searchAgain(std::uint64_t version, const RouteRequest& route, bool isBackwards) const {
+	std::optional<double> InPlaceMesh::searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const {
 		const auto	 on = versionNamed(version);
-		BeliefFilter belief;
-		if (route.who == Traveller::Animal) {
-			const Belief& known = beliefs.at(route.id);
-			belief = {.knownSegments = &known.walls, .knownOpenings = &known.openings};
-		}
 		const Place& goal = route.goals.front();
-		const auto	 way = geometry::globe::pathThrough(
-			  on->view(), isBackwards ? goal : route.start, isBackwards ? route.start : goal, kMoverRadiusMillimeters, belief
+		const bool	 isBackwards = way == SearchWay::FromGoal;
+		const auto	 found = geometry::globe::pathThrough(
+			  on->view(), isBackwards ? goal : route.start, isBackwards ? route.start : goal, kMoverRadiusMillimeters, beliefOf(route.who),
+			  way == SearchWay::AsAsked && !route.isHopeless ? geometry::nav::kGoalSidePhase : 0
 		  );
-		return way.reachable ? std::optional(way.cost / 1000.0) : std::nullopt;
+		return found.reachable ? std::optional(found.cost / static_cast<double>(geometry::kMillimetersPerMeter)) : std::nullopt;
 	}
 
-	Walk InPlaceMesh::walkOf(const RouteReply& answer, const RouteRequest& route) const {
+	Walk InPlaceMesh::walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const {
 		return walkOver(
-			*versionNamed(answer.version), answer.waypoints, kMoverRadiusMillimeters,
+			*versionNamed(version), answer.waypoints, kMoverRadiusMillimeters,
 			route.who == Traveller::Colonist && sparse != SparseGround::Merged
 		);
 	}

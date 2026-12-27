@@ -3,6 +3,7 @@
 #include "Checks.h"
 #include "InPlaceMesh.h"
 #include "Memory.h"
+#include "WorkBook.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,11 +19,11 @@ namespace prototype {
 
 	const std::vector<VariantEntry>& allVariants() {
 		static const std::vector<VariantEntry> all{
-			{"detailed", "variant one, detailed ground only: the game today", false, true,
+			{"detailed", "variant one, detailed ground only: the game today", false, true, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::None); }},
-			{"sparse", "variant one, with active chunks' ground and water in the same mesh and an edge between the kinds", true, true,
+			{"sparse", "variant one, with active chunks' ground and water in the same mesh and an edge between the kinds", true, true, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Apart); }},
-			{"merged", "the same with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false,
+			{"merged", "the same with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Merged); }},
 		};
 		return all;
@@ -178,6 +179,8 @@ namespace prototype {
 		std::vector<double> callWaits;	// blocked in its calls by others
 		std::vector<double> calls;		// all the time it spent in them, waits included
 		std::vector<double> queryWaits; // the player's side, blocked, by question
+		std::vector<double> queryCalls; // and all the time each took
+		std::vector<double> oldBytes;	// of older versions, after each step
 		std::vector<double> allWaits;	// all of them, by step, for a game with the two on one thread
 		// The play's own clock: when each step began, had none been cut short. One that is behind makes the next begin at once.
 		std::vector<double> began;
@@ -227,9 +230,11 @@ namespace prototype {
 				}
 			}
 			for (PatchRecord& patch : variant->takePatches()) {
+				patch.landedAt = step;
 				books.patches.push_back(patch);
 			}
 			for (SliceRecord& slice : variant->takeSlices()) {
+				slice.landedAt = step;
 				books.slices.push_back(slice);
 			}
 			return hasGround;
@@ -300,6 +305,7 @@ namespace prototype {
 			dueWaits.push_back(waits.dueSeconds);
 			callWaits.push_back(waits.anotherSeconds);
 			double both = waits.dueSeconds + waits.anotherSeconds;
+			oldBytes.push_back(static_cast<double>(variant->bytesForOld()));
 
 			const double			other = options.simulationMilliseconds / 1000.0 * (tick - firstTick);
 			const Clock::time_point otherBegan = Clock::now();
@@ -319,7 +325,9 @@ namespace prototype {
 			for (; query != play.queries.end() && query->at * steps.tickSeconds() < ends; ++query) {
 				waitUntil(query->at * steps.tickSeconds());
 				waits = {};
+				const Clock::time_point queryBegan = Clock::now();
 				variant->isOpenGround(query->place);
+				queryCalls.push_back(secondsSince(queryBegan));
 				queryWaits.push_back(waits.anotherSeconds + waits.dueSeconds);
 				both += queryWaits.back();
 			}
@@ -487,6 +495,11 @@ namespace prototype {
 			behindMs.push_back(std::max(0.0, began[at] - at * each) * 1000.0);
 		}
 
+		const WorkSums work = sumWork(options.budgets, patches, slices);
+		for (const std::string& fault : work.faults) {
+			std::fprintf(stderr, "FAIL  %s %s: %s\n", play.scenario.name.c_str(), entry.name, fault.c_str());
+		}
+
 		Row		   row;
 		const auto put = [&row](const std::string& name, const std::string& value) { row.emplace_back(name, value); };
 		put("case", play.scenario.name);
@@ -500,6 +513,7 @@ namespace prototype {
 		put("budget_chunks", std::to_string(options.budgets.chunks));
 		put("budget_search", std::to_string(options.budgets.search));
 		put("budget_span", std::to_string(options.budgets.span));
+		put("budget_search_turn", std::to_string(options.budgets.searchTurn));
 		put("budget_most_held", std::to_string(options.budgets.mostHeldSteps));
 		put("paced", options.isPaced ? "yes" : "no");
 		put("wait_max_ms", text(most(allWaitMs)));
@@ -512,10 +526,20 @@ namespace prototype {
 		put("queries", std::to_string(queryWaits.size()));
 		put("query_wait_max_ms", text(most(queryWaitMs)));
 		put("query_wait_p999_ms", text(shareBelow(queryWaitMs, 0.999)));
+		put("query_max_ms", text(most(queryCalls) * 1000.0));
+		put("query_total_ms", text(sum(queryCalls) * 1000.0));
 		put("patches", std::to_string(patches.size()));
 		put("misses", std::to_string(misses));
 		put("searches", std::to_string(slices.size()));
 		put("search_misses", std::to_string(lateSearches));
+		put("rule_faults", std::to_string(work.faultCount));
+		put("begun_most_grounds", std::to_string(work.mostBegun.grounds));
+		put("begun_most_solids", std::to_string(work.mostBegun.solids));
+		put("begun_most_removals", std::to_string(work.mostBegun.removals));
+		put("begun_most_chunks", std::to_string(work.mostBegun.chunks));
+		put("under_way_most_share", text(work.mostUnderWay));
+		put("search_under_way_most_share", text(work.mostSearchUnderWay));
+		put("given_longer", std::to_string(work.givenLonger));
 		put("caller_work_ms", text(sum(callMs) - sum(dueWaitMs) - sum(callWaitMs)));
 		put("caller_max_ms", text(most(callMs)));
 		put("cover_tests", std::to_string(tests.count - testsBefore.count));
@@ -586,7 +610,8 @@ namespace prototype {
 		put("vertices", std::to_string(size.vertices));
 		put("outlines", std::to_string(size.outlines));
 		put("mesh_mb", text(static_cast<double>(size.bytes) / kMegabyte));
-		put("old_versions_mb", text(static_cast<double>(size.bytesForOld) / kMegabyte));
+		put("old_versions_mb", text(mean(oldBytes) / kMegabyte));
+		put("old_versions_peak_mb", text(most(oldBytes) / kMegabyte));
 		put("memory_prepared_mb", text(static_cast<double>(prepared - before) / kMegabyte));
 		put("memory_end_mb", text(static_cast<double>(after - before) / kMegabyte));
 		put("memory_peak_mb", text(static_cast<double>(undrainedPeak - before) / kMegabyte));
@@ -597,7 +622,8 @@ namespace prototype {
 		if (options.hasDetails) {
 			std::string name = play.scenario.name;
 			std::ranges::replace(name, '/', '-');
-			name += std::string("-") + entry.name + (options.budgets.isByFrame ? "-frame" : "") + "-s" + std::to_string(play.seed);
+			name += std::string("-") + entry.name + (options.budgets.isByFrame ? "-frame" : "") + "-p" + std::to_string(options.budgets.span) + "-t" +
+					std::to_string(options.budgets.searchTurn) + "-s" + std::to_string(play.seed);
 			std::ofstream byStep(folder / (name + "-steps.csv"));
 			byStep << "step,due_wait_ms,call_wait_ms,call_ms,wait_ms,behind_ms\n";
 			for (std::size_t at = 0; at < last; ++at) {
@@ -690,19 +716,22 @@ namespace prototype {
 			{"worker_processor_ms", "workers"},		 {"slowdown", "slower"},			  {"mesh_mb", "mesh MB"},
 			{"memory_peak_mb", "peak MB"},
 		};
-		std::printf("%-32s %-9s %-5s", "case (waits in ms)", "variant", "by");
+		std::printf("%-32s %-9s %-9s", "case (waits in ms)", "variant", "by");
 		for (const auto& [name, title] : shown) {
 			std::printf(" %8s", title);
 		}
 		std::printf("\n");
 		std::string note;
+		bool		hasFaults = false;
 		while (std::getline(in, line)) {
 			const std::vector<std::string> cells = cellsOf(line);
 			const auto					   cell = [&](const std::string& name) {
 				  const auto at = static_cast<std::size_t>(std::ranges::find(names, name) - names.begin());
 				  return at < cells.size() ? cells[at] : std::string();
 			};
-			std::printf("%-32s %-9s %-5s", (cell("case") + " s" + cell("seed")).c_str(), cell("variant").c_str(), cell("budgets").c_str());
+			// Its span and its search's turn.
+			const std::string by = cell("budgets") + " " + cell("budget_span") + "/" + cell("budget_search_turn");
+			std::printf("%-32s %-9s %-9s", (cell("case") + " s" + cell("seed")).c_str(), cell("variant").c_str(), by.c_str());
 			for (const auto& [name, title] : shown) {
 				const std::string value = cell(name);
 				if (value.empty()) {
@@ -711,8 +740,13 @@ namespace prototype {
 					std::printf(" %8.*f", value.find('.') == std::string::npos ? 0 : (std::string(name) == "animal_length_mean_ratio" ? 3 : 2), std::atof(value.c_str()));
 				}
 			}
-			std::printf("\n");
+			const bool isFaulty = cell("rule_faults") != "0";
+			std::printf(isFaulty ? "  FAIL, outside the budgets\n" : "\n");
+			hasFaults = hasFaults || isFaulty;
 			note = cell("note");
+		}
+		if (hasFaults) {
+			std::printf("rows with FAIL broke a rule that is the same for all variants, and don't count\n");
 		}
 		std::printf("%s\n", note.c_str());
 	}

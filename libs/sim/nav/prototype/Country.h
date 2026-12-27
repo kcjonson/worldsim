@@ -43,7 +43,8 @@ namespace prototype {
 		double					  walkMeters = 0.0; // round the centre: all the ground a walker there needs was recorded
 		std::vector<CountryChunk> chunks; // the nearest to the centre first
 		std::vector<Building>	  buildings;
-		std::vector<geometry::globe::Place> pens; // Pens.h, not recorded
+		std::vector<geometry::globe::Place> pens;	  // Pens.h, not recorded
+		std::vector<geometry::globe::Place> crossing; // Walls.h, not recorded: where its way begins and where it ends
 
 		std::size_t obstacleCount() const;
 	};

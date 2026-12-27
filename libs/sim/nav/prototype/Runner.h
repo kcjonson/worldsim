@@ -39,7 +39,7 @@ namespace prototype {
 		bool   isByFrame;
 	};
 
-	// The numbers of one run, by name, in the order of the file's columns.
+	// The numbers of one run, by name, in the order of the file's columns. More than 0 in `rule_faults` makes them worthless.
 	using Row = std::vector<std::pair<std::string, std::string>>;
 
 	// The best animals' routes there are, on all there is to know, kept in a file for every variant to be held against. Works

@@ -1,5 +1,7 @@
 #include "Play.h"
 
+#include "Walls.h"
+
 #include <nav/globe/NavOutlines.h>
 
 #include <glm/geometric.hpp>
@@ -50,6 +52,7 @@ namespace prototype {
 				play.world.resize(scenario.ticks);
 				play.walkers.resize(static_cast<std::size_t>(scenario.colonists));
 				layOldPaths();
+				layCrossing();
 				settleColonists();
 				for (int animal = 0; animal < scenario.animals; ++animal) {
 					nextAnimalAsk.push_back(static_cast<Tick>(between(0.0, 400.0)));
@@ -58,6 +61,7 @@ namespace prototype {
 					wave();
 					churn();
 					build();
+					moveWalls();
 					for (std::size_t mover = 0; mover < walkers.size(); ++mover) {
 						walk(mover);
 					}
@@ -134,6 +138,40 @@ namespace prototype {
 						}
 						at = next;
 					}
+				}
+			}
+
+			// Ground all along the walls' way, there before anyone comes.
+			void layCrossing() {
+				const std::vector<Place>& ends = map.country().crossing;
+				if (ends.empty()) {
+					return;
+				}
+				const glm::dvec2 from = map.frame().toMeters(ends.front());
+				const glm::dvec2 way = map.frame().toMeters(ends.back()) - from;
+				constexpr int	 kGrounds = 14;
+				for (int each = 0; each <= kGrounds; ++each) {
+					play.groundsBefore.push_back(addGround(from + way * (static_cast<double>(each) / kGrounds), -1, 0));
+				}
+			}
+
+			void moveWalls() {
+				const std::vector<Place>& ends = map.country().crossing;
+				if (ends.empty()) {
+					return;
+				}
+				for (std::size_t wall = 0; wall < kWallTicks.size(); ++wall) {
+					for (std::size_t stage = 0; stage < kWallStages; ++stage) {
+						if (kWallTicks[wall][stage] == now) {
+							addStructure(static_cast<int>(wall), static_cast<std::int32_t>(stage));
+						}
+					}
+				}
+				constexpr Tick kEvery = 9;
+				if (now % kEvery == 5 && now + 50 < play.scenario.ticks) {
+					const Traveller who = now / kEvery % 2 == 0 ? Traveller::Colonist : Traveller::Animal;
+					play.crossings.push_back(addRoute(who, map.frame().toMeters(ends.front()), map.frame().toMeters(ends.back())));
+					play.world[now].routes.push_back(play.crossings.back());
 				}
 			}
 
@@ -431,14 +469,13 @@ namespace prototype {
 					if (now < begins || (now - begins) % every != 0 || (now - begins) / every >= stages) {
 						continue;
 					}
-					play.world[now].structures.push_back(static_cast<std::uint32_t>(play.structures.size()));
-					play.structures.push_back(
-						{.id = static_cast<std::uint32_t>(play.structures.size()),
-						 .building = hut,
-						 .stage = static_cast<std::int32_t>((now - begins) / every),
-						 .askedAt = now}
-					);
+					addStructure(hut, static_cast<std::int32_t>((now - begins) / every));
 				}
+			}
+			void addStructure(int building, std::int32_t stage) {
+				const auto id = static_cast<std::uint32_t>(play.structures.size());
+				play.world[now].structures.push_back(id);
+				play.structures.push_back({.id = id, .building = building, .stage = stage, .askedAt = now});
 			}
 
 			CountryMap&										 map;

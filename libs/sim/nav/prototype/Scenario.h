@@ -17,6 +17,7 @@ namespace prototype {
 		Build,	  // spread, and huts go up among them, wall by wall
 		OldPaths, // spread, over ground crossed long ago
 		Churn,	  // spread, while chunks far off come and go all the time
+		Walls,	  // spread, and long walls move across one way that is asked for again and again (Walls.h)
 	};
 
 	struct Scenario {
@@ -33,6 +34,9 @@ namespace prototype {
 		int							churnedChunks = 0; // how many come and go
 		int							huts = 0;
 		bool						isSmoke = false;
+		// The second time a smoke case is checked under load, it has this part of the search, so that most of it runs over many
+		// steps while the ground changes under it.
+		int							slowSearchPart = 200;
 		std::vector<std::uint64_t>	seeds{1, 2, 3};
 	};
 

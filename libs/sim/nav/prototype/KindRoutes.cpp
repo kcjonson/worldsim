@@ -45,6 +45,7 @@ namespace prototype {
 			ticket.answer = RouteAnswer{
 				.outcome = waits ? nav::RouteOutcome::AwaitingMesh : nav::RouteOutcome::NoKnownWay,
 				.epochs = {.labels = labels.epoch(), .patches = mesh.epoch()},
+				.begunOn = mesh.epoch(),
 			};
 			ticket.answeredAt = tick;
 		} else {
@@ -69,6 +70,7 @@ namespace prototype {
 		++route.restarts;
 		route.readIn.reset();
 		route.boxed = 0;
+		route.begunOn = 0;
 		running.insert(running.begin() + static_cast<std::ptrdiff_t>(firstFrom(route.ticket)), std::move(route));
 	}
 
@@ -128,6 +130,7 @@ namespace prototype {
 		RouteAnswer						   answer{
 								   .outcome = ticket.goalComing ? nav::RouteOutcome::AwaitingMesh : nav::RouteOutcome::NoKnownWay,
 								   .epochs = route.epochs,
+								   .begunOn = route.begunOn,
 								   .restarts = route.restarts,
 								   .expansions = path.nodesExpanded,
 		   };
@@ -174,6 +177,7 @@ namespace prototype {
 		Route& route = running[at];
 		// It may go one over, for the goal that ends it.
 		const std::uint32_t	 granted = static_cast<std::uint32_t>(std::min<std::int64_t>(nav::kRouteQuantum, left)) - 1;
+		route.begunOn = route.begunOn == 0 ? mesh.epoch() : route.begunOn;
 		const std::int64_t	 before = route.search.work();
 		const SearchProgress progress = route.search.step(mesh, granted);
 		const auto			 spent = static_cast<std::uint32_t>(route.search.work() - before);

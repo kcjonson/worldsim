@@ -4,6 +4,7 @@
 #include "MeshVariant.h"
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@ namespace prototype {
 			std::int64_t mostAreas = 0;
 			std::int64_t landedEarly = 0; // before one with an older token
 			std::int64_t rested = 0;
+			std::int64_t removals = 0;	  // felled trees, in any area
+			std::int64_t strays = 0;	  // walls and trees in a batch of the area they aren't in
 			std::int64_t oldAnswers = 0;
 		};
 		const Seen& seen() const { return sights; }
@@ -47,9 +50,10 @@ namespace prototype {
 		std::vector<std::uint32_t> groundsIn() const override { return asks.groundsIn(); }
 		std::string				   validate() const override; // whether the outlines it has are those the queue says are in
 		MeshSize				   size() const override { return {.outlines = static_cast<std::int64_t>(outlines.size())}; }
+		std::int64_t			   bytesForOld() const override { return 0; }
 		std::uint64_t			   version() const override { return newest; }
-		std::optional<double>	   searchAgain(std::uint64_t, const RouteRequest&, bool) const override { return std::nullopt; }
-		Walk					   walkOf(const RouteReply&, const RouteRequest&) const override { return {}; }
+		std::optional<double>	   searchAgain(std::uint64_t, const RouteRequest&, SearchWay) const override { return std::nullopt; }
+		Walk					   walkOf(const RouteReply&, const RouteRequest&, std::uint64_t) const override { return {}; }
 
 	  private:
 		struct Out {
@@ -62,8 +66,11 @@ namespace prototype {
 			std::uint64_t version = 0;
 		};
 
-		std::int32_t areaOf(const GroundAsk& ask) const;
-		void		 begin(std::int32_t area, const GatherArgs& budget);
+		std::int32_t areaOf(const geometry::globe::Place& place) const;
+		double		 metersToOther(const geometry::globe::Place& place) const;
+		// Gives what it took of the budget.
+		Counted		 begin(std::int32_t area, const GatherArgs& budget);
+		void		 countStrays(std::int32_t area, const Batch& batch);
 		void		 land(std::size_t at);
 
 		const CountryMap& map;
@@ -76,6 +83,7 @@ namespace prototype {
 		std::vector<Out>		 out; // oldest first
 		std::vector<Answer>		 waiting;
 		std::set<OutlineId>		 outlines; // those that have landed, doors too
+		std::map<OutlineId, geometry::globe::Place> placeOf; // a corner of each outline it was ever given
 		std::vector<Landing>	 landings;
 		std::vector<PatchRecord> patches;
 		Seen					 sights;

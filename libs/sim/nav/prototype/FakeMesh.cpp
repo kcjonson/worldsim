@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -13,8 +14,27 @@ namespace prototype {
 		  budgets(args.budgets),
 		  asks(args.map, args.play) {}
 
-	std::int32_t FakeMesh::areaOf(const GroundAsk& ask) const {
-		return map.frame().toMeters(ask.centre).x < 0.0 ? 0 : 1;
+	std::int32_t FakeMesh::areaOf(const geometry::globe::Place& place) const {
+		return metersToOther(place) >= 0.0 ? 0 : 1;
+	}
+
+	// How much nearer it is to the first building than to the second, so that each has an area of its own.
+	double FakeMesh::metersToOther(const geometry::globe::Place& place) const {
+		const std::vector<Building>& buildings = map.country().buildings;
+		return groundDistanceMeters(play.planet, place, buildings.at(1).middle) - groundDistanceMeters(play.planet, place, buildings.at(0).middle);
+	}
+
+	// What a felled tree or a wall says of its place is a corner, so those near the line don't count.
+	void FakeMesh::countStrays(std::int32_t area, const Batch& batch) {
+		constexpr double kNearMeters = 8.0;
+		for (const std::uint32_t each : batch.structures) {
+			const Building& building = map.country().buildings[static_cast<std::size_t>(play.structures[each].building)];
+			sights.strays += areaOf(building.middle) != area ? 1 : 0;
+		}
+		for (const OutlineId each : batch.removes) {
+			const geometry::globe::Place& place = placeOf.at(each);
+			sights.strays += areaOf(place) != area && std::abs(metersToOther(place)) > kNearMeters ? 1 : 0;
+		}
 	}
 
 	void FakeMesh::prepare() {
@@ -27,16 +47,23 @@ namespace prototype {
 		sights = {};
 	}
 
-	void FakeMesh::begin(std::int32_t area, const GatherArgs& budget) {
+	Counted FakeMesh::begin(std::int32_t area, const GatherArgs& budget) {
 		GatherArgs args = budget;
-		args.mayTake = [this, area](const GroundAsk& ask) { return areaOf(ask) == area; };
+		args.mayTake = [this, area](const geometry::globe::Place& place) { return areaOf(place) == area; };
 		args.isCovered = [this](const GroundAsk& ask) { return asks.isCoveredByGrounds(ask); };
 		args.coverVersion = newest;
 		Out next{.batch = asks.gather(args), .record = {.startedAt = now, .area = area}};
 		landings.insert(landings.end(), next.batch.done.begin(), next.batch.done.end());
 		if (next.batch.token == 0) {
-			return;
+			return {};
 		}
+		const Counted taken = next.batch.counted;
+		next.record.count(next.batch);
+		for (const Batch::Add& each : next.batch.adds) {
+			placeOf.emplace(each.id, each.outline->ring.front());
+		}
+		countStrays(area, next.batch);
+		sights.removals += taken.removals;
 		// Every third takes longer, so that others overtake it, but never one it holds up.
 		next.record.dueAt = now + budgets.stepsFor(next.batch.counted) + (next.batch.token % 3 == 0 ? 9 : 0);
 		for (const Out& each : out) {
@@ -54,6 +81,7 @@ namespace prototype {
 		sights.mostOut = std::max(sights.mostOut, static_cast<std::int64_t>(out.size()));
 		sights.mostOutInArea = std::max(sights.mostOutInArea, std::ranges::max(inArea));
 		sights.mostAreas = std::max(sights.mostAreas, static_cast<std::int64_t>(std::ranges::count_if(inArea, [](auto each) { return each > 0; })));
+		return taken;
 	}
 
 	void FakeMesh::land(std::size_t at) {
@@ -92,9 +120,15 @@ namespace prototype {
 			}
 		}
 		asks.ask(requests);
-		for (const std::int32_t area : {0, 1}) {
+		// One step's budget for both, and each of them first in turn.
+		GatherArgs left{.grounds = budgets.grounds, .solids = budgets.solids, .removals = budgets.removals};
+		for (const std::int32_t turn : {0, 1}) {
+			const auto area = static_cast<std::int32_t>((step + static_cast<Step>(turn)) % 2U);
 			if (std::ranges::count_if(out, [area](const Out& each) { return each.record.area == area; }) < 3) {
-				begin(area, {.grounds = budgets.grounds, .solids = budgets.solids, .removals = budgets.removals});
+				const Counted taken = begin(area, left);
+				left.grounds -= taken.grounds - taken.urgentGrounds;
+				left.solids -= taken.solids - taken.urgentSolids;
+				left.removals -= taken.removals;
 			}
 		}
 	}
@@ -108,7 +142,7 @@ namespace prototype {
 			if (each.dueAt > now) {
 				return false;
 			}
-			answers.push_back({.id = each.route, .version = each.version});
+			answers.push_back({.id = each.route, .version = each.version, .begunOn = each.version});
 			sights.oldAnswers += each.version < newest ? 1 : 0;
 			return true;
 		});

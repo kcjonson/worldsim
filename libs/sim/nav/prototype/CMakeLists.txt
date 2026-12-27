@@ -28,6 +28,8 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     Scenario.cpp
     Stage.cpp
     WalkCheck.cpp
+    Walls.cpp
+    WorkBook.cpp
 )
 target_link_libraries(mesh-prototype PRIVATE sim test-support)
 if(WIN32)

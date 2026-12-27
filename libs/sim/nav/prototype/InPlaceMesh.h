@@ -13,7 +13,6 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 // Variant one: one mesh changed in place, by NavigationSystem's order of things. A patch waits for the turn of the search
@@ -54,9 +53,10 @@ namespace prototype {
 		std::vector<std::uint32_t> groundsIn() const override { return asks.groundsIn(); }
 		std::string				   validate() const override { return mesh.validate(); }
 		MeshSize				   size() const override;
-		std::uint64_t			   version() const override { return mesh.epoch(); }
-		std::optional<double>	   searchAgain(std::uint64_t version, const RouteRequest& route, bool isBackwards) const override;
-		Walk					   walkOf(const RouteReply& answer, const RouteRequest& route) const override;
+		std::int64_t			   bytesForOld() const override { return 0; }
+		std::uint64_t			   version() const override { return landedVersion; }
+		std::optional<double>	   searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const override;
+		Walk					   walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const override;
 
 	  private:
 		struct ChunkEvent {
@@ -72,10 +72,7 @@ namespace prototype {
 			geometry::globe::PatchReport patched;
 			geometry::globe::PatchReport widths;
 			bool						 isJoined = false; // made, and its reports taken
-		};
-		struct Belief {
-			std::unordered_set<std::uint64_t> walls;
-			std::unordered_set<std::uint64_t> openings;
+			std::uint64_t				 version = 0;	   // the mesh with it, once joined
 		};
 
 		void  noteChunks(const Requests& requests);
@@ -114,6 +111,7 @@ namespace prototype {
 		std::vector<RouteReply>								ready;
 
 		std::int64_t							  outlinesIn = 0;
+		std::uint64_t							  landedVersion;
 		Step									  now = 0;
 		std::optional<Patch>					  gathered;
 		std::optional<Patch>					  patch; // being made, or waiting to be due
@@ -125,7 +123,6 @@ namespace prototype {
 
 		// For the checks.
 		std::deque<std::shared_ptr<const geometry::globe::KindMesh>> versions;
-		std::unordered_map<std::uint32_t, Belief>					 beliefs; // of each animal's request, as it was when asked
 
 		// Last, so that they end first. The patch worker's job waits for the other.
 		Worker routeWorker;

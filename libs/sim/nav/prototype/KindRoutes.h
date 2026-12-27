@@ -38,6 +38,7 @@ namespace prototype {
 		std::vector<geometry::globe::Place> waypoints;		// from the start to the goal; none unless Routed
 		double								lengthMeters = 0.0;
 		nav::RouteMeshEpochs						epochs; // of the mesh it was last read from
+		std::uint64_t						begunOn = 0; // the mesh's epoch as its search began, or began again
 		std::uint32_t						restarts = 0;
 		std::int64_t						expansions = 0;
 	};
@@ -83,6 +84,7 @@ namespace prototype {
 			geometry::globe::KindSearch search;
 			std::uint32_t				 restarts = 0;
 			bool						 hadTurn = false;
+			std::uint64_t				 begunOn = 0; // 0 until it has
 			// Round the triangles it has read, and how many of them so far.
 			std::optional<geometry::globe::SpaceBox> readIn;
 			std::size_t								 boxed = 0;

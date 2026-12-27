@@ -84,7 +84,7 @@ namespace prototype {
 	// What happens whatever the colonists do.
 	struct WorldTick {
 		std::vector<std::uint32_t> structures;
-		std::vector<std::uint32_t> routes; // animals'
+		std::vector<std::uint32_t> routes; // animals', and in Kind::Walls anyone's over the walls' way
 		std::vector<std::int32_t>  chunksTaken;
 		std::vector<std::int32_t>  chunksLeft;
 	};
@@ -120,7 +120,8 @@ namespace prototype {
 		std::vector<WorldTick>	  world;
 		std::vector<Query>		  queries; // in order of time
 
-		std::int64_t hopelessAsks = 0; // animals' whose goal is in a pen (Pens.h)
+		std::int64_t			   hopelessAsks = 0; // animals' whose goal is in a pen (Pens.h)
+		std::vector<std::uint32_t> crossings;		 // the routes over the walls' way (Walls.h)
 	};
 
 	Play makePlay(CountryMap& map, const Scenario& scenario, std::uint64_t seed);

@@ -20,6 +20,9 @@ namespace prototype {
 		std::int64_t removals = 0;
 		std::int64_t chunks = 0;
 		bool		 hasStructure = false;
+		// Of those, for colonists about to be without ground, which goes in whatever the budget.
+		std::int64_t urgentGrounds = 0;
+		std::int64_t urgentSolids = 0;
 	};
 
 	struct Budgets {
@@ -30,20 +33,24 @@ namespace prototype {
 		std::int64_t chunks = 0; // coming or going, of sparse ground
 		std::int64_t search = 0; // units of the path search's work
 
-		// Work may be for several steps: it is given the budgets of all of them, and lands when they are over.
+		// A patch may be for several steps: it is given the budgets of all of them, and lands when they are over.
 		Step span = 1;
+		// The same for a turn of the search. A length of its own, because a mesh changed in place waits for the turn to end and one
+		// with versions doesn't.
+		Step searchTurn = 1;
 		// How long a search that runs over steps may hold ground back (RouteQueue::kMostHeldTicks).
 		Step mostHeldSteps = 0;
 		bool isByFrame = false;
 
 		// Three frames' worth in every tick, which is what the game does at 1x and 60 frames a second.
 		static constexpr Budgets ofPlay() {
-			return {.grounds = 3, .solids = 96, .removals = 384, .chunks = 3, .search = 54'000, .span = 4, .mostHeldSteps = 80};
+			return {.grounds = 3, .solids = 96, .removals = 384, .chunks = 3, .search = 54'000, .span = 4, .searchTurn = 4, .mostHeldSteps = 80};
 		}
 		// NavFeedBudget, RouteQueue, and one patch a frame, which the next frame waits for.
 		static constexpr Budgets ofGame() {
 			return {
-				.grounds = 1, .solids = 32, .removals = 128, .chunks = 1, .search = 18'000, .span = 1, .mostHeldSteps = 240, .isByFrame = true
+				.grounds = 1, .solids = 32, .removals = 128, .chunks = 1, .search = 18'000, .span = 1, .searchTurn = 1, .mostHeldSteps = 240,
+				.isByFrame = true
 			};
 		}
 

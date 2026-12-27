@@ -2,16 +2,17 @@
 //
 //   mesh-prototype [--list] [--filter text,text] [--cases file] [--smoke] [--part 1/4] [--variants detailed,sparse]
 //                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--by-frame] [--grounds 3]
-//                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 4] [--paced] [--simulation-ms 2] [--details]
+//                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 1,4] [--search-turn 1,4] [--paced] [--simulation-ms 2] [--details]
 //                  [--note text] [--country folder] [--out folder] [--name run] [--limit-minutes 20]
 //
 // Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv. Without --seeds a
 // case has those of its own (Scenario.cpp). The budgets are for each tick of play, or with --by-frame for each frame, where
-// they begin at the game's own.
+// they begin at the game's own. --span and --search-turn take a list each, and every case is played with each pair of the two.
 
 #include "Checks.h"
 #include "Pens.h"
 #include "Runner.h"
+#include "Walls.h"
 
 #include <test-support/RepoRoot.h>
 
@@ -59,7 +60,7 @@ namespace {
 	Options read(int count, char** arguments) {
 		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
-			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
+			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
 		};
 		Options options;
 		for (int at = 1; at < count; ++at) {
@@ -144,8 +145,9 @@ namespace {
 		read("--chunks", budgets.chunks);
 		read("--search", budgets.search);
 		read("--span", budgets.span);
-		if (budgets.isByFrame && budgets.span != 1) {
-			throw std::runtime_error("a frame's work is done by the next one: --span is for ticks");
+		read("--search-turn", budgets.searchTurn);
+		if (budgets.isByFrame && (budgets.span != 1 || budgets.searchTurn != 1)) {
+			throw std::runtime_error("a frame's work is done by the next one: --span and --search-turn are for ticks");
 		}
 		return budgets;
 	}
@@ -175,6 +177,9 @@ namespace {
 		scenario.ticks = static_cast<std::uint32_t>(std::stoul(options.get("--ticks", std::to_string(scenario.ticks))));
 		Country		   country = loadCountry(countries / (scenario.country + ".country"));
 		addPens(country);
+		if (scenario.kind == Kind::Walls) {
+			addWalls(country);
+		}
 		const auto	   map = std::make_unique<CountryMap>(country);
 		const std::string seed = options.get("--seeds");
 		const Play		  play = makePlay(*map, scenario, std::stoull(seed));
@@ -196,8 +201,7 @@ namespace {
 			if (!scenario.isSmoke) {
 				return isRight && isSettled ? 0 : 1;
 			}
-			// So little search that most of it runs over many steps, while the ground changes under it.
-			budgets.search = std::max<std::int64_t>(1, budgets.search / 200);
+			budgets.search = std::max<std::int64_t>(2, budgets.search / scenario.slowSearchPart);
 			return print(checkUnsettled(entry, *map, play, budgets)) && isRight && isSettled ? 0 : 1;
 		}
 		RunOptions run;
@@ -206,8 +210,9 @@ namespace {
 		run.simulationMilliseconds = std::stod(options.get("--simulation-ms", "0"));
 		run.hasDetails = options.has("--details");
 		run.note = options.get("--note", run.note);
-		appendRow(prototype::play(entry, *map, play, run, out), out / (options.get("--name", "run") + ".csv"));
-		return 0;
+		const Row row = prototype::play(entry, *map, play, run, out);
+		appendRow(row, out / (options.get("--name", "run") + ".csv"));
+		return std::ranges::find(row, "rule_faults", &Row::value_type::first)->second == "0" ? 0 : 1;
 	}
 
 	int run(int count, char** arguments) {
@@ -220,11 +225,30 @@ namespace {
 			return runOne(options, countries, out);
 		}
 
-		budgetsOf(options); // to say what is wrong with them once
+		std::vector<std::string> spans; // the options for each pair
+		{
+			const auto listOf = [&](const char* name) {
+				const std::vector<std::string> list = partsOf(options.get(name));
+				return list.empty() ? std::vector<std::string>{""} : list;
+			};
+			for (const std::string& span : listOf("--span")) {
+				for (const std::string& turn : listOf("--search-turn")) {
+					Options one = options;
+					std::string& command = spans.emplace_back();
+					for (const auto& [name, value] : {std::pair{"--span", span}, std::pair{"--search-turn", turn}}) {
+						if (!value.empty()) {
+							one.values[name] = value;
+							command += std::string(" ") + name + " " + value;
+						}
+					}
+					budgetsOf(one); // to say what is wrong with them once
+				}
+			}
+		}
 		std::vector<Scenario> cases = chosen(options);
 		if (options.has("--interface-check") && !options.has("--filter") && !options.has("--cases")) {
-			// It needs enough at once to show anything, and this is the least of them.
-			std::erase_if(cases, [](const Scenario& each) { return !each.isSmoke || each.kind != Kind::Build; });
+			// It needs enough at once to show anything, and walls: the least of those with them, and the one with trees to fell.
+			std::erase_if(cases, [](const Scenario& each) { return !each.isSmoke || (each.kind != Kind::Build && each.kind != Kind::Walls); });
 		}
 		if (options.has("--list")) {
 			for (const Scenario& scenario : cases) {
@@ -235,6 +259,7 @@ namespace {
 		std::vector<std::string> variants = partsOf(options.get("--variants", "detailed,sparse"));
 		if (options.has("--feed-check") || options.has("--interface-check")) {
 			variants = {"detailed"}; // they aren't about any of them
+			spans = {""};
 		}
 		const auto					   quoted = [](const std::string& each) { return "\"" + each + "\""; };
 		const auto					   launch = [&](const Scenario& scenario, const std::string& seed, const std::string& variant, const std::string& more) {
@@ -250,7 +275,7 @@ namespace {
 		for (const char* flag : {"--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
 			more += options.has(flag) ? std::string(" ") + flag : "";
 		}
-		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--simulation-ms", "--note", "--name", "--limit-minutes"}) {
+		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--simulation-ms", "--note", "--name", "--limit-minutes"}) {
 			more += options.has(name) ? std::string(" ") + name + " " + quoted(options.get(name)) : "";
 		}
 		const bool isTimed = !options.has("--check") && !options.has("--feed-check") && !options.has("--interface-check");
@@ -267,14 +292,19 @@ namespace {
 					throw std::runtime_error("the best routes of " + scenario.name + " could not be worked out");
 				}
 				for (const std::string& variant : variants) {
-					const auto begun = std::chrono::steady_clock::now();
-					if (!isTimed) {
-						std::printf("%s, %s, seed %s\n", scenario.name.c_str(), variant.c_str(), seed.c_str());
+					for (const std::string& span : spans) {
+						const auto begun = std::chrono::steady_clock::now();
+						if (!isTimed) {
+							std::printf("%s, %s, seed %s%s\n", scenario.name.c_str(), variant.c_str(), seed.c_str(), span.c_str());
+						}
+						const int	 result = launch(scenario, seed, variant, more + span);
+						const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+						std::printf(
+							"%s%s %s seed %s%s: %.1f s\n", result == 0 ? "" : "FAILED ", scenario.name.c_str(), variant.c_str(), seed.c_str(),
+							span.c_str(), seconds
+						);
+						failures += result == 0 ? 0 : 1;
 					}
-					const int  result = launch(scenario, seed, variant, more);
-					const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
-					std::printf("%s%s %s seed %s: %.1f s\n", result == 0 ? "" : "FAILED ", scenario.name.c_str(), variant.c_str(), seed.c_str(), seconds);
-					failures += result == 0 ? 0 : 1;
 				}
 			}
 		}
