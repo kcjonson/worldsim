@@ -521,6 +521,7 @@ namespace asset_manager {
 			.id = "am_turn",
 			.size = {88.0F, sitka::kAuto},
 			.text = degreesText(partsTurnQuanta),
+			.selectAllOnFocus = true,
 			.onSubmit =
 				[this](const std::string& text) {
 					// A number and nothing else; any size, wrapped into a turn before it becomes quanta.
