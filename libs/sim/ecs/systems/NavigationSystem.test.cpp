@@ -8031,8 +8031,8 @@ TEST_F(NavigationSystemTest, ATargetInWaterIsWorkedFromTheNearestGround) {
 }
 
 // A move order clicked inside a placed obstacle by a wall goes to the obstacle's side of the wall, though ground past the
-// wall is nearer the click, in a closed room too; one clicked on walkable ground, in that room or not, goes where it was
-// clicked (WOR-1259).
+// wall is nearer the click (WOR-1259). Once that side is a closed room he goes as near the click as he can walk, as for one
+// clicked on the room's floor (WOR-1870).
 TEST_F(NavigationSystemTest, AMoveOrderInAPlacedObstacleStaysOnItsSideOfTheWall) {
 	registerObstacle("Test_NavClickedObstacle", 0.5F);
 	const glm::vec2 obstacleAt{20.0F, 20.0F + 0.10F + 0.02F + 0.5F};
@@ -8061,19 +8061,74 @@ TEST_F(NavigationSystemTest, AMoveOrderInAPlacedObstacleStaysOnItsSideOfTheWall)
 	buildWall(rig.cw, {23000, 20000}, {23000, 26000});
 	buildWall(rig.cw, {17000, 26000}, {23000, 26000});
 	settle(rig.nav);
-	expectOnItsSide({20.0F, 15.0F});
-	const world::WorldPoint inRoom = fromLanding(21.0F, 24.0F);
-	EXPECT_EQ(rig.nav.moveOrderPoint(inRoom, fromLanding(20.0F, 15.0F), kAgentRadius), std::optional<world::WorldPoint>(inRoom));
+	expectOnItsSide({21.0F, 24.0F});
+	const std::optional<glm::vec2> outside = test::metersFromLanding(rig.nav.moveOrderPoint(kLanding + clicked, fromLanding(20.0F, 15.0F), kAgentRadius));
+	ASSERT_TRUE(outside.has_value());
+	EXPECT_LT(glm::distance(*outside, *anySide), 0.05F) << "right across the wall from the click";
+	const glm::vec2 inRoom{21.5F, 24.0F};
+	EXPECT_EQ(rig.nav.moveOrderPoint(kLanding + inRoom, fromLanding(21.0F, 25.0F), kAgentRadius), std::optional<world::WorldPoint>(kLanding + inRoom));
+	const std::optional<glm::vec2> beside = test::metersFromLanding(rig.nav.moveOrderPoint(kLanding + inRoom, fromLanding(20.0F, 15.0F), kAgentRadius));
+	ASSERT_TRUE(beside.has_value());
+	EXPECT_LT(glm::distance(*beside, {23.0F + 0.10F + kAgentRadius, inRoom.y}), 0.1F) << "past the wall nearest the click";
+	EXPECT_TRUE(routeBetween(rig.nav, {20.0F, 15.0F}, *beside).has_value());
 	EXPECT_FALSE(rig.nav.moveOrderPoint(kLanding + kUnmeshed, fromLanding(20.0F, 15.0F), kAgentRadius).has_value()) << "off the mesh";
 }
 
-// A move order clicked on a river goes to the bank he is on, though the other is nearer the click (WOR-1259).
+// What he can walk to is his own: by his width, the walls and doors he knows of, and the locks. In a room with one door, the
+// order goes to the click wherever a route would, and past the wall nearest the click where none would.
+TEST_F(NavigationSystemTest, AMoveOrderGoesAsNearAsTheMoverHimselfCanWalk) {
+	DoorRig			rig;
+	const EntityID	colonist = rig.world.createEntity();
+	const glm::vec2 clicked{1.0F, 1.0F};
+	const glm::vec2 pastTheWestWall{-0.10F - kAgentRadius, 1.0F};
+	const auto		goalWith = [&](const geometry::nav::BeliefFilter& belief, float radius = kAgentRadius) {
+		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(kLanding + clicked, kLanding + kOutside, radius, belief, colonist);
+		EXPECT_TRUE(goal.has_value());
+		return test::metersFromLanding(goal).value_or(glm::vec2{1000.0F});
+	};
+	const std::unordered_set<std::uint64_t> walls = allSegmentIds(rig.cw);
+	const std::unordered_set<std::uint64_t> noDoors;
+	const std::unordered_set<std::uint64_t> noWalls;
+	const std::unordered_set<std::uint64_t> theDoor{rig.door};
+	const auto isClick = [&clicked](glm::vec2 goal) { return glm::distance(goal, clicked) < 0.01F; };
+
+	EXPECT_TRUE(isClick(goalWith({})));
+	EXPECT_TRUE(isClick(goalWith({&walls, &theDoor})));
+	EXPECT_TRUE(isClick(goalWith({&noWalls, &noDoors}))) << "walls he hasn't seen are no reason to stop short";
+	EXPECT_FALSE(isClick(goalWith({&walls, &noDoors}))) << "a door he hasn't seen";
+	constexpr float kTooWide = 0.6F;
+	ASSERT_FALSE(routeBetween(rig.nav, kOutside, clicked, {}, kTooWide).has_value()) << "test setup: wider than the door";
+	EXPECT_FALSE(isClick(goalWith({}, kTooWide)));
+
+	rig.set(DoorSetting::LockedClosed);
+	const glm::vec2 goal = goalWith({&walls, &theDoor});
+	// The click is as far from the north wall as from the west one.
+	const glm::vec2 pastTheNorthWall{pastTheWestWall.y, pastTheWestWall.x};
+	EXPECT_LT(std::min(glm::distance(goal, pastTheWestWall), glm::distance(goal, pastTheNorthWall)), 0.1F) << goal.x << ", " << goal.y;
+	const std::optional<world::WorldPoint> again = rig.nav.moveOrderPoint(kLanding + clicked, kLanding + goal, kAgentRadius, {&walls, &theDoor}, colonist);
+	EXPECT_LT(glm::distance(test::metersFromLanding(again).value_or(goal), goal), 0.01F) << "from there, he is as near as he gets";
+	const glm::vec2 pressedToTheWall = goal + glm::normalize(clicked - goal) * 0.05F;
+	EXPECT_FALSE(rig.nav.moveOrderPoint(kLanding + clicked, kLanding + pressedToTheWall, kAgentRadius, {&walls, &theDoor}, colonist).has_value())
+		<< "and he is not sent farther off";
+
+	rig.set(DoorSetting::Ordinary);
+	EXPECT_TRUE(isClick(goalWith({&walls, &theDoor})));
+}
+
+// A move order clicked on a river goes to the bank he is on, though the other is nearer the click (WOR-1259), and one on the
+// ground across it goes there too (WOR-1870).
 TEST_F(NavigationSystemTest, AMoveOrderOnARiverStaysOnHisBank) {
 	WalkRig rig({100.0F, 256.0F}, riverLand());
 	settle(rig.nav);
 	const glm::vec2 north{100.0F, 246.0F};
 	const glm::vec2 south{100.0F, 266.0F};
 	ASSERT_FALSE(rig.nav.connected(kLanding + north, kLanding + south));
+	for (const glm::vec2 from : {north, south}) {
+		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(kLanding + (north + south - from), kLanding + from, kAgentRadius);
+		ASSERT_TRUE(goal.has_value());
+		EXPECT_TRUE(rig.nav.connected(*goal, kLanding + from)) << "on his bank";
+		EXPECT_LT(glm::length(world::offset(fromLanding(100.0F, 256.0F), *goal)), 6.0F) << "at the water";
+	}
 	for (const float y : {254.5F, 257.5F}) {
 		const world::WorldPoint clicked = fromLanding(100.0F, y);
 		ASSERT_FALSE(rig.nav.isValidPosition(clicked)) << "the click is in the river";

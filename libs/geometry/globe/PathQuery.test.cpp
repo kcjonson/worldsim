@@ -447,6 +447,14 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 						const PathResult	  walk =
 							pathThrough(laid.round.view(), laid.frame.toPlace(from), laid.frame.toPlace(to), radius, belief);
 						ASSERT_EQ(walk.reachable, flat.reachable) << radius;
+						const Place start = laid.frame.toPlace(from);
+						ReachFrom	reach(laid.round.view(), start, laid.frame.toPlace(to), radius, belief);
+						ASSERT_EQ(reach.reaches(laid.frame.toPlace(to)), walk.reachable) << radius;
+						// What it has found out by now is of use to the next question, and must not mislead it.
+						for (const auto& [otherFrom, otherTo] : walks) {
+							const Place other = laid.frame.toPlace(otherFrom);
+							ASSERT_EQ(reach.reaches(other), pathThrough(laid.round.view(), start, other, radius, belief).reachable) << radius;
+						}
 						if (!flat.reachable) {
 							++refused;
 							continue;
@@ -475,6 +483,41 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 	EXPECT_GT(found, 10'000);
 	EXPECT_GT(refused, 1'000);
 	EXPECT_LT(longer, found / 500);
+}
+
+// Both by one ReachFrom, asked about each place in turn. Three fins hang from a ceiling to within half a metre of a wall: the
+// bays between them are shut to the disc, though the triangle between the three tips lets it round the outer two. And a gap
+// too narrow for the disc, which may stand in the gap's triangle but not go through.
+TEST(GlobePathQuery, ReachFromPassesTheSearchsSqueezes) {
+	nav::NavMeshInput fins;
+	fins.polygons.push_back(nav::border({{-12000, -3000}, {12000, -3000}, {12000, 9000}, {-12000, 9000}}));
+	fins.polygons.push_back(nav::blocked({{-10000, -200}, {10000, -200}, {10000, 0}, {-10000, 0}}, 10));
+	fins.polygons.push_back(nav::blocked(
+		{{-10000, 6000}, {-2100, 6000}, {-2000, 500}, {-1900, 6000}, {-100, 6000}, {0, 550}, {100, 6000}, {1900, 6000}, {2000, 500}, {2100, 6000},
+		 {10000, 6000}, {10000, 6200}, {-10000, 6200}},
+		11
+	));
+	// The first place in each is shut off from the second.
+	const std::vector<std::pair<nav::NavMeshInput, std::vector<Vec2i64>>> laidOut{
+		{fins, {{-1000, 3000}, {1000, 3000}, {0, 300}, {-5000, 3000}, {5000, 3000}}},
+		{nav::buildWallGap(500), {{300, 300}, {300, 1700}, {2050, 1000}, {300, 1700}, {2050, 300}, {2050, 1700}, {3700, 300}, {3700, 1700}}},
+	};
+	for (const Planet& planet : planets()) {
+		for (const auto& [input, stands] : laidOut) {
+			const Laid laid(planet, placeAtLatitudeLongitude(planet, 35.0, 20.0), input);
+			ASSERT_EQ(laid.round.validate(), "");
+			ASSERT_FALSE(pathThrough(laid.round.view(), laid.frame.toPlace(stands[0]), laid.frame.toPlace(stands[1]), 300).reachable);
+			for (const Vec2i64& from : stands) {
+				const Place start = laid.frame.toPlace(from);
+				ReachFrom	reach(laid.round.view(), start, laid.frame.toPlace(stands.front()), 300);
+				for (const Vec2i64& to : stands) {
+					const Place goal = laid.frame.toPlace(to);
+					const bool	isReachable = pathThrough(laid.round.view(), start, goal, 300).reachable;
+					EXPECT_EQ(reach.reaches(goal), isReachable) << from.x << ", " << from.y << " to " << to.x << ", " << to.y;
+				}
+			}
+		}
+	}
 }
 
 TEST(GlobePathQuery, OverAPole) {

@@ -2,16 +2,28 @@
 
 #include "scenes/game/world/CreekWorldFixture.test.h"
 
+#include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/RecipeRegistry.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/PlaceRounding.test.h>
+#include <ecs/ShippedConfig.test.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
+#include <ecs/components/Movement.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Task.h>
+#include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/DoorSystem.h>
+#include <ecs/systems/MovementSystem.h>
+#include <ecs/systems/PhysicsSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
+#include <ecs/systems/ShippedPriorityConfig.test.h>
 #include <ecs/systems/VisionSystem.h>
+#include <ecs/systems/WallCollisionSystem.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -94,8 +106,8 @@ TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterBecomesHisOwnBank) {
 	}
 }
 
-// From the far bank the river is seen past the last of his bank that is: he goes to seen ground on the way to the click.
-TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterByAnUnseenBankBecomesSeenGroundOnTheWay) {
+// From the far bank the river is seen past the last of his bank that is: he goes to the seen ground of his nearest the click.
+TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterByAnUnseenBankBecomesTheNearestSeenGround) {
 	const float				  farBankY = world_sim::testing::kCreekY + kRiverHalfWidthMeters;
 	const glm::vec2			  from{0.0F, farBankY + 5.0F};
 	const glm::vec2			  clicked{34.0F, kNearBankY + 2.0F};
@@ -113,6 +125,35 @@ TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterByAnUnseenBankBecomesSeenGroundOnThe
 
 	visibility.setRevealed(true);
 	EXPECT_EQ(world_sim::moveOrderGoal(world, across, pointFromLanding(clicked)), bank);
+}
+
+// A closed room at the edge of seen ground: the click in it is seen, the ground nearest it past the north wall isn't, and he
+// goes to the nearest that is, past the east wall.
+TEST_F(MoveOrderGoalTest, SeenGoalInAClosedRoomByUnseenGroundBecomesTheNearestSeenGround) {
+	assets::ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	construction::ConstructionWorld			 walls;
+	const std::vector<geometry::Vec2i64> corners{{-2000, -35000}, {2000, -35000}, {2000, -39700}, {-2000, -39700}};
+	for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+		const construction::SegmentCommitResult wall = walls.commitSegment(
+			construction::test::landingFrame(), corners[corner], corners[(corner + 1) % corners.size()], "Wood", "Standard",
+			construction::kInvalidFoundation, walls.version()
+		);
+		ASSERT_TRUE(wall.ok());
+		ASSERT_TRUE(walls.setSegmentState(wall.id, construction::FoundationState::Built));
+	}
+	navigation.setConstructionWorld(&walls);
+	world.update(0.016F);
+	navigation.finishPendingBuilds();
+
+	const glm::vec2 clicked{0.3F, -39.0F};
+	constexpr float kPastAWall = 0.1F + ecs::AgentRadius{}.radiusMeters;
+	ASSERT_TRUE(visibility.isSeen(pointFromLanding(clicked)));
+	ASSERT_FALSE(visibility.isSeen(pointFromLanding(glm::vec2{clicked.x, -39.7F - kPastAWall}))) << "test setup: the nearest ground is unseen";
+	const std::optional<glm::vec2> goal = goalOf(colonist, clicked);
+	ASSERT_TRUE(goal.has_value());
+	EXPECT_TRUE(visibility.isSeen(pointFromLanding(*goal)));
+	EXPECT_LT(glm::distance(*goal, {2.0F + kPastAWall, clicked.y}), 0.15F) << goal->x << ", " << goal->y;
 }
 
 // The seen edge lies on the far bank, then in the river: either way he goes to the near bank, on the line he was sent.
@@ -134,7 +175,7 @@ TEST_F(MoveOrderGoalTest, UnseenGoalAcrossTheRiverHeStandsAtOrdersNothing) {
 }
 
 // A wall hides the ground behind it, open or water: a click past it goes to his own side of it, and from there orders
-// nothing, so the player is told there is no way.
+// nothing.
 TEST_F(MoveOrderGoalTest, UnseenGoalPastAWallBecomesHisSideOfIt) {
 	assets::ConstructionRegistry::Get().clear();
 	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
@@ -190,51 +231,184 @@ TEST_F(MoveOrderGoalTest, RevealOrdersTheClickedPoint) {
 	EXPECT_EQ(world_sim::moveOrderGoal(world, colonist, clicked), std::optional(clicked));
 }
 
-TEST(MoveOrderWatch, TellsOnceWhenAnOrderFindsNoWay) {
-	using ecs::NavState;
-	ecs::World			world;
-	const ecs::EntityID colonist = world.createEntity();
-	world.addComponent<ecs::PlayerControlled>(colonist, ecs::PlayerControlled{});
-	world.addComponent<ecs::Task>(colonist, ecs::Task{});
-	const auto nav = [&](NavState state, ecs::TaskState task = ecs::TaskState::Moving) {
-		world.getComponent<ecs::Task>(colonist)->state = task;
-		world.getComponent<ecs::Task>(colonist)->navState = state;
-	};
-	world_sim::MoveOrderWatch watch;
+namespace {
 
-	nav(NavState::CantFindWayTo);
-	EXPECT_FALSE(watch.takeNoWay(world)) << "nothing was ordered";
+	// A 4 by 6 m room with a door in the middle of its south wall, all of it seen, and the systems that walk a colonist who
+	// knows it.
+	class MoveOrderTest : public MoveOrderGoalTest {
+	  protected:
+		static constexpr glm::vec2 kStart{-28.0F, -12.0F}; // south of the door
+		static constexpr glm::vec2 kInRoom{-29.0F, -21.0F}; // nearest its west wall
+		static constexpr glm::vec2 kPastTheWall{-30.0F - 0.1F - ecs::AgentRadius{}.radiusMeters, -21.0F};
 
-	for (int order = 0; order < 2; ++order) {
-		watch.ordered(colonist);
-		for (const NavState waiting : {NavState::AwaitingRoute, NavState::AwaitingMesh, NavState::Traveling, NavState::Rerouting}) {
-			nav(waiting);
-			EXPECT_FALSE(watch.takeNoWay(world));
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			ASSERT_TRUE(ecs::loadShippedPriorityConfig());
+			visibility.setRevealed(true);
+
+			const std::vector<geometry::Vec2i64> corners{{-30000, -18000}, {-26000, -18000}, {-26000, -24000}, {-30000, -24000}};
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				const construction::SegmentCommitResult wall = walls.commitSegment(
+					construction::test::landingFrame(), corners[corner], corners[(corner + 1) % corners.size()], "Wood", "Standard",
+					construction::kInvalidFoundation, walls.version()
+				);
+				ASSERT_TRUE(wall.ok());
+				ASSERT_TRUE(walls.setSegmentState(wall.id, construction::FoundationState::Built));
+				if (corner == 0) {
+					door = walls.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
+					ASSERT_TRUE(walls.setOpeningState(door, construction::FoundationState::Built));
+				}
+			}
+			navigation.setConstructionWorld(&walls);
+			vision.setConstructionWorld(&walls);
+			visibility.setConstructionWorld(&walls);
+			world.registerSystem<ecs::DoorSystem>().setConstructionWorld(&walls);
+			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			decisions.setNavigationSystem(&navigation);
+			world.registerSystem<ecs::MovementSystem>().setConstructionWorld(&walls);
+			world.registerSystem<ecs::PhysicsSystem>();
+			world.registerSystem<ecs::WallCollisionSystem>().setConstructionWorld(&walls);
+			world.update(kTick);
+			navigation.finishPendingBuilds();
+
+			walker = addColonist(kStart);
+			world.addComponent<ecs::Colonist>(walker, ecs::Colonist{"Walker"});
+			ecs::joinColony(world, walker);
+			world.addComponent<ecs::Velocity>(walker, ecs::Velocity{});
+			world.addComponent<ecs::MovementTarget>(walker, ecs::MovementTarget{pointFromLanding(kStart), 2.0F, false});
+			world.addComponent<ecs::NeedsComponent>(walker, ecs::testing::shippedNeeds());
+			world.addComponent<ecs::Inventory>(walker, ecs::Inventory::createForColonist());
+			world.addComponent<ecs::Task>(walker, ecs::Task{});
+			ecs::Memory memory;
+			memory.owner = walker;
+			for (const construction::WallSegment& wall : walls.segments()) {
+				memory.rememberSegment(wall.id);
+			}
+			memory.rememberOpening(door);
+			world.addComponent<ecs::Memory>(walker, std::move(memory));
+			ASSERT_EQ(decisions.enterControl(walker), ecs::AIDecisionSystem::OrderRefusal::None);
 		}
-		nav(NavState::CantFindWayTo);
-		EXPECT_TRUE(watch.takeNoWay(world));
-		EXPECT_FALSE(watch.takeNoWay(world)) << "told once an order";
+		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
+
+		void set(construction::DoorSetting setting) { ASSERT_TRUE(walls.setDoorSetting(door, setting)); }
+
+		[[nodiscard]] glm::vec2 at() { return ecs::test::metersFromLanding(world.getComponent<ecs::Location>(walker)->point); }
+		[[nodiscard]] const ecs::Task& task() { return *world.getComponent<ecs::Task>(walker); }
+
+		void tick() {
+			world.update(kTick);
+			order.follow(world);
+			EXPECT_NE(task().navState, ecs::NavState::CantFindWayTo) << "his card would say so";
+		}
+
+		void giveUpHisWay() {
+			ecs::Task& given = *world.getComponent<ecs::Task>(walker);
+			navigation.cancelRoute(given.routeTicket);
+			given.routeTicket = navigation.refusedRoute();
+			given.routeGoal = given.targetPosition;
+		}
+
+		// Until he has come to where he was sent.
+		void walk() {
+			for (int count = 0; count < 1800 && task().state == ecs::TaskState::Moving; ++count) {
+				tick();
+			}
+			EXPECT_EQ(task().state, ecs::TaskState::Arrived);
+		}
+
+		static constexpr float		  kTick = 1.0F / 30.0F;
+		construction::ConstructionWorld walls;
+		construction::OpeningId		  door = construction::kInvalidOpening;
+		ecs::EntityID				  walker = ecs::kInvalidEntity;
+		world_sim::MoveOrder		  order;
+	};
+
+} // namespace
+
+TEST_F(MoveOrderTest, AnOrderHeCanWalkGoesToTheClick) {
+	EXPECT_EQ(order.give(world, walker, pointFromLanding(kInRoom)), std::optional(pointFromLanding(kInRoom)));
+	walk();
+	EXPECT_LT(glm::distance(at(), kInRoom), 0.1F);
+}
+
+// He goes round to the wall nearest the click. Ordered there again he stays, and unlocking the door doesn't call him in.
+TEST_F(MoveOrderTest, AnOrderIntoALockedRoomEndsAsNearAsHeCanWalk) {
+	set(construction::DoorSetting::LockedClosed);
+	world.update(kTick);
+	ASSERT_TRUE(order.give(world, walker, pointFromLanding(kInRoom)).has_value());
+	walk();
+	EXPECT_LT(glm::distance(at(), kPastTheWall), 0.15F) << at().x << ", " << at().y;
+
+	const glm::vec2 stopped = at();
+	ASSERT_TRUE(order.give(world, walker, pointFromLanding(kInRoom)).has_value());
+	walk();
+	EXPECT_LT(glm::distance(at(), stopped), 0.1F);
+
+	set(construction::DoorSetting::Ordinary);
+	for (int count = 0; count < 60; ++count) {
+		tick();
 	}
+	EXPECT_LT(glm::distance(at(), stopped), 0.1F) << "the order ended when he stopped";
+}
 
-	// Held inside a placed obstacle: told once the wait is noticeable.
-	nav(NavState::AwaitingRoute);
-	ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
-	task.awaitingSnap = true;
-	watch.ordered(colonist);
-	task.routeWaitTicks = ecs::Task::kFindingWayTicks - 1;
-	EXPECT_FALSE(watch.takeNoWay(world));
-	task.routeWaitTicks = ecs::Task::kFindingWayTicks;
-	EXPECT_TRUE(watch.takeNoWay(world));
-	EXPECT_FALSE(watch.takeNoWay(world));
-	task.awaitingSnap = false;
+TEST_F(MoveOrderTest, ADoorLockedOnTheWayEndsItAsNearAsHeCanWalk) {
+	ASSERT_TRUE(order.give(world, walker, pointFromLanding(kInRoom)).has_value());
+	for (int count = 0; count < 300 && at().y > -15.0F; ++count) {
+		tick();
+	}
+	ASSERT_LT(at().y, -15.0F) << "test setup: he set off for the door";
+	set(construction::DoorSetting::LockedClosed);
+	walk();
+	EXPECT_LT(glm::distance(at(), kPastTheWall), 0.15F) << at().x << ", " << at().y;
+}
 
-	watch.ordered(colonist);
-	nav(NavState::Traveling, ecs::TaskState::Pending);
-	EXPECT_FALSE(watch.takeNoWay(world));
-	nav(NavState::CantFindWayTo);
-	EXPECT_FALSE(watch.takeNoWay(world)) << "the order ended when he got there";
+// Given an order while he walks, with nowhere nearer the new click than where he is, he stops there.
+TEST_F(MoveOrderTest, AnOrderWithNowhereNearerEndsAnEarlierWalk) {
+	visibility.setRevealed(false);
+	ASSERT_TRUE(order.give(world, walker, pointFromLanding(glm::vec2{-20.0F, -12.0F})).has_value());
+	for (int count = 0; count < 30; ++count) {
+		tick();
+	}
+	ASSERT_GT(glm::distance(at(), kStart), 0.5F) << "test setup: he set off";
+	ecs::setPosition(world, walker, pointFromLanding(glm::vec2{0.0F, kNearBankY - 0.4F}));
+	const glm::vec2 stood = at();
+	ASSERT_TRUE(order.give(world, walker, pointFromLanding(glm::vec2{0.0F, 200.0F})).has_value());
+	walk();
+	EXPECT_LT(glm::distance(at(), stood), 0.1F);
+}
 
-	watch.ordered(colonist);
-	world.removeComponent<ecs::PlayerControlled>(colonist);
-	EXPECT_FALSE(watch.takeNoWay(world)) << "let go of, he fails his own routes";
+// MovementSystem gives up a way nav still knows, held on it by something else: he stops where he has got to, for a seen click
+// and for an unseen one, whose goal is another from every place he stands at. Held there too, the order is over.
+TEST_F(MoveOrderTest, AWayHeCantFollowEndsTheOrderWhereHeIs) {
+	for (const bool isSeen : {true, false}) {
+		SCOPED_TRACE(isSeen);
+		visibility.setRevealed(isSeen);
+		ecs::setPosition(world, walker, pointFromLanding(kStart));
+		const glm::vec2 clicked = isSeen ? kInRoom : glm::vec2{-95.0F, -20.0F};
+		ASSERT_EQ(ecs::PlayerVisibilitySystem::gate(world) == nullptr || visibility.isSeen(pointFromLanding(clicked)), isSeen);
+		ASSERT_TRUE(order.give(world, walker, pointFromLanding(clicked)).has_value());
+		for (int count = 0; count < 30; ++count) {
+			tick();
+		}
+		ASSERT_GT(glm::distance(at(), kStart), 0.5F) << "test setup: he set off";
+		giveUpHisWay();
+		tick();
+		EXPECT_LT(glm::distance(ecs::test::metersFromLanding(task().targetPosition), at()), 0.2F) << "sent to where he is";
+		if (task().state == ecs::TaskState::Moving) {
+			giveUpHisWay();
+			tick();
+		}
+		EXPECT_EQ(task().state, ecs::TaskState::Arrived);
+	}
+}
+
+// Let go of, he goes his own ways, and the order says nothing about them.
+TEST_F(MoveOrderTest, TheOrderEndsWhenHeIsLetGoOf) {
+	ASSERT_TRUE(order.give(world, walker, pointFromLanding(kInRoom)).has_value());
+	world.removeComponent<ecs::PlayerControlled>(walker);
+	ecs::Task& given = *world.getComponent<ecs::Task>(walker);
+	given.navState = ecs::NavState::CantFindWayTo;
+	order.follow(world);
+	EXPECT_EQ(given.navState, ecs::NavState::CantFindWayTo);
 }
