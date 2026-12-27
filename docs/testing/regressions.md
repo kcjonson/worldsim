@@ -80,9 +80,9 @@ targets it could see but not reach, especially on large or dense trees.
 
 - [ ] Fell a tree via `give` + harvest. After the tree entity is gone:
   - `foundation?pts=<stump area>&material=Wood&built=0` is **accepted** (no refusal).
-  - `?what=construction` shows the new foundation; the formerly-blocked tile is now walkable.
+  - `?what=construction` shows the new foundation; the ground where the tree stood is now walkable.
 
-**Why this matters:** a felled tree that stays on the navmesh as a non-walkable tile blocks
+**Why this matters:** a felled tree that stays on the navmesh as an obstacle blocks
 subsequent placement and colonist pathing to the stump.
 
 ---
@@ -156,7 +156,7 @@ the landing clearing and a cleared build site all came back once the colony walk
 returned, and partly harvested nodes refilled. A tree back inside ground already meshed read as
 clear ground (`ground` gave `valid` true at its trunk, and a colonist could be spawned inside it).
 Systems: `PlacementExecutor` (its removal record and
-`computeChunkEntities`), `AsyncChunkProcessor`, `GameScene::cleanupUnloadedChunks`.
+`computeChunkEntities`), `AsyncChunkProcessor`.
 
 ---
 
