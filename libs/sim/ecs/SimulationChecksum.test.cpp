@@ -111,6 +111,8 @@ namespace ecs {
 				{ChecksumPart::Tasks, [&] { world.getComponent<Task>(mover)->state = TaskState::Arrived; }},
 				{ChecksumPart::Inventories, [&] { world.getComponent<Inventory>(mover)->leftHand = ItemStack{.defName = "Berry", .quantity = 1}; }},
 				{ChecksumPart::Goals, [&] { world.addComponent<WorkQueue>(mover, WorkQueue{}).addJob("Recipe_Test", 1, 0); }},
+				{ChecksumPart::Goals, [&] { world.getSystem<ActionSystem>().cutWork().start(placeKey(pointFromLanding(kPlaces[0]), 3)); }},
+				{ChecksumPart::Goals, [&] { world.getSystem<ActionSystem>().cutWork().add(placeKey(pointFromLanding(kPlaces[0]), 3), 1.0F); }},
 				{ChecksumPart::Construction,
 				 [&] {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")

@@ -52,6 +52,7 @@ namespace world {
 }
 
 namespace ecs {
+	class CutWork;
 	class LoosePileIndex;
 	class MarkRegistry;
 	class NavigationSystem;
@@ -289,6 +290,8 @@ namespace queries {
 		/// and with `piles`, a remembered pile's live count.
 		const ecs::World*		   world = nullptr;
 		const ecs::LoosePileIndex* piles = nullptr;
+		/// The work done on part-cut things, which makes one cheaper to finish; none reads every thing as uncut.
+		const ecs::CutWork* cutWork = nullptr;
 		/// The placed items: a target that is one is reached at its stand point in its use areas.
 		const ecs::PlacedItemIndex* placedItems = nullptr;
 		std::span<const KnownStorageContainer> storageContainers;

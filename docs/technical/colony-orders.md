@@ -112,7 +112,7 @@ A foundation clears its footprint by marking what stands on it. The region is th
 
 ## Cancel
 
-Removing a mark ends its goal; a colonist whose task's root goal ends drops it through the existing goal-retired path (task-claims.md). The harvest action can't be interrupted by other work, but the marked entries carry `stopsWhenWithdrawn="true"` (queries-and-chains.md), so a cut whose own goal or root goal is gone stops at once. The decision reads the attribute, never the goal type; builds and teardowns leave it out, and started work there finishes. Harvest has no saved progress, so a part-done chop is lost.
+Removing a mark ends its goal; a colonist whose task's root goal ends drops it through the existing goal-retired path (task-claims.md). A cut is never put down for other work, but the marked entries carry `stopsWhenWithdrawn="true"` (queries-and-chains.md), so a cut whose own goal or root goal is gone stops at once. The decision reads the attribute, never the goal type; builds and teardowns leave it out, and started work there finishes. The tree keeps the work done on it (`ActionSystem::cutWork`), so marked again it needs only the rest.
 
 ## Player input
 

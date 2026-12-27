@@ -21,6 +21,8 @@ namespace queries {
 		float takeSeconds = 0.0F;
 		/// Goods somebody already harvested (a pile, a storage container's), which the lean favours over a cut.
 		bool harvested = true;
+		/// Of one take's game seconds, what somebody has already put into this very source: a cut put down part-way.
+		float secondsDone = 0.0F;
 	};
 
 	/// What the asker brings to every source of one item: his walk, his hands, and how much the trip is for.
@@ -77,12 +79,13 @@ namespace queries {
 	}
 
 	/// What the trip costs: the walk for a tool, the walk out and the time there for as many such sources as fill it, one
-	/// shared walk in, less the walk he makes anyway with goods in hand, leaned toward harvested goods. `marginSeconds` comes
-	/// off the walk to the source he is already on his way to, as if it were that much nearer.
+	/// shared walk in, less the work already done on this one and the walk he makes anyway with goods in hand, leaned toward
+	/// harvested goods. `marginSeconds` comes off the walk to the source he is already on his way to, as if it were that much
+	/// nearer.
 	[[nodiscard]] inline float tripCostSeconds(const SupplyTrip& trip, float marginSeconds = 0.0F) {
 		const float out = trip.walkToSourceSeconds - marginSeconds + secondsAtSource(trip.source, trip.wanted);
 		const float whole = (out * sourcesToFill(trip.source, trip.wanted)) + trip.walkInSeconds + trip.walkToToolSeconds;
-		return (whole - trip.straightInSeconds) * leanedShare(trip.source, trip.harvestedLean);
+		return (whole - trip.source.secondsDone - trip.straightInSeconds) * leanedShare(trip.source, trip.harvestedLean);
 	}
 
 	/// tripCostSeconds for each unit wanted, which compares trips for different amounts.

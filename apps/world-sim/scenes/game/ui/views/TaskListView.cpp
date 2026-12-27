@@ -150,10 +150,10 @@ namespace world_sim {
 			}
 			if (const auto* action = world.getComponent<ecs::Action>(colonistId)) {
 				if (action->isActive()) {
-					const int progress = static_cast<int>(action->progress() * 100.0F);
+					const float progress = adapters::actionProgress(world, *action);
 					lines.push_back(status(
 						"current_action",
-						std::format("{} ({}%)", action->values->label, progress),
+						progress >= 0.0F ? std::format("{} ({}%)", action->values->label, static_cast<int>(progress * 100.0F)) : action->values->label,
 						LineStatus::Pending
 					));
 				} else {

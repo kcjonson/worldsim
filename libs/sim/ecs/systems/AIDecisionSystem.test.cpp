@@ -3760,7 +3760,7 @@ namespace ecs::test {
 		// 0.1 s frames at 10x: one game minute a frame, against an hour of regrowth.
 		for (int frame = 0; frame < 55; ++frame) {
 			world->update(0.1F);
-			ASSERT_FALSE(ecs::testing::isPerforming(*getAction(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
+			ASSERT_FALSE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
 		}
 		EXPECT_TRUE(getTask(colonist)->isActive()) << "it took another option rather than standing idle";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
@@ -3771,7 +3771,7 @@ namespace ecs::test {
 		bool harvested = false;
 		for (int frame = 0; frame < 20 && !harvested; ++frame) {
 			world->update(0.1F);
-			harvested = ecs::testing::isPerforming(*getAction(colonist), "harvest");
+			harvested = ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest");
 		}
 		ASSERT_TRUE(harvested) << "the bush is harvested once it is ready";
 		EXPECT_GE(time.simulationSeconds(), 60.0) << "and not before its regrowth time";
@@ -3783,6 +3783,57 @@ namespace ecs::test {
 		EXPECT_TRUE(
 			world->getComponent<Inventory>(colonist)->getQuantity("Berry") > 0 || getNeeds(colonist)->get("hunger").value > 40.0F
 		) << "and paid its berries";
+	}
+
+	/// Picking berries because he is very hungry, he goes on picking when another need is as urgent, and when his hunger
+	/// turns critical with food to hand: only a need that outranks the hunger puts the picking down.
+	TEST_F(AIActionIntegrationTest, PickingToEatIsNotPutDownForTheSameHungerOrANeedOnItsRung) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition bush;
+		bush.defName = "Flora_BerryBush";
+		bush.label = "Berry Bush";
+		bush.capabilities.harvestable = assets::HarvestableCapability{};
+		bush.capabilities.harvestable->yieldDefName = "Berry";
+		bush.capabilities.harvestable->durability = 600.0F;
+		bush.capabilities.harvestable->destructive = false;
+		bush.capabilities.harvestable->regrowthTime = 60.0F;
+		registry.registerTestDefinition(std::move(bush));
+		const uint32_t bushId = registry.getDefNameId("Flora_BerryBush");
+		rewireChains();
+
+		EntityID   colonist = kInvalidEntity;
+		const auto picking = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest"); };
+		const auto step = [&](int frames) {
+			for (int frame = 0; frame < frames; ++frame) {
+				world->update(0.1F);
+			}
+		};
+		const auto pickHungry = [&] {
+			colonist = createColonist({0.0F, 0.0F});
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding, bushId, registry.getCapabilityMask(bushId));
+			setNeedValue(colonist, "hunger", 20.0F);
+			for (int frame = 0; frame < 20 && !picking(); ++frame) {
+				step(1);
+			}
+			// With the bush forgotten the picking is no option of his decisions, so whatever else he could do is selected.
+			world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding, bushId);
+			return picking();
+		};
+		ASSERT_TRUE(pickHungry()) << "precondition: he picks to eat";
+
+		setNeedValue(colonist, "bladder", 11.0F);
+		step(10);
+		EXPECT_TRUE(picking()) << "a need as urgent as his hunger took him off the bush";
+		setNeedValue(colonist, "bladder", 5.0F);
+		step(2);
+		EXPECT_FALSE(picking()) << "a critical need waited for the picking";
+
+		world->destroyEntity(colonist);
+		ASSERT_TRUE(pickHungry()) << "precondition: another picks to eat";
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		setNeedValue(colonist, "hunger", 5.0F);
+		step(10);
+		EXPECT_TRUE(picking()) << "the hunger he was picking for took him off the bush";
 	}
 
 	/// Test that a colonist can complete a full need-fulfill cycle:
