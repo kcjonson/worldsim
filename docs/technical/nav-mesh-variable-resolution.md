@@ -670,7 +670,10 @@ mover more than `kOffRouteMm` (2 m) off the leg of its route it is on has its ro
 
 **Path.** Triangle A* over the mesh scored by taut corridor length (entry 40), with the per-agent
 filter deciding which tagged faces block: belief for walls, and later ownership for the agent's
-own footprint. No heuristic beyond the score (entry 44). **Locate:** a spatial index over
+own footprint. No heuristic beyond the score (entry 44). Where several corridors enter a triangle
+through the same edge, one is dropped only when another is at least as short to every point of that
+edge, which is exact and not sampled. There is no limit on how many are kept, so the route found is
+the shortest and is the same length in both directions (entry 124). **Locate:** a spatial index over
 triangles, updated by each patch for its hole. **Widths:** capped at a maximum clearance and
 refreshed once per patch job, outward from the edges the job's patches changed (`refreshWidths`,
 whose report lists the triangles whose widths changed). The mesh edge counts as an obstacle for
@@ -710,8 +713,8 @@ Elsewhere, where it does not admit him, the path search judges the pair against 
 A junction or seam closure counts when the belief knows any wall of its group. Every triangle the
 gate asks the belief about is reported as touched, so a patch there restarts the search. Its answer
 is kept for the search, as is each pair's verdict, and the asks count as work. The gate runs after
-the cheaper discards (a beaten label, or a state already full of better ones), so it is asked only of
-pairs the search would otherwise take.
+the cheaper discard (a corridor another one beats), so it is asked only of pairs the search would
+otherwise take.
 
 What this leaves, as behaviour:
 - The start and goal triangles are exempt from the width gates, for walls as for water and placed
@@ -1311,3 +1314,12 @@ mesh).
 - The landing limit is centred on `playFramePoint(drop)`, the landing's float drop point: step 16, when the landing hands over a point.
 - `NavigationSystem`'s wall shift (`shiftWalls`, world coordinates step 12) moves each structure's walls by `nav::sheetMillimeters` of its frame's corner, which is the same unreduced conversion: step 17 reduces it with the rest.
 123. **Point forms of nav's queries (world coordinates, step 11; 2026-12-14).** The fourth part of section 4.13. `inSimArea`, `isOnMesh`, `componentAt`, the buildability checks (`isAreaBuildableNow`, `isAreaBuildableOnceCleared`, `isPointBuildableOnceCleared`, `isLineBuildableOnceCleared`), `nearestPathablePoint` with and without a radius, `standPointsBeside`, and `discFitsAt` each have a form taking world points beside the float one, which step 16 deletes once no caller is left. The lookups (the sim-area and mesh tests, a component label, buildability) take the point's millimetres exactly: their helpers now read millimetres, and the float forms convert as they always did, so their answers are unchanged. The searches (stand points, the nearest pathable point, whether a disc fits) run in metres from an anchor, the asked point's millimetres on the sheet, with the asked point a fraction of a millimetre from it (world coordinates section 3.1); the mesh's vertices, built walls' bands, and placed obstacles' outlines are read into that frame, and a place in it goes back to the mesh through `geometry::offsetRounded`. Each search is written once; the float form anchors at the float's millimetres and the point form at the point's, and each answers in its own kind, the asked value itself when the search kept it. So a point far out just off a face is off the mesh by both the mesh test and the search, where a search in play-frame floats read some of them as land. A built band pushes a disc it comes within the stand margin of out to the margin and a millimetre more (nav's lattice unit), so a point a search settled stays outside the margin when asked again from another anchor. Door spans are shared between a band and its copies, and `discFitsAt` reads only the bands near the point into its frame. `StandPoints` is `BasicStandPoints<glm::vec2>` beside `WorldStandPoints`. The sim's callers that noted they waited for these (the AI's off-mesh snap, its stand points and route ends, the structure stand point in chain options, the query evaluator's component label) now call the point forms, and `routeEndAt` takes and gives points; a standing region is placed-item geometry, in the play frame until world coordinates step 5. The drawing tools, which work in a frame at the pointer, hand their buildability checks points; placement and the dev handler still call the float forms.
+124. **The route search dropped shorter corridors; it now keeps every one that could still win (WOR-1869, Colonists sometimes take a longer way than they need to; 2026-12-27).** A route could be longer one way than the other, by 25.9 m at worst over a recorded shore of 1,261 walks. There were two causes, and either alone lost routes. The first: a corridor was judged against another by lower bounds on its length, taken as if they were true. The bound went round one corner and then straight, and the funnel forgot the portals before a bend (entry 43), so a corridor could look shorter than it was and drop a better one. The second: only two corridors were kept per triangle and entry edge, and the best-scoring two are not always the ones that win. Now the funnel always resumes with every portal since the corner it bends at, a corridor's true length is known at every point of the edge, one drops another only when it is no longer at all of them, and there is no limit. Three true samples of the edge (its ends and middle) lost nothing in these counts, but nothing proves they can't, and the exact test expands the same labels. Counted against the code before, each walk searched in both directions at radii of 0 and 300 mm:
+
+    | Ground | Walks differing by over 1 mm, before and after | Worst, before | Labels expanded |
+    |---|---|---|---|
+    | Recorded shore | 83 and 0 of 2,522 | 25.9 m | 13.5% more |
+    | River | 48 and 0 of 762 | 0.93 m | 17.6% more |
+    | Forest | 46 and 0 of 790 | 0.44 m | 9.3% more |
+
+    A search that finds no way and reads the whole mesh expands 18 to 31% more. Keeping the limit at two with the exact test costs 2 to 6% fewer labels than before and leaves 68, 25 and 18 walks differing, the worst by 24.1 m. The most corridors held at once for one triangle and edge was 24. Lengths are the string-pull's own: with a radius the portals are pulled in along their edges, so the path is as short as that approximation allows, not as short as an exact offset of the walls would.
