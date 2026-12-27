@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -436,6 +437,47 @@ namespace ecs {
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
 			EXPECT_TRUE(doors->stateOf(second).value().isOpen);
+		}
+
+		// The world's version moves once for each door that opens, shuts, comes, or goes, and at nothing else.
+		TEST_F(DoorSystemTest, TheStateVersionMovesOnlyWithADoor) {
+			world.update(kTick);
+			std::uint64_t version = doors->stateVersion();
+			const auto	  moved = [&] { return doors->stateVersion() - std::exchange(version, doors->stateVersion()); };
+			world.update(kTick);
+			buildWall({0, 6000}, {4000, 6000});
+			world.update(kTick);
+			EXPECT_EQ(moved(), 0U) << "at rest, and a wall built elsewhere";
+
+			const EntityID body = stand(kDoorway);
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "opened";
+			for (int tick = 0; tick < 30; ++tick) {
+				world.update(kTick);
+			}
+			EXPECT_EQ(moved(), 0U) << "held open";
+			setPosition(world, body, kLanding + kOutside);
+			ASSERT_TRUE(secondsUntilShut(2.0).has_value());
+			EXPECT_EQ(moved(), 1U) << "shut";
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
+			world.update(kTick);
+			EXPECT_EQ(moved(), 0U) << "a shut door locked";
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "kept open";
+
+			setSpeed(GameSpeed::Paused);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
+			world.update(kTick);
+			EXPECT_EQ(moved(), 0U) << "paused";
+			const OpeningId second = buildDoor(wall, 0.25F);
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "one built in the pause";
+			walls.removeOpening(second);
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "and taken out";
+			doors->setConstructionWorld(nullptr);
+			EXPECT_EQ(moved(), 1U) << "and all of them gone";
 		}
 
 		// It stays open until vision has looked since it was last needed, however long that is.

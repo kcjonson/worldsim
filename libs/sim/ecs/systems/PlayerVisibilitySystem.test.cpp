@@ -1,11 +1,13 @@
 #include "PlayerVisibilitySystem.h"
 
+#include "DoorSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
 #include "../World.h"
 #include "../ColonyMembership.h"
+#include "../components/AgentRadius.h"
 #include "../components/Colonist.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
@@ -1616,3 +1618,121 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
+namespace {
+
+	// A wall 8 m long along y = 0 with a door in the middle of it, at x = 4: a doorway 0.9 m wide and 0.2 m deep.
+	class LastSeenDoorTest : public ::testing::Test {
+	  protected:
+		static constexpr glm::vec2 kDoorway{4.0F, 0.0F};
+		static constexpr glm::vec2 kNear{4.0F, -3.0F};
+		static constexpr glm::vec2 kFar{4.0F, -200.0F};
+
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			buildWall(walls, {0, 0}, {8000, 0});
+			door = walls.addOpening(walls.segments().front().id, 0.5F, "Door", "Wood", "Regular");
+			ASSERT_TRUE(walls.setOpeningState(door, construction::FoundationState::Built));
+			doors.setConstructionWorld(&walls);
+			colony.vision.setConstructionWorld(&walls);
+			colony.visibility.setConstructionWorld(&walls);
+		}
+		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
+
+		// Opens or shuts the door on the next tick, whoever is about.
+		void turn(bool open) {
+			ASSERT_TRUE(walls.setDoorSetting(door, open ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed));
+			colony.tick();
+			ASSERT_EQ(isOpen(), open);
+		}
+		void waitUntilShut() {
+			for (int tick = 0; tick < 200 && isOpen(); ++tick) {
+				colony.tick();
+			}
+			ASSERT_FALSE(isOpen());
+		}
+
+		[[nodiscard]] bool			isOpen() const { return doors.stateOf(door).value().isOpen; }
+		[[nodiscard]] bool			seenOpen() const { return colony.visibility.isDoorSeenOpen(door); }
+		[[nodiscard]] std::uint64_t revision() const { return colony.visibility.doorsSeenRevision(); }
+
+		construction::ConstructionWorld walls;
+		Colony							colony;
+		DoorSystem&						doors = colony.world.registerSystem<DoorSystem>();
+		construction::OpeningId			door = construction::kInvalidOpening;
+	};
+
+} // namespace
+
+TEST_F(LastSeenDoorTest, FollowsInSightKeepsTheLastOutOfItAndCatchesUp) {
+	const EntityID colonist = colony.addColonist(kFar);
+	turn(true);
+	EXPECT_FALSE(seenOpen()) << "never seen";
+	EXPECT_EQ(revision(), 0U);
+	EXPECT_FALSE(PlayerVisibilitySystem::showsDoorOpen(colony.world, door));
+	colony.visibility.setRevealed(true);
+	EXPECT_TRUE(PlayerVisibilitySystem::showsDoorOpen(colony.world, door)) << "as it is, with nothing hidden";
+	colony.visibility.setRevealed(false);
+
+	colony.standAt(colonist, kNear);
+	EXPECT_TRUE(seenOpen());
+	turn(false);
+	EXPECT_FALSE(seenOpen());
+	turn(true);
+	EXPECT_TRUE(seenOpen());
+	EXPECT_EQ(revision(), 3U);
+
+	colony.standAt(colonist, kFar);
+	turn(false);
+	EXPECT_TRUE(seenOpen()) << "as he left it";
+	EXPECT_EQ(revision(), 3U);
+	colony.standAt(colonist, kNear);
+	EXPECT_FALSE(seenOpen()) << "seen again";
+
+	colony.standAt(colonist, kFar);
+	turn(true);
+	EXPECT_FALSE(seenOpen()) << "as he left it";
+	EXPECT_EQ(revision(), 4U);
+}
+
+// Whether the player knows that a door shut behind a colonist is whether he still had it in sight.
+TEST_F(LastSeenDoorTest, ShutsBehindHimOnlyIfHeStillSeesIt) {
+	const EntityID colonist = colony.addColonist(kDoorway);
+	colony.world.addComponent<AgentRadius>(colonist, AgentRadius{0.3F});
+	colony.tick();
+	ASSERT_TRUE(isOpen());
+	EXPECT_TRUE(seenOpen()) << "from in the doorway";
+	colony.standAt(colonist, kNear);
+	waitUntilShut();
+	EXPECT_FALSE(seenOpen());
+
+	colony.standAt(colonist, kDoorway);
+	EXPECT_TRUE(seenOpen());
+	colony.standAt(colonist, kFar);
+	waitUntilShut();
+	EXPECT_TRUE(seenOpen());
+}
+
+// A wall across his view hides the middle of the doorway and leaves one side of it.
+TEST_F(LastSeenDoorTest, FollowsADoorHeSeesOnlyPartOf) {
+	buildWall(walls, {-6000, -3000}, {4100, -3000});
+	colony.addColonist({4.0F, -6.0F});
+	turn(true);
+	ASSERT_FALSE(colony.visibility.isVisible(fromLanding(4.0F, -0.15F)));
+	ASSERT_FALSE(colony.visibility.isVisible(fromLanding(4.0F, 0.15F)));
+	EXPECT_TRUE(seenOpen());
+	turn(false);
+	EXPECT_FALSE(seenOpen());
+}
+
+TEST_F(LastSeenDoorTest, ForgetsADoorThatIsGone) {
+	const EntityID colonist = colony.addColonist(kNear);
+	turn(true);
+	ASSERT_TRUE(seenOpen());
+	colony.standAt(colonist, kFar);
+	const std::uint64_t before = revision();
+	walls.removeOpening(door);
+	colony.tick();
+	EXPECT_FALSE(seenOpen());
+	EXPECT_EQ(revision(), before + 1);
+}

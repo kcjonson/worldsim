@@ -29,7 +29,7 @@ Each rule is Kevin's, with the date it was given. A later rule replaces an earli
 10. The seen record is an exact polygon union. All data is vector; there is no raster, grid, bitmap, or mask texture anywhere in this system. (2026-11-13.)
 11. Edges are hard vector edges in the first build. Soft edges and pixel effects wait for a later style pass. (2026-11-13.) (Replaced by rule 26.)
 12. "Where the player can see" means seen, for move orders and for placing and drawing alike. (2026-11-13.)
-13. A seen static thing shows as it was last seen, not as it is. That is the rule; the first build draws live state, and the last-seen record is built with the first thing that can change while nobody watches (3.6). (2026-11-13.)
+13. A seen static thing shows as it was last seen, not as it is. That is the rule. Doors are the first thing that can change while nobody watches, and have their record; everything else is still drawn as it is (3.6). (2026-11-13.)
 14. The camera pans freely. It is not held to the seen area. (2026-11-13.)
 15. A move order onto unseen ground sends the colonist to the edge of seen ground on the way to the click. (2026-11-13.)
 16. The seen area never shrinks. It is the colony's record, not one colonist's, and a colonist's death takes nothing from it. (2026-11-13.)
@@ -198,7 +198,9 @@ The upright stream draws a small thing (8 pixels or less on screen) in no fixed 
 
 **Persist once seen.** Everything else: placed flora and rocks, things on the ground, piles, stations, storage, blueprints, foundations, walls, and openings. On seen ground they draw under the tint and can be selected. On unseen ground they are under the black and cannot.
 
-**Last seen, not live (rule 13).** The rule is that a seen thing out of sight shows as it was when last seen, as colonist memory does. The first build shows live state instead, because nothing changes unwatched today except a harvested bush coming back into fruit. The last-seen record is its own task, built with the first thing that can change while nobody looks (animals that eat, another colony that builds, growth). It will need per-area frozen copies that the baked-flora and groundcover renderers cannot give per thing today.
+**Last seen, not live (rule 13).** The rule is that a seen thing out of sight shows as it was when last seen, as colonist memory does. Doors have such a record, below. Everything else shows live state, because nothing else changes unwatched today except a harvested bush coming back into fruit. The general record is its own task (WOR-860, "Seen things show as last seen, not live"), built when more can change while nobody looks (animals that eat, another colony that builds, growth). It will need per-area frozen copies that the baked-flora and groundcover renderers cannot give per thing today.
+
+**Doors as last seen.** `PlayerVisibilitySystem::isDoorSeenOpen` is a door's true state while a player colonist sees it, and what it was then once none does. One never seen reads shut, and one taken out is forgotten. A colonist sees a door when it is among the openings of his last look (`SightShape::openingsSeen`), the test by which he learns of it and by which its wall is lit. Points in front of the doorway would miss a door he sees only one side of. Doors move, then vision looks, then this reads both, in one tick: a door that shuts behind somebody is recorded shut if his last look held it, and stays open in the record if it didn't. The look can be up to one vision pass or one rebuild step (0.5 m) old. It reads doors only for a colonist whose look is new, and for all of them when `DoorSystem::stateVersion()` moves, so its cost follows what colonists see and not how many doors there are. With player visibility off or absent, a door shows as it is (`showsDoorOpen`).
 ### 3.7 Input
 
 | Action | Rule | Where |

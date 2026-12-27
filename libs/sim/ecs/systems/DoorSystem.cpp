@@ -96,6 +96,7 @@ void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	constructionWorld = world;
 	constructionVersion.reset();
 	settingVersion = 0;
+	stateChanges += doors.empty() ? 0 : 1;
 	doors.clear();
 	openDoors.clear();
 	doorways = {};
@@ -158,6 +159,7 @@ void DoorSystem::refreshDoors() {
 
 	doorsRead.clear();
 	bool changed = false;
+	bool isNew = false;
 	auto known = doors.begin();
 	for (const cons::Opening& opening : constructionWorld->openings()) {
 		std::optional<Doorway> doorway = doorwayOf(*constructionWorld, opening);
@@ -175,13 +177,15 @@ void DoorSystem::refreshDoors() {
 			door = {.id = opening.id, .setting = opening.setting};
 			door.state.isOpen = opening.setting == DoorSetting::AlwaysOpen;
 			door.neededTick = kFirstSeen;
-			changed = true;
+			isNew = true;
 		}
 		door.doorway = *std::move(doorway);
 	}
-	if (!changed && doorsRead.size() == doors.size()) {
+	const bool cameOrWent = isNew || doorsRead.size() != doors.size();
+	if (!changed && !cameOrWent) {
 		return;
 	}
+	stateChanges += cameOrWent ? 1 : 0;
 	doors.swap(doorsRead);
 	doorways = {};
 	const geometry::globe::Planet&	   planet = world::WorldGrid::active().planet();
@@ -241,11 +245,16 @@ void DoorSystem::takeUpSettings() {
 		}
 		door.setting = opening->setting;
 		if (door.setting == DoorSetting::AlwaysOpen && !door.state.isOpen) {
-			door.state.isOpen = true;
-			++door.state.revision;
+			set(door, true);
 		}
 	}
 	listOpenDoors();
+}
+
+void DoorSystem::set(Door& door, bool isOpen) {
+	door.state.isOpen = isOpen;
+	++door.state.revision;
+	++stateChanges;
 }
 
 void DoorSystem::need(Door& door) {
@@ -253,8 +262,7 @@ void DoorSystem::need(Door& door) {
 	door.neededAt = clock;
 	door.neededAtGameTime = gameTime;
 	if (!door.state.isOpen) {
-		door.state.isOpen = true;
-		++door.state.revision;
+		set(door, true);
 		openDoors.push_back(static_cast<std::size_t>(&door - doors.data()));
 	}
 }
@@ -388,8 +396,7 @@ void DoorSystem::closeUnneeded() {
 		if (door.setting != DoorSetting::LockedClosed && (clock - door.neededAt < holdOpen || !seen)) {
 			return false;
 		}
-		door.state.isOpen = false;
-		++door.state.revision;
+		set(door, false);
 		return true;
 	});
 }

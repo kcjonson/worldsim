@@ -45,6 +45,7 @@ add_library(sim
     ecs/systems/UseRoom.cpp
     ecs/systems/DeliveryStands.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
+    ecs/systems/LastSeenDoors.cpp
     ecs/systems/PlayerVisibilitySystem.cpp
     ecs/systems/NavigationSystem.cpp
     ecs/spatial/AgentSpatialHash.cpp

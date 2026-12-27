@@ -1,5 +1,6 @@
 #include "PlayerVisibilitySystem.h"
 
+#include "DoorSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
@@ -148,6 +149,17 @@ namespace ecs {
 		return walls;
 	}
 
+	void PlayerVisibilitySystem::seeDoors(const VisionSystem::SightShape& shape, const DoorSystem& doors) {
+		if (shape.openingsSeen == nullptr) {
+			return;
+		}
+		for (const construction::OpeningId opening : *shape.openingsSeen) {
+			if (const std::optional<DoorSystem::DoorState> state = doors.stateOf(opening)) {
+				doorsSeen.see(opening, state->isOpen);
+			}
+		}
+	}
+
 	void PlayerVisibilitySystem::update(float /*deltaTime*/) {
 		const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 		if (vision != nullptr && sweepVision != vision) {
@@ -167,6 +179,8 @@ namespace ecs {
 				return built;
 			});
 		}
+		const DoorSystem* doors = world->tryGetSystem<DoorSystem>();
+		const bool		  doorsMoved = doors != nullptr && doorsVersion != doors->stateVersion();
 		if (vision != nullptr) {
 			// The player's speed alone, as walking.
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
@@ -177,6 +191,10 @@ namespace ecs {
 				const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
 				if (!shape.has_value()) {
 					continue;
+				}
+				if (doors != nullptr && (doorsMoved || observer.doorsBuild != shape->buildRevision)) {
+					seeDoors(*shape, *doors);
+					observer.doorsBuild = shape->buildRevision;
 				}
 				const std::int64_t sightMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 				if (sightMm - vision::kSeenSlackMm < vision::kSeenLeastRadiusMm) {
@@ -200,6 +218,10 @@ namespace ecs {
 				}
 			}
 		}
+		if (doorsMoved) {
+			doorsSeen.forgetGone(*doors);
+			doorsVersion = doors->stateVersion();
+		}
 		for (auto it = observers.begin(); it != observers.end();) {
 			if (it->second.present) {
 				it->second.present = false;
@@ -217,6 +239,14 @@ namespace ecs {
 	const PlayerVisibilitySystem* PlayerVisibilitySystem::gate(World& world) {
 		const PlayerVisibilitySystem* visibility = world.tryGetSystem<PlayerVisibilitySystem>();
 		return visibility != nullptr && !visibility->revealed() ? visibility : nullptr;
+	}
+
+	bool PlayerVisibilitySystem::showsDoorOpen(World& world, construction::OpeningId door) {
+		if (const PlayerVisibilitySystem* visibility = gate(world)) {
+			return visibility->isDoorSeenOpen(door);
+		}
+		const DoorSystem* doors = world.tryGetSystem<DoorSystem>();
+		return doors != nullptr && doors->stateOf(door).value_or(DoorSystem::DoorState{}).isOpen;
 	}
 
 	const vision::globe::SightFeed* PlayerVisibilitySystem::feedOf(EntityID colonist) const {

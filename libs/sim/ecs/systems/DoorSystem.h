@@ -62,6 +62,9 @@ class DoorSystem : public ISystem {
 	/// None for an opening that is no built door, and for one built since the last update.
 	[[nodiscard]] std::optional<DoorState> stateOf(construction::OpeningId door) const;
 
+	/// Moves when any door opens or closes, or one comes or goes, and at nothing else. In a pause only the last two happen.
+	[[nodiscard]] std::uint64_t stateVersion() const { return stateChanges; }
+
 	/// The doors the mover's route goes through, in the order he comes to them, from where he was when the list was made: at the
 	/// first update after the route landed, and again when a door is built, taken out, or moved. Those he has passed since stay in it.
 	/// Empty for an animal.
@@ -109,6 +112,7 @@ class DoorSystem : public ISystem {
 	void refreshDoors();
 	void takeUpSettings();
 	void need(Door& door);
+	void set(Door& door, bool isOpen);
 	void needWhereBodiesStand();
 	void needWhereRoutesGo(float scaledDeltaTime);
 	void needAhead(const world::WorldPoint& at, double reachMeters, const NavPath& path, const Route& route);
@@ -127,6 +131,7 @@ class DoorSystem : public ISystem {
 	std::vector<std::size_t>	openDoors; // the slots of those that may close: open, and not always open
 	geometry::globe::SpaceGrid	doorways;  // by slot
 	std::uint64_t				doorsRevision = 1; // moves when a doorway comes, goes, or moves
+	std::uint64_t				stateChanges = 0;
 
 	std::unordered_map<EntityID, Route> routes; // of those walking one
 
