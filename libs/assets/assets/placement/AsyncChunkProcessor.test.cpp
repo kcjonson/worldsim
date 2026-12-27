@@ -148,7 +148,8 @@ namespace {
 	// Queues the chunk and waits until it is handed over. No deadline: a slow runner can't be told from a hang by the
 	// clock, so a job that never finishes is left to the assets-tests ctest TIMEOUT.
 	::testing::AssertionResult placeAndWait(AsyncChunkProcessor& processor, const OneChunk& world) {
-		processor.update();
+		// Publishing nothing yet: the worker may be done with the chunk before the update that queued it ends
+		processor.update(AsyncChunkProcessor::kNone);
 		if (!processor.isProcessing(world.chunk)) {
 			return ::testing::AssertionFailure() << "the chunk was not queued";
 		}
@@ -311,7 +312,7 @@ TEST_F(AsyncChunkProcessorTests, ThePlacementOfADroppedChunkIsCancelled) {
 // A placement that finished for a chunk dropped since is not published: update drops before it publishes.
 TEST_F(AsyncChunkProcessorTests, TheFinishedPlacementOfADroppedChunkIsNeverPublished) {
 	AsyncChunkProcessor processor(world.with(*executor));
-	processor.update();
+	processor.update(AsyncChunkProcessor::kNone);
 	ASSERT_TRUE(processor.isProcessing(world.chunk));
 
 	// The one worker takes jobs in the order they were queued, so the placement is done once this later one is
@@ -342,7 +343,7 @@ TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 	world.letGo();
 	const std::size_t queued = world.keeper.jobs().queuedCount();
 	const std::size_t spent = world.keeper.jobs().spentCount();
-	processor.update();
+	processor.update(AsyncChunkProcessor::kNone);
 	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
 	EXPECT_EQ(world.keeper.jobs().spentCount(), spent + 1) << "its index waits for the worker";
 	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued);
@@ -421,7 +422,7 @@ TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheGroundsChanges) {
 	EXPECT_TRUE(world.isPlaced());
 
 	executor->unloadChunk(world.chunk);
-	processor.update();
+	processor.update(AsyncChunkProcessor::kNone);
 	EXPECT_FALSE(processor.isProcessing(world.chunk)) << "nothing changed, so nothing is queued";
 
 	executor->storeChunkResult({.coord = world.chunk});
@@ -455,7 +456,7 @@ TEST_F(AsyncChunkProcessorTests, AChunkIsPlacedAgainWhenItsGroundIsMadeAgain) {
 	world.keeper.remake(std::vector{world::test::origin().place()});
 	world.keeper.finish();
 	EXPECT_FALSE(world.isPlaced()) << "the new ground has none of its things yet";
-	processor.update();
+	processor.update(AsyncChunkProcessor::kNone);
 	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr) << "what stood on the old ground went";
 	EXPECT_TRUE(processor.isProcessing(world.chunk));
 	processor.waitAll();
