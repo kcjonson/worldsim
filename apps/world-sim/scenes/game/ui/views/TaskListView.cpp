@@ -93,6 +93,31 @@ namespace world_sim {
 			return std::string(rungLabel(rungs[tier]));
 		}
 
+		// The terms of the option's score: distance, skill, the player's priority, his mark, and the in-progress margin,
+		// then those only stocking work has, each where it counts for something.
+		std::string scorePartsText(const ecs::EvaluatedOption& option) {
+			std::string text = std::format(
+				"  dist {}, skill {}, priority {}, mark {}, hys {}",
+				static_cast<int>(option.distanceFactor),
+				option.skillBonus,
+				static_cast<int>(option.workPriorityBonus),
+				option.markBonus,
+				option.hysteresisBonus
+			);
+			const std::array<std::pair<std::string_view, int>, 4> stocking = {{
+				{"level", option.storagePriorityBias},
+				{"minimum", static_cast<int>(option.belowMinimumBonus)},
+				{"same goods", option.sameGoodsBonus},
+				{"waiting", static_cast<int>(option.waitingBonus)},
+			}};
+			for (const auto& [name, points] : stocking) {
+				if (points != 0) {
+					text += std::format(", {} {}", name, points);
+				}
+			}
+			return text;
+		}
+
 		Line header(std::string key, std::string text) {
 			return {
 				.key = std::move(key),
@@ -157,14 +182,7 @@ namespace world_sim {
 					));
 					lines.push_back({
 						.key = key + "_detail",
-						.text = std::format(
-							"  dist {}, skill {}, priority {}, age {}, hys {}",
-							static_cast<int>(option.distanceFactor),
-							option.skillBonus,
-							static_cast<int>(option.workPriorityBonus),
-							option.taskAgeBonus,
-							option.hysteresisBonus
-						),
+						.text = scorePartsText(option),
 						.status = LineStatus::Idle,
 						.fontSize = tokens::fontSize::fs2xs,
 						.margin = kLineSpacing * 0.25F,

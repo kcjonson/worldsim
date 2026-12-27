@@ -32,31 +32,38 @@ namespace assets {
 		int16_t bonus = 0; // Within-tier hysteresis margin for the in-progress option
 	};
 
-	/// Within-tier distance factor config.
-	/// Replaces the old +-50 distanceBonus for the (tier, score) arbitration. The distance factor is
-	/// the dominant within-tier score term: it decreases monotonically with distance and is weighted
-	/// to dominate skill (0-100) and task age (0-100) across the working range, so the nearest
-	/// reachable source wins within a tier (fixes "chops a tree 70 m away over an adjacent one").
-	/// Linear curve: factor(d) = maxFactor * max(0, 1 - d / maxDistance), clamped to [0, maxFactor].
+	/// Within-tier distance factor config: -factor * log2(1 + metres / scale), 0 at his feet, -factor at `scale` metres, and
+	/// falling for good. Every metre counts, and each counts less the farther off it is.
 	struct DistanceFactorConfig {
-		float maxDistance = 0.0F; // Distance (m) at which the factor reaches 0
-		float maxFactor = 0.0F;	  // Factor at distance 0 (dominates skill+age, exceeds hysteresis)
+		float factor = 0.0F;
+		float scale = 0.0F; // metres
 	};
 
-	/// Task age bonus config
-	struct TaskAgeBonusConfig {
-		int16_t bonusPerMinute = 0; // Bonus per minute unclaimed
-		int16_t maxBonus = 0;		// Cap for age bonus
+	/// What stocking a storage container short of its minimum adds to a haul's score: `bonus`, and up to `missing` more by the
+	/// share of the minimum that is missing.
+	struct BelowMinimumConfig {
+		int16_t bonus = 0;
+		int16_t missing = 0;
+	};
+
+	/// What the source a hauler tops his load up from gains: more of the goods he carries.
+	struct SameGoodsConfig {
+		int16_t bonus = 0;
+	};
+
+	/// What a haul of a loose pile gains for each game hour it has lain there (ResourceStack::waitingSince), up to `maxBonus`.
+	struct WaitingConfig {
+		int16_t bonusPerHour = 0;
+		int16_t maxBonus = 0;
 	};
 
 	/// Storage-priority weight config (AI arbitration, within the opportunistic_work rung only).
 	/// A storage-stocking option's destination storage container has a StoragePriority for the item (Low..Critical,
 	/// ranked 0..3). The within-tier score gains rank * weight, so a higher-priority destination storage container
-	/// outranks a lower-priority one even when farther. Set to the distance factor's max (300) so
-	/// storage priority DOMINATES distance within that rung (a Critical storage container farther away beats a Low one
-	/// nearer). It can never cross a tier boundary: tier is compared first, lexicographically.
+	/// outranks a lower-priority one that is a good deal nearer. It can never cross a tier boundary: tier is compared
+	/// first, lexicographically.
 	struct StoragePriorityConfig {
-		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight, 4..7 while short of its minimum)
+		int16_t weight = 0;
 	};
 
 	/// What a storage container being the owner's own is worth as a place for their things, beside its level and its
@@ -138,10 +145,8 @@ namespace assets {
 
 		// --- Bonus Calculations ---
 
-		/// Calculate the within-tier distance factor for the (tier, score) arbitration: a strong,
-		/// monotonically-decreasing nearest-source term. factor(d) = maxFactor * max(0, 1 - d/maxDistance).
-		/// @param distance Distance to task target (meters)
-		/// @return Distance factor in [0, maxFactor]
+		/// The within-tier distance factor of a target `distance` metres off (DistanceFactorConfig): 0 or less, never rising
+		/// with distance, and the same to the bit on every machine.
 		[[nodiscard]] float calculateDistanceFactor(float distance) const;
 
 		/// Get in-progress task bonus
@@ -178,15 +183,18 @@ namespace assets {
 		/// "on" one, and as much down below it.
 		[[nodiscard]] float calculateSeekShift(int value) const;
 
-		/// Calculate task age bonus
-		/// @param taskAge Age of task in seconds
-		/// @return Age bonus
-		[[nodiscard]] int16_t calculateTaskAgeBonus(float taskAge) const;
+		/// What a haul gains for filling a minimum of which `missingShare`, 0 to 1, is missing.
+		[[nodiscard]] float calculateBelowMinimumBonus(float missingShare) const;
+
+		/// What the source a hauler tops his load up from gains.
+		[[nodiscard]] int16_t getSameGoodsBonus() const { return sameGoodsConfig.bonus; }
+
+		/// What a haul gains for a pile that has lain `gameHours`.
+		[[nodiscard]] float calculateWaitingBonus(double gameHours) const;
 
 		// --- Config Getters ---
 
-		[[nodiscard]] const DistanceFactorConfig&  getDistanceFactorConfig() const { return distanceFactorConfig; }
-		[[nodiscard]] const TaskAgeBonusConfig&	   getTaskAgeConfig() const { return taskAgeConfig; }
+		[[nodiscard]] const DistanceFactorConfig& getDistanceFactorConfig() const { return distanceFactorConfig; }
 
 	  private:
 		PriorityConfig() = default;
@@ -215,11 +223,13 @@ namespace assets {
 		DistanceFactorConfig  distanceFactorConfig;
 		InProgressBonusConfig inProgressConfig;
 		StoragePriorityConfig storagePriorityConfig;
+		BelowMinimumConfig	  belowMinimumConfig;
+		SameGoodsConfig		  sameGoodsConfig;
+		WaitingConfig		  waitingConfig;
 		OwnContainerConfig	  ownContainerConfig;
 		MarkBonusConfig		  markBonusConfig;
 		HarvestedLeanConfig	  harvestedLeanConfig;
 		WorkPriorityConfig	  workPriorityConfig;
-		TaskAgeBonusConfig	  taskAgeConfig;
 
 		std::vector<std::string> problemList;
 	};

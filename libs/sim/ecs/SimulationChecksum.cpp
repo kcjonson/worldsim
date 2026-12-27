@@ -442,7 +442,7 @@ namespace ecs {
 			}
 			hash.addAll(
 				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.goal.expectedYield,
-				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
+				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.stocks, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
 				chain.takenItem, chain.takenQuantity, chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff,
 				chain.goodsTaken, chain.goodsClaimed, chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
 			);
@@ -485,12 +485,12 @@ namespace ecs {
 					   [](StateHash& hash, const Task& task) {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
-							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen,
-							   task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
+							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
+							   task.fetchedForMinimum, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
 							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
-							   into.addAll(cargo.itemDefNameId, cargo.quantity);
+							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.boundFor);
 						   });
 						   add(hash, task.chain);
 					   }
@@ -513,9 +513,10 @@ namespace ecs {
 				   sumOver<DecisionTrace>(world, [tableRevision](StateHash& hash, const DecisionTrace& trace) {
 					   // As needsForbiddenTo reads them: none once the work table has changed.
 					   hash.add(trace.needsOff.tableRevision == tableRevision ? trace.needsOff.needs : NeedMask{0});
-					   hash.add(trace.refillNext.has_value());
-					   if (trace.refillNext.has_value()) {
-						   hash.addAll(trace.refillNext->rootGoalId, trace.refillNext->item, trace.refillNext->units);
+					   hash.add(trace.next.has_value());
+					   if (trace.next.has_value()) {
+						   hash.addAll(trace.next->rootGoalId, trace.next->item, trace.next->units);
+						   add(hash, trace.next->source);
 					   }
 				   }) +
 				   clothesToChange(world);
@@ -550,7 +551,7 @@ namespace ecs {
 					   }
 				   ) +
 				   sumOver<ResourceStack>(
-					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem); }
+					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince); }
 				   ) +
 				   sumOver<Packaged>(
 					   world,
@@ -578,7 +579,7 @@ namespace ecs {
 				const SuspendedWork& suspended = *task.suspended;
 				hash.addAll(
 					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
-					suspended.row.index, suspended.letGo
+					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom, suspended.fetchedForMinimum
 				);
 				add(hash, suspended.claims);
 			}
@@ -586,7 +587,7 @@ namespace ecs {
 
 		void add(StateHash& hash, const GoalTask& goal) {
 			hash.addAll(
-				goal.type, goal.destinationEntity, goal.destinationPosition, goal.destinationDefNameId, goal.createdAt, goal.owner,
+				goal.type, goal.destinationEntity, goal.destinationPosition, goal.destinationDefNameId, goal.owner,
 				goal.parentGoalId, goal.status, goal.yieldDefNameId, goal.acceptedDefNameIds, goal.acceptedCategories, goal.builderSpots,
 				goal.marked.has_value()
 			);

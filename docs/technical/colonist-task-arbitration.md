@@ -261,8 +261,8 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 ### Within-tier score composition
 
 ```
-score = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus
-        + storagePriorityBias + markBonus + workPriorityBonus
+score = distanceFactor + skillBonus + hysteresisBonus + storagePriorityBias + belowMinimumBonus
+        + sameGoodsBonus + waitingBonus + markBonus + workPriorityBonus
 ```
 
 `distanceFactor` is a strong nearest-reachable-source term (exact formula: open question;

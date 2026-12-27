@@ -7,7 +7,7 @@
 -->
 <colonyWork>
   <work id="build" goal="build" category="construction" rung="committed_work"
-        label="Building structure" card="Building" ages="false">
+        label="Building structure" card="Building">
     <source query="builder_spot"/>
     <chain id="build"/>
   </work>

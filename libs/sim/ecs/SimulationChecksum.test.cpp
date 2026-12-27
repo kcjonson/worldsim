@@ -21,6 +21,7 @@
 #include "components/NavPath.h"
 #include "components/Needs.h"
 #include "components/Posture.h"
+#include "components/ResourceStack.h"
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
@@ -171,11 +172,13 @@ namespace ecs {
 			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
-				{[](DecisionTrace& trace) { trace.refillNext = DecisionTrace::RefillNext{}; },
-				 [](DecisionTrace& trace) { trace.refillNext->rootGoalId = 7; },
-				 [](DecisionTrace& trace) { trace.refillNext->item = 7; },
-				 [](DecisionTrace& trace) { trace.refillNext->units = 7; }}
+				{[](DecisionTrace& trace) { trace.next = DecisionTrace::NextWork{}; },
+				 [](DecisionTrace& trace) { trace.next->rootGoalId = 7; },
+				 [](DecisionTrace& trace) { trace.next->item = 7; },
+				 [](DecisionTrace& trace) { trace.next->units = 7; },
+				 [](DecisionTrace& trace) { trace.next->source.defNameId = 7; }}
 			);
+			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }});
 			changes.emplace_back(ChecksumPart::Tasks, [&] {
 				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
 			});

@@ -126,7 +126,6 @@ namespace assets::entry_loading {
 			 "card",
 			 "delivering",
 			 "deliveringCard",
-			 "ages",
 			 "goesFirst",
 			 "skill",
 			 "mark",
@@ -171,7 +170,6 @@ namespace assets::entry_loading {
 			entry.rootTexts.push_back(std::move(text));
 		}
 		optional(node, "skill", entry.skill, label);
-		entry.ages = boolean(node, "ages", label).value_or(true);
 		entry.goesFirst = boolean(node, "goesFirst", label).value_or(false);
 		entry.stopsWhenWithdrawn = boolean(node, "stopsWhenWithdrawn", label).value_or(false);
 		const std::optional<std::size_t> goal = choice(node, "goal", label, kWorkGoalNames, true);

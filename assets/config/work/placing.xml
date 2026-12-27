@@ -7,7 +7,7 @@
 -->
 <colonyWork>
   <work id="place_packaged" goal="place_packaged" category="construction" rung="committed_work"
-        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false" goesFirst="true">
+        label="Placing {}" carrying="Delivering {}" card="Placing" goesFirst="true">
     <chain id="place_packaged"/>
   </work>
 

@@ -86,6 +86,12 @@ namespace ecs {
 		/// The same toward the item's own minimum alone.
 		[[nodiscard]] uint32_t ownShortage(Moving arriving = {}) const { return std::min(itemShort(arriving), underMaximums(arriving)); }
 
+		/// The share of a minimum still missing, 0 to 1: the item's own or its category's, whichever lacks more of it.
+		[[nodiscard]] float missingShare(Moving arriving = {}) const {
+			const auto share = [](uint32_t lacking, uint32_t kept) { return kept > 0 ? static_cast<float>(lacking) / static_cast<float>(kept) : 0.0F; };
+			return std::max(share(itemShort(arriving), minimum), share(categoryShort(arriving), categoryMinimum));
+		}
+
 		/// What may go to another storage container once `leaving` has gone: what stands above both minimums. No minimum holds an
 		/// item it doesn't take, so all of that may go.
 		[[nodiscard]] uint32_t spare(Moving leaving = {}) const {
