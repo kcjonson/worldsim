@@ -1,7 +1,7 @@
 # Scenario 24: Pull between storage containers
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet, steps 1 to 14 and the exit. 2026-12-23. Steps 15 to 17 (WOR-1854) are unverified.
+**Last verified:** 2026-12-25 on the round planet, steps 1 to 14 and the exit. 2026-12-23. 2026-12-27 (Debug), steps 1 to 7 and 15 to 17.
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
 up to the higher storage container's limit, never below the lower storage container's own minimum, an item's or a category's

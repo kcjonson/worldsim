@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. Step 23 (WOR-1854) is unverified, and steps 1 and 16 were changed on 2026-12-27 and not run since.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
