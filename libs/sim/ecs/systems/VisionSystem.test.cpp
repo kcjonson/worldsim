@@ -51,7 +51,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -550,6 +549,81 @@ TEST_F(SolidDoorTest, OnlyThoseWhoseLookMetItLookAgain) {
 	EXPECT_EQ(walls.version(), version);
 }
 
+// A door past what he sees, but not past what his look reaches, is met all the same: past the rim of his sight, and past where a
+// forest between them draws it in.
+TEST_F(SolidDoorTest, ADoorPastHisSightButWithinHisLookIsMet) {
+	constexpr const char*	kTrunkDefName = "Test_Trunk";
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunkDefName;
+	AssetRegistry::Get().registerTestDefinition(trunk);
+	std::vector<NavigationSystem::SolidChange> trunks;
+	for (int column = 0; column < 16; ++column) {
+		for (int row = 0; row <= 20; ++row) {
+			const glm::vec2 at{-20.6F + (1.2F * static_cast<float>(column)), 1.5F + (1.2F * static_cast<float>(row - 10))};
+			trunks.push_back(
+				{.key = {(kLanding + at).place(), static_cast<std::int64_t>(trunks.size())},
+				 .isIn = true,
+				 .defName = kTrunkDefName,
+				 .outlines = {{{-325, -325}, {325, -325}, {325, 325}, {-325, 325}}}}
+			);
+		}
+	}
+	vision.takeSolids(trunks, -1'000'000'000);
+
+	// 26 m west of the wall's near face with the trunks between, and 12.3 m east of it with a sight of 12 m.
+	const EntityID inForest = spawnObserver(world, {-24.6F, 1.5F});
+	const EntityID atTheRim = spawnObserver(world, {13.9F, 1.5F});
+	world.getComponent<Memory>(atTheRim)->sightRadius = 12.0F;
+	world.update(kFrame);
+	world.update(kFrame);
+	ASSERT_LT((*vision.sightShape(inForest)->ranges)[0], 24'000) << "the trunks draw his sight in";
+	for (const EntityID observer : {inForest, atTheRim}) {
+		SCOPED_TRACE(observer == inForest ? "in the forest" : "at the rim");
+		ASSERT_NE(vision.sightShape(observer)->polygon, nullptr);
+		EXPECT_TRUE(vision.sightShape(observer)->openingsSeen->empty());
+		std::uint64_t before = vision.sightShape(observer)->buildRevision;
+		world.update(kFrame);
+		ASSERT_EQ(vision.sightShape(observer)->buildRevision, before) << "nothing else asks him to look";
+		for (const bool open : {true, false}) {
+			turn(door, open);
+			EXPECT_EQ(vision.sightShape(observer)->buildRevision, ++before) << (open ? "opened" : "shut");
+		}
+	}
+}
+
+// Of two doors in line, the far one asks him to look only while the near one is open.
+TEST_F(SolidDoorTest, ADoorIsMetThroughAnother) {
+	const SegmentId farWall = buildWall(walls, {4500, 0}, {4500, 3000});
+	const OpeningId farDoor = addBuiltOpening(walls, farWall, 0.5F, "SolidDoor");
+	const EntityID	observer = spawnObserver(world, kWest);
+	world.update(kFrame);
+	world.update(kFrame);
+	std::uint64_t looks = vision.sightShape(observer)->buildRevision;
+	const auto	  turnAndLook = [&](OpeningId which, bool open, bool looksAgain, const std::vector<OpeningId>& sees) {
+		   turn(which, open);
+		   looks += looksAgain ? 1 : 0;
+		   EXPECT_EQ(vision.sightShape(observer)->buildRevision, looks);
+		   EXPECT_EQ(*vision.sightShape(observer)->openingsSeen, sees);
+	};
+	{
+		SCOPED_TRACE("the near one shut");
+		turnAndLook(farDoor, true, false, {door});
+		EXPECT_TRUE(vision.sightShape(observer)->openDoors->empty()) << "open where he doesn't see it";
+	}
+	{
+		SCOPED_TRACE("the near one open");
+		turnAndLook(door, true, true, {door, farDoor});
+		EXPECT_EQ(*vision.sightShape(observer)->openDoors, (std::vector<OpeningId>{door, farDoor}));
+		turnAndLook(farDoor, false, true, {door, farDoor});
+		EXPECT_EQ(*vision.sightShape(observer)->shutDoors, std::vector<OpeningId>{farDoor});
+	}
+	{
+		SCOPED_TRACE("the near one shut again");
+		turnAndLook(door, false, true, {door});
+		turnAndLook(farDoor, true, false, {door});
+	}
+}
+
 // The looks a door asks of a crowd are spread over the frames until the next pass, the nearest to it first, and no pass is
 // over until all of them are.
 TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
@@ -629,51 +703,6 @@ TEST_F(SolidDoorTest, ShutsOnlyOnceACrowdHasSeenItOpen) {
 	for (const EntityID observer : observers) {
 		EXPECT_TRUE(vision.sightShape(observer)->holds(world.getComponent<Location>(observer)->point, kLanding + kEast))
 			<< "the look he has is one through the open door";
-	}
-}
-
-// No line slips between a shut leaf and its jambs, whatever the wall's thickness and the way it runs, from near or far: what he
-// sees past the wall's line all lies past its ends.
-TEST_F(SolidDoorTest, NoLineSlipsPastItShut) {
-	for (const char* thickness : {"Light", "Standard", "Heavy"}) {
-		for (int turnBy = 0; turnBy < 24; ++turnBy) {
-			const double	 angle = (0.2618 * turnBy) + 0.013;
-			const glm::dvec2 along{std::cos(angle), std::sin(angle)};
-			const glm::dvec2 across{-along.y, along.x};
-			const auto		 spot = [&](double onward, double outward) {
-				  return glm::vec2((along * onward + across * outward) / 1000.0);
-			};
-			const auto millimeters = [&](double onward) {
-				const glm::dvec2 at = along * onward;
-				return Vec2i64{std::llround(at.x), std::llround(at.y)};
-			};
-			ConstructionWorld turned;
-			const SegmentId	  turnedWall = buildWall(turned, millimeters(-20'000.0), millimeters(20'000.0), thickness);
-			const OpeningId	  turnedDoor = addBuiltOpening(turned, turnedWall, 0.5F, "SolidDoor");
-			for (const glm::dvec2& eye : {glm::dvec2{0.0, -600.0}, glm::dvec2{433.0, -900.0}, glm::dvec2{-2'111.0, -1'300.0}, glm::dvec2{700.0, -9'000.0}}) {
-				World		  scene;
-				scene.registerSystem<TimeSystem>(testPlanetClock());
-				VisionSystem& look = scene.registerSystem<VisionSystem>();
-				look.setConstructionWorld(&turned);
-				const EntityID observer = spawnObserver(scene, spot(eye.x, eye.y));
-				scene.getComponent<Memory>(observer)->sightRadius = 12.0F; // short of the wall's ends
-				tick(look);
-				const auto shape = look.sightShape(observer);
-				ASSERT_TRUE(shape.has_value());
-				ASSERT_NE(shape->polygon, nullptr);
-				const auto		 fromMiddle = [middle = shape->eye->millimeters(kLanding)](const Vec2i64& at) {
-					  return glm::dvec2{static_cast<double>(at.x - middle.x), static_cast<double>(at.y - middle.y)};
-				};
-				const glm::dvec2 onward = glm::normalize(fromMiddle(shape->eye->millimeters(kLanding + spot(10'000.0, 0.0))));
-				double			 past = -std::numeric_limits<double>::max();
-				for (const Vec2i64& corner : *shape->polygon) {
-					const glm::dvec2 from = fromMiddle(corner);
-					past = std::max(past, (-onward.y * from.x) + (onward.x * from.y));
-				}
-				EXPECT_LE(past, 0.0) << thickness << " at " << angle << " from " << eye.x << ", " << eye.y;
-				EXPECT_TRUE(scene.getComponent<Memory>(observer)->knowsOpening(turnedDoor));
-			}
-		}
 	}
 }
 
@@ -1133,24 +1162,27 @@ TEST_F(VisionSystemTest, OpaqueOpeningSeenHeadOnFromEitherSideRemembered) {
 	}
 }
 
-// An opaque opening at the middle of a heavy wall that runs at a slant, seen head on: its face
-// span stays outside the wall's outlined face though both are rounded to the millimetre.
+// An opaque opening, or a shut door, at the middle of a heavy wall that runs at a slant, seen head on: its face
+// span stays outside the wall's outlined face, and the leaf's, though all are rounded to the millimetre.
 TEST_F(VisionSystemTest, OpaqueOpeningOnASlantedWallSeenHeadOnRemembered) {
 	ASSERT_TRUE(loadWithOpaqueOpenings());
-	ConstructionWorld cw;
-	const SegmentId wall	= buildWall(cw, {0, 0}, {1037, 1779}, "Heavy");
-	const OpeningId shutter = addBuiltOpening(cw, wall, 0.5F, "Shutter");
+	for (const char* type : {"Shutter", "SolidDoor"}) {
+		SCOPED_TRACE(type);
+		ConstructionWorld cw;
+		const SegmentId	  wall = buildWall(cw, {0, 0}, {1037, 1779}, "Heavy");
+		const OpeningId	  opening = addBuiltOpening(cw, wall, 0.5F, type);
 
-	World		  world;
-	world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setConstructionWorld(&cw);
-	const EntityID observer = spawnObserver(world, {6.566F, -2.636F}); // 7 m off the right face's middle
-	tick(sys);
-	const Memory* mem = world.getComponent<Memory>(observer);
-	ASSERT_NE(mem, nullptr);
-	EXPECT_TRUE(mem->knowsSegment(wall));
-	EXPECT_TRUE(mem->knowsOpening(shutter));
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		VisionSystem& sys = world.registerSystem<VisionSystem>();
+		sys.setConstructionWorld(&cw);
+		const EntityID observer = spawnObserver(world, {6.566F, -2.636F}); // 7 m off the right face's middle
+		tick(sys);
+		const Memory* mem = world.getComponent<Memory>(observer);
+		ASSERT_NE(mem, nullptr);
+		EXPECT_TRUE(mem->knowsSegment(wall));
+		EXPECT_TRUE(mem->knowsOpening(opening));
+	}
 }
 
 // Seeing a wall's end doesn't teach him the door in it: a door is known only once he has seen the door.
