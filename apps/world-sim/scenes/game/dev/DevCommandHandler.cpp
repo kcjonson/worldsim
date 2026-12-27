@@ -1670,7 +1670,7 @@ namespace world_sim {
 		// How far from at= the nearest thing is looked for.
 		constexpr float kMarkReachMeters = 2.0F;
 		auto*			marks = m_ctx.world->tryGetSystem<ecs::MarkSystem>();
-		if (marks == nullptr || m_ctx.entries == nullptr || m_ctx.placementIndex == nullptr) {
+		if (marks == nullptr || m_ctx.entries == nullptr || m_ctx.placementIndex == nullptr || m_ctx.movers == nullptr) {
 			return refuse("mark: no mark system");
 		}
 		const bool									 clearing = devFlag(param(cmd, "clear"));
