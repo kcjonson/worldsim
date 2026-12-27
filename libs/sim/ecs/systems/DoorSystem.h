@@ -126,7 +126,7 @@ class DoorSystem : public ISystem {
 	/// Takes up the doors built, taken out, or moved since the last update.
 	void refreshDoors();
 	void takeUpSettings();
-	/// Finds the things that reach into doorways again, when any by one, or a doorway, has changed.
+	/// Finds which things reach into which doorways: looks up those that changed, and all of them once a doorway has.
 	void lookAtThings();
 	void need(Door& door);
 	void set(Door& door, bool isOpen);

@@ -337,7 +337,6 @@ namespace ecs {
 			}
 		}
 
-		// Two through it one after the other, the second before the hold is out: it never shuts between them.
 		// Piles come and go beside others that stay: the door goes by those in it, whichever left.
 		TEST_F(DoorSystemTest, IsHeldByTheThingsInItAsOthersComeAndGo) {
 			doors->setThingGround([](EntityID) { return GroundBox{.half = {0.2F, 0.2F}}; });
@@ -370,8 +369,8 @@ namespace ecs {
 			EXPECT_FALSE(isHeld());
 		}
 
-		// Piles and crates come, go, and change, and doors are built and taken out of walls that lie both ways. After each change
-		// the doors held are those a look at every thing against every doorway finds.
+		// Piles and crates come, go, and change, and doors are built and taken out of walls that lie both ways, up to four such
+		// changes at once. After each update the doors held are those a look at every thing against every doorway finds.
 		TEST_F(DoorSystemTest, WhatIsInDoorwaysIsAsAFullLookFindsAfterAnyChange) {
 			const auto groundOf = [this](EntityID thing) {
 				const auto* stack = world.getComponent<ResourceStack>(thing);
@@ -407,28 +406,30 @@ namespace ecs {
 				things.erase(things.begin() + static_cast<std::ptrdiff_t>(index));
 			};
 			int heldLooks = 0;
-			for (int change = 0; change < 1500; ++change) {
-				SCOPED_TRACE(change);
-				const std::size_t kind = pick(8);
-				if (things.size() < 12 || (kind < 2 && things.size() < 40)) {
-					put(pick(4) == 0, somewhere());
-				} else if (kind < 4) {
-					takeAway(pick(things.size()));
-				} else if (kind == 4) { // moved
-					setPosition(world, things[pick(things.size())], kLanding + somewhere());
-				} else if (kind < 7) {
-					const EntityID thing = things[pick(things.size())];
-					if (auto* stack = world.getComponent<ResourceStack>(thing)) {
-						stack->quantity = static_cast<std::uint32_t>(1 + pick(12));
+			for (int update = 0; update < 1500; ++update) {
+				SCOPED_TRACE(update);
+				for (std::size_t changes = 1 + pick(4); changes > 0; --changes) {
+					const std::size_t kind = pick(8);
+					if (things.size() < 12 || (kind < 2 && things.size() < 40)) {
+						put(pick(4) == 0, somewhere());
+					} else if (kind < 4) {
+						takeAway(pick(things.size()));
+					} else if (kind == 4) { // moved
+						setPosition(world, things[pick(things.size())], kLanding + somewhere());
+					} else if (kind < 7) {
+						const EntityID thing = things[pick(things.size())];
+						if (auto* stack = world.getComponent<ResourceStack>(thing)) {
+							stack->quantity = static_cast<std::uint32_t>(1 + pick(12));
+						} else {
+							auto* crate = world.getComponent<Packaged>(thing);
+							crate->beingCarried = !crate->beingCarried;
+						}
+					} else if (const std::size_t host = pick(hosts.size()); doorIn[host] != construction::kInvalidOpening) {
+						ASSERT_TRUE(walls.removeOpening(doorIn[host]));
+						doorIn[host] = construction::kInvalidOpening;
 					} else {
-						auto* crate = world.getComponent<Packaged>(thing);
-						crate->beingCarried = !crate->beingCarried;
+						doorIn[host] = buildDoor(hosts[host], between(0.3F, 0.7F));
 					}
-				} else if (const std::size_t host = pick(hosts.size()); doorIn[host] != construction::kInvalidOpening) {
-					ASSERT_TRUE(walls.removeOpening(doorIn[host]));
-					doorIn[host] = construction::kInvalidOpening;
-				} else {
-					doorIn[host] = buildDoor(hosts[host], between(0.3F, 0.7F));
 				}
 				world.update(kTick);
 
@@ -448,12 +449,14 @@ namespace ecs {
 				}
 				std::ranges::sort(held);
 				ASSERT_EQ(doors->heldByThings(), held);
+				EXPECT_TRUE(std::ranges::all_of(held, [this](OpeningId each) { return doors->stateOf(each)->isOpen; }));
 				heldLooks += held.empty() ? 0 : 1;
 			}
 			EXPECT_GT(heldLooks, 300);
 			EXPECT_LT(heldLooks, 1500);
 		}
 
+		// Two through it one after the other, the second before the hold is out: it never shuts between them.
 		TEST_F(DoorSystemTest, StaysOpenBetweenTwoPassing) {
 			const EntityID first = walk({3.9F, -1.0F}, {{3.9F, 3.0F}});
 			const EntityID second = walk({4.1F, 3.0F}, {{4.1F, -3.0F}});
