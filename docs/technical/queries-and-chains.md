@@ -2056,7 +2056,7 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   asleep included, it is a row of `<from container="tool"/>` for him alone (`listGivenTools`), at the colonist, or at the
   pack they laid by, so it is held to the distance, the verdict, and the way there of any other tool, and claimed by its id.
   He takes it from beside them as he would come up to a creature. They aren't followed: between actions they set it down
-  (`setDownOthersThings`), and should they move, or it leave them, the walk's query is asked again. The
+  (`setDownWhatIsNotHisToKeep`), and should they move, or it leave them, the walk's query is asked again. The
   take asks once more that it is still his to take from them and that they are where he came up to them, and otherwise
   fails, so one shared again or given on stays put. The take ends their cut
   when they have no other tool for it, and a haul that was of nothing else (`ActionSystem::takenFrom`). A sleeper sleeps on.
@@ -2282,8 +2282,10 @@ its destination.
   he is offered none there until a route, asked in the background, finds a way. He takes the thing to the next best meanwhile.
 - He holds a Use on the thing until it is put, and Inbound and In-flight as any haul does, so shared hauls and refills
   count it as coming. Another's claim on it, its owner's own walk to it included, keeps it from being offered.
-- It is never his to use, wear, or keep. Called away, he sets it down at once (`setDownOthersThings`). Given to him on
-  the way, it is his and the haul ends.
+- It is never his to use, wear, or keep, and his own no more than another's. Called away, or with no container left for it, he
+  sets it down where he is (`Task::abandonedThing`, `setDownWhatIsNotHisToKeep`), to be hauled again. Of his own he keeps
+  the tool that the work he turns to takes, when he has no other of his own on him (`isToolFor`), and what a step of his change
+  of clothes names. Given to him on the way, it is his and the haul ends.
 - Its owner waits while a hauler has it or is on the way to it (`isMovingThing`), for a garment only if they could fetch
   it from where it lies, or, once it is carried, from the container it is going to. A haul that hasn't lifted a garment ends when its owner's
   change of clothes names it. A tool's owner knows where it was put (`rememberOwnTool`).
@@ -2789,8 +2791,9 @@ the sleep takes them from, and not once they are about to drop.
 
 - A step whose garment is gone, given to somebody else, on somebody else who isn't hauling it, or needs both hands to
   carry is over, with a line in the log.
-- One whose garment there is no way to is over too, and haulers may take the garment. One laid by to sleep waits instead.
-  What they were told to wear is chosen again once there is a way.
+- One whose garment there is surely no way to is over too, and haulers may take the garment. While that isn't known
+  (`knowsNoWay`) the step waits: they have no nav label, the ground there isn't meshed, or the route is still being asked.
+  One laid by to sleep always waits. What they were told to wear is chosen again once there is a way.
 - One whose garment another colonist has claimed, or is on its way between two places, waits, and the next step is taken
   meanwhile. One a hauler has waits only while they could fetch it from where it lies, or, once it is carried, from
   where it is going.
