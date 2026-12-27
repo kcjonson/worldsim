@@ -4,6 +4,7 @@
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionPoints.test.h>
@@ -39,8 +40,7 @@ namespace {
 		void SetUp() override {
 			assets::ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
-			config.heightRatio = 0.35F;
-			config.walls.shortLift = 0.08F;
+			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "config", assets::kViewConfigFile));
 			doors = &seen.world.registerSystem<ecs::DoorSystem>();
 			doors->setConstructionWorld(&walls);
 			seen.vision.setConstructionWorld(&walls);
@@ -73,7 +73,6 @@ namespace {
 				.pixelsPerMeter = kPixelsPerMeter,
 				.uiScale = uiScale,
 				.look = look,
-				.config = config,
 			};
 		}
 
@@ -98,7 +97,6 @@ namespace {
 		world_sim::testing::SeenWorld	seen;
 		construction::ConstructionWorld walls;
 		ecs::DoorSystem*				doors = nullptr;
-		assets::ViewConfig				config;
 		LockMarks						marks;
 	};
 
@@ -146,22 +144,23 @@ namespace {
 	TEST_F(LockMarksTest, ItIsOnTheLeafOrOverItOnTheWall) {
 		const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		const float head = assets::ConstructionRegistry::Get().getOpeningType("Door")->headMeters;
-		const auto	expectAt = [&](WallLook look, float down) {
-			 const glm::vec2 place = placeOfTheOne(look);
-			 EXPECT_NEAR(place.x, 0.0F, kTolerance / kDensity);
-			 EXPECT_NEAR(place.y, down, kTolerance / kDensity);
+		const assets::ViewConfig& config = assets::GameViewConfig::Get().config();
+		const auto				  expectAt = [&](WallLook look, glm::vec2 expected) {
+			   const glm::vec2 place = placeOfTheOne(look);
+			   EXPECT_NEAR(place.x, expected.x, kTolerance / kDensity);
+			   EXPECT_NEAR(place.y, expected.y, kTolerance / kDensity);
 		};
 		struct Case {
 			const char*		  name;
 			geometry::Vec2i64 end; // of a wall through the middle of the view, from the point opposite
-			float			  acrossTheScreen; // the share of the leaf's width that shows across it
+			glm::vec2		  outward; // of the face that shows, square to the wall; y down the screen
 			bool			  isFaceShown;
 		};
 		const float slanted = std::numbers::sqrt2_v<float> / 2.0F;
-		for (const Case& wall : {Case{"across", {3000, 0}, 1.0F, true},
-								 Case{"slanted", {3000, 3000}, slanted, true},
-								 Case{"slanted the other way", {-3000, 3000}, slanted, true},
-								 Case{"up the screen", {0, 3000}, 0.0F, false}}) {
+		for (const Case& wall : {Case{"across", {3000, 0}, {0.0F, 1.0F}, true},
+								 Case{"slanted", {3000, 3000}, {-slanted, slanted}, true},
+								 Case{"slanted the other way", {-3000, 3000}, {slanted, slanted}, true},
+								 Case{"up the screen", {0, 3000}, {}, false}}) {
 			SCOPED_TRACE(wall.name);
 			walls = construction::ConstructionWorld{};
 			marks = LockMarks{};
@@ -169,10 +168,12 @@ namespace {
 			lock(door);
 			const float halfThickness = static_cast<float>(construction::openingHalfThicknessMm(*walls.getOpening(door))) / 1000.0F;
 			ASSERT_GT(halfThickness, 0.0F);
-			expectAt(WallLook::ShortWalls, -wallHeight * config.walls.shortLift);
+			ASSERT_GT(halfThickness * slanted * kDensity, 2.0F * kTolerance) << "too thin for the test to tell the face from the middle";
+			expectAt(WallLook::ShortWalls, {0.0F, -wallHeight * config.walls.shortLift});
 			expectAt(
 				WallLook::FullHeight,
-				wall.isFaceShown ? halfThickness * wall.acrossTheScreen - head * 0.5F * config.heightRatio : -wallHeight * config.heightRatio
+				wall.isFaceShown ? wall.outward * halfThickness - glm::vec2(0.0F, head * 0.5F * config.heightRatio)
+								 : glm::vec2(0.0F, -wallHeight * config.heightRatio)
 			);
 		}
 	}

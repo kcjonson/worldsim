@@ -92,11 +92,11 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 
 ### 5.1 Locked in
 
-`construction::lockedInRooms` says which rooms locks alone keep people in. The regions are the detected rooms and the open ground. They are joined twice across the built doors, once across those people can pass now (`DoorSystem::passageOf`, so a locked door that somebody is still holding open counts) and once across every one. A room is locked in when the second joining takes it to open ground and the first doesn't. A room with no door out at all is not locked in: that is no lock's doing. Each door's two sides are read just past a neighbouring foundation's wall that stands back to back with its own.
+`construction::waysOut` says of each room whether it has a way out, has one but for the locks, or has none. The regions are the detected rooms and the open ground. They are joined twice across the built doors, once across those people can pass now (`DoorSystem::passageOf`, so a locked door that somebody is still holding open counts) and once across every one. A room is locked in when the second joining takes it to open ground and the first doesn't. A room with no door out at all is not locked in: that is no lock's doing.
 
-`LockedInWarning` names the colony's people in those rooms, in one warning. The rooms are worked out again only when `version()` or what the locked doors let through moves. With no locked door, a frame costs a compare of two counters. It does nothing in a pause, when no setting is taken up. A dismissal lasts for each person it named until a frame finds them no longer locked in.
+`LockedInWarning` names the colony's people in those rooms, in one warning. Somebody it has named stays on its list, dismissed or not, until a frame finds him with a way to open ground, so taking the locked door down and leaving the wall solid neither ends the warning nor forgets a dismissal. The rooms are worked out again only when `version()` or what the locked doors let through moves. With no locked door and nobody on the list, a frame costs a compare of two counters. It does nothing in a pause, when no setting is taken up.
 
-The warning is `GameUI`'s standing warning, a toast with no timer. Toasts make room for a new one by dropping their oldest, and never that one.
+`GameUI` owns it and shows it as its standing warning, a toast with no timer. Toasts make room for a new one by dropping their oldest, and never that one.
 
 ## 6. Drawing
 
@@ -110,7 +110,7 @@ A flag in the graph's `shapeHash` would rebuild the whole graph's view on the ma
 
 The leaf alone can't be the part that is drawn or skipped. The outline, the highlight, and the cap turn in along a clear doorway's jambs, and at a shut door they run past it or step in only as far as its leaf. A leaf laid over a clear doorway would leave the jambs' lines showing at its ends, and a shut door would not look as it should. So the wall just round the door changes with it.
 
-A locked door's mark is an overlay, not built: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked that the player has seen and last saw shut, so a door locked out of sight gets its mark when somebody next sees it shut. It stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 0.35 m, kept between 10 and 22 ui px.
+A locked door's mark is an overlay, not built: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked wherever its leaf is drawn shut: the doorway's ground is in the seen record, and the door wasn't open when last seen. Seeing part of a wall enters all its pieces, so a door nobody has looked at can carry a mark, as it does its leaf; that gives nothing away, the lock being the player's own order. A door last seen open and locked out of sight gets its mark when somebody next sees it shut. The mark stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 0.35 m, kept between 10 and 22 ui px.
 
 A door's panel has its setting as three choices of one click each, on a blueprint too, and once it's built a Door row that reads Open or Closed. The row and the mark read `showsDoorOpen`, never `DoorSystem`.
 

@@ -7,6 +7,7 @@
 // them from the world each frame; salal's ui lays them out, draws them and takes their input, so a
 // press on any of them never reaches the world.
 
+#include "scenes/game/ui/LockedInWarning.h"
 #include "scenes/game/ui/dialogs/ColonistDetailsDialog.h"
 #include "scenes/game/ui/dialogs/ConditionsDialog.h"
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
@@ -67,6 +68,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>		onColonistSelected;
 			std::function<void(const Selection&)>	onSelected; ///< Called to select a thing from the ui: one a container holds, or that container again
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
+			std::function<void(ecs::EntityID)>		onGoToColonist;			 ///< Called when a warning about a colonist is pressed
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
@@ -252,6 +254,7 @@ namespace world_sim {
 		world::WorldPoint	  minimapSite;
 		cedar::Vec2	  fittedViewport{0.0F, 0.0F};
 		std::function<void()> onSelectionCleared;
+		LockedInWarning		  lockedInWarning;
 	};
 
 } // namespace world_sim

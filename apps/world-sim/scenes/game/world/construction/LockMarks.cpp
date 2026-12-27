@@ -1,6 +1,7 @@
 #include "LockMarks.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
 #include <cedar/graphics/PrimitiveStyles.h>
 #include <cedar/primitives/Primitives.h>
 #include <construction/OpeningGeometry.h>
@@ -30,17 +31,19 @@ namespace world_sim {
 		constexpr float		   kMostUiPx = 22.0F;
 		constexpr float		   kRimUiPx = 1.5F;
 
-		// Where the mark's middle is, in metres down the screen from the doorway's middle on the ground.
-		float downTheScreen(const LockMarks::View& view, const construction::Opening& door, const assets::OpeningTypeDef& type, glm::vec2 along) {
+		// Where the mark's middle is, in metres on the screen from the doorway's middle on the ground, y down it.
+		glm::vec2 fromTheDoorway(const LockMarks::View& view, const construction::Opening& door, const assets::OpeningTypeDef& type, glm::vec2 along) {
 			const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-			const float lift = worldview::wallLiftFor(view.look, view.config);
+			const float lift = worldview::wallLiftFor(view.look, assets::GameViewConfig::Get().config());
 			// Short walls show the leaf's top, as high as the wall's. Full height shows its face, unless the wall runs so far
 			// up the screen that the face is narrower than the mark.
 			if (view.look == worldview::WallLook::ShortWalls || type.widthMeters * std::abs(along.x) < kMarkMeters) {
-				return -wallHeight * lift;
+				return {0.0F, -wallHeight * lift};
 			}
 			const float halfThickness = static_cast<float>(construction::openingHalfThicknessMm(door)) / 1000.0F;
-			return halfThickness * std::abs(along.x) - type.headMeters * 0.5F * lift;
+			// The face that shows is the one toward the bottom of the screen, square to the wall.
+			const glm::vec2 outward = along.x >= 0.0F ? glm::vec2(-along.y, along.x) : glm::vec2(along.y, -along.x);
+			return outward * halfThickness - glm::vec2(0.0F, type.headMeters * 0.5F * lift);
 		}
 	} // namespace
 
@@ -62,17 +65,17 @@ namespace world_sim {
 				continue;
 			}
 			const world::WorldPoint middle = construction::openingMiddle(view.construction, *door);
-			if ((gate != nullptr && !gate->isSeen(middle)) || ecs::PlayerVisibilitySystem::showsDoorOpen(view.world, id)) {
-				continue;
-			}
 			const worldview::ViewFrame frame(middle, view.camera.ground());
 			const auto placeOf = [&](construction::VertexId vertex) { return frame.meters(view.construction.getVertex(vertex)->point); };
 			const glm::vec2	  along = glm::normalize(placeOf(wall->v1) - placeOf(wall->v0));
 			const cedar::Vec2 centre = view.camera.worldToScreen(
-				frame.point(glm::vec2(0.0F, downTheScreen(view, *door, *type, along))), view.viewportWidth, view.viewportHeight, view.pixelsPerMeter
+				frame.point(fromTheDoorway(view, *door, *type, along)), view.viewportWidth, view.viewportHeight, view.pixelsPerMeter
 			);
 			if (centre.x < -size || centre.y < -size || centre.x > static_cast<float>(view.viewportWidth) + size ||
 				centre.y > static_cast<float>(view.viewportHeight) + size) {
+				continue;
+			}
+			if ((gate != nullptr && !gate->isSeen(middle)) || ecs::PlayerVisibilitySystem::showsDoorOpen(view.world, id)) {
 				continue;
 			}
 			marks.push_back({.door = id, .centre = centre, .size = size});

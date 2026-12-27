@@ -17,7 +17,6 @@
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
-#include "scenes/game/ui/LockedInWarning.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
@@ -244,6 +243,7 @@ namespace {
 							m_camera->setCenter(location->point);
 						}
 					},
+				.onGoToColonist = [this](ecs::EntityID colonist) { goToColonist(colonist); },
 				.onColonistControlToggle =
 					[this](ecs::EntityID entityId) {
 						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
@@ -904,14 +904,6 @@ namespace {
 
 			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->activeMaterial());
 			gameUI->showOrders(entries.marks);
-
-			lockedInWarning = std::make_unique<world_sim::LockedInWarning>(world_sim::LockedInWarning::Args{
-				.show =
-					[this](ecs::EntityID first, const std::string& names, std::function<void()> onDismissed) {
-						gameUI->showStandingWarning("Locked in", names, [this, first] { goToColonist(first); }, std::move(onDismissed));
-					},
-				.takeDown = [this] { gameUI->takeDownStandingWarning(); },
-			});
 		}
 
 		// The pointer, in the window's logical px, on the world, on the ui, or outside the window.
@@ -1301,7 +1293,6 @@ namespace {
 			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
 				toastNoWay(m_controlledColonist);
 			}
-			lockedInWarning->update(*ecsWorld, m_drawingSystem->world());
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -1465,8 +1456,7 @@ namespace {
 				 .viewportHeight = h,
 				 .pixelsPerMeter = kPixelsPerMeter,
 				 .uiScale = ui().getScale(),
-				 .look = m_wallLook,
-				 .config = assets::GameViewConfig::Get().config()},
+				 .look = m_wallLook},
 				ui().icons(),
 				ui().getTheme()
 			);
@@ -1598,7 +1588,6 @@ namespace {
 			m_selectionSystem.reset();
 			m_drawingSystem.reset();
 
-			lockedInWarning.reset();
 			gameUI.reset();
 			m_pendingSpawns.discard(*ecsWorld);
 			ecsWorld.reset();
@@ -2877,7 +2866,6 @@ namespace {
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
-		std::unique_ptr<world_sim::LockedInWarning>		   lockedInWarning;
 
 		// ECS World containing all dynamic entities
 		std::unique_ptr<ecs::World> ecsWorld;

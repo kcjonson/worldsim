@@ -1,10 +1,11 @@
 #pragma once
 
 // The mark on a locked door (docs/design/game-systems/world/doors.md): a small padlock on the leaf, or on top of the wall
-// where the leaf is out of view, over every built door set to stay locked that the player has seen and last saw shut. It is
-// drawn over the world each frame from the door's setting, so it is in no wall view's key.
+// where the leaf is out of view, over every built door set to stay locked, wherever its leaf is drawn shut: the doorway is on
+// ground in the seen record, and nobody has seen the door open since it was last seen shut. Seeing any part of a wall enters
+// the whole of it, so a door nobody has looked at has its mark too, as it has its leaf: the lock is the player's own order.
+// It is drawn over the world each frame from the door's setting, so it is in no wall view's key.
 
-#include <assets/ViewConfig.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/LockedRooms.h>
 #include <ecs/World.h>
@@ -30,7 +31,6 @@ namespace world_sim {
 			float								   pixelsPerMeter = 0.0F;
 			float								   uiScale = 1.0F; // logical px per ui px
 			worldview::WallLook					   look = worldview::WallLook::ShortWalls;
-			const assets::ViewConfig&			   config;
 		};
 
 		// In logical px: its middle, and the side of the square it is drawn in.

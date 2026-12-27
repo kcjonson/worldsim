@@ -50,7 +50,14 @@ namespace world_sim {
 
 	GameUI::GameUI(const Args& args)
 		: root(args.root),
-		  onSelectionCleared(args.onSelectionCleared) {
+		  onSelectionCleared(args.onSelectionCleared),
+		  lockedInWarning(LockedInWarning::Args{
+			  .show =
+				  [this, goTo = args.onGoToColonist](ecs::EntityID first, const std::string& names, std::function<void()> onDismissed) {
+					  showStandingWarning("Locked in", names, [goTo, first] { goTo(first); }, std::move(onDismissed));
+				  },
+			  .takeDown = [this] { takeDownStandingWarning(); },
+		  }) {
 		const sitka::Theme& theme = root.get()->getContext()->getTheme();
 		// The HUD is the pointer's and the hotkeys': a click leaves no focus in it for Space or Enter to
 		// press again. The dialogs opened from it are their own, and take focus as ever.
@@ -281,6 +288,10 @@ namespace world_sim {
 		const ecs::RoomDetectionSystem*		   roomDetection
 	) {
 		fitViewport(root.get()->getContext()->getViewport());
+
+		if (constructionWorld != nullptr) {
+			lockedInWarning.update(ecsWorld, *constructionWorld);
+		}
 
 		timeModel.refresh(ecsWorld, camera.center());
 		topBar.get()->updateData(timeModel, static_cast<int>(colonistListModel.colonists().size()));

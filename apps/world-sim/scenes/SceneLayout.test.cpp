@@ -1246,13 +1246,7 @@ namespace world_sim::testing {
 			const std::vector<const sitka::Component*> options = childrenOf(*group);
 			ASSERT_EQ(options.size(), 3U);
 			const cedar::Rect bounds = options[option]->screenBounds();
-			const float		  scale = app->uiLayoutScale();
-			const glm::vec2	  point{(bounds.x + (bounds.width * 0.5F)) * scale, (bounds.y + (bounds.height * 0.5F)) * scale};
-			using Type = sitka::InputEvent::Type;
-			for (const Type type : {Type::PointerMove, Type::PointerDown, Type::PointerUp}) {
-				platform->push({.type = type, .position = point});
-			}
-			frame();
+			clickAt({bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)});
 		};
 
 		for (const float along : {0.25F, 0.75F}) {
@@ -1463,7 +1457,7 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("toast_stack"), nullptr);
 	}
 
-	// The standing warning outlasts any number of other toasts, kept up or not, and only the player's closing it is heard as
+	// The standing warning comes up with the stack already full, outlasts any number of other toasts, kept up or not, and only the player's closing it is heard as
 	// his: not its being taken down, or another taking its place. A press on it is heard, and closes it.
 	TEST_F(SceneLayout, TheStandingWarningOutlastsTheOtherToasts) {
 		HudScene&				 scene = openHud();
@@ -1479,7 +1473,14 @@ namespace world_sim::testing {
 			return toast != nullptr ? toast->getMessage() : std::string{"(none)"};
 		};
 
+		for (int pushed = 0; pushed < 5; ++pushed) {
+			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, 0.0F);
+			frame();
+		}
+		ASSERT_EQ(shown("toast_stack")->getChildren().size(), 5U);
 		warnOf("Ada Lovelace");
+		EXPECT_EQ(message(), "Ada Lovelace") << "with five up already";
+		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
 		for (int pushed = 0; pushed < 12; ++pushed) {
 			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, pushed % 2 == 0 ? 5.0F : 0.0F);
 			frame();
