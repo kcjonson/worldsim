@@ -1,6 +1,7 @@
 #include "VisionSystem.h"
 
 #include "ColonyStock.h"
+#include "DoorSystem.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -42,6 +43,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -183,6 +185,50 @@ namespace ecs {
 			const double farthest = std::max(glm::length(start + along * first), glm::length(start + along * last));
 			return isOnEdge(first) && isOnEdge(last) && std::abs(crossOf(along, start)) * (last - first) >= kFaceAcrossMm * farthest;
 		}
+
+		// What is seen of a view, by its outline round an eye at {0, 0}. An edge is seen if either end lies in or on the outline,
+		// or it crosses a side of it. The crossing matters because a wall's near face is the outline: a long wall facing the
+		// observer can have both corners out of sight while its middle is what stops them. The hits along it are rounded, so the
+		// outline can stop short of the face all the way: a side that runs along it counts too.
+		class OutlineView {
+		  public:
+			explicit OutlineView(const geometry::Ring& outline)
+				: outline(outline) {}
+
+			[[nodiscard]] bool holds(const geometry::Vec2i64& point) const {
+				return geometry::pointInPolygon(point, outline) != geometry::PointInPolygon::Outside;
+			}
+
+			[[nodiscard]] bool sees(const geometry::OccluderSegment& edge) {
+				if ((unseenEnd != edge.a && holds(edge.a)) || holds(edge.b)) {
+					return true;
+				}
+				unseenEnd = edge.b;
+				constexpr geometry::Vec2i64 kNear{static_cast<std::int64_t>(kOnEdgeMm), static_cast<std::int64_t>(kOnEdgeMm)};
+				const geometry::Vec2i64		low = geometry::Vec2i64{std::min(edge.a.x, edge.b.x), std::min(edge.a.y, edge.b.y)} - kNear;
+				const geometry::Vec2i64		high = geometry::Vec2i64{std::max(edge.a.x, edge.b.x), std::max(edge.a.y, edge.b.y)} + kNear;
+				const bool					facesEye = !geometry::globe::SightBodies::facesAway(edge);
+				for (std::size_t i = 0; i < outline.size(); ++i) {
+					const geometry::Vec2i64& from = outline[i];
+					const geometry::Vec2i64& to = outline[(i + 1) % outline.size()];
+					// Most sides are nowhere near.
+					if ((from.x < low.x && to.x < low.x) || (from.x > high.x && to.x > high.x) || (from.y < low.y && to.y < low.y) ||
+						(from.y > high.y && to.y > high.y)) {
+						continue;
+					}
+					if (geometry::intersectSegments(edge.a, edge.b, from, to).relation != geometry::SegmentRelation::Disjoint ||
+						(facesEye && stopsSightAlong(edge, from, to))) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+		  private:
+			const geometry::Ring& outline;
+			// Most edges start where the one before ends, and then neither saw it.
+			std::optional<geometry::Vec2i64> unseenEnd;
+		};
 	} // namespace
 
 	VisionSystem::VisionSystem()
@@ -265,6 +311,59 @@ namespace ecs {
 		}
 	}
 
+	void VisionSystem::refreshDoors() {
+		const DoorSystem* doors = world->tryGetSystem<DoorSystem>();
+		const std::pair	  now{doors != nullptr ? doors->stateVersion() : std::uint64_t{0}, wallSight.generation()};
+		if (doorsTaken == now) {
+			return;
+		}
+		doorsTaken = now;
+		doorRevisions.clear();
+		wallSight.setOpenDoors([&](construction::OpeningId door) {
+			const DoorSystem::DoorState state =
+				doors != nullptr ? doors->stateOf(door).value_or(DoorSystem::DoorState{}) : DoorSystem::DoorState{};
+			doorRevisions.emplace(door, state.revision);
+			return state.isOpen;
+		});
+	}
+
+	std::uint64_t VisionSystem::doorRevision(construction::OpeningId door) const {
+		const auto found = doorRevisions.find(door);
+		return found != doorRevisions.end() ? found->second : 0;
+	}
+
+	void VisionSystem::meetDoors(const geometry::Ring& hard, std::int64_t reachMm, VisibilityCache& entry) const {
+		entry.doorsMet.clear();
+		entry.openDoors.clear();
+		OutlineView view(hard);
+		for (const vision::globe::WallSight::OpeningSeen& opening : wallSight.openingsWithin(entry.eye.globe(), reachMm)) {
+			if (!opening.hasLeaf) {
+				continue;
+			}
+			if (!opening.isShut) {
+				entry.openDoors.push_back(opening.id);
+			}
+			if (view.sees(opening.left) || view.sees(opening.right)) {
+				const geometry::Vec2i64 middle = vision::meanOf(opening.left.a + opening.left.b, 2);
+				entry.doorsMet.push_back(
+					{.id = opening.id,
+					 .revision = doorRevision(opening.id),
+					 .distanceMm = vision::wholeSquareRoot(geometry::dot(middle, middle))}
+				);
+			}
+		}
+	}
+
+	std::optional<std::int64_t> VisionSystem::nearestMovedDoorMm(const VisibilityCache& entry) const {
+		std::optional<std::int64_t> nearest;
+		for (const VisibilityCache::DoorMet& door : entry.doorsMet) {
+			if (door.revision != doorRevision(door.id)) {
+				nearest = std::min(nearest.value_or(door.distanceMm), door.distanceMm);
+			}
+		}
+		return nearest;
+	}
+
 	void VisionSystem::takeSolids(std::span<const NavigationSystem::SolidChange> solids, std::int64_t arrivedMs) {
 		for (const NavigationSystem::SolidChange& change : solids) {
 			// A body lower than a colonist's eye blocks walking, never sight (sight-softening.md 2.2).
@@ -277,8 +376,10 @@ namespace ecs {
 		}
 	}
 
-	geometry::Ring VisionSystem::hardPolygon(const geometry::globe::Frame& eye, std::int64_t reachMm) const {
-		return geometry::computeVisibilityPolygon({0, 0}, reachMm, occluders.facing(eye, reachMm).edges);
+	geometry::Ring VisionSystem::hardPolygon(
+		const geometry::globe::Frame& eye, std::int64_t reachMm, std::span<const construction::OpeningId> openDoors
+	) const {
+		return geometry::computeVisibilityPolygon({0, 0}, reachMm, occluders.facing(eye, reachMm, wallSight.leavesOf(openDoors)).edges);
 	}
 
 	geometry::SightSideValues VisionSystem::forestRangesAt(const geometry::globe::Frame& eye, std::int64_t sightMm) const {
@@ -328,6 +429,7 @@ namespace ecs {
 			.segmentsSeen	 = &entry.segmentsSeen,
 			.openingsSeen	 = &entry.openingsSeen,
 			.placedSeen		 = &entry.placedSeen,
+			.openDoors		 = &entry.openDoors,
 		};
 	}
 
@@ -361,199 +463,68 @@ namespace ecs {
 		// Throttle: only run every N frames to reduce CPU overhead
 		// Colonists walk 2 m/s, so a pass every 5 frames (12 a second at 60 fps, 24 at 120) is plenty
 		m_frameCounter++;
-		if (m_frameCounter < m_updateInterval) {
+		const bool isPass = m_frameCounter >= m_updateInterval;
+		if (!isPass && waitingLooks.empty()) {
 			return;
 		}
-		m_frameCounter = 0;
 		m_sightingTime.reset();
 		const TimeSystem& time = world->getSystem<TimeSystem>();
-		m_lastPassAt			= time.simulationSeconds();
-
-		placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
-		wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
-		refreshWalls();
-
-		// Register terrain definitions on first update
-		ensureTerrainDefinitionsRegistered();
 
 		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
 		// measured frame interval times the interval's frames times the player's speed, never the clock rate.
 		// While the game is paused an arriving ring keeps no build due, since the next build would be the same.
-		const std::int64_t				clockMs			= walkingMilliseconds(*world);
-		const double					timeScale		= static_cast<double>(time.speedScale());
-		const bool						clockRuns		= timeScale > 0.0;
-		const double					intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale;
-		const geometry::ForestTunables forest			= tunables.forest();
-		const MovementSystem*			movementSystem	= world->tryGetSystem<MovementSystem>();
-
-		// Scratch reused across observers to avoid per-observer allocation.
-		std::vector<const vision::globe::PlacedOccluder*> placedScratch;
-		std::vector<std::uint64_t>						  serialScratch;
-		std::vector<geometry::ForestBody>				  forestScratch;
+		const double	timeScale = static_cast<double>(time.speedScale());
+		const PassTerms terms{
+			.clockMs		 = walkingMilliseconds(*world),
+			.clockRuns		 = timeScale > 0.0,
+			.intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale,
+			.forest			 = tunables.forest(),
+			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
+		};
 
 		gatherSeeables();
-		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
-			// Get optional Knowledge component for permanent discovery tracking
-			auto* knowledge = world->getComponent<Knowledge>(entity);
+		if (isPass) {
+			m_frameCounter = 0;
+			passAt		   = time.simulationSeconds();
+			placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
+			wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
+			refreshWalls();
+			refreshDoors();
+			// Register terrain definitions on first update
+			ensureTerrainDefinitionsRegistered();
 
-			// `lead` is how far he can be from his build eye before the next pass: the rebuild step plus the
-			// farthest he walks until then. A still colonist walks nothing. `lead` is the pass's walk as it is, what the
-			// drawing widens by. What the shape is built to takes the walk up to whole kLeadWalkStepMm, and a build stores
-			// that with one kLeadWalkStepMm more, its reach lead, so a frame time jittering across one such
-			// boundary at a steady walk never outgrows it, while a real speed-up does. Nothing older than
-			// the pass that builds goes into what it stores.
-			const std::int64_t radiusMm		 = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
-			const world::Frame at			 = world::Frame::at(location.point);
-			const auto*		   movement		 = world->getComponent<MovementTarget>(entity);
-			VisibilityCache&   entry		 = m_visibilityCache[entity];
-			const bool		   isWalking	 = clockRuns && movement != nullptr && movement->active;
-			if (isWalking) {
-				entry.walkMetersPerSecond = walkMetersPerSecond(*world, movementSystem, entity, location.point, *movement, intervalSeconds);
-			}
-			const double	   walkedMm		 = isWalking ? static_cast<double>(entry.walkMetersPerSecond) * intervalSeconds * 1000.0 : 0.0;
-			const std::int64_t walkedWholeMm = std::llround(walkedMm);
-			const std::int64_t leadMm		 = std::min(vision::kSightLeadMostMm, kSightRebuildStepMm + walkedWholeMm);
-			const auto		   walkMm		 = static_cast<std::int64_t>(std::ceil(walkedMm / kLeadWalkStepMm)) * kLeadWalkStepMm;
-			const std::int64_t passReachLeadMm = std::min(vision::kSightLeadMostMm, kSightRebuildStepMm + walkMm);
-			const std::int64_t reachLeadMm	   = std::min(vision::kSightLeadMostMm, passReachLeadMm + kLeadWalkStepMm);
-			const std::int64_t reachMm		   = radiusMm + reachLeadMm;
-			entry.seenThisTick				   = true;
-
-			// Rebuild conditions (sight-softening.md 2.4), on the plain disc and the polygon path alike: no
-			// build yet; he moved more than the rebuild step from the build; the walls, the shape's
-			// tunables, or his sight changed; this pass's lead is longer than the build's, so its reach
-			// falls short; the placed rings within the build's reach of its eye are not the ones it was
-			// built with; or one recorded at the build was still arriving. On the plain disc, also the
-			// first pass a body that puts him on the polygon path (a wall of any kind, an opaque placed
-			// ring) lies within his reach of where he stands, so where he takes the polygon path
-			// follows where he is, not where his last plain build fell. A stationary colonist hits none
-			// of these and keeps his build, and so does one walking over ground with nothing on it.
-			bool due = !entry.built || isPast(entry.eye, location.point, kSightRebuildStepMm) || entry.builtVersion != wallSight.generation() ||
-					   entry.tunablesVersion != tunablesVersion || entry.radius != memory.sightRadius || passReachLeadMm > entry.reachLeadMm;
-			if (!due && !entry.hasPolygon) {
-				due = !wallSight.within(at.globe(), reachMm).empty();
-			}
-			// A ring in sight of the build, so one that adds forest depth, recorded while still arriving
-			// rebuilds each pass the clock runs, until the build that records it whole. One between sight
-			// and reach weighs nothing and waits for a step.
-			const geometry::Int128 sightSquared = geometry::Int128::product(radiusMm, radiusMm);
-			due = due || (clockRuns && std::ranges::any_of(entry.bodies, [&](const vision::SightBody& body) {
-							  return body.arrival < geometry::kFractionOne && geometry::dot(body.centre, body.centre) < sightSquared;
-						  }));
-			if (!due) {
-				// He is within the rebuild step of the build, so a step more holds every ring in his reach.
-				const std::int64_t queryMm = entry.hasPolygon ? entry.reachMm : std::max(entry.reachMm, reachMm) + kSightRebuildStepMm;
-				placedSight.within(entry.eye.globe(), queryMm, placedScratch);
-				serialScratch.clear();
-				for (const vision::globe::PlacedOccluder* ring : placedScratch) {
-					if (!entry.hasPolygon && ring->kind == vision::BodyKind::Opaque &&
-						vision::globe::PlacedSight::isWithin(*ring, at.globe(), reachMm)) {
-						due = true;
-					}
-					if (vision::globe::PlacedSight::isWithin(*ring, entry.eye.globe(), entry.reachMm)) {
-						serialScratch.push_back(ring->serial);
-					}
-				}
-				due = due || serialScratch != entry.placedSerials;
-			}
-			if (!due && !entry.hasPolygon) {
-				entry.center = location.point;
-			}
-			// `lead` is the farthest he walks a pass since the build: a pass whose walk the reach lead's
-			// margin absorbs keeps the build but lengthens the lead the drawing widens by.
-			if (!due) {
-				entry.leadMm = std::max(entry.leadMm, leadMm);
-			}
-
-			if (due) {
-				++builds;
-				placedSight.within(at.globe(), reachMm, placedScratch);
-				entry.eye = at;
-				entry.bodies.clear();
-				entry.placedSerials.clear();
-				forestScratch.clear();
-				for (const std::int32_t body : wallSight.within(at.globe(), reachMm)) {
-					entry.bodies.push_back(wallSight.sightBody(body, at.globe()));
-				}
-				// Any wall in reach takes the polygon path, a stub too, so what a colonist sees of it joins
-				// memory; so does an opaque placed ring.
-				bool polygonPath  = !entry.bodies.empty();
-				bool ringsInSight = false;
-				for (const vision::globe::PlacedOccluder* ring : placedScratch) {
-					const std::int64_t		 arrival = geometry::forestArrivalFraction(clockMs, ring->arrivedMs, forest);
-					const vision::SightBody& body	 = entry.bodies.emplace_back(ring->sightBody(at.globe(), arrival));
-					entry.placedSerials.push_back(ring->serial);
-					polygonPath	 = polygonPath || ring->kind == vision::BodyKind::Opaque;
-					ringsInSight = ringsInSight || geometry::dot(body.centre, body.centre) < sightSquared;
-					forestScratch.push_back(ring->forestBody(at.globe(), arrival, forest));
-				}
-
-				// Forest depth (sight-softening.md 4) from every placed ring in sight, opaque or soft.
-				const bool						forestTaken = forestTakenFor(radiusMm);
-				const geometry::SightSideValues depthMm		= forestTaken ? forestDepthOf(radiusMm, forestScratch, forest) : geometry::SightSideValues{};
-				entry.ranges	= rangesFrom(radiusMm, depthMm);
-				entry.path		= polygonPath ? SightPath::Polygon : (ringsInSight ? SightPath::Leg : SightPath::Open);
-				entry.hasForest = forestTaken;
-				if (entry.hasForest) {
-					entry.forest = geometry::forestHalfPlanes(entry.ranges);
-				}
-
-				if (!polygonPath) {
-					if (entry.hasPolygon) {
-						entry.polygon.clear();
-						entry.segmentsSeen.clear();
-						entry.openingsSeen.clear();
-						entry.placedSeen.clear();
-						entry.hasPolygon = false;
-						++entry.polygonRevision;
-					}
-					entry.shadowEdges.clear();
+			waitingLooks.clear();
+			for (auto [entity, location, memory] : world->view<Location, Memory>()) {
+				VisibilityCache& entry = m_visibilityCache[entity];
+				entry.seenThisTick	   = true;
+				const Stride stride	   = strideOf(entity, location.point, memory.sightRadius, terms, entry);
+				if (isDue(location.point, memory.sightRadius, stride, terms, entry)) {
+					buildSight(location.point, stride, terms, memory, entry);
 				} else {
-					// The hard polygon the opaque bodies leave, its shadow edges tagged before the forest
-					// shape of his reach cuts it (3.1, 5.1).
-					const geometry::globe::SightBodies::Occluders facing = occluders.facing(at.globe(), reachMm);
-					geometry::Ring					hard   = geometry::computeVisibilityPolygon({0, 0}, reachMm, facing.edges);
-					std::vector<vision::ShadowEdge> tagged = vision::tagShadowEdges(hard, {0, 0}, entry.bodies);
-					entry.polygonRim.clear();
-					if (forestTaken) {
-						geometry::Ring	  rim = geometry::forestShape({0, 0}, rangesFrom(reachMm, depthMm));
-						vision::ForestCut cut = vision::cutByForest(hard, {0, 0}, rim, std::move(tagged), entry.bodies);
-						if (cut.cut) {
-							entry.polygonRim = std::move(rim);
-						}
-						if (!cut.cut && !clipFailureLogged) {
-							clipFailureLogged = true;
-							LOG_WARNING(Engine, "Vision: the forest clip could not cut a hard polygon; it serves uncut");
-						}
-						entry.polygon	  = std::move(cut.polygon);
-						entry.shadowEdges = std::move(cut.shadowEdges);
-					} else {
-						entry.polygon	  = std::move(hard);
-						entry.shadowEdges = std::move(tagged);
+					if (!entry.hasPolygon) {
+						entry.center = location.point;
 					}
-					entry.hasPolygon = true;
-					++entry.polygonRevision;
-					++m_polygonBuildCount;
-
-					// Only when the polygon was (re)built this pass: a reused polygon sees the
-					// same structures, already in memory, so re-scanning every pass is wasted.
-					// New structures appear only via a geometry change, which bumps the
-					// generation and forces a rebuild here.
-					rememberStructures(radiusMm, facing.backsHidden, placedScratch, memory, entry);
+					// `lead` is the farthest he walks a pass since the build: a pass whose walk the reach lead's
+					// margin absorbs keeps the build but lengthens the lead the drawing widens by.
+					entry.leadMm = std::max(entry.leadMm, stride.leadMm);
+					if (const std::optional<std::int64_t> doorMm = nearestMovedDoorMm(entry); doorMm.has_value()) {
+						waitingLooks.push_back({.observer = entity, .doorMm = *doorMm});
+						continue;
+					}
 				}
-				entry.builtVersion	  = wallSight.generation();
-				entry.tunablesVersion = tunablesVersion;
-				entry.radius		  = memory.sightRadius;
-				entry.leadMm		  = leadMm;
-				entry.reachLeadMm	  = reachLeadMm;
-				entry.reachMm		  = reachMm;
-				entry.built			  = true;
-				++entry.buildRevision;
-				entry.center		  = location.point;
+				const SightShape shape = shapeOf(entry);
+				// The Knowledge component is optional, for permanent discovery tracking.
+				lookOver(entity, location.point, memory.sightRadius, &shape, memory, world->getComponent<Knowledge>(entity));
 			}
+			std::ranges::sort(waitingLooks, {}, [](const WaitingLook& look) { return std::pair(look.doorMm, look.observer); });
 
-			const SightShape shape = shapeOf(entry);
-			lookOver(entity, location.point, memory.sightRadius, &shape, memory, knowledge);
+			// Prune cache entries for observers not seen this tick (dead/despawned).
+			// Mark-and-sweep keeps the map bounded.
+			std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
+		}
+		takeWaitingLooks(terms);
+		if (waitingLooks.empty()) {
+			m_lastPassAt = passAt;
 		}
 
 		for (const Discovery& discovery : m_learnedScratch) {
@@ -562,10 +533,192 @@ namespace ecs {
 			}
 		}
 		m_learnedScratch.clear();
+	}
 
-		// Prune cache entries for observers not seen this tick (dead/despawned).
-		// Mark-and-sweep keeps the map bounded.
-		std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
+	void VisionSystem::takeWaitingLooks(const PassTerms& terms) {
+		const std::size_t framesLeft = std::max(std::uint32_t{1}, m_updateInterval - m_frameCounter);
+		const std::size_t share		 = std::max(kDoorLooksPerFrame, (waitingLooks.size() + framesLeft - 1) / framesLeft);
+		const auto		  taken		 = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(share, waitingLooks.size()));
+		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
+			const auto* location = world->getComponent<Location>(look.observer);
+			auto*		memory	 = world->getComponent<Memory>(look.observer);
+			const auto	found	 = m_visibilityCache.find(look.observer);
+			if (location == nullptr || memory == nullptr || found == m_visibilityCache.end()) {
+				continue; // gone since the pass began
+			}
+			VisibilityCache& entry = found->second;
+			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
+			const SightShape shape = shapeOf(entry);
+			lookOver(look.observer, location->point, memory->sightRadius, &shape, *memory, world->getComponent<Knowledge>(look.observer));
+		}
+		waitingLooks.erase(waitingLooks.begin(), taken);
+	}
+
+	// `lead` is how far he can be from his build eye before the next pass: the rebuild step plus the
+	// farthest he walks until then. A still colonist walks nothing. `lead` is the pass's walk as it is, what the
+	// drawing widens by. What the shape is built to takes the walk up to whole kLeadWalkStepMm, and a build stores
+	// that with one kLeadWalkStepMm more, its reach lead, so a frame time jittering across one such
+	// boundary at a steady walk never outgrows it, while a real speed-up does. Nothing older than
+	// the pass that builds goes into what it stores.
+	VisionSystem::Stride VisionSystem::strideOf(
+		EntityID observer, const world::WorldPoint& standing, float sightRadius, const PassTerms& terms, VisibilityCache& entry
+	) const {
+		const auto* movement  = world->getComponent<MovementTarget>(observer);
+		const bool	isWalking = terms.clockRuns && movement != nullptr && movement->active;
+		if (isWalking) {
+			entry.walkMetersPerSecond = walkMetersPerSecond(*world, terms.movementSystem, observer, standing, *movement, terms.intervalSeconds);
+		}
+		const double	   walkedMm		 = isWalking ? static_cast<double>(entry.walkMetersPerSecond) * terms.intervalSeconds * 1000.0 : 0.0;
+		const std::int64_t walkedWholeMm = std::llround(walkedMm);
+		const auto		   walkMm		 = static_cast<std::int64_t>(std::ceil(walkedMm / kLeadWalkStepMm)) * kLeadWalkStepMm;
+		Stride			   stride;
+		stride.radiusMm		   = std::llround(static_cast<double>(sightRadius) * 1000.0);
+		stride.leadMm		   = std::min(vision::kSightLeadMostMm, kSightRebuildStepMm + walkedWholeMm);
+		stride.passReachLeadMm = std::min(vision::kSightLeadMostMm, kSightRebuildStepMm + walkMm);
+		stride.reachLeadMm	   = std::min(vision::kSightLeadMostMm, stride.passReachLeadMm + kLeadWalkStepMm);
+		stride.reachMm		   = stride.radiusMm + stride.reachLeadMm;
+		return stride;
+	}
+
+	bool VisionSystem::isDue(
+		const world::WorldPoint& standing, float sightRadius, const Stride& stride, const PassTerms& terms, const VisibilityCache& entry
+	) {
+		const world::Frame at = world::Frame::at(standing);
+		// Rebuild conditions (sight-softening.md 2.4), on the plain disc and the polygon path alike: no
+		// build yet; he moved more than the rebuild step from the build; the walls, the shape's
+		// tunables, or his sight changed; this pass's lead is longer than the build's, so its reach
+		// falls short; the placed rings within the build's reach of its eye are not the ones it was
+		// built with; or one recorded at the build was still arriving. On the plain disc, also the
+		// first pass a body that puts him on the polygon path (a wall of any kind, an opaque placed
+		// ring) lies within his reach of where he stands, so where he takes the polygon path
+		// follows where he is, not where his last plain build fell. A stationary colonist hits none
+		// of these and keeps his build, and so does one walking over ground with nothing on it.
+		bool due = !entry.built || isPast(entry.eye, standing, kSightRebuildStepMm) || entry.builtVersion != wallSight.generation() ||
+				   entry.tunablesVersion != tunablesVersion || entry.radius != sightRadius || stride.passReachLeadMm > entry.reachLeadMm;
+		if (!due && !entry.hasPolygon) {
+			due = !wallSight.within(at.globe(), stride.reachMm).empty();
+		}
+		// A ring in sight of the build, so one that adds forest depth, recorded while still arriving
+		// rebuilds each pass the clock runs, until the build that records it whole. One between sight
+		// and reach weighs nothing and waits for a step.
+		const geometry::Int128 sightSquared = geometry::Int128::product(stride.radiusMm, stride.radiusMm);
+		due = due || (terms.clockRuns && std::ranges::any_of(entry.bodies, [&](const vision::SightBody& body) {
+						  return body.arrival < geometry::kFractionOne && geometry::dot(body.centre, body.centre) < sightSquared;
+					  }));
+		if (!due) {
+			// He is within the rebuild step of the build, so a step more holds every ring in his reach.
+			const std::int64_t queryMm = entry.hasPolygon ? entry.reachMm : std::max(entry.reachMm, stride.reachMm) + kSightRebuildStepMm;
+			placedSight.within(entry.eye.globe(), queryMm, placedScratch);
+			serialScratch.clear();
+			for (const vision::globe::PlacedOccluder* ring : placedScratch) {
+				if (!entry.hasPolygon && ring->kind == vision::BodyKind::Opaque &&
+					vision::globe::PlacedSight::isWithin(*ring, at.globe(), stride.reachMm)) {
+					due = true;
+				}
+				if (vision::globe::PlacedSight::isWithin(*ring, entry.eye.globe(), entry.reachMm)) {
+					serialScratch.push_back(ring->serial);
+				}
+			}
+			due = due || serialScratch != entry.placedSerials;
+		}
+		return due;
+	}
+
+	void VisionSystem::buildSight(
+		const world::WorldPoint& standing, const Stride& stride, const PassTerms& terms, Memory& memory, VisibilityCache& entry
+	) {
+		const world::Frame				at			 = world::Frame::at(standing);
+		const std::int64_t				radiusMm	 = stride.radiusMm;
+		const std::int64_t				reachMm		 = stride.reachMm;
+		const geometry::Int128			sightSquared = geometry::Int128::product(radiusMm, radiusMm);
+		const geometry::ForestTunables& forest		 = terms.forest;
+		++builds;
+		placedSight.within(at.globe(), reachMm, placedScratch);
+		entry.eye = at;
+		entry.bodies.clear();
+		entry.placedSerials.clear();
+		forestScratch.clear();
+		for (const std::int32_t body : wallSight.within(at.globe(), reachMm)) {
+			entry.bodies.push_back(wallSight.sightBody(body, at.globe()));
+		}
+		// Any wall in reach takes the polygon path, a stub too, so what a colonist sees of it joins
+		// memory; so does an opaque placed ring.
+		bool polygonPath  = !entry.bodies.empty();
+		bool ringsInSight = false;
+		for (const vision::globe::PlacedOccluder* ring : placedScratch) {
+			const std::int64_t		 arrival = geometry::forestArrivalFraction(terms.clockMs, ring->arrivedMs, forest);
+			const vision::SightBody& body	 = entry.bodies.emplace_back(ring->sightBody(at.globe(), arrival));
+			entry.placedSerials.push_back(ring->serial);
+			polygonPath	 = polygonPath || ring->kind == vision::BodyKind::Opaque;
+			ringsInSight = ringsInSight || geometry::dot(body.centre, body.centre) < sightSquared;
+			forestScratch.push_back(ring->forestBody(at.globe(), arrival, forest));
+		}
+
+		// Forest depth (sight-softening.md 4) from every placed ring in sight, opaque or soft.
+		const bool						forestTaken = forestTakenFor(radiusMm);
+		const geometry::SightSideValues depthMm		= forestTaken ? forestDepthOf(radiusMm, forestScratch, forest) : geometry::SightSideValues{};
+		entry.ranges	= rangesFrom(radiusMm, depthMm);
+		entry.path		= polygonPath ? SightPath::Polygon : (ringsInSight ? SightPath::Leg : SightPath::Open);
+		entry.hasForest = forestTaken;
+		if (entry.hasForest) {
+			entry.forest = geometry::forestHalfPlanes(entry.ranges);
+		}
+
+		if (!polygonPath) {
+			if (entry.hasPolygon) {
+				entry.polygon.clear();
+				entry.segmentsSeen.clear();
+				entry.openingsSeen.clear();
+				entry.placedSeen.clear();
+				entry.doorsMet.clear();
+				entry.openDoors.clear();
+				entry.hasPolygon = false;
+				++entry.polygonRevision;
+			}
+			entry.shadowEdges.clear();
+		} else {
+			// The hard polygon the opaque bodies leave, its shadow edges tagged before the forest
+			// shape of his reach cuts it (3.1, 5.1).
+			const geometry::globe::SightBodies::Occluders facing = occluders.facing(at.globe(), reachMm);
+			geometry::Ring					hard   = geometry::computeVisibilityPolygon({0, 0}, reachMm, facing.edges);
+			meetDoors(hard, reachMm, entry);
+			std::vector<vision::ShadowEdge> tagged = vision::tagShadowEdges(hard, {0, 0}, entry.bodies);
+			entry.polygonRim.clear();
+			if (forestTaken) {
+				geometry::Ring	  rim = geometry::forestShape({0, 0}, rangesFrom(reachMm, depthMm));
+				vision::ForestCut cut = vision::cutByForest(hard, {0, 0}, rim, std::move(tagged), entry.bodies);
+				if (cut.cut) {
+					entry.polygonRim = std::move(rim);
+				}
+				if (!cut.cut && !clipFailureLogged) {
+					clipFailureLogged = true;
+					LOG_WARNING(Engine, "Vision: the forest clip could not cut a hard polygon; it serves uncut");
+				}
+				entry.polygon	  = std::move(cut.polygon);
+				entry.shadowEdges = std::move(cut.shadowEdges);
+			} else {
+				entry.polygon	  = std::move(hard);
+				entry.shadowEdges = std::move(tagged);
+			}
+			entry.hasPolygon = true;
+			++entry.polygonRevision;
+			++m_polygonBuildCount;
+
+			// Only when the polygon was (re)built this pass: a reused polygon sees the
+			// same structures, already in memory, so re-scanning every pass is wasted.
+			// New structures appear only via a geometry change, which bumps the
+			// generation, or a door that moves, and either forces a rebuild here.
+			rememberStructures(radiusMm, facing.backsHidden, placedScratch, memory, entry);
+		}
+		entry.builtVersion	  = wallSight.generation();
+		entry.tunablesVersion = tunablesVersion;
+		entry.radius		  = memory.sightRadius;
+		entry.leadMm		  = stride.leadMm;
+		entry.reachLeadMm	  = stride.reachLeadMm;
+		entry.reachMm		  = reachMm;
+		entry.built			  = true;
+		++entry.buildRevision;
+		entry.center		  = standing;
 	}
 
 	void VisionSystem::rememberArea(EntityID observer, world::WorldPoint center, float radiusMeters) {
@@ -611,43 +764,9 @@ namespace ecs {
 		//
 		// A wall is seen when one of its outline edges (the occluders) is, an
 		// opening when the stretch of either wall face across it is: a transparent
-		// opening's gap mouth, which a steep eye crosses though every ray then ends
-		// on the far jamb, or an opaque opening's face. A span [p0,p1] is seen if either
-		// endpoint lies in/on the polygon, or the span crosses a ring edge. The
-		// crossing fallback matters because a wall's near face IS the polygon
-		// boundary: a long wall facing the observer can have both corners out of
-		// sight radius while its middle is the boundary seen along, which an
-		// endpoint-only test would miss. The hits along it are rounded, so the boundary
-		// can stop short of the face all the way: a side that runs along it counts too.
-		const auto pointSeen = [&](geometry::Vec2i64 point) {
-			return geometry::pointInPolygon(point, polygon) != geometry::PointInPolygon::Outside;
-		};
-		// Most edges start where the one before ends, and then neither saw it.
-		std::optional<geometry::Vec2i64> unseenEnd;
-		const auto						 edgeSeen = [&](const geometry::OccluderSegment& edge) -> bool {
-			if ((unseenEnd != edge.a && pointSeen(edge.a)) || pointSeen(edge.b)) {
-				return true;
-			}
-			unseenEnd = edge.b;
-			constexpr geometry::Vec2i64 kNear{static_cast<std::int64_t>(kOnEdgeMm), static_cast<std::int64_t>(kOnEdgeMm)};
-			const geometry::Vec2i64		low = geometry::Vec2i64{std::min(edge.a.x, edge.b.x), std::min(edge.a.y, edge.b.y)} - kNear;
-			const geometry::Vec2i64		high = geometry::Vec2i64{std::max(edge.a.x, edge.b.x), std::max(edge.a.y, edge.b.y)} + kNear;
-			const bool facesEye = !geometry::globe::SightBodies::facesAway(edge);
-			for (std::size_t i = 0; i < polygon.size(); ++i) {
-				const geometry::Vec2i64& e0 = polygon[i];
-				const geometry::Vec2i64& e1 = polygon[(i + 1) % polygon.size()];
-				// Most sides are nowhere near.
-				if ((e0.x < low.x && e1.x < low.x) || (e0.x > high.x && e1.x > high.x) || (e0.y < low.y && e1.y < low.y) ||
-					(e0.y > high.y && e1.y > high.y)) {
-					continue;
-				}
-				if (geometry::intersectSegments(edge.a, edge.b, e0, e1).relation != geometry::SegmentRelation::Disjoint ||
-					(facesEye && stopsSightAlong(edge, e0, e1))) {
-					return true;
-				}
-			}
-			return false;
-		};
+		// opening's or an open door's gap mouth, which a steep eye crosses though every ray then ends
+		// on the far jamb, or an opaque opening's or a shut door's face.
+		OutlineView view(polygon);
 
 		// From outside the solid a back face is hidden but for its ends (SightBodies.h),
 		// which can touch the polygon where another wall's face meets it.
@@ -656,17 +775,17 @@ namespace ecs {
 			if (!entry.segmentsSeen.empty() && entry.segmentsSeen.back() == wall) {
 				continue;
 			}
-			const bool seen = backsHidden && geometry::globe::SightBodies::facesAway(edge) ? pointSeen(edge.a) || pointSeen(edge.b) : edgeSeen(edge);
+			const bool seen = backsHidden && geometry::globe::SightBodies::facesAway(edge) ? view.holds(edge.a) || view.holds(edge.b) : view.sees(edge);
 			if (seen) {
 				memory.rememberSegment(wall);
 				entry.segmentsSeen.push_back(wall);
 			}
 		}
 
-		for (const auto& [opening, left, right] : wallSight.openingsWithin(entry.eye.globe(), radiusMm)) {
-			if (edgeSeen(left) || edgeSeen(right)) {
-				memory.rememberOpening(opening);
-				entry.openingsSeen.push_back(opening);
+		for (const vision::globe::WallSight::OpeningSeen& opening : wallSight.openingsWithin(entry.eye.globe(), radiusMm)) {
+			if (view.sees(opening.left) || view.sees(opening.right)) {
+				memory.rememberOpening(opening.id);
+				entry.openingsSeen.push_back(opening.id);
 			}
 		}
 
@@ -674,7 +793,8 @@ namespace ecs {
 		// never in sight, so its footprint joins the seen record as a seen wall's does.
 		const std::size_t firstPlaced = entry.bodies.size() - placedNear.size();
 		for (std::size_t index = 0; index < placedNear.size(); ++index) {
-			if (placedNear[index]->kind == vision::BodyKind::Opaque && std::ranges::any_of(entry.bodies[firstPlaced + index].edges, edgeSeen)) {
+			if (placedNear[index]->kind == vision::BodyKind::Opaque &&
+				std::ranges::any_of(entry.bodies[firstPlaced + index].edges, [&view](const geometry::OccluderSegment& edge) { return view.sees(edge); })) {
 				entry.placedSeen.push_back(placedNear[index]->outline);
 			}
 		}

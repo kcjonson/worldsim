@@ -75,8 +75,8 @@ namespace vision::globe {
 	// The outline of a structure's built walls, given where they run in its frame, by the rules of the drawn ones: an opening
 	// that sight or a colonist passes is a gap in it, a door too, open or shut. `builtOpenings` and `allOpenings` are
 	// construction::openingGapsBySegment with builtOnly and with no filter, once for the whole world. Two graphs that touch
-	// share no corner, and in an eye's frame each is rounded by itself, so a line can slip between them by a millimetre: the joins shut that. `known` holds the graphs of
-	// the structure's last outline, and then this one's.
+	// share no corner, and in an eye's frame each is rounded by itself, so a line can slip between them by a millimetre: the
+	// joins shut that. `known` holds the graphs of the structure's last outline, and then this one's.
 	using OpeningGapsByWall = std::unordered_map<construction::SegmentId, construction::OpeningGaps>;
 	StructureOutline structureOutline(
 		const geometry::globe::Planet&		   planet,

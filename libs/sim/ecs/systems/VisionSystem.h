@@ -21,6 +21,7 @@
 #include <globe/Place.h>
 #include <globe/SightBodies.h>
 #include <polygon/Polygon.h>
+#include <visibility/ForestDepth.h>
 #include <visibility/ForestShape.h>
 
 #include <world/chunk/ChunkCoordinate.h>
@@ -37,6 +38,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -50,6 +52,7 @@ namespace world::globe {
 
 namespace ecs {
 
+class MovementSystem;
 struct Appearance;
 struct Knowledge;
 struct Memory;
@@ -70,6 +73,10 @@ struct Memory;
 /// (a tree, a wall stub) do not, and a mover, water, a ford, or the mesh's edge never do. Every placed ring in sight, opaque
 /// or soft, shortens his range as forest depth (sight-softening.md 4).
 ///
+/// Doors are read from the world's DoorSystem at each pass; without one all are shut. One that opens or shuts asks a new
+/// look only of those whose last look met it, and when those are many they are spread over the frames of the pass
+/// (docs/technical/doors.md section 4).
+///
 /// A look is worked out in whole millimetres of the frame at its eye, with the eye at zero.
 class VisionSystem : public ISystem {
   public:
@@ -79,6 +86,8 @@ class VisionSystem : public ISystem {
 	static constexpr std::int64_t kSightRebuildStepMm = 500;
 	/// A colonist's walk until the next pass is taken up to whole steps of this in `lead`.
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
+	/// The most looks that only a door asks for in one frame, unless more have to be to be done by the next pass.
+	static constexpr std::size_t kDoorLooksPerFrame = 16;
 
 	VisionSystem();
 	VisionSystem(const VisionSystem&) = delete;
@@ -107,9 +116,10 @@ class VisionSystem : public ISystem {
 	};
 	[[nodiscard]] std::optional<SightBodies> sightBodies(EntityID observer) const;
 
-	/// The visibility polygon round the frame's origin out to `reachMm` that the opaque bodies there leave: the walls and
-	/// the opaque placed rings in reach. What the sweep builds.
-	[[nodiscard]] geometry::Ring hardPolygon(const geometry::globe::Frame& eye, std::int64_t reachMm) const;
+	/// The visibility polygon round the frame's origin out to `reachMm` that the opaque bodies there leave: the walls, the
+	/// shut doors but for `openDoors`, and the opaque placed rings in reach. What the sweep builds.
+	[[nodiscard]] geometry::Ring
+	hardPolygon(const geometry::globe::Frame& eye, std::int64_t reachMm, std::span<const construction::OpeningId> openDoors = {}) const;
 
 	/// The 64 ranges of the forest shape of a sight of `sightMm` round the frame's origin from the placed rings
 	/// standing now, as a build there would take them (sight-softening.md 4); every one `sightMm` for a
@@ -123,8 +133,9 @@ class VisionSystem : public ISystem {
 	/// At 60fps, 5 frames = 12 vision updates/second, which is plenty
 	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
 
-	/// The game time (TimeSystem::simulationSeconds) of the last pass, which stamps every mover it saw with it: a sighting
-	/// stamped then is one an observer's sight holds now. None before the first pass.
+	/// The game time (TimeSystem::simulationSeconds) the last pass began at, once every look of it is over, those spread over
+	/// the frames after it too: each saw the doors as they stood then. A mover seen in a pass is stamped then or later, so a
+	/// sighting stamped no earlier is one an observer's sight holds now. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
 	/// Set the placement executor for entity queries, read only in chunks whose things are placed
@@ -197,6 +208,9 @@ class VisionSystem : public ISystem {
 		// The outlines of the opaque placed bodies the polygon sees by the same test, whose insides are
 		// never in sight. Empty without a polygon.
 		const std::vector<std::vector<geometry::globe::Place>>* placedSeen = nullptr;
+		// The doors within his reach that stood open when the polygon was built and would stop sight shut, whether he saw
+		// them or not. Empty without a polygon.
+		const std::vector<construction::OpeningId>* openDoors = nullptr;
 
 		/// Whether `point` is in his sight while he stands at `standing`: within `radius` of it, inside
 		/// the polygon on the polygon path, and inside the forest shape of `ranges` placed there.
@@ -224,6 +238,41 @@ class VisionSystem : public ISystem {
 	void ensureTerrainDefinitionsRegistered();
 
 	struct VisibilityCache;
+
+	/// What every look of a frame is worked out from.
+	struct PassTerms {
+		std::int64_t			 clockMs = 0; // the walking clock arrivals are read against
+		bool					 clockRuns = false;
+		double					 intervalSeconds = 0.0; // walking time until the next pass
+		geometry::ForestTunables forest;
+		const MovementSystem*	 movementSystem = nullptr;
+	};
+
+	/// How far an observer can be from where his shape is built before the next pass, and what it is built to for that.
+	struct Stride {
+		std::int64_t radiusMm = 0;
+		std::int64_t leadMm = 0;		  // as this pass's walk is, which the drawing widens by
+		std::int64_t passReachLeadMm = 0; // the walk up to whole kLeadWalkStepMm
+		std::int64_t reachLeadMm = 0;	  // and one more
+		std::int64_t reachMm = 0;
+	};
+	[[nodiscard]] Stride
+	strideOf(EntityID observer, const world::WorldPoint& standing, float sightRadius, const PassTerms& terms, VisibilityCache& entry) const;
+
+	/// Whether his shape has to be built again, but for a door.
+	[[nodiscard]] bool
+	isDue(const world::WorldPoint& standing, float sightRadius, const Stride& stride, const PassTerms& terms, const VisibilityCache& entry);
+	void buildSight(const world::WorldPoint& standing, const Stride& stride, const PassTerms& terms, Memory& memory, VisibilityCache& entry);
+
+	/// Takes the doors as they stand into the walls.
+	void						refreshDoors();
+	[[nodiscard]] std::uint64_t doorRevision(construction::OpeningId door) const;
+	/// The doors that `hard` meets, before forest thins it, and those that stand open in reach, into the entry.
+	void meetDoors(const geometry::Ring& hard, std::int64_t reachMm, VisibilityCache& entry) const;
+	/// How far the nearest door that has opened or shut since his shape met it was from its eye. None when none has.
+	[[nodiscard]] std::optional<std::int64_t> nearestMovedDoorMm(const VisibilityCache& entry) const;
+	/// This frame's share of the looks a door asked for.
+	void takeWaitingLooks(const PassTerms& terms);
 
 	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
 	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
@@ -275,6 +324,24 @@ class VisionSystem : public ISystem {
 	// Brings the walls to what is built.
 	void refreshWalls();
 
+	// DoorSystem::stateVersion and the walls' generation that the leaves were last put in and taken out for.
+	std::optional<std::pair<std::uint64_t, std::uint64_t>>	   doorsTaken;
+	std::unordered_map<construction::OpeningId, std::uint64_t> doorRevisions; // as of then
+
+	// The observers with nothing but a door to look again for, nearest to theirs first, until they have. All of them have
+	// before the next pass.
+	struct WaitingLook {
+		EntityID	 observer = kInvalidEntity;
+		std::int64_t doorMm = 0;
+	};
+	std::vector<WaitingLook> waitingLooks;
+	double					 passAt = 0.0; // the game time of the last pass begun
+
+	// Reused across observers.
+	std::vector<const vision::globe::PlacedOccluder*> placedScratch;
+	std::vector<std::uint64_t>						  serialScratch;
+	std::vector<geometry::ForestBody>				  forestScratch;
+
 	vision::SightTunables tunables;
 	// Bumped by every change of the tunables: a shape built before it is rebuilt.
 	std::uint64_t tunablesVersion = 0;
@@ -304,6 +371,14 @@ class VisionSystem : public ISystem {
 		std::vector<construction::SegmentId> segmentsSeen; // what the structure pass found for the polygon
 		std::vector<construction::OpeningId> openingsSeen;
 		std::vector<std::vector<geometry::globe::Place>> placedSeen; // opaque placed bodies the polygon sees, as outlines
+		// A door the hard polygon meets: shut, a face he sees, and open, a gap he sees into.
+		struct DoorMet {
+			construction::OpeningId id = construction::kInvalidOpening;
+			std::uint64_t			revision = 0;
+			std::int64_t			distanceMm = 0;
+		};
+		std::vector<DoorMet>				 doorsMet;
+		std::vector<construction::OpeningId> openDoors;
 		std::vector<vision::SightBody>		 bodies;	  // within reach of the build: the walls', then the placed rings'
 		std::vector<vision::ShadowEdge>		 shadowEdges; // of the polygon, into bodies
 		bool		   built = false;
@@ -347,7 +422,7 @@ class VisionSystem : public ISystem {
 
 	// The game time movers seen this pass are stamped with, read from the clock at the first such sighting.
 	std::optional<double> m_sightingTime;
-	// The game time of the last pass; none before the first.
+	// What lastPassAt gives.
 	std::optional<double> m_lastPassAt;
 
 	// The forest clip's failure is logged once.

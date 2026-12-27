@@ -4,6 +4,7 @@
 #include "PlacedSight.h"
 
 #include <construction/ConstructionPoints.test.h>
+#include <construction/OpaqueOpenings.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <predicates/Predicates.h>
@@ -18,13 +19,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <string>
-#include <test-support/TempFolder.h>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -270,26 +268,6 @@ namespace {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets/config/construction").string()));
 		}
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
-
-		// The materials with an opening 0.9 m wide that sight doesn't pass.
-		static void addOpaqueOpening(const std::string& name, bool isPathable) {
-			std::ifstream	  shipped(test_support::repoRoot() / "assets/config/construction/materials.xml");
-			std::string		  materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
-			const std::size_t end = materials.find("</Opening>");
-			ASSERT_NE(end, std::string::npos);
-			materials.insert(
-				end,
-				"<Type name=\"" + name + "\"><material>Wood</material><widthMeters>0.9</widthMeters><pathable>" +
-					(isPathable ? "true" : "false") +
-					"</pathable><transparentToSight>false</transparentToSight><costItems>2.0</costItems><workUnits>40.0</workUnits>"
-					"<sillMeters>0</sillMeters><headMeters>2.0</headMeters></Type>"
-			);
-			const test_support::TempFolder folder("wall-sight");
-			const std::filesystem::path	   path = folder.path() / "materials.xml";
-			std::ofstream(path) << materials;
-			assets::ConstructionRegistry::Get().clear();
-			ASSERT_TRUE(assets::ConstructionRegistry::Get().loadMaterials(path.string()));
-		}
 
 		static StructureOutline::Edge edge(Vec2i64 from, Vec2i64 to, SegmentId wall = 1) { return {from, to, wall}; }
 
@@ -810,7 +788,7 @@ TEST_P(RoundWallSight, OnlyWhatIsInReachIsGiven) {
 
 // A built opening that sight doesn't pass leaves its wall whole.
 TEST_P(RoundWallSight, AnOpaqueOpeningLeavesTheWallWhole) {
-	ASSERT_NO_FATAL_FAILURE(addOpaqueOpening("Shutter", false));
+	ASSERT_TRUE(construction::test::loadWithOpaqueOpenings());
 	ConstructionWorld world;
 	const SegmentId	  wall = build(world, {0, 0}, {4'000, 0});
 	open(world, wall, 0.5F, "Shutter");
@@ -824,7 +802,7 @@ TEST_P(RoundWallSight, AnOpaqueOpeningLeavesTheWallWhole) {
 
 // A door is shut until it is said to be open, and only its leaf comes and goes.
 TEST_P(RoundWallSight, ADoorOpensAndShuts) {
-	ASSERT_NO_FATAL_FAILURE(addOpaqueOpening("SolidDoor", true));
+	ASSERT_TRUE(construction::test::loadWithOpaqueOpenings());
 	ConstructionWorld world;
 	const SegmentId	  wall = build(world, {0, 0}, {8'000, 0});
 	open(world, wall, 0.25F, "SolidDoor");
@@ -894,7 +872,7 @@ TEST_P(RoundWallSight, ADoorOpensAndShuts) {
 // No line slips between a shut leaf and its jambs, for a wall of any thickness, at any slant, from right by the wall or far off, and
 // in line with a jamb. The door leaves the looks near it as short as the wall does alone.
 TEST_P(RoundWallSight, NothingIsSeenPastAShutDoor) {
-	ASSERT_NO_FATAL_FAILURE(addOpaqueOpening("SolidDoor", true));
+	ASSERT_TRUE(construction::test::loadWithOpaqueOpenings());
 	constexpr int kSlants = 24;
 	int			  looks = 0;
 	int			  openLooks = 0;
