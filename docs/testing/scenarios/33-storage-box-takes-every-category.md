@@ -28,10 +28,10 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 7. Open the Tasks panel: within a few seconds the Storage Box's row reads "Haul Raw Materials, Food, Clothing".
 8. Read `what=storage` after about 30 s: the Storage Box holds `Wood` 3, `SmallStone` 5 or more (Bob may know other loose stones near him), and `Berry` (5 unless Bob ate some), with no rule added.
 9. Click the Storage Box, then Configure, then Wood in the list: the right column lists one rule, "* All Raw Materials".
-10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", and `what=storage` one `Wood` rule with min 800.
+10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", beside "* All Raw Materials", and `what=storage` one `Wood` rule with min 800.
 11. Click Add All twice: the right column lists that Wood rule and one "* All Raw Materials".
 12. Click "v Raw Materials", then "> Raw Materials": the list closes and opens, and through steps 9 to 12 the dialog stays the size it opened at, with no scrollbar.
-13. Clothing is a group below Food with every garment in it, "Shirt" and "Long Coat" among them. Click Shirt, then Add Rule: the right column lists a Shirt rule and no "* All Clothing".
+13. Clothing is a group below Food with every garment in it, "Shirt" and "Long Coat" among them. Click Shirt, set Priority to High, and click Add Rule: the right column lists a Shirt rule and "* All Clothing".
 14. Read Bob's `worn` in `/api/state?what=colonists` and call `/api/dev/stow?item=<his Shirt's id>&in=<the Storage Box's id>`, then `/api/dev/owner?thing=<it>` to share it: Shirt reads 1 in the Configure list, and `what=storage` has it in the box's `inventory`.
 15. Exit the game (`/api/control?action=exit`).
 

@@ -56,10 +56,9 @@ namespace ecs {
 	}
 
 	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
-		const auto*		   config = world.getComponent<StorageConfiguration>(storageContainer);
-		const auto*		   definition = registry.getDefinitionById(item);
-		const StorageRule* rule = config != nullptr && definition != nullptr ? config->governingRule(definition->defName, definition->category) : nullptr;
-		return rule != nullptr && !rule->isWildcard();
+		const auto* config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto* definition = registry.getDefinitionById(item);
+		return config != nullptr && definition != nullptr && config->seeksItem(definition->defName, definition->category);
 	}
 
 	bool mayPull(

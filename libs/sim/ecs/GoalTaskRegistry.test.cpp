@@ -257,7 +257,7 @@ namespace ecs::test {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID container = world.createEntity();
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
-		StorageConfiguration config;
+		StorageConfiguration config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
 		config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
 		config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
 		world.addComponent<StorageConfiguration>(container, std::move(config));
@@ -265,6 +265,16 @@ namespace ecs::test {
 
 		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "the named rule's minimum only";
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U) << "no rule names Stone";
+		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
+
+		// Ruled out by name, neither is wanted at all, though their category is taken and had a minimum.
+		auto& rules = *world.getComponent<StorageConfiguration>(container);
+		rules.refuseItem("Stone", assets::ItemCategory::RawMaterial);
+		rules.refuseItem("Stick", assets::ItemCategory::RawMaterial);
+		for (const uint32_t item : {stone, stick}) {
+			EXPECT_EQ(registry.remainingNeed(world, root, item, NeedBasis::Stock), 0U);
+			EXPECT_EQ(registry.remainingNeed(world, root, item, NeedBasis::Harvest), 0U);
+		}
 	}
 
 	// A rule naming an item governs it alone: an unlimited category wildcard beside it lifts neither its
@@ -275,7 +285,7 @@ namespace ecs::test {
 		auto		   inventory = Inventory::createForStorage();
 		addItem(inventory, "Stone", 30);
 		world.addComponent<Inventory>(container, std::move(inventory));
-		StorageConfiguration config;
+		StorageConfiguration config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
 		config.setRule(
 			StorageRule{
 				.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 50
