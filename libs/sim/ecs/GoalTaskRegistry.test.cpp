@@ -251,9 +251,9 @@ namespace ecs::test {
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U);
 	}
 
-	// Nothing is cut for a category's minimum, so it does not inflate the cut need of an item a rule names; stock hauled in
-	// is still bounded by the category's room.
-	TEST_F(RemainingNeedTest, AWildcardMinimumDoesNotInflateTheCutNeed) {
+	// A category's minimum is one total: any item under it may be cut for all it lacks, one with a minimum of its own too, and
+	// what comes of one item is off what the others may.
+	TEST_F(RemainingNeedTest, ACategorysMinimumIsCutForAsOneTotal) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID container = world.createEntity();
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
@@ -263,9 +263,12 @@ namespace ecs::test {
 		world.addComponent<StorageConfiguration>(container, std::move(config));
 		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
-		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "the named rule's minimum only";
-		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U) << "no rule names Stone";
-		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 50U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 50U) << "no rule names Stone";
+		addItem(*world.getComponent<Inventory>(container), "Stone", 48);
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 2U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "its own is the larger now";
+		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 2U);
 
 		// Ruled out by name, neither is wanted at all, though their category is taken and had a minimum.
 		auto& rules = *world.getComponent<StorageConfiguration>(container);

@@ -25,6 +25,10 @@
 // BM_StorageGatheringDecision: the gathering's colony with range(2) Storage Boxes, each with the rules one starts with (a
 // raw materials rule and a food rule), and four loose piles of each of twelve items of both categories, which every
 // colonist remembers.
+//
+// BM_CategoryMinimumDecision: the same with the raw materials' minimum at range(3), 0 for none, every fifth Storage Box
+// holding one of the items and every colonist remembering bushes of five more. With a minimum each box is short of its
+// category, so that a decision offers a cut for each yield and a pull for each kind stored; the two together say what that costs.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -47,6 +51,7 @@
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
@@ -305,10 +310,12 @@ namespace {
 
 	constexpr int kLooseItems = 12;
 	constexpr int kPilesPerItem = 4;
+	constexpr int kBoxesPerRow = 10;
 
 	// `count` Storage Boxes, their goals as StorageGoalSystem makes them, and the loose piles of kLooseItems items, every
-	// third a food and the rest raw materials, remembered in `memory`.
-	void stockAt(ecs::World& world, int count, ecs::Memory& memory) {
+	// third a food and the rest raw materials, remembered in `memory`. With a `rawMinimum`, that is set for the raw materials,
+	// every fifth box holds one of them, and bushes of five others are remembered too.
+	void stockAt(ecs::World& world, int count, ecs::Memory& memory, std::optional<uint32_t> rawMinimum) {
 		auto& registry = assets::AssetRegistry::Get();
 		static const bool registered = [&registry] {
 			for (int index = 0; index < kLooseItems; ++index) {
@@ -326,16 +333,45 @@ namespace {
 			return true;
 		}();
 		(void)registered;
-		const ecs::StorageConfiguration rules = ecs::StorageConfiguration::createDefault(
+		ecs::StorageConfiguration rules = ecs::StorageConfiguration::createDefault(
 			assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::RawMaterial, assets::ItemCategory::Food}}
 		);
+		if (rawMinimum.has_value()) {
+			rules.setRule({.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = *rawMinimum});
+		}
 		for (int index = 0; index < count; ++index) {
-			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), -20.0F};
+			const glm::vec2 at{
+				-20.0F + 4.0F * static_cast<float>(index % kBoxesPerRow), -20.0F - 4.0F * static_cast<float>(index / kBoxesPerRow)
+			};
 			const ecs::EntityID container = world.createEntity();
 			ecs::setPosition(world, container, kLanding + at);
 			world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(container, rules);
+			if (rawMinimum.has_value() && index % 5 == 0) {
+				const int item = index % kLooseItems;
+				ecs::addItem(*world.getComponent<ecs::Inventory>(container), "BenchWork_Loose" + std::to_string(item % 3 == 0 ? item + 1 : item), 5);
+			}
+		}
+		if (rawMinimum.has_value()) {
+			const auto harvestableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable));
+			for (const int item : {1, 2, 4, 5, 7}) {
+				const std::string name = "BenchWork_Bush" + std::to_string(item);
+				if (registry.getDefinition(name) == nullptr) {
+					assets::AssetDefinition bush;
+					bush.defName = bush.label = name;
+					bush.capabilities.harvestable = assets::HarvestableCapability{};
+					bush.capabilities.harvestable->yieldDefName = "BenchWork_Loose" + std::to_string(item);
+					bush.capabilities.harvestable->amountMin = 2;
+					bush.capabilities.harvestable->amountMax = 3;
+					bush.capabilities.harvestable->durability = 1.0F;
+					registry.registerTestDefinition(std::move(bush));
+				}
+				for (int bush = 0; bush < kPilesPerItem; ++bush) {
+					const glm::vec2 at{-30.0F + 5.0F * static_cast<float>(item), 12.0F + 3.0F * static_cast<float>(bush)};
+					memory.rememberWorldEntity(kLanding + at, registry.getDefNameId(name), harvestableMask);
+				}
+			}
 		}
 		auto& goals = world.registerSystem<ecs::StorageGoalSystem>();
 		// The system polls on a throttle: run it until its first poll has made the goals.
@@ -510,7 +546,10 @@ namespace {
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
-	void runWorkDecision(benchmark::State& state, BenchChains wiredChains, int craftStations = 0, int storageContainers = 0) {
+	void runWorkDecision(
+		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, int storageContainers = 0,
+		std::optional<uint32_t> rawMinimum = std::nullopt
+	) {
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -554,7 +593,7 @@ namespace {
 				break;
 			}
 			if (storageContainers > 0) {
-				stockAt(world, storageContainers, trees);
+				stockAt(world, storageContainers, trees, rawMinimum);
 			}
 
 			std::vector<ecs::EntityID> colonists;
@@ -581,6 +620,24 @@ namespace {
 				}
 				colonists.push_back(e);
 				homes.push_back(home);
+			}
+			if (rawMinimum.has_value()) {
+				// Polled again now that somebody knows what can be cut and what the boxes hold.
+				const auto container = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Storage));
+				for (auto [box, rules, at] : world.view<ecs::StorageConfiguration, ecs::Location>()) {
+					for (const ecs::EntityID e : colonists) {
+						world.getComponent<ecs::Memory>(e)->rememberWorldEntity(
+							at.point, assets::AssetRegistry::Get().getDefNameId(kStorageContainerDef), container
+						);
+					}
+				}
+				for (int frame = 0; frame < 60; ++frame) {
+					world.getSystem<ecs::StorageGoalSystem>().update(kTickSeconds);
+				}
+				if (ecs::GoalTaskRegistry::Get().goalCount(ecs::GoalType::Harvest) <= 3 && *rawMinimum > 0) {
+					state.SkipWithError("no box asks for a cut toward its category's minimum");
+					break;
+				}
 			}
 
 			// One update deciding every colonist, its time in us; nullopt if one did not decide.
@@ -667,6 +724,10 @@ namespace {
 		runWorkDecision(state, BenchChains::Gathering, 0, static_cast<int>(state.range(2)));
 	}
 
+	void BM_CategoryMinimumDecision(benchmark::State& state) {
+		runWorkDecision(state, BenchChains::Gathering, 0, static_cast<int>(state.range(2)), static_cast<uint32_t>(state.range(3)));
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
@@ -680,3 +741,4 @@ BENCHMARK(BM_ChainGatheringDecision)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_CategoryMinimumDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 40})->Iterations(1)->Unit(benchmark::kMillisecond);

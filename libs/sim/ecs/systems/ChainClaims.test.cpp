@@ -3976,10 +3976,234 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 5; }));
 		EXPECT_EQ(stored(near, "Stick"), 5U) << "the farther one is short of nothing";
 
+		// At its own minimum the nearer one has nothing to spare for the farther.
+		world->getComponent<StorageConfiguration>(near)->setRule(
+			StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
 		takeOut(far, "Stone", 2);
 		pileOfSticks();
 		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 10; }));
 		EXPECT_EQ(stored(far, "Stick"), 5U) << "short by two, it is filled first, and by a full load";
+	}
+
+	/// Storage containers whose raw materials have a minimum, filled from other storage and from what grows about.
+	class CategoryRefillTest : public CraftFromStorageTest {
+	  protected:
+		static StorageRule rawMaterials(uint32_t minimum, StoragePriority priority = StoragePriority::Medium) {
+			return {.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum};
+		}
+
+		void SetUp() override {
+			CraftFromStorageTest::SetUp();
+			registerItem("Reed", 1, 0.2F);
+			registerHarvestable("ReedBed", "Reed", 2, 3);
+		}
+
+		/// Update, nobody arriving anywhere.
+		void standStill(int frames = 200) {
+			for (int frame = 0; frame < frames; ++frame) {
+				world->update(0.016F);
+			}
+		}
+
+		void knowsPlant(EntityID colonist, glm::vec2 at, const char* plant) {
+			remember(colonist, at, plant, assets::CapabilityType::Harvestable);
+		}
+
+		[[nodiscard]] world::WorldPoint goesTo(EntityID colonist) { return getTask(colonist)->chain.source.position; }
+	};
+
+	// Short of its category's minimum, it draws on another of any level by its category's rule alone, down to that one's own
+	// minimum and no further. What a higher one gives is no more than it lacks, or that one would have it back.
+	TEST_F(CategoryRefillTest, ACategoryShortOfItsMinimumPullsFromAnyLevel) {
+		for (const StoragePriority level : {StoragePriority::Low, StoragePriority::Medium, StoragePriority::Critical}) {
+			SCOPED_TRACE(storagePriorityToString(level));
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID giver = storageHolding({0.0F, 10.0F}, "Stone", 5, {colonist}, level);
+			addItem(*world->getComponent<Inventory>(giver), "Stick", 3);
+			world->getComponent<StorageConfiguration>(giver)->setRule(rawMaterials(6, level));
+			const EntityID taker = ruledStorageContainer({12.0F, 10.0F}, {rawMaterials(5)});
+			ecs::storageChanged(*world);
+			const auto in = [&](EntityID container) { return stored(container, "Stone") + stored(container, "Stick"); };
+			uint32_t   fewest = in(giver);
+			const auto watch = [&] { fewest = std::min(fewest, in(giver)); };
+			EXPECT_TRUE(runUntil([&] {
+				watch();
+				return in(taker) == 2;
+			}));
+			runUntil([&] {
+				watch();
+				return false;
+			}, 400);
+			EXPECT_EQ(fewest, 6U);
+			EXPECT_EQ(in(taker), 2U);
+			world->destroyEntity(colonist);
+			destroyWorldEntity(*world, giver);
+			destroyWorldEntity(*world, taker);
+		}
+	}
+
+	TEST_F(CategoryRefillTest, ACategoryWithNoMinimumOrAtItPullsNothingWhateverItsLevel) {
+		for (const uint32_t minimum : {0U, 5U}) {
+			SCOPED_TRACE(minimum);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID giver = storageHolding({0.0F, 10.0F}, "Stone", 8, {colonist}, StoragePriority::Low);
+			const EntityID taker = ruledStorageContainer({12.0F, 10.0F}, {rawMaterials(minimum, StoragePriority::Critical)});
+			addItem(*world->getComponent<Inventory>(taker), "Stick", minimum);
+			ecs::storageChanged(*world);
+			EXPECT_FALSE(setsOutToStorage(colonist));
+			world->destroyEntity(colonist);
+			destroyWorldEntity(*world, giver);
+			destroyWorldEntity(*world, taker);
+		}
+	}
+
+	// Sticks and Reeds both fill it, and once it holds its minimum of the two together nothing more is cut.
+	TEST_F(CategoryRefillTest, ACategoryIsCutForUpToItsMinimum) {
+		const EntityID container = ruledStorageContainer({0.0F, 6.0F}, {rawMaterials(5)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		knowsPlant(colonist, {-3.0F, 0.0F}, "StickBush");
+		knowsPlant(colonist, {3.0F, 0.0F}, "ReedBed");
+		const auto total = [&] { return stored(container, "Stick") + stored(container, "Reed"); };
+		ASSERT_TRUE(runUntil([&] { return total() >= 5; }));
+		int cuts = 0;
+		runUntil([&] {
+			cuts += running(colonist, "cut_and_carry_in") ? 1 : 0;
+			return false;
+		}, 600);
+		EXPECT_EQ(cuts, 0);
+		EXPECT_LE(total(), 7U) << "no more than one cut's three when one was short";
+	}
+
+	// What a cut costs is the walk and the work together, across the items: a slow bush beside him goes after a quick bed far
+	// off. On his way he keeps to it for a bush of another item a little nearer, and turns for one much nearer.
+	TEST_F(CategoryRefillTest, TheCheapestCutOfTheCategoryIsChosenAndKeptTo) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/2000.0F);
+		ruledStorageContainer({0.0F, 6.0F}, {rawMaterials(3)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		knowsPlant(colonist, {-2.0F, 0.0F}, "SlowStickBush");
+		knowsPlant(colonist, {30.0F, 0.0F}, "ReedBed");
+		ASSERT_EQ(setsOutOn(colonist), "cut_and_carry_in");
+		EXPECT_EQ(goesTo(colonist), fromLanding(30.0F, 0.0F));
+
+		knowsPlant(colonist, {-29.0F, 0.0F}, "StickBush");
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(goesTo(colonist), fromLanding(30.0F, 0.0F)) << "turned for a metre";
+		knowsPlant(colonist, {2.0F, 0.0F}, "StickBush");
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(goesTo(colonist), fromLanding(2.0F, 0.0F));
+	}
+
+	// Sticks short of their own six come before the Reeds beside him, and meet the category's six by themselves. Somebody who
+	// knows only Reeds leaves the rest of the six to him who is bringing Sticks, and cuts once nobody is.
+	TEST_F(CategoryRefillTest, AnItemShortOfItsOwnMinimumComesFirstInItsCategory) {
+		const EntityID container = ruledStorageContainer(
+			{0.0F, 6.0F},
+			{rawMaterials(6), StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 6}}
+		);
+		const EntityID first = createColonist({0.0F, 0.0F});
+		knowsPlant(first, {-30.0F, 0.0F}, "StickBush");
+		knowsPlant(first, {2.0F, 0.0F}, "ReedBed");
+		ASSERT_EQ(setsOutOn(first), "cut_and_carry_in");
+		EXPECT_EQ(goesTo(first), fromLanding(-30.0F, 0.0F));
+
+		const EntityID second = createColonist({0.5F, 0.0F});
+		knowsPlant(second, {4.0F, 0.0F}, "ReedBed");
+		standStill();
+		ASSERT_TRUE(running(first, "cut_and_carry_in"));
+		EXPECT_FALSE(running(second, "cut_and_carry_in"));
+		world->destroyEntity(second);
+
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stick") >= 6; }));
+		runUntil([] { return false; }, 400);
+		EXPECT_EQ(stored(container, "Reed"), 0U);
+		EXPECT_LE(stored(container, "Stick"), 8U);
+
+		takeOut(container, "Stick", stored(container, "Stick"));
+		world->destroyEntity(first);
+		const EntityID third = createColonist({0.5F, 0.0F});
+		knowsPlant(third, {4.0F, 0.0F}, "ReedBed");
+		EXPECT_EQ(setsOutOn(third), "cut_and_carry_in") << "nobody is bringing Sticks";
+	}
+
+	// Pulled for the category, the Reeds at hand wait too while Sticks short of their own minimum can be had.
+	TEST_F(CategoryRefillTest, AnItemShortOfItsOwnMinimumIsPulledFirst) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({2.0F, 0.0F}, "Reed", 5, {colonist});
+		const EntityID far = storageHolding({30.0F, 0.0F}, "Stick", 5, {colonist});
+		ruledStorageContainer(
+			{0.0F, 6.0F},
+			{rawMaterials(5), StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 5}}
+		);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(setsOutToStorage(colonist));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), far);
+	}
+
+	// Two units short, one knows Sticks and the other Reeds: whoever sets out first has both.
+	TEST_F(CategoryRefillTest, TwoColonistsDoNotCutDifferentItemsForTheLastUnits) {
+		const EntityID container = ruledStorageContainer({0.0F, 6.0F}, {rawMaterials(2)});
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({0.5F, 0.0F});
+		knowsPlant(first, {-3.0F, 0.0F}, "StickBush");
+		knowsPlant(second, {3.0F, 0.0F}, "ReedBed");
+		int		   atOnce = 0;
+		const auto watch = [&] {
+			atOnce = std::max(atOnce, (running(first, "cut_and_carry_in") ? 1 : 0) + (running(second, "cut_and_carry_in") ? 1 : 0));
+		};
+		for (int frame = 0; frame < 200; ++frame) {
+			world->update(0.016F);
+			watch();
+		}
+		ASSERT_EQ(atOnce, 1);
+		ASSERT_TRUE(runUntil([&] {
+			watch();
+			return stored(container, "Stick") + stored(container, "Reed") >= 2;
+		}));
+		runUntil([&] {
+			watch();
+			return false;
+		}, 400);
+		EXPECT_EQ(atOnce, 1);
+		EXPECT_TRUE(stored(container, "Stick") == 0 || stored(container, "Reed") == 0);
+	}
+
+	// He has the Stones in hand when Sticks from elsewhere meet the total: they go in all the same. While he was on his way
+	// nobody else set out for the same shortage.
+	TEST_F(CategoryRefillTest, ALoadOnItsWayIsFinishedThoughAnotherItemFillsTheTotal) {
+		const EntityID container = ruledStorageContainer({0.0F, 6.0F}, {rawMaterials(5)});
+		const EntityID puller = createColonist({0.0F, 0.0F});
+		storageHolding({10.0F, 0.0F}, "Stone", 5, {puller});
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(setsOutToStorage(puller));
+		ASSERT_EQ(claimedUnits(puller, ClaimKind::SourceQuantity), 5U);
+		const EntityID other = createColonist({0.5F, 0.0F});
+		storageHolding({-10.0F, 0.0F}, "Reed", 5, {other});
+		knowsPlant(other, {-3.0F, 0.0F}, "StickBush");
+		ecs::storageChanged(*world);
+		standStill();
+		EXPECT_FALSE(running(other, "haul_from_container"));
+		EXPECT_FALSE(running(other, "cut_and_carry_in"));
+		world->destroyEntity(other);
+
+		ASSERT_TRUE(runUntil([&] { return carried(puller, "Stone") == 5; }));
+		addItem(*world->getComponent<Inventory>(container), "Stick", 5);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") == 5; }));
+		EXPECT_EQ(carried(puller, "Stone"), 0U);
+	}
+
+	TEST_F(CategoryRefillTest, WhatHeHasCutGoesInThoughAnotherItemFillsTheTotal) {
+		const EntityID container = ruledStorageContainer({0.0F, 6.0F}, {rawMaterials(5)});
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		knowsPlant(cutter, {-3.0F, 0.0F}, "StickBush");
+		ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") > 0; }));
+		addItem(*world->getComponent<Inventory>(container), "Stone", 5);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stick") > 0; }));
+		EXPECT_EQ(carried(cutter, "Stick"), 0U);
 	}
 
 	// Eleven of the category with a minimum of ten: two colonists pulling different items for a higher container have one unit
@@ -10887,6 +11111,44 @@ namespace ecs::test {
 		EXPECT_EQ(atOnce, 2);
 		EXPECT_EQ(lying(woodId), 18U) << "three trees cover 14";
 		EXPECT_LE(most, kNeed + kTreeYield);
+	}
+
+	// Six raw materials wanted, one chopper knowing an oak and the other a pine, neither allowed to haul: the wood one is
+	// cutting, and what then lies there, is all six, so the pine stands. It covers one who would carry his Resin in too.
+	TEST_F(CutAndLeaveTest, OneYieldCutAndLeftMeetsTheCategoryForEveryOther) {
+		registerItem("Resin", 1, 0.5F);
+		registerTree("Pine", "Resin", kTreeYield);
+		const uint32_t resin = assets::AssetRegistry::Get().getDefNameId("Resin");
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		world->getComponent<StorageConfiguration>(container)->setRule(
+			StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = kTreeYield}
+		);
+		const EntityID oaks = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		ASSERT_TRUE(runStill([&] { return running(oaks, "cut_and_leave"); }));
+		const EntityID pines = createChopper({1.0F, 0.0F}, {});
+		const EntityID carrier = createColonist({2.0F, 0.0F});
+		for (const EntityID each : {pines, carrier}) {
+			remember(each, {10.0F, 0.0F}, "Pine", assets::CapabilityType::Harvestable);
+		}
+		const auto pineIsCut = [&] { return running(pines, "cut_and_leave") || running(carrier, "cut_and_carry_in"); };
+		EXPECT_FALSE(runStill(pineIsCut));
+		world->destroyEntity(carrier);
+		bool cut = false;
+		runLanding([&] {
+			cut = cut || pineIsCut();
+			return false;
+		});
+		EXPECT_FALSE(cut);
+		EXPECT_EQ(lying(woodId), kTreeYield);
+		EXPECT_EQ(lying(resin), 0U);
+
+		// Two more are wanted than the wood comes to.
+		set(oaks, "gathering", kWorkForbidden);
+		world->getComponent<StorageConfiguration>(container)->setRule(
+			StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = kTreeYield + 2}
+		);
+		ecs::storageChanged(*world);
+		EXPECT_TRUE(runStill([&] { return running(pines, "cut_and_leave"); }));
 	}
 
 	// What there is comes before a tree. A bench beside a box that holds its wood is not a chopper's to cut for. The box

@@ -96,7 +96,8 @@ namespace ecs {
 		if (ownerOf(world, source) != kInvalidEntity) {
 			return true;
 		}
-		return sourceLevel < destinationRank && isNamedByRule(world, registry, destination, item);
+		const bool refills = destinationRank >= kStoragePriorityLevels;
+		return sourceLevel < destinationRank && (refills || isNamedByRule(world, registry, destination, item));
 	}
 
 	float

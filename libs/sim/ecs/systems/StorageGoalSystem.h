@@ -69,11 +69,11 @@ namespace ecs {
 		[[nodiscard]] size_t getThingsWeighed() const { return thingsWeighed; }
 
 	  private:
-		/// Emit/maintain stocking Harvest goals for a storage's specific-item rules whose minAmount
-		/// exceeds the count already in the storage container, when a colonist knows a harvestable source. Each is
-		/// a child of the storage's umbrella Haul goal. Each cut carries its yield in to fill
-		/// the storage container to its configured minimum; lower priority than construction/craft work. `harvestThisPoll`
-		/// is what the colony can cut, filled by the first storage container that asks.
+		/// Emit/maintain stocking Harvest goals, children of the storage's umbrella Haul goal, for what a colonist knows a
+		/// harvestable source of: each item short of its own minimum, and each a category short of its total could be filled
+		/// with. One that waits on a tool is cut for a category only while nothing else of it can be. Each cut carries its
+		/// yield in to fill the storage container to its minimum; lower priority than construction/craft work.
+		/// `harvestThisPoll` is what the colony can cut, filled by the first storage container that asks.
 		void reconcileStockingHarvests(
 			GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId,
 			std::optional<ColonyHarvest>& harvestThisPoll

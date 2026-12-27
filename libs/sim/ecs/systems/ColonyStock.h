@@ -52,13 +52,12 @@ namespace ecs {
 		const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item, const ItemsClaimed& claimed = {}
 	);
 
-	/// Whether `storageContainer` seeks `item` (StorageConfiguration::seeksItem). Goods leave one shared container for another
-	/// only where it does.
+	/// Whether a rule of `storageContainer` names `item` (StorageConfiguration::seeksItem).
 	[[nodiscard]] bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item);
 
 	/// Whether work stocking `destination`, which ranks `destinationRank` for `item`, may pull it out of `source`, whose own
-	/// level for it is `sourceLevel`. From a shared one only what a rule of the destination names, and only from below its
-	/// rank. Out of one that is somebody's, whatever the levels and the rule: shared goods don't belong in it.
+	/// level for it is `sourceLevel`. From a shared one only from below its rank, and only what a rule of the destination names
+	/// or, while it refills, whatever it takes. Out of one that is somebody's, whatever the levels and the rule: shared goods don't belong in it.
 	[[nodiscard]] bool mayPull(
 		const World& world, const assets::AssetRegistry& registry, EntityID source, uint8_t sourceLevel, EntityID destination, uint8_t destinationRank,
 		uint32_t item

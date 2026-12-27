@@ -175,10 +175,8 @@ struct StorageConfiguration {
 		return rule != nullptr ? rule->priority : StoragePriority::Low;
 	}
 
-	/// Whether colonists go and get this item for the container, cutting it and pulling it out of other storage, and don't
-	/// only bring what lies loose: it has a rule of its own. The last loop of StorageGoalSystem::reconcileStockingHarvests,
-	/// ChainOptions' withdraws for acceptedDefNameIds, and StorageConfigDialogModel::updateKnownSources don't ask here: they
-	/// look only at rules that name an item.
+	/// Whether a rule names this item, which gets it pulled out of storage of a lower level though nothing is short. An item
+	/// only its category's rule takes is pulled, as it is cut, while the category is short of its minimum.
 	[[nodiscard]] bool seeksItem(const std::string& defName, assets::ItemCategory category) const {
 		const StorageRule* rule = governingRule(defName, category);
 		return rule != nullptr && !rule->isWildcard();

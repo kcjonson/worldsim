@@ -43,8 +43,8 @@ namespace ecs {
 	class World;
 
 	/// What a storage root's need is measured against: the stock colonists may haul in (the item's
-	/// configured max, or physical room when none is set), or what cutting stocks it toward (the
-	/// configured minimum). Craft and construction roots have one target and ignore it.
+	/// configured max, or physical room when none is set), or what cutting stocks it toward (the item's
+	/// minimum or its category's). Craft and construction roots have one target and ignore it.
 	enum class NeedBasis : uint8_t { Stock, Harvest };
 
 	/// What a root goal needs of one item, before anything on its way is counted.
@@ -57,7 +57,7 @@ namespace ecs {
 			if (!storage.has_value()) {
 				return units > arriving.ofItem ? units - arriving.ofItem : 0U;
 			}
-			return basis == NeedBasis::Stock ? storage->room(arriving) : std::min(storage->itemShort(arriving), storage->room(arriving));
+			return basis == NeedBasis::Stock ? storage->room(arriving) : std::min(storage->shortage(arriving), storage->room(arriving));
 		}
 	};
 
@@ -447,8 +447,8 @@ namespace ecs {
 	[[nodiscard]] uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId);
 
 	/// How many more of an item a storage container wants, whether or not its goal is raised yet: to haul in (Stock), what
-	/// its rules and its room take; to cut (Harvest), what the item lacks of its own minimum, and no more than there is room
-	/// for. Nothing is cut for a category's minimum. 0 for a packaged one. A storage root's remaining need, and what the storage
+	/// its rules and its room take; to cut (Harvest), what the item lacks of its own minimum or its category of the category's,
+	/// and no more than there is room for. 0 for a packaged one. A storage root's remaining need, and what the storage
 	/// dialog judges a rule by.
 	[[nodiscard]] uint32_t storageNeed(const World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis);
 
