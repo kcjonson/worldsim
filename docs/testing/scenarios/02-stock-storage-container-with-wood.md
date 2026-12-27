@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-12-25, steps 40 to 48 on the round planet. 2026-12-23, steps 42 to 48; steps 32 to 41 (WOR-1568), the Shelf of step 40 42 m off. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
+**Last verified:** 2026-12-25, steps 40 to 48 on the round planet. 2026-12-23, steps 42 to 48; steps 32 to 41 (WOR-1568), the Shelf of step 40 42 m off. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified. Steps 49 to 51 (WOR-1854) are unverified.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -193,6 +193,14 @@ On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
 46. Teleport Bob to the Wood: the row reads "Working - Bob; needs 4 Mushroom Stew: no known source", and there is no "Cut for Wood" row. Once the box holds 60 neither row speaks of Wood; the box's is back to the Mushroom Stew, as in step 43.
 47. Give the box `item=MushroomStew&min=0&max=10`: its row no longer speaks of Mushroom Stew, and once Bob has brought in the last loose thing he has seen that it takes (Wood, or any other raw material, food, or clothing), it has no row.
 48. Set that minimum back to 4 and wall the box in on all four sides, 0.7 m from its middle (`walls?pts=...&host=0&close=1&built=1`), run two seconds: its row reads "Blocked: nowhere to stand - needs 4 Mushroom Stew".
+
+## A category's total
+
+On a fresh launch, trees near, paused: an axe in Bob's hand, a `StorageBox` 5 m off, and `/api/dev/spawn?def=Flora_WoodyBush&at=<BX+3>,<BY+3>&n=2&scatter=2`. The box: `item=SmallStone&takes=0`, then `item=*&category=RawMaterial&min=10&max=12`.
+
+49. Select the box and open Tasks: its panel reads "Raw Materials 0 / 10" under Calling for, one line for them all.
+50. Resume: Bob cuts bushes and trees, and stops cutting once the box holds 10 raw materials, or 10 are on their way, in any mix. Whatever he left lying is hauled in up to 12 and no further.
+51. Drop 10 `Stick` beside the box: it ends at 12 raw materials in all, and the other sticks stay on the ground.
 
 ---
 

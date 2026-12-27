@@ -291,9 +291,9 @@ namespace world_sim {
 			(void)refresh();
 			EXPECT_EQ(categoryLine(), "") << "it has no minimum";
 
-			model.setPriority(ecs::StoragePriority::Medium);
-			model.setMinAmount(10);
-			ASSERT_TRUE(model.addCategoryWildcard(world));
+			world.getComponent<ecs::StorageConfiguration>(container)->setRule(
+				{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+			);
 			(void)refresh();
 			EXPECT_EQ(categoryLine(), "No known source [X]");
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "Wood has no minimum of its own";

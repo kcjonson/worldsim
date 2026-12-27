@@ -1053,7 +1053,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `slept`, `ate`, `worked`) rather than a thing |
 | `idle_place_distance` | item | 0 m and up | straight-line metres from the candidate to the place the creature idles about ([The place he idles about](#the-place-he-idles-about)); 0 while it has none |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and the destination's rule for the item names it rather than its category; for one somebody owns, 1 whatever the priorities and the rule (`ecs::mayPull`); 0 for the destination itself; 1 for any other storage container when the destination is not one (a craft's station, a build site) |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum or its category's (`destinationRank`), and a rule of the destination names the item or the work refills it; for one somebody owns, 1 whatever the priorities and the rule (`ecs::mayPull`); 0 for the destination itself; 1 for any other storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1753,17 +1753,21 @@ per goal, item, and work entry to every colony member.
   in a card. Each placeholder is filled once, left to right, so a name put in is never read as a placeholder.
 - Work for a storage container is offered for each item its rules name and, for each of its category rules, each item
   of that category: a pickup for each item he remembers lying loose and a carry-in for each item carried; a withdraw
-  from another storage container for the items it names alone, and out of one somebody owns for each shared item of the
-  category too. What somebody owns is offered besides, one thing at a time
-  ([Hauling what somebody owns](#hauling-what-somebody-owns)). A storage goal names every item its rules name and
+  from another storage container for the items it names, for what other storage holds of a category while that is short
+  of its minimum, and out of one somebody owns for each shared item of the category. The goal lists the last two beside
+  the items its rules name (`GoalTask::acceptedDefNameIds`). What somebody owns is offered besides, one thing at a time
+  ([Hauling what somebody owns](#hauling-what-somebody-owns)). A storage goal has every item its rules name and
   every category its category rules take (`GoalTask::acceptedCategories`), so a Storage Box with the rules it starts
-  with, one for raw materials and one for food, has loose goods of both hauled to it. A category rule's minimum and
-  maximum hold for each item of the category on its own, as the storage container's rules read them for any item
-  (`StorageConfiguration::governingRule`); a rule naming an item governs that item alone. An item ruled out by name
-  while its category is taken is governed by none, so the root needs none of it and no work is offered for it.
-  Nor is any for a category that isn't taken: the values it keeps (`StorageConfiguration::categoryValues`) are no rule.
-  Whether a storage container has an item pulled out of shared storage or cut for it is one question,
-  `StorageConfiguration::seeksItem`, today whether the rule that governs the item names it.
+  with, one for raw materials and one for food, has loose goods of both hauled to it. A category's minimum and
+  maximum are totals: they count everything there under the category, in any mix, taken by a rule or not. An item's own hold
+  beside them, and `StorageLevel` (`StorageLevels.h`) is the one place that weighs the two: there is room for an item up to
+  the nearer maximum, and it is short of the larger of what the two minimums lack. What others bring or take of any item of
+  the category is counted first (`arrivingAt`, `leavingFrom`). An item ruled out by name
+  while its category is taken is governed by no rule, so the root needs none of it and no work is offered for it.
+  Nor is any for a category that isn't taken, but for the items of it that rules name, which the numbers it keeps
+  (`StorageConfiguration::categoryValues`) still hold for.
+  An item is pulled out of shared storage when a rule names it (`StorageConfiguration::seeksItem`) or while the storage
+  container is short of it, by its own minimum or its category's. It is cut only while it is short of it.
 
 The gathering and the pull, with their texts:
 
@@ -2201,16 +2205,18 @@ is ever taken out of a station's store or a site, so what was fetched is not hau
 
 A minimum is the level a storage container is filled up to, and it holds back only goods bound for another
 storage container. `ecs::leavesMinimum`, asked of the goal the goods are for, is the one rule: a pull's query
-reads each storage container's stock of an item above the minimum its own rules set for it, one holding no more
-being no source, and its withdraw takes no more than stands above the minimum as it starts and again as it
+reads what each storage container holds of an item above both the item's own minimum and its category's total
+(`StorageLevel::spare`; an item it doesn't take is held by neither), one holding no more
+being no source, and its withdraw takes no more than stands above them as it starts and again as it
 lands, so one raised since the pull was planned holds. A fetch for a craft or a build site, and a hungry
 colonist's, reads and takes everything held, and so does any pull out of a container somebody owns, all but what is
-somebody's own, and a haul of an owned thing from a shared container to its owner's. Others' source claims count against the stock either way, so two
+somebody's own, and a haul of an owned thing from a shared container to its owner's. Others' source claims count against the stock either way,
+and against a category's total those on its other items too (`heldBackByOthers`), so two
 pulls never drain a storage container below its minimum together. A withdraw left with nothing lifts nothing,
 and he goes on with what he already carries.
 
 Work toward a storage container ranks by the storage container's priority for the item, and above every storage container
-that has its minimum while it is short of its own, a category rule's counted for each item. In arbitration that is
+that has its minimum while it is short of its own, the item's or its category's total. In arbitration that is
 `EvaluatedOption::fillsMinimum`, compared before the score, so no level, number, or distance turns it round; the level is in
 the score. `ecs::destinationRank` gives the same order for what may be pulled: `below_destination` at the decision and again
 as he walks, and the storage dialog's source line, read it.
@@ -2221,7 +2227,7 @@ puts the work down ends it, and the goods he still holds are ranked afresh.
 A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Only
 while a storage container of a higher priority would take the goods from where they lie is it the shortage alone
 (`higherStorageTakes`): loose goods, a cut's, and those in his hands go to one that names the item or takes its category, goods
-in storage only to one that names it. A carry-in of goods fetched for nobody is held to the shortage the same way. So is a load
+in storage only to one that names it or is short of it. A carry-in of goods fetched for nobody is held to the shortage the same way. So is a load
 out of a storage container of a higher priority. Work
 begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
 
@@ -2263,8 +2269,8 @@ its destination.
 - A container takes it (`containerTakes`) when it accepts the kind, has room under its maximum, and is shared or the
   owner's own. One nobody can stand at is left out.
 - `mayPull` with the thing says which moves are allowed, and they only go up: from the ground, a container that doesn't
-  accept it, or somebody else's, to any that takes it; between shared ones as shared goods go, the giver's minimum and
-  the rule that names the item included; from a shared one of any level, down past its minimum, to the owner's own when that is worth
+  accept it, or somebody else's, to any that takes it; between shared ones as shared goods go, the giver's minimums and
+  the rule that names the item, or the taker's shortage, included; from a shared one of any level, down past its minimum, to the owner's own when that is worth
   more; between two of the owner's own to a higher level alone. Nothing goes from the owner's own to a shared one
   while theirs accepts it.
 - `storageWorth` is the level times the StoragePriority weight, the distance factor from the thing to the container, and
@@ -2349,7 +2355,8 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   someone holds counts as lying for what he is not on his way to deliver. Crafts and sites have the goods first, storage
   containers what is over. So two choppers together never pass the need by more than one plant. A colonist who carries his
   own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
-  (`countLying`), and only until it covers the need.
+  (`countLying`), and only until it covers the need. What is short by a category's total is met by a cut of any of its
+  items, so the cuts of the others count there too (`AIDecisionSystem::stillToCut`).
 - **Stored goods count for whoever may take them**, by the rules a fetch follows (`ecs::leavesMinimum`,
   `ecs::destinationRank`). A bench or a site may take the last unit, so one beside a box at its minimum is never his to
   cut for; the box is once goods have gone out of it. A storage container short of its minimum may draw on any other,
@@ -3019,7 +3026,9 @@ whatever code they drive.
     any level and never before a craft (`AStorageContainerShortOfItsMinimumIsFilledBeforeANearerHigherOne`,
     `AShortStorageContainerDrawsItsShortageAloneFromAHigherOne`, `TwoShortStorageContainersTakeNothingFromEachOther`,
     `HeKeepsFillingAStorageContainerThatReachesItsMinimumOnTheWay`, `AStorageContainerShortOfItsMinimumIsFilledFromOneOfItsLevel`,
-    `HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes`, `ACategoryRulesMinimumIsFilledForEachItem`,
+    `HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes`, `ACategorysMinimumIsATotalOverItsItems`,
+    `ACategoryShortOfItsMinimumPullsFromAnyLevel`, `ACategoryWithNoMinimumOrAtItPullsNothingWhateverItsLevel`,
+    `TwoPullsOfDifferentItemsStopAtTheGiversTotal`,
     `ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest`,
     `ARefillKeepsItsSizeOnTheWayAndIsNotAddedToOnceTaken`, `AStorageContainerIsNeverItsOwnSource`,
     `WhatLiesPastAMinimumGoesToAHigherContainerThatTakesTheCategory`,
@@ -3063,7 +3072,8 @@ whatever code they drive.
     `AStorageContainerWithNoAppearanceIsNoFoodSource`).
 41. The task panel shows work for a goal while a colonist is offered some
     (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`), and for a storage container short of a minimum, what each
-    item nobody is offered waits on (`AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn`,
+    item, and each category as a whole, that nobody is offered any of waits on
+    (`AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn`, `AContainerShortOfACategoryWaitsOnTheCategoryAsOne`,
     `AContainerOfferedOneOfItsItemsStillSaysWhyTheOthersWait`, `AShortContainersWaitsAreThoseOfWhatWouldBringItsGoods`).
 
 ---
@@ -4276,6 +4286,9 @@ Choices made in writing this document, not put to the owner:
   Kevin: "haulers can move owned things around, they just can't use or equip them."
 - 2026-12-26: A pile or a storage container he heads for holds by the in-progress margin, as a cut's tree does, and the work he
   set out on stays offered for what he promised whatever others claim. This replaces the pick made afresh at each decision.
+- 2026-12-27: A category's minimum and maximum are totals over everything under it, beside an item's own (WOR-1854). While
+  the category is short, any item of it the storage container takes is pulled from storage of any level or cut for. Before,
+  they were each item's on its own, and a category pulled and cut nothing.
 
 ## Historical addendum
 
