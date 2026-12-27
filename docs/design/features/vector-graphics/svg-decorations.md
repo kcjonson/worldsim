@@ -34,7 +34,7 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 - Small scale (25 cm or less)
 - Non-interactive (purely visual)
 - Flat or low-profile
-- Performance: many to a square metre (5-10)
+- Performance: dense, many to an entity
 
 **Examples**:
 - Wildflowers (multiple species)
@@ -80,7 +80,7 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 - Larger scale (50 cm to several metres)
 - Interactive (harvestable, blocking, AI-driven)
 - Standing/prominent
-- Performance: fewer to a square metre (0-3)
+- Performance: far fewer than the ground decorations
 
 **Examples**:
 - Trees (harvestable wood)
@@ -179,7 +179,7 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 
 ### Temperate Meadow
 
-**Ground Decorations** (5-10 per square metre):
+**Ground Decorations** (dense):
 - Daisies (white, yellow center)
 - Dandelions (yellow)
 - Poppies (red)
@@ -187,21 +187,21 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 - Clover (small, clustered)
 - Small stones
 
-**Entities** (0-2 per square metre):
+**Entities** (scattered):
 - Berry bushes (harvestable)
 - Wildflower patches (large)
 - Occasional tree (sparse meadow)
 
 ### Boreal Forest
 
-**Ground Decorations** (3-8 per square metre):
+**Ground Decorations** (moderate to dense, the forest floor still visible):
 - Mushrooms (red, brown, white varieties)
 - Pinecones
 - Moss patches (green)
 - Fallen twigs
 - Ferns (small)
 
-**Entities** (2-5 per square metre in dense areas):
+**Entities** (dense, the most of any biome):
 - Pine trees (primary)
 - Birch trees (occasional)
 - Fern clusters (harvestable)
@@ -210,27 +210,27 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 
 ### Hot Desert
 
-**Ground Decorations** (1-3 per square metre):
+**Ground Decorations** (sparse):
 - Small rocks
 - Dead brush
 - Bone fragments
 - Dry grass wisps
 
-**Entities** (0-1 per square metre):
+**Entities** (sparse):
 - Cacti (saguaro, barrel, prickly pear)
 - Large rocks/boulders
 - Dead trees (skeletal)
 
 ### Coastal Beach
 
-**Ground Decorations** (3-7 per square metre):
+**Ground Decorations** (moderate):
 - Shells (clam, scallop, conch)
 - Driftwood (small pieces)
 - Seaweed (washed up)
 - Pebbles (smooth, varied)
 - Starfish (small)
 
-**Entities** (0-1 per square metre):
+**Entities** (sparse):
 - Driftwood logs (large)
 - Tide pools (might be special case)
 - Occasional palm tree (tropical beach)
@@ -243,9 +243,9 @@ SVG assets serve as decorations and entities placed on top of the ground covers.
 - 10,000+ total entities on screen @ 60 FPS
 - Includes decorations + entities + creatures
 
-**Budget per Square Metre**:
-- Ground decorations: 5-10 (small, simple)
-- Entities: 0-3 (larger, more complex)
+**Sharing the Budget**:
+- Ground decorations: most of the count (small, simple)
+- Entities: a small share (larger, more complex)
 
 **LOD Strategy**:
 - Close-up: All decorations visible

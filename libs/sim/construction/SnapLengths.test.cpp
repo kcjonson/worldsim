@@ -923,7 +923,7 @@ TEST(SnapLengths, HelpersOffRoundLengthsAndKeepNoCommonLengths) {
 		Vec2			  cursor;
 	} inputs[] = {
 		{{{0.0F, -10.0F}}, polar({0.0F, -10.0F}, 31.0, 3.94)}, // near the shack's 4 m, off any step
-		{{{0.0F, -10.0F}}, {3.9F, -10.1F}},					   // near the world line through the previous point
+		{{{0.0F, -10.0F}}, {3.9F, -10.1F}},					   // near the east-west line through the previous point
 		{{}, {-3.67F, 0.05F}},								   // near the line through the shack's corner
 		{{{0.0F, -10.0F}, {6.03F, -10.0F}, {6.03F, -5.93F}}, {0.15F, -6.0F}}, // near where two guides would cross
 	};

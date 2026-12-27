@@ -53,7 +53,7 @@ replaces is marked, and the rest still stand.
     - Whether answers depend on the machine: no; given the same chunk arrival ticks every answer lands on the same tick (4.8).
     - How large the buffer of rule 32 is: one 16 m cell (4.4). (Replaced by entry 116: `kSightBufferMeters` keeps its value, now set by what it must cover, 4.11; there are no cells.)
     - A target cut off from the start by ground no mover has meshed reads "no known way" until meshed ground joins them (4.10).
-    - Mover footprints and labels: a footprint's tag reads open for labels, so a footprint never splits a component (WOR-710 (Step 7: Mover footprints in the mesh) builds the footprints).
+    - Mover footprints and labels: labels are to read a footprint as open, so that a footprint never splits a component. Not built: WOR-710 (Step 7: Mover footprints in the mesh) builds the footprints and the rule that reads them open, in `terrainTraversable` or `MeshComponents` (a negative tag blocks today).
     - Still open: how a route is planned to a goal beyond meshed ground. Rule 26 says the mover heads that way and meshes as it goes, not how the route is planned; WOR-776 (Nav: build a path toward a goal whose ground is not meshed yet).
 37. Since the mesh only grows, its cost per object movers cannot path through is part of bringing the code to the design (section 6). Paging unused parts of a very large mesh out to disk is a possible later follow-up and not part of the design: WOR-800 (Nav: page unused parts of a very large mesh out to disk (later, maybe)). Mesh paged out would come back unchanged.
 38. The geography mesh (also called the regional mesh) is Tier 1 of [pathfinding-architecture.md](./pathfinding-architecture.md), a separate mesh from the nav mesh, here called the real mesh where the two are contrasted. It is computed when the world loads and always exists. It is much less detailed than the real mesh. The real mesh is a detail view of the geography mesh, as game tiles are a detail view of world tiles. The two must be aligned. One is derived from the other and then filled in. What it is built from, its resolution, which mesh is derived from which in implementation terms, how alignment works, and what the geography mesh answers are to be designed under WOR-802 (Geography mesh (Tier 1): computed at load, always exists). It is not the coarse layer that rule 31 removes. As built it does not exist (1.1). It is built later, as its own work under WOR-802, after the nav correction, because long-distance travel is not being done yet; until then the real mesh answers only for ground movers have meshed.
@@ -708,8 +708,8 @@ Elsewhere, where it does not admit him, the path search judges the pair against 
 A junction or seam closure counts when the belief knows any wall of its group. Every triangle the
 gate asks the belief about is reported as touched, so a patch there restarts the search. Its answer
 is kept for the search, as is each pair's verdict, and the asks count as work. The gate runs after
-the cheaper discards (the cost cap, a beaten label), so it is asked only of pairs the search would
-otherwise take.
+the cheaper discards (a beaten label, or a state already full of better ones), so it is asked only of
+pairs the search would otherwise take.
 
 What this leaves, as behaviour:
 - The start and goal triangles are exempt from the width gates, for walls as for water and placed
@@ -1075,12 +1075,12 @@ game depends on it.
 Questions 1, 3 and 4 are answered by rules 22 and 23: there is no camera-driven detail and no
 off-camera tier, and an object movers cannot path through blocks. Question 5 is answered by rule
 32 for the mesh and by the per-mover hold range for chunks (4.5). They stay as written for the
-record. Question 2 is open and is WOR-710's (Step 7: Mover footprints in the mesh). Labels read a
-footprint as open, so a mover in the only doorway never changes whether two places are connected,
-only whether the mover behind it has a route right now.
+record. Question 2 is open and is WOR-710's (Step 7: Mover footprints in the mesh). Labels are
+to read a footprint as open, by a rule that comes with it, so that a mover in the only doorway never
+changes whether two places are connected, only whether the mover behind it has a route right now.
 
 1. **Flora that seals.** Trees can close a gap or ring a spot that the structural layer says is reachable. Options: the mover walks through the flora at a high path cost when there is no way around (visible, rare, and the same thing it would do off camera), or flora stays a hard wall and the answer differs on and off camera. Only the first satisfies rule 6. Confirm.
-2. **A mover in the way.** A footprint is impassable, so a colonist standing in the only doorway blocks it. Labels read footprints as open, so the goal stays connected. What does the blocked mover do: wait and retry when the footprint moves, or ask the blocker to step aside? Waiting is the simple answer and can deadlock two movers in a corridor; the pathfinding doc's door queues and avoidance are the longer one. To be settled under WOR-710 (Step 7: Mover footprints in the mesh).
+2. **A mover in the way.** A footprint is impassable, so a colonist standing in the only doorway blocks it. Labels are to read footprints as open (not built), so the goal stays connected. What does the blocked mover do: wait and retry when the footprint moves, or ask the blocker to step aside? Waiting is the simple answer and can deadlock two movers in a corridor; the pathfinding doc's door queues and avoidance are the longer one. To be settled under WOR-710 (Step 7: Mover footprints in the mesh).
 3. **Footprints off camera.** As detail-class obstacles, footprints don't block where detail is off, so off-camera movers pass through each other on the mesh while collision still separates them. Confirm, or say footprints block everywhere.
 4. **Detail off camera around working colonists.** A colonist chopping off camera stands inside the trunk and is moved out if the view arrives. Acceptable under rule 5 as written. Confirm it doesn't meet the "affects gameplay" bar.
 5. **Load range around a mover.** Enough chunks for its vision and goal range, likely the chunks within about 128 m. The memory cost per off-camera group gets measured in step 2.
