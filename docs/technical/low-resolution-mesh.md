@@ -58,7 +58,7 @@ The mesh keeps two facts about each piece of ground, apart from each other: **wh
 
 Today the mesh can't be read while it is being changed. On the old flat mesh a chunk's ground took 4.4 ms on average and 9.7 ms at worst, before later improvements. Even with the triangles made beforehand, putting them in would cost about a millisecond per thousand while every search waits. Nobody has measured the round planet. So:
 
-- **Searches read a finished version of the mesh while the next one is built.** The new version takes over at a set tick, counted in work and not in time, so that the game plays out the same on any machine. Only the parts that changed are copied. Nothing waits for a change, and it suits a simulation on many threads later.
+- **Searches read a finished version of the mesh while the next one is built.** The new version takes over at a set tick, counted in work and not in time, so that the game plays out the same on any machine. Only the parts that changed are copied, which needs each area of the mesh in storage of its own ([Simulation Threading](./simulation-threading.md)). Nothing waits for a change, and it suits a simulation on many threads later.
 - **What is urgent goes first.** A wall, a felled tree, or a colonist's new ground never waits behind a sparse chunk. The chunk's work gives way and carries on after.
 - **Sparse ground always gets some share**, so that it arrives. It has until a colonist walks from 128 m to where he could see an animal, 30 m: about 50 seconds at normal speed, and 5 at ten times.
 - **Colonists' searches come before animals'**, which have a share of their own.

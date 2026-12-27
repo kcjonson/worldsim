@@ -1,0 +1,194 @@
+# Simulation threading
+
+**Status:** draft, waiting for Kevin's approval. Nothing here is built.
+**Created:** 2026-12-26
+**Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
+
+How the simulation and everything with AI run off the main thread, each entity on its own schedule: colonists, animals, raiders, and other colonies' people.
+
+## Requirements
+
+Each is Kevin's, given on 2026-12-26.
+
+1. "walkers that are off of the visible area don't need to update at the same frame rate, be bound to the game ticks, or even really be on the main thread"
+2. "its not just about animals. all AI entities can be moved off the main thread and managed on their own lifecycle"
+3. "we should build what we need optimally for the long term for the best performance and expandability." How much work it is, and the risk to what is built, don't count.
+4. When a computer can't keep up with the chosen speed, the game runs slower than asked. That isn't shown on the main game screen, "but somewhere hidden".
+5. "pause should be a true pause. no need for the simulation to run during pause."
+
+The rest is proposed.
+
+## Today
+
+- The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists decide less often for each hour of play.
+- Pause sets the game's speed to nothing, and every system goes on running.
+- A colonist who is working decides again every frame, partly to keep the panel fresh.
+- Each decision sees what the one before it claimed, and takes effect at once.
+- Some calls that look like reads write: a question to the nav mesh can wait for a worker and change routes.
+- The same game doesn't play out the same way twice, though [Far Simulation](./far-simulation.md) (2.1) promises it.
+
+## The design
+
+### Time
+
+- **A tick is 50 ms of play.** There are 20 a second at 1x, 60 at 3x, and 200 at 10x. Its length never changes, and every timer counts ticks, so neither the speed nor the frame rate changes what happens.
+- **The simulation has its own thread.** The main thread takes input and draws. It never waits for a tick.
+- **Drawing runs about 50 ms of real time behind, at every speed**, and blends between ticks, so walking is smooth at any frame rate and a slow tick isn't seen.
+- **When ticks don't fit, play slows down.** Nothing is skipped, and nobody thinks worse. The speed really reached is shown in the dev tools with the other timings, and not on the game screen.
+
+### Pause
+
+- No tick runs, and nothing in the world moves, thinks, or changes.
+- The player can still give orders, mark things, and draw plans. These are the player's own lists and not the simulation. They show at once, and a second plan is checked against the first.
+- Everything given while paused takes effect in the first tick after it, in the order it was given.
+- Work already on another thread may finish, and waits for its tick.
+
+### The life of an entity
+
+- **It sleeps until something wakes it**: it arrives, an action ends, a need crosses a level, it loses a claim, it gets an order, or something it was waiting for changes. Needs fall at a steady rate, so the tick of a crossing is known beforehand.
+- **What it waits for is narrow**: this kind of thing, at this place, for this goal. "Something in memory changed" or "someone claimed something" would wake nearly everyone all the time.
+- **Conditions say how they are watched.** When a definition is loaded, each condition in it is marked as an event, a time, or something that has to be asked again now and then. This covers mods.
+- **An idle or stuck colonist looks again about once a second**, staggered, in case nothing woke him.
+- **Whether current work still holds is checked every tick; what would be best is not.** The first is cheap and needs no search: the mark was taken off, the work was switched off, the goal is gone, the thing in his hand is gone. So cancelling stops him at once, as today.
+- **Someone with an action under way doesn't look for better work** until it ends or he is woken. Orders and urgent needs wake him.
+
+| | Moves | Thinks |
+|---|---|---|
+| Colonists, and whoever a colonist can see | every tick | when woken |
+| Movers no colonist can see | not at all: where it is now is worked out from its route when asked ([Far Simulation](./far-simulation.md), 3.1) | when woken |
+| Groups that are records | not at all | when their next moment comes |
+
+Colonists move every tick even when the camera is elsewhere, since they look round as they walk. The camera changes nothing in any of this.
+
+### One tick
+
+| Step | What | How |
+|---|---|---|
+| Open | orders, results due now, who wakes | in order |
+| Sense | sight into each one's own memory, needs | side by side |
+| Decide | those awake choose; nothing in the world may change | side by side |
+| Commit | choices take effect | in order |
+| Move | walking and keeping bodies apart, from where everyone stood | side by side |
+| Publish | copies for drawing and the panels | side by side |
+
+- **A decision starts and ends inside one tick**, so it reads the world in place and nothing is copied, memories of up to 10,000 things included. It writes one thing: its first choice, a few others behind it, and what each would claim.
+- **The world is read-only while deciding, by type.** What a decision is handed has no way to write. The notes a colonist keeps about what he can reach are written in Sense, since others read them.
+- **Searches in the middle of a job** wait for the next Decide. Commit never searches.
+- **The number of decisions in a tick is capped**, most urgent first, and so is the work each may do, counted and not timed.
+- **Threads are used only where they pay.** A few small decisions run on the simulation's own thread. The steps above have at most two or three points where everyone waits for everyone.
+
+### By place
+
+Colonists far apart share almost nothing, so **each active place runs its tick side by side with the others**, and the steps above go side by side within a place only when it is busy enough. Two places become one before anyone in them could meet. Claims and goals belong to a settlement, which can have several places, and are settled in one order.
+
+### Conflicts
+
+- Commit takes choices in order: orders first, then urgency, then score, then a tie-break that changes every tick, so nobody always wins.
+- **It checks again what the choice rested on**: its claims, and also that the goal still stands, the material is still the one settled on, there is still room in storage, and the amount is still needed.
+- Whoever loses takes the next of his choices, or decides again next tick with a higher place in the order each time.
+- **Taking over another's work** happens only in Commit, which removes his claim and wakes him.
+
+### Work that takes longer than a tick
+
+Routes, new ground, changes to the mesh, and making another colony read a finished version of what they need and run beside the ticks. A result lands on a tick fixed by counted work, never when a thread happens to finish. If it is late, play waits and drawing doesn't.
+
+### The nav mesh
+
+**This is the real limit at 10x.** On the old flat mesh, 50 movers in dense forest at 10x cost 12 ms a frame on average and 159 ms at worst, and 100 kept the one thread that changes the mesh busy 122% of the time. Threads for decisions don't help it. So:
+
+- **Each area of the mesh has storage of its own**, in small pages. Areas are changed side by side and joined in a fixed order. The ground itself is not cut at an area's edge. With today's pages of 4,096 triangles, keeping an old version would copy far too much.
+- **Ground is asked for before it is needed.** A colonist takes new ground every 4 m, which is 40 ticks, so it can be made ready and land on a set tick.
+- **A new version every few ticks**, and at once for a wall or a door.
+- **Cheaper trees**: a trunk as one point with a width, where it is now an outline of several corners. To be proven, crowded trees included.
+
+### The ECS
+
+- Components stay in packed arrays, in pages that don't move when one is added.
+- Creating, destroying, adding, and removing are queued, and done in Commit in a fixed order.
+- Each step declares what it reads and writes. Debug builds stop on anything undeclared.
+- A write leaves a mark of its tick, so others can see what changed.
+- Memories live outside the arrays. Only their owner's Sense step and Commit write them. Flat sorted arrays replace their hash maps later.
+
+### Drawing, panels, and tools
+
+- Each tick publishes a small record for each mover that can be drawn. Ground, plants, and walls are published as finished versions.
+- Panels read copies of what is open. The reasons behind a decision are kept only for whoever is selected.
+- Every change by the player or a dev tool is an order to the simulation. The drawing tools check a plan against the published copy, and Commit checks it again.
+
+### Threads
+
+One pool replaces today's separate ones, and leaves room for the main thread and the simulation. The tick's work goes first, then routes and the mesh, then drawing work. Long jobs can't take the whole pool. Saving files and the dev server keep threads of their own.
+
+### The same game on every machine
+
+- Random numbers come from the world's seed, the entity, the tick, and what they are for, never from a shared stream.
+- Nothing depends on how many threads there are, which finishes first, or the order in which a hash map or an array happens to hold things.
+- **Goal: any computer running the same build plays out the same.** That also needs our own sine and cosine, since Microsoft's library may choose a different method by processor. This comes last. The planned multiplayer has a server that decides everything, so it doesn't need it.
+
+### Saving
+
+A save is taken between ticks. It holds the wake queue, the waiting orders, and each long job with its tick. A loaded game goes on exactly as the saved one would have.
+
+### Lua, later
+
+Lua is used only for assets today. If it comes to behavior, scripts read the world and can't write it, have a limit on their work, and can't keep global values, which would differ from thread to thread.
+
+## Why not another way
+
+- **AI that thinks across many ticks from a copy of the world.** It would take the shared waiting out, but needs copies of nearly everything, and acts on facts that have changed. A decision costs too little to be worth it.
+- **Each entity on a clock of its own, counted in real time.** The same game would never play out the same twice. Here an entity's schedule is its own, counted in ticks.
+- **An ECS that works out by itself which systems can run together.** A decision reads nearly everything, so it would run alone anyway.
+- **More threads and no sleeping.** Factorio let idle robot stations switch off and went from about 1 ms to 0.025 ms. Threading its electric network used far more of the processor, and the game ran no faster ([FFF-421](https://factorio.com/blog/post/fff-421)).
+
+Crusader Kings 3 is reported to work in this way, reading side by side and then writing in order ([slides](https://accu.org/conf-docs/PDFs_2023/XMultiThreadingModelinParadoxGamesPastPresentandFuture.pdf)).
+
+## Cost
+
+Measured, all before this design:
+
+| | Cost | Conditions |
+|---|---|---|
+| One decision about work, 100 to 5,000 trees known | 12 to 54 us | benchmark without the nav mesh, idle machine (PRs 608 and 609) |
+| All of AI, one colonist chopping, 4,047 marks | 0.36 ms a frame | busy machine (PR 775) |
+| Sight, 50 colonists in a base | 14 ms for each second of play | benchmark ([Player Visibility](./player-visibility.md), 6.8) |
+| One simulated deer | about 15 us a frame | rough, busy machine, flat map |
+
+A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.
+
+## The prototype
+
+Headless, with a stand-in for drawing and with chunks loading: 150 colonists in five places with 9,500 memories each, 300 animals, 4,000 marks, and real food, hauling, crafting, and building. On 4, 8, and 16 cores, on an idle machine and with another program using half of it.
+
+| Test | Pass |
+|---|---|
+| Mesh, first: 100 movers entering dense forest at 10x, on 8 cores | no change misses its tick, no question waits, at least 3 times faster than one thread, copying under 10% of the work |
+| One decision, nav questions included | 99.9% under 1 ms, none over 3 ms |
+| A tick at 10x, on known ground, 8 cores | 99% under 5 ms, none over 25 ms |
+| Four cores | 30 colonists hold 10x on known ground |
+| Commit | 99% under 0.3 ms, with 60 people waking for one pile |
+| Drawing | never waits more than 0.5 ms, also on a loaded machine |
+| Each step that runs side by side | at least 1.5 times faster than in order, or it stays in order |
+| Same result | for any number of threads, at 1x and 10x, with random delays, and after saving and loading |
+| Waking | nobody reacts more than a second of play later than today, and every wake is counted by its cause |
+| Cancelling | every kind of work stops as soon as it does today |
+
+If the mesh fails, it is reworked before anything else moves to threads.
+
+## Order of work
+
+Each step leaves the game playable.
+
+1. Count what wakes and what costs. Record orders, and compare whole games by a checksum.
+2. The steady tick, blended drawing, true pause, and random numbers for each entity, all still on the main thread.
+3. Sleeping and waking, checking work apart from choosing it, and places worked out for movers out of sight. **Measure again: most of the saving should be here.**
+4. Deciding apart from Commit, still on one thread. Orders in a queue. Goals and claims for each settlement.
+5. Mesh storage by area, with versions.
+6. One pool, places side by side, then each step that earns it.
+7. Published copies, and the simulation on its own thread.
+
+Animals need steps 1 to 3 and the [low resolution mesh](./low-resolution-mesh.md), which shares step 5. They don't need steps 6 and 7.
+
+## Open
+
+- **Very large battles or crowds in one place** aren't helped by splitting by place.
+- **Unseen movers don't notice each other**, so wolves would pass through deer. When hunting between animals is wanted, two whose ways come close can wake each other.
