@@ -2248,8 +2248,12 @@ A gathering for a craft or a build site is left alone: it goes on while its next
 
 The other work has to be some he could do (`workOnceDelivered`): offered to him, so with a source he knows, a way there and on
 to where it goes, and his row for it on. One his goods leave him no room for counts if there is room without them. It is shown
-as no room, but its source and the way there are looked for as any other's while his trip could end for it, or he is bringing
-his goods in to go for it (`roomIfHisTripEnds`); a pile or a cut nobody's trip could end for is shown so with no source asked.
+as no room with no source asked, and its source and the way there are looked for only while his trip could end for it, or he is
+bringing his goods in to go for it (`roomIfHisTripEnds`), and only once it could be what he does. The most it could score is
+its score with all that goes by the source at its best: the trip no longer than the straight way to its container, the longest
+any pile of it he knows has waited, and the highest number he has for a row it may fall under (`mostWithRoom`). The most
+promising is asked about first, until none left could beat the source he adds from, or the best he could go for next
+(`unaskedMostFirst`). The pick is the one asking about them all would make.
 Somebody's thing he couldn't lift is not offered, so it doesn't count, nor does work whose thing another holds.
 
 Two haulers don't both end their trips for one thing. Each who walks goods in to storage notes the work he goes for next in

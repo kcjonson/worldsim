@@ -372,6 +372,7 @@ namespace test {
 class AIDecisionSystemTest;
 class CutAndLeaveTest;
 struct MarkPruning;
+struct NoRoomPruning;
 }
 
 /// The work-distance limit: work is offered toward a goal only when its destination, a marked thing's place, or a marked
@@ -396,6 +397,8 @@ class AIDecisionSystem : public ISystem {
 	friend class test::CutAndLeaveTest;
 	// A test offers every mark as a decision offers one, to check offerMarkedWork against it.
 	friend struct test::MarkPruning;
+	// Another asks for the source of all work he has no room for, to check what unaskedMostFirst leaves out.
+	friend struct test::NoRoomPruning;
 
 public:
 	/// `registry` and `recipeRegistry` must outlive the system.
@@ -1526,6 +1529,10 @@ private:
 		uint32_t			  item,
 		struct DecisionTrace& trace
 	);
+	/// The same for one of them.
+	void settleWorkRow(
+		const ChainDecision& decision, const GoalTask& goal, const GoalTask& root, uint32_t item, struct EvaluatedOption& option
+	);
 
 	/// Offer the haul entry `workIndex` for a thing somebody owns that belongs in another storage container
 	/// (StorageGoalSystem::ownedHauls), by its id: the first in rank order that he could fetch, to the best container he can
@@ -1582,6 +1589,50 @@ private:
 	/// Units of `item` one take for work lifts (pickupUnitsThatFit), judged with everything of his on him
 	/// (ChainDecision::forWork).
 	[[nodiscard]] uint32_t liftForWork(const ChainDecision& decision, uint32_t item) const;
+
+	/// `option` as one he has no room for: it names no source and no holder.
+	static void showNoRoom(EvaluatedOption& option);
+
+	/// Size `option`, work into storage whose source is found, and set what its score reads of it. He may have no room for it now:
+	/// it is scored all the same, as he may bring in what he holds to go for it (weighTopUps). False when its source has nothing
+	/// for the storage container.
+	[[nodiscard]] bool settleStocking(
+		const ChainDecision& decision, uint32_t containerRoom, uint32_t underWay, EvaluatedOption& option, ChainOffer& offer
+	);
+
+	/// The game hours the pile of `item` lying `at` has waited.
+	[[nodiscard]] double pileWaited(const ChainDecision& decision, uint32_t item, world::WorldPoint at) const;
+	/// The longest any pile of `item` he remembers has waited, worked out once a decision for each item.
+	[[nodiscard]] double longestWait(const ChainDecision& decision, uint32_t item);
+
+	/// Work into storage he has no room for but could go for once what he holds is in (roomIfHisTripEnds). It is shown as no
+	/// room, and its source is asked for only once it could change what he does (unaskedMostFirst).
+	struct AwaitingRoom {
+		uint16_t chainOffer = 0;
+		/// What its offer was made with, which sizes it once its source is found.
+		uint32_t containerRoom = 0;
+		uint32_t underWay = 0;
+		/// The most it could score (mostWithRoom), once worked out.
+		std::optional<float> most;
+		/// Its row, once its source has been asked for.
+		std::optional<EvaluatedOption> found;
+	};
+	/// The one `option` is; null for any other option.
+	[[nodiscard]] AwaitingRoom* awaitingRoomOf(const EvaluatedOption& option);
+	/// Ask for the source of `awaiting`, and score `option`, its row, from there. workOnceDelivered then reads it as any other.
+	void findSourceOf(const ChainDecision& decision, AwaitingRoom& awaiting, EvaluatedOption& option);
+	/// The most `awaiting`, whose row is `option`, could score wherever its source lies: scored as any option is, with all
+	/// that goes by the source at its best.
+	[[nodiscard]] float mostWithRoom(const ChainDecision& decision, AwaitingRoom& awaiting, const EvaluatedOption& option);
+
+	/// Work of awaitingRoom not asked about yet: its row by its place in the options, and that row at the most it could score.
+	struct Unasked {
+		std::size_t		at = 0;
+		EvaluatedOption atMost;
+	};
+	/// Those on `tier`, the most promising first: past one that at its most is beaten, every other is too.
+	[[nodiscard]] std::vector<Unasked>
+	unaskedMostFirst(const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.
@@ -1810,8 +1861,18 @@ private:
 	std::vector<ChainOffer> chainOffers;
 	/// The options reconsiderOnArrival ranks; reused across colonists, and never the creature's own trace.
 	DecisionTrace arrivalOptions;
+	/// This decision's work awaiting room, by chain offer; reused across colonists.
+	std::vector<AwaitingRoom> awaitingRoom;
+	/// What longestWait has worked out this decision; reused across colonists.
+	struct LongestWait {
+		uint32_t item = 0;
+		double	 hours = 0.0;
+	};
+	std::vector<LongestWait> longestWaits;
 	/// The arbitration key of a chain option `currentTask`'s creature is offered, as the decision sets it.
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
+	/// The same for one whose offer is among `offers`.
+	void scoreOption(EvaluatedOption& option, const Task& currentTask, std::span<const ChainOffer> offers);
 	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
 	std::vector<uint64_t> nearGoals;
 	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.

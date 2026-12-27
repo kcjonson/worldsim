@@ -22,6 +22,7 @@ namespace ecs {
 
 	class World;
 	struct Inventory;
+	struct GoodsBound;
 	struct Task;
 
 	/// `amount` net of `cargo`, the goods the colonist already carries toward the root: what a root still wants of him

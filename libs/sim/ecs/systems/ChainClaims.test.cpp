@@ -99,9 +99,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ostream>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -5273,6 +5276,104 @@ namespace ecs::test {
 
 	/// What a hauler does next is one score (hauling-priority.md): distance, level, what is missing of a minimum, more of what
 	/// he carries, and waiting. The Sticks stand for whatever else there is to bring in, the spec's coat among it.
+	// One decision of a colonist as his next would be, beside the same one asking for the source of all he has no room for.
+	struct NoRoomPruning {
+		struct Pick {
+			uint64_t goal = 0;
+			uint32_t item = 0;
+			uint32_t chain = 0;
+			float	 score = 0.0F;
+			std::optional<world::WorldPoint> target;
+			std::optional<std::tuple<uint64_t, uint32_t, uint32_t, world::WorldPoint>> next;
+
+			bool operator==(const Pick&) const = default;
+
+			friend void PrintTo(const Pick& pick, std::ostream* out) {
+				*out << "goal " << pick.goal << " item " << pick.item << " chain " << pick.chain << " score " << pick.score;
+				if (pick.next.has_value()) {
+					*out << ", next goal " << std::get<0>(*pick.next) << " item " << std::get<1>(*pick.next) << " units " << std::get<2>(*pick.next);
+				}
+			}
+		};
+		struct Compared {
+			Pick pruned;
+			Pick askingAll;
+			int	 asked = 0;
+			int	 leftOut = 0;
+		};
+
+		static Compared compare(World& world, EntityID colonist) {
+			AIDecisionSystem& system = world.getSystem<AIDecisionSystem>();
+			system.ensureClaimIndex();
+			const auto& point = world.getComponent<Location>(colonist)->point;
+			DecisionTrace trace = *world.getComponent<DecisionTrace>(colonist);
+			const auto	  decide = [&](DecisionTrace& into) {
+				   return system.buildDecisionTrace(
+					   colonist, point, *world.getComponent<NeedsComponent>(colonist), *world.getComponent<Memory>(colonist),
+					   *world.getComponent<Task>(colonist), *world.getComponent<Inventory>(colonist),
+					   *world.getComponent<SourceReachMemo>(colonist), into
+				   );
+			};
+			Compared				compared;
+			const DecisionTrace before = trace;
+			(void)decide(trace);
+			compared.pruned = pickOf(system, trace);
+			for (const auto& awaiting : system.awaitingRoom) {
+				++(awaiting.found.has_value() ? compared.asked : compared.leftOut);
+			}
+
+			DecisionTrace all = before;
+			AIDecisionSystem::ChainDecision decision = decide(all);
+			all = {};
+			system.m_routeEnds.clear();
+			system.cantCut.clear();
+			system.cantClear.clear();
+			system.regrowthAnswers.clear();
+			system.evaluator->beginDecision();
+			system.chainOffers.clear();
+			system.othersNext.reset();
+			system.loadWalk.reset();
+			system.awaitingRoom.clear();
+			system.longestWaits.clear();
+			system.returnTrips.clear();
+			system.cutShortfalls.clear();
+			system.toolsToGet.clear();
+			system.toolsLooked.clear();
+			system.toolChoices.clear();
+			system.addChainOptions(decision, all);
+			for (EvaluatedOption& option : all.options) {
+				if (auto* awaiting = system.awaitingRoomOf(option); awaiting != nullptr) {
+					system.findSourceOf(decision, *awaiting, option);
+				}
+			}
+			system.scoreOptions(decision, all.options);
+			std::sort(all.options.begin(), all.options.end(), EvaluatedOption::higherPriority);
+			const auto first = std::ranges::find(all.options, OptionStatus::Available, &EvaluatedOption::status);
+			if (first != all.options.end()) {
+				first->status = OptionStatus::Selected;
+			}
+			system.noteNextWork(decision, all);
+			compared.askingAll = pickOf(system, all);
+			return compared;
+		}
+
+	  private:
+		static Pick pickOf(const AIDecisionSystem& system, const DecisionTrace& trace) {
+			Pick				   pick;
+			const EvaluatedOption* selected = trace.getSelected();
+			if (selected != nullptr) {
+				pick = {
+					.goal = selected->chainGoalId, .item = selected->chainItem, .chain = selected->chain.index, .score = selected->score,
+					.target = selected->targetPosition
+				};
+			}
+			if (trace.next.has_value()) {
+				pick.next = std::tuple(trace.next->rootGoalId, trace.next->item, trace.next->units, trace.next->source.position);
+			}
+			return pick;
+		}
+	};
+
 	class HaulingScoreTest : public RefillFirstTest {
 	  protected:
 		EntityID stickBox = kInvalidEntity;
@@ -5429,6 +5530,76 @@ namespace ecs::test {
 			EXPECT_EQ(stored(box, each.item), 2U) << "he went for the Stick first";
 			EXPECT_TRUE(runUntil([&] { return stored(nearBox, "Stick") == 1; }));
 		}
+	}
+
+	// Arms full of a load for storage, he asks for the sources of other goods only while one could be what he does, and does and
+	// goes for next what he would had he asked for them all, over storage containers, piles, bushes, and priorities drawn at
+	// random.
+	TEST_F(HaulingScoreTest, SourcesLeftUnaskedForWantOfRoomChangeNoPick) {
+		const std::array<const char*, 4> items{"Wood", "Stone", "Log", "Beam"};
+		int								 leftOut = 0;
+		int								 asked = 0;
+		int								 broughtIn = 0;
+		int								 wentNext = 0;
+		int								 addedMore = 0;
+		for (uint32_t seed = 1; seed <= 60; ++seed) {
+			SCOPED_TRACE(::testing::Message() << "seed " << seed);
+			startOver();
+			for (const char* bulky : {"Log", "Beam"}) {
+				registerItem(bulky, 2, 2.5F);
+				registerHarvestable(std::string(bulky) + "Bush", bulky, 2, 2);
+			}
+			std::mt19937 draws(seed);
+			const auto	 upTo = [&](uint32_t most) { return static_cast<uint32_t>(draws() % (most + 1U)); };
+			const auto	 somewhere = [&] { return glm::vec2{static_cast<float>(upTo(1200)) / 10.0F - 60.0F, static_cast<float>(upTo(1200)) / 10.0F - 60.0F}; };
+			const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
+			const uint32_t				  boxes = 3 + upTo(7);
+			for (uint32_t box = 0; box < boxes; ++box) {
+				const glm::vec2			 at = somewhere();
+				std::vector<StorageRule> rules;
+				for (const char* item : items) {
+					if (box == 0 || upTo(2) != 0) {
+						const auto* definition = assets::AssetRegistry::Get().getDefinition(item);
+						rules.push_back(
+							{.defName = item, .category = definition->category, .priority = static_cast<StoragePriority>(upTo(3)), .minAmount = upTo(2) == 0 ? upTo(12) : 0U}
+						);
+					}
+				}
+				ruledStorageContainer(at, std::move(rules));
+				remember(hauler[0], at, "StorageContainer", assets::CapabilityType::Storage);
+			}
+			lay(hauler, {0.0F, 0.0F}, woodId, 2);
+			ASSERT_TRUE(lift(hauler, "Wood"));
+			const uint32_t piles = upTo(25);
+			for (uint32_t pile = 0; pile < piles; ++pile) {
+				const EntityID laid = lay(hauler, somewhere(), assets::AssetRegistry::Get().getDefNameId(items[upTo(3)]), 1 + upTo(4));
+				hasWaited(laid, static_cast<double>(upTo(30)));
+			}
+			for (uint32_t bush = upTo(6); bush > 0; --bush) {
+				remember(hauler[0], somewhere(), upTo(1) == 0 ? "LogBush" : "BeamBush", assets::CapabilityType::Harvestable);
+			}
+			if (upTo(1) == 0) {
+				for (const char* row : {"stock_materials", "gather_plants"}) {
+					const auto& entries = ecs::testing::shippedEntries();
+					setWorkPriority(*world, entries.workRows, hauler[0], entries.findWorkRow(row), workPriorityAt(1 + static_cast<int>(upTo(8))));
+				}
+			}
+			for (int round = 0; round < 3; ++round) {
+				letEverybodyDecide();
+				const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
+				EXPECT_EQ(compared.pruned, compared.askingAll) << "round " << round;
+				leftOut += compared.leftOut;
+				asked += compared.asked;
+				broughtIn += bringsIn(hauler[0]);
+				addedMore += goesForAnother(hauler[0], "Wood");
+				wentNext += compared.pruned.next.has_value();
+			}
+		}
+		EXPECT_GT(leftOut, 0) << "every source was asked for";
+		EXPECT_GT(asked, 0) << "none was";
+		EXPECT_GT(broughtIn, 0);
+		EXPECT_GT(addedMore, 0);
+		EXPECT_GT(wentNext, 0);
 	}
 
 	// The storage container he is walking his load to stops taking it: it goes to the other one that takes it before a Stick close

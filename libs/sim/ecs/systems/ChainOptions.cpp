@@ -2725,20 +2725,26 @@ namespace ecs {
 		DecisionTrace&		 trace
 	) {
 		for (EvaluatedOption& option : std::span(trace.options).subspan(firstOption)) {
-			ChainOffer& offer = chainOffers[option.chainOffer];
-			option.row = workRowOf(
-				{.work = offer.work,
-				 .goal = goal,
-				 .root = root,
-				 .item = item,
-				 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
-			);
-			// What he carries is still offered with its row off, but no longer goes first.
-			offer.goesFirst = library->work[offer.work.index].goesFirst &&
-							  !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
-			if (decision.priorities != nullptr) {
-				option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
-			}
+			settleWorkRow(decision, goal, root, item, option);
+		}
+	}
+
+	void AIDecisionSystem::settleWorkRow(
+		const ChainDecision& decision, const GoalTask& goal, const GoalTask& root, uint32_t item, EvaluatedOption& option
+	) {
+		ChainOffer& offer = chainOffers[option.chainOffer];
+		option.row = workRowOf(
+			{.work = offer.work,
+			 .goal = goal,
+			 .root = root,
+			 .item = item,
+			 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
+		);
+		// What he carries is still offered with its row off, but no longer goes first.
+		offer.goesFirst = library->work[offer.work.index].goesFirst &&
+						  !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
+		if (decision.priorities != nullptr) {
+			option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
 		}
 	}
 
@@ -3197,11 +3203,25 @@ namespace ecs {
 					return option;
 				};
 				const EvaluatedOption added = asAnyOther(*topUp);
-				const bool			  otherWins = std::ranges::any_of(options, [&](const EvaluatedOption& other) {
-					 return &other != &*topUp && other.tier == added.tier && other.chainOffer < chainOffers.size() &&
-							!chainOffers[other.chainOffer].carriesIn && EvaluatedOption::higherPriority(asAnyOther(other), added) &&
-							workOnceDelivered(decision, other, goal.item).has_value();
-				 });
+				const auto			  wins = [&](const EvaluatedOption& other) {
+					   return &other != &*topUp && other.tier == added.tier && other.chainOffer < chainOffers.size() &&
+							  !chainOffers[other.chainOffer].carriesIn && EvaluatedOption::higherPriority(asAnyOther(other), added) &&
+							  workOnceDelivered(decision, other, goal.item).has_value();
+				};
+				bool otherWins = std::ranges::any_of(options, wins);
+				if (!otherWins) {
+					for (const Unasked& each : unaskedMostFirst(decision, options, added.tier)) {
+						if (!EvaluatedOption::higherPriority(each.atMost, added)) {
+							break;
+						}
+						EvaluatedOption& other = options[each.at];
+						findSourceOf(decision, *awaitingRoomOf(other), other);
+						if (wins(other)) {
+							otherWins = true;
+							break;
+						}
+					}
+				}
 				if (!otherWins) {
 					continue;
 				}
@@ -3350,14 +3370,37 @@ namespace ecs {
 			chainOffers[selected->chainOffer].gatheringLeg != GatheringLeg::CarryIn) {
 			return;
 		}
+		const uint8_t		   tier = selected->tier;
+		const uint32_t		   delivered = chainOffers[selected->chainOffer].goal.item;
+		const EvaluatedOption* best = nullptr;
 		for (const EvaluatedOption& option : trace.options) {
-			if (option.tier != selected->tier || option.chainOffer >= chainOffers.size() || chainOffers[option.chainOffer].carriesIn) {
+			if (option.tier != tier || option.chainOffer >= chainOffers.size() || chainOffers[option.chainOffer].carriesIn) {
 				continue;
 			}
-			trace.next = workOnceDelivered(decision, option, chainOffers[selected->chainOffer].goal.item);
+			trace.next = workOnceDelivered(decision, option, delivered);
 			if (trace.next.has_value()) {
-				return;
+				best = &option;
+				break;
 			}
+		}
+		bool asked = false;
+		for (const Unasked& each : unaskedMostFirst(decision, trace.options, tier)) {
+			if (best != nullptr && !EvaluatedOption::higherPriority(each.atMost, *best)) {
+				break;
+			}
+			EvaluatedOption& option = trace.options[each.at];
+			findSourceOf(decision, *awaitingRoomOf(option), option);
+			asked = true;
+			if (best != nullptr && !EvaluatedOption::higherPriority(option, *best)) {
+				continue;
+			}
+			if (const auto next = workOnceDelivered(decision, option, delivered); next.has_value()) {
+				trace.next = next;
+				best = &option;
+			}
+		}
+		if (asked) {
+			std::sort(trace.options.begin(), trace.options.end(), EvaluatedOption::higherPriority);
 		}
 	}
 
@@ -3708,8 +3751,8 @@ namespace ecs {
 		const uint32_t carryRoom = cuts || picksUp || weighsSources
 									   ? liftForWork(decision, item)
 									   : std::numeric_limits<uint32_t>::max();
-		// Goods he could go for once what he holds is in are looked for as any others are, though he has no room for them now
-		// (workOnceDelivered).
+		// Goods he could go for once what he holds is in are looked for though he has no room for them now, but only where they
+		// could change what he does (findSourceOf).
 		const uint32_t roomLater = toContainer && (cuts || picksUp) && carryRoom == 0 ? roomIfHisTripEnds(decision, root, item) : 0U;
 		const bool	   gathering = (cuts || picksUp) && gathersFor(decision.currentTask, root.id, item);
 		if (picksUp && gathering && carryRoom > 0) {
@@ -3777,17 +3820,21 @@ namespace ecs {
 		readAs(option, carriesThing ? resolved.carrying : texts.label);
 		// Work whose root is a craft or a build is committed.
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build ? m_rungs.committedWork : work.rung;
-		// A no-room row names no source and no holder: the want of room is his, whichever source he would take.
 		const auto noRoom = [](EvaluatedOption& row, const WorkChains::Text& text) {
-			row.status = OptionStatus::NoRoom;
-			row.targetPosition.reset();
-			row.targetDefNameId.reset();
-			row.reservedBy = kInvalidEntity;
+			showNoRoom(row);
 			readAs(row, text);
 		};
-		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked unless his trip
-		// could end for it (roomLater), to a colonist who knows a thing he could cut for it with room; to any other it is no work of
-		// his, whatever he carries. A thing to carry off is shown so too.
+		const auto offerWithNoRoom = [&] {
+			noRoom(option, texts.noRoom);
+			fileChainOffer(std::move(offer), option, goal.id);
+			if (roomLater > 0) {
+				awaitingRoom.push_back({.chainOffer = option.chainOffer, .containerRoom = room, .underWay = underWay});
+			}
+			trace.options.push_back(option);
+		};
+		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked, to a colonist
+		// who knows a thing he could cut for it with room; to any other it is no work of his, whatever he carries. A thing to
+		// carry off is shown so too.
 		if (cuts && carryRoom == 0) {
 			lookForTools(decision, offer);
 			const bool couldCut = std::ranges::any_of(m_registry.harvestablesYielding(item), [&](uint32_t definition) {
@@ -3797,10 +3844,8 @@ namespace ecs {
 				return;
 			}
 		}
-		if ((cuts && carryRoom == 0 && roomLater == 0) || load == 0) {
-			noRoom(option, texts.noRoom);
-			fileChainOffer(std::move(offer), option, goal.id);
-			trace.options.push_back(std::move(option));
+		if ((cuts && carryRoom == 0) || load == 0) {
+			offerWithNoRoom();
 			return;
 		}
 		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
@@ -3818,25 +3863,16 @@ namespace ecs {
 						   (m_loosePiles == nullptr || m_loosePiles->mayHoldShared(*world, item, known->position));
 				});
 			};
-			if (!knowsPile()) {
-				return;
+			if (knowsPile()) {
+				offerWithNoRoom();
 			}
-			if (roomLater == 0) {
-				noRoom(option, texts.noRoom);
-				fileChainOffer(std::move(offer), option, goal.id);
-				trace.options.push_back(std::move(option));
-				return;
-			}
+			return;
 		}
 		if (resolved.crafts) {
 			offerCraft(decision, std::move(offer), option, goal, trace);
 			return;
 		}
 		offerChain(decision, std::move(offer), option, goal.id, trace);
-		if (roomLater > 0 && trace.options.back().status != OptionStatus::Available) {
-			noRoom(trace.options.back(), texts.noRoom);
-			return;
-		}
 		if (trace.options.back().status == OptionStatus::Regrowing) {
 			readAs(trace.options.back(), texts.regrowing);
 		}
@@ -3876,26 +3912,14 @@ namespace ecs {
 			chainOffers.pop_back();
 			return;
 		}
-		if (ChainOffer& offered = chainOffers.back(); toContainer && !work.sourceCarried && offered.source.resolved()) {
-			// The load he set out for is from the source he is on: any other gives what it would were he to set out now.
-			const uint32_t most = mostForRefill(offered, offered.source);
-			const uint32_t load = underWay > 0 && sameChainTarget(running.source, offered.source) ? std::max(most, underWay) : most;
-			if (load == 0) {
+		if (toContainer) {
+			if (!settleStocking(decision, room, underWay, trace.options.back(), chainOffers.back())) {
 				trace.options.pop_back();
 				chainOffers.pop_back();
 				return;
 			}
-			offered.goal.quantity = std::min(offered.goal.quantity, load);
-		}
-		if (item != 0 && !work.sourceCarried) {
+		} else if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
-		}
-		// Scored even with no room for it now: he may bring in what he holds to go for it (weighTopUps).
-		if (ChainOffer& offered = chainOffers.back(); toContainer) {
-			offered.goal.stocks = true;
-			const bool	   pile = m_loosePiles != nullptr && offered.source.kind() == ChainTarget::Kind::Thing && offered.source.defNameId == item;
-			const EntityID lying = pile ? m_loosePiles->find(*world, item, offered.source.position) : kInvalidEntity;
-			offered.waitedHours = hoursWaited(lying != kInvalidEntity ? world->getComponent<ResourceStack>(lying) : nullptr, decision.now);
 		}
 		if (trace.options.back().status == OptionStatus::NoRoom) {
 			noRoom(trace.options.back(), texts.noRoom);
@@ -3904,6 +3928,133 @@ namespace ecs {
 		if (chainOffers.back().heldAhead.has_value()) {
 			trace.options.push_back(heldRow());
 		}
+	}
+
+	void AIDecisionSystem::showNoRoom(EvaluatedOption& option) {
+		option.status = OptionStatus::NoRoom;
+		option.targetPosition.reset();
+		option.targetDefNameId.reset();
+		option.reservedBy = kInvalidEntity;
+	}
+
+	bool AIDecisionSystem::settleStocking(
+		const ChainDecision& decision, uint32_t containerRoom, uint32_t underWay, EvaluatedOption& option, ChainOffer& offer
+	) {
+		if (!offer.carriesIn) {
+			if (offer.source.resolved()) {
+				// The load he set out for is from the source he is on: any other gives what it would were he to set out now.
+				const ChainTarget& running = decision.currentTask.chain.source;
+				const uint32_t	   most = mostForRefill(offer, offer.source);
+				const uint32_t	   load = underWay > 0 && sameChainTarget(running, offer.source) ? std::max(most, underWay) : most;
+				if (load == 0) {
+					return false;
+				}
+				offer.goal.quantity = std::min(offer.goal.quantity, load);
+			}
+			sizeWorkOption(decision, offer.goal.item, containerRoom, option, offer);
+		}
+		offer.goal.stocks = true;
+		const bool pile = offer.source.kind() == ChainTarget::Kind::Thing && offer.source.defNameId == offer.goal.item;
+		offer.waitedHours = pile ? pileWaited(decision, offer.goal.item, offer.source.position) : 0.0;
+		return true;
+	}
+
+	double AIDecisionSystem::pileWaited(const ChainDecision& decision, uint32_t item, world::WorldPoint at) const {
+		const EntityID lying = m_loosePiles != nullptr ? m_loosePiles->find(*world, item, at) : kInvalidEntity;
+		return hoursWaited(lying != kInvalidEntity ? world->getComponent<ResourceStack>(lying) : nullptr, decision.now);
+	}
+
+	double AIDecisionSystem::longestWait(const ChainDecision& decision, uint32_t item) {
+		const auto known = std::ranges::find(longestWaits, item, &LongestWait::item);
+		if (known != longestWaits.end()) {
+			return known->hours;
+		}
+		double hours = 0.0;
+		for (const PlaceKey& key : decision.memory.worldEntitiesOfDef(item)) {
+			const KnownWorldEntity* pile = decision.memory.getWorldEntity(key);
+			hours = pile != nullptr ? std::max(hours, pileWaited(decision, item, pile->position)) : hours;
+		}
+		longestWaits.push_back({.item = item, .hours = hours});
+		return hours;
+	}
+
+	AIDecisionSystem::AwaitingRoom* AIDecisionSystem::awaitingRoomOf(const EvaluatedOption& option) {
+		const auto found = std::ranges::lower_bound(awaitingRoom, option.chainOffer, {}, &AwaitingRoom::chainOffer);
+		return found != awaitingRoom.end() && found->chainOffer == option.chainOffer ? &*found : nullptr;
+	}
+
+	void AIDecisionSystem::findSourceOf(const ChainDecision& decision, AwaitingRoom& awaiting, EvaluatedOption& option) {
+		ChainOffer& offer = chainOffers[awaiting.chainOffer];
+		resolveChainTarget(decision, offer, option);
+		const bool found =
+			option.status == OptionStatus::Available && settleStocking(decision, awaiting.containerRoom, awaiting.underWay, option, offer);
+		if (!found) {
+			offer.first = {};
+		}
+		showNoRoom(option);
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		settleWorkRow(decision, *goals.getGoal(offer.goal.goalId), *goals.getGoal(offer.goal.rootGoalId), offer.goal.item, option);
+		rankChainOption(option, decision.currentTask);
+		awaiting.found = option;
+	}
+
+	float AIDecisionSystem::mostWithRoom(const ChainDecision& decision, AwaitingRoom& awaiting, const EvaluatedOption& option) {
+		if (awaiting.most.has_value()) {
+			return *awaiting.most;
+		}
+		ChainOffer		  offer = chainOffers[awaiting.chainOffer];
+		const WorkChains& resolved = workChains[offer.work.index];
+		float			  priority = 0.0F;
+		if (decision.priorities != nullptr) {
+			const auto points = [&](assets::EntryHandle<assets::WorkRow> row) { return priorityPointsOf(decision, offer, row); };
+			if (resolved.cutsSource) {
+				// Its row goes by the plant.
+				const assets::WorkEntry& work = library->work[offer.work.index];
+				priority = points(work.category.handle);
+				for (const assets::WorkRowMatch& match : work.rowMatches) {
+					priority = std::max(priority, points(match.row));
+				}
+			} else {
+				const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+				priority = points(workRowOf(
+					{.work = offer.work,
+					 .goal = *goals.getGoal(offer.goal.goalId),
+					 .root = *goals.getGoal(offer.goal.rootGoalId),
+					 .item = offer.goal.item,
+					 .source = offer.goal.item}
+				));
+			}
+		}
+		// The trip is no shorter than the straight way to the storage container, less what its legs' lengths are rounded by.
+		constexpr float kRoundingMeters = 0.05F;
+		offer.goal.stocks = true;
+		offer.waitedHours = resolved.cutsSource ? 0.0 : longestWait(decision, offer.goal.item);
+		offer.wholeTrip = resolved.ranksByTrip;
+		EvaluatedOption most = option;
+		most.chainOffer = 0;
+		most.workPriorityBonus = priority;
+		most.distanceToTarget =
+			offer.wholeTrip ? std::max(0.0F, metersApart(decision.position, offer.destination.position) - kRoundingMeters) : 0.0F;
+		scoreOption(most, decision.currentTask, {&offer, 1});
+		awaiting.most = most.score;
+		return most.score;
+	}
+
+	std::vector<AIDecisionSystem::Unasked>
+	AIDecisionSystem::unaskedMostFirst(const ChainDecision& decision, const std::vector<EvaluatedOption>& options, uint8_t tier) {
+		std::vector<Unasked> unasked;
+		if (awaitingRoom.empty()) {
+			return unasked;
+		}
+		for (std::size_t at = 0; at < options.size(); ++at) {
+			AwaitingRoom* awaiting = options[at].tier == tier ? awaitingRoomOf(options[at]) : nullptr;
+			if (awaiting != nullptr && !awaiting->found.has_value()) {
+				unasked.push_back({.at = at, .atMost = options[at]});
+				unasked.back().atMost.score = mostWithRoom(decision, *awaiting, options[at]);
+			}
+		}
+		std::ranges::sort(unasked, EvaluatedOption::higherPriority, &Unasked::atMost);
+		return unasked;
 	}
 
 	uint32_t AIDecisionSystem::mostForRefill(const ChainOffer& offer, const ChainTarget& source) {

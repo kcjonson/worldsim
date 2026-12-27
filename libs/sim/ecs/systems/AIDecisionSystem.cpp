@@ -223,7 +223,7 @@ namespace ecs {
 				option.chainOffer < offers.size() && offers[option.chainOffer].marked ? priorityConfig.getMarkBonus() : int16_t{0};
 
 			// Compose the within-tier score from the breakdown fields (kept for the UI display). A term added here is added to
-			// markScoreCeiling.
+			// markScoreCeiling, and one that goes by the source is set at its most in mostWithRoom.
 			option.score = option.computeScore();
 		}
 
@@ -1193,6 +1193,8 @@ namespace ecs {
 		chainOffers.clear();
 		othersNext.reset();
 		loadWalk.reset();
+		awaitingRoom.clear();
+		longestWaits.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
@@ -1770,11 +1772,19 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, loadWalk);
+		scoreOption(option, currentTask, chainOffers);
+	}
+
+	void AIDecisionSystem::scoreOption(EvaluatedOption& option, const Task& currentTask, std::span<const ChainOffer> offers) {
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, offers, loadWalk);
 	}
 
 	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {
 		for (EvaluatedOption& option : options) {
+			// The options are scored more than once a decision, some of them copies (bestOption).
+			if (const AwaitingRoom* awaiting = awaitingRoomOf(option); awaiting != nullptr && awaiting->found.has_value()) {
+				option = *awaiting->found;
+			}
 			rankChainOption(option, decision.currentTask);
 		}
 		rankWhatGoesFirst(options, chainOffers, decision.inventory);
