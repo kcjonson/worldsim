@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -260,16 +261,121 @@ namespace geometry::globe {
 		std::size_t						count = 0;
 	};
 
+	// The ids of an array that can be given out: those given back, and then new ones.
+	//
+	// The last given back is the first given out, as in the game. After long play that hands a patch ids from all over the
+	// array, and each is on a page of its own to copy. By block they come from one block of 64 until it has none, and then from
+	// another at least half free, or a new one. So a patch that takes many writes few pages, however long the play has gone on,
+	// and at most half the array lies idle.
+	class SharedFreeIds {
+	  public:
+		struct Args {
+			bool		 isByBlock = false;
+			std::int32_t area = 0; // by block alone: gives new blocks that none of the others gives
+			std::int32_t areas = 1;
+		};
+
+		SharedFreeIds(ShareWriter& writer, const Args& args)
+			: args(args),
+			  ready(writer, 0),
+			  freeIn(writer, 0) {}
+		SharedFreeIds(const SharedFreeIds& other, const Carry& carry)
+			: args(other.args),
+			  ready(other.ready, carry),
+			  freeIn(other.freeIn, carry),
+			  open(other.open),
+			  made(other.made),
+			  moves(other.moves) {}
+
+		std::int32_t take() {
+			++moves;
+			if (!args.isByBlock) {
+				if (ready.empty()) {
+					return made++;
+				}
+				const std::int32_t id = ready.back();
+				ready.pop_back();
+				return id;
+			}
+			if (open < 0 || freeIn[static_cast<std::size_t>(open)] == 0) {
+				openAnother();
+			}
+			std::uint64_t&	   free = freeIn.write(static_cast<std::size_t>(open));
+			const std::int32_t slot = std::countr_zero(free);
+			free &= free - 1;
+			return open * kBlock + slot;
+		}
+
+		// For an id that was taken, by this one or another area's.
+		void giveBack(std::int32_t id) {
+			++moves;
+			if (!args.isByBlock) {
+				ready.push_back(id);
+				return;
+			}
+			const std::int32_t block = id / kBlock;
+			std::uint64_t&	   free = freeIn.make(static_cast<std::size_t>(block));
+			free |= std::uint64_t{1} << (id % kBlock);
+			// Just as it becomes half free, so once until it has been open again.
+			if (block != open && std::popcount(free) == kBlock / 2) {
+				ready.push_back(block);
+			}
+		}
+
+		// How many there are, given out or not.
+		std::int32_t slots() const { return made; }
+
+		// Makes the changes here that `next` has made to `base`. False where this one has given or taken any since.
+		bool takeOver(const SharedFreeIds& base, const SharedFreeIds& next) {
+			if (next.moves == base.moves) {
+				return true;
+			}
+			if (moves != base.moves) {
+				return false;
+			}
+			ready.copyChanges(base.ready, next.ready);
+			freeIn.copyChanges(base.freeIn, next.freeIn);
+			open = next.open;
+			made = next.made;
+			moves = next.moves;
+			return true;
+		}
+
+	  private:
+		static constexpr std::int32_t kBlock = 64;
+		static constexpr std::int32_t kBlocksTogether = 16; // of one area's new ones
+
+		void openAnother() {
+			if (!ready.empty()) {
+				open = ready.back();
+				ready.pop_back();
+				return;
+			}
+			const std::int32_t block = made / kBlock;
+			open = (block / kBlocksTogether * args.areas + args.area) * kBlocksTogether + block % kBlocksTogether;
+			freeIn.make(static_cast<std::size_t>(open)) = ~std::uint64_t{0};
+			made += kBlock;
+		}
+
+		Args							args;
+		SharedVector<std::int32_t, 128> ready;	// ids given back, or by block the blocks at least half free
+		SharedVector<std::uint64_t, 64> freeIn; // by block: a bit for each id that can be taken
+		std::int32_t					open = -1;
+		std::int32_t					made = 0;
+		std::uint64_t					moves = 0; // ids taken and given back, ever
+	};
+
 	class SharedGrid {
 	  public:
 		explicit SharedGrid(ShareWriter& writer)
 			: boxes(writer, kNowhere),
 			  lists(writer, Entries{}),
+			  listIds(writer, {.isByBlock = true}), // no result hangs on which list a cell has
 			  cells(writer) {}
 		SharedGrid(const SharedGrid& other, const Carry& carry)
 			: boxes(other.boxes, carry),
 			  lists(other.lists, carry),
-			  freeList(other.freeList),
+			  listIds(other.listIds, carry),
 			  cells(other.cells, carry),
 			  idsAt(other.idsAt) {}
 
@@ -561,13 +667,8 @@ namespace geometry::globe {
 		void add(std::uint32_t key, const Entry& entry) {
 			std::int32_t first = cells.find(key);
 			if (first == kNone || lists[static_cast<std::size_t>(first)].count == Entries::kMost) {
-				std::int32_t at = freeList;
-				if (at == kNone) {
-					at = static_cast<std::int32_t>(lists.size());
-				} else {
-					freeList = lists[static_cast<std::size_t>(at)].next;
-				}
-				Entries& fresh = lists.make(static_cast<std::size_t>(at));
+				const std::int32_t at = listIds.take();
+				Entries&		   fresh = lists.make(static_cast<std::size_t>(at));
 				fresh.count = 0;
 				fresh.next = first;
 				if (first == kNone) {
@@ -599,8 +700,7 @@ namespace geometry::globe {
 						} else {
 							cells.change(key, front.next);
 						}
-						front.next = freeList;
-						freeList = first;
+						listIds.giveBack(first);
 					}
 					return;
 				}
@@ -610,7 +710,7 @@ namespace geometry::globe {
 
 		SharedVector<SpaceBox, 64>		  boxes; // by id
 		SharedVector<Entries, 64>		  lists;
-		std::int32_t					  freeList = kNone;
+		SharedFreeIds					  listIds;
 		SharedKeyMap					  cells; // the first list of each cell that has any
 		std::array<std::int32_t, kLevels> idsAt{};
 	};

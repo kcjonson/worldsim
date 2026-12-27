@@ -27,7 +27,6 @@ namespace geometry::globe {
 	// What all versions of one mesh hold together, each page once.
 	struct ShareLedger {
 		std::atomic<std::int64_t> bytes = 0;
-		std::atomic<std::int64_t> unfinished = 0; // of those, in versions still being made and in none before
 	};
 
 	// Whoever makes one version. Its pages carry its stamp, and once sealed it can't change any.
@@ -39,16 +38,13 @@ namespace geometry::globe {
 			: ledger(std::move(ledger)),
 			  own(nextStamp()),
 			  held(held) {}
-		~ShareWriter() { settle(); }
+		~ShareWriter() = default;
 		ShareWriter(const ShareWriter&) = delete;
 		ShareWriter& operator=(const ShareWriter&) = delete;
 
 		std::uint64_t stamp() const { return own; }
-		void		  seal() {
-			 settle();
-			 own = kSealed;
-		}
-		bool isSealed() const { return own == kSealed; }
+		void		  seal() { own = kSealed; }
+		bool		  isSealed() const { return own == kSealed; }
 
 		const std::shared_ptr<ShareLedger>& sharedLedger() const { return ledger; }
 
@@ -61,8 +57,6 @@ namespace geometry::globe {
 		// A page of `bytes` in the place of one of `instead`, which is 0 for one that had nothing on it.
 		void noteMade(std::int64_t bytes, std::int64_t instead, prototype::Clock::time_point begun) {
 			held += bytes - instead;
-			made += bytes;
-			ledger->unfinished.fetch_add(bytes, std::memory_order_relaxed);
 			if (instead > 0) {
 				copied += bytes;
 				seconds += prototype::secondsSince(begun);
@@ -77,12 +71,9 @@ namespace geometry::globe {
 			return next.fetch_add(1, std::memory_order_relaxed);
 		}
 
-		void settle() { ledger->unfinished.fetch_sub(std::exchange(made, 0), std::memory_order_relaxed); }
-
 		std::shared_ptr<ShareLedger> ledger;
 		std::uint64_t				 own;
 		std::int64_t				 held;
-		std::int64_t				 made = 0;
 		std::int64_t				 copied = 0;
 		double						 seconds = 0.0;
 	};
@@ -134,6 +125,20 @@ namespace geometry::globe {
 		void make(const Held& held, ShareWriter& writer) {
 			replace(writer, [&held] { return new Page(held); });
 		}
+
+		// Counts it again, by what its maker has put into it since: `heapBytes` says how much of its own something holds beside
+		// its size. For a page of this writer's; any other is left as it is.
+		template <typename HeapBytes>
+		void recount(ShareWriter& writer, const HeapBytes& heapBytes) {
+			if (page == nullptr || page->stamp != writer.stamp()) {
+				return;
+			}
+			const auto more = static_cast<std::int64_t>(sizeof(Page)) + heapBytes(page->held) - page->bytes;
+			page->bytes += more;
+			page->ledger->bytes.fetch_add(more, std::memory_order_relaxed);
+			writer.noteHeld(more);
+		}
+		bool isBy(const ShareWriter& writer) const { return page != nullptr && page->stamp == writer.stamp(); }
 
 		// Becomes another's, which made it.
 		void adopt(const SharedPage& other, ShareWriter& writer) {
@@ -310,6 +315,34 @@ namespace geometry::globe {
 			}
 		}
 
+		// Makes the changes here that `next` has made to `base`. Not where this one has changed any of it since.
+		void copyChanges(const SharedVector& base, const SharedVector& next) {
+			const auto isSame = [](const Value& one, const Value& other) {
+				return one == other;
+			};
+			next.eachChangedSince(base, isSame, [&](std::size_t at) { make(at) = next[at]; });
+			growTo(next.count);
+			count = next.count;
+		}
+
+		// SharedPage::recount for each leaf this version has made, with `heapBytes` of one value.
+		template <typename HeapBytes>
+		void recount(const HeapBytes& heapBytes) {
+			const auto ofLeaf = [&heapBytes](const Leaf& leaf) {
+				std::int64_t bytes = 0;
+				for (const Value& value : leaf) {
+					bytes += heapBytes(value);
+				}
+				return bytes;
+			};
+			eachLeafMade([&](SharedPage<Leaf>& leaf) { leaf.recount(*writer, ofLeaf); });
+		}
+		// Calls `visit` with each value on a leaf this version has made, to change.
+		template <typename Visit>
+		void eachOnOwnLeaves(const Visit& visit) {
+			eachLeafMade([&](SharedPage<Leaf>& leaf) { std::ranges::for_each(leaf.write(*writer), visit); });
+		}
+
 		// For whoever reads much. Good until the vector grows.
 		class Reader {
 		  public:
@@ -324,6 +357,20 @@ namespace geometry::globe {
 		};
 
 	  private:
+		template <typename Visit>
+		void eachLeafMade(const Visit& visit) {
+			for (SharedPage<Branch>& branch : branches) {
+				if (!branch.isBy(*writer)) {
+					continue;
+				}
+				for (SharedPage<Leaf>& leaf : branch.write(*writer)) {
+					if (leaf.isBy(*writer)) {
+						visit(leaf);
+					}
+				}
+			}
+		}
+
 		static Leaf leafOfAll(const Value& fill) {
 			if constexpr (std::is_default_constructible_v<Value>) {
 				Leaf leaf{};

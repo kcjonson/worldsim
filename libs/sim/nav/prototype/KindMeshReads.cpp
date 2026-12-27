@@ -122,6 +122,7 @@ namespace geometry::globe {
 		updateLabels(report, scratch.labels);
 		patchEpoch = nav::nextMeshGeneration();
 		workspace.reset();
+		recountBytes();
 		writer->seal();
 	}
 

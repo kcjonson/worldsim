@@ -1034,11 +1034,18 @@ namespace geometry::globe {
 		}
 	}
 
+	std::int64_t KindWorkspace::bytes() const {
+		return static_cast<std::int64_t>(
+			marks.capacity() + linkWalled.capacity() + (scratchAt.capacity() + linkTouched.capacity()) * sizeof(std::int32_t) +
+			widthSearch.visited.size() * sizeof(std::uint32_t) + labels.marks.size() * sizeof(std::uint64_t)
+		);
+	}
+
 	KindMesh::KindMesh(const Planet& planet, const KindMeshArgs& args)
 		: writer(std::make_unique<ShareWriter>(std::make_shared<ShareLedger>())),
 		  planet(planet),
 		  empty(planet),
-		  pools(static_cast<std::size_t>(args.areas)),
+		  freeIds(newIds(*writer, args)),
 		  workspace(std::make_shared<KindWorkspace>()),
 		  outlines(*writer, SharedPage<Outline>()),
 		  outlineGrid(*writer),
@@ -1064,9 +1071,6 @@ namespace geometry::globe {
 		  labels(*writer, args.componentOpenTags),
 		  detailedLabels(*writer, args.componentOpenTags),
 		  groupOutlines(*writer) {
-		for (SharedPage<IdPool>& pool : pools) {
-			pool.make({}, *writer);
-		}
 		doorBook.make({}, *writer);
 	}
 
@@ -1075,7 +1079,7 @@ namespace geometry::globe {
 		  planet(other.planet),
 		  empty(other.empty),
 		  area(area),
-		  pools(other.pools),
+		  freeIds(carriedIds(other.freeIds, {*writer, isDeep})),
 		  workspace(std::move(workspace)),
 		  outlines(other.outlines, {*writer, isDeep}),
 		  outlineGrid(other.outlineGrid, {*writer, isDeep}),
@@ -1108,9 +1112,6 @@ namespace geometry::globe {
 		if (!isDeep) {
 			return;
 		}
-		for (SharedPage<IdPool>& pool : pools) {
-			pool.write(*writer);
-		}
 		for (std::size_t ring = 0; ring < outlines.size(); ++ring) {
 			if (outlines[ring]) {
 				outlines.write(ring).write(*writer);
@@ -1122,29 +1123,52 @@ namespace geometry::globe {
 	KindMesh::KindMesh(const KindMesh& other)
 		: KindMesh(other, true, other.area, std::make_shared<KindWorkspace>()) {}
 
-	std::unique_ptr<KindMesh> KindMesh::fork(std::int32_t area, std::shared_ptr<KindWorkspace> workspace) const {
+	std::unique_ptr<KindMesh> KindMesh::fork(std::shared_ptr<KindWorkspace> workspace, std::int32_t area) const {
 		if (!writer->isSealed() || !widthsCurrent()) {
 			throw std::logic_error("KindMesh: a fork of a mesh that isn't finished");
 		}
 		return std::unique_ptr<KindMesh>(new KindMesh(*this, false, area, std::move(workspace)));
 	}
 
-	std::int32_t KindMesh::takeId(IdOf kind) {
-		IdPool::Ids& ids = poolOf(kind);
-		if (!ids.free.empty()) {
-			const std::int32_t id = ids.free.back();
-			ids.free.pop_back();
-			return id;
+	std::vector<SharedFreeIds> KindMesh::newIds(ShareWriter& writer, const KindMeshArgs& args) {
+		std::vector<SharedFreeIds> all;
+		for (std::int32_t area = 0; area < args.areas; ++area) {
+			for (std::size_t kind = 0; kind < kIdKinds; ++kind) {
+				all.emplace_back(writer, SharedFreeIds::Args{.isByBlock = args.isInVersions, .area = area, .areas = args.areas});
+			}
 		}
-		const std::int32_t made = ids.made++;
-		const auto		   areas = static_cast<std::int32_t>(pools.size());
-		return (made / kIdBlock * areas + area) * kIdBlock + made % kIdBlock;
+		return all;
+	}
+
+	std::vector<SharedFreeIds> KindMesh::carriedIds(const std::vector<SharedFreeIds>& others, const Carry& carry) {
+		std::vector<SharedFreeIds> all;
+		all.reserve(others.size());
+		for (const SharedFreeIds& other : others) {
+			all.emplace_back(other, carry);
+		}
+		return all;
+	}
+
+	void KindMesh::recountBytes() {
+		const auto bytesOf = [](const auto& numbers) {
+			return static_cast<std::int64_t>(numbers.capacity() * sizeof(numbers[0]));
+		};
+		// What these two hold is out of reach, so by what a copy takes. They are few.
+		const auto bytesOfCopy = [](const auto& held) {
+			const prototype::CountAllocations counted;
+			const auto						  copy = held;
+			return counted.bytes();
+		};
+		links.recount([&](const Link& link) { return bytesOf(link.sources); });
+		covers.recount([&](const Cover& cover) { return bytesOf(cover.rings); });
+		outlines.eachOnOwnLeaves([&](SharedPage<Outline>& outline) { outline.recount(*writer, bytesOfCopy); });
+		doorBook.recount(*writer, bytesOfCopy);
 	}
 
 	std::int64_t KindMesh::vertexSlots() const {
 		std::int64_t slots = 0;
-		for (const SharedPage<IdPool>& pool : pools) {
-			slots += pool->of[static_cast<std::size_t>(IdOf::Place)].made;
+		for (std::size_t at = static_cast<std::size_t>(IdOf::Place); at < freeIds.size(); at += kIdKinds) {
+			slots += freeIds[at].slots();
 		}
 		return slots;
 	}

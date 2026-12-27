@@ -54,14 +54,10 @@ namespace geometry::globe {
 
 	bool KindMesh::takeOver(const KindMesh& base, const KindMesh& patched) {
 		// Before anything here lets go of an id, which goes to the patch's area.
-		for (std::size_t each = 0; each < pools.size(); ++each) {
-			if (patched.pools[each] == base.pools[each]) {
-				continue;
-			}
-			if (pools[each] != base.pools[each]) {
+		for (std::size_t each = 0; each < freeIds.size(); ++each) {
+			if (!freeIds[each].takeOver(base.freeIds[each], patched.freeIds[each])) {
 				return false;
 			}
-			pools[each].adopt(patched.pools[each], *writer);
 		}
 		if (patched.doorBook != base.doorBook) {
 			if (doorBook != base.doorBook) {

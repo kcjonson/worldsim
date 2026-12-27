@@ -4,14 +4,14 @@
 #include "SharedIndex.h"
 #include "SharedVector.h"
 
-#include <nav/NavMesh.h>
-#include <globe/PatchableMesh.h>
 #include <globe/ConstrainedDelaunay.h>
 #include <globe/Cutting.h>
+#include <globe/PatchableMesh.h>
 #include <globe/Place.h>
 #include <globe/PlacePredicates.h>
 #include <globe/SnappedOutline.h>
 #include <globe/SpaceGrid.h>
+#include <nav/NavMesh.h>
 
 #include <array>
 #include <cstddef>
@@ -54,7 +54,10 @@ namespace geometry::globe {
 		std::int64_t			  maxClearanceMillimeters = nav::kDefaultMaxClearanceMm;
 		std::vector<std::int64_t> componentOpenTags;
 		bool					  hasSparseGround = false; // with none, labels are kept once
-		std::int32_t			  areas = 1;			   // that forks can be made in side by side
+		// For a mesh that is forked: ids by block, or each patch would copy more pages the longer the play (SharedFreeIds). They
+		// settle ties, so a mesh changed in place keeps the game's order.
+		bool		 isInVersions = false;
+		std::int32_t areas = 1; // that forks can be made in side by side
 	};
 
 	// What a patch works in beside the mesh. All of it is at rest between patches, so one can serve any number of versions of
@@ -70,6 +73,9 @@ namespace geometry::globe {
 
 		// Keeps what is there.
 		void growTo(std::size_t triangles, std::size_t places, std::size_t links);
+
+		// Of what is as long as the mesh. The rest is as large as the widest patch.
+		std::int64_t bytes() const;
 	};
 
 	struct KindView;
@@ -105,16 +111,16 @@ namespace geometry::globe {
 		//   fork         from one that is finished, which never changes again
 		//   patchGround  applyPatch without the labels, which are of the whole mesh and not of the ground patched
 		//   refreshWidths
-		//   takeOver     only where another was finished since the fork: on a new fork of that one
 		//   finish
 		//
-		// Any number can be made at once from one mesh, each in an area of its own. An area has its own ids to give, so that
-		// two forks never give out the same.
-		std::unique_ptr<KindMesh> fork(std::int32_t area, std::shared_ptr<KindWorkspace> workspace) const;
+		// Any number can be made at once from one mesh. For one to take over another (KindMeshJoin.cpp) each needs an area of its
+		// own, which has its own ids to give, so that two forks never give out the same.
+		std::unique_ptr<KindMesh> fork(std::shared_ptr<KindWorkspace> workspace, std::int32_t area = 0) const;
 		PatchReport				  patchGround(const PatchEdits& edits);
 		// Makes the changes here that `patched` has made to `base`, which it was forked from and this mesh comes from too. False
-		// where both have changed the same thing, and then this mesh is of no more use. It doesn't see a wall near what the
-		// other has only measured: patches have to be further apart than both their widths reach.
+		// where both have changed the same thing, and then this mesh is of no more use. For a new fork of the last one finished,
+		// before its own finish. It doesn't see a wall near what the other has only measured: patches have to be further apart than
+		// both their widths reach.
 		bool takeOver(const KindMesh& base, const KindMesh& patched);
 		void finish(const PatchReport& report, KindWorkspace& scratch);
 
@@ -127,7 +133,7 @@ namespace geometry::globe {
 		const TrianglePages& triangles() const { return tris; }
 		bool				 triangleLive(std::int32_t triangle) const { return live[index(triangle)] != 0; }
 		std::int32_t		 liveTriangleCount() const { return liveTriangles; }
-		// Vertices, and what is let go of and not given out again. With areas, ids have gaps, so vertices() is longer.
+		// Vertices, and ids that no vertex has now. With areas, ids have gaps, so vertices() is longer.
 		std::int64_t vertexSlots() const;
 
 		// The outline edges a triangle's edge lies on, ascending; none for an edge that isn't fixed. An outline's edge where
@@ -218,7 +224,7 @@ namespace geometry::globe {
 		struct Link {
 			Place						from; // the lesser of its two
 			Place						to;
-			std::vector<LinkSource>		sources;			// by line id
+			std::vector<LinkSource>		sources; // by line id
 			bool						groundLeft = false;
 			bool						groundRight = false;
 			bool						detailedLeft = false;
@@ -235,31 +241,28 @@ namespace geometry::globe {
 		};
 
 		struct DoorBook {
-			std::vector<std::optional<DoorPortal>>		 doors;
-			std::vector<nav::DoorId>					 freeDoors;
+			std::vector<std::optional<DoorPortal>>						doors;
+			std::vector<nav::DoorId>									freeDoors;
 			std::map<std::pair<Place, Place>, std::vector<nav::DoorId>> at; // ascending ids, by the ends of an edge
 		};
 
 		enum class IdOf : std::uint8_t { Outline, Line, Link, Place, Triangle, Cover };
-
-		// The ids an area has to give: those it let go of, and then new ones from blocks that no other area has.
-		struct IdPool {
-			struct Ids {
-				std::vector<std::int32_t> free;
-				std::int32_t			  made = 0;
-			};
-			std::array<Ids, 6> of;
-		};
-		static constexpr std::int32_t kIdBlock = 1024;
+		static constexpr std::size_t kIdKinds = 6;
 
 		KindMesh(const KindMesh& other, bool isDeep, std::int32_t area, std::shared_ptr<KindWorkspace> workspace);
 
-		IdPool::Ids&  poolOf(IdOf kind) { return pools[index(area)].write(*writer).of[static_cast<std::size_t>(kind)]; }
-		std::int32_t  takeId(IdOf kind);
-		void		  giveBack(IdOf kind, std::int32_t id) { poolOf(kind).free.push_back(id); }
-		void		  growTriangles(std::size_t size);
-		void		  growPlaces(std::size_t size);
-		void		  growWorkspace() { workspace->growTo(tris.size(), places.size(), links.size()); }
+		static std::vector<SharedFreeIds> newIds(ShareWriter& writer, const KindMeshArgs& args);
+		static std::vector<SharedFreeIds> carriedIds(const std::vector<SharedFreeIds>& others, const Carry& carry);
+
+		SharedFreeIds& idsOf(IdOf kind) { return freeIds[index(area) * kIdKinds + static_cast<std::size_t>(kind)]; }
+		std::int32_t   takeId(IdOf kind) { return idsOf(kind).take(); }
+		void		   giveBack(IdOf kind, std::int32_t id) { idsOf(kind).giveBack(id); }
+		// Of the pages this version has made, whose vectors may have grown since.
+		void recountBytes();
+
+		void growTriangles(std::size_t size);
+		void growPlaces(std::size_t size);
+		void growWorkspace() { workspace->growTo(tris.size(), places.size(), links.size()); }
 
 		const Outline& outlineAt(nav::RingId ring) const { return *outlines[index(ring)]; }
 		Outline&	   writeOutline(nav::RingId ring) { return outlines.write(index(ring)).write(*writer); }
@@ -275,13 +278,12 @@ namespace geometry::globe {
 		bool blocked(const LinkSource& source) const {
 			return outlineAt(lines[index(static_cast<std::int32_t>(source.line))].ring).drawn.blocked;
 		}
-		bool isDetailedGround(nav::RingId ring) const { return isDetailedGround(outlineAt(ring).drawn); }
+		bool		isDetailedGround(nav::RingId ring) const { return isDetailedGround(outlineAt(ring).drawn); }
 		static bool isDetailedGround(const NavOutline& outline) { return !outline.blocked && outline.provenanceId != kSparseGround; }
 		// Whether a source makes its link an edge of the mesh.
 		bool makesEdge(const Link& link, const LinkSource& source) const {
 			return link.groundLeft != link.groundRight || blocked(source) ||
-				   (link.detailedLeft != link.detailedRight &&
-					isDetailedGround(lines[index(static_cast<std::int32_t>(source.line))].ring));
+				   (link.detailedLeft != link.detailedRight && isDetailedGround(lines[index(static_cast<std::int32_t>(source.line))].ring));
 		}
 		// -1 for none.
 		std::int32_t linkWith(const LinkEnds& ends) const;
@@ -295,8 +297,8 @@ namespace geometry::globe {
 		bool applyAlone(Change& change, PatchReport& report);
 
 		// Whether a link's sources and ground make it an edge of the mesh.
-		bool		 belongs(const Link& link) const;
-		SpaceBox	 triangleBox(std::int32_t triangle) const;
+		bool	 belongs(const Link& link) const;
+		SpaceBox triangleBox(std::int32_t triangle) const;
 		// The links detailed ground ends along whose own boxes meet a box, ascending.
 		std::vector<std::int32_t> edgeLinksNear(const SpaceBox& box) const;
 		const Place& corner(std::int32_t triangle, int at) const { return places[tris[index(triangle)].v[static_cast<std::size_t>(at)]]; }
@@ -350,9 +352,9 @@ namespace geometry::globe {
 		Planet		  planet;
 		PatchableMesh empty;
 
-		std::int32_t					area = 0;
-		std::vector<SharedPage<IdPool>> pools; // by area
-		std::shared_ptr<KindWorkspace>	workspace; // nothing in one that is finished
+		std::int32_t				   area = 0;
+		std::vector<SharedFreeIds>	   freeIds;	  // by area, and in each by IdOf
+		std::shared_ptr<KindWorkspace> workspace; // nothing in one that is finished
 
 		SharedVector<SharedPage<Outline>, 64> outlines;
 		SharedGrid							  outlineGrid;
