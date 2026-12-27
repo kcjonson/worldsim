@@ -22,7 +22,11 @@ namespace prototype {
 	// The numbers of one run, by name, in the order of the file's columns.
 	using Row = std::vector<std::pair<std::string, std::string>>;
 
-	Row  play(const VariantEntry& entry, const CountryMap& map, const Play& play, const RunOptions& options, const std::filesystem::path& folder);
+	// The best animals' routes there are, on all there is to know, kept in a file for every variant to be held against. Works
+	// them out unless the file is of this very play.
+	void prepareBestRoutes(const CountryMap& map, const Play& play, const std::filesystem::path& folder);
+
+	Row	 play(const VariantEntry& entry, const CountryMap& map, const Play& play, const RunOptions& options, const std::filesystem::path& folder);
 	void appendRow(const Row& row, const std::filesystem::path& file);
 	void printTable(const std::filesystem::path& file); // of every row in it
 

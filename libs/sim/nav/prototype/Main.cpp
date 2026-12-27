@@ -131,12 +131,6 @@ namespace {
 		throw std::runtime_error("no variant named " + name);
 	}
 
-	std::filesystem::path referenceFile(const std::filesystem::path& folder, const Scenario& scenario, const std::string& seed) {
-		std::string name = scenario.name;
-		std::ranges::replace(name, '/', '-');
-		return folder / "reference" / (name + "-s" + seed + ".csv");
-	}
-
 	// One case, seed, and variant, in this process.
 	int runOne(const Options& options, const std::filesystem::path& countries, const std::filesystem::path& out) {
 		const Scenario scenario = chosen(options).at(0);
@@ -145,20 +139,7 @@ namespace {
 		const std::string seed = options.get("--seeds");
 		const Play		  play = makePlay(*map, scenario, std::stoull(seed));
 		if (options.has("--reference")) {
-			const std::filesystem::path file = referenceFile(out, scenario, seed);
-			const std::filesystem::path unfinished = file.string() + ".part";
-			std::filesystem::create_directories(file.parent_path());
-			{
-				std::ofstream lines(unfinished);
-				for (const RouteReply& answer : settledAnswers(variantNamed("merged"), *map, play)) {
-					if (play.routes[answer.id].who == Traveller::Animal && answer.outcome == nav::RouteOutcome::Routed) {
-						char line[64];
-						std::snprintf(line, sizeof line, "%u,%.4f\n", answer.id, answer.lengthMeters);
-						lines << line;
-					}
-				}
-			}
-			std::filesystem::rename(unfinished, file);
+			prepareBestRoutes(*map, play, out);
 			return 0;
 		}
 		if (options.has("--feed-check")) {
@@ -228,10 +209,8 @@ namespace {
 		int failures = 0;
 		for (const Scenario& scenario : cases) {
 			for (const std::string& seed : seeds) {
-				if (isTimed && scenario.animals > 0 && !std::filesystem::exists(referenceFile(out, scenario, seed))) {
-					if (launch(scenario, seed, "merged", " --reference") != 0) {
-						throw std::runtime_error("the best routes of " + scenario.name + " could not be worked out");
-					}
+				if (isTimed && scenario.animals > 0 && launch(scenario, seed, "merged", " --reference") != 0) {
+					throw std::runtime_error("the best routes of " + scenario.name + " could not be worked out");
 				}
 				for (const std::string& variant : variants) {
 					const auto begun = std::chrono::steady_clock::now();

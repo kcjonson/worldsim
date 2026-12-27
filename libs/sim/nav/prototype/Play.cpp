@@ -74,8 +74,13 @@ namespace prototype {
 						tick.movers.push_back(map.frame().toPlace(walker.at));
 					}
 					const Walker& watched = walkers[pick(walkers.size())];
-					tick.query = map.frame().toPlace(watched.at + glm::dvec2(between(-20.0, 20.0), between(-20.0, 20.0)));
-					tick.queryAt = between(0.0, 1.0);
+					framesDue += kFramesPerSecond * kTickSeconds / scenario.speed;
+					for (; framesDue >= 1.0; framesDue -= 1.0) {
+						tick.queries.push_back(
+							{map.frame().toPlace(watched.at + glm::dvec2(between(-20.0, 20.0), between(-20.0, 20.0))), between(0.0, 1.0)}
+						);
+					}
+					std::ranges::sort(tick.queries, {}, &TickRequests::Query::at);
 				}
 				for (const auto& [chunk, holders] : holds) {
 					play.chunksLeft.push_back(chunk);
@@ -396,9 +401,46 @@ namespace prototype {
 			std::vector<std::int32_t>						 waved;
 			std::deque<std::pair<Tick, std::int32_t>>		 churned;
 			int												 churnedSoFar = 0;
+			double											 framesDue = 0.0;
 		};
 
 	} // namespace
+
+	std::uint64_t fingerprintOf(const CountryMap& map, const Play& play) {
+		std::uint64_t all = 14'695'981'039'346'656'037U;
+		const auto	  add = [&all](std::int64_t value) { all = (all ^ static_cast<std::uint64_t>(value)) * 1'099'511'628'211U; };
+		const auto	  addPlace = [&add](const Place& place) {
+			   add(place.x);
+			   add(place.y);
+			   add(place.z);
+		};
+		for (const CountryChunk& chunk : map.country().chunks) {
+			for (const auto& ring : chunk.water) {
+				std::ranges::for_each(ring.ring, addPlace);
+			}
+			for (const auto& obstacle : chunk.obstacles) {
+				std::ranges::for_each(obstacle.outline.ring, addPlace);
+			}
+		}
+		for (const GroundAsk& ground : play.grounds) {
+			add(ground.askedAt);
+			addPlace(ground.centre);
+		}
+		for (const RouteRequest& route : play.routes) {
+			add(route.askedAt);
+			add(static_cast<std::int64_t>(route.who));
+			addPlace(route.start);
+			std::ranges::for_each(route.goals, addPlace);
+		}
+		for (const TickRequests& tick : play.ticks) {
+			for (const auto* chunks : {&tick.chunksIn, &tick.chunksOut}) {
+				add(-1);
+				std::ranges::for_each(*chunks, add);
+			}
+			std::ranges::for_each(tick.structures, add);
+		}
+		return all;
+	}
 
 	Play makePlay(CountryMap& map, const Scenario& scenario, std::uint64_t seed) {
 		return Maker(map, scenario, seed).make();

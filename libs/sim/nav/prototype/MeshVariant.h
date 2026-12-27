@@ -18,7 +18,7 @@
 // stands for the simulation's. What else runs is the variant's own, and it must have ended when it is destroyed.
 //
 // A tick is: beginTick, askRoute for each route asked in it, takeAnswers, endTick. Between endTick and the next beginTick
-// comes at most one isOpenGround. The next tick begins when its time has come, or as soon as isIdle, whichever is first.
+// comes any number of isOpenGround. The next tick begins when its time has come, or as soon as isIdle, whichever is first.
 
 namespace prototype {
 

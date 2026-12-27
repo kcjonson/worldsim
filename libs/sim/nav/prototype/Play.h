@@ -59,6 +59,8 @@ namespace prototype {
 	};
 
 	// Everything asked in one tick. The numbers are places in the play's lists, and chunks' in the country's.
+	inline constexpr double kFramesPerSecond = 60.0;
+
 	struct TickRequests {
 		std::vector<geometry::globe::Place> movers; // where each colonist is
 		std::vector<std::uint32_t>			grounds;
@@ -67,10 +69,12 @@ namespace prototype {
 		std::vector<std::int32_t>			chunksOut;
 		std::vector<std::uint32_t>			routes;
 
-		// What the player's side asks once the tick is over: is this place open ground? `queryAt` is when, as a share of the
-		// time until the next tick.
-		geometry::globe::Place query{0, 0, 0};
-		double				   queryAt = 0.0;
+		// What the player's side asks once the tick is over, one a frame: is this place open ground? In order of time.
+		struct Query {
+			geometry::globe::Place place{0, 0, 0};
+			double				   at = 0.0; // a share of the tick's own length
+		};
+		std::vector<Query> queries;
 	};
 
 	struct Play {
@@ -93,5 +97,8 @@ namespace prototype {
 	};
 
 	Play makePlay(CountryMap& map, const Scenario& scenario, std::uint64_t seed);
+
+	// Changes with anything asked, and with the country itself.
+	std::uint64_t fingerprintOf(const CountryMap& map, const Play& play);
 
 } // namespace prototype
