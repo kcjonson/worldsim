@@ -21,6 +21,7 @@
 #include "components/NavPath.h"
 #include "components/Needs.h"
 #include "components/Posture.h"
+#include "components/ResourceStack.h"
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
@@ -181,6 +182,7 @@ namespace ecs {
 			});
 			// Worked out at another state of the work table, they forbid nothing.
 			changes.emplace_back(ChecksumPart::Tasks, [&] { world.getComponent<DecisionTrace>(mover)->needsOff.tableRevision += 1; });
+			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }});
 			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
 			edits.operator()<Task>(
 				ChecksumPart::Tasks,

@@ -550,7 +550,7 @@ namespace ecs {
 					   }
 				   ) +
 				   sumOver<ResourceStack>(
-					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem); }
+					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince); }
 				   ) +
 				   sumOver<Packaged>(
 					   world,
