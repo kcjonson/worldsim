@@ -107,6 +107,8 @@ class AreaTarget {
     virtual AreaCommit         commit(const world::Frame&, const geometry::Ring&) = 0;
     // its Modify; null for a use that has none yet
     virtual AreaModify*        modify() = 0;
+    // which way its rows run over the shape being drawn; null for a use without rows
+    virtual AreaRows*          rows() = 0;
     // the strip
     virtual void               describe(DrawingStatus&) const = 0;
 };
@@ -184,7 +186,9 @@ The second and third are `construction::groundRefusal` (`libs/sim/construction/B
 
 When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. A shape with no straight edge can't be drawn in Rectangle or Freeform, so the long-axis rule arrives with Paint.
 
-Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. The panel's Row direction puts a handle on the field; dragging it uses the same steps, and the release writes `setRows`.
+Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. `FieldTarget` is its own `AreaRows`, which holds the turn until the shape is placed or dropped.
+
+A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandle`) on it: a line from the field's middle along its rows to a round grip, the same size on the screen at any zoom. Dragging the grip round the middle takes multiples of 15 degrees, or any angle with Alt, as an item turned by a drag does; the lines follow, and the release writes `setRows`. Esc or a right click drops the drag. The handle goes when Turn rows is pressed again or something else is selected.
 
 ### On the ground
 
@@ -197,11 +201,11 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 ### Menu, strip, panel, and picking
 
 - **Zones menu.** The Growing placeholder becomes Field, enabled. Stockpile and Dumping stay disabled.
-- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode`, and one for a field beside it. A preset sets both.
-- **Strip.** The shared mode picker, area, and message, then the row direction and `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only, so the strip needs the use, which `DrawingStatus` doesn't carry yet.
+- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both.
+- **Strip.** The shared mode picker, area, and message, then the row direction, and with item 6 `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only, by `DrawingStatus::use`.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
-- **Panel.** Name (editable), area, State, Row direction, and Remove field, which asks for a second click. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
+- **Panel.** The name as its title, area, State, Row direction, Turn rows, Rename, and Remove field, which asks for a second click: its button reads Confirm removal until it is pressed or something else is selected. Rename opens a small dialog, since the HUD takes no keyboard focus and a name typed in the panel would set off the hotkeys. State comes with item 6: it is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
 
 ## Clearing
 
@@ -416,7 +420,7 @@ The store, the entity and its hold, the ground rules, `DrawnAreas` with overlap 
 
 Rectangle and Freeform; row direction; the Zones entry, strip, key guide, picking, panel, and look. A field can be drawn, named, turned, and removed. Nobody clears it yet.
 
-- **Files:** new `world/construction/FieldTarget.h/.cpp`, `FieldGeometryCache.h/.cpp`, and `RowDirection.h/.cpp`. `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `GameScene.cpp`, `ui/GameUI`, `ui/views/GameplayBar`, `ConstructionConfigStrip`, `DrawingKeyGuide`, and `EntityInfoView`, `ui/models/EntityInfoModel`, `ui/adapters/SelectionAdapter`, `world/selection/SelectionTypes.h`, `SelectionSystem`, and `LiveSelection`, `dev/DrawingStateJson`, `UserSettings`, `scenes/settings/SettingsScene.cpp`, `scenes/SceneLayout.test.cpp`, `assets/config/construction/rendering.xml`, `apps/world-sim/CMakeLists.txt`.
+- **Files:** new `world/construction/FieldTarget.h/.cpp`, `FieldGeometryCache.h/.cpp`, `FieldRowHandle.h/.cpp`, and `RowDirection.h/.cpp`, and `ui/dialogs/RenameFieldDialog.h/.cpp`. `AreaTarget.h`, `FoundationTarget`, `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `GameScene.cpp`, `ui/GameUI`, `ui/views/GameplayBar`, `ConstructionConfigStrip`, `DrawingKeyGuide`, and `EntityInfoView`, `ui/models/EntityInfoModel`, `ui/adapters/SelectionAdapter`, `world/selection/SelectionTypes.h`, `SelectionSystem`, and `LiveSelection`, `dev/DrawingStateJson`, `UserSettings`, `scenes/settings/SettingsScene.cpp`, `scenes/SceneLayout.test.cpp`, `assets/config/construction/rendering.xml` and `snapping.xml` with `ConstructionRegistry` and `ConfigValidator`, `assets/config/fields/fields.xml` with `FieldConfig`, `libs/sim/construction/SnapShapes`, `libs/sim/ecs/systems/NavigationSystem` for a point nobody has been near, `apps/world-sim/CMakeLists.txt`.
 - **Tests:** each refusal and its words; row direction by longest edge and by keys; no Modify offered; drawing flush to a turned foundation. A new scenario, "Draw a field".
 - **Benchmark:** a perf capture with a field of several hectares in view, when the machine is idle.
 - **Depends on:** 3.
