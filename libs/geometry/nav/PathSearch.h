@@ -590,7 +590,8 @@ namespace geometry::nav::search {
 	// are half a turn apart, which turn() reads as no angle at all.
 	template <typename Surface, typename Spot>
 	inline bool crossesLeft(const Surface& surface, const Funnel<Spot>& funnel, const Spot& right) {
-		return !surface.same(funnel.apex, funnel.right) && !surface.same(funnel.right, right) && surface.turn(funnel.apex, funnel.left, right) <= 0.0;
+		return !surface.same(funnel.apex, funnel.right) && !surface.same(funnel.right, right) &&
+			   surface.turn(funnel.apex, funnel.left, right) <= 0.0;
 	}
 	template <typename Surface, typename Spot>
 	inline bool crossesRight(const Surface& surface, const Funnel<Spot>& funnel, const Spot& right, const Spot& left) {
