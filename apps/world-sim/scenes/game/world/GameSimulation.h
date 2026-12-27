@@ -2,7 +2,7 @@
 
 // The game without its window: the world's systems, wired to each other and to the ground, the drops and removals they
 // ask for, and the crew's landing. The game scene draws it, hears its notices, and gives it the player's orders; the
-// tests and benches of whole games run the same one headless (test-support/HeadlessGame.test.h).
+// tests and benches of whole games run the same one headless (headless/HeadlessGame.h).
 
 #include "Arrival.h"
 #include "NewGameSetup.h"

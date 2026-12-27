@@ -17,6 +17,7 @@
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/GameSimulation.h"
+#include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
@@ -395,6 +396,20 @@ namespace {
 			});
 
 			simulation->connect(*m_drawingSystem, *m_placementSystem);
+			if (const std::filesystem::path& file = app.context<world_sim::GameContext>().recordOrders; !file.empty()) {
+				recorder = std::make_unique<world_sim::OrderRecorder>(world_sim::OrderRecorder::Args{
+					.file = file,
+					.start =
+						{.sessionSeed = sessionSeed,
+						 .worldSeed = ground->worldSeed(),
+						 .drop = landingSite->drop.place,
+						 .clockStart = clockStart,
+						 .party = m_party},
+					.world = *ecsWorld,
+					.construction = m_drawingSystem->world(),
+					.entries = entries,
+				});
+			}
 
 			// Initialize SelectionSystem (after ECS, PlacementExecutor, and DrawingSystem)
 			m_selectionSystem = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
@@ -1021,12 +1036,18 @@ namespace {
 				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
 				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
+			if (recorder != nullptr) {
+				recorder->beforeUpdate();
+			}
 			ecsWorld->update(dt);
 			ground->letGoOfLanding(); // the crew took holds of their own in that update
 			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
 				toastNoWay(m_controlledColonist);
 			}
 			m_drawingSystem->mergeTouchingFloors();
+			if (recorder != nullptr) {
+				recorder->afterUpdate(static_cast<double>(dt));
+			}
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(
@@ -1306,6 +1327,7 @@ namespace {
 			// Clean up subsystems (order matters - systems may reference ECS/Camera)
 			m_placementSystem.reset();
 			m_selectionSystem.reset();
+			recorder.reset();
 			m_drawingSystem.reset();
 
 			gameUI.reset();
@@ -1493,6 +1515,7 @@ namespace {
 		/// The simulation over the loaded ground, what it tells the player, and the crew's landing.
 		void initializeECS() {
 			std::random_device entropy;
+			sessionSeed = (uint64_t{entropy()} << 32) | entropy();
 			simulation = std::make_unique<world_sim::GameSimulation>(world_sim::GameSimulation::Args{
 				.rules =
 					{.colonists = colonistRules,
@@ -1507,7 +1530,7 @@ namespace {
 				.placement = *m_placementExecutor,
 				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
 				.clockStart = clockStart,
-				.sessionSeed = (uint64_t{entropy()} << 32) | entropy(),
+				.sessionSeed = sessionSeed,
 				.notices = {
 					.toast = [this](const std::string& title, const std::string& message, sitka::ToastSeverity severity) {
 						gameUI->pushNotification(title, message, severity);
@@ -2181,6 +2204,8 @@ namespace {
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
 
 		std::unique_ptr<world_sim::GameSimulation> simulation;
+		std::uint64_t							   sessionSeed = 0; // the simulation's generators start from it
+		std::unique_ptr<world_sim::OrderRecorder>  recorder;		// with --record-orders
 		// The simulation's world of all dynamic entities.
 		ecs::World* ecsWorld = nullptr;
 
