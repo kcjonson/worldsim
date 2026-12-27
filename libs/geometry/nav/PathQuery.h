@@ -37,7 +37,7 @@ namespace geometry::nav {
 	constexpr std::int64_t kWorkPerExpansion		= 24;
 	constexpr std::int64_t kWorkPerClearanceRead	= 3;
 	constexpr std::int64_t kWorkPerClearanceLookup = 1;
-	constexpr std::int64_t kWorkPerPortalPulled	   = 1;
+	constexpr std::int64_t kWorkPerPortalPulled = 1;
 	constexpr std::int64_t kWorkPerStretchCompared = 1;
 
 	// On points of the mesh's own kind.
@@ -62,7 +62,7 @@ namespace geometry::nav {
 		// Following corridors: the portals its string-pulls read, and the pairs of stretches it
 		// compared. Work is these, the gate's asks, and the expansions at their rates
 		// (kWorkPerExpansion).
-		std::int64_t portalsPulled	   = 0;
+		std::int64_t portalsPulled = 0;
 		std::int64_t stretchesCompared = 0;
 
 		// The returned walk's length.

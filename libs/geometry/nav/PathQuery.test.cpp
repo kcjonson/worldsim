@@ -1623,15 +1623,15 @@ namespace {
 	}
 
 	// Rows of bricks across the way, each row over the gaps of the last: ways round them that bend at different corners
-	// come to one edge together, more with each row.
+	// come to one edge together, three and more of them that no other beats.
 	std::vector<Rect> brickRows() {
-		std::mt19937	  rng(11);
+		std::mt19937	  rng(12);
 		std::vector<Rect> out;
-		for (std::int64_t row = 0; row < 5; ++row) {
-			for (std::int64_t x = row % 2 == 0 ? 300 : 900; x + 560 < 6000; x += 1200) {
-				const std::int64_t left = x + static_cast<std::int64_t>(rng() % 60);
-				const std::int64_t low = 700 + row * 560 + static_cast<std::int64_t>(rng() % 60);
-				out.push_back({left, low, left + 500, low + 200});
+		for (std::int64_t row = 0; row < 8; ++row) {
+			for (std::int64_t x = row % 2 == 0 ? 200 : 350; x + 80 < 6000; x += 300) {
+				const std::int64_t left = x + static_cast<std::int64_t>(rng() % 10);
+				const std::int64_t low = 500 + row * 350 + static_cast<std::int64_t>(rng() % 10);
+				out.push_back({left, low, left + 50, low + 100});
 			}
 		}
 		return out;
@@ -1647,8 +1647,14 @@ namespace {
 	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated,
 	// through a gap between walls that the wall clearance passes or refuses, and through rows of
 	// bricks, from open ground and from a brick's corner.
-	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom,
-										const NavMesh& wallGap, const NavMesh& bricks) {
+	std::vector<SearchCase> searchCases(
+		const NavMesh& referee,
+		const NavMesh& obstacleRow,
+		const NavMesh& sealedRoom,
+		const NavMesh& doorRoom,
+		const NavMesh& wallGap,
+		const NavMesh& bricks
+	) {
 		static const std::unordered_set<std::uint64_t> walls{kSegN, kSegS, kSegW, kSegE};
 		static const std::unordered_set<std::uint64_t> door{kDoorOp};
 		static const std::unordered_set<std::uint64_t> noDoors;
@@ -1680,8 +1686,8 @@ namespace {
 			const Rect corner = brickRows()[2];
 			for (const std::int64_t radius : {0, 100}) {
 				const std::string how = " radius " + std::to_string(radius) + " phase " + std::to_string(phase);
-				out.push_back({&bricks, argsFor({2950, 200}, {{3050, 3800}}, radius, {}, phase), "bricks" + how});
-				out.push_back({&bricks, argsFor({corner.x0, corner.y0}, {{3050, 3800}}, radius, {}, phase), "bricks from a corner" + how});
+				out.push_back({&bricks, argsFor({200, 200}, {{5800, 3800}}, radius, {}, phase), "bricks" + how});
+				out.push_back({&bricks, argsFor({corner.x0, corner.y0}, {{5800, 3800}}, radius, {}, phase), "bricks from a corner" + how});
 			}
 		}
 		return out;
@@ -1698,7 +1704,7 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 	const NavMesh sealedRoom = buildNavMesh(buildBoxRoom(false));
 	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
 	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
-	const NavMesh bricks	 = buildRefereeMesh(brickRows());
+	const NavMesh bricks = buildRefereeMesh(brickRows());
 	int			  switched	 = 0;
 	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap, bricks)) {
 		const NavView	view = navView(*c.mesh);

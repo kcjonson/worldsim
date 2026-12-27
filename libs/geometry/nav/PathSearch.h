@@ -575,7 +575,7 @@ namespace geometry::nav::search {
 		Spot		 apex;
 		Spot		 left;
 		Spot		 right;
-		double		 length	   = 0.0;
+		double		 length = 0.0;
 		std::int32_t leftFrom  = -1;
 		std::int32_t rightFrom = -1;
 	};
@@ -589,12 +589,12 @@ namespace geometry::nav::search {
 	// other way round. An end that is the bound already is not: from an apex on a portal the bounds
 	// are half a turn apart, which turn() reads as no angle at all.
 	template <typename Surface, typename Spot>
-	inline bool crossesLeft(const Surface& surface, const Funnel<Spot>& f, const Spot& right) {
-		return !surface.same(f.apex, f.right) && !surface.same(f.right, right) && surface.turn(f.apex, f.left, right) <= 0.0;
+	inline bool crossesLeft(const Surface& surface, const Funnel<Spot>& funnel, const Spot& right) {
+		return !surface.same(funnel.apex, funnel.right) && !surface.same(funnel.right, right) && surface.turn(funnel.apex, funnel.left, right) <= 0.0;
 	}
 	template <typename Surface, typename Spot>
-	inline bool crossesRight(const Surface& surface, const Funnel<Spot>& f, const Spot& right, const Spot& left) {
-		return !surface.same(f.apex, f.left) && !surface.same(f.left, left) && surface.turn(f.apex, right, left) >= 0.0;
+	inline bool crossesRight(const Surface& surface, const Funnel<Spot>& funnel, const Spot& right, const Spot& left) {
+		return !surface.same(funnel.apex, funnel.left) && !surface.same(funnel.left, left) && surface.turn(funnel.apex, right, left) >= 0.0;
 	}
 
 	// One portal into a funnel that needs no bend for it: narrow the bounds and say so,
@@ -633,7 +633,7 @@ namespace geometry::nav::search {
 		std::int64_t read = 0;
 		auto		 bendAt = [&](const Spot& p, std::int32_t from, std::int64_t idx) {
 			f.length += surface.distance(f.apex, p);
-			f.apex		= p;
+			f.apex = p;
 			f.left		= p;
 			f.right		= p;
 			f.leftFrom	= from;
@@ -869,8 +869,8 @@ namespace geometry::nav::search {
 		std::span<const Stretch<Spot>> other,
 		std::int64_t&				   compared
 	) {
-		const auto isAt = [&](const Stretch<Spot>& a, const Stretch<Spot>& b, const Spot& p) {
-			return a.length + surface.distance(a.corner, p) <= b.length + surface.distance(b.corner, p);
+		const auto isAt = [&](const Stretch<Spot>& first, const Stretch<Spot>& second, const Spot& point) {
+			return first.length + surface.distance(first.corner, point) <= second.length + surface.distance(second.corner, point);
 		};
 		++compared;
 		if (!isAt(one.front(), other.front(), portal.left) || !isAt(one.back(), other.back(), portal.right)) {
@@ -974,7 +974,11 @@ namespace geometry::nav::search {
 			Touched&			touchedIn,
 			CorridorWork&		workIn
 		)
-			: surface(surface), ends(std::move(endsIn)), belief(beliefIn), touched(touchedIn), corridorWork(workIn) {
+			: surface(surface),
+			  ends(std::move(endsIn)),
+			  belief(beliefIn),
+			  touched(touchedIn),
+			  corridorWork(workIn) {
 			diameterMm = discDiameterMm(agentRadiusMm);
 			radiusMm   = agentRadiusMm;
 			radius	   = static_cast<double>(agentRadiusMm);
@@ -1012,7 +1016,7 @@ namespace geometry::nav::search {
 
 		std::int64_t nodesExpanded = 0; // labels popped and closed (each expanded once)
 		std::int64_t peakOpenSet   = 0;
-		bool		 isCapped	   = false; // stopped at `expansionCap`
+		bool		 isCapped = false; // stopped at `expansionCap`
 
 	  private:
 		static constexpr int kStartEntry = 3;
@@ -1101,8 +1105,8 @@ namespace geometry::nav::search {
 		IncrementalHashMap<std::int32_t, std::int32_t, IdHash>			 newestAt; // by state, the first of its labels
 		CornerAnswers										   corners;
 		std::vector<Portal<Spot>>							   replay;
-		StretchPages<Spot>												 kept;	// the stretches of the labels that have been compared
-		std::vector<Stretch<Spot>>										 found; // by findStretches
+		StretchPages<Spot>												 kept;	 // the stretches of the labels that have been compared
+		std::vector<Stretch<Spot>>										 found;	 // by findStretches
 		std::vector<Point>									   points; // a candidate corridor's string-pull
 	};
 
@@ -1132,11 +1136,11 @@ namespace geometry::nav::search {
 		const bool		   rightTightens	= surface.turn(funnel.apex, funnel.right, step.right) <= 0.0;
 		const bool		   rightCrossesLeft = rightTightens && crossesLeft(surface, funnel, step.right);
 		const Spot		   bound			= rightCrossesLeft ? funnel.left : (rightTightens ? step.right : funnel.right);
-		const std::int32_t from				= rightCrossesLeft ? funnel.leftFrom : (rightTightens ? step.label : funnel.rightFrom);
+		const std::int32_t from = rightCrossesLeft ? funnel.leftFrom : (rightTightens ? step.label : funnel.rightFrom);
 		funnel.length += surface.distance(funnel.apex, bound);
 		funnel.apex		 = bound;
 		funnel.left		 = bound;
-		funnel.right	 = bound;
+		funnel.right = bound;
 		funnel.leftFrom	 = from;
 		funnel.rightFrom = from;
 		if (from != step.label) { // else no portal comes after the bound's
@@ -1152,13 +1156,13 @@ namespace geometry::nav::search {
 	void Sweep<View>::findStretches(const Funnel<Spot>& funnel, std::int32_t li, const Portal<Spot>& entry) {
 		found.clear();
 		const auto bendsTo = [&](const Spot& bound, std::int32_t from, const Spot& target) {
-			   Funnel<Spot> past = funnelAt(bound, from);
-			   past.length = funnel.length + surface.distance(funnel.apex, bound);
-			   found.push_back({past.apex, past.length, 1.0});
-			   replaySince(from, li, entry);
-			   replay.push_back({target, target, -1});
-			   corridorWork.portals +=
-				   pull(surface, past, replay, [&](const Funnel<Spot>& bent) { found.push_back({bent.apex, bent.length, 1.0}); });
+			Funnel<Spot> past = funnelAt(bound, from);
+			past.length = funnel.length + surface.distance(funnel.apex, bound);
+			found.push_back({past.apex, past.length, 1.0});
+			replaySince(from, li, entry);
+			replay.push_back({target, target, -1});
+			corridorWork.portals +=
+				pull(surface, past, replay, [&](const Funnel<Spot>& bent) { found.push_back({bent.apex, bent.length, 1.0}); });
 		};
 		if (!surface.same(funnel.left, funnel.apex) && surface.lean(funnel.apex, funnel.left, entry.left) < 0.0) {
 			bendsTo(funnel.left, funnel.leftFrom, entry.left);
@@ -1198,14 +1202,17 @@ namespace geometry::nav::search {
 		replay.push_back({goalSpot, goalSpot, -1});
 		out.assign(1, ends.start);
 		Funnel<Spot> taut = funnelAt(startSpot, -1);
-		corridorWork.portals += pull(surface, taut, replay, [&](const Funnel<Spot>& bent) { appendTaut<Surface>(out, surface.rounded(bent.apex)); });
+		corridorWork.portals +=
+			pull(surface, taut, replay, [&](const Funnel<Spot>& bent) { appendTaut<Surface>(out, surface.rounded(bent.apex)); });
 		appendTaut<Surface>(out, ends.goals[static_cast<std::size_t>(goal)]);
 		return lengthTo(surface, taut, goalSpot);
 	}
 
 	template <typename View>
 	SearchProgress Sweep<View>::step(const View& mesh, StarMemo& stars, BeliefClearance& clearance, std::int64_t budget, std::int64_t expansionCap) {
-		const auto		   spent  = [&] { return nodesExpanded * kWorkPerExpansion + clearance.work() + corridorWork.work(); };
+		const auto spent = [&] {
+			return nodesExpanded * kWorkPerExpansion + clearance.work() + corridorWork.work();
+		};
 		const std::int64_t before = spent();
 		while (!open.empty()) {
 			const Node		   cur = open.top();
