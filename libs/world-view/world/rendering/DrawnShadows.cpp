@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <tuple>
 
 namespace worldview {
 
@@ -19,6 +18,10 @@ namespace worldview {
 		constexpr std::size_t kDueBodyLeastPieces = 8;
 		// How far a running ease's apex may lie off a face near a new build's corner to be taken up.
 		constexpr double kEaseFaceSlackMm = 2.0;
+		// How deep a notch a new build may take up an ease across, its corners' distance from the straight line to
+		// the build's corner: half shadowEdgeWidthMm's start value (3.1). An apex can come farther off the wall
+		// than this where the followed corner switched across a deeper notch between builds.
+		constexpr double kEaseNotchMostMm = 600.0;
 		// How far two builds' roundings of one body may put its centre or its diameter apart.
 		constexpr double kSameBodyMm = 3.0;
 
@@ -38,35 +41,42 @@ namespace worldview {
 		}
 
 		// Whether `first` turns left into `second` at their shared corner: with the solid on the left of
-		// the outline, a convex corner, so a straight line from one face to the other runs through the body.
+		// the outline, a convex corner.
 		bool convexBetween(const vision::Face& first, const vision::Face& second) {
 			const glm::dvec2 into = toDouble(first.to) - toDouble(first.from);
 			const glm::dvec2 onward = toDouble(second.to) - toDouble(second.from);
 			return into.x * onward.y - into.y * onward.x > 0.0;
 		}
 
-		// Whether `apex` lies on one of the two faces (vision::Face, a whole straight side of the outline)
-		// that meet at `corner`, or on the face beyond one of those across a convex corner, as a wall's end
-		// cap is: the ease runs along a face or through the body, never across a notch's open ground,
-		// whose inner corner is reflex.
+		// Whether an ease may run from `apex` to `corner`: walking the outline's faces (vision::Face, a whole
+		// straight side of it) from the corner, either way, `apex` is on one, and every corner passed before it
+		// lies within kEaseNotchMostMm of the straight line between the two. A convex corner isn't measured where
+		// `apex` is on the very next face, as past a rock's corner, where the line runs through the body. Round
+		// an L's outer corner that line crosses the notch, and is let by too.
 		bool onFaceNear(const vision::SightBody& body, std::uint32_t corner, glm::dvec2 apex) {
 			const geometry::Vec2i64 point = body.edges[corner].a;
-			for (const vision::Face& meeting : body.faces) {
-				if (meeting.from != point && meeting.to != point) {
-					continue;
-				}
-				if (onFace(apex, meeting)) {
-					return true;
-				}
-				const bool ending = meeting.to == point;
-				for (const vision::Face& beyond : body.faces) {
-					const bool joined = ending ? beyond.to == meeting.from : beyond.from == meeting.to;
-					if (joined && (ending ? convexBetween(beyond, meeting) : convexBetween(meeting, beyond)) && onFace(apex, beyond)) {
-						return true;
-					}
-				}
-			}
-			return false;
+			const auto				reaches = [&](const vision::Face& meeting, bool onward) {
+				 const vision::Face* face = &meeting;
+				 for (std::size_t passed = 0; passed < body.faces.size(); ++passed) {
+					 if (onFace(apex, *face)) {
+						 return true;
+					 }
+					 const geometry::Vec2i64 bend = onward ? face->to : face->from;
+					 const auto beyond = std::ranges::find(body.faces, bend, onward ? &vision::Face::from : &vision::Face::to);
+					 if (beyond == body.faces.end()) {
+						 return false;
+					 }
+					 const bool convex = onward ? convexBetween(*face, *beyond) : convexBetween(*beyond, *face);
+					 if (distanceToSegment(toDouble(bend), apex, toDouble(point)) > kEaseNotchMostMm) {
+						 return passed == 0 && convex && onFace(apex, *beyond);
+					 }
+					 face = &*beyond;
+				 }
+				 return false;
+			};
+			return std::ranges::any_of(body.faces, [&](const vision::Face& meeting) {
+				return (meeting.from == point && reaches(meeting, true)) || (meeting.to == point && reaches(meeting, false));
+			});
 		}
 
 	} // namespace
@@ -114,37 +124,33 @@ namespace worldview {
 		const std::vector<CornerEase>& running = eases;
 		std::vector<CornerEase>		   next;
 		next.reserve(bodies.shadowEdges->size());
-		// Every new edge and running ease that may pair: the same body and lit side, the apex or the
-		// corner it eases to on a face within two of the new corner, nearest first. A wall body's id names
-		// it only until the walls change, so where it is and how large say the body is the same,
-		// and the faces say the ease is this edge's and not a far corner's.
-		std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
-		for (std::size_t index = 0; index < bodies.shadowEdges->size(); ++index) {
-			const vision::ShadowEdge& edge = (*bodies.shadowEdges)[index];
-			const vision::SightBody&  body = (*bodies.bodies)[edge.body];
-			const glm::dvec2		  corner = toDouble(body.edges[edge.corner].a);
-			next.push_back({.source = body.source, .extent = extentOf(body), .litTurn = edge.litTurn});
-			for (std::size_t old = 0; old < running.size(); ++old) {
-				const CornerEase& ease = running[old];
-				if (!ease.started || ease.source != body.source || !isSame(ease.extent, next.back().extent) || ease.litTurn != edge.litTurn ||
+		// Each new edge takes up a running ease of the same body and lit side whose apex, or the corner it
+		// eases to, is near the new corner (onFaceNear). A wall body's id names it only until the walls
+		// change, so where it is and how large say the body is the same, and the faces say the ease
+		// is this edge's and not a far corner's. Of several, one easing to this very corner, the farthest
+		// from it first, since its band covers the nearer ones'; else the nearest. Two edges may take the
+		// same one, as where both ends of a bent wall come to show and only one did.
+		for (const vision::ShadowEdge& edge : *bodies.shadowEdges) {
+			const vision::SightBody& body = (*bodies.bodies)[edge.body];
+			const glm::dvec2		 corner = toDouble(body.edges[edge.corner].a);
+			const Extent			 extent = extentOf(body);
+			CornerEase&				 taken = next.emplace_back(CornerEase{.source = body.source, .extent = extent, .litTurn = edge.litTurn});
+			double					 best = std::numeric_limits<double>::infinity();
+			for (const CornerEase& ease : running) {
+				if (!ease.started || ease.source != body.source || !isSame(ease.extent, extent) || ease.litTurn != edge.litTurn ||
 					!(onFaceNear(body, edge.corner, ease.apex) || onFaceNear(body, edge.corner, ease.target))) {
 					continue;
 				}
-				pairs.emplace_back(glm::length(ease.apex - corner), index, old);
+				const double distance = glm::length(ease.apex - corner);
+				const bool	 easesHere =
+					glm::length(ease.target - corner) <= kEaseFaceSlackMm && onFaceNear(body, edge.corner, ease.from);
+				const double rank = easesHere ? -distance : distance;
+				if (rank < best) {
+					best = rank;
+					taken = ease;
+					taken.extent = extent;
+				}
 			}
-		}
-		std::ranges::sort(pairs);
-		std::vector<bool> taken(running.size(), false);
-		std::vector<bool> given(next.size(), false);
-		for (const auto& [distance, index, old] : pairs) {
-			if (taken[old] || given[index]) {
-				continue;
-			}
-			taken[old] = true;
-			given[index] = true;
-			const Extent extent = next[index].extent;
-			next[index] = running[old];
-			next[index].extent = extent;
 		}
 		eases = std::move(next);
 	}
@@ -307,6 +313,7 @@ namespace worldview {
 		std::uint64_t						  buildRevision,
 		const geometry::Vec2i64&			  eyeMm,
 		double								  walkedMm,
+		bool								  movedUnseen,
 		double								  seconds,
 		std::span<const geometry::Vec2i64>	  bright,
 		double								  brightReachMm,
@@ -327,9 +334,16 @@ namespace worldview {
 		frameTunables = tunables;
 		frameWalkedMm = walkedMm;
 		frameReachLimit = std::min(static_cast<double>(std::min(tunables.drawnShadowReachMm, bodies.reachMm)), brightReachMm);
+		// A whole ease's walk in one frame, a teleport, or a move he was not drawn for: no apex carries over from
+		// where he was, on this build's edges or into the next build, which may come frames later.
+		const bool jumped = movedUnseen || walkedMm >= static_cast<double>(tunables.shadowCornerEaseMm);
+		jumpedSinceBuild = jumpedSinceBuild || jumped;
+		const bool startAgain = jumped || (newBuild && jumpedSinceBuild);
 		for (CornerEase& ease : eases) {
 			ease.walkedMm += walkedMm;
+			ease.started = ease.started && !startAgain;
 		}
+		jumpedSinceBuild = jumpedSinceBuild && !newBuild;
 		// He has stopped once he has stayed within kStillMm of where the window began for kStillSeconds,
 		// once each stop; moving past it starts the window again.
 		if (glm::length(frameEye - stillAt) > kStillMm) {

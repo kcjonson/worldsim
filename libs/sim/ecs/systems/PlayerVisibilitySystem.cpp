@@ -123,22 +123,29 @@ namespace ecs {
 			return;
 		}
 		refreshFootprints();
-		for (const construction::SegmentId segment : *shape.segmentsSeen) {
-			const auto found = footprintsBySegment.find(segment);
-			if (found != footprintsBySegment.end()) {
-				for (const std::size_t index : found->second) {
-					enterFootprint(footprints[index]);
+		const auto enter = [this](const auto& ids, const auto& footprintsById) {
+			for (const auto id : ids) {
+				if (const auto found = footprintsById.find(id); found != footprintsById.end()) {
+					for (const std::size_t index : found->second) {
+						enterFootprint(footprints[index]);
+					}
 				}
 			}
-		}
-		for (const construction::OpeningId opening : *shape.openingsSeen) {
-			const auto found = footprintsByOpening.find(opening);
-			if (found != footprintsByOpening.end()) {
-				for (const std::size_t index : found->second) {
-					enterFootprint(footprints[index]);
-				}
+		};
+		enter(*shape.segmentsSeen, footprintsBySegment);
+		enter(*shape.openingsSeen, footprintsByOpening);
+	}
+
+	std::vector<construction::SegmentId> PlayerVisibilitySystem::wallsSeen(const VisionSystem::SightShape& shape) const {
+		std::vector<construction::SegmentId> walls = *shape.segmentsSeen;
+		for (const construction::OpeningId id : *shape.openingsSeen) {
+			if (const construction::Opening* opening = constructionWorld != nullptr ? constructionWorld->getOpening(id) : nullptr) {
+				walls.push_back(opening->segment);
 			}
 		}
+		std::ranges::sort(walls);
+		walls.erase(std::unique(walls.begin(), walls.end()), walls.end());
+		return walls;
 	}
 
 	void PlayerVisibilitySystem::update(float /*deltaTime*/) {
@@ -304,6 +311,11 @@ namespace ecs {
 			return nullptr;
 		}
 		if (shape->polygon == nullptr) {
+			if (!cache.shape.walls.empty()) {
+				cache.shape.walls.clear();
+				++cache.shape.wallsRevision;
+			}
+			cache.wallsPolygon.reset();
 			cache.shape.outline = std::move(eased);
 			cache.shape.rim.assign(cache.shape.outline.size(), true);
 			cache.drawn = true;
@@ -336,6 +348,11 @@ namespace ecs {
 				})) {
 				drawn.bodies.push_back(geometry::dilateConvex(ring, kLitBodyMarginMm));
 			}
+		}
+		if (cache.wallsPolygon != shape->polygonRevision) {
+			cache.wallsPolygon = shape->polygonRevision;
+			++drawn.wallsRevision;
+			drawn.walls = wallsSeen(*shape);
 		}
 		vision::tagRimSides(
 			drawn.outline, {0, 0}, bodies.has_value() ? std::span<const vision::SightBody>(*bodies->bodies) : std::span<const vision::SightBody>{}, rings, drawn.rim

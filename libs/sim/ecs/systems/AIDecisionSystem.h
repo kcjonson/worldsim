@@ -205,6 +205,9 @@ struct ChainOffer {
 	ChainTarget source;
 	ChainTarget destination;
 	ChainGoal	goal;
+	/// What a fetch or a cut would bring with hands enough: goal.quantity before what he can lift now bounds it
+	/// (sizeWorkOption). None for an option not sized so.
+	std::optional<uint32_t> quantityBeforeLift;
 	/// The first target the chain walks to (or acts at), once resolved: what a start that fails is refused on.
 	ChainTarget first;
 	/// An idle row's option, whose target is resolved only when the selection reaches it in rank order, so a decision
@@ -1617,8 +1620,23 @@ private:
 	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
 	/// one root and item, the one whose trip costs him least a unit, less what a player's mark and the player's priority for
 	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
-	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
+	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less, or a storage
+	/// container he could fill is short of its minimum and his trip fills none (endTripsForRefill); then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
+
+	/// The carry-in of goods he gathers toward no minimum comes before every source while a refill waits for him
+	/// (refillOnceDelivered), so he brings them in and then goes for it. Work on another rung than the refill's, for a craft
+	/// or a build site, is left as it is.
+	void endTripsForRefill(const ChainDecision& decision, struct DecisionTrace& trace) const;
+
+	/// The refill `option` stands for, once the colonist has put down all he holds of `delivered`: work of this decision that
+	/// fills a storage container short of its minimum, for which he has the source, the way, and then the room. None for any
+	/// other option, or when what others bring, or go for next (DecisionTrace::refillNext), covers the shortage.
+	[[nodiscard]] std::optional<DecisionTrace::RefillNext>
+	refillOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered) const;
+
+	/// Note in `trace`, its selection made, the refill he goes for after the carry-in he selected.
+	void noteRefillNext(const ChainDecision& decision, struct DecisionTrace& trace) const;
 
 	/// A haul into storage of the very tool a cut offered him would fetch comes after that cut: the tool goes with him to the
 	/// work, not off to a storage container he would take it out of again. One the player puts before the cut, by his numbers

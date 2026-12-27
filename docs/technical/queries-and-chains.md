@@ -2225,6 +2225,25 @@ in storage only to one that names it. A carry-in of goods fetched for nobody is 
 out of a storage container of a higher priority. Work
 begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
 
+#### A trip that ends for a refill
+
+A refill comes after the gathering rank, so by the score alone a hauler with goods in hand would go on adding to them while a
+storage container ran dry. With a refill on offer on the rung of his trip, and the trip filling no minimum itself, the
+carry-in takes the top-up's place (`AIDecisionSystem::endTripsForRefill`) and every source for the trip ranks last: he brings
+in what he holds and then takes the refill. An armful he gathers for one storage container goes to the short one when that
+takes it, past the guard that otherwise keeps an armful to its own delivery. The delivery is chosen from then on, so a
+shortage others take up, or let go of again, doesn't turn him. A gathering for a craft or a build site is on a higher rung
+and is left alone.
+
+The refill has to be one he could do (`refillOnceDelivered`): offered to him, so with a source he knows, a way there and on
+to the storage container, and his row for it on. One whose source his goods leave him no room for counts if there is room
+without them; one shown as no room before any source was asked (a pile, a cut) does not, as nothing says he can get there,
+and neither does somebody's thing he couldn't lift, which is not offered. It has to be short beyond what others have in
+flight and beyond `DecisionTrace::refillNext`, which each colonist walking goods in sets to the refill he goes for next and
+how much of it he would bring (what its source holds and the storage container has room for, no more than he can lift with
+the goods down), so two haulers don't both cut their trips short for one load. That is no claim: a colonist with free hands
+takes the refill first.
+
 A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,

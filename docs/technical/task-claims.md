@@ -447,6 +447,9 @@ With goods in hand he adds a source only when a unit from it costs him no more n
 than it would if he walked his goods in first and came back for as much as he could then carry, from the best
 source he knows. Otherwise it ranks last (-1) and he walks his goods in.
 
+Nor does he add one while a storage container he could fill is short of its minimum and his trip fills none
+([Storage](./queries-and-chains.md#a-trip-that-ends-for-a-refill)).
+
 The source he is on his way to counts as 10 m nearer (the in-progress bonus read as distance), so he does not
 turn round for one hardly cheaper.
 
