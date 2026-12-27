@@ -141,7 +141,7 @@ namespace worldview {
 		/// A step of a region's drawing (section 7.1), for the split at its doors.
 		enum class Phase : std::uint8_t {
 			Elevation, ///< an opening's, on a face
-			Cap,	  ///< one colour and whole, so its triangles may be painted in any order and joined; the faces are before it
+			Cap,	  ///< one colour and whole, so its triangles may be painted in any order; the faces are before it
 			OneColor, ///< one colour at any coverage, so its triangles may be painted in any order
 			Openings,
 			BlueprintLines, ///< no part of any built door
@@ -3884,6 +3884,7 @@ namespace worldview {
 			cedar::Color color;
 			std::uint8_t from = 0;
 			std::uint8_t to = 0;
+			std::uint32_t vertex = 0; ///< of the drawing's, for a corner of the triangle
 		};
 
 		/// Section 7.10: hands a region's drawing on to the view, its triangles cut where a door's stretch of a wall
@@ -3931,7 +3932,6 @@ namespace worldview {
 						continue;
 					}
 					const Phase step = drawn.phases[phase].phase;
-					joins = step == Phase::Cap;
 					anyOrder = step == Phase::Cap || step == Phase::OneColor;
 					cutTo.clear();
 					copyTriangles(first, past, step != Phase::BlueprintLines);
@@ -3962,7 +3962,7 @@ namespace worldview {
 					for (std::uint8_t corner = 0; corner < 3; ++corner) {
 						vertices[corner] = drawn.indices[index + corner];
 						corners[corner] = {
-							.position = glm::dvec2(drawn.positions[vertices[corner]]), .color = drawn.colors[vertices[corner]], .from = corner, .to = kCorner
+							.position = glm::dvec2(drawn.positions[vertices[corner]]), .color = drawn.colors[vertices[corner]], .from = corner, .to = kCorner, .vertex = vertices[corner]
 						};
 						whole.push_back(corners[corner]);
 					}
@@ -3976,17 +3976,13 @@ namespace worldview {
 					}
 					share(whole, 0, 0);
 				}
-				for (const auto& [place, pieces] : capPieces) {
-					source = pieces.source;
-					for (const std::vector<glm::dvec2>& polygon : pieces.held) {
-						std::vector<std::uint32_t> ring;
-						for (const glm::dvec2 point : polygon) {
-							ring.push_back(cutVertex(point, corners[0].color));
-						}
-						appendFan(ring, pieces.tag);
+				for (const auto& [place, pieces] : cutPieces) {
+					for (const CutPiece& piece : pieces) {
+						source = piece.source;
+						appendFan(ringOf(piece.corners), piece.tag);
 					}
 				}
-				capPieces.clear();
+				cutPieces.clear();
 			}
 
 			/// The doors, ascending, that some part of the triangle may be given to: `nearDoors`.
@@ -4129,31 +4125,29 @@ namespace worldview {
 					return;
 				}
 				const bool isCut = std::any_of(piece.begin(), piece.end(), [](const PieceVertex& vertex) { return vertex.to != kCorner; });
-				if (joins && isCut) {
-					// A long wall with many openings has a cap of long thin triangles, each cut at every door it runs past.
-					CapPieces& pieces = capPieces[place];
-					pieces.tag = tag;
-					pieces.source = source;
-					std::vector<glm::dvec2> polygon;
-					for (const PieceVertex& vertex : piece) {
-						polygon.push_back(vertex.position);
-					}
-					holdJoined(pieces.held, std::move(polygon));
+				if (anyOrder && isCut) {
+					// A long wall is drawn in long thin triangles, each cut at every door it runs past.
+					hold({.tag = tag, .source = source, .coverage = Coverage(corners), .corners = piece}, cutPieces[place]);
 					return;
 				}
+				appendFan(ringOf(piece), tag);
+			}
+
+			/// A piece's corners as the view's vertices.
+			std::vector<std::uint32_t> ringOf(const Piece& piece) {
 				std::vector<std::uint32_t> ring;
 				for (const PieceVertex& vertex : piece) {
 					if (vertex.to != kCorner) {
 						ring.push_back(cutVertex(vertex.position, vertex.color));
 						continue;
 					}
-					std::uint32_t& moved = movedTo[vertices[vertex.from]];
+					std::uint32_t& moved = movedTo[vertex.vertex];
 					if (moved == kNotMoved) {
 						moved = out.add(glm::vec2(vertex.position), vertex.color);
 					}
 					ring.push_back(moved);
 				}
-				appendFan(ring, tag);
+				return ring;
 			}
 
 			/// The vertex of a cut, one for all the pieces of a phase that have it.
@@ -4206,12 +4200,73 @@ namespace worldview {
 				out.indices.insert(out.indices.end(), triangle.corners.begin(), triangle.corners.end());
 			}
 
-			/// Pieces of the cap cut to one place along the walls.
-			struct CapPieces {
-				DoorTag								 tag = kAlways;
-				const TriangleSource*				 source = nullptr;
-				std::vector<std::vector<glm::dvec2>> held;
+			/// A triangle's coverage as it runs over the plane.
+			struct Coverage {
+				Coverage() = default;
+				explicit Coverage(const std::array<PieceVertex, 3>& corners)
+					: from(corners[0].position),
+					  atFrom(static_cast<double>(corners[0].color.a)) {
+					const glm::dvec2 one = corners[1].position - from;
+					const glm::dvec2 other = corners[2].position - from;
+					const double	 toOne = static_cast<double>(corners[1].color.a) - atFrom;
+					const double	 toOther = static_cast<double>(corners[2].color.a) - atFrom;
+					const double	 across = crossOf(one, other);
+					if (across != 0.0) {
+						slope = glm::dvec2{toOne * other.y - toOther * one.y, toOther * one.x - toOne * other.x} / across;
+					}
+				}
+				/// Whether it is what is drawn at every corner of a piece, to a step of an eight-bit colour.
+				[[nodiscard]] bool holds(const Piece& piece) const {
+					return std::ranges::all_of(piece, [this](const PieceVertex& vertex) {
+						return std::abs(atFrom + glm::dot(slope, vertex.position - from) - static_cast<double>(vertex.color.a)) < 1.0 / 255.0;
+					});
+				}
+
+				glm::dvec2 from{0.0};
+				double	   atFrom = 0.0;
+				glm::dvec2 slope{0.0};
 			};
+
+			/// A convex piece of a phase whose order is free, cut to one place along the walls.
+			struct CutPiece {
+				DoorTag				  tag = kAlways;
+				const TriangleSource* source = nullptr;
+				Coverage			  coverage;
+				Piece				  corners;
+			};
+
+			/// Adds a piece to those of its place, joined to every one there it can be: on one plane, with one coverage
+			/// running through both.
+			static void hold(CutPiece piece, std::vector<CutPiece>& pieces) {
+				const auto pointsOf = [](const Piece& of) {
+					std::vector<glm::dvec2> points;
+					for (const PieceVertex& vertex : of) {
+						points.push_back(vertex.position);
+					}
+					return points;
+				};
+				for (std::size_t other = 0; other < pieces.size();) {
+					const CutPiece& beside = pieces[other];
+					std::optional<std::vector<glm::dvec2>> joined;
+					if (*beside.source == *piece.source && beside.coverage.holds(piece.corners) && piece.coverage.holds(beside.corners)) {
+						joined = joinedAcrossSide(pointsOf(beside.corners), pointsOf(piece.corners));
+					}
+					if (!joined) {
+						++other;
+						continue;
+					}
+					Piece corners;
+					for (const glm::dvec2 point : *joined) {
+						const auto isThere = [point](const PieceVertex& vertex) { return vertex.position == point; };
+						const auto mine = std::ranges::find_if(piece.corners, isThere);
+						corners.push_back(mine != piece.corners.end() ? *mine : *std::ranges::find_if(beside.corners, isThere));
+					}
+					piece.corners = std::move(corners);
+					pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(other));
+					other = 0;
+				}
+				pieces.push_back(std::move(piece));
+			}
 
 			const WorkMesh&			   drawn;
 			std::span<const DoorPlace> doors; // by notch, ascending
@@ -4220,14 +4275,13 @@ namespace worldview {
 			WorkMesh&				   out;
 			std::vector<std::uint32_t> movedTo; // by vertex of `drawn`
 			std::map<std::array<float, 6>, std::uint32_t> cutTo; // by place and colour
-			std::map<std::size_t, CapPieces>			  capPieces; // by place
+			std::map<std::size_t, std::vector<CutPiece>>  cutPieces; // by place
 			std::vector<HeldTriangle>					  held;
 			// The triangle being shared.
 			const TriangleSource*		 source = &kNoSource;
 			std::array<std::uint32_t, 3> vertices{};
 			std::array<PieceVertex, 3>	 corners{};
 			std::vector<std::size_t>	 nearDoors;
-			bool						 joins = false;
 			bool						 anyOrder = false;
 			DoorTag						 lastTag = kAlways;
 		};
