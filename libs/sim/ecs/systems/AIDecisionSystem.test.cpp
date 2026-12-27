@@ -2223,25 +2223,48 @@ namespace ecs::test {
 	// it. The rung each offer takes is exercised end-to-end by the
 	// "...Classifies..." integration tests further down, which build a real DecisionTrace through
 	// world->update() and assert the tier the system stamped on the resulting option.
-	// Each tier is a rung of the shipped ladder, by name (rungNamed). score = distanceFactor + skill +
-	// age + hysteresis.
+	// Each tier is a rung of the shipped ladder, by name (rungNamed), and score is computeScore's sum.
 	// =============================================================================
 
 	namespace {
-		// Mirror PriorityConfig's default DistanceFactor curve so these unit tests can build scores
-		// the same way the system does: factor(d) = maxFactor * max(0, 1 - d/maxDistance).
-		constexpr float kDistMaxFactor = 300.0F;
-		constexpr float kDistMaxDistance = 60.0F;
-		[[nodiscard]] float distanceFactorAt(float d) {
-			if (d <= 0.0F) {
-				return kDistMaxFactor;
-			}
-			if (d >= kDistMaxDistance) {
-				return 0.0F;
-			}
-			return kDistMaxFactor * (1.0F - d / kDistMaxDistance);
-		}
+		[[nodiscard]] float distanceFactorAt(float meters) { return assets::PriorityConfig::Get().calculateDistanceFactor(meters); }
 	} // namespace
+
+	// The scores of the examples in hauling-priority.md, at the shipped tuning.
+	TEST_F(AIDecisionSystemTest, HaulingScoresAreTheSpecsExamples) {
+		struct Haul {
+			const char* name;
+			float		meters;
+			int			level;
+			std::optional<float> missingShare;
+			bool		sameGoods;
+			double		hoursWaited;
+			float		score;
+		};
+		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		for (const Haul& haul : {
+				 Haul{"another stone at 15 m", 15.0F, 1, std::nullopt, true, 0.0, 353.0F},
+				 Haul{"another stone at 40 m", 40.0F, 1, std::nullopt, true, 0.0, 229.0F},
+				 Haul{"another stone at 150 m", 150.0F, 1, std::nullopt, true, 0.0, -92.0F},
+				 Haul{"a coat at 6 m", 6.0F, 1, std::nullopt, false, 0.0, 259.0F},
+				 Haul{"a coat after a day on the ground", 6.0F, 1, std::nullopt, false, 24.0, 459.0F},
+				 Haul{"one short of twenty at 60 m", 60.0F, 1, 0.05F, false, 0.0, 607.5F},
+				 Haul{"an empty container at 60 m", 60.0F, 1, 1.0F, false, 0.0, 750.0F},
+				 Haul{"a Critical one above its minimum at 60 m", 60.0F, 3, std::nullopt, false, 0.0, 600.0F},
+				 Haul{"an empty container at 200 m", 200.0F, 1, 1.0F, false, 0.0, 415.0F},
+				 Haul{"one above its minimum at 10 m", 10.0F, 1, std::nullopt, false, 0.0, 233.0F},
+				 Haul{"one short of twenty at 500 m", 500.0F, 1, 0.05F, false, 0.0, -59.0F},
+			 }) {
+			SCOPED_TRACE(haul.name);
+			EvaluatedOption option;
+			option.distanceFactor = tuning.calculateDistanceFactor(haul.meters);
+			option.storagePriorityBias = static_cast<int16_t>(haul.level * tuning.getStoragePriorityWeight());
+			option.belowMinimumBonus = haul.missingShare.has_value() ? tuning.calculateBelowMinimumBonus(*haul.missingShare) : 0.0F;
+			option.sameGoodsBonus = haul.sameGoods ? tuning.getSameGoodsBonus() : int16_t{0};
+			option.waitingBonus = tuning.calculateWaitingBonus(haul.hoursWaited);
+			EXPECT_NEAR(option.computeScore(), haul.score, 0.6F);
+		}
+	}
 
 	// Tier dominance: a committed_work option, even FAR away (low score), beats an ordinary_need
 	// actionable-need option that is RIGHT HERE (max score). The guarantee is the key's tier,
@@ -2250,7 +2273,7 @@ namespace ecs::test {
 		EvaluatedOption farWorkOrder;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
-		farWorkOrder.distanceFactor = distanceFactorAt(59.0F); // ~5: nearly out of range
+		farWorkOrder.distanceFactor = distanceFactorAt(59.0F);
 		farWorkOrder.skillBonus = 0;
 		farWorkOrder.score = farWorkOrder.computeScore();
 
@@ -2259,8 +2282,8 @@ namespace ecs::test {
 		nearNeed.needsServed = 1;
 		nearNeed.status = OptionStatus::Available;
 		nearNeed.tier = rungNamed("ordinary_need");
-		nearNeed.distanceFactor = distanceFactorAt(0.0F); // 300: right here
-		nearNeed.taskAgeBonus = 100;					   // pile on every within-tier term
+		nearNeed.distanceFactor = distanceFactorAt(0.0F); // right here
+		nearNeed.skillBonus = 100;						  // pile on a within-tier term
 		nearNeed.score = nearNeed.computeScore();
 
 		EXPECT_LT(farWorkOrder.score, nearNeed.score) << "sanity: the work order has the LOWER score";
@@ -2277,7 +2300,7 @@ namespace ecs::test {
 		opportunisticHaul.tier = rungNamed("opportunistic_work");
 		opportunisticHaul.distanceFactor = distanceFactorAt(0.0F); // right here
 		opportunisticHaul.skillBonus = 100;						  // max skill
-		opportunisticHaul.taskAgeBonus = 100;					  // max age
+		opportunisticHaul.waitingBonus = 200.0F;				  // longest wait
 		opportunisticHaul.score = opportunisticHaul.computeScore();
 
 		EvaluatedOption farWorkOrder;
@@ -2292,8 +2315,7 @@ namespace ecs::test {
 	}
 
 	// Within a tier, the nearest source wins even when a farther one has the max skill bonus. This
-	// is the "chops the adjacent tree, not the one 70 m away" guarantee: the distance factor
-	// dominates skill across the working range.
+	// is the "chops the adjacent tree, not the one 70 m away" guarantee.
 	TEST_F(AIDecisionSystemTest, WithinTierNearestDominatesSkill) {
 		EvaluatedOption nearHarvest;
 		nearHarvest.status = OptionStatus::Available;
@@ -2306,14 +2328,13 @@ namespace ecs::test {
 		EvaluatedOption farSkilledHarvest;
 		farSkilledHarvest.status = OptionStatus::Available;
 		farSkilledHarvest.tier = rungNamed("opportunistic_work");
-		farSkilledHarvest.distanceToTarget = 70.0F; // out of range -> factor 0
+		farSkilledHarvest.distanceToTarget = 70.0F;
 		farSkilledHarvest.distanceFactor = distanceFactorAt(70.0F);
 		farSkilledHarvest.skillBonus = 100; // max skill
-		farSkilledHarvest.taskAgeBonus = 100;
 		farSkilledHarvest.score = farSkilledHarvest.computeScore();
 
 		EXPECT_TRUE(EvaluatedOption::higherPriority(nearHarvest, farSkilledHarvest))
-			<< "nearest same-tier source wins even against max skill+age on a far one";
+			<< "nearest same-tier source wins even against max skill on a far one";
 	}
 
 	// Hysteresis: the in-progress option is NOT dropped for a same-tier challenger with a tiny score
@@ -2322,34 +2343,32 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, HysteresisResistsThrashButYieldsToClearlyCloser) {
 		constexpr int16_t kHysteresis = 50; // = priority-tuning InProgress bonus
 
-		// In-progress harvest at 30 m, with the stickiness margin applied. The distance curve is
-		// 5 score/m (300 over 60 m), so the 50 margin equals ~10 m of distance: a challenger must be
-		// at least ~10 m closer than the in-progress target to overcome it.
+		// In-progress harvest at 30 m, with the stickiness margin applied, which is about 10 m of walk there.
 		EvaluatedOption inProgress;
 		inProgress.status = OptionStatus::Available;
 		inProgress.tier = rungNamed("opportunistic_work");
-		inProgress.distanceFactor = distanceFactorAt(30.0F); // 150
+		inProgress.distanceFactor = distanceFactorAt(30.0F);
 		inProgress.hysteresisBonus = kHysteresis;
-		inProgress.score = inProgress.computeScore(); // 200
+		inProgress.score = inProgress.computeScore();
 
-		// A marginally closer challenger (29 m, ~5 score gain) with NO stickiness: the gain is far
-		// below the 50 margin, so it must NOT win.
+		// A marginally closer challenger (29 m) with NO stickiness: the gain is far below the 50 margin,
+		// so it must NOT win.
 		EvaluatedOption tinyBetter;
 		tinyBetter.status = OptionStatus::Available;
 		tinyBetter.tier = rungNamed("opportunistic_work");
-		tinyBetter.distanceFactor = distanceFactorAt(29.0F); // 155
+		tinyBetter.distanceFactor = distanceFactorAt(29.0F);
 		tinyBetter.tiebreakId = 1;							  // distinct id; must still lose on score
 		tinyBetter.score = tinyBetter.computeScore();
 
 		EXPECT_TRUE(EvaluatedOption::higherPriority(inProgress, tinyBetter))
 			<< "a tiny same-tier improvement must not overcome the hysteresis margin";
 
-		// A clearly closer challenger (right here, 0 m, factor 300): 30 m closer, a gain (150) well
-		// past the 50 margin, so the colonist DOES switch within a re-eval.
+		// A clearly closer challenger (right here, 0 m): 30 m closer, a gain well past the 50 margin, so
+		// the colonist DOES switch within a re-eval.
 		EvaluatedOption clearlyCloser;
 		clearlyCloser.status = OptionStatus::Available;
 		clearlyCloser.tier = rungNamed("opportunistic_work");
-		clearlyCloser.distanceFactor = distanceFactorAt(0.0F); // 300
+		clearlyCloser.distanceFactor = distanceFactorAt(0.0F);
 		clearlyCloser.tiebreakId = 2;
 		clearlyCloser.score = clearlyCloser.computeScore();
 
@@ -2532,7 +2551,7 @@ namespace ecs::test {
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
 		EXPECT_EQ(harvestOption->storagePriorityBias, assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a Medium storage container";
-		EXPECT_TRUE(harvestOption->fillsMinimum);
+		EXPECT_GT(harvestOption->belowMinimumBonus, 0.0F);
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2602,7 +2621,7 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
 		EXPECT_EQ(pull->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a High storage container";
-		EXPECT_TRUE(pull->fillsMinimum);
+		EXPECT_FLOAT_EQ(pull->belowMinimumBonus, assets::PriorityConfig::Get().calculateBelowMinimumBonus(1.0F)) << "all of it missing";
 	}
 
 #ifdef DEVELOPMENT_BUILD
@@ -3848,19 +3867,18 @@ namespace ecs::test {
 
 	TEST_F(AIDecisionSystemTest, ChainHasNoScoreTermOnlyTierClassification) {
 		// Provisioning a work order is a committed_work classification, with no score term of its own: the within-tier
-		// score is composed ONLY of distanceFactor + skill + age + hysteresis, with no hidden +2000 chain term, so a far
-		// provisioning haul cannot swamp a near one inside committed_work.
+		// score is composed ONLY of its named terms, with no hidden +2000 chain term, so a far provisioning haul cannot swamp
+		// a near one inside committed_work.
 		EvaluatedOption provisioningHaul;
 		provisioningHaul.status = OptionStatus::Available;
 		provisioningHaul.tier = rungNamed("committed_work");
 		provisioningHaul.distanceFactor = distanceFactorAt(20.0F);
 		provisioningHaul.skillBonus = 30;
-		provisioningHaul.taskAgeBonus = 10;
 		provisioningHaul.hysteresisBonus = 0;
 
-		const float expected = provisioningHaul.distanceFactor + 30.0F + 10.0F + 0.0F;
+		const float expected = provisioningHaul.distanceFactor + 30.0F;
 		EXPECT_FLOAT_EQ(provisioningHaul.computeScore(), expected)
-			<< "score is exactly the four within-tier terms; no chain bonus is added";
+			<< "score is exactly its within-tier terms; no chain bonus is added";
 		EXPECT_LT(provisioningHaul.computeScore(), 1000.0F)
 			<< "the deleted +2000 chain inflation must not reappear in the score";
 	}

@@ -8,7 +8,7 @@
 -->
 <colonyWork>
   <work id="deconstruct" goal="deconstruct" category="construction" rung="committed_work"
-        label="Deconstructing structure" card="Deconstructing" ages="false">
+        label="Deconstructing structure" card="Deconstructing">
     <chain id="deconstruct"/>
   </work>
 

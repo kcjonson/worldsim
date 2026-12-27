@@ -528,14 +528,12 @@ namespace ecs::test {
 				system.readMarkGroups(decisionOf(world, colonist), workIndex);
 				priority = system.markGroups.empty() ? 0.0F : system.markGroups.front().priority;
 			}
-			return system.markScoreCeiling(workIndex, bonus, meters, goal, priority);
+			return AIDecisionSystem::markScoreCeiling(bonus, meters, goal, priority);
 		}
 
 #ifdef DEVELOPMENT_BUILD
 		static uint64_t marksRead(World& world) { return world.getSystem<AIDecisionSystem>().marksRead; }
 #endif
-
-		static void setElapsedTime(World& world, float seconds) { world.getSystem<AIDecisionSystem>().m_elapsedTime = seconds; }
 	};
 
 	// A mark is its Marked goal: placing one makes the goal, marking the thing again with its kind changes nothing, with
@@ -870,12 +868,6 @@ namespace ecs::test {
 			world->getComponent<Skills>(colonist)->setLevel("Harvesting", static_cast<float>(draws() % 21U));
 			for (const char* row : {"fell_trees", "clear_site"}) {
 				setPriority(colonist, row, workPriorityAt(1 + static_cast<int>(draws() % 9U)));
-			}
-			const float elapsed = static_cast<float>(draws() % 12'000U);
-			MarkPruning::setElapsedTime(*world, elapsed);
-			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
-				const float createdAt = static_cast<float>(draws() % 1000U) / 1000.0F * elapsed;
-				GoalTaskRegistry::Get().updateGoal(goal->id, [&](GoalTask& changed) { changed.createdAt = createdAt; });
 			}
 			const world::WorldPoint from = world->getComponent<Location>(colonist)->point;
 			for (const auto& [workIndex, option] : MarkPruning::everyMark(*world, colonist)) {

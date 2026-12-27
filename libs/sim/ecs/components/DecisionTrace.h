@@ -69,13 +69,14 @@ namespace ecs {
 		bool					 targetIsPlace = false;
 
 		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier before the score,
-		// higher first. The carry-in the colonist has chosen to walk (2) comes before a source worth adding to the goods he
-		// carries (1), whose place the carry-in takes while a storage container he could fill is short of its minimum and
-		// the trip fills none, and both before any option that is no leg of a trip (0), the cheapest source of a fresh trip
-		// and a carry-in not chosen yet included. Of a cut, a loose pile, and stored goods for one root and item, or for a
-		// category short of its minimum, those that cost more of his time (-1) come after everything else in the tier
-		// (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the cheaper ones' stays at 0), but for a
-		// haul into storage of the tool one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
+		// higher first. The carry-in the colonist has chosen to walk (2) comes before the source he adds to the goods he
+		// carries from, or the carry-in in its place once he adds no more (1), and both before any option that is no leg of a
+		// trip (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Toward storage a source keeps
+		// its 1 only while its score beats all other work he could do (AIDecisionSystem::weighTopUps). Of a cut, a loose pile,
+		// and stored goods for one root and item, or for a category short of its minimum, those that cost more of his time (-1)
+		// come after everything else in the tier (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the
+		// cheaper ones' stays at 0), but for a haul into storage of the tool one of his cuts would fetch
+		// (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
 
 		// While work that goes first (a work entry's `goesFirst`) is offered on the tier: 3 for the thing already in his hands,
@@ -83,10 +84,6 @@ namespace ecs {
 		// carry-in of goods he holds); and 0 for everything else, and for everything while there is none.
 		// See rankWhatGoesFirst in AIDecisionSystem.cpp.
 		uint8_t leadRank = 0;
-
-		// Work filling a storage container short of its minimum (ChainGoal::refills): before the rest of its tier whatever the
-		// scores, so no level, number, or distance puts a full one first (storage-system.md, Minimums).
-		bool fillsMinimum = false;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
 		// breaks a tie of score, so a chain several needs name wins over its sibling chains only where they are otherwise
@@ -122,23 +119,27 @@ namespace ecs {
 		// kUnrankedTier is never compared (higherPriority asserts it), and would rank below every rung.
 		// score: orders options WITHIN one tier only; never crosses a tier boundary.
 		uint8_t tier = kUnrankedTier;
-		float	score = 0.0F; // = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + the biases below
+		float	score = 0.0F; // the sum of the terms below (computeScore)
 
 		// Skill-related fields (for work tasks with skill requirements)
 		float	skillLevel = 0.0F; // Colonist's skill level for this work
 		int16_t skillBonus = 0;	   // Calculated skill bonus (a within-tier score term)
 
 		// Within-tier score breakdown (kept as separate fields for the UI bonus display).
-		// distanceFactor is stored as a float because it dominates the within-tier score (0..~300).
-		float	distanceFactor = 0.0F; // Strong nearest-reachable term (decreases with distance)
-		int16_t taskAgeBonus = 0;	   // Old unclaimed tasks rise within their tier (0 to +100)
+		float	distanceFactor = 0.0F; // 0 at his feet, and falling for good with distance
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
 		// Work stocking a storage container only (ChainOffer::stocks): destination storage container's level (0..3) *
-		// weight. Orders stocking work WITHIN its rung so a higher-priority destination storage container wins even when
-		// farther. Weighted to dominate distanceFactor; 0 for every non-stocking option. Never crosses
-		// a tier (tier is compared first).
+		// weight. Orders stocking work WITHIN its rung; 0 for every non-stocking option. Never crosses a tier (tier is
+		// compared first).
 		int16_t storagePriorityBias = 0;
+
+		// Stocking work only (hauling-priority.md): what filling a storage container short of its minimum is worth
+		// (ChainGoal::refills), more the more of it is missing; what the source he tops his load up from gains, for being more
+		// of the same; and what the pile it lifts gains for the time it has lain there.
+		float	belowMinimumBonus = 0.0F;
+		int16_t sameGoodsBonus = 0;
+		float	waitingBonus = 0.0F;
 
 		// Work on a player's mark only (ChainOffer::marked; a region's mark ranks as the region's work): the mark bonus, about one priority
 		// step, so a marked job wins over other work of its rung at a similar distance and loses to work right beside him. 0 for everything
@@ -183,15 +184,14 @@ namespace ecs {
 
 		/// Compose the within-tier score from its breakdown fields. Score orders options WITHIN one
 		/// tier only (tier is compared first), so it never needs to encode categorical priority.
-		/// distanceFactor dominates; skill and age refine; hysteresis sticks the in-progress option.
 		[[nodiscard]] float computeScore() const {
-			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(taskAgeBonus) + static_cast<float>(hysteresisBonus) +
-				   static_cast<float>(storagePriorityBias) + static_cast<float>(markBonus) + workPriorityBonus;
+			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(hysteresisBonus) + static_cast<float>(storagePriorityBias) +
+				   belowMinimumBonus + static_cast<float>(sameGoodsBonus) + waitingBonus + static_cast<float>(markBonus) + workPriorityBonus;
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
-		/// the higher gathering rank, then the higher lead rank, then filling a minimum, then higher score; then more needs served, so a chain several needs name wins only a tie
+		/// the higher gathering rank, then the higher lead rank, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
 		/// then, between two options serving needs, the one shown by the need earlier in the creature's need list (the human
 		/// drinks before a tied wash, whatever the two chains' places in the library); then tiebreakId ascending (a
@@ -216,9 +216,6 @@ namespace ecs {
 			}
 			if (a.leadRank != b.leadRank) {
 				return a.leadRank > b.leadRank;
-			}
-			if (a.fillsMinimum != b.fillsMinimum) {
-				return a.fillsMinimum;
 			}
 			if (a.score != b.score) {
 				return a.score > b.score;
@@ -260,15 +257,16 @@ namespace ecs {
 		/// isColonyMember first.
 		NeedMask needsWithNoSource = 0;
 
-		/// The refill he goes for once the goods he is bringing in are down, and the units he would bring; none while he is on
-		/// no delivery. No claim holds it, so anybody free may take it first, but nobody else cuts a trip short for what it
-		/// covers.
-		struct RefillNext {
-			uint64_t rootGoalId = 0;
-			uint32_t item = 0;
-			uint32_t units = 0;
+		/// The work he goes for once the goods he is bringing in to storage are down: its root goal, its item, the units he would
+		/// bring, and what he would take them from. None while he is on no such delivery. No claim holds it, so anybody free may
+		/// take it first, but nobody else ends a trip for it.
+		struct NextWork {
+			uint64_t	rootGoalId = 0;
+			uint32_t	item = 0;
+			uint32_t	units = 0;
+			ChainTarget source;
 		};
-		std::optional<RefillNext> refillNext;
+		std::optional<NextWork> next;
 
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
@@ -279,7 +277,7 @@ namespace ecs {
 			options.clear();
 			rowsOff.reset();
 			needsWithNoSource = 0;
-			refillNext.reset();
+			next.reset();
 		}
 
 		/// Get the currently selected option (first with Selected status)

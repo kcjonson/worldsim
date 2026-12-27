@@ -513,9 +513,10 @@ namespace ecs {
 				   sumOver<DecisionTrace>(world, [tableRevision](StateHash& hash, const DecisionTrace& trace) {
 					   // As needsForbiddenTo reads them: none once the work table has changed.
 					   hash.add(trace.needsOff.tableRevision == tableRevision ? trace.needsOff.needs : NeedMask{0});
-					   hash.add(trace.refillNext.has_value());
-					   if (trace.refillNext.has_value()) {
-						   hash.addAll(trace.refillNext->rootGoalId, trace.refillNext->item, trace.refillNext->units);
+					   hash.add(trace.next.has_value());
+					   if (trace.next.has_value()) {
+						   hash.addAll(trace.next->rootGoalId, trace.next->item, trace.next->units);
+						   add(hash, trace.next->source);
 					   }
 				   }) +
 				   clothesToChange(world);
@@ -586,7 +587,7 @@ namespace ecs {
 
 		void add(StateHash& hash, const GoalTask& goal) {
 			hash.addAll(
-				goal.type, goal.destinationEntity, goal.destinationPosition, goal.destinationDefNameId, goal.createdAt, goal.owner,
+				goal.type, goal.destinationEntity, goal.destinationPosition, goal.destinationDefNameId, goal.owner,
 				goal.parentGoalId, goal.status, goal.yieldDefNameId, goal.acceptedDefNameIds, goal.acceptedCategories, goal.builderSpots,
 				goal.marked.has_value()
 			);

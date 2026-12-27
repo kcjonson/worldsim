@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -40,6 +41,32 @@ namespace assets {
 			{"opportunistic_work", &DecisionRungs::opportunisticWork},
 			{"idle", &DecisionRungs::idle},
 		}};
+
+		/// The base-2 logarithm of `value`, 1 or more, to about 1e-14. std::log2 may differ in its last bit from one machine to
+		/// another, and two colonies would then decide apart.
+		[[nodiscard]] double log2Of(double value) {
+			constexpr int	   kMantissaBits = 52;
+			constexpr int	   kExponentBias = 1023;
+			constexpr uint64_t kMantissaMask = (uint64_t{1} << kMantissaBits) - 1;
+			constexpr double   kSquareRootOfTwo = 1.4142135623730951;
+			constexpr double   kTwoOverLnTwo = 2.8853900817779268;
+
+			const auto bits = std::bit_cast<uint64_t>(value);
+			int		   exponent = static_cast<int>(bits >> kMantissaBits) - kExponentBias;
+			double	   mantissa = std::bit_cast<double>((bits & kMantissaMask) | (static_cast<uint64_t>(kExponentBias) << kMantissaBits));
+			if (mantissa > kSquareRootOfTwo) {
+				mantissa *= 0.5;
+				++exponent;
+			}
+			// ln(m) = 2 * (r + r^3 / 3 + r^5 / 5 + ...) with r = (m - 1) / (m + 1), at most 0.172 here.
+			const double ratio = (mantissa - 1.0) / (mantissa + 1.0);
+			const double square = ratio * ratio;
+			double		 sum = 0.0;
+			for (int power = 15; power >= 1; power -= 2) {
+				sum = sum * square + 1.0 / power;
+			}
+			return exponent + kTwoOverLnTwo * ratio * sum;
+		}
 	} // namespace
 
 	PriorityConfig& PriorityConfig::Get() {
@@ -95,22 +122,22 @@ namespace assets {
 		distanceFactorConfig = DistanceFactorConfig{};
 		inProgressConfig = InProgressBonusConfig{};
 		storagePriorityConfig = StoragePriorityConfig{};
+		belowMinimumConfig = BelowMinimumConfig{};
+		sameGoodsConfig = SameGoodsConfig{};
+		waitingConfig = WaitingConfig{};
 		ownContainerConfig = OwnContainerConfig{};
 		markBonusConfig = MarkBonusConfig{};
 		harvestedLeanConfig = HarvestedLeanConfig{};
 		workPriorityConfig = WorkPriorityConfig{};
-		taskAgeConfig = TaskAgeBonusConfig{};
 		problemList.clear();
 	}
 
 	float PriorityConfig::calculateDistanceFactor(float distance) const {
-		if (distance <= 0.0F) {
-			return distanceFactorConfig.maxFactor;
-		}
-		if (distance >= distanceFactorConfig.maxDistance) {
+		if (distance <= 0.0F || distanceFactorConfig.scale <= 0.0F) {
 			return 0.0F;
 		}
-		return distanceFactorConfig.maxFactor * (1.0F - distance / distanceFactorConfig.maxDistance);
+		const double scales = static_cast<double>(distance) / static_cast<double>(distanceFactorConfig.scale);
+		return static_cast<float>(-static_cast<double>(distanceFactorConfig.factor) * log2Of(1.0 + scales));
 	}
 
 	int16_t PriorityConfig::getInProgressBonus() const {
@@ -134,24 +161,38 @@ namespace assets {
 		return static_cast<float>((value - workValueOn()) * workPriorityConfig.seekPerStep) / static_cast<float>(workPriorityConfig.valuePerStep);
 	}
 
-	int16_t PriorityConfig::calculateTaskAgeBonus(float taskAge) const {
-		const float minutes = taskAge / 60.0F;
-		const float bonus = minutes * static_cast<float>(taskAgeConfig.bonusPerMinute);
-		return static_cast<int16_t>(std::clamp(bonus, static_cast<float>(kInt16Min), static_cast<float>(taskAgeConfig.maxBonus)));
+	float PriorityConfig::calculateBelowMinimumBonus(float missingShare) const {
+		return static_cast<float>(belowMinimumConfig.bonus) + static_cast<float>(belowMinimumConfig.missing) * std::clamp(missingShare, 0.0F, 1.0F);
+	}
+
+	float PriorityConfig::calculateWaitingBonus(double gameHours) const {
+		const double bonus = std::max(0.0, gameHours) * waitingConfig.bonusPerHour;
+		return static_cast<float>(std::min(bonus, static_cast<double>(waitingConfig.maxBonus)));
 	}
 
 	void PriorityConfig::parseBonuses(const void* nodePtr, ConfigReader& reader) {
 		const pugi::xml_node& node = *static_cast<const pugi::xml_node*>(nodePtr);
 
 		const pugi::xml_node distanceNode = node.child("DistanceFactor");
-		distanceFactorConfig.maxDistance = reader.childNumber(distanceNode, "DistanceFactor", "maxDistance");
-		distanceFactorConfig.maxFactor = reader.childNumber(distanceNode, "DistanceFactor", "maxFactor");
+		distanceFactorConfig.factor = reader.childNumber(distanceNode, "DistanceFactor", "factor");
+		distanceFactorConfig.scale = reader.childNumber(distanceNode, "DistanceFactor", "scale");
 
 		inProgressConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("InProgress"), "InProgress", "bonus", kInt16Min, kInt16Max));
 
 		storagePriorityConfig.weight =
 			static_cast<int16_t>(reader.childInteger(node.child("StoragePriority"), "StoragePriority", "weight", kInt16Min, kInt16Max));
+
+		const pugi::xml_node minimumNode = node.child("BelowMinimum");
+		belowMinimumConfig.bonus = static_cast<int16_t>(reader.childInteger(minimumNode, "BelowMinimum", "bonus", 0, kInt16Max));
+		belowMinimumConfig.missing = static_cast<int16_t>(reader.childInteger(minimumNode, "BelowMinimum", "missing", 0, kInt16Max));
+
+		sameGoodsConfig.bonus =
+			static_cast<int16_t>(reader.childInteger(node.child("SameGoods"), "SameGoods", "bonus", 0, kInt16Max));
+
+		const pugi::xml_node waitingNode = node.child("Waiting");
+		waitingConfig.bonusPerHour = static_cast<int16_t>(reader.childInteger(waitingNode, "Waiting", "bonusPerHour", 0, kInt16Max));
+		waitingConfig.maxBonus = static_cast<int16_t>(reader.childInteger(waitingNode, "Waiting", "maxBonus", 0, kInt16Max));
 
 		ownContainerConfig.weight =
 			static_cast<int16_t>(reader.childInteger(node.child("OwnContainer"), "OwnContainer", "weight", 0, kInt16Max));
@@ -170,11 +211,6 @@ namespace assets {
 		workPriorityConfig.valuePerStep = reader.childInteger(workNode, "WorkPriority", "valuePerStep", 1, kTopWorkValue / kLowestWorkLevel);
 		workPriorityConfig.onLevel = reader.childInteger(workNode, "WorkPriority", "onLevel", 1, kLowestWorkLevel);
 		workPriorityConfig.seekPerStep = reader.childInteger(workNode, "WorkPriority", "seekPerStep", 0, 100);
-
-		const pugi::xml_node ageNode = node.child("TaskAge");
-		taskAgeConfig.bonusPerMinute =
-			static_cast<int16_t>(reader.childInteger(ageNode, "TaskAge", "bonusPerMinute", kInt16Min, kInt16Max));
-		taskAgeConfig.maxBonus = static_cast<int16_t>(reader.childInteger(ageNode, "TaskAge", "maxBonus", kInt16Min, kInt16Max));
 	}
 
 	void PriorityConfig::parseLadder(const pugi::xml_node& root, const std::string& source, std::vector<std::string>& problems, ConfigReader& reader) {

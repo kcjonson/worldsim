@@ -1277,8 +1277,8 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, fromLanding(8.0F, 5.0F));
 	}
 
-	// A placement's goal follows the spot the player gives its thing, and its option does not rise with the goal's age.
-	TEST_F(ChainClaimsTest, APlacementFollowsItsThingsSpotAndDoesNotAge) {
+	// A placement's goal follows the spot the player gives its thing.
+	TEST_F(ChainClaimsTest, APlacementFollowsItsThingsSpot) {
 		const EntityID crate = world->createEntity();
 		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
 		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
@@ -1289,13 +1289,11 @@ namespace ecs::test {
 		placements->update(0.016F);
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(placementOf(crate))->destinationPosition, fromLanding(5.0F, 6.0F));
 
-		ai->update(600.0F); // ten minutes of the decision's clock, which a goal's age is read from
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		decide(colonist);
 		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		ASSERT_EQ(selected->chainGoalId, placementOf(crate));
-		EXPECT_EQ(selected->taskAgeBonus, 0);
+		EXPECT_EQ(selected->chainGoalId, placementOf(crate));
 	}
 
 	// The switch path rewrites a live instance into a smaller record and accepts the need in one
@@ -4411,7 +4409,7 @@ namespace ecs::test {
 		decide(colonist);
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) {
-			return option.fillsMinimum && option.storagePriorityBias == 3 * assets::PriorityConfig::Get().getStoragePriorityWeight();
+			return option.belowMinimumBonus > 0.0F && option.storagePriorityBias == 3 * assets::PriorityConfig::Get().getStoragePriorityWeight();
 		}));
 		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
 		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
@@ -5273,6 +5271,157 @@ namespace ecs::test {
 		EXPECT_EQ(mostStones, 1U);
 		EXPECT_EQ(stored(stoneBox, "Stone"), 1U);
 		EXPECT_EQ(ownerOf(*world, axe), owner);
+	}
+
+	/// What a hauler does next is one score (hauling-priority.md): distance, level, what is missing of a minimum, more of what
+	/// he carries, and waiting. The Sticks stand for whatever else there is to bring in.
+	class HaulingScoreTest : public RefillFirstTest {
+	  protected:
+		EntityID stickBox = kInvalidEntity;
+
+		/// A box for the Stones and one beside it for the Sticks, each short of `minimum` by what it does not hold.
+		void makeTwoBoxes(float row, uint32_t stones, uint32_t stoneMinimum, uint32_t stickMinimum) {
+			stoneBox = boxFor({0.0F, row}, "Stone", stones, stoneMinimum);
+			stickBox = boxFor({3.0F, row}, "Stick", 0, stickMinimum);
+		}
+
+		EntityID haulerWhoKnowsThem(glm::vec2 at, float row) {
+			const EntityID hauler = createColonist(at);
+			remember(hauler, {0.0F, row}, "StorageContainer", assets::CapabilityType::Storage);
+			remember(hauler, {3.0F, row}, "StorageContainer", assets::CapabilityType::Storage);
+			return hauler;
+		}
+
+		EntityID lay(std::span<const EntityID> knownBy, glm::vec2 at, uint32_t item, uint32_t quantity) {
+			const EntityID pile = makePile(at, item, quantity);
+			for (const EntityID hauler : knownBy) {
+				remember(hauler, at, assets::AssetRegistry::Get().getDefName(item), assets::CapabilityType::Carryable);
+			}
+			return pile;
+		}
+
+		void hasWaited(EntityID pile, double hours) {
+			world->getComponent<ResourceStack>(pile)->waitingSince =
+				world->getSystem<TimeSystem>().simulationSeconds() - (hours * kSimulationSecondsPerGameHour);
+		}
+	};
+
+	// With a stone in hand he adds a stone near by before he goes for the Stick, and one far off when there is no Stick. The
+	// Stick wins over the far stone, and over the near one once it has lain for a day: then he brings his stone in and takes
+	// the Stick next, never putting the stone down for it.
+	TEST_F(HaulingScoreTest, ATripIsFilledUntilOtherWorkScoresHigher) {
+		struct Case {
+			const char* name;
+			float		stoneAt;
+			bool		stick;
+			double		stickHours;
+			bool		bringsInFirst;
+		};
+		for (const Case& each : {
+				 Case{"a near stone", -8.0F, true, 0.0, false},
+				 Case{"a far stone", -45.0F, true, 0.0, true},
+				 Case{"a far stone and nothing else", -45.0F, false, 0.0, false},
+				 Case{"a near stone and a Stick that has waited", -8.0F, true, 24.0, true},
+			 }) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			makeTwoBoxes(20.0F, 0, 0, 0);
+			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 20.0F)};
+			lay(hauler, {-1.0F, 0.0F}, stoneId, 1);
+			lay(hauler, {each.stoneAt, 0.0F}, stoneId, 1);
+			ASSERT_TRUE(lift(hauler, "Stone"));
+			if (each.stick) {
+				hasWaited(lay(hauler, {3.0F, 0.0F}, stickId, 1), each.stickHours);
+			}
+			letEverybodyDecide();
+			EXPECT_EQ(bringsIn(hauler[0]), each.bringsInFirst);
+			EXPECT_EQ(goesForAnother(hauler[0], "Stone"), !each.bringsInFirst);
+			if (each.bringsInFirst) {
+				ASSERT_TRUE(runUntil([&] { return carried(hauler[0], "Stick") > 0; }));
+				EXPECT_EQ(stored(stoneBox, "Stone"), 1U) << "he put the stone down, or went for the other first";
+			}
+		}
+	}
+
+	// With empty hands he fills the box that lacks most of its minimum, though its goods lie farther off, and leaves a box
+	// for work near by only when it is a little short and its goods are very far.
+	TEST_F(HaulingScoreTest, AMinimumIsWeighedAgainstTheWalk) {
+		struct Case {
+			const char* name;
+			uint32_t	stones;
+			uint32_t	stoneMinimum;
+			float		stoneAt;
+			uint32_t	stickMinimum;
+			float		stickAt;
+			bool		stick;
+		};
+		for (const Case& each : {
+				 Case{"one short of twenty, or empty", 19, 20, -30.0F, 20, 30.0F, true},
+				 Case{"empty and far, or above its minimum and near", 5, 5, -10.0F, 20, 100.0F, true},
+				 Case{"one short and very far, or no minimum and near", 19, 20, -250.0F, 0, 10.0F, true},
+				 Case{"one short and near, or no minimum and near", 19, 20, -10.0F, 0, 10.0F, false},
+			 }) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			makeTwoBoxes(4.0F, each.stones, each.stoneMinimum, each.stickMinimum);
+			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 4.0F)};
+			lay(hauler, {each.stoneAt, 0.0F}, stoneId, 5);
+			lay(hauler, {each.stickAt, 0.0F}, stickId, 5);
+			ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+			EXPECT_EQ(getTask(hauler[0])->chain.goal.item, each.stick ? stickId : stoneId);
+		}
+	}
+
+	// One Stick is one trip's work: one of the two brings his stone in for it, and the other goes on filling his load.
+	TEST_F(HaulingScoreTest, OnlyOneHaulerTurnsForOneThing) {
+		makeTwoBoxes(20.0F, 0, 0, 0);
+		const std::array<EntityID, 2> haulers{haulerWhoKnowsThem({0.0F, 0.0F}, 20.0F), haulerWhoKnowsThem({0.0F, 1.0F}, 20.0F)};
+		for (std::size_t each = 0; each < haulers.size(); ++each) {
+			const std::span<const EntityID> his(&haulers[each], 1);
+			lay(his, {-1.0F, static_cast<float>(each)}, stoneId, 1);
+			lay(his, {-45.0F, static_cast<float>(each)}, stoneId, 1);
+		}
+		ASSERT_TRUE(lift(haulers, "Stone"));
+		lay(haulers, {3.0F, 0.0F}, stickId, 1);
+		for (int poll = 0; poll < 3; ++poll) {
+			letEverybodyDecide();
+			EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return bringsIn(hauler); }), 1);
+			EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return goesForAnother(hauler, "Stone"); }), 1);
+		}
+	}
+
+	// A pile waits from when its first goods were put there, and of two hauls alike the one that has waited longer goes first.
+	// What the world scattered has waited for nobody.
+	TEST_F(HaulingScoreTest, WhatHasWaitedLongestGoesFirst) {
+		makeTwoBoxes(4.0F, 0, 0, 0);
+		boxFor({6.0F, 4.0F}, "Wood", 0);
+		const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({3.0F, 0.0F}, 4.0F)};
+		remember(hauler[0], {6.0F, 4.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		const EntityID stones = lay(hauler, {0.0F, 0.0F}, stoneId, 1);
+		const EntityID sticks = lay(hauler, {3.0F, -1.0F}, stickId, 1);
+		const EntityID wood = lay(hauler, {6.0F, 0.0F}, woodId, 1);
+		EXPECT_EQ(world->getComponent<ResourceStack>(stones)->waitingSince, world->getSystem<TimeSystem>().simulationSeconds());
+		hasWaited(stones, 5.0);
+		hasWaited(wood, 10.0);
+		world->getComponent<ResourceStack>(sticks)->waitingSince.reset();
+		ResourceStack& pile = *world->getComponent<ResourceStack>(wood);
+		const auto	   since = pile.waitingSince;
+		layOnPile(pile, makeGoods(*world, "Wood", 1));
+		EXPECT_EQ(pile.waitingSince, since) << "what joined it later made it young";
+
+		ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+		EXPECT_EQ(getTask(hauler[0])->chain.goal.item, woodId);
+		const auto waitingBonusOf = [&](uint32_t item) {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler[0])->options) {
+				if (option.chainItem == item) {
+					return option.waitingBonus;
+				}
+			}
+			return -1.0F;
+		};
+		EXPECT_NEAR(waitingBonusOf(woodId), 100.0F, 1.0F);
+		EXPECT_NEAR(waitingBonusOf(stoneId), 50.0F, 1.0F);
+		EXPECT_EQ(waitingBonusOf(stickId), 0.0F);
 	}
 
 	/// Storage containers given to somebody. The shared goods in one may only leave it.
@@ -8080,12 +8229,9 @@ namespace ecs::test {
 		EXPECT_EQ(spotHolder(site.blueprint, 0), kInvalidEntity);
 	}
 
-	// A build is committed work scored with the colonist's Construction skill and not raised by its goal's age, at the
-	// distance of the structure's own place, not of the spot he works it from; it reads "Building structure", and its
-	// card "Building".
-	TEST_F(ChainClaimsTest, ABuildIsCommittedWorkScoredBySkillNotAgeAtItsStructuresDistance) {
-		ai->update(600.0F); // the goals made next are ten minutes old to the decision
-		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+	// A build is committed work scored with the colonist's Construction skill, at the distance of the structure's own
+	// place, not of the spot he works it from; it reads "Building structure", and its card "Building".
+	TEST_F(ChainClaimsTest, ABuildIsCommittedWorkScoredBySkillAtItsStructuresDistance) {
 		buildSite({0.0F, 6.0F}, {{-2.0F, 6.0F}});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		Skills		   skills;
@@ -8098,7 +8244,6 @@ namespace ecs::test {
 		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
 		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
 		EXPECT_EQ(selected->skillBonus, 50);
-		EXPECT_EQ(selected->taskAgeBonus, 0);
 		EXPECT_NEAR(selected->distanceToTarget, 6.0F, kPlaceRoundingMeters) << "the structure's place, 6 m off, not the spot's 6.3 m";
 		EXPECT_EQ(describeOption(*world, *selected), "Building structure");
 		const std::string* card = ai->workCardOf(*getTask(colonist));
@@ -8146,12 +8291,10 @@ namespace ecs::test {
 		return blueprint;
 	}
 
-	// A teardown is committed work scored with the colonist's Construction skill and not raised by its goal's age, read
+	// A teardown is committed work scored with the colonist's Construction skill, read
 	// as "Deconstructing structure" with the card "Deconstructing", and takes no claim, so a second colonist takes the
 	// same structure down beside him.
-	TEST_F(ChainClaimsTest, ATeardownIsCommittedWorkScoredBySkillNotAgeAndTakesNoClaim) {
-		ai->update(600.0F); // the goals made next are ten minutes old to the decision
-		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+	TEST_F(ChainClaimsTest, ATeardownIsCommittedWorkScoredBySkillAndTakesNoClaim) {
 		const EntityID structure = teardownSite({0.0F, 6.0F}, 50.0F, *world);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		Skills		   skills;
@@ -8165,7 +8308,6 @@ namespace ecs::test {
 		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
 		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
 		EXPECT_EQ(selected->skillBonus, 50);
-		EXPECT_EQ(selected->taskAgeBonus, 0);
 		EXPECT_EQ(describeOption(*world, *selected), "Deconstructing structure");
 		const std::string* card = ai->workCardOf(*getTask(colonist));
 		ASSERT_NE(card, nullptr);

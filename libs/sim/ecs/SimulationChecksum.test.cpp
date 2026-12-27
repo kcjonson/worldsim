@@ -172,17 +172,18 @@ namespace ecs {
 			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
-				{[](DecisionTrace& trace) { trace.refillNext = DecisionTrace::RefillNext{}; },
-				 [](DecisionTrace& trace) { trace.refillNext->rootGoalId = 7; },
-				 [](DecisionTrace& trace) { trace.refillNext->item = 7; },
-				 [](DecisionTrace& trace) { trace.refillNext->units = 7; }}
+				{[](DecisionTrace& trace) { trace.next = DecisionTrace::NextWork{}; },
+				 [](DecisionTrace& trace) { trace.next->rootGoalId = 7; },
+				 [](DecisionTrace& trace) { trace.next->item = 7; },
+				 [](DecisionTrace& trace) { trace.next->units = 7; },
+				 [](DecisionTrace& trace) { trace.next->source.defNameId = 7; }}
 			);
+			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }});
 			changes.emplace_back(ChecksumPart::Tasks, [&] {
 				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
 			});
 			// Worked out at another state of the work table, they forbid nothing.
 			changes.emplace_back(ChecksumPart::Tasks, [&] { world.getComponent<DecisionTrace>(mover)->needsOff.tableRevision += 1; });
-			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }});
 			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
 			edits.operator()<Task>(
 				ChecksumPart::Tasks,
