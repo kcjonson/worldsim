@@ -161,11 +161,18 @@ namespace prototype {
 
 		virtual std::uint64_t version() const = 0; // the newest
 
-		// For the checks, at any time, with VariantArgs::keepsVersions. The length of the way by a search of its own on the
+		// For the checks, at any time, with VariantArgs::keeps. The length of the way by a search of its own on the
 		// version an answer names, from the goal to the start with `isBackwards`; nothing where it finds none.
 		virtual std::optional<double> searchAgain(std::uint64_t version, const RouteRequest& route, bool isBackwards) const = 0;
 		// An answer's walk on the version it names.
 		virtual Walk walkOf(const RouteReply& answer, const RouteRequest& route) const = 0;
+	};
+
+	// Which states of the mesh the checks can still search, by RouteReply::version.
+	enum class Kept : std::uint8_t {
+		None,
+		Newest, // the mesh itself, for whoever settles it before each question
+		Few,	// copies of the last few, while more is changed
 	};
 
 	struct VariantArgs {
@@ -173,7 +180,7 @@ namespace prototype {
 		const Play&		  play;
 		WaitClock&		  waits;
 		Budgets			  budgets = Budgets::ofPlay();
-		bool			  keepsVersions = false; // the last few, for the checks
+		Kept			  keeps = Kept::None;
 	};
 
 	// By name; a new variant is added to the list in Runner.cpp.

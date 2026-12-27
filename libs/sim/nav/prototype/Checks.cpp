@@ -46,10 +46,10 @@ namespace prototype {
 		// A variant played with everything finished at every tick, so that nobody waits or stops.
 		class Settled {
 		  public:
-			Settled(const VariantEntry& entry, const CountryMap& map, const Play& play, bool keepsVersions)
+			Settled(const VariantEntry& entry, const CountryMap& map, const Play& play, Kept keeps)
 				: play(play),
 				  stage(play, true),
-				  variant(entry.make({.map = map, .play = play, .waits = waits, .keepsVersions = keepsVersions})) {
+				  variant(entry.make({.map = map, .play = play, .waits = waits, .keeps = keeps})) {
 				variant->prepare();
 			}
 
@@ -329,7 +329,7 @@ namespace prototype {
 		}
 
 		// Plays by counted work, on every step's due results and no real time. `shake` puts pauses of up to so many
-		// milliseconds between steps, which mustn't change anything.
+		// milliseconds after some steps, which mustn't change anything.
 		struct Played {
 			std::vector<std::tuple<Step, int, std::uint32_t, double>> log; // what landed or was answered at which step
 			std::vector<std::string>								  faults;
@@ -438,7 +438,7 @@ namespace prototype {
 				variant.endStep();
 				variant.takePatches();
 				variant.takeSlices();
-				if (shake > 0.0) {
+				if (shake > 0.0 && random() % 8U == 0) {
 					std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(shake * static_cast<double>(random() % 1000U) / 1000.0));
 				}
 			}
@@ -470,7 +470,7 @@ namespace prototype {
 	} // namespace
 
 	std::vector<RouteReply> settledAnswers(const VariantEntry& entry, const CountryMap& map, const Play& play) {
-		Settled					settled(entry, map, play, false);
+		Settled					settled(entry, map, play, Kept::None);
 		std::vector<RouteReply> all;
 		for (Tick tick = 0; tick < play.world.size(); ++tick) {
 			std::ranges::move(settled.tick(tick), std::back_inserter(all));
@@ -480,12 +480,12 @@ namespace prototype {
 
 	std::vector<CheckResult> checkSettled(const VariantEntry& entry, const CountryMap& map, const Play& play) {
 		std::vector<CheckResult> results;
-		Settled					 tested(entry, map, play, true);
+		Settled					 tested(entry, map, play, Kept::Newest);
 		std::optional<Settled>	 detailed;
 		std::optional<Settled>	 twin; // of the same ground in another way, for the animals
 		if (entry.hasSparseGround) {
-			detailed.emplace(variantNamed("detailed"), map, play, true);
-			twin.emplace(variantNamed(entry.name == std::string("merged") ? "sparse" : "merged"), map, play, true);
+			detailed.emplace(variantNamed("detailed"), map, play, Kept::Newest);
+			twin.emplace(variantNamed(entry.name == std::string("merged") ? "sparse" : "merged"), map, play, Kept::Newest);
 		}
 		Comparison		 colonists(map, "colonists' answers as with no sparse ground");
 		Comparison		 animals(map, "animals' answers as with one kind of ground");
@@ -639,10 +639,10 @@ namespace prototype {
 		const std::string		 load = "under load, " + std::to_string(budgets.search) + " of search a step: ";
 		std::vector<CheckResult> results;
 		WaitClock				 waits;
-		const auto make = [&](bool keepsVersions) {
-			return entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keepsVersions = keepsVersions});
+		const auto make = [&](Kept keeps) {
+			return entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keeps = keeps});
 		};
-		const auto	 first = make(true);
+		const auto	 first = make(Kept::Few);
 		const Played played = playCounted(*first, play, budgets, true, 0.0);
 		results.push_back(resultOf(
 			(load + "each answer is right on the version it names, and each ground lands once").c_str(), played.faults,
@@ -654,8 +654,8 @@ namespace prototype {
 		const std::string wrong = first->validate();
 		results.push_back({.name = load + "the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
 
-		const auto		  second = make(false);
-		const Played	  shaken = playCounted(*second, play, budgets, false, 4.0);
+		const auto		  second = make(Kept::None);
+		const Played	  shaken = playCounted(*second, play, budgets, false, 16.0);
 		const std::size_t same = static_cast<std::size_t>(std::ranges::mismatch(played.log, shaken.log).in1 - played.log.begin());
 		CheckResult		  steady{
 				  .name = load + "the same lands at the same steps however fast it runs",

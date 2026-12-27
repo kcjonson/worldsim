@@ -73,7 +73,7 @@ namespace prototype {
 		  play(args.play),
 		  waits(args.waits),
 		  budgets(args.budgets),
-		  keepsVersions(args.keepsVersions),
+		  keeps(args.keeps),
 		  sparse(sparse),
 		  mesh(args.map.country().planet, {.componentOpenTags = {}, .hasSparseGround = sparse == SparseGround::Apart}),
 		  asks(args.map, args.play),
@@ -324,7 +324,7 @@ namespace prototype {
 			.isHopeless = route.isHopeless,
 			.start = route.start, .goals = route.goals, .radiusMillimeters = kMoverRadiusMillimeters, .belief = beliefOf(route.who)
 		};
-		if (keepsVersions && route.who == Traveller::Animal) {
+		if (keeps != Kept::None && route.who == Traveller::Animal) {
 			beliefs[route.id] = {.walls = asks.walls(), .openings = asks.openings()};
 		}
 		const nav::RouteTicket ticket = routes.request(mesh, ask, [&](const Place& place) {
@@ -426,7 +426,7 @@ namespace prototype {
 
 	void InPlaceMesh::keepVersion() {
 		constexpr std::size_t kMostKept = 8;
-		if (keepsVersions) {
+		if (keeps == Kept::Few) {
 			versions.push_back(std::make_shared<const KindMesh>(mesh));
 			if (versions.size() > kMostKept) {
 				versions.pop_front();
@@ -435,6 +435,9 @@ namespace prototype {
 	}
 
 	std::shared_ptr<const KindMesh> InPlaceMesh::versionNamed(std::uint64_t version) const {
+		if (keeps == Kept::Newest && version == mesh.epoch()) {
+			return {std::shared_ptr<const void>(), &mesh};
+		}
 		const auto found = std::ranges::find_if(versions, [version](const auto& each) { return each->epoch() == version; });
 		if (found == versions.end()) {
 			throw std::logic_error("an answer names a version nobody has kept");

@@ -99,7 +99,7 @@ namespace prototype {
 		const Play&		  play;
 		WaitClock&		  waits;
 		Budgets			  budgets;
-		bool			  keepsVersions;
+		Kept			  keeps;
 		SparseGround	  sparse;
 
 		geometry::globe::KindMesh mesh;
