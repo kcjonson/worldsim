@@ -94,7 +94,7 @@ namespace vision::globe {
 		if (!sightBuilder) {
 			return;
 		}
-		BuiltSight built = sightBuilder(eye, look.sightRadiusMm, look.rimRanges);
+		BuiltSight built = sightBuilder(eye, look.sightRadiusMm, look.rimRanges, look.openDoors);
 		if (geometry::simpleAround(built.shape, {0, 0})) {
 			look.rimRanges = built.rimRanges;
 			queueSightPolygon(eye, std::move(built.shape), std::move(look));
@@ -215,7 +215,7 @@ namespace vision::globe {
 		for (std::size_t built = 0;
 			 sightBuilder && built < kSeenSweepPointsPerTick && sweepEntering.size() < kSeenPiecesRegisteredPerTick && !sweeps.empty();
 			 ++built) {
-			const SweepPoint point = sweeps.front();
+			const SweepPoint point = std::move(sweeps.front());
 			sweeps.pop_front();
 			commitSweep(point);
 		}
@@ -350,7 +350,8 @@ namespace vision::globe {
 				 {.eye = place,
 						  .sightRadiusMm = look.sightRadiusMm,
 						  .rimRanges = SightTurn(eye, Frame(planet, place)).sides(ranges),
-						  .run = run}
+						  .run = run,
+						  .openDoors = look.openDoors}
 			 );
 		};
 		double walked = 0.0;
@@ -378,7 +379,7 @@ namespace vision::globe {
 		++swept;
 		++work.sweepPointsBuilt;
 		const Frame eye(planet, point.eye);
-		BuiltSight	built = sightBuilder(eye, point.sightRadiusMm, point.rimRanges);
+		BuiltSight	built = sightBuilder(eye, point.sightRadiusMm, point.rimRanges, point.openDoors);
 		if (!geometry::simpleAround(built.shape, {0, 0})) {
 			++skipped;
 			return;

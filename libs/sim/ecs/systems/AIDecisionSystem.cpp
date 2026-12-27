@@ -1444,7 +1444,7 @@ namespace ecs {
 				goals[index] = task.sourceChoices[index].goal;
 			}
 		}
-		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief);
+		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief, entity);
 		task.routeGoal			= task.targetPosition;
 		task.routeBeliefVersion = memory.beliefVersion;
 		task.routeWaitTicks		= 0;

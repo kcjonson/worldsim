@@ -11,12 +11,8 @@
 #include "VisionSystem.h"
 
 #include <assets/ConstructionRegistry.h>
-#include <construction/OpeningGeometry.h>
 #include <globe/Place.h>
 #include <world/coordinates/WorldGrid.h>
-
-#include <glm/common.hpp>
-#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,72 +26,20 @@ namespace cons = construction;
 using cons::DoorSetting;
 
 namespace {
-	// Collision leaves a body against a wall by up to a place's rounding inside it: he is beside the doorway, not in it.
-	constexpr double kTouchMeters = 0.002;
-
 	// The neededTick of a door first seen, until it is known whether a body is in it.
 	constexpr std::uint64_t kFirstSeen = std::numeric_limits<std::uint64_t>::max();
+
+	// Many more than open and close between two of vision's passes.
+	constexpr std::size_t kChangesKept = 1024;
 } // namespace
-
-bool DoorSystem::Doorway::holdsPartOf(const world::WorldPoint& body, double radiusMeters) const {
-	if (!frame.reaches(body)) {
-		return false;
-	}
-	const glm::dvec2 at = frame.metersExact(body);
-	const glm::dvec2 off = glm::max(glm::abs(glm::dvec2(glm::dot(at, along), glm::dot(at, across))) - halfMeters, glm::dvec2(0.0));
-	return glm::length(off) < radiusMeters - kTouchMeters;
-}
-
-std::optional<DoorSystem::Doorway::Span> DoorSystem::Doorway::spanOf(const world::WorldPoint& from, const world::WorldPoint& to) const {
-	if (!frame.reaches(from) || !frame.reaches(to)) {
-		return std::nullopt;
-	}
-	const glm::dvec2 start = frame.metersExact(from);
-	const glm::dvec2 run = frame.metersExact(to) - start;
-	Span			 span{.enters = 0.0, .leaves = 1.0};
-	for (const auto& [axis, half] : {std::pair{along, halfMeters.x}, std::pair{across, halfMeters.y}}) {
-		const double at = glm::dot(start, axis);
-		const double step = glm::dot(run, axis);
-		if (step == 0.0) {
-			if (std::abs(at) >= half) {
-				return std::nullopt;
-			}
-			continue;
-		}
-		const double one = (-half - at) / step;
-		const double other = (half - at) / step;
-		span.enters = std::max(span.enters, std::min(one, other));
-		span.leaves = std::min(span.leaves, std::max(one, other));
-	}
-	return span.enters < span.leaves ? std::optional(span) : std::nullopt;
-}
-
-std::optional<DoorSystem::Doorway> DoorSystem::doorwayOf(const cons::ConstructionWorld& world, const cons::Opening& opening) {
-	const cons::WallSegment* wall = world.getSegment(opening.segment);
-	if (wall == nullptr || opening.state != cons::FoundationState::Built || !cons::isDoor(opening)) {
-		return std::nullopt;
-	}
-	const world::Frame&	 structure = world.structureFrame(wall->structure);
-	const geometry::Ring footprint = cons::openingFootprint(world, structure, opening);
-	if (footprint.size() != 4) {
-		return std::nullopt;
-	}
-	Doorway doorway;
-	doorway.corners = structure.ring(footprint);
-	doorway.frame = world::Frame::at(world::lerp(doorway.corners[0], doorway.corners[2], 0.5));
-	const glm::dvec2 corner = doorway.frame.metersExact(doorway.corners[1]);
-	const glm::dvec2 along = corner - doorway.frame.metersExact(doorway.corners[0]);
-	const glm::dvec2 across = doorway.frame.metersExact(doorway.corners[2]) - corner;
-	doorway.halfMeters = {glm::length(along) * 0.5, glm::length(across) * 0.5};
-	doorway.along = glm::normalize(along);
-	doorway.across = glm::normalize(across);
-	return doorway;
-}
 
 void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	constructionWorld = world;
 	constructionVersion.reset();
 	settingVersion = 0;
+	if (!doors.empty()) {
+		forgetChanges();
+	}
 	doors.clear();
 	openDoors.clear();
 	doorways = {};
@@ -103,9 +47,32 @@ void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	++doorsRevision;
 }
 
-std::optional<DoorSystem::DoorState> DoorSystem::stateOf(cons::OpeningId door) const {
+const DoorSystem::Door* DoorSystem::find(cons::OpeningId door) const {
 	const auto found = std::ranges::lower_bound(doors, door, {}, &Door::id);
-	return found != doors.end() && found->id == door ? std::optional(found->state) : std::nullopt;
+	return found != doors.end() && found->id == door ? &*found : nullptr;
+}
+
+std::optional<DoorSystem::DoorState> DoorSystem::stateOf(cons::OpeningId door) const {
+	const Door* found = find(door);
+	return found != nullptr ? std::optional(found->state) : std::nullopt;
+}
+
+std::unordered_set<cons::OpeningId> DoorSystem::openOnes() const {
+	std::unordered_set<cons::OpeningId> open;
+	for (const Door& door : doors) {
+		if (door.state.isOpen) {
+			open.insert(door.id);
+		}
+	}
+	return open;
+}
+
+std::optional<DoorSystem::Passage> DoorSystem::passageOf(cons::OpeningId door) const {
+	const Door* found = find(door);
+	if (found == nullptr) {
+		return std::nullopt;
+	}
+	return Passage{.people = found->state.isOpen || found->setting != DoorSetting::LockedClosed, .animals = found->isClearForAnimals};
 }
 
 std::span<const DoorSystem::RouteDoor> DoorSystem::doorsOnRoute(EntityID mover) const {
@@ -158,9 +125,10 @@ void DoorSystem::refreshDoors() {
 
 	doorsRead.clear();
 	bool changed = false;
+	bool isNew = false;
 	auto known = doors.begin();
 	for (const cons::Opening& opening : constructionWorld->openings()) {
-		std::optional<Doorway> doorway = doorwayOf(*constructionWorld, opening);
+		std::optional<Doorway> doorway = Doorway::of(*constructionWorld, opening);
 		if (!doorway.has_value()) {
 			continue;
 		}
@@ -174,13 +142,18 @@ void DoorSystem::refreshDoors() {
 		} else {
 			door = {.id = opening.id, .setting = opening.setting};
 			door.state.isOpen = opening.setting == DoorSetting::AlwaysOpen;
+			door.isClearForAnimals = door.state.isOpen;
 			door.neededTick = kFirstSeen;
-			changed = true;
+			isNew = true;
 		}
 		door.doorway = *std::move(doorway);
 	}
-	if (!changed && doorsRead.size() == doors.size()) {
+	const bool cameOrWent = isNew || doorsRead.size() != doors.size();
+	if (!changed && !cameOrWent) {
 		return;
+	}
+	if (cameOrWent) {
+		forgetChanges();
 	}
 	doors.swap(doorsRead);
 	doorways = {};
@@ -200,6 +173,7 @@ void DoorSystem::refreshDoors() {
 				Door& door = doors[slot];
 				if (door.neededTick == kFirstSeen) {
 					door.state.isOpen = true;
+					door.isClearForAnimals = true; // while one is in it
 					door.neededAt = clock;
 					door.neededAtGameTime = gameTime;
 				}
@@ -240,12 +214,36 @@ void DoorSystem::takeUpSettings() {
 			door.neededAtGameTime = gameTime;
 		}
 		door.setting = opening->setting;
-		if (door.setting == DoorSetting::AlwaysOpen && !door.state.isOpen) {
-			door.state.isOpen = true;
-			++door.state.revision;
+		if (door.setting == DoorSetting::AlwaysOpen) {
+			door.isClearForAnimals = true;
+			if (!door.state.isOpen) {
+				set(door, true);
+			}
 		}
 	}
 	listOpenDoors();
+}
+
+void DoorSystem::set(Door& door, bool isOpen) {
+	door.state.isOpen = isOpen;
+	++door.state.revision;
+	if (lastChanged.size() == kChangesKept) {
+		lastChanged.erase(lastChanged.begin(), lastChanged.begin() + kChangesKept / 2);
+	}
+	lastChanged.push_back(door.id);
+	++stateChanges;
+}
+
+void DoorSystem::forgetChanges() {
+	lastChanged.clear();
+	++stateChanges;
+}
+
+std::optional<std::span<const cons::OpeningId>> DoorSystem::changedSince(std::uint64_t version) const {
+	if (version > stateChanges || stateChanges - version > lastChanged.size()) {
+		return std::nullopt;
+	}
+	return std::span(lastChanged).last(static_cast<std::size_t>(stateChanges - version));
 }
 
 void DoorSystem::need(Door& door) {
@@ -253,8 +251,7 @@ void DoorSystem::need(Door& door) {
 	door.neededAt = clock;
 	door.neededAtGameTime = gameTime;
 	if (!door.state.isOpen) {
-		door.state.isOpen = true;
-		++door.state.revision;
+		set(door, true);
 		openDoors.push_back(static_cast<std::size_t>(&door - doors.data()));
 	}
 }
@@ -262,8 +259,13 @@ void DoorSystem::need(Door& door) {
 void DoorSystem::needWhereBodiesStand() {
 	for (auto [entity, location, body] : world->view<Location, AgentRadius>()) {
 		visitDoorwaysHolding(location.point, body.radiusMeters, [this, entity](std::size_t slot) {
-			if (doors[slot].state.isOpen || (doors[slot].setting != DoorSetting::LockedClosed && !world->hasComponent<WildAnimal>(entity))) {
-				need(doors[slot]);
+			Door&	   door = doors[slot];
+			const bool isAnimal = world->hasComponent<WildAnimal>(entity);
+			if (isAnimal) {
+				door.animalTick = tick;
+			}
+			if (door.state.isOpen || (door.setting != DoorSetting::LockedClosed && !isAnimal)) {
+				need(door);
 			}
 		});
 	}
@@ -274,7 +276,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 	const double		  openAhead = static_cast<double>(assets::ConstructionRegistry::Get().constraints().openAheadMeters);
 	std::size_t			  walking = 0;
 	for (auto [entity, location, target, path] : world->view<Location, MovementTarget, NavPath>()) {
-		if (!target.active || path.done() || world->hasComponent<WildAnimal>(entity)) {
+		if (!target.active || path.done()) {
 			continue;
 		}
 		Route& route = routes[entity];
@@ -286,7 +288,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 		while (route.next < route.doors.size() && route.doors[route.next].lastLeg < path.current) {
 			++route.next;
 		}
-		if (route.next == route.doors.size()) {
+		if (route.next == route.doors.size() || world->hasComponent<WildAnimal>(entity)) {
 			continue;
 		}
 		// However fast he goes, a door he walks straight at opens before any of him is in it. On a slant his side can be in it first.
@@ -380,6 +382,7 @@ void DoorSystem::closeUnneeded() {
 	const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 	std::erase_if(openDoors, [&](std::size_t slot) {
 		Door& door = doors[slot];
+		door.isClearForAnimals = door.isClearForAnimals && door.animalTick == tick;
 		if (door.neededTick == tick) {
 			return false;
 		}
@@ -388,8 +391,7 @@ void DoorSystem::closeUnneeded() {
 		if (door.setting != DoorSetting::LockedClosed && (clock - door.neededAt < holdOpen || !seen)) {
 			return false;
 		}
-		door.state.isOpen = false;
-		++door.state.revision;
+		set(door, false);
 		return true;
 	});
 }

@@ -51,7 +51,7 @@ A colonist also remembers three places of his own: where he last slept, last ate
 
 Walls, doors, and buildings are remembered entities like anything else, and navigation plans against the layout a colonist *believes*:
 
-- A door they've never seen doesn't exist for them. To get inside, they must discover one. Seeing its wall doesn't teach it; they must see the door itself, open or closed. Doors that close and lock are planned in [Doors](../world/doors.md) (not built).
+- A door they've never seen doesn't exist for them. To get inside, they must discover one. Seeing its wall doesn't teach it; they must see the door itself, open or closed. When a door is open, shut, or locked is in [Doors](../world/doors.md).
 - A wall built while they were away doesn't block their plans. They route as if it weren't there, see it, and re-route.
 - Raiders arrive knowing the colony's location, not its floor plan. They can't path to a storage room they've never seen.
 

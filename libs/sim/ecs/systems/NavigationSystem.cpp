@@ -1,5 +1,9 @@
 #include "NavigationSystem.h"
 
+#include "DoorSystem.h"
+#include "Doorway.h"
+#include "TimeSystem.h"
+
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
@@ -7,6 +11,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Task.h"
 #include "../components/Transform.h"
 #include "../components/WildAnimal.h"
 
@@ -225,9 +230,9 @@ namespace ecs {
 			return gnav::terrainTraversable(t) || isDetailTag(t.faceBlocker);
 		}
 
-		// Walkable in truth: a solid wall face blocks, a door's span passes.
-		bool truthWalkable(const Anchored& mesh, glm::vec2 meters) {
-			return pointOnFace(mesh.mesh, mesh.place(meters), [](const gnav::NavTriangle& t) { return gnav::truthTraversable(t); });
+		// Walkable in truth: a solid wall face blocks, and the span of a door passes unless it is one of `closed`.
+		bool truthWalkable(const Anchored& mesh, glm::vec2 meters, const nav::ClosedDoorList& closed) {
+			return pointOnFace(mesh.mesh, mesh.place(meters), [&closed](const gnav::NavTriangle& t) { return nav::isCrossed(t, closed); });
 		}
 
 		using nav::globe::groundBeneath;
@@ -262,7 +267,7 @@ namespace ecs {
 			world::WorldPoint					 start;
 			world::WorldPoint					 end;
 			// Centreline [t0,t1] of its built openings, shared so a band read into a search's frame copies none: those a
-			// colonist walks through, and those an arm reaches through, a window's too.
+			// colonist walks through, and those an arm reaches through, a window's too. A locked door is in neither.
 			using Spans = std::shared_ptr<const std::vector<std::pair<float, float>>>;
 			Spans doorSpans;
 			Spans reachSpans;
@@ -278,7 +283,7 @@ namespace ecs {
 			return t < 0.0F ? 0.0F : (t > 1.0F ? 1.0F : t);
 		}
 
-		std::vector<BuiltBand> resolveBuiltBands(const construction::ConstructionWorld* cw) {
+		std::vector<BuiltBand> resolveBuiltBands(const construction::ConstructionWorld* cw, const nav::ClosedDoorList& locked) {
 			std::vector<BuiltBand> bands;
 			if (cw == nullptr) {
 				return bands;
@@ -324,10 +329,11 @@ namespace ecs {
 						}
 						const float					  halfExtent = (static_cast<float>(type->widthMm) * 0.5F) / segLengthMm;
 						const std::pair<float, float> span{std::clamp(op.t - halfExtent, 0.0F, 1.0F), std::clamp(op.t + halfExtent, 0.0F, 1.0F)};
-						if (type->pathable) {
+						const bool isWayThrough = type->pathable && !nav::holds(locked, op.id);
+						if (isWayThrough) {
 							doors.push_back(span);
 						}
-						if (type->transparentToSight) {
+						if (isWayThrough || (type->transparentToSight && !type->pathable)) {
 							reach.push_back(span);
 						}
 					}
@@ -577,7 +583,7 @@ namespace ecs {
 		// and blocked edge (pushedClear). A side whose push leaves it a disc's width from where it began
 		// (a pocket, a corner too tight for him) or off ground walkable in truth has none.
 		BasicStandPoints<glm::vec2> besideBand(const Anchored& mesh, const BuiltBand& band, glm::vec2 target, float radius,
-											   const std::vector<BuiltBand>& bands) {
+											   const std::vector<BuiltBand>& bands, const nav::ClosedDoorList& locked) {
 			BasicStandPoints<glm::vec2> stands;
 			const glm::vec2 direction = band.shape.end - band.shape.start;
 			const float		length	  = std::sqrt(direction.x * direction.x + direction.y * direction.y);
@@ -590,11 +596,17 @@ namespace ecs {
 			for (const float side : {1.0F, -1.0F}) {
 				const glm::vec2				   spot	 = centre + normal * (side * out);
 				const std::optional<glm::vec2> clear = pushedClear(mesh, spot, radius, bands);
-				if (clear.has_value() && dist2(*clear, spot) <= 4.0F * radius * radius && truthWalkable(mesh, *clear)) {
+				if (clear.has_value() && dist2(*clear, spot) <= 4.0F * radius * radius && truthWalkable(mesh, *clear, locked)) {
 					stands.push(*clear);
 				}
 			}
 			return stands;
+		}
+
+		// None once the door is gone.
+		std::optional<Doorway> doorwayOf(const construction::ConstructionWorld& cw, construction::OpeningId door) {
+			const construction::Opening* opening = cw.getOpening(door);
+			return opening != nullptr ? Doorway::of(cw, *opening) : std::nullopt;
 		}
 
 		// Whether segment (a, b) and the closed polygon share a point.
@@ -842,6 +854,8 @@ namespace ecs {
 	void NavigationSystem::setConstructionWorld(const construction::ConstructionWorld* world) {
 		constructionWorld = world;
 		wallsVersion	  = UINT64_MAX;
+		closedDoors.forgetWorld();
+		leavers.clear();
 	}
 
 	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
@@ -1048,9 +1062,170 @@ namespace ecs {
 			routes.note(report);
 		}
 		routeReports.clear();
+		takeUpDoorSettings();
 		if (routes.admit()) {
 			routeWorker->start([this] { routes.runSlice(mesh.view()); });
 		}
+	}
+
+	// --- Doors ---------------------------------------------------------------------
+
+	void NavigationSystem::takeUpDoorSettings() {
+		const TimeSystem* time = world != nullptr ? world->tryGetSystem<TimeSystem>() : nullptr;
+		if (time != nullptr && time->isPaused()) {
+			return;
+		}
+		if (!closedDoors.isCurrent(constructionWorld)) {
+			const nav::ClosedDoors::Changes changes = closedDoors.takeUp(constructionWorld);
+			bool							isMoved = false;
+			bool							isOpened = false;
+			for (const nav::RouteMover mover : nav::kRouteMovers) {
+				const nav::ClosedDoors::Change& change = changes[static_cast<std::size_t>(mover)];
+				if (change.isListNew) {
+					routes.dropFor(mover);
+				}
+				isMoved	 = isMoved || !change.closed.empty() || !change.opened.empty();
+				isOpened = isOpened || !change.opened.empty();
+			}
+			if (isOpened) {
+				doorsOpenedEpoch = gnav::nextMeshGeneration();
+			}
+			if (isMoved) {
+				++doorChanges;
+				restampForDoors(changes);
+			}
+		}
+		dropLeavers();
+	}
+
+	void NavigationSystem::restampForDoors(const nav::ClosedDoors::Changes& changes) {
+		const auto changeFor = [&changes](nav::RouteMover mover) -> const nav::ClosedDoors::Change& { return changes[static_cast<std::size_t>(mover)]; };
+
+		const nav::ClosedDoors::Change& people = changeFor(nav::RouteMover::Person);
+		for (const std::vector<construction::OpeningId>* doors : {&people.closed, &people.opened}) {
+			for (const construction::OpeningId door : *doors) {
+				if (const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door)) {
+					std::vector<Place> corners;
+					std::ranges::transform(doorway->corners, std::back_inserter(corners), [](const world::WorldPoint& corner) { return corner.place(); });
+					changedDoorways.push_back(geometry::globe::boxRound(mesh.globe(), corners));
+				}
+			}
+		}
+		if (world == nullptr || feed == nullptr) {
+			return;
+		}
+
+		for (const nav::RouteMover kind : nav::kRouteMovers) {
+			for (const construction::OpeningId door : changeFor(kind).closed) {
+				const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door);
+				if (!doorway.has_value()) {
+					continue;
+				}
+				for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+					if (kindOf(entity) == kind && doorway->holdsPartOf(location.point, static_cast<double>(agent.radiusMeters))) {
+						leavers.push_back({.mover = entity, .door = door});
+					}
+				}
+			}
+		}
+
+		const std::uint64_t current = generation();
+		for (auto [entity, path] : world->view<NavPath>()) {
+			if (!path.valid) {
+				continue;
+			}
+			switch (closedDoorAhead(entity, changeFor(kindOf(entity)).closed)) {
+				case DoorAhead::Closed:
+					stopRoute(entity);
+					break;
+				case DoorAhead::None:
+					path.builtNavVersion = path.builtNavVersion == current - 1 ? current : path.builtNavVersion;
+					break;
+				case DoorAhead::Unknown:
+					break; // stale, so he asks again as he walks
+			}
+		}
+	}
+
+	void NavigationSystem::dropLeavers() {
+		std::vector<Leaver> out;
+		std::erase_if(leavers, [this, &out](const Leaver& leaver) {
+			if (!nav::holds(closedDoors.closedTo(kindOf(leaver.mover)), leaver.door)) {
+				return true;
+			}
+			const Location*				 location = world->getComponent<Location>(leaver.mover);
+			const AgentRadius*			 agent	  = world->getComponent<AgentRadius>(leaver.mover);
+			const std::optional<Doorway> doorway  = doorwayOf(*constructionWorld, leaver.door);
+			if (location != nullptr && agent != nullptr && doorway.has_value() &&
+				doorway->holdsPartOf(location->point, static_cast<double>(agent->radiusMeters))) {
+				return false;
+			}
+			out.push_back(leaver);
+			return true;
+		});
+		for (const Leaver& leaver : out) {
+			routes.dropAskedBy(leaver.mover);
+			switch (closedDoorAhead(leaver.mover, {leaver.door})) {
+				case DoorAhead::Closed:
+					stopRoute(leaver.mover);
+					break;
+				case DoorAhead::Unknown:
+					world->getComponent<NavPath>(leaver.mover)->builtNavVersion = kStaleRoute;
+					break;
+				case DoorAhead::None:
+					break;
+			}
+		}
+	}
+
+	NavigationSystem::DoorAhead NavigationSystem::closedDoorAhead(EntityID mover, const std::vector<construction::OpeningId>& closed) const {
+		const NavPath* path = world->getComponent<NavPath>(mover);
+		if (closed.empty() || path == nullptr || path->done()) {
+			return DoorAhead::None;
+		}
+		const DoorSystem*	  doors	   = world->tryGetSystem<DoorSystem>();
+		const Location*		  location = world->getComponent<Location>(mover);
+		const MovementTarget* target   = world->getComponent<MovementTarget>(mover);
+		if (doors == nullptr || location == nullptr || target == nullptr || !target->active) {
+			return DoorAhead::Unknown;
+		}
+		const world::WorldPoint& corner	  = path->waypoints[path->current];
+		const double			 toCorner = world::distanceMeters(location->point, corner);
+		for (const DoorSystem::RouteDoor& door : doors->doorsOnRoute(mover)) {
+			const bool isPassed =
+				door.lastLeg < path->current || (door.lastLeg == path->current && toCorner <= world::distanceMeters(door.leaves, corner));
+			const bool isLeaving = std::ranges::any_of(leavers, [mover, &door](const Leaver& leaver) { return leaver.mover == mover && leaver.door == door.door; });
+			if (!isPassed && !isLeaving && std::ranges::binary_search(closed, door.door)) {
+				return DoorAhead::Closed;
+			}
+		}
+		return DoorAhead::None;
+	}
+
+	void NavigationSystem::stopRoute(EntityID mover) {
+		world->getComponent<NavPath>(mover)->valid = false;
+		if (MovementTarget* target = world->getComponent<MovementTarget>(mover); target != nullptr) {
+			target->active = false;
+		}
+		if (Task* task = world->getComponent<Task>(mover); task != nullptr && task->state == TaskState::Moving) {
+			task->navState = NavState::AwaitingRoute;
+		}
+	}
+
+	nav::RouteMover NavigationSystem::kindOf(EntityID mover) const {
+		return world != nullptr && world->hasComponent<WildAnimal>(mover) ? nav::RouteMover::Animal : nav::RouteMover::Person;
+	}
+
+	nav::ClosedDoorList NavigationSystem::doorsClosedTo(EntityID mover) const {
+		const nav::ClosedDoorList& closed = closedDoors.closedTo(kindOf(mover));
+		if (closed == nullptr || std::ranges::find(leavers, mover, &Leaver::mover) == leavers.end()) {
+			return closed;
+		}
+		std::vector<std::uint64_t> others = *closed;
+		std::erase_if(others, [this, mover](std::uint64_t door) {
+			return std::ranges::any_of(leavers, [mover, door](const Leaver& leaver) { return leaver.mover == mover && leaver.door == door; });
+		});
+		return others.empty() ? nullptr : std::make_shared<const std::vector<std::uint64_t>>(std::move(others));
 	}
 
 	void NavigationSystem::endTick() {
@@ -1122,20 +1297,23 @@ namespace ecs {
 	struct BuiltWallBands {
 		const construction::ConstructionWorld* world   = nullptr;
 		std::uint64_t						   version = 0;
+		std::uint64_t						   doors   = 0; // ClosedDoors::revision
 		std::vector<BuiltBand>				   bands;
 	};
 
 	namespace {
-		const std::vector<BuiltBand>& builtBands(std::unique_ptr<BuiltWallBands>& cache, const construction::ConstructionWorld* world) {
+		const std::vector<BuiltBand>& builtBands(std::unique_ptr<BuiltWallBands>& cache, const construction::ConstructionWorld* world,
+												 const nav::ClosedDoors& doors) {
 			const std::uint64_t version = world != nullptr ? world->version() : 0;
 			if (cache == nullptr) {
 				cache = std::make_unique<BuiltWallBands>();
-			} else if (cache->world == world && cache->version == version) {
+			} else if (cache->world == world && cache->version == version && cache->doors == doors.revision()) {
 				return cache->bands;
 			}
 			cache->world   = world;
 			cache->version = version;
-			cache->bands   = resolveBuiltBands(world);
+			cache->doors   = doors.revision();
+			cache->bands   = resolveBuiltBands(world, doors.closedTo(nav::RouteMover::Person));
 			return cache->bands;
 		}
 	} // namespace
@@ -1144,7 +1322,7 @@ namespace ecs {
 		if (world == nullptr) {
 			return;
 		}
-		const std::uint64_t current = feed->generation();
+		const std::uint64_t current = feed->generation() + doorChanges;
 		std::vector<Place>	rest;
 		for (auto [entity, location, path] : world->view<Location, NavPath>()) {
 			if (!path.valid || path.builtNavVersion != current - 1) {
@@ -1213,8 +1391,8 @@ namespace ecs {
 		// the snap step along 8 rays, so a wall band thinner than the radius can't fall between.
 		const float step = static_cast<float>(kSnapStepMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 
-		const auto clearFor = [step](const Anchored& around, glm::vec2 p, float radius) {
-			if (!truthWalkable(around, p)) {
+		const auto clearFor = [step](const Anchored& around, glm::vec2 p, float radius, const nav::ClosedDoorList& closed) {
+			if (!truthWalkable(around, p, closed)) {
 				return false;
 			}
 			const int rings = std::max(1, static_cast<int>(std::ceil(radius / step)));
@@ -1222,20 +1400,20 @@ namespace ecs {
 				const float	 angle = 6.2831853F * static_cast<float>(k) / 8.0F;
 				const glm::vec2 ray{std::cos(angle), std::sin(angle)};
 				for (int r = 1; r <= rings; ++r) {
-					if (!truthWalkable(around, p + ray * (radius * static_cast<float>(r) / static_cast<float>(rings)))) {
+					if (!truthWalkable(around, p + ray * (radius * static_cast<float>(r) / static_cast<float>(rings)), closed)) {
 						return false;
 					}
 				}
 			}
 			return true;
 		};
-		const auto stopsTheWalk = [this](const Anchored& around, glm::vec2 p) {
+		const auto stopsTheWalk = [this](const Anchored& around, glm::vec2 p, const nav::ClosedDoorList& closed) {
 			const std::int32_t tri = around.locate(p);
 			if (tri < 0) {
 				return true;
 			}
 			const gnav::NavTriangle& t = mesh.triangles()[static_cast<std::size_t>(tri)];
-			return !gnav::truthTraversable(t) && !isDetailTag(t.faceBlocker);
+			return !nav::isCrossed(t, closed) && !isDetailTag(t.faceBlocker);
 		};
 
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
@@ -1243,8 +1421,9 @@ namespace ecs {
 			if (tri < 0 || !isDetailTag(mesh.triangles()[static_cast<std::size_t>(tri)].faceBlocker)) {
 				continue;
 			}
-			const Anchored	frame{mesh, location.point};
-			const glm::vec2 standing = kAsked;
+			const Anchored			  frame{mesh, location.point};
+			const nav::ClosedDoorList closed   = doorsClosedTo(entity);
+			const glm::vec2			  standing = kAsked;
 			NavPath*	path   = world->getComponent<NavPath>(entity);
 			const float radius = agent.radiusMeters;
 
@@ -1276,7 +1455,7 @@ namespace ecs {
 					}
 					const int steps = std::max(1, static_cast<int>(std::ceil(std::sqrt(dist2(standing, to)) / step)));
 					for (int i = 1; i <= steps; ++i) {
-						if (stopsTheWalk(frame, standing + (to - standing) * (static_cast<float>(i) / static_cast<float>(steps)))) {
+						if (stopsTheWalk(frame, standing + (to - standing) * (static_cast<float>(i) / static_cast<float>(steps)), closed)) {
 							return false;
 						}
 					}
@@ -1289,7 +1468,7 @@ namespace ecs {
 					for (int k = 0; k < kSpokes && !snapped; ++k) {
 						const float		angle = 6.2831853F * static_cast<float>(k) / static_cast<float>(kSpokes);
 						const glm::vec2 spot  = standing + r * glm::vec2{std::cos(angle), std::sin(angle)};
-						if (clearFor(frame, spot, radius) && reachable(spot)) {
+						if (clearFor(frame, spot, radius, closed) && reachable(spot)) {
 							setPosition(*world, entity, frame.place(spot));
 							snapped		   = true;
 						}
@@ -1309,9 +1488,9 @@ namespace ecs {
 				const int		steps  = std::max(1, static_cast<int>(std::ceil(length / step)));
 				for (int i = 1; i <= steps && !moved && !stopped; ++i) {
 					const glm::vec2 p = from + (to - from) * (static_cast<float>(i) / static_cast<float>(steps));
-					if (stopsTheWalk(frame, p)) {
+					if (stopsTheWalk(frame, p, closed)) {
 						stopped = true;
-					} else if (clearFor(frame, p, radius)) {
+					} else if (clearFor(frame, p, radius, closed)) {
 						setPosition(*world, entity, frame.place(p));
 						path->current  = next;
 						moved		   = true;
@@ -1462,12 +1641,12 @@ namespace ecs {
 
 	std::uint64_t NavigationSystem::generation() const {
 		join();
-		return feed != nullptr ? feed->generation() : 0;
+		return feed != nullptr ? feed->generation() + doorChanges : 0;
 	}
 
 	std::uint64_t NavigationSystem::awaitedGroundEpoch() const {
 		join();
-		return feed != nullptr ? feed->awaitedGroundEpoch() : 0;
+		return feed != nullptr ? feed->awaitedGroundEpoch() + doorChanges : 0;
 	}
 
 	const PatchableMesh& NavigationSystem::navMesh() const {
@@ -1483,8 +1662,24 @@ namespace ecs {
 	}
 
 	nav::RouteTicket NavigationSystem::requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
-												   const gnav::BeliefFilter& belief) {
+												   const gnav::BeliefFilter& belief, EntityID mover) {
 		join();
+		gnav::BeliefFilter his = belief;
+		his.closedOpenings	   = doorsClosedTo(mover);
+		// Shoved into a closed doorway, he may leave it as one it closed on may.
+		if (const std::int32_t face = his.closedOpenings != nullptr ? mesh.locate(start.place()) : -1;
+			face >= 0 && geometry::globe::standingTriangle(mesh.view(), start.place(), his) < 0) {
+			const std::int64_t opening = mesh.triangles()[static_cast<std::size_t>(face)].faceOpening;
+			if (opening != gnav::kNoOpening && nav::holds(his.closedOpenings, static_cast<construction::OpeningId>(opening))) {
+				const auto				   door	  = static_cast<construction::OpeningId>(opening);
+				std::vector<std::uint64_t> others = *his.closedOpenings;
+				std::erase(others, door);
+				his.closedOpenings = std::make_shared<const std::vector<std::uint64_t>>(std::move(others));
+				if (mover != kInvalidEntity && world != nullptr) {
+					leavers.push_back({.mover = mover, .door = door});
+				}
+			}
+		}
 		std::vector<Place> goalPlaces;
 		goalPlaces.reserve(goals.size());
 		for (const world::WorldPoint& goal : goals) {
@@ -1492,7 +1687,12 @@ namespace ecs {
 		}
 		return routes.request(
 			mesh,
-			{.start = start.place(), .goals = goalPlaces, .radiusMillimeters = radiusMm(agentRadiusMeters), .belief = belief},
+			{.start				= start.place(),
+			 .goals				= goalPlaces,
+			 .radiusMillimeters = radiusMm(agentRadiusMeters),
+			 .belief			= his,
+			 .mover				= kindOf(mover),
+			 .askedBy			= mover},
 			[this](const Place& place) { return feed != nullptr && feed->isComing(place); }
 		);
 	}
@@ -1502,12 +1702,14 @@ namespace ecs {
 		if (!found.has_value()) {
 			return std::nullopt;
 		}
+		// The doors are as he asked with them, or his ticket would be gone.
+		const std::uint64_t connectivity = connectivityEpoch();
 		return RouteAnswer{
 			.outcome	  = found->outcome,
 			.goalIndex	  = found->goalIndex,
 			.waypoints	  = {found->waypoints.begin(), found->waypoints.end()},
 			.lengthMeters = static_cast<float>(found->lengthMeters),
-			.labelEpoch	  = found->epochs.labels,
+			.labelEpoch	  = found->epochs.labels == mesh.components().epoch() ? connectivity : found->epochs.labels,
 			.patchEpoch	  = found->epochs.patches,
 			.restarts	  = found->restarts,
 			.expansions	  = found->expansions,
@@ -1577,9 +1779,10 @@ namespace ecs {
 			return stands;
 		}
 		// Walkable in truth on the nav mesh, so in no placed obstacle it holds.
-		const auto standable = [&](glm::vec2 p) { return truthWalkable(around, p); };
+		const nav::ClosedDoorList& locked	 = closedDoors.closedTo(nav::RouteMover::Person);
+		const auto				   standable = [&](glm::vec2 p) { return truthWalkable(around, p, locked); };
 		const float					  discWidth = 2.0F * agentRadiusMeters;
-		const std::vector<BuiltBand>& built		= builtBands(builtWallBands, constructionWorld);
+		const std::vector<BuiltBand>& built		= builtBands(builtWallBands, constructionWorld, closedDoors);
 		// The walls a disc standing within `reach` of the target can touch.
 		const auto wallsWithin	 = [&](float reach) { return bandsNear(around, built, reach + agentRadiusMeters + kClearMarginMeters); };
 		const auto onTargetsSide = [&](glm::vec2 p, const std::vector<BuiltBand>& near) { return !lineMeetsBand(target, p, near, &BuiltBand::doorSpans); };
@@ -1589,14 +1792,14 @@ namespace ecs {
 			if (!standable(target)) {
 				const std::vector<BuiltBand> bands = bandsNear(around, built, kEveryBandMeters);
 				if (const BuiltBand* band = bandHolding(target, bands)) {
-					stands = besideBand(around, *band, target, agentRadiusMeters, bands);
+					stands = besideBand(around, *band, target, agentRadiusMeters, bands, locked);
 					if (stands.size() == BasicStandPoints<glm::vec2>::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
 						std::swap(stands.points[0], stands.points[1]);
 					}
 					return stands;
 				}
-				const auto truthFace = [this](std::int32_t triangle) {
-					return gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)]);
+				const auto truthFace = [this, &locked](std::int32_t triangle) {
+					return nav::isCrossed(mesh.triangles()[static_cast<std::size_t>(triangle)], locked);
 				};
 				const std::optional<glm::vec2> nearest = nearestFaceOnMesh(around, target, truthFace);
 				if (!nearest.has_value()) {
@@ -1699,6 +1902,7 @@ namespace ecs {
 				.highMeters = glm::dvec2(highMeters),
 				.seeds = seedPlaces,
 				.isLeftOut = [&under](gnav::RingId ring) { return std::ranges::find(under, ring) != under.end(); },
+				.closedDoors = closedDoors.closedTo(nav::RouteMover::Person),
 			}
 		);
 	}
@@ -1711,16 +1915,19 @@ namespace ecs {
 	} // namespace
 
 	bool NavigationSystem::wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld), &BuiltBand::reachSpans);
+		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::reachSpans);
 	}
 
 	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld), &BuiltBand::doorSpans);
+		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::doorSpans);
 	}
 
 	std::vector<geometry::globe::SpaceBox> NavigationSystem::takeLandedPatchBoxes() {
 		join();
-		return feed != nullptr ? feed->takeLandedBoxes() : std::vector<geometry::globe::SpaceBox>{};
+		std::vector<geometry::globe::SpaceBox> boxes = feed != nullptr ? feed->takeLandedBoxes() : std::vector<geometry::globe::SpaceBox>{};
+		boxes.insert(boxes.end(), changedDoorways.begin(), changedDoorways.end());
+		changedDoorways.clear();
+		return boxes;
 	}
 
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const {
@@ -1765,7 +1972,7 @@ namespace ecs {
 
 	std::uint64_t NavigationSystem::connectivityEpoch() const {
 		join();
-		return mesh.components().epoch();
+		return std::max(mesh.components().epoch(), doorsOpenedEpoch);
 	}
 
 	std::optional<world::WorldPoint> NavigationSystem::nearestPathablePoint(world::WorldPoint point) const {
@@ -1782,7 +1989,7 @@ namespace ecs {
 		}
 		const Anchored around{mesh, point};
 		return around.answer(
-			nearestStandable(around, kAsked, agentRadiusMeters, bandsNear(around, builtBands(builtWallBands, constructionWorld), kEveryBandMeters))
+			nearestStandable(around, kAsked, agentRadiusMeters, bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), kEveryBandMeters))
 		);
 	}
 
@@ -1801,7 +2008,7 @@ namespace ecs {
 		}
 		const geometry::nav::ComponentLabel his = componentAt(*ground);
 		const Anchored						around{mesh, clicked};
-		const std::vector<BuiltBand>		bands	   = bandsNear(around, builtBands(builtWallBands, constructionWorld), kEveryBandMeters);
+		const std::vector<BuiltBand>		bands	   = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), kEveryBandMeters);
 		const bool							inObstacle = isOnMesh(clicked);
 		// He stands on such ground himself, so nothing farther than he is can be the nearest.
 		const float limit = glm::length(around.meters(*ground)) + 2.0F * agentRadiusMeters;
@@ -1837,6 +2044,7 @@ namespace ecs {
 			.meshEpoch = mesh.epoch(),
 			.walls = constructionWorld,
 			.wallsVersion = constructionWorld != nullptr ? constructionWorld->version() : 0,
+			.closedDoors = closedDoors.revision(),
 		};
 		if (keptStands.readFrom != readFrom) {
 			keptStands.readFrom = readFrom;
@@ -1866,7 +2074,7 @@ namespace ecs {
 		}
 		// pushedClear leaves a point alone only when no band comes within its clearance and margin.
 		const Anchored				 around{mesh, point};
-		const std::vector<BuiltBand> near = bandsNear(around, builtBands(builtWallBands, constructionWorld), agentRadiusMeters + kClearMarginMeters);
+		const std::vector<BuiltBand> near = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), agentRadiusMeters + kClearMarginMeters);
 		return pushedClear(around, kAsked, agentRadiusMeters, near) == std::optional<glm::vec2>(kAsked);
 	}
 

@@ -18,6 +18,8 @@
 #include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/systems/DoorSystem.h>
+#include <ecs/systems/PlayerVisibilitySystem.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/DrawBound.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -45,6 +47,8 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -191,8 +195,8 @@ namespace {
 		static constexpr std::uint32_t kUncut = std::numeric_limits<std::uint32_t>::max();
 
 		construction::ConstructionWorld		  world;
-		/// The entities the walls' work is read from, where a test has any.
-		const ecs::World*					  worked = nullptr;
+		/// The entities the walls' work and their doors are read from, where a test has any.
+		ecs::World*							  worked = nullptr;
 		assets::ViewConfig					  config;
 		std::uint64_t						  viewRevision = 1;
 		worldview::WallLook					  look = worldview::WallLook::ShortWalls;
@@ -205,7 +209,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			WallViewsTest::SetUp();
-			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			auto null = std::make_unique<cedar::backend::NullBackend>();
+			backend = null.get();
+			cedar::Primitives::init(std::move(null), base_shader::source());
 			camera.setCenter(kLanding + glm::vec2(4.0F, 2.0F));
 		}
 		void TearDown() override {
@@ -288,7 +294,8 @@ namespace {
 			return {low.x, low.y, size.x, size.y};
 		}
 
-		world::WorldCamera camera;
+		cedar::backend::NullBackend* backend = nullptr;
+		world::WorldCamera			 camera;
 		/// The density of the reference level of the list in use.
 		float referenceDensity = 24.0F;
 		int	  viewportPixels = 4000;
@@ -527,6 +534,80 @@ namespace {
 		const worldview::WallViewsReport back =
 			framesUntil(160.0F, false, [](const worldview::WallViewsReport& report) { return report.levelBuilds == 4 && report.pending == 0; });
 		EXPECT_EQ(residentAt(back, 160.0F), 2U);
+	}
+
+	// Section 7.10: a door that opens or shuts changes the ranges drawn and nothing else. No view is keyed, built, or put on
+	// the GPU, at the reference level or another, and shut again it is drawn as it was before. It is drawn as the player last
+	// saw it: a door open where nobody has seen it is drawn shut.
+	TEST_F(WallLevelsTest, ADoorOpensWithNothingRebuilt) {
+		buildBase();
+		const construction::OpeningId door = world.addOpening(wall({0, 6000}, {4000, 6000}), 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(world.setOpeningState(door, construction::FoundationState::Built));
+		ecs::World		 entities;
+		ecs::DoorSystem& doors = entities.registerSystem<ecs::DoorSystem>();
+		doors.setConstructionWorld(&world);
+		worked = &entities;
+		const auto set = [&](construction::DoorSetting setting, bool isOpen) {
+			ASSERT_TRUE(world.setDoorSetting(door, setting));
+			entities.update(1.0F / 60.0F);
+			ASSERT_TRUE(doors.stateOf(door).has_value());
+			ASSERT_EQ(doors.stateOf(door)->isOpen, isOpen);
+		};
+		// The mesh and the index range of every draw of a frame.
+		using Draws = std::vector<std::tuple<cedar::GeometryHandle, std::uint32_t, std::uint32_t>>;
+		const auto drawnAt = [&](float density) {
+			backend->clearRecord();
+			frame(density);
+			Draws drawn;
+			for (const cedar::backend::NullBackend::RecordedDraw& draw : backend->draws()) {
+				drawn.emplace_back(draw.call.geometry, draw.call.indexOffset, draw.call.indexCount);
+			}
+			return drawn;
+		};
+
+		set(construction::DoorSetting::LockedClosed, false);
+		frame(24.0F);
+		framesUntil(160.0F, false, [](const worldview::WallViewsReport& report) { return report.pending == 0; });
+		for (const float density : {24.0F, 160.0F}) {
+			SCOPED_TRACE(density);
+			set(construction::DoorSetting::LockedClosed, false);
+			const Draws							shut = drawnAt(density);
+			const worldview::WallViewsReport	before = views->report();
+			const std::uint64_t					worldVersion = world.version();
+			const auto							unmoved = [&] {
+				   const worldview::WallViewsReport now = views->report();
+				   EXPECT_EQ(now.viewKeys, before.viewKeys);
+				   EXPECT_EQ(now.viewBuilds, before.viewBuilds);
+				   EXPECT_EQ(now.levelBuilds, before.levelBuilds);
+				   EXPECT_EQ(now.pending, 0U);
+				   EXPECT_EQ(world.version(), worldVersion);
+			};
+			ASSERT_FALSE(shut.empty());
+
+			set(construction::DoorSetting::AlwaysOpen, true);
+			const Draws open = drawnAt(density);
+			EXPECT_GT(open.size(), shut.size());
+			unmoved();
+			set(construction::DoorSetting::LockedClosed, false);
+			EXPECT_TRUE(drawnAt(density) == shut); // the same meshes: one put on the GPU again has another handle
+			unmoved();
+			set(construction::DoorSetting::AlwaysOpen, true);
+			EXPECT_TRUE(drawnAt(density) == open);
+			unmoved();
+			set(construction::DoorSetting::LockedClosed, false);
+			set(construction::DoorSetting::Ordinary, false);
+			EXPECT_TRUE(drawnAt(density) == shut) << "a shut door is drawn the same locked or not";
+			unmoved();
+			set(construction::DoorSetting::AlwaysOpen, true);
+		}
+
+		const Draws					 open = drawnAt(24.0F);
+		ecs::PlayerVisibilitySystem& seen = entities.registerSystem<ecs::PlayerVisibilitySystem>();
+		const Draws					 unseen = drawnAt(24.0F);
+		EXPECT_LT(unseen.size(), open.size());
+		seen.setRevealed(true);
+		EXPECT_TRUE(drawnAt(24.0F) == open);
 	}
 
 	// A level's view follows its graph's keys. A config change keeps the old view drawing until its replacement is

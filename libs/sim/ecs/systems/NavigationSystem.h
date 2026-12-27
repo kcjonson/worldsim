@@ -35,6 +35,11 @@
 // Staleness (spec 4.6): generation() moves once for each joined patch that can change any route; of
 // the routes current before it, those that what it closed crosses go stale. Leaving, a placed
 // obstacle only opens ground and marks nobody.
+//
+// Door settings (docs/technical/doors.md 5): a locked door is closed to every person, and any door
+// not always open to every animal. That changes nothing in the mesh; it is a list the searches and
+// the position queries are given (nav::ClosedDoors), taken up once a tick while time runs. Whether a
+// door stands open or shut is never read.
 
 #include "../ColliderEntityIndex.h"
 #include "../EntityID.h"
@@ -48,6 +53,7 @@
 #include <nav/NavMesh.h>
 #include <nav/PathQuery.h>
 
+#include <nav/ClosedDoors.h>
 #include <nav/globe/GroundNear.h>
 #include <nav/globe/NavFeed.h>
 #include <nav/globe/RouteQueue.h>
@@ -73,10 +79,6 @@ namespace assets {
 	class PlacementExecutor;
 	struct CollisionShape;
 	struct PlacedEntity;
-}
-
-namespace construction {
-	class ConstructionWorld;
 }
 
 namespace world::globe {
@@ -140,7 +142,9 @@ class NavigationSystem : public ISystem {
 	// requestRoute asks for the shortest walk from `start` to whichever of `goals` is
 	// nearest on foot, for a disc of `agentRadiusMeters` under `belief` (a default BeliefFilter routes
 	// over truth, one built from a colonist's known walls and openings over what he remembers). The
-	// belief's sets are copied at the call. A placed obstacle blocks a route. Answered at once, with no search, when the start is off meshed ground or no goal stands on meshed ground
+	// belief's sets are copied at the call. The doors closed to `mover` block it, and with no mover those closed to a
+	// person; its closedOpenings are filled in here. Somebody in a closed doorway may leave it on either side. A placed
+	// obstacle blocks a route. Answered at once, with no search, when the start is off meshed ground or no goal stands on meshed ground
 	// connected to the start's (component labels, read where the search stands each end: a point on
 	// the edge of a placed obstacle or a wall stands on the free triangle beside it): AwaitingMesh when
 	// the start, or a goal, is off meshed ground inside a limit still on its way in (queued, or gathered
@@ -154,7 +158,8 @@ class NavigationSystem : public ISystem {
 	// answer found in slice s is takeable from tick s + 1's update on, unless a patch that landed
 	// after slice s changed a triangle the search read, which sends it back to search. So a short
 	// search made during tick t is takeable from tick t + 2's update. Which tick depends only on
-	// the requests, cancels, and world changes, never on thread timing.
+	// the requests, cancels, and world changes, never on thread timing. When other doors are closed to
+	// the mover's kind than when he asked, his ticket is dropped, answered or not (routeTicketLive).
 	//
 	// "No known way" means the goals are not connected to the start by meshed ground, or there is
 	// no way for this mover and belief on meshed ground. It is never a statement about the world:
@@ -172,7 +177,7 @@ class NavigationSystem : public ISystem {
 		std::int64_t  expansions = 0; // of the search that answered, since its last restart
 	};
 	[[nodiscard]] nav::RouteTicket requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
-												const geometry::nav::BeliefFilter& belief = {});
+												const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity);
 	// A ticket whose answer, takeable at once, is no known way: for a mover who has tried the way nav knows and can't
 	// follow it (MovementSystem), so whoever holds his ticket gives the route up as any other that failed.
 	[[nodiscard]] nav::RouteTicket refusedRoute() { return routes.refuse(); }
@@ -180,8 +185,8 @@ class NavigationSystem : public ISystem {
 	// live.
 	[[nodiscard]] std::optional<RouteAnswer> takeRouteAnswer(nav::RouteTicket ticket);
 	// Nav still holds the ticket: it is being searched, or its answer waits to be taken. False for a
-	// ticket taken, cancelled, dropped (kUntakenAnswerTicks), or never issued: it will never answer,
-	// so whoever holds it asks again or gives up. Two lookups.
+	// ticket taken, cancelled, dropped (kUntakenAnswerTicks, or a door setting changed), or never
+	// issued: it will never answer, so whoever holds it asks again or gives up. Two lookups.
 	[[nodiscard]] bool routeTicketLive(nav::RouteTicket ticket) const;
 	// Drops the request, its search, and its answer.
 	void cancelRoute(nav::RouteTicket ticket);
@@ -207,11 +212,16 @@ class NavigationSystem : public ISystem {
 	// off meshed ground, in water, or inside a placed obstacle in the mesh. One locate. Two points with the
 	// same label other than kNoComponent are connected.
 	[[nodiscard]] geometry::nav::ComponentLabel componentAt(world::WorldPoint point) const;
-	// The nav mesh's label epoch. It moves whenever a way may have opened (ground arriving, a placed
-	// obstacle leaving, a wall or door removed or added, water re-derived) and when labels split or
-	// merge; a placed obstacle landing in open ground leaves it. A "no known way" (from connected or a
-	// route answer's labelEpoch) holds while it has not moved. Values never repeat.
+	// The nav mesh's label epoch, or that of the last door setting to open a way when it is the later. It moves whenever
+	// a way may have opened (ground arriving, a placed obstacle leaving, a wall or door removed or added, a door unlocked
+	// or set always open, water re-derived) and when labels split or merge; a placed obstacle landing in open ground
+	// leaves it. A "no known way" (from connected or a route answer's labelEpoch) holds while it has not moved. Values
+	// never repeat.
 	[[nodiscard]] std::uint64_t connectivityEpoch() const;
+	// Moves whenever a door's setting closes it to anybody or opens it to them, as nav takes the setting up. The stand
+	// points, wallBlocksReach, and wallBlocksWalking go by it, and neither ConstructionWorld::version() nor the mesh's
+	// epoch moves with it.
+	[[nodiscard]] std::uint64_t closedDoorsRevision() const { return closedDoors.revision(); }
 
 	// A route's builtNavVersion once marked stale (the snap found no clear point ahead, or the mover strayed): a
 	// value generation() never takes, so no re-stamp reads it as current.
@@ -328,10 +338,10 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] bool hasStandPointOn(geometry::nav::ComponentLabel label, world::WorldPoint target, float agentRadiusMeters) const;
 
 	// Whether a built wall's body stops an arm reaching straight from one point to another a few metres off: its full
-	// thickness, round past a joined end, open across a built door or window.
+	// thickness, round past a joined end, open across a built window and a built door that isn't locked.
 	[[nodiscard]] bool wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const;
 
-	// As wallBlocksReach, for walking the straight line: open across a built door alone.
+	// As wallBlocksReach, for walking the straight line: open across a built door that isn't locked, alone.
 	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const;
 
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
@@ -343,8 +353,8 @@ class NavigationSystem : public ISystem {
 	// How far a standing disc keeps clear of what it stands beside, past its radius.
 	static constexpr float kStandMarginMeters = 0.02F;
 
-	// The boxes of the mesh patches that landed since the last call, emptied by it: where ground, water, walls, or
-	// placed obstacles changed. Its one reader takes them each tick.
+	// The boxes of the mesh patches that landed since the last call, and of the doors locked or unlocked, emptied by it:
+	// where ground, water, walls, or placed obstacles changed, or who may cross them. Its one reader takes them each tick.
 	[[nodiscard]] std::vector<geometry::globe::SpaceBox> takeLandedPatchBoxes();
 
 	// The nearest point where a mover of radius `agentRadiusMeters` stands: his whole disc on ground a
@@ -402,10 +412,10 @@ class NavigationSystem : public ISystem {
 	void finishPendingBuilds();
 
 	// Monotonic count of joined patch jobs that brought ground in, re-derived a chunk's water, changed
-	// walls or doors, or added a placed obstacle over meshed ground: the changes that can move any
-	// route. A stored NavPath stamps it at plan time so the replan loop sees "the mesh changed under
-	// me", and a deferred route waits on it. Placed obstacles leaving don't move it (see the file
-	// comment).
+	// walls or doors, or added a placed obstacle over meshed ground, and of the ticks that took up a
+	// changed door setting: the changes that can move any route. A stored NavPath stamps it at plan time
+	// so the replan loop sees "the mesh changed under me", and a deferred route waits on it. Placed
+	// obstacles leaving don't move it (see the file comment).
 	[[nodiscard]] std::uint64_t generation() const;
 	// Moves when ground an AwaitingMesh answer waits for may have changed: generation() moved, or a
 	// queued limit was dropped and will never go in. An answer that waited asks again only once this
@@ -436,6 +446,20 @@ class NavigationSystem : public ISystem {
 	// The mesh's reports since the last slice to the route queue, its answers out, and the next slice
 	// on the route worker.
 	void startRouteSlice();
+	// The door settings the player has changed since time last ran. Between slices only.
+	void takeUpDoorSettings();
+	// The routes current before those changes are stamped current, but for the ones through a door that closed: whoever walks
+	// one stands where he is until he has another. Somebody in the doorway as it closes walks on.
+	void restampForDoors(const nav::ClosedDoors::Changes& changes);
+	// Those who have left the doorway they were in. One who turned back for it finds it closed.
+	void dropLeavers();
+	[[nodiscard]] nav::RouteMover kindOf(EntityID mover) const;
+	// But for the doorways he is leaving.
+	[[nodiscard]] nav::ClosedDoorList doorsClosedTo(EntityID mover) const;
+	enum class DoorAhead : std::uint8_t { None, Closed, Unknown };
+	// Whether his route has still to go through one of `closed`, which DoorSystem knows of somebody walking.
+	[[nodiscard]] DoorAhead closedDoorAhead(EntityID mover, const std::vector<construction::OpeningId>& closed) const;
+	void					stopRoute(EntityID mover);
 	// One tick's changes to the mesh into `gathered`.
 	void gather(const nav::globe::NavFeedBudget& budget);
 	// Hand `gathered` to the patch worker. No-op with none.
@@ -498,12 +522,24 @@ class NavigationSystem : public ISystem {
 	assets::RemovalCursor						  removalCursor; // what gatherRemovedObstacles has read
 	const construction::ConstructionWorld*		  constructionWorld = nullptr;
 
+	nav::ClosedDoors closedDoors; // by the settings as last taken up
+	// Somebody some part of whom was in a doorway when it closed to him, until he is out of it.
+	struct Leaver {
+		EntityID				mover = kInvalidEntity;
+		construction::OpeningId door = construction::kInvalidOpening;
+	};
+	std::vector<Leaver>					   leavers;
+	std::uint64_t						   doorChanges = 0;		 // the part of generation() that is theirs
+	std::uint64_t						   doorsOpenedEpoch = 0; // the part of connectivityEpoch()
+	std::vector<geometry::globe::SpaceBox> changedDoorways;		 // for takeLandedPatchBoxes
+
 	geometry::globe::PatchableMesh		  mesh;
 	std::unique_ptr<nav::globe::NavFeed> feed; // none until there is ground
 
 	std::uint64_t wallsVersion	   = UINT64_MAX;
 	std::size_t	  structuresInFeed = 0; // by their places in ConstructionWorld::structures()
-	// Read by the stand-point and clearance queries; resolved again when the construction world or its version moves.
+	// Read by the stand-point and clearance queries; resolved again when the construction world, its version, or the closed
+	// doors move.
 	mutable std::unique_ptr<BuiltWallBands> builtWallBands;
 
 	// hasStandPointOn's answers, and what they were read from: all are dropped when any of it has moved.
@@ -521,6 +557,7 @@ class NavigationSystem : public ISystem {
 		std::uint64_t						   meshEpoch = 0;
 		const construction::ConstructionWorld* walls = nullptr;
 		std::uint64_t						   wallsVersion = 0;
+		std::uint64_t						   closedDoors = 0; // ClosedDoors::revision
 
 		bool operator==(const StandsReadFrom&) const = default;
 	};

@@ -44,16 +44,23 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
+
+namespace ecs {
+	class DoorSystem;
+	class PlayerVisibilitySystem;
+}
 
 namespace worldview {
 
 	struct WallViewsSync {
 		const construction::ConstructionWorld& world;
 		/// Where the work done on each wall is read (section 5.6). Without it a built wall stands whole and a blueprint
-		/// has nothing standing.
-		const ecs::World*		  entities = nullptr;
+		/// has nothing standing. Which doors the player is shown open is asked of its systems
+		/// (PlayerVisibilitySystem::doorsShownOpen); without it every door is shut.
+		ecs::World*				  entities = nullptr;
 		const assets::ViewConfig& config;
 		std::uint64_t						   viewRevision = 0;
 		std::uint64_t						   renderingRevision = 0;
@@ -117,6 +124,12 @@ namespace worldview {
 	struct WallStripStretch {
 		std::uint32_t first = 0;
 		std::uint32_t count = 0;
+	};
+
+	/// What drawing a run of strips came to.
+	struct WallStripsDrawn {
+		std::uint32_t triangles = 0;
+		std::uint32_t draws = 0;
 	};
 
 	/// A graph's strips as laid for one turn.
@@ -192,9 +205,10 @@ namespace worldview {
 		/// from the graph's origin. Null where the view draws nothing in that strip.
 		[[nodiscard]] const WallViewStrip* strip(std::uint32_t graph, std::uint32_t strip) const;
 
-		/// Draws `count` strips of a graph from `first` on, which share a chunk and all draw something, as one ranged
-		/// draw, the graph's origin at `position` in the render frame. The triangles drawn.
-		std::uint32_t drawStrips(
+		/// Draws `count` strips of a graph from `first` on, which share a chunk and all draw something, the graph's origin
+		/// at `position` in the render frame: as one ranged draw where every door in them shows shut, and in ranges round
+		/// each that shows open (section 7.10).
+		WallStripsDrawn drawStrips(
 			std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 position
 		);
 
@@ -223,7 +237,9 @@ namespace worldview {
 		/// A graph's view at one level, on the GPU or on its way there.
 		struct LevelView {
 			std::vector<cedar::InstancedMeshHandle> handles;		 // one a chunk; empty while not resident
+			std::vector<cedar::InstancedMeshHandle> openHandles;	 // one a chunk: its `whenOpen`, none where that is empty
 			std::vector<WallViewStrip>				strips;			 // the resident view's, one a strip of the cut
+			std::vector<WallDoorPiece>				doorPieces;		 // the resident view's
 			/// How far north and south of its anchor any of `strips` draws: its interval, the lift, its strokes, and a
 			/// line wall's band, as the view drew them.
 			float drawnNorth = 0.0F;
@@ -308,6 +324,11 @@ namespace worldview {
 		static bool within(const Graph& graph, const WallLaid& laid, glm::vec2 origin, double apart, const assets::VisibleBounds& view);
 		void listUndrawable();
 		void buildView(Graph& graph, const WallViewsSync& input);
+		/// Which doors show open, read again where an answer may have moved. No view's key holds it.
+		void readDoors(ecs::World* entities);
+		/// Puts a view's chunks on the GPU as the level's, in the place of the ones there.
+		static void upload(LevelView& levelView, const WallView& view);
+		static void release(LevelView& levelView);
 		static void measure(LevelView& levelView);
 		void collectFinished();
 		void uploadWaiting(UploadBudget& uploads);
@@ -339,6 +360,17 @@ namespace worldview {
 		std::vector<construction::SegmentId>		   undrawable;
 		WallLook									   look = WallLook::ShortWalls;
 		float										   lift = 0.0F;
+		/// What the doors' answers were last read from.
+		struct DoorsRead {
+			const ecs::PlayerVisibilitySystem* seen = nullptr; // null where the player is shown each door as it is
+			const ecs::DoorSystem*			   doors = nullptr;
+			std::uint64_t					   revision = 0; // of whichever answers
+
+			bool operator==(const DoorsRead&) const = default;
+		};
+		DoorsRead										   doorsRead;
+		std::unordered_set<construction::OpeningId>		   openDoors; // the ones that show open, drawn here or not
+		std::vector<WallDrawRange>						   drawRanges; // drawStrips' scratch
 		std::vector<assets::WallStretch>				   stretches; // the frame's graphs in view
 		std::uint32_t								   stripsDrawn = 0;
 		std::uint32_t								   chunksDrawn = 0;

@@ -869,8 +869,9 @@ namespace worldview {
 			for (const RunSpan& span : runSpans) {
 				Run& run = runs[closing[span.first]];
 				if (run.wallGraph != assets::kNotAWall) {
-					stats.uprightTriangles += walls.drawStrips(run.wallGraph, run.strip, span.count, camera, run.wallPosition);
-					stats.uprightDrawCalls++;
+					const WallStripsDrawn drawn = walls.drawStrips(run.wallGraph, run.strip, span.count, camera, run.wallPosition);
+					stats.uprightTriangles += drawn.triangles;
+					stats.uprightDrawCalls += drawn.draws;
 					for (uint32_t i = 0; i < span.count; ++i) {
 						runs[closing[span.first + i]].instances.clear();
 					}

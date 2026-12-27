@@ -860,7 +860,7 @@ private:
 	/// on, the side he is on when it is one, and it may complete. True for a wall with no band.
 	bool clearWallToComplete(EntityID blueprintEntity);
 
-	/// What completing the wall `blueprintEntity` closes, worked out again when the topology has changed.
+	/// What completing the wall `blueprintEntity` closes, worked out again when the topology or a door's setting has changed.
 	const construction::WallClosure& wallClosure(EntityID blueprintEntity, construction::SegmentId segment);
 	/// The structure `task` raises, at work or on the way: a work chain whose acting `<work>` counts up, the target
 	/// that step acts on; none for any other task.
@@ -977,6 +977,7 @@ private:
 	struct CachedClosure {
 		construction::SegmentId							 segment = 0;
 		std::uint64_t									 version = 0;
+		std::uint64_t									 doorSettingVersion = 0;
 		// Shared, not unique: WallClosure is only declared here, and a shared_ptr's deleter is fixed where it is
 		// made, so ActionSystem's implicit destructor needs no complete type.
 		std::shared_ptr<const construction::WallClosure> closure;

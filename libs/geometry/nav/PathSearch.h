@@ -100,6 +100,11 @@ namespace geometry::nav::search {
 	inline bool knowsOpening(const SearchBelief& belief, std::uint64_t opening) {
 		return std::binary_search(belief.knownOpenings.begin(), belief.knownOpenings.end(), opening);
 	}
+	template <typename Belief>
+	inline bool isClosed(const Belief& belief, std::uint64_t opening) {
+		return belief.closedOpenings != nullptr &&
+			   std::binary_search(belief.closedOpenings->begin(), belief.closedOpenings->end(), opening);
+	}
 
 	// Whether a belief has seen wall `blocker` (> 0): a blocker's id, or a blocker group's
 	// tag, seen when any blocker in the group is. A group tag the mesh has no list for is
@@ -132,17 +137,17 @@ namespace geometry::nav::search {
 		if (isCommonKnowledgeTerrainFace(t)) {
 			return false; // common-knowledge terrain: always blocks, filter or not
 		}
-		// faceBlocker > 0: a blocker's id, or a blocker group's tag.
-		if (knowsAll(belief)) {
-			// TRUTH: the blocker is solid unless this face is a door span.
-			return t.faceOpening != kNoOpening;
-		}
-		// BELIEF: an unseen blocker is absent (walkable); a seen one blocks unless the
-		// agent also knows a door through it on this very face.
+		// faceBlocker > 0: a blocker's id, or a blocker group's tag. An unseen one is absent
+		// (walkable); a seen one blocks unless this very face is a door span through it that is
+		// not closed to the agent and, for a belief, that he knows.
 		if (!knowsBlocker(mesh, t.faceBlocker, belief)) {
 			return true;
 		}
-		return t.faceOpening != kNoOpening && knowsOpening(belief, static_cast<std::uint64_t>(t.faceOpening));
+		if (t.faceOpening == kNoOpening) {
+			return false;
+		}
+		const auto opening = static_cast<std::uint64_t>(t.faceOpening);
+		return (knowsAll(belief) || knowsOpening(belief, opening)) && !isClosed(belief, opening);
 	}
 
 	// The triangle a walker stands in at p, located as `tri`: tri itself when this

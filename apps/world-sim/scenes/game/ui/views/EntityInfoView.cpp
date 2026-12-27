@@ -7,6 +7,7 @@
 #include <ecs/components/Needs.h>
 
 #include <sitka/Context.h>
+#include <sitka/components/RadioGroup.h>
 
 #include <algorithm>
 #include <array>
@@ -43,15 +44,16 @@ namespace world_sim {
 		// One row of a generic selection's slots. A TextListSlot is its header row and a row per item; a
 		// key always names the same kind, so an update knows the component it gets.
 		struct SlotRow {
-			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button, Choice, Storage };
+			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button, Choice, Radio, Storage };
 
 			std::string			  key;
-			std::string			  id; // a button's
+			std::string			  id; // a button's or a radio group's
 			Kind				  kind = Kind::Text;
 			std::string			  text;
 			float				  percent = 0.0F;
 			std::function<void()> onClick;
 			ChoiceSlot			  choice;
+			RadioSlot			  radio;
 			StorageSlot			  storage;
 		};
 
@@ -90,6 +92,13 @@ namespace world_sim {
 							);
 						} else if constexpr (std::is_same_v<T, ChoiceSlot>) {
 							rows.push_back({.key = std::format("{}_choice_{}", generation, slot.label), .kind = SlotRow::Kind::Choice, .choice = slot});
+						} else if constexpr (std::is_same_v<T, RadioSlot>) {
+							rows.push_back(
+								{.key = std::format("{}_radio_{}", generation, slot.role),
+								 .id = "entity_choice_" + slot.role,
+								 .kind = SlotRow::Kind::Radio,
+								 .radio = slot}
+							);
 						} else if constexpr (std::is_same_v<T, StorageSlot>) {
 							rows.push_back({.key = key + "_storage", .kind = SlotRow::Kind::Storage, .storage = slot});
 						}
@@ -117,6 +126,7 @@ namespace world_sim {
 			  .onModifyFoundation = args.onModifyFoundation,
 			  .onDemolishWallSegment = args.onDemolishWallSegment,
 			  .onDemolishOpening = args.onDemolishOpening,
+			  .onDoorSetting = args.onDoorSetting,
 			  .onCancelRemoval = args.onCancelRemoval,
 			  .markOrders = args.markOrders,
 			  .onOwnerChosen = args.onOwnerChosen,
@@ -499,6 +509,11 @@ namespace world_sim {
 						});
 					case SlotRow::Kind::Choice:
 						return column->addChild<ChoiceRow>({.choice = row.choice});
+					case SlotRow::Kind::Radio:
+						// It keeps this callback; another selection's group is another row.
+						return column->addChild<sitka::RadioGroup>(
+							{.id = row.id, .options = row.radio.options, .selected = row.radio.selected, .onChange = row.radio.onChoose}
+						);
 					case SlotRow::Kind::Storage:
 						return column->addChild<StorageSummary>({.storage = row.storage});
 					case SlotRow::Kind::ListHeader:
@@ -533,6 +548,11 @@ namespace world_sim {
 					}
 					case SlotRow::Kind::Choice:
 						static_cast<ChoiceRow&>(shown).show(row.choice);
+						return;
+					case SlotRow::Kind::Radio:
+						if (auto& group = static_cast<sitka::RadioGroup&>(shown); group.getSelected() != row.radio.selected) {
+							group.setSelected(row.radio.selected);
+						}
 						return;
 					case SlotRow::Kind::Storage:
 						static_cast<StorageSummary&>(shown).show(row.storage);

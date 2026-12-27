@@ -73,6 +73,10 @@ namespace geometry::globe {
 		return edge.a == edge.b ? std::nullopt : std::optional(edge);
 	}
 
+	bool SightBodies::isLetInto(std::int32_t body, std::int32_t other) const {
+		return bodies[static_cast<std::size_t>(body)]->drawn.letInto == other;
+	}
+
 	bool SightBodies::touch(std::int32_t firstId, std::int32_t secondId) const {
 		const Edge&	first = edges[static_cast<std::size_t>(firstId)];
 		const Edge&	second = edges[static_cast<std::size_t>(secondId)];
@@ -80,6 +84,9 @@ namespace geometry::globe {
 			return line.start == place || line.end == place;
 		};
 		if (first.body == second.body && (hasEnd(first.line, second.line.start) || hasEnd(first.line, second.line.end))) {
+			return false;
+		}
+		if (isLetInto(first.body, second.body) || isLetInto(second.body, first.body)) {
 			return false;
 		}
 		return intersectSegments(planet, first.line, second.line).relation != SegmentRelation::Disjoint;
@@ -117,7 +124,8 @@ namespace geometry::globe {
 		return found;
 	}
 
-	SightBodies::Occluders SightBodies::facing(const Frame& eye, std::int64_t radiusMillimeters) const {
+	SightBodies::Occluders
+	SightBodies::facing(const Frame& eye, std::int64_t radiusMillimeters, std::span<const std::int32_t> leftOut) const {
 		Occluders out;
 		if (radiusMillimeters <= 0) {
 			return out;
@@ -129,7 +137,7 @@ namespace geometry::globe {
 		bool backsNeeded = false;
 		for (const std::int32_t id : near) {
 			const Edge& edge = edges[static_cast<std::size_t>(id)];
-			if (!bodies[static_cast<std::size_t>(edge.body)]->drawn.isOpaque) {
+			if (!bodies[static_cast<std::size_t>(edge.body)]->drawn.isOpaque || std::ranges::find(leftOut, edge.body) != leftOut.end()) {
 				continue;
 			}
 			const std::optional<OccluderSegment> flat = inFrame(eye, edge.line);
@@ -139,17 +147,20 @@ namespace geometry::globe {
 			out.edges.push_back(*flat);
 			backsNeeded = backsNeeded || edge.contacts > 0 || isGrazed(*flat);
 		}
-		out.backsHidden = !out.edges.empty() && !backsNeeded && !insideSolid(eye.origin());
+		out.backsHidden = !out.edges.empty() && !backsNeeded && !insideSolid(eye.origin(), leftOut);
 		if (out.backsHidden) {
 			std::erase_if(out.edges, facesAway);
 		}
 		return out;
 	}
 
-	bool SightBodies::insideSolid(const Place& place) const {
+	bool SightBodies::insideSolid(const Place& place, std::span<const std::int32_t> leftOut) const {
 		const Frame frame(planet, place);
 		int			winding = 0;
 		for (const std::int32_t id : opaqueGrid.idsIn(boxAt(planet, directionOf(place)))) {
+			if (std::ranges::find(leftOut, id) != leftOut.end()) {
+				continue;
+			}
 			for (const Segment& line : bodies[static_cast<std::size_t>(id)]->drawn.edges) {
 				const std::optional<OccluderSegment> edge = inFrame(frame, line);
 				if (!edge) {

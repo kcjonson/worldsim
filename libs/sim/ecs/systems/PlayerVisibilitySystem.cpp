@@ -1,5 +1,6 @@
 #include "PlayerVisibilitySystem.h"
 
+#include "DoorSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <span>
 
 namespace ecs {
 
@@ -148,11 +150,36 @@ namespace ecs {
 		return walls;
 	}
 
+	// A door that stops sight shut is taken as the look saw it, once: when it moves he looks again, and by then what he saw it
+	// through may have shut. Sight passes any other either way, so nobody looks again, and it is read as it stands.
+	void PlayerVisibilitySystem::seeDoors(const VisionSystem::SightShape& shape, bool isNewLook, const DoorSystem& doors) {
+		if (shape.openingsSeen == nullptr) {
+			return;
+		}
+		for (const construction::OpeningId opening : *shape.openingsSeen) {
+			const std::optional<DoorSystem::DoorState> state = doors.stateOf(opening);
+			if (!state.has_value()) {
+				continue;
+			}
+			const bool sawOpen = std::ranges::binary_search(*shape.openDoors, opening);
+			if (!sawOpen && !std::ranges::binary_search(*shape.shutDoors, opening)) {
+				doorsSeen.see(opening, state->isOpen);
+			} else if (isNewLook) {
+				doorsSeen.see(opening, sawOpen);
+			}
+		}
+	}
+
 	void PlayerVisibilitySystem::update(float /*deltaTime*/) {
 		const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 		if (vision != nullptr && sweepVision != vision) {
 			sweepVision = vision;
-			seen.setSightBuilder([vision](const geometry::globe::Frame& eye, std::int64_t sightRadiusMm, const vision::SightRanges& rimRanges) {
+			seen.setSightBuilder([vision](
+									 const geometry::globe::Frame&			  eye,
+									 std::int64_t							  sightRadiusMm,
+									 const vision::SightRanges&				  rimRanges,
+									 std::span<const construction::OpeningId> openDoors
+								 ) {
 				const vision::SightRanges		    own = vision->forestRangesAt(eye, sightRadiusMm);
 				vision::globe::SeenArea::BuiltSight built;
 				for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
@@ -160,13 +187,15 @@ namespace ecs {
 				}
 				// The visibility polygon is cut to its own sight polygon already, which is the rim when
 				// every range is equal.
-				built.shape = vision->hardPolygon(eye, std::ranges::max(built.rimRanges));
+				built.shape = vision->hardPolygon(eye, std::ranges::max(built.rimRanges), openDoors);
 				if (!vision::allEqual(built.rimRanges)) {
 					built.shape = geometry::starClippedToConvex(built.shape, {0, 0}, vision::rimOf({0, 0}, built.rimRanges));
 				}
 				return built;
 			});
 		}
+		const DoorSystem* doors = world->tryGetSystem<DoorSystem>();
+		const bool		  doorsMoved = doors != nullptr && doorsVersion != doors->stateVersion();
 		if (vision != nullptr) {
 			// The player's speed alone, as walking.
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
@@ -177,6 +206,11 @@ namespace ecs {
 				const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
 				if (!shape.has_value()) {
 					continue;
+				}
+				const bool isNewLook = observer.doorsBuild != shape->buildRevision;
+				if (doors != nullptr && (doorsMoved || isNewLook)) {
+					seeDoors(*shape, isNewLook, *doors);
+					observer.doorsBuild = shape->buildRevision;
 				}
 				const std::int64_t sightMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 				if (sightMm - vision::kSeenSlackMm < vision::kSeenLeastRadiusMm) {
@@ -192,6 +226,7 @@ namespace ecs {
 					.forest			   = shape->forest != nullptr,
 					.polygon		   = shape->polygon,
 					.opaqueWallInReach = shape->polygon != nullptr && opaqueWallInReach(*vision, entity),
+					.openDoors		   = *shape->openDoors,
 				};
 				const std::int64_t tolerance =
 					vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, static_cast<double>(shape->walkMetersPerSecond) * timeScale);
@@ -199,6 +234,12 @@ namespace ecs {
 					enterStructures(*shape);
 				}
 			}
+		}
+		if (doorsMoved) {
+			if (!doorsVersion.has_value() || !doors->changedSince(*doorsVersion).has_value()) {
+				doorsSeen.forgetGone(*doors);
+			}
+			doorsVersion = doors->stateVersion();
 		}
 		for (auto it = observers.begin(); it != observers.end();) {
 			if (it->second.present) {
@@ -217,6 +258,22 @@ namespace ecs {
 	const PlayerVisibilitySystem* PlayerVisibilitySystem::gate(World& world) {
 		const PlayerVisibilitySystem* visibility = world.tryGetSystem<PlayerVisibilitySystem>();
 		return visibility != nullptr && !visibility->revealed() ? visibility : nullptr;
+	}
+
+	bool PlayerVisibilitySystem::showsDoorOpen(World& world, construction::OpeningId door) {
+		if (const PlayerVisibilitySystem* visibility = gate(world)) {
+			return visibility->isDoorSeenOpen(door);
+		}
+		const DoorSystem* doors = world.tryGetSystem<DoorSystem>();
+		return doors != nullptr && doors->stateOf(door).value_or(DoorSystem::DoorState{}).isOpen;
+	}
+
+	std::unordered_set<construction::OpeningId> PlayerVisibilitySystem::doorsShownOpen(World& world) {
+		if (const PlayerVisibilitySystem* visibility = gate(world)) {
+			return visibility->doorsSeen.openDoors();
+		}
+		const DoorSystem* doors = world.tryGetSystem<DoorSystem>();
+		return doors != nullptr ? doors->openOnes() : std::unordered_set<construction::OpeningId>{};
 	}
 
 	const vision::globe::SightFeed* PlayerVisibilitySystem::feedOf(EntityID colonist) const {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../ClosedDoors.h"
+
 #include <core/Vec2i64.h>
 #include <globe/Frame.h>
 #include <globe/PatchableMesh.h>
@@ -31,6 +33,7 @@ namespace nav::globe {
 		std::span<const geometry::globe::Place> seeds;
 		// Outlines to take as gone.
 		std::function<bool(geometry::nav::RingId)> isLeftOut;
+		ClosedDoorList							   closedDoors = nullptr;
 	};
 
 	// The triangles there whose own boxes meet the box, and where the ones a mover may stand on end. In whole millimetres,

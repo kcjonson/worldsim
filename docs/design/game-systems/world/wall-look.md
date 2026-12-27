@@ -148,7 +148,7 @@ Doors and windows share one set of thickness presets, Regular the default:
 | Regular | 0.08 m |
 | Thick | 0.12 m |
 
-A closed door's leaf fills its opening on the face. An open door leaves its opening clear from the ground to its head, so what stands in it or behind it shows through. When a door is open or closed is in [Doors](./doors.md) (not built); until then every door is drawn closed.
+A closed door's leaf fills its opening on the face. An open door leaves its opening clear from the ground to its head, so what stands in it or behind it shows through. When a door is open or closed is in [Doors](./doors.md). A door is drawn as a colonist last saw it.
 
 ## Shadows
 

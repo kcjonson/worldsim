@@ -11,11 +11,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <numbers>
 #include <random>
+#include <span>
+#include <utility>
 #include <vector>
 
 using namespace geometry;
@@ -34,6 +38,7 @@ namespace {
 	struct Walls {
 		std::vector<WallSegment>		  segments;
 		std::vector<std::vector<WallGap>> openings;
+		std::vector<std::size_t>		  shut; // those whose openings have a leaf in them
 
 		void add(const Vec2i64& from, const Vec2i64& to, std::int64_t halfThickness = 100, std::vector<WallGap> gaps = {}) {
 			segments.push_back({from, to, halfThickness});
@@ -58,9 +63,34 @@ namespace {
 			}
 			return out;
 		}
+
+		// The leaves, 5 mm into the wall at each end.
+		std::vector<SightBody> leaves(const Frame& frame, std::int32_t letInto) const {
+			std::vector<SightBody> out;
+			for (const std::size_t wall : shut) {
+				const WallSegment& segment = segments[wall];
+				const Vec2i64	   way = segment.b - segment.a;
+				const double	   length = std::sqrt(dot(way, way).toDouble());
+				const auto		   at = [&](std::int64_t along) {
+					return segment.a + Vec2i64{
+										   std::llround(static_cast<double>(way.x) * static_cast<double>(along) / length),
+										   std::llround(static_cast<double>(way.y) * static_cast<double>(along) / length)
+									   };
+				};
+				for (const WallGap& gap : openings[wall]) {
+					const Ring ring = band(at(gap.fromMm - 5), at(gap.toMm + 5), segment.halfThicknessMm);
+					SightBody& leaf = out.emplace_back();
+					leaf.letInto = letInto;
+					for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+						leaf.edges.push_back({frame.toPlace(ring[corner]), frame.toPlace(ring[(corner + 1) % ring.size()])});
+					}
+				}
+			}
+			return out;
+		}
 	};
 
-	// Rooms 3 to 7 m across, some with doors or windows in their walls, at any angle.
+	// Rooms 3 to 7 m across, some with doors or windows in their walls and every other one of those shut, at any angle.
 	Walls house(std::mt19937_64& random) {
 		Walls					  walls;
 		const double			  angle = random() % 4 == 0 ? 0.0 : between(random, 0.0, 2.0 * std::numbers::pi);
@@ -77,6 +107,9 @@ namespace {
 			if (random() % 2 == 0) {
 				const std::int64_t start = wholeBetween(random, 500, toX - fromX + toY - fromY - 1'500);
 				gaps.push_back({start, start + 900});
+				if (walls.segments.size() % 2 == 0) {
+					walls.shut.push_back(walls.segments.size());
+				}
 			}
 			const auto corner = [&](std::int64_t x, std::int64_t y) {
 				return turned(static_cast<double>(x), static_cast<double>(y), angle);
@@ -155,9 +188,11 @@ TEST(SightBodies, SeesWhatNothingStandsInFrontOf) {
 					wall.b = wall.b + at;
 					middles.push_back(wall.a + turned(1'200.0, 0.0, between(random, 0.0, 6.28)));
 				}
-				for (SightBody& body : walls.bodies(ground)) {
-					standing.push_back(std::move(body));
-				}
+				const auto			   housed = static_cast<std::int32_t>(standing.size()); // the ids are handed out in order
+				std::vector<SightBody> graphs = walls.bodies(ground);
+				ASSERT_EQ(graphs.size(), 1U);
+				standing.push_back(std::move(graphs.front()));
+				std::ranges::move(walls.leaves(ground, housed), std::back_inserter(standing));
 			}
 			for (int count = 0; count < 7; ++count) {
 				standing.push_back(trunk(
@@ -335,6 +370,44 @@ TEST(SightBodies, WallsThatOnlyTouchAreJoined) {
 		}
 	}
 	std::printf("[sight bodies] %d looks at walls that only touch; %d leak unjoined\n", looks, leaksUnjoined);
+}
+
+// A leaf overlaps the wall it is let into, and a look in reach of it goes without the faces that look away as it does with no
+// leaf there. Anything else that runs into either still counts.
+TEST(SightBodies, ALeafInItsWallKeepsBackFacesHidden) {
+	Walls walls;
+	walls.add({-4000, 0}, {4000, 0}, 100, {{3550, 4450}});
+	walls.shut = {0};
+	for (const Site& site : sites()) {
+		const Frame		   ground(site.planet, placeAtLatitudeLongitude(site.planet, site.spot.latitude, site.spot.longitude));
+		SightBodies		   bodies(site.planet);
+		const std::int32_t wall = bodies.add(walls.bodies(ground).front());
+		const SightBody	   shape = walls.leaves(ground, wall).front();
+		const std::int32_t leaf = bodies.add(shape);
+		const Frame		   eye(site.planet, ground.toPlace(Vec2i64{700, 3000}));
+		const Vec2i64	   behind = eye.toMillimeters(ground.toPlace(Vec2i64{-200, -1000}));
+		const auto		   seesBehind = [&](std::span<const std::int32_t> leftOut) {
+			const Ring look = computeVisibilityPolygon({0, 0}, kSight, bodies.facing(eye, kSight, leftOut).edges);
+			return pointInPolygon(behind, look) != PointInPolygon::Outside;
+		};
+		EXPECT_TRUE(bodies.facing(eye, kSight).backsHidden);
+		EXPECT_FALSE(seesBehind({}));
+		EXPECT_TRUE(seesBehind(std::array{leaf}));
+		EXPECT_TRUE(bodies.insideSolid(ground.origin()));
+		EXPECT_FALSE(bodies.insideSolid(ground.origin(), std::array{leaf}));
+
+		const std::int32_t post = bodies.add(trunk(ground, {0, 0}, 300.0, true));
+		EXPECT_FALSE(bodies.facing(eye, kSight).backsHidden) << "a post through the leaf";
+		bodies.remove(post);
+		EXPECT_TRUE(bodies.facing(eye, kSight).backsHidden);
+		bodies.remove(leaf);
+		EXPECT_TRUE(seesBehind({}));
+
+		SightBody loose = shape;
+		loose.letInto.reset();
+		bodies.add(loose);
+		EXPECT_FALSE(bodies.facing(eye, kSight).backsHidden) << "one that isn't let into the wall";
+	}
 }
 
 TEST(SightBodies, SolidIsTheWallAndNotTheRoom) {

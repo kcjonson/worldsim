@@ -16,6 +16,7 @@
 #include "../ColonyMembership.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
+#include "DoorSystem.h"
 #include "FootprintRectangle.test.h"
 #include "MeshBand.test.h"
 #include "MovementSystem.h"
@@ -9015,6 +9016,7 @@ namespace ecs::test {
 			const std::array<geometry::Vec2i64, 4>	   corners{{{6000, -2000}, {10000, -2000}, {10000, 2000}, {6000, 2000}}};
 			const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
 			wallSegment										 = walls.back();
+			farWall											 = walls[1];
 			if (withDoor) {
 				door = construction.addOpening(wallSegment, 0.5F, "Door", "Wood", "Regular");
 				EXPECT_NE(door, construction::kInvalidOpening);
@@ -9211,6 +9213,41 @@ namespace ecs::test {
 			return {site, colonist};
 		}
 
+		// A built door across x = 8 m ordered demolished, and a builder at `builderAt` who knows it and its wall.
+		struct OrderedDoor {
+			construction::OpeningId opening = construction::kInvalidOpening;
+			EntityID				site = kInvalidEntity;
+			EntityID				colonist = kInvalidEntity;
+		};
+		OrderedDoor orderDoorDemolished(glm::vec2 builderAt = kStart) {
+			const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
+			const std::vector<construction::SegmentId> walls = buildWalls(ends, false);
+			OrderedDoor								   order;
+			order.opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood", "Regular");
+			EXPECT_NE(order.opening, construction::kInvalidOpening);
+			EXPECT_TRUE(construction.setOpeningState(order.opening, construction::FoundationState::Built));
+			order.site = world->createEntity();
+			ecs::setPosition(*world, order.site, kLanding + kDoorAt);
+			world->addComponent<Structure>(order.site, Structure{StructureKind::Opening, static_cast<uint64_t>(order.opening)});
+			StructureBlueprint blueprint;
+			blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
+			blueprint.workTotal	  = 20.0F;
+			blueprint.workDone	  = 20.0F;
+			blueprint.demolishing = true;
+			world->addComponent<StructureBlueprint>(order.site, std::move(blueprint));
+			GoalTask goal;
+			goal.type				 = GoalType::Deconstruct;
+			goal.owner				 = GoalOwner::ConstructionGoalSystem;
+			goal.destinationEntity	 = order.site;
+			goal.destinationPosition = kLanding + kDoorAt;
+			goal.status				 = GoalStatus::Available;
+			GoalTaskRegistry::Get().createGoal(std::move(goal));
+			order.colonist = addBuilder(builderAt);
+			rememberWalls(order.colonist, walls);
+			world->getComponent<Memory>(order.colonist)->rememberOpening(static_cast<std::uint64_t>(order.opening));
+			return order;
+		}
+
 		// A built wall, nearly parallel to the one across x = 8 m and close enough beside it at the door that
 		// no colonist stands between them; `side` -1 west, 1 east. He knows it.
 		void wallOffSideOfTheDoor(EntityID colonist, float side) {
@@ -9223,6 +9260,7 @@ namespace ecs::test {
 		static constexpr glm::vec2 kBush{8.0F, 0.0F};
 		static constexpr glm::vec2 kDoorAt{8.0F, 0.0F};
 		construction::SegmentId	   wallSegment = construction::kInvalidSegment;
+		construction::SegmentId	   farWall = construction::kInvalidSegment; // the room's east one
 		construction::OpeningId	   door = construction::kInvalidOpening;
 	};
 
@@ -9245,6 +9283,47 @@ namespace ecs::test {
 		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
 		ASSERT_TRUE(canReachBush(colonist)) << "knowing the door opens the bush up";
 		EXPECT_TRUE(hungerSelectedWithin(colonist)) << "the colonist kept the stale verdict and left the bush alone";
+	}
+
+	// The door he is walking to locked, he goes round by the room's other one. That locked too, his errand fails as any with no
+	// way does, and he takes it up again once a door is unlocked.
+	TEST_F(AIDecisionWallTest, ADoorLockedAheadOfHimSendsHimByAnotherAndTheLastEndsHisErrand) {
+		world->registerSystem<DoorSystem>().setConstructionWorld(&construction);
+		const auto					  colonist = makeHungryColonistOutsideRoom(true);
+		const construction::OpeningId farDoor = construction.addOpening(farWall, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(farDoor, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(farDoor, construction::FoundationState::Built));
+		for (const construction::OpeningId known : {door, farDoor}) {
+			world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(known));
+		}
+		nav->finishPendingBuilds();
+		const auto isBoundForBush = [&] { return getTask(colonist)->isActive() && isNear(getTask(colonist)->targetPosition, kBush); };
+		// He walks to the bush on a route that goes past the room's far wall, or on one that doesn't.
+		const auto walksThere = [&](bool isByFarDoor) {
+			for (int i = 0; i < 3 * kTicksAfterMesh; ++i) {
+				world->update(kTick);
+				if (!isBoundForBush() || !followingRoute(colonist)) {
+					continue;
+				}
+				const std::vector<world::WorldPoint>& waypoints = world->getComponent<NavPath>(colonist)->waypoints;
+				if (std::ranges::any_of(waypoints, [](const world::WorldPoint& at) { return world::offset(kLanding, at).x > 10.0F; }) == isByFarDoor) {
+					return true;
+				}
+			}
+			return false;
+		};
+		ASSERT_TRUE(walksThere(false));
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		EXPECT_TRUE(walksThere(true)) << getTask(colonist)->reason;
+
+		ASSERT_TRUE(construction.setDoorSetting(farDoor, construction::DoorSetting::LockedClosed));
+		EXPECT_TRUE(bushHeldSealedWithin(colonist)) << "with no way in, the bush stays a target";
+		EXPECT_FALSE(isBoundForBush());
+
+		ASSERT_TRUE(construction.setDoorSetting(farDoor, construction::DoorSetting::Ordinary));
+		EXPECT_TRUE(hungerSelectedWithin(colonist, static_cast<int>(SourceReachMemo::kVerdictMinTicks) + kTicksAfterMesh))
+			<< "the verdict outlived the lock";
 	}
 
 	// A door not yet built in a wall he knows, and the Wood for it in his pack. The door's place is inside
@@ -9447,30 +9526,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionWallTest, ABuiltDoorOrderedDemolishedIsRoutedToItsDoorway) {
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		wireShippedChains();
-		const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
-		const std::vector<construction::SegmentId> walls   = buildWalls(ends, false);
-		const construction::OpeningId			   opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood", "Regular");
-		ASSERT_NE(opening, construction::kInvalidOpening);
-		ASSERT_TRUE(construction.setOpeningState(opening, construction::FoundationState::Built));
-		const EntityID doorEntity = world->createEntity();
-		ecs::setPosition(*world, doorEntity, kLanding + kDoorAt);
-		world->addComponent<Structure>(doorEntity, Structure{StructureKind::Opening, static_cast<uint64_t>(opening)});
-		StructureBlueprint blueprint;
-		blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
-		blueprint.workTotal	  = 20.0F;
-		blueprint.workDone	  = 20.0F;
-		blueprint.demolishing = true;
-		world->addComponent<StructureBlueprint>(doorEntity, std::move(blueprint));
-		GoalTask goal;
-		goal.type				 = GoalType::Deconstruct;
-		goal.owner				 = GoalOwner::ConstructionGoalSystem;
-		goal.destinationEntity	 = doorEntity;
-		goal.destinationPosition = kLanding + kDoorAt;
-		goal.status				 = GoalStatus::Available;
-		GoalTaskRegistry::Get().createGoal(std::move(goal));
-		const auto colonist = addBuilder(kStart);
-		rememberWalls(colonist, walls);
-		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(opening));
+		const auto [opening, site, colonist] = orderDoorDemolished();
 		nav->finishPendingBuilds();
 
 		bool routed = false;
@@ -9481,6 +9537,53 @@ namespace ecs::test {
 		ASSERT_TRUE(routed) << "he never set off to demolish the door";
 		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kDoorAt)) << "the doorway is its own stand point";
 		EXPECT_FALSE(getTask(colonist)->obstructedTarget.has_value());
+
+		// Locked while he walks to it, it is wall: he works it from beside it, on his own side.
+		ASSERT_TRUE(construction.setDoorSetting(opening, construction::DoorSetting::LockedClosed));
+		for (int i = 0; i < kTicksAfterMesh && !getTask(colonist)->obstructedTarget.has_value(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(getTask(colonist)->obstructedTarget.has_value());
+		EXPECT_TRUE(isNear(*getTask(colonist)->obstructedTarget, kDoorAt));
+		EXPECT_LT(world::offset(kLanding, getTask(colonist)->targetPosition).x, kDoorAt.x - 0.3F);
+		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), "deconstruct"));
+		EXPECT_NE(getTask(colonist)->navState, NavState::CantFindWayTo);
+	}
+
+	// Locked while he takes it down from its doorway, it is taken down from there all the same.
+	TEST_F(AIDecisionWallTest, ADoorLockedWhileItIsTakenDownIsFinishedFromItsDoorway) {
+		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
+		world->registerSystem<DoorSystem>().setConstructionWorld(&construction);
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		const OrderedDoor order = orderDoorDemolished(kDoorAt - glm::vec2{0.2F, 0.0F});
+		bool			  removed = false;
+		actions.setStructureDeconstructedCallback([&](EntityID entity) {
+			removed = construction.removeOpening(order.opening);
+			world->destroyEntity(entity);
+		});
+		nav->finishPendingBuilds();
+
+		const auto workLeft = [&] { return world->getComponent<StructureBlueprint>(order.site)->workDone; };
+		for (int i = 0; i < 3000 && !removed && workLeft() >= 20.0F; ++i) {
+			world->update(kTick);
+		}
+		ASSERT_FALSE(removed);
+		ASSERT_LT(workLeft(), 20.0F) << "he never set to work: " << getTask(order.colonist)->reason;
+		const auto		at = [&] { return world::offset(kLanding, world->getComponent<ecs::Location>(order.colonist)->point); };
+		const glm::vec2 worksAt = at();
+		ASSERT_LT(std::abs(worksAt.x - kDoorAt.x), 0.35F) << "some part of him is to be in the doorway";
+
+		ASSERT_TRUE(construction.setDoorSetting(order.opening, construction::DoorSetting::LockedClosed));
+		int ticksLocked = 0;
+		for (; ticksLocked < 300 && !removed; ++ticksLocked) {
+			const float left = workLeft();
+			world->update(kTick);
+			ASSERT_LT(glm::distance(at(), worksAt), 0.01F) << "he left the doorway";
+			ASSERT_TRUE(removed || workLeft() < left) << "he stopped: " << getTask(order.colonist)->reason;
+		}
+		EXPECT_TRUE(removed);
+		EXPECT_GT(ticksLocked, 3) << "test setup: too little was left to do under the lock";
 	}
 
 	// Two known waters, one near another colonist 21 m away, one 30 m away the other way. All loaded
@@ -13881,17 +13984,27 @@ namespace ecs::test {
 		rememberWalls(colonist, walls);
 		nav->finishPendingBuilds();
 
-		const Strolls shut = strollsOver(colonist, 600);
-		EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
-		EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
-		for (const glm::vec2 to : shut.walked) {
-			EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
-		}
+		const auto expectShutIn = [&] {
+			const Strolls shut = strollsOver(colonist, 600);
+			EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
+			EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
+			for (const glm::vec2 to : shut.walked) {
+				EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
+			}
+		};
+		expectShutIn();
 
 		const construction::OpeningId door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
 		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
 		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		nav->finishPendingBuilds();
+		{
+			SCOPED_TRACE("behind a locked door");
+			expectShutIn();
+		}
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
 		EXPECT_TRUE(std::ranges::any_of(strollsOver(colonist, 600).walked, [&](glm::vec2 to) {
 			return std::max(std::abs(to.x), std::abs(to.y)) > kHalf;
 		})) << "with a door he wanders out";

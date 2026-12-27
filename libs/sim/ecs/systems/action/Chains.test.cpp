@@ -8,6 +8,7 @@
 #include "../ActionSystem.h"
 #include "../ChainClaims.h"
 #include "../ChainWiring.test.h"
+#include "../DeliveryStands.h"
 #include "../../ColonyMembership.h"
 #include "../FootprintRectangle.test.h"
 #include "../MarkSystem.h"
@@ -6796,6 +6797,44 @@ namespace ecs::test {
 			world->destroyEntity(thing);
 		}
 		EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") == 2U; }, 60.0F)) << "still taken as out of reach";
+	}
+
+	// In a passage too narrow to stand in, a wall is delivered to from the passage's doorway alone, far from the nearest of its
+	// places to him: out of reach while the door is locked, and only so long.
+	TEST_F(ChainDeliveryTest, ASiteOutOfReachBehindALockedDoorIsInReachOnceItIsUnlocked) {
+		const auto built = construction::FoundationState::Built;
+		const construction::SegmentId front = wall({2.0F, 0.0F}, {8.0F, 0.0F}, built);
+		wall({8.0F, 0.0F}, {8.0F, 0.7F}, built);
+		wall({8.0F, 0.7F}, {2.0F, 0.7F}, built);
+		wall({2.0F, 0.7F}, {2.0F, 0.0F}, built);
+		const construction::OpeningId door = construction.addOpening(front, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(door, built));
+		const Root	   site = wallSite({2.3F, 0.35F}, {7.7F, 0.35F}, 2);
+		const EntityID hauler = createTester({2.5F, -3.0F});
+		settle();
+
+		const auto takeUpLocks = [&] {
+			nav->update(kTick);
+			nav->endTick();
+		};
+		const world::WorldPoint from = kLanding + position(hauler);
+		const Deliverer			who{.position = from, .label = nav->componentAt(from), .radiusMeters = 0.3F};
+		DeliveryReach			reach;
+		const auto isInReach = [&] {
+			return reach.nearestStand(*world, &construction, *nav, site.site, fromLanding(5.0F, 0.35F), who).has_value();
+		};
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		takeUpLocks();
+		const std::uint64_t mesh = nav->navMesh().epoch();
+		ASSERT_FALSE(isInReach());
+		ASSERT_FALSE(isInReach());
+		EXPECT_EQ(reach.scans(), 1U) << "gone over again with nothing changed";
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
+		takeUpLocks();
+		ASSERT_EQ(nav->navMesh().epoch(), mesh) << "test setup: the mesh changed";
+		EXPECT_TRUE(isInReach()) << "still taken as out of reach";
 	}
 
 	// One side of it shut in by walls he knows, he delivers from the other.

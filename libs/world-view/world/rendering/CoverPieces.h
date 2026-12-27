@@ -161,6 +161,8 @@ namespace worldview {
 		glm::dvec2 to{0.0};
 		double	   sill = 0.0;
 		double	   head = 1.0;
+		// A door's own, which is an opening while it shows open and wall while it shows shut; none for one never shut.
+		construction::OpeningId door = construction::kInvalidOpening;
 	};
 
 	// A point of a wall as it stands: where it is on the ground, and how far up it is as a share of the wall's height.
@@ -209,7 +211,7 @@ namespace worldview {
 	};
 
 	// Empty where no wall is built, and where the wall view draws bare lines for want of a prism. `openings` are those that
-	// sight passes through, a list a segment of the shape.
+	// sight passes through, a door while it is open, a list a segment of the shape.
 	[[nodiscard]] StandingRun standingRun(const construction::WallGraphShape& shape, std::span<const std::vector<WallOpening>> openings);
 
 	// A run some walls of which are seen, and where its millimetres are among the others'.
@@ -241,8 +243,8 @@ namespace worldview {
 
 	// The walls the colonists see and those covered with them, as drawn (7.5). A side is as dark as the ground beside it
 	// to whoever sees it best, and dark to a colonist behind it whatever ground he sees past it; the top is as dark as the
-	// lighter of its sides, and where seen walls meet a lit top fades into a dark one. A door or window has the lighter of the
-	// two sides, since sight passes through it. What no colonist sees is dark.
+	// lighter of its sides, and where seen walls meet a lit top fades into a dark one. A window, or a door that shows open, has
+	// the lighter of the two sides, since sight passes through it. What no colonist sees is dark.
 	class StandingWalls {
 	  public:
 		StandingWalls() = default;
@@ -256,9 +258,15 @@ namespace worldview {
 		// Which readings are those of a piece.
 		[[nodiscard]] std::pair<std::size_t, std::size_t> readingsOf(std::size_t wall) const { return {walls[wall].firstReading, walls[wall].lastReading}; }
 
-		// What is drawn of the walls standing up by `lift`, for a darkness at each reading: every point of it, dark ones too, and
-		// the ground behind it never. The nearer to the viewer the later, so that each is painted over those behind it.
-		void append(std::span<const double> darkness, glm::dvec2 lift, std::vector<ValueTriangle>& out) const;
+		// The doors in the seen pieces, ascending.
+		[[nodiscard]] const std::vector<construction::OpeningId>& doors() const { return allDoors; }
+
+		// What is drawn of the walls standing up by `lift`, for a darkness at each reading and with the doors in `openDoors`,
+		// ascending, open and the others shut: every point of it, dark ones too, and the ground behind it never. The nearer to
+		// the viewer the later, so that each is painted over those behind it.
+		void append(
+			std::span<const double> darkness, std::span<const construction::OpeningId> openDoors, glm::dvec2 lift, std::vector<ValueTriangle>& out
+		) const;
 
 	  private:
 		struct Side {
@@ -270,10 +278,11 @@ namespace worldview {
 			std::array<std::size_t, 2> readings{}; // of a band's long sides, at `low` and `high`
 		};
 		struct OpeningAlong {
-			double from = 0.0;
-			double to = 0.0;
-			double sill = 0.0;
-			double head = 1.0;
+			double					from = 0.0;
+			double					to = 0.0;
+			double					sill = 0.0;
+			double					head = 1.0;
+			construction::OpeningId door = construction::kInvalidOpening;
 		};
 		// A side that has one darkness all along: any but a band's two long ones.
 		struct ShortSide {
@@ -305,7 +314,7 @@ namespace worldview {
 			double		   share = 0.0; // of the way from the station before to its part's own
 		};
 		// A convex part of a face or a top between two stations, its darkness linear from one to the other: a face's the lesser
-		// of two readings at each, and a top's the top's there.
+		// of two readings at each, its own side's first and alone in a shut door, and a top's the top's there.
 		struct Part {
 			std::size_t				   wall = 0;
 			std::size_t				   station = 1;
@@ -313,6 +322,7 @@ namespace worldview {
 			glm::dvec2				   outward{0.0};
 			double					   insetMm = 0.0;
 			bool					   isInGap = false; // it takes the light of the top
+			construction::OpeningId	   door = construction::kInvalidOpening; // the one it is of
 			std::array<std::size_t, 2> before{};
 			std::array<std::size_t, 2> after{};
 			std::size_t				   first = 0; // into the corners
@@ -335,6 +345,7 @@ namespace worldview {
 		std::vector<std::vector<Side>>	footprints; // of what is near a seen wall
 		std::vector<StandingRun::Joint> joints;
 		std::vector<WallReading>		allReadings;
+		std::vector<construction::OpeningId> allDoors;
 		std::vector<Corner>				corners;
 		std::vector<Part>				faces;
 		std::vector<Part>				tops;
