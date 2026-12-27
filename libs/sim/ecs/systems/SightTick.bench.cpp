@@ -4,6 +4,7 @@
 // Colonists walk at 2 m/s, `paces` times that where a run would take too long, on headings that change every few seconds,
 // turned back at the edge. Vision looks every fifth tick, as in the game.
 
+#include "DoorSystem.h"
 #include "PlayerVisibilitySystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
@@ -35,6 +36,7 @@
 #include <cstdint>
 #include <numbers>
 #include <random>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -161,15 +163,16 @@ namespace {
 		void addColonists(int count) {
 			for (int index = 0; index < count; ++index) {
 				const double angle = 2.0 * std::numbers::pi * index / count;
-				Walker&		 walker = walkers.emplace_back();
-				walker.colonist = world.createEntity();
-				walker.at = 20.0 * glm::dvec2(std::cos(angle), std::sin(angle));
-				walker.heading = angle * 3.0;
-				setPosition(world, walker.colonist, kLanding + walker.at);
-				world.addComponent<Colonist>(walker.colonist, Colonist{"Walker"});
-				joinColony(world, walker.colonist);
-				world.addComponent<Memory>(walker.colonist, Memory{});
+				addColonist(20.0 * glm::dvec2(std::cos(angle), std::sin(angle)), angle * 3.0);
 			}
+		}
+
+		void addColonist(const glm::dvec2& at, double heading = 0.0) {
+			const Walker& walker = walkers.emplace_back(Walker{.colonist = world.createEntity(), .at = at, .heading = heading});
+			setPosition(world, walker.colonist, kLanding + walker.at);
+			world.addComponent<Colonist>(walker.colonist, Colonist{"Walker"});
+			joinColony(world, walker.colonist);
+			world.addComponent<Memory>(walker.colonist, Memory{});
 		}
 	};
 
@@ -251,6 +254,55 @@ namespace {
 		}
 	}
 
+	// The frames of a pass in which a house's front door has just opened or shut, with some colonists in the street before it,
+	// all of them in sight of it, and one in the back room who isn't. The time is the whole pass's; `worstMs` is its slowest
+	// frame, on average, and `mostMs` the slowest of all.
+	void BM_SightTickDoor(benchmark::State& state) {
+		constexpr int kFramesOfAPass = 5;
+		constexpr int kAbreast = 10;
+		Colony		  colony;
+		colony.addTown();
+		DoorSystem& doors = colony.world.registerSystem<DoorSystem>();
+		doors.setConstructionWorld(&colony.walls);
+		// The sixteenth house's, at (4, -5.5) in a street 5 m wide.
+		const construction::OpeningId door = colony.walls.openings()[30].id;
+		colony.addColonist({4.0, 1.5});
+		for (int index = 0; index < static_cast<int>(state.range(0)); ++index) {
+			colony.addColonist({1.75 + (0.5 * (index % kAbreast)), -6.3 - (0.9 * (index / kAbreast))});
+		}
+		colony.vision.setUpdateInterval(kFramesOfAPass);
+		const auto pass = [&](bool isOpen) {
+			colony.walls.setDoorSetting(door, isOpen ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed);
+			double whole = 0.0;
+			double worst = 0.0;
+			for (int frame = 0; frame < kFramesOfAPass; ++frame) {
+				const Clock::time_point start = Clock::now();
+				doors.update(kTick);
+				colony.vision.update(kTick);
+				const double frameMs = millisecondsSince(start);
+				whole += frameMs;
+				worst = std::max(worst, frameMs);
+			}
+			return std::pair(whole, worst);
+		};
+		bool isOpen = false;
+		pass(isOpen);
+		const std::uint64_t buildsBefore = colony.vision.polygonBuildCount();
+		double				worstFrames = 0.0;
+		double				most = 0.0;
+		for ([[maybe_unused]] auto iteration : state) {
+			isOpen = !isOpen;
+			const auto [whole, worst] = pass(isOpen);
+			state.SetIterationTime(whole / 1'000.0);
+			worstFrames += worst;
+			most = std::max(most, worst);
+		}
+		state.counters["looks"] =
+			benchmark::Counter(static_cast<double>(colony.vision.polygonBuildCount() - buildsBefore), benchmark::Counter::kAvgIterations);
+		state.counters["worstMs"] = benchmark::Counter(worstFrames, benchmark::Counter::kAvgIterations);
+		state.counters["mostMs"] = most;
+	}
+
 	// Hours of three colonists' walks at ten times their pace, over 2 km each way with a tree here and there.
 	void BM_SeenRecordAfterHours(benchmark::State& state) {
 		Colony colony;
@@ -267,4 +319,5 @@ namespace {
 BENCHMARK(BM_SightTickForest)->Arg(1)->Arg(12)->Arg(40)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SightTickTown)->Arg(3)->Arg(30)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SightTickWallBuilt)->Arg(0)->Arg(1)->UseManualTime()->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_SightTickDoor)->Arg(0)->Arg(1)->Arg(10)->Arg(50)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_SeenRecordAfterHours)->Arg(1)->Arg(3)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
