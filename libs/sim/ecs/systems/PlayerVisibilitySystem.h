@@ -86,8 +86,9 @@ namespace ecs {
 		// then to that eased shape, a side rim where it lies along either. Off the polygon path it lies in his
 		// leg's ring; on it, it can reach up to `lead` past seen ground ahead of him, where the cover's unseen
 		// fill hides it. The polygon is seen from where he truly is and is only ever cut, so drawn behind he is
-		// lit nothing he hasn't seen. None when his sight is too small to hold a leg, when `standing` is out of
-		// his polygon, or on the polygon path when a jump dropped the polygon (until vision builds the next).
+		// lit nothing he hasn't seen. None when his sight is too small to hold a leg, or on the polygon path when
+		// the shape round `standing` doesn't hold the polygon's eye, or a jump dropped the polygon (until vision
+		// builds the next).
 		// The shape is kept until his build, `standing`, his eased rim, or the tunables it reads change, and
 		// the pointer is good until the next call for him or the next update.
 		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist, world::WorldPoint standing) const;
