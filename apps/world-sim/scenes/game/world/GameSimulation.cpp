@@ -96,6 +96,7 @@ namespace world_sim {
 		  ground(args.ground),
 		  placement(args.placement),
 		  notices(std::move(args.notices)),
+		  fieldStore(rules.fields),
 		  evaluator(rules.entries, assets::AssetRegistry::Get(), rules.colonists.kinds, rules.rowConditions) {
 		LOG_INFO(Game, "Session seed: %llu", static_cast<unsigned long long>(args.sessionSeed));
 		registerSystems(args);
