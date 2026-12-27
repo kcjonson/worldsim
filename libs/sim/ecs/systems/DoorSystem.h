@@ -5,7 +5,7 @@
 // An ordinary door is open while somebody needs it, and until holdOpenSeconds after: a body stands in the doorway, or a
 // walking mover's route goes through it and he has come up to it. An always-open one is open.
 // Any body in a locked door holds it while it is still open; once shut, no body opens it.
-// A pile or a crate that reaches into a doorway keeps its door open, locked or not, and people walk through until it is gone.
+// While a pile or a crate reaches into a doorway, its door is an always-open one, whatever its setting.
 // An animal opens no door, and holds an open one only by standing in it. Only an always-open door lets one in.
 //
 // The state moves nothing else: not ConstructionWorld::version(), not the nav mesh, not a route.
@@ -102,7 +102,7 @@ class DoorSystem : public ISystem {
 	struct Door {
 		construction::OpeningId	  id = construction::kInvalidOpening;
 		Doorway					  doorway;
-		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up, which waits out a pause
+		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up, which waits out a pause; AlwaysOpen while held by a thing
 		DoorState				  state;
 		bool					  isClearForAnimals = false;
 		std::uint64_t			  animalTick = 0; // when an animal was last in it
@@ -124,11 +124,12 @@ class DoorSystem : public ISystem {
 	/// Takes up the doors built, taken out, or moved since the last update.
 	void refreshDoors();
 	void takeUpSettings();
+	/// Finds the things that reach into doorways again, when any by one, or a doorway, has changed.
+	void lookAtThings();
 	void need(Door& door);
 	void set(Door& door, bool isOpen);
 	void forgetChanges();
 	void needWhereBodiesStand();
-	void needWhereThingsLie();
 	void needWhereRoutesGo(float scaledDeltaTime);
 	void needAhead(const world::WorldPoint& at, double reachMeters, const NavPath& path, const Route& route);
 	void listDoors(const world::WorldPoint& at, const NavPath& path, Route& route) const;
@@ -150,12 +151,19 @@ class DoorSystem : public ISystem {
 
 	std::vector<construction::OpeningId> lastChanged; // the last of stateChanges, one door each
 
-	// A thing on the ground and a doorway it reaches into, or, of the piles by a doorway, might grow into.
-	struct InDoorway {
-		EntityID	thing = kInvalidEntity;
-		std::size_t slot = 0;
+	struct Lying {
+		EntityID		  thing = kInvalidEntity;
+		world::WorldPoint at;
+		uint32_t		  quantity = 0; // a pile's
+		bool			  isCarried = false;
+
+		friend bool operator==(const Lying&, const Lying&) = default;
 	};
-	/// Which piles lie by a doorway changes when one comes or goes, or a doorway does.
+	struct InDoorway {
+		EntityID				thing = kInvalidEntity;
+		construction::OpeningId door = construction::kInvalidOpening;
+	};
+	/// Which piles lie by a doorway changes when one comes or goes, or a doorway does: none moves.
 	struct PilesBy {
 		std::uint64_t doors = 0;
 		std::uint64_t stacks = 0;
@@ -164,10 +172,13 @@ class DoorSystem : public ISystem {
 		friend bool operator==(const PilesBy&, const PilesBy&) = default;
 	};
 	ThingGround							 thingGround;
-	std::vector<InDoorway>				 pilesNear;
+	std::vector<EntityID>				 pilesNear;
 	PilesBy								 pilesReadAt;
+	std::vector<Lying>					 lying; // the piles by a doorway and every crate, as last looked at
+	std::vector<Lying>					 lyingNow; // lookAtThings' scratch
 	std::vector<InDoorway>				 reaching;
 	std::vector<construction::OpeningId> doorsHeld;
+	bool								 isHeldNew = false; // since the settings were last taken up
 
 	std::unordered_map<EntityID, Route> routes; // of those walking one
 

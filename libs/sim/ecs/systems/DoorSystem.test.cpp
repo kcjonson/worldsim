@@ -314,6 +314,7 @@ namespace ecs {
 				EXPECT_EQ(doors->heldByThings(), std::vector{door});
 				EXPECT_EQ(secondsUntilShut(3.0), std::nullopt);
 				EXPECT_TRUE(doors->passageOf(door)->people);
+				EXPECT_TRUE(doors->passageOf(door)->animals) << "as through one always open";
 				world.getComponent<ResourceStack>(pile)->quantity = 5;
 				EXPECT_TRUE(secondsUntilShut(3.0).has_value());
 				EXPECT_TRUE(doors->heldByThings().empty());

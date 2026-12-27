@@ -11,8 +11,8 @@
 #include <vector>
 
 // Which built doors are closed to whom, by the player's settings (docs/technical/doors.md 5). Never by whether one stands
-// open or shut: that is no matter of a route's. A locked door that a thing lying in it keeps open is closed to nobody it wouldn't
-// be closed to unlocked, until the thing is gone.
+// open or shut: that is no matter of a route's. One held open by a thing lying in it is an always-open one until the
+// thing is gone.
 
 namespace nav {
 
@@ -55,7 +55,7 @@ namespace nav {
 	  private:
 		struct Door {
 			construction::OpeningId	  id = construction::kInvalidOpening;
-			construction::DoorSetting setting = construction::DoorSetting::Ordinary; // a held one's is Ordinary when it is locked
+			construction::DoorSetting setting = construction::DoorSetting::Ordinary; // AlwaysOpen while held
 		};
 
 		std::vector<Door>							doors; // ascending id

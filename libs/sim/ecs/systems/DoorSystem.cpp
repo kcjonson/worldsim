@@ -48,6 +48,8 @@ void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	openDoors.clear();
 	doorways = {};
 	routes.clear();
+	reaching.clear();
+	doorsHeld.clear();
 	++doorsRevision;
 }
 
@@ -73,7 +75,7 @@ std::unordered_set<cons::OpeningId> DoorSystem::openOnes() const {
 
 std::optional<cons::OpeningId> DoorSystem::doorwayReachedBy(EntityID thing) const {
 	const auto found = std::ranges::find(reaching, thing, &InDoorway::thing);
-	return found != reaching.end() && found->slot < doors.size() ? std::optional(doors[found->slot].id) : std::nullopt;
+	return found != reaching.end() ? std::optional(found->door) : std::nullopt;
 }
 
 std::optional<DoorSystem::Passage> DoorSystem::passageOf(cons::OpeningId door) const {
@@ -104,8 +106,8 @@ void DoorSystem::update(float deltaTime) {
 	++tick;
 	clock += static_cast<double>(scaledDeltaTime);
 	needWhereBodiesStand(); // by the settings as they were, so that a lock never shuts on somebody who got in before it
+	lookAtThings();
 	takeUpSettings();
-	needWhereThingsLie();
 	if (doors.empty()) {
 		routes.clear();
 		return;
@@ -207,23 +209,25 @@ void DoorSystem::listOpenDoors() {
 }
 
 void DoorSystem::takeUpSettings() {
-	if (settingVersion == constructionWorld->doorSettingVersion()) {
+	if (settingVersion == constructionWorld->doorSettingVersion() && !isHeldNew) {
 		return;
 	}
 	settingVersion = constructionWorld->doorSettingVersion();
+	isHeldNew = false;
 	auto opening = constructionWorld->openings().begin();
 	for (Door& door : doors) {
 		while (opening->id < door.id) {
 			++opening;
 		}
-		if (door.setting == opening->setting) {
+		const DoorSetting setting = std::ranges::binary_search(doorsHeld, door.id) ? DoorSetting::AlwaysOpen : opening->setting;
+		if (door.setting == setting) {
 			continue;
 		}
 		if (door.setting == DoorSetting::AlwaysOpen) {
 			door.neededAt = clock; // it was needed until now
 			door.neededAtGameTime = gameTime;
 		}
-		door.setting = opening->setting;
+		door.setting = setting;
 		if (door.setting == DoorSetting::AlwaysOpen) {
 			door.isClearForAnimals = true;
 			if (!door.state.isOpen) {
@@ -281,47 +285,55 @@ void DoorSystem::needWhereBodiesStand() {
 	}
 }
 
-void DoorSystem::needWhereThingsLie() {
-	reaching.clear();
-	doorsHeld.clear();
-	if (doors.empty()) {
-		return;
-	}
-	const auto look = [this](EntityID thing, const world::WorldPoint& at, std::size_t slot, bool holds) {
-		const Doorway& doorway = doors[slot].doorway;
-		if (!doorway.frame.reaches(at)) {
-			return;
-		}
-		const GroundBox door{.half = glm::vec2(doorway.halfMeters), .along = glm::vec2(doorway.along)};
-		const GroundBox covered = thingGround ? thingGround(thing) : GroundBox{};
-		if (!groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(at), covered, 0.0F)) {
-			return;
-		}
-		reaching.push_back({.thing = thing, .slot = slot});
-		if (holds) {
-			need(doors[slot]);
-			doorsHeld.push_back(doors[slot].id);
-		}
-	};
-
+void DoorSystem::lookAtThings() {
 	const PilesBy now{.doors = doorsRevision, .stacks = world->revisionOf<ResourceStack>(), .locations = world->revisionOf<Location>()};
+	const bool	  sameDoors = pilesReadAt.doors == now.doors;
+	const auto	  isByADoorway = [this](const world::WorldPoint& at) {
+		   bool found = false;
+		   visitDoorwaysHolding(at, kThingReachMeters, [&found](std::size_t) { found = true; });
+		   return found;
+	};
 	if (pilesReadAt != now) {
 		pilesReadAt = now;
 		pilesNear.clear();
 		for (auto [pile, stack, location] : world->view<ResourceStack, Location>()) {
-			visitDoorwaysHolding(location.point, kThingReachMeters, [this, pile](std::size_t slot) { pilesNear.push_back({.thing = pile, .slot = slot}); });
+			if (isByADoorway(location.point)) {
+				pilesNear.push_back(pile);
+			}
 		}
 	}
-	for (const InDoorway& near : pilesNear) {
-		const auto* stack = world->getComponent<ResourceStack>(near.thing);
-		look(near.thing, world->getComponent<Location>(near.thing)->point, near.slot, stack->quantity > 0);
+	lyingNow.clear();
+	for (const EntityID pile : pilesNear) {
+		lyingNow.push_back({.thing = pile, .at = world->getComponent<Location>(pile)->point, .quantity = world->getComponent<ResourceStack>(pile)->quantity});
 	}
 	for (auto [crate, packaged, location] : world->view<Packaged, Location>()) {
-		visitDoorwaysHolding(location.point, kThingReachMeters, [&](std::size_t slot) { look(crate, location.point, slot, !packaged.beingCarried); });
+		lyingNow.push_back({.thing = crate, .at = location.point, .isCarried = packaged.beingCarried});
+	}
+	if (sameDoors && lyingNow == lying) {
+		return;
+	}
+	lying.swap(lyingNow);
+
+	reaching.clear();
+	doorsHeld.clear();
+	for (const Lying& each : lying) {
+		visitDoorwaysHolding(each.at, kThingReachMeters, [&](std::size_t slot) {
+			const Doorway&	doorway = doors[slot].doorway;
+			const GroundBox door{.half = glm::vec2(doorway.halfMeters), .along = glm::vec2(doorway.along)};
+			const GroundBox covered = thingGround ? thingGround(each.thing) : GroundBox{};
+			if (!groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(each.at), covered, 0.0F)) {
+				return;
+			}
+			reaching.push_back({.thing = each.thing, .door = doors[slot].id});
+			if (!each.isCarried) {
+				doorsHeld.push_back(doors[slot].id);
+			}
+		});
 	}
 	std::ranges::sort(doorsHeld);
 	const auto repeated = std::ranges::unique(doorsHeld);
 	doorsHeld.erase(repeated.begin(), repeated.end());
+	isHeldNew = true;
 }
 
 void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {

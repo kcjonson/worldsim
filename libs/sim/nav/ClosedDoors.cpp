@@ -44,8 +44,8 @@ namespace nav {
 		if (world != nullptr) {
 			for (const cons::Opening& opening : world->openings()) {
 				if (opening.state == cons::FoundationState::Built && cons::isDoor(opening)) {
-					const bool isHeldOpen = opening.setting == cons::DoorSetting::LockedClosed && std::ranges::binary_search(held, opening.id);
-					found.push_back({.id = opening.id, .setting = isHeldOpen ? cons::DoorSetting::Ordinary : opening.setting});
+					const bool isHeld = std::ranges::binary_search(held, opening.id);
+					found.push_back({.id = opening.id, .setting = isHeld ? cons::DoorSetting::AlwaysOpen : opening.setting});
 				}
 			}
 			wallsVersion = world->version();
