@@ -104,7 +104,7 @@ namespace fields {
 			std::ofstream(
 				file
 			) << "<Fields><mostPoints>1000</mostPoints><leastAreaSquareMeters>0</leastAreaSquareMeters><rows>1</rows></Fields>";
-			EXPECT_EQ(loadFieldConfig(file).errors.size(), 3U) << "no point distance, no area, and an element nothing reads";
+			EXPECT_EQ(loadFieldConfig(file).errors.size(), 4U) << "no point distance, no row spacing, no area, and an element nothing reads";
 		}
 
 	} // namespace

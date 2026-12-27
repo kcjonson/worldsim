@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  What the outline of a field may be (docs/technical/fields-architecture.md, Shape rules).
+  What the outline of a field may be (docs/technical/fields-architecture.md, Shape rules), and the lines that
+  show its rows.
 -->
 <Fields>
   <!-- More than a foundation's, since a field follows the ground's own shapes. -->
@@ -8,4 +9,5 @@
   <!-- Between two points in a row round the outline. -->
   <leastPointDistanceMeters>0.5</leastPointDistanceMeters>
   <leastAreaSquareMeters>4</leastAreaSquareMeters>
+  <rowLineSpacingMeters>1</rowLineSpacingMeters>
 </Fields>

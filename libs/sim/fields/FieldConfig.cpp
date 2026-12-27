@@ -17,6 +17,7 @@ namespace fields {
 		constexpr const char* kMostPoints = "mostPoints";
 		constexpr const char* kLeastPointDistance = "leastPointDistanceMeters";
 		constexpr const char* kLeastArea = "leastAreaSquareMeters";
+		constexpr const char* kRowLineSpacing = "rowLineSpacingMeters";
 
 	} // namespace
 
@@ -40,8 +41,11 @@ namespace fields {
 		outline.maxPoints = reader.childInteger(root, kRoot, kMostPoints, 3);
 		const double leastPointDistanceMeters = moreThanNone(kLeastPointDistance);
 		outline.leastAreaSquareMeters = moreThanNone(kLeastArea);
-		assets::onlyChildren(root, {kMostPoints, kLeastPointDistance, kLeastArea}, std::string("<") + kRoot + ">", source, load.errors);
-		for (const char* name : {kMostPoints, kLeastPointDistance, kLeastArea}) {
+		load.config.rowLineSpacingMeters = moreThanNone(kRowLineSpacing);
+		assets::onlyChildren(
+			root, {kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing}, std::string("<") + kRoot + ">", source, load.errors
+		);
+		for (const char* name : {kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing}) {
 			if (root.child(name).next_sibling(name)) {
 				load.errors.push_back(source + ": <" + name + "> is there twice");
 			}
