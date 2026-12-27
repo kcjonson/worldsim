@@ -18,12 +18,12 @@
 namespace worldview {
 
 	struct GroundcoverUniforms {
-		cedar::Vec2 cursorWorld{0.0F, 0.0F}; // interaction centre, world space
+		cedar::Vec2 cursorWorld{0.0F, 0.0F}; // interaction centre, in the instances' metres
 		int32_t			 enabled = 0;			  // 1 applies the deform
 		float			 openness = 1.0F;		  // resting clump scale 0..1 (1 = full size)
 		float			 reach = 0.0F;			  // max local vertex distance from a clump's base (meters)
-		float			 cursorRadius = 0.0F;	  // interaction radius, world space
-		float			 cursorStrength = 0.0F;	  // push distance at a clump's outer tips, world space
+		float			 cursorRadius = 0.0F;	  // interaction radius, meters
+		float			 cursorStrength = 0.0F;	  // push distance at a clump's outer tips, meters
 		float			 padding = 0.0F;		  // std140 pads the block to 16 bytes
 	};
 	static_assert(sizeof(GroundcoverUniforms) == base_shader::kGroundcover.size);

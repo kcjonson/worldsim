@@ -71,7 +71,7 @@ class BakedChunkRenderer {
 	/// GPU resources for one height bucket of one sub-region.
 	struct BakedMeshGPU {
 		cedar::GLVertexArray vao;     // VAO with baked vertex data
-		cedar::GLBuffer vertexVBO;    // Pre-transformed vertices (world-space)
+		cedar::GLBuffer vertexVBO;    // Pre-transformed vertices (metres from the chunk's middle)
 		cedar::GLBuffer offsetVBO;    // Each vertex's offset from its plant's spot (StandingOffsets)
 		cedar::GLBuffer indexIBO;     // Combined indices
 		uint32_t indexCount = 0;         // Total indices in IBO
@@ -83,7 +83,7 @@ class BakedChunkRenderer {
 	/// GPU resources for a single sub-region's baked short flora.
 	struct BakedSubChunkData {
 		BakedMeshGPU floraMesh;          // Baked short flora for this sub-region
-		float minX = 0, minY = 0;        // World-space bounds for culling
+		float minX = 0, minY = 0;        // Bounds for culling, from the chunk's middle
 		float maxX = 0, maxY = 0;
 		uint32_t edits = 0;              // The sub-region's edit count this mesh was made at
 	};

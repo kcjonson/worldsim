@@ -72,7 +72,7 @@ namespace assets::globe::test_support {
 			placement.distribution = args.distribution;
 			placement.spacing.minDistance = args.minDistance;
 			placement.clumping = args.clumping;
-			placement.nearTileType = args.near;
+			placement.nearSurface = args.near;
 			placement.nearDistance = args.nearMeters;
 			def.placement.biomes.push_back(placement);
 		}
@@ -205,7 +205,7 @@ namespace assets::globe::test_support {
 		bool readsSurfaces() const {
 			return std::ranges::any_of(spawnOrder, [](const std::string& defName) {
 				const AssetDefinition* def = AssetRegistry::Get().getDefinition(defName);
-				return def != nullptr && !std::ranges::all_of(def->placement.biomes, &std::string::empty, &BiomePlacement::nearTileType);
+				return def != nullptr && !std::ranges::all_of(def->placement.biomes, &std::string::empty, &BiomePlacement::nearSurface);
 			});
 		}
 

@@ -71,7 +71,7 @@ class PlacementSystem {
 		world::WorldCamera*		 camera;
 		assets::PlacementExecutor* placementExecutor; // owns harvestable resource pools
 		ecs::NavigationSystem*			 navigation;		  // where furniture may go (isAreaBuildableNow)
-		uint64_t						 worldSeed;		  // for the traits of a spawned entity (computeTreeTraits)
+		uint64_t						 worldSeed;		  // for the traits of a spawned entity (assets::globe::plantTraits)
 		Callbacks						 callbacks;
 		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};

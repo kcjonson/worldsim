@@ -511,8 +511,8 @@ namespace queries::test {
 	// A weighted pick of alike points drawn round the creature takes the first point that fits and draws no more, so a
 	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick. They are
 	// the points std::uniform_real_distribution<float> gives from the same generator, the angle then the distance, to
-	// the rounding of places. Far from the world's origin as near it: the row's radius bounds the draw, so no point is lost to
-	// measuring its distance back from rounded world coordinates.
+	// the rounding of places. From two places: the row's radius bounds the draw, so no point is lost to measuring its distance
+	// back from rounded places.
 	TEST_F(QueriesTest, AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore) {
 		load(
 			R"(<chain id="wander"><go query="ring"/></chain>

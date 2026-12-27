@@ -208,7 +208,7 @@ namespace {
 			for (const ecs::MemoryCell& cell : remembered.cells) {
 				filed += cell.keys.size();
 				if (cell.keys.empty() || remembered.cellAt(cell.cell) != &cell) {
-					return "def " + std::to_string(defNameId) + " cell " + cellText(cell.cell);
+					return "def " + std::to_string(defNameId) + " cell " + cell.cell.text();
 				}
 			}
 			if (filed != remembered.keys.size() || remembered.cellIndex.size() != remembered.cells.size()) {

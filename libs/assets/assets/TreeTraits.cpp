@@ -1,22 +1,14 @@
 #include "TreeTraits.h"
 
 #include "assets/AssetDefinition.h"
-#include "world/coordinates/WorldGrid.h"
 #include "world/generation/GroveShape.h"
-#include "world/globe/Groves.h"
-
-#include <glm/vec3.hpp>
 
 #include <array>
 #include <cstddef>
-#include <string_view>
 
 namespace assets {
 
 	namespace {
-
-		constexpr uint64_t kAgeHashSalt = 0x7EE5A9E5C0FFEEULL;
-		constexpr uint64_t kVariantSalt = 0x5A71A27B10CCULL;
 
 		// Share of a tree's age value that comes from the age field; the rest is its own hash,
 		// so a patch leans one way without every tree in it being the same age.
@@ -33,31 +25,6 @@ namespace assets {
 			0.0F,	   0.25495F, 0.31032F, 0.35091F, 0.38527F, 0.41610F, 0.44502F, 0.47274F, 0.5F,
 			0.52728F, 0.55495F, 0.58388F, 0.61491F, 0.64926F, 0.68992F, 0.74540F, 1.0F,
 		};
-
-		uint64_t mix64(uint64_t z) {
-			z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-			z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-			return z ^ (z >> 31);
-		}
-
-		// FNV-1a: std::hash differs between standard libraries, and traits must not.
-		uint64_t nameHash(std::string_view name) {
-			uint64_t h = 0xCBF29CE484222325ULL;
-			for (const char c : name) {
-				h ^= static_cast<unsigned char>(c);
-				h *= 0x100000001B3ULL;
-			}
-			return h;
-		}
-
-		uint64_t cellHash(world::WorldCell cell, uint64_t salt) {
-			return mix64(salt ^ mix64(cell.drawNumber()));
-		}
-
-		// [0,1)
-		float unitFloat(uint64_t h) {
-			return static_cast<float>(static_cast<double>(h >> 11) * (1.0 / 9007199254740992.0));
-		}
 
 		float uniformFromField(float field) {
 			constexpr size_t kSteps = kFieldQuantiles.size() - 1;
@@ -101,27 +68,6 @@ namespace assets {
 			}
 		}
 		return static_cast<uint8_t>(last);
-	}
-
-	TreeTraits computeTreeTraits(const AssetDefinition& def, world::WorldPoint point, uint64_t worldSeed) {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		const world::WorldCell	cell = grid.cell(point, kTraitCellSize);
-		const uint64_t			defSalt = worldSeed ^ nameHash(def.defName);
-
-		TreeTraits traits;
-		if (def.ageClasses.size() > 1) {
-			const world::globe::Groves groves(static_cast<double>(grid.planet().radiusMillimeters()) * 1e-3, worldSeed);
-			const glm::dvec3		   direction(directionOf(grid.cellCenter(cell, kTraitCellSize).place()));
-			traits.ageClass = ageClassOf(
-				def,
-				{.field = groves.ageAt(direction), .stand = groves.standAt(direction), .own = unitFloat(cellHash(cell, defSalt ^ kAgeHashSalt))}
-			);
-		}
-		const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[traits.ageClass].variants;
-		if (variants > 1) {
-			traits.variant = static_cast<uint16_t>(cellHash(cell, defSalt ^ kVariantSalt) % variants);
-		}
-		return traits;
 	}
 
 } // namespace assets

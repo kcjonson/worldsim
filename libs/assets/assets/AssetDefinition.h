@@ -439,7 +439,7 @@ namespace assets {
 	/// Ground-role settings, read from the AssetDef's top-level ground elements.
 	struct GroundParams {
 		std::optional<world::Surface> surface;	  // The land surface this tile set paints; unset until <surface> parses
-		float						  periodMeters = 4.0F;	// Meters one variant covers; must divide 512 so tiles line up across chunks
+		float						  periodMeters = 4.0F;	// Meters one variant covers
 		uint32_t					  pixelsPerMeter = 64;	// Bake density; a 4 m variant at 64 is a 256 x 256 layer
 		GroundRotate				  rotate = GroundRotate::Free;
 		GroundMacro					  macro;
@@ -597,8 +597,8 @@ namespace assets {
 		SpacingParams  spacing;	 // Only used if distribution == Spaced
 
 		// Surface proximity - for rules like "near Water"
-		std::string nearTileType;		 // e.g., "Water" (empty = no restriction)
-		float		nearDistance = 0.0F; // Max metres from nearTileType to spawn
+		std::string nearSurface;		 // a land surface or water, e.g. "Water" (empty = no restriction)
+		float		nearDistance = 0.0F; // Max metres from nearSurface to spawn
 	};
 
 	/// The range a placed instance's scale is drawn from (<placement><scale min max/>).
@@ -618,7 +618,7 @@ namespace assets {
 		std::optional<Pole>			pole;
 		PlacementScale				scale;
 		// Meters between the spots placement tries (<samplePitch>, 1, 2 or 4): one jittered try per
-		// pitch-sized block, so a def tops out at 1000 / pitch^2 per 1,000 m2 before spawn chance.
+		// cell that far across, so a def tops out at 1000 / pitch^2 per 1,000 m2 before spawn chance.
 		uint16_t					samplePitch = 4;
 		// Spaced placement also keeps crowns apart (<crownSpacing>, 0 = off): two crown-spaced
 		// instances of any defs stand at least crownSpacing * (r1 + r2) * (0.5 + 0.5 * rSmall / rLarge)

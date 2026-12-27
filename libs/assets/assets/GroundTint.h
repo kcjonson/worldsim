@@ -1,8 +1,8 @@
 #pragma once
 
 // A ground def's <macro> block (docs/technical/ground-textures.md, "Shader"): the low-frequency tint the
-// tile shader mixes each surface's color toward, dry or lush, by the per-chunk macro texture. The loader
-// and AssetValidator read it through one function, readGroundMacro.
+// tile shader mixes each surface's color toward, dry or lush, by the chunk picture's tints (u_tints in
+// globe_land.glsl). The loader and AssetValidator read it through one function, readGroundMacro.
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>

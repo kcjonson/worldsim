@@ -17,7 +17,7 @@ namespace assets {
 		}
 
 		// Plants a successful roll places: a clump of clumpSizeMin to clumpSizeMax, uniformly, as
-		// PlacementExecutor draws it; one otherwise.
+		// PlantPlacement draws it; one otherwise.
 		float instancesPerRoll(const BiomePlacement& placement) {
 			if (placement.distribution != Distribution::Clumped) {
 				return 1.0F;
@@ -49,7 +49,7 @@ namespace assets {
 				const BiomePlacement* placement =
 					definition->placement.findBiome(worldgen::biomeToString(static_cast<worldgen::Biome>(biome)));
 				// A conditional placement (near="Mud") is left out: the planet can't see the surface it keys on.
-				if (placement == nullptr || !placement->nearTileType.empty()) {
+				if (placement == nullptr || !placement->nearSurface.empty()) {
 					continue;
 				}
 				const float density =

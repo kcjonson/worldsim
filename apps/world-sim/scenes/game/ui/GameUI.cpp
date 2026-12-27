@@ -243,7 +243,7 @@ namespace world_sim {
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
 		worldPixelsPerMeter = pixelsPerMeter;
 		minimapSite = crashSite;
-		minimapPanel.get()->setContext({0.0F, 0.0F}, latDeg, lonDeg);
+		minimapPanel.get()->setContext(latDeg, lonDeg);
 	}
 
 	world::CoveredEdges GameUI::coveredEdges(float interfaceScale) {

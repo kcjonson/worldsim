@@ -4,6 +4,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
 #include "assets/VariantSeed.h"
+#include "assets/placement/globe/PlantTraits.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPointTestSupport.h"
@@ -52,28 +53,23 @@ namespace assets {
 			return out;
 		}
 
+		world::globe::Groves testGroves() {
+			const double radiusMeters = static_cast<double>(world::WorldGrid::active().planet().radiusMillimeters()) * 1e-3;
+			return {radiusMeters, kSeed};
+		}
+
 		TreeTraits traitsAt(const AssetDefinition& def, world::WorldPoint spot) {
-			return computeTreeTraits(def, spot, kSeed);
+			const world::globe::Groves groves = testGroves();
+			return globe::plantTraits({.def = def, .groves = groves, .place = spot.place(), .worldSeed = kSeed});
 		}
 
 	} // namespace
 
-	TEST(TreeTraits, DeterministicAndSharedWithinADecimeterCell) {
+	TEST(TreeTraits, Deterministic) {
 		const AssetDefinition def = agedTree();
 		for (const world::WorldPoint& spot : spreadSpots(200)) {
 			EXPECT_EQ(traitsAt(def, spot), traitsAt(def, spot));
 		}
-		// Of the places 3 cm apart most are in one cell.
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		int						together = 0;
-		for (const world::WorldPoint& spot : spreadSpots(200)) {
-			const world::WorldPoint beside = spot + glm::dvec2(0.03, 0.0);
-			if (grid.cell(spot, kTraitCellSize) == grid.cell(beside, kTraitCellSize)) {
-				++together;
-				EXPECT_EQ(traitsAt(def, spot), traitsAt(def, beside));
-			}
-		}
-		EXPECT_GT(together, 100);
 	}
 
 	// Over 10,000 trees the age mix is the def's weights within 0.03 each, and every
@@ -103,8 +99,7 @@ namespace assets {
 
 		int thicketTrees = 0;
 		int thicketSaplings = 0;
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		const world::globe::Groves groves(static_cast<double>(grid.planet().radiusMillimeters()) * 1e-3, kSeed);
+		const world::globe::Groves groves = testGroves();
 		for (const world::WorldPoint& spot : spreadSpots(200000)) {
 			if (world::grove::thicketWeight(groves.standAt(directionOf(spot.place()))) > 0.5F) {
 				++thicketTrees;
