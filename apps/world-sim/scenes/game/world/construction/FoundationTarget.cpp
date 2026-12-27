@@ -88,7 +88,8 @@ namespace world_sim {
 	}
 
 	construction::SnapShapes FoundationTarget::snapShapes(const world::Frame& frame) const {
-		return construction::foundationSnapShapes(constructionWorld, frame);
+		return drawnAreas != nullptr ? construction::areaSnapShapes(constructionWorld, *drawnAreas, frame)
+									 : construction::foundationSnapShapes(constructionWorld, frame);
 	}
 
 	geometry::Ring FoundationTarget::fitted(const world::Frame& frame, geometry::Ring ring) const {

@@ -680,7 +680,7 @@ namespace world_sim {
 		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
 		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
 
-		/// The shapes the tools snap to, in frame_, read again only when the area target, its version, or the frame has changed.
+		/// The shapes the tool snaps to, in frame_, read again only when what draws, its version, or the frame has changed.
 		[[nodiscard]] const construction::SnapShapes& snapShapes() const;
 
 		/// Origin-close catch radius in meters at the current zoom, the same on screen at every zoom.
@@ -1006,7 +1006,8 @@ namespace world_sim {
 		cedar::Vec2				pointerWorld_{0.0F, 0.0F}; // the last move's pointer before any snap, read only while followingPointer_
 		construction::ValidationResult	lastValidation_;
 
-		// snapShapes() as last read, and whose they were and that one's version then.
+		// snapShapes() as last read, and whose they were (null for a wall's or an opening's, which take foundations alone) and
+		// the version then.
 		mutable std::optional<construction::SnapShapes> snapShapes_;
 		mutable const AreaTarget*						snapShapesArea_ = nullptr;
 		mutable std::uint64_t							snapShapesVersion_ = 0;

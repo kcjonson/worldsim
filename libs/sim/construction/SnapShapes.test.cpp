@@ -1,8 +1,11 @@
 #include "SnapShapes.h"
 
 #include "ConstructionWorld.h"
+#include "DrawnAreas.h"
 #include "SnapEngine.h"
 #include "SnapTestFixtures.h"
+
+#include <fields/FieldStore.h>
 
 #include <gtest/gtest.h>
 
@@ -40,4 +43,29 @@ TEST(SnapShapes, ATieGoesToTheLaterFoundation) {
 			EXPECT_EQ(edge->shape.id, later.id);
 		}
 	}
+}
+
+// Whatever is drawn catches a field's edge as it does a foundation's, in the field's own frame and out of it.
+TEST(SnapShapes, FieldsComeAfterFoundations) {
+	const fields::FieldConfig rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
+	ConstructionWorld		  world;
+	fields::FieldStore		  store(rules);
+	const DrawnAreas		  areas(world, store);
+	const geometry::Ring	  drawn{{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
+	ASSERT_TRUE(world.commitFoundation(landingFrame(), drawn, "Wood").ok());
+	const world::Frame	  fieldFrame = world::Frame::at(landingFrame().point(geometry::Vec2i64{20000, 0}));
+	const fields::FieldId field = store.add(fieldFrame, drawn, 0).id;
+	ASSERT_NE(field, fields::kInvalidField);
+
+	for (const world::Frame& frame : {landingFrame(), fieldFrame}) {
+		const SnapShapes shapes = areaSnapShapes(world, areas, frame);
+		ASSERT_EQ(shapes.shapes.size(), 2U);
+		EXPECT_EQ(shapes.shapes[0].key.kind, ShapeKind::Foundation);
+		EXPECT_EQ(shapes.shapes[1].key, (ShapeKey{ShapeKind::Field, field}));
+		EXPECT_EQ(shapes.shapes[1].own.outer, drawn);
+		const auto edge = nearestShapeEdge(shapes, frame.meters(fieldFrame.point(geometry::Vec2i64{2500, -100})), 0.3F);
+		ASSERT_TRUE(edge.has_value());
+		EXPECT_EQ(edge->shape, (ShapeKey{ShapeKind::Field, field}));
+	}
+	EXPECT_EQ(foundationSnapShapes(world, landingFrame()).shapes.size(), 1U);
 }

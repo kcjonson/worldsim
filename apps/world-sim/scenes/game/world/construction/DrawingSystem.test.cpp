@@ -1461,7 +1461,7 @@ TEST_F(DrawingFordTest, AFoundationOverAFieldIsRefusedByItsName) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	clickToClose({4.0F, south - 3.0F});
 	EXPECT_TRUE(drawing->world().foundations().empty());
-	EXPECT_EQ(lastToast(), "Can't build here: foundation: overlaps Field 1");
+	EXPECT_EQ(lastToast(), "Cannot close: overlaps Field 1");
 
 	hostFoundation(south - 16.0F, south - 6.0F);
 	const world_sim::FoundationTarget::ModifyOutcome outcome = drawing->foundations().applyModify(
@@ -1471,6 +1471,32 @@ TEST_F(DrawingFordTest, AFoundationOverAFieldIsRefusedByItsName) {
 	);
 	EXPECT_FALSE(outcome.ok);
 	EXPECT_EQ(outcome.reason, "overlaps Field 1");
+	drawing->foundations().setDrawnAreas(nullptr);
+}
+
+// A foundation's corner lands on a field's edge, and a wall's doesn't: a field holds no wall.
+TEST_F(DrawingFordTest, FoundationsSnapToFieldsAndWallsDoNot) {
+	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
+	fields::FieldStore			   store(rules);
+	const construction::DrawnAreas areas(drawing->world(), store);
+	drawing->foundations().setDrawnAreas(&areas);
+	const auto	corner = [](float x, float y) { return geometry::quantize({x, y}); };
+	const float north = kCreekY - 14.0F;
+	ASSERT_EQ(
+		store.add(landingFrame(), {corner(8.0F, north), corner(18.0F, north), corner(18.0F, north + 6.0F), corner(8.0F, north + 6.0F)}, 0).refusal, ""
+	);
+	const glm::vec2 besideTheEdge{13.0F, north - 0.1F};
+
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
+	hover(besideTheEdge);
+	ASSERT_TRUE(drawing->snapshot().snap.has_value());
+	EXPECT_EQ(drawing->snapshot().snap->kind, construction::SnapKind::Edge);
+
+	drawing->activateWallTool();
+	hover(besideTheEdge);
+	ASSERT_TRUE(drawing->snapshot().snap.has_value());
+	EXPECT_NE(drawing->snapshot().snap->kind, construction::SnapKind::Edge);
+	EXPECT_FALSE(drawing->status().valid && drawing->snapshot().verdict.proposed) << "a wall starts on a foundation";
 	drawing->foundations().setDrawnAreas(nullptr);
 }
 

@@ -858,9 +858,11 @@ namespace world_sim {
 	}
 
 	const ec::SnapShapes& DrawingSystem::snapShapes() const {
-		if (!snapShapes_ || snapShapesArea_ != area_ || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_) {
-			snapShapes_ = area_->snapShapes(frame_);
-			snapShapesArea_ = area_;
+		const bool		  forArea = activeTool_ != ToolKind::Wall && activeTool_ != ToolKind::Opening;
+		const AreaTarget* area = forArea ? area_ : nullptr;
+		if (!snapShapes_ || snapShapesArea_ != area || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_) {
+			snapShapes_ = forArea ? area_->snapShapes(frame_) : ec::foundationSnapShapes(constructionWorld_, frame_);
+			snapShapesArea_ = area;
 			snapShapesVersion_ = area_->version();
 		}
 		return *snapShapes_;
