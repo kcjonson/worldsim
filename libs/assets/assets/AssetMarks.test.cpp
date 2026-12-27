@@ -265,10 +265,10 @@ TEST_F(MarkedPlantsFixture, MarkingSwapsTemplatesAndBatchesTheRebake) {
 	const SpatialIndex* index = executor.getChunkIndex(coord);
 	ASSERT_NE(index, nullptr);
 
-	const uint64_t versionBefore = index->version();
+	const uint64_t versionBefore = index->tallVersion();
 	executor.setMark(tree, "MarkedTree", "chop");
 	EXPECT_EQ(index->find(inChunk(tree), "MarkedTree")->templateId, registry.templateId("MarkedTree", {}, "chop")) << "a tall thing swaps its template";
-	EXPECT_NE(index->version(), versionBefore) << "what is kept against the index draws it again";
+	EXPECT_NE(index->tallVersion(), versionBefore) << "what is kept against the index draws it again";
 	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a tall thing is drawn live: nothing to bake";
 
 	for (const world::WorldPoint& bush : bushes) {

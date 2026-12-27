@@ -112,7 +112,7 @@ namespace assets {
 		const ChunkOffset offset = entity.offset;
 		m_cells[cellKey(cellAt(offset.xMicrometers(), m_cellMicrometers), cellAt(offset.yMicrometers(), m_cellMicrometers))].push_back(entity);
 		++m_entityCount;
-		membershipChanged();
+		membershipChanged(entity.isTallOccluder);
 	}
 
 	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersFromMiddle, const std::string& defName) const {
@@ -133,11 +133,12 @@ namespace assets {
 		if (found == nullptr) {
 			return false;
 		}
+		const bool tall = found->isTallOccluder;
 		const auto cellIt	= m_cells.find(*cellOf(metersFromMiddle));
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;
-		membershipChanged();
+		membershipChanged(tall);
 
 		if (entities.empty()) {
 			m_cells.erase(cellIt);
@@ -164,7 +165,9 @@ namespace assets {
 		if (found->templateId != templateId) {
 			auto& entities = m_cells.find(*cellOf(offset.meters()))->second;
 			entities[static_cast<size_t>(found - entities.data())].templateId = templateId;
-			m_version.value = nextVersion();
+			if (found->isTallOccluder) {
+				m_tallVersion.value = nextVersion();
+			}
 		}
 		return true;
 	}
@@ -176,7 +179,7 @@ namespace assets {
 	void SpatialIndex::clear() {
 		m_cells.clear();
 		m_entityCount = 0;
-		membershipChanged();
+		membershipChanged(true);
 	}
 
 	std::vector<const PlacedEntity*> SpatialIndex::queryRadius(glm::dvec2 center, float radius) const {

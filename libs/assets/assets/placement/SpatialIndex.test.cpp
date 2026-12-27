@@ -1,8 +1,10 @@
 #include "SpatialIndex.h"
 
 #include <gtest/gtest.h>
+
+#include <cstdint>
+#include <string>
 #include <unordered_set>
-#include <utility>
 
 using namespace assets;
 
@@ -346,32 +348,75 @@ TEST(SpatialIndexTests, QueryBoxFindsWhatIsInside) {
 	EXPECT_TRUE(SpatialIndex().queryBox(at(-200.0F, -200.0F), {400.0F, 400.0F}).empty());
 }
 
-// Both versions move with every insert, remove, clear and copy; a template change moves version() alone.
-TEST(SpatialIndexTests, VersionChangesWithEveryEditAndCopy) {
-	SpatialIndex index;
-	const auto	 versions = [&index] {
-		  return std::pair{index.version(), index.membershipVersion()};
+namespace {
+	PlacedEntity placedTall(const std::string& defName, float x, float y) {
+		PlacedEntity entity = placed(defName, x, y);
+		entity.isTallOccluder = true;
+		return entity;
+	}
+
+	struct Versions {
+		explicit Versions(const SpatialIndex& index)
+			: tall(index.tallVersion()),
+			  membership(index.membershipVersion()) {}
+		uint64_t tall;
+		uint64_t membership;
 	};
-	const auto movedBoth = [](std::pair<uint64_t, uint64_t> before, std::pair<uint64_t, uint64_t> after) {
-		return after.first != before.first && after.second != before.second;
-	};
-	const auto empty = versions();
-	index.insert(placed("Tree", 1.0F, 1.0F));
-	const auto inserted = versions();
-	EXPECT_TRUE(movedBoth(empty, inserted));
+} // namespace
+
+// A tree coming or going moves both versions; a template swapped on it moves tallVersion() alone, and only when it changes.
+TEST(SpatialIndexTests, TallEntityMovesTallVersion) {
+	SpatialIndex   index;
+	const Versions empty(index);
+	index.insert(placedTall("Tree", 1.0F, 1.0F));
+	const Versions inserted(index);
+	EXPECT_NE(inserted.tall, empty.tall);
+	EXPECT_NE(inserted.membership, empty.membership);
 
 	const ChunkOffset offset = placed("Tree", 1.0F, 1.0F).offset;
 	ASSERT_TRUE(index.setTemplateId(offset, "Tree", 7));
-	EXPECT_NE(index.version(), inserted.first) << "what draws it draws it again";
-	EXPECT_EQ(index.membershipVersion(), inserted.second) << "the same entities";
+	const Versions templated(index);
+	EXPECT_NE(templated.tall, inserted.tall) << "what draws it draws it again";
+	EXPECT_EQ(templated.membership, inserted.membership) << "the same entities";
+	ASSERT_TRUE(index.setTemplateId(offset, "Tree", 7));
+	EXPECT_EQ(index.tallVersion(), templated.tall) << "the template it had";
 
-	const auto templated = versions();
-	index.remove(at(1.0F, 1.0F), "Tree");
-	EXPECT_TRUE(movedBoth(templated, versions()));
+	ASSERT_TRUE(index.remove(at(1.0F, 1.0F), "Tree"));
+	const Versions removed(index);
+	EXPECT_NE(removed.tall, templated.tall);
+	EXPECT_NE(removed.membership, templated.membership);
+}
+
+// A tuft leaves tallVersion() still, filed beside a tree in its cell, given another template, and taken out from before it.
+TEST(SpatialIndexTests, ShortEntityLeavesTallVersionStill) {
+	SpatialIndex index;
+	index.insert(placed("Grass", 1.0F, 1.0F));
+	index.insert(placedTall("Tree", 1.5F, 1.0F));
+	const Versions before(index);
+
+	index.insert(placed("Grass", 2.0F, 1.0F));
+	const Versions inserted(index);
+	EXPECT_EQ(inserted.tall, before.tall);
+	EXPECT_NE(inserted.membership, before.membership);
+
+	ASSERT_TRUE(index.setTemplateId(placed("Grass", 2.0F, 1.0F).offset, "Grass", 7));
+	EXPECT_EQ(index.tallVersion(), before.tall);
+	EXPECT_EQ(index.membershipVersion(), inserted.membership);
+
+	ASSERT_TRUE(index.remove(at(1.0F, 1.0F), "Grass"));
+	EXPECT_EQ(index.tallVersion(), before.tall);
+	EXPECT_NE(index.membershipVersion(), inserted.membership);
+}
+
+// A copy and a cleared index hold other storage, whatever stood in them, so both versions move.
+TEST(SpatialIndexTests, CopyAndClearMoveBothVersions) {
+	SpatialIndex index;
+	index.insert(placed("Grass", 1.0F, 1.0F));
+	const Versions	   before(index);
 	const SpatialIndex copy = index;
-	EXPECT_NE(copy.version(), index.version());
-	EXPECT_NE(copy.membershipVersion(), index.membershipVersion());
-	const auto before = versions();
+	EXPECT_NE(copy.tallVersion(), before.tall);
+	EXPECT_NE(copy.membershipVersion(), before.membership);
 	index.clear();
-	EXPECT_TRUE(movedBoth(before, versions()));
+	EXPECT_NE(index.tallVersion(), before.tall);
+	EXPECT_NE(index.membershipVersion(), before.membership);
 }

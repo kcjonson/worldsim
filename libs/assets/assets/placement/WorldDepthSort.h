@@ -181,7 +181,7 @@ namespace assets {
 		void forgetChunk(world::ChunkCoordinate chunk) { chunks.erase(chunk); }
 
 	  private:
-		// A chunk's statics as of an index version, stable-sorted by anchorY from the index's
+		// A chunk's statics as of its index's tallVersion(), stable-sorted by anchorY from the index's
 		// query order, the box their positions span, and the farthest any anchorY is from its
 		// position's y.
 		struct ChunkStatics {
@@ -193,7 +193,7 @@ namespace assets {
 				uint32_t  order = 0;
 			};
 			const SpatialIndex* index = nullptr;
-			uint64_t			version = 0;
+			uint64_t			tallVersion = 0;
 			float				anchorReach = 0.0F;
 			glm::vec2			min{0.0F, 0.0F};
 			glm::vec2			max{0.0F, 0.0F};
@@ -208,7 +208,7 @@ namespace assets {
 		uint32_t												 stripUprights = 0;
 		uint32_t												 walked = 0;
 
-		/// The chunk's sorted statics, rebuilt when its index is new or has changed, and laid out at `turn` or close to it.
+		/// The chunk's sorted statics, rebuilt when its index is new or its tall entities changed, and laid out at `turn` or close to it.
 		const ChunkStatics& staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index, double turn);
 		/// Places and sorts the chunk's statics at `turn` from where they stand on the ground.
 		void layOut(ChunkStatics& chunk, double turn);
