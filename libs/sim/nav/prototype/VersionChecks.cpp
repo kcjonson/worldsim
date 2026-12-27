@@ -1,0 +1,484 @@
+#include "VersionChecks.h"
+
+#include "KindMesh.h"
+#include "Runner.h"
+#include "Stage.h"
+#include "VersionCounts.h"
+#include "VersionReads.h"
+#include "VersionRoutes.h"
+#include "WorkBook.h"
+
+#include <globe/Frame.h>
+#include <globe/Place.h>
+#include <nav/NavInputBuilder.h>
+
+#include <glm/vec2.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <random>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace prototype {
+
+	using geometry::globe::Frame;
+	using geometry::globe::KindMesh;
+	using geometry::globe::KindWorkspace;
+	using geometry::globe::NavOutline;
+	using geometry::globe::PatchEdits;
+	using geometry::globe::PatchReport;
+	using geometry::globe::Place;
+	using geometry::globe::Planet;
+
+	namespace {
+
+		CheckResult resultOf(const std::string& name, const std::vector<std::string>& faults, std::string detail) {
+			for (const std::string& fault : faults) {
+				detail += "; " + fault;
+			}
+			return {.name = name, .isPassed = faults.empty(), .detail = std::move(detail)};
+		}
+
+		CheckResult checkPlay(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets) {
+			std::vector<std::string> faults;
+			const auto				 wrong = [&faults](const std::string& what) {
+				  if (faults.size() < 5) {
+					  faults.push_back(what);
+				  }
+			};
+			WaitClock  waits;
+			const auto variant = entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keeps = Kept::Few});
+			variant->prepare();
+			variant->takeLandings();
+
+			Stage					stage(play, false);
+			const Steps				steps(play, budgets);
+			const auto				ticks = static_cast<Tick>(play.world.size());
+			std::set<std::uint32_t> open;
+			std::set<std::uint32_t> awaiting;
+			std::uint64_t			validated = 0;
+			std::int64_t			versions = 0;
+			std::int64_t			noWayBehind = 0;
+			std::int64_t			mostForOld = 0;
+			Tick					tick = 0;
+			Step					step = 0;
+			constexpr Step			kDrain = 4000;
+			Step					drained = 0;
+			for (; tick < ticks || (drained < kDrain && !open.empty()); ++step) {
+				Requests requests;
+				for (; tick < std::min(ticks, steps.ticksUntil(step)); ++tick) {
+					stage.advance(tick, requests);
+				}
+				if (requests.movers.empty()) {
+					stage.advance(ticks, requests);
+					drained += tick == ticks ? 1 : 0;
+				}
+				variant->beginStep(step, requests);
+				const std::uint64_t newest = variant->version();
+				if (newest != validated) {
+					validated = newest;
+					++versions;
+					if (const std::string fault = variant->validate(); !fault.empty()) {
+						wrong("the version landed at step " + std::to_string(step) + ": " + fault);
+					}
+				}
+				bool hasGround = false;
+				for (const Landing& landing : variant->takeLandings()) {
+					hasGround = hasGround || landing.kind != AskKind::Structure;
+					if (landing.kind == AskKind::Ground && !landing.isDropped) {
+						stage.landed(landing.id);
+					}
+				}
+				for (const std::uint32_t route : requests.routes) {
+					open.insert(route);
+					variant->askRoute(play.routes[route]);
+				}
+				if (hasGround) {
+					for (const std::uint32_t route : std::exchange(awaiting, {})) {
+						variant->askRoute(play.routes[route]);
+					}
+				}
+				std::vector<RouteReply> answers;
+				variant->takeAnswers(answers);
+				for (const RouteReply& answer : answers) {
+					if (answer.outcome == nav::RouteOutcome::AwaitingMesh) {
+						awaiting.insert(answer.id);
+						continue;
+					}
+					open.erase(answer.id);
+					if (answer.outcome == nav::RouteOutcome::NoKnownWay && answer.version != newest &&
+						variant->searchAgain(newest, play.routes[answer.id], SearchWay::AsAsked)) {
+						++noWayBehind;
+						if (answer.restarts == 0) {
+							wrong(
+								"route " + std::to_string(answer.id) + " at step " + std::to_string(step) +
+								": no way, never asked again, and there is one on the newest version"
+							);
+						}
+					}
+				}
+				variant->endStep();
+				mostForOld = std::max(mostForOld, variant->bytesForOld());
+			}
+
+			variant->settle();
+			std::vector<RouteReply> last;
+			variant->takeAnswers(last);
+			variant->beginStep(step, {}); // which lets go of what those named
+			variant->endStep();
+			variant->settle();
+			VersionCounts counts;
+			variant->takeVersionCounts(counts);
+			if (const std::int64_t left = variant->bytesForOld(); left != 0) {
+				wrong(std::to_string(left) + " bytes are counted for older versions, and there are none");
+			}
+			if (mostForOld <= 0) {
+				wrong("nothing was ever counted for older versions");
+			}
+			const SearchCounts& searches = counts.searches;
+			return resultOf(
+				"versions, " + std::to_string(budgets.search) +
+					" of search a step: each is sound, and \"no way\" is asked again where one opened",
+				faults,
+				std::to_string(versions) + " versions, " + std::to_string(counts.gaveWay) + " patches gave way; no way asked again " +
+					std::to_string(searches.noWayAskedAgain) + ", then found " + std::to_string(searches.noWayThenFound) +
+					", behind the newest " + std::to_string(noWayBehind) + "; ways closed " + std::to_string(searches.wayClosed) +
+					", at the cap " + std::to_string(searches.closedAtCap) + ", maybe longer " + std::to_string(searches.mayBeLonger) +
+					", most restarts " + std::to_string(searches.mostRestarts) + "; at most " + std::to_string(mostForOld) +
+					" bytes for older versions"
+			);
+		}
+
+		// A play's first wall, with chunks asked in the step before it or in its own.
+		CheckResult checkWallFirst(
+			const std::string&	name,
+			const VariantEntry& entry,
+			const CountryMap&	map,
+			const Play&			play,
+			std::size_t			chunkCount,
+			bool				isBefore
+		) {
+			std::vector<std::string> faults;
+			const Budgets			 budgets = Budgets::ofPlay();
+			WaitClock				 waits;
+			const auto				 variant = entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets});
+			variant->prepare();
+			variant->takeLandings();
+			variant->takePatches();
+
+			std::vector<std::int32_t> chunks;
+			for (std::int32_t chunk = 0; chunk < static_cast<std::int32_t>(map.country().chunks.size()) && chunks.size() < chunkCount;
+				 ++chunk) {
+				if (std::ranges::find(play.chunksBefore, chunk) == play.chunksBefore.end()) {
+					chunks.push_back(chunk);
+				}
+			}
+			const Step				 wallAt = isBefore ? 1 : 0;
+			Step					 landedAt = kNever;
+			std::size_t				 chunksLanded = 0;
+			std::vector<PatchRecord> patches;
+			constexpr Step			 kSteps = 40;
+			for (Step step = 0; step < kSteps; ++step) {
+				Requests requests;
+				if (step == 0) {
+					requests.chunksIn = chunks;
+				}
+				if (step == wallAt) {
+					requests.structures = {play.structures.front().id};
+				}
+				variant->beginStep(step, requests);
+				for (const Landing& landing : variant->takeLandings()) {
+					chunksLanded += landing.kind == AskKind::ChunkIn ? 1 : 0;
+					landedAt = landing.kind == AskKind::Structure ? step : landedAt;
+				}
+				variant->endStep();
+				for (PatchRecord& patch : variant->takePatches()) {
+					patch.landedAt = step;
+					patches.push_back(patch);
+				}
+			}
+			if (landedAt != wallAt + 1) {
+				faults.push_back("the wall was asked at step " + std::to_string(wallAt) + " and landed at " + std::to_string(landedAt));
+			}
+			if (chunksLanded != chunks.size() || chunks.empty()) {
+				faults.push_back(std::to_string(chunksLanded) + " chunks landed of " + std::to_string(chunks.size()));
+			}
+			const auto gaveWay = std::ranges::count_if(patches, [](const PatchRecord& patch) {
+				return patch.startedAt == 0 && patch.structures == 0 && patch.chunksIn > 0 && patch.time.elapsedSeconds() > 0.0;
+			});
+			if (gaveWay != (isBefore ? 1 : 0)) {
+				faults.push_back("the patch that gave way is " + std::to_string(gaveWay) + " times on the books");
+			}
+			const WorkSums work = sumWork(budgets, patches, {});
+			faults.insert(faults.end(), work.faults.begin(), work.faults.end());
+			return resultOf(name, faults, std::to_string(chunks.size()) + " chunks in " + std::to_string(patches.size()) + " patches");
+		}
+
+		// Flat ground and boxes on it, by metres east and south.
+		class SmallMesh {
+		  public:
+			explicit SmallMesh(double halfMeters)
+				: planet(6'371'000'000),
+				  frame(planet, placeAtLatitudeLongitude(planet, 40.0, 10.0)) {
+				auto first = std::make_shared<KindMesh>(
+					planet, geometry::globe::KindMeshArgs{.componentOpenTags = {}, .hasSparseGround = true, .isInVersions = true}
+				);
+				first->finish({}, *workspace);
+				PatchEdits ground;
+				ground.adds.push_back(box(glm::dvec2(-halfMeters), glm::dvec2(halfMeters)));
+				ground.adds.back().blocked = false;
+				ground.adds.back().provenanceId = nav::kProvenanceBorder;
+				bare = made(first, ground).first;
+			}
+
+			Place	   at(double east, double south) const { return frame.toPlace(glm::dvec2(east, south)); }
+			NavOutline box(const glm::dvec2& low, const glm::dvec2& high) const {
+				return {
+					.ring = {at(low.x, low.y), at(high.x, low.y), at(high.x, high.y), at(low.x, high.y)},
+					.blocked = true,
+					.provenanceId = 900'001
+				};
+			}
+
+			std::pair<MeshVersion, PatchReport> made(const MeshVersion& base, const PatchEdits& edits) const {
+				std::shared_ptr<KindMesh> next = base->fork(workspace);
+				PatchReport				  report = next->patchGround(edits);
+				if (report.refused != 0) {
+					throw std::logic_error("a small mesh refused an outline");
+				}
+				next->refreshWidths();
+				next->finish(report, *workspace);
+				return {std::move(next), std::move(report)};
+			}
+			MeshVersion with(const std::vector<NavOutline>& walls) const {
+				PatchEdits edits;
+				edits.adds = walls;
+				return made(bare, edits).first;
+			}
+
+			const MeshVersion& ground() const { return bare; }
+
+		  private:
+			Planet						   planet;
+			Frame						   frame;
+			std::shared_ptr<KindWorkspace> workspace = std::make_shared<KindWorkspace>();
+			MeshVersion					   bare;
+		};
+
+		// One route over a mesh that changes: asked at step 1, begun at step 2, and landed from step 3.
+		struct Asked {
+			std::function<MeshVersion(Step)>   versionAt;
+			std::function<std::uint64_t(Step)> openedAt; // how often something had
+		};
+		std::pair<RouteReply, SearchCounts> answerOver(const RouteRequest& route, const Asked& asked) {
+			WaitClock	  waits;
+			std::uint64_t opened = 0;
+			VersionRoutes routes(
+				VersionRoutes::Args{
+					.budgets = Budgets::ofPlay(),
+					.waits = waits,
+					.beliefOf = [](Traveller) { return geometry::nav::BeliefFilter{}; },
+					.openingsFor = [&opened](Traveller) { return opened; },
+					.isComing = [](const RouteRequest&, const Place&) { return false; }
+				}
+			);
+			constexpr Step kMost = 100;
+			for (Step step = 1; step < kMost; ++step) {
+				const MeshVersion newest = asked.versionAt(step);
+				opened = asked.openedAt(step);
+				routes.land(step, newest);
+				routes.begin(step, newest);
+				if (step == 1) {
+					routes.ask(route, newest);
+				}
+				if (std::vector<RouteReply> answers = routes.takeAnswers(); !answers.empty()) {
+					return {std::move(answers.front()), routes.counts()};
+				}
+			}
+			throw std::logic_error("a route over a small mesh had no answer");
+		}
+
+		std::string textOf(const RouteReply& reply) {
+			return std::string(reply.outcome == nav::RouteOutcome::Routed ? "a way" : "no way") + " after " +
+				   std::to_string(reply.restarts) + " restarts";
+		}
+
+		CheckResult checkNoWay() {
+			const SmallMesh mesh(50.0);
+			// With a slit nobody fits through, as a goal shut in altogether is told from the labels and never searched for.
+			std::vector<NavOutline> walls{
+				mesh.box({17.0, -3.0}, {23.0, -2.7}),
+				mesh.box({17.0, 2.7}, {23.0, 3.0}),
+				mesh.box({22.7, -3.0}, {23.0, 3.0}),
+				mesh.box({17.0, -3.0}, {17.3, 2.5}),
+			};
+			const MeshVersion shut = mesh.with(walls);
+			walls.pop_back();
+			const MeshVersion  open = mesh.with(walls);
+			const RouteRequest route{.start = mesh.at(-20.0, 0.0), .goals = {mesh.at(20.0, 0.0)}, .isHopeless = true};
+
+			std::vector<std::string> faults;
+			const auto expect = [&](const char* what, const Asked& asked, bool isRouted, std::uint32_t restarts, std::uint64_t version) {
+				const RouteReply reply = answerOver(route, asked).first;
+				if ((reply.outcome == nav::RouteOutcome::Routed) != isRouted || reply.restarts != restarts || reply.version != version) {
+					faults.push_back(std::string(what) + ": " + textOf(reply));
+				}
+			};
+			expect(
+				"a wall gone while it was searched",
+				{[&](Step step) { return step <= 2 ? shut : open; }, [](Step step) { return step <= 2 ? 0U : 1U; }},
+				true,
+				1,
+				open->epoch()
+			);
+			expect("nothing opened", {[&](Step) { return shut; }, [](Step) { return 0U; }}, false, 0, shut->epoch());
+			expect(
+				"something else opens at every step", {[&](Step) { return shut; }, [](Step step) { return step; }}, false, 1, shut->epoch()
+			);
+			return resultOf("\"no way\" is asked again once, if something opened", faults, "3 cases");
+		}
+
+		CheckResult checkClosedWays() {
+			const SmallMesh	   mesh(50.0);
+			const RouteRequest route{.start = mesh.at(-20.0, 0.0), .goals = {mesh.at(20.0, 0.0)}};
+			const MeshVersion  bare = mesh.ground();
+
+			std::vector<std::string> faults;
+			const auto				 landOn = [&](const MeshVersion& later) {
+				  return answerOver(route, {[&, later](Step step) { return step <= 2 ? bare : later; }, [](Step) { return 0U; }});
+			};
+			const auto expect = [&](const char* what, const NavOutline& wall, bool isAskedAgain) {
+				const MeshVersion later = mesh.with({wall});
+				const RouteReply  reply = landOn(later).first;
+				if (reply.outcome != nav::RouteOutcome::Routed || reply.restarts != (isAskedAgain ? 1U : 0U) ||
+					reply.version != (isAskedAgain ? later : bare)->epoch()) {
+					faults.push_back(std::string(what) + ": " + textOf(reply));
+				}
+				return later;
+			};
+			const MeshVersion farOff = expect("a tree 30 m off", mesh.box({-0.25, 30.0}, {0.25, 30.5}), false);
+			expect("a wall across it", mesh.box({-0.2, -5.0}, {0.2, 20.0}), true);
+			expect("a wall 10 cm beside it", mesh.box({-0.2, 0.1}, {0.2, 20.0}), true);
+			expect("a wall 40 cm beside it", mesh.box({-0.2, 0.4}, {0.2, 20.0}), false);
+
+			// Else the first case shows nothing.
+			const auto cornersUnder = [&](const KindMesh& on) {
+				const auto		   triangle = static_cast<std::size_t>(on.locate(mesh.at(-10.0, 0.0)));
+				std::vector<Place> corners;
+				for (const std::uint32_t corner : on.triangles()[triangle].v) {
+					corners.push_back(on.vertices()[corner]);
+				}
+				std::ranges::sort(corners);
+				return corners;
+			};
+			if (cornersUnder(*bare) == cornersUnder(*farOff)) {
+				faults.emplace_back("the tree far off should change the triangles under the way");
+			}
+
+			// Each shuts the shortest way round the other.
+			const MeshVersion south = mesh.with({mesh.box({-0.2, -5.0}, {0.2, 30.0})});
+			const MeshVersion north = mesh.with({mesh.box({-0.2, -30.0}, {0.2, 5.0})});
+			const auto [reply, counts] =
+				answerOver(route, {[&](Step step) { return step % 2 == 0 ? south : north; }, [](Step) { return 0U; }});
+			if (reply.outcome != nav::RouteOutcome::Routed || reply.restarts != VersionRoutes::kMostRestarts || counts.closedAtCap != 1) {
+				faults.push_back(
+					"a wall that moves at every step: " + textOf(reply) + ", at the cap " + std::to_string(counts.closedAtCap)
+				);
+			}
+			return resultOf("a way is asked again where it is closed or too narrow, nowhere else, and not for ever", faults, "5 cases");
+		}
+
+		CheckResult checkCopying() {
+			constexpr double				   kHalf = 100.0;
+			constexpr std::size_t			   kUsual = 400;
+			constexpr std::size_t			   kMany = 3000;
+			constexpr int					   kMeasured = 200;
+			constexpr double				   kMostGrowth = 1.5; // a guess, until it has been run with either order of ids
+			const SmallMesh					   mesh(kHalf);
+			std::mt19937					   random(5);
+			MeshVersion						   newest = mesh.ground();
+			std::vector<geometry::nav::RingId> standing;
+			const auto						   patch = [&](std::size_t adds, std::size_t removes) {
+				PatchEdits edits;
+				for (std::size_t each = 0; each < removes; ++each) {
+					std::swap(standing[random() % standing.size()], standing.back());
+					edits.removes.push_back(standing.back());
+					standing.pop_back();
+				}
+				const auto anywhere = [&random] {
+					return (static_cast<double>(random()) * 0x1.0p-32 * 2.0 - 1.0) * (kHalf - 2.0);
+				};
+				for (std::size_t each = 0; each < adds; ++each) {
+					const double	 east = anywhere();
+					const glm::dvec2 low(east, anywhere());
+					edits.adds.push_back(mesh.box(low, low + glm::dvec2(0.5)));
+				}
+				auto [next, report] = mesh.made(newest, edits);
+				standing.insert(standing.end(), report.added.begin(), report.added.end());
+				newest = std::move(next);
+				return newest->shares().copiedBytes();
+			};
+			const auto copiedEach = [&] {
+				std::int64_t copied = 0;
+				for (int each = 0; each < kMeasured; ++each) {
+					copied += patch(1, 1);
+				}
+				return static_cast<double>(copied) / kMeasured;
+			};
+			constexpr std::size_t kTogether = 100;
+			while (standing.size() < kUsual) {
+				patch(kTogether, 0);
+			}
+			const double early = copiedEach();
+			while (standing.size() < kMany) {
+				patch(kTogether, 0);
+			}
+			while (standing.size() > kUsual) {
+				patch(0, kTogether);
+			}
+			const double			 late = copiedEach();
+			std::vector<std::string> faults;
+			if (late > kMostGrowth * early) {
+				faults.emplace_back("a patch copies more the longer it goes on");
+			}
+			if (const std::string fault = newest->validate(); !fault.empty()) {
+				faults.push_back(fault);
+			}
+			return resultOf(
+				"a patch copies no more after much has come and gone",
+				faults,
+				std::to_string(early) + " bytes each at first, and " + std::to_string(late) + " later"
+			);
+		}
+
+	} // namespace
+
+	std::vector<CheckResult>
+	checkVersions(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets, int slowSearchPart) {
+		std::vector<CheckResult> results;
+		if (!play.structures.empty()) {
+			results.push_back(checkWallFirst("a wall doesn't wait for a chunk asked before it", entry, map, play, 1, true));
+			results.push_back(checkWallFirst("a wall takes no longer for the chunks asked with it", entry, map, play, 12, false));
+		}
+		if (play.scenario.kind == Kind::Walls) {
+			results.push_back(checkNoWay());
+			results.push_back(checkClosedWays());
+			results.push_back(checkCopying());
+		}
+		if (play.scenario.isSmoke) {
+			results.push_back(checkPlay(entry, map, play, budgets));
+			Budgets slow = budgets;
+			slow.search = std::max<std::int64_t>(2, budgets.search / slowSearchPart);
+			results.push_back(checkPlay(entry, map, play, slow));
+		}
+		return results;
+	}
+
+} // namespace prototype

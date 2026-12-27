@@ -12,6 +12,7 @@
 #include "Checks.h"
 #include "Pens.h"
 #include "Runner.h"
+#include "VersionChecks.h"
 #include "Walls.h"
 
 #include <test-support/RepoRoot.h>
@@ -197,7 +198,8 @@ namespace {
 		if (options.has("--check")) {
 			const bool isSettled = print(checkSettled(entry, *map, play));
 			Budgets	   budgets = budgetsOf(options);
-			const bool isRight = print(checkUnsettled(entry, *map, play, budgets));
+			const bool areVersionsRight = entry.changesInPlace || print(checkVersions(entry, *map, play, budgets, scenario.slowSearchPart));
+			const bool isRight = print(checkUnsettled(entry, *map, play, budgets)) && areVersionsRight;
 			if (!scenario.isSmoke) {
 				return isRight && isSettled ? 0 : 1;
 			}
