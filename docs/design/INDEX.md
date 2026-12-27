@@ -105,7 +105,7 @@ World mechanics, rooms, resources, and entity interactions.
 | [Groundwater](./game-systems/world/groundwater.md) | How wet the ground is at a spot: set by nearby water, elevation, soil, and rain; read by farming and wild plants |
 | [Area Clearing](./game-systems/world/area-clearing.md) | The one shared behaviour that empties a drawn region (foundation, field, dumping zone, path), and the parameters each user sets |
 | [Colony Orders](./game-systems/world/colony-orders.md) | Marking particular trees, plants, rocks, and animals to chop, harvest, mine, or hunt: the selection panel button, the Orders menu tools (rectangle and click), how marks rank as colony work, the generic badge and the asset-drawn mark, basic hunting |
-| [Hunting](./game-systems/world/hunting.md) | Draft, not built: when a hunt is taken, finding an animal out of sight by Hunting skill, hunting together, carrying the kill home, the last-seen badge, the Animals panel |
+| [Hunting](./game-systems/world/hunting.md) | Approved, not built: when a hunt is taken, finding an animal out of sight by Hunting skill, hunting together, carrying the kill home, the last-seen badge, the Animals panel |
 | [Terrain Relief](./game-systems/world/terrain-relief.md) | Undecided: how the land's shape shows in play (rock masses, cliff lines, or levels), chosen from dev previews of the height map |
 | [Wild Plant Spread](./game-systems/world/wild-plant-spread.md) | Wild plants spreading, regrowing, and colonizing open and tilled ground in play: weeds, density caps, and keeping play's changes to wild flora |
 
