@@ -595,7 +595,7 @@ rung, a failed route, the site cancelled, or Clear site switched off stops him. 
 does the work (`TakeSource::setsAside`) and stays its owner's, as one hauled to storage does.
 
 Where it goes down is `groundOffSites`: 0.5 m past the nearest edge that leads to ground off every unbuilt site and
-every floor being taken up, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
+every floor being taken up, and every built door's doorway, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
 the pile, off built floors and with no built wall between where there is such ground. Out of a doorway, a built floor is as good. It is found from the outlines and the
 nav mesh when a thing is first marked, and again when the structures change or, where there was none, when the mesh does.
 

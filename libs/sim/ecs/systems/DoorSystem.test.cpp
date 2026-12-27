@@ -2,6 +2,7 @@
 
 #include "DoorSystem.h"
 
+#include "Doorway.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "OpenLand.test.h"
@@ -37,6 +38,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -333,6 +335,125 @@ namespace ecs {
 				EXPECT_EQ(doors->doorwayReachedBy(crate), door) << "where he lifted it";
 				world.destroyEntity(crate);
 			}
+		}
+
+		// Piles come and go beside others that stay: the door goes by those in it, whichever left.
+		TEST_F(DoorSystemTest, IsHeldByTheThingsInItAsOthersComeAndGo) {
+			doors->setThingGround([](EntityID) { return GroundBox{.half = {0.2F, 0.2F}}; });
+			const auto pileAt = [&](glm::vec2 at) {
+				const EntityID pile = world.createEntity();
+				setPosition(world, pile, kLanding + at);
+				world.addComponent<ResourceStack>(pile, ResourceStack{.quantity = 1});
+				return pile;
+			};
+			const auto isHeld = [&] {
+				world.update(kTick);
+				return !doors->heldByThings().empty();
+			};
+			const EntityID first = pileAt(kOutside);
+			const EntityID inside = pileAt(kDoorway);
+			const EntityID last = pileAt(kInside);
+			EXPECT_TRUE(isHeld());
+			world.destroyEntity(first);
+			EXPECT_TRUE(isHeld());
+			EXPECT_EQ(doors->doorwayReachedBy(inside), door);
+			world.destroyEntity(inside);
+			EXPECT_FALSE(isHeld());
+			EXPECT_FALSE(doors->isAnyDoorwayReached());
+			const EntityID next = pileAt(kDoorway);
+			EXPECT_TRUE(isHeld());
+			world.destroyEntity(last);
+			EXPECT_TRUE(isHeld());
+			setPosition(world, next, kLanding + kInside);
+			pileAt(kOutside);
+			EXPECT_FALSE(isHeld());
+		}
+
+		// Piles and crates come, go, and change, and doors are built and taken out of walls that lie both ways, up to four such
+		// changes at once. After each update the doors held are those a look at every thing against every doorway finds.
+		TEST_F(DoorSystemTest, WhatIsInDoorwaysIsAsAFullLookFindsAfterAnyChange) {
+			const auto groundOf = [this](EntityID thing) {
+				const auto* stack = world.getComponent<ResourceStack>(thing);
+				const float half = stack != nullptr ? 0.05F * static_cast<float>(stack->quantity) : 0.4F;
+				return GroundBox{.half = {half, half}};
+			};
+			doors->setThingGround(groundOf);
+			const std::vector<SegmentId> hosts{
+				wall, buildWall({0, 10000}, {8000, 10000}), buildWall({14000, 0}, {14000, 8000}), buildWall({20000, 0}, {20000, 8000})
+			};
+			const std::vector<glm::vec2> middles{{4.0F, 0.0F}, {4.0F, 10.0F}, {14.0F, 4.0F}, {20.0F, 4.0F}};
+			std::vector<OpeningId>		 doorIn{door, construction::kInvalidOpening, construction::kInvalidOpening, construction::kInvalidOpening};
+			std::mt19937				 random(1901);
+			const auto					 pick = [&](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+			const auto					 between = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+			const auto					 somewhere = [&] {
+				const float spread = pick(4) == 0 ? 12.0F : 1.0F;
+				return middles[pick(middles.size())] + glm::vec2{between(-spread, spread), between(-spread, spread)};
+			};
+			std::vector<EntityID> things;
+			const auto			  put = [&](bool isCrate, glm::vec2 at) {
+				const EntityID thing = world.createEntity();
+				setPosition(world, thing, kLanding + at);
+				if (isCrate) {
+					world.addComponent<Packaged>(thing, Packaged{});
+				} else {
+					world.addComponent<ResourceStack>(thing, ResourceStack{.quantity = static_cast<std::uint32_t>(1 + pick(12))});
+				}
+				things.push_back(thing);
+			};
+			const auto takeAway = [&](std::size_t index) {
+				world.destroyEntity(things[index]);
+				things.erase(things.begin() + static_cast<std::ptrdiff_t>(index));
+			};
+			int heldLooks = 0;
+			for (int update = 0; update < 1500; ++update) {
+				SCOPED_TRACE(update);
+				for (std::size_t changes = 1 + pick(4); changes > 0; --changes) {
+					const std::size_t kind = pick(8);
+					if (things.size() < 12 || (kind < 2 && things.size() < 40)) {
+						put(pick(4) == 0, somewhere());
+					} else if (kind < 4) {
+						takeAway(pick(things.size()));
+					} else if (kind == 4) { // moved
+						setPosition(world, things[pick(things.size())], kLanding + somewhere());
+					} else if (kind < 7) {
+						const EntityID thing = things[pick(things.size())];
+						if (auto* stack = world.getComponent<ResourceStack>(thing)) {
+							stack->quantity = static_cast<std::uint32_t>(1 + pick(12));
+						} else {
+							auto* crate = world.getComponent<Packaged>(thing);
+							crate->beingCarried = !crate->beingCarried;
+						}
+					} else if (const std::size_t host = pick(hosts.size()); doorIn[host] != construction::kInvalidOpening) {
+						ASSERT_TRUE(walls.removeOpening(doorIn[host]));
+						doorIn[host] = construction::kInvalidOpening;
+					} else {
+						doorIn[host] = buildDoor(hosts[host], between(0.3F, 0.7F));
+					}
+				}
+				world.update(kTick);
+
+				std::vector<OpeningId> held;
+				for (const construction::Opening& opening : walls.openings()) {
+					const std::optional<Doorway> doorway = Doorway::of(walls, opening);
+					ASSERT_TRUE(doorway.has_value());
+					const GroundBox ground{.half = glm::vec2(doorway->halfMeters), .along = glm::vec2(doorway->along)};
+					const auto		isIn = [&](EntityID thing) {
+						const auto* crate = world.getComponent<Packaged>(thing);
+						return (crate == nullptr || !crate->beingCarried) &&
+							   groundBoxesMeet({0.0F, 0.0F}, ground, doorway->frame.meters(world.getComponent<Location>(thing)->point), groundOf(thing), -0.003F);
+					};
+					if (std::ranges::any_of(things, isIn)) {
+						held.push_back(opening.id);
+					}
+				}
+				std::ranges::sort(held);
+				ASSERT_EQ(doors->heldByThings(), held);
+				EXPECT_TRUE(std::ranges::all_of(held, [this](OpeningId each) { return doors->stateOf(each)->isOpen; }));
+				heldLooks += held.empty() ? 0 : 1;
+			}
+			EXPECT_GT(heldLooks, 300);
+			EXPECT_LT(heldLooks, 1500);
 		}
 
 		// Two through it one after the other, the second before the hold is out: it never shuts between them.

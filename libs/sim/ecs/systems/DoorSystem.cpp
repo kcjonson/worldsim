@@ -290,54 +290,73 @@ void DoorSystem::needWhereBodiesStand() {
 }
 
 void DoorSystem::lookAtThings() {
-	const PilesBy now{.doors = doorsRevision, .stacks = world->revisionOf<ResourceStack>(), .locations = world->revisionOf<Location>()};
-	const bool	  sameDoors = pilesReadAt.doors == now.doors;
-	const auto	  isByADoorway = [this](const world::WorldPoint& at) {
-		   bool found = false;
-		   visitDoorwaysHolding(at, kThingReachMeters, [&found](std::size_t) { found = true; });
-		   return found;
-	};
-	if (pilesReadAt != now) {
-		pilesReadAt = now;
-		pilesNear.clear();
-		for (auto [pile, stack, location] : world->view<ResourceStack, Location>()) {
-			if (isByADoorway(location.point)) {
-				pilesNear.push_back(pile);
-			}
+	const bool sameDoors = doorsLookedAt == doorsRevision;
+	if (!sameDoors) {
+		doorsLookedAt = doorsRevision;
+		piles.clear();
+		crates.clear();
+		reaching.clear();
+	}
+
+	// Every thing is compared with what it was, and only those that differ are looked up against the doorways: what comes
+	// goes last in its view, and what goes has the last put in its place, so few move.
+	thingsNew.clear();
+	bool	   isChanged = !sameDoors;
+	const auto forget = [&](EntityID thing) { std::erase_if(reaching, [thing](const InDoorway& each) { return each.thing == thing; }); };
+	const auto see = [&](std::vector<Lying>& known, std::size_t index, const Lying& now) {
+		if (index == known.size()) {
+			known.emplace_back();
+		} else if (known[index] == now) {
+			return;
 		}
+		forget(known[index].thing);
+		known[index] = now;
+		thingsNew.push_back(now);
+	};
+	const auto endAt = [&](std::vector<Lying>& known, std::size_t count) {
+		for (std::size_t index = count; index < known.size(); ++index) {
+			forget(known[index].thing);
+			isChanged = true;
+		}
+		known.resize(count);
+	};
+	std::size_t count = 0;
+	for (auto [pile, stack, location] : world->view<ResourceStack, Location>()) {
+		see(piles, count++, {.thing = pile, .at = location.point, .quantity = stack.quantity});
 	}
-	lyingNow.clear();
-	for (const EntityID pile : pilesNear) {
-		lyingNow.push_back({.thing = pile, .at = world->getComponent<Location>(pile)->point, .quantity = world->getComponent<ResourceStack>(pile)->quantity});
-	}
+	endAt(piles, count);
+	count = 0;
 	for (auto [crate, packaged, location] : world->view<Packaged, Location>()) {
-		lyingNow.push_back({.thing = crate, .at = location.point, .isCarried = packaged.beingCarried});
+		see(crates, count++, {.thing = crate, .at = location.point, .isCarried = packaged.beingCarried});
 	}
-	if (sameDoors && lyingNow == lying) {
+	endAt(crates, count);
+	if (!isChanged && thingsNew.empty()) {
 		return;
 	}
-	lying.swap(lyingNow);
 
-	reaching.clear();
-	doorsHeld.clear();
-	for (const Lying& each : lying) {
+	for (const Lying& each : thingsNew) {
 		visitDoorwaysHolding(each.at, kThingReachMeters, [&](std::size_t slot) {
 			const Doorway&	doorway = doors[slot].doorway;
 			const GroundBox door{.half = glm::vec2(doorway.halfMeters), .along = glm::vec2(doorway.along)};
 			const GroundBox covered = thingGround ? thingGround(each.thing) : GroundBox{};
-			if (!groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(each.at), covered, -kFlushMeters)) {
-				return;
-			}
-			reaching.push_back({.thing = each.thing, .door = doors[slot].id});
-			if (!each.isCarried) {
-				doorsHeld.push_back(doors[slot].id);
+			if (groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(each.at), covered, -kFlushMeters)) {
+				reaching.push_back({.thing = each.thing, .door = doors[slot].id, .isCarried = each.isCarried});
 			}
 		});
 	}
-	std::ranges::sort(doorsHeld);
-	const auto repeated = std::ranges::unique(doorsHeld);
-	doorsHeld.erase(repeated.begin(), repeated.end());
-	isHeldNew = true;
+	std::vector<cons::OpeningId> held;
+	for (const InDoorway& each : reaching) {
+		if (!each.isCarried) {
+			held.push_back(each.door);
+		}
+	}
+	std::ranges::sort(held);
+	const auto repeated = std::ranges::unique(held);
+	held.erase(repeated.begin(), repeated.end());
+	if (!sameDoors || held != doorsHeld) {
+		doorsHeld = std::move(held);
+		isHeldNew = true;
+	}
 }
 
 void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {

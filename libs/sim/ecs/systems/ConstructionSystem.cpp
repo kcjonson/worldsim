@@ -213,20 +213,22 @@ namespace ecs {
 			SiteScan		scan;
 		};
 		std::map<EntityID, Doorstep> lying; // by the door, those with something in them alone
-		scanLoose([&](EntityID thing, const world::WorldPoint&) -> ScannedGround {
-			const std::optional<construction::OpeningId> door = doors->doorwayReachedBy(thing);
-			const auto*									 opening = door.has_value() ? m_constructionWorld->getOpening(*door) : nullptr;
-			if (opening == nullptr) {
-				return {};
-			}
-			const auto* blueprint = world->getComponent<StructureBlueprint>(opening->entity);
-			const std::optional<Doorway> doorway = Doorway::of(*m_constructionWorld, *opening);
-			if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
-				return {};
-			}
-			Doorstep& each = lying.try_emplace(opening->entity, Doorstep{.ground = FootprintBounds{doorway->corners}, .scan = {}}).first->second;
-			return {.bounds = &each.ground, .scan = &each.scan};
-		});
+		if (doors->isAnyDoorwayReached()) {
+			scanLoose([&](EntityID thing, const world::WorldPoint&) -> ScannedGround {
+				const std::optional<construction::OpeningId> door = doors->doorwayReachedBy(thing);
+				const auto*									 opening = door.has_value() ? m_constructionWorld->getOpening(*door) : nullptr;
+				if (opening == nullptr) {
+					return {};
+				}
+				const auto* blueprint = world->getComponent<StructureBlueprint>(opening->entity);
+				const std::optional<Doorway> doorway = Doorway::of(*m_constructionWorld, *opening);
+				if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
+					return {};
+				}
+				Doorstep& each = lying.try_emplace(opening->entity, Doorstep{.ground = FootprintBounds{doorway->corners}, .scan = {}}).first->second;
+				return {.bounds = &each.ground, .scan = &each.scan};
+			});
+		}
 		for (const EntityID door : std::exchange(doorwaysMarked, {})) {
 			if (const auto found = lying.find(door); found == lying.end() || found->second.scan.loose.empty()) {
 				dropSiteMarks(door);
