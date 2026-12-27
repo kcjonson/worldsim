@@ -37,7 +37,9 @@ namespace geometry::globe {
 	inline std::uint32_t runOf(const Place& place) {
 		constexpr int kShift = 12;
 		return mixedKey(
-			static_cast<std::uint64_t>(place.x >> kShift), static_cast<std::uint64_t>(place.y >> kShift), static_cast<std::uint64_t>(place.z >> kShift)
+			static_cast<std::uint64_t>(place.x >> kShift),
+			static_cast<std::uint64_t>(place.y >> kShift),
+			static_cast<std::uint64_t>(place.z >> kShift)
 		);
 	}
 	inline std::uint32_t keyOf(const Place& place) {
@@ -524,7 +526,9 @@ namespace geometry::globe {
 		// Sixteen cells to a run of 64 slots, 4 by 4, each with room round it.
 		static Cell cellOf(int level, int face, std::int64_t first, std::int64_t second) {
 			const std::uint32_t coarse = mixedKey(
-				static_cast<std::uint64_t>(first >> 2), static_cast<std::uint64_t>(second >> 2), static_cast<std::uint64_t>(level * 6 + face)
+				static_cast<std::uint64_t>(first >> 2),
+				static_cast<std::uint64_t>(second >> 2),
+				static_cast<std::uint64_t>(level * 6 + face)
 			);
 			const auto within = static_cast<std::uint32_t>(((second & 3) << 2) | (first & 3));
 			return {{first, second}, nearbyKey(coarse, (within << 2U) | (coarse >> 30U))};

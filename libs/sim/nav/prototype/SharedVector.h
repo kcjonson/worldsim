@@ -48,7 +48,7 @@ namespace geometry::globe {
 			 settle();
 			 own = kSealed;
 		}
-		bool		  isSealed() const { return own == kSealed; }
+		bool isSealed() const { return own == kSealed; }
 
 		const std::shared_ptr<ShareLedger>& sharedLedger() const { return ledger; }
 

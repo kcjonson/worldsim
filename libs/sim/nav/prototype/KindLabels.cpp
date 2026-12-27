@@ -46,7 +46,8 @@ namespace geometry::globe {
 		}
 		std::int32_t markOf(std::int32_t triangle) const {
 			const std::uint64_t mark = scratch.marks[index(triangle)];
-			return static_cast<std::uint32_t>(mark >> 32) == scratch.markStamp ? static_cast<std::int32_t>(static_cast<std::uint32_t>(mark)) : -1;
+			return static_cast<std::uint32_t>(mark >> 32) == scratch.markStamp ? static_cast<std::int32_t>(static_cast<std::uint32_t>(mark))
+																			   : -1;
 		}
 		void setMark(std::int32_t triangle, std::int32_t value) {
 			scratch.marks[index(triangle)] = (static_cast<std::uint64_t>(scratch.markStamp) << 32) | static_cast<std::uint32_t>(value);
@@ -191,7 +192,13 @@ namespace geometry::globe {
 				   listed += pieces[piece].size;
 			   }
 			   pieces.push_back(
-				   {label, group, static_cast<std::int32_t>(begin), static_cast<std::int32_t>(end), kept.sizes[index(label)] - listed, true, false}
+				   {label,
+					group,
+					static_cast<std::int32_t>(begin),
+					static_cast<std::int32_t>(end),
+					kept.sizes[index(label)] - listed,
+					true,
+					false}
 			   );
 		};
 		if (sideCount == 1) {
@@ -375,7 +382,12 @@ namespace geometry::globe {
 					uniteGroups(attachments[first].group, attachments[at].group);
 				}
 				pieces.push_back(
-					{label, attachments[first].group, static_cast<std::int32_t>(first), static_cast<std::int32_t>(end), kept.sizes[index(label)], true,
+					{label,
+					 attachments[first].group,
+					 static_cast<std::int32_t>(first),
+					 static_cast<std::int32_t>(end),
+					 kept.sizes[index(label)],
+					 true,
 					 false}
 				);
 			} else {

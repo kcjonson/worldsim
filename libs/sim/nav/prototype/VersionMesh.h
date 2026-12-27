@@ -79,12 +79,12 @@ namespace prototype {
 			Worker											worker;
 		};
 		struct Patch {
-			Batch								  batch;
-			std::vector<ChunkEvent>				  events; // each arrival's border follows the batch's outlines, in order
-			std::vector<geometry::globe::SpaceBox> boxes; // round all it changes
-			std::vector<const Patch*>			  after;  // the earlier ones it waits for
-			PatchRecord							  record;
-			Maker*								  maker = nullptr;
+			Batch								   batch;
+			std::vector<ChunkEvent>				   events; // each arrival's border follows the batch's outlines, in order
+			std::vector<geometry::globe::SpaceBox> boxes;  // round all it changes
+			std::vector<const Patch*>			   after;  // the earlier ones it waits for
+			PatchRecord							   record;
+			Maker*								   maker = nullptr;
 			// Once it has begun:
 			bool									   hasBegun = false;
 			MeshVersion								   base;
@@ -101,7 +101,7 @@ namespace prototype {
 			std::int64_t left(Step span) const { return std::max<std::int64_t>(0, each * static_cast<std::int64_t>(span) - under); }
 		};
 
-		std::int32_t areaOf(const geometry::globe::Place& place) const { return areaOf(map.chunkAt(place)); }
+		std::int32_t		areaOf(const geometry::globe::Place& place) const { return areaOf(map.chunkAt(place)); }
 		static std::int32_t areaOf(std::int32_t chunk) { return chunk < 0 ? 0 : chunk % kAreas; }
 
 		void noteChunks(const Requests& requests);
@@ -131,13 +131,13 @@ namespace prototype {
 		Budgets			  budgets;
 		Kept			  keeps;
 
-		Step									   now = 0;
-		AskQueue								   asks;
-		RingBook								   rings;
-		std::unordered_map<OutlineId, geometry::globe::SpaceBox> boxOf; // of all that is in or on its way
-		std::map<std::int32_t, geometry::nav::RingId> borders;		   // by chunk
-		std::deque<ChunkEvent>					   chunkEvents;			   // waiting
-		std::int64_t							   outlinesIn = 0;
+		Step													 now = 0;
+		AskQueue												 asks;
+		RingBook												 rings;
+		std::unordered_map<OutlineId, geometry::globe::SpaceBox> boxOf;		  // of all that is in or on its way
+		std::map<std::int32_t, geometry::nav::RingId>			 borders;	  // by chunk
+		std::deque<ChunkEvent>									 chunkEvents; // waiting
+		std::int64_t											 outlinesIn = 0;
 
 		Load grounds;
 		Load solids;
@@ -161,6 +161,13 @@ namespace prototype {
 
 		std::vector<Landing>	 landings;
 		std::vector<PatchRecord> patches;
+
+		// The bench has no column for these, so they are printed at the end.
+		struct Counts {
+			std::int64_t held = 0;		// patches that waited for earlier ones
+			std::int64_t joined = 0;	// whose changes were made again on a later version
+			std::int64_t madeAgain = 0; // from the beginning
+		} counts;
 	};
 
 } // namespace prototype

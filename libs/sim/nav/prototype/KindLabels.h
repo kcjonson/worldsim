@@ -88,11 +88,11 @@ namespace geometry::globe {
 	  private:
 		class Update;
 
-		std::vector<std::int64_t>				openTags;
-		SharedVector<nav::ComponentLabel, 512>	labels; // per triangle slot
-		SharedVector<std::int32_t, 128>			sizes;	// triangles per label, 0 when free
-		SharedVector<nav::ComponentLabel, 128>	freeLabels;
-		std::uint64_t							connectivityEpoch = nav::nextMeshGeneration();
+		std::vector<std::int64_t>			   openTags;
+		SharedVector<nav::ComponentLabel, 512> labels; // per triangle slot
+		SharedVector<std::int32_t, 128>		   sizes;  // triangles per label, 0 when free
+		SharedVector<nav::ComponentLabel, 128> freeLabels;
+		std::uint64_t						   connectivityEpoch = nav::nextMeshGeneration();
 	};
 
 } // namespace geometry::globe

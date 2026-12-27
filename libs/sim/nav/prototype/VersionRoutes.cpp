@@ -52,9 +52,8 @@ namespace prototype {
 				const auto		 pieces = static_cast<int>(std::ceil(glm::length(along) / kPieceMillimeters));
 				Place			 start = waypoints[leg];
 				for (int piece = 1; piece <= pieces; ++piece) {
-					const Place end = piece == pieces
-										  ? waypoints[leg + 1]
-										  : placeToward(began.globe(), from + along * (static_cast<double>(piece) / pieces));
+					const Place	   end = piece == pieces ? waypoints[leg + 1]
+														 : placeToward(began.globe(), from + along * (static_cast<double>(piece) / pieces));
 					const SpaceBox box = boxRound(began.globe(), std::array{start, end}).grown(kMoverRadiusMillimeters + 1);
 					for (const std::int32_t triangle : began.trianglesNear(box)) {
 						if (began.triangleLive(triangle) && !isSameThere(triangle, began, newest)) {
@@ -80,13 +79,13 @@ namespace prototype {
 
 	// KindRoutes::request.
 	void VersionRoutes::ask(const RouteRequest& route, const MeshVersion& newest, std::uint32_t restarts) {
-		const KindMesh&					 mesh = *newest;
+		const KindMesh&					  mesh = *newest;
 		const geometry::nav::BeliefFilter belief = args.beliefOf(route.who);
-		const bool						 isTruth = belief.knownSegments == nullptr;
-		const auto&						 labels = isTruth ? mesh.detailedComponents() : mesh.components();
-		const KindView					 view = mesh.view();
-		const auto						 isOff = [&](const Place& place) {
-			  return (isTruth ? mesh.locateDetailed(place) : mesh.locate(place)) < 0;
+		const bool						  isTruth = belief.knownSegments == nullptr;
+		const auto&						  labels = isTruth ? mesh.detailedComponents() : mesh.components();
+		const KindView					  view = mesh.view();
+		const auto						  isOff = [&](const Place& place) {
+			   return (isTruth ? mesh.locateDetailed(place) : mesh.locate(place)) < 0;
 		};
 		SearchArgs search{.start = route.start, .goals = {}, .agentRadiusMm = kMoverRadiusMillimeters};
 		if (route.isHopeless) {

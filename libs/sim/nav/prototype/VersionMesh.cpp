@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -95,16 +96,18 @@ namespace prototype {
 		  solids{.each = args.budgets.solids},
 		  removals{.each = args.budgets.removals},
 		  chunks{.each = args.budgets.chunks},
-		  routes(VersionRoutes::Args{
-			  .budgets = args.budgets,
-			  .waits = args.waits,
-			  .isColonistsFirst = isColonistsFirst,
-			  .beliefOf = [this](Traveller who) { return beliefOf(who); },
-			  .isComing =
-				  [this](const RouteRequest& route, const Place& place) {
-					  return asks.isComing(place) || (route.who == Traveller::Animal && isChunkComing(place));
-				  },
-		  }) {
+		  routes(
+			  VersionRoutes::Args{
+				  .budgets = args.budgets,
+				  .waits = args.waits,
+				  .isColonistsFirst = isColonistsFirst,
+				  .beliefOf = [this](Traveller who) { return beliefOf(who); },
+				  .isComing =
+					  [this](const RouteRequest& route, const Place& place) {
+						  return asks.isComing(place) || (route.who == Traveller::Animal && isChunkComing(place));
+					  },
+			  }
+		  ) {
 		auto first = std::make_shared<KindMesh>(
 			map.country().planet, geometry::globe::KindMeshArgs{.componentOpenTags = {}, .hasSparseGround = true, .areas = kAreas}
 		);
@@ -118,6 +121,13 @@ namespace prototype {
 			maker.worker.wait();
 		}
 		sweeper.wait();
+		std::fprintf(
+			stderr,
+			"versions: patches held back %lld, joined %lld, made again %lld\n",
+			static_cast<long long>(counts.held),
+			static_cast<long long>(counts.joined),
+			static_cast<long long>(counts.madeAgain)
+		);
 	}
 
 	void VersionMesh::prepare() {
@@ -142,7 +152,8 @@ namespace prototype {
 
 	void VersionMesh::noteChunks(const Requests& requests) {
 		for (const std::int32_t chunk : requests.chunksOut) {
-			const auto waiting = std::ranges::find_if(chunkEvents, [chunk](const ChunkEvent& each) { return each.chunk == chunk && each.isIn; });
+			const auto waiting =
+				std::ranges::find_if(chunkEvents, [chunk](const ChunkEvent& each) { return each.chunk == chunk && each.isIn; });
 			if (waiting != chunkEvents.end()) {
 				chunkEvents.erase(waiting);
 				landings.push_back({AskKind::ChunkIn, static_cast<std::uint32_t>(chunk)});
@@ -178,9 +189,13 @@ namespace prototype {
 
 	void VersionMesh::gatherFor(std::int32_t area, GatherArgs budget, std::int64_t chunkBudget) {
 		auto patch = std::make_unique<Patch>();
-		budget.isCovered = [this](const GroundAsk& ask) { return newest->groundCovers(ask.outline.ring); };
+		budget.isCovered = [this](const GroundAsk& ask) {
+			return newest->groundCovers(ask.outline.ring);
+		};
 		budget.coverVersion = newest->epoch();
-		budget.mayTake = [this, area](const Place& place) { return areaOf(place) == area; };
+		budget.mayTake = [this, area](const Place& place) {
+			return areaOf(place) == area;
+		};
 		Batch& batch = patch->batch;
 		batch = asks.gather(budget);
 		landings.insert(landings.end(), batch.done.begin(), batch.done.end());
@@ -217,6 +232,7 @@ namespace prototype {
 				patch->after.push_back(earlier.get());
 			}
 		}
+		counts.held += patch->after.empty() ? 0 : 1;
 		patch->maker = &*std::ranges::find(makers, false, &Maker::isTaken);
 		patch->maker->isTaken = true;
 		out.push_back(std::move(patch));
@@ -311,9 +327,11 @@ namespace prototype {
 						patch->record.copySeconds += joined->shares().copySeconds();
 						patch->record.copiedBytes += joined->shares().copiedBytes();
 						joinedAway.push_back(std::exchange(patch->mesh, std::move(joined)));
+						++counts.joined;
 					} else {
 						joinedAway.push_back(std::move(patch->mesh));
 						makeOn(*patch, on, joinWorkspace);
+						++counts.madeAgain;
 					}
 				}
 				patch->mesh->finish(patch->report, *joinWorkspace);
@@ -416,14 +434,17 @@ namespace prototype {
 	}
 
 	bool VersionMesh::isChunkComing(const Place& place) const {
-		const auto isArriving = [chunk = map.chunkAt(place)](const ChunkEvent& event) { return event.isIn && event.chunk == chunk; };
+		const auto isArriving = [chunk = map.chunkAt(place)](const ChunkEvent& event) {
+			return event.isIn && event.chunk == chunk;
+		};
 		return std::ranges::any_of(chunkEvents, isArriving) ||
 			   std::ranges::any_of(out, [&](const auto& patch) { return std::ranges::any_of(patch->events, isArriving); });
 	}
 
 	// InPlaceMesh's.
 	BeliefFilter VersionMesh::beliefOf(Traveller who) const {
-		return who == Traveller::Colonist ? BeliefFilter{} : BeliefFilter{.knownSegments = &asks.walls(), .knownOpenings = &asks.openings()};
+		return who == Traveller::Colonist ? BeliefFilter{}
+										  : BeliefFilter{.knownSegments = &asks.walls(), .knownOpenings = &asks.openings()};
 	}
 
 	void VersionMesh::askRoute(const RouteRequest& route) {
@@ -477,10 +498,7 @@ namespace prototype {
 		const CountAllocations counted;
 		const KindMesh		   copy(*newest);
 		return {
-			.triangles = newest->liveTriangleCount(),
-			.vertices = newest->vertexSlots(),
-			.outlines = outlinesIn,
-			.bytes = counted.bytes()
+			.triangles = newest->liveTriangleCount(), .vertices = newest->vertexSlots(), .outlines = outlinesIn, .bytes = counted.bytes()
 		};
 	}
 
@@ -505,13 +523,19 @@ namespace prototype {
 		const Place&	  goal = route.goals.front();
 		const bool		  isBackwards = way == SearchWay::FromGoal;
 		auto			  found = geometry::globe::pathThrough(
-			 on->view(), isBackwards ? goal : route.start, isBackwards ? route.start : goal, kMoverRadiusMillimeters, beliefOf(route.who),
+			 on->view(),
+			 isBackwards ? goal : route.start,
+			 isBackwards ? route.start : goal,
+			 kMoverRadiusMillimeters,
+			 beliefOf(route.who),
 			 way == SearchWay::AsAsked && !route.isHopeless ? geometry::nav::kGoalSidePhase : 0
 		 );
 		if (!found.reachable) {
 			return std::nullopt;
 		}
-		return FoundWay{.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)};
+		return FoundWay{
+			.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)
+		};
 	}
 
 	Walk VersionMesh::walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const {

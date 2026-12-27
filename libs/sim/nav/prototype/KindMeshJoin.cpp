@@ -108,7 +108,9 @@ namespace geometry::globe {
 					return false;
 				}
 				writeOutline(static_cast<nav::RingId>(ring))
-					.snapped.setChain(edge, chainAfter.size() == 2 ? std::vector<Place>{} : std::vector(chainAfter.begin(), chainAfter.end()));
+					.snapped.setChain(
+						edge, chainAfter.size() == 2 ? std::vector<Place>{} : std::vector(chainAfter.begin(), chainAfter.end())
+					);
 			}
 		}
 		return outlineGrid.takeOver(base.outlineGrid, patched.outlineGrid);

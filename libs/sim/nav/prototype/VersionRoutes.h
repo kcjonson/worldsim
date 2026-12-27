@@ -34,7 +34,7 @@ namespace prototype {
 			Budgets	   budgets;
 			WaitClock& waits;
 			bool	   isColonistsFirst = false; // before animals', in who gets a turn and within one
-			std::function<geometry::nav::BeliefFilter(Traveller)>				  beliefOf;
+			std::function<geometry::nav::BeliefFilter(Traveller)>					beliefOf;
 			std::function<bool(const RouteRequest&, const geometry::globe::Place&)> isComing;
 		};
 		explicit VersionRoutes(Args args);
@@ -81,7 +81,7 @@ namespace prototype {
 		};
 		struct Charge {
 			Step		 step = 0;
-			std::int64_t work = 0;		// granted, and once it has landed what it took
+			std::int64_t work = 0; // granted, and once it has landed what it took
 			std::size_t	 searcher = 0;
 			bool		 hasLanded = false;
 		};
