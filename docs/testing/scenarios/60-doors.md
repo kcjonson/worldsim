@@ -3,7 +3,7 @@
 **Status:** played  
 **Last verified:** 2026-12-27
 
-A door opens for a colonist and shuts behind them, can be kept open or locked, hides what is behind it while shut, and warns when a lock keeps somebody in. Specs: [doors.md](../../design/game-systems/world/doors.md), [technical/doors.md](../../technical/doors.md).
+A door opens for a colonist and shuts behind them, can be kept open or locked, and hides what is behind it while shut. Nobody stays in the doorway of a locked one. Specs: [doors.md](../../design/game-systems/world/doors.md), [technical/doors.md](../../technical/doors.md).
 
 ---
 
@@ -35,28 +35,26 @@ Scenario 26's ground. `ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildableNow
 5. `colonist?at=-38.5,4.5&name=Eve`, Bob at (-38.5, 10). At `time?speed=0` draft Bob and order him to where Eve is, and send her to where he is with `order?colonist=<EVE_ID>&order=relieve_here&at=-38.5,10` (drafting her would release him), then `time?speed=1`: they pass, and the door stays `open` until both are clear. `kill?colonist=<EVE_ID>`.
 6. Teleport Bob to (-38.5, 9.5) and click `Keep open`: the door opens with nobody near, (-38.5, 4.5) reads `visible` true, and there is no lock on it.
 7. Click `Open and close`: it closes after about a second.
-8. Click `Lock closed`: shut, with a small padlock on the leaf. `door` locks `<SIDE>` too. Click the ground to clear the selection, whose outline covers part of the lock, then screenshot both at zooms 1, 3, and 12, short and full (`wall-view?view=short|full`): the lock reads at each, on the leaf's top with short walls, on `<DOOR>`'s face at full height, and on the wall over `<SIDE>` at full height.
-9. At one view and zoom, set `<DOOR>` `ordinary` then `locked-closed`: the lock goes and comes, and `viewBuilds` in `what=walls` doesn't move.
-10. Set `always-open`, teleport Bob to (-38.5, 0.7), north of the room, and set `locked-closed`: `what=doors` reads `closed` after a second, but the panel still reads `Door: Open` and there's no lock. Teleport him to (-38.5, 9.5): `Door: Closed`, and the lock shows.
+8. Click `Lock closed`: shut. `door` locks `<SIDE>` too. Click the ground to clear the selection, whose outline covers part of the lock, then screenshot both at zooms 1, 3, and 8: no lock on either. At zooms 10 and 20, short and full (`wall-view?view=short|full`), each has one very small padlock, on the leaf's top with short walls, on `<DOOR>`'s face at full height, and on the wall over `<SIDE>` at full height.
+9. At one view and zoom 10, set `<DOOR>` `ordinary` then `locked-closed`: the lock goes and comes, and `viewBuilds` in `what=walls` doesn't move.
+10. At zoom 10, set `always-open`, teleport Bob to (-38.5, 0.7), north of the room, and set `locked-closed`: `what=doors` reads `closed` after a second, but the panel still reads `Door: Open` and there's no lock. Teleport him to (-38.5, 9.5): `Door: Closed`, and the lock shows.
 11. Set `ordinary`. Order him from (-38.5, 12) to (-38.5, 4.5) and set `locked-closed` at once, before he arrives: he stops outside, `Can't find a way to target` shows, and the door stays `closed`.
-12. Set `ordinary`, teleport him into the doorway (-38.5, 7) (`open`), and set `locked-closed`: it stays `open`. Order him to (-38.5, 10): it closes once he's out.
-13. Set `ordinary`, teleport him to (-38.5, 4.5), and set `locked-closed`: a `Locked in` warning (`standing_warning`) names Bob.
-14. At `time?speed=3` wait a minute, then `walls?pts=-44,10;-42,11;-40,10;-38,11;-36,10;-34,11&material=Wood&thickness=Standard&host=<FOUND>&built=0&close=0` and `complete?id=<entity>` on all five: their toasts come and go, and the warning stays. Click `<DOOR>` if its panel has closed (a second click on the same spot takes the wall instead), then `Open and close`: it goes. Set `time?speed=1`.
-15. Lock him in again: the warning is back. Close it with its X: it stays gone while he's inside. Unlock, order him out and back in, and lock: it returns. Click its text: Bob is selected and centred, and it closes.
-16. Set `ordinary` and wait for `closed`. At `time?speed=0` click `Keep open`: the panel's choice changes at once, `what=doors` reads `always-open` and still `closed`. At `time?speed=1` it opens.
-17. `spawn?def=StorageBox&at=-32,10`, set it to take Wood alone, and `give?material=Wood&n=5&where=storage&at=-32,10`. With Bob drafted outside and `<DOOR>` kept open in his sight, `give?material=Wood&n=3&where=loose&at=-38.5,6.3`; set `ordinary`, wait for `closed`, and click Release: he takes the Wood to the container.
-18. Draft him and lay 3 more the same way, set `locked-closed`, and click Release: the Wood stays where it is.
-19. With him outside, click `<DOOR>` and press Demolish: he works from beside the door, not in the doorway, it leaves `what=doors`, and the wall there is whole.
-20. Teleport him to (-38.5, 9.5), and at `time?speed=0`, `opening?type=Door&pt=-38.5,7&built=0`, click it, and click `Lock closed`: `what=doors` reads `locked-closed`, `state` null, with no lock and no `Door` row. `complete?id=<its entity>`: `closed`, `Door: Closed`, and the lock.
-21. `what=rooms` still lists the room. `/api/control?action=exit`.
+12. Set `ordinary`, teleport him into the doorway (-38.5, 7) (`open`), and set `locked-closed`: he steps out at once, and it closes once he's clear, within about a second. The same with him released and busy, and with `<DOOR>` ordered demolished and him at work in its doorway: he finishes from beside it. Build the door again (step 18 without the lock).
+13. Set `ordinary`, teleport him to (-38.5, 4.5), and set `locked-closed`: he stays inside, and no toast or warning comes.
+14. Set `ordinary` and wait for `closed`. At `time?speed=0` click `Keep open`: the panel's choice changes at once, `what=doors` reads `always-open` and still `closed`. At `time?speed=1` it opens.
+15. `spawn?def=StorageBox&at=-32,10`, set it to take Wood alone, and `give?material=Wood&n=5&where=storage&at=-32,10`. With Bob drafted outside and `<DOOR>` kept open in his sight, `give?material=Wood&n=3&where=loose&at=-38.5,6.3`; set `ordinary`, wait for `closed`, and click Release: he takes the Wood to the container.
+16. Draft him and lay 3 more the same way, set `locked-closed`, and click Release: the Wood stays where it is.
+17. With him outside, click `<DOOR>` and press Demolish: he works from beside the door, not in the doorway, it leaves `what=doors`, and the wall there is whole.
+18. Teleport him to (-38.5, 9.5), and at `time?speed=0`, `opening?type=Door&pt=-38.5,7&built=0`, click it, and click `Lock closed`: `what=doors` reads `locked-closed`, `state` null, with no lock and no `Door` row. `complete?id=<its entity>`: `closed`, `Door: Closed`, and the lock.
+19. `what=rooms` still lists the room. `/api/control?action=exit`.
 
 ---
 
 ## Pass / fail
 
-**Pass:** steps 1 to 21 read as written.
+**Pass:** steps 1 to 19 read as written.
 
-**Fail:** a door shuts on somebody, stays open with nobody needing it, or lets the room be seen while shut; a colonist goes through a locked door; the warning leaves by itself while somebody it names is locked in.
+**Fail:** a door shuts on somebody, stays open with nobody needing it, or lets the room be seen while shut; a colonist goes through a locked door; somebody stays in the doorway of a locked door.
 
 ---
 

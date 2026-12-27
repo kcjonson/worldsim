@@ -59,7 +59,7 @@ A new door is ordinary. Only a built door has a state. A window has neither.
 | Colonists can reach across it, to a pile on the other side | yes | yes | no |
 | It counts as a way out of a room | yes | yes | no |
 | Its wall still closes off a room | yes | yes | yes |
-| Drawn | opening clear, no leaf | leaf in the opening | leaf in the opening, with a small lock on it |
+| Drawn | opening clear, no leaf | leaf in the opening | leaf in the opening, with a very small lock on it up close |
 
 **Drawing.** The leaf is there or it's gone, with no swing or slide. A moving leaf can be added later without changing anything else here.
 
@@ -69,14 +69,14 @@ A new door is ordinary. Only a built door has a state. A window has neither.
 
 **Ways through.** An ordinary door never makes a way longer or shorter by being closed. A locked one is left out of every way, as if it were wall. A colonist already walking toward a door when it's locked looks for another way at once. With none, their errand fails as it does for any place they can't get to.
 
-**Somebody in the doorway when it's locked.** The door stays open until they have stepped out of it, on whichever side they choose, and nobody else starts through.
+**Somebody in the doorway when it's locked.** They move out of it at once, whatever they are doing, and the door shuts behind them. Somebody walking through goes on or turns back, as they choose. Anybody else, at work there or standing under the player's control, steps out by the nearer side. Nobody else starts through. (Kevin, 2026-12-27: "they must immediately move from the doorway")
 
 ## Locked doors
 
 - A locked door stops everyone, in both directions, until the player changes it. A lock with exceptions would need a list of who, which can come later. Raiders breaking a door down belongs to the raids work, and so does whether strangers may use an ordinary one.
 - Every colonist who knows of the door knows at once that it has been locked or unlocked. It's the player's own order, and those reach everyone.
-- Someone inside when their only way out is locked stays in. A warning naming them stays up until they have a way out or the player dismisses it.
-- A locked door shows a small lock on its leaf, so the player can see why nobody goes in without selecting every door. An always-open door has no mark, since it's visibly open.
+- Someone inside when their only way out is locked stays in. No warning tells the player of it. (Kevin, 2026-12-27)
+- A locked door shows a very small lock on its leaf when the player is zoomed well in, and nothing farther out. An always-open door has no mark, since it's visibly open. (Kevin, 2026-12-27: "no lock mark when zoomed out, only a very small symbol when zoomed way in")
 
 ## Animals
 
@@ -87,7 +87,7 @@ Animals don't open doors. They go only through one set to always open, so an ord
 - A door can be set before it's built. The setting waits, and takes hold when the door is finished.
 - A door ordered but not built has no state. Its built wall is solid until the door is finished, for sight and for walking, as now.
 - A door ordered taken down keeps its setting, and still opens and closes, until the work is done. Then the wall there is solid again, as now.
-- An ordinary or always-open door is taken down from its doorway, as now. A locked one is taken down from either side, since nobody can stand in it.
+- An ordinary or always-open door is taken down from its doorway, as now. A locked one is taken down from either side, since nobody can stand in it. Whoever is taking a door down from its doorway as it's locked steps out and carries on from beside it.
 - When two foundations join, or a wall is split by another meeting it, each door on it keeps its setting.
 - A wall that would shut someone in waits for them to leave ([Building and construction](./building-construction.md)). A locked door doesn't count as their way out.
 

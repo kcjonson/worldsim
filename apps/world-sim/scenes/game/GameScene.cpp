@@ -191,7 +191,6 @@ namespace {
 							m_camera->setCenter(location->point);
 						}
 					},
-				.onGoToColonist = [this](ecs::EntityID colonist) { goToColonist(colonist); },
 				.onColonistControlToggle =
 					[this](ecs::EntityID entityId) {
 						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();

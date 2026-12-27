@@ -374,6 +374,10 @@ class NavigationSystem : public ISystem {
 	// `point` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;
 
+	// Where a person steps to, straight across the wall, to be out of the locked doorway some part of him is in: the nearer
+	// side, or the other when he fits there alone. nullopt for anybody not in one.
+	[[nodiscard]] std::optional<world::WorldPoint> stepOutOfLockedDoorway(EntityID mover) const;
+
 	// True when `entity`, standing at `at`, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
 	// push and the mesh never disagree about it. Read between update() and endTick().
@@ -453,6 +457,8 @@ class NavigationSystem : public ISystem {
 	void restampForDoors(const nav::ClosedDoors::Changes& changes);
 	// Those who have left the doorway they were in. One who turned back for it finds it closed.
 	void dropLeavers();
+	// Everybody some part of whom is in the doorway of `door`, closed to movers of `kind`, who isn't one already.
+	void addLeavers(construction::OpeningId door, nav::RouteMover kind);
 	[[nodiscard]] nav::RouteMover kindOf(EntityID mover) const;
 	// But for the doorways he is leaving.
 	[[nodiscard]] nav::ClosedDoorList doorsClosedTo(EntityID mover) const;

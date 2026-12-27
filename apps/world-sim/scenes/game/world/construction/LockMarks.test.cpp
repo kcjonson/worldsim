@@ -31,7 +31,7 @@ namespace {
 	using world_sim::testing::kViewportWidth;
 	using worldview::WallLook;
 
-	constexpr float kZoom = 5.0F; // a mark of 14 px, within its limits
+	constexpr float kZoom = 10.0F; // the farthest out a door has one
 	constexpr float kDensity = kPixelsPerMeter * kZoom;
 	constexpr float kTolerance = 0.2F; // px
 
@@ -101,16 +101,18 @@ namespace {
 	};
 
 	TEST_F(LockMarksTest, ALockedDoorHasOneOnceBuiltAndWhereItHasBeenSeen) {
-		seen.camera.setZoom(1.0F);
 		const OpeningId door = doorIn({-3000, 0}, {3000, 0});
 		const OpeningId unseen = doorIn({52000, 0}, {58000, 0});
 		EXPECT_TRUE(marked().empty());
 		lock(door);
 		lock(unseen);
 		EXPECT_EQ(marked(), std::vector<OpeningId>{door});
+		seen.camera.setCenter(ecs::test::pointFromLanding({55.0F, 0.0F}));
+		EXPECT_TRUE(marked().empty()) << "never seen";
 		seen.visibility.setRevealed(true);
-		EXPECT_EQ(marked(), (std::vector<OpeningId>{door, unseen})) << "with player visibility off";
+		EXPECT_EQ(marked(), std::vector<OpeningId>{unseen}) << "with player visibility off";
 		seen.visibility.setRevealed(false);
+		seen.camera.setCenter(ecs::test::pointFromLanding({0.0F, 0.0F}));
 
 		ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
 		EXPECT_TRUE(marked().empty());
@@ -178,17 +180,17 @@ namespace {
 		}
 	}
 
-	TEST_F(LockMarksTest, ItsSizeKeepsWithinItsLimits) {
+	TEST_F(LockMarksTest, ItIsVerySmallAndOnlyUpClose) {
 		lock(doorIn({-3000, 0}, {3000, 0}));
 		const auto sizeAt = [&](float zoom, float uiScale) {
 			seen.camera.setZoom(zoom);
 			const std::vector<LockMarks::Mark>& shown = marks.marksIn(view(WallLook::ShortWalls, uiScale));
 			return shown.size() == 1 ? shown.front().size : 0.0F;
 		};
-		EXPECT_NEAR(sizeAt(kZoom, 1.0F), 0.35F * kDensity, 0.01F);
-		EXPECT_FLOAT_EQ(sizeAt(0.5F, 1.0F), 10.0F);
-		EXPECT_FLOAT_EQ(sizeAt(0.5F, 1.5F), 15.0F);
-		EXPECT_FLOAT_EQ(sizeAt(25.0F, 1.0F), 22.0F);
+		for (const float zoom : world::kZoomLevels) {
+			EXPECT_FLOAT_EQ(sizeAt(zoom, 1.0F), zoom < kZoom ? 0.0F : 10.0F) << "zoom " << zoom;
+		}
+		EXPECT_FLOAT_EQ(sizeAt(20.0F, 1.5F), 15.0F);
 	}
 
 	TEST_F(LockMarksTest, ItDrawsThePadlockAndNothingWithNoneLocked) {

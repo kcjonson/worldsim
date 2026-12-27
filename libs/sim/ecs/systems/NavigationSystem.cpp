@@ -1096,6 +1096,17 @@ namespace ecs {
 			}
 		}
 		dropLeavers();
+		// Whoever is shoved into a locked doorway while another still holds it open.
+		const DoorSystem*		   doors = world != nullptr ? world->tryGetSystem<DoorSystem>() : nullptr;
+		const nav::ClosedDoorList& locked = closedDoors.closedTo(nav::RouteMover::Person);
+		if (doors == nullptr || locked == nullptr) {
+			return;
+		}
+		for (const std::uint64_t door : *locked) {
+			if (const auto state = doors->stateOf(door); state.has_value() && state->isOpen) {
+				addLeavers(door, nav::RouteMover::Person);
+			}
+		}
 	}
 
 	void NavigationSystem::restampForDoors(const nav::ClosedDoors::Changes& changes) {
@@ -1117,15 +1128,7 @@ namespace ecs {
 
 		for (const nav::RouteMover kind : nav::kRouteMovers) {
 			for (const construction::OpeningId door : changeFor(kind).closed) {
-				const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door);
-				if (!doorway.has_value()) {
-					continue;
-				}
-				for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
-					if (kindOf(entity) == kind && doorway->holdsPartOf(location.point, static_cast<double>(agent.radiusMeters))) {
-						leavers.push_back({.mover = entity, .door = door});
-					}
-				}
+				addLeavers(door, kind);
 			}
 		}
 
@@ -1145,6 +1148,37 @@ namespace ecs {
 					break; // stale, so he asks again as he walks
 			}
 		}
+	}
+
+	void NavigationSystem::addLeavers(construction::OpeningId door, nav::RouteMover kind) {
+		const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door);
+		if (!doorway.has_value()) {
+			return;
+		}
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+			if (kindOf(entity) == kind && doorway->holdsPartOf(location.point, static_cast<double>(agent.radiusMeters)) &&
+				std::ranges::none_of(leavers, [&](const Leaver& leaver) { return leaver.mover == entity && leaver.door == door; })) {
+				leavers.push_back({.mover = entity, .door = door});
+			}
+		}
+	}
+
+	std::optional<world::WorldPoint> NavigationSystem::stepOutOfLockedDoorway(EntityID mover) const {
+		const auto leaver = std::ranges::find(leavers, mover, &Leaver::mover);
+		if (leaver == leavers.end() || kindOf(mover) != nav::RouteMover::Person || constructionWorld == nullptr) {
+			return std::nullopt;
+		}
+		const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, leaver->door);
+		const Location*				 location = world->getComponent<Location>(mover);
+		const AgentRadius*			 agent = world->getComponent<AgentRadius>(mover);
+		if (!doorway.has_value() || location == nullptr || agent == nullptr ||
+			!doorway->holdsPartOf(location->point, static_cast<double>(agent->radiusMeters))) {
+			return std::nullopt;
+		}
+		// Past the margin discFitsAt asks for, so rounding never fails a free place. He stops once he is out, short of it.
+		constexpr float kPastTheWall = 2.0F * kStandMarginMeters;
+		const auto [nearer, farther] = doorway->placesBeside(location->point, static_cast<double>(agent->radiusMeters), kPastTheWall);
+		return !discFitsAt(nearer, agent->radiusMeters) && discFitsAt(farther, agent->radiusMeters) ? farther : nearer;
 	}
 
 	void NavigationSystem::dropLeavers() {

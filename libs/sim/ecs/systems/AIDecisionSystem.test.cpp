@@ -9550,8 +9550,8 @@ namespace ecs::test {
 		EXPECT_NE(getTask(colonist)->navState, NavState::CantFindWayTo);
 	}
 
-	// Locked while he takes it down from its doorway, it is taken down from there all the same.
-	TEST_F(AIDecisionWallTest, ADoorLockedWhileItIsTakenDownIsFinishedFromItsDoorway) {
+	// Locked while he takes it down from its doorway, he steps out of it at once and takes it down from beside it.
+	TEST_F(AIDecisionWallTest, ADoorLockedWhileItIsTakenDownIsFinishedFromBesideIt) {
 		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		wireShippedChains();
 		world->registerSystem<DoorSystem>().setConstructionWorld(&construction);
@@ -9572,18 +9572,20 @@ namespace ecs::test {
 		ASSERT_LT(workLeft(), 20.0F) << "he never set to work: " << getTask(order.colonist)->reason;
 		const auto		at = [&] { return world::offset(kLanding, world->getComponent<ecs::Location>(order.colonist)->point); };
 		const glm::vec2 worksAt = at();
+		constexpr float kClearOfTheDoor = 0.1F + 0.3F - 0.01F; // half the wall and his radius
 		ASSERT_LT(std::abs(worksAt.x - kDoorAt.x), 0.35F) << "some part of him is to be in the doorway";
 
 		ASSERT_TRUE(construction.setDoorSetting(order.opening, construction::DoorSetting::LockedClosed));
 		int ticksLocked = 0;
 		for (; ticksLocked < 300 && !removed; ++ticksLocked) {
-			const float left = workLeft();
+			const float off = std::abs(at().x - kDoorAt.x);
 			world->update(kTick);
-			ASSERT_LT(glm::distance(at(), worksAt), 0.01F) << "he left the doorway";
-			ASSERT_TRUE(removed || workLeft() < left) << "he stopped: " << getTask(order.colonist)->reason;
+			ASSERT_TRUE(off >= kClearOfTheDoor || std::abs(at().x - kDoorAt.x) > off) << "he stays in the doorway at " << off;
 		}
-		EXPECT_TRUE(removed);
+		EXPECT_TRUE(removed) << "he stopped: " << getTask(order.colonist)->reason;
 		EXPECT_GT(ticksLocked, 3) << "test setup: too little was left to do under the lock";
+		EXPECT_GE(std::abs(at().x - kDoorAt.x), kClearOfTheDoor);
+		EXPECT_LT(std::abs(at().x - kDoorAt.x), kClearOfTheDoor + 0.2F) << "beside the door";
 	}
 
 	// Two known waters, one near another colonist 21 m away, one 30 m away the other way. All loaded

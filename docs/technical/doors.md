@@ -84,19 +84,12 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 - Animals open no doors: an animal's search is handed a second list, of every door not set to always open, and an animal's route never opens one. What this section says of a locked door holds for an animal and any door on its list, but for stand points and reach, which are a person's.
 - Component labels stay as they are. They read every wall as open and promise nothing.
 - Whoever has any part of their body in a doorway as it is locked goes on through it or back, as they choose: until they are out of it, their own searches are handed the list without that door. The same goes for somebody shoved into a locked doorway. No other search may enter, though the door still stands open. Once they are out it is locked to them too.
+- Nobody stands in a locked doorway. Whoever has any part of their body in one and isn't walking a route is walked straight out of it by `MovementSystem`, at their own pace, to the nearer side, or to the other when they fit only there (`NavigationSystem::stepOutOfLockedDoorway`). Their task isn't touched, so work on the door goes on from beside it. It covers somebody the player controls, and one shoved in while another still holds the door open.
 - Collision treats a locked door as wall only once its leaf is shut, so nobody is squeezed out of a doorway.
-- Stand points treat a locked door as solid wall, so work on it is done from beside it, on either side. Somebody already at work in the doorway finishes there.
+- Stand points treat a locked door as solid wall, so work on it is done from beside it, on either side.
 - `reachSpans` takes the pathable openings that aren't locked, and of the others the transparent ones. A door's `transparentToSight` is not read for it.
 - The locked or unlocked doorway goes out with the boxes of the landed patches (`takeLandedPatchBoxes`), so what stands by it is looked at again.
 - `WallSides` doesn't join the ground across a locked door.
-
-### 5.1 Locked in
-
-`construction::waysOut` says of each room whether it has a way out, has one but for the locks, or has none. The regions are the detected rooms and the open ground. They are joined twice across the built doors, once across those people can pass now (`DoorSystem::passageOf`, so a locked door that somebody is still holding open counts) and once across every one. A room is locked in when the second joining takes it to open ground and the first doesn't. A room with no door out at all is not locked in: that is no lock's doing.
-
-`LockedInWarning` names the colony's people in those rooms, in one warning. Somebody it has named stays on its list, dismissed or not, until a frame finds him with a way to open ground, so taking the locked door down and leaving the wall solid neither ends the warning nor forgets a dismissal. The rooms are worked out again only when `version()` or what the locked doors let through moves. With no locked door and nobody on the list, a frame costs a compare of two counters. It does nothing in a pause, when no setting is taken up.
-
-`GameUI` owns it and shows it as its standing warning, a toast with no timer. Toasts make room for a new one by dropping their oldest, and never that one.
 
 ## 6. Drawing
 
@@ -110,7 +103,7 @@ A flag in the graph's `shapeHash` would rebuild the whole graph's view on the ma
 
 The leaf alone can't be the part that is drawn or skipped. The outline, the highlight, and the cap turn in along a clear doorway's jambs, and at a shut door they run past it or step in only as far as its leaf. A leaf laid over a clear doorway would leave the jambs' lines showing at its ends, and a shut door would not look as it should. So the wall just round the door changes with it.
 
-A locked door's mark is an overlay, in no wall view: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked wherever its leaf is drawn shut: the doorway's ground is in the seen record, and the door wasn't open when last seen. Seeing part of a wall enters all its pieces, so a door nobody has looked at can carry a mark, as it does its leaf; that gives nothing away, the lock being the player's own order. A door last seen open and locked out of sight gets its mark when somebody next sees it shut. The mark stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 0.35 m, kept between 10 and 22 ui px.
+A locked door's mark is an overlay, in no wall view: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked wherever its leaf is drawn shut: the doorway's ground is in the seen record, and the door wasn't open when last seen. Below zoom 10 no door has one. Seeing part of a wall enters all its pieces, so a door nobody has looked at can carry a mark, as it does its leaf; that gives nothing away, the lock being the player's own order. A door last seen open and locked out of sight gets its mark when somebody next sees it shut. The mark stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 10 ui px at every zoom that has it.
 
 A door's panel has its setting as three choices of one click each, on a blueprint too, and once it's built a Door row that reads Open or Closed. The row and the mark read `showsDoorOpen`, never `DoorSystem`.
 
@@ -154,9 +147,9 @@ No timing result is recorded yet.
 - `NavigationSystem`: no way through a locked door, and one again when it's unlocked; a route under way asks again when its door is locked; a start in a locked doorway gets out; a stand point beside a locked door; reach through an ordinary closed door, and not through a locked one
 - `WallCollisionSystem`, `WallSides`, and the wall view: a locked door is solid, is no way out, and its state rebuilds no view
 - `ConstructionWorld`: the setting survives a split and a merge (the merge in `FloorMerge`)
-- `LockedRooms`, `LockedInWarning`, `LockMarks`, and the opening's panel (`SelectionAdapter`): who a lock keeps in, when the warning comes and goes, which doors are marked and where, and what the panel shows
+- `LockedDoors`, `LockMarks`, and the opening's panel (`SelectionAdapter`): which doors are marked, where, and from what zoom, and what the panel shows
 
-**Scenarios.** [`60-doors.md`](../testing/scenarios/60-doors.md), written and not yet played: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it, lock one in, unlock, take a locked door down. The steps that counted on seeing through a shut door changed with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
+**Scenarios.** [`60-doors.md`](../testing/scenarios/60-doors.md), written and not yet played: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it or standing in it, unlock, take a locked door down. The steps that counted on seeing through a shut door changed with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
 
 **Dev routes.** A `/api/dev` verb sets a door, and a `/api/state` view lists each door's id, place, setting, and state, so that a scenario needn't judge by eye. A recorded game (`--record-orders`) writes a door's setting as an order, `door`, and the construction checksum takes it in.
 
@@ -169,7 +162,7 @@ Small tasks, each leaving the game whole. 1 to 6 are built. Of 7, the scenario a
 3. Open doors drawn, with the leaf as its own range.
 4. Sight: the leaf as a body, the local rebuild, the spread, the sweep, `transparentToSight` and reach. The reported fault, seeing through shut doors, is fixed here, and `Keep open` works through the dev verb.
 5. Locks in nav, collision, stand points, reach, and way out.
-6. The panel's control, the lock's mark, and the warning for someone shut in.
+6. The panel's control and the lock's mark.
 7. The scenario, the `town` capture, and the docs moved from planned to built.
 
 2 needs 1, and 3 needs 2. 4 needs 3, so that by the time a shut door stops sight, the player can see which doors are open. 5 needs 2, and can run beside 3 and 4. 6 needs 3 and 5, and 7 needs 4 and 6.
