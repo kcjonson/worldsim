@@ -11,8 +11,10 @@
 
 #include "EntityID.h"
 #include "PlaceKey.h"
+#include "StorageLevels.h"
 #include "systems/ObtainableTools.h"
 
+#include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
 
 #include <compare>
@@ -22,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -95,7 +98,9 @@ namespace ecs {
 	///   - an item a build site or a station is short of: one supply while some of it is in stock, and one cut while it is
 	///     still short after that and a colonist knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes
-	///     from, and one cut while it is short of its minimum after that
+	///     from, and one cut while it is short of its minimum after that; what only its category is short of is one cut,
+	///     whatever it could be of, in a row somebody is allowed if there is one, or one for each item somebody is already
+	///     cutting toward it
 	///   - a storage container and an item some of which is somebody's and belongs in it (StorageGoalSystem::ownedHauls): one
 	///     supply, the same one as for shared goods of the item
 	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work: a craft or a
@@ -211,24 +216,31 @@ namespace ecs {
 		Reads												 readCount;
 	};
 
-	/// An item a storage container is short of its minimum of, and what would keep it from coming.
+	/// An item, or a category as a whole, that a storage container is short of its minimum of, and what would keep it from
+	/// coming.
 	struct RefillWait {
+		/// Of a category, the one the reason is about; 0 while there is none.
 		uint32_t item = 0;
+		/// The category whose minimum it is; None for an item's own.
+		assets::ItemCategory category = assets::ItemCategory::None;
 		/// How many beyond what is on its way; for its cut, beyond the known stock too.
 		uint32_t units = 0;
+		/// The goals, each with its item, any of which would bring some: with somebody offered one of these, nothing waits.
+		std::vector<std::pair<uint64_t, uint32_t>> ways;
 		/// None while no member knows of any to be had.
 		std::optional<WorkStallReason> reason;
 		/// Some colonist allowed the work that would bring it is out of work.
 		bool someoneIdle = false;
 	};
-	/// By goal; of a goal's items, those there are first.
+	/// By goal; of what a goal waits on, what the colony knows a source of first.
 	using RefillWaits = std::unordered_map<uint64_t, std::vector<RefillWait>>;
 
 	/// What the storage containers short of a minimum wait on, by the goal that would bring it: the container's own for goods
 	/// lying loose, for goods in another container, and for goods nobody knows of; its cut for what is still short after
-	/// those. One with all of its minimums, or on their way, has none. One nobody can stand at has its own alone. Whether
-	/// somebody is offered an item already isn't asked. Each container is asked as if the stock were for it alone. A minimum
-	/// is what the player asked for; a rule without one takes what turns up, and waits on nothing.
+	/// those. A category short of its minimum is one wait, whichever of its items would do, for the reason of the one nearest to
+	/// being brought, and each cut that could make it up has its own. One with all of its minimums, or on their way, has none. One nobody can stand at has its own alone.
+	/// Whether somebody is offered an item already isn't asked. Each shortage is judged as if the stock were for it alone. A
+	/// minimum is what the player asked for; a rule without one takes what turns up, and waits on nothing.
 	[[nodiscard]] RefillWaits refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims);
 
 	/// The rows work or a need can fall under, by index. A row over others takes some itself only where they leave any over

@@ -327,7 +327,9 @@ namespace ecs::test {
 							default: reason = "another"; break;
 						}
 					}
-					lines.push_back(std::to_string(wait.units) + " " + assets::AssetRegistry::Get().getDefName(wait.item) + ", " + reason);
+					const std::string of = wait.category != assets::ItemCategory::None ? assets::itemCategoryLabel(wait.category)
+																					   : assets::AssetRegistry::Get().getDefName(wait.item);
+					lines.push_back(std::to_string(wait.units) + " " + of + ", " + reason);
 				}
 			}
 			return lines;
@@ -547,8 +549,7 @@ namespace ecs::test {
 			EXPECT_EQ(open(), 1U) << "a new pile there is work";
 		}
 
-		// A category's minimum is for each thing of it there is, so it is short of nothing nobody knows of. They come by name,
-		// whatever order they were defined in.
+		// A category's minimum is one wait for all of it, known or not, whichever of its items would do.
 		TEST_F(WorkHistoryTest, AContainerWithACategorysMinimumWaitsOnWhatThereIsOfIt) {
 			const EntityID ann = colonist();
 			const EntityID box = container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
@@ -556,12 +557,124 @@ namespace ecs::test {
 			forbid(ann, "hauling");
 			ClaimIndex claims;
 			claims.rebuild(world);
-			EXPECT_TRUE(history->refillWaits(claims).empty());
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), Said{"8 Raw Materials, no known source"});
 			knows(ann, "Wood", {4.0F, 0.0F});
-			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), Said{"8 Wood, nobody allowed"});
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), Said{"8 Raw Materials, nobody allowed"});
 			item("Stone", assets::ItemCategory::RawMaterial);
 			knows(ann, "Stone", {6.0F, 0.0F});
-			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), (Said{"8 Stone, nobody allowed", "8 Wood, nobody allowed"}));
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), Said{"8 Raw Materials, nobody allowed"});
+
+			// Beside the category's own, an item's.
+			world.getComponent<StorageConfiguration>(box)->setRule(
+				{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5}
+			);
+			raiseGoals();
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), (Said{"5 Stone, nobody allowed", "8 Raw Materials, nobody allowed"}));
+		}
+
+		// Goods of one item leave less of the category's total for the rest, and one cut stands for all that would fill it.
+		TEST_F(WorkHistoryTest, ACategorysTotalIsOneTallyAcrossItsItems) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			knows(ann, "Wood", {4.0F, 0.0F});
+			pile("Wood", {4.0F, 0.0F}, 8);
+			knows(ann, "Stone", {6.0F, 0.0F});
+			const EntityID stones = pile("Stone", {6.0F, 0.0F}, 8);
+			const EntityID box = container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .maxAmount = 8}});
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "stock_materials").open, 1U) << "eight of either is all it takes";
+
+			world.getComponent<StorageConfiguration>(box)->setRule(
+				{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 12, .maxAmount = 12}
+			);
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "stock_materials").open, 2U) << "it takes both to make twelve";
+
+			world.getComponent<ResourceStack>(stones)->quantity = 1;
+			knows(ann, "Tree", {20.0F, 0.0F});
+			knows(ann, "Rock", {24.0F, 0.0F});
+			addItem(world, *world.getComponent<Inventory>(ann), "Axe", 1);
+			raiseGoals();
+			using Open = std::pair<uint32_t, uint32_t>;
+			const auto minedAndFelled = [&] {
+				const WorkTable table = history->table();
+				return Open{at(table, "mine").open, at(table, "fell_trees").open};
+			};
+			EXPECT_EQ(minedAndFelled(), Open(1U, 0U)) << "three short, and one cut open for them, the first by name";
+			forbid(ann, "mine");
+			EXPECT_EQ(minedAndFelled(), Open(0U, 1U)) << "nobody may mine, and she may fell";
+			forbid(ann, "fell_trees");
+			EXPECT_EQ(minedAndFelled(), Open(1U, 0U)) << "she may do neither";
+		}
+
+		// The goods a goal lists for a category come in the order their ids do, which isn't the same on every machine. Which of
+		// them is the work goes by name.
+		TEST_F(WorkHistoryTest, GoodsPulledForACategoryAreCountedByName) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			const uint32_t stone = definitions.getDefNameId("Stone");
+			ASSERT_LT(wood(), stone);
+			const EntityID giver = containerOfWood(
+				ann, 5, {.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low}
+			);
+			addItem(*world.getComponent<Inventory>(giver), "Stone", 5);
+			const EntityID taker = container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 3, .maxAmount = 3}});
+			raiseGoals();
+			ASSERT_EQ(GoalTaskRegistry::Get().getGoal(goalOf(taker))->acceptedDefNameIds, (std::vector{wood(), stone}));
+			std::vector<uint32_t> brought;
+			for (const OpenWork& work : countOpenWork(world, library()).work) {
+				if (work.rootGoalId == goalOf(taker)) {
+					brought.push_back(work.item);
+				}
+			}
+			EXPECT_EQ(brought, std::vector{stone});
+		}
+
+		// Any of a category's goods would do, so what it waits on is the one nearest to being brought, whichever comes first.
+		TEST_F(WorkHistoryTest, ACategoryWaitsForTheReasonOfItsNearestGoods) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			const PlaceKey stones = knows(ann, "Stone", {6.0F, 0.0F});
+			const PlaceKey logs = knows(ann, "Wood", {4.0F, 0.0F});
+			pile("Stone", {6.0F, 0.0F}, 8);
+			pile("Wood", {4.0F, 0.0F}, 8);
+			const EntityID taker = container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
+			raiseGoals();
+			puts(ann, ChainEntryKind::Need, "human/sleep");
+			const auto waits = [&] {
+				ClaimIndex claims;
+				claims.rebuild(world);
+				return said(history->refillWaits(claims), goalOf(taker));
+			};
+			SourceReachMemo& reach = *world.getComponent<SourceReachMemo>(ann);
+			reach.recordVerdict(stones, {}, 0);
+			EXPECT_EQ(waits(), Said{"8 Raw Materials, everyone busy"}) << "the Wood she can get to";
+			reach = SourceReachMemo{};
+			reach.recordVerdict(logs, {}, 0);
+			EXPECT_EQ(waits(), Said{"8 Raw Materials, everyone busy"}) << "the Stone";
+			reach.recordVerdict(stones, {}, 0);
+			EXPECT_EQ(waits(), Said{"8 Raw Materials, unreachable"});
+			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{6.0F, 0.0F}, definitions.getDefNameId("Stone"));
+			const EntityID bob = colonist();
+			knows(bob, "Stone", {6.0F, 0.0F});
+			forbid(bob, "hauling");
+			EXPECT_EQ(waits(), Said{"8 Raw Materials, unreachable"}) << "nearer than Stone she has never seen";
+		}
+
+		// Twelve things over a minimum of ten are two to take, whichever item they are of.
+		TEST_F(WorkHistoryTest, AStorageContainerGivesNoMoreThanStandsAboveItsCategorysMinimum) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			const EntityID giver = containerOfWood(
+				ann, 6, {.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low, .minAmount = 10}
+			);
+			addItem(*world.getComponent<Inventory>(giver), "Stone", 6);
+			const EntityID taker = container({
+				{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High},
+				{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High},
+			});
+			raiseGoals();
+			EXPECT_EQ(stockedWithWood(), std::vector{taker}) << "two of the one, and none are left to take of the other";
 		}
 
 		TEST_F(WorkHistoryTest, OpenWorkIsCountedFromTheGoalsWithEverythingForbidden) {

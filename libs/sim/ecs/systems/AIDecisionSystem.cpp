@@ -472,6 +472,7 @@ namespace ecs {
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
+			const MoverTimer timer = world->moverTimer(entity);
 
 			// Stranded-colonist recovery. A colonist standing off the walkable mesh -- it beelined
 			// into a water hole before the async mesh finished building, spawned on a riverbank
@@ -607,7 +608,9 @@ namespace ecs {
 			}
 
 			// Check if we should re-evaluate (uses current timer value)
-			if (!shouldReEvaluate(entity, task, needs, movementTarget.active, world->hasComponent<WildAnimal>(entity))) {
+			const bool						   wild = world->hasComponent<WildAnimal>(entity);
+			const std::optional<DecisionCause> cause = shouldReEvaluate(entity, task, needs, movementTarget.active, wild);
+			if (!cause.has_value()) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
 				task.timeSinceEvaluation += deltaTime;
 				continue;
@@ -633,6 +636,10 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
+			const DecisionTally tally(
+				counts.of(wild ? MoverKind::Animal : MoverKind::Colonist, *cause), {.task = task, .movement = movementTarget, .action = action},
+				world->timesMovers()
+			);
 			const NeedMask chainedNeeds = chainedNeedsOf(entity, needs);
 			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeeds, &Need::isCritical);
 			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeeds, &Need::isUrgent);
@@ -650,7 +657,7 @@ namespace ecs {
 			if (trace != nullptr && sourceReach != nullptr) {
 				ensureClaimIndex();
 				if (setDownForbiddenGoods(entity, task, inventory, location.point)) {
-					requestDecision(task);
+					requestDecision(task, DecisionCause::GoodsSetDown);
 					continue;
 				}
 
@@ -672,7 +679,7 @@ namespace ecs {
 				// With his hands or pack freed of it he decides again, on what he holds now.
 				const bool settled = settleGarments(decision, inventory);
 				if (setDownUnwantedGoods(entity, task, inventory, location.point, *trace) || settled) {
-					requestDecision(task);
+					requestDecision(task, DecisionCause::GoodsSetDown);
 					continue;
 				}
 
@@ -919,7 +926,7 @@ namespace ecs {
 					if (leavesForWork) {
 						standStill(entity, task, movementTarget);
 					}
-					requestDecision(task);
+					requestDecision(task, DecisionCause::ClothesChange);
 					continue;
 				}
 				// Nothing to hold once they begin the job, or when they stay at what they would have put down for it.
@@ -1052,7 +1059,7 @@ namespace ecs {
 		task.timeSinceEvaluation = 0.0F;
 	}
 
-	bool AIDecisionSystem::shouldReEvaluate(
+	std::optional<DecisionCause> AIDecisionSystem::shouldReEvaluate(
 		EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
 	) {
 		// Somebody's thing in hand with no way to its storage container, or no room to stand there: the haul itself finds it
@@ -1062,21 +1069,30 @@ namespace ecs {
 		if ((action == nullptr || !action->isActive()) && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
 			task.chain.carriesOff && inventory != nullptr && holdsItem(*inventory, task.chain.goal.uniqueItem) &&
 			(task.navState == NavState::CantFindWayTo || nowhereToStand(*world, task.chain.destination.entity()))) {
-			return false;
+			return std::nullopt;
+		}
+		if (task.timeSinceEvaluation == std::numeric_limits<float>::max()) {
+			return task.decisionAskedFor;
+		}
+		if (const std::optional<DecisionCause> need = newlyPressingNeed(entity, task, needs)) {
+			return need;
 		}
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
-		// newly critical still decides at once (below).
+		// newly critical still decides at once (above).
 		if (!task.isActive()) {
-			if (!task.decideAtInterval || task.timeSinceEvaluation >= interval) {
-				return true;
+			if (!task.decideAtInterval) {
+				return DecisionCause::NoTask;
+			}
+			if (task.timeSinceEvaluation >= interval) {
+				return DecisionCause::HoldTimer;
 			}
 		} else {
 			// Re-evaluate if task has arrived (completed movement)
 			// Note: We still re-evaluate even with action in progress to update DecisionTrace for UI
 			// The actual task switch decision is made AFTER re-evaluation based on priority gap
 			if (task.state == TaskState::Arrived) {
-				return true;
+				return action != nullptr && action->isActive() ? DecisionCause::ActionRunning : DecisionCause::Arrived;
 			}
 
 			// Nav has stopped the colonist: no believed route to its target (a wander point or work
@@ -1084,20 +1100,34 @@ namespace ecs {
 			// picks a reachable target instead of standing frozen. Until a route is found again, every later
 			// failure (the picks that decision and the next make) waits for the interval below.
 			if (task.navState == NavState::CantFindWayTo && !task.routeFailureDecided) {
-				return true;
+				return DecisionCause::RouteFailed;
 			}
 
 			// Re-evaluate periodically
 			if (task.timeSinceEvaluation >= interval) {
-				return true;
+				return DecisionCause::Timer;
 			}
 
 			// Its item has nowhere to stand: the task is dropped at once (rotatable-placed-items 12).
 			if (servesNowhereToStand(*world, task)) {
-				return true;
+				return DecisionCause::NowhereToStand;
 			}
 		}
 
+		// A walking wander is freely preemptible: re-evaluate every tick so any higher-tier task is taken the
+		// instant it appears, with no commitment lag. The decision keeps the place it walks to (nothing better ->
+		// stays on the same leg), so discovery is preserved; this trades a per-tick decision-trace rebuild for that
+		// responsiveness. Every other task keeps its periodic throttle above, and so does a wander whose movement is
+		// off (awaiting its route), instead of rebuilding the trace every frame while standing still.
+		if (!wild && task.state == TaskState::Moving && walksToADrawnPlace(task)) {
+			return movementTargetActive ? std::optional(DecisionCause::Wandering) : std::nullopt;
+		}
+
+		return std::nullopt;
+	}
+
+	std::optional<DecisionCause>
+	AIDecisionSystem::newlyPressingNeed(EntityID entity, const Task& task, const NeedsComponent& needs) const {
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung), and so does one
 		// crossing into urgent (urgent_need interrupts work); one that stays there waits for the interval, so a colonist
 		// with nothing reachable doesn't decide every frame. Already serving a critical need, he isn't interrupted for
@@ -1110,23 +1140,14 @@ namespace ecs {
 			const bool	   servingCritical = task.chain.active() && (task.chain.needs & critical) != 0;
 			const bool	   servingUrgent = task.chain.active() && (task.chain.needs & urgent) != 0;
 			if ((critical & ~task.criticalNeedsAtDecision) != 0 && !servingCritical) {
-				return true;
+				return DecisionCause::NeedCritical;
 			}
 			if ((urgent & ~task.urgentNeedsAtDecision) != 0 && !servingUrgent) {
-				return true;
+				return DecisionCause::NeedUrgent;
 			}
 		}
 
-		// A walking wander is freely preemptible: re-evaluate every tick so any higher-tier task is taken the
-		// instant it appears, with no commitment lag. The decision keeps the place it walks to (nothing better ->
-		// stays on the same leg), so discovery is preserved; this trades a per-tick decision-trace rebuild for that
-		// responsiveness. Every other task keeps its periodic throttle above, and so does a wander whose movement is
-		// off (awaiting its route), instead of rebuilding the trace every frame while standing still.
-		if (!wild && task.state == TaskState::Moving && walksToADrawnPlace(task)) {
-			return movementTargetActive;
-		}
-
-		return false;
+		return std::nullopt;
 	}
 
 	bool AIDecisionSystem::walksToADrawnPlace(const Task& task) const {

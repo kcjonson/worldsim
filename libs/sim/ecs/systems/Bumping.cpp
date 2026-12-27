@@ -109,7 +109,7 @@ namespace ecs {
 			std::ranges::find(episode->wantedBy, holder.colonist) == episode->wantedBy.end()) {
 			episode->wantedBy.push_back(holder.colonist);
 		}
-		requestDecision(*task);
+		requestDecision(*task, DecisionCause::Bump);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: bumped by entity %llu", static_cast<unsigned long long>(holder.colonist),
 			static_cast<unsigned long long>(bumper)

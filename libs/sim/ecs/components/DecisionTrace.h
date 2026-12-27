@@ -68,15 +68,14 @@ namespace ecs {
 		// A chain option's first target is a place (`here`, `around`), not a thing: the ground
 		bool					 targetIsPlace = false;
 
-		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier
-		// before the score, higher first. The carry-in the colonist has chosen to walk (2) comes before a
-		// source worth adding to the goods he carries (1), whose place the carry-in takes while a storage container he
-		// could fill is short of its minimum and the trip fills none, and both before any option that is no leg of a trip
-		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
-		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
-		// everything else in the tier (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the cheaper
-		// ones' stays at 0), but for a haul into storage of the tool
-		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
+		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier before the score,
+		// higher first. The carry-in the colonist has chosen to walk (2) comes before a source worth adding to the goods he
+		// carries (1), whose place the carry-in takes while a storage container he could fill is short of its minimum and
+		// the trip fills none, and both before any option that is no leg of a trip (0), the cheapest source of a fresh trip
+		// and a carry-in not chosen yet included. Of a cut, a loose pile, and stored goods for one root and item, or for a
+		// category short of its minimum, those that cost more of his time (-1) come after everything else in the tier
+		// (AIDecisionSystem::rankGatheringLegs; a cut whose row he puts before the cheaper ones' stays at 0), but for a
+		// haul into storage of the tool one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
 
 		// While work that goes first (a work entry's `goesFirst`) is offered on the tier: 3 for the thing already in his hands,

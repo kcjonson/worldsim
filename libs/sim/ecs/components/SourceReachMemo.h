@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -168,6 +170,27 @@ namespace ecs {
 			return found != queryRoundWidening.end() ? found->times : queryRoundWidening.emplace_back(QueryWidening{.query = query}).times;
 		}
 
+		struct Verdict {
+			PlaceKey		  target;
+			std::uint64_t	  tick = 0; // the AI update it was recorded in
+			world::WorldPoint at;		// where a creature stood when its verdict was found; unused for a place
+		};
+		struct ShutIn {
+			world::WorldPoint at;
+			Key				  key;
+			std::uint64_t	  tick = 0;
+		};
+
+		// The memo as it stands, for a checksum of the simulation.
+
+		/// Sorted by target.
+		[[nodiscard]] std::span<const Verdict>	   held() const { return verdicts; }
+		[[nodiscard]] const std::optional<ShutIn>& lastShutIn() const { return shutIn; }
+		/// Verdicts from before this AI update go as each grows old enough; none while none is to go.
+		[[nodiscard]] std::optional<std::uint64_t> forgetsBefore() const {
+			return sweepPending ? std::optional(staleBefore) : std::nullopt;
+		}
+
 	  private:
 		void forgetAll() {
 			for (const Verdict& verdict : verdicts) {
@@ -192,16 +215,6 @@ namespace ecs {
 			}
 		}
 
-		struct Verdict {
-			PlaceKey		  target;
-			std::uint64_t	  tick = 0; // the AI update it was recorded in
-			world::WorldPoint at;		// where a creature stood when its verdict was found; unused for a place
-		};
-		struct ShutIn {
-			world::WorldPoint at;
-			Key				  key;
-			std::uint64_t	  tick = 0;
-		};
 		std::optional<ShutIn> shutIn;
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target

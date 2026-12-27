@@ -493,6 +493,7 @@ namespace ecs {
 
 			waitingLooks.clear();
 			for (auto [entity, location, memory] : world->view<Location, Memory>()) {
+				const MoverTimer timer = world->moverTimer(entity);
 				VisibilityCache& entry = m_visibilityCache[entity];
 				entry.seenThisTick	   = true;
 				const Stride stride	   = strideOf(entity, location.point, memory.sightRadius, terms, entry);
@@ -538,6 +539,7 @@ namespace ecs {
 		const std::size_t share		 = std::max(kDoorLooksPerFrame, (waitingLooks.size() + framesLeft - 1) / framesLeft);
 		const auto		  taken		 = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(share, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
+			const MoverTimer timer = world->moverTimer(look.observer);
 			const auto* location = world->getComponent<Location>(look.observer);
 			auto*		memory	 = world->getComponent<Memory>(look.observer);
 			const auto	found	 = m_visibilityCache.find(look.observer);

@@ -251,9 +251,9 @@ namespace ecs::test {
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U);
 	}
 
-	// A category wildcard's minimum never drives cutting, so it does not inflate the cut need of an
-	// item a rule names; stock hauled in is still bounded by the wildcard's room.
-	TEST_F(RemainingNeedTest, AWildcardMinimumDoesNotInflateTheCutNeed) {
+	// A category's minimum is one total: any item under it may be cut for all it lacks, one with a minimum of its own too, and
+	// what comes of one item is off what the others may.
+	TEST_F(RemainingNeedTest, ACategorysMinimumIsCutForAsOneTotal) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID container = world.createEntity();
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
@@ -263,9 +263,12 @@ namespace ecs::test {
 		world.addComponent<StorageConfiguration>(container, std::move(config));
 		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
-		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "the named rule's minimum only";
-		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U) << "no rule names Stone";
-		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 50U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 50U) << "no rule names Stone";
+		addItem(*world.getComponent<Inventory>(container), "Stone", 48);
+		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 2U);
+		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "its own is the larger now";
+		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 2U);
 
 		// Ruled out by name, neither is wanted at all, though their category is taken and had a minimum.
 		auto& rules = *world.getComponent<StorageConfiguration>(container);
@@ -277,9 +280,9 @@ namespace ecs::test {
 		}
 	}
 
-	// A rule naming an item governs it alone: an unlimited category wildcard beside it lifts neither its
-	// max nor its min, nor raises its priority, while every other item of the category goes by the wildcard.
-	TEST_F(RemainingNeedTest, ANamedRuleWinsOverItsCategoryWildcard) {
+	// A rule naming an item gives its priority and its own numbers, which hold beside its category's: the category's minimum
+	// is short by what the item could still bring toward it.
+	TEST_F(RemainingNeedTest, ANamedRulesNumbersAndItsCategorysBothHold) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID container = world.createEntity();
 		auto		   inventory = Inventory::createForStorage();
@@ -304,10 +307,11 @@ namespace ecs::test {
 		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 10U) << "max 40 less the 30 held";
-		EXPECT_EQ(config.getMinAmountFor("Stone", assets::ItemCategory::RawMaterial), 5U);
+		const StorageLevel level = storageLevelOf(world, assets::AssetRegistry::Get(), container, stone);
+		EXPECT_EQ(level.itemShort(), 0U);
+		EXPECT_EQ(level.categoryShort(), 20U);
+		EXPECT_EQ(level.shortage(), 10U) << "as much toward the category's as its own maximum lets in";
 		EXPECT_EQ(config.getPriorityFor("Stone", assets::ItemCategory::RawMaterial), StoragePriority::Low);
-		EXPECT_EQ(config.getMaxAmountFor("Stick", assets::ItemCategory::RawMaterial), 0U) << "unlimited, by the wildcard";
-		EXPECT_EQ(config.getMinAmountFor("Stick", assets::ItemCategory::RawMaterial), 50U);
 		EXPECT_EQ(config.getPriorityFor("Stick", assets::ItemCategory::RawMaterial), StoragePriority::Critical);
 		EXPECT_TRUE(config.acceptsItem("Stick", assets::ItemCategory::RawMaterial));
 		EXPECT_FALSE(config.acceptsItem("Stick", assets::ItemCategory::Food));

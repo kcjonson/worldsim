@@ -1430,7 +1430,7 @@ namespace ecs::test {
 	// Twenty colonists decide in one update against ten storage containers, each naming three items and
 	// stocking one of them by cutting, while each colonist carries two of the items and knows a pile of
 	// each and a bush. Every root's remaining need is asked by the loose haul, the pull, the carry-in,
-	// and the cut, by every colonist, yet each (root, item, basis) is worked out once for the update.
+	// and the cut, by every colonist, yet each (root, item) is worked out once for the update.
 	TEST_F(AIDecisionSystemTest, EachRemainingNeedIsWorkedOutOncePerUpdate) {
 		auto& registry = assets::AssetRegistry::Get();
 		for (const char* name : {"Ore", "Clay", "Flint"}) {
@@ -1502,8 +1502,8 @@ namespace ecs::test {
 			decided += trace.options.empty() ? 0 : 1;
 		}
 		ASSERT_EQ(decided, kColonists);
-		// Ore, Clay, and Flint against each storage container's stock target, and Ore against its cutting minimum.
-		EXPECT_EQ(needsWorkedOut() - before, static_cast<uint64_t>(kRoots * 3 + kRoots));
+		// Ore, Clay, and Flint of each storage container, its stock target and its cutting minimum together.
+		EXPECT_EQ(needsWorkedOut() - before, static_cast<uint64_t>(kRoots * 3));
 
 		// The next update works them out again: a deposit between updates shows at once.
 		for (auto [entity, task] : world->view<Task>()) {
@@ -1512,7 +1512,7 @@ namespace ecs::test {
 		}
 		const uint64_t second = needsWorkedOut();
 		world->update(0.016F);
-		EXPECT_EQ(needsWorkedOut() - second, static_cast<uint64_t>(kRoots * 3 + kRoots));
+		EXPECT_EQ(needsWorkedOut() - second, static_cast<uint64_t>(kRoots * 3));
 	}
 #endif
 
@@ -13788,6 +13788,32 @@ namespace ecs::test {
 		requestDecision(*getTask(colonist));
 		world->update(kShortTick);
 		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decided) << "no decision at the next update";
+	}
+
+	// The same walk to water, counted: the decision that set him off changed what he does, the bump's kept him walking.
+	TEST_F(AIDecisionFirstMeshTest, DecisionsAreCountedByCauseAndByWhetherTheyChangedAnything) {
+		constexpr float kShortTick = 0.01F;
+		const auto		colonist   = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		setNeedValue(colonist, "thirst", 30.0F);
+		addKnownEntity(colonist, {40.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		world->update(kShortTick);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).changed, 1U);
+		for (int tick = 0; tick < 2 * kRouteAnswerTicks && !followingRoute(colonist); ++tick) {
+			world->update(kShortTick);
+		}
+		ASSERT_TRUE(followingRoute(colonist));
+
+		decisions.resetDecisionCounts();
+		requestDecision(*getTask(colonist), DecisionCause::Bump);
+		world->update(kShortTick);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Bump).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Bump).changed, 0U);
 	}
 
 	// A replacement route that bends round an obstacle (east along y = 0, then south past its corner) lands

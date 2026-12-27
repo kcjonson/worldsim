@@ -1276,6 +1276,22 @@ namespace queries {
 						return takes(each, food);
 					});
 					claimed = claims->sourceClaimed(*candidate.claimTarget, candidate.item, reading.self);
+					// Toward another storage container a pull leaves the minimums, which others' takes of the category's other items,
+					// and of somebody's own by its id, use up as well as the takes of this one by name. With nothing left for that,
+					// the source is claimed and not exhausted, so a wait on it is asked again once they let go.
+					if (world.world != nullptr && storageContainerOf(candidate) != nullptr && request.goal != nullptr &&
+						request.goal->destinationRank.has_value() && ecs::ownerOf(*world.world, candidate.entity()) == ecs::kInvalidEntity) {
+						const uint32_t		free = *live > taken.quantity ? *live - taken.quantity : 0U;
+						const ecs::HeldBack others = ecs::heldBackByOthers(
+							*world.world, evaluator.registry, *claims, candidate.entity(), candidate.item, free, taken.quantity, reading.self,
+							&evaluator.totalsOf(candidate.entity(), world.storageContainersStamp)
+						);
+						taken.quantity += others.units;
+						claimed += others.units;
+						if (others.units > 0 && !taken.holder.has_value()) {
+							taken.holder = others.holder;
+						}
+					}
 				}
 				// Claiming more of an uncounted thing than one pickup lifts would tell the others more is on its way than is.
 				const uint32_t				  wanted = live.has_value() ? candidate.wanted : uncountedUnits(candidate.defNameId, candidate.wanted);

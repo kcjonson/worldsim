@@ -334,7 +334,7 @@ namespace ecs {
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}
-				const uint32_t takeable = keepsMinimum ? unitsAboveMinimum(*world, registry, target.entity(), item, held) : held;
+				const uint32_t takeable = keepsMinimum ? unitsAboveMinimum(*world, registry, target.entity(), item, held, claimedItems()) : held;
 				return work ? std::min(amountOf(item), takeable) : amountOf(item);
 			};
 			uint32_t quantity = sizedFor(target.item);

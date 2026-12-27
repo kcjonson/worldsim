@@ -158,7 +158,7 @@ No timing result is recorded yet.
 
 **Scenarios.** [`60-doors.md`](../testing/scenarios/60-doors.md), written and not yet played: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it, lock one in, unlock, take a locked door down. The steps that counted on seeing through a shut door changed with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
 
-**Dev routes.** A `/api/dev` verb sets a door, and a `/api/state` view lists each door's id, place, setting, and state, so that a scenario needn't judge by eye.
+**Dev routes.** A `/api/dev` verb sets a door, and a `/api/state` view lists each door's id, place, setting, and state, so that a scenario needn't judge by eye. A recorded game (`--record-orders`) writes a door's setting as an order, `door`, and the construction checksum takes it in.
 
 ## 9. Order of work
 

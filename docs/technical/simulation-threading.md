@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Nothing here is built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built, the rest is not.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -146,16 +146,83 @@ Crusader Kings 3 is reported to work in this way, reading side by side and then 
 
 ## Cost
 
-Measured, all before this design:
+Parts, measured before this design:
 
 | | Cost | Conditions |
 |---|---|---|
 | One decision about work, 100 to 5,000 trees known | 12 to 54 us | benchmark without the nav mesh, idle machine (PRs 608 and 609) |
 | All of AI, one colonist chopping, 4,047 marks | 0.36 ms a frame | busy machine (PR 775) |
 | Sight, 50 colonists in a base | 14 ms for each second of play | benchmark ([Player Visibility](./player-visibility.md), 6.8) |
-| One simulated deer | about 15 us a frame | rough, busy machine, flat map |
+
+Today's whole simulation, all before this design too. `world-sim-benchmarks` on an idle machine, 2026-12-27, the middle of three runs that agree within about 2%, at commit 89e107a25. A frame is 1/60 s of real time and nothing is drawn. The console log was on, so writing it is in the times.
+
+| Colonists | Deer | Speed | Mean frame | 99th percentile | AI | Sight | Colonists' decisions a frame | Of those, changed anything |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 1x | 0.53 ms | 0.86 ms | 0.42 ms | 0.07 ms | 0.98 | 0.001 |
+| 10 | 0 | 1x | 1.47 ms | 3.55 ms | 0.97 ms | 0.36 ms | 5.9 | 0.01 |
+| 30 | 0 | 1x | 4.71 ms | 10.5 ms | 3.23 ms | 1.08 ms | 21.9 | 0.08 |
+| 50 | 0 | 1x | 8.54 ms | 18.1 ms | 5.95 ms | 1.90 ms | 42.4 | 0.20 |
+| 1 | 0 | 10x | 0.50 ms | 0.89 ms | 0.39 ms | 0.07 ms | 0.86 | 0.01 |
+| 10 | 0 | 10x | 2.07 ms | 4.94 ms | 1.25 ms | 0.48 ms | 7.7 | 0.36 |
+| 30 | 0 | 10x | 5.57 ms | 13.2 ms | 3.20 ms | 1.34 ms | 26.1 | 1.4 |
+| 50 | 0 | 10x | 9.46 ms | 22.7 ms | 5.39 ms | 2.44 ms | 44.8 | 2.4 |
+| 1 | 30 | 1x | 0.94 ms | 2.16 ms | 0.48 ms | 0.28 ms | 0.98 | 0.001 |
+| 1 | 100 | 1x | 1.77 ms | 4.88 ms | 0.55 ms | 0.74 ms | 0.98 | 0.001 |
+| 1 | 30 | 10x | 0.98 ms | 2.42 ms | 0.48 ms | 0.31 ms | 0.86 | 0.01 |
+| 1 | 100 | 10x | 1.87 ms | 5.41 ms | 0.56 ms | 0.80 ms | 0.86 | 0.01 |
+
+- One of 30 or 50 colonists costs 153 to 185 us a frame, and one deer 10 to 13 us.
+- AI is more than half of the frame with 10 colonists or more, and sight most of the rest.
+- At 1x, with 50 colonists, about 1 decision in 200 changes anything. At 10x it is about 1 in 18: a frame there covers ten times the play.
 
 A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.
+
+### Getting the numbers
+
+The whole simulation, on the Quick Start landing, comes from `world-sim-benchmarks` (`apps/world-sim/headless/WholeGame.bench.cpp`): 1, 10, 30, and 50 colonists cutting, hauling, and building, and one colonist beside 30 and 100 deer, each at 1x and 10x. Only an idle machine gives numbers that count:
+
+```
+cmake --build build --config RelWithDebInfo --target world-sim-benchmarks
+node scripts/machine-load.mjs
+build/apps/world-sim/headless/RelWithDebInfo/world-sim-benchmarks.exe --benchmark_repetitions=3 --benchmark_out=whole-game.json --benchmark_out_format=json
+node scripts/machine-load.mjs
+```
+
+A frame there is 1/60 s of real time. What each case reports:
+
+| Counter | What it is |
+|---|---|
+| `frame_ms`, `frame_p99_ms` | everything the simulation does in a frame, the mean and the 99th percentile. Nothing is drawn |
+| `ms/<system>` | one system's share of the mean frame |
+| `us/colonist`, `us/deer` | one mover's share of a frame, over the systems that go through movers one by one. This is the figure to compare between counts of movers: one that grows with the count says a mover costs more in a crowd |
+| `us/decision` | one decision of a colonist |
+| `decisions/...`, `changed/...` | decisions in a frame, and those that changed what the mover does |
+
+One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks`, and sight on its own is `BM_SightTickTown` there.
+
+A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
+
+- `/api/state?what=cost`: each system's time since the last reset, and each colonist's and animal's share while movers are timed.
+- `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated.
+- `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover. Timing them costs something itself, so read the systems' own times with `movers=0`.
+
+### Checking a game against itself
+
+`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers, routes, positions, memories, people (skills, attributes, traits, and work done), needs (mood, thoughts, and episodes with them), tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game.
+
+It leaves out, so a difference that begins there shows only in what comes of it:
+
+- which plants stand, what they still hold, and when they grow back, the outfits and conditions the player has made, and whether the dev tools let building go on for nothing
+- the counters for the next entity, goal, and claim ids
+- what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has come, which owned things wait to be hauled), but for the random generators, the marks, and the jobs held for colonists who are dressing
+- what is only drawn, shown, or read by the drawing tools
+- caches, indexes, and version numbers, and the nav mesh
+
+`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for (whose a garment or a tool is, for one) is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
+
+`world-sim-replay <file>` plays a recording twice without a window, by a fixed step, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
+
+What it shows today (step 1): two runs of the made-up game part after about 3 seconds, and soon differ in nearly everything. The first cause is **the frame a chunk's plants land on**. They are placed on other threads and join the world whenever that is done, and a colonist who sees a bush a frame later decides something else. With `--wait-for-workers`, which holds each step until that work is done, the same game plays out the same. A frame of another length still gives another game. Both are step 2's and 5's to end.
 
 ## The prototype
 

@@ -2,40 +2,27 @@
 
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
+#include "scenes/game/world/construction/DoorSettingNames.h"
 
 #include <construction/ConstructionWorld.h>
 #include <construction/OpeningGeometry.h>
 #include <ecs/systems/DoorSystem.h>
 
-#include <algorithm>
-#include <array>
 #include <cstdlib>
 #include <sstream>
-#include <string_view>
-#include <utility>
 
 namespace world_sim {
 
-	namespace {
-		using construction::DoorSetting;
-
-		constexpr std::array<std::pair<DoorSetting, std::string_view>, 3> kSettingNames{{
-			{DoorSetting::Ordinary, "ordinary"},
-			{DoorSetting::AlwaysOpen, "always-open"},
-			{DoorSetting::LockedClosed, "locked-closed"},
-		}};
-	} // namespace
-
 	std::string setDoorNamed(construction::ConstructionWorld& world, const std::string& id, const std::string& setting) {
-		const auto named = std::ranges::find(kSettingNames, setting, &std::pair<DoorSetting, std::string_view>::second);
-		if (named == kSettingNames.end()) {
+		const auto named = doorSettingNamed(setting);
+		if (!named) {
 			return "door: set= is ordinary, always-open, or locked-closed, not '" + setting + "'";
 		}
 		const construction::OpeningId door = std::strtoull(id.c_str(), nullptr, 10);
 		if (world.getOpening(door) == nullptr) {
 			return "door: no door #" + id;
 		}
-		if (!world.setDoorSetting(door, named->first)) {
+		if (!world.setDoorSetting(door, *named)) {
 			return "door: opening #" + id + " is a " + world.getOpening(door)->type + ", not a door";
 		}
 		return {};
@@ -50,11 +37,10 @@ namespace world_sim {
 				continue;
 			}
 			const glm::dvec2 middle = devMetersFromLanding(construction::openingMiddle(world, door));
-			const auto		 named = std::ranges::find(kSettingNames, door.setting, &std::pair<DoorSetting, std::string_view>::first);
 			const auto		 state = doors.stateOf(door.id);
 			out << separator << "{\"id\":" << door.id << ",\"wall\":" << door.segment << ",\"entity\":" << door.entity << ",\"x\":" << jsonNumber(middle.x)
 				<< ",\"y\":" << jsonNumber(middle.y) << ",\"built\":" << (door.state == construction::FoundationState::Built ? "true" : "false")
-				<< ",\"setting\":\"" << named->second << "\",\"state\":";
+				<< ",\"setting\":\"" << doorSettingName(door.setting) << "\",\"state\":";
 			if (state.has_value()) {
 				out << (state->isOpen ? "\"open\"}" : "\"closed\"}");
 			} else {

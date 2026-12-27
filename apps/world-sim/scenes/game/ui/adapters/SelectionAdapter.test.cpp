@@ -1189,13 +1189,43 @@ namespace world_sim {
 		EXPECT_EQ(callingFor(), Lines{}) << "somebody's own is brought nothing shared";
 	}
 
-	// Until a category's minimum is a total (WOR-1854), it calls for no item by name.
-	TEST_F(StoragePanelTest, AnItemThatFollowsItsCategoryIsNotCalledFor) {
+	// A category's minimum is a total and no item's own, and an item is called for only while some could be brought.
+	TEST_F(StoragePanelTest, AnItemIsCalledForByItsOwnMinimumAlone) {
 		keep("*", 10);
 		put("Test_PanelStick", 4);
-		EXPECT_EQ(callingFor(), Lines{});
+		EXPECT_EQ(callingFor(), Lines{"Raw Materials 4 / 10, 0"});
 		keep("Test_PanelStick", 6);
-		EXPECT_EQ(callingFor(), Lines{"Stick 4 / 6, 0"});
+		EXPECT_EQ(callingFor(), (Lines{"Raw Materials 4 / 10, 0", "Stick 4 / 6, 0"}));
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "*", .category = assets::ItemCategory::RawMaterial, .maxAmount = 4}
+		);
+		EXPECT_EQ(callingFor(), Lines{}) << "its category is at its maximum";
+	}
+
+	TEST_F(StoragePanelTest, ACategoryIsCalledForAsOneLineWithAllThatIsOnItsWay) {
+		keep("*", 10);
+		put("Test_PanelStick", 3);
+		put("Test_PanelWood", 1);
+		put("Test_PanelAxe", 1);
+		ecs::GoalTask goal;
+		goal.type = ecs::GoalType::Haul;
+		goal.owner = ecs::GoalOwner::StorageGoalSystem;
+		goal.destinationEntity = box;
+		goal.destinationPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+		const std::uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+		ecs::Task			carrying;
+		ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelReed"), 2)));
+		ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelWood"), 1)));
+		ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelAxe"), 1)));
+		world.addComponent<ecs::Task>(bo, std::move(carrying));
+		EXPECT_EQ(callingFor(), Lines{"Raw Materials 4 / 10, 3"}) << "the axe is no raw material";
+
+		put("Test_PanelReed", 6);
+		EXPECT_EQ(callingFor(), Lines{}) << "any 10 things under it are its minimum";
+		keep("*", 11);
+		EXPECT_EQ(callingFor(), Lines{"Raw Materials 10 / 11, 3"});
+		world.getComponent<ecs::StorageConfiguration>(box)->refuseCategory(assets::ItemCategory::RawMaterial);
+		EXPECT_EQ(callingFor(), Lines{}) << "it takes none";
 	}
 
 	TEST_F(StoragePanelTest, ACratesPanelSaysItIsPackedInPlaceOfWhatItHolds) {
