@@ -380,6 +380,27 @@ namespace ecs {
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
 
+		/// Where he last knew a tool of his to be: the pile it lay in, or the storage container it was in.
+		struct OwnToolPlace {
+			EntityID tool = kInvalidEntity;
+			PlaceKey place;
+		};
+		/// One for each tool, gone once he forgets the place. One may have been let go of since.
+		std::vector<OwnToolPlace> ownToolPlaces;
+
+		/// `tool`, his own, is at `place`, which he remembers.
+		void rememberOwnTool(EntityID tool, PlaceKey place) {
+			forgetOwnTool(tool);
+			if (knownWorldEntities.contains(place)) {
+				ownToolPlaces.push_back({.tool = tool, .place = place});
+			}
+		}
+
+		/// `tool` is no longer where he knew it to be.
+		void forgetOwnTool(EntityID tool) {
+			std::erase_if(ownToolPlaces, [tool](const OwnToolPlace& each) { return each.tool == tool; });
+		}
+
 		/// Know the place `key` names to be bare; past kMaxKnownGone the place noted longest ago is dropped.
 		void noteGone(PlaceKey key) {
 			std::erase(knownGone, key);
@@ -393,6 +414,7 @@ namespace ecs {
 		void clear() {
 			knownGone.clear();
 			knownWorldEntities.clear();
+			ownToolPlaces.clear();
 			worldEntityChanges.recordAll();
 			storageChanged();
 			knownDynamicEntities.clear();
@@ -595,6 +617,7 @@ namespace ecs {
 			// Remove from primary storage
 			const auto found = knownWorldEntities.find(key);
 			if (found != knownWorldEntities.end()) {
+				std::erase_if(ownToolPlaces, [&key](const OwnToolPlace& each) { return each.place == key; });
 				const KnownWorldEntity& known = found->second;
 				// Remove from the capability indices it was filed under
 				for (size_t cap = 0; cap < kCapabilityTypeCount; ++cap) {

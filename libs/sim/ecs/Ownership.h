@@ -15,8 +15,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace assets {
 	struct AssetDefinition;
@@ -58,13 +60,34 @@ namespace ecs {
 	/// `item` itself out of the hands, the belt, or the pack; empty when it isn't there.
 	Goods takeItem(Inventory& inventory, EntityID item);
 
-	/// Whether `colonist` owns a tool of `toolType` he could go for, wherever it is: then he goes for no other of its
-	/// type. A two-hand one is never fetched, so it doesn't count.
+	/// Whether `colonist` owns a tool of `toolType` he could go for, wherever it is: he goes for no other while he can get it.
+	/// A two-hand one is never fetched, so it doesn't count.
 	[[nodiscard]] bool ownsTool(const World& world, EntityID colonist, std::string_view toolType);
 
-	/// `colonist` has equipped `item` for his work: a shared tool is his from now on, unless he owns one of its type
-	/// already (ownsTool). Nothing for anything else.
-	void ownToolEquipped(World& world, EntityID colonist, EntityID item);
+	/// Those tools, in no order.
+	[[nodiscard]] std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType);
+
+	/// Who has `tool` on them, or in the pack they laid by to sleep; kInvalidEntity for nobody.
+	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
+
+	/// What `colonist` takes `tool` from while a fellow colonist has it: them, or the pile of the pack they laid by. Only one the
+	/// player gave him, and only while they are at something where they stand, asleep included: on the move they set it down
+	/// (AIDecisionSystem::setDownOthersThings). kInvalidEntity otherwise, and while they carry it off a site.
+	[[nodiscard]] EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool);
+
+	/// Whether `tool`, which `colonist` owns, is on somebody else who is about to set it down, or was let go of and doesn't lie
+	/// anywhere yet. Either way he hasn't lost it, and there is nowhere to go for it this moment.
+	[[nodiscard]] bool isToBeSetDown(const World& world, EntityID colonist, EntityID tool);
+
+	/// Whether that is so of any tool of `toolType` he owns.
+	[[nodiscard]] bool ownToolToBeSetDown(const World& world, EntityID colonist, std::string_view toolType);
+
+	/// `colonist` has equipped `item` for his work: a shared tool is his from now on, and those of its type in `givenUpOn` he
+	/// lets go of. While he owns one he hasn't given up on, a shared one stays shared. Nothing for anything else.
+	void ownToolEquipped(World& world, EntityID colonist, EntityID item, std::span<const EntityID> givenUpOn);
+
+	/// The owner of `old` has `better` in its place: `old` is anybody's from now on.
+	void letGoFor(World& world, EntityID old, EntityID better);
 
 	/// Whether any of `goods` belongs to somebody.
 	[[nodiscard]] bool anyOwned(const World& world, const Goods& goods);

@@ -959,7 +959,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkConditionsRoomsAndTheWallView) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkConditionsOutfitsRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -972,7 +972,15 @@ namespace world_sim::testing {
 		EXPECT_EQ(
 			ids,
 			(std::vector<std::string>{
-				"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "work_button", "conditions_button", "rooms_toggle", "wall_view"
+				"orders_dropdown",
+				"build_dropdown",
+				"production_dropdown",
+				"zones_dropdown",
+				"work_button",
+				"conditions_button",
+				"outfits_button",
+				"rooms_toggle",
+				"wall_view"
 			})
 		);
 		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
@@ -2197,9 +2205,10 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, AnOutfitIsMadeTickedCopiedAndDeleted) {
 		HudScene&				scene = openHud();
 		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
-		scene.hud().showOutfits();
+		press("outfits_button");
 		frame();
 		frame();
+		ASSERT_TRUE(scene.hud().isOutfitsVisible());
 		EXPECT_NE(shown("outfits_none"), nullptr);
 		EXPECT_EQ(shown("outfit_open"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
