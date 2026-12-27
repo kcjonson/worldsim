@@ -51,14 +51,11 @@ namespace {
 		std::uint64_t groundHash;
 	};
 
-	// RENEW BEFORE MERGING (WOR-1893): Crop One grows round this landing, so each row's entity count and the hash after it
-	// are out of date. Run the test with the planet and copy those two from the rows it prints. The count should rise by a
-	// few hundred at most, and the last two hashes, the water's and the ground's, must not change. Then delete this comment.
 	const std::vector<PinnedChunk> kPinned = {
-		{{0, 0}, "the landing, by its river", 27511, 0xa5554ba854d01044ULL, 0xc6e2f83a336a1096ULL, 0x385977dbb0f4cc20ULL},
-		{{2, -1}, "a river and a pond", 29192, 0xa494e9317dacb328ULL, 0xd12253bfb321e202ULL, 0xc2c273030509b3abULL},
-		{{4, 1}, "two ponds", 26276, 0xb716726395429a8eULL, 0x577856d93c18ead2ULL, 0x5788a32e1553ea53ULL},
-		{{-2, -1}, "dense forest", 113278, 0xed40f68a35b18ca3ULL, 0x88201fb960ff6465ULL, 0x5cb185f335d1a134ULL},
+		{{0, 0}, "the landing, by its river", 27658, 0xace0ee74e8161480ULL, 0xc6e2f83a336a1096ULL, 0x385977dbb0f4cc20ULL},
+		{{2, -1}, "a river and a pond", 29462, 0xf2c7ea6d19938db8ULL, 0xd12253bfb321e202ULL, 0xc2c273030509b3abULL},
+		{{4, 1}, "two ponds", 26438, 0x14aae9a46720bd35ULL, 0x577856d93c18ead2ULL, 0x5788a32e1553ea53ULL},
+		{{-2, -1}, "dense forest", 113426, 0x11f70675f0c6831cULL, 0x88201fb960ff6465ULL, 0x5cb185f335d1a134ULL},
 	};
 
 	struct Hasher {
