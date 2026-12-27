@@ -1,6 +1,6 @@
 # Ground state and strips
 
-**Status:** Draft, not built. Keeping ground state as shapes changes the written specs and awaits the owner's yes ([below](#a-change-awaiting-the-owner)).
+**Status:** Settled, not built.
 **Created:** 2026-12-27
 **Tracks:** WOR-1882 (ground that remembers its state, and strip work)
 **Related:** [Fields: drawing and clearing](./fields-architecture.md) (step 1, which this builds on), [Farming](../design/game-systems/world/farming.md) (what the player sees), [Queries and chains](./queries-and-chains.md), [Task claims](./task-claims.md), [Soil](../design/game-systems/world/soil.md)
@@ -34,17 +34,11 @@ Not in this step: rain, soil values, stones, unworkable ground, weeds, tools, a 
 | Memory | A byte a square metre | 16 bytes a corner |
 | Growth | None | Must be kept down ([below](#growth)) |
 
-**The choice here is shapes.** A strip is as wide as the points are apart, so points can't say which strips are done. The drawn edge is at the worker's feet, a resumed strip starts where the last one stopped, and a sown patch has to hand its exact ground to the crop.
+**Shapes are the truth.** A strip is as wide as the points are apart, so points can't say which strips are done. The drawn edge is at the worker's feet, a resumed strip starts where the last one stopped, and a sown patch has to hand its exact ground to the crop.
 
 A list of finished lengths for each band would be smaller still, but it can't say what is worked once a field grows across a cut band, or a second field lies over the ground at another angle.
 
-**Points stay right for soil.** Its values vary smoothly and are averaged over an area, which a point a square metre does well. When they come, work done on a shape changes the points under it. No copy of the state is kept there.
-
-### A change awaiting the owner
-
-The written specs keep ground state in the ground data, held at the mesh points: `soil.md` line 46, and `farming.md` lines 73 and 1114, the last being the owner's decision of 2026-11-30 that a finished strip is written to the tile data. Two more lines go with them: `soil.md` line 48, on how that data is read, and `farming.md` line 1104, which quotes the owner: "the data structure still exists in tiles." This design departs from them, and all five stay as they are until the owner agrees.
-
-If the answer is no, a finished stretch marks the points inside it in a saved layer over `ChunkGround`, and `WorkedGround` keeps only the stretches being worked. Strips, claims, the walk, and the work stay, but a strip is open while any point in it is untilled, a piece holding no point is never offered, and finished ground is drawn from the points, clipped to the field, with furrows over the steps.
+**Points stay right for soil.** Its values vary smoothly and are averaged over an area, which a point a square metre does well. When they come, work done on a shape changes the points under it. The soil values and the ground's history stay at the points, as the specs say, and no copy of the state is kept there.
 
 ### The store
 
@@ -109,7 +103,7 @@ Rows run along the field's direction from its frame's origin, which is the first
 struct StripKey { ecs::EntityID field; std::int32_t rowMillidegrees; std::int32_t band; std::int32_t segment; };
 ```
 
-The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something stands. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start. The action asks `clearAt` by the same half metres, so the two never disagree about a length.
+The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something stands or whose chunk isn't placed yet, where `clearAt` says no as well. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and so does an unplaced chunk. The action asks `clearAt` by the same half metres, so the two never disagree about a length.
 
 - **Concave fields.** An outline that leaves a band and comes back gives two open lengths. A notch that only narrows it leaves one.
 - **Slivers** need no rule. Work goes by area, so a band a third inside the field takes a third of the time.
@@ -169,7 +163,7 @@ If the player turns the rows, the key's direction no longer matches: whoever hol
 
 - `GoalType::Till`, `WorkGoal::Till`, and `CandidateSource::GoalStrips`, all closed lists.
 - The `storage_distance` fact.
-- **Rank first, then test**, for strips. `consider` tests a candidate before it scores it, which for a builder's spot is a stand point and a route. Over 3,000 strips that is 3,000 of each in one decision. For strips the query scores all of them from the place work would start, then asks claims, stand point, and route in that order of score, and stops at the first that passes. The strip a colonist holds is asked before any other and ends the walk if it passes.
+- **Rank first, then test**, for strips. `consider` tests a candidate before it scores it, which for a builder's spot is a stand point and a route. Over 3,000 strips that is 3,000 of each in one decision. For strips the query scores all of them from the place work would start, then asks claims, stand point, and route in that order of score, and stops at the first that passes. `tooFar`, which limits only things and storage containers now, covers strips too. The strip a colonist holds is asked before any other and ends the walk if it passes.
 - The `<till>` effect, `ActionBound::Till`, and a `WorkedStrip` target beside `WorkedBlueprint`.
 - `StripKey` in the two variants, the claim, and the chain's target.
 
@@ -177,7 +171,7 @@ If the player turns the rows, the key's direction no longer matches: whoever hol
 
 On each tick with time in it, `advanceTill`:
 
-1. Stops, keeping what is done, if the strip's field or direction has gone, or the worker is farther from the work than `kActionReachMeters` (0.4 m) plus their body radius. A walk may end 0.4 m short of its stand point, which itself is up to a body radius off beside a trunk or a wall, so a shorter limit would stop them where they arrived, over and over.
+1. Stops, keeping what is done, if the strip's field or direction has gone, or the worker is farther than `kActionReachMeters` (0.4 m) plus their body radius from the current stand point, the one rule 5 steers to. It is measured from there and not from the work, since a walk may end 0.4 m short of a stand point that is itself off the work beside a trunk or a wall, and they would stop where they arrived, over and over.
 2. On coming to each new half metre, asks `RegionClearing::clearAt` for it and removes its groundcover. If something lies there, the action ends.
 3. Waits while a colonist the player controls stands in that half metre.
 4. Moves `reached` on by `rate x skill x time / width`, where the width is the stretch's area over its length, so the pace along one stretch is even.
@@ -223,7 +217,7 @@ Tilling turns groundcover under. `advanceTill` removes the tufts standing in eac
 
 The cost is in `dropRemovedGroundcover`. When a tuft goes, it walks every tuft of the chunk and looks up those in that 64 m sub-region, on the render thread. Baring a site does that once; a field does it at every half metre of every worker. So the renderer follows the removal log instead, as the nav mesh and the marks do. It reads the log every frame, also when zoomed too far out to draw grass, since the log holds each entry until every reader has read it.
 
-An entry gives a tuft's chunk, place, and definition. The variant follows from the place, by the sum that chose it, which names one list. Each list is built in order of sub-region and keeps where each one starts, so the search is over one sub-region's tufts of one variant, for the same offset. Taking the tuft out closes the gap and moves the later starts down by one. The list stays in one piece, so it is still one draw.
+An entry gives a tuft's chunk, place, and definition. Its place was converted from the offset in the chunk and may not convert back exactly, so the entry gains `storedOffset`, which `removeEntity` has at hand. The variant follows from the offset, by the sum that chose it, which names one list. Each list is built in order of sub-region and keeps where each one starts, so the search is over one sub-region's tufts of one variant, for that offset. Taking the tuft out closes the gap and moves the later starts down by one. The list stays in one piece, so it is still one draw.
 
 ### After a chunk reloads
 
@@ -275,7 +269,7 @@ Benchmarks:
 ## When things go wrong
 
 - **Something that can't be cleared** (a BigRock has no harvest). Its lengths stay closed, the rest is tilled, and the panel stops short of 100%.
-- **A strip nobody can reach.** The query passes it over for the next in rank. It also passes over one whose stand point is more than a body radius from the work.
+- **A strip nobody can reach.** The query passes it over for the next in rank. It also passes over one whose stand point is farther from the work than `kActionReachMeters` plus a body radius: in a corner between two walls the stand point is about 1.4 radii off, and that strip can be worked.
 - **The field is removed mid-strip.** The stretch holds its own ground, so what is done is kept.
 - **A foundation built on tilled ground after its field is gone.** The floor draws over it, and it is still tilled if the floor is taken up.
 
@@ -290,14 +284,14 @@ The store, the cutter, and the checksum. No player sees a change.
 - **Files:** new `libs/sim/fields/WorkedGround.h/.cpp`, `StripKey.h`, `StripCutter.h/.cpp`, their tests, and `StripCutter.bench.cpp`; `FieldConfig` and `assets/config/fields/fields.xml` for the strip sizes; `SimulationChecksum`, `GameSimulation`, `libs/sim/CMakeLists.txt`.
 - **Tests:** strips cover the open ground once, at many angles, with nothing left or done twice above the size that counts as done; concave outlines, notches, and slivers; keys the same after any cut; a strip half done and resumed; rows turned over half-tilled ground; a second field over a removed one's ground; a field finished with staggered stops along slanted edges, with no small hole left and its corners close to the outline's count; the same answers at the landing, far away, and near a pole's limit.
 - **Benchmark:** `StripCutter.bench.cpp`.
-- **Depends on:** step 1's item 3 (fields as data), and the owner's yes to shapes. On that yes, the five spec lines change with it.
+- **Depends on:** step 1's item 3 (fields as data).
 
 ### 2. Groundcover follows the removal log
 
-**Refactor.** The renderer reads removals, its lists go by sub-region, and the groundcover half of `StaticEdits` goes. Which of two overlapping tufts is on top may change.
+**Refactor.** `RemovedEntity` carries `storedOffset`, the renderer reads removals, its lists go by sub-region, and the groundcover half of `StaticEdits` goes. Which of two overlapping tufts is on top may change.
 
 - **Files:** `GroundcoverRenderer.h/.cpp`, a new test and bench, `PlacementExecutor.h/.cpp` and its test, `EntityRenderer`, `libs/world-view/CMakeLists.txt`.
-- **Tests:** after any mix of removals, chunk reloads, and zooming out, the instances equal a fresh build's; the log empties.
+- **Tests:** after any mix of removals, chunk reloads, and zooming out, the instances equal a fresh build's, far from the landing too; the log empties.
 - **Benchmark:** `GroundcoverRenderer.bench.cpp`.
 - **Depends on:** nothing.
 
@@ -315,7 +309,7 @@ The renderer, and a dev verb that tills part of a field at once.
 `StripSystem`, the Till goal, the `strips` source and its rank-first walk, `storage_distance`, and claims on a strip. No work entry ships yet.
 
 - **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
-- **Tests:** with entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip opens when its tree falls and closes when a pile lands; the block grows from the storage side.
+- **Tests:** with entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
 - **Benchmark:** decisions with ten fields.
 - **Depends on:** 1, and step 1's item 6 (colonists clear fields).
 
