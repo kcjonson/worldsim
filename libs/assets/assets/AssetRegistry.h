@@ -210,8 +210,8 @@ namespace assets {
 		/// shared variantSeed hash of the def and age class name, at the variant.
 		[[nodiscard]] static uint32_t generationSeed(const AssetDefinition& def, TreeTraits traits);
 
-		/// The traits of a def's mature variant 0: the age class named "mature", or the first
-		/// when it has none of that name.
+		/// The traits of a def's mature variant 0: a crop's Ripe class, else the age class named
+		/// "mature", or the first when it has none of that name.
 		[[nodiscard]] static TreeTraits matureTraits(const AssetDefinition& def);
 
 		/// Whether every instance of the def draws in the Y-sorted upright stream (routesTall on
@@ -398,6 +398,10 @@ namespace assets {
 		/// A <usePose> whose motion is a seated clip of a figure names the part he sits on (`on`): his mesh is cut
 		/// among the item's strips at that part's height, and without it he would sit on the ground inside the item.
 		void checkSeats();
+
+		/// Checks each named crop against the items it names and the stages it draws, and measures its stand. A crop
+		/// that fails is an error in the validation report and keeps no <cultivation>.
+		void checkCrops(const std::vector<std::string>& defNames);
 
 		/// The folder of Lua files that run before every generator: lib/ in the shared scripts folder.
 		/// Empty when no shared scripts folder is set.

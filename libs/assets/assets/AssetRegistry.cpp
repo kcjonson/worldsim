@@ -5,6 +5,7 @@
 #include "assets/AssetMarks.h"
 #include "assets/CheckedSvg.h"
 #include "assets/ConfigNumber.h"
+#include "assets/CultivationSchema.h"
 #include "assets/DetailLevels.h"
 #include "assets/GroundSvg.h"
 #include "assets/ItemView.h"
@@ -971,6 +972,7 @@ namespace assets {
 		std::vector<std::string> loadedNames;
 		const bool				 loaded = parseDefinitions(xmlPath, checks, loadedNames);
 		prewarmTreeVariants(loadedNames);
+		checkCrops(loadedNames);
 		return loaded;
 	}
 
@@ -1214,6 +1216,7 @@ namespace assets {
 
 			std::vector<TreeDefIssue> treeIssues;
 			def.ageClasses = readAgeClasses(defNode, treeIssues);
+			def.cultivation = readCultivation(defNode, def.ageClasses, treeIssues);
 			if (const std::optional<PlacementScale> scale = readPlacementScale(defNode, treeIssues); scale.has_value()) {
 				def.placement.scale = *scale;
 			}
@@ -1842,6 +1845,7 @@ namespace assets {
 		const ValidationReport validated = AssetValidator::validate(std::vector<fs::path>(folderPaths.begin(), folderPaths.end()), m_sharedScriptsPath);
 		m_validationReport.issues.insert(m_validationReport.issues.end(), validated.issues.begin(), validated.issues.end());
 		prewarmTreeVariants(loadedNames);
+		checkCrops(loadedNames);
 		LOG_INFO(
 			Engine, "Asset validation: %d error(s), %d warning(s)", m_validationReport.errorCount(), m_validationReport.warningCount()
 		);
@@ -2047,6 +2051,9 @@ namespace assets {
 	}
 
 	TreeTraits AssetRegistry::matureTraits(const AssetDefinition& def) {
+		if (def.cultivation.has_value()) {
+			return {.ageClass = def.cultivation->ripe, .variant = 0};
+		}
 		for (size_t i = 0; i < def.ageClasses.size(); ++i) {
 			if (def.ageClasses[i].name == "mature") {
 				return {.ageClass = static_cast<uint8_t>(i), .variant = 0};
@@ -2680,6 +2687,67 @@ namespace assets {
 			jobs.size(),
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
 		);
+	}
+
+	void AssetRegistry::checkCrops(const std::vector<std::string>& defNames) {
+		std::vector<std::string> names = defNames;
+		std::ranges::sort(names);
+		const auto repeated = std::ranges::unique(names);
+		names.erase(repeated.begin(), repeated.end());
+		for (const std::string& name : names) {
+			const auto found = definitions.find(name);
+			if (found == definitions.end() || !found->second.cultivation.has_value()) {
+				continue;
+			}
+			AssetDefinition& def = found->second;
+			Cultivation&	 crop = *def.cultivation;
+			bool			 refused = false;
+			const auto		 refuse = [&](const std::string& message, const std::string& value) {
+				  LOG_ERROR(Engine, "AssetDef '%s' <cultivation>: %s ('%s')", name.c_str(), message.c_str(), value.c_str());
+				  m_validationReport.add(Severity::Error, name, "cultivation", message, value);
+				  refused = true;
+			};
+
+			const auto isItem = [&](const std::string& item) {
+				const AssetDefinition* itemDef = getDefinition(item);
+				return itemDef != nullptr && itemDef->itemProperties.has_value();
+			};
+			if (!isItem(crop.seed.itemDefName)) {
+				refuse("its <seed> must name an item", crop.seed.itemDefName);
+			}
+			if (!isItem(crop.product.itemDefName)) {
+				refuse("its <product> must name an item", crop.product.itemDefName);
+			}
+			if (std::ranges::any_of(def.collisions, &CollisionShape::blocks)) {
+				refuse("a crop may not have a collision shape", "");
+			}
+			if (def.assetType != AssetType::Procedural) {
+				refuse("a crop's stages are drawn by a generator, so it must be procedural", "");
+			} else {
+				float widest = 0.0F;
+				for (std::size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
+					float tallest = 0.0F;
+					for (std::uint32_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
+						const cedar::TessellatedMesh* mesh =
+							getTemplate(name, {.ageClass = static_cast<uint8_t>(ageClass), .variant = static_cast<uint16_t>(variant)});
+						if (mesh == nullptr) {
+							break; // the prewarm reported it
+						}
+						tallest = std::max(tallest, meshHeight(*mesh));
+						if (ageClass == crop.ripe) {
+							widest = std::max(widest, cedar::computeBounds(*mesh).width);
+						}
+					}
+					if (tallest >= kShortFloraMaxHeight) {
+						refuse("a crop must be under 1 m tall at every stage", def.ageClasses[ageClass].name);
+					}
+				}
+				crop.standWidthMeters = std::round(widest * 100.0F) / 100.0F;
+			}
+			if (refused) {
+				def.cultivation.reset();
+			}
+		}
 	}
 
 	void AssetRegistry::prewarmSilhouettes(const std::vector<uint32_t>& firstTemplateIds) {

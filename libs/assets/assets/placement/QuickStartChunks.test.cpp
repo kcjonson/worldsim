@@ -51,6 +51,9 @@ namespace {
 		std::uint64_t groundHash;
 	};
 
+	// RENEW BEFORE MERGING (WOR-1893): Crop One grows round this landing, so each row's entity count and the hash after it
+	// are out of date. Run the test with the planet and copy those two from the rows it prints. The count should rise by a
+	// few hundred at most, and the last two hashes, the water's and the ground's, must not change. Then delete this comment.
 	const std::vector<PinnedChunk> kPinned = {
 		{{0, 0}, "the landing, by its river", 27511, 0xa5554ba854d01044ULL, 0xc6e2f83a336a1096ULL, 0x385977dbb0f4cc20ULL},
 		{{2, -1}, "a river and a pond", 29192, 0xa494e9317dacb328ULL, 0xd12253bfb321e202ULL, 0xc2c273030509b3abULL},

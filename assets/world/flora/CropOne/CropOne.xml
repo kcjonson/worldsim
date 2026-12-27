@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Crop One - a stand-in for the first plant grown in fields, a grain in clumps of several plants.
+     In the wild every one is Ripe: the stages with no weight only stand in fields. It is gathered for
+     its grain like a berry bush, and grows back. Every number is a placeholder.
+-->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>CropOne</defName>
+    <label>Crop One</label>
+    <noun one="plant" other="plants"/>
+    <assetType>procedural</assetType>
+
+    <generator>
+      <scriptPath>stand.lua</scriptPath>
+    </generator>
+
+    <rendering>
+      <complexity>complex</complexity>
+    </rendering>
+
+    <ageClasses>
+      <ageClass name="Sprouted" variants="3"/>
+      <ageClass name="Growing" variants="3"/>
+      <ageClass name="Flowering" variants="3"/>
+      <ageClass name="Ripening" variants="3"/>
+      <ageClass name="Ripe" variants="4" weight="1"/>
+      <ageClass name="PastRipe" variants="3"/>
+    </ageClasses>
+
+    <capabilities>
+      <harvestable order="harvest" yield="CropOneGrain" amountMin="4" amountMax="8" durability="200"
+                   destructive="false" regrowthTime="86400"/>
+    </capabilities>
+
+    <!-- In no group: several plants keep away from food_sources and trees, and this one would move them. -->
+    <placement>
+      <biome name="TemperateGrassland">
+        <spawnChance>0.002</spawnChance>
+        <distribution>clumped</distribution>
+        <clumping>
+          <clumpSize>4,9</clumpSize>
+          <clumpRadius>1.5,3.5</clumpRadius>
+        </clumping>
+      </biome>
+      <biome name="TemperateDeciduousForest">
+        <spawnChance>0.002</spawnChance>
+        <distribution>clumped</distribution>
+        <clumping>
+          <clumpSize>4,9</clumpSize>
+          <clumpRadius>1.5,3.5</clumpRadius>
+        </clumping>
+      </biome>
+      <relationships>
+        <avoids group="trees" distance="2.0" penalty="0.3"/>
+      </relationships>
+    </placement>
+
+    <!-- With a unit of 0.03 kg this is near barley: 0.015 kg of seed and 0.09 kg of harvest a square
+         metre, and 1,400 degree-days to ripen. A stage's degree-days are since the stage before. -->
+    <cultivation>
+      <seed item="CropOneGrain" perM2="0.5"/>
+      <product item="CropOneGrain" perM2="3"/>
+      <growth baseC="0" ceilingC="30" sowAtLeastC="5">
+        <stage name="Sprouted" degreeDays="120"/>
+        <stage name="Growing" degreeDays="230"/>
+        <stage name="Flowering" degreeDays="450"/>
+        <stage name="Ripening" degreeDays="200"/>
+        <stage name="Ripe" degreeDays="400"/>
+      </growth>
+      <afterRipe holdsDays="30" lossPerDay="0.03"/>
+    </cultivation>
+  </AssetDef>
+</AssetDefinitions>
