@@ -7,6 +7,7 @@
 #include "BuildGoalSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "DoorSystem.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "PlacedNothing.test.h"
@@ -69,6 +70,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
@@ -413,7 +415,7 @@ namespace ecs::test {
 				const auto offSites = [this](world::WorldPoint at) {
 					std::vector<FootprintBounds> sites = sitesToKeepOff(at, constructionSiteFootprints(topology), sitesBeingCleared(*world, topology));
 					sites = sitesToKeepOff(at, std::move(sites), partsBeingCleared(*world, topology));
-					return anyFootprintContains(sites, at) ? groundOffSites(at, sites, topology, nullptr, 0.5F).value_or(at) : at;
+					return anyFootprintContains(sites, at) ? groundOffSites(at, sites, topology, nullptr, 0.5F, true).value_or(at) : at;
 				};
 				world->getSystem<ActionSystem>().setSetDownSpotCallback(offSites);
 				world->getSystem<AIDecisionSystem>().setSetDownSpotCallback(offSites);
@@ -463,6 +465,29 @@ namespace ecs::test {
 				ASSERT_TRUE(foundation.ok());
 				structure.graphId = foundation.id;
 			}
+
+			/// A built door in a wall south of the site, its doorway's middle at kDoorAt.
+			struct BuiltDoor {
+				EntityID				entity = kInvalidEntity;
+				construction::OpeningId id = construction::kInvalidOpening;
+			};
+			BuiltDoor builtDoor() {
+				EXPECT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+				const auto wall = topology.commitSegment(
+					construction::test::landingFrame(), {0, -2000}, {8000, -2000}, "Wood", "Standard", construction::kInvalidFoundation, topology.version()
+				);
+				EXPECT_TRUE(wall.ok());
+				EXPECT_TRUE(topology.setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built));
+				BuiltDoor door{.entity = world->createEntity(), .id = topology.addOpening(wall.createdSegments.front(), 0.5F, "Door", "Wood", "Regular")};
+				EXPECT_TRUE(topology.setOpeningState(door.id, construction::FoundationState::Built));
+				topology.setOpeningEntity(door.id, door.entity);
+				ecs::setPosition(*world, door.entity, kLanding + kDoorAt);
+				world->addComponent<Structure>(door.entity, Structure{StructureKind::Opening, door.id});
+				world->addComponent<StructureBlueprint>(door.entity, StructureBlueprint{.phase = StructureBlueprint::BuildPhase::Complete});
+				world->registerSystem<DoorSystem>().setConstructionWorld(&topology);
+				return door;
+			}
+			static constexpr glm::vec2 kDoorAt{4.0F, -2.0F};
 
 			/// The site made a 12 m square floor round a 4 m courtyard.
 			void openACourtyard() {
@@ -1326,7 +1351,7 @@ namespace ecs::test {
 				navigation.finishPendingBuilds();
 				const Mark* mark = siteMark(at, "Pebble");
 				return mark != nullptr && mark->setDownAt.has_value() &&
-					   (glm::distance(world::offset(kLanding, *mark->setDownAt), {4.0F, -0.5F}) < 0.1F) == expected;
+					   (glm::distance(world::offset(kLanding, *mark->setDownAt), {4.0F, -0.85F}) < 0.1F) == expected;
 			}, 300);
 		};
 		ASSERT_TRUE(isPastTheDoor(true));
@@ -1336,6 +1361,117 @@ namespace ecs::test {
 		ASSERT_TRUE(topology.setDoorSetting(door, construction::DoorSetting::Ordinary));
 		EXPECT_TRUE(isPastTheDoor(true)) << "kept from when it was locked";
 		EXPECT_EQ(topology.version(), version) << "test setup: the walls changed";
+	}
+
+	class DoorwayClearingTest : public FootprintClearingTest, public ::testing::WithParamInterface<std::tuple<bool, construction::DoorSetting>> {};
+
+	// What lies in a doorway is carried out of it before work beside him, whatever the door is set to: a pile and a crate alike.
+	TEST_P(DoorwayClearingTest, WhatLiesInItIsCarriedOffFirst) {
+		const auto [isCrate, setting] = GetParam();
+		layDrops();
+		layCrates();
+		placeBareChunk({4.0F, 4.0F});
+		const auto [entity, door] = builtDoor();
+		if (setting != construction::DoorSetting::Ordinary) {
+			ASSERT_TRUE(topology.setDoorSetting(door, setting));
+		}
+		const glm::vec2 beside{5.0F, 1.0F};
+		const EntityID	other = pileAt(beside);
+		const EntityID	thing = isCrate ? crateAt(kDoorAt) : pileAt(kDoorAt, "Pebble");
+		deliverEverything();
+		const EntityID colonist = createColonist({5.0F, 0.5F}, {});
+		remember(*world->getComponent<Memory>(colonist), beside, "Berry");
+		if (isCrate) {
+			sees(colonist, thing);
+		} else {
+			remember(*world->getComponent<Memory>(colonist), kDoorAt, "Pebble");
+		}
+		const auto inTheDoorway = [&](glm::vec2 at) { return anyFootprintContains(builtDoorways(topology), kLanding + at); };
+		ASSERT_TRUE(inTheDoorway(kDoorAt));
+		const bool crate = isCrate;
+		const auto isOut = [&] { return crate ? !holdsCrate(colonist, thing) && !inTheDoorway(whereLies(thing)) : !laid.empty(); };
+		ASSERT_TRUE(runUntil([&] {
+			EXPECT_TRUE(world->isAlive(other)) << "the site first";
+			return isOut();
+		}, 600));
+		const glm::vec2 now = isCrate ? whereLies(thing) : laid.front().at;
+		EXPECT_FALSE(inTheDoorway(now));
+		EXPECT_LT(glm::distance(now, kDoorAt), 2.0F);
+		EXPECT_TRUE(jumped.empty());
+		EXPECT_TRUE(runUntil([&] { return building(); })) << "then the site";
+		EXPECT_EQ(marks->registry().regionMarkCount(entity), 0U);
+		EXPECT_EQ(siteMarkGoals(), 0U);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		EachSetting,
+		DoorwayClearingTest,
+		::testing::Combine(
+			::testing::Bool(),
+			::testing::Values(construction::DoorSetting::Ordinary, construction::DoorSetting::AlwaysOpen, construction::DoorSetting::LockedClosed)
+		)
+	);
+
+	// A pile whose point is beside the doorway is carried off while its ground reaches in, and left alone once it doesn't.
+	TEST_F(FootprintClearingTest, ADoorwayIsClearedOfWhatReachesIntoIt) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const auto [entity, door] = builtDoor();
+		float half = 0.4F;
+		world->getSystem<DoorSystem>().setThingGround([&half](EntityID) { return GroundBox{.half = {half, half}}; });
+		const glm::vec2 besideIt = kDoorAt + glm::vec2{0.0F, 0.4F};
+		ASSERT_FALSE(anyFootprintContains(builtDoorways(topology), kLanding + besideIt));
+		const EntityID pile = pileAt(besideIt, "Pebble");
+		const auto	   marked = [&, owner = entity] { return marks->registry().regionMarkCount(owner) == 1U; };
+		EXPECT_TRUE(runUntil(marked, 100));
+		half = 0.1F;
+		world->getComponent<ResourceStack>(pile)->quantity += 1;
+		EXPECT_TRUE(runUntil([&] { return !marked(); }, 100));
+		EXPECT_FALSE(runUntil(marked, 100));
+		EXPECT_TRUE(world->isAlive(pile));
+	}
+
+	// What lies in an indoor doorway goes down on the floor beside it, though ground off the floor is not far.
+	TEST_F(FootprintClearingTest, AnIndoorDoorwayIsClearedOntoTheFloorBesideIt) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const construction::CommitResult floor = topology.commitFoundation(
+			construction::test::landingFrame(), {{0, -6000}, {8000, -6000}, {8000, -1000}, {0, -1000}}, "wood"
+		);
+		ASSERT_TRUE(floor.ok());
+		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+		builtDoor();
+		pileAt(kDoorAt, "Pebble");
+		const auto mark = [&] {
+			return marks->registry().find(placeKey(kLanding + kDoorAt, assets::AssetRegistry::Get().getDefNameId("Pebble")));
+		};
+		ASSERT_TRUE(runUntil([&] { return mark() != nullptr && mark()->setDownAt.has_value(); }, 100));
+		EXPECT_LT(glm::distance(world::offset(kLanding, *mark()->setDownAt), kDoorAt), 0.9F);
+	}
+
+	// A door ordered down, or gone, has nothing carried out of its doorway.
+	TEST_F(FootprintClearingTest, ADoorwayIsNoLongerClearedOnceItsDoorComesDown) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const auto [entity, door] = builtDoor();
+		const EntityID pile = pileAt(kDoorAt, "Pebble");
+		const auto	   marked = [&, owner = entity] { return marks->registry().regionMarkCount(owner) == 1U; };
+		ASSERT_TRUE(runUntil(marked, 100));
+		const Mark* mark = marks->registry().find(placeKey(kLanding + kDoorAt, assets::AssetRegistry::Get().getDefNameId("Pebble")));
+		ASSERT_NE(mark, nullptr);
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(mark->goalId);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_FALSE(goal->parentGoalId.has_value());
+		EXPECT_EQ(markedFor(*goal), MarkedFor::Doorway);
+
+		world->getComponent<StructureBlueprint>(entity)->demolishing = true;
+		EXPECT_TRUE(runUntil([&] { return !marked(); }, 100));
+		world->getComponent<StructureBlueprint>(entity)->demolishing = false;
+		ASSERT_TRUE(runUntil(marked, 100));
+		ASSERT_TRUE(topology.removeOpening(door));
+		EXPECT_TRUE(runUntil([&] { return !marked(); }, 100));
+		EXPECT_TRUE(world->isAlive(pile));
+		EXPECT_TRUE(marks->registry().empty());
 	}
 
 	// What lies on a part of a floor being taken up is carried off as Hauling before anybody works on it: nothing moves by

@@ -104,6 +104,13 @@
       <bonus>60</bonus>
     </MarkBonus>
 
+    <!-- Clearing a doorway (doors.md): what lies in one is carried off by whoever is within 100 m of it before any other
+         committed work he isn't already at, even a tree the player marked beside him that he is best skilled for, unless the player's
+         priorities say otherwise. A crate waiting to be installed still goes first. -->
+    <DoorwayBonus>
+      <bonus>600</bonus>
+    </DoorwayBonus>
+
     <!-- Where to get goods: a colonist weighs each source by the time of the whole trip, and one for goods already
          harvested (a loose pile, or stored) costs this share less than its time, so he takes up what lies about before
          he cuts more, even where cutting would be a little quicker. From 0 to below 1. -->

@@ -352,7 +352,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 
 - **Far from every colonist.** Work is offered within 2 km (`kWorkDistanceLimitMeters`), so nothing happens until somebody is nearer. The field and its marks stay, and its hold keeps the ground loaded.
 - **Over a chunk that isn't loaded.** Explored ground can lie in one. The camera is there to draw it, so it is on its way. Until then the counts are left out of the strip, since a wrong number is worse than none. The commit isn't held up: the hold starts, and each chunk is scanned when it is placed.
-- **A wild plant comes back.** The index's version moves, the chunk is read, and that plant gets one mark. Plants taken out stay out for the session when a chunk loads again, because `PlacementExecutor` remembers what was removed.
+- **A wild plant comes back.** The index's `membershipVersion` moves, the chunk is read, and that plant gets one mark. Plants taken out stay out for the session when a chunk loads again, because `PlacementExecutor` remembers what was removed.
 - **Explored, but no colonist has been near.** Refused with its own reason ([Ground a field may have](#ground-a-field-may-have)).
 - **Storage fills while a field's logs lie on it.** The next pass finds nowhere takes them and marks them to be carried off. If room comes back first, the marks go and hauling has them again. A load already lifted is carried on.
 - **Across a chunk edge.** The outline belongs to the field's frame, not to a chunk. `WorldGrid::chunksCovering` lists the chunks, each thing belongs to one, and a trunk on the border is found in its own chunk through the scan reach.

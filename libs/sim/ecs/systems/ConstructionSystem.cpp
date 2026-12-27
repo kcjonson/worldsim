@@ -2,6 +2,8 @@
 
 #include "ActionSystem.h"
 #include "ColonySupply.h"
+#include "DoorSystem.h"
+#include "Doorway.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -45,6 +47,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -163,6 +167,8 @@ namespace ecs {
 			resetBlueprintGoals(stale);
 		}
 
+		clearDoorways();
+
 		setDownSpotsVersion = structuresVersion;
 		setDownSpotsClosedDoors = closedDoors;
 		setDownSpotsMeshEpoch = meshEpoch;
@@ -195,6 +201,43 @@ namespace ecs {
 			}
 		}
 		bareSites();
+	}
+
+	void ConstructionSystem::clearDoorways() {
+		const auto* doors = world->tryGetSystem<DoorSystem>();
+		if (doors == nullptr || m_constructionWorld == nullptr) {
+			return;
+		}
+		struct Doorstep {
+			FootprintBounds ground;
+			SiteScan		scan;
+		};
+		std::map<EntityID, Doorstep> lying; // by the door, those with something in them alone
+		scanLoose([&](EntityID thing, const world::WorldPoint&) -> ScannedGround {
+			const std::optional<construction::OpeningId> door = doors->doorwayReachedBy(thing);
+			const auto*									 opening = door.has_value() ? m_constructionWorld->getOpening(*door) : nullptr;
+			if (opening == nullptr) {
+				return {};
+			}
+			const auto* blueprint = world->getComponent<StructureBlueprint>(opening->entity);
+			const std::optional<Doorway> doorway = Doorway::of(*m_constructionWorld, *opening);
+			if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
+				return {};
+			}
+			Doorstep& each = lying.try_emplace(opening->entity, Doorstep{.ground = FootprintBounds{doorway->corners}, .scan = {}}).first->second;
+			return {.bounds = &each.ground, .scan = &each.scan};
+		});
+		for (const EntityID door : std::exchange(doorwaysMarked, {})) {
+			if (const auto found = lying.find(door); found == lying.end() || found->second.scan.loose.empty()) {
+				dropSiteMarks(door);
+			}
+		}
+		for (const auto& [door, each] : lying) {
+			if (!each.scan.loose.empty()) {
+				markSite(door, each.ground, std::nullopt, each.scan);
+				doorwaysMarked.push_back(door);
+			}
+		}
 	}
 
 	bool ConstructionSystem::awaitsHost(const Structure& structure) const {
@@ -391,11 +434,17 @@ namespace ecs {
 		}
 	}
 
+	std::vector<FootprintBounds> ConstructionSystem::groundKeptClear() const {
+		std::vector<FootprintBounds> grounds = constructionSiteFootprints(*m_constructionWorld);
+		std::ranges::move(builtDoorways(*m_constructionWorld), std::back_inserter(grounds));
+		return grounds;
+	}
+
 	world::WorldPoint
 	ConstructionSystem::pastSites(const world::WorldPoint& from, const FootprintBounds& site) const {
-		std::vector<FootprintBounds> sites = constructionSiteFootprints(*m_constructionWorld);
+		std::vector<FootprintBounds> sites = groundKeptClear();
 		sites.push_back(site);
-		return groundOffSites(from, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin)
+		return groundOffSites(from, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin, true)
 			.value_or(site.nearestOutside(from, kPileMoveMargin));
 	}
 
@@ -440,7 +489,7 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::markSite(
-		EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t rootGoalId, const SiteScan& scan
+		EntityID blueprintEntity, const FootprintBounds& footprint, std::optional<uint64_t> rootGoalId, const SiteScan& scan
 	) {
 		auto* marks = world->tryGetSystem<MarkSystem>();
 		if (marks == nullptr) {
@@ -468,10 +517,12 @@ namespace ecs {
 			if (!setDownAt.has_value() && !foundNone) {
 				++setDownSearchCount;
 				if (sites.empty()) {
-					sites = constructionSiteFootprints(*m_constructionWorld);
+					sites = groundKeptClear();
 				}
-				setDownAt =
-					groundOffSites(thing.position, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin);
+				// A doorway, the one region no goal waits on, is mostly indoors: the floor beside it will do.
+				setDownAt = groundOffSites(
+					thing.position, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin, rootGoalId.has_value()
+				);
 			}
 			things.push_back({
 				.kind = thing.crate != kInvalidEntity ? marks->crateKind() : marks->regionKindOf(thing.defNameId),
@@ -547,6 +598,16 @@ namespace ecs {
 		return sites;
 	}
 
+	std::vector<FootprintBounds> builtDoorways(const construction::ConstructionWorld& world) {
+		std::vector<FootprintBounds> doorways;
+		for (const construction::Opening& opening : world.openings()) {
+			if (const std::optional<Doorway> doorway = Doorway::of(world, opening)) {
+				doorways.emplace_back(doorway->corners);
+			}
+		}
+		return doorways;
+	}
+
 	std::vector<FootprintBounds> sitesBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld) {
 		std::vector<FootprintBounds> sites;
 		for (const auto& foundation : constructionWorld.foundations()) {
@@ -599,15 +660,23 @@ namespace ecs {
 			   assetRegistry.hasCapability(defNameId, assets::CapabilityType::Carryable) && marks != nullptr && marks->regionKindOf(defNameId).valid();
 	}
 
-	void ConstructionSystem::scanPiles(const FootprintBounds& bounds, const StructureBlueprint* wanted, SiteScan& scan) const {
+	template <typename GroundAt>
+	void ConstructionSystem::scanLoose(const GroundAt& groundAt) const {
+		scanPiles(groundAt);
+		scanCrates(groundAt);
+	}
+
+	template <typename GroundAt>
+	void ConstructionSystem::scanPiles(const GroundAt& groundAt) const {
 		const auto& assetRegistry = assets::AssetRegistry::Get();
 		for (const auto& [pile, stack, location, appearance] : world->view<ResourceStack, Location, Appearance>()) {
-			if (stack.quantity > 0 && bounds.contains(location.point)) {
+			const ScannedGround ground = stack.quantity > 0 ? groundAt(pile, location.point) : ScannedGround{};
+			if (ground.scan != nullptr) {
 				// Somebody's own thing is no material, and stays his where it is set down.
 				const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
 				const bool	   shared = mayTake(*world, kInvalidEntity, stack.uniqueItem);
-				if (canBeCarriedOff(defNameId) && !(shared && wanted != nullptr && wanted->remaining(appearance.defName) > 0)) {
-					scan.loose.push_back({.defNameId = defNameId, .position = location.point});
+				if (canBeCarriedOff(defNameId) && !(shared && ground.wanted != nullptr && ground.wanted->remaining(appearance.defName) > 0)) {
+					ground.scan->loose.push_back({.defNameId = defNameId, .position = location.point});
 				}
 			}
 		}
@@ -615,8 +684,9 @@ namespace ecs {
 
 	ConstructionSystem::SiteScan ConstructionSystem::scanPart(const FootprintBounds& part) const {
 		SiteScan scan;
-		scanPiles(part, nullptr, scan);
-		scanCrates(part, scan);
+		scanLoose([&](EntityID, const world::WorldPoint& point) {
+			return part.contains(point) ? ScannedGround{.bounds = &part, .scan = &scan} : ScannedGround{};
+		});
 		return scan;
 	}
 
@@ -630,18 +700,20 @@ namespace ecs {
 		return true;
 	}
 
-	void ConstructionSystem::scanCrates(const FootprintBounds& bounds, SiteScan& scan) const {
+	template <typename GroundAt>
+	void ConstructionSystem::scanCrates(const GroundAt& groundAt) const {
 		const auto* marks = world->tryGetSystem<MarkSystem>();
 		if (marks == nullptr || !marks->crateKind().valid()) {
 			return;
 		}
 		for (const auto& [crate, packaged, location, appearance] : world->view<Packaged, Location, Appearance>()) {
-			if (!bounds.contains(location.point)) {
+			const ScannedGround ground = groundAt(crate, location.point);
+			if (ground.scan == nullptr) {
 				continue;
 			}
 			// A crate this near its placement counts as there already (haveMet), so nobody would lift it.
 			if (const auto& bound = packaged.targetPosition;
-				bound.has_value() && (bounds.contains(*bound) || world::distanceMeters(*bound, location.point) <= ActionSystem::kSameSpotMeters)) {
+				bound.has_value() && (ground.bounds->contains(*bound) || world::distanceMeters(*bound, location.point) <= ActionSystem::kSameSpotMeters)) {
 				continue;
 			}
 			const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance.defName);
@@ -651,7 +723,7 @@ namespace ecs {
 					continue;
 				}
 			}
-			scan.loose.push_back({.defNameId = defNameId, .position = location.point, .crate = crate});
+			ground.scan->loose.push_back({.defNameId = defNameId, .position = location.point, .crate = crate});
 		}
 	}
 
@@ -667,8 +739,9 @@ namespace ecs {
 			}
 		};
 
-		scanPiles(bounds, &blueprint, scan);
-		scanCrates(bounds, scan);
+		scanLoose([&](EntityID, const world::WorldPoint& point) {
+			return bounds.contains(point) ? ScannedGround{.bounds = &bounds, .wanted = &blueprint, .scan = &scan} : ScannedGround{};
+		});
 
 		for (const SpawnedHarvestables::Entry& spawned : m_spawned.all()) {
 			check(spawned.defNameId, spawned.point, spawned.placed);

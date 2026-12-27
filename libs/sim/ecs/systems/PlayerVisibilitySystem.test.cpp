@@ -92,6 +92,12 @@ namespace {
 		return result;
 	}
 
+	// The ground drawn bright for him with the picture at the simulation's own time.
+	template <typename AnyColony>
+	const PlayerVisibilitySystem::DrawnShape* drawnNow(const AnyColony& colony, EntityID colonist) {
+		return colony.visibility.drawnVisible(colonist, ecs::placeOf(colony.world, colonist));
+	}
+
 	std::optional<std::vector<Vec2i64>> outlineOf(const PlayerVisibilitySystem::DrawnShape* drawn) {
 		std::optional<DrawnOnTheGround> shape = onTheGround(drawn);
 		return shape.has_value() ? std::optional(std::move(shape->outline)) : std::nullopt;
@@ -387,17 +393,17 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 	ASSERT_TRUE(shape.has_value());
 	ASSERT_NE(shape->segmentsSeen, nullptr);
 	ASSERT_EQ(*shape->segmentsSeen, std::vector<construction::SegmentId>{seenWall}) << "only the larger-id wall is in sight";
-	const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
+	const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
 	ASSERT_NE(drawn, nullptr);
 	EXPECT_EQ(drawn->walls, std::vector<construction::SegmentId>{seenWall}) << "once, though he sees its window too";
 	const std::uint64_t wallsRevision = drawn->wallsRevision;
 	colony.standAt(colonist, {15.0F, 40.01F});
-	EXPECT_EQ(colony.visibility.drawnVisible(colonist)->wallsRevision, wallsRevision) << "a step short of a build changes no wall";
+	EXPECT_EQ(drawnNow(colony, colonist)->wallsRevision, wallsRevision) << "a step short of a build changes no wall";
 
 	buildWall(walls, {-90000, 0}, {-90000, 5000});
 	colony.addColonist({-88.0F, 2.0F});
 	colony.tick();
-	const PlayerVisibilitySystem::DrawnShape* after = colony.visibility.drawnVisible(colonist);
+	const PlayerVisibilitySystem::DrawnShape* after = drawnNow(colony, colonist);
 	ASSERT_NE(after, nullptr);
 	EXPECT_EQ(after->walls, std::vector<construction::SegmentId>{seenWall}) << "and none of one built out of his sight";
 
@@ -527,7 +533,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 		}
 		const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 		ASSERT_TRUE(shape.has_value());
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
+		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
 		ASSERT_TRUE(drawn.has_value()) << "frame " << frame;
 		drawnChecked += shape->polygon != nullptr ? 1 : 0;
 		for (int sample = 0; sample < 24; ++sample) {
@@ -579,7 +585,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleOutdoorsIsTheDiscRoundWhereHeStands) {
 	Colony		   colony;
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.walk(colonist, {4.0F, -2.0F}, 0.05F);
-	const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
+	const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
 	ASSERT_TRUE(drawn.has_value());
 	const Vec2i64	   standing = fromLandingMm(fromLanding(4.0F, -2.0F));
 	const std::int64_t radiusMm = vision::drawnVisibleRadiusMm(std::llround(kSight * 1000.0F)) - 400;
@@ -592,7 +598,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleOutdoorsIsTheDiscRoundWhereHeStands) {
 	const EntityID shortSighted = colony.addColonist({100.0F, 0.0F});
 	colony.world.getComponent<Memory>(shortSighted)->sightRadius = 1.0F;
 	colony.tick();
-	EXPECT_FALSE(colony.visibility.drawnVisible(shortSighted) != nullptr);
+	EXPECT_FALSE(drawnNow(colony, shortSighted) != nullptr);
 }
 
 // With walls in sight the bright shape is vision's polygon cut to the disc round where he stands and
@@ -615,7 +621,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleWithWallsInSightMovesWithHim) {
 	for (int step = 0; step <= 4; ++step) {
 		const float west = 0.1F * static_cast<float>(step);
 		colony.standAt(colonist, {-west, 0.0F});
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
+		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
 		ASSERT_TRUE(drawn.has_value());
 		EXPECT_NEAR(static_cast<double>(std::min_element(drawn->begin(), drawn->end(), byX)->x), -1000.0 * west - static_cast<double>(drawnMm), 8.0)
 			<< "the rim is the disc round where he stands, " << west << " m west";
@@ -637,7 +643,7 @@ TEST(PlayerVisibilitySystem, DrawnRimSidesAreTheDiscsAndNotTheWallFace) {
 	Colony		   colony;
 	const EntityID outdoors = colony.addColonist({-500.0F, 0.0F});
 	colony.walk(outdoors, {-504.0F, 0.0F}, 0.05F);
-	const std::optional<DrawnOnTheGround> open = onTheGround(colony.visibility.drawnVisible(outdoors));
+	const std::optional<DrawnOnTheGround> open = onTheGround(drawnNow(colony, outdoors));
 	ASSERT_TRUE(open.has_value());
 	ASSERT_EQ(open->rim.size(), open->outline.size());
 	EXPECT_TRUE(std::ranges::all_of(open->rim, [](bool rim) { return rim; }));
@@ -646,7 +652,7 @@ TEST(PlayerVisibilitySystem, DrawnRimSidesAreTheDiscsAndNotTheWallFace) {
 	colony.visibility.setConstructionWorld(&walls);
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.tick();
-	const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+	const std::optional<DrawnOnTheGround> drawn = onTheGround(drawnNow(colony, colonist));
 	ASSERT_TRUE(drawn.has_value());
 	ASSERT_EQ(drawn->rim.size(), drawn->outline.size());
 	const std::int64_t drawnMm = vision::drawnVisibleRadiusMm(std::llround(kSight * 1000.0F)) - 400;
@@ -686,7 +692,7 @@ TEST(PlayerVisibilitySystem, DrawnRimSidesSkipARoomsOuterFace) {
 	colony.visibility.setConstructionWorld(&walls);
 	const EntityID colonist = colony.addColonist({10.5F, 8.4F});
 	colony.tick();
-	const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+	const std::optional<DrawnOnTheGround> drawn = onTheGround(drawnNow(colony, colonist));
 	ASSERT_TRUE(drawn.has_value());
 	ASSERT_EQ(drawn->rim.size(), drawn->outline.size());
 	// A Standard wall is 0.2 m thick, so the west wall's outer face runs along x = 20.9 m, from the
@@ -761,7 +767,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheRimInTheOpenIsNotRim) {
 		for (int place = 0; place < 40; ++place) {
 			const glm::dvec2 at{37.0 * static_cast<double>(place), 51.0 * static_cast<double>(place)};
 			colony.standAt(colonist, {static_cast<float>(at.x / 1000.0), static_cast<float>(at.y / 1000.0)});
-			const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+			const std::optional<DrawnOnTheGround> drawn = onTheGround(drawnNow(colony, colonist));
 			ASSERT_TRUE(drawn.has_value());
 			// A Standard wall is 0.2 m thick: its face toward him is 0.1 m off its line, on his side.
 			const glm::dvec2 toward = glm::dot(at - centre, normal) > 0.0 ? normal : -normal;
@@ -1103,6 +1109,19 @@ namespace {
 		}
 	}
 
+	// In the polygon, or off it by no more than the rounding of a cut.
+	bool insideOrBeside(const Vec2i64& point, const geometry::Ring& polygon) {
+		if (geometry::pointInPolygon(point, polygon) != geometry::PointInPolygon::Outside) {
+			return true;
+		}
+		for (std::size_t side = 0; side < polygon.size(); ++side) {
+			if (geometry::withinDistanceOfSegment(point, polygon[side], polygon[(side + 1) % polygon.size()], 2)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	struct ForestWalkCase {
 		GameSpeed speed;
 		float	  framesPerSecond;
@@ -1135,6 +1154,8 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 	Vec2i64			  lastHeld{-1000000, 0};
 	EaseWatch		  ease;
 	int				  frames = 0;
+	// Where he was a frame ago, as a picture behind the simulation draws him.
+	std::optional<world::WorldPoint> behind;
 	while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 40.0F) {
 		const float x = world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x;
 		colony.step(colonist, 0.3F * std::sin(0.8F * x));
@@ -1156,10 +1177,16 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 			lastHeld  = at;
 			lastBuild = shape->buildRevision;
 		}
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
+		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
 		ASSERT_TRUE(drawn.has_value());
-		expectDrawnSeen(colony.visibility, *colony.visibility.drawnVisible(colonist), frames);
+		expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
 		ease.frame(*shape, *drawn, at, frames, everySide());
+		if (behind.has_value()) {
+			const PlayerVisibilitySystem::DrawnShape* late = colony.visibility.drawnVisible(colonist, *behind);
+			ASSERT_NE(late, nullptr);
+			expectDrawnSeen(colony.visibility, *late, frames);
+		}
+		behind = ecs::placeOf(colony.world, colonist);
 	}
 	const vision::globe::SightFeed& feed = *colony.visibility.feedOf(colonist);
 	EXPECT_GT(feed.legsOpened(), 2U) << "legs ended on the walk";
@@ -1298,12 +1325,12 @@ TEST(PlayerVisibilitySystem, OpenGroundIntoForestToATallBodyAndOn) {
 		if (paths.empty() || paths.back() != shape->path) {
 			paths.push_back(shape->path);
 		}
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
+		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
 		if (!drawn.has_value()) {
 			continue;
 		}
 		if (shape->polygon == nullptr) {
-			expectDrawnSeen(colony.visibility, *colony.visibility.drawnVisible(colonist), frames);
+			expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
 		}
 		// Past the tall body its shadow falls behind him, west, so only the walk up to it is read there.
 		const bool westClear = shape->polygon == nullptr || at.x < 43000;
@@ -1324,12 +1351,12 @@ TEST(PlayerVisibilitySystem, StandingStillTheRimHoldsWhileARingArrives) {
 	}
 	colony.place({10.0F, 0.0F}, 0.8F, std::llround(colony.time.simulationSeconds() * 1000.0));
 	colony.world.update(1.0F / 60.0F);
-	const std::optional<std::vector<Vec2i64>> first = outlineOf(colony.visibility.drawnVisible(colonist));
+	const std::optional<std::vector<Vec2i64>> first = outlineOf(drawnNow(colony, colonist));
 	ASSERT_TRUE(first.has_value());
 	const std::uint64_t builds = colony.vision.buildCount();
 	for (int frame = 0; frame < 120; ++frame) {
 		colony.world.update(1.0F / 60.0F);
-		EXPECT_EQ(outlineOf(colony.visibility.drawnVisible(colonist)), first) << "frame " << frame;
+		EXPECT_EQ(outlineOf(drawnNow(colony, colonist)), first) << "frame " << frame;
 	}
 	EXPECT_GT(colony.vision.buildCount(), builds + 10) << "the arriving ring rebuilt his shape";
 }
@@ -1472,26 +1499,38 @@ TEST(PlayerVisibilitySystem, AJumpOnABuildFrameKeepsTheBrightShapeSeen) {
 			}
 			const glm::vec2 before	  = world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point);
 			const float	  landedAt = before.x + 5.0F;
+			world::WorldPoint behind = ecs::placeOf(colony.world, colonist);
 			ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{landedAt, before.y});
 			colony.world.update(1.0F / 60.0F);
 			bool drawnSince = false;
+			int	 drawnBehind = 0;
 			for (int after = 0; after < 30; ++after) {
 				++frames;
 				const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
-				const std::optional<std::vector<Vec2i64>>	  drawn = outlineOf(colony.visibility.drawnVisible(colonist));
+				const std::optional<std::vector<Vec2i64>>	  drawn = outlineOf(drawnNow(colony, colonist));
 				if (!polygonPath) {
 					ASSERT_TRUE(drawn.has_value());
-					expectDrawnSeen(colony.visibility, *colony.visibility.drawnVisible(colonist), frames);
+					expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
 				} else {
 					ASSERT_TRUE(shape.has_value());
 					ASSERT_NE(shape->polygon, nullptr);
 					// Drawn only once a polygon built at or past where he landed has registered.
 					EXPECT_TRUE(!drawn.has_value() || world::offset(kLanding, shape->center).x >= landedAt - 0.01F) << "frame " << frames << ": a polygon from before the jump";
 					drawnSince = drawnSince || drawn.has_value();
+					// Drawn where he was a frame ago, on the first of these from before the jump, he is lit nothing his polygon
+					// doesn't hold.
+					if (const PlayerVisibilitySystem::DrawnShape* late = colony.visibility.drawnVisible(colonist, behind)) {
+						for (const Vec2i64& vertex : late->outline) {
+							ASSERT_TRUE(insideOrBeside(vertex, *shape->polygon)) << "frame " << frames;
+						}
+						++drawnBehind;
+					}
 				}
+				behind = ecs::placeOf(colony.world, colonist);
 				colony.step(colonist, 0.0F);
 			}
 			EXPECT_TRUE(!polygonPath || drawnSince) << "the next polygon draws";
+			EXPECT_TRUE(!polygonPath || drawnBehind > 0);
 		}
 		if (!polygonPath) {
 			EXPECT_EQ(colony.visibility.feedOf(colonist)->legsEndedBy(vision::LegEnd::Jump), 5U);
@@ -1516,7 +1555,7 @@ TEST(PlayerVisibilitySystem, OnThePolygonPathInForestTheRimSidesAreRim) {
 	const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 	ASSERT_TRUE(shape.has_value());
 	ASSERT_NE(shape->polygon, nullptr);
-	const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+	const std::optional<DrawnOnTheGround> drawn = onTheGround(drawnNow(colony, colonist));
 	ASSERT_TRUE(drawn.has_value());
 	const std::size_t count = drawn->outline.size();
 	for (std::size_t side = 0; side < count; ++side) {
@@ -1546,7 +1585,7 @@ TEST(PlayerVisibilitySystem, ASeenTallBodyIsDrawnLitWhole) {
 	for (int frame = 0; frame < 10; ++frame) {
 		colony.world.update(1.0F / 60.0F);
 	}
-	const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
+	const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
 	ASSERT_NE(drawn, nullptr);
 	ASSERT_EQ(drawn->bodies.size(), 1U);
 	const auto isIn = [&](const geometry::Ring& ring, float x, float y) {
@@ -1607,7 +1646,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 		// One side a forest shape side kept, at most 64 (an edge the others enclose is dropped).
 		EXPECT_GE(shape->polygonRim->size(), 3U);
 		EXPECT_LE(shape->polygonRim->size(), geometry::kSightSides);
-		const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+		const std::optional<DrawnOnTheGround> drawn = onTheGround(drawnNow(colony, colonist));
 		ASSERT_TRUE(drawn.has_value());
 		// A Standard wall is 0.2 m thick: its west face is 0.1 m off its line.
 		const FaceSides face = expectFaceNotRim(*drawn, start + 100.0 * glm::dvec2{-along.y, along.x}, along);
@@ -1723,7 +1762,7 @@ TEST_F(LastSeenDoorTest, AWallWithAShutDoorIsNoEndOfHisSight) {
 		for (float along = 3.0F; along < 5.0F; along += 0.06F) {
 			for (const float away : {1.5F, 3.568F, 4.0F}) {
 				colony.standAt(colonist, {along, side * away});
-				const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+				const std::optional<DrawnOnTheGround> drawn = onTheGround(drawnNow(colony, colonist));
 				ASSERT_TRUE(drawn.has_value());
 				const auto isOnTheWall = [](const Vec2i64& corner) {
 					return std::abs(corner.y) < 110 && corner.x > -10 && corner.x < 8'010;

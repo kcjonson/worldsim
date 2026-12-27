@@ -44,6 +44,7 @@
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/DecisionTrace.h>
@@ -84,6 +85,7 @@
 #include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
 #include <world/globe/MadeUpGround.h>
+#include <world/rendering/DrawnFrame.test.h>
 #include <world/rendering/WallView.h>
 
 #include <algorithm>
@@ -268,6 +270,7 @@ namespace world_sim::testing {
 			}
 
 			void update(const app::FrameContext& frame) override {
+				worldview::test::showNow(world, movers, frame.dt);
 				gameUI->setConstructionStatus(drawingSystem->status());
 				gameUI->setKeyGuide(drawingSystem->activeTool(), false, drawingSettings, drawingSystem->keyGuideCollapsed());
 				gameUI->update(
@@ -275,6 +278,7 @@ namespace world_sim::testing {
 					camera,
 					ground.keeper(),
 					world,
+					movers,
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
 					selection.value_or(ColonistSelection{.entityId = spawned.colonist}),
@@ -299,6 +303,7 @@ namespace world_sim::testing {
 				ecs::setPosition(world, spawned.colonist, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Colonist>(spawned.colonist, ecs::Colonist{"Ada Lovelace"});
 				ecs::joinColony(world, spawned.colonist);
+				world.addComponent<ecs::AgentRadius>(spawned.colonist, ecs::AgentRadius{});
 				world.addComponent<ecs::NeedsComponent>(spawned.colonist, ecs::testing::shippedNeeds());
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.colonist);
 
@@ -381,6 +386,7 @@ namespace world_sim::testing {
 				ecs::setPosition(world, spawned.newcomer, ecs::test::pointFromLanding(glm::vec2{2.0F, 0.0F}));
 				world.addComponent<ecs::Colonist>(spawned.newcomer, ecs::Colonist{"Grace Hopper"});
 				ecs::joinColony(world, spawned.newcomer);
+				world.addComponent<ecs::AgentRadius>(spawned.newcomer, ecs::AgentRadius{});
 				world.addComponent<ecs::NeedsComponent>(spawned.newcomer, ecs::testing::shippedNeeds());
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.newcomer);
 				world.addComponent<ecs::Inventory>(spawned.newcomer, ecs::Inventory::createForColonist());
@@ -397,6 +403,7 @@ namespace world_sim::testing {
 				).conditions; // the world's outfits read them
 			ecs::World						 world;
 			const world_sim::DevLanding		 landing{ecs::test::kLanding};
+			worldview::DrawnMovers			 movers;
 			world::WorldCamera				 camera;
 			world::globe::test_support::MadeUpGround ground{world::WorldGrid::active().planet()};
 			Entities						 spawned;
@@ -3855,12 +3862,18 @@ namespace world_sim::testing {
 		key(sitka::Key::Enter);
 
 		// Paste goes over the number as typing does, and one with no digit in it leaves the number alone.
-		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"25", "25"}}) {
+		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"", "12"}, std::pair{"\n", "12"}, std::pair{"1,000", "1000"}}) {
 			platform->setClipboardText(pasted);
 			platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
 			frame();
 			EXPECT_EQ(textOf("configuration_item_Stick_minimum"), read);
 		}
+		// Over a part of it too.
+		platform->setClipboardText("none");
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModShift, .key = sitka::Key::Left});
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
+		frame();
+		EXPECT_EQ(textOf("configuration_item_Stick_minimum"), "1000");
 		key(sitka::Key::Escape);
 
 		// A number longer than the field is left as it is by going through the field.

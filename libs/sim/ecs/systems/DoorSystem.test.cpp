@@ -20,6 +20,8 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Packaged.h"
+#include "../components/ResourceStack.h"
 #include "../components/WildAnimal.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -285,6 +287,52 @@ namespace ecs {
 			const std::optional<double> shut = secondsUntilShut(5.0);
 			ASSERT_TRUE(shut.has_value());
 			EXPECT_NEAR(*shut, kHoldOpen, 2.0 * static_cast<double>(kTick));
+		}
+
+		// A pile or a crate that reaches into the doorway opens its door and keeps it open whatever the setting, until it is gone,
+		// lifted, or too small to reach in. One that touches the wall's line and no more doesn't.
+		TEST_F(DoorSystemTest, AThingInItKeepsItOpenWhateverItsSetting) {
+			doors->setThingGround([this](EntityID thing) {
+				const auto* stack = world.getComponent<ResourceStack>(thing);
+				const float half = stack != nullptr ? 0.05F * static_cast<float>(stack->quantity) : 0.4F;
+				return GroundBox{.half = {half, half}};
+			});
+			for (const DoorSetting setting : {DoorSetting::Ordinary, DoorSetting::LockedClosed}) {
+				SCOPED_TRACE(static_cast<int>(setting));
+				walls.setDoorSetting(door, setting);
+				ASSERT_TRUE(secondsUntilShut(3.0).has_value());
+				const EntityID pile = world.createEntity();
+				setPosition(world, pile, kLanding + kDoorway + glm::vec2{0.0F, 0.5F});
+				world.addComponent<ResourceStack>(pile, ResourceStack{.quantity = 8});
+				world.update(kTick);
+				EXPECT_FALSE(isOpen()) << "up to its face";
+				world.getComponent<ResourceStack>(pile)->quantity = 9;
+				world.update(kTick);
+				EXPECT_TRUE(isOpen());
+				EXPECT_EQ(doors->doorwayReachedBy(pile), door);
+				EXPECT_EQ(doors->heldByThings(), std::vector{door});
+				EXPECT_EQ(secondsUntilShut(3.0), std::nullopt);
+				EXPECT_TRUE(doors->passageOf(door)->people);
+				EXPECT_TRUE(doors->passageOf(door)->animals) << "as through one always open";
+				world.getComponent<ResourceStack>(pile)->quantity = 5;
+				EXPECT_TRUE(secondsUntilShut(3.0).has_value());
+				EXPECT_TRUE(doors->heldByThings().empty());
+				world.getComponent<ResourceStack>(pile)->quantity = 9;
+				world.update(kTick);
+				EXPECT_TRUE(isOpen());
+				world.destroyEntity(pile);
+				EXPECT_TRUE(secondsUntilShut(3.0).has_value());
+
+				const EntityID crate = world.createEntity();
+				setPosition(world, crate, kLanding + kDoorway);
+				world.addComponent<Packaged>(crate, Packaged{});
+				world.update(kTick);
+				EXPECT_TRUE(isOpen());
+				world.getComponent<Packaged>(crate)->beingCarried = true;
+				EXPECT_TRUE(secondsUntilShut(3.0).has_value());
+				EXPECT_EQ(doors->doorwayReachedBy(crate), door) << "where he lifted it";
+				world.destroyEntity(crate);
+			}
 		}
 
 		// Two through it one after the other, the second before the hold is out: it never shuts between them.

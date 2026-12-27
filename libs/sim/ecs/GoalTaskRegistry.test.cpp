@@ -191,6 +191,25 @@ namespace ecs::test {
 		expectIndexesAgreeWithGoalSet();
 	}
 
+	// A crate in a doorway is marked to be carried off while it waits to be installed elsewhere: both goals stand, whichever
+	// was made first.
+	TEST_F(GoalTaskRegistryTest, AMarkOnACrateLeavesTheCratesOwnGoalAlone) {
+		auto& registry = GoalTaskRegistry::Get();
+		for (const bool markFirst : {true, false}) {
+			registry.clear();
+			const uint64_t early = markFirst ? make(GoalType::Marked, GoalOwner::MarkRegistry, 5) : 0;
+			const uint64_t placing = make(GoalType::PlacePackaged, GoalOwner::BuildGoalSystem, 5);
+			const uint64_t mark = markFirst ? early : make(GoalType::Marked, GoalOwner::MarkRegistry, 5);
+
+			EXPECT_NE(mark, placing);
+			ASSERT_NE(registry.getGoalByDestination(5), nullptr);
+			EXPECT_EQ(registry.getGoalByDestination(5)->id, placing);
+			registry.removeMarkGoal(mark);
+			EXPECT_NE(registry.getGoal(placing), nullptr);
+			expectIndexesAgreeWithGoalSet();
+		}
+	}
+
 	// Remaining need is counted in items at the root, from world truth: what the destination still
 	// lacks, never a slot count or a counter on a goal.
 	class RemainingNeedTest : public GoalTaskRegistryTest {

@@ -9,6 +9,7 @@
 // by the sim.
 
 #include "CoverPieces.h"
+#include "DrawnMovers.h"
 #include "DrawnShadows.h"
 #include "SeenFeather.h"
 #include "WallView.h"
@@ -174,9 +175,11 @@ namespace worldview {
 
 		// Brings the uploaded record up to date in view where it has changed, builds the frame's pieces and
 		// draws the two fills. Nothing is drawn or uploaded while the player visibility system is revealed.
+		// Each colonist's sight is drawn round where `movers` has him drawn; what he has seen is the simulation's.
 		// `frameSeconds` is the time since the last frame, and `wallLook` how the walls are drawn.
 		void render(
 			ecs::World&				  world,
+			const DrawnMovers&		  movers,
 			const world::WorldCamera& camera,
 			int						  viewportWidth,
 			int						  viewportHeight,
@@ -273,6 +276,7 @@ namespace worldview {
 		void uploadPieces(std::span<const ValueTriangle> pieces, std::vector<cedar::InstancedMeshHandle>& into);
 		void gather(
 			ecs::World&						   world,
+			const DrawnMovers&				   movers,
 			ecs::PlayerVisibilitySystem&	   visibility,
 			const world::WorldCamera&		   camera,
 			int								   viewportWidth,

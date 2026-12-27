@@ -6,8 +6,9 @@
 #include "world/rendering/GroundcoverUniforms.h"
 
 #include <algorithm>
-#include <array>
 #include <cedar/primitives/Primitives.h>
+#include <cmath>
+#include <cstddef>
 #include <glm/vec2.hpp>
 #include <utility>
 #include <vector>
@@ -24,8 +25,8 @@ size_t GroundcoverRenderer::chunkBytes(const world::ChunkCoordinate& chunk) cons
 	size_t bytes = world::hashNodeBytes<decltype(m_groundcoverChunkCache)>() + world::hashTableBytes(cached->second.byDef);
 	for (const auto& [defName, variants] : cached->second.byDef) {
 		bytes += world::stringHeapBytes(defName) + world::vectorBytes(variants);
-		for (const std::vector<cedar::InstanceData>& instances : variants) {
-			bytes += world::vectorBytes(instances);
+		for (const VariantTufts& tufts : variants) {
+			bytes += world::vectorBytes(tufts.instances) + world::vectorBytes(tufts.taken);
 		}
 	}
 	return bytes;
@@ -37,7 +38,44 @@ namespace {
 	constexpr float	   kGroundcoverLodCutoffPx = 6.0F; // fade out below this on-screen height (px)
 	constexpr float	   kGroundcoverReachM = 0.55F;	  // max tuft reach (deform; flat at rest)
 	constexpr uint32_t kGroundcoverMaxInstancesPerVariant = 100000;
+
+	/// The chunk's share of the draw variantAt() makes, the same for all its tufts.
+	uint32_t chunkDrawsOf(const world::ChunkCoordinate& chunk) {
+		return static_cast<uint32_t>((chunk.key() >> 32U) * 0x9E3779B9U + chunk.key());
+	}
+
+	/// The variant of the tuft at `place`, in metres from its chunk's middle: from its quarter-metre cell in the chunk,
+	/// so a chunk rebuilds identically and a removed tuft is found again.
+	uint32_t variantAt(uint32_t chunkDraws, glm::vec2 place, uint32_t variantCount) {
+		constexpr float kVariantCellMeters = 0.25F;
+		const auto		column = static_cast<uint32_t>(static_cast<int32_t>(std::floor(place.x / kVariantCellMeters))) + chunkDraws;
+		const auto		row = static_cast<uint32_t>(static_cast<int32_t>(std::floor(place.y / kVariantCellMeters)));
+		return ((column * 73856093U) ^ (row * 19349663U)) % variantCount;
+	}
 } // namespace
+
+GroundcoverRenderer::GroundcoverRenderer(assets::PlacementExecutor& placement)
+	: executor(placement),
+	  removals(placement.followRemovals()) {}
+
+void GroundcoverRenderer::VariantTufts::dropTaken() {
+	const auto before = [](glm::vec2 one, glm::vec2 other) {
+		return one.x != other.x ? one.x < other.x : one.y < other.y;
+	};
+	std::ranges::sort(taken, before);
+	std::vector<bool> dropped(taken.size()); // two tufts can stand on one spot, and each removal takes one of them
+	std::erase_if(instances, [&](const cedar::InstanceData& instance) {
+		const glm::vec2 place = instance.worldPosition;
+		for (auto at = std::ranges::lower_bound(taken, place, before); at != taken.end() && *at == place; ++at) {
+			if (const auto removal = static_cast<size_t>(at - taken.begin()); !dropped[removal]) {
+				dropped[removal] = true;
+				return true;
+			}
+		}
+		return false;
+	});
+	taken.clear();
+}
 
 const std::vector<cedar::InstancedMeshHandle>& GroundcoverRenderer::ensureGroundcoverVariants(const std::string& defName) {
 	auto it = m_groundcoverHandles.find(defName);
@@ -66,24 +104,13 @@ const std::vector<cedar::InstancedMeshHandle>& GroundcoverRenderer::ensureGround
 	return insIt->second;
 }
 
-void GroundcoverRenderer::buildGroundcoverChunk(
-	const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache
-) {
-	cache.byDef.clear();
-	cache.built = true;
-	cache.bounds.reset();
-	cache.uprightAtTurn = 0.0;
-
+void GroundcoverRenderer::buildGroundcoverChunk(const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache) {
 	const auto* index = executor.getChunkIndex(coord);
 	if (index == nullptr) {
 		return;
 	}
-	// Built from the index as it stands, so level with every removal so far
-	const auto* edits = executor.staticEdits(coord);
-	cache.edits = edits != nullptr ? edits->groundcover : assets::PlacementExecutor::SubRegionCounts{};
-
-	auto&					registry = assets::AssetRegistry::Get();
-	const auto				chunkDraws = static_cast<uint32_t>((coord.key() >> 32U) * 0x9E3779B9U + coord.key());
+	auto&		   registry = assets::AssetRegistry::Get();
+	const uint32_t chunkDraws = chunkDrawsOf(coord);
 	index->forEach([&](const assets::PlacedEntity& placed) {
 		const auto* e = &placed;
 		const auto* def = registry.getDefinition(e->defName);
@@ -95,13 +122,8 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		if (buckets.size() != variantCount) {
 			buckets.resize(variantCount);
 		}
-		// The variant from the instance's quarter-meter cell in its chunk, so a chunk rebuilds identically.
 		// Kept from the chunk's middle, so the list never changes as the camera moves.
-		constexpr float kVariantCellMeters = 0.25F;
 		const glm::vec2 local(e->offset.meters());
-		const auto		hx = static_cast<uint32_t>(static_cast<int32_t>(std::floor(local.x / kVariantCellMeters))) + chunkDraws;
-		const auto		hy = static_cast<uint32_t>(static_cast<int32_t>(std::floor(local.y / kVariantCellMeters)));
-		const uint32_t	v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
 		if (!cache.bounds.has_value()) {
 			cache.bounds = assets::VisibleBounds{local.x, local.x, local.y, local.y};
 		}
@@ -109,43 +131,41 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		cache.bounds->maxX = std::max(cache.bounds->maxX, local.x);
 		cache.bounds->minY = std::min(cache.bounds->minY, local.y);
 		cache.bounds->maxY = std::max(cache.bounds->maxY, local.y);
-		buckets[v].emplace_back(
+		buckets[variantAt(chunkDraws, local, variantCount)].instances.emplace_back(
 			cedar::Vec2(local.x, local.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
 	});
 }
 
-void GroundcoverRenderer::dropRemovedGroundcover(
-	const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache
-) {
-	const auto* edits = executor.staticEdits(coord);
-	if (edits == nullptr || edits->groundcover == cache.edits) {
-		return;
-	}
-	const auto* index = executor.getChunkIndex(coord);
-	if (index == nullptr) {
-		return;
-	}
-	std::array<bool, assets::kSubChunkCount> edited{};
-	for (size_t subIndex = 0; subIndex < edited.size(); ++subIndex) {
-		edited[subIndex] = edits->groundcover[subIndex] != cache.edits[subIndex];
-	}
-	for (auto& [defName, buckets] : cache.byDef) {
-		for (auto& instances : buckets) {
-			std::erase_if(instances, [&](const cedar::InstanceData& instance) {
-				const glm::dvec2 inChunk{instance.worldPosition.x, instance.worldPosition.y};
-				return edited[static_cast<size_t>(assets::subChunkIndexOf(inChunk))] && !index->contains(inChunk, defName);
-			});
+void GroundcoverRenderer::dropRemovedTufts() {
+	// Each list is swept once however many went from it, since a bared site takes thousands at once.
+	std::vector<VariantTufts*> toSweep;
+	executor.readRemovals(removals, [&](const assets::PlacementExecutor::RemovedEntity& removed) {
+		const auto chunk = m_groundcoverChunkCache.find(removed.coord);
+		if (chunk == m_groundcoverChunkCache.end()) {
+			return;
 		}
+		const auto variants = chunk->second.byDef.find(removed.defName);
+		if (variants == chunk->second.byDef.end()) {
+			return;
+		}
+		const glm::vec2 place(removed.storedOffset.meters());
+		VariantTufts&	tufts = variants->second[variantAt(chunkDrawsOf(removed.coord), place, static_cast<uint32_t>(variants->second.size()))];
+		if (tufts.taken.empty()) {
+			toSweep.push_back(&tufts);
+		}
+		tufts.taken.push_back(place);
+	});
+	for (VariantTufts* tufts : toSweep) {
+		tufts->dropTaken();
 	}
-	cache.edits = edits->groundcover;
 }
 
 void GroundcoverRenderer::standUpright(GroundcoverChunkCache& cache, double turn) {
 	const auto since = static_cast<float>(world::turnPast(cache.uprightAtTurn, turn));
 	for (auto& [defName, buckets] : cache.byDef) {
-		for (auto& instances : buckets) {
-			for (cedar::InstanceData& instance : instances) {
+		for (VariantTufts& tufts : buckets) {
+			for (cedar::InstanceData& instance : tufts.instances) {
 				instance.rotation -= since;
 			}
 		}
@@ -154,6 +174,9 @@ void GroundcoverRenderer::standUpright(GroundcoverChunkCache& cache, double turn
 }
 
 void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& stats) {
+	// Before anything can return, so the removals are read at every zoom and wherever the view is.
+	dropRemovedTufts();
+
 	// Zoom LOD: a tuft is kGroundcoverHeightM tall; below kGroundcoverLodCutoffPx on screen
 	// we skip the geometry entirely and let the grass tile texture carry it. Tunable.
 	const float bladeScreenPx = kGroundcoverHeightM * ctx.frame.scale();
@@ -171,14 +194,13 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 
 	for (const world::ChunkCoordinate& coord : ctx.viewChunks) {
 		++stats.chunksWalked;
-		if (ctx.executor.getChunkIndex(coord) == nullptr) {
+		if (executor.getChunkIndex(coord) == nullptr) {
 			continue; // not placed yet
 		}
-		auto& cache = m_groundcoverChunkCache[coord];
-		if (!cache.built) {
-			buildGroundcoverChunk(ctx.executor, coord, cache);
-		} else {
-			dropRemovedGroundcover(ctx.executor, coord, cache);
+		const auto [kept, added] = m_groundcoverChunkCache.try_emplace(coord);
+		GroundcoverChunkCache& cache = kept->second;
+		if (added) {
+			buildGroundcoverChunk(coord, cache);
 		}
 		if (!cache.bounds.has_value()) {
 			continue;
@@ -197,7 +219,7 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 			const auto&	 handles = ensureGroundcoverVariants(defName);
 			const size_t count = std::min(buckets.size(), handles.size());
 			for (size_t v = 0; v < count; ++v) {
-				auto& inst = buckets[v];
+				const std::vector<cedar::InstanceData>& inst = buckets[v].instances;
 				if (inst.empty() || !handles[v].isValid()) {
 					continue;
 				}

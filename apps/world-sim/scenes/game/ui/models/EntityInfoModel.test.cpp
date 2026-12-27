@@ -13,8 +13,11 @@ using world_sim::EntityInfoModel;
 TEST(EntityInfoModelTest, TheEndOfASelectionHidesThePanelOnce) {
 	ecs::World		world;
 	EntityInfoModel model;
+	const worldview::DrawnMovers movers;
 	const auto		refresh = [&](const world_sim::Selection& selection) {
-		 return model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), EntityInfoModel::Callbacks{}, 0.0);
+		 return model.refresh(
+			 selection, world, movers, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), EntityInfoModel::Callbacks{}, 0.0
+		 );
 	};
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::None);
 	EXPECT_EQ(

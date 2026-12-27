@@ -393,6 +393,21 @@ namespace assets {
 		ASSERT_TRUE(executor.removeEntity(east, meeting + glm::vec2{9.0F, 1.0F}, "Tree"));
 		expectGathered(11U);
 
+		// Short flora going leaves the chunk's kept statics as they were: a chunk read again lays them out in new storage.
+		const auto staticUprights = [&out]() {
+			std::vector<const Upright*> uprights;
+			for (const DepthSortItem& item : out) {
+				if (item.upright->templateId < kFirstActorId) {
+					uprights.push_back(item.upright);
+				}
+			}
+			return uprights;
+		};
+		const std::vector<const Upright*> beforeBush = staticUprights();
+		ASSERT_TRUE(executor.removeEntity(east, meeting + kEast.front().first, "Bush"));
+		expectGathered(11U);
+		EXPECT_EQ(staticUprights(), beforeBush);
+
 		// A chunk that unloads leaves the stream, and comes back with the index it reloads with.
 		placedChunks.erase(west);
 		expectGathered(9U);

@@ -995,8 +995,8 @@ namespace world_sim {
 		EntityInfoModel model;
 		EXPECT_EQ(
 			model.refresh(
-				FloorRemovalSelection{removal.id}, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), {.onCancelRemoval = [] {}},
-				nowMs, &topology
+				FloorRemovalSelection{removal.id}, world, worldview::DrawnMovers{}, assets::AssetRegistry::Get(),
+				assets::RecipeRegistry::Get(), {.onCancelRemoval = [] {}}, nowMs, &topology
 			),
 			EntityInfoModel::UpdateType::Show
 		);
@@ -1011,8 +1011,9 @@ namespace world_sim {
 		EntityInfoModel model;
 		const auto		show = [&](std::function<void()> onCancelInstall) -> const PanelContent& {
 			 (void)model.refresh(
-				 FurnitureSelection{.entityId = crate, .defName = "Box", .point = {}, .isPackaged = true}, world, assets::AssetRegistry::Get(),
-				 assets::RecipeRegistry::Get(), {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}, nowMs
+				 FurnitureSelection{.entityId = crate, .defName = "Box", .point = {}, .isPackaged = true}, world, worldview::DrawnMovers{},
+				 assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(),
+				 {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}, nowMs
 			 );
 			 return model.content();
 		};

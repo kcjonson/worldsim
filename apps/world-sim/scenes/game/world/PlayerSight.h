@@ -8,11 +8,12 @@
 #include <ecs/EntityID.h>
 #include <ecs/MoverSight.h>
 #include <ecs/World.h>
-#include <ecs/components/Location.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/rendering/DrawnMovers.h>
 
 #include <functional>
+#include <optional>
 
 namespace world_sim {
 
@@ -36,14 +37,14 @@ namespace world_sim {
 		[[nodiscard]] bool hasSeen(world::WorldPoint point) const { return !seen || seen(point); }
 		[[nodiscard]] bool sees(world::WorldPoint point) const { return !visible || visible(point); }
 
-		/// Whether `creature` lives and shows by the mover rule where it stands now.
-		[[nodiscard]] bool seesCreature(const ecs::World& world, ecs::EntityID creature) const {
+		/// Whether `creature` lives and shows by the mover rule, drawn where `movers` has it, as the renderer asks.
+		[[nodiscard]] bool seesCreature(const ecs::World& world, const worldview::DrawnMovers& movers, ecs::EntityID creature) const {
 			if (!world.isAlive(creature)) {
 				return false;
 			}
-			const auto* location = world.getComponent<ecs::Location>(creature);
-			return location != nullptr &&
-				   ecs::moverShows(world, creature, location->point, [this](world::WorldPoint point) { return sees(point); });
+			const std::optional<worldview::DrawnMover> shown = movers.shown(creature);
+			return shown.has_value() &&
+				   ecs::moverShows(world, creature, shown->place, [this](world::WorldPoint point) { return sees(point); });
 		}
 	};
 

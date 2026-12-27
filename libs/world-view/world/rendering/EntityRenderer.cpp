@@ -8,11 +8,12 @@
 
 namespace worldview {
 
-	EntityRenderer::EntityRenderer(world::globe::GroundKeeper& ground, const assets::PlacementExecutor& executor, assets::TemplateLookup templates)
+	EntityRenderer::EntityRenderer(world::globe::GroundKeeper& ground, assets::PlacementExecutor& executor, assets::TemplateLookup templates)
 		: ground(ground),
 		  executor(executor),
 		  bakes(ground, executor, templates),
-		  baked(std::move(templates)) {}
+		  baked(std::move(templates)),
+		  groundcover(executor) {}
 
 	EntityRenderer::~EntityRenderer() = default;
 

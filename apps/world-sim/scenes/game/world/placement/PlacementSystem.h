@@ -75,7 +75,9 @@ class PlacementSystem {
 		Callbacks						 callbacks;
 		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
 		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
-		/// Those of them that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
+		/// The built doors' doorways (ecs::builtDoorways), which a ground drop keeps off too. Empty = there are none.
+		std::function<std::vector<ecs::FootprintBounds>()> doorways{};
+		/// Those of the sites that loose goods may lie on (ecs::sitesBeingCleared). Empty = none.
 		std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 		/// Those that only what a colonist lets go of may lie on (ecs::partsBeingCleared). Empty = none.
 		std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
@@ -172,6 +174,9 @@ class PlacementSystem {
 	/// under it. A built foundation's floor is fine.
 	[[nodiscard]] bool insideConstructionSite(world::WorldPoint point) const;
 
+	/// What a ground drop keeps off: the construction sites and the doorways.
+	[[nodiscard]] std::vector<ecs::FootprintBounds> groundKeptClear() const;
+
 	/// Whether `defName` may be set up at `point` turned `turnQuanta`: not on a construction site
 	/// (insideConstructionSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
 	/// flush against an obstacle or a wall, is clear ground out of any ford (NavigationSystem::isAreaBuildableNow).
@@ -231,7 +236,7 @@ class PlacementSystem {
 	/// Lays `goods` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
 	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
-	/// wall that `at` or `fallback` is on, off every construction site but one `at` is on that is still being cleared (gear laid by keeps off that too, and
+	/// wall that `at` or `fallback` is on, off every doorway, and every construction site but one `at` is on that is still being cleared (gear laid by keeps off that too, and
 	/// with `keepsOffParts`, for what comes off a structure, so do goods on a part of a floor being taken up), and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
 	/// it lies on top of something before that rectangle crosses a wall. A def with no
@@ -265,6 +270,9 @@ class PlacementSystem {
 	/// or furniture def that isn't one (a rule 14 error) is never placed.
 	[[nodiscard]] static bool isPartsDef(const std::string& defName);
 
+	/// The ground a loose pile or a crate covers, about its point: what groundSurvey spaces a drop by.
+	[[nodiscard]] ecs::GroundBox groundCoveredBy(ecs::EntityID thing) const;
+
   private:
 	ecs::World*						   ecsWorld = nullptr;
 	world::WorldCamera*		   camera = nullptr;
@@ -273,6 +281,7 @@ class PlacementSystem {
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
 	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
+	std::function<std::vector<ecs::FootprintBounds>()> doorways{};
 	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
@@ -344,7 +353,7 @@ class PlacementSystem {
 
 	/// What lies on the ground, for a drop to space around: every pile and set-down crate, the ground each covers from the
 	/// shared layouts so spacing matches what's drawn, and every sleeper where he is drawn. Only a pile of `dropDef` off `sites`
-	/// can take a top-up; an empty `dropDef` tops up nothing.
+	/// and out of every doorway can take a top-up; an empty `dropDef` tops up nothing.
 	struct GroundSurvey {
 		std::vector<ecs::GroundOccupant> occupants;
 		std::vector<ecs::ResourceStack*> stacks;			///< the piles' stacks, in occupants' order
@@ -352,9 +361,9 @@ class PlacementSystem {
 	};
 	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
 
-	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built. `frame` is the
-	/// drop's.
-	[[nodiscard]] ecs::DropGround::AtBox offWalls(const world::Frame& frame, const DropReach& within) const;
+	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built, and every
+	/// doorway: on another thing before it reaches into one, or it would be carried off again. `frame` is the drop's.
+	[[nodiscard]] ecs::DropGround::AtBox offWallsAndDoorways(const world::Frame& frame, const DropReach& within) const;
 
 	/// Whether it is off every construction site and every placed item's reserved region (its body among it), flat
 	/// footprint, and use area.

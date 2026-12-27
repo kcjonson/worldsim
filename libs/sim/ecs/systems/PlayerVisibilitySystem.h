@@ -78,17 +78,20 @@ namespace ecs {
 			std::uint64_t						 wallsRevision = 0;
 		};
 		// The ground drawn bright for `colonist` this frame (player-visibility.md 3.4, sight-softening.md
-		// 6.3): off the polygon path the eased forest shape round zero in the frame where he stands, whose
-		// side offsets ease over rimEaseMm of his walk from those drawn when his newest build arrived to
-		// that build's at vision::drawnVisibleRadiusMm less rimEaseMm, every side rim; on the polygon path
-		// vision's polygon, in the frame at its eye, cut to the sight polygon of vision::drawnVisibleRadiusMm round where he stands
-		// and then to that eased shape, a side rim where it lies along either. Off the polygon path it lies
-		// in his leg's ring; on it, it can reach up to `lead` past seen ground ahead of him, where the
-		// cover's unseen fill hides it. None when his sight is too small to hold a leg, or on the polygon
-		// path a jump dropped his polygon (until vision builds the next).
-		// The shape is kept until his build, his place, his eased rim, or the tunables it reads change, and
+		// 6.3) with him drawn at `standing`, which may be a little behind where he is: off the polygon path the
+		// eased forest shape round zero in the frame at `standing`, whose side offsets ease over rimEaseMm of
+		// his walk from those drawn when his newest build arrived to that build's at
+		// vision::drawnVisibleRadiusMm less rimEaseMm, every side rim; on the polygon path vision's polygon, in
+		// the frame at its eye, cut to the sight polygon of vision::drawnVisibleRadiusMm round `standing` and
+		// then to that eased shape, a side rim where it lies along either. Off the polygon path it lies in his
+		// leg's ring; on it, it can reach up to `lead` past seen ground ahead of him, where the cover's unseen
+		// fill hides it. The polygon is seen from where he truly is and is only ever cut, so drawn behind he is
+		// lit nothing he hasn't seen. None when his sight is too small to hold a leg, or on the polygon path when
+		// the shape round `standing` doesn't hold the polygon's eye, or a jump dropped the polygon (until vision
+		// builds the next).
+		// The shape is kept until his build, `standing`, his eased rim, or the tunables it reads change, and
 		// the pointer is good until the next call for him or the next update.
-		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist) const;
+		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist, world::WorldPoint standing) const;
 		// What DrawnShape::walls are walls of; null with no structures.
 		[[nodiscard]] const construction::ConstructionWorld* construction() const { return constructionWorld; }
 		// Whether the player sees `door` as open (rule 13, 3.6): as the last look of a player colonist that saw it did.

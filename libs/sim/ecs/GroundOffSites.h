@@ -19,14 +19,15 @@ namespace ecs {
 
 	/// The ground nearest `from`, `margin` past the outline of one of `sites`, to set down what lies there: outside every
 	/// site, the holes in one included, as a courtyard is shut in once its walls stand. With a nav mesh it is ground a mover
-	/// can stand on, connected to `from`'s. Off built floors, and with no built wall between, where there is such ground;
-	/// failing that past a wall, then on a floor. None when no edge has any.
+	/// can stand on, connected to `from`'s. With no built wall between where there is such ground, failing that past a wall.
+	/// With `offFloors`, ground on a built floor comes after all of that. None when no edge has any.
 	[[nodiscard]] std::optional<world::WorldPoint> groundOffSites(
 		const world::WorldPoint&				 from,
 		std::span<const FootprintBounds>		 sites,
 		const construction::ConstructionWorld&	 constructionWorld,
 		const NavigationSystem*					 navigation,
-		float									 margin
+		float									 margin,
+		bool									 offFloors
 	);
 
 } // namespace ecs

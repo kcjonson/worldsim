@@ -34,6 +34,7 @@ add_library(world-view
     world/rendering/FloorViews.cpp
     world/rendering/WallView.cpp
     world/rendering/WallViews.cpp
+    world/rendering/DrawnMovers.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
     world/rendering/FigureBuilder.cpp
     world/rendering/FigureDrawing.cpp
@@ -57,8 +58,8 @@ target_include_directories(world-view
 
 target_compile_features(world-view PUBLIC cxx_std_20)
 
-# The world's rendering: the ground pass, the entity renderers and the ECS system that
-# draws dynamic entities. OpenGL and GLEW are PUBLIC: the chunk renderers' headers hold
+# The world's rendering: the ground pass, the entity renderers and what
+# collects movers and items for them. OpenGL and GLEW are PUBLIC: the chunk renderers' headers hold
 # GL buffers.
 target_link_libraries(world-view
     PUBLIC
@@ -190,5 +191,6 @@ if(BUILD_TESTING)
             target_compile_options(world-view-benchmarks PRIVATE -O3)
         endif()
         worldsim_add_test(world-view-benchmarks world-view-benchmarks)
+        worldsim_test_data(world-view-benchmarks assets)
     endif()
 endif()

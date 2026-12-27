@@ -290,8 +290,8 @@ struct ChainOffer {
 	/// Work as far as its whole trip, to its source and on to its destination, so with goods in hand for storage only what it
 	/// adds to his walk in counts (LoadWalk).
 	bool wholeTrip = false;
-	/// It works a player's mark: its score gains the mark bonus.
-	bool marked = false;
+	/// What the mark it works adds to its score (markBonusOf).
+	int16_t markBonus = 0;
 	/// The work already done on the marked thing it cuts, as the metres he would walk in that time: it is that much nearer.
 	float metersSaved = 0.0F;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
@@ -1552,10 +1552,10 @@ private:
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst), and for every
 	/// part-cut one.
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
-	/// The most an option of marked work on a placed thing `meters` of walk from him scores, his skill bonus `skill`: for
-	/// `goal`, or with `goal` null, for any mark that the player's priority adds `priority` to. For a thing nobody has begun
+	/// The most an option of marked work on a placed thing `meters` of walk from him scores, his skill bonus `skill`, for the
+	/// marks that `markBonus` and the player's `priority` add to and nobody has begun
 	/// to cut (ChainOffer::metersSaved).
-	[[nodiscard]] static float markScoreCeiling(float skill, float meters, const GoalTask* goal, float priority);
+	[[nodiscard]] static float markScoreCeiling(float skill, float meters, float markBonus, float priority);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1952,10 +1952,11 @@ private:
 	std::vector<ToolToGet> toolsToGet;
 	std::vector<ToolLook> toolsLooked;
 	std::vector<ToolChoice> toolChoices;
-	/// The groups of marks he could take one of (readMarkGroups), what the player's priority for each adds, and the tool he
-	/// goes for first, by its place in toolsToGet; reused across work entries.
+	/// The groups of marks he could take one of (readMarkGroups), what its mark bonus and the player's priority for each
+	/// add, and the tool he goes for first, by its place in toolsToGet; reused across work entries.
 	struct TakenMarkGroup {
 		MarkedPlaceGroup		   group;
+		float					   markBonus = 0.0F;
 		float					   priority = 0.0F;
 		std::optional<std::size_t> tool;
 
