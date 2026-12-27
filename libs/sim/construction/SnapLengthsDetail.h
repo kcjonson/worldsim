@@ -70,7 +70,7 @@ namespace construction::snap_lengths {
 	};
 
 	struct LengthStudy {
-		// Generation order: the shape, foundations, then wall chains. An owner culled by its
+		// Generation order: the shape, the closed shapes standing, then wall chains. An owner culled by its
 		// bounds (kRangeCullSlackMeters) has none.
 		std::vector<LengthEntry> entries;
 		std::vector<std::size_t> walk;	  // the entries not dropped, highest priority first
