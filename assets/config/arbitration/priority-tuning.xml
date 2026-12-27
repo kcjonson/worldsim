@@ -6,8 +6,8 @@
   AI ARBITRATION uses a lexicographic (tier, score) key (see colonist-task-arbitration.md):
     - tier: the position of the option's rung in the ladder below, compared first. A higher rung
       outranks a lower one.
-    - score = distanceFactor + workPriorityBonus + skillBonus + taskAgeBonus + hysteresisBonus, compared only WITHIN
-      a rung. It can never lift an option across a rung.
+    - score = the sum of what <Bonuses> below gives an option, with its skill bonus, compared only WITHIN a rung. It
+      can never lift an option across a rung. What a hauler does next is that score too (hauling-priority.md).
 
   The ladder is the rungs in order, highest first; an entry names a rung, never a tier number
   (see /docs/technical/queries-and-chains.md, Rungs). survival is reserved and no entry names it.
@@ -37,14 +37,13 @@
 
   <!-- Bonus calculations -->
   <Bonuses>
-    <!-- Within-tier distance factor (AI arbitration): the dominant within-tier score term.
-         factor(d) = maxFactor * max(0, 1 - d/maxDistance). Weighted to dominate skill (0-100)
-         and task age (0-100) across the working range, so the nearest reachable source wins
-         within a tier. maxFactor (300) also exceeds the hysteresis margin (50) for a clearly
-         closer alternative, so a much nearer same-tier target overcomes stickiness. -->
+    <!-- Within-tier distance factor (AI arbitration), for all work: -factor * log2(1 + metres / scale). 0 at his feet, -300
+         at 60 m, -635 at 200 m, -967 at 500 m: every metre counts, and each counts less the farther off it is. Where a
+         colonist weighs trips against each other in walking, points are worth scale / factor of a metre each: 50 are
+         10 m, and 60 are 12 m. -->
     <DistanceFactor>
-      <maxDistance>60.0</maxDistance>
-      <maxFactor>300.0</maxFactor>
+      <factor>300.0</factor>
+      <scale>60.0</scale>
     </DistanceFactor>
 
     <!-- In-progress: within-tier hysteresis margin. Added to the current task's score so a
@@ -54,40 +53,53 @@
       <bonus>50</bonus>
     </InProgress>
 
-    <!-- Task age: old unclaimed tasks slowly rise in priority -->
-    <TaskAge>
-      <bonusPerMinute>1</bonusPerMinute>
-      <maxBonus>100</maxBonus>
-    </TaskAge>
-
     <!-- Storage priority: ordering of storage-stocking hauls within opportunistic_work by the
          destination storage container's per-item priority (Low..Critical, ranked 0..3). The within-tier
-         score gains rank * weight, so a higher-priority storage container wins even when farther. Set to the distance
-         factor's max (300) so storage priority DOMINATES distance within that rung. The rung is
-         compared first, so this can never preempt an ordinary need or committed work. A storage container short of its
-         minimum comes before the rest of the rung whatever the scores, so no weight here changes that. -->
+         score gains rank * weight, so one level is worth what the first 60 m are. The rung is
+         compared first, so this can never preempt an ordinary need or committed work. -->
     <StoragePriority>
       <weight>300</weight>
     </StoragePriority>
 
+    <!-- Below its minimum: a haul, cut, or delivery that fills a storage container short of its minimum gains the bonus, and
+         up to `missing` more by the share of the minimum that is missing once what others are bringing is counted. The
+         bonus is the three levels from Low to Critical, so at a like distance one that is short comes before any that isn't. -->
+    <BelowMinimum>
+      <bonus>900</bonus>
+      <missing>150</missing>
+    </BelowMinimum>
+
+    <!-- More of the same: what the source a hauler tops his load up from gains over any other haul. -->
+    <SameGoods>
+      <bonus>150</bonus>
+    </SameGoods>
+
+    <!-- Waiting: what stocking a loose pile gains for each game hour since it was put down, dropped, or cut. What the world
+         scattered has waited for nobody and gains nothing. -->
+    <Waiting>
+      <bonusPerHour>10</bonusPerHour>
+      <maxBonus>200</maxBonus>
+    </Waiting>
+
     <!-- Where an owned thing is stored (ownership.md, Hauling owned things): each container that takes it is worth its level
          by the StoragePriority weight, the DistanceFactor of its distance from the thing, and this when it is the owner's
-         own. The owner's own wins but where it is Low and 20 m or more farther than a Critical shared one. It picks the
-         place alone: no job scores by it. -->
+         own. The owner's own wins but where it is Low and a good deal farther than a Critical shared one: 16 m where the
+         shared one is beside the thing, and 42 m where that is 100 m off. It picks the place alone: no job scores by
+         it. -->
     <OwnContainer>
       <weight>1000</weight>
     </OwnContainer>
 
     <!-- Marked work (colony-orders.md): a player mark adds this to its work option's within-rung score, about one
-         priority step (12 m of the distance factor), so a marked tree wins over a build at a similar distance and a
+         priority step (what the first 9 m are worth), so a marked tree wins over a build at a similar distance and a
          build right beside him wins over a marked tree far off. -->
     <MarkBonus>
       <bonus>60</bonus>
     </MarkBonus>
 
-    <!-- Clearing a doorway (doors.md): more than distance, skill, age, and a player's mark can add up to, so what
-         lies in one is carried off before other committed work, unless the player's priorities say otherwise. A crate
-         waiting to be installed still goes first. -->
+    <!-- Clearing a doorway (doors.md): what lies in one is carried off by whoever is within 100 m of it before any other
+         committed work, even a tree the player marked beside him that he is best skilled for, unless the player's
+         priorities say otherwise. A crate waiting to be installed still goes first. -->
     <DoorwayBonus>
       <bonus>600</bonus>
     </DoorwayBonus>
@@ -100,7 +112,7 @@
     </HarvestedLean>
 
     <!-- Work priorities (work-priorities.md): what the player's 1 to 9 for a row of the work table is worth. pointsPerStep
-         is within-rung score for one step, 60 being 12 m of the distance factor, and it is worth that same walk where a
+         is within-rung score for one step, 60 being what the first 9 m are worth, and it is worth 12 m of walk where a
          colonist weighs a cut against a pile or stored goods. Behind the number the sim keeps a value from 0 to 1000,
          valuePerStep to a step (at most 111, so 9 has one). onLevel is what a row nobody has set has, and what "on" sets
          where the table shows only on and off; it adds nothing to any score. For a need in the table (Recreation),

@@ -153,8 +153,6 @@ namespace ecs {
 		std::vector<uint32_t>			  acceptedDefNameIds;
 		std::vector<assets::ItemCategory> acceptedCategories;
 
-		// Metadata
-		float	  createdAt = 0.0F;
 		GoalOwner owner{}; // Which system created/owns this goal
 
 		// Parent-child hierarchy (for craft → harvest/haul relationships)

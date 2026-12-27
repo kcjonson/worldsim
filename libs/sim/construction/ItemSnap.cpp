@@ -1,7 +1,7 @@
 #include "ItemSnap.h"
 
 #include "SnapEngine.h"
-#include "StructureFrame.h"
+#include "SnapShapes.h"
 #include "WallSides.h"
 #include "WallStand.h"
 
@@ -55,9 +55,9 @@ namespace construction {
 		const float				range = snapping.itemAlignRangeMeters;
 		std::optional<uint32_t> direction;
 		float					best = std::numeric_limits<float>::infinity();
-		if (const std::optional<FoundationEdgeHit> edge = nearestFoundationEdge(world, frame, pivot, range)) {
-			const geometry::RegionPolygon outline = *inFrame(frame, world, *world.get(edge->foundation));
-			const geometry::Ring&		  ring = geometry::RegionRings(outline)[edge->ringIndex];
+		const SnapShapes		foundations = foundationSnapShapes(world, frame);
+		if (const std::optional<ShapeEdgeHit> edge = nearestShapeEdge(foundations, pivot, range)) {
+			const geometry::Ring& ring = foundations.find(edge->shape)->drawn()[edge->ringIndex];
 			direction = directionQuanta(metersFloatOf(ring[edge->edgeIndex]), metersFloatOf(ring[(edge->edgeIndex + 1) % ring.size()]));
 			best = edge->distanceMeters;
 		}

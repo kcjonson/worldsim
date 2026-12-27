@@ -59,22 +59,21 @@ namespace construction::snap_guides {
 			return static_cast<double>(context.snapping->guideDirectionToleranceDegrees) * kRadiansPerDegree;
 		}
 
-		bool contains(const std::vector<StructureKey>& keys, std::size_t first, std::size_t count, StructureKey key) {
+		bool contains(const std::vector<ShapeKey>& keys, std::size_t first, std::size_t count, ShapeKey key) {
 			const auto begin = keys.begin() + static_cast<std::ptrdiff_t>(first);
 			return std::find(begin, begin + static_cast<std::ptrdiff_t>(count), key) != begin + static_cast<std::ptrdiff_t>(count);
 		}
 
-		// The way a structure's own east runs in the drawing's frame.
-		double axisOf(const GuideContext& context, StructureId structure) {
-			const world::Frame& own = context.world->structureFrame(structure);
-			return own == *context.frame ? 0.0 : own.turnTo(*context.frame);
+		// The way the east of a structure's own frame runs in the drawing's.
+		double axisOf(const GuideContext& context, const world::Frame& own) {
+			return own == context.shapes->frame ? 0.0 : own.turnTo(context.shapes->frame);
 		}
 
 		// The way from one point of a structure to another, both in its own millimetres, as the drawing's frame sees it: turned
 		// whole, since ends rounded into that frame would turn an edge a little and its guide by millimetres far along.
-		Vec2d runOf(const GuideContext& context, StructureId structure, const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
+		Vec2d runOf(const GuideContext& context, const world::Frame& own, const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
 			const Vec2d	 run = metersOf(to - from);
-			const double turn = axisOf(context, structure);
+			const double turn = axisOf(context, own);
 			if (turn == 0.0) {
 				return run;
 			}
@@ -85,10 +84,10 @@ namespace construction::snap_guides {
 
 		// The way a wall runs: that of the line it was drawn as, which a piece of it keeps closer than its rounded ends do.
 		Vec2d runOf(const GuideContext& context, const WallSegment& wall) {
-			return runOf(context, wall.structure, wall.lineStart, wall.lineEnd);
+			return runOf(context, context.walls->structureFrame(wall.structure), wall.lineStart, wall.lineEnd);
 		}
 
-		// How far inside a foundation's edge the wall being drawn runs flush; 0 for a floor.
+		// How far inside a shape's edge the wall being drawn runs flush; 0 for a floor.
 		double wallInsetMeters(const GuideContext& context) {
 			return context.tool == SnapTool::Wall && context.wallHalfThicknessMm > 0 ? flushInsetMeters(context.wallHalfThicknessMm) : 0.0;
 		}
@@ -403,12 +402,12 @@ namespace construction::snap_guides {
 		const bool	 inset = wallTool && context.wallHalfThicknessMm > 0;
 		const double insetMeters = inset ? flushInsetMeters(context.wallHalfThicknessMm) : 0.0;
 		std::size_t	 order = 0;
-		const auto	 push = [&](Vec2d point, double distance, StructureId structure) {
+		const auto	 push = [&](Vec2d point, double distance, const world::Frame& own) {
 			  study.corners.push_back(
 				  GuideCorner{
 					  .point = point,
 					  .distanceMeters = distance,
-					  .axis = axisOf(context, structure),
+					  .axis = axisOf(context, own),
 					  .order = order,
 					  .firstStructure = study.cornerStructures.size(),
 					  .firstEdge = study.cornerEdges.size(),
@@ -416,14 +415,13 @@ namespace construction::snap_guides {
 			  );
 		};
 
-		for (const Foundation& foundation : context.world->foundations()) {
-			const std::optional<geometry::RegionPolygon> inReach = inFrame(*context.frame, *context.world, foundation);
-			if (!inReach || distanceToBounds(context.cursor, inReach->outer) > range) {
-				order += cornerCount(foundation.region());
+		for (const SnapShape& shape : context.shapes->shapes) {
+			const geometry::RegionRings rings = shape.drawn();
+			if (distanceToBounds(context.cursor, rings.outer()) > range) {
+				order += cornerCount(rings);
 				continue;
 			}
-			const geometry::RegionRings rings(*inReach);
-			const geometry::RegionRings ownRings = foundation.region();
+			const geometry::RegionRings ownRings(shape.own);
 			for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
 				const geometry::Ring& ring = rings[ringIndex];
 				const geometry::Ring& own = ownRings[ringIndex];
@@ -444,10 +442,10 @@ namespace construction::snap_guides {
 					if (distance > range) {
 						continue;
 					}
-					push(point, distance, foundation.structure);
-					study.cornerStructures.push_back({StructureKind::Foundation, foundation.id});
-					study.cornerEdges.push_back(runOf(context, foundation.structure, own[index], own[(index + count - 1) % count]));
-					study.cornerEdges.push_back(runOf(context, foundation.structure, own[index], own[(index + 1) % count]));
+					push(point, distance, shape.frame);
+					study.cornerStructures.push_back(shape.key);
+					study.cornerEdges.push_back(runOf(context, shape.frame, own[index], own[(index + count - 1) % count]));
+					study.cornerEdges.push_back(runOf(context, shape.frame, own[index], own[(index + 1) % count]));
 					study.corners.back().structureCount = 1;
 					study.corners.back().edgeCount = 2;
 				}
@@ -455,8 +453,8 @@ namespace construction::snap_guides {
 		}
 
 		if (wallTool) {
-			for (const Vertex& vertex : context.world->vertices()) {
-				const std::optional<geometry::Vec2i64> vertexInReach = inFrame(*context.frame, *context.world, vertex);
+			for (const Vertex& vertex : context.walls->vertices()) {
+				const std::optional<geometry::Vec2i64> vertexInReach = inFrame(context.shapes->frame, *context.walls, vertex);
 				if (!vertexInReach) {
 					++order;
 					continue;
@@ -464,19 +462,19 @@ namespace construction::snap_guides {
 				const Vec2d	 point = metersOf(*vertexInReach);
 				const double distance = distanceBetween(context.cursor, point);
 				if (distance <= range) {
-					push(point, distance, vertex.structure);
+					push(point, distance, context.walls->structureFrame(vertex.structure));
 					study.vertexSegments.assign(vertex.segments.begin(), vertex.segments.end());
 					std::sort(study.vertexSegments.begin(), study.vertexSegments.end());
 					for (const SegmentId segmentId : study.vertexSegments) {
-						const WallSegment* segment = context.world->getSegment(segmentId);
+						const WallSegment* segment = context.walls->getSegment(segmentId);
 						if (segment == nullptr) {
 							continue;
 						}
-						const std::optional<WallInFrame> wall = inFrame(*context.frame, *context.world, *segment);
+						const std::optional<WallInFrame> wall = inFrame(context.shapes->frame, *context.walls, *segment);
 						if (!wall) {
 							continue;
 						}
-						study.cornerStructures.push_back({StructureKind::WallSegment, segmentId});
+						study.cornerStructures.push_back({ShapeKind::WallSegment, segmentId});
 						study.cornerEdges.push_back(runOf(context, *segment) * (segment->v0 == vertex.id ? 1.0 : -1.0));
 					}
 					GuideCorner& corner = study.corners.back();
@@ -515,14 +513,13 @@ namespace construction::snap_guides {
 				   std::ranges::any_of(study.shapeNodes, [&](std::size_t index) { return distanceToBounds(study.shapePoints[index], ring) <= range; });
 		};
 
-		for (const Foundation& foundation : context.world->foundations()) {
-			const std::optional<geometry::RegionPolygon> inReach = inFrame(*context.frame, *context.world, foundation);
-			if (!inReach || !inRange(inReach->outer)) {
-				order += cornerCount(foundation.region());
+		for (const SnapShape& shape : context.shapes->shapes) {
+			const geometry::RegionRings rings = shape.drawn();
+			if (!inRange(rings.outer())) {
+				order += cornerCount(rings);
 				continue;
 			}
-			const geometry::RegionRings rings(*inReach);
-			const geometry::RegionRings ownRings = foundation.region();
+			const geometry::RegionRings ownRings(shape.own);
 			for (std::size_t ringIndex = 0; ringIndex < rings.size(); ++ringIndex) {
 				const geometry::Ring& ring = rings[ringIndex];
 				const geometry::Ring& own = ownRings[ringIndex];
@@ -534,10 +531,10 @@ namespace construction::snap_guides {
 					const Vec2d after = metersOf(ring[(index + 2) % count]);
 					const Vec2d along = unit(end - start);
 					addEdge({
-						.structure = {StructureKind::Foundation, foundation.id},
+						.structure = shape.key,
 						.start = start,
 						.end = end,
-						.run = runOf(context, foundation.structure, own[index], own[(index + 1) % count]),
+						.run = runOf(context, shape.frame, own[index], own[(index + 1) % count]),
 						.inward = Vec2d{-along.y, along.x},
 						.flushBefore = flushOvershoot(before, start, end, inset),
 						.flushPast = flushOvershoot(start, end, after, inset),
@@ -546,15 +543,15 @@ namespace construction::snap_guides {
 			}
 		}
 		if (context.tool == SnapTool::Wall) {
-			for (const WallSegment& segment : context.world->segments()) {
-				if (const std::optional<WallInFrame> wall = inFrame(*context.frame, *context.world, segment)) {
+			for (const WallSegment& segment : context.walls->segments()) {
+				if (const std::optional<WallInFrame> wall = inFrame(context.shapes->frame, *context.walls, segment)) {
 					addEdge({
-						.structure = {StructureKind::WallSegment, segment.id},
+						.structure = {ShapeKind::WallSegment, segment.id},
 						.start = metersOf(wall->start),
 						.end = metersOf(wall->end),
 						.run = runOf(context, segment),
 					});
-				} else if (context.world->getVertex(segment.v0) != nullptr && context.world->getVertex(segment.v1) != nullptr) {
+				} else if (context.walls->getVertex(segment.v0) != nullptr && context.walls->getVertex(segment.v1) != nullptr) {
 					++order;
 				}
 			}

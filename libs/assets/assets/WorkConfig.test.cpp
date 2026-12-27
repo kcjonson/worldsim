@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -65,12 +66,13 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
 <arbitration>
   <ladder><rung name="survival"/><rung name="critical_need"/><rung name="idle"/></ladder>
   <Bonuses>
-    <DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>
+    <DistanceFactor><factor>300</factor><scale>60</scale></DistanceFactor>
     <InProgress>
       <bonus>40</bonus>
     </InProgress>
-    <TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>
     <StoragePriority><weight>300</weight></StoragePriority>
+    <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>
+    <Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>
     <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
     <WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority>
@@ -165,17 +167,19 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
 }
 
 namespace {
+	/// What makes up a haul's score, at the shipped values.
+	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>"
+								 "<Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>";
+
 	/// Every bonus an <arbitration> file must give, at the shipped values.
-	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"
-								 "<InProgress><bonus>50</bonus></InProgress><TaskAge><bonusPerMinute>1</bonusPerMinute>"
-								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight></"
-								 "StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+	const std::string kBonuses = "<Bonuses><DistanceFactor><factor>300</factor><scale>60</scale></DistanceFactor>"
+								 "<InProgress><bonus>50</bonus></InProgress><StoragePriority><weight>300</weight></StoragePriority>" +
+								 kHauling + "<OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses>";
 
-	std::string priorityTuningWith(const std::string& maxDistance, const std::string& extra = "") {
-		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + maxDistance +
-			   "<maxFactor>300</maxFactor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" +
-			   "<TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>" +
+	std::string priorityTuningWith(const std::string& scale, const std::string& extra = "") {
+		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + scale +
+			   "<factor>300</factor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" + kHauling +
 			   "<StoragePriority><weight>300</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>";
 	}
@@ -206,8 +210,8 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 			"idle"
 		})
 	);
-	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().maxDistance, 60.0F);
-	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().maxFactor, 300.0F);
+	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().scale, 60.0F);
+	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().factor, 300.0F);
 	EXPECT_EQ(config.getInProgressBonus(), 50);
 	EXPECT_EQ(config.getStoragePriorityWeight(), 300);
 	EXPECT_EQ(config.getOwnContainerWeight(), 1000);
@@ -225,8 +229,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.calculateSeekShift(config.workValueOn()), 0.0F);
 	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(1)), 32.0F);
 	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(9)), -32.0F);
-	EXPECT_EQ(config.getTaskAgeConfig().bonusPerMinute, 1);
-	EXPECT_EQ(config.getTaskAgeConfig().maxBonus, 100);
+	EXPECT_EQ(config.getSameGoodsBonus(), 150);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
 	const DecisionRungs& rungs = config.decisionRungs();
 	EXPECT_LT(rungs.criticalNeed, rungs.lowMood);
@@ -398,41 +401,45 @@ TEST_F(WorkConfigTest, PriorityConfig_BadNumbersAreErrorsNamingFileElementAndAtt
 		return joined;
 	};
 
-	EXPECT_NE(errorsFor(priorityTuningWith("")).find("<DistanceFactor> maxDistance is missing"), std::string::npos);
+	EXPECT_NE(errorsFor(priorityTuningWith("")).find("<DistanceFactor> scale is missing"), std::string::npos);
 	for (const char* text : {"30abc", "abc", "", "nan"}) {
-		const std::string joined = errorsFor(priorityTuningWith(std::string("<maxDistance>") + text + "</maxDistance>"));
-		EXPECT_NE(joined.find(std::string("<DistanceFactor> maxDistance must be a number, got \"") + text + "\""), std::string::npos)
+		const std::string joined = errorsFor(priorityTuningWith(std::string("<scale>") + text + "</scale>"));
+		EXPECT_NE(joined.find(std::string("<DistanceFactor> scale must be a number, got \"") + text + "\""), std::string::npos)
 			<< text << ": " << joined;
 	}
+	EXPECT_TRUE(loadTemp(PriorityConfig::Get(), writeTempFile(priorityTuningWith("<scale>0</scale>"), ".xml")));
+	EXPECT_FALSE(ConfigValidator::validatePriorityConfig()) << "a scale of 0 divides by it";
 	const std::string taskTiers =
-		errorsFor(priorityTuningWith("<maxDistance>60</maxDistance>", "<TaskTiers><Task name=\"Craft\" tier=\"4\"/></TaskTiers>"));
+		errorsFor(priorityTuningWith("<scale>60</scale>", "<TaskTiers><Task name=\"Craft\" tier=\"4\"/></TaskTiers>"));
 	EXPECT_NE(taskTiers.find("<arbitration>: unknown element <TaskTiers>"), std::string::npos)
 		<< "tiers come from the ladder, so a tier table is not read: " << taskTiers;
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead) {
 	const std::string path = writeTempFile(
-		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
-		"<maxFactor>+300</maxFactor></DistanceFactor>"
-		"<InProgress><bonus>-32768</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>32767</maxBonus></TaskAge>"
+		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
+		"<factor>+300</factor></DistanceFactor>"
+		"<InProgress><bonus>-32768</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
+		"<SameGoods><bonus> 150 </bonus></SameGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), path));
 	const PriorityConfig& config = PriorityConfig::Get();
-	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().maxDistance, 60.0F);
-	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().maxFactor, 300.0F);
-	EXPECT_EQ(config.getTaskAgeConfig().bonusPerMinute, 1);
+	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().scale, 60.0F);
+	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().factor, 300.0F);
+	EXPECT_EQ(config.getSameGoodsBonus(), 150);
 	EXPECT_EQ(config.getStoragePriorityWeight(), 32767);
 	EXPECT_TRUE(config.problems().empty());
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) {
 	const std::string path = writeTempFile(
-		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
-		"<maxFactor>+300</maxFactor></DistanceFactor>"
-		"<InProgress><bonus>40000</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>-32769</maxBonus></TaskAge>"
+		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
+		"<factor>+300</factor></DistanceFactor>"
+		"<InProgress><bonus>40000</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
+		"<SameGoods><bonus>150</bonus></SameGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>-1</maxBonus></Waiting>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
@@ -443,13 +450,13 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 	EXPECT_NE(config.problems()[0].find("<InProgress> bonus must be a whole number from -32768 to 32767, got \"40000\""), std::string::npos)
 		<< config.problems()[0];
 	EXPECT_NE(
-		config.problems()[1].find("<TaskAge> maxBonus must be a whole number from -32768 to 32767, got \"-32769\""), std::string::npos
+		config.problems()[1].find("<Waiting> maxBonus must be a whole number from 0 to 32767, got \"-1\""), std::string::npos
 	) << config.problems()[1];
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_TheHarvestedLeanIsAShareBelowOne) {
 	const auto loadWith = [this](const std::string& share) {
-		std::string xml = priorityTuningWith("<maxDistance>60</maxDistance>");
+		std::string xml = priorityTuningWith("<scale>60</scale>");
 		xml.replace(xml.find("0.2"), 3, share);
 		return loadTemp(PriorityConfig::Get(), writeTempFile(xml, ".xml"));
 	};
@@ -698,14 +705,37 @@ TEST_F(WorkConfigTest, PriorityConfig_TheDecisionsRungsKeepTheirOrder) {
 	) << "an episode outranks an order, since the player cannot order a colonist in one";
 }
 
-TEST_F(WorkConfigTest, PriorityConfig_TaskAgeBonusIsCappedAtAnyAge) {
-	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), writeTempFile(priorityTuningWith("<maxDistance>60</maxDistance>"), ".xml")));
+TEST_F(WorkConfigTest, PriorityConfig_EveryMetreCountsAndEachLessThanTheLast) {
+	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), writeTempFile(priorityTuningWith("<scale>60</scale>"), ".xml")));
 	const PriorityConfig& config = PriorityConfig::Get();
-	EXPECT_EQ(config.calculateTaskAgeBonus(0.0F), 0);
-	EXPECT_EQ(config.calculateTaskAgeBonus(30.0F * 60.0F), 30);
-	EXPECT_EQ(config.calculateTaskAgeBonus(100.0F * 60.0F), 100);
-	EXPECT_EQ(config.calculateTaskAgeBonus(40000.0F * 60.0F), 100) << "past the int16 range of minutes";
-	EXPECT_EQ(config.calculateTaskAgeBonus(1.0e30F), 100);
+	EXPECT_EQ(config.calculateDistanceFactor(0.0F), 0.0F);
+	EXPECT_NEAR(config.calculateDistanceFactor(6.0F), -41.25F, 0.01F);
+	EXPECT_NEAR(config.calculateDistanceFactor(15.0F), -96.58F, 0.01F);
+	EXPECT_FLOAT_EQ(config.calculateDistanceFactor(60.0F), -300.0F);
+	EXPECT_FLOAT_EQ(config.calculateDistanceFactor(180.0F), -600.0F);
+	EXPECT_NEAR(config.calculateDistanceFactor(200.0F), -634.64F, 0.01F);
+	EXPECT_NEAR(config.calculateDistanceFactor(500.0F), -966.72F, 0.01F);
+	float last = 0.0F;
+	float lastDrop = std::numeric_limits<float>::infinity();
+	for (float meters = 10.0F; meters <= 2000.0F; meters += 10.0F) {
+		const float factor = config.calculateDistanceFactor(meters);
+		EXPECT_LT(factor, last) << meters;
+		EXPECT_LT(last - factor, lastDrop) << meters;
+		lastDrop = last - factor;
+		last = factor;
+	}
+}
+
+TEST_F(WorkConfigTest, PriorityConfig_AHaulGainsByWhatIsMissingAndByHowLongItHasWaited) {
+	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), writeTempFile(priorityTuningWith("<scale>60</scale>"), ".xml")));
+	const PriorityConfig& config = PriorityConfig::Get();
+	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.0F), 900.0F) << "work begun for a minimum others have since filled";
+	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.05F), 907.5F);
+	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(1.0F), 1050.0F);
+	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(0.0), 0.0F);
+	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(2.5), 25.0F);
+	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(20.0), 200.0F);
+	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(1.0e9), 200.0F);
 }
 
 TEST_F(WorkConfigTest, LoadWorkConfig_ErrorsNameFilesRelativeToTheConfigRoot) {

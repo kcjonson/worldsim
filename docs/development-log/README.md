@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-27 - The storage container panel and dialog, redesigned](./entries/2026-12-27-storage-container-redesign.md)
 - [2026-12-26 - Owned things are hauled to storage](./entries/2026-12-26-owned-storage.md)
 - [2026-12-26 - Storage container UI spec](./entries/2026-12-26-storage-container-ui-spec.md)
 - [2026-12-26 - The Outfits screen](./entries/2026-12-26-outfits-screen.md)

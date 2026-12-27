@@ -1,38 +1,44 @@
 # Hauling priority
 
-**Status:** Design, not built (WOR-1862)
+**Status:** The score is built (WOR-1862). Loads of several kinds of goods are not.
 **Created:** 2026-12-27
 
 What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
 
 Hauling for a craft or a building site isn't covered: that is work on an order, and comes before stocking storage. Needs come before both.
 
-## What it replaces
+[What orders hauling](./priority-config.md#what-orders-hauling) has the rest of the order a haul is chosen in.
 
-Three things keep the score from deciding today ([What orders hauling](./priority-config.md#what-orders-hauling)):
+## What it replaced
 
-- Once a hauler has goods in hand, more of them come before any other haul, scores aside. In a test Bob walked over 150 m for single stones while a coat lay 6 m from him.
-- A container below its minimum comes before every one that isn't, by one stick or by all of it, next door or a kilometre off.
-- Distance stops counting at 60 m, and nothing records how long a thing has waited, so every haul gets the same bonus for it.
+Three things kept the score from deciding:
+
+- Once a hauler had goods in hand, more of them came before any other haul, scores aside. In a test Bob walked over 150 m for single stones while a coat lay 6 m from him.
+- A container below its minimum came before every one that wasn't, by one stick or by all of it, next door or a kilometre off.
+- Distance stopped counting at 60 m, and nothing recorded how long a thing had waited, so every haul got the same bonus for it.
 
 ## The score
 
 | Part | Worth | Why |
 |---|---|---|
-| Container level | 0, 300, 600, or 900, for Low to Critical | As today |
-| Below its minimum | 600, plus up to 150 by the share that is missing | Being short matters most; how short matters a little |
+| Container level | 0, 300, 600, or 900, for Low to Critical | A level says where the rest goes |
+| Below its minimum | 900, plus up to 150 by the share that is missing | Being short matters most, more than any level; how short matters a little |
 | Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
 | Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
 | More of the same | 150 | A load of stones looks more natural than a mix |
-| His skill, his work numbers, the job he is on | As today | |
+| His skill, his work numbers, the job he is on | As for any work | |
 
-Distance is `-300 * log2(1 + metres / 60)`. It replaces the shared distance term, so all work is weighed by it and hauls stay comparable with cutting and building.
+Distance is `-300 * log2(1 + metres / 60)`. It is the distance term of all work, so hauls stay comparable with cutting and building.
+
+The metres of a haul are the walk to the goods and on to their container. With goods in hand he walks in anyway, so only what a haul adds to that counts. It is measured as one round that brings in both: the walk to the goods, on to their container, and on from there to the container his load goes to, less the straight way to that one from where he stands. When both go to one container the third leg is nothing. Otherwise a container far off would make a stone 150 m away and a coat 6 m away look alike. Work that isn't a haul or a cut for storage counts its own walk.
 
 Waiting counts from when a thing was put down, dropped, or cut. A stone the world put there hasn't been waiting for anybody, so it gets nothing.
 
-What is missing below a minimum leaves out what others are already bringing, as today.
+What is missing below a minimum leaves out what others are already bringing.
 
-The weights go in `priority-tuning.xml`.
+A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
+
+The weights are in `priority-tuning.xml`.
 
 ## Filling a load
 
@@ -40,24 +46,35 @@ What he can carry is as in [Equipment](./equipment.md): both arms hold one stack
 
 - With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
 - What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
-- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner.
+- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. A load for storage that a need, a sleep, or the player took him off is brought in the same way, before other work of its kind; so is one whose container stops taking it, to another that does. Goods left over from a craft or a building site were never for storage, so they wait their turn by score. What he cut or picked up to fill a container's minimum goes to that container while it is short and takes it, or he would cut for it again and again. Other goods he gathered go to whichever container scores best for them, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever. Once the container those were for takes them no more, or he can't get to it, they go to any other, and back where they came from only when nothing else takes them.
 
-That covers a container that falls short while he is out, so the separate rule for it (WOR-1860) goes.
+That covers a container that falls short while he is out, so no separate rule covers it.
 
-Today every haul carries one kind of thing, pack or not. The inventory already allows a mix; the hauling job, which follows one kind of goods to one place, is what has to change.
+Until loads can be mixed, every haul carries one kind of thing, pack or not. Goods of another kind that score best count as going elsewhere: he brings in what he holds first, then goes for them. The inventory already allows a mix; the hauling job, which follows one kind of goods to one place, is what has to change.
 
 ## Examples
 
-All for containers at Medium, for a hauler with three small stones in his pack unless it says otherwise. The coat and the stones go to one container.
+All for containers at Medium, unless the row says otherwise.
+
+A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container. Where he "adds the coat", until loads can be mixed he brings the stones in and then takes the coat.
 
 | Choice | Scores | He |
 |---|---|---|
-| A stone 15 m off, or a coat 6 m off | 353, 259 | takes the stone |
-| A stone 40 m off, or the coat | 229, 259 | adds the coat to his load |
-| The same, but the coat goes to another container | 229, 259 | brings the stones in, then takes the coat |
-| A stone 150 m off, or the coat | -92, 259 | adds the coat, and leaves the far stone for another trip |
-| A stone 15 m off, or the coat after a day on the ground | 353, 459 | adds the coat first, then the stone |
-| Empty hands, both 60 m off: goods for a container 1 short of 20, or for an empty one with a minimum | 608, 750 | fills the empty one |
-| Empty hands, both 60 m off: the empty one, or a Critical container above its minimum | 750, 600 | fills the empty one |
-| Empty hands: the empty one, goods 200 m off, or goods 10 m off for a container above its minimum | 415, 233 | fills the empty one |
-| Empty hands: the one 1 short of 20, goods 500 m off, or the goods 10 m off | -59, 233 | does the near one |
+| A stone 15 m off, or a coat 6 m off | 275, 221 | takes the stone |
+| A stone 40 m off, or the coat | 83, 221 | adds the coat to his load |
+| The same, but the coat goes to another container, beside the first | 83, 221 | brings the stones in, then takes the coat |
+| A stone 40 m off, or the coat for a container 100 m past it | 83, -354 | takes the stone |
+| A stone 150 m off, or the coat | -325, 221 | adds the coat, and leaves the far stone for another trip |
+| A stone 15 m off, or the coat after a day on the ground | 275, 421 | adds the coat first, then the stone |
+
+With empty hands the whole trip counts, to the goods and on to the container.
+
+| Choice | Scores | He |
+|---|---|---|
+| Both trips 60 m: goods for a container 1 short of 20, or for an empty one with a minimum | 908, 1050 | fills the empty one |
+| Both trips 60 m: the empty one, or a Critical container above its minimum | 1050, 600 | fills the empty one |
+| The same, the empty one at Low | 750, 600 | fills the empty one |
+| The empty one at Low, a trip of 200 m, or the Critical one, a trip of 60 m | 415, 600 | fills the Critical one |
+| The empty one at Medium, a trip of 200 m, or a trip of 10 m for a container above its minimum | 715, 233 | fills the empty one |
+| The one 1 short of 20, a trip of 500 m, or the trip of 10 m | 241, 233 | fills the one that is short |
+| The same, but a trip of 600 m | 170, 233 | does the near one |
