@@ -1,23 +1,23 @@
 # Storage container
 
-What the player sees of a storage container: a compact summary in the [info panel](./in-game.md#info-panel-bottom-left) when it is selected, and the Configure dialog, where its rules are set. How storage behaves is in [Storage system](../../features/storage-system.md), and whose things are whose in [Ownership](../../game-systems/colonists/ownership.md).
+What the player sees of a storage container: a compact summary in the [info panel](./in-game.md#info-panel-bottom-left) when it is selected, and a dialog with everything about it, on two tabs: Configuration, where its rules are set, and Contents, the full list of what is in it. How storage behaves is in [Storage system](../../features/storage-system.md), and whose things are whose in [Ownership](../../game-systems/colonists/ownership.md).
 
 ## Panel
 
-A summary of the [Configure dialog](#configure): everything here is there too. It has the info panel's place and width. From top to bottom:
+A summary of the [dialog](#dialog): everything here is there too. It has the info panel's place and width. From top to bottom:
 
 1. The container's name, with its owner's when it has one: "Storage Box (Bo's)". Close button.
 2. Owner, a menu.
 3. A bar of how full it is, with the slots in use over it at the right: "13 / 50 slots". The bar is in the data colour, and the warning colour once every slot is in use. "Full" or "Empty" stands at the left when it is either.
 4. **Current**: what is in it.
 5. **Calling for**: what it is short of.
-6. Configure and Move.
+6. Configure, which opens the dialog on Configuration, and Move.
 
 A container still in its crate says so in place of the bar and both lists, and has Place in place of Configure and Move.
 
 ### Current
 
-A flat list in two columns, with no categories: each item's name and, right after it, how many are in the container, somebody's own included. The largest count comes first, and equal counts go by name. The list is left out when the container is empty. It is at most 240px tall and scrolls past that.
+A flat list in two columns, with no categories: each item's name and, right after it, how many are in the container, somebody's own included. The largest count comes first, and equal counts go by name. The list is left out when the container is empty. It is at most 240px tall and scrolls past that. Clicking an entry opens the dialog on Contents, scrolled to that item's first row.
 
 Counted goods are one entry however many stacks they fill: 30 Wood in three stacks reads "Wood 30". Things that are each their own, such as garments and tools, are counted by kind too: "Long Coat 2".
 
@@ -27,17 +27,15 @@ One line for each item short of its minimum: its name, how many count toward the
 
 An item somebody owns doesn't count toward a minimum, so "Calling for" can read 0 / 1 for an Axe while Current has Ana's.
 
-### One garment or tool
+## Dialog
 
-Clicking a kind of garment or tool under Current opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. With several of the kind, the panel lists them first, one row each, named by material and owner ("Long Coat, Material Two (Bob's)"), and clicking a row opens that one.
+A [dialog](../design-system/components.md) titled with the container's name. Under the title are the panel's owner menu, its bar with the slots in use, and Move, which closes the dialog. Below them are two tabs, Configuration and Contents.
 
-An arrow above the title goes back a step, to the list or to the container. Counted goods can't be clicked.
+The dialog is as wide and as tall as the larger tab needs when it opens, Configuration with every category open, and keeps that size on both tabs for as long as it's open. Past the height of the screen the rows scroll under the headings.
 
-If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. A list that comes down to one thing stays a list until the player leaves it, and one that comes down to none goes back to the container.
+### Configuration
 
-## Configure
-
-A [dialog](../design-system/components.md) titled with the container's name. Under the title are the panel's owner menu, its bar with the slots in use, and Move, which closes the dialog. The rest is one table: a row for each category the container can hold, and under it one for each item in the category. Every change is made in its row and takes effect at once. There is no form to fill in and nothing to add or apply.
+One table: a row for each category the container can hold, and under it one for each item in the category. Every change is made in its row and takes effect at once. There is no form to fill in and nothing to add or apply.
 
 | Column | What it holds |
 |---|---|
@@ -53,8 +51,6 @@ A [dialog](../design-system/components.md) titled with the container's name. Und
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
-**Single things.** A kind of garment or tool that is in the container has an arrow too, which unfolds a row for each one, named by material and owner. Clicking one closes the dialog and opens [its own panel](#one-garment-or-tool). They're folded when the dialog opens.
-
 **Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, minimum, and maximum, and changing the category's changes every item under it that still has the same three. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's change. An item whose three values are all the same as its category's follows the category again.
 
 **The problem icon.** A warning icon in the critical colour ends the row of an item that is short of a minimum of its own while something keeps the colony from getting more. Resting the pointer on it says what:
@@ -65,7 +61,22 @@ A [dialog](../design-system/components.md) titled with the container's name. Und
 
 A row with nothing wrong has no icon and no text, which covers a source being known, nothing to haul yet, and the container having no room. When each of these holds is in [Storage system](../../features/storage-system.md#container-configuration).
 
-**Size.** The dialog is as wide and as tall as its table with every category open, and keeps that size while it's open. Past the height of the screen the rows scroll under the headings.
+### Contents
+
+Everything in the container, one row for each stack of things that are exactly the same, by name.
+
+| Column | What it holds |
+|---|---|
+| Item | a swatch of its colour, for a thing that has one, and its name, with its material when it was made of one: "Shirt, Material One" |
+| Count | how many are in the stack |
+| Durability | how much of it is left, as a percentage; empty for a thing that doesn't wear |
+| Owner | whose it is; empty when it is shared |
+
+**What stacks.** Two things share a row only when nothing about them differs: the same item, material, colour, durability, and owner. Two new red Shirts are one row of 2, and a worn red one and a new blue one have a row each. Materials are all alike, so 30 Wood is one row however many slots it fills. Anything else that comes to tell one thing from another keeps them apart the same way.
+
+A column that is empty for everything in the container is left out. An empty container's tab says "Empty".
+
+**One garment or tool.** Clicking the row of a garment or tool closes the dialog and opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. From a row of several it opens one of them, since they are all the same. An arrow above the panel's title goes back to the container. If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. Rows of materials can't be clicked.
 
 ## A container somebody owns
 
@@ -84,3 +95,5 @@ On the heading "In here": "in here could be \"current\"".
 On rows that followed their category being drawn dim: "why is \"small stone\" disabled?" So only an unticked row is dim.
 
 On a dialog that left out some of what the panel had: "everything in the small pane needs to show in the full pane. its a summary".
+
+On the dialog: "the full pane needs to have two tabs, configuration and contents. contents is the raw list. materials and things that are exactly the same stack, but a bunch of shirts with different colors or durability values would not stack."
