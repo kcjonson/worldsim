@@ -112,12 +112,12 @@ A new `RidgeStage`, appended after `GlacierStage`. Drainage is written by `Preci
 
 The height function evaluates in two parts, the same way everywhere:
 
-- **Free relief** (layers 1 to 4) is smooth at tile scale. It is sampled at nodes about 2 m apart, fixed to the planet and shared by neighbouring chunks, and blended between them. How the nodes are laid out is open (Coordinates and scale). A chunk evaluates its own nodes and one beyond on every side; a look past the border evaluates the same nodes, so it gets the same bits.
+- **Free relief** (layers 1 to 4) is smooth from one metre to the next. It is sampled at nodes about 2 m apart, fixed to the planet and shared by neighbouring chunks, and blended between them. How the nodes are laid out is open (Coordinates and scale). A chunk evaluates its own nodes and one beyond on every side; a look past the border evaluates the same nodes, so it gets the same bits.
 - **Carving** (layers 5 to 9) is evaluated exactly at the point, so a creek channel a few metres wide stays sharp.
 
 Each mesh point stores its height as an `int16_t` in decimetres, from a base height for the chunk (a float, the planet surface at its middle). That covers plus or minus 3.2 km of relief within one chunk at 10 cm steps, and allows heights below sea level. Generation itself reads the full-precision function, not the stored value. A chunk whose relief would leave the offset range clamps and logs it, as a check that the layers stay sane.
 
-The 2 m node grid is working data while the chunk generates (about 260 KB) and is dropped after. Tile heights live as long as the chunk and are never saved; a chunk generated again gets the same heights.
+The 2 m node grid is working data while the chunk generates (about 260 KB) and is dropped after. The points' heights live as long as the chunk and are never saved; a chunk generated again gets the same heights.
 
 ## What step 1 replaces
 
@@ -142,35 +142,35 @@ Thin impassable lines, as in RTS games with ridgelines: ground on both sides is 
 
 ### Levels
 
-Every place is on a level: its height snapped to the cliff interval. Cliffs are where the level changes steeply, ramps where it changes gently. Levels are free given stored tile heights. Only this form lets gameplay read height (as the level, for high-ground vision or combat); with masses or cliff lines alone, gameplay reads the obstacles and never height.
+Every place is on a level: its height snapped to the cliff interval. Cliffs are where the level changes steeply, ramps where it changes gently. Levels are free given the stored heights. Only this form lets gameplay read height (as the level, for high-ground vision or combat); with masses or cliff lines alone, gameplay reads the obstacles and never height.
 
 ### Planned in the data now
 
-- **Tiles:** a `Surface::Hillside` value beside `Surface::Water`, for masses. Hillside grows no flora and takes no features.
-- **Edges and lines:** mass edges are either the contour of a hillside field, built as a terrain polygon kind the way waterlines are (organic edges, tiles flagged by polygon coverage, one source for outline and tiles), or flagged per tile (stepped edges). Cliff lines are polylines held by their chunk in its own frame, as terrain rings are.
+- **Ground:** a `Surface::Hillside` value beside `Surface::Water`, for masses. Hillside grows no flora and takes no features.
+- **Edges and lines:** mass edges are the contour of a hillside field, traced between the mesh's points the way the sea's shore is (organic edges, one source for the outline and for what the ground is). Cliff lines are polylines held by their chunk in its own frame, as terrain rings are.
 - **Nav:** masses and cliff lines are obstacles, the way water is.
 - **Always open:** rivers, creeks, dry washes and a margin along them carry no mass or cliff, so drained valleys stay open and connected through the drainage network. Water stays water; rock or a cliff reaching the sea is a sea cliff.
 - **Landing:** a landing on a mass or a cliff line moves to the nearest open ground.
 
 ## Dev view
 
-A dev overlay toggle shows the tiles' stored heights as hillshade (one light direction) with contour lines at a chosen interval, optionally a raw grayscale stretched to the visible range, and per-point classes as a colour wash. Raw grayscale alone looks flat because local relief in a 512 m chunk is often a few metres. The overlay is for development only and reads the tiles' stored heights, so it shows exactly what generation produced. A second toggle draws world cell edges, crossings and plan areas.
+A dev overlay toggle shows the mesh points' stored heights as hillshade (one light direction) with contour lines at a chosen interval, optionally a raw grayscale stretched to the visible range, and per-point classes as a colour wash. Raw grayscale alone looks flat because local relief in a 512 m chunk is often a few metres. The overlay is for development only and reads the points' stored heights, so it shows exactly what generation produced. A second toggle draws world cell edges, crossings and plan areas.
 
 Overlay modes, switched from the dev tools and the dev server:
 
 - **Height:** hillshade with contours, or grayscale.
 - **Slope:** colour by slope.
 - **Height above drainage** and **height above the planet surface:** colour by each, from the drainage the world has so far.
-- **Hillside preview:** tints every tile that a candidate rule would mark as hillside, with the rule and its thresholds adjustable live.
+- **Hillside preview:** tints all the ground that a candidate rule would mark as hillside, with the rule and its thresholds adjustable live.
 - **Cliff preview:** draws the cliff lines for an adjustable contour interval and steepness, with the high side marked, and optionally tints levels.
 
-The previews let passable and impassable ground, and the look of each form, be judged on real terrain before anything is chosen. They are dev only, compute on demand from the generation functions, and change no tile.
+The previews let passable and impassable ground, and the look of each form, be judged on real terrain before anything is chosen. They are dev only, compute on demand from the generation functions, and change nothing stored.
 
 ## Build order
 
 Ordered by dependency and by what each step lets the dev view check. Each step is checked in the dev view and by its tests before the next starts.
 
-1. **Planet surface, water levels, shores, tile heights, the dev view.** Layer 1 with correct water levels, the shore layer, the 2 m node lattice, a height at each mesh point, everything in "What step 1 replaces", and the overlay with its height, slope, hillside and cliff preview modes. From here on, every step is looked at in the overlay, and the previews are tried against each new layer. Shore slope shading reads the new heights.
+1. **Planet surface, water levels, shores, point heights, the dev view.** Layer 1 with correct water levels, the shore layer, the 2 m node lattice, a height at each mesh point, everything in "What step 1 replaces", and the overlay with its height, slope, hillside and cliff preview modes. From here on, every step is looked at in the overlay, and the previews are tried against each new layer. Shore slope shading reads the new heights.
 2. **Rock and erosion texture** (layers 3 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)), with strength scaled by relief so plains stay flat.
 3. **Rivers and ridges:** river levels and valleys (layer 5) and the planet ridge network (the stage, `ridgeEdges`, the PlanetIO bump, crests in layer 2).
 4. **Per-point classes** (Way 1): swamps, meadows, bare rock, scree, treeline, plant habitat.

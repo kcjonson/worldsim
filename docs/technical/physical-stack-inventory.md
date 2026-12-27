@@ -64,7 +64,7 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 **Superseded:** build sites no longer carry a delivery Inventory. `applyPut` records straight onto `delivered[]` via `recordDelivery` (capped at the requirement; the surplus stays in the colonist's hands); `slotsForManifest`/`createForBuildSite` were deleted.
 
 ### Ground-pile drop
-`GameScene` drop-resource callback splits a `> stackSize` quantity into multiple `ResourceStack` entities on nearby tiles.
+`GameScene` drop-resource callback splits a `> stackSize` quantity into multiple `ResourceStack` entities on the ground nearby.
 
 ## Blast radius (from code research)
 
@@ -100,7 +100,7 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 
 ## Deferred / open
 
-- Pile placement rule for overflow drops (nearby free tiles; pile *merging* stays deferred).
+- Pile placement rule for overflow drops (free ground nearby; pile *merging* stays deferred).
 - Per-container category acceptance + slot reservation (out of scope).
 - Per-stack display inside containers (today the panel shows "N slots"); display-only, later.
 - Final stackSize tuning for SmallStone / PlantFiber and any new materials.

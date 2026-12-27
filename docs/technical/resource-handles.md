@@ -410,7 +410,7 @@ struct Tile {
 
 ## Related Documentation
 
-- Tech: [Vector Asset Pipeline](./vector-asset-pipeline.md)
+- Tech: [Vector Graphics](./vector-graphics/INDEX.md)
 - Tech: [String Hashing](./string-hashing.md)
 - Code: `libs/renderer/resources/` (once implemented)
 
