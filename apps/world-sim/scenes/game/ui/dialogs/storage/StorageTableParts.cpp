@@ -18,6 +18,14 @@ namespace world_sim::storage_table {
 		return world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
 	}
 
+	sitka::Style categoryText(const sitka::Theme& theme, sitka::ColorToken color) {
+		return world_sim::text(theme, {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsSm, .color = color});
+	}
+
+	sitka::Edges categoryMargin(const sitka::Theme& theme, bool isFirst) {
+		return {isFirst ? 0.0F : theme.get(tokens::spacing::space15), 0.0F, 0.0F, 0.0F};
+	}
+
 	void setCell(sitka::Text& cell, const sitka::Theme& theme, const std::string& text) {
 		cell.setText(text.empty() ? "-" : text);
 		cell.setStyle(
@@ -41,8 +49,17 @@ namespace world_sim::storage_table {
 		sitka::Layout column = table.getLayout();
 		column.display = sitka::Display::Flex;
 		column.flexDirection = sitka::FlexDirection::Column;
-		column.gap = table.getContext()->getTheme().get(tokens::spacing::space1);
 		table.setLayout(column);
+	}
+
+	sitka::Ref<sitka::Rectangle> addRule(sitka::Component& table) {
+		const sitka::Theme& theme = table.getContext()->getTheme();
+		return table.addChild<sitka::Rectangle>({
+			.size = {sitka::kAuto, theme.get(tokens::border::bw)},
+			.margin = {theme.get(tokens::spacing::space1), 0.0F, 0.0F, 0.0F},
+			.layout = {.flexShrink = 0.0F},
+			.style = {.backgroundColor = theme.get(tokens::color::lineHairline)},
+		});
 	}
 
 	sitka::Ref<sitka::Component> addRows(sitka::Component& table, const std::string& id, float padding) {

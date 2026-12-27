@@ -3664,15 +3664,19 @@ namespace world_sim::testing {
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("storage_dialog");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
-		const auto		  holds = [&](const char* after) {
-			   SCOPED_TRACE(after);
-			   frame();
-			   EXPECT_EQ(panel.get()->getSize().x, opened.x);
-			   EXPECT_EQ(panel.get()->getSize().y, opened.y);
-			   EXPECT_EQ(unexpectedScrollbars({{.id = "configuration_rows"}}), "");
-			   EXPECT_EQ(lintEverywhere(), "");
+		ASSERT_LT(opened.y, kDialogMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
+		const auto holds = [&](const char* after) {
+			SCOPED_TRACE(after);
+			frame();
+			EXPECT_EQ(panel.get()->getSize().x, opened.x);
+			EXPECT_EQ(panel.get()->getSize().y, opened.y);
+			EXPECT_EQ(unexpectedScrollbars({{.id = "configuration_rows", .belowCanvasHeight = opened.y / kDialogMaxHeightShare}}), "");
+			EXPECT_EQ(lintEverywhere(), "");
 		};
 		holds("as it opened");
+		EXPECT_EQ(shown("configuration_rows")->getScrollMax().y, 0.0F);
+		EXPECT_NEAR(emptyUnder("configuration_rows"), shown("configuration_rows")->getLayout().padding.bottom, 1.0F)
+			<< "just as tall as its rows";
 		press("configuration_category_RawMaterial_fold");
 		EXPECT_EQ(shown("configuration_item_Wood"), nullptr);
 		holds("with a category closed");

@@ -129,7 +129,8 @@ namespace world_sim {
 				: label(args.label),
 				  onPress(args.onPress) {}
 
-			void show(const std::vector<ContentsColumn>& columns, bool open) {
+			void show(const std::vector<ContentsColumn>& columns, bool open, bool isFirst) {
+				setMargin(categoryMargin(getContext()->getTheme(), isFirst));
 				arrow.get()->setPointing(open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right);
 				cells.get()->show(columns, nullptr);
 			}
@@ -153,7 +154,7 @@ namespace world_sim {
 					 }}
 				);
 				arrow = item.addChild<sitka::Component>({.size = {kArrowSide, kArrowSide}}).addChild<sitka::Chevron>({});
-				item.addChild<sitka::Text>({.style = cellText(theme, tokens::color::textBright), .text = label});
+				item.addChild<sitka::Text>({.style = categoryText(theme, tokens::color::textBright), .text = label});
 				addCell(*this, theme, kCountWidth);
 				cells = addChild<ColumnCells>({});
 			}
@@ -292,6 +293,7 @@ namespace world_sim {
 		layOut(*this);
 		empty = addChild<sitka::Text>({.id = "contents_empty", .style = cellText(theme, tokens::color::textDim), .text = "Empty"});
 		headings = addChild<sitka::Component>({.id = "contents_headings", .layout = rowLayout({0.0F, kScrollbarReserve, 0.0F, 0.0F})});
+		rule = addRule(*this);
 		rows = addRows(*this, "contents_rows", 0.0F);
 	}
 
@@ -299,6 +301,7 @@ namespace world_sim {
 		const std::vector<ContentsColumn> columns = contents->columns();
 		empty.get()->setVisible(contents->categories().empty());
 		headings.get()->setVisible(!contents->categories().empty());
+		rule.get()->setVisible(!contents->categories().empty());
 		showHeadings(columns);
 
 		std::vector<Line> lines;
@@ -335,7 +338,7 @@ namespace world_sim {
 					.label = assets::itemCategoryLabel(line.category),
 					.onPress = [this, category = line.category] { toggle(category); },
 				});
-				made.get()->show(columns, !closed.contains(line.category));
+				made.get()->show(columns, !closed.contains(line.category), line.key == lines.front().key);
 				return made;
 			},
 			[&](sitka::Component& child, const Line& line) {
@@ -344,7 +347,7 @@ namespace world_sim {
 				} else if (line.row != nullptr) {
 					static_cast<ItemLine&>(child).show(columns, *line.row);
 				} else {
-					static_cast<CategoryLine&>(child).show(columns, !closed.contains(line.category));
+					static_cast<CategoryLine&>(child).show(columns, !closed.contains(line.category), line.key == lines.front().key);
 				}
 			}
 		);

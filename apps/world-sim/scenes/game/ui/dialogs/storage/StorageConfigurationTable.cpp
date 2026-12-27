@@ -234,20 +234,21 @@ namespace world_sim {
 				  onEdit(args.onEdit),
 				  onFold(args.onFold) {}
 
-			void show(const ConfigurationRow& row, bool isOwned, bool isOpen) {
+			void show(const ConfigurationRow& row, bool isOwned, bool isOpen, bool isFirst) {
 				const sitka::Theme& theme = getContext()->getTheme();
 				const bool			isTaken = row.taken != Taken::None;
+				if (key.isCategory()) {
+					setMargin(categoryMargin(theme, isFirst));
+				}
 				if (FoldControl* arrow = fold.get()) {
 					arrow->setOpen(isOpen);
 				}
 				taken = row.taken;
 				showTick(*tick.get(), row.taken);
-				name.get()->setStyle(cellText(
-					theme,
-					!isTaken		   ? tokens::color::textDisabled
-					: key.isCategory() ? tokens::color::textBright
-									   : tokens::color::text
-				));
+				name.get()->setStyle(
+					key.isCategory() ? categoryText(theme, isTaken ? tokens::color::textBright : tokens::color::textDisabled)
+									 : cellText(theme, isTaken ? tokens::color::text : tokens::color::textDisabled)
+				);
 				current.get()->show(row);
 				if (const std::string value = ecs::storagePriorityToString(row.priority); priority.control.get()->getValue() != value) {
 					priority.control.get()->setValue(value);
@@ -437,6 +438,7 @@ namespace world_sim {
 		add("Priority", kPriorityWidth);
 		minimumHeading = add("Minimum", kAmountWidth);
 		add("Maximum", kAmountWidth);
+		addRule(*this);
 		rows = addRows(*this, "configuration_rows", ring);
 	}
 
@@ -452,7 +454,7 @@ namespace world_sim {
 			}
 		}
 		const auto fill = [&](sitka::Component& line, const ConfigurationRow* row) {
-			static_cast<ConfigurationLine&>(line).show(*row, isOwned, !closed.contains(row->key.category));
+			static_cast<ConfigurationLine&>(line).show(*row, isOwned, !closed.contains(row->key.category), row == lines.front());
 		};
 		sitka::Component& list = *rows.get();
 		list.reconcileChildren(
