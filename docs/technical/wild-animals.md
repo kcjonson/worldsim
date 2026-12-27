@@ -1,6 +1,6 @@
 # Wild animals
 
-**Status:** draft, waiting for Kevin's approval. Nothing here is built. The deer's drawing, its behavior, and the old herd placement are in the code, switched off.
+**Status:** approved by Kevin, 2026-12-26. Nothing here is built. The deer's drawing, its behavior, and the old herd placement are in the code, switched off.
 **Created:** 2026-12-26
 **Companions:** [Far Simulation](./far-simulation.md), [Low Resolution Mesh](./low-resolution-mesh.md) (what animals walk on away from colonists), [Hunting](../design/game-systems/world/hunting.md), [Colony Orders](./colony-orders.md) (Animals and hunting, as built)
 
