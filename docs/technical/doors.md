@@ -38,7 +38,7 @@ The definition's flag keeps its name and changes its meaning: `transparentToSigh
 | Sight, later light and smell | the state |
 | Drawing, the cover | the state as the player last saw it |
 | Nav, stand points, reach, way out | the setting |
-| Wall collision | locked and closed: solid. Anything else: clear |
+| Wall collision | both, as `DoorSystem` has taken them up. To a person, locked and closed: solid. To an animal, anything not always open: solid. Anything else: clear |
 | Rooms | neither |
 
 Nav never reads the state. An ordinary door is a way through whether or not it's open just now, so people coming and going never touch the mesh or a route.
@@ -52,7 +52,9 @@ A door is needed while either holds:
 - a person's disc meets the doorway's footprint, or an animal's does while the door is already open: an animal opens no door by touching it, and no door closes on one
 - a mover's route crosses it, the crossing is ahead of them, and they are within `openAheadMeters` of its near face, or their body's radius and one tick's walk if that is longer. That matters at 10x, where a colonist covers a third of a metre a tick and would otherwise have an edge in a shut door
 
-A locked door counts the first only, and only while it's still open: a body in the doorway when the lock is put on holds it open until they are out, and once shut, nobody who touches it opens it. An animal's route doesn't count. An always-open one is always needed.
+A locked door counts the first only, and only while it's still open: a body in the doorway when the lock is put on holds it open until they are out, and once shut, nobody who touches it opens it. An animal's route is listed as anybody's is, so that a change of setting can find who is on the way, but opens nothing. An always-open one is always needed.
+
+To an animal's body every door that isn't always open is wall, even one standing open for a person. When a door stops being always open it stays clear to animals until none is left in the doorway, so that nothing standing there is pushed out.
 
 A door opens in the tick it's first needed. It closes once it hasn't been needed for `holdOpenSeconds`, counted tick by tick at the speed people walk (ten times as fast at 10x, so the walk it covers is the same at every speed), and not on the clock that runs the days, **and** vision has taken a pass since it was last needed, so a door used at a fast speed is seen open by the look that ends the walk. Vision's passes come every 5 frames, so at a low frame rate the hold can run longer than its second. Both numbers go in the construction config, starting at 0.5 m and 1.0 s.
 

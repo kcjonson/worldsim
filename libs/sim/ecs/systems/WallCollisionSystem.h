@@ -6,7 +6,8 @@
 // the fallback for the cases the path can't cover: an agent with no path yet
 // (mesh still building, or beelining an unreachable goal), or one shoved into a
 // wall by crowd separation. It keeps such an agent from clipping through a solid
-// built wall, while leaving door gaps passable.
+// built wall, while leaving door gaps passable to those DoorSystem::passageOf lets in:
+// a locked door is wall once shut, and to an animal every door not always open is.
 //
 // Runs at priority 260, after PhysicsSystem (200) integrates velocity and
 // CollisionSystem (250) does agent-agent separation, so an agent pushed into a

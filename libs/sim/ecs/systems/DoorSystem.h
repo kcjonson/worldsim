@@ -5,7 +5,7 @@
 // An ordinary door is open while somebody needs it, and until holdOpenSeconds after: a body stands in the doorway, or a
 // walking mover's route goes through it and he has come up to it. An always-open one is open.
 // Any body in a locked door holds it while it is still open; once shut, nothing opens it.
-// An animal opens no door, and holds an open one only by standing in it.
+// An animal opens no door, and holds an open one only by standing in it. Only an always-open door lets one in.
 //
 // The state moves nothing else: not ConstructionWorld::version(), not the nav mesh, not a route.
 
@@ -40,6 +40,12 @@ class DoorSystem : public ISystem {
 		std::uint64_t revision = 0; // moves each time this door opens or closes
 	};
 
+	/// Whose bodies the doorway is clear for (WallCollisionSystem); to the rest it is wall.
+	struct Passage {
+		bool people = false;  // unless locked and shut
+		bool animals = false; // while always open and, after that, until no animal is left in it
+	};
+
 	/// A door a mover's route goes through. Leg n of a route ends at its waypoint n. A doorway with a waypoint in it is
 	/// entered on one leg and left on a later one.
 	struct RouteDoor {
@@ -62,12 +68,15 @@ class DoorSystem : public ISystem {
 	/// None for an opening that is no built door, and for one built since the last update.
 	[[nodiscard]] std::optional<DoorState> stateOf(construction::OpeningId door) const;
 
+	/// None as for stateOf. By the setting as last taken up, so one changed in a pause waits it out.
+	[[nodiscard]] std::optional<Passage> passageOf(construction::OpeningId door) const;
+
 	/// Moves when any door opens or closes, or one comes or goes, and at nothing else. In a pause only the last two happen.
 	[[nodiscard]] std::uint64_t stateVersion() const { return stateChanges; }
 
 	/// The doors the mover's route goes through, in the order he comes to them, from where he was when the list was made: at the
 	/// first update after the route landed, and again when a door is built, taken out, or moved. Those he has passed since stay in it.
-	/// Empty for an animal.
+	/// An animal's are listed too, though it opens none of them.
 	[[nodiscard]] std::span<const RouteDoor> doorsOnRoute(EntityID mover) const;
 
   private:
@@ -93,6 +102,8 @@ class DoorSystem : public ISystem {
 		Doorway					  doorway;
 		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up, which waits out a pause
 		DoorState				  state;
+		bool					  isClearForAnimals = false;
+		std::uint64_t			  animalTick = 0; // when an animal was last in it
 		std::uint64_t			  neededTick = 0;
 		double					  neededAt = 0.0;		  // on `clock`
 		double					  neededAtGameTime = 0.0; // TimeSystem::simulationSeconds
@@ -106,6 +117,7 @@ class DoorSystem : public ISystem {
 		std::vector<RouteDoor> doors;
 	};
 
+	[[nodiscard]] const Door* find(construction::OpeningId door) const;
 	[[nodiscard]] static std::optional<Doorway> doorwayOf(const construction::ConstructionWorld& world, const construction::Opening& opening);
 
 	/// Takes up the doors built, taken out, or moved since the last update.
