@@ -78,7 +78,7 @@ namespace geometry {
 	}
 
 	// A stored point plus an offset worked out in millimetres (section 4's "start plus rounded difference"): the
-	// offset is taken to the nanometre first, as a world point would hold it, then to the millimetre, ties up. An
+	// offset is taken to the nanometre first, then to the millimetre, ties up. An
 	// offset worked out in one frame and the same offset worked out in another differ only by rounding, well under a
 	// nanometre, so both meet a tie the same way. This is the one implementation of that rule.
 	inline Vec2i64 offsetRounded(const Vec2i64& from, double offsetXMillimeters, double offsetYMillimeters) {
