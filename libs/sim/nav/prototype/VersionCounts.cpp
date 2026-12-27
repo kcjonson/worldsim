@@ -33,6 +33,19 @@ namespace prototype {
 
 	} // namespace
 
+	void CopyCounts::add(const geometry::globe::KindMesh& made, const geometry::globe::KindMesh& base, std::int64_t copiedBytes) {
+		for (const auto& [name, pages] : made.copiedSince(base)) {
+			geometry::globe::CopiedPages& all = byArray[name];
+			all.leaves += pages.leaves;
+			all.leafBytes += pages.leafBytes;
+			all.branches += pages.branches;
+			all.branchBytes += pages.branchBytes;
+		}
+		allBytes += copiedBytes;
+		forkBytes += copiedBytes - made.shares().copiedBytes();
+		mostBytes = std::max(mostBytes, made.shares().sharedLedger()->bytes.load());
+	}
+
 	void putVersionColumns(const PutColumn& put, const VersionCounts& counts, const std::vector<PatchRecord>& patches) {
 		const SearchCounts& searches = counts.searches;
 		put("no_way_asked_again", std::to_string(searches.noWayAskedAgain));

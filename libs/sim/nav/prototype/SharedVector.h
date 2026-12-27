@@ -84,6 +84,17 @@ namespace geometry::globe {
 		bool		 isDeep = false;
 	};
 
+	// The pages of one array that a version copied, for the bench to tell what copying goes into. Counted afterwards by comparing
+	// two versions, so that making one costs nothing more.
+	struct CopiedPages {
+		std::int64_t leaves = 0;
+		std::int64_t leafBytes = 0;
+		std::int64_t branches = 0;
+		std::int64_t branchBytes = 0;
+
+		std::int64_t bytes() const { return leafBytes + branchBytes; }
+	};
+
 	template <typename Held>
 	class SharedPage {
 	  public:
@@ -310,6 +321,25 @@ namespace geometry::globe {
 						if (!same((*(*now)[leaf])[slot], (*(*before)[leaf])[slot])) {
 							visit((at << kBranchShift) + (leaf << kLeafShift) + slot);
 						}
+					}
+				}
+			}
+		}
+
+		// Adds the pages this one has instead of those of `base`, which it was made from.
+		void countCopied(const SharedVector& base, CopiedPages& copied) const {
+			for (std::size_t at = 0; at < std::min(branches.size(), base.branches.size()); ++at) {
+				const SharedPage<Branch>& now = branches[at];
+				const SharedPage<Branch>& before = base.branches[at];
+				if (now == before || before == base.blankBranch) {
+					continue;
+				}
+				++copied.branches;
+				copied.branchBytes += now.bytes();
+				for (std::size_t leaf = 0; leaf < kLeaves; ++leaf) {
+					if ((*now)[leaf] != (*before)[leaf] && (*before)[leaf] != base.blankLeaf) {
+						++copied.leaves;
+						copied.leafBytes += (*now)[leaf].bytes();
 					}
 				}
 			}

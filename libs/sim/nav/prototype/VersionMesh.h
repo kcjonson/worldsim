@@ -160,6 +160,7 @@ namespace prototype {
 		std::vector<PatchRecord> patches;
 		std::int64_t			 timesGivenWay = 0;
 		HoldCounts				 holds;
+		CopyCounts				 copies;
 	};
 
 } // namespace prototype

@@ -85,6 +85,13 @@ namespace geometry::globe {
 		std::int32_t  componentSize(nav::ComponentLabel label) const { return sizes[static_cast<std::size_t>(label)]; }
 		std::uint64_t epoch() const { return connectivityEpoch; } // nav::MeshComponents'
 
+		// SharedVector's.
+		void countCopied(const KindLabels& base, CopiedPages& copied) const {
+			labels.countCopied(base.labels, copied);
+			sizes.countCopied(base.sizes, copied);
+			freeLabels.countCopied(base.freeLabels, copied);
+		}
+
 	  private:
 		class Update;
 

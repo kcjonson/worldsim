@@ -69,6 +69,7 @@ namespace prototype {
 		}
 		landings.clear();
 		patches.clear();
+		copies = {};
 	}
 
 	// InPlaceMesh's.
@@ -283,8 +284,13 @@ namespace prototype {
 
 	void VersionMesh::waitFor(Patch& making) {
 		making.record.isLate = making.maker->worker.isBusy();
-		const Waiting waiting(waits, WaitFor::Due);
-		making.maker->worker.wait();
+		{
+			const Waiting waiting(waits, WaitFor::Due);
+			making.maker->worker.wait();
+		}
+		if (keeps != Kept::None) {
+			copies.add(*making.mesh, *making.base, making.record.copiedBytes);
+		}
 	}
 
 	void VersionMesh::letGoOf(Patch& done) {
@@ -414,6 +420,7 @@ namespace prototype {
 		counts.searches = routes.counts();
 		counts.gaveWay = timesGivenWay;
 		counts.holds = holds;
+		counts.copies = copies;
 	}
 
 	bool VersionMesh::isChunkComing(const Place& place) const {

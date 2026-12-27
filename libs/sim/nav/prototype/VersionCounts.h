@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Clock.h"
+#include "KindMesh.h"
 #include "MeshVariant.h"
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -28,9 +30,20 @@ namespace prototype {
 		std::int64_t wallsAsked = 0; // while something waited, which were not even gathered. Trees are felled for walls alone.
 	};
 
+	// What patches copied, by array. Only where versions are kept for the checks, and nothing of what was there before the play.
+	struct CopyCounts {
+		std::map<std::string, geometry::globe::CopiedPages> byArray;
+		std::int64_t										forkBytes = 0; // the lists of branches
+		std::int64_t										allBytes = 0;  // as the patches' own records have it, forks too
+		std::int64_t										mostBytes = 0; // of all versions together, at the most
+
+		void add(const geometry::globe::KindMesh& made, const geometry::globe::KindMesh& base, std::int64_t copiedBytes);
+	};
+
 	struct VersionCounts {
 		SearchCounts		  searches;
 		HoldCounts			  holds;
+		CopyCounts			  copies;
 		std::int64_t		  gaveWay = 0; // patches of sparse chunks that were made again with what couldn't wait
 		std::int64_t		  scratchBytes = 0;
 		std::vector<WorkTime> freeing; // each turn of the thread that lets go of old versions

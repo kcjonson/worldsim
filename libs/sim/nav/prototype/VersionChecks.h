@@ -30,4 +30,7 @@ namespace prototype {
 	std::vector<CheckResult>
 	checkVersions(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets, int slowSearchPart);
 
+	// Not a check: the bytes patches copy, by array, for a box swapped again and again and for a play with no routes asked.
+	std::vector<CheckResult> countCopies(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets);
+
 } // namespace prototype

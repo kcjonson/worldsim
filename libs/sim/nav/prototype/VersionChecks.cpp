@@ -813,6 +813,69 @@ namespace prototype {
 			);
 		}
 
+		std::vector<CheckResult> tellCopies(const std::string& what, const CopyCounts& copies, std::int64_t trianglesChanged) {
+			std::vector<std::pair<std::string, geometry::globe::CopiedPages>> arrays(copies.byArray.begin(), copies.byArray.end());
+			std::ranges::sort(arrays, std::ranges::greater{}, [](const auto& each) { return each.second.bytes(); });
+			std::vector<CheckResult> told;
+			std::int64_t			 found = copies.forkBytes;
+			for (const auto& [name, pages] : arrays) {
+				found += pages.bytes();
+				told.push_back(
+					{.name = what + ", " + name,
+					 .isPassed = true,
+					 .detail = std::to_string(pages.bytes()) + " bytes, " + std::to_string(pages.leaves) + " leaves of " +
+							   std::to_string(pages.leafBytes) + ", " + std::to_string(pages.branches) + " branches of " +
+							   std::to_string(pages.branchBytes)}
+				);
+			}
+			told.push_back(
+				{.name = what + ", all",
+				 .isPassed = true,
+				 .detail = std::to_string(copies.allBytes) + " bytes, " + std::to_string(copies.forkBytes) +
+						   " of them lists of branches, " + std::to_string(copies.allBytes - found) + " not found; " +
+						   std::to_string(trianglesChanged) + " triangles changed; at most " + std::to_string(copies.mostBytes) +
+						   " bytes in all versions"}
+			);
+			return told;
+		}
+
+		// One box of many goes and another comes a little way off, again and again.
+		std::vector<CheckResult> tellSwaps() {
+			constexpr double		kHalf = 100.0;
+			constexpr double		kApart = 6.0;
+			constexpr double		kSize = 0.5;
+			constexpr int			kSwaps = 1000;
+			const SmallMesh			mesh(kHalf + kApart);
+			std::vector<glm::dvec2> spots;
+			std::vector<NavOutline> boxes;
+			for (double south = -kHalf; south < kHalf; south += kApart) {
+				for (double east = -kHalf; east < kHalf; east += kApart) {
+					spots.emplace_back(east, south);
+					boxes.push_back(mesh.box(spots.back(), spots.back() + glm::dvec2(kSize)));
+				}
+			}
+			PatchEdits first;
+			first.adds = boxes;
+			auto [newest, report] = mesh.made(mesh.ground(), first);
+			std::vector<geometry::nav::RingId> standing = report.added;
+			std::mt19937					   random(5);
+			CopyCounts						   copies;
+			std::int64_t					   changed = 0;
+			for (int swap = 0; swap < kSwaps; ++swap) {
+				const std::size_t which = random() % spots.size();
+				const glm::dvec2  low = spots[which] + glm::dvec2(random() % 4, random() % 4);
+				PatchEdits		  edits;
+				edits.removes = {standing[which]};
+				edits.adds = {mesh.box(low, low + glm::dvec2(kSize))};
+				auto [next, swapped] = mesh.made(newest, edits);
+				copies.add(*next, *newest, next->shares().copiedBytes());
+				changed += static_cast<std::int64_t>(swapped.changes.size());
+				standing[which] = swapped.added.front();
+				newest = std::move(next);
+			}
+			return tellCopies(std::to_string(kSwaps) + " swaps", copies, changed);
+		}
+
 	} // namespace
 
 	std::vector<CheckResult>
@@ -854,6 +917,40 @@ namespace prototype {
 			slow.search = std::max<std::int64_t>(2, budgets.search / slowSearchPart);
 			results.push_back(checkPlay(entry, map, play, slow));
 		}
+		return results;
+	}
+
+	std::vector<CheckResult> countCopies(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets) {
+		std::vector<CheckResult> results = tellSwaps();
+		WaitClock				 waits;
+		const auto				 variant = entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keeps = Kept::Few});
+		variant->prepare();
+		variant->takeLandings();
+		Stage		 stage(play, false);
+		const Steps	 steps(play, budgets);
+		const auto	 ticks = static_cast<Tick>(play.world.size());
+		std::int64_t changed = 0;
+		Tick		 tick = 0;
+		for (Step step = 0; tick < ticks; ++step) {
+			Requests requests;
+			for (; tick < std::min(ticks, steps.ticksUntil(step)); ++tick) {
+				stage.advance(tick, requests);
+			}
+			variant->beginStep(step, requests);
+			for (const Landing& landing : variant->takeLandings()) {
+				if (landing.kind == AskKind::Ground && !landing.isDropped) {
+					stage.landed(landing.id);
+				}
+			}
+			variant->endStep();
+			for (const PatchRecord& patch : variant->takePatches()) {
+				changed += patch.trianglesChanged;
+			}
+		}
+		VersionCounts counts;
+		variant->takeVersionCounts(counts);
+		const std::vector<CheckResult> told = tellCopies("the play", counts.copies, changed);
+		results.insert(results.end(), told.begin(), told.end());
 		return results;
 	}
 

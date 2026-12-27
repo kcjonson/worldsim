@@ -59,7 +59,7 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference", "--copies"};
 		const std::vector<std::string> named{
 			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
 		};
@@ -195,6 +195,9 @@ namespace {
 			return print(checkInterface(*map, play)) ? 0 : 1;
 		}
 		const VariantEntry& entry = variantNamed(options.get("--variants"));
+		if (options.has("--copies")) {
+			return !entry.changesInPlace && print(countCopies(entry, *map, play, budgetsOf(options))) ? 0 : 1;
+		}
 		if (options.has("--check")) {
 			const bool isSettled = print(checkSettled(entry, *map, play));
 			Budgets	   budgets = budgetsOf(options);

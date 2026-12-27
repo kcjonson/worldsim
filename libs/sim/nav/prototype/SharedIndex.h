@@ -107,6 +107,15 @@ namespace geometry::globe {
 			drain();
 		}
 
+		// SharedVector's.
+		void countCopied(const SharedKeyMap& base, CopiedPages& copied) const {
+			const bool hasGrown = table.size() != base.table.size();
+			(hasGrown ? old : table).countCopied(base.table, copied);
+			if (!hasGrown) {
+				old.countCopied(base.old, copied);
+			}
+		}
+
 	  private:
 		enum class State : std::uint8_t { Empty, Full, Gone };
 		struct Slot {
@@ -255,6 +264,12 @@ namespace geometry::globe {
 			nextWith.write(static_cast<std::size_t>(at)) = next;
 		}
 
+		// SharedVector's.
+		void countCopied(const SharedIds& base, CopiedPages& copied) const {
+			firstWith.countCopied(base.firstWith, copied);
+			nextWith.countCopied(base.nextWith, copied);
+		}
+
 	  private:
 		SharedKeyMap					firstWith;
 		SharedVector<std::int32_t, 512> nextWith; // by id: another with the same key, or -1
@@ -341,6 +356,12 @@ namespace geometry::globe {
 			return true;
 		}
 
+		// SharedVector's.
+		void countCopied(const SharedFreeIds& base, CopiedPages& copied) const {
+			ready.countCopied(base.ready, copied);
+			freeIn.countCopied(base.freeIn, copied);
+		}
+
 	  private:
 		static constexpr std::int32_t kBlock = 64;
 		static constexpr std::int32_t kBlocksTogether = 16; // of one area's new ones
@@ -405,6 +426,14 @@ namespace geometry::globe {
 				});
 			});
 			boxes.write(static_cast<std::size_t>(id)) = kNowhere;
+		}
+
+		// SharedVector's.
+		void countCopied(const SharedGrid& base, CopiedPages& ofBoxes, CopiedPages& ofLists, CopiedPages& ofCells) const {
+			boxes.countCopied(base.boxes, ofBoxes);
+			lists.countCopied(base.lists, ofLists);
+			listIds.countCopied(base.listIds, ofLists);
+			cells.countCopied(base.cells, ofCells);
 		}
 
 		// The box an id in it was put in with.

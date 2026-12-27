@@ -1165,6 +1165,52 @@ namespace geometry::globe {
 		doorBook.recount(*writer, bytesOfCopy);
 	}
 
+	std::map<std::string, CopiedPages> KindMesh::copiedSince(const KindMesh& base) const {
+		std::map<std::string, CopiedPages> copied;
+		const auto						   count = [&](const char* name, const auto& now, const auto& before) {
+			now.countCopied(before, copied[name]);
+		};
+		const auto countGrid = [&](const std::string& name, const SharedGrid& now, const SharedGrid& before) {
+			now.countCopied(before, copied[name + " boxes"], copied[name + " lists"], copied[name + " cells"]);
+		};
+		count("outlines", outlines, base.outlines);
+		for (std::size_t ring = 0; ring < std::min(outlines.size(), base.outlines.size()); ++ring) {
+			if (base.outlines[ring] && outlines[ring] && outlines[ring] != base.outlines[ring]) {
+				++copied["outlines"].leaves;
+				copied["outlines"].leafBytes += outlines[ring].bytes();
+			}
+		}
+		countGrid("outlineGrid", outlineGrid, base.outlineGrid);
+		count("lines", lines, base.lines);
+		countGrid("lineGrid", lineGrid, base.lineGrid);
+		count("links", links, base.links);
+		count("linkAt", linkAt, base.linkAt);
+		count("places", places, base.places);
+		count("placeUses", placeUses, base.placeUses);
+		count("fixedLinksAt", fixedLinksAt, base.fixedLinksAt);
+		count("placeAt", placeAt, base.placeAt);
+		count("tris", tris, base.tris);
+		count("edgeLinks", edgeLinks, base.edgeLinks);
+		count("coverIds", coverIds, base.coverIds);
+		count("live", live, base.live);
+		count("detailedLive", detailedLive, base.detailedLive);
+		countGrid("triangleGrid", triangleGrid, base.triangleGrid);
+		count("covers", covers, base.covers);
+		count("coverUses", coverUses, base.coverUses);
+		count("coverAt", coverAt, base.coverAt);
+		count("labels", labels, base.labels);
+		count("detailedLabels", detailedLabels, base.detailedLabels);
+		count("groupOutlines", groupOutlines, base.groupOutlines);
+		for (std::size_t each = 0; each < std::min(freeIds.size(), base.freeIds.size()); ++each) {
+			count("freeIds", freeIds[each], base.freeIds[each]);
+		}
+		if (doorBook != base.doorBook) {
+			++copied["doorBook"].leaves;
+			copied["doorBook"].leafBytes += doorBook.bytes();
+		}
+		return copied;
+	}
+
 	std::int64_t KindMesh::vertexSlots() const {
 		std::int64_t slots = 0;
 		for (std::size_t at = static_cast<std::size_t>(IdOf::Place); at < freeIds.size(); at += kIdKinds) {

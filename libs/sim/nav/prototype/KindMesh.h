@@ -125,6 +125,8 @@ namespace geometry::globe {
 		void finish(const PatchReport& report, KindWorkspace& scratch);
 
 		const ShareWriter& shares() const { return *writer; }
+		// By array, the pages this version copied of `base`, which it was forked from.
+		std::map<std::string, CopiedPages> copiedSince(const KindMesh& base) const;
 
 		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
 		// counter-clockwise seen from above. A patch leaves their corridor widths to refreshWidths.
