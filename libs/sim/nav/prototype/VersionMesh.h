@@ -32,9 +32,9 @@
 //   - A group that ground asked for rests on goes with it whatever it costs. Where that is more than may be under way, the
 //     batch waits for room, which is for less time than the chunks' own patch would take.
 //
-// None is put off for ever. A step's budget is free again whenever a patch begins, so each takes a group that waits, if any
-// does, and none is made before all that wait have gone. At most `span` groups wait, so each lands with one of the next `span`
-// patches, and if a wall comes at every step, within that many steps and one.
+// None is put off for ever. A step's budget is free again whenever a patch begins, so each with something asked takes a group
+// that waits, if any does. No group is made while one waits, and a patch has `span` of them at most, so no more than that wait
+// at once, and each lands with one of the next `span` patches that land. A patch that gives way doesn't land, and isn't counted.
 //
 // The patch that gave way goes on to its end, on another thread, and counts as work until it was due. No other chunks go
 // alone before that, so two threads are enough.

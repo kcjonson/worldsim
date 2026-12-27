@@ -15,8 +15,8 @@ namespace prototype {
 	//
 	// Of a case with walls, on a mesh of its own:
 	// 4. A wall lands after its own work and no more, whether chunks were asked before it or with it. The chunks land too, and
-	//    the patch that gave way is on the books until it was due. With a wall at every step they land in the order they were
-	//    asked, and the last of 12 with the fourth wall.
+	//    the patch that gave way is on the books until it was due. While walls keep coming they land in the order they were asked,
+	//    each with one of the four patches with walls after the one it first went out in.
 	//
 	// And with Kind::Walls, as once is enough, on small meshes made for it:
 	// 5. "No way" is asked again once if something opened, and never more.

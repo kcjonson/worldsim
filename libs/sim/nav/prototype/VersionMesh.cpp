@@ -198,7 +198,7 @@ namespace prototype {
 			(goes[at] ? next->groups : left).push_back(std::move(groups[at]));
 		}
 		groups = std::move(left);
-		while (groups.empty() && counted.chunks < most) {
+		while (groups.empty() && next->groups.size() < static_cast<std::size_t>(span) && counted.chunks < most) {
 			ChunkGroup group = makeGroup(std::min(budgets.chunks, most - counted.chunks), next->groups);
 			if (group.events.empty()) {
 				break;

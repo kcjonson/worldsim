@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <set>
@@ -226,71 +227,182 @@ namespace prototype {
 			return resultOf(name, faults, std::to_string(chunks.size()) + " chunks in " + std::to_string(patches.size()) + " patches");
 		}
 
-		// A play's walls, one at every step, from the step after 12 chunks are asked. Each lands in its own time, and the chunks
-		// with the first four of them, in order.
-		CheckResult checkChunksAmongWalls(const VariantEntry& entry, const CountryMap& map, const Play& play) {
-			std::vector<std::string> faults;
-			const Budgets			 budgets = Budgets::ofPlay();
-			WaitClock				 waits;
-			const auto				 variant = entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets});
+		// What a variant told of a play of these checks' own, asked step by step and then settled.
+		struct Told {
+			std::vector<std::pair<Step, Landing>> landings;
+			std::vector<PatchRecord>			  patches;
+			VersionCounts						  counts;
+			bool								  isAsMadeFresh = false;
+
+			std::vector<Step> landedAt(AskKind kind, std::uint32_t id) const {
+				std::vector<Step> steps;
+				for (const auto& [step, landing] : landings) {
+					if (landing.kind == kind && landing.id == id) {
+						steps.push_back(step);
+					}
+				}
+				return steps;
+			}
+		};
+		Told tellOf(
+			const VariantEntry&					 entry,
+			const CountryMap&					 map,
+			const Play&							 play,
+			const Budgets&						 budgets,
+			Step								 steps,
+			const std::function<Requests(Step)>& askedAt
+		) {
+			Told	   told;
+			WaitClock  waits;
+			const auto variant = entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets});
 			variant->prepare();
 			variant->takeLandings();
 			variant->takePatches();
-
-			const auto				  most = static_cast<std::size_t>(budgets.chunks * budgets.span);
-			std::vector<std::int32_t> chunks;
-			for (std::int32_t chunk = 0; chunk < static_cast<std::int32_t>(map.country().chunks.size()) && chunks.size() < most; ++chunk) {
-				if (std::ranges::find(play.chunksBefore, chunk) == play.chunksBefore.end()) {
-					chunks.push_back(chunk);
-				}
-			}
-			std::vector<std::int32_t> chunksLanded;
-			std::size_t				  wallsLanded = 0;
-			Step					  lastAt = 0;
-			std::vector<PatchRecord>  patches;
-			constexpr Step			  kAfter = 40;
-			for (Step step = 0; step < play.structures.size() + kAfter; ++step) {
-				Requests requests;
-				if (step == 0) {
-					requests.chunksIn = chunks;
-				} else if (step <= play.structures.size()) {
-					requests.structures = {play.structures[step - 1].id};
-				}
-				variant->beginStep(step, requests);
+			for (Step step = 0; step < steps; ++step) {
+				variant->beginStep(step, askedAt(step));
 				for (const Landing& landing : variant->takeLandings()) {
-					if (landing.kind == AskKind::ChunkIn) {
-						chunksLanded.push_back(static_cast<std::int32_t>(landing.id));
-						lastAt = step;
-					} else if (landing.kind == AskKind::Structure) {
-						++wallsLanded;
-						if (step != landing.id + 2) {
-							faults.push_back("wall " + std::to_string(landing.id) + " landed at step " + std::to_string(step));
-						}
-					}
+					told.landings.emplace_back(step, landing);
 				}
 				variant->endStep();
 				for (PatchRecord& patch : variant->takePatches()) {
 					patch.landedAt = step;
-					patches.push_back(patch);
+					told.patches.push_back(patch);
 				}
 			}
-			if (wallsLanded != play.structures.size()) {
-				faults.push_back(std::to_string(wallsLanded) + " walls landed of " + std::to_string(play.structures.size()));
+			variant->takeVersionCounts(told.counts);
+			variant->settle();
+			told.isAsMadeFresh = variant->facts() == variant->factsMadeFresh();
+			return told;
+		}
+
+		// Chunks that aren't there before a play, the nearest to the middle first. Fewer than `count` where the country has no more.
+		std::vector<std::int32_t> chunksNotIn(const CountryMap& map, const Play& play, std::size_t count) {
+			std::vector<std::int32_t> chunks;
+			for (std::int32_t chunk = 0; chunk < static_cast<std::int32_t>(map.country().chunks.size()) && chunks.size() < count; ++chunk) {
+				if (std::ranges::find(play.chunksBefore, chunk) == play.chunksBefore.end()) {
+					chunks.push_back(chunk);
+				}
 			}
-			if (chunksLanded != chunks) {
-				faults.push_back(std::to_string(chunksLanded.size()) + " chunks landed, or not in the order they were asked");
+			return chunks;
+		}
+
+		// A pass, as nothing is wrong, but one that says so.
+		CheckResult notTried(const std::string& name, const std::string& reason) {
+			return {.name = "NOT TRIED: " + name, .isPassed = true, .detail = reason};
+		}
+
+		std::string listOf(const std::vector<Step>& steps) {
+			std::string text;
+			for (const Step step : steps) {
+				text += (text.empty() ? "" : ", ") + std::to_string(step);
 			}
-			if (lastAt > budgets.span + 1) {
-				faults.push_back("the last chunk landed at step " + std::to_string(lastAt));
+			return text.empty() ? "never" : text;
+		}
+
+		struct ChunksAsked {
+			Step		at;
+			std::size_t count;
+		};
+
+		// A play's first walls at these steps, each of which has to land in its own time. The chunks have to land in the order they
+		// were asked, and those of a patch of chunks alone with one of the four patches with walls that come next (VersionMesh.h).
+		CheckResult checkChunksAmongWalls(
+			const std::string&				name,
+			const VariantEntry&				entry,
+			const CountryMap&				map,
+			const Play&						play,
+			const std::vector<ChunksAsked>& waves,
+			const std::vector<Step>&		wallsAt
+		) {
+			if (play.structures.size() < wallsAt.size()) {
+				return notTried(
+					name,
+					"it needs " + std::to_string(wallsAt.size()) + " walls, and the play has " + std::to_string(play.structures.size())
+				);
 			}
-			const WorkSums work = sumWork(budgets, patches, {});
+			std::size_t count = 0;
+			for (const ChunksAsked& wave : waves) {
+				count += wave.count;
+			}
+			const std::vector<std::int32_t> chunks = chunksNotIn(map, play, count);
+			if (chunks.size() < count) {
+				return {
+					.name = name,
+					.detail = "the country has " + std::to_string(chunks.size()) + " chunks left, and it needs " + std::to_string(count)
+				};
+			}
+			const Budgets  budgets = Budgets::ofPlay();
+			constexpr Step kAfter = 40;
+			const Told	   told = tellOf(entry, map, play, budgets, wallsAt.back() + kAfter, [&](Step step) {
+				Requests	requests;
+				std::size_t next = 0;
+				for (const ChunksAsked& wave : waves) {
+					for (std::size_t each = 0; each < wave.count; ++each, ++next) {
+						if (wave.at == step) {
+							requests.chunksIn.push_back(chunks[next]);
+						}
+					}
+				}
+				for (std::size_t wall = 0; wall < wallsAt.size(); ++wall) {
+					if (wallsAt[wall] == step) {
+						requests.structures.push_back(play.structures[wall].id);
+					}
+				}
+				return requests;
+			});
+
+			std::vector<std::string> faults;
+			for (std::size_t wall = 0; wall < wallsAt.size(); ++wall) {
+				const std::vector<Step> landed = told.landedAt(AskKind::Structure, play.structures[wall].id);
+				if (landed != std::vector<Step>{wallsAt[wall] + 1}) {
+					faults.push_back("the wall asked at step " + std::to_string(wallsAt[wall]) + " landed at " + listOf(landed));
+				}
+			}
+			std::vector<std::int32_t> landedChunks;
+			std::vector<Step>		  chunkSteps;
+			for (const auto& [step, landing] : told.landings) {
+				if (landing.kind == AskKind::ChunkIn) {
+					landedChunks.push_back(static_cast<std::int32_t>(landing.id));
+					chunkSteps.push_back(step);
+				}
+			}
+			if (landedChunks != chunks) {
+				faults.push_back(std::to_string(landedChunks.size()) + " chunks landed, or not in the order they were asked");
+			}
+
+			std::vector<PatchRecord> withWalls;
+			std::ranges::copy_if(told.patches, std::back_inserter(withWalls), [](const PatchRecord& patch) {
+				return patch.structures > 0;
+			});
+			std::ranges::sort(withWalls, {}, &PatchRecord::startedAt);
+			const auto landedBy = [&](Step step) {
+				return std::ranges::count_if(chunkSteps, [step](Step at) { return at <= step; });
+			};
+			std::int64_t triedPatches = 0;
+			for (const PatchRecord& alone : told.patches) {
+				if (alone.structures > 0) {
+					continue;
+				}
+				const auto first = std::ranges::upper_bound(withWalls, alone.startedAt, {}, &PatchRecord::startedAt);
+				if (std::distance(first, withWalls.end()) < static_cast<std::ptrdiff_t>(budgets.span)) {
+					continue;
+				}
+				++triedPatches;
+				const Step last = (first + static_cast<std::ptrdiff_t>(budgets.span) - 1)->landedAt;
+				const auto landed = landedBy(last) - landedBy(alone.startedAt);
+				if (landed < alone.chunksIn) {
+					faults.push_back(
+						"of " + std::to_string(alone.chunksIn) + " chunks begun at step " + std::to_string(alone.startedAt) + ", " +
+						std::to_string(landed) + " were in after " + std::to_string(budgets.span) + " patches with walls"
+					);
+				}
+			}
+			if (triedPatches == 0) {
+				faults.emplace_back("no patch of chunks alone had enough walls after it to tell");
+			}
+			const WorkSums work = sumWork(budgets, told.patches, {});
 			faults.insert(faults.end(), work.faults.begin(), work.faults.end());
-			return resultOf(
-				"chunks go in among walls that keep coming, first asked first",
-				faults,
-				std::to_string(chunks.size()) + " chunks, " + std::to_string(play.structures.size()) +
-					" walls, the last chunk in at step " + std::to_string(lastAt)
-			);
+			return resultOf(name, faults, std::to_string(wallsAt.size()) + " walls, chunks in at steps " + listOf(chunkSteps));
 		}
 
 		// Ground asked with a wall, on a chunk whose water is on its way out in the last group of a wave. Nothing where the play has
@@ -650,10 +762,23 @@ namespace prototype {
 		if (!play.structures.empty()) {
 			results.push_back(checkWallFirst("a wall doesn't wait for chunks asked before it", entry, map, play, 12, true));
 			results.push_back(checkWallFirst("a wall takes no longer for the chunks asked with it", entry, map, play, 12, false));
-			// With fewer walls the last chunks wait for the budget, and not for a wall.
-			if (play.structures.size() >= static_cast<std::size_t>(Budgets::ofPlay().span)) {
-				results.push_back(checkChunksAmongWalls(entry, map, play));
-			}
+			results.push_back(checkChunksAmongWalls(
+				"12 chunks go in among walls that keep coming, first asked first",
+				entry,
+				map,
+				play,
+				{{.at = 0, .count = 12}},
+				{1, 2, 3, 4, 5, 6}
+			));
+			// The first wall leaves a batch of one chunk behind, and those made after it are one fewer for that.
+			results.push_back(checkChunksAmongWalls(
+				"chunks behind a small batch wait for no more than four patches",
+				entry,
+				map,
+				play,
+				{{.at = 0, .count = 4}, {.at = 1, .count = 11}},
+				{1, 5, 6, 7, 8, 9}
+			));
 			const std::vector<CheckResult> water = checkWaterAgain(entry, map, play);
 			results.insert(results.end(), water.begin(), water.end());
 		}
