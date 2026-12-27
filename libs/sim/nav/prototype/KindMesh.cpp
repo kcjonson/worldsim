@@ -1517,6 +1517,13 @@ namespace geometry::globe {
 	}
 
 	std::string KindMesh::validate() const {
+		// One of its own, so that a mistake in the mesh's shows.
+		SpaceGrid blockedOutlines;
+		for (RingId ring = 0; ring < static_cast<RingId>(outlines.size()); ++ring) {
+			if (outlines[index(ring)] && outlines[index(ring)]->drawn.blocked) {
+				blockedOutlines.insert(ring, boxRound(planet, outlines[index(ring)]->drawn.ring).grown(kReachMillimeters));
+			}
+		}
 		std::vector<std::int32_t> uses(places.size(), 0);
 		std::int32_t			  live = 0;
 		std::size_t				  halfEdges = 0;
@@ -1541,17 +1548,22 @@ namespace geometry::globe {
 			if (isDetailed(triangle) != hasDetailed) {
 				return wrong("is of the wrong kind of ground");
 			}
-			for (RingId ring = 0; ring < static_cast<RingId>(outlines.size()); ++ring) {
-				if (outlines[index(ring)] && outlines[index(ring)]->drawn.blocked) {
-					const SnappedOutline::Middle middle = outlines[index(ring)]->snapped.middleOf(
-						outlines[index(ring)]->drawn.ring, corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)
-					);
-					if (middle.on) {
-						return wrong("a blocked outline runs through it");
-					}
-					if (middle.inside) {
-						inside.push_back(ring);
-					}
+			std::vector<RingId> near;
+			blockedOutlines.any(boxRound(planet, std::array{corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)}), [&](RingId ring) {
+				near.push_back(ring);
+				return false;
+			});
+			std::ranges::sort(near);
+			near.erase(std::ranges::unique(near).begin(), near.end());
+			for (const RingId ring : near) {
+				const SnappedOutline::Middle middle = outlines[index(ring)]->snapped.middleOf(
+					outlines[index(ring)]->drawn.ring, corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)
+				);
+				if (middle.on) {
+					return wrong("a blocked outline runs through it");
+				}
+				if (middle.inside) {
+					inside.push_back(ring);
 				}
 			}
 			if (inside != cover(triangle)) {
