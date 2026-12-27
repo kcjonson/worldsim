@@ -4661,7 +4661,7 @@ namespace worldview {
 					.maxY = std::numeric_limits<float>::lowest(),
 				};
 				const auto base = static_cast<std::uint32_t>(held.positions.size());
-				for (const glm::vec2 position : piece.positions) {
+				for (const glm::vec2 position : piece.positions.empty() ? piece.openPositions : piece.positions) {
 					range.minX = std::min(range.minX, position.x);
 					range.maxX = std::max(range.maxX, position.x);
 					range.minY = std::min(range.minY, position.y);
@@ -4704,7 +4704,7 @@ namespace worldview {
 					 .doorPieceCount = static_cast<std::uint32_t>(view.doorPieces.size()) - firstDoorPiece}
 				);
 			}
-			if (!held.positions.empty()) {
+			if (!held.positions.empty() || !held.openPositions.empty()) {
 				close();
 			}
 		}

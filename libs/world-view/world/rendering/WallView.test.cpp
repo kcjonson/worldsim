@@ -425,7 +425,7 @@ namespace {
 					into.indices.push_back(static_cast<std::uint16_t>(went[vertex]));
 				}
 			}
-			EXPECT_LE(into.vertices.size(), worldview::kMaxViewVertices);
+			EXPECT_LE(into.vertices.size(), worldview::kWallChunkVertexLimit);
 			strip.range.firstIndex = first;
 			strip.range.indexCount = static_cast<std::uint32_t>(into.indices.size()) - first;
 		}

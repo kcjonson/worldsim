@@ -555,7 +555,7 @@ namespace {
 			ASSERT_EQ(doors.stateOf(door)->isOpen, isOpen);
 		};
 		// The mesh and the index range of every draw of a frame.
-		using Draws = std::vector<std::tuple<cedar::backend::GeometryHandle, std::uint32_t, std::uint32_t>>;
+		using Draws = std::vector<std::tuple<cedar::GeometryHandle, std::uint32_t, std::uint32_t>>;
 		const auto drawnAt = [&](float density) {
 			backend->clearRecord();
 			frame(density);

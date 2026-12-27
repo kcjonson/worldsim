@@ -5533,7 +5533,7 @@ namespace {
 TEST_F(NavigationSystemTest, WhoeverIsInADoorwayAsItLocksLeavesItEitherWay) {
 	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
 		for (const bool isSentBack : {false, true}) {
-			SCOPED_TRACE(testing::Message() << "speed " << static_cast<int>(speed) << (isSentBack ? ", sent back" : ", going on"));
+			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << (isSentBack ? ", sent back" : ", going on"));
 			LockRig		   rig;
 			const EntityID mover = rig.sent({2.0F, -2.0F}, {1.0F, 2.0F});
 			rig.clock.setSpeed(speed);
@@ -5571,7 +5571,7 @@ TEST_F(NavigationSystemTest, WhoeverIsInADoorwayAsItLocksLeavesItEitherWay) {
 // walks at the door once it is shut.
 TEST_F(NavigationSystemTest, NobodyFollowsAnotherThroughADoorLockedWhileItIsHeldOpen) {
 	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-		SCOPED_TRACE(testing::Message() << "speed " << static_cast<int>(speed));
+		SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed));
 		LockRig		   rig;
 		const EntityID leader = rig.sent({2.0F, -3.0F}, {1.0F, 2.0F});
 		const EntityID follower = rig.sent({2.0F, -3.65F}, {3.0F, 2.0F});

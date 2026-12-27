@@ -1105,8 +1105,8 @@ namespace ecs {
 		for (const std::vector<construction::OpeningId>* doors : {&people.closed, &people.opened}) {
 			for (const construction::OpeningId door : *doors) {
 				if (const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door)) {
-					std::array<Place, 4> corners;
-					std::ranges::transform(doorway->corners, corners.begin(), [](const world::WorldPoint& corner) { return corner.place(); });
+					std::vector<Place> corners;
+					std::ranges::transform(doorway->corners, std::back_inserter(corners), [](const world::WorldPoint& corner) { return corner.place(); });
 					changedDoorways.push_back(geometry::globe::boxRound(mesh.globe(), corners));
 				}
 			}
