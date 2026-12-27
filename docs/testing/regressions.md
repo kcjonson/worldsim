@@ -17,20 +17,20 @@ See [README.md](./README.md) for the environment setup and dev API reference.
 - [ ] Whole-footprint check: a footprint whose corners are on land but which spans water is also
   refused. Place corners on land, center over the river; same result expected.
 - [ ] Same refusal (a 400) applies to `walls?...&built=0` on an off-mesh/over-water placement.
-- [ ] A footprint across a narrow stream is refused too. At the Quick Start landing the creek west of the
-  river is narrow enough to wade from about 180 m west: teleport Bob beside it
-  (`teleport?colonist=<id>&to=-205,52`) and let time run a moment, so the ground there is meshed.
-  `foundation?pts=-204.5,55.2;-201.5,55.2;-201.5,58.2;-204.5,58.2&built=0` lies across it and
+- [ ] A footprint across a narrow stream is refused too. At the Quick Start landing the creek that runs
+  into the river north-east of the drop is narrow enough to wade: teleport Bob beside it
+  (`teleport?colonist=<id>&to=22,-20`) and let time run a moment, so the ground there is meshed.
+  `foundation?pts=13.5,-20.5;18,-20.5;18,-17.5;13.5,-17.5&built=0` lies across it and
   creates nothing, while colonists still walk through that creek
-  (`/api/dev/ground?pts=-203,56.7` reads `valid` true, `buildable` and `buildableNow` false).
-- [ ] Nothing else is built in that creek either: `walls?pts=-203,53.7;-203,59.7&host=0&close=0` and
-  `spawn?def=<a storage container>&at=-203,56.7` answer 400, and a storage container (`place?def=StorageBox`) or a
+  (`/api/dev/ground?pts=15.5,-19` reads `valid` true, `buildable` and `buildableNow` false).
+- [ ] Nothing else is built in that creek either: `walls?pts=15.5,-22;15.5,-16&host=0&close=0` and
+  `spawn?def=<a storage container>&at=15.5,-19` answer 400, and a storage container (`place?def=StorageBox`) or a
   Crafting Area (the Production menu) held over the creek shows the invalid (red) ghost and a click places nothing.
-  Two metres onto the bank each is accepted. `spawn?def=Flora_Reed&at=-203,56.7` and
-  `spawn?def=SmallStone&at=-203,56.7` still succeed: putting those down builds nothing.
+  Two metres onto the bank each is accepted. `spawn?def=Flora_Reed&at=15.5,-19` and
+  `spawn?def=SmallStone&at=15.5,-19` still succeed: putting those down builds nothing.
 - [ ] A Storage Box crafted at a station on the bank within a metre of that creek comes out as a
   crate with no target, set down on the bank and not in the creek, and waits for a [Place] click.
-  (`spawn?def=CraftingArea&at=-203.7,58` is a station 0.8 m from the ford.)
+  (`spawn?def=CraftingArea&at=12.5,-17` is a station under a metre from the ford.)
 
 **Why this matters:** a silently accepted placement over water produces a construction site that
 can never be completed and may leave the colonist stuck.
@@ -117,13 +117,13 @@ showing their backs. The side-view SVGs also had their hair on the facing side.
 ### Cleared bush stays drawn
 
 - [ ] On a fresh Quick Start, give Bob an `AxePrimitive` and blueprint
-  `foundation?pts=61.3,-7.9;64.3,-7.9;64.3,-4.1;61.3,-4.1&material=Wood&built=0` (generated berry
-  bushes stand in it, near (62.7, -6.9), (63.2, -7.5), and (63.9, -7.2)). Once `?what=construction` shows the phase
-  past `Clearing`, screenshot at `control?action=camera&x=62.8&y=-6&zoom=24`:
+  `foundation?pts=-14.5,17;-11.5,17;-11.5,20.8;-14.5,20.8&material=Wood&built=0` (generated berry
+  bushes stand in it, near (-13.4, 17.9), (-11.7, 18.5), and (-14, 20.2), which Bob harvests to clear it). Once `?what=construction` shows the phase
+  past `Clearing`, screenshot at `control?action=camera&x=-13&y=19&zoom=24`:
   - No bush is drawn.
   - After `give?material=Wood&n=23&where=site` and the build, the foundation is bare: no bush and
-    no grass tuft is drawn on it (several tufts grow near (61.7, -5) before it is built), and the
-    tuft at its bottom left corner is still there.
+    no grass tuft grows on it (tall tufts stand on its north edge before it is built), and the
+    tuft just south of its bottom right corner is still there.
 
 **Why this matters:** bushes and other flora under 1 m are drawn from a per-chunk baked mesh, and
 grass tufts from per-chunk instance buckets, not from the placement index each frame. The clear
@@ -136,18 +136,18 @@ is built on bare ground. Systems: `ConstructionSystem::bareSites`,
 
 ### Removed entities come back when their chunk reloads
 
-- [ ] On a fresh Quick Start (nothing built, since anything built holds its chunk loaded), read `flora?rect=27,-15,47,5`: `trees` is 13 (the landing cleared
-  what stood within 4.5 m of the drop at (37, -5); the log's "Landing: cleared" line counts it). Send every colonist and the camera away (`teleport?colonist=<id>&to=3000,4` for each,
-  `control?action=camera&x=3000&y=4`) until the same flora read gives `measuredAreaM2` 0: the chunk
-  has unloaded. Bring the camera back (`camera&x=37&y=-5`), then the colonists:
-  - `trees` reads 13 again, no more, with the same count per def.
-  - `ground?pts=37,-5;33.5,-5;40.5,-5;37,-8.5;37,-1.5` (the cleared circle) reads `valid` true at each.
+- [ ] On a fresh Quick Start (nothing built, since anything built holds its chunk loaded), read `flora?rect=-36,15,-16,35`: `trees` is 20 (the landing cleared
+  what stood within 4.5 m of the drop at (-26, 25); the log's "Landing: cleared" line counts it). Send every colonist and the camera away (`teleport?colonist=<id>&to=3000,4` for each,
+  `control?action=camera&x=3000&y=4&zoom=3`) until the same flora read gives `measuredAreaM2` 0: the chunk
+  has unloaded. Bring the camera back (`camera&x=-26&y=25&zoom=3`), then the colonists:
+  - `trees` reads 20 again, no more, with the same count per def.
+  - `ground?pts=-26,25;-29.5,25;-22.5,25;-26,21.5;-26,28.5` (the cleared circle) reads `valid` true at each.
 - [ ] The same trip for a cleared site. On a fresh Quick Start, give Bob an `AxePrimitive`,
-  teleport him beside the site (`teleport?colonist=<id>&to=57,-4`), and blueprint the foundation above, with no material. As soon as `?what=construction` shows the phase
-  past `Clearing`, before Bob brings the wood he felled, `time?speed=0`, go to `control?action=camera&x=62.8&y=-6&zoom=24`, click the window's
+  teleport him beside the site (`teleport?colonist=<id>&to=-10,19`), and blueprint the foundation above, with no material. As soon as `?what=construction` shows the phase
+  past `Clearing`, `time?speed=0`, go to `control?action=camera&x=-13&y=19&zoom=24`, click the window's
   centre (half of `window` in `?what=camera`), and press Cancel on the foundation's panel
   (`entity_action_demolish_foundation`): no foundation is listed, so nothing holds the chunk.
-  `time?speed=1` and make the same trip, reading `flora?rect=57,-11,69,-1` until `measuredAreaM2` is 0.
+  `time?speed=1` and make the same trip, reading `flora?rect=-19,13,-7,23` until `measuredAreaM2` is 0.
   Back at the site, no bush has returned.
 
 **Why this matters:** a chunk's placed entities are rolled from the world seed each time it loads,
