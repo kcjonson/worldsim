@@ -13628,6 +13628,36 @@ namespace ecs::test {
 		}
 	}
 
+	// Shared on the way, the axe he hauls is no tool of his to keep: he sets it down and goes for his own, a walk away.
+	TEST_F(HaulForOwnerTest, AnAxeSharedOnTheWayIsNotKeptForHisWork) {
+		remember(bob, {60.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+		shelf({0.0F, 40.0F});
+		const EntityID hauled = herAxe({5.0F, 0.0F});
+		ASSERT_TRUE(lifts(bob, hauled));
+		const EntityID his = hisOwn(false, {30.0F, 0.0F});
+		setOwner(*world, hauled, kInvalidEntity);
+		makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
+		ASSERT_TRUE(runStill([&] { return getTask(bob)->chain.goal.uniqueItem != hauled; }));
+		update();
+		EXPECT_FALSE(carries(bob, hauled));
+		ASSERT_TRUE(runLanding([&] { return carried(bob, "Wood") > 0; }));
+		EXPECT_EQ(axesIn(bob), std::vector{his});
+		EXPECT_EQ(ownerOf(*world, hauled), kInvalidEntity);
+	}
+
+	// Given what he hauls and called away in the same pause, he keeps it.
+	TEST_F(HaulForOwnerTest, GivenItAsHeIsCalledAwayHeKeepsIt) {
+		shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		ASSERT_TRUE(lifts(bob, axe));
+		giveTo(*world, axe, bob);
+		ai->enterControl(bob);
+		update();
+		update();
+		EXPECT_TRUE(carries(bob, axe));
+		EXPECT_EQ(ownerOf(*world, axe), bob);
+	}
+
 	// Only what the colony is short of is a refill: her own box asks nothing of it.
 	TEST_F(HaulForOwnerTest, TheMinimumOfHerOwnBoxIsNoRefill) {
 		for (const bool hers : {true, false}) {

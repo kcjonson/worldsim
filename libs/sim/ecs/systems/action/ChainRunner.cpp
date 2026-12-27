@@ -1824,6 +1824,9 @@ namespace ecs {
 		// So does a load carried off.
 		if (decisions != nullptr && decisions->carriesOff(task)) {
 			progress.carriesOff = true;
+			if (goal.uniqueItem == kInvalidEntity) {
+				progress.goal.owner = ownerOf(*world, lifted.uniqueItem);
+			}
 			// Its owner doesn't go for it where it was.
 			rememberOwnTool(*world, lifted.uniqueItem);
 			fileClaims(actor);

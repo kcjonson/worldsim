@@ -2050,7 +2050,7 @@ namespace ecs {
 
 	bool AIDecisionSystem::isToolFor(EntityID entity, const Inventory& inventory, const EvaluatedOption& selected, EntityID item) const {
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		if (!holdsItem(inventory, item) || !mayTake(*world, entity, item) || assets::toolStepOf(*library, offer.chain) == nullptr) {
+		if (!holdsItem(inventory, item) || ownerOf(*world, item) != entity || assets::toolStepOf(*library, offer.chain) == nullptr) {
 			return false;
 		}
 		const std::string& toolType = toolToCut(m_registry.getDefinitionById(offer.source.defNameId));
@@ -2063,7 +2063,8 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::setDownWhatIsNotHisToKeep(EntityID entity, Task& task, Inventory& inventory) {
-		if (!holdsItem(inventory, task.abandonedThing) || isInClothesSteps(*world, entity, task.abandonedThing)) {
+		const bool givenOnTheWay = ownerOf(*world, task.abandonedThing) == entity && task.abandonedThingOwner != entity;
+		if (!holdsItem(inventory, task.abandonedThing) || givenOnTheWay || isInClothesSteps(*world, entity, task.abandonedThing)) {
 			task.abandonedThing = kInvalidEntity;
 		}
 		if (const auto* action = world->getComponent<Action>(entity); action != nullptr && action->isActive()) {

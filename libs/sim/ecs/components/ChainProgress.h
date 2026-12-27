@@ -119,7 +119,7 @@ namespace ecs {
 		/// The one thing the chain brings to storage by its id, a garment put away or what a hauler moves for its owner; none
 		/// for goods by name. A hauler claims the use of it until it is put (cargoOnClaims), and the room it takes as any goods.
 		EntityID uniqueItem = kInvalidEntity;
-		/// Whose a hauled `uniqueItem` was when the work was offered.
+		/// Whose a hauled `uniqueItem` was when the work was offered, or a thing carried off a site when it was lifted.
 		EntityID owner = kInvalidEntity;
 	};
 
