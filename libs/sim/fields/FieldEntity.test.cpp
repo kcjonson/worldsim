@@ -2,6 +2,7 @@
 
 #include "FieldGround.h"
 
+#include <construction/BuildableGround.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/DrawnAreas.h>
@@ -94,9 +95,21 @@ namespace fields {
 		// Fifty metres outside the limit, a field lies and is overlapped as anywhere; over the limit, none does.
 		TEST_F(FieldEntityTest, BesideAPolesLimit) {
 			const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
-			const double				   fromPoleMillimeters = (worldgen::kUnbuildablePoleMeters + 50.0) * 1000.0;
-			const double	   degrees = fromPoleMillimeters / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
-			const world::Frame beside = world::Frame::at(geometry::globe::placeAtLatitudeLongitude(planet, 90.0 - degrees, 31.0));
+			const auto					   outsideBy = [&planet](double meters) {
+				const double fromPoleMillimeters = (worldgen::kUnbuildablePoleMeters + meters) * 1000.0;
+				const double degrees = fromPoleMillimeters / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+				return world::Frame::at(geometry::globe::placeAtLatitudeLongitude(planet, 90.0 - degrees, 31.0));
+			};
+			// Its ends lie some 40 m farther from the pole than its middle.
+			const Ring		   wide{{-1'990'000, 0}, {1'990'000, 0}, {1'990'000, 100'000}, {-1'990'000, 100'000}};
+			const world::Frame inside = outsideBy(-10.0);
+			for (const geometry::Vec2i64& corner : wide) {
+				EXPECT_FALSE(construction::tooCloseToPole(inside.point(corner)));
+			}
+			EXPECT_EQ(judgeGround(*world, areas, inside, wide), "the ground is unbuildable");
+			EXPECT_EQ(judgeGround(*world, areas, outsideBy(1.0), wide), "");
+
+			const world::Frame beside = outsideBy(50.0);
 			EXPECT_EQ(makeField(*world, store, areas, beside, square(0, 0, 10'000), 0).refusal, "");
 			EXPECT_EQ(makeField(*world, store, areas, beside, square(9000, 9000, 10'000), 0).refusal, "overlaps Field 1");
 			EXPECT_EQ(makeField(*world, store, areas, beside, square(10'000, 0, 10'000), 0).refusal, "");

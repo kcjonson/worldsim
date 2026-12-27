@@ -58,6 +58,15 @@ namespace construction {
 			EXPECT_EQ(areas.conflictWith(other, over)->kind, AreaKind::Field);
 		}
 
+		// A notch that comes as near the far side as a field's may: rounded again in each frame it still touches nothing.
+		TEST_P(DrawnAreasTest, AFieldAllButTouchingItselfIsOverlappedInEveryFrame) {
+			ASSERT_EQ(store.add(frame, {{0, 0}, {10'000, 0}, {10'000, 8000}, {5000, 5}, {0, 8000}}, 0).refusal, "");
+			for (std::int64_t step = 0; step < 40; ++step) {
+				const world::Frame other = world::Frame::at(frame.point(geometry::Vec2i64{400'000 + 7137 * step, -300'000 + 9211 * step}));
+				EXPECT_NE(areas.conflictWith(other, other.millimeters(frame.ring(square(500, 500, 1000)))), nullptr) << step;
+			}
+		}
+
 		TEST_P(DrawnAreasTest, AFieldFitsInACourtyard) {
 			const geometry::RegionPolygon round{
 				square(0, 0, 30'000), {{{10'000, 10'000}, {10'000, 20'000}, {20'000, 20'000}, {20'000, 10'000}}}

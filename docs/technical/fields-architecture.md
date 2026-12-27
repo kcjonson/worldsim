@@ -165,18 +165,18 @@ The specs give foundations and fields the same snap geometry, each other include
 
 Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
 
-A field takes no corner angle or clearance rule. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
+A field takes no corner angle or clearance rule, but no corner of it may come within 4 mm (`kFoundationTouchToleranceMm`) of an edge it isn't an end of: that reads as crossing itself. Rounded again in another frame, an outline nearer to itself could touch, and one that touches itself is found to overlap nothing. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
 
 ### Ground a field may have
 
-One function, `fields::judgeGround`, answers for the tool, the dev verb, and a replay. It makes a foundation's checks through the same calls, for the whole outline:
+One function, `fields::judgeGround`, answers for the tool, the dev verb, and a replay. It makes a foundation's checks through the same calls, for the whole outline, in this order:
 
+- `ringNearPole`, within 50 km. A foundation asks this of its corners alone. A field's edges can be kilometres long and pass tens of metres nearer than their ends, so each is asked at its nearest point.
 - `PlayerVisibilitySystem::covers`: all of it explored ("the area is unexplored").
 - `NavigationSystem`'s check of ground that can be built on once cleared: no water, a stream shallow enough to wade included. It reads plants, rocks, and installed things as the ground under them.
-- `tooCloseToPole`, within 50 km.
 - `DrawnAreas::overlapRefusal`.
 
-The first two are `construction::groundRefusal` (`libs/sim/construction/BuildableGround.h`), which foundations ask too.
+The second and third are `construction::groundRefusal` (`libs/sim/construction/BuildableGround.h`), which foundations ask too.
 
 **Explored ground nobody has been near.** The nav mesh grows only round movers and the landing, and a player can have seen ground beyond it. A field is refused there, since nothing can say where its water is, but with a reason of its own: "no colonist has been near enough". For that the nav check, `areaOnceCleared`, answers buildable, unbuildable, or not meshed, and foundations get the same truer reason. The field can be drawn once somebody walks closer.
 
@@ -407,7 +407,7 @@ Each item merges alone and leaves the game working. The first four stay out of `
 
 The store, the entity and its hold, the ground rules, `DrawnAreas` with overlap refused both ways, installing refused on a field, the recorder, the checksum, and a dev verb that makes a field. Nothing for the player yet.
 
-- **Files:** new `libs/sim/fields/FieldStore.h/.cpp`, `FieldEntity.h/.cpp`, `FieldGround.h/.cpp` (`judgeGround`), and `FieldConfig.h/.cpp`; new `libs/sim/construction/DrawnAreas.h/.cpp`, `libs/sim/ecs/components/FieldArea.h`, `assets/config/fields/fields.xml`. `libs/world/world/chunk/HoldKind.h`, `libs/sim/ecs/ChunkHolding.h/.cpp`, `libs/sim/ecs/SimulationChecksum.h/.cpp`, `libs/sim/ecs/systems/NavigationSystem.h/.cpp`, `libs/sim/construction/ItemClearance.h/.cpp`, `libs/sim/CMakeLists.txt`. In `apps/world-sim/scenes/game/`: `world/GameSimulation`, `world/construction/FoundationTarget`, `world/placement/PlacementSystem`, `world/recording/PlayerState`, `OrderRecorder`, `OrderReplay`, and `RecordedGame`, `dev/DevCommandHandler`, `dev/DevWorldRefusal`, `dev/GroundRefusal`, `dev/ConstructionStateJson`, and `dev/ChunkMemoryJson.cpp`, whose list of names is sized by `kHoldKindCount`. New `libs/sim/construction/BuildableGround.h/.cpp`. The config's way in: `scenes/loading/GameConfig` and `GameLoadingScene.cpp`, `GameWorldState.h`, `GameScene.cpp`, `headless/HeadlessGame`. `dev/TestBase.cpp`, which commits foundations.
+- **Files:** new `libs/sim/fields/FieldStore.h/.cpp`, `FieldEntity.h/.cpp`, `FieldGround.h/.cpp` (`judgeGround`), and `FieldConfig.h/.cpp`; new `libs/sim/construction/DrawnAreas.h/.cpp`, `libs/sim/ecs/components/FieldArea.h`, `assets/config/fields/fields.xml`. `libs/world/world/chunk/HoldKind.h`, `libs/sim/ecs/ChunkHolding.h/.cpp`, `libs/sim/ecs/SimulationChecksum.h/.cpp`, `libs/sim/ecs/systems/NavigationSystem.h/.cpp`, `libs/sim/construction/ItemClearance.h/.cpp`, `libs/sim/CMakeLists.txt`. In `apps/world-sim/scenes/game/`: `world/GameSimulation`, `world/construction/FoundationTarget`, `world/placement/PlacementSystem`, `world/recording/PlayerState`, `OrderRecorder`, `OrderReplay`, and `RecordedGame`, `dev/DevCommandHandler`, `dev/DevWorldRefusal`, `dev/GroundRefusal`, `dev/ConstructionStateJson`, and `dev/ChunkMemoryJson.cpp`, whose list of names is sized by `kHoldKindCount`. `libs/sim/construction/BuildableGround.h/.cpp` and `OutlineRules.h/.cpp`. The config's way in: `scenes/loading/GameConfig` and `GameLoadingScene.cpp`, `GameWorldState.h`, `GameScene.cpp`, `headless/HeadlessGame`. `dev/TestBase.cpp`, which commits foundations.
 - **Tests:** ring and name rules; overlap by edge, corner, and area, in both directions, across frames and beside a pole's limit; water and unmeshed ground told apart; a field accepted over an installed item, and an item refused on a field; an install ordered before the field still going ahead; a recorded ring that comes back to the same millimetres; record, replay, and checksum for every line; chunks held and given back.
 - **Benchmark:** none.
 - **Depends on:** 2.

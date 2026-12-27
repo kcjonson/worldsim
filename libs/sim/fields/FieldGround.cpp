@@ -12,7 +12,7 @@ namespace fields {
 
 	std::string
 	judgeGround(ecs::World& world, const construction::DrawnAreas& areas, const world::Frame& frame, const geometry::Ring& ring) {
-		if (construction::pointNearPole(frame, ring)) {
+		if (construction::ringNearPole(frame, ring)) {
 			return construction::validationReason(construction::ValidationCode::TooCloseToPole);
 		}
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
