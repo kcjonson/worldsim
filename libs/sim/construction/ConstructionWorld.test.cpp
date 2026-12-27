@@ -10,6 +10,7 @@
 #include <polygon/Polygon.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
@@ -759,6 +760,44 @@ TEST(ConstructionWorldWallTests, SplitKeepsOpeningThickness) {
 	EXPECT_NE(world.getOpening(low)->segment, base.id);
 	EXPECT_EQ(world.getOpening(low)->thicknessPreset, "Thin");
 	EXPECT_EQ(world.getOpening(high)->thicknessPreset, "Thick");
+}
+
+// Doors, technical design section 2: the setting moves its own counter alone, only for a door and only when it changes, and
+// is kept through a split.
+TEST(ConstructionWorldWallTests, ADoorsSettingMovesOnlyItsOwnCounterAndIsKeptByASplit) {
+	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+	registry.clear();
+	ASSERT_TRUE(registry.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	ConstructionWorld		  world;
+	const SegmentCommitResult base =
+		world.commitSegment(construction::test::landingFrame(), {0, 0}, {8000, 0}, "Wood", "Standard", kInvalidFoundation, world.version());
+	ASSERT_TRUE(base.ok());
+	const cw::OpeningId locked = world.addOpening(base.id, 0.25F, "Door", "Wood", "Regular");
+	const cw::OpeningId kept = world.addOpening(base.id, 0.75F, "Door", "Wood", "Regular");
+	const cw::OpeningId window = world.addOpening(base.id, 0.9F, "Window", "Wood", "Regular");
+	EXPECT_EQ(world.getOpening(locked)->setting, cw::DoorSetting::Ordinary);
+
+	const std::uint64_t version = world.version();
+	EXPECT_EQ(world.doorSettingVersion(), 0U);
+	EXPECT_TRUE(world.setDoorSetting(locked, cw::DoorSetting::Ordinary));
+	EXPECT_EQ(world.doorSettingVersion(), 0U) << "the setting it had";
+	EXPECT_TRUE(world.setDoorSetting(locked, cw::DoorSetting::LockedClosed));
+	EXPECT_TRUE(world.setDoorSetting(kept, cw::DoorSetting::AlwaysOpen));
+	EXPECT_EQ(world.doorSettingVersion(), 2U);
+	EXPECT_FALSE(world.setDoorSetting(window, cw::DoorSetting::LockedClosed));
+	EXPECT_EQ(world.getOpening(window)->setting, cw::DoorSetting::Ordinary);
+	EXPECT_FALSE(world.setDoorSetting(kInvalidOpening, cw::DoorSetting::LockedClosed));
+	EXPECT_EQ(world.doorSettingVersion(), 2U);
+	EXPECT_EQ(world.version(), version);
+
+	ASSERT_TRUE(
+		world.commitSegment(construction::test::landingFrame(), {4000, 0}, {4000, 5000}, "Wood", "Standard", kInvalidFoundation, world.version()).ok()
+	);
+	ASSERT_NE(world.getOpening(locked)->segment, world.getOpening(kept)->segment);
+	EXPECT_EQ(world.getOpening(locked)->setting, cw::DoorSetting::LockedClosed);
+	EXPECT_EQ(world.getOpening(kept)->setting, cw::DoorSetting::AlwaysOpen);
+	EXPECT_EQ(world.doorSettingVersion(), 2U);
+	registry.clear();
 }
 
 TEST(ConstructionWorldWallTests, SplitClearsOldSegmentEntity) {

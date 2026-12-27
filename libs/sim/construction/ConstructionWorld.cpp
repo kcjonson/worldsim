@@ -1,6 +1,7 @@
 #include "ConstructionWorld.h"
 
 #include "FloorShape.h"
+#include "OpeningGeometry.h"
 #include "StructureFrame.h"
 #include "WallJoin.h"
 
@@ -1073,6 +1074,18 @@ namespace construction {
 		}
 		o->entity = entity;
 		++version_;
+		return true;
+	}
+
+	bool ConstructionWorld::setDoorSetting(OpeningId id, DoorSetting setting) {
+		Opening* opening = findOpening(id);
+		if (opening == nullptr || !isDoor(*opening)) {
+			return false;
+		}
+		if (opening->setting != setting) {
+			opening->setting = setting;
+			++doorSettingVersion_;
+		}
 		return true;
 	}
 

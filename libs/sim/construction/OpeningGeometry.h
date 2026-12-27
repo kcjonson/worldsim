@@ -14,6 +14,7 @@
 #include "construction/WallJoin.h"
 
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
@@ -86,6 +87,12 @@ namespace construction {
 		const std::vector<geometry::WallSegment>& newPieces,
 		const std::vector<WallContact>&			  contacts
 	);
+
+	/// Whether people walk through the opening: its type is pathable. False for a type the registry does not hold.
+	[[nodiscard]] bool isDoor(const Opening& opening);
+
+	/// The middle of the opening on its wall's centreline; nowhere when its wall is not in `world`.
+	[[nodiscard]] world::WorldPoint openingMiddle(const ConstructionWorld& world, const Opening& opening);
 
 	/// The oriented footprint of an opening in `frame`'s millimetres (CCW, 4 verts; empty where the frame does not reach its wall):
 	/// the wall-thickness rectangle centered on the opening, sized to its clear

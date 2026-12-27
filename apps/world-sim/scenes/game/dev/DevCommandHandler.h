@@ -135,7 +135,7 @@ namespace world_sim {
 		/// required one left out, or a value of the wrong kind or out of its range (DevParams.h), and when it did not do what
 		/// it was asked, but for thought (created false) and mark (count 0), which say so in an ok answer. Most answer
 		/// {"status":"ok","verb":...} otherwise, with what they did, and flora answers with its measurement. The views are
-		/// camera, checksum, clothing, colonists, construction, cost, decisions, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// camera, checksum, clothing, colonists, construction, cost, decisions, doors, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
@@ -275,6 +275,8 @@ namespace world_sim {
 		// opening?seg=<id>&t= | pt=x,y&type=&thickness=&built=: refused unless validateOpening accepts the placement.
 		// thickness is an opening thickness preset, the registry's default when left out.
 		DevRefusal	devOpening(const DevCall& cmd);
+		// door?id=<opening id>&set=ordinary|always-open|locked-closed (DoorCommand.h)
+		DevRefusal	devDoor(const DevCall& cmd);
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.
 		DevRefusal	devCraft(const DevCall& cmd);

@@ -378,6 +378,20 @@ bool ConfigValidator::validateConstruction() {
         valid = false;
     }
 
+    if (!(c.openAheadMeters >= 0.0F && c.openAheadMeters <= 5.0F)) {
+        addError("ConstructionConstraints",
+                 "openAheadMeters must be from 0 to 5, got " + std::to_string(c.openAheadMeters),
+                 "Set <openAheadMeters> to how near a walker comes before a door opens for him (suggested: 0.5)");
+        valid = false;
+    }
+
+    if (!(c.holdOpenSeconds >= 0.0F && c.holdOpenSeconds <= 60.0F)) {
+        addError("ConstructionConstraints",
+                 "holdOpenSeconds must be from 0 to 60, got " + std::to_string(c.holdOpenSeconds),
+                 "Set <holdOpenSeconds> to how long a door stays open after it was last needed (suggested: 1.0)");
+        valid = false;
+    }
+
     // Opening type validation. Cost/work are constants per type; widths must be
     // positive, the material must resolve, pathable is a parsed bool (no check
     // needed), and the opening plus its end margins must fit within the LONGEST

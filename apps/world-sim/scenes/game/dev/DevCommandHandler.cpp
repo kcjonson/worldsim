@@ -9,6 +9,7 @@
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/dev/DevParams.h"
 #include "scenes/game/dev/DevWorldRefusal.h"
+#include "scenes/game/dev/DoorCommand.h"
 #include "scenes/game/dev/DrawingStateJson.h"
 #include "scenes/game/dev/GarmentMoves.h"
 #include "scenes/game/dev/GiveShortfall.h"
@@ -101,6 +102,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/ThoughtSystem.h>
+#include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
@@ -346,6 +348,7 @@ namespace world_sim {
 			 {DevParam::id("seg"), DevParam::text("pt"), DevParam::text("type"), DevParam::number("t", 0.0, 1.0),
 			  DevParam::text("thickness"), DevParam::flag("built")},
 			 &DevCommandHandler::devOpening);
+		verb("door", {DevParam::id("id").required(), DevParam::text("set").required()}, &DevCommandHandler::devDoor);
 		verb("craft", {DevParam::text("recipe"), DevParam::whole("n", 1.0), DevParam::text("at"), DevParam::text("madeOf")}, &DevCommandHandler::devCraft);
 		verb("tunable", {DevParam::text("name"), DevParam::text("value"), DevParam::text("reset")}, &DevCommandHandler::devTunable);
 		route("give",
@@ -395,6 +398,7 @@ namespace world_sim {
 		view("colonists", &DevCommandHandler::serializeColonists);
 		view("animals", &DevCommandHandler::serializeAnimals);
 		view("construction", &DevCommandHandler::serializeConstruction);
+		registrations.push_back(server.stateProvider("doors", [this] { return doorsJson(m_ctx.drawing->world(), m_ctx.world->getSystem<ecs::DoorSystem>()); }));
 		registrations.push_back(server.stateProvider("items", [this] { return itemsStateJson(*m_ctx.world, m_ctx.queuedItems()); }));
 		registrations.push_back(server.stateProvider("drawing", [this] {
 			return drawingStateJson(
@@ -2168,6 +2172,15 @@ namespace world_sim {
 		);
 		m_ctx.ui->pushNotification("Dev", "Test base of " + std::to_string(result.buildings.size()) + " building(s)", sitka::ToastSeverity::Info);
 		return {.okFields = testBaseJson(result, static_cast<int>(spawned.size()))};
+	}
+
+	DevRefusal DevCommandHandler::devDoor(const DevCall& cmd) {
+		const std::string refusal = setDoorNamed(m_ctx.drawing->world(), param(cmd, "id"), param(cmd, "set"));
+		if (!refusal.empty()) {
+			return refuse(refusal);
+		}
+		LOG_INFO(Game, "[DevAPI] door #%s is %s", param(cmd, "id").c_str(), param(cmd, "set").c_str());
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devOpening(const DevCall& cmd) {

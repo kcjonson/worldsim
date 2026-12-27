@@ -207,6 +207,11 @@ namespace assets {
 		float	openingMarginMeters = 0.3F;
 		int64_t openingMarginMm = 300;
 
+		// Doors (doors.md 3): how near a walker's route brings him before one opens for him, and how long one stays open
+		// after it was last needed, in seconds at the speed people walk by.
+		float openAheadMeters = 0.5F;
+		float holdOpenSeconds = 1.0F;
+
 		// Demolition refund
 		float refundPercent = 50.0F;
 

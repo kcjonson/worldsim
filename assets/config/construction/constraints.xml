@@ -47,6 +47,14 @@
        Keeps structural corners intact. -->
   <openingMarginMeters>0.3</openingMarginMeters>
 
+  <!-- How near a walker whose route goes through a door comes before it opens for him, measured
+       along his route to the doorway's near face. From 0 to 5. -->
+  <openAheadMeters>0.5</openAheadMeters>
+
+  <!-- How long a door stays open after it was last needed, in seconds at 1x (a tenth of one at
+       10x, where people walk ten times as fast). From 0 to 60. -->
+  <holdOpenSeconds>1.0</holdOpenSeconds>
+
   <!-- Demolition -->
 
   <!-- Percentage of materials returned on demolition. 50% is the classic colony-game value. -->

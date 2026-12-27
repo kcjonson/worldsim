@@ -256,6 +256,13 @@ namespace construction {
 		return wall.state == FoundationState::Built;
 	}
 
+	// What the player has a door do (doors.md 2). A window keeps Ordinary, which says nothing of it.
+	enum class DoorSetting : std::uint8_t {
+		Ordinary,	  // opens for whoever goes through it
+		AlwaysOpen,
+		LockedClosed,
+	};
+
 	// A door or window attached to a segment at parameter `t` in [0,1] measured
 	// from the segment's v0 toward v1. Attachment is by id + parameter, not
 	// position, so it survives a T-junction split (the split re-maps t into the
@@ -272,6 +279,7 @@ namespace construction {
 		std::string		thicknessPreset;
 		FoundationState state = FoundationState::Blueprint;
 		ecs::EntityID	entity = ecs::kInvalidEntity;
+		DoorSetting		setting = DoorSetting::Ordinary;
 	};
 
 	// Why a segment commit was rejected. Ok carries the new id. The two topology
@@ -666,6 +674,10 @@ namespace construction {
 		bool setOpeningState(OpeningId id, FoundationState state);
 		bool setOpeningEntity(OpeningId id, ecs::EntityID entity);
 
+		// The player's setting for a door, built or not. Moves doorSettingVersion() when it is another than the door had,
+		// and never version(). False, and nothing set, for an unknown id and for an opening nobody walks through.
+		bool setDoorSetting(OpeningId id, DoorSetting setting);
+
 		// Remove a single opening (per-opening demolish). Returns false for an unknown
 		// id. (Whole-segment removal already drops its openings via removeSegment.)
 		bool removeOpening(OpeningId id);
@@ -698,6 +710,9 @@ namespace construction {
 		// remove, state/entity mutation). Consumers (rendering, nav) cache against
 		// it and rebuild when it moves. Pure queries never bump it.
 		std::uint64_t version() const { return version_; }
+
+		// Monotonic counter bumped when a door's setting changes, which moves no wall, mesh, or view.
+		std::uint64_t doorSettingVersion() const { return doorSettingVersion_; }
 
 	  private:
 		Foundation*		  find(FoundationId id);
@@ -861,6 +876,7 @@ namespace construction {
 		std::vector<Foundation> foundations_; // insertion order, so ascending id
 		FoundationId			nextFoundationId_ = 1;
 		std::uint64_t			version_ = 0;
+		std::uint64_t			doorSettingVersion_ = 0;
 
 		mutable std::vector<FoundationBox> foundationBoxes_; // one for each of foundations_, in its order
 		mutable std::uint64_t			   foundationBoxesVersion_ = 0;
