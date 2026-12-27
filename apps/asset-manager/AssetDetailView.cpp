@@ -44,6 +44,8 @@ namespace asset_manager {
 		constexpr float kPad = 16.0F;
 		constexpr float kGap = 12.0F;
 		constexpr float kInfoWidth = 360.0F;
+		constexpr float kStageNameWidth = 72.0F;
+		constexpr float kStagePad = 4.0F;
 		// A garment's picture at the height a list shows it, and large enough to see its shapes.
 		constexpr float kListPicture = 20.0F;
 		constexpr float kLargePicture = 96.0F;
@@ -255,6 +257,10 @@ namespace asset_manager {
 	// One framed thumbnail, or six in a 2x3 grid under Randomize; the collider over the first. A ground
 	// tile, procedural or SVG, puts the first variant, tiled 3x3, to the left of the grid.
 	void AssetDetailView::preview(sitka::Ref<sitka::Component> column) {
+		if (assets::AssetRegistry::Get().getDefinition(defName)->cultivation.has_value()) {
+			stages(column);
+			return;
+		}
 		// A def that draws its own marks shows each beside its normal look, one at a time.
 		const std::vector<std::string>& marks = assets::AssetRegistry::Get().getDefinition(defName)->marks;
 		if (!marks.empty()) {
@@ -340,6 +346,33 @@ namespace asset_manager {
 		applyVariantSeeds();
 	}
 
+	// A crop's age classes, a row each as the def lists them, with every variant.
+	void AssetDetailView::stages(sitka::Ref<sitka::Component> column) {
+		const std::vector<assets::AgeClass>& ageClasses = assets::AssetRegistry::Get().getDefinition(defName)->ageClasses;
+		const uint16_t						 columns = std::ranges::max(ageClasses, {}, &assets::AgeClass::variants).variants;
+		for (std::size_t ageClass = 0; ageClass < ageClasses.size(); ++ageClass) {
+			const assets::AgeClass&		 stage = ageClasses[ageClass];
+			sitka::Ref<sitka::Component> line = column.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Row, kGap, 1.0F)});
+			line.addChild<sitka::Text>(
+				{.size = {kStageNameWidth, sitka::kAuto}, .layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = stage.name}
+			);
+			for (uint16_t variant = 0; variant < columns; ++variant) {
+				if (variant >= stage.variants) {
+					line.addChild<sitka::Component>({.layout = {.padding = kStagePad, .flexGrow = 1.0F}}); // keeps the columns in line
+					continue;
+				}
+				sitka::Ref<sitka::Rectangle> frame =
+					line.addChild<sitka::Rectangle>({.layout = {.padding = kStagePad, .flexGrow = 1.0F}, .style = sitka::styles::inset});
+				frame.addChild<AssetThumbnail>({
+					.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
+					.defName = defName,
+					.traits = assets::TreeTraits{.ageClass = static_cast<uint8_t>(ageClass), .variant = variant},
+					.coordinateSystem = coordinateSystem,
+				});
+			}
+		}
+	}
+
 	// The asset's facts, its validation issues, and its source XML.
 	void AssetDetailView::info(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition&		   def = *assets::AssetRegistry::Get().getDefinition(defName);
@@ -358,6 +391,9 @@ namespace asset_manager {
 		if (ground) {
 			meta += "\nground  " + fmtFloat(def.ground.periodMeters) + " m at " + std::to_string(def.ground.pixelsPerMeter) + " px/m, " +
 					std::to_string(def.variantCount) + " variants";
+		}
+		if (def.cultivation.has_value()) {
+			meta += "\nstand  " + fmtFloat(def.cultivation->standWidthMeters) + " m wide";
 		}
 		if (!def.placement.groups.empty()) {
 			std::string groups;

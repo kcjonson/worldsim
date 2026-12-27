@@ -15,7 +15,7 @@ Launch `asset-manager`; the dev server is on its usual port.
 2. `/api/ui/lint`: `"count":0`.
 3. Click a category header: its rows collapse and the chevron points right; click again to expand.
 4. Click an asset row: the row shows selected and the right pane fills with its kicker, name, badge, preview and XML. The preview shows the asset, not an empty frame, with the collider outlined in cyan over it, or "no collider" in its corner.
-5. Pick a procedural asset: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
+5. Pick a procedural asset other than a crop: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
 6. Pick Groundcover_Grass, whose XML is long: the top bar keeps its height with search and Reload inside it, and `/api/ui/lint` is `"count":0`.
 7. Type part of a name in search: the tree narrows to matching assets. Type `zzz`: the tree reads `No assets match` and `/api/ui/lint` is `"count":0`, on World and after clicking Sandbox. Click World and empty the search: the whole tree is back.
 8. Scroll the XML well and the tree (an injected `scroll` goes where the pointer last moved, so send `ev=move,x,y` first): both scroll on their own, the XML sideways too with Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after), since its lines don't wrap.
@@ -100,3 +100,8 @@ Preconditions: asset-manager running with World selected, a fresh launch, and th
 77. In the checkout the asset manager was built from, in `assets/world/garments/Shirt/`, move `body-back.svg` out and put one line in `notes.lua`, click Reload, and select Shirt: under the XML are DRAWING - BODY-FRONT.SVG and SCRIPT - NOTES.LUA, each with the file's text, and above the XML a warning says there is no `body-back.svg` to go with the front. Put the drawing back, take the script out, and click Reload: the warning and the script are gone.
 78. Select Human again: he is as step 73 left him.
 79. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.
+
+## Crops
+
+80. Search `CropOne` and click CropOne: in place of Randomize is a row for each stage, Sprouted, Growing, Flowering, Ripening, Ripe, and PastRipe, with three pictures each and four for Ripe, all at one scale, so the sprouts are small. No two in a row are the same, and the facts on the right say how wide a stand is.
+81. `/api/ui/lint`: `"count":0`.
