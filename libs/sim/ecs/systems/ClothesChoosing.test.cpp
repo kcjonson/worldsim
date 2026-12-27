@@ -4,8 +4,10 @@
 #include "Dressing.test.h"
 
 #include "../ColonyClothing.h"
+#include "../WorkPriorities.h"
 #include "../components/ChosenClothes.h"
 #include "../components/Owner.h"
+#include "../components/PlayerControlled.h"
 #include "PlacedItemSystem.h"
 
 #include <outfits/ChooseClothes.h>
@@ -216,6 +218,249 @@ namespace ecs::test {
 			EXPECT_EQ(ownerOf(*world, near), ada);
 			EXPECT_EQ(ownerOf(*world, far), kInvalidEntity);
 			EXPECT_EQ(ownerOf(*world, unseen), kInvalidEntity) << "the nearest, which they have never seen";
+		}
+
+		// Barefoot, she carries somebody's shoes to their wardrobe: they are none to put on, and she goes for a pair nobody owns.
+		TEST_F(ChoosingClothesTest, ShoesSheHaulsForTheirOwnerAreNotHersToWear) {
+			world->registerSystem<StorageGoalSystem>();
+			const EntityID cyd = createColonist({300.0F, 0.0F});
+			world->addComponent<PlayerControlled>(cyd, PlayerControlled{});
+			const EntityID his = wardrobe({40.0F, 0.0F});
+			setOwner(*world, his, cyd);
+			const EntityID shoes = lying("Shoes", {5.0F, 0.0F});
+			setOwner(*world, shoes, cyd);
+			remember(ada, {5.0F, 0.0F}, "Shoes", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runUntil([&] { return holdsItem(inventoryOf(ada), shoes); }));
+			const EntityID shared = lying("Shoes", {0.0F, 5.0F});
+			remember(ada, {0.0F, 5.0F}, "Shoes", assets::CapabilityType::Carryable);
+			const double carriedSince = world->getSystem<TimeSystem>().simulationSeconds();
+			while (world->getSystem<TimeSystem>().simulationSeconds() < carriedSince + 2.0 * kSimulationSecondsPerGameHour) {
+				world->update(0.1F);
+			}
+			EXPECT_EQ(clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shoes), nullptr);
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shared), nullptr);
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, shared); }));
+			EXPECT_EQ(ownerOf(*world, shoes), cyd);
+		}
+
+		// Called away as she hauls a shirt of her own, she sets it down, unless it is one she is about to put on.
+		TEST_F(ChoosingClothesTest, OfHerOwnThatSheHaulsOnlyWhatSheIsToPutOnStaysWithHer) {
+			for (const bool toPutOn : {false, true}) {
+				SCOPED_TRACE(toPutOn);
+				TearDown();
+				SetUp();
+				world->registerSystem<StorageGoalSystem>();
+				dress(ada);
+				wardrobe({40.0F, 0.0F});
+				const EntityID shirt = lying("GuardShirt", {5.0F, 0.0F});
+				setOwner(*world, shirt, ada);
+				remember(ada, {5.0F, 0.0F}, "GuardShirt", assets::CapabilityType::Carryable);
+				ASSERT_TRUE(runUntil([&] { return holdsItem(inventoryOf(ada), shirt); }));
+				ASSERT_EQ(world->getComponent<Task>(ada)->chain.goal.uniqueItem, shirt);
+				if (toPutOn) {
+					tellAda({on(shirt)});
+				}
+				world->getComponent<Task>(ada)->clear();
+				runFrames(1);
+				EXPECT_EQ(holdsItem(inventoryOf(ada), shirt), toPutOn);
+				if (toPutOn) {
+					EXPECT_TRUE(runUntil([&] { return hasOn(ada, shirt); }));
+				} else {
+					EXPECT_EQ(whereIs(shirt).place, ItemPlace::Pile);
+				}
+			}
+		}
+
+		/// Her own shoes on their way to a wardrobe in Ben's hands, or about to be, and a shared pair lying nearer her.
+		class ShoesOnTheirWayTest : public ChoosingClothesTest {
+		  protected:
+			void SetUp() override {
+				ChoosingClothesTest::SetUp();
+				world->registerSystem<StorageGoalSystem>();
+				dress(ada);
+				spend(*world, takeOff(*world, ada, wornItems(inventoryOf(ada)).back()));
+				world->addComponent<PlayerControlled>(ada, PlayerControlled{});
+				const auto& rows = testing::shippedEntries().workRows;
+				setWorkPriority(*world, rows, ada, testing::shippedEntries().findWorkRow("hauling"), kWorkForbidden);
+				ben = createColonist({10.0F, 0.0F});
+				remember(ben, {20.0F, 0.0F}, "Wardrobe", assets::CapabilityType::Storage);
+				box = wardrobe({20.0F, 0.0F});
+				hers = lying("Shoes", {15.0F, 0.0F});
+				setOwner(*world, hers, ada);
+				remember(ben, {15.0F, 0.0F}, "Shoes", assets::CapabilityType::Carryable);
+				shared = lying("Shoes", {0.0F, 5.0F});
+				remember(ada, {0.0F, 5.0F}, "Shoes", assets::CapabilityType::Carryable);
+			}
+
+			[[nodiscard]] bool hauls(EntityID colonist) { return world->getComponent<Task>(colonist)->chain.goal.uniqueItem == hers; }
+
+			/// Ben has them in his pack, and nobody walks from then on.
+			[[nodiscard]] bool benLifts() {
+				return runUntil([&] {
+					const Action& action = *world->getComponent<Action>(ben);
+					walking = walking || (action.isActive() && action.hasTakeSource() && action.takeSource().uniqueItem == hers);
+					return holdsItem(inventoryOf(ben), hers);
+				});
+			}
+
+			/// Until she has her own on, never having chosen the others.
+			[[nodiscard]] bool waitsForHers() {
+				bool otherChosen = false;
+				const bool on = runUntil([&] {
+					otherChosen = otherChosen || clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shared) != nullptr;
+					return hasOn(ada, hers);
+				}, 20000);
+				EXPECT_FALSE(otherChosen);
+				return on && !otherChosen;
+			}
+
+			EntityID ben = kInvalidEntity;
+			EntityID box = kInvalidEntity;
+			EntityID hers = kInvalidEntity;
+			EntityID shared = kInvalidEntity;
+		};
+
+		TEST_F(ShoesOnTheirWayTest, SheWaitsForTheHaulerAndFetchesThemWhereTheyWerePut) {
+			ASSERT_TRUE(benLifts());
+			world->removeComponent<PlayerControlled>(ada);
+			ASSERT_TRUE(runUntil([&] { return clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, hers) != nullptr; }));
+			runFrames(1000);
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, hers), nullptr) << "she still waits";
+			EXPECT_TRUE(holdsItem(inventoryOf(ben), hers));
+			walking = false;
+			EXPECT_TRUE(waitsForHers());
+		}
+
+		// Told to put them on while he has them, she isn't refused.
+		TEST_F(ShoesOnTheirWayTest, ToldToPutThemOnSheWaitsToo) {
+			ASSERT_TRUE(benLifts());
+			tellAda({on(hers)});
+			world->removeComponent<PlayerControlled>(ada);
+			runFrames(1000);
+			walking = false;
+			EXPECT_TRUE(waitsForHers());
+		}
+
+		// However his haul ends, her wait does too.
+		TEST_F(ShoesOnTheirWayTest, HerWaitEndsWithTheHaul) {
+			enum class End : std::uint8_t { Sleeps, TakenOver, Dies, BoxGone };
+			for (const End end : {End::Sleeps, End::TakenOver, End::Dies, End::BoxGone}) {
+				SCOPED_TRACE(static_cast<int>(end));
+				TearDown();
+				walking = false;
+				SetUp();
+				ASSERT_TRUE(benLifts());
+				world->removeComponent<PlayerControlled>(ada);
+				ASSERT_TRUE(runUntil([&] { return clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, hers) != nullptr; }));
+				switch (end) {
+					case End::Sleeps: setNeed(ben, "energy", 0.0F); break;
+					case End::TakenOver:
+						world->getComponent<Task>(ben)->clear();
+						world->addComponent<PlayerControlled>(ben, PlayerControlled{});
+						break;
+					case End::Dies: {
+						Goods left = takeItem(inventoryOf(ben), hers);
+						world->destroyEntity(ben);
+						land(std::move(left), kLanding + glm::vec2{15.0F, 0.0F});
+						break;
+					}
+					case End::BoxGone: world->destroyEntity(box); break;
+				}
+				walking = false;
+				EXPECT_TRUE(waitsForHers());
+			}
+		}
+
+		// He has yet to pick them up: he lets them be, whether she is told to wear them or thinks of it herself.
+		TEST_F(ShoesOnTheirWayTest, AHaulerWhoHasYetToLiftThemGivesWay) {
+			walking = true;
+			ASSERT_TRUE(runUntil([&] { return hauls(ben); }));
+			runFrames(10);
+			ASSERT_FALSE(holdsItem(inventoryOf(ben), hers));
+			world->removeComponent<PlayerControlled>(ada);
+			ASSERT_TRUE(runUntil([&] { return clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, hers) != nullptr; }));
+			runFrames(2);
+			EXPECT_FALSE(hauls(ben));
+			walking = false;
+			EXPECT_TRUE(waitsForHers());
+			EXPECT_FALSE(hauls(ben));
+		}
+
+		/// Those shoes where a way to them, or to the wardrobe, can be known to fail for her.
+		class ShoesOutOfHerReachTest : public ShoesOnTheirWayTest {
+		  protected:
+			void SetUp() override {
+				ShoesOnTheirWayTest::SetUp();
+				meshGround();
+			}
+
+			/// Until `done`, she having no way to the shoes where they lie, nor to the wardrobe.
+			template <typename Done> [[nodiscard]] bool runWithNoWay(Done done, int mostFrames = 4000) {
+				return runUntil(
+					[&] {
+						noWayTo(ada, "Shoes", {15.0F, 0.0F});
+						noWayTo(ada, "Wardrobe", {20.0F, 0.0F});
+						return done();
+					},
+					mostFrames
+				);
+			}
+
+			[[nodiscard]] bool isAfter(EntityID shoes) { return clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shoes) != nullptr; }
+		};
+
+		// Ben is on his way to them, or has them: either way she could never get to them, so she lets them be and takes the others.
+		TEST_F(ShoesOutOfHerReachTest, SheDoesNotWaitForWhatSheCouldNotGetTo) {
+			for (const bool lifted : {false, true}) {
+				SCOPED_TRACE(lifted);
+				TearDown();
+				walking = false;
+				SetUp();
+				if (lifted) {
+					ASSERT_TRUE(benLifts());
+				} else {
+					walking = true;
+					ASSERT_TRUE(runUntil([&] { return hauls(ben); }));
+				}
+				noWayTo(ada, "Shoes", {15.0F, 0.0F});
+				noWayTo(ada, "Wardrobe", {20.0F, 0.0F});
+				world->removeComponent<PlayerControlled>(ada);
+				bool wanted = false;
+				EXPECT_TRUE(runWithNoWay([&] {
+					wanted = wanted || isAfter(hers);
+					return isAfter(shared);
+				}));
+				EXPECT_FALSE(wanted);
+				EXPECT_TRUE(hauls(ben));
+				walking = false;
+				EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
+				EXPECT_EQ(ownerOf(*world, hers), ada);
+			}
+		}
+
+		// She waits for him, and the way to the wardrobe shuts: she waits no longer.
+		TEST_F(ShoesOutOfHerReachTest, HerWaitEndsOnceSheCouldNotGetToThemWhereTheyGo) {
+			ASSERT_TRUE(benLifts());
+			world->removeComponent<PlayerControlled>(ada);
+			ASSERT_TRUE(runUntil([&] { return isAfter(hers); }));
+			runFrames(200);
+			ASSERT_TRUE(isAfter(hers));
+			ASSERT_TRUE(holdsItem(inventoryOf(ben), hers));
+			EXPECT_TRUE(runWithNoWay([&] { return !isAfter(hers) && isAfter(shared); }));
+			walking = false;
+			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
+		}
+
+		// Nobody is moving them: she gives them up, and they are anybody's to haul again. Told to wear them, she goes for those
+		// very ones once there is a way, though she has others on by then.
+		TEST_F(ShoesOutOfHerReachTest, GivenUpOnTheyAreHauledAndWornOnceThereIsAWay) {
+			colony().tellToWear(ada, {.item = hers, .slots = {ClothingSlot::Footwear}});
+			world->removeComponent<PlayerControlled>(ada);
+			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
+			EXPECT_FALSE(isAfter(hers));
+			EXPECT_EQ(ownerOf(*world, hers), ada);
+			++world->getComponent<Memory>(ada)->beliefVersion;
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, hers); }, framesOfHours(1.5)));
 		}
 
 		// ===== Work =====

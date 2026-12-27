@@ -123,8 +123,9 @@ A colonist deciding about a target applies, in order:
    priority in each storage container, should run reliably rather than wait for a colonist who personally saw the
    source storage container. The exception covers colony-placed storage only. Its cost is handled by the per-update
    memo under performance requirements.
-2. Permission: `mayTake` (`libs/sim/ecs/Ownership.h`). An item somebody else owns is passed over, and
-   counts by name leave out every owned item. A bed somebody else owns is passed over by whoever would sleep
+2. Permission: `mayTake` (`libs/sim/ecs/Ownership.h`). An item somebody else owns is passed over, except by whoever
+   hauls it for its owner ([Hauling what somebody owns](./queries-and-chains.md#hauling-what-somebody-owns)). What a
+   colonist takes by name leaves out every owned item; a storage container's minimum and maximum count them. A bed somebody else owns is passed over by whoever would sleep
    in it. Work orders restricted to someone are planned.
 3. Claims: what is left after other tasks' claims.
 4. Scoring: (tier, score) arbitration.
@@ -299,8 +300,8 @@ Inbound names. Everything else a colonist carries is cargo for any root that wan
 A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
 seated in a hand, on the belt, or in the pack, no weight counted, no claim or record carries it, and he keeps it when the
-cut is called off. An armful wants both hands, so with every belt slot and pack slot taken he puts the tool down where he
-cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. A shared
+cut is called off. An armful wants both hands, so with every belt slot and pack slot taken, and no counted stack or
+spare tool to go instead, he puts the tool down where he cuts two-hand goods, and goes back for that one before the next cut: it is still his, and nobody else takes it. A shared
 one he used while he owns another of its type is the exception: set down, it is anybody's, and he doesn't go back for it.
 Before the take a shared tool is one unit under SourceQuantity, on the pile or the storage container, and his own is held by its id under Use, beside the cut's own Use, Inbound, and In-flight: the four claims a
 task may hold.
@@ -353,7 +354,7 @@ decision, which is what knows whether anything takes them:
   stays with it.
 
 What is somebody's own is no cargo: a thing he or another colonist owns is never counted, noted, or set down here, nor is
-anything he wears ([Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing)). A thing
+anything he wears. A thing he hauls by its id, another's or his own, is set down by `setDownWhatIsNotHisToKeep`, as soon as the haul ends ([Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing)). A thing
 with an id that is set down is the same thing where it lies.
 
 So a marked bush's sticks that nothing takes lie beside the bush, and he goes on to the next mark. Sticks something takes
@@ -580,7 +581,7 @@ on arriving, and building waits for it. Once lifted the load has no claim: it is
 (`ChainProgress::carriesOff`), noted as abandoned when the chain ends short, so he sets it down at his next decision. The
 mark goes as soon as the pile is off the ground, and he carries the load on all the same; only a critical need or a higher
 rung, a failed route, the site cancelled, or Clear site switched off stops him. Somebody's own thing is lifted by whoever
-does the work (`TakeSource::setsAside`) and stays its owner's.
+does the work (`TakeSource::setsAside`) and stays its owner's, as one hauled to storage does.
 
 Where it goes down is `groundOffSites`: 0.5 m past the nearest edge that leads to ground off every unbuilt site and
 every floor being taken up, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
@@ -890,10 +891,10 @@ yet placed, or being moved) needs nothing, is no pull source, and has no umbrell
 touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is
 packaged, a packaged storage container with a spot holds only `BuildGoalSystem`'s PlacePackaged goal, and once the
 storage container is placed that goal goes and a new umbrella, under a new root id, follows. An installed storage container keeps
-its umbrella, and so its root id, while it has rules and is shared, full or not: a full storage container simply needs nothing, and
+its umbrella, and so its root id, while it has rules and its owner stays the same, full or not: a full storage container simply needs nothing, and
 goods on their way toward it, a suspended record's included, keep counting toward the same root when
-room returns. One given to a colonist has no umbrella: `StorageGoalSystem` polls at once when any owner changes, so its tree goes
-before anybody decides again, and hauls bound for it end as any whose root is gone. A put of shared goods into it is
+room returns. One given to a colonist gets a new umbrella that accepts no shared goods and has no stocking cuts, for the hauls of its owner's things alone: `StorageGoalSystem` polls at once when any owner changes, so the old tree goes
+before anybody decides again, and hauls of shared goods bound for it end as any whose root is gone. A put of shared goods into it is
 refused besides. The shared goods in it are pulled out by the other storage goals: each names, beside what its rules name,
 the items lying in owned storage that its category rules take, and `ecs::mayPull` lets those out of an owned container
 whatever the levels, while a category rule still pulls nothing out of a shared one. One helper,
@@ -945,8 +946,8 @@ goes to the pack and never the belt, which nothing that counts carried goods rea
 be lost to its record and pass for the colonist's own (a tool beyond the task's cargo is the
 colonist's own, and takes the belt). A tool that belongs to him is put away first: on the belt, else in the pack, else in
 the slot of a stack he hauls, which is set down to make room. With no such stack he keeps it in his hand; a two-hand load he
-goes on to lift sends it to the pack in place of a counted stack (`storeOrDropHeld`), and to the ground, still his, only when the
-pack holds none. A two-hand armful, or one-hand goods with no belt or
+goes on to lift sends it to the pack in place of a counted stack or else a spare tool (`storeOrDropHeld`), and out of his hands, still his, only when
+there is neither. A two-hand armful, or one-hand goods with no belt or
 pack room, go through `storeOrDrop`: into a storage container within reach that takes them, else onto the ground as a
 pile, when the selected task's first action needs free hands. A carry-in delivers what the colonist
 holds, so it needs none: a switch from one carry-in to another (a site that starts wanting the wood an

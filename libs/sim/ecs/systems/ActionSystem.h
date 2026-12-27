@@ -629,6 +629,11 @@ private:
 		bool									claiming
 	);
 
+	/// Keep a haul of one thing for its owner bound for where it belongs. One whose storage container no longer takes it, can't
+	/// be stood at, or has no known way to it, or whose owner has changed, is headed for the best there is now that he can
+	/// get to. False, with the chain ended, when there is none, or the thing is now the hauler's own.
+	bool keepsHaulBound(const ChainActor& actor);
+
 	/// Re-query the current `go`'s target: its query asked again, the claims moving from the old target to the new one,
 	/// and the walk pointed there. False, with the chain ended for `why`, when the go names no query or finds nothing.
 	bool requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why);
@@ -747,7 +752,7 @@ private:
 
 		/// Move an item he has on the belt or in the pack into a hand, one-hand items in the way stowed first. Whether it is
 		/// in his hand now; his hands full of what can't be stowed leave it in the pack.
-		bool drawToHand(struct Inventory& inventory, EntityID item, world::WorldPoint colonistPosition);
+		bool drawToHand(EntityID taker, struct Inventory& inventory, EntityID item, world::WorldPoint colonistPosition);
 
 		/// Take from a harvestable, a loose pile, or a storage container, a clear (TakeSource::clears) removing the source
 		/// whatever it is. By name it takes shared goods; one item by its id (TakeSource::uniqueItem) is that item, while
@@ -756,7 +761,7 @@ private:
 		takeFromSource(EntityID taker, const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
 	/// Lift the packaged item into both hands, cleared first.
-	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
+	bool liftPackaged(EntityID taker, const struct Action& action, struct Inventory& inventory);
 
 	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
 	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not
@@ -874,9 +879,11 @@ private:
 
 	/// Clear colonist hands for two-handed pickup
 	/// Stows items to backpack if possible, drops if not (2-handed or full backpack)
+	/// @param colonist Whose hands they are: only their own tool stays with them
 	/// @param inventory Colonist's inventory to modify
 	/// @param dropPosition Position to drop items that can't be stowed
 	void clearHandsForTwoHandedPickup(
+		EntityID colonist,
 		struct Inventory& inventory,
 		world::WorldPoint dropPosition
 	);
@@ -887,17 +894,20 @@ private:
 	/// put in storage within reach, else dropped loose at `dropPosition` (ecs::storeOrDrop). A two-hand
 	/// item already held is left alone.
 	void stowHeldToolsForArmful(
+		EntityID colonist,
 		struct Inventory& inventory,
 		world::WorldPoint dropPosition
 	);
 
 	/// Clear a single hand slot
 	/// Helper for clearHandsForTwoHandedPickup - stows to backpack or drops
+	/// @param colonist Whose hand it is
 	/// @param handSlot The hand slot to clear (leftHand or rightHand)
 	/// @param inventory Colonist's inventory for backpack storage
 	/// @param dropPosition Position to drop items that can't be stowed
 	/// @param handName Name for logging ("left" or "right")
 	void clearHandItem(
+		EntityID						 colonist,
 		std::optional<struct ItemStack>& handSlot,
 		struct Inventory& inventory,
 		world::WorldPoint dropPosition,

@@ -36,7 +36,7 @@ A bench's own container set to Low and fed from a higher store is therefore refi
 - Source known: there is some to haul in, or, short of the minimum, some to cut.
 - None to haul yet: the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
 - "Needs an Axe": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them holds or could go and get.
-- "The only Axe is Ana's": short of the minimum, and every one the colony knows of is on its owner or in their own container, so none can be brought. Several of hers read "Every Axe is Ana's", and several people's "Every Axe is somebody's". It raises no toast.
+- "The only Axe is Ana's": short of the minimum, and every one the colony knows of is somebody's and can't be brought: it is on its owner, in their own container, in this one already, or in a shared one that keeps it for its own minimum. Several of hers read "Every Axe is Ana's", and several people's "Every Axe is somebody's". It raises no toast.
 - "No known source": short of the minimum, and nobody knows of any it can come from.
 - "No room for more": short of the minimum, and the container is full, so nobody brings or cuts any. It comes before the ones above, in the warning colour, and raises no toast. A container that holds the rule's maximum, or is in its crate, takes no more either, with no warning.
 

@@ -462,7 +462,7 @@ namespace ecs {
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
 			followMovedRoots(task);
-			setDownOthersThings(entity, task, inventory);
+			setDownWhatIsNotHisToKeep(entity, task, inventory);
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
@@ -928,7 +928,9 @@ namespace ecs {
 
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
-					if (!handedCargo && taskCargo(task) > 0 && selected != nullptr) {
+					// A thing hauled by its id is no cargo to stow: it is set down below.
+					const bool haulsThing = task.chain.carriesOff && task.chain.takenUniqueItem != kInvalidEntity;
+					if (!handedCargo && !haulsThing && taskCargo(task) > 0 && selected != nullptr) {
 						handleChainInterruption(entity, task, inventory, location.point, *selected);
 					}
 					if (selected != nullptr) {
@@ -952,6 +954,11 @@ namespace ecs {
 					}
 					dropRoute(task);
 					task.clear();
+					if (selected != nullptr && isToolFor(entity, inventory, *selected, task.abandonedThing)) {
+						task.abandonedThing = kInvalidEntity;
+					}
+					// Now, not at the next update: he may fall asleep where he stands and be at that by then.
+					setDownWhatIsNotHisToKeep(entity, task, inventory);
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
@@ -1046,6 +1053,15 @@ namespace ecs {
 	bool AIDecisionSystem::shouldReEvaluate(
 		EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
 	) {
+		// Somebody's thing in hand with no way to its storage container, or no room to stand there: the haul itself finds it
+		// another, or ends for want of one (ActionSystem::keepsHaulBound). A decision now would only have him put it down.
+		const auto* inventory = world->getComponent<Inventory>(entity);
+		const auto* action = world->getComponent<Action>(entity);
+		if ((action == nullptr || !action->isActive()) && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
+			task.chain.carriesOff && inventory != nullptr && holdsItem(*inventory, task.chain.goal.uniqueItem) &&
+			(task.navState == NavState::CantFindWayTo || nowhereToStand(*world, task.chain.destination.entity()))) {
+			return false;
+		}
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
 		// newly critical still decides at once (below).
@@ -1148,6 +1164,16 @@ namespace ecs {
 		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
 			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
 			return at != nullptr ? std::optional(at->point) : std::nullopt;
+		});
+		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
+			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
+			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
+				return false;
+			}
+			if (m_navSystem != nullptr) {
+				m_navSystem->cancelRoute(way.ticket);
+			}
+			return true;
 		});
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
@@ -1609,6 +1635,14 @@ namespace ecs {
 		return end;
 	}
 
+	bool AIDecisionSystem::knowsNoWay(const ChainDecision& decision, const ChainTarget& target) {
+		if (decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+			return true;
+		}
+		return !routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target.position).has_value() &&
+			   !isRouteEndUnknown(*m_navSystem, itemUsedAt(*world, target.position), decision.hisLabel, target.position);
+	}
+
 	bool AIDecisionSystem::sourceHeldAgainst(EntityID entity, const Task& task, const SourceChoice& choice) {
 		if (!task.chain.active() || task.chain.needs == 0) {
 			return false;
@@ -1683,8 +1717,13 @@ namespace ecs {
 				} else {
 					memo->recordVerdict(key, now, m_tick);
 				}
-				if (installsWork(task)) {
-					memo->failedInstalls.push_back({key, {}});
+				const ChainProgress& chain = task.chain;
+				const bool			 bringsOwned = chain.active() && chain.entryKind == ChainEntryKind::Work && chain.goal.uniqueItem != kInvalidEntity &&
+										 chain.stepTarget.entity() != kInvalidEntity && chain.stepTarget.entity() == chain.destination.entity();
+				if ((installsWork(task) || bringsOwned) && !memo->hasWayToProve(key)) {
+					const EntityID container = bringsOwned ? chain.destination.entity() : kInvalidEntity;
+					const auto*	   at = world->getComponent<Location>(container);
+					memo->waysToProve.push_back({.target = key, .container = container, .at = at != nullptr ? at->point : world::WorldPoint{}});
 				}
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {
@@ -1814,8 +1853,8 @@ namespace ecs {
 		// set down to seat one; with none there he keeps hold of it.
 		const auto hisTool = [&](const ItemStack& held) {
 			const auto* definition = m_registry.getDefinition(held.defName);
-			return definition != nullptr && definition->category == assets::ItemCategory::Tool && !itemIsTwoHand(m_registry, held.defName) &&
-				   !mayTake(*world, kInvalidEntity, held.uniqueItem);
+			return definition != nullptr && definition->category == assets::ItemCategory::Tool &&
+				   !itemIsTwoHand(m_registry, held.defName) && ownerOf(*world, held.uniqueItem) == entity;
 		};
 		const auto setDownCargoStack = [&] {
 			const uint32_t cargo = taskCargo(task);
@@ -1908,7 +1947,9 @@ namespace ecs {
 				// His own is no cargo.
 				const bool	   own = anyOwned(*world, goods);
 				const uint32_t before = sharedQuantity(*world, inventory, item);
-				ecs::storeOrDropHeld(*world, inventory, std::move(goods), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				ecs::storeOrDropHeld(*world, entity, std::move(goods), position, onDropResource, [this](EntityID container) {
+					storageContainerChanged(container);
+				});
 				const uint32_t kept = sharedQuantity(*world, inventory, item) - before;
 				stayed = stayed || kept > 0;
 				if (quantity > kept) {
@@ -2004,13 +2045,34 @@ namespace ecs {
 		});
 	}
 
-	void AIDecisionSystem::setDownOthersThings(EntityID entity, Task& task, Inventory& inventory) {
+	bool AIDecisionSystem::isToolFor(EntityID entity, const Inventory& inventory, const EvaluatedOption& selected, EntityID item) const {
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		if (!holdsItem(inventory, item) || ownerOf(*world, item) != entity || assets::toolStepOf(*library, offer.chain) == nullptr) {
+			return false;
+		}
+		const std::string& toolType = toolToCut(m_registry.getDefinitionById(offer.source.defNameId));
+		const auto		   serves = [&](const std::string& defName) {
+			return !toolType.empty() && !itemIsTwoHand(m_registry, defName) && m_registry.getToolType(m_registry.getDefNameId(defName)) == toolType;
+		};
+		return serves(world->getComponent<UniqueItem>(item)->defName) && forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			return stack.uniqueItem == item || ownerOf(*world, stack.uniqueItem) != entity || !serves(stack.defName);
+		});
+	}
+
+	void AIDecisionSystem::setDownWhatIsNotHisToKeep(EntityID entity, Task& task, Inventory& inventory) {
+		const bool givenOnTheWay = ownerOf(*world, task.abandonedThing) == entity && task.abandonedThingOwner != entity;
+		if (!holdsItem(inventory, task.abandonedThing) || givenOnTheWay || isInClothesSteps(*world, entity, task.abandonedThing)) {
+			task.abandonedThing = kInvalidEntity;
+		}
 		if (const auto* action = world->getComponent<Action>(entity); action != nullptr && action->isActive()) {
 			return;
 		}
 		// What he is carrying off for a region goes down where it is bound.
 		const EntityID		  settingAside = task.chain.carriesOff ? task.chain.takenUniqueItem : kInvalidEntity;
-		std::vector<EntityID> others;
+		std::vector<EntityID> toSetDown;
+		const auto			  mayKeep = [&](EntityID item) {
+			   return item == kInvalidEntity || (item != task.abandonedThing && mayTake(*world, entity, item));
+		};
 		// Those in a pack he laid by and hasn't put back on go down beside it.
 		struct Resting {
 			EntityID		  item = kInvalidEntity;
@@ -2033,9 +2095,9 @@ namespace ecs {
 			return true;
 		});
 		const auto			  note = [&](const std::optional<ItemStack>& slot) {
-			   if (slot.has_value() && slot->uniqueItem != settingAside && !mayTake(*world, entity, slot->uniqueItem) &&
-				   std::ranges::find(others, slot->uniqueItem) == others.end()) {
-				   others.push_back(slot->uniqueItem);
+			   if (slot.has_value() && slot->uniqueItem != settingAside && !mayKeep(slot->uniqueItem) &&
+				   std::ranges::find(toSetDown, slot->uniqueItem) == toSetDown.end()) {
+				   toSetDown.push_back(slot->uniqueItem);
 			   }
 		};
 		note(inventory.leftHand);
@@ -2043,23 +2105,23 @@ namespace ecs {
 		note(inventory.belt[0]);
 		note(inventory.belt[1]);
 		for (const ItemStack& stack : inventory.items) {
-			if (stack.uniqueItem != settingAside && !mayTake(*world, entity, stack.uniqueItem)) {
-				others.push_back(stack.uniqueItem);
+			if (stack.uniqueItem != settingAside && !mayKeep(stack.uniqueItem)) {
+				toSetDown.push_back(stack.uniqueItem);
 			}
 		}
 		for (const Resting& each : inPack) {
-			others.push_back(each.item);
+			toSetDown.push_back(each.item);
 		}
-		const auto* standing = !others.empty() && onDropResource ? world->getComponent<Location>(entity) : nullptr;
+		const auto* standing = !toSetDown.empty() && onDropResource ? world->getComponent<Location>(entity) : nullptr;
 		if (standing == nullptr) {
 			return;
 		}
 		const world::WorldPoint position = standing->point;
 		bool					haulEnded = false;
-		for (const EntityID item : others) {
+		for (const EntityID item : toSetDown) {
 			const uint32_t itemId = m_registry.getDefNameId(world->getComponent<UniqueItem>(item)->defName);
 			LOG_INFO(
-				Engine, "[AI] Entity %llu: set down item %llu, given to somebody else", static_cast<unsigned long long>(entity),
+				Engine, "[AI] Entity %llu: set down item %llu, not his to keep", static_cast<unsigned long long>(entity),
 				static_cast<unsigned long long>(item)
 			);
 			const auto resting = std::ranges::find(inPack, item, &Resting::item);
@@ -2075,6 +2137,7 @@ namespace ecs {
 			}
 			task.clear();
 		}
+		task.abandonedThing = kInvalidEntity;
 	}
 
 	void AIDecisionSystem::setDownCarriedPackage(EntityID entity, Inventory& inventory, world::WorldPoint position, const EvaluatedOption& selected) {
@@ -2144,7 +2207,9 @@ namespace ecs {
 			}
 			Goods		   armful = inventory.putDown(std::string(inventory.leftHand->defName));
 			const uint32_t shared = anyOwned(*world, armful) ? 0U : armful.quantity();
-			ecs::storeOrDropHeld(*world, inventory, std::move(armful), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			ecs::storeOrDropHeld(*world, entity, std::move(armful), position, onDropResource, [this](EntityID container) {
+				storageContainerChanged(container);
+			});
 			carryAbandonedOn(task, item, shared);
 			return;
 		}

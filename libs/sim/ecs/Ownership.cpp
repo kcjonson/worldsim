@@ -1,5 +1,6 @@
 #include "Ownership.h"
 
+#include "ClothesChange.h"
 #include "ColonyMembership.h"
 #include "InventoryMass.h"
 #include "UniqueItems.h"
@@ -130,6 +131,53 @@ namespace ecs {
 		return his;
 	}
 
+	EntityID toolToPartWith(const World& world, EntityID colonist, const Inventory& inventory, EntityID lifted) {
+		const auto*				 task = world.getComponent<Task>(colonist);
+		const EntityID			 hauled = task != nullptr && task->chain.active() ? task->chain.goal.uniqueItem : kInvalidEntity;
+		struct Tool {
+			EntityID	item = kInvalidEntity;
+			std::string type;
+			bool		given = false;
+			bool		inHand = false;
+		};
+		const auto isGiven = [&world](EntityID item) {
+			const auto* owner = world.getComponent<Owner>(item);
+			return owner != nullptr && owner->given;
+		};
+		std::vector<Tool> tools{{.item = lifted, .type = toolTypeOf(world, lifted), .given = isGiven(lifted), .inHand = true}};
+		forEachStackIn(colonist, inventory, [&](const PlacedStack& stack) {
+			const EntityID item = stack.uniqueItem;
+			std::string	   toolType = toolTypeOf(world, item);
+			if (toolType.empty() || item == hauled || ownerOf(world, item) != colonist ||
+				itemIsTwoHand(assets::AssetRegistry::Get(), stack.defName) ||
+				isInClothesSteps(world, colonist, item)) {
+				return;
+			}
+			const bool inHand = stack.place == ItemPlace::LeftHand || stack.place == ItemPlace::RightHand;
+			tools.push_back({.item = item, .type = std::move(toolType), .given = isGiven(item), .inHand = inHand});
+		});
+		const auto isAtWork = [&](const Tool& tool) {
+			const auto	workedWithLast = [lifted](const Tool& each) { return std::pair(each.item != lifted, !each.given); };
+			const Tool* used = nullptr;
+			for (const Tool& each : tools) {
+				if (each.inHand && each.type == tool.type && (used == nullptr || workedWithLast(each) < workedWithLast(*used))) {
+					used = &each;
+				}
+			}
+			return used == &tool;
+		};
+		const auto spare = std::find_if(tools.rbegin(), tools.rend(), [&](const Tool& tool) {
+			return tool.item != lifted && !tool.given && std::ranges::count(tools, tool.type, &Tool::type) > 1 && !isAtWork(tool);
+		});
+		return spare != tools.rend() ? spare->item : kInvalidEntity;
+	}
+
+	bool canTakeTool(const World& world, EntityID colonist, const Inventory& inventory, uint32_t item) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		return roomForTool(inventory, registry, item) || (!itemIsTwoHand(registry, registry.getDefName(item)) &&
+														  toolToPartWith(world, colonist, inventory) != kInvalidEntity);
+	}
+
 	EntityID carrierOf(const World& world, EntityID tool) {
 		EntityID carrier = kInvalidEntity;
 		world.visitEach<Inventory>([&](EntityID holder, const Inventory& inventory) {
@@ -145,6 +193,15 @@ namespace ecs {
 		return carrier;
 	}
 
+	bool isMovingThing(const World& world, EntityID mover, EntityID item) {
+		const auto* task = world.getComponent<Task>(mover);
+		if (task == nullptr || !task->chain.active() || item == kInvalidEntity) {
+			return false;
+		}
+		const ChainProgress& doing = task->chain;
+		return (doing.carriesOff && doing.takenUniqueItem == item) || (doing.entryKind == ChainEntryKind::Work && doing.goal.uniqueItem == item);
+	}
+
 	EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool) {
 		const auto* owner = world.getComponent<Owner>(tool);
 		if (owner == nullptr || !owner->given || owner->colonist != colonist) {
@@ -155,8 +212,7 @@ namespace ecs {
 		if (carrier == colonist || action == nullptr || !action->isActive() || !isColonyMember(world, carrier)) {
 			return kInvalidEntity;
 		}
-		const ChainProgress& doing = world.getComponent<Task>(carrier)->chain;
-		if (doing.carriesOff && doing.takenUniqueItem == tool) {
+		if (isMovingThing(world, carrier, tool)) {
 			return kInvalidEntity;
 		}
 		if (holdsItem(*world.getComponent<Inventory>(carrier), tool)) {
