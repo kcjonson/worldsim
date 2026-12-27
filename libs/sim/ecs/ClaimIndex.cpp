@@ -195,6 +195,13 @@ namespace ecs {
 			instanceHead = entryIndex;
 		}
 
+		if (claim.kind() == ClaimKind::SourceQuantity || claim.kind() == ClaimKind::InFlight) {
+			const KeyTag tag = claim.kind() == ClaimKind::InFlight ? KeyTag::InFlightOfAny : KeyTag::SourceOfAny;
+			uint32_t&	 anyHead = findOrInsert(keyOf(tag, claim.target(), 0));
+			entries[entryIndex].nextOfAny = anyHead;
+			anyHead = entryIndex;
+		}
+
 		const Key key = keyFor(claim);
 		if (claim.kind() == ClaimKind::Inbound) {
 			uint32_t groupIndex = find(key);
