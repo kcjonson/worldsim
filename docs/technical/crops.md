@@ -143,7 +143,7 @@ Each field with a crop has a seed goal under its root, of a type of its own (`Go
 The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its query and `cut_and_leave` for its chain.
 
 - **What it wants.** `rootNeed` answers for a field: for its crop's seed, the ground not yet Sown times `perM2`, and nothing for any other item. That is all it wants and not what is missing. The path for goods left lying (`stillToCut`) adds up what every root wants, then takes off what is stored, what is coming, and what lies in piles colonists remember.
-- **Leaving the goods.** Today only a chain named by `withoutHauling` leaves its goods. An entry whose own chain ends in `<drop to="ground"/>` will count as one too, for everybody and not only for those who may not haul.
+- **Leaving the goods.** Today only a chain named by `withoutHauling` leaves its goods. A cut whose own chain ends in `<drop to="ground"/>` will count as one too, for everybody and not only for those who may not haul.
 - **No deliveries.** `carry_in` and `mayCarry` pass over a field's root. Its seed comes by the sower.
 - **Who knows.** `wild_seed` reads `<from yields="goal"/>`, so each colonist looks among the plants they remember. The goal is open all year and doesn't wait for warmth. A Harvest mark and a storage container's minimum bring in the same grain through the work that exists.
 
@@ -156,7 +156,7 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 | | Ground | The goal is there while |
 |---|---|---|
 | Till | Neither Tilled nor Sown | A crop is chosen, and seed on hand covers more than is tilled |
-| Sow | Tilled | The day's mean is at least `sowAtLeastC`, and there is seed on hand, or credit for a strip |
+| Sow | Tilled | The day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a strip, a strip claimed, or a stretch held |
 | Harvest | Sown, of a Ripe or PastRipe planting | There is any |
 
 Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes. Harvest strips follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants.
@@ -180,7 +180,8 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 - `item="seed"` is new: the seed of the crop the goal's field grows, as much as the strip held still takes. `get_seed` goes to the shared storage container that makes the shortest trip, and takes.
 - **How much.** Seed goes to the field strip by strip, as the spec has it. A strip of Crop One takes 5 units. The take claims them at the storage container (`source_quantity`) and toward the field's root (`in_flight`), as any fetch for a root does, and the strip is held by one sower, so two never fetch for the same ground.
 - **Using it.** `<sow squareMetersPerHour="60" skill="Farming"/>` spends one unit as it starts each unit's worth of ground (2 m2 for Crop One). The part of a unit left when a stretch ends is the field's credit, so a field takes the same seed however many hands sow it.
-- **The last corner.** The strip's amount is taken after the credit. Where the credit covers all of it the amount is none, the `<have>` step is passed, and the goal is there even with no seed on hand.
+- **The last corner.** The strip's amount is taken after the credit. Where the credit covers all of it the amount is none, `<have>` passes at an amount of 0, which it doesn't today, and the goal is there even with no seed on hand.
+- **The last seed.** Taking it from storage leaves none on hand, so the goal stays while a strip is claimed or a stretch is held. Sow is offered by its open strips and not by how much seed the field still needs, and whoever holds a strip is always offered it again.
 - **Running out.** With less in storage than the strip takes, the sower takes what there is. The action ends where it runs out. The ground passed is Sown with a clean edge, and the rest stays Tilled.
 - **Left over.** A sower stopped partway may hold a few units. They go the way of any goods whose delivery ends ([Task claims](./task-claims.md#cargo-whose-delivery-ends)): a material is set down, and food, as this grain is, becomes the colonist's provisions.
 - **When it may be sown** is asked when a day ends and when a field, its crop, or its ground changes. A day that turns cold closes the goal, and strips already started are finished.
@@ -288,7 +289,7 @@ The store, the daily tick, and a dev verb that sows part of a field at once and 
 ### 5. Colonists sow
 
 - **Files:** `StripKey`, `StripSystem`, `StripCutter`, `GoalTaskRegistry`, `action/FieldActions.cpp`, `ActionSystem`, the chain runner and `ChainOptions` for `item="seed"`; `Entries.h` and its readers; `farming.xml` in actions and work; `tree.xml`; the panel; `docs/public/data/`, `docs/technical/queries-and-chains.md`.
-- **Tests:** seed used equals area times rate however the field is split; seed running out mid-strip leaves a clean edge; two sowers take no more than their strips want; the last corner sown on credit; a stopped sower keeps grain as provisions, and sets down a seed that is no food; hunger mid-strip; too cold, then warm; seed eaten after tilling; a replay to the same checksum. A scenario, "Sow a field".
+- **Tests:** seed used equals area times rate however the field is split; seed running out mid-strip leaves a clean edge; two sowers take no more than their strips want; the last corner sown on credit; exactly one strip's seed in storage, sown to the end with other committed work waiting; a stopped sower keeps grain as provisions, and sets down a seed that is no food; hunger mid-strip; too cold, then warm; seed eaten after tilling; a replay to the same checksum. A scenario, "Sow a field".
 - **Benchmark:** 20 colonists sowing, for the whole update. **Depends on:** 2, 3, and 4.
 
 ### 6. Colonists harvest, and sow again
