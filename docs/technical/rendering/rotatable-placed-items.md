@@ -617,7 +617,7 @@ Keys and gestures, while `Placing`:
 
 Turn snapping, first that applies; Alt drops both:
 
-1. Alignment. The nearest wall face or foundation edge, blueprint or built, within `itemAlignRangeMeters` (2.0 m, a world distance, `snapping.xml`) of the item's pivot gives a direction. A raw turn within `SnappingConfig::effectiveGuideAngleWindowDegrees()` (7.5 degrees, half the angle step while `tieAngleWindowToStep` holds) of that direction or one of its quarter turns snaps to it. The edges are found as the snap engine finds them (`nearestFoundationEdge`, and the wall queries the wall tool's snap uses).
+1. Alignment. The nearest wall face or foundation edge, blueprint or built, within `itemAlignRangeMeters` (2.0 m, a world distance, `snapping.xml`) of the item's pivot gives a direction. A raw turn within `SnappingConfig::effectiveGuideAngleWindowDegrees()` (7.5 degrees, half the angle step while `tieAngleWindowToStep` holds) of that direction or one of its quarter turns snaps to it. The edges are found as the snap engine finds them (`nearestShapeEdge`, and the wall queries the wall tool's snap uses).
 2. The angle step. Otherwise the turn rounds to the nearest stop.
 
 The angle step applies here whatever the player's Angle steps setting says: that setting is a helper for the freeform drawing tools, and an unsnapped turn is the stray-angle mistake. Under Alt the turn is the raw drag direction, rounded to the quantum.
