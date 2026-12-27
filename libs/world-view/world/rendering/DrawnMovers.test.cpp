@@ -2,6 +2,7 @@
 
 #include "DrawnMovers.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
@@ -157,4 +158,17 @@ TEST_F(DrawnMoversTest, KeepsTenTicksAndHoldsStillInAPause) {
 	movers.showAt(movers.latest());
 	EXPECT_EQ(movers.shown(walker)->drawnAt(), moved);
 	EXPECT_LT(world::distanceMeters(drawnBefore(walker, 0.01), placeAt(38)), kPlaceRoundingMeters) << "still a jump at the second look";
+}
+
+// The records' poses view the registry's definitions, so none from before a clear is answered with after the next record.
+TEST_F(DrawnMoversTest, AClearedRegistryDropsTheOlderRecords) {
+	const ecs::EntityID walker = add(kLanding);
+	movers.record(world, 1.0);
+	const world::WorldPoint to = kLanding + glm::vec2{1.0F, 0.0F};
+	walk(walker, to);
+	ASSERT_EQ(drawnBefore(walker, 1.0), kLanding);
+	assets::AssetRegistry::Get().clear();
+	movers.record(world, 1.0);
+	EXPECT_EQ(drawnBefore(walker, 1.0), to);
+	EXPECT_EQ(drawnBefore(walker, 5.0), to) << "nothing older is left";
 }

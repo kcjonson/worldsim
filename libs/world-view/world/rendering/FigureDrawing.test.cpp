@@ -25,6 +25,7 @@
 #include <ecs/components/Body.h>
 #include <construction/BuildableGround.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/FacingDirection.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
@@ -673,6 +674,60 @@ TEST_F(FigureDrawingTest, TheWalkRunsOnGameTimeByItsStride) {
 	const float before = animation().phase;
 	(void)frame();
 	EXPECT_NEAR(animation().phase - before, 3.0F * normal, 1e-5F);
+}
+
+// A time between two updates is drawn whole: where a mover is, its side, what is in its arms, and how far its cycle has
+// run are the time's, whatever the world has come to since.
+TEST_F(FigureDrawingTest, ATimeBetweenTwoUpdatesIsDrawnWhole) {
+	const ecs::EntityID animal = world.createEntity();
+	const auto			animalAt = [&](glm::vec2 at, ecs::CardinalDirection side) {
+		 ecs::setPosition(world, animal, kLanding + at);
+		 world.getComponent<ecs::FacingDirection>(animal)->direction = side;
+	};
+	world.addComponent<ecs::FacingDirection>(animal, ecs::FacingDirection{});
+	world.addComponent<ecs::Rotation>(animal, ecs::Rotation{});
+	world.addComponent<ecs::Appearance>(animal, ecs::Appearance{"Test_Sided", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world.addComponent<ecs::AgentRadius>(animal, ecs::AgentRadius{});
+	world.addComponent<ecs::Velocity>(animal, ecs::Velocity{{1.0F, 0.0F}});
+	animalAt({5.0F, 0.0F}, ecs::CardinalDirection::Down);
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	auto* inventory = world.getComponent<ecs::Inventory>(colonist);
+	inventory->leftHand = ecs::ItemStack{"Wood", 1};
+	inventory->rightHand = ecs::ItemStack{"Wood", 1};
+	walking({0.0F, 1.0F});
+	draw(1.0F);
+	const double first = movers.latest();
+	const float	 phaseThen = animation().phase;
+
+	ecs::setPosition(world, colonist, kLanding + glm::vec2{0.0F, 1.0F});
+	animalAt({6.0F, 0.0F}, ecs::CardinalDirection::Right);
+	inventory->leftHand.reset();
+	inventory->rightHand.reset();
+	movers.record(world, 1.0);
+	walking({0.0F, 0.0F});
+	ecs::setPosition(world, colonist, kLanding + glm::vec2{3.0F, 3.0F});
+	animalAt({9.0F, 3.0F}, ecs::CardinalDirection::Up);
+	movers.record(world, 1.0);
+
+	movers.showAt(first + 0.5);
+	render.collect(world, movers);
+	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
+	const auto figure = std::ranges::find_if(drawn, [](const assets::EntitySprite& sprite) { return sprite.figureMesh != nullptr; });
+	ASSERT_NE(figure, drawn.end());
+	EXPECT_LT(glm::distance(figure->position, glm::vec2(0.0F, 0.5F)), 2.0F * ecs::test::kPlaceRoundingMeters);
+	EXPECT_NE(figure->figureSlice, assets::EntitySprite::kWholeFigure) << "the armful is still in his arms";
+	const uint32_t wood = assets::AssetRegistry::Get().templateId("Wood", {});
+	EXPECT_NE(std::ranges::find(drawn, wood, &assets::EntitySprite::templateId), drawn.end());
+	const std::string right = "Test_Sided" + std::string(ecs::directionSuffix(ecs::CardinalDirection::Right));
+	const auto		  sided = std::ranges::find(drawn, right, &assets::EntitySprite::defName);
+	ASSERT_NE(sided, drawn.end()) << "the side of the update that walks it";
+	EXPECT_LT(glm::distance(sided->position, glm::vec2(5.5F, 0.0F)), 2.0F * ecs::test::kPlaceRoundingMeters);
+
+	EXPECT_EQ(animation().clip, "walk");
+	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
+	const float				 leg = body.value("thigh") + body.value("shin");
+	const float				 walked = 0.5F / (human->figure->clip("walk")->stride * leg);
+	EXPECT_NEAR(std::remainder(animation().phase - phaseThen - walked, 1.0F), 0.0F, 1e-4F) << "half a second of steps";
 }
 
 // A mood walks its own way (4.10), and his feet go on from where they were when it changes mid stride.
