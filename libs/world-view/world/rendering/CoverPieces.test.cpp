@@ -531,19 +531,29 @@ TEST(CoverPieces, AShadowEdgesBandAndFin) {
 	EXPECT_EQ(valueOrZero(pieces, along(spread + far.finAngle + 0.01, 5000.0, apex)), 0.0) << "past the fin";
 	EXPECT_EQ(valueOrZero(pieces, along(-spread - 0.01, 5000.0, apex)), 0.0) << "past the shadow line";
 
-	EXPECT_EQ(valueOrZero(pieces, {4900.0, -50.0}), 0.0) << "in front of the block";
-
 	// litTurn -1 mirrors it.
 	pieces.clear();
 	worldview::appendShadowBand(worldview::shadowBandAt({0.0, 0.0}, {5000.0, 0.0}, -1, 670.0, tunables), 30000.0, pieces);
 	EXPECT_NEAR(valueOrZero(pieces, along(-(spread + far.finAngle / 2.0), 20000.0, apex)), 0.5, 0.02);
 	EXPECT_EQ(valueOrZero(pieces, along(spread + far.finAngle / 2.0, 20000.0, apex)), 0.0);
+	EXPECT_NEAR(valueOrZero(pieces, {8000.0, 0.5}), 1.0, 1e-6) << "the lit side laps onto the shadow side";
 
 	const worldview::ShadowBand near = worldview::shadowBandAt({0.0, 0.0}, {1000.0, 0.0}, 1, 670.0, tunables);
 	EXPECT_NEAR(near.litAngle, 10.0 * kDegree, 1e-9) << "capped";
 	EXPECT_NEAR(near.shadowAngle, std::asin(0.67) + std::numbers::pi / 2.0 * (2.0 - 1000.0 / 670.0), 1e-9) << "uncapped, ramping";
 	EXPECT_NEAR(worldview::shadowBandAt({0.0, 0.0}, {500.0, 0.0}, 1, 670.0, tunables).shadowAngle, std::numbers::pi, 1e-9)
 		<< "within widening";
+
+	// Turned right round, it still covers only what the block hides.
+	worldview::ShadowBand within = worldview::shadowBandAt({4500.0, 0.0}, {5000.0, 0.0}, 1, 670.0, tunables);
+	hiding.clear();
+	worldview::appendHidingFaces(rectangleBody(5500.0, -1000.0, 1000.0, 2000.0, vision::BodyKind::Opaque), {4500.0, 0.0}, hiding);
+	within.hiding = hiding;
+	pieces.clear();
+	worldview::appendShadowBand(within, 30000.0, pieces);
+	EXPECT_NEAR(valueOrZero(pieces, {7000.0, -500.0}), 1.0, 1e-6) << "behind the block";
+	EXPECT_EQ(valueOrZero(pieces, {4900.0, -500.0}), 0.0) << "in front of it";
+	EXPECT_EQ(valueOrZero(pieces, {3000.0, -500.0}), 0.0) << "behind him";
 }
 
 // The corner switch (3.1): the corner followed from him is the tangent vertex on the build corner's
