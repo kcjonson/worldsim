@@ -1,6 +1,6 @@
 # Hunting
 
-**Status:** draft, waiting for Kevin's approval. Nothing here is built. Hunting as it works today is in [Colony orders](./colony-orders.md#hunting), and deer can come back with that before any of this.
+**Status:** approved by Kevin, 2026-12-26. Nothing here is built. Hunting as it works today is in [Colony orders](./colony-orders.md#hunting), and deer can come back with that before any of this.
 **Created:** 2026-12-26
 **Companions:** [Colony orders](./colony-orders.md) (marks and the Hunt tool), [Memory](../colonists/memory.md) (sightings), [Work priorities](../colonists/work-priorities.md), [Wild Animals](../../../technical/wild-animals.md) (where animals are)
 
