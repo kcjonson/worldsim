@@ -1,7 +1,7 @@
 # Scenario 47: Owners
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. Steps 13 to 18 have not been run. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. 2026-12-26 (RelWithDebInfo), steps 13 to 18, and 18 again with Ana asleep on a Straw Bed in a walled room. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground
 
 A thing that belongs to a colonist is left alone by everybody else, and a shared one is hauled and stored as ever ([Ownership](../../design/game-systems/colonists/ownership.md)).
 
@@ -28,7 +28,7 @@ Steps 13 to 18 start from a fresh launch, with the first colonist, Bob, awake be
 
 13. `/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<X+20>,Y` and `/api/dev/owner?thing=<it>&colonist=<Bob>`. Shut it in with `/api/dev/walls?pts=<X+18>,<Y-2>;<X+22>,<Y-2>;<X+22>,<Y+2>;<X+18>,<Y+2>&close=1`. A second loose axe at `<X+3>,Y`, left shared. `/api/dev/mark?kind=chop&at=<a tree near Bob>`.
 14. `time?speed=1`: Bob takes the near axe and chops the tree. The near axe's `owner` is Bob from the moment he has it, and the shut-in one's is nobody.
-15. `time?speed=0`. `/api/dev/colonist?at=<X+1>,Y&n=1&name=Ana`, and a third loose axe at `<X-3>,Y`, left shared. Mark two more trees, and run until Bob is chopping again. Give his axe to Ana with `/api/dev/owner` and forbid Bob `fell_trees` (`/api/dev/work-priority?colonist=<Bob>&row=fell_trees&set=forbid`).
-16. `time?speed=1`: Ana leaves the third axe where it is and goes for the one she was given. If Bob is still chopping when she gets to him she takes it and his chop ends; if he finished first he set it down, and she picks it up there. Its `owner` is Ana throughout, and the third axe has none.
-17. (Not run.) Set Ana's energy to 3, and at `time?speed=2` wait until she sleeps; `time?speed=0`. `/api/dev/colonist?at=X,Y&n=1&name=Cyd`, mark a tree near, and give Ana's axe to Cyd with `/api/dev/owner`.
-18. (Not run.) `time?speed=1`: Cyd leaves the third axe where it is, walks to Ana, or to her pack if the axe is in it, takes the axe, and chops the tree. Ana sleeps on. The axe is on Cyd alone, and `faults` is empty.
+15. `time?speed=0`. `/api/dev/colonist?at=<X+1>,Y&n=1&name=Ana`, and `/api/dev/work-priority?colonist=<Ana>&row=fell_trees&set=forbid`, so she doesn't take it at once. A third loose axe at `<X-3>,Y`, left shared. Mark two more trees, and run until Bob is chopping again. Give his axe to Ana with `/api/dev/owner` and forbid Bob `fell_trees` (`/api/dev/work-priority?colonist=<Bob>&row=fell_trees&set=forbid`).
+16. The same for Ana with `set=inherit`. `time?speed=1`: Ana leaves the third axe where it is and goes for the one she was given. If Bob is still chopping when she gets to him she takes it and his chop ends; if he finished first he set it down, and she picks it up there. Its `owner` is Ana throughout, and the third axe has none.
+17. Set Ana's energy to 3, and at `time?speed=2` wait until she sleeps; `time?speed=0`. `/api/dev/colonist?at=X,Y&n=1&name=Cyd`, mark a tree near, put another shared axe at `<X-3>,Y` if Ana has taken the third, and give Ana's axe to Cyd with `/api/dev/owner`.
+18. `time?speed=1`: Cyd leaves the third axe where it is, walks to Ana, or to her pack if the axe is in it, takes the axe, and chops the tree. Ana sleeps on. The axe is on Cyd alone, and `faults` is empty.
