@@ -671,6 +671,15 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainAFewAFrame) {
 			}
 			looked = std::min(looked + kShare, crowd);
 		}
+		if (frames > 1) {
+			EXPECT_EQ(vision.lastPassAt(), passBefore) << "what the last looks show is taken in at the next pass";
+			for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+				world.update(kFrame);
+				if (frames++ % kInterval == 0) {
+					passAt = time.simulationSeconds();
+				}
+			}
+		}
 		EXPECT_EQ(vision.lastPassAt(), std::optional(passAt)) << "as of when the pass began";
 
 		vision.setUpdateInterval(1);
@@ -747,29 +756,27 @@ TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
 	EXPECT_EQ(howManyKnow(kEast), observers.size());
 }
 
-// Passes far closer together than a crowd takes to look: a door still shuts, once everybody has seen it open.
+// A crowd that takes longer to look than a door is held open, over many passes: it shuts, but not before every one of them has taken
+// in what is behind it.
 TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
 	std::vector<EntityID> observers;
-	for (std::size_t index = 0; index < 30 * VisionSystem::kDoorLooksPerFrame; ++index) {
-		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	for (std::size_t index = 0; index < 90 * VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.02F * static_cast<float>(index)), 1.5F}));
 	}
+	spawnTarget(world, kEast);
 	world.update(kFrame);
 	vision.setUpdateInterval(5);
 	const EntityID passer = spawnMover(world, kDoorway);
 	world.update(kFrame);
 	ASSERT_TRUE(isOpen(door));
 	setPosition(world, passer, kLanding + glm::vec2{40.0F, 1.5F});
-	std::vector<bool> hasSeen(observers.size(), false);
-	for (int frames = 0; frames < 600 && isOpen(door); ++frames) {
+	int frames = 0;
+	for (; frames < 600 && isOpen(door); ++frames) {
 		world.update(kFrame);
-		for (std::size_t index = 0; index < observers.size(); ++index) {
-			const EntityID observer = observers[index];
-			hasSeen[index] =
-				hasSeen[index] || vision.sightShape(observer)->holds(world.getComponent<Location>(observer)->point, kLanding + kEast);
-		}
 	}
 	EXPECT_FALSE(isOpen(door));
-	EXPECT_TRUE(std::ranges::all_of(hasSeen, std::identity{}));
+	EXPECT_GT(frames, 90) << "a turn each for all of them, longer than it is held";
+	EXPECT_TRUE(std::ranges::all_of(observers, [&](EntityID observer) { return remembers(world, observer, kEast); }));
 }
 
 // Somebody leaves a doorway in front of a crowd: the door waits until every one of them has had the look that saw it open.

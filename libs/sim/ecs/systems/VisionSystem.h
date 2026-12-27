@@ -341,6 +341,8 @@ class VisionSystem : public ISystem {
 		std::optional<double> passBefore;	 // and of the one before that
 	};
 	std::vector<WaitingLook> waitingLooks;
+	// The first of those built since the last pass, until the next one takes in what they show.
+	std::optional<WaitingLook> oldestUntaken;
 	std::optional<double>	 passAt; // the game time of the last pass begun
 
 	// Reused across observers.

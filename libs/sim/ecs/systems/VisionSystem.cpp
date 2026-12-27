@@ -539,7 +539,11 @@ namespace ecs {
 			std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
 		}
 		takeWaitingLooks(terms, isPass);
-		m_lastPassAt = waitingLooks.empty() ? passAt : waitingLooks.front().passBefore;
+		if (oldestUntaken.has_value()) {
+			m_lastPassAt = oldestUntaken->passBefore;
+		} else {
+			m_lastPassAt = waitingLooks.empty() ? passAt : waitingLooks.front().passBefore;
+		}
 
 		for (const Discovery& discovery : m_learnedScratch) {
 			for (const DiscoveryObserver& listener : m_discoveryObservers) {
@@ -563,7 +567,7 @@ namespace ecs {
 			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
 		}
 		if (isPass) {
-			// Those whose turn is still to come, by the sight they have.
+			// Everybody waiting: those just built by their new sight, the others by the one they have.
 			for (const WaitingLook& look : waitingLooks) {
 				const SightShape shape = shapeOf(m_visibilityCache.at(look.observer));
 				auto&			 memory = *world->getComponent<Memory>(look.observer);
@@ -576,6 +580,9 @@ namespace ecs {
 					world->getComponent<Knowledge>(look.observer)
 				);
 			}
+			oldestUntaken.reset();
+		} else if (!oldestUntaken.has_value()) {
+			oldestUntaken = waitingLooks.front();
 		}
 		waitingLooks.erase(waitingLooks.begin(), taken);
 	}
