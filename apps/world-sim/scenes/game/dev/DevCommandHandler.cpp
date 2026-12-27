@@ -419,8 +419,10 @@ namespace world_sim {
 		}));
 		registrations.push_back(server.stateProvider("cost", [this] {
 			const ecs::World& world = *m_ctx.world;
+			std::vector<ecs::SystemCost> costs = world.systemCosts();
+			costs.push_back(*m_ctx.collectCost);
 			return costJson(
-				world.systemCosts(), {.colonists = world.count<ecs::Colonist>(), .animals = world.count<ecs::WildAnimal>()}, world.timesMovers()
+				costs, {.colonists = world.count<ecs::Colonist>(), .animals = world.count<ecs::WildAnimal>()}, world.timesMovers()
 			);
 		}));
 		registrations.push_back(server.stateProvider("decisions", [this] {
@@ -566,6 +568,7 @@ namespace world_sim {
 		}
 		if (devFlag(param(cmd, "reset"))) {
 			m_ctx.world->resetSystemCosts();
+			*m_ctx.collectCost = {.name = m_ctx.collectCost->name};
 			m_ctx.world->getSystem<ecs::AIDecisionSystem>().resetDecisionCounts();
 		}
 		return {};

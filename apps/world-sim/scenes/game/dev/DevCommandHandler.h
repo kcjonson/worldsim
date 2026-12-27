@@ -16,6 +16,7 @@
 #include <DevServer/DevServer.h>
 #include <ecs/EntityID.h>
 #include <ecs/Goods.h>
+#include <ecs/SystemCosts.h>
 #include <cedar/math/Types.h> // cedar::Vec2
 
 #include <glm/vec2.hpp>
@@ -96,6 +97,7 @@ namespace world_sim {
 		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
+		ecs::SystemCost*						  collectCost = nullptr; // collecting the entities for drawing, for the cost view
 		const ecs::WildAnimals*					  wildAnimals = nullptr; // the wild creatures, which spawn= spawns as animals
 		std::function<ChunkDrawMemory(world::ChunkCoordinate)> chunkDrawing; // what drawing holds for a chunk, for the chunks view
 

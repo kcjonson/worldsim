@@ -455,6 +455,7 @@ namespace {
 				.roomFills = &roomFills,
 				.roomShade = &roomShade,
 				.entries = &entries,
+				.collectCost = &collectCost,
 				.wildAnimals = &wildAnimals,
 				.chunkDrawing = [this](world::ChunkCoordinate chunk) {
 					const worldview::EntityRenderer::ChunkBytes		  entities = m_entityRenderer->chunkBytes(chunk);
@@ -1304,6 +1305,7 @@ namespace {
 				for (const auto& timing : ecsTimings) {
 					m_ecsTimingsCache.push_back({timing.name, timing.durationMs});
 				}
+				m_ecsTimingsCache.push_back({collectCost.name, collectMs});
 				metrics->setEcsSystemTimings(m_ecsTimingsCache);
 
 				metrics->setGpuTimes(m_gpuTimer.getTimeMs(), m_tileGpuTimer.getTimeMs());
@@ -1577,15 +1579,23 @@ namespace {
 
 		/// Records where the simulation's update left every mover, and makes this frame's records of the entities.
 		void collectEntities(float realSeconds, int viewportWidth, int viewportHeight) {
+			const auto start = std::chrono::steady_clock::now();
 			drawnMovers.record(*ecsWorld, static_cast<double>(realSeconds) * ecsWorld->getSystem<ecs::TimeSystem>().speedScale());
 			drawnMovers.showAt(drawnMovers.latest());
 
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
 			entityRender->setOrigin(m_camera->currentChunk(), m_camera->ground());
 			entityRender->setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
-			const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
+			const assets::RenderFrame	frame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter);
+			const assets::VisibleBounds shown = frame.visible(0.0F);
 			entityRender->setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			entityRender->collect(*ecsWorld, drawnMovers);
+
+			const double milliseconds = ecs::millisecondsSince(start);
+			collectMs = static_cast<float>(milliseconds);
+			++collectCost.updates;
+			collectCost.updateMilliseconds += milliseconds;
+			collectCost.longestUpdateMilliseconds = std::max(collectCost.longestUpdateMilliseconds, milliseconds);
 		}
 
 		void forgetControlOf(ecs::EntityID colonist) {
@@ -2262,6 +2272,9 @@ namespace {
 		cedar::GPUTimer						 m_gpuTimer;		// the whole scene render
 		cedar::GPUTimer						 m_tileGpuTimer;	// the chunk ground and water pass
 		std::vector<cedar::EcsSystemTiming> m_ecsTimingsCache; // Reused each frame
+		// What collectEntities took last frame, and since the cost view's reset: no system, but listed after them.
+		float			collectMs = 0.0F;
+		ecs::SystemCost collectCost{.name = "CollectEntities"};
 
 		// Scroll accumulator for smooth zoom on high-precision input devices (Magic Mouse, trackpad)
 		// Accumulates fractional scroll deltas and triggers zoom only when threshold is crossed
