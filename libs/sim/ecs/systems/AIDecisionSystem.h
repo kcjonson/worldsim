@@ -205,6 +205,9 @@ struct ChainOffer {
 	ChainTarget source;
 	ChainTarget destination;
 	ChainGoal	goal;
+	/// What a fetch or a cut would bring with hands enough: goal.quantity before what he can lift now bounds it
+	/// (sizeWorkOption). None for an option not sized so.
+	std::optional<uint32_t> quantityBeforeLift;
 	/// The first target the chain walks to (or acts at), once resolved: what a start that fails is refused on.
 	ChainTarget first;
 	/// An idle row's option, whose target is resolved only when the selection reaches it in rank order, so a decision

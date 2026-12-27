@@ -4534,6 +4534,17 @@ namespace ecs::test {
 			}
 		}
 
+		/// `count` piles of two Wood a metre apart, which every one of `haulers` has seen.
+		void scatterWood(std::span<const EntityID> haulers, int count) {
+			for (int pile = 0; pile < count; ++pile) {
+				const glm::vec2 at{-2.0F - static_cast<float>(pile), 0.0F};
+				makePile(at, woodId, 2);
+				for (const EntityID hauler : haulers) {
+					remember(hauler, at, "Wood", assets::CapabilityType::Carryable);
+				}
+			}
+		}
+
 		[[nodiscard]] bool goesForAnother(EntityID hauler, const char* item) {
 			return running(hauler, "haul_from_pile") && carried(hauler, item) > 0 && !getTask(hauler)->chain.goodsTaken;
 		}
@@ -4712,16 +4723,108 @@ namespace ecs::test {
 		const EntityID logBox = boxFor({10.0F, 0.0F}, "Log", 5, 5);
 		boxFor({30.0F, 0.0F}, "Log", 20);
 		const EntityID hauler = createHauler({0.0F, 0.0F});
-		for (const float east : {-2.0F, -3.0F, -4.0F}) {
-			makePile({east, 0.0F}, woodId, 2);
-			remember(hauler, {east, 0.0F}, "Wood", assets::CapabilityType::Carryable);
-		}
+		scatterWood(std::array{hauler}, 3);
 		ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
 		takeOut(logBox, "Log", 2);
 		letEverybodyDecide();
 		EXPECT_TRUE(bringsIn(hauler));
 		ASSERT_TRUE(runUntil([&] { return stored(logBox, "Log") >= 5; }));
 		EXPECT_EQ(stored(woodBox, "Wood"), 2U);
+	}
+
+	// The box that falls short takes the very armful he is gathering for another: he brings it there, and drops none of it.
+	TEST_F(RefillFirstTest, AnArmfulForOneBoxGoesToTheOneThatFallsShortOfIt) {
+		const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
+		world->getComponent<StorageConfiguration>(woodBox)->rules.back().priority = StoragePriority::High;
+		const EntityID shortBox = boxFor({10.0F, 0.0F}, "Wood", 5, 5);
+		const EntityID hauler = createHauler({0.0F, 0.0F});
+		scatterWood(std::array{hauler}, 3);
+		ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
+		ASSERT_EQ(deliveryDestination(*getTask(hauler)), static_cast<uint64_t>(woodBox));
+		takeOut(shortBox, "Wood", 3);
+		letEverybodyDecide();
+		EXPECT_TRUE(bringsIn(hauler));
+		EXPECT_EQ(deliveryDestination(*getTask(hauler)), static_cast<uint64_t>(shortBox));
+		uint32_t most = 0;
+		ASSERT_TRUE(runUntil([&] {
+			most = std::max(most, carried(hauler, "Wood"));
+			return stored(shortBox, "Wood") > 2;
+		}));
+		EXPECT_EQ(most, 2U) << "he lifted another pile first";
+		EXPECT_EQ(stored(woodBox, "Wood"), 0U);
+	}
+
+	// Two stores hold two Logs each and the box is five short: the first to turn brings two, so the other turns as well.
+	TEST_F(RefillFirstTest, ARefillCoversNoMoreThanItsSourceHolds) {
+		registerItem("Log", 2, 2.5F);
+		boxFor({0.0F, 10.0F}, "Wood", 0);
+		const EntityID logBox = boxFor({10.0F, 0.0F}, "Log", 5, 5);
+		boxFor({30.0F, 0.0F}, "Log", 2);
+		boxFor({30.0F, 3.0F}, "Log", 2);
+		const std::array<EntityID, 2> haulers{createHauler({0.0F, 0.0F}), createHauler({0.0F, 1.0F})};
+		for (const EntityID hauler : haulers) {
+			remember(hauler, {30.0F, 3.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		}
+		scatterWood(haulers, 6);
+		ASSERT_TRUE(lift(haulers, "Wood"));
+		takeOut(logBox, "Log", 5);
+		letEverybodyDecide();
+		EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return bringsIn(hauler); }), 2);
+	}
+
+	// With no hand free for the Log, no pile or cut of it is looked for, so nothing says he could fetch one: he fills his
+	// armful first.
+	TEST_F(RefillFirstTest, AnArmfulGoesOnBesideAShortBoxOnlyAPileOrACutWouldFill) {
+		for (const bool cut : {false, true}) {
+			SCOPED_TRACE(cut ? "a cut" : "a pile");
+			startOver();
+			registerItem("Log", 2, 2.5F);
+			const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
+			const EntityID logBox = boxFor({10.0F, 0.0F}, "Log", 5, 5);
+			const EntityID hauler = createHauler({0.0F, 0.0F});
+			scatterWood(std::array{hauler}, 3);
+			ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
+			if (cut) {
+				registerHarvestable("LogBush", "Log", 2, 2);
+				remember(hauler, {6.0F, 0.0F}, "LogBush", assets::CapabilityType::Harvestable);
+			} else {
+				makePile({6.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Log"), 4);
+				remember(hauler, {6.0F, 0.0F}, "Log", assets::CapabilityType::Carryable);
+			}
+			takeOut(logBox, "Log", 2);
+			letEverybodyDecide();
+			EXPECT_TRUE(goesForAnother(hauler, "Wood"));
+			ASSERT_TRUE(runUntil([&] { return stored(woodBox, "Wood") > 0; }));
+			EXPECT_GT(stored(woodBox, "Wood"), 2U);
+		}
+	}
+
+	// The shelf is short of an axe, and the one lying about is somebody else's: it fills the minimum too, so he turns for it.
+	TEST_F(RefillFirstTest, SomebodysAxeForAShortShelfEndsHisTrip) {
+		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
+		const_cast<assets::AssetDefinition&>(*assets::AssetRegistry::Get().getDefinition("Axe")).itemProperties->stackSize = 1;
+		stoneBox = boxFor({0.0F, 10.0F}, "Stone", 0);
+		const StorageRule axes{.defName = "Axe", .category = assets::ItemCategory::Tool, .minAmount = 1};
+		const EntityID	  hauler = createHauler({0.0F, 0.0F});
+		scatterStones(hauler, 0.0F, 5);
+		ASSERT_TRUE(lift(std::array{hauler}, "Stone"));
+		const EntityID owner = createColonist({60.0F, 0.0F});
+		world->addComponent<PlayerControlled>(owner);
+		const EntityID pile = makePile({6.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Axe"), 1);
+		const EntityID axe = world->getComponent<ResourceStack>(pile)->uniqueItem;
+		setOwner(*world, axe, owner);
+		remember(hauler, {6.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+		const EntityID shelf = ruledStorageContainer({10.0F, 0.0F}, {axes});
+		letEverybodyDecide();
+		EXPECT_TRUE(bringsIn(hauler));
+		uint32_t mostStones = 0;
+		ASSERT_TRUE(runUntil([&] {
+			mostStones = std::max(mostStones, carried(hauler, "Stone"));
+			return holdsItem(*world->getComponent<Inventory>(shelf), axe);
+		}));
+		EXPECT_EQ(mostStones, 1U);
+		EXPECT_EQ(stored(stoneBox, "Stone"), 1U);
+		EXPECT_EQ(ownerOf(*world, axe), owner);
 	}
 
 	/// Storage containers given to somebody. The shared goods in one may only leave it.

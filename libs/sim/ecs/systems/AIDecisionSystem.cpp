@@ -784,7 +784,9 @@ namespace ecs {
 				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
 				// nothing is stowed or dropped and they are never uncommitted between two cuts.
 				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
-				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+				// The armful taken to another storage container because a refill ends the trip stays in his arms.
+				const bool endsTrip = selected != nullptr && selected->gatheringRank == kGatheringRankEndsTrip && carriesIn(*selected, chainGoods);
+				if (shouldSwitch && !leftColonyWork && !handedCargo && !endsTrip && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.

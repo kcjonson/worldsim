@@ -2932,7 +2932,7 @@ namespace ecs {
 			return std::nullopt;
 		}
 		uint32_t units = goal.quantity;
-		if (noRoom || (!offer.carriesIn && units >= liftForWork(decision, goal.item))) {
+		if (offer.quantityBeforeLift.has_value()) {
 			Inventory	rest = decision.forWork();
 			const auto	putDown = [&name = m_registry.getDefName(delivered)](const ItemStack& stack) {
 				 return stack.uniqueItem == kInvalidEntity && stack.defName == name;
@@ -2943,7 +2943,7 @@ namespace ecs {
 					hand->reset();
 				}
 			}
-			units = pickupUnitsThatFit(rest, m_registry, goal.item, carriedCargoMassKg(rest, m_registry));
+			units = std::min(*offer.quantityBeforeLift, pickupUnitsThatFit(rest, m_registry, goal.item, carriedCargoMassKg(rest, m_registry)));
 		}
 		return units > 0 ? std::optional(DecisionTrace::RefillNext{.rootGoalId = root->id, .item = goal.item, .units = units}) : std::nullopt;
 	}
@@ -3557,6 +3557,7 @@ namespace ecs {
 		uint32_t	planned = 0;
 		if (cut) {
 			bounds.source = std::min(bounds.source, sourceDef->capabilities.harvestable->amountMax);
+			offer.quantityBeforeLift = forGoalAmount(bounds);
 			// A gathering's cut expects no more of its yield than he can carry: what lands beyond drops beside the source.
 			if (offer.gatheringLeg == GatheringLeg::Cut) {
 				bounds.source = std::min(bounds.source, liftForWork(decision, item));
@@ -3565,6 +3566,7 @@ namespace ecs {
 			planned = offer.goal.expectedYield;
 		} else {
 			bounds.destination = containerRoom;
+			offer.quantityBeforeLift = forGoalAmount(bounds);
 			bounds.carry = liftForWork(decision, item);
 			planned = forGoalAmount(bounds);
 			// The share its query gave is what the take asks for and claims: no more than the plan.
