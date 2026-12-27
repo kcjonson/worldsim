@@ -6,6 +6,7 @@
 #include "LandingPoints.test.h"
 #include "ShippedConfig.test.h"
 #include "TestPlanetClock.test.h"
+#include "WorkPriorities.h"
 #include "World.h"
 #include "components/Action.h"
 #include "components/Attributes.h"
@@ -155,7 +156,10 @@ namespace ecs {
 			edits.operator()<SourceReachMemo>(
 				ChecksumPart::Routes,
 				{[](SourceReachMemo& memo) { memo.waysToProve.emplace_back(); },
-				 [](SourceReachMemo& memo) { memo.waysToProve.back().container = 7; }}
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().container = 7; },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().at = pointFromLanding(kPlaces[0]); },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().ticket = 7; },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; }}
 			);
 			edits.operator()<StorageConfiguration>(
 				ChecksumPart::Goals,
@@ -165,7 +169,18 @@ namespace ecs {
 					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
 				 }}
 			);
-			edits.operator()<DecisionTrace>(ChecksumPart::Tasks, {[](DecisionTrace& trace) { trace.refillNext.emplace(); }});
+			edits.operator()<DecisionTrace>(
+				ChecksumPart::Tasks,
+				{[](DecisionTrace& trace) { trace.refillNext.emplace(); },
+				 [](DecisionTrace& trace) { trace.refillNext->rootGoalId = 7; },
+				 [](DecisionTrace& trace) { trace.refillNext->item = 7; },
+				 [](DecisionTrace& trace) { trace.refillNext->units = 7; }}
+			);
+			changes.emplace_back(ChecksumPart::Tasks, [&] {
+				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
+			});
+			// Worked out at another state of the work table, they forbid nothing.
+			changes.emplace_back(ChecksumPart::Tasks, [&] { world.getComponent<DecisionTrace>(mover)->needsOff.tableRevision += 1; });
 			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
 			edits.operator()<Task>(
 				ChecksumPart::Tasks,

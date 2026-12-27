@@ -4,6 +4,7 @@
 #include "GoalTaskRegistry.h"
 #include "MarkRegistry.h"
 #include "StateHash.h"
+#include "WorkPriorities.h"
 #include "World.h"
 #include "components/Action.h"
 #include "components/Appearance.h"
@@ -478,6 +479,7 @@ namespace ecs {
 		}
 
 		[[nodiscard]] uint64_t tasks(const World& world) {
+			const uint64_t tableRevision = workPrioritiesRevision(world);
 			return sumOver<Task>(
 					   world,
 					   [](StateHash& hash, const Task& task) {
@@ -507,8 +509,10 @@ namespace ecs {
 					   add(hash, order.target);
 				   }) +
 				   sumOver<PlayerControlled>(world, [](StateHash& /*hash*/, const PlayerControlled& /*controlled*/) {}) +
-				   // The one part of a trace that others decide by.
-				   sumOver<DecisionTrace>(world, [](StateHash& hash, const DecisionTrace& trace) {
+				   // What is decided by after the decision that made the trace: the rest of it is only shown.
+				   sumOver<DecisionTrace>(world, [tableRevision](StateHash& hash, const DecisionTrace& trace) {
+					   // As needsForbiddenTo reads them: none once the work table has changed.
+					   hash.add(trace.needsOff.tableRevision == tableRevision ? trace.needsOff.needs : NeedMask{0});
 					   hash.add(trace.refillNext.has_value());
 					   if (trace.refillNext.has_value()) {
 						   hash.addAll(trace.refillNext->rootGoalId, trace.refillNext->item, trace.refillNext->units);

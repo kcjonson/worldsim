@@ -4,6 +4,7 @@
 #include "MadeUpWork.h"
 
 #include "scenes/game/world/recording/OrderRecorder.h"
+#include "scenes/game/world/recording/PlayerState.h"
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
@@ -83,6 +84,16 @@ namespace {
 
 		std::istringstream noStart("1 speed to=2\n");
 		EXPECT_FALSE(readRecording(noStart).game.has_value());
+	}
+
+	TEST(RecordedGameTest, WhoseAnItemIsHasNoOrder) {
+		const PlayerState before;
+		PlayerState		  after;
+		after.owners[7] = {.colonist = 3, .given = true}; // 7 is no thing that stands on the ground
+		const std::vector<RecordedLine> lines = ordersBetween(before, after, assets::EntryLibrary{});
+		ASSERT_EQ(lines.size(), 1U);
+		EXPECT_EQ(lines[0].verb, kUnrecordedVerb);
+		EXPECT_EQ(lines[0].value("what"), "owner of an item");
 	}
 
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {

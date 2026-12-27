@@ -30,7 +30,7 @@ namespace world_sim {
 			Reach{"craft", {ChecksumPart::Goals}},
 			Reach{"uncraft", {ChecksumPart::Goals}},
 			Reach{"store", {ChecksumPart::Goals}},
-			Reach{"priority", {ChecksumPart::Goals}},
+			Reach{"priority", {ChecksumPart::Goals, ChecksumPart::Tasks}}, // the needs a colonist was forbidden go stale
 			Reach{"owner", {ChecksumPart::Inventories, ChecksumPart::Memories}},
 			Reach{"communal", {ChecksumPart::Inventories, ChecksumPart::Memories}},
 			Reach{"control", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes, ChecksumPart::Memories}},
