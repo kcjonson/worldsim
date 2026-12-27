@@ -117,6 +117,8 @@ namespace worldview {
 		for (HidingFace& face : hidingFaces) {
 			move(face.clockwise);
 			move(face.counterClockwise);
+			face.clockwiseRay = turn.toView(face.clockwiseRay);
+			face.counterClockwiseRay = turn.toView(face.counterClockwiseRay);
 		}
 		for (EdgeDrawn& edge : edgesDrawn) {
 			move(edge.band.apex);

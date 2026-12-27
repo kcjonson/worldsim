@@ -106,6 +106,9 @@ namespace worldview {
 	struct HidingFace {
 		glm::dvec2 clockwise{0.0};
 		glm::dvec2 counterClockwise{0.0};
+		glm::dvec2 clockwiseRay{1.0, 0.0}; // unit, from the eye
+		glm::dvec2 counterClockwiseRay{1.0, 0.0};
+		double	   sweep = 0.0; // radians, from the one ray to the other
 	};
 	void appendHidingFaces(const vision::SightBody& body, glm::dvec2 eyeMm, std::vector<HidingFace>& out);
 
