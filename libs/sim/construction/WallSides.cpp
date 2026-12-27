@@ -103,7 +103,7 @@ namespace construction {
 		// lands in the slot between it and a neighbour's wall back to back with it, just past that wall.
 		geometry::Vec2i64 regionProbe(
 			const ConstructionWorld&		world,
-			const std::vector<SeamClosure>& closures,
+			std::span<const SeamClosure>	closures,
 			const WallSegment&				segment,
 			const geometry::Vec2i64&		from,
 			const geometry::Vec2i64&		to,
@@ -189,6 +189,22 @@ namespace construction {
 		return bandOf(world, segment, [&](const Vertex& vertex) { return meters(vertex.id == segment.v0 ? inReach->start : inReach->end); });
 	}
 
+	std::optional<std::array<geometry::Vec2i64, 2>> pointsBesideOpening(
+		const ConstructionWorld& world, const world::Frame& frame, const Opening& opening, std::span<const SeamClosure> closures
+	) {
+		const WallSegment* host = world.getSegment(opening.segment);
+		if (host == nullptr) {
+			return std::nullopt;
+		}
+		const std::optional<geometry::Vec2i64> first = vertexInFrame(frame, world, host->v0);
+		const std::optional<geometry::Vec2i64> second = vertexInFrame(frame, world, host->v1);
+		if (!first || !second) {
+			return std::nullopt;
+		}
+		const auto beside = [&](bool left) { return regionProbe(world, closures, *host, *first, *second, opening.t, left); };
+		return std::array{beside(true), beside(false)};
+	}
+
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {
 		if (const StructureGroup* structure = world.structureOfWall(segmentId)) {
 			*this = WallClosure(world, segmentId, BuiltSeamClosures(world, *structure));
@@ -230,17 +246,15 @@ namespace construction {
 		regionRoots.resize(rooms.size() + 1);
 		std::iota(regionRoots.begin(), regionRoots.end(), std::size_t{0});
 		for (const Opening& opening : world.openings()) {
-			const WallSegment* host = world.getSegment(opening.segment);
-			if (opening.state != FoundationState::Built || !isDoor(opening) || opening.setting == DoorSetting::LockedClosed || host == nullptr) {
+			if (opening.state != FoundationState::Built || !isDoor(opening) || opening.setting == DoorSetting::LockedClosed) {
 				continue;
 			}
-			const std::optional<geometry::Vec2i64> hostFirst = vertexInFrame(frame, world, host->v0);
-			const std::optional<geometry::Vec2i64> hostSecond = vertexInFrame(frame, world, host->v1);
-			if (!hostFirst || !hostSecond) {
+			const std::optional<std::array<geometry::Vec2i64, 2>> beside = pointsBesideOpening(world, frame, opening);
+			if (!beside) {
 				continue;
 			}
-			const std::size_t one = rootOf(regionRoots, regionAt(rooms, sideProbe(*hostFirst, *hostSecond, opening.t, true, kSideProbeMillimeters)));
-			const std::size_t other = rootOf(regionRoots, regionAt(rooms, sideProbe(*hostFirst, *hostSecond, opening.t, false, kSideProbeMillimeters)));
+			const std::size_t one = rootOf(regionRoots, regionAt(rooms, (*beside)[0]));
+			const std::size_t other = rootOf(regionRoots, regionAt(rooms, (*beside)[1]));
 			regionRoots[one] = other;
 		}
 		for (std::size_t region = 0; region < regionRoots.size(); ++region) {
