@@ -25,6 +25,8 @@ namespace prototype {
 			const auto each = [copied](std::int64_t count) {
 				return text(static_cast<double>(copied) / static_cast<double>(std::max<std::int64_t>(count, 1)));
 			};
+			// Both makings of chunks that were made again count, here and in `lines_cut` and `triangles_changed`: this is work done,
+			// and not how much the mesh changed.
 			put("copied_bytes_a_patch_" + when, each(static_cast<std::int64_t>(patches.size())));
 			put("copied_bytes_a_triangle_" + when, each(changed));
 		}
