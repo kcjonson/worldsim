@@ -62,7 +62,7 @@ A row with nothing wrong has no icon and no text, which covers a source being kn
 
 ### Contents
 
-Everything in the container, one row for each stack of things that are exactly the same, by name.
+Everything in the container, under its categories in the same order as Configuration: a row for each stack of things that are exactly the same, by name. A category with nothing in it is left out. An arrow beside a category's name closes and opens its rows, and every category is open when the dialog opens.
 
 | Column | What it holds |
 |---|---|
@@ -102,3 +102,5 @@ On the dialog: "the full pane needs to have two tabs, configuration and contents
 On the columns of Contents: "material can be a column as well, as should quality".
 
 On a column of its own for what is on its way: "on the way doesn't need to be its own column".
+
+On Contents as one list by name: "contents can be a tree view by category as well".
