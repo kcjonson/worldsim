@@ -30,6 +30,7 @@ Proposed. Colonist ground is the chunks a colonist keeps active. An animal is si
 - **A species can have leaders.** Its data says whether its groups have one, and how closely the others follow. Without one, each member goes to its own spot, as above.
   - The leader decides for the group: when to move on, and which way. The followers keep near it, each at a distance of its own, and still graze and look about for themselves.
   - Followers wake when the leader sets off, stops, or takes fright, so a group on the move costs about one decision and one long route. Each still finds its own way for the last few steps, so none is led through a wall or into deep water.
+  - When a leader dies, another of the group takes over at once, unless the species' data says the group scatters first.
   - A follower cut off from its leader makes its own way to the group's place.
   - Out of sight, a follower's place is worked out from the leader's route.
   - Which place the group is on still follows from the seed and the time, so a group nobody is near needs no leader worked out.
@@ -59,6 +60,5 @@ To measure on the round planet, early in the build: one deer and one colonist, s
 
 ## Open
 
-- **When a leader is killed**: whether another takes over at once, or the group scatters first. Perhaps for each species to say.
 - **Clearings the player makes** don't draw animals, since feeding ground is read from the natural land.
 - **Bringing a deer to the player**, for hunting or an event. Kevin has put this off until it is known to be needed.
