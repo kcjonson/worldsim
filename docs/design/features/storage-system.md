@@ -23,7 +23,7 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 **Default Behavior:** When a container is placed, it allows everything it CAN hold, at Medium priority, with unlimited amounts. Player then customizes. What a container can hold is the item categories its definition lists (a Shelf holds tools, a Storage Box raw materials, food, and clothing); a definition that lists none holds every category. A crafted container still in its crate has the same rules as one set up.
 
-**Rules:** An item has at most one rule in a container, and so does a category. Adding a rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category. In the storage dialog, Add Rule for an item also removes its category's rule, so the container takes only what is named; Add All puts the category's rule back beside the named ones.
+**Rules:** An item has at most one rule in a container, and so does a category. A new rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category, so giving Wood a rule changes nothing for Stick. An item can also be ruled out by name while its category is taken. The player sets all of this in the [Configure dialog](../ui/screens/storage-container.md#configure).
 
 **Minimums:** A minimum is the level the colony refills a container to. It keeps nothing back from work: a craft or a construction site takes what it needs from a container down to its last item. Only shared goods count toward it: an axe of Ana's left in the container doesn't. A container that falls short of a minimum is then filled up again with no order from the player, usually by someone other than the colonist who took the goods. While it is short, it ranks above every container that isn't short of its own minimum, whatever their levels: a minimum is what the player must have there, and a level says where the rest goes. Among containers that are short, the levels decide as usual. That goes for the order of the work: filling it goes ahead of ordinary stocking wherever each container stands, whether the goods are hauled in loose, pulled from another container, or cut. It also goes for what may be pulled: a container short of its minimum takes from one of any level, higher ones too. It never goes ahead of a craft, a construction site, or a need. Goods others are already bringing count as there, so a container about to reach its minimum draws nobody else, and a colonist already filling one goes on though it reaches its minimum on his way. Pulling is the one thing that leaves a container its minimum: another container takes only what stands above it, or two containers would empty each other for ever.
 
@@ -31,16 +31,16 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 A bench's own container set to Low and fed from a higher store is therefore refilled by the shortage alone, a trip for every draw. Give the bench's container the higher level, and each refill is a full load.
 
-**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. The storage dialog says under each rule that names an item where the item can come from, except for a container somebody owns, which colonists don't stock:
+**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. Where the item of a rule that names one can come from is one of these, except in a container somebody owns, which colonists don't stock. The Configure dialog shows only the ones where something is wrong, by [an icon that says what](../ui/screens/storage-container.md#configure):
 
-- "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
-- "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
-- "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them holds or could go and get.
+- Source known: there is some to haul in, or, short of the minimum, some to cut.
+- None to haul yet: the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
+- "Needs an Axe": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them holds or could go and get.
 - "The only Axe is Ana's": short of the minimum, and every one the colony knows of belongs to a colonist, so none of them is stock. Several of hers read "Every Axe is Ana's", and several people's "Every Axe is somebody's". It raises no toast.
-- "No known source [X]": short of the minimum, and nobody knows of any it can come from.
-- "No room for more": the container is full, or holds the rule's maximum, or is in its crate, so nobody brings or cuts any, whatever its minimum. There is no warning.
+- "No known source": short of the minimum, and nobody knows of any it can come from.
+- No room for more: the container is full, or holds the rule's maximum, or is in its crate, so nobody brings or cuts any, whatever its minimum. There is no warning.
 
-"Needs a tool" and "No known source" also raise a toast when the open dialog first shows them, and again each time the dialog is reopened or the rule comes back to that state.
+"Needs an Axe" and "No known source" also raise a toast when the open dialog first shows them, and again each time the dialog is reopened or the rule comes back to that state.
 
 ## Priority Levels
 
