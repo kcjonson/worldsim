@@ -117,7 +117,9 @@ Rooms, land, money, trade, lending, theft, and inheritance.
 
 ## Build notes
 
-Built: owners, and containers that hold only their owner's things. So are hauling owned things and counting them toward minimums and maximums. A colonist short of a slot parts with a spare, a tool they have a second of on them. Not built: parting with the only one of its kind because no work calls for it.
+Built: owners, containers that hold only their owner's things, hauling owned things, and counting them toward minimums and maximums. A tool's owner waits for a hauler who has it or is on the way to it, and doesn't give it up for another; a garment's owner waits too.
+
+Only a spare counts as a tool no longer needed: a colonist short of a slot parts with one when they have another tool of the same type on them. Not built: parting with the only one of its type because no work calls for it.
 
 ## Related documents
 

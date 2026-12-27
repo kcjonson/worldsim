@@ -93,6 +93,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
+| `<Bonuses><OwnContainer><weight>` (1000) | `getOwnContainerWeight` | how strongly an owned thing goes to its owner's own container; it picks the place and is in no job's score ([Ownership](./ownership.md#hauling-owned-things)) |
 | `<Bonuses><WorkPriority>` (`pointsPerStep` 60, `valuePerStep` 100, `onLevel` 5, `seekPerStep` 8) | `calculateWorkPriorityBonus`, `workValueAt`, `workLevelOf`, `calculateSeekShift` | the work-priority term, how far apart the values behind two shown numbers are, which number simple mode's "on" is, and how many points of a need in the table (Recreation) sooner a step has him go for it |
 
 ---

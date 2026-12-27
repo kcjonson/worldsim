@@ -204,7 +204,7 @@ It goes on until the last of it is done, however little is left. It ends when th
 ### The garments
 
 - What they have on and carry, and what is theirs anywhere, which they always know the place of.
-- What nobody owns and nobody else was told to wear, lying about or in storage they may take from, that they have seen. Whether they can have one they have seen is asked of the same check any fetching goes through (`outlookOnFetching`), so a garment another colonist has claimed, or with no way to it, is out.
+- What nobody owns and nobody else was told to wear, lying about or in storage they may take from, that they have seen. Whether they can have one they have seen is asked of the same check any fetching goes through (`outlookOnFetching`), so a garment another colonist has claimed, or with no way to it, is out. One of their own that a hauler is moving is not out: they choose it and wait.
 - The nearest of each kind and material is enough. For the reasons, the nearest of each kind that is too far, unseen, or somebody else's is given too, and never chosen.
 - What they were told to wear, wherever it is. It becomes theirs as they choose. If another colonist has it on, that one takes it off when they next look, and leaves it where they stand.
 
