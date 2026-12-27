@@ -8,6 +8,7 @@
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../CutWork.h"
 #include "../DropResourceCallback.h"
 #include "../EntityID.h"
 #include "../ISystem.h"
@@ -237,6 +238,13 @@ public:
 	[[nodiscard]] LoosePileIndex& loosePiles() { return m_loosePiles; }
 	[[nodiscard]] const LoosePileIndex& loosePiles() const { return m_loosePiles; }
 
+	/// The work done on each part-cut plant and rock.
+	[[nodiscard]] CutWork&		 cutWork() { return m_cutWork; }
+	[[nodiscard]] const CutWork& cutWork() const { return m_cutWork; }
+
+	/// How far through the thing it cuts a running cut is, whoever did the work, from 0 to 1; none for any other action.
+	[[nodiscard]] std::optional<float> cutProgress(const struct Action& action) const;
+
 	/// Result of withdrawing from a harvestable's resource pool.
 	struct ResourceDraw {
 		uint32_t removed = 0;	  // Units actually taken (clamped to what the pool held)
@@ -396,7 +404,7 @@ private:
 	void advanceRestore(float deltaTime, const RestoreRow& row, struct Action& action, struct NeedsComponent& needs);
 
 	/// Advance an open-ended `<consume>`: every seconds, one round of every row in the order written; Complete once its
-	/// need reaches upTo, or a round takes nothing.
+	/// need reaches upTo, a round takes nothing, or one leaves no edible unit held.
 	void advanceRounds(float deltaTime, const ConsumeRow& row, const Actor& actor, struct Action& action);
 
 	/// Apply the action's due rows in the order written. A row that takes nothing stops the rest; false then.
@@ -842,6 +850,12 @@ private:
 	/// when the craft is interrupted, up to the recipe's work amount.
 	void addCraftWork(float gameSeconds, const CraftAtStation& craft);
 
+	void startCutWork(const struct TakeSource& source);
+
+	/// A running cut's tick: `gameSeconds` of its work onto the thing it cuts, which keeps it when the cut is interrupted.
+	/// The cut that finishes leaves none: a bush that stands is cut from the start next time.
+	void addCutWork(float gameSeconds, const struct Action& action);
+
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
 	/// construction guards each tick: a builder arriving after completion, or at a site ordered demolished, or at a
@@ -924,8 +938,8 @@ private:
 	);
 
 	/// True when starting the action takes up work already begun: a Build on a blueprint with build work
-	/// done, a Deconstruct of a structure whose teardown has begun, or a Craft of a batch with a unit
-	/// already made.
+	/// done, a Deconstruct of a structure whose teardown has begun, a Craft of a batch with a unit
+	/// already made, or a cut of a part-cut thing.
 	[[nodiscard]] bool continuesWork(const struct Action& action) const;
 
 	std::vector<ActionObserver> m_actionObservers;
@@ -961,6 +975,8 @@ private:
 
 	/// Every loose ground pile by world key
 	LoosePileIndex m_loosePiles;
+
+	CutWork m_cutWork;
 
 	/// Callback for decrementing entity resource count
 	DecrementResourceCallback m_onDecrementResource = nullptr;

@@ -2223,24 +2223,11 @@ namespace ecs::test {
 	// it. The rung each offer takes is exercised end-to-end by the
 	// "...Classifies..." integration tests further down, which build a real DecisionTrace through
 	// world->update() and assert the tier the system stamped on the resulting option.
-	// Each tier is a rung of the shipped ladder, by name (rungNamed). score = distanceFactor + skill +
-	// age + hysteresis.
+	// Each tier is a rung of the shipped ladder, by name (rungNamed), and score is computeScore's sum.
 	// =============================================================================
 
 	namespace {
-		// Mirror PriorityConfig's default DistanceFactor curve so these unit tests can build scores
-		// the same way the system does: factor(d) = maxFactor * max(0, 1 - d/maxDistance).
-		constexpr float kDistMaxFactor = 300.0F;
-		constexpr float kDistMaxDistance = 60.0F;
-		[[nodiscard]] float distanceFactorAt(float d) {
-			if (d <= 0.0F) {
-				return kDistMaxFactor;
-			}
-			if (d >= kDistMaxDistance) {
-				return 0.0F;
-			}
-			return kDistMaxFactor * (1.0F - d / kDistMaxDistance);
-		}
+		[[nodiscard]] float distanceFactorAt(float meters) { return assets::PriorityConfig::Get().calculateDistanceFactor(meters); }
 	} // namespace
 
 	// Tier dominance: a committed_work option, even FAR away (low score), beats an ordinary_need
@@ -2250,7 +2237,7 @@ namespace ecs::test {
 		EvaluatedOption farWorkOrder;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
-		farWorkOrder.distanceFactor = distanceFactorAt(59.0F); // ~5: nearly out of range
+		farWorkOrder.distanceFactor = distanceFactorAt(59.0F);
 		farWorkOrder.skillBonus = 0;
 		farWorkOrder.score = farWorkOrder.computeScore();
 
@@ -2259,8 +2246,8 @@ namespace ecs::test {
 		nearNeed.needsServed = 1;
 		nearNeed.status = OptionStatus::Available;
 		nearNeed.tier = rungNamed("ordinary_need");
-		nearNeed.distanceFactor = distanceFactorAt(0.0F); // 300: right here
-		nearNeed.taskAgeBonus = 100;					   // pile on every within-tier term
+		nearNeed.distanceFactor = distanceFactorAt(0.0F); // right here
+		nearNeed.skillBonus = 100;						  // pile on a within-tier term
 		nearNeed.score = nearNeed.computeScore();
 
 		EXPECT_LT(farWorkOrder.score, nearNeed.score) << "sanity: the work order has the LOWER score";
@@ -2277,7 +2264,7 @@ namespace ecs::test {
 		opportunisticHaul.tier = rungNamed("opportunistic_work");
 		opportunisticHaul.distanceFactor = distanceFactorAt(0.0F); // right here
 		opportunisticHaul.skillBonus = 100;						  // max skill
-		opportunisticHaul.taskAgeBonus = 100;					  // max age
+		opportunisticHaul.waitingBonus = 200.0F;				  // longest wait
 		opportunisticHaul.score = opportunisticHaul.computeScore();
 
 		EvaluatedOption farWorkOrder;
@@ -2292,8 +2279,7 @@ namespace ecs::test {
 	}
 
 	// Within a tier, the nearest source wins even when a farther one has the max skill bonus. This
-	// is the "chops the adjacent tree, not the one 70 m away" guarantee: the distance factor
-	// dominates skill across the working range.
+	// is the "chops the adjacent tree, not the one 70 m away" guarantee.
 	TEST_F(AIDecisionSystemTest, WithinTierNearestDominatesSkill) {
 		EvaluatedOption nearHarvest;
 		nearHarvest.status = OptionStatus::Available;
@@ -2306,14 +2292,13 @@ namespace ecs::test {
 		EvaluatedOption farSkilledHarvest;
 		farSkilledHarvest.status = OptionStatus::Available;
 		farSkilledHarvest.tier = rungNamed("opportunistic_work");
-		farSkilledHarvest.distanceToTarget = 70.0F; // out of range -> factor 0
+		farSkilledHarvest.distanceToTarget = 70.0F;
 		farSkilledHarvest.distanceFactor = distanceFactorAt(70.0F);
 		farSkilledHarvest.skillBonus = 100; // max skill
-		farSkilledHarvest.taskAgeBonus = 100;
 		farSkilledHarvest.score = farSkilledHarvest.computeScore();
 
 		EXPECT_TRUE(EvaluatedOption::higherPriority(nearHarvest, farSkilledHarvest))
-			<< "nearest same-tier source wins even against max skill+age on a far one";
+			<< "nearest same-tier source wins even against max skill on a far one";
 	}
 
 	// Hysteresis: the in-progress option is NOT dropped for a same-tier challenger with a tiny score
@@ -2322,34 +2307,32 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, HysteresisResistsThrashButYieldsToClearlyCloser) {
 		constexpr int16_t kHysteresis = 50; // = priority-tuning InProgress bonus
 
-		// In-progress harvest at 30 m, with the stickiness margin applied. The distance curve is
-		// 5 score/m (300 over 60 m), so the 50 margin equals ~10 m of distance: a challenger must be
-		// at least ~10 m closer than the in-progress target to overcome it.
+		// In-progress harvest at 30 m, with the stickiness margin applied, which is about 10 m of walk there.
 		EvaluatedOption inProgress;
 		inProgress.status = OptionStatus::Available;
 		inProgress.tier = rungNamed("opportunistic_work");
-		inProgress.distanceFactor = distanceFactorAt(30.0F); // 150
+		inProgress.distanceFactor = distanceFactorAt(30.0F);
 		inProgress.hysteresisBonus = kHysteresis;
-		inProgress.score = inProgress.computeScore(); // 200
+		inProgress.score = inProgress.computeScore();
 
-		// A marginally closer challenger (29 m, ~5 score gain) with NO stickiness: the gain is far
-		// below the 50 margin, so it must NOT win.
+		// A marginally closer challenger (29 m) with NO stickiness: the gain is far below the 50 margin,
+		// so it must NOT win.
 		EvaluatedOption tinyBetter;
 		tinyBetter.status = OptionStatus::Available;
 		tinyBetter.tier = rungNamed("opportunistic_work");
-		tinyBetter.distanceFactor = distanceFactorAt(29.0F); // 155
+		tinyBetter.distanceFactor = distanceFactorAt(29.0F);
 		tinyBetter.tiebreakId = 1;							  // distinct id; must still lose on score
 		tinyBetter.score = tinyBetter.computeScore();
 
 		EXPECT_TRUE(EvaluatedOption::higherPriority(inProgress, tinyBetter))
 			<< "a tiny same-tier improvement must not overcome the hysteresis margin";
 
-		// A clearly closer challenger (right here, 0 m, factor 300): 30 m closer, a gain (150) well
-		// past the 50 margin, so the colonist DOES switch within a re-eval.
+		// A clearly closer challenger (right here, 0 m): 30 m closer, a gain well past the 50 margin, so
+		// the colonist DOES switch within a re-eval.
 		EvaluatedOption clearlyCloser;
 		clearlyCloser.status = OptionStatus::Available;
 		clearlyCloser.tier = rungNamed("opportunistic_work");
-		clearlyCloser.distanceFactor = distanceFactorAt(0.0F); // 300
+		clearlyCloser.distanceFactor = distanceFactorAt(0.0F);
 		clearlyCloser.tiebreakId = 2;
 		clearlyCloser.score = clearlyCloser.computeScore();
 
@@ -2532,7 +2515,7 @@ namespace ecs::test {
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
 		EXPECT_EQ(harvestOption->storagePriorityBias, assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a Medium storage container";
-		EXPECT_TRUE(harvestOption->fillsMinimum);
+		EXPECT_GT(harvestOption->belowMinimumBonus, 0.0F);
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2602,7 +2585,7 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
 		EXPECT_EQ(pull->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a High storage container";
-		EXPECT_TRUE(pull->fillsMinimum);
+		EXPECT_FLOAT_EQ(pull->belowMinimumBonus, assets::PriorityConfig::Get().calculateBelowMinimumBonus(1.0F)) << "all of it missing";
 	}
 
 #ifdef DEVELOPMENT_BUILD
@@ -2853,8 +2836,8 @@ namespace ecs::test {
 		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist)); // idle of needs: only the stocking harvest competes
 
-		// Two equidistant harvestable sources (30 m each). The distance curve is 5 score/m, so the 50
-		// margin is worth ~10 m: B at the same distance can never overcome A's stickiness.
+		// Two equidistant harvestable sources (30 m each). The 50 margin is worth about 10 m of walk
+		// here: B at the same distance can never overcome A's stickiness.
 		addKnownEntity(colonist, {30.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);  // A
 		addKnownEntity(colonist, {0.0F, 30.0F}, bushId, assets::CapabilityType::Harvestable);  // B
 
@@ -2878,7 +2861,7 @@ namespace ecs::test {
 			<< "an equidistant same-tier sibling must not overcome the hysteresis margin (no thrash)";
 
 		// Now introduce a clearly-closer source (5 m vs 30 m: 25 m closer, far beyond the ~10 m margin).
-		// Its distance factor (~275) beats the in-progress score (150 + 50). The next re-eval switches.
+		// Its shorter walk outweighs the margin. The next re-eval switches.
 		addKnownEntity(colonist, {5.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);  // C
 		world->update(0.5F);
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
@@ -2975,8 +2958,8 @@ namespace ecs::test {
 	}
 
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
-	// classifies on idle and, with my wander-floor fix,
-	// outranks the same-tier wander option because wander's within-tier score is pinned to 0.
+	// classifies on idle and outranks the same-tier wander option by its idle row, though a walk scores below the 0 a wander
+	// is pinned to.
 	TEST_F(AIDecisionSystemTest, GatherFoodClassifiesIdleAndBeatsWander) {
 		auto& registry = assets::AssetRegistry::Get();
 		// A harvestable yielding the already-registered edible Berry, so the gather-food path fires.
@@ -3006,10 +2989,10 @@ namespace ecs::test {
 
 		EXPECT_EQ(gatherFood->tier, rungNamed("idle")) << "gathering food is idle";
 		EXPECT_EQ(wander->tier, rungNamed("idle")) << "wander is idle";
-		EXPECT_FLOAT_EQ(wander->score, 0.0F) << "wander is the idle floor: within-tier score pinned to 0";
-		EXPECT_GT(gatherFood->score, wander->score) << "reachable gather-food outranks wander within the idle tier";
+		EXPECT_FLOAT_EQ(wander->score, 0.0F) << "a wander has no walk to weigh";
+		EXPECT_LT(gatherFood->score, wander->score) << "the bush is a walk off";
 		EXPECT_TRUE(EvaluatedOption::higherPriority(*gatherFood, *wander))
-			<< "gather-food wins the (tier, score) key over wander";
+			<< "gather-food's idle row comes before a wander's, whatever their scores";
 	}
 
 	// Within the idle rung, the gather-food row outranks wander by its place in the creature's idle rows, which ranks
@@ -3777,7 +3760,7 @@ namespace ecs::test {
 		// 0.1 s frames at 10x: one game minute a frame, against an hour of regrowth.
 		for (int frame = 0; frame < 55; ++frame) {
 			world->update(0.1F);
-			ASSERT_FALSE(ecs::testing::isPerforming(*getAction(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
+			ASSERT_FALSE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
 		}
 		EXPECT_TRUE(getTask(colonist)->isActive()) << "it took another option rather than standing idle";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
@@ -3788,7 +3771,7 @@ namespace ecs::test {
 		bool harvested = false;
 		for (int frame = 0; frame < 20 && !harvested; ++frame) {
 			world->update(0.1F);
-			harvested = ecs::testing::isPerforming(*getAction(colonist), "harvest");
+			harvested = ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest");
 		}
 		ASSERT_TRUE(harvested) << "the bush is harvested once it is ready";
 		EXPECT_GE(time.simulationSeconds(), 60.0) << "and not before its regrowth time";
@@ -3800,6 +3783,57 @@ namespace ecs::test {
 		EXPECT_TRUE(
 			world->getComponent<Inventory>(colonist)->getQuantity("Berry") > 0 || getNeeds(colonist)->get("hunger").value > 40.0F
 		) << "and paid its berries";
+	}
+
+	/// Picking berries because he is very hungry, he goes on picking when another need is as urgent, and when his hunger
+	/// turns critical with food to hand: only a need that outranks the hunger puts the picking down.
+	TEST_F(AIActionIntegrationTest, PickingToEatIsNotPutDownForTheSameHungerOrANeedOnItsRung) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition bush;
+		bush.defName = "Flora_BerryBush";
+		bush.label = "Berry Bush";
+		bush.capabilities.harvestable = assets::HarvestableCapability{};
+		bush.capabilities.harvestable->yieldDefName = "Berry";
+		bush.capabilities.harvestable->durability = 600.0F;
+		bush.capabilities.harvestable->destructive = false;
+		bush.capabilities.harvestable->regrowthTime = 60.0F;
+		registry.registerTestDefinition(std::move(bush));
+		const uint32_t bushId = registry.getDefNameId("Flora_BerryBush");
+		rewireChains();
+
+		EntityID   colonist = kInvalidEntity;
+		const auto picking = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest"); };
+		const auto step = [&](int frames) {
+			for (int frame = 0; frame < frames; ++frame) {
+				world->update(0.1F);
+			}
+		};
+		const auto pickHungry = [&] {
+			colonist = createColonist({0.0F, 0.0F});
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding, bushId, registry.getCapabilityMask(bushId));
+			setNeedValue(colonist, "hunger", 20.0F);
+			for (int frame = 0; frame < 20 && !picking(); ++frame) {
+				step(1);
+			}
+			// With the bush forgotten the picking is no option of his decisions, so whatever else he could do is selected.
+			world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding, bushId);
+			return picking();
+		};
+		ASSERT_TRUE(pickHungry()) << "precondition: he picks to eat";
+
+		setNeedValue(colonist, "bladder", 11.0F);
+		step(10);
+		EXPECT_TRUE(picking()) << "a need as urgent as his hunger took him off the bush";
+		setNeedValue(colonist, "bladder", 5.0F);
+		step(2);
+		EXPECT_FALSE(picking()) << "a critical need waited for the picking";
+
+		world->destroyEntity(colonist);
+		ASSERT_TRUE(pickHungry()) << "precondition: another picks to eat";
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		setNeedValue(colonist, "hunger", 5.0F);
+		step(10);
+		EXPECT_TRUE(picking()) << "the hunger he was picking for took him off the bush";
 	}
 
 	/// Test that a colonist can complete a full need-fulfill cycle:
@@ -3848,19 +3882,18 @@ namespace ecs::test {
 
 	TEST_F(AIDecisionSystemTest, ChainHasNoScoreTermOnlyTierClassification) {
 		// Provisioning a work order is a committed_work classification, with no score term of its own: the within-tier
-		// score is composed ONLY of distanceFactor + skill + age + hysteresis, with no hidden +2000 chain term, so a far
-		// provisioning haul cannot swamp a near one inside committed_work.
+		// score is composed ONLY of its named terms, with no hidden +2000 chain term, so a far provisioning haul cannot swamp
+		// a near one inside committed_work.
 		EvaluatedOption provisioningHaul;
 		provisioningHaul.status = OptionStatus::Available;
 		provisioningHaul.tier = rungNamed("committed_work");
 		provisioningHaul.distanceFactor = distanceFactorAt(20.0F);
 		provisioningHaul.skillBonus = 30;
-		provisioningHaul.taskAgeBonus = 10;
 		provisioningHaul.hysteresisBonus = 0;
 
-		const float expected = provisioningHaul.distanceFactor + 30.0F + 10.0F + 0.0F;
+		const float expected = provisioningHaul.distanceFactor + 30.0F;
 		EXPECT_FLOAT_EQ(provisioningHaul.computeScore(), expected)
-			<< "score is exactly the four within-tier terms; no chain bonus is added";
+			<< "score is exactly its within-tier terms; no chain bonus is added";
 		EXPECT_LT(provisioningHaul.computeScore(), 1000.0F)
 			<< "the deleted +2000 chain inflation must not reappear in the score";
 	}
@@ -9550,8 +9583,8 @@ namespace ecs::test {
 		EXPECT_NE(getTask(colonist)->navState, NavState::CantFindWayTo);
 	}
 
-	// Locked while he takes it down from its doorway, it is taken down from there all the same.
-	TEST_F(AIDecisionWallTest, ADoorLockedWhileItIsTakenDownIsFinishedFromItsDoorway) {
+	// Locked while he takes it down from its doorway, he steps out of it at once and takes it down from beside it.
+	TEST_F(AIDecisionWallTest, ADoorLockedWhileItIsTakenDownIsFinishedFromBesideIt) {
 		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		wireShippedChains();
 		world->registerSystem<DoorSystem>().setConstructionWorld(&construction);
@@ -9572,18 +9605,20 @@ namespace ecs::test {
 		ASSERT_LT(workLeft(), 20.0F) << "he never set to work: " << getTask(order.colonist)->reason;
 		const auto		at = [&] { return world::offset(kLanding, world->getComponent<ecs::Location>(order.colonist)->point); };
 		const glm::vec2 worksAt = at();
+		constexpr float kClearOfTheDoor = 0.1F + 0.3F - 0.01F; // half the wall and his radius
 		ASSERT_LT(std::abs(worksAt.x - kDoorAt.x), 0.35F) << "some part of him is to be in the doorway";
 
 		ASSERT_TRUE(construction.setDoorSetting(order.opening, construction::DoorSetting::LockedClosed));
 		int ticksLocked = 0;
 		for (; ticksLocked < 300 && !removed; ++ticksLocked) {
-			const float left = workLeft();
+			const float off = std::abs(at().x - kDoorAt.x);
 			world->update(kTick);
-			ASSERT_LT(glm::distance(at(), worksAt), 0.01F) << "he left the doorway";
-			ASSERT_TRUE(removed || workLeft() < left) << "he stopped: " << getTask(order.colonist)->reason;
+			ASSERT_TRUE(off >= kClearOfTheDoor || std::abs(at().x - kDoorAt.x) > off) << "he stays in the doorway at " << off;
 		}
-		EXPECT_TRUE(removed);
+		EXPECT_TRUE(removed) << "he stopped: " << getTask(order.colonist)->reason;
 		EXPECT_GT(ticksLocked, 3) << "test setup: too little was left to do under the lock";
+		EXPECT_GE(std::abs(at().x - kDoorAt.x), kClearOfTheDoor);
+		EXPECT_LT(std::abs(at().x - kDoorAt.x), kClearOfTheDoor + 0.2F) << "beside the door";
 	}
 
 	// Two known waters, one near another colonist 21 m away, one 30 m away the other way. All loaded

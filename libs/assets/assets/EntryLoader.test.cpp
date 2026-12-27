@@ -1116,7 +1116,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	write("config/work/placing.xml", R"xml(<colonyWork>
   <row id="hauling" label="Hauling"/>
-  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false" goesFirst="true">
+  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" goesFirst="true">
     <chain id="walk"/>
   </work>
   <work id="plain" goal="place_packaged" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
@@ -1131,12 +1131,10 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	EXPECT_EQ(place.label, "Placing {}");
 	EXPECT_EQ(place.carrying, "Delivering {}");
 	EXPECT_EQ(place.card, "Placing");
-	EXPECT_FALSE(place.ages);
 	EXPECT_TRUE(place.goesFirst);
 	const WorkEntry& plain = library.work[library.findWork("plain").index];
 	EXPECT_TRUE(plain.label.empty() && plain.carrying.empty() && plain.card.empty());
 	EXPECT_TRUE(plain.awaiting.empty() && plain.unexplored.empty());
-	EXPECT_TRUE(plain.ages);
 	EXPECT_FALSE(plain.goesFirst);
 	const WorkEntry& craft = library.work[library.findWork("craft").index];
 	EXPECT_EQ(craft.awaiting, "Crafting {} (awaiting materials)");

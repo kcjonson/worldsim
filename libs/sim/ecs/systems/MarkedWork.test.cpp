@@ -528,14 +528,12 @@ namespace ecs::test {
 				system.readMarkGroups(decisionOf(world, colonist), workIndex);
 				priority = system.markGroups.empty() ? 0.0F : system.markGroups.front().priority;
 			}
-			return system.markScoreCeiling(workIndex, bonus, meters, goal, priority);
+			return AIDecisionSystem::markScoreCeiling(bonus, meters, goal, priority);
 		}
 
 #ifdef DEVELOPMENT_BUILD
 		static uint64_t marksRead(World& world) { return world.getSystem<AIDecisionSystem>().marksRead; }
 #endif
-
-		static void setElapsedTime(World& world, float seconds) { world.getSystem<AIDecisionSystem>().m_elapsedTime = seconds; }
 	};
 
 	// A mark is its Marked goal: placing one makes the goal, marking the thing again with its kind changes nothing, with
@@ -703,8 +701,7 @@ namespace ecs::test {
 	}
 
 	// A decision reads the marks nearest him first and stops once none farther could outrank the best it has, so a forest
-	// of marks costs it what a few do; the pick is the one offering every mark would make, an equal score going to the
-	// lower goal id even past the distance factor's reach, where a farther mark ties a nearer one.
+	// of marks costs it what a few do; the pick is the one offering every mark would make, however far off it is.
 	TEST_F(MarkedWorkTest, ADecisionOffersOnlyTheMarksThatCouldBeItsPick) {
 		std::vector<glm::vec2> forest;
 		for (int column = 0; column < 20; ++column) {
@@ -712,7 +709,7 @@ namespace ecs::test {
 				forest.push_back({10.0F + 4.0F * static_cast<float>(column), 10.0F + 4.0F * static_cast<float>(row)});
 			}
 		}
-		// Past the distance factor's reach (60 m) of a colonist at (5, 300), the farthest marked first.
+		// The farthest from a colonist at (5, 300) marked first.
 		const std::vector<glm::vec2> far{{95.0F, 300.0F}, {85.0F, 300.0F}, {75.0F, 300.0F}};
 		std::vector<glm::vec2> planted = forest;
 		planted.insert(planted.end(), far.begin(), far.end());
@@ -729,7 +726,8 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return chopping(inForest) && chopping(farOff); }, 10, inForest));
 		EXPECT_EQ(selectedGoal(inForest), markOn({46.0F, 46.0F}).goalId);
 		EXPECT_LE(markOptions(inForest), 4) << "the forest's marks beyond his pick were offered";
-		EXPECT_EQ(selectedGoal(farOff), markOn(far.front()).goalId) << "the tied mark of the lowest goal id";
+		EXPECT_EQ(selectedGoal(farOff), markOn(far.back()).goalId) << "the nearest, though 70 m off and marked last";
+		EXPECT_EQ(markOptions(farOff), 1) << "a mark 10 m farther than his pick was offered";
 	}
 
 	// No mark another decision offering every mark would offer outranks the one his decision picked, and his pick is ranked
@@ -825,7 +823,7 @@ namespace ecs::test {
 	}
 
 	// A mark's ceiling is never below the score its option is ranked at, and the ceiling for any mark of the kind is never
-	// below a mark's own, over skill, age, a region's mark or a player's, the player's priorities, and distance.
+	// below a mark's own, over skill, a region's mark or a player's, the player's priorities, and distance.
 	TEST_F(MarkedWorkTest, AMarksScoreCeilingIsNeverBelowItsScore) {
 		std::mt19937						   draws(1492);
 		std::vector<std::pair<glm::vec2, const char*>> things;
@@ -871,12 +869,6 @@ namespace ecs::test {
 			for (const char* row : {"fell_trees", "clear_site"}) {
 				setPriority(colonist, row, workPriorityAt(1 + static_cast<int>(draws() % 9U)));
 			}
-			const float elapsed = static_cast<float>(draws() % 12'000U);
-			MarkPruning::setElapsedTime(*world, elapsed);
-			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
-				const float createdAt = static_cast<float>(draws() % 1000U) / 1000.0F * elapsed;
-				GoalTaskRegistry::Get().updateGoal(goal->id, [&](GoalTask& changed) { changed.createdAt = createdAt; });
-			}
 			const world::WorldPoint from = world->getComponent<Location>(colonist)->point;
 			for (const auto& [workIndex, option] : MarkPruning::everyMark(*world, colonist)) {
 				// His running mark is offered before any is read, so its in-progress margin is no ceiling's.
@@ -896,11 +888,11 @@ namespace ecs::test {
 		EXPECT_TRUE(regionChecked && playerChecked);
 	}
 
-	// A player's mark outranks a region's by the mark bonus, so his decision takes one up to that many metres of distance
-	// factor farther (12 m at the shipped tuning) over the region's.
+	// A player's mark outranks a region's by the mark bonus, so his decision takes one a few metres farther off over the
+	// region's (up to 9 m or so close by).
 	TEST_F(MarkedWorkTest, APlayersMarkFartherOffBeatsARegionsMarkNearer) {
 		const glm::vec2 regionTree{14.0F, 10.0F};
-		const glm::vec2 playerTree{24.0F, 10.0F};
+		const glm::vec2 playerTree{20.0F, 10.0F};
 		plantTrees({regionTree, playerTree});
 		const EntityID colonist = createColonist({10.0F, 10.0F}, {regionTree, playerTree});
 		clearTreeForASite(regionTree);
@@ -1594,6 +1586,163 @@ namespace ecs::test {
 		marks->registry().unmark(keyOf(tree));
 		EXPECT_TRUE(runUntil([&] { return !chopping(colonist); }, 10)) << "kept cutting a tree no longer marked";
 		EXPECT_TRUE(treeStands(tree));
+	}
+
+	// A marked tree that is an hour's felling and more, cut part-way at 10x.
+	class PutDownCutTest : public MarkedWorkTest {
+	  protected:
+		static constexpr const char* kOak = "Flora_MarkTestOak";
+		static constexpr float		 kDurability = 600.0F;
+		static constexpr glm::vec2	 kBegun{6.0F, 0.0F};
+		static constexpr glm::vec2	 kFresh{38.0F, 0.0F};
+
+		void SetUp() override {
+			MarkedWorkTest::SetUp();
+			assets::AssetDefinition oak;
+			oak.defName = kOak;
+			oak.label = "Mark Test Oak";
+			assets::HarvestableCapability cap;
+			cap.orderKind = "chop";
+			cap.yieldDefName = "Wood";
+			cap.amountMin = 6;
+			cap.amountMax = 6;
+			cap.durability = kDurability;
+			cap.destructive = true;
+			oak.capabilities.harvestable = cap;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
+			plantTrees({kBegun, kFresh}, kOak);
+			world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		}
+
+		/// A colonist with needs to meet, who knows both oaks.
+		EntityID createChopper(glm::vec2 position) {
+			const EntityID colonist = createColonist(position, {kBegun, kFresh}, kOak);
+			world->addComponent<Appearance>(colonist, Appearance{.defName = "Human"});
+			return colonist;
+		}
+
+		[[nodiscard]] CutWork& cutWork() { return world->getSystem<ActionSystem>().cutWork(); }
+		[[nodiscard]] float	   workDone() { return cutWork().doneOn(keyOf(kBegun, kOak)); }
+
+		[[nodiscard]] bool cuttingBegun(EntityID colonist) const {
+			return chopping(colonist) && world->getComponent<Action>(colonist)->isActive() &&
+				   world->getComponent<Task>(colonist)->chain.goal.goalId == markOn(kBegun, kOak).goalId;
+		}
+
+		/// `colonist` fells kBegun, marked, until a little over half of it is done.
+		void fellHalf(EntityID colonist) {
+			markTree(kBegun, "chop", kOak);
+			ASSERT_TRUE(runUntil([&] { return workDone() > 0.5F * kDurability; })) << "precondition: the felling gets half-way";
+			ASSERT_TRUE(cuttingBegun(colonist));
+		}
+
+		void setBladder(EntityID colonist, float value) { world->getComponent<NeedsComponent>(colonist)->get("bladder").value = value; }
+	};
+
+	// A need he would only seek to waits for the tree; an urgent one puts it down, with nothing given for the half that is
+	// cut. Relieved right beside a tree nobody has touched, he goes back to the one with less left, does only that, and it
+	// gives its wood once.
+	TEST_F(PutDownCutTest, AnUrgentNeedPutsAFellingDownAndHeComesBackForTheWorkLeft) {
+		const EntityID colonist = createChopper({0.0F, 0.0F});
+		ASSERT_NO_FATAL_FAILURE(fellHalf(colonist));
+		setBladder(colonist, 28.0F);
+		runUntil([] { return false; }, 10);
+		ASSERT_TRUE(cuttingBegun(colonist)) << "an ordinary need put the felling down";
+
+		setBladder(colonist, 19.0F);
+		ASSERT_TRUE(runUntil([&] { return !cuttingBegun(colonist); }, 2)) << "the urgent need waited for the felling";
+		const float done = workDone();
+		EXPECT_GT(done, 0.5F * kDurability) << "the tree lost its work when he put it down";
+		EXPECT_TRUE(cuts.empty());
+		EXPECT_EQ(woodHeld(colonist), 0U) << "a part-felled tree gave wood";
+
+		ASSERT_TRUE(runUntil([&] { return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/urinate"); }, 60));
+		ecs::setPosition(*world, colonist, kLanding + (kFresh - glm::vec2{1.0F, 0.0F}));
+		markTree(kFresh, "chop", kOak);
+		ASSERT_TRUE(runUntil([&] { return chopping(colonist) && world->getComponent<Action>(colonist)->isActive(); }, 60));
+		ASSERT_TRUE(cuttingBegun(colonist)) << "he began another tree beside him with this one half felled";
+		EXPECT_NEAR(world->getComponent<Action>(colonist)->duration, (kDurability - done) / harvestWorkRate(0.0F), 0.1F);
+
+		marks->registry().unmark(keyOf(kFresh, kOak));
+		ASSERT_TRUE(runUntil([&] { return !cuts.empty(); })) << "the tree never fell";
+		runUntil([] { return false; }, 5);
+		EXPECT_EQ(cuts.size(), 1U);
+		EXPECT_EQ(workDone(), 0.0F);
+		uint32_t wood = woodHeld(colonist) + woodSetDown;
+		for (const Drop& drop : drops) {
+			wood += drop.defName == "Wood" ? drop.quantity : 0U;
+		}
+		EXPECT_EQ(wood, 6U) << "a tree felled in two goes gives what one felled at once does";
+	}
+
+	// The work is the tree's: it outlives the colonist who did it and its chunk unloading, whoever cuts next does only what
+	// is left, at his own rate, and it goes with the tree.
+	TEST_F(PutDownCutTest, TheWorkOnATreeIsLeftForWhoeverCutsNext) {
+		const EntityID first = createChopper({0.0F, 0.0F});
+		ASSERT_NO_FATAL_FAILURE(fellHalf(first));
+		setBladder(first, 5.0F);
+		ASSERT_TRUE(runUntil([&] { return !cuttingBegun(first); }, 2)) << "the critical need waited for the felling";
+		const float done = workDone();
+		world->destroyEntity(first);
+		executor.unloadChunk((kLanding + kBegun).chunk());
+		runUntil([] { return false; }, 5);
+		plantTrees({kBegun, kFresh}, kOak);
+		EXPECT_FLOAT_EQ(workDone(), done);
+
+		const EntityID second = createChopper({0.0F, 0.0F});
+		Skills		   skills;
+		skills.setLevel("Harvesting", 10.0F);
+		world->addComponent<Skills>(second, skills);
+		ASSERT_TRUE(runUntil([&] { return cuttingBegun(second); }, 60));
+		EXPECT_NEAR(world->getComponent<Action>(second)->duration, (kDurability - done) / harvestWorkRate(10.0F), 0.1F);
+
+		marks->registry().unmark(keyOf(kBegun, kOak));
+		ASSERT_TRUE(runUntil([&] { return !chopping(second); }, 10));
+		EXPECT_GT(workDone(), done) << "a mark taken off took the work with it";
+		// Removed while its mark stands, then with no mark left, and nothing is added to one that is gone.
+		markTree(kFresh, "chop", kOak);
+		const PlaceKey fresh = keyOf(kFresh, kOak);
+		cutWork().start(fresh);
+		cutWork().add(fresh, 100.0F);
+		world->destroyEntity(second);
+		for (const glm::vec2 tree : {kFresh, kBegun}) {
+			executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kOak);
+			world->update(0.016F);
+			cutWork().add(keyOf(tree, kOak), 1.0F);
+			EXPECT_FALSE(cutWork().all().contains(keyOf(tree, kOak)));
+		}
+	}
+
+	// Two trees both begun, each with more work saved than the walk to it: the walk and the work left still decide.
+	TEST_F(PutDownCutTest, OfTwoBegunTreesTheWalkAndTheWorkLeftDecide) {
+		markTree(kFresh, "chop", kOak); // the lower goal id, which wins a tie
+		markTree(kBegun, "chop", kOak);
+		for (const glm::vec2 tree : {kFresh, kBegun}) {
+			cutWork().start(keyOf(tree, kOak));
+			cutWork().add(keyOf(tree, kOak), 400.0F);
+		}
+		const EntityID first = createChopper({0.0F, 0.0F});
+		ASSERT_TRUE(decide(first));
+		EXPECT_EQ(selectedGoal(first), markOn(kBegun, kOak).goalId) << "as much left on both, and he went to the farther";
+		world->destroyEntity(first);
+
+		cutWork().add(keyOf(kFresh, kOak), 190.0F);
+		const EntityID second = createChopper({0.0F, 0.0F});
+		ASSERT_TRUE(decide(second));
+		EXPECT_EQ(selectedGoal(second), markOn(kFresh, kOak).goalId) << "the nearer has far more left";
+	}
+
+	// Other work never leaves a tree half felled, however much better it scores: a site's clearing, which his next decision
+	// would take first, waits for it.
+	TEST_F(PutDownCutTest, OtherWorkWaitsForAFelling) {
+		const EntityID colonist = createChopper({0.0F, 0.0F});
+		ASSERT_NO_FATAL_FAILURE(fellHalf(colonist));
+		clearTreeForASite(kFresh, kOak);
+		setPriority(colonist, "clear_site", workPriorityAt(1));
+		setPriority(colonist, "fell_trees", workPriorityAt(9));
+		runUntil([] { return false; }, 10);
+		EXPECT_EQ(selectedGoal(colonist), markOn(kFresh, kOak).goalId) << "precondition: the site's clearing outranks it";
+		EXPECT_TRUE(cuttingBegun(colonist)) << "other work took him off a tree half felled";
 	}
 
 	// A marked deer a colonist has seen is hunted: the kill takes the deer out of the world and leaves one carcass where it

@@ -189,7 +189,6 @@ namespace {
 					[this](ecs::EntityID entityId) {
 						centerOn(entityId);
 					},
-				.onGoToColonist = [this](ecs::EntityID colonist) { goToColonist(colonist); },
 				.onColonistControlToggle =
 					[this](ecs::EntityID entityId) {
 						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
@@ -806,20 +805,14 @@ namespace {
 			}
 
 			// Entity selection on a release.
-			// Right-click while a controlled colonist is selected: walk it to the clicked point
-			// (moveOrderGoal says where a click he can't stand at sends it). Return before the
-			// selection dispatch so right-click never changes the selection or falls through.
+			// Right-click while a controlled colonist is selected: walk it to the clicked point, or as near
+			// as it can get (moveOrderGoal). Return before the selection dispatch so right-click never changes
+			// the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
 				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
-				auto&					ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
-				const auto				ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, clicked);
-				const auto goal = ordered.has_value() ? ai.issuePlayerMoveOrder(m_controlledColonist, *ordered) : std::nullopt;
-				if (goal.has_value()) {
+				if (const auto goal = moveOrder.give(*ecsWorld, m_controlledColonist, clicked)) {
 					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
-					moveOrderWatch.ordered(m_controlledColonist);
-				} else {
-					toastNoWay(m_controlledColonist);
 				}
 				return true;
 			}
@@ -1040,13 +1033,12 @@ namespace {
 			ecsWorld->update(dt);
 			collectEntities(dt, viewportWidth, viewportHeight);
 			ground->letGoOfLanding(); // the crew took holds of their own in that update
-			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
-				toastNoWay(m_controlledColonist);
-			}
 			m_drawingSystem->mergeTouchingFloors();
 			if (app::kDevServerCompiledIn && recorder != nullptr) {
 				recorder->afterUpdate(static_cast<double>(dt));
 			}
+			// After the recorder has looked, so that where he is sent now is written down as a move order.
+			moveOrder.follow(*ecsWorld);
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(
@@ -1772,9 +1764,6 @@ namespace {
 			}
 		}
 
-		/// Tells the player that the colonist can't walk where he was ordered, in the words of his card.
-		void toastNoWay(ecs::EntityID colonist) { toastColonist(colonist, "Can't find a way to target", assets::ToastLevel::Warn); }
-
 		/// Handle recipe queue request from crafting station UI.
 		/// Adds a crafting job to the selected station's WorkQueue.
 		void handleQueueRecipe(const std::string& recipeDefName, uint32_t quantity, uint32_t onlyMaterial) {
@@ -2201,7 +2190,7 @@ namespace {
 		ecs::EntityID m_controlledColonist = 0;
 		world::WorldPoint m_moveMarkerWorld;
 		float		  m_moveMarkerTtl = 0.0F;
-		world_sim::MoveOrderWatch moveOrderWatch;
+		world_sim::MoveOrder moveOrder;
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		std::optional<worldgen::globe::Landing>							landingSite;

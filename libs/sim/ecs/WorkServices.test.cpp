@@ -109,8 +109,8 @@ TEST(WorkServicesAmountsTest, CarriedAmountAsksTheRoomOnlyWhileWanted) {
 TEST(WorkServicesAmountsTest, GatheringRankOrdersTheLegs) {
 	EXPECT_GT(gatheringRank(GatheringLeg::CarryIn, {.deliveryChosen = true}), gatheringRank(GatheringLeg::Pile, {.topsUp = true}));
 	EXPECT_EQ(gatheringRank(GatheringLeg::CarryIn, {}), 0) << "a carry-in not yet chosen";
-	EXPECT_GT(gatheringRank(GatheringLeg::CarryIn, {.endsTrip = true}), 0) << "before the refill it makes way for";
-	EXPECT_GT(gatheringRank(GatheringLeg::CarryIn, {.deliveryChosen = true}), gatheringRank(GatheringLeg::CarryIn, {.endsTrip = true}));
+	EXPECT_GT(gatheringRank(GatheringLeg::CarryIn, {.addsNoMore = true}), 0) << "before the work it makes way for";
+	EXPECT_GT(gatheringRank(GatheringLeg::CarryIn, {.deliveryChosen = true}), gatheringRank(GatheringLeg::CarryIn, {.addsNoMore = true}));
 	for (const GatheringLeg source : {GatheringLeg::Cut, GatheringLeg::Pile}) {
 		EXPECT_GT(gatheringRank(source, {.topsUp = true}), 0);
 		EXPECT_EQ(gatheringRank(source, {}), 0) << "the cheapest source of a fresh trip";
