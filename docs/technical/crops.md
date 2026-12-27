@@ -1,0 +1,298 @@
+# Crops: seed, sowing, growing, and harvest
+
+**Status:** Settled, not built.
+**Created:** 2026-12-27
+**Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
+**Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
+
+Colonists gather seed from a plant growing wild, sow it on tilled ground, and harvest what grows. Part of the harvest is the next seed. This is the last step of the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). The code was read at commit cff2c7147. Steps 1 to 3 aren't built, so their classes are read from their designs.
+
+## Scope
+
+One stand-in plant, Crop One, whose harvest is its seed. The code never names it: everything about it is in its definition.
+
+Two limits of the first build depart from the spec: a click on a crop selects its field and never a stand, and wild plants bear grain all year.
+
+Not in this step: rain, soil, groundwater, weeds, frost, disease, heat damage, tending, storage life, seed that ages, rotation, the scheduler, sow windows with an end, tools, research, perennials, broadcast layouts, crops with aisles, and crops 1 m tall or more. Amounts are whole units until produce is counted by mass (WOR-1223).
+
+## What exists
+
+| Piece | What it does today |
+|---|---|
+| Placed flora (`PlacementExecutor`, `PlacedEntity`) | Worked out again from the planet when a chunk loads. Play's removals and marks are kept over it. Nothing can add a plant during play |
+| Colonist memory (`Memory.h`) | Holds at most 10,000 things (`kMaxWorldEntities`), oldest out first. Sight files every placed thing and every entity with an appearance |
+| Short flora (`BakedChunkRenderer`) | Under 1 m tall, baked into one mesh for each 64 m square. A plant that changes its look has its square baked again |
+| Age classes (`<ageClasses>`) | Named looks of one plant, each with variants. The generator gets the name as the global `ageClass`. Placement picks one by weight |
+| Goods | The `cut_and_leave` chain cuts a plant and leaves the goods beside it. `PlacementSystem::dropPiles` is the one path to the ground |
+
+## The crop's definition
+
+A crop is a plant's `AssetDef` with a `<cultivation>` block. The same definition places the plant in the wild and grows it in fields, so there is one plant with one look.
+
+```xml
+<AssetDef>
+  <defName>CropOne</defName>
+  <!-- label, noun, and generator as in any plant -->
+  <ageClasses>
+    <ageClass name="Sprouted" variants="3"/>    <!-- Growing, Flowering, and Ripening the same way -->
+    <ageClass name="Ripe" variants="4" weight="1"/>
+    <ageClass name="PastRipe" variants="3"/>
+  </ageClasses>
+  <capabilities>
+    <harvestable order="harvest" yield="CropOneGrain" amountMin="4" amountMax="8" durability="200"
+                 destructive="false" regrowthTime="86400"/>
+  </capabilities>
+  <placement> ... </placement>
+  <cultivation>
+    <seed item="CropOneGrain" perM2="0.5"/> <product item="CropOneGrain" perM2="3"/>
+    <growth baseC="0" ceilingC="30" sowAtLeastC="5">
+      <stage name="Sprouted"  degreeDays="120"/>   <!-- since the stage before -->
+      <stage name="Growing"   degreeDays="230"/>
+      <stage name="Flowering" degreeDays="450"/>
+      <stage name="Ripening"  degreeDays="200"/>
+      <stage name="Ripe"      degreeDays="400"/>
+    </growth>
+    <afterRipe holdsDays="30" lossPerDay="0.03"/>
+  </cultivation>
+</AssetDef>
+```
+
+Every figure is a placeholder to be tuned in play. With a unit of 0.03 kg they are near the spec's barley: 0.015 kg of seed and 0.09 kg of harvest a square metre, and 1,400 degree-days to ripen.
+
+- **Stages are age classes.** The names, the variants, the Lua global, and the template ids all exist. Three things change. In a plant with `<cultivation>` an age class may leave out its weight, and one without a weight never grows wild; the weights present still sum to 1. `ageClassOf` gives the last class whenever none before it is picked, which would be PastRipe, so it will give the last class that has a weight. And the class a definition is measured by, `mature` today, is Ripe for a crop.
+- **Growth is XML, and Lua only draws.** A simple crop can be SVG files with no script, once age classes can name a file each. That isn't needed for Crop One and isn't built.
+- **Sown** has no art. It is seed under the soil, and the ground shows it.
+- **The harvest is one item**, `CropOneGrain`, in the Food category and edible. It has no flag that calls it seed. A plant's `<seed>` says so.
+- **A stand is as wide as its art.** Upright art isn't turned to follow a row, so its width is the one measure it has, and the stand takes that much ground both along the row and across it. The width is the widest Ripe variant's, to the nearest centimetre. Crop One is drawn about 1 m wide, so rows are about 1 m apart and a hectare has about 10,000 stands.
+
+Loading refuses a cultivated plant when an item or a stage doesn't resolve, when a stage has no degree-days (PastRipe has none), when a rate isn't above 0, when it has a collision shape, or when it is 1 m tall or more. The last two need aisles and depth sorting, which come with the first crop that has them.
+
+`fields.xml` gains `growthSpeed` (3 while farming is tested, 1 is real) and `ripeHoldFloorDays` (2).
+
+## Plantings
+
+```cpp
+struct Planting {                      // what was sown in one field on one game day
+    PlantingId              id;
+    ecs::EntityID           field;     // for joining stretches; may since have been removed
+    std::uint32_t           crop;      // the plant's def id
+    std::int64_t            daySown;
+    world::WorldPoint       place;     // where it reads the temperature
+    double                  degreeDays;
+    double                  daysSinceRipe;
+    std::int64_t            owed;      // harvest cut but not yet a whole unit, in millionths
+};
+```
+
+`fields::Plantings` (`libs/sim/fields/`) holds them by id. Their ground is in `WorkedGround`: `GroundState` gains `Sown` and `Worked`, and a `Sown` patch carries its `PlantingId`. Only patches of the same planting join. The ground exists once, and a planting with none left is gone.
+
+A stretch that finishes sowing joins the planting of its field, crop, and day, or starts one. A field sown over five days has five plantings, each a little behind the one before.
+
+### Why stands aren't stored
+
+A stand has nothing of its own in this build. Water, soil, weeds, and frost will give it something, and they come later. So a stand is worked out from its planting's ground:
+
+- Slots lie end to end along each row, counted from the patch's frame origin. A stand is there when the middle of its slot is in the patch's ground. That counts each stand once, leaves a row's end bare when under half a stand fits, and takes stands away as harvest passes.
+- A hash of the planting, the row, and the slot gives its variant, a small offset, a size within a few percent, and how far it runs ahead of or behind the planting (up to 4%). A field changes stage in a scatter over a few days and not all at once.
+
+| Stands as | Against it |
+|---|---|
+| Entities | One hectare fills a colonist's memory, so they forget everything else. Each would be walked by every system that reads placed things, and hashed |
+| Placed flora | No way to add one in play, and a reload would work the chunk out again without it. Each record holds a string and about 90 bytes. Every stage change bakes the ground's squares again |
+| **Worked out** | Nothing can be recorded against one stand |
+
+When stands get modifiers, each planting gains an array by row and slot. The slots are already numbered for it, and a stand can be selected then.
+
+### Growing
+
+`CropSystem` (`libs/sim/ecs/systems/`, priority 50, after `FieldSystem` at 49) acts when a game day ends. Where the sun stands still a day is 24 hours of game time. For each planting, `gain = 365 / game days in the planet's year x growthSpeed x max(0, min(mean, ceilingC) - baseC)`.
+
+- `mean` is the day's mean at the planting's place. A skip in time can cross many days, so each is stepped with its own mean, at its own midday, from `dailyMeanTemperature(point, time)` and `TimeSystem::planetTimeAt`.
+- A planting sown today starts tomorrow.
+- It is Ripe when its slowest stand would be, so nobody cuts green plants. Stands' differences change the look and nothing else.
+- Cold only stops growth. A planting that isn't ripe before the cold waits, and goes on in the warmth. Frost will change that.
+
+Sums run in a fixed order over plain arithmetic, and the mean comes from `det_math`.
+
+### Never harvested
+
+A ripe planting holds for `holdsDays`, scaled by the calendar ratio and not by growth speed, and never under the 2-day floor. Then its look is PastRipe and its yield falls by `lossPerDay` of the full yield a day, on the same scale. At nothing its ground becomes Worked and it is gone, with any `owed`, which is under one unit. A stretch being harvested there ends at the next tick, and the grain it had cut is set down.
+
+When a field is removed, its plantings grow on, ripen, and die back the same way. Harvest work needs a field, so nobody cuts them unless a new field is drawn over them.
+
+## The field's crop
+
+`Field` gains `crop`, none at first. The panel gets a picker, and the row spacing on the ground follows the crop.
+
+- **What it offers:** each plant with `<cultivation>` that some living colonist has seen (`Knowledge::knownDefs`). This stands in for knowing how to cultivate it, which research (WOR-1222, research basics) will own.
+- **A new choice** affects the next sowing. What stands in the field is harvested first.
+- **No crop, no tilling.** Nothing says how much ground to till, so a new field is cleared and then waits for a choice.
+
+### Seed in storage, and how it limits tilling
+
+**On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
+
+The Till goals of the fields growing a crop are open while seed on hand covers more ground than is already Tilled and unsown in them. No share is given to each field, so colonists choose between fields by distance, skill, and priority as for any work. A strip already started is finished, so tilling can pass the limit by one strip a worker. Seed that is only expected isn't counted, since the forecast needs the normals.
+
+Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
+
+### Gathering the first seed
+
+Each field with a crop has a seed goal under its root, of a type of its own (`GoalType::Seed`, `WorkGoal::Seed`). Work is matched to goals by type alone, so sharing `Harvest` would let `cut_for_goal` serve this goal and `gather_seed` serve every storage container's.
+
+The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its query and `cut_and_leave` for its chain.
+
+- **What it wants.** `rootNeed` answers for a field: for its crop's seed, the ground not yet Sown times `perM2`, and nothing for any other item. That is all it wants and not what is missing. The path for goods left lying (`stillToCut`) adds up what every root wants, then takes off what is stored, what is coming, and what lies in piles colonists remember.
+- **Leaving the goods.** Today only a chain named by `withoutHauling` leaves its goods. An entry whose own chain ends in `<drop to="ground"/>` will count as one too, for everybody and not only for those who may not haul.
+- **No deliveries.** `carry_in` and `mayCarry` pass over a field's root. Its seed comes by the sower.
+- **Who knows.** `wild_seed` reads `<from yields="goal"/>`, so each colonist looks among the plants they remember. The goal is open all year and doesn't wait for warmth. A Harvest mark and a storage container's minimum bring in the same grain through the work that exists.
+
+**With no storage container that takes the grain,** it lies where it was cut. Gathering stops once stored and remembered lying grain covers what is wanted. On hand is 0, so nothing is tilled or sown, and the panel says `No seed in storage`. When a container that takes it is placed, its own Haul goal brings the piles in. On hand rises with the first load, the Till goals open, and sowing follows. Nothing waits on a message or a count kept from before: each figure is read from the world. A pile that is eaten or is forgotten by everybody stops counting, and gathering goes on.
+
+## Strip work
+
+`StripKey` gains the work it is for: Till, Sow, or Harvest. `StripSystem` cuts each kind from different ground.
+
+| | Ground | The goal is there while |
+|---|---|---|
+| Till | Neither Tilled nor Sown | A crop is chosen, and seed on hand covers more than is tilled |
+| Sow | Tilled | The day's mean is at least `sowAtLeastC`, and there is seed on hand, or credit for a strip |
+| Harvest | Sown, of a Ripe or PastRipe planting | There is any |
+
+Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes. Harvest strips follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants.
+
+When a stretch ends, its ground leaves the patch it was cut from and joins the patch of its new state. Worked ground is tilled at 8 m2 an hour.
+
+### Sowing
+
+```xml
+<work id="sow" goal="sow" category="plant" rung="committed_work" skill="Farming" label="Sowing field" card="Sowing" ages="false">
+  <source query="open_strip"/>
+  <chain id="sow"/>
+</work>
+<chain id="sow">
+  <have item="seed" fetch="get_seed"/>
+  <go to="source"/>
+  <do action="sow" claims="use"/>
+</chain>
+```
+
+- `item="seed"` is new: the seed of the crop the goal's field grows, as much as the strip held still takes. `get_seed` goes to the shared storage container that makes the shortest trip, and takes.
+- **How much.** Seed goes to the field strip by strip, as the spec has it. A strip of Crop One takes 5 units. The take claims them at the storage container (`source_quantity`) and toward the field's root (`in_flight`), as any fetch for a root does, and the strip is held by one sower, so two never fetch for the same ground.
+- **Using it.** `<sow squareMetersPerHour="60" skill="Farming"/>` spends one unit as it starts each unit's worth of ground (2 m2 for Crop One). The part of a unit left when a stretch ends is the field's credit, so a field takes the same seed however many hands sow it.
+- **The last corner.** The strip's amount is taken after the credit. Where the credit covers all of it the amount is none, the `<have>` step is passed, and the goal is there even with no seed on hand.
+- **Running out.** With less in storage than the strip takes, the sower takes what there is. The action ends where it runs out. The ground passed is Sown with a clean edge, and the rest stays Tilled.
+- **Left over.** A sower stopped partway may hold a few units. They go the way of any goods whose delivery ends ([Task claims](./task-claims.md#cargo-whose-delivery-ends)): a material is set down, and food, as this grain is, becomes the colonist's provisions.
+- **When it may be sown** is asked when a day ends and when a field, its crop, or its ground changes. A day that turns cold closes the goal, and strips already started are finished.
+
+### Harvest
+
+`harvest_crops` has the same shape, with the chain `go`, then `do action="reap"`. `<reap squareMetersPerHour="40" skill="Farming"/>` is the rate by hand. The code says "reap" for this effect and its goal, since `Harvest` already means cutting one plant.
+
+- **Which strip.** Distance and `storage_distance`, as for tilling, and one new fact, `past_ripe`, worth about 20 m. Losing grain outweighs a short walk and is no hard order.
+- **What it gives.** Area cut times `perM2`, less what the planting has lost by then. The stretch counts its grain as it goes. When the stretch ends, however it ends, whole units go down as one pile at the worker's feet, through `dropPiles`, and the part left goes to `owed` for the next, so a planting gives the same total however it is cut up. A full strip gives 30 units, and a stack holds 200.
+- **Then** hauling takes the piles to storage as it does any goods. Where no container takes them, step 1 has them carried off the field before it is tilled again. A pile holds up tilling where it lies, and never sowing or harvest.
+- **After it** the ground is Worked, and the field wants seed for all of it again. Hauling brings the harvest into storage, so the ground is tilled, and sown when it is warm enough. That is the loop.
+
+### In the work table
+
+`sow` joins the Plant row. A new row, Harvest Crops, sits beside it under Farming and matches `harvest_crops`. `gather_seed` joins Foraging, the row that holds gathering food from the wild today.
+
+## What the player is told
+
+| Row in the panel | Says |
+|---|---|
+| Crop | The picker |
+| Seed | `Seed covers about 45 of 120 m2`. With none on hand, `No seed in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
+| Sowing | `Too cold to sow` while that is what holds it up |
+| Growth | The stage of each planting and its share of the field: `Growing, 60%`. When it is losing grain, `Past ripe, losing grain` |
+
+Nothing is said of where the plant grows, what temperature it wants, when it will ripen, or how much it will give. Players find those out by growing it. Every colonist knows every field and its plantings, as they know blueprints, and each knows only the wild plants they have seen.
+
+## The look
+
+`CropRenderer` (`libs/world-view/world/rendering/`) draws stands as groundcover is drawn: one uploaded mesh for each stage and variant, and lists of places. A patch's lists are split into blocks 64 m on a side, so only what is in view is sent. It draws in the short flora pass, after groundcover, so a colonist always covers it.
+
+- **A list is made again** when its patch changes or a day's tick moves a stand to another stage. Nothing is baked. The stands under a stretch being harvested are left out as `reached` passes them.
+- **Order.** Each list runs from north to south, so stands of one variant and stage cover each other rightly. Between lists the order is fixed and not by place, so where a stand overlaps its neighbour in the next row, the farther one can lie on top. Groundcover does this today. It is accepted because neighbours are one plant in one set of colours, leaning over each other by part of a metre. It could show in the days when two stages stand mixed, so item 4 is judged there, close up.
+- **An instance is 32 bytes**, so a hectare in view sends about 320 KB a frame. When zoomed out, stands fade below the same size on screen as short flora, and over the same span. The fill under them then takes the stage's average colour, so a ripe field still looks ripe from far off. Detail levels are tags on the one asset ([Asset definitions](./asset-system/asset-definitions.md)), if the capture shows a need.
+- **Soil.** `TilledGroundRenderer` draws Sown ground with its furrows raked flat, and Worked ground with stubble in place of furrows.
+- **Asset manager.** A crop gets a grid in its detail pane: a row for each stage, a column for each variant.
+
+## Recorder, checksum, and later a save
+
+The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` gains each field's crop and seed credit, the plantings in id order, the planting on a patch, and the last day ticked. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
+
+## Cost
+
+| Work | When | Size |
+|---|---|---|
+| The daily tick | Once a game day | A few plantings a field, one temperature each. Ten fields should not show in a frame |
+| Making stand lists | When a patch or stage changes | 10,000 slots a hectare, each tested against the patch's ground. By row, with the row's crossings found once, and not a point test each. At most one patch a frame |
+| Cutting strips | When ground changes state | Step 2's cost, over three kinds of ground, and one more boolean to join a stretch |
+| Harvested piles | After a harvest | A hectare gives 30,000 units: 1,000 drops of 30, and at least 150 full stacks. Step 1 tests 200 piles |
+| Drawing | Each frame | 10,000 to 30,000 instances, against groundcover's hundreds of thousands |
+
+`Crops.bench.cpp` times the tick for ten fields of 1 ha with ten plantings each, 60 days skipped at once, and stand lists for 1 and 3 ha, whole and half harvested. `StripCutter.bench.cpp` gains fields half sown and half ripe. `RegionClearing.bench.cpp` gains a field with 1,000 piles, and `AIDecision.bench.cpp` the hauling of them and ten fields with every goal open. A perf capture takes a ripe hectare in view, at the zooms where stands are largest, start to fade, and are gone, under the rules in [Testing](../testing/README.md).
+
+## When things go wrong
+
+- **The crop changes while strips are held.** Whoever is sowing ends at the next tick. What they sowed stays, as a planting of the old crop.
+- **The field is removed mid-strip.** As step 2 has it: the ground done stays done, and a reaper's grain is set down.
+- **Rows turned with plants standing.** The plants keep their own rows until they are cut. New sowing follows the field.
+- **A foundation built over plants** whose field is gone. The planting under it goes, with nothing given. Its ground is Worked.
+
+## What changes in the earlier designs
+
+| Document | Change |
+|---|---|
+| [Ground state and strips](./ground-state-and-strips.md) | Two more ground states, and a planting on a Sown patch. Ground can leave a patch. `StripKey` names its work, and what is open depends on it. Till waits for a crop and for seed in storage. The panel's `Tilled` counts Sown ground too. Worked ground has its rate, two rows join the work table, and Sown and Worked ground have looks. The sowing rate is the action's and not the crop's |
+| [Fields](./fields-architecture.md) | The record gains the crop and the seed credit, the panel four rows, and the recorder `field_crop`. A field's `rootNeed` answers for seed |
+| [Air temperature](./air-temperature.md) | `dailyMeanTemperature` takes a time, and `planetTimeAt` comes now and not with the daily swing |
+
+## Build order
+
+Each item merges alone and leaves the game working. **Item 1 can be built today, before steps 1 to 3.** So can the arithmetic of item 3 (`CropGrowth` and `StandLayout`, which take numbers and shapes), if it is wanted early, though nothing would call it yet.
+
+### 1. The plant and its grain
+
+The plant grows wild and is gathered and eaten like berries. The asset manager shows its stages.
+
+- **Files:** new `assets/world/flora/CropOne/` and the `CropOneGrain` item beside `Berry`; in `libs/assets/assets/`, `AssetDefinition.h`, `TreeDefSchema.cpp`, `AssetRegistry.cpp`, a new `CultivationSchema.h/.cpp`, and the validator; `TreeTraits.cpp` for classes without a weight; `placement/globe/QuickStartChunks.test.cpp`; `apps/asset-manager/AssetDetailView`; `docs/public/data/asset-definitions.md`.
+- **Side effects:** the wild plant changes the counts and hashes `QuickStartChunks.test.cpp` pins, if it grows round that landing. CI skips the test, so it is run here and pinned again. An edible yield also adds to its biomes' food (`BiomeProvisions.cpp`), so some landings are rated better. Compare the suggested sites before and after.
+- **Tests:** each refusal in the schema; classes without a weight never placed, a last one included; stand width from the Ripe class; the shipped plant loads and places in its biomes. A look at every stage in the asset manager.
+- **Benchmark:** none. The placement bench that exists should not move. **Depends on:** nothing.
+
+### 2. A field's crop, and seed for it
+
+The picker, seed on hand, the seed goal, and the limit on tilling.
+
+- **Files:** `libs/sim/fields/FieldStore`, `ecs/systems/FieldSystem`, `StripSystem` (the limit), `GoalTaskRegistry`, `ChainOptions.cpp`, `AIDecisionSystem`, `WorkRowStats.cpp` (`forGoal` takes the first entry for a goal); `libs/assets/assets/Entries.h` and its readers; `assets/config/work/farming.xml` and `tree.xml`; `ui/adapters/SelectionAdapter`, `GlobalTaskAdapter`, and the field panel; `docs/technical/queries-and-chains.md`; `OrderRecorder`, `PlayerState`, `SimulationChecksum`.
+- **Tests:** no crop, no tilling; tilling stops within a strip a worker of what seed covers, and goes on when more comes; a seed goal is served by `gather_seed` alone, and a container's minimum never by it; a colonist gathers only from plants they remember, and leaves the grain there; with no container gathering stops at what is wanted, and placing one starts the tilling; a replay to the same checksum.
+- **Benchmark:** decisions with ten fields and a seed goal. **Depends on:** 1, and step 2's item 5 (colonists till).
+
+### 3. Plantings that grow
+
+The store, the daily tick, and a dev verb that sows part of a field at once and sets its degree-days.
+
+- **Files:** new `libs/sim/fields/Plantings`, `CropGrowth`, `StandLayout`, `Crops.bench.cpp`, and `ecs/systems/CropSystem`; `WorkedGround` (states, the planting on a patch, moving ground), `FieldConfig` and `fields.xml`, `WeatherSystem`, `TimeSystem`, `SimulationChecksum`, `dev/DevCommandHandler`.
+- **Tests:** each stage on its day for a steady warmth; one skip of 60 days equals 60 single days; cold stops growth and loses none; other year lengths, and a sun that stands still; holding, the floor, and the loss to nothing; each stand counted once at many angles, and the same ones after part is cut; ground moved between states with none lost or doubled.
+- **Benchmark:** `Crops.bench.cpp`. **Depends on:** 1, step 2's item 1 (worked ground), and step 3's item 2 (the simulation asks for temperature).
+
+### 4. The look of a crop
+
+- **Files:** new `libs/world-view/world/rendering/CropRenderer`, `TilledGroundRenderer`, `EntityRenderer`, `GameScene.cpp`, `docs/technical/rendering/world-depth-sorting.md`.
+- **Tests:** the lists equal the layout after any mix of ticks and cuts; only changed patches are made again; the same picture after a chunk reloads.
+- **Benchmark:** the perf capture. **Depends on:** 3, and step 2's item 3 (the look of tilled ground).
+
+### 5. Colonists sow
+
+- **Files:** `StripKey`, `StripSystem`, `StripCutter`, `GoalTaskRegistry`, `action/FieldActions.cpp`, `ActionSystem`, the chain runner and `ChainOptions` for `item="seed"`; `Entries.h` and its readers; `farming.xml` in actions and work; `tree.xml`; the panel; `docs/public/data/`, `docs/technical/queries-and-chains.md`.
+- **Tests:** seed used equals area times rate however the field is split; seed running out mid-strip leaves a clean edge; two sowers take no more than their strips want; the last corner sown on credit; a stopped sower keeps grain as provisions, and sets down a seed that is no food; hunger mid-strip; too cold, then warm; seed eaten after tilling; a replay to the same checksum. A scenario, "Sow a field".
+- **Benchmark:** 20 colonists sowing, for the whole update. **Depends on:** 2, 3, and 4.
+
+### 6. Colonists harvest, and sow again
+
+- **Files:** as 5, less the seed, with the `reap` effect, the `past_ripe` fact, tilling Worked ground, and the Harvest Crops row.
+- **Tests:** the total is the same for one worker or ten, whole strips or broken ones; grain past ripe gives less; one pile a stretch; a planting that dies back under a reaper; a removed field dies back, and a new field over it is harvested; the whole loop twice from wild seed, with no hand from the player after the crop is chosen. A scenario, "From wild seed to a second sowing".
+- **Benchmark:** 20 colonists harvesting, and `StripCutter.bench.cpp` with mixed ground. **Depends on:** 5.

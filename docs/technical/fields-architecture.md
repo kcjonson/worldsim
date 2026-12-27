@@ -190,7 +190,7 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 - **Strip.** The shared mode picker, area, and message, then the row direction and `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
-- **Panel.** Name (editable), area, State, Row direction, and Remove field, which asks for a second click. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start.
+- **Panel.** Name (editable), area, State, Row direction, and Remove field, which asks for a second click. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
 
 ## Clearing
 
@@ -302,7 +302,7 @@ What is new is a root. `GoalType::Field` and `GoalOwner::FieldSystem` make the f
 
 Three places take care:
 
-- `AIDecisionSystem::mayCarry` allows an item if carrying is allowed under any root kind. A field's root takes no goods, so it is left out of that loop, or switching storage hauling off would stop working. `rootNeed` answers nothing for it.
+- `AIDecisionSystem::mayCarry` allows an item if carrying is allowed under any root kind. A field's root takes no goods, so it is left out of that loop, or switching storage hauling off would stop working. `rootNeed` answers nothing for it until [Crops](./crops.md), when it answers for the crop's seed. Nothing is delivered to a field even then.
 - `MarkedPlaceGroup` sorts marks by whether they belong to a region. A field's marks and a site's of the same plant fall under different rows with different priorities, so the group needs the root's kind.
 - Region marks rank by the distance to one point inside the region. That suits a hut. In a field hundreds of metres across it would send a colonist past near trees, so a field's marks rank by the thing's own place, as the player's do.
 
@@ -320,6 +320,7 @@ Field marks earn no mark bonus, as no region's do. A colonist only cuts what the
 | `field_rows` | field, direction |
 | `field_name` | field, name |
 | `field_remove` | field |
+| `field_crop`, with [Crops](./crops.md) | field, crop |
 
 A replay goes through the same function as the tool, `judgeGround` included, and a refused line says why.
 
@@ -365,7 +366,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 - **Step 2** cuts strips from `RegionClearing::candidatesOf`, and asks `clearAt` as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
 - **Step 3** needs nothing from here but a field's place.
 - **Modify for fields**, its own item after Paint, gives `FieldTarget` its `AreaModify`, the store a `reshape` that keeps the frame, and the recorder a line for the new outline. The driver already follows a changed outline, since foundations change theirs.
-- **Step 4** adds sowing, with a Sow goal beside Till. It adds the crop to the `Field` record, and its row spacing replaces the 1 m default.
+- **Step 4** adds sowing, with a Sow goal beside Till. It adds the crop and the seed credit to the `Field` record, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
 
 ## Build order
 
