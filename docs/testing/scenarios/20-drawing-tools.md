@@ -148,7 +148,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 102. Move to (48, 54), on the east edge: `status.hint` reads "Cancels 2 wall blueprints, 1 door", `status.areaDeltaSquareMeters` is -16.000, the strip shows the same words in amber, and `/api/ui/lint` reads `"count":0`.
 103. Click: a toast reads "Foundation reshaped: area removed", CUT_ID reads `"area":48`, the walls at y 51 and y 54.05 and the door are gone from `?what=construction`, and the wall at y 56 is still there.
 104. CUT_ID reads `"required":{"Wood":96}`, `"delivered":{"Wood":96}` and `"workTotal":25920`, its phase is unchanged, and its panel reads "Materials: 96/96 Wood".
-105. Wood piles lie on the ground the cut took, between x 44 and 48 and between y 50 and 54 (the 32 the smaller floor no longer needs, and what the walls and the door held), and none farther onto what is left of CUT_ID than the cut walls themselves ran: the pile at (46.25, 54.05), the middle of the wall at y 54.05 and of its door, lies 5 cm inside it with a `carry_off` mark.
+105. Wood piles lie on the ground the cut took, between x 44 and 48 and between y 50 and 54 (the 32 the smaller floor no longer needs, and what the walls and the door held), and none on what is left of CUT_ID but the cut wall's and its door's own, at (46.25, 54.05), marked `carry_off`.
 106. Pick the Add card and move to (48, 56), on the east edge: `status.hint` reads "materials already delivered", and a click there places no point.
 107. Set Interface size to 70% (Menu, Settings, 70%, Back, Resume).
 108. Pick the Subtract card, then click (40, 55) on the west edge and (42, 55).
