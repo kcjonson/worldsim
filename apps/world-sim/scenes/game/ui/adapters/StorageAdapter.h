@@ -32,8 +32,8 @@ namespace world_sim::adapters {
 	class StorageArrivals {
 	  public:
 		/// Called every frame, at `nowMs` on a clock that only goes forward. Nothing is counted, and nothing reads as on its
-		/// way, while the container isn't short of any minimum.
-		void refresh(ecs::World& world, ecs::EntityID container, bool isAnyShort, double nowMs);
+		/// way, while `isShown` is false: the caller has no place for it.
+		void refresh(ecs::World& world, ecs::EntityID container, bool isShown, double nowMs);
 
 		[[nodiscard]] std::uint32_t ofItem(const assets::AssetRegistry& registry, const std::string& defName) const;
 		/// Everything under it together.

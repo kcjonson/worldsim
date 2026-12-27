@@ -78,8 +78,8 @@ namespace world_sim::adapters {
 		}
 	} // namespace
 
-	void StorageArrivals::refresh(ecs::World& world, ecs::EntityID container, bool isAnyShort, double nowMs) {
-		if (!isAnyShort) {
+	void StorageArrivals::refresh(ecs::World& world, ecs::EntityID container, bool isShown, double nowMs) {
+		if (!isShown) {
 			root = 0;
 			counted = ecs::kInvalidEntity;
 			return;

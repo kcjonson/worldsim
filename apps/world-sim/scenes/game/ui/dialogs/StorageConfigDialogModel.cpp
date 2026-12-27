@@ -91,8 +91,7 @@ bool StorageConfigDialogModel::refresh(ecs::World& world, const assets::AssetReg
 	owned = ecs::ownerOf(world, currentContainerId) != ecs::kInvalidEntity;
 	std::string name = oneLine({.kind = registry.labelOf(currentContainerDefName), .owner = ownerMark(world, currentContainerId)});
 	updateNeeds(world, registry);
-	const bool isAnyShort = std::ranges::any_of(needs, [](const auto& need) { return need.second.isShort; });
-	arrivals.refresh(world, currentContainerId, isAnyShort, nowMs);
+	arrivals.refresh(world, currentContainerId, !owned, nowMs);
 	std::vector<ConfigurationRow> now = readRows(world, registry);
 	if (now == shownRows && name == containerLabel) {
 		return false;

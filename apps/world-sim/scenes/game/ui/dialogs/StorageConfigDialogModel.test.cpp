@@ -595,10 +595,19 @@ namespace world_sim {
 			EXPECT_EQ(agree("the category at its maximum"), 0U);
 			model.setMaximum(world, kRawMaterials, 0);
 
+			model.setMinimum(world, key(kWood), 0);
+			model.setMinimum(world, kRawMaterials, 0);
+			ASSERT_TRUE(world.getComponent<ecs::Task>(colonist)->claims.push(ecs::Claim::inFlight(root, registry.getDefNameId(kWood), 20)));
+			nowMs += 200.0;
+			EXPECT_EQ(agree("no minimum, and wood on its way"), 0U) << "the panel calls for nothing";
+			EXPECT_EQ(row(kWood).onTheWay, 20U) << "the tab shows what comes all the same";
+			EXPECT_EQ(row(kRawMaterials).onTheWay, 20U);
+
 			const ecs::EntityID bo = world.createEntity();
 			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
 			ecs::setOwner(world, container, bo);
 			EXPECT_EQ(agree("somebody's"), 0U);
+			EXPECT_EQ(row(kWood).onTheWay, 0U) << "nothing shared is brought to it";
 		}
 
 		TEST_F(StorageConfigDialogModelTest, ARowCountsWhatSomebodyOwns) {
