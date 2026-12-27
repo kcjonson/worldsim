@@ -20,7 +20,7 @@ Three things keep the score from deciding today ([What orders hauling](./priorit
 | Part | Worth | Why |
 |---|---|---|
 | Container level | 0, 300, 600, or 900, for Low to Critical | As today |
-| Below its minimum | 300, plus up to 900 by the share that is missing | An empty container is urgent, one a stick short is not |
+| Below its minimum | 600, plus up to 150 by the share that is missing | Being short matters most; how short matters a little |
 | Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
 | Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
 | More of the same | 150 | A load of stones looks more natural than a mix |
@@ -57,9 +57,7 @@ All for containers at Medium, for a hauler with three small stones in his pack u
 | The same, but the coat goes to another container | 229, 259 | brings the stones in, then takes the coat |
 | A stone 150 m off, or the coat | -92, 259 | adds the coat, and leaves the far stone for another trip |
 | A stone 15 m off, or the coat after a day on the ground | 353, 459 | adds the coat first, then the stone |
-| Empty hands: an empty container with a minimum, goods 200 m off, or goods 10 m off for a Critical container above its minimum | 865, 833 | fills the empty one |
-| Empty hands: a container 1 short of 20, goods 500 m off, or goods 10 m off for a Low container | -322, -67 | does the near one |
-
-## Open question
-
-Is it right that a container barely below its minimum can wait for closer work? Until now one below its minimum always came first.
+| Empty hands, both 60 m off: goods for a container 1 short of 20, or for an empty one with a minimum | 608, 750 | fills the empty one |
+| Empty hands, both 60 m off: the empty one, or a Critical container above its minimum | 750, 600 | fills the empty one |
+| Empty hands: the empty one, goods 200 m off, or goods 10 m off for a container above its minimum | 415, 233 | fills the empty one |
+| Empty hands: the one 1 short of 20, goods 500 m off, or the goods 10 m off | -59, 233 | does the near one |
