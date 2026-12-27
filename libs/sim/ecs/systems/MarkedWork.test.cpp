@@ -905,11 +905,11 @@ namespace ecs::test {
 	}
 
 	// The walk over the marks goes on while one farther off could still win by the player's priority for its row: clearing a
-	// site at 1 beats the felling 12 m nearer that he is on his way to. Switched off, a mark is never offered, and one
+	// site at 1 beats the felling 22 m nearer that he is on his way to. Switched off, a mark is never offered, and one
 	// tree's row is by what its mark is for: with Clear site off the same kind of tree is still felled.
 	TEST_F(MarkedWorkTest, AMarksRowDecidesWhetherItIsOfferedAndHowFarItIsWorthWalking) {
 		const glm::vec2 playerTree{14.0F, 10.0F};
-		const glm::vec2 siteTree{26.0F, 10.0F};
+		const glm::vec2 siteTree{36.0F, 10.0F};
 		plantTrees({playerTree, siteTree});
 		const EntityID colonist = createColonist({10.0F, 10.0F}, {playerTree, siteTree});
 		clearTreeForASite(siteTree);

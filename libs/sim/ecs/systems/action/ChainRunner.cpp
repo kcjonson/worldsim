@@ -1789,6 +1789,7 @@ namespace ecs {
 		}
 		const auto* decisions = decisionSystem();
 		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
+		task.pulled = task.pulled || (goods && lifted.quantity > 0 && decisions != nullptr && decisions->pulls(task));
 		if (lifted.quantity == 0 && !leaves) {
 			// A take that lifted nothing ends the task at the source, unless it carries cargo on to deliver.
 			if (cargo == 0) {
@@ -2221,6 +2222,7 @@ namespace ecs {
 		if (item == progress.goal.item) {
 			progress.goodsTaken = false;
 			progress.goodsClaimed = 0;
+			actor.task.pulled = false;
 		}
 		progress.takenItem = 0;
 		progress.takenUniqueItem = kInvalidEntity;

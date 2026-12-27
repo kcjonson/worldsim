@@ -2236,7 +2236,7 @@ The gathering rank puts the source a hauler adds to his goods from ahead of ever
 source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). It is weighed without its rank, by what
 goes first and then by score, 150 of it for being more of the same, against every other option on the rung that he could do,
 the carry-ins aside. While he holds goods he could bring in, a stocking option is as far as the walk it adds to that: its
-whole trip, less the straight walk to its container (`ChainOffer::walkIn`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
+whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
 The delivery is chosen from then on, so nothing on its rung turns him from it, and he never puts his goods down to go sooner.
@@ -2252,9 +2252,11 @@ Two haulers don't both end their trips for one thing. Each who walks goods in to
 `DecisionTrace::next`: its root, item, source, and how much he would bring (no more than he can lift with the goods down).
 Another hauler counts that as arriving, and as gone from its source. A haul is covered once the storage container has no room
 beyond it, or for a refill nothing short, or its source nothing left. A refill may be met from another source, so with the one
-he would pick spoken for its query is asked once more for one that isn't. That is no claim: a colonist with free hands takes the work first.
+he would pick spoken for its query is asked again for the first that is free, in reach, and not refused him. That is no claim: a colonist with free hands takes the work first.
 
-A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
+A pull between storage containers is no leg of a gathering: it takes no gathering rank. Its delivery is chosen at its take
+(`Task::pulled`, kept on the record a need leaves), so no pile tops it up and no other storage container gets its goods while
+the one they were pulled for takes them. The one they came from may be nearer and score better, and he would pull them out again. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
 which the carry-in takes on.

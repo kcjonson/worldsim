@@ -30,7 +30,7 @@ Three things kept the score from deciding:
 
 Distance is `-300 * log2(1 + metres / 60)`. It is the distance term of all work, so hauls stay comparable with cutting and building.
 
-The metres of a haul are the walk to the goods and on to their container. With goods in hand he walks in anyway, so only what a haul adds to that counts: the walk to the goods and on to their container, less the straight way there from where he stands. Otherwise a container far off would make a stone 150 m away and a coat 6 m away look alike. Work that isn't a haul or a cut for storage counts its own walk.
+The metres of a haul are the walk to the goods and on to their container. With goods in hand he walks in anyway, so only what a haul adds to that counts. It is measured as one round that brings in both: the walk to the goods, on to their container, and on from there to the container his load goes to, less the straight way to that one from where he stands. When both go to one container the third leg is nothing. Otherwise a container far off would make a stone 150 m away and a coat 6 m away look alike. Work that isn't a haul or a cut for storage counts its own walk.
 
 Waiting counts from when a thing was put down, dropped, or cut. A stone the world put there hasn't been waiting for anybody, so it gets nothing.
 
@@ -44,7 +44,7 @@ What he can carry is as in [Equipment](./equipment.md): both arms hold one stack
 
 - With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
 - What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
-- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. What he brings in goes to whichever container scores best for it, which may not be the one he set out for.
+- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. What he gathered off the ground or cut goes to whichever container scores best for it, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever.
 
 That covers a container that falls short while he is out, so no separate rule covers it.
 
@@ -61,6 +61,7 @@ A hauler has three small stones in his pack. The coat and the other stones lie s
 | A stone 15 m off, or a coat 6 m off | 275, 221 | takes the stone |
 | A stone 40 m off, or the coat | 83, 221 | adds the coat to his load |
 | The same, but the coat goes to another container, beside the first | 83, 221 | brings the stones in, then takes the coat |
+| A stone 40 m off, or the coat for a container 100 m past it | 83, -354 | takes the stone |
 | A stone 150 m off, or the coat | -325, 221 | adds the coat, and leaves the far stone for another trip |
 | A stone 15 m off, or the coat after a day on the ground | 275, 421 | adds the coat first, then the stone |
 

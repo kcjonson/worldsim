@@ -2067,8 +2067,17 @@ namespace ecs {
 	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
 		const WorkChains& resolved = workChains[workIndex];
 		// A pull between storage containers neither tops a trip up nor is weighed against a cut.
-		const bool pulls = resolved.withdraws && (root == nullptr || root->owner == GoalOwner::StorageGoalSystem);
-		return pulls ? std::nullopt : resolved.gatheringLeg;
+		return pullsToward(workIndex, root) ? std::nullopt : resolved.gatheringLeg;
+	}
+
+	bool AIDecisionSystem::pullsToward(std::size_t workIndex, const GoalTask* root) const {
+		return workChains[workIndex].withdraws && (root == nullptr || root->owner == GoalOwner::StorageGoalSystem);
+	}
+
+	bool AIDecisionSystem::pulls(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
+			   pullsToward(work.index, GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId));
 	}
 
 	bool AIDecisionSystem::handsCargoOn(const Task& task) const {
@@ -2181,13 +2190,23 @@ namespace ecs {
 				}
 			}
 		}
-		holdsGoodsToBringIn = std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+		for (const EvaluatedOption& option : trace.options) {
 			if (option.status != OptionStatus::Available || option.chainOffer >= chainOffers.size()) {
-				return false;
+				continue;
 			}
 			const ChainOffer& offer = chainOffers[option.chainOffer];
-			return offer.stocks && offer.carriesIn && claimedCargo(decision.currentTask, offer.goal.rootGoalId, offer.goal.item) > 0;
-		});
+			if (!offer.stocks || !offer.carriesIn || claimedCargo(decision.currentTask, offer.goal.rootGoalId, offer.goal.item) == 0) {
+				continue;
+			}
+			// Of goods for more than one storage container, those of the trip he is on.
+			const bool hisTrip = decision.currentTask.chain.goal.rootGoalId == offer.goal.rootGoalId;
+			if (hisTrip || !loadWalk.has_value()) {
+				loadWalk = LoadWalk{.to = offer.destination.position, .meters = metersApart(decision.position, offer.destination.position)};
+			}
+			if (hisTrip) {
+				break;
+			}
+		}
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const WorkChains& resolved = workChains[workIndex];
 			if (library->work[workIndex].goal != assets::WorkGoal::Root && resolved.goalType == GoalType::Haul && resolved.fetches) {
@@ -2771,11 +2790,12 @@ namespace ecs {
 			const StorageChoice& best = ways.front().choice;
 			const auto			 level = m_storageContainerRooms.priority(*world, m_registry, best.container, item);
 			const double		 waited = loose ? hoursWaited(world->getComponent<ResourceStack>(each.from.holder), decision.now) : 0.0;
-			const float walksAnyway = holdsGoodsToBringIn ? metersApart(decision.position, destinationOf(*ways.front().root).position) : 0.0F;
+			const float trip = metersApart(decision.position, source->position) + best.meters;
+			const float walk = loadWalk.has_value() ? loadWalk->addedBy(trip, destinationOf(*ways.front().root).position) : trip;
 			// What its option scores, so that the one offered is the one he would pick of them all.
 			const float score = static_cast<float>(static_cast<int>(level.value_or(StoragePriority::Low)) * tuning.getStoragePriorityWeight()) +
 								(best.isShort ? tuning.calculateBelowMinimumBonus(best.missingShare) : 0.0F) + tuning.calculateWaitingBonus(waited) +
-								tuning.calculateDistanceFactor(std::max(0.0F, metersApart(decision.position, source->position) + best.meters - walksAnyway));
+								tuning.calculateDistanceFactor(walk);
 			hauls.push_back({.source = *source, .owner = owner, .ways = std::move(ways), .score = score, .waitedHours = waited});
 		}
 		std::ranges::sort(hauls, {}, [](const Haul& haul) { return std::tuple(-haul.score, haul.source.uniqueItem); });
@@ -2983,7 +3003,9 @@ namespace ecs {
 				option.gatheringRank = gatheringRank(
 					GatheringLeg::CarryIn,
 					{.deliveryChosen =
-						 deliveringTo(task, root, item) && deliveryDestination(task) == static_cast<uint64_t>(offer.destination.entity())}
+						 deliveringTo(task, root, item) &&
+						 (deliveryDestination(task) == static_cast<uint64_t>(offer.destination.entity()) ||
+						  (task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity())))}
 				);
 			} else if (option.status == OptionStatus::Available && offer.trip.has_value()) {
 				// The leg he is on holds unless another beats it by more than the in-progress margin, as the cut his query
@@ -3167,7 +3189,7 @@ namespace ecs {
 				topUp->gatheringRank = gatheringRank(*chainOffers[topUp->chainOffer].gatheringLeg, {.dearer = true});
 			}
 			// Every storage container that takes these goods, so that they go to the best of them and not only to the one he set
-			// out for.
+			// out for. Goods pulled out of one are no gathering (gathersFor), and go where they were pulled for.
 			for (EvaluatedOption& carryIn : options) {
 				if (carryIn.status == OptionStatus::Available && carryIn.tier == delivery.tier && carriesIn(carryIn, goal.item) &&
 					chainOffers[carryIn.chainOffer].gatheringLeg == GatheringLeg::CarryIn && carryIn.gatheringRank == 0) {
@@ -3233,18 +3255,28 @@ namespace ecs {
 			if (!goal.refills || goal.uniqueItem != kInvalidEntity || work == nullptr || !work->source.has_value()) {
 				return std::nullopt;
 			}
-			ChainOffer									   asked = offer;
-			const std::span<const queries::QueryCandidate> known =
-				askChainQuery(
-					decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, others.size(), std::nullopt,
-					std::nullopt, std::nullopt
-				)
-					.ranked;
-			const auto free = std::ranges::find_if(known, [&](const queries::QueryCandidate& candidate) {
-				const ChainTarget from = chainTargetOf(candidate);
-				return !spokenFor(from, candidate.left) && !chainRefused(decision.entity, offer, from) && chainRouteEnd(decision, from).has_value();
-			});
-			if (free == known.end()) {
+			const auto ask = [&, asked = offer](std::size_t alternates) mutable {
+				return askChainQuery(
+					decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, alternates, std::nullopt, std::nullopt,
+					std::nullopt
+				);
+			};
+			const auto firstFree = [&](std::span<const queries::QueryCandidate> known) {
+				const auto free = std::ranges::find_if(known, [&](const queries::QueryCandidate& candidate) {
+					const ChainTarget from = chainTargetOf(candidate);
+					return !spokenFor(from, candidate.left) && !chainRefused(decision.entity, offer, from) &&
+						   chainRouteEnd(decision, from).has_value();
+				});
+				return free != known.end() ? std::optional(*free) : std::nullopt;
+			};
+			queries::QueryResult				   picked = ask(others.size());
+			std::optional<queries::QueryCandidate> free = firstFree(picked.ranked);
+			// As many as the others speak for may be refused him or out of reach besides: then every one is asked for.
+			if (!free.has_value() && picked.ranked.size() > others.size()) {
+				picked = ask(std::max<std::size_t>(picked.visits, 1));
+				free = firstFree(picked.ranked);
+			}
+			if (!free.has_value()) {
 				return std::nullopt;
 			}
 			source = chainTargetOf(*free);
@@ -4743,7 +4775,7 @@ namespace ecs {
 		if (offer.work.valid() && workChains[offer.work.index].ranksByTrip && reached.go != nullptr &&
 			(tool != nullptr || reached.go->to == assets::StepTarget::Source) && offer.destination.resolved()) {
 			option.distanceToTarget += metersApart(tool != nullptr ? offer.source.position : first.position, offer.destination.position);
-			offer.walkIn = metersApart(decision.position, offer.destination.position);
+			offer.wholeTrip = true;
 		}
 	}
 
@@ -4915,6 +4947,7 @@ namespace ecs {
 		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {
 			task.deliveryChosen = true;
 		}
+		task.pulled = task.pulled || (run == ChainRun::Running && cargo && cargo->pulled);
 		if (task.suspended) {
 			m_claims.suspend(entity, task);
 		}

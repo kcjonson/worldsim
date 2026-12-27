@@ -20,7 +20,10 @@ namespace ecs {
 	}
 
 	bool deliveringTo(const Task& task, uint64_t root, uint32_t item) {
-		return task.deliveryChosen && task.chain.active() && task.chain.goal.rootGoalId == root && task.chain.goal.item == item;
+		const bool delivers = (task.deliveryChosen || task.pulled) && task.chain.active() && task.chain.goal.rootGoalId == root &&
+							  task.chain.goal.item == item;
+		return delivers ||
+			   (task.suspended && task.suspended->pulled && task.suspended->rootGoalId == root && task.suspended->itemDefNameId == item);
 	}
 
 	bool onWorkDelivery(const Task& task) {

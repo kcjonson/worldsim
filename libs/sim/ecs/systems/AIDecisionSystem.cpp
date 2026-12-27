@@ -161,7 +161,7 @@ namespace ecs {
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
 		/// @param currentTask Current colonist task (for the hysteresis margin)
-		/// @param holdsGoodsToBringIn He walks goods in to storage whichever stocking work he takes (AIDecisionSystem::holdsGoodsToBringIn)
+		/// @param loadWalk The walk in of the goods he holds for storage, which he makes whichever stocking work he takes
 		void populatePriorityBonuses(
 			World&						 world,
 			StorageContainerRoomCache&	 containers,
@@ -169,7 +169,7 @@ namespace ecs {
 			EvaluatedOption&			 option,
 			const Task&					 currentTask,
 			std::span<const ChainOffer>	 offers,
-			bool						 holdsGoodsToBringIn
+			const std::optional<LoadWalk>& loadWalk
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
@@ -192,8 +192,10 @@ namespace ecs {
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 
 			// Decreasing with distance, so of two alike the nearer wins within a tier.
-			const float walksAnyway = holdsGoodsToBringIn && stockingChain != nullptr ? stockingChain->walkIn : 0.0F;
-			option.distanceFactor = priorityConfig.calculateDistanceFactor(std::max(0.0F, option.distanceToTarget - walksAnyway));
+			const bool addsToWalkIn = loadWalk.has_value() && stockingChain != nullptr && stockingChain->wholeTrip;
+			option.distanceFactor = priorityConfig.calculateDistanceFactor(
+				addsToWalkIn ? loadWalk->addedBy(option.distanceToTarget, stockingChain->destination.position) : option.distanceToTarget
+			);
 
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
 			// by more than this to win (prevents thrashing). Only matters within a tier. Assigned, not
@@ -244,6 +246,10 @@ namespace ecs {
 		}
 
 	} // namespace
+
+	float LoadWalk::addedBy(float tripMeters, world::WorldPoint container) const {
+		return tripMeters + metersApart(container, to) - meters;
+	}
 
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
 	float AIDecisionSystem::markScoreCeiling(float skill, float meters, const GoalTask* goal, float priority) {
@@ -1186,7 +1192,7 @@ namespace ecs {
 		}
 		chainOffers.clear();
 		othersNext.reset();
-		holdsGoodsToBringIn = false;
+		loadWalk.reset();
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
@@ -1764,7 +1770,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, holdsGoodsToBringIn);
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, loadWalk);
 	}
 
 	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {

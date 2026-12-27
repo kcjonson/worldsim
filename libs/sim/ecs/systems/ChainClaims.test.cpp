@@ -5315,7 +5315,8 @@ namespace ecs::test {
 	};
 
 	// The examples of hauling-priority.md with a stone in hand. The goods lie straight past him as seen from the containers, so
-	// each adds its distance twice to his walk in, however far that is. Where the coat wins he brings his stone in and takes the
+	// each adds its distance twice to his walk in, however far that is; one for a container the other way adds the way there and
+	// back too. Where the coat wins he brings his stone in and takes the
 	// coat next, never putting the stone down for it.
 	TEST_F(HaulingScoreTest, WithGoodsInHandHeChoosesAsTheSpecsExamplesSay) {
 		struct Example {
@@ -5327,6 +5328,7 @@ namespace ecs::test {
 			bool		coat;
 			bool		oneContainer;
 			bool		bringsInFirst;
+			float		coatBoxPast = 0.0F; // its container this far past the coat, not beside the stones'
 		};
 		constexpr float kCoatMeters = 6.0F;
 		for (const float walkIn : {20.0F, 100.0F, 300.0F}) {
@@ -5334,6 +5336,7 @@ namespace ecs::test {
 					 Example{"a stone near by", 15.0F, 275.0F, 221.0F, 0.0, true, true, false},
 					 Example{"a stone farther off", 40.0F, 83.0F, 221.0F, 0.0, true, true, true},
 					 Example{"the same, the coat for another container", 40.0F, 83.0F, 221.0F, 0.0, true, false, true},
+					 Example{"the same, the coat's container far past it", 40.0F, 83.0F, -354.0F, 0.0, true, false, false, 100.0F},
 					 Example{"a stone far off", 150.0F, -325.0F, 221.0F, 0.0, true, true, true},
 					 Example{"a stone far off and nothing else", 150.0F, -325.0F, 0.0F, 0.0, false, true, false},
 					 Example{"a coat after a day", 15.0F, 275.0F, 421.0F, 24.0, true, true, true},
@@ -5342,14 +5345,15 @@ namespace ecs::test {
 				startOver();
 				stoneBox = boxFor({0.0F, 0.0F}, "Stone", 0);
 				const StorageRule sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial};
+				const glm::vec2	  coatBox = each.coatBoxPast > 0.0F ? glm::vec2{walkIn + kCoatMeters + each.coatBoxPast, 0.0F} : glm::vec2{0.0F, 1.0F};
 				if (each.oneContainer) {
 					world->getComponent<StorageConfiguration>(stoneBox)->rules.push_back(sticks);
 				} else {
-					ruledStorageContainer({0.0F, 1.0F}, {sticks});
+					ruledStorageContainer(coatBox, {sticks});
 				}
 				const std::array<EntityID, 1> hauler{createColonist({walkIn, 0.0F})};
 				remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
-				remember(hauler[0], {0.0F, 1.0F}, "StorageContainer", assets::CapabilityType::Storage);
+				remember(hauler[0], coatBox, "StorageContainer", assets::CapabilityType::Storage);
 				lay(hauler, {walkIn, 0.0F}, stoneId, 1);
 				lay(hauler, {walkIn + each.stoneMeters, 0.0F}, stoneId, 1);
 				ASSERT_TRUE(lift(hauler, "Stone"));

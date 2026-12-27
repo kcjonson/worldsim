@@ -178,6 +178,15 @@ struct SkillBonus {
 	[[nodiscard]] static SkillBonus of(const struct Skills* skills, const std::string& skillName);
 };
 
+/// The walk in of goods a colonist holds for storage: the storage container his trip is for, and the straight way there.
+struct LoadWalk {
+	world::WorldPoint to;
+	float			  meters = 0.0F;
+
+	/// What a trip of `tripMeters`, ending at `container`, adds to it: he goes on from there with the goods he holds.
+	[[nodiscard]] float addedBy(float tripMeters, world::WorldPoint container) const;
+};
+
 /// What a chain option names beyond its trace row (EvaluatedOption::chainOffer), held for the decision that offers it:
 /// the entry it came from, its targets and goal, and what its selection starts. See
 /// /docs/technical/queries-and-chains.md (Chains, The runner).
@@ -278,9 +287,9 @@ struct ChainOffer {
 	bool   stocks = false;
 	float  missingShare = 0.0F;
 	double waitedHours = 0.0;
-	/// Work as far as its whole trip, to its source and on to its destination: the straight walk to that destination, which
-	/// he makes anyway while he has goods to bring in (AIDecisionSystem::holdsGoodsToBringIn).
-	float walkIn = 0.0F;
+	/// Work as far as its whole trip, to its source and on to its destination, so with goods in hand for storage only what it
+	/// adds to his walk in counts (LoadWalk).
+	bool wholeTrip = false;
 	/// It works a player's mark: its score gains the mark bonus.
 	bool marked = false;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
@@ -579,6 +588,9 @@ public:
 
 	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
 	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
+
+	/// `task` runs a pull: work taking goods out of one storage container for another.
+	[[nodiscard]] bool pulls(const Task& task) const;
 
 	/// `task` moves a thing for its owner: a marked one off a site (WorkChains::carriesOff), or one to storage by its id
 	/// (ChainGoal::uniqueItem).
@@ -1725,6 +1737,8 @@ private:
 	/// The leg of a gathering the work entry at `workIndex` makes toward `root` (WorkChains::gatheringLeg): none for a
 	/// withdraw toward a storage container.
 	[[nodiscard]] std::optional<GatheringLeg> gatheringLegToward(std::size_t workIndex, const GoalTask* root) const;
+	/// The work entry at `workIndex` takes goods out of a storage container for another, `root`'s.
+	[[nodiscard]] bool pullsToward(std::size_t workIndex, const GoalTask* root) const;
 
 	/// The first action `option`, a chain option, performs needs free hands (its hands key, for `entity`). So does a search:
 	/// nobody lugs a load about for the hours it may last.
@@ -1774,9 +1788,8 @@ private:
 	bool gathersAny = false;
 	/// What the others go for next (nextOfOthers); none until this decision asks.
 	std::optional<std::vector<DecisionTrace::NextWork>> othersNext;
-	/// The deciding colonist holds goods for storage and could bring them in now, so other stocking work is only as far as the
-	/// walk it adds to that (ChainOffer::walkIn).
-	bool holdsGoodsToBringIn = false;
+	/// Where the deciding colonist's goods for storage go; none unless he holds some and could bring them in now.
+	std::optional<LoadWalk> loadWalk;
 	/// The work entry that carries in what he holds (`source="carried"`), whose rows say what he may carry.
 	assets::EntryHandle<assets::WorkEntry> carryIn;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.

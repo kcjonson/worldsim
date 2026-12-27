@@ -76,6 +76,7 @@ namespace ecs {
 			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
 			.row = task.chain.row,
+			.pulled = task.pulled && task.chain.goal.rootGoalId == rootGoalId && task.chain.goal.item == itemDefNameId,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {

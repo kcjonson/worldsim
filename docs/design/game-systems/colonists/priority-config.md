@@ -107,7 +107,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 
 ### Distance factor
 
-`-factor * log2(1 + metres / scale)`, for all work. Every metre counts, with no distance past which it stops, and each counts less the farther off it is. The metres are the walk to the thing, and for a haul or a cut the way on to where the goods go as well. For a colonist with goods in hand for storage, who walks in anyway, a haul or a cut for storage counts only the metres it adds to that: less the straight walk to its container from where he stands (`ChainOffer::walkIn`).
+`-factor * log2(1 + metres / scale)`, for all work. Every metre counts, with no distance past which it stops, and each counts less the farther off it is. The metres are the walk to the thing, and for a haul or a cut the way on to where the goods go as well. For a colonist with goods in hand for storage, who walks in anyway, a haul or a cut for storage counts only the metres it adds to that: its trip, and the way on from its container to the one his load goes to, less the straight walk to that one from where he stands (`LoadWalk`).
 
 **Examples:**
 - 0 m away: 0

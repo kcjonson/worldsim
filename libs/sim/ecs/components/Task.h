@@ -178,6 +178,8 @@ struct SuspendedWork {
 	/// He is out searching for a need's source, which may take hours, so the record holds its goods for no one until another
 	/// chain starts. On the record, not read off the running chain, so it lasts from one leg of a search to the next.
 	bool letGo = false;
+	/// Task::pulled of the task it was.
+	bool pulled = false;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
@@ -313,6 +315,10 @@ struct Task {
 	/// further leg of a gathering turns it back (task-claims.md, Batching). A leg a landed cut or pickup
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
+
+	/// The goods it carries for its root were taken out of a storage container for the one they go to: the delivery was chosen
+	/// at the take. Any other storage container, the one they came from too, would only have them pulled again.
+	bool pulled = false;
 
 	/// The chain's progress: its chain and step, its targets, and what its takes lifted; the task is active while its chain
 	/// is. Reset by clear().
@@ -483,6 +489,7 @@ struct Task {
 		standsInUseArea = false;
 		targetPosition = {};
 		deliveryChosen = false;
+		pulled = false;
 		chain = ChainProgress{};
 		boundForSleep = false;
 		bumpedBy = kInvalidEntity;
