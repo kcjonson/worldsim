@@ -54,7 +54,7 @@ A door is needed while either holds:
 
 A locked door counts the first only, and only while it's still open: a body in the doorway when the lock is put on holds it open until they are out, and once shut, nobody who touches it opens it. An animal's route is listed as anybody's is, so that a change of setting can find who is on the way, but opens nothing. An always-open one is always needed.
 
-To an animal's body every door that isn't always open is wall, even one standing open for a person. When a door stops being always open it stays clear to animals until none is left in the doorway, so that nothing standing there is pushed out.
+To an animal's body every door that isn't always open is wall, even one standing open for a person. When a door stops being always open, or is finished with an animal in it, it stays clear to animals until none is left in the doorway, so that nothing standing there is pushed out.
 
 A door opens in the tick it's first needed. It closes once it hasn't been needed for `holdOpenSeconds`, counted tick by tick at the speed people walk (ten times as fast at 10x, so the walk it covers is the same at every speed), and not on the clock that runs the days, **and** vision has taken a pass since it was last needed, so a door used at a fast speed is seen open by the look that ends the walk. Vision's passes come every 5 frames, so at a low frame rate the hold can run longer than its second. Both numbers go in the construction config, starting at 0.5 m and 1.0 s.
 

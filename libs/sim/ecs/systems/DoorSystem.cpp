@@ -156,6 +156,7 @@ void DoorSystem::refreshDoors() {
 				Door& door = doors[slot];
 				if (door.neededTick == kFirstSeen) {
 					door.state.isOpen = true;
+					door.isClearForAnimals = true; // while one is in it
 					door.neededAt = clock;
 					door.neededAtGameTime = gameTime;
 				}

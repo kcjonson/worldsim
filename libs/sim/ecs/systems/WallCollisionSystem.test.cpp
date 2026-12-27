@@ -250,13 +250,22 @@ TEST_F(DoorCollisionTest, ALockedDoorIsWallToAPersonOnlyOnceItIsShut) {
 	}
 }
 
-// To an animal a door is wall unless it is always open, though it stand open for a person. One in the doorway when that
-// setting ends is left there, and once out is held out.
+// To an animal a door is wall unless it is always open, though it stand open for a person. One in the doorway when the door is
+// finished, or when that setting ends, is left there, and once out is held out.
 TEST_F(DoorCollisionTest, AnAnimalIsHeldOutOfEveryDoorNotAlwaysOpen) {
 	const float		clear = standardHalfThicknessMeters() + kRadius;
 	const glm::vec2 inIt{1.9F, -0.2F};
-	const EntityID	animal = spawnAgent(world, {2.0F, -1.0F}, kRadius);
+	const EntityID	animal = spawnAgent(world, inIt, kRadius);
 	world.addComponent<WildAnimal>(animal);
+	for (int tick = 0; tick < 100; ++tick) {
+		ASSERT_LT(glm::distance(afterATick(animal), inIt), kMoved) << "squeezed out as it was finished";
+		ASSERT_TRUE(isOpen());
+	}
+	afterATickAt(animal, {2.0F, -1.0F});
+	for (int tick = 0; tick < 100; ++tick) {
+		afterATick(animal);
+	}
+	ASSERT_FALSE(isOpen());
 	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
 	EXPECT_FALSE(isOpen());
 
