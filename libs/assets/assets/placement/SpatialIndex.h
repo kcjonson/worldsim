@@ -110,21 +110,20 @@ namespace assets {
 		/// Insert an entity into the index
 		void insert(const PlacedEntity& entity);
 
-		/// The entity with matching defName within 1 mm of `metersFromMiddle`, the match remove() takes;
-		/// null when there is none. Valid until the index changes.
+		/// The entity with matching defName within 1 mm of `metersFromMiddle`; null when there is none. Valid until the index changes.
 		[[nodiscard]] const PlacedEntity* find(glm::dvec2 metersFromMiddle, const std::string& defName) const;
-
-		/// Remove the entity find() gives; true if there was one.
-		bool remove(glm::dvec2 metersFromMiddle, const std::string& defName);
 
 		/// The entity of `defName` standing at exactly `offset`; null when there is none. Valid until the index changes.
 		[[nodiscard]] const PlacedEntity* at(ChunkOffset offset, const std::string& defName) const;
+
+		/// Remove the entity at() gives; true if there was one.
+		bool remove(ChunkOffset offset, const std::string& defName);
 
 		/// Draw the entity at() gives with template `templateId` (a marked or unmarked one of its def); true if there
 		/// was one. tallVersion() moves when a tall one's template does: what is kept against the index draws it.
 		bool setTemplateId(ChunkOffset offset, const std::string& defName, uint32_t templateId);
 
-		/// True if remove() with the same arguments would find an entity to remove
+		/// True if find() with the same arguments gives an entity
 		[[nodiscard]] bool contains(glm::dvec2 metersFromMiddle, const std::string& defName) const;
 
 		/// Clear all entities from the index

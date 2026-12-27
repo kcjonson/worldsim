@@ -33,8 +33,8 @@ namespace assets {
 		/// How far off a place may be asked for: a point converts back to metres a fraction of a millimetre away.
 		constexpr double kSlackMeters = 0.001;
 
-		/// The one test for "this is the entity at that place": find(), and through it remove()
-		/// and contains(), use it.
+		/// The one test for "this is the entity at that place": find(), and through it contains(),
+		/// uses it.
 		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersFromMiddle, const std::string& defName) {
 			constexpr auto	kSlack = static_cast<float>(kSlackMeters);
 			const glm::vec2 diff = offsetFrom(metersFromMiddle, entity);
@@ -149,13 +149,13 @@ namespace assets {
 		return nullptr;
 	}
 
-	bool SpatialIndex::remove(glm::dvec2 metersFromMiddle, const std::string& defName) {
-		const PlacedEntity* found = find(metersFromMiddle, defName);
+	bool SpatialIndex::remove(ChunkOffset offset, const std::string& defName) {
+		const PlacedEntity* found = at(offset, defName);
 		if (found == nullptr) {
 			return false;
 		}
 		const bool tall = found->isTallOccluder;
-		const auto cellIt	= m_cells.find(*cellOf(found->offset.meters())); // its own cell: the place may be over a border
+		const auto cellIt	= m_cells.find(*cellOf(offset.meters()));
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;

@@ -14,8 +14,12 @@ namespace {
 		return glm::dvec2(x, y);
 	}
 
+	ChunkOffset offsetAt(float x, float y) {
+		return *ChunkOffset::fromMeters(at(x, y));
+	}
+
 	PlacedEntity placed(const std::string& defName, float x, float y) {
-		return {.defName = defName, .offset = *ChunkOffset::fromMeters(at(x, y))};
+		return {.defName = defName, .offset = offsetAt(x, y)};
 	}
 } // namespace
 
@@ -261,7 +265,7 @@ TEST(SpatialIndexTests, RemoveExistingEntity) {
 	EXPECT_EQ(index.size(), 1);
 	EXPECT_TRUE(index.contains(at(10.0F, 20.0F), "Tree"));
 
-	bool removed = index.remove(at(10.0F, 20.0F), "Tree");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Tree");
 	EXPECT_TRUE(removed);
 	EXPECT_EQ(index.size(), 0);
 	EXPECT_FALSE(index.contains(at(10.0F, 20.0F), "Tree"));
@@ -271,7 +275,7 @@ TEST(SpatialIndexTests, RemoveNonExistentEntity) {
 	SpatialIndex index;
 	index.insert(placed("Tree", 10.0F, 20.0F));
 
-	bool removed = index.remove(at(100.0F, 200.0F), "Tree");
+	bool removed = index.remove(offsetAt(100.0F, 200.0F), "Tree");
 	EXPECT_FALSE(removed);
 	EXPECT_EQ(index.size(), 1);
 }
@@ -281,7 +285,7 @@ TEST(SpatialIndexTests, RemoveWrongDefName) {
 	index.insert(placed("Tree", 10.0F, 20.0F));
 
 	EXPECT_FALSE(index.contains(at(10.0F, 20.0F), "Flower"));
-	bool removed = index.remove(at(10.0F, 20.0F), "Flower");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Flower");
 	EXPECT_FALSE(removed);
 	EXPECT_EQ(index.size(), 1);
 }
@@ -299,10 +303,11 @@ TEST(SpatialIndexTests, EntityAtACellBorderIsFoundFromJustOverIt) {
 					const glm::dvec2 asked = border + glm::dvec2(east, south);
 					SpatialIndex	 index;
 					index.insert({.defName = "Tree", .offset = *ChunkOffset::fromMeters(stands)});
-					ASSERT_NE(index.find(asked, "Tree"), nullptr);
+					const PlacedEntity* const found = index.find(asked, "Tree");
+					ASSERT_NE(found, nullptr);
 					EXPECT_TRUE(index.contains(asked, "Tree"));
 					EXPECT_EQ(index.find(asked, "Grass"), nullptr);
-					EXPECT_TRUE(index.remove(asked, "Tree"));
+					EXPECT_TRUE(index.remove(found->offset, "Tree"));
 					EXPECT_EQ(index.size(), 0U);
 					EXPECT_EQ(index.find(stands, "Tree"), nullptr);
 				}
@@ -314,7 +319,7 @@ TEST(SpatialIndexTests, EntityAtACellBorderIsFoundFromJustOverIt) {
 TEST(SpatialIndexTests, RemoveFromEmpty) {
 	SpatialIndex index;
 
-	bool removed = index.remove(at(10.0F, 20.0F), "Tree");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Tree");
 	EXPECT_FALSE(removed);
 }
 
@@ -327,7 +332,7 @@ TEST(SpatialIndexTests, RemoveOneOfMultiple) {
 	EXPECT_EQ(index.size(), 3);
 
 	// Should remove only one Tree at that position
-	bool removed = index.remove(at(10.0F, 20.0F), "Tree");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Tree");
 	EXPECT_TRUE(removed);
 	EXPECT_EQ(index.size(), 2);
 }
@@ -340,7 +345,7 @@ TEST(SpatialIndexTests, RemoveVerifyQueryUpdated) {
 	auto results1 = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results1.size(), 2);
 
-	index.remove(at(10.0F, 10.0F), "Tree");
+	index.remove(offsetAt(10.0F, 10.0F), "Tree");
 
 	auto results2 = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results2.size(), 1);
@@ -394,7 +399,7 @@ TEST(SpatialIndexTests, TallEntityMovesTallVersion) {
 	ASSERT_TRUE(index.setTemplateId(offset, "Tree", 7));
 	EXPECT_EQ(index.tallVersion(), templated.tall) << "the template it had";
 
-	ASSERT_TRUE(index.remove(at(1.0F, 1.0F), "Tree"));
+	ASSERT_TRUE(index.remove(offsetAt(1.0F, 1.0F), "Tree"));
 	const Versions removed(index);
 	EXPECT_NE(removed.tall, templated.tall);
 	EXPECT_NE(removed.membership, templated.membership);
@@ -416,7 +421,7 @@ TEST(SpatialIndexTests, ShortEntityLeavesTallVersionStill) {
 	EXPECT_EQ(index.tallVersion(), before.tall);
 	EXPECT_EQ(index.membershipVersion(), inserted.membership);
 
-	ASSERT_TRUE(index.remove(at(1.0F, 1.0F), "Grass"));
+	ASSERT_TRUE(index.remove(offsetAt(1.0F, 1.0F), "Grass"));
 	EXPECT_EQ(index.tallVersion(), before.tall);
 	EXPECT_NE(index.membershipVersion(), inserted.membership);
 }

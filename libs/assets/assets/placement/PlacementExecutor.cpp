@@ -578,7 +578,7 @@ namespace assets {
 			++m_staticEdits[coord].baked[static_cast<size_t>(subChunkIndexOf(storedInChunk))];
 		}
 		const uint64_t indexBefore = it->second.membershipVersion();
-		it->second.remove(storedInChunk, defName);
+		it->second.remove(storedOffset, defName);
 		++m_indexRevision;
 		forgetEntityState(stored, defName);
 		{

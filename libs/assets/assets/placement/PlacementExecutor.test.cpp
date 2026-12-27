@@ -297,6 +297,44 @@ TEST(PlacementExecutorTests, ARemovalNamesTheOffsetTheIndexHeld) {
 	}
 }
 
+// Of two tufts less than a millimetre apart, the one the log names is the one that leaves the index.
+TEST(PlacementExecutorTests, ARemovalTakesTheTuftItNamesFromBesideAnother) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	PlacementExecutor			 executor(registry);
+	const RemovalCursor			 cursor = executor.followRemovals();
+	const world::ChunkCoordinate chunk = world::test::origin().chunk();
+	PlacedEntity				 first;
+	first.defName = "Tuft";
+	first.offset = *ChunkOffset::fromMeters({12.0, -8.0});
+	PlacedEntity second = first;
+	second.offset = *ChunkOffset::fromMeters({12.0009, -8.0});
+	AsyncChunkPlacementResult result{};
+	result.coord = chunk;
+	result.add(first);
+	result.add(second);
+	executor.storeChunkResult(std::move(result));
+
+	// A point is rounded, so look for one that is within reach of the second alone.
+	const SpatialIndex&				 index = *executor.getChunkIndex(chunk);
+	std::optional<world::WorldPoint> asked;
+	for (double east = 12.0009; east < 12.003 && !asked; east += 0.0001) {
+		const world::WorldPoint	  point = world::WorldPoint::fromMiddle(chunk, {east, -8.0});
+		const PlacedEntity* const found = index.find(world::WorldGrid::active().metersFromMiddle(chunk, point), "Tuft");
+		if (found != nullptr && found->offset == second.offset) {
+			asked = point;
+		}
+	}
+	ASSERT_TRUE(asked) << "no point reaches the second alone, so this shows nothing";
+
+	ASSERT_TRUE(executor.removeEntity(chunk, *asked, "Tuft"));
+	std::vector<ChunkOffset> removed;
+	executor.readRemovals(cursor, [&](const PlacementExecutor::RemovedEntity& entry) { removed.push_back(entry.storedOffset); });
+	EXPECT_EQ(removed, std::vector{second.offset});
+	EXPECT_NE(index.at(first.offset, "Tuft"), nullptr);
+	EXPECT_EQ(index.at(second.offset, "Tuft"), nullptr);
+}
+
 // A chunk's records are what play changed in it: each removal adds its key to the chunk's table of removed entities, a
 // regrowth its entry. They outlive the unloading, and the chunk stays among the recorded ones.
 TEST(PlacementExecutorTests, ChunkRecordsGrowWithRemovalsAndRegrowth) {

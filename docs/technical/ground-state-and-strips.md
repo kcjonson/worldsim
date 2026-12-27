@@ -215,9 +215,9 @@ A patch's soil and furrows are one mesh, in metres from the patch's frame, uploa
 
 Tilling turns groundcover under. `advanceTill` removes the tufts standing in each half metre through `removeEntity`, as a foundation bares its ground. No baked mesh holds a tuft, so **tilling rebakes nothing**.
 
-`GroundcoverRenderer` follows the removal log, as the nav mesh and the marks do, so a tuft that goes costs a search of its own sub-region (built, item 2). It reads the log every frame, also when zoomed too far out to draw grass, since the log holds each entry until every reader has read it.
+`GroundcoverRenderer` follows the removal log, as the nav mesh and the marks do, so only the lists that lost a tuft are touched (built, item 2). It reads the log every frame, also when zoomed too far out to draw grass, since the log holds each entry until every reader has read it.
 
-An entry gives a tuft's chunk, place, and definition. Its place was converted from the offset in the chunk and may not convert back exactly, so the entry also has `storedOffset`, the offset itself. The variant follows from the offset, by the sum that chose it, which names one list. Each list is built in order of sub-region and keeps where each one starts, so the search is over one sub-region's tufts of one variant, for that offset. A frame finds all the tufts that went, then closes the gaps of each list once and moves the later starts down, since a bared site takes thousands together. The list stays in one piece, so it is still one draw.
+An entry gives a tuft's chunk, place, and definition. Its place was converted from the offset in the chunk and may not convert back exactly, so the entry also has `storedOffset`, the offset itself. The variant follows from the offset, by the sum that chose it, which names one list. A frame notes every tuft that went from a list, then sweeps that list once however many they were, since a bared site takes thousands together. The list stays in one piece, so it is still one draw.
 
 ### After a chunk reloads
 
@@ -287,7 +287,7 @@ The store, the cutter, and the checksum. No player sees a change.
 
 ### 2. Groundcover follows the removal log
 
-**Refactor, built (WOR-1887).** `RemovedEntity` carries `storedOffset`, the renderer reads removals, its lists go by sub-region, and the groundcover half of `StaticEdits` goes. Which of two overlapping tufts is on top may change.
+**Refactor, built (WOR-1887).** `RemovedEntity` carries `storedOffset`, the renderer reads removals and sweeps the lists they name, and the groundcover half of `StaticEdits` goes. Which of two overlapping tufts is on top may change.
 
 - **Files:** `GroundcoverRenderer.h/.cpp`, a new test and bench, `PlacementExecutor.h/.cpp` and its test, `EntityRenderer`, `libs/world-view/CMakeLists.txt`.
 - **Tests:** after any mix of removals, chunk reloads, and zooming out, the instances equal a fresh build's, far from the landing too; the log empties.
