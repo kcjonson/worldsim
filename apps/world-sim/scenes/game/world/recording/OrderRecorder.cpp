@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -49,18 +50,23 @@ namespace world_sim {
 
 	} // namespace
 
-	OrderRecorder::OrderRecorder(const Args& args)
+	std::unique_ptr<OrderRecorder> OrderRecorder::begin(const std::filesystem::path& file, const Args& args) {
+		std::ofstream out(file, std::ios::binary | std::ios::trunc);
+		out << textOf(args.start) << std::flush;
+		if (!out) {
+			LOG_ERROR(Game, "The orders can't be recorded: %s can't be written", file.string().c_str());
+			return nullptr;
+		}
+		return std::unique_ptr<OrderRecorder>(new OrderRecorder(std::move(out), args));
+	}
+
+	OrderRecorder::OrderRecorder(std::ofstream file, const Args& args)
 		: world(args.world),
 		  construction(args.construction),
 		  entries(args.entries),
-		  out(args.file, std::ios::binary | std::ios::trunc),
+		  out(std::move(file)),
 		  before(playerStateOf(world, construction)),
-		  sumBefore(ecs::checksumOf(world, &construction)) {
-		if (!out) {
-			LOG_ERROR(Game, "The orders can't be recorded: %s can't be written", args.file.string().c_str());
-		}
-		out << textOf(args.start) << std::flush;
-	}
+		  sumBefore(ecs::checksumOf(world, &construction)) {}
 
 	void OrderRecorder::beforeUpdate() {
 		std::vector<RecordedLine> lines = ordersBetween(before, playerStateOf(world, construction), entries);
@@ -84,7 +90,30 @@ namespace world_sim {
 	}
 
 	void OrderRecorder::write(RecordedLine line) {
-		out << textOf(RecordedOrder{.seconds = secondsRun, .line = std::move(line)}) << std::flush;
+		if (!out) {
+			return;
+		}
+		const bool		  unrecorded = line.verb == kUnrecordedVerb;
+		const std::string text = textOf(RecordedOrder{.seconds = secondsRun, .line = std::move(line)});
+		out << text << std::flush;
+		if (!out) {
+			LOG_ERROR(Game, "The orders are recorded no further: the file can't be written");
+		} else if (unrecorded && !toldOfUnrecorded) {
+			toldOfUnrecorded = true;
+			LOG_WARNING(Game, "The recording won't play out the same: %s", text.c_str());
+		}
+	}
+
+	std::unique_ptr<OrderRecorder> OrderRecordings::next(const OrderRecorder::Args& args) {
+		std::filesystem::path file = first;
+		if (begun > 0) {
+			file.replace_filename(first.stem());
+			file += "-" + std::to_string(begun + 1);
+			file += first.extension();
+		}
+		std::unique_ptr<OrderRecorder> recorder = OrderRecorder::begin(file, args);
+		begun += recorder != nullptr ? 1 : 0;
+		return recorder;
 	}
 
 } // namespace world_sim

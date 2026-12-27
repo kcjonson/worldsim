@@ -192,7 +192,7 @@ namespace world_sim {
 
 		// Wire ConstructionSystem with placement data for footprint-clearing queries. The
 		// ConstructionWorld pointer and completion callbacks are wired after DrawingSystem
-		// (which owns the ConstructionWorld) is created, back in initialize().
+		// (which owns the ConstructionWorld) is created, in connect().
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setPlacementData(&placement, &ground);
 		ecsWorld.getSystem<ecs::MarkSystem>().setPlacementData(&placement);

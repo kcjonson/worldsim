@@ -396,9 +396,8 @@ namespace {
 			});
 
 			simulation->connect(*m_drawingSystem, *m_placementSystem);
-			if (const std::filesystem::path& file = app.context<world_sim::GameContext>().recordOrders; !file.empty()) {
-				recorder = std::make_unique<world_sim::OrderRecorder>(world_sim::OrderRecorder::Args{
-					.file = file,
+			if (auto* recordings = app.context<world_sim::GameContext>().orderRecordings; app::kDevServerCompiledIn && recordings != nullptr) {
+				recorder = recordings->next({
 					.start =
 						{.sessionSeed = sessionSeed,
 						 .worldSeed = ground->worldSeed(),
@@ -1036,7 +1035,7 @@ namespace {
 				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
 				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
-			if (recorder != nullptr) {
+			if (app::kDevServerCompiledIn && recorder != nullptr) {
 				recorder->beforeUpdate();
 			}
 			ecsWorld->update(dt);
@@ -1045,7 +1044,7 @@ namespace {
 				toastNoWay(m_controlledColonist);
 			}
 			m_drawingSystem->mergeTouchingFloors();
-			if (recorder != nullptr) {
+			if (app::kDevServerCompiledIn && recorder != nullptr) {
 				recorder->afterUpdate(static_cast<double>(dt));
 			}
 

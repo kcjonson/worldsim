@@ -75,8 +75,14 @@ namespace world_sim {
 			std::string				thickness;
 			bool					orderedDown = false;
 		};
-		/// Of a station: what is left to make, by recipe and the one material it is limited to.
-		using Queue = std::map<std::pair<std::string, std::uint32_t>, std::uint32_t>;
+		/// Of a station: what is left to make, in the order it is made in. A recipe limited to one material is a job of its
+		/// own.
+		struct Job {
+			std::string	  recipe;
+			std::uint32_t onlyMaterial = 0;
+			std::uint32_t left = 0;
+		};
+		using Queue = std::vector<Job>;
 
 		ecs::GameSpeed										   speed = ecs::GameSpeed::Normal;
 		std::map<ecs::MarkTarget, PlayersMark>				   marks;

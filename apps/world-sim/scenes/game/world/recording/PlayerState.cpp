@@ -100,8 +100,6 @@ namespace world_sim {
 				return pointValue(wall.from) + ';' + pointValue(wall.to);
 			}
 
-			static void append(Values& to, Values more) { std::ranges::move(more, std::back_inserter(to)); }
-
 			void time() {
 				if (after.speed != before.speed) {
 					write("speed", {{"to", std::to_string(static_cast<int>(after.speed))}});
@@ -267,29 +265,31 @@ namespace world_sim {
 				for (const auto& [station, queue] : after.queues) {
 					const PlayerState::Queue* earlier = heldIn(before.queues, station);
 					const PlayerState::Queue& held = earlier != nullptr ? *earlier : kNothing;
-					const auto				  job = [&](const char* verb, const PlayerState::Queue::key_type& what, std::uint32_t count) {
+					const auto				  job = [&](const char* verb, const PlayerState::Job& what, std::uint32_t count) {
 						   Values values = thing(station);
-						   values.emplace_back("recipe", what.first);
+						   values.emplace_back("recipe", what.recipe);
 						   values.emplace_back(
-							   "only", what.second != 0 ? assets::AssetRegistry::Get().getDefName(what.second) : std::string()
+							   "only", what.onlyMaterial != 0 ? assets::AssetRegistry::Get().getDefName(what.onlyMaterial) : std::string()
 						   );
 						   values.emplace_back("count", std::to_string(count));
 						   write(verb, std::move(values));
 					};
-					for (const auto& [what, left] : held) {
-						const auto now = queue.find(what);
-						if (now == queue.end() || now->second < left) {
-							job("uncraft", what, left);
-							if (now != queue.end()) {
-								job("craft", what, now->second);
-							}
+					const auto leftOf = [](const PlayerState::Queue& jobs, const PlayerState::Job& what) {
+						const auto same = std::ranges::find_if(jobs, [&what](const PlayerState::Job& one) {
+							return one.recipe == what.recipe && one.onlyMaterial == what.onlyMaterial;
+						});
+						return same != jobs.end() ? same->left : 0U;
+					};
+					// Taken off, and what is still wanted of it put on again.
+					for (const PlayerState::Job& was : held) {
+						if (leftOf(queue, was) < was.left) {
+							job("uncraft", was, was.left);
 						}
 					}
-					for (const auto& [what, left] : queue) {
-						const auto			earlierLeft = held.find(what);
-						const std::uint32_t had = earlierLeft != held.end() ? earlierLeft->second : 0;
-						if (left > had) {
-							job("craft", what, left - had);
+					for (const PlayerState::Job& now : queue) {
+						const std::uint32_t had = leftOf(held, now);
+						if (now.left != had) {
+							job("craft", now, now.left > had ? now.left - had : now.left);
 						}
 					}
 				}
@@ -411,7 +411,7 @@ namespace world_sim {
 			PlayerState::Queue& jobs = state.queues[station];
 			for (const ecs::CraftingJob& job : queue.jobs) {
 				if (!job.isComplete()) {
-					jobs[{job.recipeDefName, job.onlyMaterial}] += job.remaining();
+					jobs.push_back({.recipe = job.recipeDefName, .onlyMaterial = job.onlyMaterial, .left = job.remaining()});
 				}
 			}
 			return true;

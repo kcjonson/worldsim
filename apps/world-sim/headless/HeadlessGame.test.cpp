@@ -5,8 +5,16 @@
 
 #include "scenes/game/world/recording/OrderRecorder.h"
 
+#include <construction/ConstructionWorld.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/UniqueItems.h>
+#include <ecs/WorkPriorities.h>
+#include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Packaged.h>
+#include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -24,6 +32,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -87,16 +96,15 @@ namespace {
 
 		const test_support::TempFolder		 folder("recorded-game");
 		const auto							 file = folder.path() / "orders.txt";
+		OrderRecordings						 recordings(file);
 		std::vector<ecs::SimulationChecksum> played;
 		{
 			HeadlessGame  game(args({.start = start, .orders = {}}));
-			OrderRecorder recorder(
-				{.file = file,
-				 .start = start,
-				 .world = game.entities(),
-				 .construction = game.plans().world(),
-				 .entries = data.rules().entries}
-			);
+			const OrderRecorder::Args recorded{
+				.start = start, .world = game.entities(), .construction = game.plans().world(), .entries = data.rules().entries
+			};
+			const std::unique_ptr<OrderRecorder> recorder = recordings.next(recorded);
+			ASSERT_NE(recorder, nullptr);
 			auto&				entities = game.entities();
 			auto&				decisions = entities.getSystem<ecs::AIDecisionSystem>();
 			const ecs::EntityID first = [&] {
@@ -107,9 +115,92 @@ namespace {
 				});
 				return lowest;
 			}();
+			// One a step: the next is kept off it once an update has seen it.
+			const auto put = [&game](const char* defName) {
+				for (int index = 0; index < 200; ++index) {
+					const world::WorldPoint at =
+						game.home() + glm::vec2(static_cast<float>(index % 15) * 2.0F - 14.0F, static_cast<float>(index / 15) * 2.0F + 4.0F);
+					if (!game.items().refusalAt(defName, at, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
+						return game.items().spawnEntity(defName, at, 0);
+					}
+				}
+				return ecs::kInvalidEntity;
+			};
+			// The replay has to come to the same sums, so an order that shows in one was carried out there too.
+			const auto shows = [&game](ecs::ChecksumPart part, const auto& order) {
+				const ecs::SimulationChecksum before = game.checksum();
+				order();
+				EXPECT_NE(game.checksum().of(part), before.of(part)) << ecs::checksumPartName(part);
+			};
+			construction::ConstructionWorld& built = game.plans().world();
+			ecs::EntityID					 station = ecs::kInvalidEntity;
+			ecs::EntityID					 ownBed = ecs::kInvalidEntity;
+			ecs::EntityID					 sharedBed = ecs::kInvalidEntity;
 			for (int step = 0; step < kSteps; ++step) {
-				if (step == 10) {
+				if (step == 10 || step == 11) {
 					ASSERT_EQ(giveWork(game, {.colonists = 2}), "");
+				} else if (step == 12) {
+					station = put("CraftingArea");
+				} else if (step == 13) {
+					ownBed = put("StrawBed");
+				} else if (step == 14) {
+					sharedBed = put("StrawBed");
+				} else if (step == 20) {
+					ASSERT_TRUE(station != ecs::kInvalidEntity && ownBed != ecs::kInvalidEntity && sharedBed != ecs::kInvalidEntity);
+					using ecs::ChecksumPart;
+					auto* queue = entities.getComponent<ecs::WorkQueue>(station);
+					ASSERT_NE(queue, nullptr);
+					shows(ChecksumPart::Goals, [&] { queue->addJob("StorageBox", 2); });
+					shows(ChecksumPart::Goals, [&] { queue->addJob("Recipe_AxePrimitive", 1); });
+					ecs::EntityID container = ecs::kInvalidEntity;
+					entities.visitEach<ecs::StorageConfiguration>([&container](ecs::EntityID entity, const ecs::StorageConfiguration&) {
+						container = entity;
+						return false;
+					});
+					ASSERT_NE(container, ecs::kInvalidEntity);
+					shows(ChecksumPart::Goals, [&] {
+						entities.getComponent<ecs::StorageConfiguration>(container)->rules = {
+							{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 3, .maxAmount = 9}
+						};
+					});
+					shows(ChecksumPart::Inventories, [&] { ecs::setCommunal(entities, sharedBed); });
+					shows(ChecksumPart::Inventories, [&] { ecs::giveTo(entities, ownBed, first); });
+					shows(ChecksumPart::Goals, [&] {
+						ecs::setWorkPriority(entities, data.rules().entries.workRows, first, {0}, ecs::kWorkForbidden);
+					});
+				} else if (step == 25) {
+					const world::WorldPoint corner = built.foundations().front().ring.front() + glm::vec2(0.5F, 0.5F);
+					shows(ecs::ChecksumPart::Construction, [&] {
+						const std::vector<world::WorldPoint> along{corner, corner + glm::vec2(3.0F, 0.0F), corner + glm::vec2(3.0F, 3.0F)};
+						EXPECT_EQ(game.plans().devCommitWalls(along, "Wood", "Standard", built.foundations().front().id, false).committed, 2);
+					});
+					shows(ecs::ChecksumPart::Construction, [&] {
+						const construction::SegmentId wall = built.segments().front().id;
+						EXPECT_NE(game.plans().devCommitOpening(wall, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
+					});
+				} else if (step == 40) {
+					shows(ecs::ChecksumPart::Inventories, [&] {
+						const world::WorldPoint to = entities.getComponent<ecs::Location>(ownBed)->point + glm::vec2(0.5F, 0.0F);
+						ecs::package(entities, ownBed, ecs::Packaged{.targetPosition = to, .targetRotation = 0.0F});
+					});
+					shows(ecs::ChecksumPart::Goals, [&] {
+						EXPECT_TRUE(entities.getComponent<ecs::WorkQueue>(station)->removeJob("Recipe_AxePrimitive"));
+					});
+				} else if (step == 70) {
+					ASSERT_FALSE(built.openings().empty());
+					shows(ecs::ChecksumPart::Construction, [&] {
+						EXPECT_TRUE(game.plans().demolishOpening(built.openings().front().id).given);
+					});
+				} else if (step == 80) {
+					ASSERT_EQ(built.segments().size(), 2U);
+					shows(ecs::ChecksumPart::Construction, [&] {
+						EXPECT_TRUE(game.plans().demolishWall(built.segments().back().id).given);
+					});
+				} else if (step == 90) {
+					ASSERT_EQ(built.segments().size(), 1U);
+					shows(ecs::ChecksumPart::Construction, [&] {
+						EXPECT_TRUE(game.plans().demolishBuilding(built.segments().front().hostFoundation).given);
+					});
 				} else if (step == 30) {
 					entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 				} else if (step == 60) {
@@ -121,32 +212,39 @@ namespace {
 					ASSERT_TRUE(goal && decisions.issuePlayerMoveOrder(first, *goal));
 				} else if (step == 100) {
 					decisions.releaseControl(first);
-					ASSERT_FALSE(game.plans().world().foundations().empty());
-					ASSERT_TRUE(game.plans().demolishFoundation(game.plans().world().foundations().front().id).given);
+					ASSERT_TRUE(game.plans().demolishFoundation(built.foundations().back().id).given);
 				}
-				recorder.beforeUpdate();
+				recorder->beforeUpdate();
 				game.step();
-				recorder.afterUpdate(1.0F / 60.0F);
+				recorder->afterUpdate(1.0F / 60.0F);
 				played.push_back(game.checksum());
 			}
+
+			entities.getComponent<ecs::Attributes>(first)->strength += 1.0F; // as the dev tools do
+			recorder->beforeUpdate();
+			EXPECT_NE(recordings.next(recorded), nullptr);
+			EXPECT_TRUE(std::filesystem::exists(folder.path() / "orders-2.txt"));
+			EXPECT_EQ(OrderRecordings(folder.path()).next(recorded), nullptr); // no file can be written there
 		}
 
 		std::ifstream		written(file);
-		const RecordingRead recording = readRecording(written);
+		RecordingRead		recording = readRecording(written);
 		ASSERT_TRUE(recording.game.has_value()) << recording.problem;
+		ASSERT_FALSE(recording.game->orders.empty());
+		EXPECT_EQ(recording.game->orders.back().line.verb, kUnrecordedVerb);
+		EXPECT_EQ(recording.game->orders.back().line.value("what"), "people");
+		recording.game->orders.pop_back();
 		std::map<std::string, int> given;
 		for (const RecordedOrder& order : recording.game->orders) {
 			++given[order.line.verb];
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
-		EXPECT_EQ(given["foundation"], 1);
-		EXPECT_EQ(given["place"], 1);
-		EXPECT_EQ(given["speed"], 1);
-		EXPECT_EQ(given["unmark"], 1);
-		EXPECT_EQ(given["control"], 1);
-		EXPECT_EQ(given["move"], 1);
-		EXPECT_EQ(given["release"], 1);
-		EXPECT_EQ(given["demolish"], 1);
+		for (const auto& [verb, times] : std::map<std::string, int>{
+				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
+				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"demolish", 4}
+			 }) {
+			EXPECT_EQ(given[verb], times) << verb;
+		}
 		EXPECT_GT(given["mark"], 10);
 
 		const Playthrough again = playThrough(args(*recording.game), kSteps);

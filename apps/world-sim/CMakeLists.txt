@@ -99,7 +99,6 @@ add_library(world-sim-game STATIC
     scenes/game/world/GameSimulation.cpp
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/recording/OrderRecorder.cpp
-    scenes/game/world/recording/OrderReplay.cpp
     scenes/game/world/recording/PlayerState.cpp
     scenes/game/world/recording/RecordedGame.cpp
     scenes/game/world/WorldPointer.cpp
@@ -238,6 +237,7 @@ if(BUILD_TESTING)
     add_library(world-sim-headless STATIC
         headless/HeadlessGame.cpp
         headless/MadeUpWork.cpp
+        scenes/game/world/recording/OrderReplay.cpp
     )
     target_link_libraries(world-sim-headless PUBLIC world-sim-game test-support)
 
