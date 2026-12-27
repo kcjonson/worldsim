@@ -1714,6 +1714,7 @@ namespace construction {
 		part.nextSegmentId_ = nextSegmentId_;
 		part.nextOpeningId_ = nextOpeningId_;
 		part.version_ = version_;
+		part.doorSettingVersion_ = doorSettingVersion_;
 		std::ranges::copy_if(foundations_, std::back_inserter(part.foundations_), [&](const Foundation& floor) { return floors.contains(floor.id); });
 		std::ranges::copy_if(removals_, std::back_inserter(part.removals_), [&](const FloorRemoval& removal) { return floors.contains(removal.target); });
 		std::ranges::copy_if(segments_, std::back_inserter(part.segments_), [&](const WallSegment& wall) {

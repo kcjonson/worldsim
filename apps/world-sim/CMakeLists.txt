@@ -162,6 +162,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/UnmadeGround.cpp
     scenes/game/dev/ItemsStateJson.cpp
     scenes/game/dev/DevCoordinate.cpp
+    scenes/game/dev/DoorCommand.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
     scenes/game/dev/WallViewCommand.cpp

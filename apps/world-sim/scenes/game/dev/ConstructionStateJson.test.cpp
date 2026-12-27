@@ -1,5 +1,6 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
 #include "scenes/game/dev/DevCoordinate.h"
+#include "scenes/game/dev/DoorCommand.h"
 #include "scenes/game/dev/JsonZero.test.h"
 #include <construction/ConstructionPoints.test.h>
 #include <construction/CourtyardFloor.test.h>
@@ -128,6 +129,40 @@ TEST_F(ConstructionStateJsonTest, AnOpeningWithABlueprintEntityTakesTheFragment)
 	EXPECT_FALSE(contains(world_sim::openingsJson(world, fragment), "\"phase\"")) << "no entity yet";
 	ASSERT_TRUE(world.setOpeningEntity(door, 7));
 	EXPECT_TRUE(contains(world_sim::openingsJson(world, fragment), ",\"entity\":7,\"x\":2.000,\"y\":0.000,\"phase\":\"Clearing\"}"));
+}
+
+// The door verb sets what the doors view reads, for a blueprint too, and refuses what is no door. The view lists doors alone,
+// each at the middle of its doorway.
+TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	assets::ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	construction::ConstructionWorld world;
+	const construction::SegmentId	wall = commitWall(world, {13.0F, 0.5F}, {17.0F, 0.5F});
+	const construction::OpeningId	built = world.addOpening(wall, 0.25F, "Door", "Wood", "Regular");
+	const construction::OpeningId	window = world.addOpening(wall, 0.5F, "Window", "Wood", "Regular");
+	const construction::OpeningId	planned = world.addOpening(wall, 0.75F, "Door", "Wood", "Regular");
+	world.setOpeningState(built, construction::FoundationState::Built);
+
+	EXPECT_EQ(world_sim::setDoorNamed(world, std::to_string(planned), "locked-closed"), "");
+	const std::string json = world_sim::doorsJson(world);
+	EXPECT_TRUE(contains(json, "{\"settingVersion\":1,\"doors\":[{\"id\":" + std::to_string(built) + ",\"wall\":" + std::to_string(wall))) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":14.000,\"y\":0.500,\"built\":true,\"setting\":\"ordinary\"")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":16.000,\"y\":0.500,\"built\":false,\"setting\":\"locked-closed\"}]}")) << json;
+	EXPECT_FALSE(contains(json, "\"id\":" + std::to_string(window) + ",")) << json;
+
+	EXPECT_EQ(world_sim::setDoorNamed(world, "99", "always-open"), "door: no door #99");
+	EXPECT_EQ(
+		world_sim::setDoorNamed(world, std::to_string(window), "always-open"),
+		"door: opening #" + std::to_string(window) + " is a Window, not a door"
+	);
+	EXPECT_EQ(
+		world_sim::setDoorNamed(world, std::to_string(built), "open"), "door: set= is ordinary, always-open, or locked-closed, not 'open'"
+	);
+	EXPECT_EQ(world_sim::doorsJson(world), json) << "a refusal sets nothing";
+	assets::ConstructionRegistry::Get().clear();
 }
 
 TEST_F(ConstructionStateJsonTest, NoOpeningsIsAnEmptyList) {
