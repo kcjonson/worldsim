@@ -74,16 +74,18 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 ## 5. Nav, collision, and reach
 
-A lock is a rule for the search, not a change to the mesh. The nav system keeps a sorted, shared, unchanging list of locked opening ids, made again when `doorSettingVersion()` moves, and every search is handed the list as it stood when it started, the ones on a worker included. `traversable` refuses a face whose opening is on it, for the truth and for a belief alike. A wall the mover hasn't seen stays open to them, as today, so they can still set off for a wall they don't know of and learn of it there.
+A lock is a rule for the search, not a change to the mesh. The nav system keeps a sorted, shared, unchanging list of locked opening ids (`nav::ClosedDoors`), made again when `doorSettingVersion()` or `version()` moves, between two slices of the route worker and never in a pause, and every search is handed the list as it stood when it was asked for. `traversable` refuses a face whose opening is on it, for the truth and for a belief alike. A wall the mover hasn't seen stays open to them, as today, so they can still set off for a wall they don't know of and learn of it there. Nothing in nav reads whether a door is open or closed.
 
-- Locking makes stale every route that crosses the door, by the list from section 3, and moves `generation()`, as taking a door out does. Each such mover asks again at once.
+- When the list changes, every search under way and every answer not yet taken is dropped, and whoever asked finds the ticket dead and asks again from where they stand. A search can't be put right by starting it again: its goals were picked by the old list, and its start is old too.
+- Locking stops whoever has the door still ahead on their route, by the list from section 3. They stand until they have another route, since walking on would take them into the doorway. Everybody else's route stays current. It moves `generation()`, as taking a door out does.
 - Unlocking moves `connectivityEpoch()`, as adding a door does, so a "no way" they remember is dropped by the rule already in place ([AI behavior](../design/game-systems/colonists/ai-behavior.md)).
-- Animals open no doors: an animal's search is handed a second list, of every door not set to always open, and an animal's route never opens one.
+- Animals open no doors: an animal's search is handed a second list, of every door not set to always open, and an animal's route never opens one. What this section says of a locked door holds for an animal and any door on its list, but for stand points and reach, which are a person's.
 - Component labels stay as they are. They read every wall as open and promise nothing.
-- A search that starts in a locked doorway may leave it on either side. No other search may enter.
+- Whoever has any part of their body in a doorway as it is locked goes on through it or back, as they choose: until they are out of it, their own searches are handed the list without that door. The same goes for somebody shoved into a locked doorway. No other search may enter, though the door still stands open. Once they are out it is locked to them too.
 - Collision treats a locked door as wall only once its leaf is shut, so nobody is squeezed out of a doorway.
-- Stand points treat a locked door as solid wall, so work on it is done from beside it.
-- `reachSpans` takes openings that are transparent, or pathable and not locked. It can't go on reading `transparentToSight` alone, or no arm would reach through a doorway once Door is false.
+- Stand points treat a locked door as solid wall, so work on it is done from beside it, on either side. Somebody already at work in the doorway finishes there.
+- `reachSpans` takes the pathable openings that aren't locked, and of the others the transparent ones. A door's `transparentToSight` is not read for it.
+- The locked or unlocked doorway goes out with the boxes of the landed patches (`takeLandedPatchBoxes`), so what stands by it is looked at again.
 - `WallSides` doesn't join the ground across a locked door.
 
 ## 6. Drawing
