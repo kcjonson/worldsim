@@ -14,7 +14,8 @@
 // an asset whose motion clip drives a part draws its meshes every frame.
 //
 // A skeleton figure's still picture is the figure standing, facing the viewer, in its first outfit, seen from
-// the front, and a garment's is the garment by itself (AssetRegistry::buildMeshes).
+// the front (AssetRegistry::buildMeshes), and a garment's is the garment by itself, at the detail level of its size
+// (figure/GarmentPicture.h).
 
 #include <cedar/graphics/Rect.h>
 #include <cedar/resources/RenderTarget.h>
@@ -48,6 +49,7 @@ namespace asset_manager {
 		struct Args {
 			UI_COMMON_ARGS
 			std::string defName;
+			std::string material; // what a garment is made of, its usual one when empty; other assets ignore it
 			uint32_t	seed = 42U;
 			bool		animated = false; // sweep the asset's motion clip (the detail preview; the tree's stay still)
 			bool		collider = false;
@@ -92,6 +94,7 @@ namespace asset_manager {
 		[[nodiscard]] cedar::Vec2 meshToLocal(const glm::vec2& point) const;
 
 		std::string							 defName;
+		std::string							 material;
 		std::string							 clipName = "walk";
 		std::string							 markKind;
 		uint32_t							 seed;

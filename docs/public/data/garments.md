@@ -153,6 +153,8 @@ A garment goes by its `label`. At each level the branches come first and then th
 
 A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings and measured parts: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
 
+A list shows the same picture at the height of a line of text, about 20 pixels, at the [detail level](#level-of-detail) nearest its size there: 24 for a shirt or a coat, 48 for what is small enough to be drawn larger, such as a helmet or a backpack. The asset manager's page of a garment shows it that size, and larger, in each material it can be made of. If it doesn't read there, look for marks tagged too low.
+
 #### What is drawn over what
 
 Along one bone only the outermost plate shows, and where no plate covers a bone the skin does. Cloth is painted over the skin and over the plates of what is worn under it, and what a drawing leaves open shows what is under it.
@@ -372,7 +374,7 @@ A stroke on the surface of what is worn under the shell, cut where the surface t
 
 ### Level of detail
 
-A garment has no simpler version for far zooms. Tag the shapes and measured parts that should drop out when the wearer is small, `data-lod` in a drawing and `lod` in the XML, the same tag a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24 and buttons, pockets, stitching, and buckles 48, so a colonist a few pixels tall is a shirt and trousers in flat colour. Don't tag everything a garment has: with nothing left to draw at a far zoom, it disappears where it lies on the ground.
+A garment has no simpler version for far zooms. Tag the shapes and measured parts that should drop out when the wearer is small, `data-lod` in a drawing and `lod` in the XML, the same tag a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24, buttons, pockets, stitching, and buckles 48, and what is finer still, a shoe's laces, 96, so a colonist a few pixels tall is a shirt and trousers in flat colour. Don't tag everything a garment has: with nothing left to draw at a far zoom, it disappears where it lies on the ground.
 
 ### Outfits
 

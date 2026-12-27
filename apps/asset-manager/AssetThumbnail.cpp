@@ -3,6 +3,7 @@
 #include <cedar/CoordinateSystem/CoordinateSystem.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRenderer.h>
+#include <assets/figure/GarmentPicture.h>
 #include <assets/MotionEval.h>
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
@@ -161,6 +162,7 @@ namespace asset_manager {
 
 	AssetThumbnail::AssetThumbnail(const Args& args)
 		: defName(args.defName),
+		  material(args.material),
 		  seed(args.seed),
 		  animated(args.animated),
 		  collider(args.collider),
@@ -205,7 +207,7 @@ namespace asset_manager {
 	bool AssetThumbnail::ensureMesh() {
 		// Refetch when dirty, resized, rescaled, or after a reload cleared the cache, which means the art may
 		// have changed. A rescale redraws the picture at the new density from the same mesh, unless the mesh is a
-		// ground tile's, which is built at the density it lands at.
+		// ground tile's or a garment's, which is built at the density it lands at.
 		const cedar::Vec2 size = getSize();
 		const float			   scale = pixelScale();
 		MeshCache&			   cache = meshCache();
@@ -227,6 +229,7 @@ namespace asset_manager {
 		// A tiled ground tile fits its centre tile; render() repeats it around that one.
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		const bool					   ground = def != nullptr && def->role == assets::AssetRole::Ground;
+		const bool					   garment = def != nullptr && def->garment != nullptr;
 		repeat = ground ? tiles : 1;
 		if (repeat > 1) {
 			const float cell = std::min(size.x, size.y) / static_cast<float>(repeat);
@@ -239,14 +242,18 @@ namespace asset_manager {
 			};
 		}
 		const std::string key = defName + "@" + std::to_string(static_cast<int>(size.x)) + "x" + std::to_string(static_cast<int>(size.y)) +
-								"#" + std::to_string(seed) + "*" + std::to_string(repeat) + (ground ? "/" + std::to_string(scale) : "") + "!" + markKind;
+								"#" + std::to_string(seed) + "*" + std::to_string(repeat) + (ground || garment ? "/" + std::to_string(scale) : "") + "!" + markKind + "=" + material;
 		auto it = cache.entries.find(key);
 		if (it == cache.entries.end()) {
-			assets::PreparedAsset prepared = assets::prepareAsset(defName, targetRect, seed, scale, markKind);
-			auto				  built = std::make_shared<ThumbnailMesh>();
-			built->meshes = std::move(prepared.meshes);
-			built->sourceBounds = prepared.sourceBounds;
-			built->clip = prepared.clip;
+			auto built = std::make_shared<ThumbnailMesh>();
+			if (garment) {
+				built->meshes.push_back(assets::fittedGarmentPicture(assets::AssetRegistry::Get(), defName, material, targetRect, scale));
+			} else {
+				assets::PreparedAsset prepared = assets::prepareAsset(defName, targetRect, seed, scale, markKind);
+				built->meshes = std::move(prepared.meshes);
+				built->sourceBounds = prepared.sourceBounds;
+				built->clip = prepared.clip;
+			}
 			const size_t bytes = meshBytes(*built);
 			it = cache.entries.emplace(key, CacheEntry{.mesh = std::move(built), .bytes = bytes}).first;
 			cache.bytes += bytes;

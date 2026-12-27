@@ -44,6 +44,9 @@ namespace asset_manager {
 		constexpr float kPad = 16.0F;
 		constexpr float kGap = 12.0F;
 		constexpr float kInfoWidth = 360.0F;
+		// A garment's picture at the height a list shows it, and large enough to see its shapes.
+		constexpr float kListPicture = 20.0F;
+		constexpr float kLargePicture = 96.0F;
 
 		// A parts def's preview steps and its sheet are the placement tool's angle step.
 		constexpr uint32_t kStepDegrees = 15;
@@ -370,7 +373,7 @@ namespace asset_manager {
 		definitionWell(column, true);
 	}
 
-	// A garment's facts, its validation issues, and its files as they are on disk: the XML, each slot's drawings, and any
+	// A garment's facts, its picture in each material, its validation issues, and its files as they are on disk: the XML, each slot's drawings, and any
 	// script.
 	void AssetDetailView::garmentInfo(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
@@ -408,6 +411,7 @@ namespace asset_manager {
 			keyValue("everyday", "no");
 		}
 		keyValue("made of", garment.materialGroup);
+		garmentMaterials(column);
 		issues(column);
 		definitionWell(column, false);
 
@@ -421,6 +425,30 @@ namespace asset_manager {
 		std::ranges::sort(files);
 		for (const std::filesystem::path& file : files) {
 			fileWell(column, file.extension() == ".svg" ? "Drawing" : "Script", file, false);
+		}
+	}
+
+	// A garment's picture in every material it can be made of, on the colour of the panels a list is in.
+	void AssetDetailView::garmentMaterials(sitka::Ref<sitka::Component> column) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const std::string&			 group = registry.getDefinition(defName)->garment->materialGroup;
+		std::vector<std::string>	 materials = registry.getGroupMembers(group);
+		std::erase_if(materials, [&](const std::string& name) { return !registry.getDefinition(name)->isMaterialOf(group); });
+		std::ranges::sort(materials);
+		column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = "IN A LIST"});
+		sitka::Ref<sitka::Rectangle> panel = column.addChild<sitka::Rectangle>({
+			.id = "am_garment_materials",
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = kGap, .flexShrink = 0.0F},
+			.style = {.backgroundColor = getContext()->getTheme().get(theme::tokens::theme::color::bgPanelRaised)},
+		});
+		for (const std::string& material : materials) {
+			sitka::Ref<sitka::Component> line = panel.addChild<sitka::Component>({.layout = row(kPad)});
+			for (const float side : {kListPicture, kLargePicture}) {
+				line.addChild<AssetThumbnail>(
+					{.size = {side, side}, .layout = {.flexShrink = 0.0F}, .defName = defName, .material = material, .coordinateSystem = coordinateSystem}
+				);
+			}
+			line.addChild<sitka::Text>({.layout = {.flexShrink = 1.0F}, .style = sitka::styles::text::secondary, .text = material, .wrap = true});
 		}
 	}
 
