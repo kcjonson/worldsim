@@ -28,7 +28,6 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -79,8 +78,8 @@ namespace ecs {
 	/// already ended.
 	class ThoughtSystem : public ISystem {
 	  public:
-		/// `types` must outlive the system. `randomSeed` drives the pick among equally fitting lines.
-		ThoughtSystem(const ThoughtTypes& types, uint32_t randomSeed);
+		/// `types` must outlive the system.
+		explicit ThoughtSystem(const ThoughtTypes& types);
 
 		void update(float deltaTime) override;
 
@@ -102,8 +101,6 @@ namespace ecs {
 		/// Ends every held thought of this event type, whatever its subject; how many it ended.
 		std::size_t endEveryHeld(EntityID colonist, ThoughtEventTypeId eventType);
 
-		[[nodiscard]] const std::mt19937& generator() const { return random; }
-
 		void addArrivedObserver(ThoughtArrivedObserver observer);
 		void addEndedObserver(ThoughtEndedObserver observer);
 
@@ -115,19 +112,21 @@ namespace ecs {
 		};
 
 		[[nodiscard]] std::optional<uint16_t> chooseFeeling(const ThoughtType& type, const conditions::ConditionContext& context) const;
+		/// `revision` is the one of the colonist's thoughts the line is chosen for: every thought raises it, so no two
+		/// thoughts of one update draw alike.
 		[[nodiscard]] std::optional<uint16_t> chooseLine(
 			const ThoughtType&					type,
 			FeelingId							feeling,
 			const conditions::ConditionContext& context,
 			bool								subjectHasName,
-			std::optional<uint16_t>				lastLine
+			std::optional<uint16_t>				lastLine,
+			uint64_t							revision
 		);
 		/// True when the held thought's `while` condition was checked and is False, or its subject is gone.
 		[[nodiscard]] bool causeHasPassed(EntityID colonist, const Thought& thought) const;
 		void			   endHeld(EntityID colonist, Thoughts& thoughts, Thought& thought, double endedAt);
 
 		const ThoughtTypes& thoughtTypes;
-		std::mt19937		random;
 
 		// An observer may add observers while it is being notified; they first hear the next event. A
 		// deque keeps the running observer in place while others are added.

@@ -9,7 +9,7 @@
 //   has made, and whether the dev tools let building go on for nothing
 // - the counters for the next entity, goal, and claim ids
 // - what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has
-//   come, which owned things wait to be hauled), but for the generators, the marks, and the jobs held for colonists who are
+//   come, which owned things wait to be hauled), but for the marks and the jobs held for colonists who are
 //   dressing
 // - what is only drawn, shown, or read by the drawing tools
 // - caches, indexes, and version numbers, and the nav mesh
@@ -31,7 +31,7 @@ namespace ecs {
 	/// In the order a difference tends to spread, so of the parts that differ in one update the first is nearest the cause.
 	enum class ChecksumPart : uint8_t {
 		Clock,
-		Random, // the generators of the decision, the actions, and the thoughts
+		Random, // the session's seed and the number of updates, which every draw is made from (EntityDraws.h)
 		Routes, // what each mover is walking to and along
 		Positions,
 		Memories,	 // of places and things, and what is known at all

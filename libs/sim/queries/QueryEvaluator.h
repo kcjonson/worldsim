@@ -24,6 +24,8 @@
 
 #include <world/coordinates/WorldPoint.h>
 
+#include <random/Pcg32.h>
+
 #include <glm/vec2.hpp>
 
 #include <algorithm>
@@ -31,7 +33,6 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -310,8 +311,9 @@ namespace queries {
 		double now = 0.0;
 		/// assets::MemoryConfig::recentSightingGameMinutes, for `<from kind>` rows naming a mover.
 		double recentSightingGameMinutes = 0.0;
-		/// The sim's seeded generator, for `place="around"` and `pick="weighted"`.
-		std::mt19937* generator = nullptr;
+		/// What `place="around"` and `pick="weighted"` draw from: the asking creature's own (ecs::World::drawsFor), its queries
+		/// of one decision or one turn of its chain drawing on from each other. None draws no point and picks the best.
+		foundation::Pcg32* generator = nullptr;
 		/// The deciding creature's route ends, read and filled by every query of one decision; none asks each
 		/// evaluation afresh. Valid only while every request it serves stands at one position with one radius.
 		RouteEnds* routeEnds = nullptr;

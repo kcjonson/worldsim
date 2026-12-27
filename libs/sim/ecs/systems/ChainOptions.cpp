@@ -312,7 +312,7 @@ namespace ecs {
 			return {.skill = works.rate, .down = works.direction == assets::WorkDirection::Down};
 		}
 
-		/// The query of the chain's first `go` may draw from the sim's generator: a weighted pick, places drawn around, or a
+		/// The query of the chain's first `go` may draw: a weighted pick, places drawn around, or a
 		/// `go` inside another chain, which is not looked into.
 		[[nodiscard]] bool firstQueryDraws(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
 			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
@@ -1413,7 +1413,7 @@ namespace ecs {
 		const ChainDecision& decision, const CreatureChains& creature, std::size_t row, uint8_t tier, NeedMask searchedNeeds, DecisionTrace& trace
 	) {
 		// Ranked in the creature's order ahead of any score, so where its target lies never moves it among the options;
-		// a target that may draw from the sim's seeded generator (`place="around"`) waits for the selection to reach it
+		// a target that may be drawn (`place="around"`) waits for the selection to reach it
 		// (resolveDeferredChain), and any other is resolved now, so the row reads its status. A row whose condition does
 		// not hold is not offered, and keeps its place in the order. With a nav system but no mesh yet nothing tells where
 		// a drawn place is walkable, so a row walking to one is not offered; with no nav system every place is.
@@ -4545,7 +4545,7 @@ namespace ecs {
 			.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
 			.now = decision.now,
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
-			.generator = &m_rng,
+			.generator = &decision.draws,
 			.routeEnds = &m_routeEnds,
 			.builderStands = &builderStands,
 		};
@@ -5024,6 +5024,7 @@ namespace ecs {
 			.actions = actions,
 			.now = world->getSystem<TimeSystem>().simulationSeconds(),
 			.priorities = prioritiesOf(entity),
+			.draws = world->drawsFor(entity, DrawPurpose::ArrivalDecision),
 		};
 		m_routeEnds.clear();
 		cantCut.clear();
@@ -5065,7 +5066,7 @@ namespace ecs {
 			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
 			setDownCarriedPackage(entity, *inventory, position->point, *best);
 			m_claims.retire(task->instanceId);
-			startChainOption(entity, *task, *movementTarget, *best, position->point, *memory, std::nullopt);
+			startChainOption(entity, *task, *movementTarget, *best, position->point, *memory, std::nullopt, decision.draws);
 			if (chainRefusals.size() > refusals) {
 				*task = arrived;
 				chainRefusals.resize(refusals);
@@ -5088,7 +5089,8 @@ namespace ecs {
 		const EvaluatedOption&			   selected,
 		world::WorldPoint				   position,
 		Memory&							   memory,
-		const std::optional<SuspendedWork>& handedCargo
+		const std::optional<SuspendedWork>& handedCargo,
+		foundation::Pcg32&				   draws
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
@@ -5146,7 +5148,7 @@ namespace ecs {
 		}
 		const bool fetchedForMinimum =
 			bound.has_value() ? bound->boundFor != kInvalidEntity && bound->boundFor == offer.destination.entity() : cargo && cargo->fetchedForMinimum;
-		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
+		const ChainRun run = actions != nullptr ? actions->startChain(entity, start, draws) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
 		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
 		// amount from here on (ChainGoal::carried), so

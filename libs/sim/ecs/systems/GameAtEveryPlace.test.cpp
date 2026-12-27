@@ -79,7 +79,9 @@
 namespace ecs {
 	namespace {
 
-		constexpr std::uint32_t kSeed = 42;
+		// Chosen for its idle walks: most seeds walk the harvester past the boulder, where the few degrees north turns near a
+		// pole decide which half second he first sees the tree in.
+		constexpr std::uint64_t kSessionSeed = 4;
 		constexpr float			kTick = 0.1F;
 		constexpr int			kTicks = 1500;
 		constexpr const char*	kTreeDefName = "Test_GameSceneBerryTree";
@@ -177,13 +179,13 @@ namespace ecs {
 			const construction::OpeningId door = construction.addOpening(wall.createdSegments.front(), 0.5F, "Door", "Wood", "Regular");
 			EXPECT_NE(door, construction::kInvalidOpening);
 
-			World world;
+			World world(kSessionSeed);
 			world.registerSystem<TimeSystem>(testPlanetClock());
-			auto& decisions = world.registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kSeed);
+			auto& decisions = world.registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 			auto& nav = world.registerSystem<NavigationSystem>();
 			auto& vision = world.registerSystem<VisionSystem>();
 			auto& visibility = world.registerSystem<PlayerVisibilitySystem>();
-			auto& actions = world.registerSystem<ActionSystem>(testing::shippedActions(), kSeed);
+			auto& actions = world.registerSystem<ActionSystem>(testing::shippedActions());
 			world.registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 			world.registerSystem<MovementSystem>();
 			world.registerSystem<PhysicsSystem>();

@@ -64,9 +64,8 @@ namespace ecs {
 		}
 	} // namespace
 
-	ThoughtSystem::ThoughtSystem(const ThoughtTypes& types, uint32_t randomSeed)
-		: thoughtTypes(types),
-		  random(randomSeed) {}
+	ThoughtSystem::ThoughtSystem(const ThoughtTypes& types)
+		: thoughtTypes(types) {}
 
 	void ThoughtSystem::update(float /*deltaTime*/) {
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
@@ -165,7 +164,7 @@ namespace ecs {
 		if (const auto found = thoughts->lastLines.find(args.eventType); found != thoughts->lastLines.end()) {
 			lastLine = found->second;
 		}
-		const std::optional<uint16_t> line = chooseLine(type, feeling.feeling, context, subjectName.has_value(), lastLine);
+		const std::optional<uint16_t> line = chooseLine(type, feeling.feeling, context, subjectName.has_value(), lastLine, thoughts->revision);
 		if (line.has_value()) {
 			thoughts->lastLines[args.eventType] = *line;
 		}
@@ -260,7 +259,8 @@ namespace ecs {
 		FeelingId							feeling,
 		const conditions::ConditionContext& context,
 		bool								subjectHasName,
-		std::optional<uint16_t>				lastLine
+		std::optional<uint16_t>				lastLine,
+		uint64_t							revision
 	) {
 		lineScratch.clear();
 		// Lines are most specific first: the first specificity with a line that fits is the one picked from.
@@ -281,7 +281,8 @@ namespace ecs {
 		if (lineScratch.size() > 1 && lastLine.has_value()) {
 			std::erase(lineScratch, *lastLine);
 		}
-		return lineScratch[random() % lineScratch.size()];
+		foundation::Pcg32 draws = world->drawsFor(context.colonist, DrawPurpose::ThoughtLine, revision);
+		return lineScratch[draws.nextRange(static_cast<uint32_t>(lineScratch.size()))];
 	}
 
 	bool ThoughtSystem::causeHasPassed(EntityID colonist, const Thought& thought) const {

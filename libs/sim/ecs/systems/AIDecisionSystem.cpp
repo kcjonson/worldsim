@@ -54,7 +54,6 @@
 #include "assets/PriorityConfig.h"
 #include "assets/WorkConfig.h"
 
-#include <random/SplitMix64.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -69,9 +68,6 @@
 namespace ecs {
 
 	namespace {
-
-		/// The stream of the decision's seed the episode roll's generator is derived from.
-		constexpr uint64_t kEpisodeRollStream = 1;
 
 		/// Whether `task` is colony work: a work chain.
 		[[nodiscard]] bool isColonyWork(const Task& task) {
@@ -410,11 +406,9 @@ namespace ecs {
 		return waypoints;
 	}
 
-	AIDecisionSystem::AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry, uint32_t rngSeed)
+	AIDecisionSystem::AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry)
 		: m_registry(registry),
-		  m_recipeRegistry(recipeRegistry),
-		  m_rng(rngSeed),
-		  m_rollRng(static_cast<uint32_t>(foundation::deriveSeed(rngSeed, kEpisodeRollStream))) {}
+		  m_recipeRegistry(recipeRegistry) {}
 
 	void AIDecisionSystem::update(float deltaTime) {
 		// Advance this system's monotonic clock (lastEvaluationTime).
@@ -967,7 +961,7 @@ namespace ecs {
 						if (!handedCargo) {
 							putDownArmfulFor(entity, *selected, task, inventory, location.point);
 						}
-						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
+						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo, decision.draws);
 					} else {
 						holdWithNoOption(task, movementTarget, waitsToSearch ? decision.waitsToSearch : "Waiting for the area to settle");
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
@@ -1229,6 +1223,7 @@ namespace ecs {
 			.haveMesh = haveMesh,
 			.hisLabel = hisLabel,
 			.nextBefore = nextBefore,
+			.draws = world->drawsFor(entity, DrawPurpose::Decision),
 		};
 		addChainOptions(chainDecision, trace);
 

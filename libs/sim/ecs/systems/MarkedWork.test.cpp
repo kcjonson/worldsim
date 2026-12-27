@@ -77,7 +77,6 @@ namespace ecs::test {
 		constexpr const char* kAxeTree = "Flora_MarkTestAxeTree";
 		constexpr const char* kBush = "Flora_MarkTestBush";
 		constexpr const char* kDeer = "RedDeer";
-		constexpr uint32_t	  kTestRngSeed = 42;
 
 		class MarkedWorkTest : public ::testing::Test {
 		  protected:
@@ -158,12 +157,12 @@ namespace ecs::test {
 				ASSERT_TRUE(assets::MemoryConfig::Get().loadFromFile(ecs::testing::repoHuman(), "memory.xml"));
 
 				world = std::make_unique<World>();
-				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
+				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 				world->registerSystem<TimeSystem>(testPlanetClock());
 				marks = &world->registerSystem<MarkSystem>();
 				marks->setPlacementData(&executor);
 				marks->setEntries(&ecs::testing::shippedEntries());
-				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float seconds) {
 						cuts.push_back(at);
@@ -472,6 +471,7 @@ namespace ecs::test {
 				.actions = &world.getSystem<ActionSystem>(),
 				.now = world.getSystem<TimeSystem>().simulationSeconds(),
 				.priorities = priorities != nullptr && !priorities->settings.empty() ? priorities : nullptr,
+				.draws = world.drawsFor(colonist, DrawPurpose::Decision),
 			};
 		}
 

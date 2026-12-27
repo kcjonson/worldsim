@@ -25,7 +25,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <random>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -144,13 +143,10 @@ enum class ChainRun : uint8_t {
 class ActionSystem : public ISystem {
 public:
 	/// `actions` must outlive the system.
-	ActionSystem(const ActionEntries& actions, uint32_t rngSeed)
-		: actionEntries(actions),
-		  m_rng(rngSeed) {
+	explicit ActionSystem(const ActionEntries& actions)
+		: actionEntries(actions) {
 		actionNeedSlots.wire(actions.needIds);
 	}
-
-	[[nodiscard]] const std::mt19937& generator() const { return m_rng; }
 
 	void update(float deltaTime) override;
 
@@ -296,8 +292,8 @@ public:
 	/// (a new claim identity), the claims of every step whose target is already known are taken, and the steps run up
 	/// to the first that waits (a `go` walking, a `do` acting). Running then; Finished, with the task ended, when its
 	/// last step completed at once; Failed, with the task ended and the reason logged, when it cannot start (no step
-	/// target found, a claim it cannot size).
-	ChainRun startChain(EntityID entity, const ChainStart& start);
+	/// target found, a claim it cannot size). The targets its steps find are drawn from `draws`, the starting decision's own.
+	ChainRun startChain(EntityID entity, const ChainStart& start, foundation::Pcg32& draws);
 
 	/// Whether `chain` has an `asleep` step from its step `from` on, in the chains it runs too; `depth` chains are around it.
 	[[nodiscard]] bool sleepsFrom(assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) const;
@@ -368,9 +364,6 @@ private:
 	ChainWiring chainWiring;
 	/// A chain met with the runner unwired has been reported.
 	bool reportedUnwiredChains = false;
-
-	/// Random number generator for yield calculations
-	std::mt19937 m_rng;
 
 	/// The creature an action's effect rows apply to.
 	struct Actor {
@@ -462,6 +455,8 @@ private:
 		struct NeedsComponent& needs;
 		struct Memory&		   memory;
 		struct Inventory&	   inventory;
+		/// What the targets its steps find and a harvest's yield are drawn from; null where no step is run.
+		foundation::Pcg32* draws = nullptr;
 	};
 
 	/// One tick of a task's chain: its step's end events, a `go` arriving, a `do` starting, advancing, and completing,
@@ -698,10 +693,10 @@ private:
 	/// storage container is within reach, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor, bool toGround);
 
-	/// The world a runner's query reads for a chain serving `rootGoalId` (0 for none), the colony's storage containers listed
-	/// and what is in `creature`'s laid-by pack only when `readsStorageContainers`. Good until it is next asked for.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId);
-	/// The rows of `creature`'s laid-by pack chainQueryWorld lists.
+	/// The world a runner's query for `actor` reads for a chain serving `rootGoalId` (0 for none), the colony's storage
+	/// containers listed and what is in its laid-by pack only when `readsStorageContainers`. Good until it is next asked for.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(const ChainActor& actor, bool readsStorageContainers, uint64_t rootGoalId);
+	/// The rows of the creature's laid-by pack chainQueryWorld lists.
 	std::vector<queries::KnownStorageContainer> ownPack;
 	/// The rows of its tools on others chainQueryWorld lists.
 	std::vector<queries::KnownStorageContainer> givenTools;

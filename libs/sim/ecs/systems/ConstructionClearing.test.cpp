@@ -83,7 +83,6 @@ namespace ecs::test {
 	namespace {
 		constexpr const char* kTree = "Flora_ClearTestTree";
 		constexpr const char* kBush = "Flora_ClearTestBush";
-		constexpr uint32_t	  kTestRngSeed = 42;
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
 		constexpr const char* kRock = "Rock_ClearTestRock";
 
@@ -178,9 +177,9 @@ namespace ecs::test {
 				world = std::make_unique<World>();
 				marks = &world->registerSystem<MarkSystem>();
 				marks->setPlacementData(&executor);
-				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
+				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 				world->registerSystem<TimeSystem>(testPlanetClock());
-				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float seconds) {
 						return takeWorldSource(executor, *world, pendingRemoval, defName, at, take, seconds);

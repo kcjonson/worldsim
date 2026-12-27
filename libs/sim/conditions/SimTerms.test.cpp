@@ -264,7 +264,7 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 		R"(<thought id="slept_on_ground" label="Slept on the ground" importance="normal"><feeling is="miserable" mood="-10" hours="24"/></thought>)"
 	);
 	ASSERT_TRUE(types.errors.empty()) << ::testing::PrintToString(types.errors);
-	auto&					 thoughts = world.registerSystem<ecs::ThoughtSystem>(types.types, 1U);
+	auto&					 thoughts = world.registerSystem<ecs::ThoughtSystem>(types.types);
 	const ecs::ThoughtHandle held = thoughts.create({.colonist = colonist, .eventType = types.type("slept_on_ground")});
 	mood.cause = {.kind = ecs::MoodCauseKind::Thought, .thought = held.thought};
 	EXPECT_EQ(evaluate("mood_cause is slept_on_ground"), Truth::True);

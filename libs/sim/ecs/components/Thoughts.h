@@ -123,7 +123,8 @@ namespace ecs {
 		std::vector<ThoughtId> heldIds;
 		ThoughtId			   nextId = 1;
 		/// Bumped each time a thought arrives, folds a repeat, or ends, and each time pruning changes the
-		/// record, so a reader can tell the record changed.
+		/// record, so a reader can tell the record changed. The line a thought is
+		/// given is drawn by it (DrawPurpose::ThoughtLine).
 		uint64_t revision = 0;
 		/// The line this colonist was last given for each event type, so the next pick can avoid it.
 		std::unordered_map<ThoughtEventTypeId, uint16_t> lastLines;

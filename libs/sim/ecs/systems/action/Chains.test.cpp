@@ -493,11 +493,11 @@ namespace ecs::test {
 			void buildWorld() {
 				world = std::make_unique<World>();
 				world->registerSystem<TimeSystem>(testPlanetClock());
-				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
+				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 				world->registerSystem<MovementSystem>();
 				world->registerSystem<PhysicsSystem>();
-				actionSystem = &world->registerSystem<ActionSystem>(actionEntries, 42U);
-				world->registerSystem<ThoughtSystem>(thoughts->types, 42U);
+				actionSystem = &world->registerSystem<ActionSystem>(actionEntries);
+				world->registerSystem<ThoughtSystem>(thoughts->types);
 				ecs::testing::wireChains(*world, library, wired, regrowing);
 				actionSystem->setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
@@ -1468,7 +1468,7 @@ namespace ecs::test {
 		// A second world seeded alike, its runner wired to the same library.
 		World		  other;
 		other.registerSystem<TimeSystem>(testPlanetClock());
-		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries, 42U);
+		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries);
 		otherActions.setChains({.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get()});
 		const EntityID again = other.createEntity();
 		ecs::setPosition(other, again, fromLanding(0.0F, 0.0F));
@@ -1477,7 +1477,8 @@ namespace ecs::test {
 		other.addComponent<Inventory>(again, Inventory::createForColonist());
 		other.addComponent<Task>(again, Task{});
 		other.addComponent<Action>(again, Action{});
-		ASSERT_TRUE(otherActions.startChain(again, {.chain = library.findChain("test/wander"), .tier = 0}) == ChainRun::Running);
+		foundation::Pcg32 draws = other.drawsFor(again, DrawPurpose::Decision);
+		ASSERT_TRUE(otherActions.startChain(again, {.chain = library.findChain("test/wander"), .tier = 0}, draws) == ChainRun::Running);
 		EXPECT_EQ(world::offset(kLanding, other.getComponent<Task>(again)->targetPosition), first);
 	}
 

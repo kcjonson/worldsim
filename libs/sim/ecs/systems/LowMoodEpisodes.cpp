@@ -5,7 +5,6 @@
 #include "AIDecisionSystem.h"
 
 #include "../ColonyMembership.h"
-#include "../RandomDraw.h"
 #include "../ThoughtTypes.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -38,7 +37,6 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <random>
 
 namespace ecs {
 
@@ -249,7 +247,7 @@ namespace ecs {
 		return request;
 	}
 
-	queries::QueryWorld AIDecisionSystem::lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator) {
+	queries::QueryWorld AIDecisionSystem::lowMoodQueryWorld(bool listsStorageContainers, double now, foundation::Pcg32* generator) {
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
 			.ground = ground,
@@ -292,8 +290,9 @@ namespace ecs {
 			return;
 		}
 		const assets::MoodEpisodes& episodes = config.episodes();
+		foundation::Pcg32			draws = world->drawsFor(entity, DrawPurpose::EpisodeRoll);
 		if (tendencies == nullptr) {
-			startTendencies(entity, now);
+			startTendencies(entity, now, draws);
 			return;
 		}
 		const double sinceLook = now - tendencies->lookedAt;
@@ -318,22 +317,22 @@ namespace ecs {
 			return;
 		}
 		const double chance = episodeChance(episodes.roll, mood->value, episodeShift(*world, entity, episodes.shift));
-		if (chance <= 0.0 || drawUnit(m_rollRng) >= chance) {
+		if (chance <= 0.0 || draws.nextDouble() >= chance) {
 			return;
 		}
 		ChainTarget													  drawn;
 		const std::optional<assets::EntryHandle<assets::BehaviorEntry>> picked =
-			pickLowMood(entity, *creature, position, memory, task, mood->value, now, drawn);
+			pickLowMood(entity, *creature, position, memory, task, mood->value, now, draws, drawn);
 		if (picked.has_value()) {
 			beginEpisode(entity, *picked, drawn, task, now);
 		}
 	}
 
-	MoodTendencies& AIDecisionSystem::startTendencies(EntityID entity, double now) {
+	MoodTendencies& AIDecisionSystem::startTendencies(EntityID entity, double now, foundation::Pcg32& draws) {
 		// He has learned nothing yet: each affinity is his baseline.
 		MoodTendencies started;
 		started.lastAtOrAbove.fill(now);
-		const double firstHourIn = drawUnit(m_rollRng) * kSimulationSecondsPerGameHour;
+		const double firstHourIn = draws.nextDouble() * kSimulationSecondsPerGameHour;
 		started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
 		return world->addComponent<MoodTendencies>(entity, std::move(started));
 	}
@@ -472,7 +471,15 @@ namespace ecs {
 			return EpisodeRefusal::TakesNoTarget;
 		}
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
-		ChainTarget	 drawn;
+		// Several can begin and end at one moment, between two updates: each draws its own.
+		std::size_t begunNow = 0;
+		if (const auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
+			for (const BehaviorAffinity& affinity : tendencies->affinities) {
+				begunNow += static_cast<std::size_t>(std::ranges::count(affinity.recentPicks, now));
+			}
+		}
+		foundation::Pcg32 draws = world->drawsFor(colonist, DrawPurpose::AskedEpisode, begunNow);
+		ChainTarget		  drawn;
 		if (entry.target.has_value()) {
 			ensureClaimIndex();
 			evaluator->beginDecision();
@@ -482,7 +489,7 @@ namespace ecs {
 				request.alternates = kMostNamedTargetCandidates;
 			}
 			const queries::QueryResult result =
-				evaluator->evaluate(request, lowMoodQueryWorld(evaluator->readsStorageContainers(request.query), now, &m_rollRng));
+				evaluator->evaluate(request, lowMoodQueryWorld(evaluator->readsStorageContainers(request.query), now, &draws));
 			const auto found = std::ranges::find_if(result.ranked, [&](const queries::QueryCandidate& candidate) {
 				return !target.has_value() || candidate.entity() == *target;
 			});
@@ -492,7 +499,7 @@ namespace ecs {
 			drawn = chainTargetOf(*found);
 		}
 		if (world->getComponent<MoodTendencies>(colonist) == nullptr) {
-			startTendencies(colonist, now);
+			startTendencies(colonist, now, draws);
 		}
 		beginEpisode(colonist, handle, drawn, *task, now);
 		return EpisodeRefusal::None;
@@ -538,7 +545,7 @@ namespace ecs {
 
 	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
 		EntityID entity, const CreatureChains& creature, world::WorldPoint position, const Memory& memory, const Task& task, float mood, double now,
-		ChainTarget& drawn
+		foundation::Pcg32& draws, ChainTarget& drawn
 	) {
 		lowMoodCandidates.clear();
 		ensureClaimIndex();
@@ -564,7 +571,7 @@ namespace ecs {
 			if (entry.target.has_value()) {
 				drawnBy = lowMoodTargetRequest(asker, behavior, task);
 				const queries::QueryResult result =
-					evaluator->evaluate(drawnBy, lowMoodQueryWorld(evaluator->readsStorageContainers(drawnBy.query), now, &m_rollRng));
+					evaluator->evaluate(drawnBy, lowMoodQueryWorld(evaluator->readsStorageContainers(drawnBy.query), now, &draws));
 				if (result.target() == nullptr) {
 					continue;
 				}
@@ -618,7 +625,7 @@ namespace ecs {
 		for (const LowMoodCandidate& candidate : lowMoodCandidates) {
 			total += candidate.weight;
 		}
-		double drawnWeight = drawUnit(m_rollRng) * total;
+		double drawnWeight = draws.nextDouble() * total;
 		for (const LowMoodCandidate& candidate : lowMoodCandidates) {
 			if (drawnWeight < candidate.weight || &candidate == &lowMoodCandidates.back()) {
 				drawn = candidate.target;

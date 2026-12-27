@@ -815,8 +815,8 @@ namespace world_sim {
 		findsNothing(ann);
 		passMinutes(130);
 		// From here no time passes, so neither runs: they are what a claim on a tool is read from.
-		auto& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
-		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 42U);
+		auto& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
+		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 
 		const uint32_t			axe = assets::AssetRegistry::Get().getDefNameId("TableFlintAxe");
 		const world::WorldPoint axeSpot = ecs::test::fromLanding(4.0F, 0.0F);

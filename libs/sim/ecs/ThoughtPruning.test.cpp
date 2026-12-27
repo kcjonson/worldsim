@@ -240,7 +240,7 @@ namespace ecs::test {
 				ADD_FAILURE() << error;
 			}
 			time = &world.registerSystem<TimeSystem>(testPlanetClock());
-			thoughts = &world.registerSystem<ThoughtSystem>(rules.types, 7U);
+			thoughts = &world.registerSystem<ThoughtSystem>(rules.types);
 			colonist = world.createEntity();
 			world.addComponent<Colonist>(colonist, Colonist{.name = "Ada"});
 			world.addComponent<Attributes>(colonist, testing::attributesAt(10.0F));

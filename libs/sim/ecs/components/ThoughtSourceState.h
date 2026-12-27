@@ -21,8 +21,6 @@ namespace ecs {
 		/// When each idle source next rolls, on TimeSystem::simulationSeconds(), in the order of the idle
 		/// sources among ThoughtTypes::sources().
 		std::vector<double> idleRollsAt;
-		/// The idle rolls made so far: the position in this colonist's own stream of rolls.
-		uint64_t idleRolls = 0;
 		/// The first-only sources that have fired, each with the kind of thing it was about:
 		/// (source index << 32) | definition.
 		std::unordered_set<uint64_t> firstsFired;

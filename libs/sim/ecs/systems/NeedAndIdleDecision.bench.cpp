@@ -262,9 +262,9 @@ namespace {
 	// An AIDecisionSystem and the ActionSystem the chains start through in `world`, with the shipped chains wired; null
 	// when they do not resolve.
 	ecs::AIDecisionSystem* wiredDecisions(ecs::World& world) {
-		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
+		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 		if (!shippedChains().errors.empty()) {
 			return nullptr;
 		}
@@ -595,8 +595,8 @@ namespace {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World			   world;
 			ecs::TimeSystem&	   time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
-			world.registerSystem<ecs::ActionSystem>(actions.actions, 1234U);
+			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
+			world.registerSystem<ecs::ActionSystem>(actions.actions);
 			ecs::testing::wireChains(world, *library, wired);
 			std::vector<ecs::EntityID> colonists;
 			const ecs::Memory		   nothing;

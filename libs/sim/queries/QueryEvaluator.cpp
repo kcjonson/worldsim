@@ -88,12 +88,6 @@ namespace queries {
 		/// The first circle's radius: within one cell, since where things stand thick the nearest is in the creature's own.
 		constexpr float kFirstCircleMeters = ecs::kMemoryCellMeters / 4.0F;
 
-		/// A draw in [0, 1) from the top 24 bits of one 32-bit output, the same on every platform (the standard
-		/// distributions are not).
-		[[nodiscard]] float unitDraw(std::mt19937& generator) {
-			return static_cast<float>(generator() >> 8) * (1.0F / 16777216.0F);
-		}
-
 		[[nodiscard]] uint16_t capabilityBit(assets::CapabilityType capability) {
 			return static_cast<uint16_t>(1U << static_cast<unsigned>(capability));
 		}
@@ -2283,8 +2277,8 @@ namespace queries {
 			for (int index = 0; index < source.count; ++index) {
 				// A point the decision drew already for this ask is taken again, so the generator is not drawn for it.
 				if (static_cast<std::size_t>(index) == points.size()) {
-					const float angle = unitDraw(*world.generator) * 2.0F * std::numbers::pi_v<float>;
-					const float distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);
+					const float angle = world.generator->nextFloat() * 2.0F * std::numbers::pi_v<float>;
+					const float distance = source.minRadius + world.generator->nextFloat() * (source.radius - source.minRadius);
 					points.push_back(request.position + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance});
 				}
 				const world::WorldPoint point = points[static_cast<std::size_t>(index)];
@@ -2636,7 +2630,7 @@ namespace queries {
 			for (std::size_t index = 0; index < pool; ++index) {
 				total += chance(chosen[index]);
 			}
-			const float draw = unitDraw(*world.generator) * total;
+			const float draw = world.generator->nextFloat() * total;
 			float		reached = 0.0F;
 			for (std::size_t index = 0; index < pool; ++index) {
 				reached += chance(chosen[index]);

@@ -664,9 +664,9 @@ namespace {
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World				world;
-			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
+			world.registerSystem<ecs::ActionSystem>(chains->actions);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			// A craft or a build in want of wood outranks stocking, so nobody would be hauling.
 			if (!stock.hauling) {

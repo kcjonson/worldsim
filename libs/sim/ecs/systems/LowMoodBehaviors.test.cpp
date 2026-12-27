@@ -85,8 +85,6 @@ namespace ecs::test {
 
 	namespace {
 
-		constexpr uint32_t kSeed = 20261212;
-
 		/// A mood the shipped curve, its most chance made 1, rolls at every look, and every shipped ramp is full at.
 		constexpr float kLowMood = 5.0F;
 
@@ -160,7 +158,7 @@ namespace ecs::test {
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(berry));
 			world = std::make_unique<World>();
 			time = &world->registerSystem<TimeSystem>(testPlanetClock());
-			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), kSeed);
+			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		}
 
 		void TearDown() override {
@@ -220,14 +218,14 @@ namespace ecs::test {
 			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 			actions = resolveActionEntries(loaded.library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
-			world->registerSystem<ActionSystem>(actions.actions, kSeed);
+			world->registerSystem<ActionSystem>(actions.actions);
 			// The shipped tuning replaces the tests' own, so the shipped lines are held to the game's line length.
 			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(
 				kFeelings + shippedThoughtsFile("mood.xml") + shippedThought("events.xml", "slept_on_ground") + shippedThought("events.xml", "slept_in_bed"),
 				shippedThoughtsFile("tuning.xml")
 			);
 			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
-			world->registerSystem<ThoughtSystem>(thoughtTypes->types, kSeed);
+			world->registerSystem<ThoughtSystem>(thoughtTypes->types);
 			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
 			names.lowMoodBehaviors = conditions::lowMoodBehaviorsOf(loaded.library);
 			names.queryIds = queryIdsOf(loaded.library);
@@ -346,7 +344,7 @@ namespace ecs::test {
 		/// The thought sources hear the actions, as the game's do, so a finished sleep gives its thought.
 		void hearActions() {
 			VisionSystem& vision = world->registerSystem<VisionSystem>();
-			world->registerSystem<ThoughtSourceSystem>(thoughtTypes->types, kSeed).listenTo(world->getSystem<ActionSystem>(), vision);
+			world->registerSystem<ThoughtSourceSystem>(thoughtTypes->types).listenTo(world->getSystem<ActionSystem>(), vision);
 		}
 
 		void needAt(EntityID entity, std::string_view need, float value) { world->getComponent<NeedsComponent>(entity)->get(need).value = value; }
@@ -1797,7 +1795,7 @@ namespace ecs::test {
 				  wentTo.push_back(episode->latestVisited);
 			  }
 		  });
-		EXPECT_EQ(run.landed, 6U);
+		EXPECT_EQ(run.landed, 5U) << "his walks to and from Cat leave no time in the hour for a sixth";
 		const auto namesOf = [&](const std::vector<EntityID>& visits) {
 			std::string names;
 			for (const EntityID visited : visits) {
@@ -1805,7 +1803,7 @@ namespace ecs::test {
 			}
 			return names;
 		};
-		EXPECT_EQ(namesOf(wentTo), "Ann Ben Ann Ben Cat Cat ") << "the seed's draw";
+		EXPECT_EQ(namesOf(wentTo), "Ann Ann Ben Cat Ann ") << "the seed's draw";
 		std::unordered_map<EntityID, int> spells;
 		for (const EntityID visited : wentTo) {
 			const bool everyoneHasOne = spells[ann] > 0 && spells[ben] > 0 && spells[cat] > 0;

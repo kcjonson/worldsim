@@ -99,7 +99,7 @@ namespace world_sim {
 				ADD_FAILURE() << error;
 			}
 			time = &world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			thoughts = &world.registerSystem<ecs::ThoughtSystem>(rules.types, 7U);
+			thoughts = &world.registerSystem<ecs::ThoughtSystem>(rules.types);
 			colonist = spawn("Ada");
 			ASSERT_TRUE(moodConfig.loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
 			moods = &world.registerSystem<ecs::MoodSystem>(moodConfig);
@@ -470,7 +470,7 @@ namespace world_sim {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		ecs::World			world;
 		ecs::TimeSystem&	time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		ecs::ThoughtSystem& thoughts = world.registerSystem<ecs::ThoughtSystem>(rules.types, 7U);
+		ecs::ThoughtSystem& thoughts = world.registerSystem<ecs::ThoughtSystem>(rules.types);
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Ada"});
 		world.addComponent<ecs::Attributes>(colonist, ecs::testing::attributesAt(10.0F));

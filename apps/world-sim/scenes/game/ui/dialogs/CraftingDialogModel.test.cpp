@@ -214,7 +214,7 @@ namespace world_sim {
 			/// queued recipe's wood, as it is the update the crafter starts it.
 			[[nodiscard]] ecs::Action startedCraft() {
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);

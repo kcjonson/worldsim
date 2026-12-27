@@ -51,7 +51,6 @@
 #include <functional>
 #include <limits>
 #include <optional>
-#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -405,7 +404,7 @@ class AIDecisionSystem : public ISystem {
 
 public:
 	/// `registry` and `recipeRegistry` must outlive the system.
-	AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry, uint32_t rngSeed);
+	AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry);
 
 	void update(float deltaTime) override;
 
@@ -446,13 +445,7 @@ public:
 	[[nodiscard]] const DecisionCounts& decisionCounts() const { return counts; }
 	void								resetDecisionCounts() { counts = {}; }
 
-	/// Visits each generator the system draws from, for a checksum of the simulation.
-	template <typename Visit>
-	void visitGenerators(Visit&& visit) const {
-		visit(m_rng);
-		visit(m_rollRng);
-	}
-	/// And each job held for a colonist dressing for it: (EntityID colonist, const Task& claims).
+	/// Visits each job held for a colonist dressing for it, for a checksum of the simulation: (EntityID colonist, const Task& claims).
 	template <typename Visit>
 	void visitHeldJobs(Visit&& visit) const {
 		for (const HeldJob& job : heldJobs) {
@@ -972,7 +965,7 @@ private:
 			std::optional<uint32_t>					condition;
 			/// The row as written, for the texts it gives its option's statuses.
 			const assets::IdleRow* row = nullptr;
-			/// Its first `go`'s query draws from the sim's generator, so its target waits for the selection to reach it.
+			/// Its first `go`'s query draws, so its target waits for the selection to reach it.
 			bool deferred = false;
 			/// Its chain walks first to a place its query draws around the creature (firstGoDrawsAPlace).
 			bool drawsPlace = false;
@@ -1124,6 +1117,8 @@ private:
 		const char* waitsToSearch = nullptr;
 		/// What his last decision had him go for next (DecisionTrace::next).
 		std::optional<DecisionTrace::NextWork> nextBefore;
+		/// What its queries draw from, and the chain it starts after them. Mutable, as a draw changes nothing the decision reads.
+		mutable foundation::Pcg32 draws;
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
@@ -1394,7 +1389,7 @@ private:
 	void rollLowMood(EntityID entity, world::WorldPoint position, const struct Memory& memory, struct Task& task, double now);
 
 	/// Give a colonist the roll has not seen his tendencies, his first look a drawn fraction of an hour away.
-	struct MoodTendencies& startTendencies(EntityID entity, double now);
+	struct MoodTendencies& startTendencies(EntityID entity, double now, foundation::Pcg32& draws);
 
 	/// Hold `picked` as `entity`'s episode on `drawn`: his affinity for it rises and his run of it counts, an episode takes
 	/// him from the player's direct control, he is given its announcement about its target with his mood cause, and he
@@ -1420,7 +1415,7 @@ private:
 	/// weight, in proportion to it; none when every weight is 0. The drawn target goes to `drawn`.
 	[[nodiscard]] std::optional<assets::EntryHandle<assets::BehaviorEntry>> pickLowMood(
 		EntityID entity, const CreatureChains& creature, world::WorldPoint position, const struct Memory& memory, const struct Task& task,
-		float mood, double now, ChainTarget& drawn
+		float mood, double now, foundation::Pcg32& draws, ChainTarget& drawn
 	);
 
 	/// The episode he holds, on the low_mood rung; an episode whose chain has ended, that cannot be done, whose walk found
@@ -1440,7 +1435,7 @@ private:
 	/// The world a low-mood query reads at `now`: the colony's storage containers only when what is asked reads them
 	/// (`listsStorageContainers`), and `generator` the one its weighted draw takes (none for a count or a fact, which draw
 	/// nothing).
-	[[nodiscard]] queries::QueryWorld lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator);
+	[[nodiscard]] queries::QueryWorld lowMoodQueryWorld(bool listsStorageContainers, double now, foundation::Pcg32* generator);
 
 	/// End the episode `colonist` holds, saying why in the log: relief when its chain finished or it reached one of its own
 	/// ends (`ranItsCourse`), none for an interruption, and his cooldown begins.
@@ -1695,10 +1690,10 @@ private:
 	/// not start, or finished at once, leaves no task, and the next decision waits for the interval; one that does not
 	/// start is refused on its first target (chainRefusals). A gathering leg runs on with `handedCargo`, the cargo the task
 	/// before it hands on (nextGatheringLeg), or takes on a chain's suspended record of the same goods (a cut or the
-	/// carry-in), and a carry-in of a gathering is a chosen delivery.
+	/// carry-in), and a carry-in of a gathering is a chosen delivery. `draws` is the decision's (ChainDecision::draws).
 	void startChainOption(
 		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, world::WorldPoint position,
-		struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
+		struct Memory& memory, const std::optional<SuspendedWork>& handedCargo, foundation::Pcg32& draws
 	);
 
 	/// Take the holder's claims on `taken`'s target off his task and the index, mark his task bumped by `bumper`, and ask
@@ -2100,12 +2095,6 @@ private:
 
 	DecisionCounts counts;
 
-	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)
-	std::mt19937 m_rng;
-
-	/// The episode roll's own generator, seeded from the sim's seed: the roll, its target draws, and its pick draw only
-	/// from this, so an episode leaves every draw of the decision as it was and the same game rolls the same episodes.
-	std::mt19937 m_rollRng;
 	/// The episodes' target names (keepTargetName): a deque, so a name never moves once kept.
 	std::deque<std::string> episodeTargetNames;
 

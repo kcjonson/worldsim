@@ -9,7 +9,6 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
-#include "../../RandomDraw.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
@@ -403,7 +402,7 @@ namespace ecs {
 			}
 			uint32_t yield = harvestable.amountMin;
 			if (harvestable.amountMax > harvestable.amountMin) {
-				yield += static_cast<uint32_t>(drawIndex(m_rng, static_cast<std::size_t>(harvestable.amountMax - harvestable.amountMin) + 1U));
+				yield += actor.draws->nextRange(harvestable.amountMax - harvestable.amountMin + 1U);
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(
