@@ -20,7 +20,9 @@
 #include <assets/PartsAsset.h>
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/DrawnAreas.h>
 #include <construction/RoomDetection.h>
+#include <fields/FieldStore.h>
 #include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
@@ -1415,6 +1417,40 @@ TEST_F(DrawingFordTest, FoundationCloseAcrossTheCreekIsRefused) {
 	clickToClose({4.0F, kCreekY - 3.0F});
 	EXPECT_TRUE(drawing->world().foundations().empty());
 	EXPECT_EQ(lastToast(), "Can't build here: foundation: not on buildable ground");
+}
+
+// A foundation is closed on no field, nor is one that stands added to over one, by the tool or by the dev verb.
+TEST_F(DrawingFordTest, AFoundationOverAFieldIsRefusedByItsName) {
+	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
+	fields::FieldStore			   store(rules);
+	const construction::DrawnAreas areas(drawing->world(), store);
+	drawing->foundations().setDrawnAreas(&areas);
+	const std::uint64_t before = drawing->foundations().version();
+	const auto			corner = [](float x, float y) { return geometry::quantize({x, y}); };
+	const float			south = kCreekY - 4.0F;
+	ASSERT_EQ(
+		store.add(landingFrame(), {corner(8.0F, south - 6.0F), corner(12.0F, south - 6.0F), corner(12.0F, south), corner(8.0F, south)}, 0).refusal, ""
+	);
+	EXPECT_NE(drawing->foundations().version(), before) << "or the tool goes on with what it worked out before the field";
+
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
+	for (const glm::vec2 point : {glm::vec2{4.0F, south - 3.0F}, glm::vec2{16.0F, south - 3.0F}, glm::vec2{16.0F, south + 1.0F}, glm::vec2{4.0F, south + 1.0F}}) {
+		click(point);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	clickToClose({4.0F, south - 3.0F});
+	EXPECT_TRUE(drawing->world().foundations().empty());
+	EXPECT_EQ(lastToast(), "Can't build here: foundation: overlaps Field 1");
+
+	hostFoundation(south - 16.0F, south - 6.0F);
+	const world_sim::FoundationTarget::ModifyOutcome outcome = drawing->foundations().applyModify(
+		drawing->world().foundations().front().id,
+		pointsFromLanding({{6.0F, south - 6.0F}, {6.0F, south - 2.0F}, {14.0F, south - 2.0F}, {14.0F, south - 6.0F}}),
+		false
+	);
+	EXPECT_FALSE(outcome.ok);
+	EXPECT_EQ(outcome.reason, "overlaps Field 1");
+	drawing->foundations().setDrawnAreas(nullptr);
 }
 
 // A rectangle whose first corner lands in the creek, then closed 0.2 m off its first placed

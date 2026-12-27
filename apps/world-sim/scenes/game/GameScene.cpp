@@ -164,6 +164,7 @@ namespace {
 			rowConditions = std::move(loadedState->rowConditions);
 			clothingConditions = std::move(loadedState->clothingConditions);
 			outfitWeights = loadedState->outfitWeights;
+			fieldConfig = loadedState->fields;
 			needLevels = loadedState->needLevels;
 			wildAnimals = loadedState->wildAnimals;
 			LOG_INFO(Game, "Loaded world: %zu chunks", ground->keeper().names(world::globe::GroundScope::All).size());
@@ -1543,6 +1544,7 @@ namespace {
 					 .rowConditions = rowConditions,
 					 .clothingConditions = clothingConditions,
 					 .outfitWeights = outfitWeights,
+					 .fields = fieldConfig,
 					 .needLevels = needLevels},
 				.ground = ground->keeper(),
 				.placement = *m_placementExecutor,
@@ -2226,6 +2228,7 @@ namespace {
 		// What can trigger an outfit; the world's ColonyOutfits holds on to it.
 		outfits::ClothingConditions							clothingConditions;
 		outfits::OutfitWeights								outfitWeights;
+		fields::FieldConfig									fieldConfig;
 		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
 		ecs::NeedLevels										needLevels;
 		// The wild creatures, which placeHerds and the dev spawn verb spawn.

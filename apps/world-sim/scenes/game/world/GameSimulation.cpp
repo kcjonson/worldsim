@@ -304,6 +304,9 @@ namespace world_sim {
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setConstructionWorld(&drawing->world());
 		placing->setConstructionWorld(&drawing->world());
+		areas.emplace(drawing->world(), fieldStore);
+		placing->setDrawnAreas(&*areas);
+		drawing->foundations().setDrawnAreas(&*areas);
 
 		// NavigationSystem reads the same ConstructionWorld (walls/doors) to build
 		// its navmesh input; wired here for the same reason ConstructionSystem is.

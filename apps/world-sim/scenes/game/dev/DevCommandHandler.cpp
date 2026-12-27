@@ -1465,9 +1465,9 @@ namespace world_sim {
 		}
 		// The target is held to the rules a target the player picks is, but for the explored rule, as for any dev verb.
 		if (targetSpot.has_value()) {
-			if (const std::optional<construction::PlacementRefusal> refusal =
-					m_ctx.placement->refusalAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
-				return refuse("package: the target is refused: " + std::string(construction::placementRefusalLabel(*refusal)));
+			if (const std::optional<PlacementSystem::Refusal> refusal =
+					m_ctx.placement->refusedAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
+				return refuse("package: the target is refused: " + refusal->label());
 			}
 		}
 		const ecs::EntityID crate = m_ctx.placement->spawnEntity(def, at, 0);
@@ -1494,8 +1494,8 @@ namespace world_sim {
 				out << ",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost);
 			}
 			out << ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
-			if (const std::optional<construction::PlacementRefusal> refusal = placement.ghostRefusal()) {
-				out << ",\"reason\":\"" << construction::placementRefusalLabel(*refusal) << "\"";
+			if (const std::string reason = placement.ghostRefusalLabel(); !reason.empty()) {
+				out << ",\"reason\":\"" << jsonEscape(reason) << "\"";
 			}
 		}
 		out << ",\"items\":[";
@@ -1815,7 +1815,11 @@ namespace world_sim {
 			!clear.ok()) {
 			return refuse("foundation: " + construction::validationReason(clear.code));
 		}
-		const auto commit = constructionWorld.commitFoundation(frame, constructionWorld.fitted(frame, ring), material);
+		const geometry::Ring fitted = constructionWorld.fitted(frame, ring);
+		if (const std::string refusal = m_ctx.drawing->foundations().overlapRefusal(frame, fitted); !refusal.empty()) {
+			return refuse("foundation: " + refusal);
+		}
+		const auto commit = constructionWorld.commitFoundation(frame, fitted, material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
 		}

@@ -18,7 +18,10 @@
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/DrawnAreas.h>
 #include <construction/ItemClearance.h>
+#include <fields/FieldEntity.h>
+#include <ecs/ChunkHolding.h>
 #include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/CreaturePose.h>
@@ -684,6 +687,51 @@ TEST_F(PlacementFordTest, AGhostOnAPartBeingRemovedIsRefused) {
 		construction::PlacementRefusal::BeingRemoved
 	);
 	placement->setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// Nothing new is set up on a field. One is drawn over what stands there, or is waiting to be set up there, all the same.
+TEST_F(PlacementFordTest, AGhostOnAFieldIsRefusedByItsName) {
+	loadTestPartsBox();
+	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
+	const construction::ConstructionWorld floors;
+	const fields::FieldConfig			  rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
+	fields::FieldStore					  store(rules);
+	const construction::DrawnAreas		  areas(floors, store);
+	placement->setDrawnAreas(&areas);
+	const glm::vec2		corner{6.0F, kCreekY + 2.0F};
+	const glm::vec2		target = corner + glm::vec2{2.0F, 2.0F};
+	const ecs::EntityID standing = placement->spawnEntity("TestPartsBox", pointFromLanding(corner + glm::vec2{6.0F, 2.0F}), 0);
+	const ecs::EntityID crate = placement->spawnEntity("TestPartsBox", pointFromLanding(corner + glm::vec2{-4.0F, 2.0F}), 0);
+	ecs::package(seen.world, crate, ecs::Packaged{.targetPosition = pointFromLanding(target)});
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	placement->cancel();
+	placement->selectBuildItem("TestPartsBox");
+	const glm::vec2 free = corner + glm::vec2{5.0F, 6.0F};
+	hover(free);
+	ASSERT_TRUE(placement->ghostValid());
+
+	const auto square = [&corner](float side) {
+		return geometry::Ring{
+			geometry::quantize(corner), geometry::quantize(corner + glm::vec2{side, 0.0F}), geometry::quantize(corner + glm::vec2{side, side}),
+			geometry::quantize(corner + glm::vec2{0.0F, side})
+		};
+	};
+	ASSERT_EQ(fields::makeField(seen.world, store, areas, construction::test::landingFrame(), square(8.0F), 0).refusal, "");
+	hover(free);
+	EXPECT_FALSE(placement->ghostValid()) << "settled again with the pointer still";
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OnField);
+	EXPECT_EQ(placement->ghostRefusalLabel(), "Overlaps Field 1");
+	EXPECT_FALSE(release());
+	hover(corner + glm::vec2{8.7F, 6.0F});
+	EXPECT_TRUE(placement->ghostValid()) << "beside it";
+
+	seen.world.update(0.016F);
+	EXPECT_TRUE(seen.world.isAlive(standing));
+	ASSERT_TRUE(seen.world.hasComponent<ecs::Packaged>(crate));
+	EXPECT_EQ(seen.world.getComponent<ecs::Packaged>(crate)->targetPosition, pointFromLanding(target)) << "ordered before the field";
+	placement->setDrawnAreas(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }
 

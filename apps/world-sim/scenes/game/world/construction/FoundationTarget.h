@@ -17,6 +17,10 @@
 #include <string>
 #include <vector>
 
+namespace construction {
+	class DrawnAreas;
+}
+
 namespace ecs {
 	class NavigationSystem;
 	class PlacedItemIndex;
@@ -52,6 +56,10 @@ namespace world_sim {
 		/// seen; with no `navigation` all of it is buildable.
 		FoundationTarget(construction::ConstructionWorld& constructionWorld, ecs::World* ecsWorld, const ecs::NavigationSystem* navigation);
 
+		/// Every area drawn, which a foundation overlaps none of but its own kind. With none set there is nothing but
+		/// foundations.
+		void setDrawnAreas(const construction::DrawnAreas* areas) { drawnAreas = areas; }
+
 		/// The material the strip has picked, which walls are built in too.
 		void							 setMaterial(const std::string& material) { chosenMaterial = material; }
 		[[nodiscard]] const std::string& material() const { return chosenMaterial; }
@@ -77,12 +85,16 @@ namespace world_sim {
 		/// with no placed item system.
 		[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;
 
+		/// Why no foundation is laid in `outline` for the other kinds of area drawn there ("overlaps Field 2"); empty when it
+		/// may. Whoever commits one without the tool, a dev verb or a replay, asks it too.
+		[[nodiscard]] std::string overlapRefusal(const world::Frame& frame, const geometry::Ring& outline) const;
+
 		// --- AreaTarget ---
 
 		[[nodiscard]] AreaUse				   use() const override { return AreaUse::Foundation; }
 		[[nodiscard]] world::Frame			   frameAt(const world::WorldPoint& first) const override;
 		[[nodiscard]] construction::SnapShapes snapShapes(const world::Frame& frame) const override;
-		[[nodiscard]] std::uint64_t			   version() const override { return constructionWorld.version(); }
+		[[nodiscard]] std::uint64_t			   version() const override;
 		[[nodiscard]] geometry::Ring		   fitted(const world::Frame& frame, geometry::Ring ring) const override;
 		[[nodiscard]] construction::RectangleShape
 		fittedRectangle(const world::Frame& frame, const construction::RectangleShape& drawn, bool turns) const override;
@@ -111,7 +123,7 @@ namespace world_sim {
 				) const override;
 		[[nodiscard]] construction::FoundationModifyResult
 		judgeChain(std::uint64_t target, const world::Frame& frame, const geometry::Ring& chain, bool subtract) const override;
-		/// Its validation, then for an addition the ground the piece adds.
+		/// Its validation, then for an addition the ground the piece adds and what else is drawn there.
 		[[nodiscard]] std::string
 		changeRefusal(const construction::FoundationModifyResult& result, const world::Frame& frame) const override;
 		[[nodiscard]] std::string changeRefusedTitle() const override;
@@ -165,6 +177,7 @@ namespace world_sim {
 		construction::ConstructionWorld& constructionWorld;
 		ecs::World*						 ecsWorld;
 		const ecs::NavigationSystem*	 navigation;
+		const construction::DrawnAreas*	 drawnAreas = nullptr;
 		std::string						 chosenMaterial = "Wood";
 	};
 

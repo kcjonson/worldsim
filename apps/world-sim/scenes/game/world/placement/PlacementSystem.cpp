@@ -10,6 +10,7 @@
 #include <assets/placement/globe/PlantTraits.h>
 #include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/DrawnAreas.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
 #include <world/coordinates/Frame.h>
@@ -318,6 +319,9 @@ namespace world_sim {
 		if (constructionWorld != nullptr) {
 			state.constructionVersion = constructionWorld->version();
 		}
+		if (drawnAreas != nullptr) {
+			state.areasVersion = drawnAreas->version();
+		}
 		if (navigation != nullptr) {
 			state.navigationGeneration = navigation->generation();
 		}
@@ -440,8 +444,7 @@ namespace world_sim {
 			position = rawPoint;
 			refused.reset();
 		}
-		refusal = refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
-		blockedItem = refused.has_value() ? refused->blocks : ecs::kInvalidEntity;
+		refusal = std::move(refused);
 		placementMode.updateGhost(position, turnQuanta, !refusal.has_value());
 	}
 
@@ -875,6 +878,11 @@ namespace world_sim {
 		return refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
 	}
 
+	std::string PlacementSystem::Refusal::label() const {
+		return reason == construction::PlacementRefusal::OnField ? "Overlaps " + field
+																 : std::string(construction::placementRefusalLabel(reason));
+	}
+
 	std::optional<PlacementSystem::Refusal>
 	PlacementSystem::refusedAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		if (!isPartsDef(defName)) {
@@ -897,6 +905,9 @@ namespace world_sim {
 		}
 		if (constructionWorld != nullptr && construction::bodyMeetsRemoval(*constructionWorld, frame, held)) {
 			return Refusal{.reason = construction::PlacementRefusal::BeingRemoved};
+		}
+		if (const construction::DrawnArea* field = drawnAreas != nullptr ? construction::fieldUnder(*drawnAreas, frame, held) : nullptr) {
+			return Refusal{.reason = construction::PlacementRefusal::OnField, .field = field->name};
 		}
 		if (!footprintBuildableNow(defName, point, turnQuanta)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotBuildableGround};
@@ -1051,6 +1062,7 @@ namespace world_sim {
 			);
 			// The item it would block: its use areas, refused (rotatable-placed-items 14.4).
 			const ecs::PlacedItemIndex*		   items = placedItems();
+			const ecs::EntityID				   blockedItem = refusal ? refusal->blocks : ecs::kInvalidEntity;
 			const ecs::PlacedItemIndex::Entry* blocked = items != nullptr && blockedItem != ecs::kInvalidEntity ? items->find(blockedItem) : nullptr;
 			if (blocked != nullptr) {
 				ghostRenderer.renderBlockedUseAreas(
@@ -1085,7 +1097,7 @@ namespace world_sim {
 					}
 				}
 				ghostRenderer.renderRefusal(
-					construction::placementRefusalLabel(*refusal), view.point(glm::vec2{right, 0.0F}), *camera, viewportW, viewportH, uiScale
+					refusal->label(), view.point(glm::vec2{right, 0.0F}), *camera, viewportW, viewportH, uiScale
 				);
 			}
 		}

@@ -7,6 +7,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/utils/Log.h>
 #include <construction/BuildableGround.h>
+#include <construction/DrawnAreas.h>
 #include <construction/StructureFrame.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/World.h>
@@ -115,7 +116,16 @@ namespace world_sim {
 
 	std::string FoundationTarget::shapeRefusal(const world::Frame& frame, const geometry::Ring& ring) const {
 		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld, frame);
-		return construction::validationReason(validator.validateRing(ring, chosenMaterial).code);
+		std::string refusal = construction::validationReason(validator.validateRing(ring, chosenMaterial).code);
+		return refusal.empty() ? overlapRefusal(frame, ring) : refusal;
+	}
+
+	std::uint64_t FoundationTarget::version() const {
+		return drawnAreas != nullptr ? drawnAreas->version() : constructionWorld.version();
+	}
+
+	std::string FoundationTarget::overlapRefusal(const world::Frame& frame, const geometry::Ring& outline) const {
+		return drawnAreas != nullptr ? drawnAreas->overlapRefusal(frame, outline, construction::AreaKind::Foundation) : std::string();
 	}
 
 	std::string FoundationTarget::groundRefusal(const world::PointRing& outline) const {
@@ -458,10 +468,11 @@ namespace world_sim {
 		if (!result.ok()) {
 			return construction::validationReason(result.validation.code);
 		}
-		if (!result.subtract) {
-			return groundRefusal(frame.ring(result.piece.outer));
+		if (result.subtract) {
+			return {};
 		}
-		return {};
+		std::string refusal = groundRefusal(frame.ring(result.piece.outer));
+		return refusal.empty() ? overlapRefusal(frame, result.piece.outer) : refusal;
 	}
 
 	std::string FoundationTarget::changeRefusedTitle() const {

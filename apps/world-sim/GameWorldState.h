@@ -15,6 +15,7 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/WildAnimals.h>
+#include <fields/FieldConfig.h>
 #include <outfits/ClothingConditions.h>
 #include <outfits/OutfitWeights.h>
 #include <world/camera/WorldCamera.h>
@@ -82,6 +83,9 @@ namespace world_sim {
 
 		/// How much each thing counts as a colonist chooses clothes.
 		outfits::OutfitWeights outfitWeights;
+
+		/// What the outline of a field may be.
+		fields::FieldConfig fields;
 
 		/// The human's need levels, drains, and mood costs, resolved from `entries`.
 		ecs::NeedLevels needLevels;
