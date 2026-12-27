@@ -880,8 +880,9 @@ namespace prototype {
 		results.push_back(
 			{.name = "a timed run of it loses nothing",
 			 .isPassed = number("grounds_never_in") == "0" && number("colonist_never") == "0" && number("animal_never") == "0" &&
-						 number("misses") == "0" && number("patches") != "0" && number("rule_faults") == "0",
-			 .detail = number("patches") + " patches"}
+						 number("misses") == "0" && number("patches") != "0" && number("rule_faults") == "0" &&
+						 std::stod(number("old_versions_peak_mb")) >= 1.0,
+			 .detail = number("patches") + " patches, " + number("rule_faults") + " outside the rules, " + number("old_versions_peak_mb") + " MB made up for old versions"}
 		);
 		return results;
 	}
