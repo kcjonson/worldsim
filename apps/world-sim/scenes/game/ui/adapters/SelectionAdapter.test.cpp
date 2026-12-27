@@ -11,6 +11,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <ecs/ClaimIndex.h>
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -30,6 +31,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <outfits/ClothingConditions.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -50,6 +52,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -68,7 +72,8 @@ namespace world_sim {
 		}
 		void TearDown() override { assets::MoodConfig::Get().clear(); }
 
-		ecs::World world;
+		ecs::World		world;
+		ecs::ClaimIndex claims;
 	};
 
 	TEST_F(SelectionAdapterTest, ColonistMoodLabelIsTheBandHeHolds) {
@@ -106,7 +111,7 @@ namespace world_sim {
 		ecs::joinColony(world, ana);
 		const auto choiceOf = [&](const char* defName, ecs::EntityID entity, bool packaged) -> std::optional<ChoiceSlot> {
 			const PanelContent panel = adaptFurniture(
-				world, registry, FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
+				world, registry, claims, FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
 				[this](ecs::EntityID item, ecs::EntityID owner) { ecs::setOwner(world, item, owner); },
 				[this](ecs::EntityID bed) { ecs::setCommunal(world, bed); }
 			);
@@ -934,6 +939,174 @@ namespace world_sim {
 		EXPECT_EQ(buttonsOf(model.content()), (std::vector<std::string>{"place: Place", "cancel_install: Cancel"}));
 		std::get<ActionButtonSlot>(model.content().slots.back()).onClick();
 		EXPECT_EQ(cancelled, 1);
+	}
+
+	// A storage container with things of three kinds of raw material and a tool, and Bo to own it.
+	class StoragePanelTest : public SelectionAdapterTest {
+	  protected:
+		void SetUp() override {
+			SelectionAdapterTest::SetUp();
+			ecs::GoalTaskRegistry::Get().clear();
+			for (const auto& [defName, label, category] :
+				 {std::tuple{"Test_PanelWood", "Wood", assets::ItemCategory::RawMaterial},
+				  std::tuple{"Test_PanelStick", "Stick", assets::ItemCategory::RawMaterial},
+				  std::tuple{"Test_PanelReed", "Reed", assets::ItemCategory::RawMaterial},
+				  std::tuple{"Test_PanelAxe", "Axe", assets::ItemCategory::Tool}}) {
+				assets::AssetDefinition definition;
+				definition.defName = defName;
+				definition.label = label;
+				definition.category = category;
+				definition.itemProperties = assets::ItemProperties{};
+				definition.itemProperties->stackSize = category == assets::ItemCategory::Tool ? 1 : 10;
+				registry.registerTestDefinition(definition);
+			}
+			assets::AssetDefinition definition;
+			definition.defName = "Test_PanelBox";
+			definition.label = "Storage Box";
+			definition.capabilities.storage = assets::StorageCapability{.maxCapacity = 5};
+			registry.registerTestDefinition(definition);
+
+			box = world.createEntity();
+			world.addComponent<ecs::Appearance>(box, ecs::Appearance{"Test_PanelBox"});
+			world.addComponent<ecs::Inventory>(box, ecs::Inventory{}).maxCapacity = 5;
+			world.addComponent<ecs::StorageConfiguration>(
+				box, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial, assets::ItemCategory::Tool})
+			);
+			bo = world.createEntity();
+			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
+			ecs::joinColony(world, bo);
+		}
+		void TearDown() override {
+			ecs::GoalTaskRegistry::Get().clear();
+			SelectionAdapterTest::TearDown();
+		}
+
+		[[nodiscard]] PanelContent panel(bool packaged = false) {
+			return adaptFurniture(
+				world, registry, claims, FurnitureSelection{.entityId = box, .defName = "Test_PanelBox", .point = {}, .isPackaged = packaged}, [] {},
+				[] {}, [] {}, [](ecs::EntityID, ecs::EntityID) {}, [](ecs::EntityID) {}, [] {}
+			);
+		}
+		// The bar and the lists; null without them.
+		[[nodiscard]] static const StorageSlot* storageIn(const PanelContent& content) {
+			const auto found = std::ranges::find_if(content.slots, [](const InfoSlot& slot) { return std::holds_alternative<StorageSlot>(slot); });
+			return found != content.slots.end() ? &std::get<StorageSlot>(*found) : nullptr;
+		}
+		[[nodiscard]] std::vector<std::string> current() {
+			std::vector<std::string> lines;
+			const PanelContent		 content = panel();
+			for (const StorageSlot::Held& item : storageIn(content)->current) {
+				lines.push_back(item.label + " " + std::to_string(item.count));
+			}
+			return lines;
+		}
+		[[nodiscard]] std::vector<std::string> callingFor() {
+			std::vector<std::string> lines;
+			const PanelContent		 content = panel();
+			for (const StorageSlot::Wanted& item : storageIn(content)->callingFor) {
+				lines.push_back(
+					item.label + " " + std::to_string(item.held) + " / " + std::to_string(item.minimum) + ", " + std::to_string(item.onTheWay)
+				);
+			}
+			return lines;
+		}
+		void put(const char* defName, std::uint32_t quantity) {
+			ecs::Inventory& store = *world.getComponent<ecs::Inventory>(box);
+			if (std::string_view(defName) == "Test_PanelAxe") {
+				ASSERT_EQ(ecs::addItem(world, store, defName, quantity), quantity);
+			} else {
+				ASSERT_EQ(ecs::addItem(store, defName, quantity), quantity);
+			}
+		}
+		void keep(const char* defName, std::uint32_t minimum) {
+			world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+				{.defName = defName, .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}
+			);
+		}
+
+		using Lines = std::vector<std::string>;
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		ecs::EntityID		   box = ecs::kInvalidEntity;
+		ecs::EntityID		   bo = ecs::kInvalidEntity;
+	};
+
+	TEST_F(StoragePanelTest, CurrentCountsEachKindTheLargestFirstAndThenByName) {
+		PanelContent content = panel();
+		EXPECT_EQ(content.title, "Storage Box");
+		ASSERT_EQ(content.slots.size(), 4U);
+		EXPECT_TRUE(std::holds_alternative<ChoiceSlot>(content.slots[0]));
+		ASSERT_TRUE(std::holds_alternative<StorageSlot>(content.slots[1]));
+		EXPECT_EQ(buttonsOf(content), (Lines{"configure: Configure", "move: Move"}));
+		EXPECT_EQ(storageIn(content)->usedSlots, 0U);
+		EXPECT_EQ(storageIn(content)->slots, 5U);
+		EXPECT_TRUE(storageIn(content)->current.empty());
+		EXPECT_TRUE(storageIn(content)->callingFor.empty());
+
+		put("Test_PanelWood", 2);
+		put("Test_PanelAxe", 2);
+		put("Test_PanelStick", 14);
+		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"}));
+		content = panel();
+		EXPECT_EQ(storageIn(content)->usedSlots, 5U) << "two stacks of Stick, one of Wood, and a slot for each Axe";
+
+		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items[1].uniqueItem, bo);
+		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"})) << "somebody's own is one of its kind";
+	}
+
+	TEST_F(StoragePanelTest, CallingForListsWhatIsShortOfItsMinimumWithWhatIsOnItsWay) {
+		keep("Test_PanelWood", 10);
+		keep("Test_PanelStick", 20);
+		keep("Test_PanelReed", 3);
+		put("Test_PanelStick", 14);
+		put("Test_PanelReed", 3);
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 0", "Wood 0 / 10, 0"}));
+
+		ecs::GoalTask goal;
+		goal.type = ecs::GoalType::Haul;
+		goal.owner = ecs::GoalOwner::StorageGoalSystem;
+		goal.destinationEntity = box;
+		goal.destinationPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+		const std::uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+		ecs::Task			carrying;
+		ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
+		world.addComponent<ecs::Task>(bo, std::move(carrying));
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
+
+		put("Test_PanelStick", 4);
+		world.getComponent<ecs::Task>(bo)->claims.clear();
+		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 0", "Wood 0 / 10, 0"}));
+		put("Test_PanelStick", 2);
+		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"});
+
+		ecs::setOwner(world, box, bo);
+		EXPECT_EQ(panel().title, "Storage Box (Bo's)");
+		EXPECT_EQ(callingFor(), Lines{}) << "somebody's own is brought nothing shared";
+	}
+
+	// Until a category's minimum is a total (WOR-1854), it calls for no item by name.
+	TEST_F(StoragePanelTest, AnItemThatFollowsItsCategoryIsNotCalledFor) {
+		keep("*", 10);
+		put("Test_PanelStick", 4);
+		EXPECT_EQ(callingFor(), Lines{});
+		keep("Test_PanelStick", 6);
+		EXPECT_EQ(callingFor(), Lines{"Stick 4 / 6, 0"});
+	}
+
+	TEST_F(StoragePanelTest, ACratesPanelSaysItIsPackedInPlaceOfWhatItHolds) {
+		keep("Test_PanelWood", 10);
+		put("Test_PanelStick", 4);
+		world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
+		ecs::setOwner(world, box, bo);
+		PanelContent content = panel(true);
+		EXPECT_EQ(content.title, "Storage Box (Bo's)");
+		EXPECT_EQ(storageIn(content), nullptr);
+		EXPECT_EQ(textOf(content, "Status"), "Packaged (ready to place)");
+		EXPECT_EQ(buttonsOf(content), Lines{"place: Place"});
+
+		world.getComponent<ecs::Packaged>(box)->targetPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+		content = panel(true);
+		EXPECT_EQ(textOf(content, "Status"), "Packaged (waiting to be installed)");
+		EXPECT_EQ(buttonsOf(content), (Lines{"place: Place", "cancel_install: Cancel"}));
 	}
 
 	// A world thing's panel carries its order button only when the game offers one, and the button is its press.

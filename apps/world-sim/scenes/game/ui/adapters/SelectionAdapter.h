@@ -20,6 +20,10 @@
 #include <optional>
 #include <span>
 
+namespace ecs {
+	class ClaimIndex;
+}
+
 namespace world_sim {
 
 /// Callback to query remaining resource count for a world entity
@@ -54,15 +58,19 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
 /// Shows [Cancel] button for packaged furniture waiting to be installed at a chosen spot
 /// Shows [Configure] button for storage containers
+/// A placed storage container shows how full it is, what is in it, and what it is short of (StorageSlot); its title has its
+/// owner's name.
 /// A bed or a storage container, in its crate or out of it, has an Owner choice: Shared, one of the colony's colonists, or,
 /// for a bed, Communal.
+/// @param claims Rebuilt while a storage container is short of something, for what is on its way (storageSummary)
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
 /// @param onCancelInstall Callback for taking back the spot packaged furniture was to be installed at (nullable: no button)
 [[nodiscard]] PanelContent adaptFurniture(
-	const ecs::World& world,
+	ecs::World& world,
 	const assets::AssetRegistry& registry,
+	ecs::ClaimIndex& claims,
 	const FurnitureSelection& selection,
 	const std::function<void()>& onPlace = {},
 	const std::function<void()>& onMoveFurniture = {},
