@@ -1268,7 +1268,7 @@ TEST_F(VisibilityCoverPixelsTest, ADoorwayIsLitWhileItsDoorShowsOpen) {
 	const int dim = lightAt({3.8, 1.0});
 	ASSERT_LT(dim, 200) << "the ground beside the house";
 	EXPECT_EQ(cover->colonists().size(), 1U) << "the other is out of the view";
-	EXPECT_EQ(runsMade, 1U);
+	EXPECT_EQ(runsMade, 2U) << "both rooms, one structure being all that stands within 64 m";
 	expectDoorway(dim);
 
 	ASSERT_NO_FATAL_FAILURE(turn(door, true));

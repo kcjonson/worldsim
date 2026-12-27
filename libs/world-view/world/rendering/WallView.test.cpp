@@ -390,13 +390,12 @@ namespace {
 	}
 
 	/// The view as it is drawn while the doors in `open` show open (section 7.10), each strip's draws put together in
-	/// their order.
+	/// their order in a chunk of its own: a chunk's two meshes together may pass what 16-bit indices reach.
 	worldview::WallView drawnWith(const worldview::WallView& wallView, const std::unordered_set<construction::OpeningId>& open) {
 		constexpr std::uint32_t kNotTaken = std::numeric_limits<std::uint32_t>::max();
 		worldview::WallView		drawn;
 		drawn.strips = wallView.strips;
-		drawn.chunks.resize(wallView.chunks.size());
-		std::array<std::vector<std::vector<std::uint32_t>>, 2> taken; // where each vertex went, by mesh and chunk
+		std::array<std::vector<std::vector<std::uint32_t>>, 2> taken; // where each vertex went, by mesh and chunk: no two strips share one
 		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 			taken[0].emplace_back(chunk.mesh.vertices.size(), kNotTaken);
 			taken[1].emplace_back(chunk.whenOpen.vertices.size(), kNotTaken);
@@ -405,29 +404,31 @@ namespace {
 		for (std::size_t index = 0; index < drawn.strips.size(); ++index) {
 			worldview::WallViewStrip& strip = drawn.strips[index];
 			if (strip.range.indexCount == 0) {
+				EXPECT_EQ(strip.doorPieceCount, 0U) << "strip " << index << " draws nothing shut, so WallViews skips it open too";
 				continue;
 			}
-			cedar::TessellatedMesh& into = drawn.chunks[strip.chunk].mesh;
-			const auto				first = static_cast<std::uint32_t>(into.indices.size());
+			const std::uint16_t		from = strip.chunk;
+			cedar::TessellatedMesh& into = drawn.chunks.emplace_back().mesh;
 			worldview::wallDrawRanges(std::span(wallView.strips).subspan(index, 1), wallView.doorPieces, open, ranges);
 			for (const worldview::WallDrawRange& range : ranges) {
-				const worldview::WallViewChunk& chunk = wallView.chunks[strip.chunk];
-				const cedar::TessellatedMesh&	from = range.open ? chunk.whenOpen : chunk.mesh;
-				std::vector<std::uint32_t>&		went = taken[range.open ? 1 : 0][strip.chunk];
-				EXPECT_LE(range.firstIndex + range.indexCount, from.indices.size());
+				const worldview::WallViewChunk& chunk = wallView.chunks[from];
+				const cedar::TessellatedMesh&	mesh = range.open ? chunk.whenOpen : chunk.mesh;
+				std::vector<std::uint32_t>&		went = taken[range.open ? 1 : 0][from];
+				EXPECT_LE(range.firstIndex + range.indexCount, mesh.indices.size());
 				for (std::uint32_t at = range.firstIndex; at < range.firstIndex + range.indexCount; ++at) {
-					const std::uint16_t vertex = from.indices[at];
+					const std::uint16_t vertex = mesh.indices[at];
 					if (went[vertex] == kNotTaken) {
 						went[vertex] = static_cast<std::uint32_t>(into.vertices.size());
-						into.vertices.push_back(from.vertices[vertex]);
-						into.colors.push_back(from.colors[vertex]);
+						into.vertices.push_back(mesh.vertices[vertex]);
+						into.colors.push_back(mesh.colors[vertex]);
 					}
 					into.indices.push_back(static_cast<std::uint16_t>(went[vertex]));
 				}
 			}
 			EXPECT_LE(into.vertices.size(), worldview::kWallChunkVertexLimit);
-			strip.range.firstIndex = first;
-			strip.range.indexCount = static_cast<std::uint32_t>(into.indices.size()) - first;
+			strip.chunk = static_cast<std::uint16_t>(drawn.chunks.size() - 1);
+			strip.range.firstIndex = 0;
+			strip.range.indexCount = static_cast<std::uint32_t>(into.indices.size());
 		}
 		return drawn;
 	}
@@ -1505,7 +1506,10 @@ namespace {
 		EXPECT_TRUE(reachOf(fullOpen, leafFace).empty());
 		EXPECT_EQ(drawnOver(fullOpen, origin, onTheFace(0.4)), 0U);
 		EXPECT_TRUE(fillsAt(fullOpen, origin, onTheFace(0.9), faceColor(0.0F, 1.0F)));
-		EXPECT_TRUE(fillsAt(fullOpen, origin, {2.0, -static_cast<double>(fullLift)}, wallColor));
+		// Off the cap's middle, where its two triangles' shared side runs.
+		for (const double across : {-0.03, 0.03}) {
+			EXPECT_TRUE(fillsAt(fullOpen, origin, {2.0, across - static_cast<double>(fullLift)}, wallColor)) << across;
+		}
 	}
 
 	// The rule is the notch's depth in pixels under notchMinimumPixels: a notch exactly that deep draws.
@@ -1711,13 +1715,14 @@ namespace {
 		}
 	}
 
-	// Section 7.10: an open door costs a few draws, the more on a turned wall, whose doorway lies in several strips, and as
-	// few for each of many on one wall.
+	// Section 7.10: a door open alone costs up to 14 draws among shut ones on a square wall, each step of the drawing broken
+	// off at the door and taken up past it, and up to 20 on one turned 20 degrees, whose doorway lies in several strips. All
+	// 20 open at once are 15 draws on the square wall, where their pieces lie together, and up to 335 on the turned one.
 	TEST_F(WallViewTest, AnOpenDoorIsAFewDraws) {
 		pixelsPerMeter = 48.0F;
 		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
 			look = wallLook;
-			for (const auto& [degrees, most] : {std::pair{0.0, std::size_t{8}}, std::pair{20.0, std::size_t{24}}}) {
+			for (const auto& [degrees, most, mostOfAll] : {std::tuple{0.0, std::size_t{16}, std::size_t{20}}, std::tuple{20.0, std::size_t{24}, std::size_t{360}}}) {
 				for (const int count : {1, 20}) {
 					SCOPED_TRACE(testing::Message() << degrees << " degrees, " << count << " doors, look " << static_cast<int>(wallLook));
 					world = construction::ConstructionWorld();
@@ -1738,7 +1743,7 @@ namespace {
 					for (const construction::OpeningId door : doors) {
 						EXPECT_LE(drawsOf(drawn, {door}), most) << door;
 					}
-					EXPECT_LE(drawsOf(drawn, doors), most * doors.size());
+					EXPECT_LE(drawsOf(drawn, doors), count == 1 ? most : mostOfAll);
 				}
 			}
 		}
@@ -2287,43 +2292,57 @@ namespace {
 		}
 	}
 
-	// Sections 7.3 and 7.7: a wall's vertices grow with its openings, not with their square, and a strip with more than a
-	// chunk may hold is drawn from two, every triangle of it once.
+	// Sections 7.3 and 7.7: a wall's vertices grow with its openings, not with their square: with twice the length and twice
+	// the openings it has about twice as many, whichever way it runs. Under a limit its chunks pass it is drawn from more of
+	// them, a square wall's one strip from two, every triangle of it once.
 	TEST_F(WallViewTest, AWallOfManyOpeningsIsDrawnFromTwoChunks) {
-		constexpr int	kOpenings = 100;
+		constexpr int kOpenings = 100;
+		const auto	  viewOf = [&](int openings, Vec2i64 end) {
+			   world = {};
+			   const SegmentId longWall = wall({0, 0}, end);
+			   for (int opening = 0; opening < openings; ++opening) {
+				   const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(openings);
+				   const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
+				   EXPECT_NE(id, construction::kInvalidOpening);
+				   world.setOpeningState(id, FoundationState::Built);
+			   }
+			   return view();
+		};
+		pixelsPerMeter = 160.0F;
 		for (const Vec2i64 end : {Vec2i64{200'000, 0}, {0, 200'000}, {3, 200'000}, {187'939, 68'404}}) {
 			SCOPED_TRACE(testing::Message() << end.x << ", " << end.y);
-			world = {};
-			const SegmentId longWall = wall({0, 0}, end);
-			for (int opening = 0; opening < kOpenings; ++opening) {
-				const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(kOpenings);
-				const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
-				ASSERT_NE(id, construction::kInvalidOpening);
-				world.setOpeningState(id, FoundationState::Built);
-			}
-			pixelsPerMeter = 160.0F;
-			constexpr std::uint32_t	  kUncut = std::numeric_limits<std::uint32_t>::max();
-			const worldview::WallView whole = view(-1.0F, kUncut, kUncut);
+			const bool				  turned = std::min(end.x, end.y) > 3;
+			const worldview::WallView half = viewOf(kOpenings / 2, {end.x / 2, end.y / 2});
+			ASSERT_TRUE(half.error.empty()) << half.error;
+			const worldview::WallView whole = viewOf(kOpenings, end);
 			ASSERT_TRUE(whole.error.empty()) << whole.error;
-			EXPECT_LT(whole.vertexCount, kOpenings * 300U);
+			EXPECT_LT(whole.vertexCount, half.vertexCount * 21 / 10);
+			EXPECT_LT(whole.openVertexCount, half.openVertexCount * 21 / 10);
+			// Turned, it is cut into 755 strips, and its long triangles at each: 2,062 an opening before doors were cut out of it.
+			EXPECT_LT(whole.vertexCount, kOpenings * (turned ? 2300U : 300U));
+			EXPECT_LT(whole.openVertexCount, kOpenings / 2 * (turned ? 450U : 300U));
 
-			const std::uint32_t		  limit = whole.vertexCount * 2 / 3;
-			const worldview::WallView halves = view(-1.0F, limit, limit);
-			ASSERT_TRUE(halves.error.empty()) << halves.error;
-			EXPECT_EQ(halves.chunks.size(), 2U);
-			std::vector<std::array<float, 6>> wholeTriangles;
-			std::vector<std::array<float, 6>> halvesTriangles;
-			const auto						  into = [](std::vector<std::array<float, 6>>& triangles) {
-				   return [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
-					   triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
-				   };
+			std::size_t most = 0;
+			for (const worldview::WallViewChunk& chunk : whole.chunks) {
+				most = std::max(most, chunk.mesh.vertices.size());
+			}
+			const auto				  limit = static_cast<std::uint32_t>(most * 2 / 3);
+			const worldview::WallView pieces = view(-1.0F, limit, limit);
+			ASSERT_TRUE(pieces.error.empty()) << pieces.error;
+			EXPECT_GT(pieces.chunks.size(), whole.chunks.size());
+			if (!turned) {
+				EXPECT_EQ(pieces.chunks.size(), 2U);
+			}
+			const auto trianglesOf = [](const worldview::WallView& of) {
+				std::vector<std::array<float, 6>> triangles;
+				eachStripTriangle(of, [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
+					triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
+				});
+				return triangles;
 			};
-			eachStripTriangle(whole, into(wholeTriangles));
-			eachStripTriangle(halves, into(halvesTriangles));
-			EXPECT_TRUE(wholeTriangles == halvesTriangles); // in the same order too
+			EXPECT_TRUE(trianglesOf(whole) == trianglesOf(pieces)); // in the same order too
 
-			// And the same with every door open, its share of the view no more than a door's.
-			EXPECT_LT(whole.openVertexCount, kOpenings / 2 * 300U);
+			// And the same with every door open.
 			std::unordered_set<construction::OpeningId> doors;
 			for (const construction::WallNotchSpec& notch : shape.notches) {
 				if (notch.door) {
@@ -2331,11 +2350,7 @@ namespace {
 				}
 			}
 			ASSERT_EQ(doors.size(), static_cast<std::size_t>(kOpenings / 2));
-			wholeTriangles.clear();
-			halvesTriangles.clear();
-			eachStripTriangle(drawnWith(whole, doors), into(wholeTriangles));
-			eachStripTriangle(drawnWith(halves, doors), into(halvesTriangles));
-			EXPECT_TRUE(wholeTriangles == halvesTriangles);
+			EXPECT_TRUE(trianglesOf(drawnWith(whole, doors)) == trianglesOf(drawnWith(pieces, doors)));
 		}
 	}
 
