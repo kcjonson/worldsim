@@ -159,29 +159,29 @@ The drawing steps below read `/api/state?what=drawing`. Their points are world p
 
 ## Two rooms sharing a wall
 
-In a new Quick Start game, at speed 1 (nothing moves or meshes at speed 0). The second room reuses the first room's east wall, so that shared wall has the lower id where it meets the outer walls. Ids come from the views: the foundation's, the walls' (`walls[].id` with `x0,y0,x1,y1`), and the doors' from `?what=construction`; Eve's from `?what=colonists`, by `name`. Points are world points, turned into pixels with `what=camera` ([the camera view](../README.md#the-camera-view)). Centre the camera with `control?action=camera&x=38.5&y=6.5&zoom=12`, so no destination lies under the entity panel (a right-click under the panel gives no order).
+In a new Quick Start game, at speed 1 (nothing moves or meshes at speed 0). The second room reuses the first room's east wall, so that shared wall has the lower id where it meets the outer walls. Ids come from the views: the foundation's, the walls' (`walls[].id` with `x0,y0,x1,y1`), and the doors' from `?what=construction`; whether a door is open from `?what=doors` (`state`); Eve's from `?what=colonists`, by `name`. Points are world points, turned into pixels with `what=camera` ([the camera view](../README.md#the-camera-view)). Centre the camera with `control?action=camera&x=38.5&y=6.5&zoom=12`, so no destination lies under the entity panel (a right-click under the panel gives no order).
 
 22. `foundation?pts=30,2;44,2;44,9;30,9&material=Wood&built=1`: `?what=construction` lists it `Built`; its `id` is FOUND_ID.
 23. `walls?pts=35,3;38,3;38,8;35,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: four walls, all `Built`.
 24. `walls?pts=38,3;41,3;41,8;38,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: three more, seven in all, all `Built`; the wall from (38, 3) to (38, 8) has a lower id than each of the three walls step 24 adds.
-25. `opening?seg=<id of the wall from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`.
-26. `opening?seg=<id of the wall from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`.
+25. `opening?seg=<id of the wall from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`, and `closed`.
+26. `opening?seg=<id of the wall from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`, and `closed`.
 27. `colonist?at=39.5,11&name=Eve`: Eve is listed at (39.5, 11).
 28. `select?colonist=<EVE_ID>`: her panel opens.
 29. `control?action=pause`.
 30. Click Draft (the panel shows no change while paused; the click takes effect on resume): its position is `entity_info_draft`'s `screenBounds` centre in `/api/ui/tree` times `layoutScale` from `?what=uiscale`.
 31. Right-click (39.5, 5.5).
-32. `control?action=resume`: the Draft click takes effect, and Eve, who has wandered a few metres since step 27, is drafted and walks to the order. Read her `x,y` until they stop changing: 38 < x < 41 and 3 < y < 8, inside the second room. On the way she passes north of the rooms (y < 3) and through both doors.
-33. Right-click (39.5, 12): read her `x,y` until they stop changing: y > 8.5, outside the rooms, south of them.
+32. `control?action=resume`: the Draft click takes effect, and Eve, who has wandered a few metres since step 27, is drafted and walks to the order. Read her `x,y` until they stop changing: 38 < x < 41 and 3 < y < 8, inside the second room. On the way she passes north of the rooms (y < 3) and through both doors, each reading `open` as she goes through and `closed` after.
+33. Right-click (39.5, 12): read her `x,y` until they stop changing: y > 8.5, outside the rooms, south of them; each door she passes reads `open`, then `closed`.
 The same rooms drawn as one loop and a divider, which here has the higher id:
 
 34. Start a new Quick Start game and centre the camera as above.
 35. Run step 22's `foundation` command in this game: `?what=construction` lists it `Built`; its `id` is FOUND_ID.
 36. `walls?pts=35,3;41,3;41,8;35,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: four walls, all `Built`.
 37. `walls?pts=38,3;38,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=0`: seven walls, all `Built`; the divider splits the north and south walls at x = 38, and the divider from (38, 3) to (38, 8) has the highest id.
-38. `opening?seg=<id of the north piece from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`.
-39. `opening?seg=<id of the divider from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`.
-40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 38 < x < 41 and 3 < y < 8, inside the second room.
+38. `opening?seg=<id of the north piece from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`, and `closed`.
+39. `opening?seg=<id of the divider from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`, and `closed`.
+40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 38 < x < 41 and 3 < y < 8, inside the second room, each door reading `open` as she goes through and `closed` after.
 41. Right-click (39.5, 7.85), 5 cm in from the south wall's inner face: Eve walks to it and her `x,y` stop changing with y between about 7.47 and 7.59 (she stops within 0.1 m of the point where her disc clears the wall, 0.42 m from its centre line).
 
 **Pass:** steps 22 to 41 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (38, 8.4), or `?what=colonists` never shows her inside the second room; or after step 41 she stands at y 7.600 exactly, pressed against the wall's clearance short of the point and never arriving.
@@ -213,7 +213,7 @@ blueprint that the colonist builds. Omitting it silently skips the scenario.
 `close=1` adds a closing segment between the last and first point. For a 4-corner polygon this
 produces 4 segments. For a 3-corner (triangle) footprint it produces 3.
 
-Steps 32 and 40 depend on what Eve has seen. A door is known only once it is itself seen or touched, and a wall as soon as any of it is, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail.
+Steps 32 and 40 depend on what Eve has seen. A door is known only once it is itself seen or touched, and a wall as soon as any of it is, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail. With the doors shut she sees the divider and its door only once inside; a wall she doesn't know of doesn't stop her planning a way.
 
 On-water and off-navmesh wall placements are refused with the same error as foundations; see
 [../regressions.md](../regressions.md).
