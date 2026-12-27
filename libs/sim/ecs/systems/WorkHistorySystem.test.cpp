@@ -667,6 +667,50 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "mine").open, 0U) << "the first by name";
 		}
 
+		// Nor to one whose only colonist with the tool, or needing none, has seen nothing to cut.
+		TEST_F(WorkHistoryTest, ACategorysCutIsOfSomethingItsCutterHasSeen) {
+			const EntityID ann = colonist();
+			const EntityID bob = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			knows(bob, "Rock", {24.0F, 0.0F});
+			knows(bob, "Tree", {20.0F, 0.0F});
+			addItem(world, *world.getComponent<Inventory>(bob), "Axe", 1);
+			forbid(bob, "mine");
+			container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}});
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "fell_trees").open, 1U);
+			EXPECT_EQ(at(history->table(), "mine").open, 0U) << "she may mine, and knows no rock";
+			knows(ann, "Rock", {24.0F, 0.0F});
+			EXPECT_EQ(at(history->table(), "mine").open, 1U) << "now she does, and it is the first by name";
+		}
+
+		// What the items' own minimums take of a category leaves less for one of their cuts to bring.
+		TEST_F(WorkHistoryTest, AnItemUnderItsMaximumMayBringTheRestOfItsCategory) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			item("Clay", assets::ItemCategory::RawMaterial);
+			harvestable("ClayBank", "dig", "Clay", "");
+			knows(ann, "Tree", {20.0F, 0.0F});
+			knows(ann, "Rock", {24.0F, 0.0F});
+			knows(ann, "ClayBank", {28.0F, 0.0F});
+			addItem(world, *world.getComponent<Inventory>(ann), "Axe", 1);
+			const auto kept = [](const char* name, uint32_t most) {
+				return StorageRule{.defName = name, .category = assets::ItemCategory::RawMaterial, .minAmount = 2, .maxAmount = most};
+			};
+			const EntityID box =
+				container({kept("Wood", 8), kept("Stone", 8), {.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}});
+			const auto cuts = [&] {
+				return std::ranges::count_if(countOpenWork(world, library()).work, [](const OpenWork& work) { return work.source != 0; });
+			};
+			raiseGoals();
+			EXPECT_EQ(cuts(), 2) << "two of each, and six more of either";
+			for (const char* name : {"Wood", "Stone"}) {
+				world.getComponent<StorageConfiguration>(box)->setRule(kept(name, 7));
+			}
+			raiseGoals();
+			EXPECT_EQ(cuts(), 3) << "neither may bring six more";
+		}
+
 		// The goods a goal lists for a category come in the order their ids do, which isn't the same on every machine. Which of
 		// them is the work goes by name.
 		TEST_F(WorkHistoryTest, GoodsPulledForACategoryAreCountedByName) {
