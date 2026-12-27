@@ -30,12 +30,15 @@ namespace assets {
 			return glm::vec2(entity.offset.meters() - from);
 		}
 
+		/// How far off a place may be asked for: a point converts back to metres a fraction of a millimetre away.
+		constexpr double kSlackMeters = 0.001;
+
 		/// The one test for "this is the entity at that place": find(), and through it remove()
 		/// and contains(), use it.
 		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersFromMiddle, const std::string& defName) {
-			constexpr float kEpsilon = 0.001F;
+			constexpr auto	kSlack = static_cast<float>(kSlackMeters);
 			const glm::vec2 diff = offsetFrom(metersFromMiddle, entity);
-			return entity.defName == defName && diff.x * diff.x + diff.y * diff.y < kEpsilon * kEpsilon;
+			return entity.defName == defName && diff.x * diff.x + diff.y * diff.y < kSlack * kSlack;
 		}
 
 	} // namespace
@@ -116,16 +119,34 @@ namespace assets {
 	}
 
 	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersFromMiddle, const std::string& defName) const {
+		const auto inCell = [&](uint32_t cell) -> const PlacedEntity* {
+			const auto cellIt = m_cells.find(cell);
+			if (cellIt == m_cells.end()) {
+				return nullptr;
+			}
+			const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromMiddle, defName); });
+			return it != cellIt->second.end() ? &*it : nullptr;
+		};
 		const std::optional<uint32_t> cell = cellOf(metersFromMiddle);
 		if (!cell) {
 			return nullptr;
 		}
-		const auto cellIt = m_cells.find(*cell);
-		if (cellIt == m_cells.end()) {
-			return nullptr;
+		if (const PlacedEntity* found = inCell(*cell)) {
+			return found;
 		}
-		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromMiddle, defName); });
-		return it != cellIt->second.end() ? &*it : nullptr;
+		// Within the slack of a border, the entity may be filed over it
+		for (const double east : {-kSlackMeters, kSlackMeters}) {
+			for (const double south : {-kSlackMeters, kSlackMeters}) {
+				const std::optional<uint32_t> neighbour = cellOf(metersFromMiddle + glm::dvec2(east, south));
+				if (!neighbour || *neighbour == *cell) {
+					continue;
+				}
+				if (const PlacedEntity* found = inCell(*neighbour)) {
+					return found;
+				}
+			}
+		}
+		return nullptr;
 	}
 
 	bool SpatialIndex::remove(glm::dvec2 metersFromMiddle, const std::string& defName) {
@@ -134,7 +155,7 @@ namespace assets {
 			return false;
 		}
 		const bool tall = found->isTallOccluder;
-		const auto cellIt	= m_cells.find(*cellOf(metersFromMiddle));
+		const auto cellIt	= m_cells.find(*cellOf(found->offset.meters())); // its own cell: the place may be over a border
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;

@@ -286,16 +286,29 @@ TEST(SpatialIndexTests, RemoveWrongDefName) {
 	EXPECT_EQ(index.size(), 1);
 }
 
-// contains() and remove() match by one rule, even for an entity a hair across a cell edge from the
-// queried point: what contains() reports is exactly what remove() takes out.
-TEST(SpatialIndexTests, ContainsAgreesWithRemoveAcrossACellEdge) {
-	SpatialIndex index;
-	index.insert(placed("Tree", 3.9996F, 0.0F)); // one cell; the query point below is in the next
-
-	const glm::dvec2 query = at(4.0F, 0.0F);
-	EXPECT_TRUE(index.hasNearby(query, 0.001F, "Tree")) << "precondition: a radius query sees it";
-	const bool contained = index.contains(query, "Tree");
-	EXPECT_EQ(index.remove(query, "Tree"), contained);
+// A point converts back to metres a fraction of a millimetre off, which for an entity at a border can be the next cell.
+TEST(SpatialIndexTests, EntityAtACellBorderIsFoundFromJustOverIt) {
+	constexpr double kCell = 4.0;
+	constexpr double kHair = 0.0004;
+	for (const glm::dvec2 border : {glm::dvec2(kCell, 1.0), glm::dvec2(1.0, -kCell), glm::dvec2(0.0, 0.0), glm::dvec2(-kCell, kCell)}) {
+		for (const double east : {-kHair, 0.0, kHair}) {
+			for (const double south : {-kHair, 0.0, kHair}) {
+				SCOPED_TRACE(::testing::Message() << border.x << ", " << border.y << " asked " << east << ", " << south);
+				for (const double inside : {0.0, -0.000001}) { // the first and last micrometre either side of the border
+					const glm::dvec2 stands = border + glm::dvec2(inside, inside);
+					const glm::dvec2 asked = border + glm::dvec2(east, south);
+					SpatialIndex	 index;
+					index.insert({.defName = "Tree", .offset = *ChunkOffset::fromMeters(stands)});
+					ASSERT_NE(index.find(asked, "Tree"), nullptr);
+					EXPECT_TRUE(index.contains(asked, "Tree"));
+					EXPECT_EQ(index.find(asked, "Grass"), nullptr);
+					EXPECT_TRUE(index.remove(asked, "Tree"));
+					EXPECT_EQ(index.size(), 0U);
+					EXPECT_EQ(index.find(stands, "Tree"), nullptr);
+				}
+			}
+		}
+	}
 }
 
 TEST(SpatialIndexTests, RemoveFromEmpty) {
