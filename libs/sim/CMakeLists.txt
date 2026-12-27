@@ -111,6 +111,7 @@ add_library(sim
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp
+    construction/DrawnAreas.cpp
     construction/FloorMerge.cpp
     construction/FloorShape.cpp
     construction/ConstructionValidator.cpp
@@ -133,6 +134,10 @@ add_library(sim
     construction/WallShape.cpp
     construction/WallSides.cpp
     construction/WallStand.cpp
+    fields/FieldConfig.cpp
+    fields/FieldEntity.cpp
+    fields/FieldGround.cpp
+    fields/FieldStore.cpp
     nav/ClosedDoors.cpp
     nav/NavInputBuilder.cpp
     nav/globe/GroundNear.cpp

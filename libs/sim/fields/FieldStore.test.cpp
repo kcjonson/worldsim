@@ -1,0 +1,111 @@
+#include "FieldStore.h"
+
+#include <construction/ConstructionPoints.test.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <numbers>
+#include <string>
+
+namespace fields {
+	namespace {
+
+		using construction::test::landingFrame;
+		using geometry::Ring;
+
+		const std::filesystem::path kShipped = test_support::repoRoot() / "assets" / "config" / "fields" / "fields.xml";
+
+		Ring rectangle(std::int64_t width, std::int64_t depth) {
+			return {{0, 0}, {width, 0}, {width, depth}, {0, depth}};
+		}
+
+		// A ring of so many corners, `radius` from its middle.
+		Ring circle(int corners, double radius) {
+			Ring ring;
+			for (int corner = 0; corner < corners; ++corner) {
+				const double turn = 2.0 * std::numbers::pi * corner / corners;
+				ring.push_back({std::llround(radius * std::cos(turn)), std::llround(radius * std::sin(turn))});
+			}
+			return ring;
+		}
+
+		class FieldStoreTest : public ::testing::Test {
+		  protected:
+			void SetUp() override { ASSERT_TRUE(loaded.errors.empty()) << loaded.errors.front(); }
+
+			FieldId addSquare() { return store.add(landingFrame(), rectangle(10'000, 10'000), 0).id; }
+
+			const FieldConfigLoad loaded = loadFieldConfig(kShipped);
+			FieldStore			  store{loaded.config};
+		};
+
+		TEST_F(FieldStoreTest, AnOutlineIsRefusedForWhatIsWrongWithIt) {
+			const auto refusal = [this](const Ring& ring) {
+				return store.add(landingFrame(), ring, 0).refusal;
+			};
+			EXPECT_EQ(refusal({{0, 0}, {9000, 0}}), "need at least 3 points");
+			EXPECT_EQ(refusal(circle(1001, 200'000.0)), "too many points");
+			EXPECT_EQ(refusal(rectangle(3'000'000, 10'000)), "area too large");
+			EXPECT_EQ(refusal({{0, 0}, {9000, 0}, {9000, 400}, {9000, 9000}, {0, 9000}}), "points too close");
+			EXPECT_EQ(refusal({{0, 0}, {9000, 9000}, {9000, 0}, {0, 9000}}), "shape crosses itself");
+			EXPECT_EQ(refusal(rectangle(1500, 1500)), "area too small");
+			EXPECT_TRUE(store.all().empty());
+			EXPECT_EQ(store.version(), 0U) << "a refusal changes nothing";
+			EXPECT_EQ(refusal(circle(1000, 200'000.0)), "");
+		}
+
+		TEST_F(FieldStoreTest, ARingIsKeptAsGivenButForItsWinding) {
+			const Ring	 clockwise{{0, 0}, {0, 10'000}, {10'000, 10'000}, {10'000, 0}};
+			const Field& field = *store.get(store.add(landingFrame(), clockwise, 0).id);
+			EXPECT_EQ(field.ring, rectangle(10'000, 10'000));
+			EXPECT_EQ(field.frame, landingFrame());
+			EXPECT_EQ(field.outline, landingFrame().ring(field.ring));
+		}
+
+		TEST_F(FieldStoreTest, NumbersAndTheNamesMadeOfThemAreGivenOutOnce) {
+			const FieldId first = addSquare();
+			const FieldId second = addSquare();
+			EXPECT_EQ(store.get(first)->name, "Field 1");
+			EXPECT_EQ(store.get(second)->name, "Field 2");
+			EXPECT_EQ(store.remove(second), "");
+			EXPECT_EQ(store.get(second), nullptr);
+			EXPECT_NE(store.remove(second), "");
+			EXPECT_EQ(store.get(addSquare())->name, "Field 3");
+		}
+
+		TEST_F(FieldStoreTest, RowsAndNamesHaveTheirRulesAndOnlyAChangeMovesTheVersion) {
+			EXPECT_NE(store.add(landingFrame(), rectangle(10'000, 10'000), kHalfTurnMillidegrees).refusal, "");
+			const FieldId		field = addSquare();
+			const std::uint64_t made = store.version();
+			EXPECT_NE(store.setRows(field, -1), "");
+			EXPECT_NE(store.setRows(field, kHalfTurnMillidegrees), "");
+			EXPECT_NE(store.rename(field, "  "), "");
+			EXPECT_EQ(store.setRows(field, 0), "");
+			EXPECT_EQ(store.rename(field, "Field 1"), "");
+			EXPECT_EQ(store.version(), made);
+
+			EXPECT_EQ(store.setRows(field, 179'999), "");
+			EXPECT_EQ(store.version(), made + 1);
+			EXPECT_EQ(store.rename(field, "By the creek"), "");
+			EXPECT_EQ(store.version(), made + 2);
+			EXPECT_EQ(store.get(field)->rowMillidegrees, 179'999);
+			EXPECT_EQ(store.get(field)->name, "By the creek");
+		}
+
+		TEST(FieldConfigTest, ANumberMissingOrUnknownIsAnError) {
+			const test_support::TempFolder folder("field-config");
+			const std::filesystem::path	   file = folder.path() / "fields.xml";
+			std::ofstream(
+				file
+			) << "<Fields><mostPoints>1000</mostPoints><leastAreaSquareMeters>0</leastAreaSquareMeters><rows>1</rows></Fields>";
+			EXPECT_EQ(loadFieldConfig(file).errors.size(), 3U) << "no point distance, no area, and an element nothing reads";
+		}
+
+	} // namespace
+} // namespace fields
