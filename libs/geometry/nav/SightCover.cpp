@@ -41,7 +41,6 @@ namespace geometry::nav {
 
 	template <typename Record>
 	bool sightShapeCovered(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightCoverScratch& scratch) {
-		scratch.readRings = false;
 		if (record.locate(centre) < 0) {
 			return false;
 		}
@@ -127,7 +126,7 @@ namespace geometry::nav {
 
 		// Set when the mesh edge meets a core only within the tolerance of a ray from the centre.
 		bool nearRay = false;
-		record.meshEdgesNear(boxLow, boxHigh, scratch.edgeIds, scratch.meshEdges);
+		record.meshEdgesNear(boxLow, boxHigh, scratch.meshEdges);
 		for (const auto& [edgeStart, edgeEnd] : scratch.meshEdges) {
 			if (std::max(edgeStart.x, edgeEnd.x) < boxLow.x || boxHigh.x < std::min(edgeStart.x, edgeEnd.x) || std::max(edgeStart.y, edgeEnd.y) < boxLow.y ||
 				boxHigh.y < std::min(edgeStart.y, edgeEnd.y)) {
@@ -172,7 +171,6 @@ namespace geometry::nav {
 				}
 			}
 		}
-		scratch.readRings = nearRay;
 		return !nearRay || record.groundCovers(shape);
 	}
 

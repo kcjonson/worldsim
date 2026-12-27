@@ -469,11 +469,11 @@ TEST(SightOnPlaces, ForestThinsItAlike) {
 				flat.push_back({.centre = laid.turned[at].a, .widthFactor = width});
 				round.push_back({.centre = laid.edges[at].a, .widthFactor = width});
 			}
-			const SightSideValues flatRanges = forestRanges({0, 0}, kSight, kSight, flat, tunables);
-			const SightSideValues roundRanges = forestRanges({0, 0}, kSight, kSight, round, tunables);
+			const SightSideValues flatDepth = forestLimitedDepth(forestRawDepth({0, 0}, kSight, flat, tunables), kSight, tunables);
+			const SightSideValues roundDepth = forestLimitedDepth(forestRawDepth({0, 0}, kSight, round, tunables), kSight, tunables);
 			for (std::size_t side = 0; side < kSightSides; ++side) {
-				worst = std::max(worst, std::abs(flatRanges[side] - roundRanges[side]));
-				shortened += flatRanges[side] < kSight ? 1 : 0;
+				worst = std::max(worst, std::abs(flatDepth[side] - roundDepth[side]));
+				shortened += flatDepth[side] > 0 ? 1 : 0;
 			}
 		}
 	}
