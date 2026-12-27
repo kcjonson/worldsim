@@ -5000,9 +5000,9 @@ namespace ecs::test {
 
 		[[nodiscard]] bool bringsIn(EntityID hauler) { return getTask(hauler)->deliveryChosen && onWorkDelivery(*getTask(hauler)); }
 
-		/// Run frames until each of `haulers` has lifted some of `item`, one who has standing where he lifted it.
-		[[nodiscard]] bool lift(std::span<const EntityID> haulers, const char* item) {
-			const auto lifted = [&](EntityID hauler) { return carried(hauler, item) > 0; };
+		/// Run frames until each of `haulers` has lifted `units` of `item`, one who has standing where he lifted it.
+		[[nodiscard]] bool lift(std::span<const EntityID> haulers, const char* item, uint32_t units = 1) {
+			const auto lifted = [&](EntityID hauler) { return carried(hauler, item) >= units; };
 			for (int frame = 0; frame < 6000 && !std::ranges::all_of(haulers, lifted); ++frame) {
 				for (const EntityID hauler : haulers) {
 					Task& task = *getTask(hauler);
@@ -5642,11 +5642,12 @@ namespace ecs::test {
 			world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
 			const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
 			world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
-			const EntityID cutter = createColonist({-3.0F, 0.0F});
+			const std::array<EntityID, 1> cutters{createColonist({-3.0F, 0.0F})};
+			const EntityID cutter = cutters[0];
 			remember(cutter, {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
 			for (int round = 0; round < 2; ++round) {
 				SCOPED_TRACE(::testing::Message() << "round " << round);
-				ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 20; }));
+				ASSERT_TRUE(lift(cutters, "Stick", 20));
 				if (round == 0 && takenOffBy == TakenOffBy::Need) {
 					auto& needs = *world->getComponent<NeedsComponent>(cutter);
 					needs.get("digestion").value = 5.0F;
