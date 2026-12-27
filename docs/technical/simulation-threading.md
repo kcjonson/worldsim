@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** draft, waiting for Kevin's approval. Nothing here is built.
+**Status:** approved by Kevin, 2026-12-26. Nothing here is built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
