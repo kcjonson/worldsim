@@ -270,14 +270,9 @@ namespace world_sim {
 			return;
 		}
 		const auto last = lastTurns.find(defName);
-		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0, afterPlacing(defName));
+		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0, AfterPlacing::PlaceAnother);
 		dropPress();
 		LOG_INFO(Game, "Selected '%s' for placement", defName.c_str());
-	}
-
-	AfterPlacing PlacementSystem::afterPlacing(const std::string& defName) {
-		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
-		return def != nullptr && def->capabilities.sleepable.has_value() ? AfterPlacing::PlaceAnother : AfterPlacing::Leave;
 	}
 
 	void PlacementSystem::beginRelocation(ecs::EntityID entityId, const std::string& defName) {

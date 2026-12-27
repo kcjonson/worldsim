@@ -50,7 +50,7 @@ Placing works the way the drawing tools do: it snaps by default, and holding **A
 
 The turn snaps whatever the drawing tools' Angle steps setting says: an item at a stray 3 degrees reads as a mistake, and an item has no rectangle tool to square it.
 
-After the click a thing to sleep on (a Sleeping Spot) keeps its ghost on the pointer at the same turn, so one can be placed for each colonist in a row. Anything else, and any crate, ends placement with its one click.
+After the click whatever was picked from the Production menu (a Sleeping Spot, a Crafting Area) keeps its ghost on the pointer at the same turn, so several can be placed in a row. Giving a crate its spot ends placement with its one click.
 
 **Esc** or right-click leaves placement. While placing, the key guide panel lists Q/E, drag to turn, and Alt.
 

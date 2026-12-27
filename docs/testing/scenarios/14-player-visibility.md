@@ -56,7 +56,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 39. Order him to (-25, -330) and twice more north into the black: the tint's edge sits just outside his bright rim, no dark band between.
 40. Set 10x (`time?speed=3`), order him north into the black twice more, set 1x: the tint's edge sits within a few metres of his rim.
 41. Teleport him to (-23, -29), open Production and click Crafting Area (`production_menu_CraftingArea`), and hover tinted ground at zoom 6: the ghost reads valid.
-42. Click: a crafting area is placed, and the tool closes.
+42. Click: a crafting area is placed, and the tool stays on. Press Escape: it closes.
 43. Jump 250 m south into the black, open Production and click Crafting Area again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
 44. Right-click the black 100 m north of his seen ground (the river is south and west of him): a marker at the edge for a second, and Bob walks there and stops.
 45. As he arrives: a bright disc opens past the old edge.

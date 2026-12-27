@@ -74,8 +74,8 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 21. Press Q: 15.
 22. Hold Alt and press E: 16. Let go and press E: 30.
 23. Press on the ground and drag 100 px right: the ghost stays at the press and turns its red front to the pointer, 270.
-24. Release: nothing is placed, the ghost keeps 270 and follows the pointer again. Click at the pointer: the box is placed there at 270.
-25. Place again: the ghost starts at 270.
+24. Release: nothing is placed, the ghost keeps 270 and follows the pointer again. Click at the pointer: the box is placed there at 270, and the ghost stays to place another. Press Esc.
+25. Start placing again: the ghost starts at 270.
 26. With the 20 degree wall built, hold the ghost 1 m south of its middle and press E round: it stops at 20, 110, 200 and 290 among the 15 degree steps.
 27. Drag to within 7.5 degrees of one of those four: the turn snaps to it.
 28. Turned square to the wall, bring the long side within 12 pixels of the face (0.15 m at zoom 10): it jumps flush against the face.
@@ -140,15 +140,15 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 87. `reveal?on=1`.
 88. `place?def=CraftingArea` and hold the pointer at PX,PY: a see-through patch of earth follows it, the grass showing through, a broken circle scratched in it, a stone chopper and a stick by its rim, no part outline, its blue use area over the circle and no cyan collider.
 89. Press E twice: `what=placement` reads `turnDegrees` 30.
-90. Click: `what=placement` lists the CraftingArea at 30, `"use":"usable"`.
-91. `place?def=CraftingArea` and hold the pointer on the first one's centre: red, "Overlaps an item".
+90. Click: `what=placement` lists the CraftingArea at 30, `"use":"usable"`, and still reads `placing`, `def` `CraftingArea`.
+91. Leave the pointer where it is, on the first one's centre: the ghost is red, "Overlaps an item".
 92. Move it 0.75 m west, half over the first: still "Overlaps an item".
 93. Move it 1.6 m west of the first's centre, clear of it: valid. Press Esc.
 94. `place?def=StorageBox` and hold it at `<PX+2.5>,<PY>`: a see-through chest under a thin lid, the clasp on its front, its blue use area all round it, no clearance, the collider in cyan.
-95. Press E three times and click: placed at 45, its front and right end showing.
+95. Press E three times and click: placed at 45, its front and right end showing. Press Esc.
 96. `place?def=StorageBox` and hold it on the Crafting Area's centre: red, "Overlaps an item" (a body may not lie on a flat item). Press Esc.
 97. `place?def=Shelf` and hold it at `<PX+5>,<PY>`: an open frame with three boards across its front, its use area and its hatched clearance both running 0.75 m out from its front face.
-98. Press Q twice and click: placed at 330.
+98. Press Q twice and click: placed at 330. Press Esc.
 99. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the patch reads `valid` true (colonists walk over it), the box and the shelf `valid` false.
 100. `teleport?colonist=<BID>&to=<PX+2.5>,<PY>`: a 400 naming a placed obstacle.
 101. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the Storage Box and `what=storage` shows Wood 10 in it. `what=colonists` `task.standPoint` may be on any side of the box.

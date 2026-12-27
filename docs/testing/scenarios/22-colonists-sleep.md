@@ -78,7 +78,7 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 37. Move the pointer to open ground and click.
 38. Bob carries the crate there and sets it up: the log reads "Completed place_packaged action".
 39. `what=placement` lists the bed at the new spot with `useAreas`.
-40. Open Production and click Crafting Area, then open it again and click Sleeping Spot: `what=placement` reads `placing`, `def` `SleepingSpot`.
+40. Open Production, click Crafting Area, and click open ground about 30 m from the bed, then 3 m on: `what=placement` lists a `CraftingArea` at each and still reads `placing`, `def` `CraftingArea`. Open Production again and click Sleeping Spot: `placing`, `def` `SleepingSpot`.
 41. Click open ground about 20 m from the bed: `what=placement` lists a `SleepingSpot` at once, with no crate and no colonist work, and still reads `placing`, `def` `SleepingSpot`. Click the same spot again: nothing more is placed. Move the pointer 3 m on: its ghost follows at the same turn. Press Esc: `what=placement` reads `none`.
 42. Set `time?speed=3` for the sleeps that follow.
 43. Teleport Bob to stand 2 m from the bed's front, its south side (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).

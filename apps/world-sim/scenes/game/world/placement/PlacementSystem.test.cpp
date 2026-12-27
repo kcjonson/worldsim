@@ -496,13 +496,15 @@ TEST_F(PlacementFordTest, ANewPickForgetsWhereTheLastGhostStood) {
 	placement->selectBuildItem(kBox);
 	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "picked over one being placed";
 
-	hover({10.0F, kCreekY + 3.0F});
-	ASSERT_TRUE(release());
 	const ecs::EntityID crate = seen.world.createEntity();
 	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 	placement->beginRelocation(crate, kBox);
-	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "a crate's Place after one was placed";
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	ASSERT_FALSE(placement->isActive()) << "finished by the click, not cancelled";
+	placement->beginRelocation(crate, kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "a crate's Place after it was given a spot";
 }
 
 // A wall built beside a still ghost reaches it on the next update: the construction world's revision is part of what
@@ -781,26 +783,9 @@ TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne
 	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
 }
 
-// A thing to sleep on stays on the pointer at its turn after each click, so several go down in a row, none on the spot just
-// taken, until Escape; anything else, a station among them, ends placement after one.
-TEST_F(PlacementFordTest, OnlyAThingToSleepOnStaysOnThePointerOncePlaced) {
-	constexpr const char*	kSleepingSpot = "Test_PlacementSleepingSpot";
-	assets::AssetDefinition spot = partsSquare(kSleepingSpot, kBoxHalfExtent);
-	spot.capabilities.sleepable = assets::SleepableCapability{};
-	assets::AssetRegistry::Get().registerTestDefinition(spot);
-	constexpr const char*	kStation = "Test_PlacementStation";
-	assets::AssetDefinition station = partsSquare(kStation, kBoxHalfExtent);
-	station.capabilities.craftable = assets::CraftableCapability{};
-	assets::AssetRegistry::Get().registerTestDefinition(station);
-	const auto placed = [this](const char* defName) {
-		size_t count = 0;
-		for (auto [entity, appearance] : seen.world.view<ecs::Appearance>()) {
-			count += appearance.defName == defName ? 1U : 0U;
-		}
-		return count;
-	};
-
-	placement->selectBuildItem(kSleepingSpot);
+// A new item stays on the pointer at its turn after each click, so several go down in a row, none on the spot just taken,
+// until Escape; a crate's spot ends placement after one.
+TEST_F(PlacementFordTest, ANewItemStaysOnThePointerOncePlacedAndACrateDoesNot) {
 	hover({10.0F, kCreekY + 3.0F});
 	ASSERT_TRUE(placement->handleTurnKey(1, false));
 	const uint32_t turn = placement->ghostTurnQuanta();
@@ -809,25 +794,25 @@ TEST_F(PlacementFordTest, OnlyAThingToSleepOnStaysOnThePointerOncePlaced) {
 		hover({x, kCreekY + 3.0F});
 		ASSERT_TRUE(release()) << "at x " << x;
 		EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
-		EXPECT_EQ(placement->selectedDefName(), kSleepingSpot);
+		EXPECT_EQ(placement->selectedDefName(), kBox);
 		EXPECT_EQ(placement->ghostTurnQuanta(), turn);
 		EXPECT_TRUE(placement->ghostPosition().isSomewhere()) << "kept between placings";
 		EXPECT_FALSE(release()) << "a second click on the spot just taken";
+		hover({x, kCreekY + 3.0F});
+		EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem) << "the pointer still";
 	}
-	EXPECT_EQ(placed(kSleepingSpot), 3U);
+	size_t placed = 0;
+	for (auto [entity, appearance] : seen.world.view<ecs::Appearance>()) {
+		placed += appearance.defName == kBox ? 1U : 0U;
+	}
+	EXPECT_EQ(placed, 3U);
 	placement->cancel();
 	EXPECT_FALSE(placement->isActive());
-
-	placement->selectBuildItem(kStation);
-	hover({10.0F, kCreekY + 6.0F});
-	ASSERT_TRUE(release());
-	EXPECT_FALSE(placement->isActive());
-	EXPECT_EQ(placed(kStation), 1U);
 
 	const ecs::EntityID crate = seen.world.createEntity();
 	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
-	placement->beginRelocation(crate, kSleepingSpot);
+	placement->beginRelocation(crate, kBox);
 	hover({13.0F, kCreekY + 6.0F});
 	ASSERT_TRUE(release());
 	EXPECT_FALSE(placement->isActive()) << "a crate is one item";
