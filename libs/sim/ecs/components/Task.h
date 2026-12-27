@@ -377,6 +377,8 @@ struct Task {
 	/// The one thing he hauled by its id when the haul ended with it still on him, his own as well as another's. Survives
 	/// clear(). He sets it down before he does anything else (AIDecisionSystem::setDownWhatIsNotHisToKeep).
 	EntityID abandonedThing = kInvalidEntity;
+	/// Whose it was as he hauled it (ChainGoal::owner): given to him since, it is his to keep.
+	EntityID abandonedThingOwner = kInvalidEntity;
 	/// The tools he lifted as goods for his work, which tells one from his equipment of the same kind when it is given away.
 	/// Survives clear(); the next lift drops from it one he no longer holds, or has kept to work with.
 	std::vector<EntityID> liftedTools;
@@ -441,6 +443,7 @@ struct Task {
 	void abandonCargo() {
 		if (chain.carriesOff && chain.takenUniqueItem != kInvalidEntity) {
 			abandonedThing = chain.takenUniqueItem;
+			abandonedThingOwner = chain.goal.owner;
 			return;
 		}
 		if (suspended && suspended->instanceId == instanceId) {
