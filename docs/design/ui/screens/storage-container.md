@@ -51,6 +51,8 @@ One table: a row for each category the container can hold, and under it one for 
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
+**Typing a number.** Clicking into a minimum or maximum selects the number, so typing replaces it, and a second click places the caret.
+
 **Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, and changing the category's changes every item under it that still has the same one. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's changes. An item set back to its category's priority follows it again.
 
 **A category's numbers are totals.** A minimum of 10 on Raw Materials is met by any 10 things under it, 6 Wood and 4 Stick as well as 10 Wood, and a maximum of 50 is reached at 50 of everything together. No item copies them: an item's own minimum is 0 and its maximum "No limit" until somebody sets it, and its own then hold as well as the category's.
