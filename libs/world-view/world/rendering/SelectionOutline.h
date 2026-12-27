@@ -1,7 +1,7 @@
 #pragma once
 
 // SelectionOutline - a selected entity's silhouette, injected into the entity depth-sort stream so a nearer entity
-// correctly occludes a farther selection's outline. Built by SelectionSystem (world-space lines and the depth each
+// correctly occludes a farther selection's outline. Built by SelectionSystem (the lines and the depth each
 // piece draws at), consumed by InstancedEntityRenderer::emitSorted. Most entities are one piece of closed rings at
 // the depth key they draw by (a dynamic entity's is worldview::dynamicDrawKey, a static one's its ground-contact
 // anchorY); a parts item is a piece of open lines a depth strip, each at its strip's anchor, so a colonist in front
@@ -23,12 +23,12 @@ namespace worldview {
 
 	struct SelectionOutline {
 		struct Piece {
-			std::vector<std::vector<cedar::Vec2>> lines; // world metres
+			std::vector<std::vector<cedar::Vec2>> lines; // metres from `origin`'s middle
 			bool									   closed = true;
 			float									   anchorY = 0.0F; // drawn just behind entities with a larger anchorY
 		};
 		std::vector<Piece> pieces; // ascending anchorY
-		/// The lines, the anchors, and itemPosition are metres from this chunk's corner: for an ECS entity the chunk
+		/// The lines, the anchors, and itemPosition are metres from this chunk's middle: for an ECS entity the chunk
 		/// DynamicEntityRenderSystem measures from, and for a placed entity the chunk whose index holds it
 		/// (assets::staticUprightOf), so the keys equal the renderer's bit for bit.
 		world::ChunkCoordinate origin;

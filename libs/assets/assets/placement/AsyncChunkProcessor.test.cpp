@@ -80,8 +80,8 @@ namespace {
 		world::globe::GroundKeeper::HoldId hold{};
 	};
 
-	// Spaced like a tree stand, so both uses of the seed in placement show up: the
-	// per-chunk RNG and the grove field that thins the stand into glades. Marked
+	// Spaced like a tree stand, so both uses of the seed in placement show up: each
+	// spot's own rolls and the grove field that thins the stand into glades. Marked
 	// groundcover, which needs no template, and nothing generates one for this def. Each one
 	// holds a resource pool of several harvests, so one can be left partly harvested.
 	AssetDefinition makeStandDef() {

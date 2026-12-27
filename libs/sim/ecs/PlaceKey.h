@@ -1,7 +1,7 @@
 #pragma once
 
 // The place key: what remembered places, claims, loose piles, and route verdicts name a thing at a place by
-// (docs/technical/world-coordinates.md section 5). It is the point's 0.1 m cell and the thing's
+// (docs/technical/world-coordinates.md section 3). It is the point's 0.1 m cell and the thing's
 // definition themselves, so two keys are equal exactly when the cell and the definition are.
 
 #include <world/coordinates/WorldGrid.h>

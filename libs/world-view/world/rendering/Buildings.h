@@ -1,6 +1,6 @@
 #pragma once
 
-// The buildings, as the view turns them (docs/technical/world-coordinates.md 9.4): floors that touch, planned or built,
+// The buildings, as the view turns them (docs/technical/world-coordinates.md 7.1): floors that touch, planned or built,
 // and the walls on them are one, which stands in the view as one rigid piece (world::GroundTurn::footing). A wall on no
 // floor goes with the walls it meets. A place is a building's when it is on it or within kEdgeMeters of it, so a wall's
 // outer face, an outline round it, and an opening's swing are too. The open ground of a courtyard is not.

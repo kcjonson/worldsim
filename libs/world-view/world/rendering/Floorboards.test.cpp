@@ -97,7 +97,7 @@ namespace {
 	}
 
 	TEST(Floorboards, JointsTileTheRows) {
-		// 9 by 7 m with a corner at the world origin: the row lines at y 0 and y 7 lie on its edges, where the outline
+		// 9 by 7 m with a corner at the frame's zero: the row lines at y 0 and y 7 lie on its edges, where the outline
 		// draws, so 27 of the 29 are joints. Moved 0.1 m south, the line at y 7 is inside it.
 		const Ring					  ring = box(0, 0, 9000, 7000);
 		const std::vector<FloorJoint> joints = jointsOf(memberOf(ring));
