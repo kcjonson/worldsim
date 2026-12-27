@@ -20,10 +20,12 @@
 #include "components/StorageConfiguration.h"
 #include "components/StructureBlueprint.h"
 #include "components/Task.h"
+#include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
 #include "systems/ActionSystem.h"
 #include "systems/ColonyStock.h"
 #include "systems/GoalSystemHelpers.h"
+#include "systems/StorageGoalSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -108,6 +110,7 @@ namespace ecs {
 				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
 				// What a craft or a build needs of the stock is theirs before a storage container's.
 				stockContainers();
+				countOwnedHauls();
 				return std::move(count);
 			}
 
@@ -426,6 +429,58 @@ namespace ecs {
 						wantsCut = goals.remainingNeed(world, each.root->id, each.item, NeedBasis::Harvest) > each.coming.units ? each.cut : nullptr;
 					}
 					openGoods(*each.root, each.item, std::move(each.coming), *each.root, wantsCut);
+				}
+			}
+
+			/// Things somebody owns that belong in a storage container, each toward the best it could go in, and those being
+			/// carried there. What its owner is on the way to is theirs.
+			void countOwnedHauls() {
+				const auto openOne = [&](OpenWork piece) {
+					const auto same = std::ranges::find_if(count.work, [&](const OpenWork& each) {
+						return each.row == piece.row && each.rootGoalId == piece.rootGoalId && each.item == piece.item && each.source == 0;
+					});
+					if (same == count.work.end()) {
+						openIn(std::move(piece));
+						return;
+					}
+					same->stores.insert(same->stores.end(), piece.stores.begin(), piece.stores.end());
+					same->ownedPlaces.insert(same->ownedPlaces.end(), piece.ownedPlaces.begin(), piece.ownedPlaces.end());
+					same->inHand = same->inHand || piece.inHand;
+				};
+				for (auto [colonist, task, member] : world.view<Task, ColonyMember>()) {
+					const ChainProgress& chain = task.chain;
+					if (chain.active() && chain.carriesOff && chain.entryKind == ChainEntryKind::Work && chain.goal.uniqueItem != kInvalidEntity &&
+						chain.row.valid()) {
+						openOne({.row = chain.row, .goalId = chain.goal.goalId, .rootGoalId = chain.goal.rootGoalId, .item = chain.goal.item, .inHand = true});
+					}
+				}
+				const auto* storage = world.tryGetSystem<StorageGoalSystem>();
+				if (storage == nullptr) {
+					return;
+				}
+				ColonyStorageKnowledge knowledge;
+				for (const OwnedHaul& haul : storage->ownedHauls()) {
+					const std::optional<ClaimHolder> claimant = claimedById.holderOf(haul.item);
+					if (!isStillToHaul(world, haul) || (claimant.has_value() && !isMovingThing(world, claimant->colonist, haul.item))) {
+						continue;
+					}
+					const uint32_t	item = definitions.getDefNameId(world.getComponent<UniqueItem>(haul.item)->defName);
+					const GoalTask* root = goals.getGoalByDestination(haul.choices.front().container);
+					const bool		loose = haul.from.place == ItemPlace::Pile;
+					const WorkHandle work = kinds.haulFrom(loose ? assets::CandidateSource::Pile : assets::CandidateSource::StorageContainer);
+					if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || !work.valid() ||
+						!isKnownAt(world, definitions, knowledge, haul.from, item)) {
+						continue;
+					}
+					const world::WorldPoint at = world.getComponent<Location>(haul.from.holder)->point;
+					OpenWork piece{
+						.row = goalWorkRow(reading, {.work = work, .goal = *root, .root = *root, .item = item}),
+						.goalId = root->id,
+						.rootGoalId = root->id,
+						.item = item,
+					};
+					(loose ? piece.ownedPlaces : piece.stores).push_back(loose ? placeKey(at, item) : verdictKeyOf(EntityKey{haul.from.holder}, at));
+					openOne(std::move(piece));
 				}
 			}
 
@@ -1135,10 +1190,13 @@ namespace ecs {
 				const auto shared = [&](const PlaceKey& key) {
 					return actions == nullptr || actions->loosePiles().mayHoldShared(world, work.item, who.memory->getWorldEntity(key)->position);
 				};
-				if (std::ranges::none_of(piles, shared) && work.stores.empty()) {
+				const auto known = [&](const PlaceKey& key) { return who.memory != nullptr && who.memory->getWorldEntity(key) != nullptr; };
+				if (std::ranges::none_of(piles, shared) && work.stores.empty() && std::ranges::none_of(work.ownedPlaces, known)) {
 					return {};
 				}
-				way = std::ranges::any_of(work.stores, hasWay) || std::ranges::any_of(piles, [&](const PlaceKey& key) { return shared(key) && hasWay(key); });
+				way = std::ranges::any_of(work.stores, hasWay) ||
+					  std::ranges::any_of(work.ownedPlaces, [&](const PlaceKey& key) { return known(key) && hasWay(key); }) ||
+					  std::ranges::any_of(piles, [&](const PlaceKey& key) { return shared(key) && hasWay(key); });
 			} else {
 				way = true;
 			}

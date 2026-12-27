@@ -13238,6 +13238,44 @@ namespace ecs::test {
 		ASSERT_TRUE(runLanding([&] { return carries(ana, axe); }));
 	}
 
+	// Hers alone is left to haul, and the table says so: open while it lies there and on its way in, once.
+	TEST_F(HaulForOwnerTest, TheWorkTableCountsIt) {
+		shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+		const auto open = [&] {
+			return countOpenWork(*world, ecs::testing::shippedEntries()).open[rowNamed("stock_tools").index];
+		};
+		const EntityID axe = looseAxe({5.0F, 0.0F}, {});
+		setOwner(*world, axe, ana);
+		EXPECT_FALSE(runLanding([&] { return carries(bob, axe); }, 200));
+		EXPECT_EQ(open(), 1U) << "she knows where it is";
+		remember(bob, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(lifts(bob, axe));
+		EXPECT_EQ(open(), 1U);
+		runStill([] { return false; }, 100);
+		EXPECT_EQ(open(), 1U) << "off the list of what lies about, and still on its way";
+		ASSERT_TRUE(runLanding([&] { return !carries(bob, axe); }));
+		EXPECT_EQ(open(), 0U);
+	}
+
+	TEST_F(HaulForOwnerTest, TheWorkTableSaysWhyNobodyHaulsIt) {
+		shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+		const auto stall = [&] {
+			const OpenWorkCount count = countOpenWork(*world, ecs::testing::shippedEntries());
+			return WorkStalls(*world, ecs::testing::shippedEntries(), count).of(rowNamed("stock_tools")).stall;
+		};
+		set(ana, "hauling", kWorkForbidden);
+		set(bob, "hauling", kWorkForbidden);
+		herAxe({5.0F, 0.0F});
+		runStill([] { return false; }, 100);
+		EXPECT_EQ(stall(), WorkStall::NobodyAllowed);
+		const EntityID cyd = createColonist({0.0F, 5.0F});
+		busy(cyd);
+		EXPECT_EQ(stall(), WorkStall::Unseen);
+		remember(cyd, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+		EXPECT_NE(stall(), WorkStall::Unseen);
+		EXPECT_NE(stall(), WorkStall::None);
+	}
+
 	/// Over ground where a way to a container can be known to fail.
 	class HaulForOwnerOnRealGroundTest : public HaulForOwnerTest {
 	  protected:
