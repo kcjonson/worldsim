@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <utility>
@@ -154,7 +155,13 @@ namespace prototype {
 					walk.nearestMeters = std::min(walk.nearestMeters, distanceTo(from, to, corners));
 				}
 			}
-			std::vector<std::vector<glm::dvec2>> walls;
+			struct Ring {
+				std::vector<glm::dvec2> corners;
+				double					allowed = 0.0; // how near he may come off detailed ground
+			};
+			std::vector<Ring> rings;
+			const glm::dvec2  start = frame.toMeters(waypoints.front());
+			const glm::dvec2  goal = frame.toMeters(waypoints.back());
 			for (const geometry::globe::NavOutline* solid : solids) {
 				if (!boxRound(detailed.globe(), solid->ring).meets(box)) {
 					continue;
@@ -163,36 +170,47 @@ namespace prototype {
 				for (const Place& corner : solid->ring) {
 					ring.push_back(frame.toMeters(corner));
 				}
-				if (solid->provenanceId > 0) {
-					walls.push_back(std::move(ring));
-				} else {
+				if (solid->provenanceId <= 0) {
 					walk.nearestMeters = std::min(walk.nearestMeters, distanceTo(from, to, ring));
 				}
+				const double allowed = std::min({radius, distanceTo(start, start, ring), distanceTo(goal, goal, ring)});
+				rings.push_back({.corners = std::move(ring), .allowed = allowed});
 			}
 			if (walk.nearestMeters < kRoundingMeters) {
 				walk.fault = fault(leg, "touches something solid", walk.nearestMeters);
 				return walk;
 			}
-			const double length = glm::length(to);
-			for (double along = 0.0; along <= length; along += 0.25) {
-				const glm::dvec2 spot = to * (length > 0.0 ? along / length : 0.0);
+			constexpr double kStepMeters = 0.25;
+			const double	 length = glm::length(to);
+			const int		 steps = std::max(1, static_cast<int>(std::ceil(length / kStepMeters)));
+			glm::dvec2		 before = from;
+			bool			 wasOff = false;
+			for (int step = 0; step <= steps; ++step) {
+				const glm::dvec2 spot = to * (static_cast<double>(step) / steps);
+				const double	 along = length * step / steps;
 				const auto		 isOn = [&](const KindMesh& mesh) {
 					  const auto holds = [&](const glm::dvec2& off) { return mesh.locate(frame.toPlace(spot + off * kRoundingMeters)) >= 0; };
 					  return holds({0.0, 0.0}) || holds({1.0, 0.0}) || holds({-1.0, 0.0}) || holds({0.0, 1.0}) || holds({0.0, -1.0});
 				};
-				if (isOn(detailed)) {
-					continue;
-				}
-				if (!isOn(sparse)) {
+				const bool isOff = !isOn(detailed);
+				if (isOff && !isOn(sparse)) {
 					walk.fault = fault(leg, "is off the ground of both meshes", along);
 					return walk;
 				}
-				for (const std::vector<glm::dvec2>& wall : walls) {
-					if (distanceTo(spot, spot, wall) < kRoundingMeters) {
-						walk.fault = fault(leg, "goes through a wall off detailed ground", along);
+				// All of the stretch since the last look: a wall is thin enough to be clipped between two.
+				for (const Ring& ring : rings) {
+					const double nearest = isOff || wasOff ? distanceTo(before, spot, ring.corners) : radius;
+					if (nearest < kRoundingMeters) {
+						walk.fault = fault(leg, "goes through something solid off detailed ground", along);
+						return walk;
+					}
+					if (isOff && (wasOff || step == 0) && nearest < ring.allowed - kRoundingMeters) {
+						walk.fault = fault(leg, "comes too near something solid off detailed ground", nearest);
 						return walk;
 					}
 				}
+				before = spot;
+				wasOff = isOff;
 			}
 		}
 		walk.isTight = walk.nearestMeters < radius - kRoundingMeters;
