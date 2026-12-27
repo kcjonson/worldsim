@@ -67,7 +67,7 @@ Everything in the container, under its categories in the same order as Configura
 
 | Column | What it holds |
 |---|---|
-| Item | a swatch of its colour, for a thing that has one, and its name |
+| Item | a garment's [icon](../../game-systems/colonists/clothing/garments.md#icon), in that garment's own colours, and the thing's name |
 | Count | how many are in the stack |
 | Material | what it was made of; a dash for a thing that isn't made of one material |
 | Quality | Terrible, Poor, Normal, Good, or Excellent; a dash for a thing that has none |
@@ -113,3 +113,5 @@ On cells left empty: "columns that don't apply to a particular cell should have 
 On "No limit" at full strength: "\"No Limit\" should be slightly greyed out, takes up too much visual weight now".
 
 On the icon at the end of the row: "lets put the red ! in the current column".
+
+On a square of the garment's colour beside its name: "what are the red boxes?", and then: "I suppose we can get a small icon of the garmet in there. might need to be created as part of the asset."
