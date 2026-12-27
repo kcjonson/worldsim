@@ -25,6 +25,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -970,11 +971,15 @@ namespace {
 				cedar::RenderTarget::create(kSide, kSide, cedar::TextureFormat::Rgba8, cedar::RenderTarget::Attachments::ColourAndStencil);
 			target.begin();
 			cedar::Primitives::setViewport(kSide, kSide);
+			runsMade = 0;
+			piecesMade = 0;
 			do {
 				cedar::Primitives::clear(cedar::Color::white());
 				cedar::Primitives::beginFrame();
 				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F, look);
 				cedar::Primitives::endFrame();
+				runsMade += cover->counts().wallRuns;
+				piecesMade += cover->counts().wallPieces;
 			} while (cover->seenFeather().counts().cellsWaiting > 0);
 			std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSide) * kSide * 4);
 			target.readPixels(pixels);
@@ -1082,6 +1087,8 @@ namespace {
 		static constexpr int kSteps = 12;
 
 		construction::ConstructionWorld walls;
+		std::size_t runsMade = 0; // of walls, and pieces of them, by the last drawn()
+		std::size_t piecesMade = 0;
 		GLFWwindow* window = nullptr;
 		bool		ok = false;
 		std::string failure;
@@ -1197,6 +1204,87 @@ TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
 	}
 	drawn(kScale);
 	EXPECT_EQ(cover->tintShape().walls, 0U) << "every wall he last saw gone before the first frame that draws them";
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A room 6 m by 4 m with a door in its south wall and a colonist inside: the outer face of the doorway is dark as the wall
+// round it while the door shows shut, and lit up to the door's head while it shows open. That takes none of the walls apart
+// again, and a door out of the view, opened before somebody else, draws nothing here again.
+TEST_F(VisibilityCoverPixelsTest, ADoorwayIsLitWhileItsDoorShowsOpen) {
+	startWalls();
+	world.registerSystem<ecs::DoorSystem>().setConstructionWorld(&walls);
+	const auto roomAt = [&](std::int64_t x) {
+		const std::vector<construction::SegmentId> built =
+			buildWall(std::array<Vec2i64, 5>{{{x - 3000, 0}, {x + 3000, 0}, {x + 3000, -4000}, {x - 3000, -4000}, {x - 3000, 0}}});
+		const construction::OpeningId door = walls.addOpening(built.front(), 0.5F, "Door", "Wood", "Regular");
+		EXPECT_TRUE(walls.setOpeningState(door, construction::FoundationState::Built));
+		return door;
+	};
+	const construction::OpeningId door = roomAt(0);
+	const construction::OpeningId farDoor = roomAt(50000);
+	addColonist({0.0F, -2.0F});
+	addColonist({50.0F, -2.0F});
+
+	constexpr float			  kScale = 60.0F;
+	std::vector<std::uint8_t> pixels;
+	const auto				  draw = [&] {
+		   world.update(0.016F);
+		   world.update(0.016F);
+		   pixels = drawn(kScale);
+	};
+	const auto turn = [&](construction::OpeningId which, bool open) {
+		ASSERT_TRUE(walls.setDoorSetting(which, open ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed));
+		draw();
+		ASSERT_EQ(ecs::PlayerVisibilitySystem::showsDoorOpen(world, which), open);
+	};
+	const auto lightAt = [&pixels](glm::dvec2 meters) {
+		const glm::ivec2 at(glm::dvec2(kSide * 0.5) + meters * static_cast<double>(kScale));
+		return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+	};
+	const double wallHeight = static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters);
+	const double lift =
+		static_cast<double>(worldview::wallLiftFor(worldview::WallLook::FullHeight, assets::GameViewConfig::Get().config())) * wallHeight;
+	const double head = static_cast<double>(assets::ConstructionRegistry::Get().getOpeningType("Door")->headMeters) / wallHeight;
+	ASSERT_LT(head, 0.9);
+	const auto onFace = [&](double along, double share) {
+		return lightAt({along, 0.08 - lift * share});
+	};
+	const auto expectDoorway = [&](int light) {
+		for (const double along : {-0.35, 0.0, 0.35}) {
+			for (const double share : {0.05, 0.4, head - 0.1}) {
+				EXPECT_EQ(onFace(along, share), light) << along << " along, " << share << " up";
+			}
+		}
+	};
+
+	draw();
+	const int dim = lightAt({3.8, 1.0});
+	ASSERT_LT(dim, 200) << "the ground beside the house";
+	EXPECT_EQ(cover->colonists().size(), 1U) << "the other is out of the view";
+	EXPECT_EQ(runsMade, 1U);
+	expectDoorway(dim);
+
+	ASSERT_NO_FATAL_FAILURE(turn(door, true));
+	EXPECT_EQ(runsMade, 0U);
+	EXPECT_GT(piecesMade, 0U);
+	expectDoorway(255);
+	EXPECT_EQ(onFace(0.0, 0.93), dim) << "the wall over it";
+	EXPECT_EQ(onFace(1.0, 0.4), dim) << "the wall beside it";
+
+	for (int settle = 0; settle < 20 && piecesMade > 0; ++settle) {
+		draw();
+	}
+	ASSERT_EQ(piecesMade, 0U);
+	const std::uint64_t before = visibility.doorsSeenRevision();
+	ASSERT_NO_FATAL_FAILURE(turn(farDoor, true));
+	ASSERT_GT(visibility.doorsSeenRevision(), before);
+	EXPECT_EQ(runsMade, 0U);
+	EXPECT_EQ(piecesMade, 0U);
+
+	ASSERT_NO_FATAL_FAILURE(turn(door, false));
+	EXPECT_EQ(runsMade, 0U);
+	EXPECT_GT(piecesMade, 0U);
+	expectDoorway(dim);
 	assets::ConstructionRegistry::Get().clear();
 }
 

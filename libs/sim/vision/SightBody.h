@@ -60,7 +60,8 @@ namespace vision {
 
 		Source	 source = Source::Placed;
 		BodyKind kind	= BodyKind::Soft;
-		// The wall body's index in WallSight's last build, or the placed ring's serial.
+		// The wall body's id in SightBodies, which another body may have once the walls change or a door opens or shuts, or the
+		// placed ring's serial, which no other ever has.
 		std::uint64_t						   id = 0;
 		std::vector<geometry::OccluderSegment> edges;
 		// Per edge, the edge that ends at its corner.

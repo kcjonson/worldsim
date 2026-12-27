@@ -126,7 +126,7 @@ namespace worldview {
 		next.reserve(bodies.shadowEdges->size());
 		// Each new edge takes up a running ease of the same body and lit side whose apex, or the corner it
 		// eases to, is near the new corner (onFaceNear). A wall body's id names it only until the walls
-		// change, so where it is and how large say the body is the same, and the faces say the ease
+		// change or a door opens or shuts, so where it is and how large say the body is the same, and the faces say the ease
 		// is this edge's and not a far corner's. Of several, one easing to this very corner, the farthest
 		// from it first, since its band covers the nearer ones'; else the nearest. Two edges may take the
 		// same one, as where both ends of a bent wall come to show and only one did.

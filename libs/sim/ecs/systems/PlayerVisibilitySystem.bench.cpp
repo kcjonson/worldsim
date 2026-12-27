@@ -9,11 +9,13 @@
 #include "PlayerVisibilitySystem.h"
 #include <construction/ConstructionPoints.test.h>
 
+#include "DoorSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
 #include "../ColonyMembership.h"
 #include "../World.h"
+#include "../components/AgentRadius.h"
 #include "../components/Colonist.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
@@ -139,17 +141,17 @@ namespace {
 	// --- A building beyond the landing area ------------------------------------------------------
 	//
 	// Eight rooms in two rows (columns 5, 8, 4 and 6.5 m, rows 6 and 4.5 m), Wood walls of the Standard
-	// preset with a 1 m gap in the middle of every inner wall and of the two west and the two north
+	// preset with a door in the middle of every inner wall and of the two west and the two north
 	// outer walls of the end rooms, 250 m east of a landing of 150 m: the record starts with nothing
-	// of it. Colonists walk at 2 m/s (20 m/s at 10x) from room to room through the gaps, and one walk
-	// in four goes out of the west gap of the first room to a point 3 to 40 m out and back. Walls
-	// block sight and seen walls join the record, as in the game. Same timing as the walk, and
-	// VisionSystem::update timed on its own: its polygon builds near the walls (6.8).
+	// of it. Colonists walk at 2 m/s (20 m/s at 10x) from room to room through the doors, which open as
+	// they are walked into and shut behind them, and one walk in four goes out of the west door of the
+	// first room to a point 3 to 40 m out and back. Walls and shut doors block sight and seen walls join
+	// the record, as in the game. Same timing as the walk, and VisionSystem::update timed on its own:
+	// its polygon builds near the walls (6.8).
 
 	constexpr std::array<float, 5> kColumnsAt{0.0F, 5.0F, 13.0F, 17.0F, 23.5F};
 	constexpr std::array<float, 3> kRowsAt{0.0F, 6.0F, 10.5F};
 	constexpr glm::vec2			   kBuildingOrigin{250.0F, -5.0F};
-	constexpr float				   kGapHalfMeters = 0.5F;
 
 	glm::vec2 roomCentre(std::size_t column, std::size_t row) {
 		return kBuildingOrigin + glm::vec2{(kColumnsAt[column] + kColumnsAt[column + 1]) / 2.0F, (kRowsAt[row] + kRowsAt[row + 1]) / 2.0F};
@@ -157,29 +159,22 @@ namespace {
 
 	geometry::Vec2i64 millimetres(glm::vec2 meters) { return {std::llround(meters.x * 1000.0F), std::llround(meters.y * 1000.0F)}; }
 
-	// A wall from `from` to `to` (metres from the building's origin), with a gap in its middle when `gap`.
-	void buildWall(construction::ConstructionWorld& walls, glm::vec2 from, glm::vec2 to, bool gap) {
-		auto commit = [&walls](glm::vec2 start, glm::vec2 end) {
-			const construction::SegmentCommitResult result = walls.commitSegment(
-				construction::test::landingFrame(), millimetres(kBuildingOrigin + start),
-				millimetres(kBuildingOrigin + end),
-				"Wood",
-				"Standard",
-				construction::kInvalidFoundation,
-				walls.version()
-			);
-			for (const construction::SegmentId segment : result.createdSegments) {
-				walls.setSegmentState(segment, construction::FoundationState::Built);
-			}
-		};
-		if (!gap) {
-			commit(from, to);
-			return;
+	// A wall from `from` to `to` (metres from the building's origin), with a door in its middle when `hasDoor`.
+	void buildWall(construction::ConstructionWorld& walls, glm::vec2 from, glm::vec2 to, bool hasDoor) {
+		const construction::SegmentCommitResult result = walls.commitSegment(
+			construction::test::landingFrame(), millimetres(kBuildingOrigin + from),
+			millimetres(kBuildingOrigin + to),
+			"Wood",
+			"Standard",
+			construction::kInvalidFoundation,
+			walls.version()
+		);
+		for (const construction::SegmentId segment : result.createdSegments) {
+			walls.setSegmentState(segment, construction::FoundationState::Built);
 		}
-		const glm::vec2 middle = (from + to) / 2.0F;
-		const glm::vec2 along  = glm::normalize(to - from) * kGapHalfMeters;
-		commit(from, middle - along);
-		commit(middle + along, to);
+		if (hasDoor) {
+			walls.setOpeningState(walls.addOpening(result.id, 0.5F, "Door", "Wood", "Regular"), construction::FoundationState::Built);
+		}
 	}
 
 	void buildRooms(construction::ConstructionWorld& walls) {
@@ -206,8 +201,8 @@ namespace {
 		std::vector<glm::vec2> route;
 	};
 
-	// The next walk: to a random room, a column at a time then a row, each step through the gap in the
-	// wall between; or, one in four, out of the west gap of the first room and back.
+	// The next walk: to a random room, a column at a time then a row, each step through the door in the
+	// wall between; or, one in four, out of the west door of the first room and back.
 	void planWalk(Resident& resident, std::mt19937& random) {
 		std::uniform_real_distribution<float> unit(0.0F, 1.0F);
 		const std::size_t					  columns = kColumnsAt.size() - 1;
@@ -230,12 +225,12 @@ namespace {
 			resident.route.push_back(roomCentre(resident.column, resident.row));
 		}
 		if (outside) {
-			const glm::vec2 gap = kBuildingOrigin + glm::vec2{0.0F, (kRowsAt[0] + kRowsAt[1]) / 2.0F};
+			const glm::vec2 door = kBuildingOrigin + glm::vec2{0.0F, (kRowsAt[0] + kRowsAt[1]) / 2.0F};
 			const float		out = 3.0F + 37.0F * unit(random);
 			const float		across = (unit(random) - 0.5F) * 40.0F;
-			resident.route.push_back(gap);
-			resident.route.push_back(gap + glm::vec2{-out, across});
-			resident.route.push_back(gap);
+			resident.route.push_back(door);
+			resident.route.push_back(door + glm::vec2{-out, across});
+			resident.route.push_back(door);
 			resident.route.push_back(roomCentre(0, 0));
 		}
 		const float jitterX = unit(random) - 0.5F;
@@ -259,9 +254,11 @@ namespace {
 			construction::ConstructionWorld walls;
 			buildRooms(walls);
 			World					world;
-			world.registerSystem<TimeSystem>(testPlanetClock());
+			TimeSystem&				time	   = world.registerSystem<TimeSystem>(testPlanetClock());
+			DoorSystem&				doors	   = world.registerSystem<DoorSystem>();
 			VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
+			doors.setConstructionWorld(&walls);
 			vision.setConstructionWorld(&walls);
 			visibility.setConstructionWorld(&walls);
 			visibility.revealLanding(fromLanding(0.0F, 0.0F), 150.0F);
@@ -278,6 +275,7 @@ namespace {
 				world.addComponent<Colonist>(resident.colonist, Colonist{"Resident"});
 				joinColony(world, resident.colonist);
 				world.addComponent<Memory>(resident.colonist, Memory{});
+				world.addComponent<AgentRadius>(resident.colonist, AgentRadius{});
 				residents.push_back(std::move(resident));
 			}
 
@@ -315,6 +313,8 @@ namespace {
 					}
 					ecs::setPosition(world, resident.colonist, kLanding + at);
 				}
+				time.update(kTick); // a door waits for a look later than its last need
+				doors.update(kTick);
 				const auto visionStart = std::chrono::steady_clock::now();
 				vision.update(kTick);
 				visionMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - visionStart).count();

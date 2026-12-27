@@ -115,8 +115,8 @@ namespace worldview {
 			return {screen.data() + first, points.size()};
 		}
 
-		// Per segment of a shape, its built doors and windows that sight passes through, up to where the wall view draws them.
-		std::vector<std::vector<WallOpening>> openingsSeenThrough(
+		// Per segment of a shape, its built windows, and its built doors open or shut, up to where the wall view draws them.
+		std::vector<std::vector<WallOpening>> openingsSightCanPass(
 			const construction::ConstructionWorld& construction, const construction::WallGraphShape& shape, WallLook look, double heightMm
 		) {
 			std::vector<std::vector<WallOpening>> openings(shape.segments.size());
@@ -125,7 +125,7 @@ namespace worldview {
 					continue;
 				}
 				const assets::OpeningTypeDef* type = assets::ConstructionRegistry::Get().getOpeningType(construction.getOpening(notch.opening)->type);
-				if (type == nullptr || !type->transparentToSight) {
+				if (type == nullptr || (!type->transparentToSight && !type->pathable)) {
 					continue;
 				}
 				const auto segment = std::ranges::lower_bound(shape.segments, notch.segment) - shape.segments.begin();
@@ -134,7 +134,8 @@ namespace worldview {
 					{.from = toDouble(notch.from),
 					 .to = toDouble(notch.to),
 					 .sill = static_cast<double>(notch.sillMm) / heightMm,
-					 .head = look == WallLook::ShortWalls ? 1.0 : static_cast<double>(notch.headMm) / heightMm}
+					 .head = look == WallLook::ShortWalls ? 1.0 : static_cast<double>(notch.headMm) / heightMm,
+					 .door = type->transparentToSight ? construction::kInvalidOpening : notch.opening}
 				);
 			}
 			return openings;
@@ -567,14 +568,14 @@ namespace worldview {
 			}
 		}
 		frameCounts.colonists = frameColonists.size();
-		updateWalls(visibility, camera.ground(), featherMm, wallLook);
+		updateWalls(world, visibility, camera.ground(), featherMm, wallLook);
 	}
 
 	// The walls the colonists in view see, each reading the least any of them gives it. A colonist's own are worked out
-	// again when he moves or what he sees does, and the pieces built again only when that changes a reading or the walls are
-	// drawn otherwise.
+	// again when he moves or what he sees does, and the pieces built again only when that changes a reading, the walls are
+	// drawn otherwise, or a door in them shows open or shut that did not.
 	void VisibilityCoverRenderer::updateWalls(
-		const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook
+		ecs::World& world, const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook
 	) {
 		wallScratch.clear();
 		for (const InView& colonist : inView) {
@@ -613,7 +614,8 @@ namespace worldview {
 				StandingStructure& standing = seenWalls.structures.emplace_back(StandingStructure{.id = structure.id, .frame = structure.frame, .runs = {}});
 				for (const construction::WallGraphShape& shape :
 					 construction::wallGraphShapes(*construction, structure, static_cast<double>(viewConfig.walls.taperFraction))) {
-					standing.runs.push_back(standingRun(shape, openingsSeenThrough(*construction, shape, wallLook, heightMm)));
+					standing.runs.push_back(standingRun(shape, openingsSightCanPass(*construction, shape, wallLook, heightMm)));
+					++frameCounts.wallRuns;
 				}
 			}
 			seenWalls.runs.clear();
@@ -673,6 +675,17 @@ namespace worldview {
 			}
 		}
 
+		bool otherDoors = false;
+		if (isRemade || seenWalls.doorsRevision != visibility.doorsSeenRevision()) {
+			seenWalls.doorsRevision = visibility.doorsSeenRevision();
+			doorScratch.clear();
+			std::ranges::copy_if(seenWalls.standing.doors(), std::back_inserter(doorScratch), [&world](construction::OpeningId door) {
+				return ecs::PlayerVisibilitySystem::showsDoorOpen(world, door);
+			});
+			otherDoors = doorScratch != seenWalls.openDoors;
+			std::swap(seenWalls.openDoors, doorScratch);
+		}
+
 		bool changedDarkness = isRemade || otherColonists;
 		for (std::size_t index = 0; index < inView.size(); ++index) {
 			const InView&  colonist = inView[index];
@@ -712,7 +725,7 @@ namespace worldview {
 			}
 		}
 
-		if (!changedDarkness && !otherLift) {
+		if (!changedDarkness && !otherLift && !otherDoors) {
 			return;
 		}
 		seenWalls.colonists.clear();
@@ -723,13 +736,13 @@ namespace worldview {
 				darknessScratch[reading] = std::min(darknessScratch[reading], colonist.state->wallDarkness[reading]);
 			}
 		}
-		if (!isRemade && !otherLift && darknessScratch == seenWalls.darkness) {
+		if (!isRemade && !otherLift && !otherDoors && darknessScratch == seenWalls.darkness) {
 			return;
 		}
 		seenWalls.lift = lift;
 		std::swap(seenWalls.darkness, darknessScratch);
 		pieceScratch.clear();
-		seenWalls.standing.append(seenWalls.darkness, lift, pieceScratch);
+		seenWalls.standing.append(seenWalls.darkness, seenWalls.openDoors, lift, pieceScratch);
 		uploadPieces(pieceScratch, seenWalls.meshes);
 		frameCounts.wallPieces = pieceScratch.size();
 		frameCounts.piecesBuilt += pieceScratch.size();

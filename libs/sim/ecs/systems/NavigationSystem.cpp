@@ -332,7 +332,7 @@ namespace ecs {
 						if (type->pathable) {
 							doors.push_back(span);
 						}
-						if (type->transparentToSight) {
+						if (type->transparentToSight || type->pathable) {
 							reach.push_back(span);
 						}
 					}

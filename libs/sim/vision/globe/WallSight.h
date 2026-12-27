@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -22,7 +23,8 @@
 namespace vision::globe {
 
 	// The walls as sight reads them: which wall an edge belongs to, which edge comes before it, and the faces and openings
-	// (docs/technical/world-coordinates.md 13.6). Every set of walls that meet is one body, and so is each piece that joins two.
+	// (docs/technical/world-coordinates.md 13.6). Every set of walls that meet is one body, and so is each piece that joins two,
+	// and the leaf of each shut door (docs/technical/doors.md section 4).
 	// What only an eye asks, geometry::globe::SightBodies answers, which these stand in with whatever else is in the way.
 	//
 	// A body is measured in its structure's own millimetres, so what it is doesn't hang on where the structure stands.
@@ -36,10 +38,14 @@ namespace vision::globe {
 		// Puts a structure in, or changes it. One that is the same as it was costs only the comparison.
 		void set(StructureKey key, const geometry::globe::Frame& frame, StructureOutline outline);
 		void remove(StructureKey key);
-		// Smaller bodies than this only thin sight. A piece that joins two is opaque whatever its size.
+		// Smaller bodies than this only thin sight. A piece that joins two and a leaf are opaque whatever their size.
 		void setOpaqueLeastDiameterMm(std::int64_t leastMm);
 
-		// Moves whenever any of it does.
+		// Takes the leaves of the open doors out and puts the others' in. `isOpen` is asked once of each door that has a leaf. A
+		// structure that is put in or changed has all of its doors shut until the next call.
+		void setOpenDoors(const std::function<bool(construction::OpeningId)>& isOpen);
+
+		// Moves whenever any of it does, but for a door that opens or shuts.
 		std::uint64_t generation() const { return changes; }
 
 		// The bodies, opaque or not, with some of their outline within the radius, ascending, by their ids in SightBodies.
@@ -49,7 +55,8 @@ namespace vision::globe {
 		SightBody sightBody(std::int32_t body, const geometry::globe::Frame& eye) const;
 
 		// The edges of `near`, sightBody's of one eye, within the radius of it and the wall each is of, a wall's together. The
-		// pieces that join walls are none's.
+		// pieces that join walls are none's, and neither are leaves. `near` was made since the walls last changed and a door
+		// last opened or shut: it is by its bodies' ids, which others may have by now.
 		struct WallEdge {
 			construction::SegmentId	  wall = construction::kInvalidSegment;
 			geometry::OccluderSegment edge;
@@ -61,8 +68,13 @@ namespace vision::globe {
 			construction::OpeningId	  id = construction::kInvalidOpening;
 			geometry::OccluderSegment left;
 			geometry::OccluderSegment right;
+			bool					  hasLeaf = false; // shut, it stops sight
+			bool					  isShut = false;  // and it is
 		};
 		std::vector<OpeningSeen> openingsWithin(const geometry::globe::Frame& eye, std::int64_t radiusMm) const;
+
+		// The leaves of those of `doors` that are shut, by their ids in SightBodies.
+		std::vector<std::int32_t> leavesOf(std::span<const construction::OpeningId> doors) const;
 
 		std::size_t edgeCount() const;
 
@@ -79,7 +91,7 @@ namespace vision::globe {
 			geometry::globe::Place				 centre;
 			geometry::Int128					 diameterSquared;
 			std::int64_t						 diameterMm = 0;
-			bool								 isJoin = false;
+			bool								 isFiller = false; // a join's or a leaf's: no wall's own
 		};
 
 		static constexpr std::int32_t kNoBody = -1;
@@ -87,17 +99,27 @@ namespace vision::globe {
 		struct Structure {
 			geometry::globe::Place	  origin;
 			StructureOutline		  outline;
-			std::vector<std::int32_t> bodies; // a graph's each, then a join's
-			std::vector<std::int32_t> openings;
+			std::vector<std::int32_t> bodies;	// a graph's each, then a join's
+			std::vector<std::int32_t> openings; // in the outline's order
 		};
 
 		struct Opening {
 			construction::OpeningId id = construction::kInvalidOpening;
 			Face					left;
 			Face					right;
+			bool					hasLeaf = false;
+			std::int32_t			leaf = kNoBody; // its body while it is shut
 		};
 
-		std::int32_t addBody(const geometry::globe::Frame& frame, std::span<const StructureOutline::Edge> edges, bool isJoin);
+		std::int32_t addBody(
+			const geometry::globe::Frame&		   frame,
+			std::span<const StructureOutline::Edge> edges,
+			bool									isFiller,
+			std::optional<std::int32_t>				letInto = std::nullopt
+		);
+		std::int32_t addFiller(const geometry::globe::Frame& frame, const geometry::Ring& ring, std::optional<std::int32_t> letInto = std::nullopt);
+		std::int32_t addLeaf(const geometry::globe::Frame& frame, const Structure& structure, const StructureOutline::Opening& opening);
+		void		 removeBody(std::int32_t body);
 		std::int32_t addOpening(const geometry::globe::Frame& frame, const StructureOutline::Opening& opening);
 		void		 take(Structure& structure);
 		const Body&	 bodyOf(std::int32_t id) const { return *wallBodies[static_cast<std::size_t>(id)]; }
