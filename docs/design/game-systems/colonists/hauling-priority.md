@@ -1,0 +1,63 @@
+# Hauling priority
+
+**Status:** Design, not built (WOR-1862)
+**Created:** 2026-12-27
+
+What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
+
+Hauling for a craft or a building site isn't covered: that is work on an order, and comes before stocking storage. Needs come before both.
+
+## What it replaces
+
+Three things keep the score from deciding today ([What orders hauling](./priority-config.md#what-orders-hauling)):
+
+- Once a hauler has goods in hand, more of them come before any other haul, scores aside. In a test Bob walked over 150 m for single stones while a coat lay 6 m from him.
+- A container below its minimum comes before every one that isn't, by one stick or by all of it, next door or a kilometre off.
+- Distance stops counting at 60 m, and nothing records how long a thing has waited, so every haul gets the same bonus for it.
+
+## The score
+
+| Part | Worth | Why |
+|---|---|---|
+| Container level | 0, 300, 600, or 900, for Low to Critical | As today |
+| Below its minimum | 600, plus up to 150 by the share that is missing | Being short matters most; how short matters a little |
+| Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
+| Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
+| More of the same | 150 | A load of stones looks more natural than a mix |
+| His skill, his work numbers, the job he is on | As today | |
+
+Distance is `-300 * log2(1 + metres / 60)`. It replaces the shared distance term, so all work is weighed by it and hauls stay comparable with cutting and building.
+
+Waiting counts from when a thing was put down, dropped, or cut. A stone the world put there hasn't been waiting for anybody, so it gets nothing.
+
+What is missing below a minimum leaves out what others are already bringing, as today.
+
+The weights go in `priority-tuning.xml`.
+
+## Filling a load
+
+What he can carry is as in [Equipment](./equipment.md): both arms hold one stack of one bulky thing, like Wood, and the pack holds a stack of anything smaller in each slot, up to the weight he can bear. So arms never mix, and a pack may.
+
+- With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
+- What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
+- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner.
+
+That covers a container that falls short while he is out, so the separate rule for it (WOR-1860) goes.
+
+Today every haul carries one kind of thing, pack or not. The inventory already allows a mix; the hauling job, which follows one kind of goods to one place, is what has to change.
+
+## Examples
+
+All for containers at Medium, for a hauler with three small stones in his pack unless it says otherwise. The coat and the stones go to one container.
+
+| Choice | Scores | He |
+|---|---|---|
+| A stone 15 m off, or a coat 6 m off | 353, 259 | takes the stone |
+| A stone 40 m off, or the coat | 229, 259 | adds the coat to his load |
+| The same, but the coat goes to another container | 229, 259 | brings the stones in, then takes the coat |
+| A stone 150 m off, or the coat | -92, 259 | adds the coat, and leaves the far stone for another trip |
+| A stone 15 m off, or the coat after a day on the ground | 353, 459 | adds the coat first, then the stone |
+| Empty hands, both 60 m off: goods for a container 1 short of 20, or for an empty one with a minimum | 608, 750 | fills the empty one |
+| Empty hands, both 60 m off: the empty one, or a Critical container above its minimum | 750, 600 | fills the empty one |
+| Empty hands: the empty one, goods 200 m off, or goods 10 m off for a container above its minimum | 415, 233 | fills the empty one |
+| Empty hands: the one 1 short of 20, goods 500 m off, or the goods 10 m off | -59, 233 | does the near one |
