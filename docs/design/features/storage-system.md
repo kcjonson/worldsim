@@ -66,6 +66,12 @@ Higher priority containers "pull" items from lower priority ones.
 
 Goods leave Crate A only down to its own minimum for wood. Containers of equal priority leave each other alone, except that one short of its minimum ranks above all that aren't until it is filled ([Minimums](#container-configuration)).
 
+**What a higher container can spare:**
+1. Crate A has 12 wood at High priority, minimum 10
+2. Crate B is at Medium priority, minimum 10, and has no wood
+3. B takes 2 wood from A, all that A has over its minimum
+4. A doesn't take them back, since they're within B's minimum
+
 **With Max Amounts:**
 1. Crate A has 10 wood at Medium
 2. Crate B set to High priority, max 15 wood
@@ -147,6 +153,12 @@ Different containers hold different item categories:
 ## Addendum: decisions
 
 Kevin, 2026-12-26, on what goes in which container: "owned things can go in shared containers, but un-owned things should not go in owned containers. its essentially a "owned only" filter".
+
+On moving goods between containers: "it should pull from other containers at lower priority levels", and "if one container has 10 wood high priority calls (but no wood) and there was another container that happened to have 10 wood in it at medium or lower priority, there would be a haul [task] to move it between them. thats what the priority is for".
+
+On what a higher container spares a lower one: "if there was a box with a high call for wood and it happened to have 12 wood in it, and another box with a medium call for wood in it and no wood, it would take two wood. since the box with 12 is 2 over its minimum."
+
+On what minimums are for: "its a balancing mechanism. for instance if you have a crafting station for clothing, you want to ensure there is always 10 cloth right there so the crafters aren't taking long trips to the storage room. so as a crafter takes a cloth out, that box immediately calls for a hauler to [replenish it] from other supplies. its supply chain optimization".
 
 On a colonist given a container: "it should prioritize storing their own things there."
 
