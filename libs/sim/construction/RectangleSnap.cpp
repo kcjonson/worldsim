@@ -50,13 +50,12 @@ namespace construction {
 	} // namespace
 
 	RectangleCornerSnap snapRectangleCorner(
-		const ConstructionWorld&		  world,
-		const world::Frame&				  frame,
-		const assets::SnappingConfig&	  snapping,
-		const DrawingAids&				  aids,
-		::cedar::Vec2				  cursor,
-		std::optional<geometry::Vec2i64>  firstCorner,
-		bool							  freeform
+		const SnapShapes&				 shapes,
+		const assets::SnappingConfig&	 snapping,
+		const DrawingAids&				 aids,
+		::cedar::Vec2					 cursor,
+		std::optional<geometry::Vec2i64> firstCorner,
+		bool							 freeform
 	) {
 		const auto placedAt = [](const geometry::Vec2i64& placed, RectangleSnapKind kind) {
 			return RectangleCornerSnap{.point = metersFloatOf(placed), .kind = kind, .placed = placed};
@@ -66,10 +65,10 @@ namespace construction {
 		}
 		// The freeform tool's own queries and radii, so both tools land on existing geometry alike, an
 		// exact tie included (the last of the equal hits).
-		if (const auto corner = nearestFoundationCorner(world, frame, cursor, snapping.vertexSnapRadiusMeters)) {
+		if (const auto corner = nearestShapeCorner(shapes, cursor, snapping.vertexSnapRadiusMeters)) {
 			return placedAt(corner->corner, RectangleSnapKind::Vertex);
 		}
-		if (const auto edge = nearestFoundationEdge(world, frame, cursor, snapping.edgeSnapRadiusMeters)) {
+		if (const auto edge = nearestShapeEdge(shapes, cursor, snapping.edgeSnapRadiusMeters)) {
 			return placedAt(world::rounded(edge->foot.from, edge->foot.offsetMillimeters), RectangleSnapKind::Edge);
 		}
 		const double increment = static_cast<double>(snapping.lengthIncrementMeters);

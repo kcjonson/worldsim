@@ -25,7 +25,7 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 **Rules:** An item has at most one rule in a container, and so does a category. A new rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category, so giving Wood a rule changes nothing for Stick. A category's minimum and maximum are totals: they count everything under it together, in any mix, and hold beside whatever an item under it has of its own. Its priority is the priority of each item that has none of its own. An item can also be ruled out by name while its category is taken. The player sets all of this in the [container's dialog](../ui/screens/storage-container.md#configuration).
 
-**Minimums:** A minimum is the level the colony refills a container to. It keeps nothing back from work: a craft or a construction site takes what it needs from a container down to its last item. Everything in the container counts toward it, whoever owns it: an axe of Ana's does. A container that falls short of a minimum is then filled up again with no order from the player, usually by someone other than the colonist who took the goods. While it is short, it ranks above every container that isn't short of its own minimum, whatever their levels: a minimum is what the player must have there, and a level says where the rest goes. Among containers that are short, the levels decide as usual. That goes for the order of the work: filling it goes ahead of ordinary stocking wherever each container stands, whether the goods are hauled in loose, pulled from another container, or cut. It also goes for what may be pulled: a container short of its minimum takes from one of any level, higher ones too. It never goes ahead of a craft, a construction site, a placed item waiting to be installed, or a need. Goods others are already bringing count as there, so a container about to reach its minimum draws nobody else, and a colonist already filling one goes on though it reaches its minimum on his way. A colonist stocking something else when a container he could fill falls short picks up no more: he delivers what he holds, to the short container itself when it takes that, then goes to fill it. With his arms too full to lift what is short, he turns only for goods in another container: he looks for no loose pile, plant to cut, or thing somebody owns until his hands are free. He goes on with his trip when it fills a minimum itself, when the goods are for a craft or a construction site, or when others are bringing what is short or, with goods of their own to deliver first, go for it next. Pulling is the one thing that leaves a container its minimum: another container takes only what stands above it, or two containers would empty each other for ever.
+**Minimums:** A minimum is the level the colony refills a container to. It keeps nothing back from work: a craft or a construction site takes what it needs from a container down to its last item. Everything in the container counts toward it, whoever owns it: an axe of Ana's does. A container that falls short of a minimum is then filled up again with no order from the player, usually by someone other than the colonist who took the goods. A minimum is what the player must have there, and a level says where the rest goes, so filling a container that is short comes before stocking any that isn't, whatever their levels, and counts for a little more the more of its minimum is missing, whether the goods are hauled in loose, pulled from another container, or cut. How far off the goods are and how long others have waited count too, so work next door can come before a container a stick short whose goods are very far away ([Hauling priority](../game-systems/colonists/hauling-priority.md)). For what may be pulled a container short of its minimum ranks above all that aren't: it takes from one of any level, higher ones too. It never goes ahead of a craft, a construction site, a placed item waiting to be installed, or a need. Goods others are already bringing count as there, so a container about to reach its minimum draws nobody else, and a colonist already filling one goes on though it reaches its minimum on his way. A colonist stocking something else when a container he could fill falls short usually picks up no more: once filling it scores above adding to his load he delivers what he holds, to the short container itself when it takes that and scores best, then goes to fill it. With his arms too full to lift what is short he turns for it all the same, whether it lies loose, stands to be cut, or is in another container, but not for a thing somebody owns until his hands are free. He goes on with his trip when the goods are for a craft or a construction site, or when others are bringing what is short or, with goods of their own to deliver first, go for it next. Pulling is the one thing that leaves a container its minimum: another container takes only what stands above it, or two containers would empty each other for ever.
 
 **How much a refill brings:** a full load, past the minimum and up to the maximum, so a bench drawing two at a time doesn't cost a trip for every two. Containers don't pass goods to and fro: a pull leaves the giver its minimum, one above its own takes nothing from its equals or from higher ones, and a higher one never takes back what lies within another's minimum. In two cases the refill brings the shortage alone, since the rest belongs higher up. One is goods taken out of a container of a higher level. The other is while a container of a higher level, with room, would take the goods from where they lie. Loose goods, and goods already in a colonist's hands, go to a container that names the item or takes its category. Goods in storage go only to one that names the item or is short of its category's minimum, so beside a Storage Box as it starts out, which takes by category, a refill out of another container is still a full load. Food a colonist cuts for a container all goes into it, past the minimum and up to its maximum and the room others' goods on their way leave, and none of that becomes the colonist's own, a drink on the way in or not.
 
@@ -44,7 +44,7 @@ A bench's own container set to Low and fed from a higher store is therefore refi
 
 ## Priority Levels
 
-Five priority levels for each item type:
+Four priority levels for each item type:
 
 | Level | Name | Behavior |
 |-------|------|----------|
@@ -52,7 +52,8 @@ Five priority levels for each item type:
 | 2 | High | Fill before normal |
 | 3 | Medium | Default |
 | 4 | Low | Fill last |
-| - | Not Allowed | Cannot store this item |
+
+What a container may not hold isn't a level: it is an item left unticked in the [container's dialog](../ui/screens/storage-container.md#configuration).
 
 ## Priority-Based Movement
 
@@ -64,7 +65,7 @@ Higher priority containers "pull" items from lower priority ones.
 3. System creates haul task: move wood from A to B
 4. Result: All wood moves to Crate B
 
-Goods leave Crate A only down to its own minimum for wood. Containers of equal priority leave each other alone, except that one short of its minimum ranks above all that aren't until it is filled ([Minimums](#container-configuration)).
+Goods leave Crate A only down to its own minimum for wood. Containers of equal priority leave each other alone, except that one short of its minimum pulls from any until it is filled ([Minimums](#container-configuration)).
 
 **What a higher container can spare:**
 1. Crate A has 12 wood at High priority, minimum 10
@@ -81,7 +82,7 @@ Goods leave Crate A only down to its own minimum for wood. Containers of equal p
 
 **Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority and whatever its minimum, down to nothing. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
 
-## Allowed vs Not Allowed
+## Ticked and unticked items
 
 Containers only show items they CAN hold in their configuration UI.
 
@@ -91,7 +92,7 @@ Containers only show items they CAN hold in their configuration UI.
 
 Player cannot add "Wood" to a Textile Bin - it's not in the list.
 
-**Not Allowed** means: remove from the allowed list. The item will not be stored here even if space exists.
+An unticked item isn't stored here even if space exists.
 
 ## Hauling Task Generation
 

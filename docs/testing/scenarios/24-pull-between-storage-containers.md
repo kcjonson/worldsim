@@ -1,12 +1,12 @@
 # Scenario 24: Pull between storage containers
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet, steps 1 to 14 and the exit. 2026-12-23. Steps 15 to 17 (WOR-1854) are unverified.
+**Last verified:** 2026-12-25 on the round planet, steps 1 to 14 and the exit. 2026-12-23. 2026-12-27 (Debug), steps 1 to 7 and 15 to 17.
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
 up to the higher storage container's limit, never below the lower storage container's own minimum, an item's or a category's
 total, and never sideways or
-down, except into a storage container short of its minimum, which ranks above every one that isn't.
+down, except into a storage container short of its minimum, which takes from one of any priority.
 A build site takes what it needs from a storage container of any priority, its minimum included, and the storage container
 is then filled up again.
 Spec: [storage-system.md](../../design/features/storage-system.md#priority-based-movement).
@@ -49,8 +49,8 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 3. Raise B (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=10`): once Bob is done with any food gathering he was on, his card reads "Hauling" and the task in his selection panel "Pulling Wood from other storage", and `what=storage` then reads A 10 and B 10.
 4. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): an `[AI]` line for Bob reads "Pulling Wood from other storage", then "Started withdraw action" and "Deposited 10 of 10 x Wood into storage <B's id>" (B's `id` is in `what=storage`).
 5. Read `what=storage` 10 s later: still A 10, B 10 (B is at its max).
-6. Give A a minimum and B more room (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Low&min=8&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=20`): Bob carries 2, A reads 8 and B 12, and they stay so.
-7. Raise A above B (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=0&max=0`): Bob carries B's 12 into A in one or two trips, A reads 20 and B is empty, and nothing goes back to B over the next 10 s.
+6. Give A a minimum, and B, the higher, a greater one and more room (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Low&min=8&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=12&max=20`): B is refilled from A, Bob carries 2, A reads 8 and B 12, and they stay so.
+7. Take B's minimum off, then raise A above it (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=20`, then `/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=0&max=0`): Bob carries B's 12 into A in one or two trips, A reads 20 and B is empty, and nothing goes back to B over the next 10 s.
 8. A build site takes from any priority. Find a clear 2.5 m square near him (`/api/dev/flora?rect=<X>,<Y>,<X+2.5>,<Y+2.5>` reads `"trees":0`, `ground` reads `buildableNow` true) and blueprint it: `/api/dev/foundation?pts=<X>,<Y>;<X+2.5>,<Y>;<X+2.5>,<Y+2.5>;<X>,<Y+2.5>&material=Wood&built=0`. Bob's task in `what=colonists` reads "Fetching Wood from storage for a build site", A drops from 20 to 7, the foundation in `what=construction` reads `delivered` `{"Wood":13}` and starts building, and A stays at 7. While he carries the Wood in, open Tasks: "Haul Wood (for building)" reads "Working - Bob; 13 on the way" and "Build structure" reads "Needs materials - Bob".
 9. Give A a minimum of 7 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=7&max=0`) and blueprint a second clear square: Bob takes all 7, and A reads 0. Once he carries them, select the second foundation and click Cancel: he takes the Wood back, and A reads 7 again.
 10. Blueprint the second square again and let him deliver the 7: A reads 0, and in Tasks a "Cut for Wood" row for A appears, "Blocked: needs a tool - Axe" with "needs 7" (there is no axe anywhere: one lying where Bob has seen it, or in a storage container, would clear it).

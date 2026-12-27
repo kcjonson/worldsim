@@ -1131,7 +1131,7 @@ namespace ecs {
 				const auto	   noted = std::ranges::find(task.abandoned, item, &AbandonedCargo::itemDefNameId);
 				const uint32_t spokenFor = noted != task.abandoned.end() ? noted->quantity : 0U;
 				const uint32_t shared = sharedQuantity(*world, actor.inventory, *putting);
-				task.abandon(item, shared - std::min(shared, spokenFor));
+				task.abandon(item, shared - std::min(shared, spokenFor), task.chainBound(item));
 			}
 		}
 		// A tool may go on his belt, which counts toward nothing he carries.
@@ -1152,7 +1152,7 @@ namespace ecs {
 		// What the chain's claims carry is taken off the note before anyone sets it down (setDownAbandonedCargo).
 		if (task.chain.entryKind == ChainEntryKind::Work && lifted.quantity > 0 &&
 			!carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item))) {
-			task.abandon(lifted.item, lifted.quantity);
+			task.abandon(lifted.item, lifted.quantity, task.chainBound(lifted.item));
 		}
 		if (doStepDone(actor, *doStep, lifted, takes)) {
 			// The step runs again on the next item its `every` names, at the next update, as any action starts.
@@ -1789,6 +1789,11 @@ namespace ecs {
 		}
 		const auto* decisions = decisionSystem();
 		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
+		if (goods && lifted.quantity > 0 && decisions != nullptr && decisions->pulls(task)) {
+			task.pulledFrom = progress.source.entity();
+		} else if (goods && lifted.quantity > 0 && goal.refills) {
+			task.fetchedForMinimum = true;
+		}
 		if (lifted.quantity == 0 && !leaves) {
 			// A take that lifted nothing ends the task at the source, unless it carries cargo on to deliver.
 			if (cargo == 0) {
@@ -2221,6 +2226,8 @@ namespace ecs {
 		if (item == progress.goal.item) {
 			progress.goodsTaken = false;
 			progress.goodsClaimed = 0;
+			actor.task.pulledFrom = kInvalidEntity;
+			actor.task.fetchedForMinimum = false;
 		}
 		progress.takenItem = 0;
 		progress.takenUniqueItem = kInvalidEntity;
