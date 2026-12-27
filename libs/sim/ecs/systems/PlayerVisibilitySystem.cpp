@@ -305,10 +305,9 @@ namespace ecs {
 
 	// Off the polygon path the eased shape lies in his leg's ring (sight-softening.md 6.2); on it, it
 	// cuts vision's polygon, round the polygon's build.
-	const PlayerVisibilitySystem::DrawnShape* PlayerVisibilitySystem::drawnVisible(EntityID colonist) const {
-		const VisionSystem* vision	 = world->tryGetSystem<VisionSystem>();
-		const Location*		location = world->getComponent<Location>(colonist);
-		if (vision == nullptr || location == nullptr) {
+	const PlayerVisibilitySystem::DrawnShape* PlayerVisibilitySystem::drawnVisible(EntityID colonist, world::WorldPoint standing) const {
+		const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
+		if (vision == nullptr) {
 			return nullptr;
 		}
 		const std::optional<VisionSystem::SightShape> shape = vision->sightShape(colonist);
@@ -326,7 +325,7 @@ namespace ecs {
 		const std::int64_t drawnMm = vision::drawnVisibleRadiusMm(sightMm);
 		// With something in his way it is drawn in the frame at the build's eye, as that is what the polygon is in.
 		const bool		   hasPolygon = shape->polygon != nullptr;
-		const world::Frame frame	  = hasPolygon ? *shape->eye : world::Frame::at(location->point);
+		const world::Frame frame	  = hasPolygon ? *shape->eye : world::Frame::at(standing);
 		// The same build, place, eased rim, and tunables draw the same shape: a colonist standing still, or
 		// asked twice in a frame, costs nothing here.
 		const std::optional<vision::SideOffsets> drawnOffsets = observer->second.feed.drawnOffsets();
@@ -335,7 +334,7 @@ namespace ecs {
 								  .buildRevision   = shape->buildRevision,
 								  .polygonRevision = shape->polygonRevision,
 								  .holdsPolygon	   = observer->second.feed.holdsPolygon(shape->polygonRevision),
-								  .standing		   = location->point,
+								  .standing		   = standing,
 								  .offsets		   = drawnOffsets.value_or(vision::SideOffsets{}),
 								  .hasOffsets	   = drawnOffsets.has_value(),
 								  .sightMm		   = sightMm,
@@ -349,21 +348,22 @@ namespace ecs {
 		cache.drawn		  = false;
 		cache.shape.frame = frame;
 		cache.shape.bodies.clear();
-		// The polygon he holds is dropped when he jumps, so the frame at its eye reaches him.
-		if (hasPolygon && !key.holdsPolygon) {
+		// The polygon he holds is dropped when he jumps, and the next is built where he went, maybe out of reach of where he
+		// is still drawn.
+		if (hasPolygon && (!key.holdsPolygon || !frame.reaches(standing))) {
 			return nullptr;
 		}
-		const Vec2i64 standing = hasPolygon ? frame.millimeters(location->point) : Vec2i64{0, 0};
+		const Vec2i64 standingMm = hasPolygon ? frame.millimeters(standing) : Vec2i64{0, 0};
 		// A sight too long for forest depth has no ranges to ease: its rim is the sight polygon drawn in
 		// by the ease's inset.
 		std::vector<Vec2i64> eased;
 		if (shape->forest == nullptr) {
-			eased = geometry::sightPolygon(standing, drawnMm - vision->sightTunables().rimEaseMm);
+			eased = geometry::sightPolygon(standingMm, drawnMm - vision->sightTunables().rimEaseMm);
 		} else if (drawnOffsets.has_value()) {
-			// Told by the sides of the build's eye, which near a pole face other ways than those where he stands.
+			// Told by the sides of the build's eye, which near a pole face other ways than those where he is drawn.
 			const geometry::Ring forest = vision::globe::SightTurn(shape->eye->globe(), frame.globe()).ring(drawnForestFor(colonist, *drawnOffsets));
 			eased.resize(forest.size());
-			std::ranges::transform(forest, eased.begin(), [&](const Vec2i64& vertex) { return vertex + standing; });
+			std::ranges::transform(forest, eased.begin(), [&](const Vec2i64& vertex) { return vertex + standingMm; });
 		} else {
 			return nullptr;
 		}
@@ -378,7 +378,7 @@ namespace ecs {
 			cache.drawn = true;
 			return &cache.shape;
 		}
-		const geometry::Ring disc = geometry::sightPolygon(standing, drawnMm);
+		const geometry::Ring disc = geometry::sightPolygon(standingMm, drawnMm);
 		geometry::Ring		 cut  = geometry::starClippedToConvex(*shape->polygon, {0, 0}, disc);
 		if (!cut.empty()) {
 			cut = geometry::starClippedToConvex(cut, {0, 0}, eased);

@@ -9,6 +9,7 @@
 #include "assets/placement/RenderContext.h"
 
 #include "BaseShader.h"
+#include "world/rendering/DrawnFrame.test.h"
 #include "world/rendering/GlTest.test.h"
 #include <cedar/backend/NullBackend.h>
 #include <cedar/backend/gl/GLBackend.h>
@@ -21,6 +22,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
@@ -133,6 +135,7 @@ namespace {
 			ecs::joinColony(world, colonist);
 			world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 			world.getComponent<ecs::Memory>(colonist)->owner = colonist;
+			world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{});
 			return colonist;
 		}
 
@@ -146,9 +149,10 @@ namespace {
 		}
 
 		void frame(float pixelsPerMeter = kPixelsPerMeter) {
+			worldview::test::showNow(world, movers);
 			cedar::Primitives::beginFrameStats();
 			cedar::Primitives::beginFrame();
-			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
+			cover->render(world, movers, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
 			cedar::Primitives::endFrame();
 			// A rect whose mask cedar refuses is never drawn.
 			EXPECT_EQ(cedar::Primitives::getStats().instanceCount, cover->layers().drawn ? 2U : 0U) << "the tint and the unseen fill";
@@ -164,6 +168,7 @@ namespace {
 		ecs::NavigationSystem&					 navigation = world.registerSystem<ecs::NavigationSystem>();
 		ecs::PlayerVisibilitySystem&			 visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
 		std::int64_t							 nextTrunk = 1;
+		worldview::DrawnMovers					 movers;
 		world::WorldCamera						 camera;
 		std::unique_ptr<VisibilityCoverRenderer> cover = std::make_unique<VisibilityCoverRenderer>();
 	};
@@ -473,13 +478,16 @@ namespace {
 		ecs::joinColony(world, colonist);
 		world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 		world.getComponent<ecs::Memory>(colonist)->owner = colonist;
+		world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{});
+		worldview::DrawnMovers movers;
 
 		std::vector<double> told;
 		const auto			frame = [&](double x) {
 			 ecs::setPosition(world, colonist, at(x, 0.0));
 			 world.update(0.016F);
+			 worldview::test::showNow(world, movers);
 			 cedar::Primitives::beginFrame();
-			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
+			 cover.render(world, movers, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
 			 cedar::Primitives::endFrame();
 			 ASSERT_EQ(cover.colonists().size(), 1U);
 			 ASSERT_NE(cover.colonists().front().shadows, nullptr) << "a frame drew no shadows";
@@ -974,6 +982,7 @@ namespace {
 		}
 
 		std::vector<std::uint8_t> drawn(float pixelsPerMeter, worldview::WallLook look = worldview::WallLook::FullHeight) {
+			worldview::test::showNow(world, movers);
 			cedar::RenderTarget target =
 				cedar::RenderTarget::create(kSide, kSide, cedar::TextureFormat::Rgba8, cedar::RenderTarget::Attachments::ColourAndStencil);
 			target.begin();
@@ -983,7 +992,7 @@ namespace {
 			do {
 				cedar::Primitives::clear(cedar::Color::white());
 				cedar::Primitives::beginFrame();
-				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F, look);
+				cover->render(world, movers, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F, look);
 				cedar::Primitives::endFrame();
 				runsMade += cover->counts().wallRuns;
 				piecesMade += cover->counts().wallPieces;
