@@ -1,6 +1,8 @@
 #include "Checks.h"
 
+#include "AnimalWays.h"
 #include "FakeMesh.h"
+#include "KnownSolids.h"
 #include "Runner.h"
 #include "Stage.h"
 #include "WorkBook.h"
@@ -65,6 +67,7 @@ namespace prototype {
 			Settled(const VariantEntry& entry, const CountryMap& map, const Play& play, Kept keeps)
 				: play(play),
 				  stage(play, true),
+				  active(play.chunksBefore.begin(), play.chunksBefore.end()),
 				  variant(entry.make({.map = map, .play = play, .waits = waits, .keeps = keeps})) {
 				variant->prepare();
 			}
@@ -73,6 +76,10 @@ namespace prototype {
 				Requests requests;
 				stage.advance(at, requests);
 				asked = requests.grounds;
+				active.insert(requests.chunksIn.begin(), requests.chunksIn.end());
+				for (const std::int32_t chunk : requests.chunksOut) {
+					active.erase(chunk);
+				}
 				variant->beginStep(at, requests);
 				variant->settle();
 				for (const std::uint32_t route : requests.routes) {
@@ -97,11 +104,13 @@ namespace prototype {
 
 			const MeshVariant&				  mesh() const { return *variant; }
 			const std::vector<std::uint32_t>& groundsAsked() const { return asked; } // in the last tick
+			const std::set<std::int32_t>&	  activeChunks() const { return active; }
 
 		  private:
 			const Play&					 play;
 			WaitClock					 waits;
 			Stage						 stage;
+			std::set<std::int32_t>		 active;
 			std::unique_ptr<MeshVariant> variant;
 			std::vector<std::uint32_t>	 asked;
 		};
@@ -167,21 +176,12 @@ namespace prototype {
 					felled.insert(country.buildings[hut].cleared.begin(), country.buildings[hut].cleared.end());
 				}
 			}
-			const double reach = nav::globe::reachOfGroundRound(kGroundMeters);
 			for (const std::uint32_t id : grounds) {
 				const GroundAsk& ask = play.grounds[id];
 				edits.adds.push_back(ask.outline);
 				chunks.insert(ask.chunks.begin(), ask.chunks.end());
-				map.eachObstacleNear(map.frame().toMeters(ask.centre), reach + country.obstacleReachMeters, [&](const nav::globe::Obstacle& each) {
-					if (solid.contains(&each) || felled.contains(each.key)) {
-						return;
-					}
-					double extent = 0.0;
-					for (const Place& corner : each.outline.ring) {
-						extent = std::max(extent, groundDistanceMeters(country.planet, each.key.place, corner));
-					}
-					if (groundDistanceMeters(country.planet, ask.centre, each.key.place) <= reach + extent) {
-						solid.insert(&each);
+				eachObstacleOn(map, ask, [&](const nav::globe::Obstacle& each) {
+					if (!felled.contains(each.key) && solid.insert(&each).second) {
 						edits.adds.push_back(each.outline);
 					}
 				});
@@ -443,8 +443,10 @@ namespace prototype {
 			std::int64_t											  overtaken = 0; // answers on a version that wasn't the newest
 		};
 		Played playCounted(
-			MeshVariant& variant, bool changesInPlace, const Play& play, const Budgets& budgets, bool isChecked, double shake
+			MeshVariant& variant, bool changesInPlace, const CountryMap& map, const Play& play, const Budgets& budgets, bool isChecked,
+			double shake
 		) {
+			KnownSolids			 known(map, play);
 			Played				 played;
 			Stage				 stage(play, false);
 			const Steps			 steps(play, budgets);
@@ -466,6 +468,7 @@ namespace prototype {
 			};
 			variant.prepare();
 			variant.takeLandings();
+			known.groundsLanded(variant.groundsIn(), variant.version());
 			Tick tick = 0;
 			constexpr Step kDrain = 4000;
 			Step		   drained = 0;
@@ -481,6 +484,9 @@ namespace prototype {
 				for (const std::uint32_t ground : requests.grounds) {
 					isAsked[ground] = true;
 				}
+				for (const std::uint32_t structure : requests.structures) {
+					known.structureAsked(structure, variant.version());
+				}
 				variant.beginStep(step, requests);
 				bool hasGround = false;
 				for (const Landing& landing : variant.takeLandings()) {
@@ -488,6 +494,7 @@ namespace prototype {
 					hasGround = hasGround || landing.kind != AskKind::Structure;
 					if (landing.kind == AskKind::Structure) {
 						played.structures.emplace_back(step, landing.id);
+						known.structureLanded(landing.id, variant.version());
 					}
 					if (landing.kind == AskKind::Ground) {
 						if (++landings[landing.id] > 1) {
@@ -498,6 +505,7 @@ namespace prototype {
 						}
 					}
 				}
+				known.groundsLanded(variant.groundsIn(), variant.version());
 				const auto askRoute = [&](std::uint32_t route) {
 					askedOn[route] = variant.version();
 					variant.askRoute(play.routes[route]);
@@ -555,12 +563,15 @@ namespace prototype {
 					if (answer.outcome != nav::RouteOutcome::Routed) {
 						continue;
 					}
-					if (const Walk walk = variant.walkOf(answer, route, answer.version); !walk.fault.empty()) {
+					const auto walkOn = [&](std::uint64_t version) {
+						return variant.walkPast(answer, route, version, known.near(answer.waypoints, version));
+					};
+					if (const Walk walk = walkOn(answer.version); !walk.fault.empty()) {
 						wrong(name + walk.fault);
 					}
 					// Whoever asked sets out on the ground as it now is.
 					if (answer.version < newest) {
-						if (const Walk walk = variant.walkOf(answer, route, newest); !walk.fault.empty()) {
+						if (const Walk walk = walkOn(newest); !walk.fault.empty()) {
 							++played.stale;
 							wrong(name + "stale, on the newest version " + walk.fault);
 						}
@@ -583,6 +594,14 @@ namespace prototype {
 			for (const Landing& landing : variant.takeLandings()) {
 				if (landing.kind == AskKind::Ground) {
 					++landings[landing.id];
+				} else if (landing.kind == AskKind::Structure) {
+					known.structureLanded(landing.id, variant.version());
+				}
+			}
+			known.groundsLanded(variant.groundsIn(), variant.version());
+			if (const auto kept = variant.solidsKept()) {
+				if (const CheckResult same = compareSolids("at the end ", *kept, known.all()); !same.isPassed) {
+					wrong(same.name + ": " + same.detail);
 				}
 			}
 			for (std::size_t ground = 0; ground < landings.size(); ++ground) {
@@ -685,6 +704,16 @@ namespace prototype {
 			detailed.emplace(variantNamed("detailed"), map, play, Kept::Newest);
 			twin.emplace(variantNamed(entry.name == std::string("merged") ? "sparse" : "merged"), map, play, Kept::Newest);
 		}
+		std::optional<AnimalWays> ways;	 // for one that puts them together over two meshes
+		std::optional<Settled>	  exact; // the same let off with nothing
+		if (entry.waysWithin > 0.0) {
+			ways.emplace(map, play, entry.waysWithin);
+			if (entry.waysWithin > 1.0) {
+				exact.emplace(variantNamed("separate-exact"), map, play, Kept::Newest);
+			}
+		}
+		KnownSolids known(map, play);
+		known.groundsLanded(tested.mesh().groundsIn(), tested.mesh().version());
 		Comparison		 colonists(map, "colonists' answers as with no sparse ground");
 		Comparison		 animals(map, "animals' answers as with one kind of ground");
 		Comparison		 game(map, "colonists' ways as on the game's own mesh, at each comparison");
@@ -714,13 +743,23 @@ namespace prototype {
 			results.push_back(facts);
 			const std::string wrong = tested.mesh().validate();
 			results.push_back({.name = when + "sound, widths, doors, and labels too", .isPassed = wrong.empty(), .detail = wrong});
+			if (const auto kept = tested.mesh().solidsKept()) {
+				results.push_back(compareSolids(when, *kept, known.all()));
+			}
 		};
 		constexpr std::uint32_t kRimWays = 150;
 		std::mt19937			random(11);
 		std::vector<RouteReply> lately; // colonists', since the last comparison
 		for (Tick tick = 0; tick < ticks; ++tick) {
+			for (const std::uint32_t structure : play.world[tick].structures) {
+				known.structureAsked(structure, tested.mesh().version());
+			}
 			std::vector<RouteReply> answers = tested.tick(tick);
 			answered += answers.size();
+			for (const std::uint32_t structure : play.world[tick].structures) {
+				known.structureLanded(structure, tested.mesh().version());
+			}
+			known.groundsLanded(tested.mesh().groundsIn(), tested.mesh().version());
 			if (!play.crossings.empty() && (tick == 0 || !play.world[tick].structures.empty())) {
 				for (const std::size_t each : {0U, 1U}) { // one of either traveller
 					const RouteRequest& route = play.routes[play.crossings[each]];
@@ -731,10 +770,11 @@ namespace prototype {
 			grounds.insert(grounds.end(), tested.groundsAsked().begin(), tested.groundsAsked().end());
 			const std::vector<RouteReply> plain = detailed ? detailed->tick(tick) : std::vector<RouteReply>{};
 			const std::vector<RouteReply> other = twin ? twin->tick(tick) : std::vector<RouteReply>{};
+			const std::vector<RouteReply> best = exact ? exact->tick(tick) : std::vector<RouteReply>{};
 			for (std::size_t at = 0; at < answers.size(); ++at) {
 				const RouteReply&	answer = answers[at];
 				const RouteRequest& route = play.routes[answer.id];
-				const Walk walk = tested.mesh().walkOf(answer, route, answer.version);
+				const Walk walk = tested.mesh().walkPast(answer, route, answer.version, known.near(answer.waypoints, answer.version));
 				if (walkFault.empty() && !walk.fault.empty()) {
 					walkFault = "route " + std::to_string(answer.id) + ": " + walk.fault;
 				}
@@ -748,6 +788,10 @@ namespace prototype {
 									  walk.isTight || detailed->mesh().walkOf(plain[at], route, plain[at].version).isTight);
 					}
 					lately.push_back(answer);
+				} else if (ways) {
+					searchAgain(answer, route);
+					ways->add(route, answer, exact ? best.at(at) : answer, other.at(at),
+							  walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight, searchOn(twin->mesh(), other[at].version));
 				} else if (twin) {
 					// More searches only where there is something to settle: a hopeless one floods the mesh each time.
 					if (const auto has = metersOf(answer); isSame(has, metersOf(other.at(at)))) {
@@ -797,6 +841,14 @@ namespace prototype {
 						};
 						game.add(route, searchOn(tested.mesh(), tested.mesh().version()), onGames, false);
 					}
+					if (ways) {
+						const auto on = [](const Settled& each) { return searchOn(each.mesh(), each.mesh().version()); };
+						ways->judge(
+							tick,
+							{.exact = on(exact ? *exact : tested), .merged = on(*twin), .detailed = on(*detailed)},
+							{.detailed = alone.mesh, .grounds = in, .solids = known, .version = tested.mesh().version(), .activeChunks = tested.activeChunks()}
+						);
+					}
 				}
 				lately.clear();
 			}
@@ -821,7 +873,11 @@ namespace prototype {
 			if (entry.keepsKindsApart) {
 				results.push_back(colonists.result());
 			}
-			results.push_back(animals.result());
+			if (ways) {
+				std::ranges::move(ways->results(), std::back_inserter(results));
+			} else {
+				results.push_back(animals.result());
+			}
 			// Else a twin that leaves something out would agree with itself about it.
 			const auto groundsOf = [](const Settled& each) {
 				std::vector<std::uint32_t> in = each.mesh().groundsIn();
@@ -863,7 +919,7 @@ namespace prototype {
 			return entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keeps = keeps});
 		};
 		const auto	 first = make(Kept::Few);
-		const Played played = playCounted(*first, entry.changesInPlace, play, budgets, true, 0.0);
+		const Played played = playCounted(*first, entry.changesInPlace, map, play, budgets, true, 0.0);
 		results.push_back(resultOf(
 			(load + "each answer is exact on the version it names and open on the newest, and each ground lands once").c_str(), played.faults,
 			std::to_string(played.answered) + " answers, " + std::to_string(played.stops) + " stops, " + std::to_string(played.restarts) +
@@ -878,7 +934,7 @@ namespace prototype {
 		results.push_back({.name = load + "the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
 
 		const auto		  second = make(Kept::None);
-		const Played	  shaken = playCounted(*second, entry.changesInPlace, play, budgets, false, 16.0);
+		const Played	  shaken = playCounted(*second, entry.changesInPlace, map, play, budgets, false, 16.0);
 		const std::size_t same = static_cast<std::size_t>(std::ranges::mismatch(played.log, shaken.log).in1 - played.log.begin());
 		CheckResult		  steady{
 				  .name = load + "the same lands at the same steps however fast it runs",
@@ -901,7 +957,7 @@ namespace prototype {
 		budgets.removals = 4;
 		WaitClock				 waits;
 		FakeMesh				 fake({.map = map, .play = play, .waits = waits, .budgets = budgets});
-		const Played			 played = playCounted(fake, false, play, budgets, false, 0.0);
+		const Played			 played = playCounted(fake, false, map, play, budgets, false, 0.0);
 		const FakeMesh::Seen&	 seen = fake.seen();
 		std::vector<CheckResult> results;
 		results.push_back(resultOf(

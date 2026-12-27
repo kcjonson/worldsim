@@ -664,12 +664,18 @@ namespace prototype {
 	}
 
 	Walk SeparateMesh::walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const {
-		const State on = stateNamed(version);
-		if (route.who == Traveller::Colonist || answer.waypoints.empty()) {
-			return walkOver(on.detailed->mesh, answer.waypoints, kMoverRadiusMillimeters, true);
+		if (route.who != Traveller::Colonist) {
+			throw std::logic_error("an animal's walk needs what is solid from somebody else than this variant");
 		}
-		const SpaceBox box = boxRound(map.country().planet, answer.waypoints).grown(kMoverRadiusMillimeters);
-		return walkOverBoth(*on.sparse, on.detailed->mesh, on.detailed->solids.allNear(box), answer.waypoints, kMoverRadiusMillimeters);
+		return walkOver(stateNamed(version).detailed->mesh, answer.waypoints, kMoverRadiusMillimeters, true);
+	}
+
+	Walk SeparateMesh::walkPast(const RouteReply& answer, const RouteRequest& route, std::uint64_t version, const Outlines& solids) const {
+		if (route.who == Traveller::Colonist) {
+			return walkOf(answer, route, version);
+		}
+		const State on = stateNamed(version);
+		return walkOverBoth(*on.sparse, on.detailed->mesh, solids, answer.waypoints, kMoverRadiusMillimeters);
 	}
 
 } // namespace prototype

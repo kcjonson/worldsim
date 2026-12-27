@@ -46,9 +46,6 @@ namespace prototype {
 			}
 		}
 
-		// The outlines whose boxes meet one, by looking at every one of them and not in the grid, which is for the checks.
-		std::vector<const geometry::globe::NavOutline*> allNear(const geometry::globe::SpaceBox& box) const;
-
 		// In no order to rely on, for the checks.
 		std::vector<const geometry::globe::NavOutline*> all() const;
 

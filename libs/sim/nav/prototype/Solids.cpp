@@ -139,14 +139,4 @@ namespace prototype {
 		return found;
 	}
 
-	std::vector<const NavOutline*> Solids::allNear(const SpaceBox& box) const {
-		std::vector<const NavOutline*> found;
-		for (const Solid& solid : solids) {
-			if (solid.outline != nullptr && boxRound(planet, solid.outline->ring).meets(box)) {
-				found.push_back(solid.outline);
-			}
-		}
-		return found;
-	}
-
 } // namespace prototype

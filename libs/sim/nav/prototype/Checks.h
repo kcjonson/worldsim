@@ -28,6 +28,7 @@ namespace prototype {
 	//    they differ, the better of a search from the start and one from the goal counts for each mesh. The game's own search is
 	//    known to miss the shortest way now and then, and that is let through up to a limit and in few, where the mesh with the longer
 	//    way is shown to have a shorter one than it gave. A way against none never is.
+	//    A variant with VariantEntry::waysWithin has AnimalWays.h's checks for its animals instead.
 	// 4. No way touches what is solid, by plain distances. How many come nearer than the walker's radius is only told: the
 	//    game's own do (WalkCheck.h), and two meshes of the same ground can then differ by a few centimetres.
 	std::vector<CheckResult> checkSettled(const VariantEntry& entry, const CountryMap& map, const Play& play);

@@ -10,6 +10,7 @@ target_link_libraries(mesh-prototype-country PRIVATE sim assets worldgen test-su
 
 # Plays the recorded play. Needs only what the first one wrote.
 add_executable(mesh-prototype EXCLUDE_FROM_ALL
+    AnimalWays.cpp
     AskQueue.cpp
     Checks.cpp
     Country.cpp
@@ -22,6 +23,7 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     KindMeshReads.cpp
     KindRoutes.cpp
     KindSearch.cpp
+    KnownSolids.cpp
     Main.cpp
     Memory.cpp
     Pens.cpp

@@ -198,6 +198,16 @@ namespace prototype {
 		virtual std::optional<FoundWay> searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const = 0;
 		// An answer's walk on a version, its own or another.
 		virtual Walk walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const = 0;
+
+		// For a variant with ground that isn't told what solid things stick out over it: the outlines near the way, by the
+		// recorded country (KnownSolids.h), and those the variant keeps itself, to be held against all of them.
+		using Outlines = std::vector<const geometry::globe::NavOutline*>;
+		virtual Walk walkPast(
+			const RouteReply& answer, const RouteRequest& route, std::uint64_t version, const Outlines& /*solids*/
+		) const {
+			return walkOf(answer, route, version);
+		}
+		virtual std::optional<Outlines> solidsKept() const { return std::nullopt; }
 	};
 
 	// Which states of the mesh the checks can still search, by RouteReply::version.

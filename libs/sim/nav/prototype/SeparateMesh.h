@@ -65,6 +65,8 @@ namespace prototype {
 		std::uint64_t			   version() const override { return landedVersion; }
 		std::optional<FoundWay>	   searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const override;
 		Walk					   walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const override;
+		Walk walkPast(const RouteReply& answer, const RouteRequest& route, std::uint64_t version, const Outlines& solids) const override;
+		std::optional<Outlines> solidsKept() const override { return detailed.solids.all(); }
 
 	  private:
 		struct ChunkEvent {
