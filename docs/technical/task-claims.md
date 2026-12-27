@@ -434,7 +434,8 @@ a player's mark on it is worth) goes first ([What a source costs](./queries-and-
 the walk and the work, a little less for goods already harvested. Within a tier the order (`EvaluatedOption::gatheringRank`, compared after tier and
 before score) is: the carry-in the colonist has already chosen (2), then the cheapest source for the root he
 gathers for (1), then every other option, the carry-in it has not chosen yet and the cheapest source of a fresh
-trip included (0), then last a source that another known one for the same root and item beats (-1), and after that the haul to storage of the tool a cut open to him would fetch (-2,
+trip included (0), then last a source that another known one for the same root and item beats (-1; as he sets out, a cut
+whose work he puts at a better number than every cheaper source's stays at 0, and the score decides), and after that the haul to storage of the tool a cut open to him would fetch (-2,
 [A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)). A pile is
 offered for every root that wants the item, construction sites included. A pile known unreachable (a "no known
 way" verdict in `SourceReachMemo`, or ground not connected to him) is no source and holds nothing back. A pickup

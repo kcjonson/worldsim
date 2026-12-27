@@ -172,6 +172,12 @@ namespace ecs {
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
+			// The need he has set out to meet is seen to before another on its rung, however near that one is met: sleep, met
+			// where he stands, would turn him back from the water again and again. Only a higher rung takes him off it.
+			if (option.needsServed > 0 && option.chainOffer < offers.size()) {
+				option.orderRank = (offers[option.chainOffer].needs & needsSeenTo(currentTask)) != 0 ? 1 : 0;
+			}
+
 			// A wander (an idle row walking to a drawn place) is the idle floor: the draw, not its distance, chose the
 			// point, so no nearest preference applies. Its whole within-tier score is 0 (no distance, skill, age, or
 			// hysteresis).
@@ -195,16 +201,15 @@ namespace ecs {
 
 			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
 			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
-			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, above all of those while it is short of its minimum),
-			// weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
+			// container's level for the item (Low=0..Critical=3), weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
-					const uint8_t rank = destinationRank(*destPriority, stockingChain->goal.refills);
-					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
+					option.storagePriorityBias = static_cast<int16_t>(static_cast<int>(*destPriority) * priorityConfig.getStoragePriorityWeight());
+					option.fillsMinimum = stockingChain->goal.refills;
 				}
 			}
 
@@ -239,6 +244,24 @@ namespace ecs {
 				populatePriorityBonuses(world, containers, registry, option, currentTask, currentTime, offers);
 			}
 		};
+
+		/// Sets EvaluatedOption::leadRank, once every option is scored. The thing in his hands leads whatever the numbers: work
+		/// ranked above it would outscore it as he walked past.
+		void rankWhatGoesFirst(std::vector<EvaluatedOption>& options, const std::vector<ChainOffer>& offers, const Inventory& inventory) {
+			const EvaluatedOption* lead = nullptr;
+			for (EvaluatedOption& option : options) {
+				if (option.status == OptionStatus::Available && offers[option.chainOffer].goesFirst) {
+					option.leadRank = inventory.carryingPackagedEntity == static_cast<uint64_t>(offers[option.chainOffer].target.entity()) ? 3 : 1;
+					lead = lead == nullptr || option.score > lead->score ? &option : lead;
+				}
+			}
+			for (EvaluatedOption& option : options) {
+				if (lead != nullptr && option.status == OptionStatus::Available && option.tier == lead->tier && !offers[option.chainOffer].goesFirst) {
+					// What the player ranks above it and outscores it, and goods in his hands.
+					option.leadRank = (option.workPriorityBonus > lead->workPriorityBonus && option.score > lead->score) || offers[option.chainOffer].carriesIn ? 2 : 0;
+				}
+			}
+		}
 
 	} // namespace
 
@@ -861,8 +884,9 @@ namespace ecs {
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).
 					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
-					if (!action->interruptable) {
-						// A non-interruptable action (an eat, a drink, a relief) runs to its end
+					if (!action->interruptable || (mayHold && newTier == currentTier && selected != nullptr && chainOffers[selected->chainOffer].goesFirst)) {
+						// A non-interruptable action (an eat, a drink, a relief) runs to its end, and any action before work of its
+						// own rung that goes first.
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsWhatIsNoLongerHeld(entity, task)) {
@@ -1164,6 +1188,7 @@ namespace ecs {
 		for (auto& option : trace.options) {
 			priority(option);
 		}
+		rankWhatGoesFirst(trace.options, chainOffers, inventory);
 
 		// Sort by the lexicographic (tier asc, score desc, tiebreakId asc) key. Tier is categorical
 		// and compared first: a far committed_work option always beats any ordinary_need option, with no floor
@@ -1594,7 +1619,7 @@ namespace ecs {
 		// longer hold (SourceReachMemo::keep). Recorded under the epoch as it stands now, however long the
 		// search took: the epoch moving during it says nothing of these targets for him. An answer asked
 		// under a belief he has since left says nothing of them as he believes now. A wander's drawn point is
-		// another point at every decision: nothing to remember.
+		// another point at every decision: only that he is shut in is remembered (SourceReachMemo::recordShutIn).
 		auto*	   memo	   = world->getComponent<SourceReachMemo>(entity);
 		const bool verdict = memo != nullptr && !walksToADrawnPlace(task) &&
 							 (why == RouteFailure::NoStandPoint || (why == RouteFailure::NoKnownWay && task.routeBeliefVersion == memory.beliefVersion));
@@ -1607,6 +1632,9 @@ namespace ecs {
 				} else {
 					memo->recordVerdict(key, now, m_tick);
 				}
+				if (installsWork(task)) {
+					memo->failedInstalls.push_back({key, {}});
+				}
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {
 				memo->recordVerdict(verdictKey(choice.sourceKey, choice.target), now, m_tick);
@@ -1616,6 +1644,15 @@ namespace ecs {
 			*widening = std::min<std::uint8_t>(static_cast<std::uint8_t>(*widening + 1), kMaxRoundWidening);
 		}
 		task.sourceChoices.clear();
+		// A stroll's next points are drawn on his side of the walls.
+		if (memo != nullptr && why == RouteFailure::NoKnownWay && task.routeBeliefVersion == memory.beliefVersion && walksToADrawnPlace(task) &&
+			!task.chain.searches()) {
+			memo->recordShutIn(
+				world->getComponent<Location>(entity)->point,
+				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion},
+				m_tick
+			);
+		}
 		// Walls read open to the draw, so shut in by them he draws points well enough and finds no way to any.
 		if (task.chain.searches() && why != RouteFailure::SnapHeld) {
 			noteSearchMiss(task);

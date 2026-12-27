@@ -932,6 +932,10 @@ namespace ecs {
 		if (go != nullptr) {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
+				if (fetchesForAFullContainer(task)) {
+					endChain(actor, "the storage container it fetches for takes no more of its goods");
+					return;
+				}
 				// A target gone on the way (a remembered thing forgotten, a storage container or entity no longer there, a creature that
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
@@ -1728,15 +1732,32 @@ namespace ecs {
 		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
 		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
-		// root that needs none of it is no delivery.
+		// root that needs none of it is no delivery. Food cut for a storage container all goes in, past its minimum and up to
+		// its maximum and its room net of what others are bringing: any left unclaimed would be his own (carriedAsOwn), where
+		// other goods find a storage container at his next decision.
 		if (cut) {
+			const bool allGoesIn = root->owner == GoalOwner::StorageGoalSystem &&
+								   carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item));
 			uint32_t accepted = std::numeric_limits<uint32_t>::max();
+			if (allGoesIn) {
+				StorageContainerRoomCache rooms;
+				accepted = rooms.roomNetOfInbound(
+					*world,
+					assets::AssetRegistry::Get(),
+					decisions != nullptr ? decisions->claimIndex() : kNoClaims,
+					ClaimExclusion::of(task),
+					root->destinationEntity,
+					lifted.item
+				);
+			}
 			for (const Claim& claim : task.claims) {
-				if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
+				if (!allGoesIn && claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
 					accepted = claim.quantity();
 				}
 			}
-			carried = std::min({std::min(handed + progress.takenQuantity, heldUnits(actor, lifted.item)), accepted, need});
+			carried = std::min(
+				{handed + progress.takenQuantity, heldUnits(actor, lifted.item), accepted, allGoesIn ? wants(NeedBasis::Stock) : need}
+			);
 			if (carried == 0) {
 				endChain(actor, "the root needs none of what its cut landed");
 				return false;
@@ -1791,6 +1812,19 @@ namespace ecs {
 			requestDecision(task);
 		}
 		return true;
+	}
+
+	bool ActionSystem::fetchesForAFullContainer(const Task& task) const {
+		const ChainProgress& progress = task.chain;
+		const ChainGoal&	 goal = progress.goal;
+		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.cargo > 0 || progress.goodsTaken ||
+			progress.stepTarget.entity() == progress.destination.entity()) {
+			return false;
+		}
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const GoalTask*			root = goals.getGoal(goal.rootGoalId);
+		return root != nullptr && root->owner == GoalOwner::StorageGoalSystem &&
+			   goals.remainingNeed(*world, goal.rootGoalId, goal.item, NeedBasis::Stock) == 0;
 	}
 
 	bool ActionSystem::gathers(const Task& task) {
@@ -1888,25 +1922,14 @@ namespace ecs {
 			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
-			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
-			// both hands and counts once. Food is an item's property, not a capability of the thing.
+			// Each stack counted as it is, one definition lookup a stack and nothing allocated. Food is an item's property, not
+			// a capability of the thing.
 			const auto countsDefinition = [&](const assets::AssetDefinition* def, const auto& defNameId) {
 				return def != nullptr && (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(defNameId(), capability));
 			};
-			const auto counts = [&](const ItemStack& stack) {
+			held = unitsCarried(inventory, [&](const ItemStack& stack) {
 				return countsDefinition(registry.getDefinition(stack.defName), [&] { return registry.getDefNameId(stack.defName); });
-			};
-			for (const ItemStack& stack : inventory.items) {
-				held += counts(stack) ? stack.quantity : 0U;
-			}
-			if (inventory.leftHand.has_value() && counts(*inventory.leftHand)) {
-				held += inventory.leftHand->quantity;
-			}
-			const bool mirrored = inventory.leftHand.has_value() && inventory.rightHand.has_value() &&
-								  inventory.leftHand->defName == inventory.rightHand->defName && ecs::itemIsTwoHand(registry, inventory.rightHand->defName);
-			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
-				held += inventory.rightHand->quantity;
-			}
+			});
 			if (episode != nullptr && episode->takenItem != 0 &&
 				countsDefinition(registry.getDefinitionById(episode->takenItem), [&] { return episode->takenItem; })) {
 				held -= std::min(held, setAsideUnits(episode, episode->takenItem));

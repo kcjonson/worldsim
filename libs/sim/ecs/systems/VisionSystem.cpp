@@ -1,5 +1,6 @@
 #include "VisionSystem.h"
 
+#include "ColonyStock.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -889,7 +890,7 @@ namespace ecs {
 
 		for (const StaleCandidate& candidate : stale) {
 			if (!candidate.seen) {
-				memory.forgetWorldEntity(candidate.position, candidate.defNameId);
+				forgetGone(*world, memory, candidate.position, candidate.defNameId);
 			}
 		}
 

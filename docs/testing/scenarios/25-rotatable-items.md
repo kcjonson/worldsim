@@ -233,3 +233,4 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place, as before.
 181. `ui/lint` reads `"count":0`.
 182. Exit the game.
+183. In a fresh game at the setup of step 107, `time?speed=0`, `foundation?pts=<BX+3>,<BY>;<BX+7>,<BY>;<BX+7>,<BY+3>;<BX+3>,<BY+3>&material=Wood&built=0`, `give?material=Wood&n=80&where=site`, `spawn?def=StorageBox&at=<BX-4>,<BY>&n=1&scatter=0`, `give?material=Stick&n=5&where=loose&at=<BX-2>,<BY+2>`, `package?def=Shelf&at=<BX>,<BY+8>&target=<BX>,<BY+12>`, then `time?speed=1`: the first colonist to take work places the shelf, and the foundation and the sticks wait for it or for the others. Exit the game.

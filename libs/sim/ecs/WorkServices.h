@@ -113,7 +113,8 @@ namespace ecs {
 	struct GatheringStanding {
 		/// A cut or a pile: the one the colonist, gathering for its root and item (gathersFor), tops his trip up from.
 		bool topsUp = false;
-		/// A cut or a pile: another costs him less, or walking in first and coming back does.
+		/// A cut or a pile: another costs him less, or walking in first and coming back does. Not a cut he would set out for
+		/// whose row he puts before every cheaper one's: the score decides between those.
 		bool dearer = false;
 		/// A carry-in: the delivery he has chosen to walk, to this destination.
 		bool deliveryChosen = false;

@@ -33,7 +33,7 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID 
 		.choices = ecs::CraftMaterials(world),
 		.world = &world,
 	};
-	materials.obtainable.merge(ecs::collectColonyStock(world, registry));
+	materials.obtainable.merge(ecs::collectColonyStock(world, registry, ecs::collectKnownGone(world)));
 
 	const auto*	   craft = ecs::GoalTaskRegistry::Get().getGoalByDestination(station);
 	const uint64_t root = craft != nullptr ? craft->id : 0U;
@@ -235,7 +235,7 @@ std::string toolOwnedText(ecs::World& world, const assets::AssetRegistry& regist
 	}
 	// A shared tool of another definition makes "every Axe" untrue.
 	if (!unowned.empty()) {
-		const std::unordered_set<uint32_t> stock = ecs::collectColonyStock(world, registry);
+		const std::unordered_set<uint32_t> stock = ecs::collectColonyStock(world, registry, ecs::collectKnownGone(world));
 		if (std::ranges::any_of(unowned, [&](uint32_t item) { return stock.contains(item) || sharedOnSomebody.contains(item); })) {
 			return {};
 		}

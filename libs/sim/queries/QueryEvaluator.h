@@ -262,6 +262,9 @@ namespace queries {
 		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
 		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
 		bool decisionDraws = false;
+		/// A drawn point past a built wall is skipped: for a creature found shut in, as its ground is labelled as if every wall
+		/// were open.
+		bool drawsInsideWalls = false;
 	};
 
 	/// When a remembered harvestable of a definition at a position is ready to give again, at a simulation

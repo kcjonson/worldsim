@@ -6,6 +6,7 @@
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -1459,6 +1460,45 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	EXPECT_FALSE(remembers(world, observer, pilePos)) << "a pile gone from in view is forgotten";
 	EXPECT_TRUE(remembers(world, observer, containerPos));
 	EXPECT_TRUE(remembers(world, observer, placedPos));
+}
+
+// A colonist who looks where he remembers a pile and sees it gone knows it is gone while another still remembers it, and no
+// longer once something lies there again in his sight.
+TEST_F(VisionSystemTest, WhoeverSeesAPileGoneKnowsItIsGone) {
+	AssetRegistry&	  reg = AssetRegistry::Get();
+	const uint32_t	  target = reg.registerSyntheticDefinition("Test_VisionPile", static_cast<uint16_t>(1U << static_cast<unsigned>(CapabilityType::Carryable)));
+	const auto		  spawnPile = [&](World& world, glm::vec2 at) {
+		const EntityID pile = spawnTarget(world, at);
+		world.getComponent<Appearance>(pile)->defName = "Test_VisionPile";
+		return pile;
+	};
+	PlacementExecutor executor(reg);
+	placeTargets(executor, {{6.0F, 6.0F}}); // a live index for the chunk the pile lies in
+
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+
+	const glm::vec2 pilePos{3.0F, 1.0F};
+	const EntityID	pile = spawnPile(world, pilePos);
+	const EntityID	bob = spawnObserver(world, {0.5F, 0.5F});
+	const EntityID	ann = spawnObserver(world, {0.5F, 90.0F});
+	joinColony(world, bob);
+	joinColony(world, ann);
+	world.getComponent<Memory>(ann)->rememberWorldEntity(kLanding + pilePos, target, reg.getCapabilityMask(target));
+	tick(sys);
+	ASSERT_TRUE(world.getComponent<Memory>(bob)->knowsWorldEntity(kLanding + pilePos, target));
+
+	world.destroyEntity(pile);
+	tick(sys);
+	EXPECT_EQ(world.getComponent<Memory>(bob)->knownGone, std::vector<ecs::PlaceKey>{ecs::placeKey(kLanding + pilePos, target)});
+	EXPECT_TRUE(world.getComponent<Memory>(ann)->knowsWorldEntity(kLanding + pilePos, target)) << "she hasn't looked";
+
+	spawnPile(world, pilePos);
+	tick(sys);
+	EXPECT_TRUE(world.getComponent<Memory>(bob)->knownGone.empty());
 }
 
 // A crated item is used for nothing (a crated bed is no bed), so it is not remembered; one the player
