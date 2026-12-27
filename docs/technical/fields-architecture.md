@@ -1,6 +1,6 @@
 # Fields: drawing and clearing
 
-**Status:** settled, not built.
+**Status:** settled. Items 1 to 4 of the [build order](#build-order) are written; the rest are not.
 **Created:** 2026-12-27
 
 The player draws a field, and colonists clear it. This is the first of four steps toward the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). Step 2 gives each spot of ground a state that is remembered (cleared, tilled, sown) and cuts work into strips, step 3 adds air temperature, and step 4 the crop. They appear here only where they attach ([What the next steps attach to](#what-the-next-steps-attach-to)).
@@ -188,7 +188,7 @@ When the outline first closes, or as a rectangle takes its second corner, the di
 
 Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. `FieldTarget` is its own `AreaRows`, which holds the turn until the shape is placed or dropped.
 
-A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandle`) on it: a line from the field's middle along its rows to a round grip, the same size on the screen at any zoom. Dragging the grip round the middle takes multiples of 15 degrees, or any angle with Alt, as an item turned by a drag does; the lines follow, and the release writes `setRows`. Esc or a right click drops the drag. The handle goes when Turn rows is pressed again or something else is selected.
+A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandle`) on it: a line along its rows to a round grip, the same size on the screen at any zoom. It stands on the field's middle, or, where that is out of view, on the field's ground nearest the middle of the view, and a drag keeps it where it stood at the press. Dragging the grip round its foot takes multiples of 15 degrees, or any angle with Alt, as an item turned by a drag does; the lines follow, and the release writes `setRows`. Esc or a right click drops the drag. The handle goes when Turn rows is pressed again or something else is selected.
 
 ### On the ground
 

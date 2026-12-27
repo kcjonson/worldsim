@@ -33,7 +33,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 8. Pick Build, then Foundation, and move near Field 1's south edge: the pointer catches it. Click (-44, 3) and (-40, 7): refused with "overlaps Field 1". Press Esc until the tool is off.
 9. Click inside Field 1 (again if a plant takes the first click): a gold outline, its lines, and a panel with `Field 1`, `Area: 40.0 m²`, `Row direction: 0°`, Turn rows, Rename, and Remove field. `/api/ui/lint` is `"count":0`.
 10. Click Turn rows: a line with a round grip on the field's middle. Drag the grip to straight south of the middle: the lines turn by 15° steps under the pointer, by any angle with Alt held; release: `Row direction: 90°`.
-11. Drag it again and press Esc before the release: the lines go back to 90° and the field stays selected. Click Turn rows: the handle goes.
+11. Drag it again and press Esc before the release: the lines go back to 90° and the field stays selected. Zoom in and pan until the field's middle is off the window: the handle stands on the part in view. Click Turn rows: the handle goes.
 12. Click Rename, clear the name: Rename in the dialog is disabled, and Enter does nothing. Type `North rows` and press Enter: the dialog closes, the panel reads the new name, and neither the rooms nor the nav overlay came on.
 13. Click Remove field: the button reads `Confirm removal` and the field stays. Click the ground, then the field: it reads `Remove field` again.
 14. Click it twice: the field and its panel go, and a toast reads "Field removed" with its name.

@@ -133,9 +133,9 @@ add_library(world-sim-game STATIC
     scenes/game/world/construction/DrawingStatusHint.cpp
     scenes/game/world/construction/DrawingSystem.cpp
     scenes/game/world/construction/FieldGeometryCache.cpp
+    scenes/game/world/construction/FieldRowHandle.cpp
     scenes/game/world/construction/FieldTarget.cpp
     scenes/game/world/construction/FoundationSizing.cpp
-    scenes/game/world/construction/FieldRowHandle.cpp
     scenes/game/world/construction/FoundationTarget.cpp
     scenes/game/world/construction/KeyGuideVisibility.cpp
     scenes/game/world/construction/LockMarks.cpp

@@ -1,8 +1,9 @@
 #pragma once
 
-// The handle that turns a placed field's rows (docs/technical/fields-architecture.md, Row direction): a line from the
-// field's middle along its rows to a grip, put on by the field's panel and gone once another thing is selected. The grip
-// is dragged round the middle by the steps Q and E take, and the rows are set where it is let go.
+// The handle that turns a placed field's rows (docs/technical/fields-architecture.md, Row direction): a line along its
+// rows to a grip, put on by the field's panel and gone once another thing is selected. It stands on the field's middle, or
+// with that out of view, on the field's ground nearest the middle of the view. The grip is dragged round that place by the
+// steps Q and E take, and the rows are set where it is let go.
 
 #include "FieldGeometryCache.h"
 
@@ -37,13 +38,14 @@ namespace world_sim {
 		/// True when the press is on the grip, which it then holds until release() or letGo().
 		[[nodiscard]] bool press(const View& view, cedar::Vec2 pointer);
 		void			   drag(const View& view, cedar::Vec2 pointer, bool freeform);
-		/// The rows to set; none after a press that never moved, or a dropped drag.
-		[[nodiscard]] std::optional<FieldRowTurn> release();
+		/// Drags to where the button came up, since a press, a drag, and a release can come in one frame. The rows to set;
+		/// none after a press that never moved, or a dropped drag.
+		[[nodiscard]] std::optional<FieldRowTurn> release(const View& view, cedar::Vec2 pointer, bool freeform);
 		/// Drops the drag, and the grip stays held so that its release does nothing.
 		void drop();
 		/// The button came up where no release reached the world.
 		void letGo();
-		[[nodiscard]] bool isHeld() const { return pressedAt.has_value(); }
+		[[nodiscard]] bool isHeld() const { return held.has_value(); }
 
 		/// The rows the drag has them at.
 		[[nodiscard]] const std::optional<FieldRowTurn>& turning() const { return turn; }
@@ -52,24 +54,34 @@ namespace world_sim {
 
 	  private:
 		struct Shown {
-			cedar::Vec2 middle;
+			cedar::Vec2 foot;
 			cedar::Vec2 grip;
 		};
+		struct Held {
+			cedar::Vec2		  pressedAt;
+			world::WorldPoint foot; // where it stood then: a drag keeps it there
+		};
+		struct Nearest {
+			world::WorldPoint viewMiddle;
+			world::WorldPoint ground;
+		};
 		[[nodiscard]] const fields::Field* onField() const;
-		[[nodiscard]] world::WorldPoint	   middleOf(const fields::Field& field);
+		[[nodiscard]] world::WorldPoint	   footOn(const fields::Field& field, const View& view);
 		[[nodiscard]] Shown				   shown(const fields::Field& field, const View& view);
 
 		const fields::FieldStore& store;
 		fields::FieldId			  on = fields::kInvalidField;
 		/// Rows have no front end, so the grip is at either end of them: the one it was last dragged to.
 		bool						otherEnd = false;
-		std::optional<cedar::Vec2>	pressedAt;
+		std::optional<Held>			held;
 		bool						moved = false;
 		bool						dropped = false;
 		std::optional<FieldRowTurn> turn;
 		/// The field's middle, worked out again when the store has changed.
 		std::optional<world::WorldPoint> middle;
 		std::uint64_t					 middleVersion = 0;
+		/// The field's ground nearest the middle of the view, worked out again when either has changed.
+		std::optional<Nearest> nearest;
 	};
 
 } // namespace world_sim

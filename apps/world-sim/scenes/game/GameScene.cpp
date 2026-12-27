@@ -759,7 +759,7 @@ namespace {
 				if (event.mouseButton == sitka::MouseButton::Right) {
 					rowHandle->drop();
 				} else if (event.type == Type::PointerUp && event.mouseButton == sitka::MouseButton::Left) {
-					const std::optional<world_sim::FieldRowTurn> turned = rowHandle->release();
+					const std::optional<world_sim::FieldRowTurn> turned = rowHandle->release(rowHandleView(), event.position, freeform);
 					if (turned.has_value() && target == world_sim::PointerTarget::World) {
 						setFieldRows(*turned);
 					}
