@@ -259,9 +259,10 @@ namespace world_sim {
 	} // namespace
 
 	PanelContent adaptFurniture(
-		ecs::World&					 world,
-		const assets::AssetRegistry& registry,
-		ecs::ClaimIndex&			 claims,
+		ecs::World&							 world,
+		const assets::AssetRegistry&		 registry,
+		adapters::StorageSummaryModel&		 storageSummary,
+		double								 nowMs,
 		const FurnitureSelection&			 selection,
 		const std::function<void()>&		 onPlace,
 		const std::function<void()>&		 onMoveFurniture,
@@ -287,7 +288,7 @@ namespace world_sim {
 		if (selection.isPackaged) {
 			content.slots.push_back(TextSlot{"Status", awaitsInstall ? "Packaged (waiting to be installed)" : "Packaged (ready to place)"});
 		} else if (isStorage) {
-			content.slots.push_back(adapters::storageSummary(world, registry, claims, selection.entityId));
+			content.slots.push_back(storageSummary.refresh(world, registry, selection.entityId, nowMs));
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}

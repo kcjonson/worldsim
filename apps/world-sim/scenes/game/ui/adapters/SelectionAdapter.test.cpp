@@ -3,6 +3,7 @@
 
 #include "ColonistAdapter.h"
 #include "CraftingAdapter.h"
+#include "StorageAdapter.h"
 
 #include "scenes/game/ui/models/EntityInfoModel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
@@ -11,7 +12,6 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
-#include <ecs/ClaimIndex.h>
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -72,8 +72,9 @@ namespace world_sim {
 		}
 		void TearDown() override { assets::MoodConfig::Get().clear(); }
 
-		ecs::World		world;
-		ecs::ClaimIndex claims;
+		ecs::World					  world;
+		adapters::StorageSummaryModel storageSummary;
+		double						  nowMs = 0.0;
 	};
 
 	TEST_F(SelectionAdapterTest, ColonistMoodLabelIsTheBandHeHolds) {
@@ -111,7 +112,8 @@ namespace world_sim {
 		ecs::joinColony(world, ana);
 		const auto choiceOf = [&](const char* defName, ecs::EntityID entity, bool packaged) -> std::optional<ChoiceSlot> {
 			const PanelContent panel = adaptFurniture(
-				world, registry, claims, FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
+				world, registry, storageSummary, nowMs,
+				FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
 				[this](ecs::EntityID item, ecs::EntityID owner) { ecs::setOwner(world, item, owner); },
 				[this](ecs::EntityID bed) { ecs::setCommunal(world, bed); }
 			);
@@ -909,7 +911,7 @@ namespace world_sim {
 		EXPECT_EQ(
 			model.refresh(
 				FloorRemovalSelection{removal.id}, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), {.onCancelRemoval = [] {}},
-				&topology
+				nowMs, &topology
 			),
 			EntityInfoModel::UpdateType::Show
 		);
@@ -925,7 +927,7 @@ namespace world_sim {
 		const auto		show = [&](std::function<void()> onCancelInstall) -> const PanelContent& {
 			 (void)model.refresh(
 				 FurnitureSelection{.entityId = crate, .defName = "Box", .point = {}, .isPackaged = true}, world, assets::AssetRegistry::Get(),
-				 assets::RecipeRegistry::Get(), {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}
+				 assets::RecipeRegistry::Get(), {.onPlace = [] {}, .onCancelInstall = std::move(onCancelInstall)}, nowMs
 			 );
 			 return model.content();
 		};
@@ -983,8 +985,9 @@ namespace world_sim {
 
 		[[nodiscard]] PanelContent panel(bool packaged = false) {
 			return adaptFurniture(
-				world, registry, claims, FurnitureSelection{.entityId = box, .defName = "Test_PanelBox", .point = {}, .isPackaged = packaged}, [] {},
-				[] {}, [] {}, [](ecs::EntityID, ecs::EntityID) {}, [](ecs::EntityID) {}, [] {}
+				world, registry, storageSummary, nowMs,
+				FurnitureSelection{.entityId = box, .defName = "Test_PanelBox", .point = {}, .isPackaged = packaged}, [] {}, [] {}, [] {},
+				[](ecs::EntityID, ecs::EntityID) {}, [](ecs::EntityID) {}, [] {}
 			);
 		}
 		// The bar and the lists; null without them.
@@ -1070,11 +1073,25 @@ namespace world_sim {
 		ecs::Task			carrying;
 		ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
 		world.addComponent<ecs::Task>(bo, std::move(carrying));
+		nowMs += 190.0;
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 0", "Wood 0 / 10, 0"})) << "counted 5 times a second";
+		nowMs += 10.0;
 		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
 
+		// Within the interval from here on: each change to the container is counted at once.
+		auto& claims = world.getComponent<ecs::Task>(bo)->claims;
+		claims.clear();
+		keep("Test_PanelStick", 25);
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 25, 0", "Wood 0 / 10, 0"})) << "its rules changed";
+		keep("Test_PanelStick", 20);
+		ASSERT_TRUE(claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
+		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
 		put("Test_PanelStick", 4);
-		world.getComponent<ecs::Task>(bo)->claims.clear();
-		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 0", "Wood 0 / 10, 0"}));
+		claims.clear();
+		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 0", "Wood 0 / 10, 0"})) << "what arrived is not on its way too";
+		ASSERT_TRUE(claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 2)));
+		static_cast<void>(storageSummary.refresh(world, registry, world.createEntity(), nowMs));
+		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 2", "Wood 0 / 10, 0"})) << "another container was selected";
 		put("Test_PanelStick", 2);
 		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"});
 

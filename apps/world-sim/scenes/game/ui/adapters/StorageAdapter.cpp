@@ -1,7 +1,6 @@
 #include "StorageAdapter.h"
 
 #include <assets/AssetRegistry.h>
-#include <ecs/ClaimIndex.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkServices.h>
@@ -14,11 +13,14 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace world_sim::adapters {
 
 	namespace {
+		constexpr double kCountIntervalMs = 200.0;
+
 		std::vector<StorageSlot::Held> heldIn(const assets::AssetRegistry& registry, const ecs::Inventory& inventory) {
 			std::map<std::string, std::uint32_t> counts;
 			for (const ecs::ItemStack& stack : inventory.items) {
@@ -59,20 +61,33 @@ namespace world_sim::adapters {
 			});
 			return wanted;
 		}
-	} // namespace
 
-	StorageSlot storageSummary(ecs::World& world, const assets::AssetRegistry& registry, ecs::ClaimIndex& claims, ecs::EntityID container) {
-		StorageSlot summary;
-		if (const auto* inventory = world.getComponent<ecs::Inventory>(container); inventory != nullptr) {
-			summary.usedSlots = inventory->usedSlots();
-			summary.slots = inventory->maxCapacity;
-			summary.current = heldIn(registry, *inventory);
-		}
-		const auto* config = world.getComponent<ecs::StorageConfiguration>(container);
-		if (config == nullptr || ecs::ownerOf(world, container) != ecs::kInvalidEntity) {
+		/// The summary with nothing on its way.
+		StorageSlot uncountedSummary(const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container) {
+			StorageSlot summary;
+			if (const auto* inventory = world.getComponent<ecs::Inventory>(container); inventory != nullptr) {
+				summary.usedSlots = inventory->usedSlots();
+				summary.slots = inventory->maxCapacity;
+				summary.current = heldIn(registry, *inventory);
+			}
+			const auto* config = world.getComponent<ecs::StorageConfiguration>(container);
+			if (config != nullptr && ecs::ownerOf(world, container) == ecs::kInvalidEntity) {
+				summary.callingFor = wantedBy(world, registry, container, *config);
+			}
 			return summary;
 		}
-		summary.callingFor = wantedBy(world, registry, container, *config);
+	} // namespace
+
+	StorageSlot
+	StorageSummaryModel::refresh(ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container, double nowMs) {
+		StorageSlot now = uncountedSummary(world, registry, container);
+		if (container == counted && now == uncounted && nowMs - countedAtMs < kCountIntervalMs) {
+			return summary;
+		}
+		counted = container;
+		countedAtMs = nowMs;
+		uncounted = std::move(now);
+		summary = uncounted;
 		// One just installed still has its placement goal, and nothing is on its way to it yet.
 		const ecs::GoalTask* root = ecs::GoalTaskRegistry::Get().getGoalByDestination(container);
 		if (!summary.callingFor.empty() && root != nullptr && root->owner == ecs::GoalOwner::StorageGoalSystem) {

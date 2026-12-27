@@ -394,8 +394,9 @@ namespace world_sim {
 		const construction::ConstructionWorld* constructionWorld,
 		const ecs::RoomDetectionSystem*		   roomDetection
 	) {
-		const auto updateType =
-			model.refresh(selection, world, assetRegistry, recipeRegistry, modelCallbacks, constructionWorld, roomDetection);
+		const auto updateType = model.refresh(
+			selection, world, assetRegistry, recipeRegistry, modelCallbacks, getContext()->getClock().now(), constructionWorld, roomDetection
+		);
 		switch (updateType) {
 			case EntityInfoModel::UpdateType::None:
 				break;

@@ -1213,8 +1213,8 @@ namespace world_sim::testing {
 	}
 
 	// A storage container's panel with nothing in it, three kinds, and forty, called on for more than its list shows at once,
-	// under a long name: it holds together, stays under the top bar with its buttons in the window, and scrolls only its
-	// lists. What comes and goes updates it in place, wherever a list was scrolled to.
+	// under a long name, and with the note of a blocked one: it holds together, stays under the top bar and the roster with its
+	// buttons in the window, and scrolls only its lists. What comes and goes updates it in place, wherever a list was scrolled to.
 	TEST_F(SceneLayout, AStorageContainersPanelHoldsTogetherAndUpdatesInPlace) {
 		HudScene&			scene = openHud();
 		ecs::World&			world = scene.ecsWorld();
@@ -1231,8 +1231,14 @@ namespace world_sim::testing {
 				if (panel.y < topBar.y + topBar.height || panel.y + panel.height > canvasHeight) {
 					found.push_back(std::format("the panel is {:g} to {:g} on a canvas {:g} tall", panel.y, panel.y + panel.height, canvasHeight));
 				}
+				overlaps(*shown("entity_panel"), {"colonist_list", "zoom_panel"}, found);
 				return found;
 			});
+		};
+		const auto letItCountAgain = [this] {
+			for (int tick = 0; tick < kModelFillFrames; ++tick) {
+				frame();
+			}
 		};
 		const auto slots = [&world, box] { return std::to_string(world.getComponent<ecs::Inventory>(box)->maxCapacity) + " slots"; };
 		frame();
@@ -1261,12 +1267,12 @@ namespace world_sim::testing {
 			const std::uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 			ecs::Task&			carrying = *world.getComponent<ecs::Task>(scene.entities().colonist);
 			ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, assets::AssetRegistry::Get().getDefNameId("Wood"), 4)));
-			frame();
+			letItCountAgain();
 			EXPECT_EQ(shownWords("container_calling_for"), (Words{"Calling for", "Wood", "7 / 20", "4 on the way"}));
 			EXPECT_EQ(lintEverywhere(), "");
 			carrying.claims.clear();
 			ecs::GoalTaskRegistry::Get().removeGoal(root);
-			frame();
+			letItCountAgain();
 			EXPECT_EQ(shownWords("container_calling_for"), (Words{"Calling for", "Wood", "7 / 20"}));
 		}
 		EXPECT_EQ(unexpectedScrollbars({}), "");
@@ -1297,6 +1303,20 @@ namespace world_sim::testing {
 		EXPECT_EQ(childrenOf(*list).size(), 40U);
 		EXPECT_FLOAT_EQ(list->getSize().y, 240.0F);
 		EXPECT_EQ(unexpectedScrollbars({{.id = "container_current_list"}, {.id = "container_calling_for_list"}, {.id = "colonist_list"}}), "");
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(insideTheWindow(), "");
+
+		// Blocked from here on: the note is over both lists at their tallest, and later over Current under an owner's long name
+		// (one somebody owns calls for nothing).
+		ecs::ColliderEntityIndex obstacles;
+		static_cast<void>(obstacles.refresh(world, assets::AssetRegistry::Get()));
+		ecs::PlacedItemIndex& placedItems = world.registerSystem<ecs::PlacedItemSystem>().items();
+		placedItems.refresh(obstacles, world, assets::AssetRegistry::Get());
+		placedItems.setUse(box, false, ecs::UseState::Blocked, {}, false);
+		frame();
+		ASSERT_EQ(shownWords("entity_info_slots").front(), "Blocked: nowhere to stand");
+		EXPECT_FLOAT_EQ(list->getSize().y, 240.0F);
+		EXPECT_FLOAT_EQ(shown("container_calling_for_list")->getSize().y, 96.0F);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(insideTheWindow(), "");
 

@@ -14,7 +14,7 @@ TEST(EntityInfoModelTest, TheEndOfASelectionHidesThePanelOnce) {
 	ecs::World		world;
 	EntityInfoModel model;
 	const auto		refresh = [&](const world_sim::Selection& selection) {
-		 return model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), EntityInfoModel::Callbacks{});
+		 return model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), EntityInfoModel::Callbacks{}, 0.0);
 	};
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::None);
 	EXPECT_EQ(

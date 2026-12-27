@@ -163,6 +163,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	const assets::AssetRegistry&		   assetRegistry,
 	const assets::RecipeRegistry&		   recipeRegistry,
 	const Callbacks&							   callbacks,
+	double										   nowMs,
 	const construction::ConstructionWorld* constructionWorld,
 	const ecs::RoomDetectionSystem*				   roomDetection
 ) {
@@ -230,8 +231,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			};
 		}
 		contentData = adaptFurniture(
-			world, assetRegistry, claimIndex, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure, callbacks.onOwnerChosen,
-			callbacks.onCommunalChosen, callbacks.onCancelInstall
+			world, assetRegistry, storageSummary, nowMs, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure,
+			callbacks.onOwnerChosen, callbacks.onCommunalChosen, callbacks.onCancelInstall
 		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {

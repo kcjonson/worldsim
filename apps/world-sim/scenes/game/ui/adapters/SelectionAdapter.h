@@ -20,8 +20,8 @@
 #include <optional>
 #include <span>
 
-namespace ecs {
-	class ClaimIndex;
+namespace world_sim::adapters {
+	class StorageSummaryModel;
 }
 
 namespace world_sim {
@@ -62,7 +62,7 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 /// owner's name.
 /// A bed or a storage container, in its crate or out of it, has an Owner choice: Shared, one of the colony's colonists, or,
 /// for a bed, Communal.
-/// @param claims Rebuilt while a storage container is short of something, for what is on its way (storageSummary)
+/// @param storageSummary Asked at `nowMs` for a placed storage container's summary
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
@@ -70,7 +70,8 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 [[nodiscard]] PanelContent adaptFurniture(
 	ecs::World& world,
 	const assets::AssetRegistry& registry,
-	ecs::ClaimIndex& claims,
+	adapters::StorageSummaryModel& storageSummary,
+	double nowMs,
 	const FurnitureSelection& selection,
 	const std::function<void()>& onPlace = {},
 	const std::function<void()>& onMoveFurniture = {},
