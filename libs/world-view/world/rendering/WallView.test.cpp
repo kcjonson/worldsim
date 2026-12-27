@@ -22,6 +22,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/resources/RenderTarget.h>
 
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -41,7 +42,10 @@
 #include <numbers>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
+#include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <construction/StructureFrame.h>
@@ -296,6 +300,137 @@ namespace {
 			pieces += root(node) == node ? 1 : 0;
 		}
 		return pieces;
+	}
+
+	/// Whether a colour is `color` at any tone and any coverage: a face's tone multiplies its three channels alike.
+	bool tonedFrom(const cedar::Color& drawn, const cedar::Color& color) {
+		const float tone = drawn.r / color.r;
+		return tone > 0.0F && std::abs(drawn.g - color.g * tone) < 1e-3F && std::abs(drawn.b - color.b * tone) < 1e-3F;
+	}
+
+	/// Calls `each(strip, corners)` for every triangle of the view with the strip that holds it, the corners in the
+	/// view's own metres.
+	template <typename Each>
+	void eachStripTriangle(const worldview::WallView& wallView, Each each) {
+		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = wallView.strips[strip];
+			if (held.range.indexCount == 0) {
+				continue; // a strip that draws nothing may name a chunk the view never made
+			}
+			const cedar::TessellatedMesh& mesh = wallView.chunks[held.chunk].mesh;
+			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
+				std::array<DrawnVertex, 3> corners{};
+				for (std::uint32_t corner = 0; corner < 3; ++corner) {
+					const std::uint16_t vertex = mesh.indices[index + corner];
+					corners[corner] = {mesh.colors[vertex], mesh.vertices[vertex].x, mesh.vertices[vertex].y};
+				}
+				each(strip, corners);
+			}
+		}
+	}
+
+	/// Whether a triangle holds a point, clear of its edges.
+	bool holdsWithin(const std::array<DrawnVertex, 3>& triangle, float x, float y) {
+		const auto side = [&](std::size_t from, std::size_t to) {
+			return (static_cast<double>(triangle[to].x) - triangle[from].x) * (static_cast<double>(y) - triangle[from].y) -
+				   (static_cast<double>(triangle[to].y) - triangle[from].y) * (static_cast<double>(x) - triangle[from].x);
+		};
+		constexpr double			kClear = 1e-7; // of an edge two pieces share
+		const std::array<double, 3> sides{side(0, 1), side(1, 2), side(2, 0)};
+		return std::all_of(sides.begin(), sides.end(), [](double value) { return value > kClear; }) ||
+			   std::all_of(sides.begin(), sides.end(), [](double value) { return value < -kClear; });
+	}
+
+	/// Whether a whole fill of exactly `color` is drawn over a point in plan metres, whatever is drawn over that.
+	bool fillsAt(const worldview::WallView& wallView, Vec2i64 origin, glm::dvec2 point, const cedar::Color& color) {
+		const auto x = static_cast<float>(point.x - static_cast<double>(origin.x) * 0.001);
+		const auto y = static_cast<float>(point.y - static_cast<double>(origin.y) * 0.001);
+		bool	   fills = false;
+		eachStripTriangle(wallView, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+			const bool all = std::all_of(corners.begin(), corners.end(), [&](const DrawnVertex& corner) { return sameColor(corner.color, color); });
+			fills = fills || (all && holdsWithin(corners, x, y));
+		});
+		return fills;
+	}
+
+	/// How many triangles, of any colour and coverage, are drawn over a point in plan metres.
+	std::size_t drawnOver(const worldview::WallView& wallView, Vec2i64 origin, glm::dvec2 point) {
+		const auto	x = static_cast<float>(point.x - static_cast<double>(origin.x) * 0.001);
+		const auto	y = static_cast<float>(point.y - static_cast<double>(origin.y) * 0.001);
+		std::size_t over = 0;
+		eachStripTriangle(wallView, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) { over += holdsWithin(corners, x, y) ? 1 : 0; });
+		return over;
+	}
+
+	/// How many of six points of a Standard wall's cap a fill of `color` is drawn over: a hair in from each long edge of
+	/// the cap, at the middle of an opening 0.9 m wide `middle` along an east to west wall and near its two ends.
+	std::size_t capFillsOver(const worldview::WallView& wallView, Vec2i64 origin, double middle, const cedar::Color& color) {
+		std::size_t filled = 0;
+		for (const double along : {-0.42, 0.01, 0.42}) {
+			for (const double edge : {-0.255, -0.145}) {
+				filled += fillsAt(wallView, origin, {middle + along, edge}, color) ? 1 : 0;
+			}
+		}
+		return filled;
+	}
+
+	/// How many draws a view takes while the doors in `open` show open, all its strips in view.
+	std::size_t drawsOf(const worldview::WallView& wallView, const std::unordered_set<construction::OpeningId>& open) {
+		const std::span<const worldview::WallViewStrip> strips(wallView.strips);
+		std::vector<worldview::WallDrawRange>			ranges;
+		std::size_t										draws = 0;
+		for (std::size_t first = 0, past = 0; first < strips.size(); first = past) {
+			while (past < strips.size() && strips[past].chunk == strips[first].chunk) {
+				++past;
+			}
+			worldview::wallDrawRanges(strips.subspan(first, past - first), wallView.doorPieces, open, ranges);
+			draws += ranges.size();
+		}
+		return draws;
+	}
+
+	/// The view as it is drawn while the doors in `open` show open (section 7.10), each strip's draws put together in
+	/// their order in a chunk of its own: a chunk's two meshes together may pass what 16-bit indices reach.
+	worldview::WallView drawnWith(const worldview::WallView& wallView, const std::unordered_set<construction::OpeningId>& open) {
+		constexpr std::uint32_t kNotTaken = std::numeric_limits<std::uint32_t>::max();
+		worldview::WallView		drawn;
+		drawn.strips = wallView.strips;
+		std::array<std::vector<std::vector<std::uint32_t>>, 2> taken; // where each vertex went, by mesh and chunk: no two strips share one
+		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+			taken[0].emplace_back(chunk.mesh.vertices.size(), kNotTaken);
+			taken[1].emplace_back(chunk.whenOpen.vertices.size(), kNotTaken);
+		}
+		std::vector<worldview::WallDrawRange> ranges;
+		for (std::size_t index = 0; index < drawn.strips.size(); ++index) {
+			worldview::WallViewStrip& strip = drawn.strips[index];
+			if (strip.range.indexCount == 0) {
+				EXPECT_EQ(strip.doorPieceCount, 0U) << "strip " << index << " draws nothing shut, so WallViews skips it open too";
+				continue;
+			}
+			const std::uint16_t		from = strip.chunk;
+			cedar::TessellatedMesh& into = drawn.chunks.emplace_back().mesh;
+			worldview::wallDrawRanges(std::span(wallView.strips).subspan(index, 1), wallView.doorPieces, open, ranges);
+			for (const worldview::WallDrawRange& range : ranges) {
+				const worldview::WallViewChunk& chunk = wallView.chunks[from];
+				const cedar::TessellatedMesh&	mesh = range.open ? chunk.whenOpen : chunk.mesh;
+				std::vector<std::uint32_t>&		went = taken[range.open ? 1 : 0][from];
+				EXPECT_LE(range.firstIndex + range.indexCount, mesh.indices.size());
+				for (std::uint32_t at = range.firstIndex; at < range.firstIndex + range.indexCount; ++at) {
+					const std::uint16_t vertex = mesh.indices[at];
+					if (went[vertex] == kNotTaken) {
+						went[vertex] = static_cast<std::uint32_t>(into.vertices.size());
+						into.vertices.push_back(mesh.vertices[vertex]);
+						into.colors.push_back(mesh.colors[vertex]);
+					}
+					into.indices.push_back(static_cast<std::uint16_t>(went[vertex]));
+				}
+			}
+			EXPECT_LE(into.vertices.size(), worldview::kWallChunkVertexLimit);
+			strip.chunk = static_cast<std::uint16_t>(drawn.chunks.size() - 1);
+			strip.range.firstIndex = 0;
+			strip.range.indexCount = static_cast<std::uint32_t>(into.indices.size());
+		}
+		return drawn;
 	}
 
 	// A Standard wall is 0.2 m thick, its taper 0.2 of that, 0.04 m, and a 2.5 m wall at shortLift 0.08 rises 0.2 m. The
@@ -738,6 +873,11 @@ namespace {
 		EXPECT_NEAR(doorReach.maxX, 1.45F, 0.0005F);
 		EXPECT_NEAR(doorReach.minY, lineReach.minY, 0.0005F);
 		EXPECT_NEAR(doorReach.maxY, lineReach.maxY, 0.0005F);
+		// The door open, its band is gone and the line is as it was.
+		const worldview::WallView open = drawnWith(wallView, {door});
+		EXPECT_TRUE(reachOf(open, openingColor).empty());
+		EXPECT_EQ(piecesIn(open, line), 2U);
+		EXPECT_EQ(drawnOver(open, origin, {1.0, -0.2}), 0U);
 		// Nothing else is drawn along the line: no ghost of the window, no stroke.
 		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
 			if (vertex.x < 3.9F) {
@@ -1243,9 +1383,9 @@ namespace {
 		builtOpening("Door", "Regular", "Standard");
 		const worldview::WallView far = view();
 		ASSERT_TRUE(far.error.empty()) << far.error;
-		// No notch: the cap is one rectangle, the door's plan drawing lies across it, and its elevation is flush on
-		// the south face from the ground up to the cap.
-		EXPECT_TRUE(boxOf(far, wallColor, 1.0F, 3.0F).empty());
+		// No notch: the cap runs whole to its north edge at -0.26, the door's plan drawing lies across it, and its
+		// elevation is flush on the south face from the ground up to the cap.
+		EXPECT_EQ(capFillsOver(far, origin, 2.0, wallColor), 6U);
 		EXPECT_TRUE(boxOf(far, leafFace).empty());
 		const Box flush = reachOf(far, leafFace);
 		ASSERT_FALSE(flush.empty());
@@ -1261,6 +1401,7 @@ namespace {
 		const worldview::WallView near = view();
 		ASSERT_TRUE(near.error.empty()) << near.error;
 		EXPECT_TRUE(near.warning.empty()) << near.warning;
+		EXPECT_EQ(capFillsOver(near, origin, 2.0, wallColor), 0U);
 		// The cap steps in 0.02 m on both sides, from its edges at -0.26 and -0.14 to the leaf at -0.24 and -0.16,
 		// 0.04 m past the clear width at each end where the jambs lean back.
 		for (const float x : {1.51F, 2.49F}) {
@@ -1287,6 +1428,16 @@ namespace {
 		EXPECT_NEAR(westJamb.minX, 1.51F, 0.0015F);
 		EXPECT_NEAR(westJamb.maxX, 1.55F, 0.0015F);
 		EXPECT_NEAR(westJamb.maxY, 0.1F, 0.0015F);
+		// The door open, nothing of the leaf is drawn and the jamb runs from face to face, its north edge up to the cap's.
+		const worldview::WallView nearOpen = drawnWith(near, {shape.notches.front().opening});
+		EXPECT_TRUE(reachOf(nearOpen, leafFace).empty());
+		EXPECT_TRUE(reachOf(nearOpen, openingColor).empty());
+		const Box openJamb = boxOf(nearOpen, faceColor(1.0F, 0.0F));
+		ASSERT_FALSE(openJamb.empty());
+		EXPECT_NEAR(openJamb.minX, 1.51F, 0.0015F);
+		EXPECT_NEAR(openJamb.maxX, 1.55F, 0.0015F);
+		EXPECT_NEAR(openJamb.maxY, 0.1F, 0.0015F);
+		EXPECT_NEAR(openJamb.minY, -0.26F, 0.0015F);
 
 		// A window's notch runs from the cap down to its sill, 0.9 m of the wall's 2.5 m, and the wall's top shows
 		// there: the glass from -0.16 down to 0.04 - 0.36 * 0.2, then the sill out to the face's own line at that
@@ -1347,6 +1498,18 @@ namespace {
 		EXPECT_TRUE(lintel.empty());
 		EXPECT_GE(count(full, faceColor(0.0F, 1.0F), 1.55F - 0.04F * 0.8F, 0.1F - 0.04F * 0.8F - 0.8F * fullLift), 1U);
 		EXPECT_GE(count(full, faceColor(0.0F, 1.0F), 1.51F, 0.06F - fullLift), 1U);
+		// The door open, the wall over the head stands and the doorway under it is clear.
+		const worldview::WallView fullOpen = drawnWith(full, {shape.notches.front().opening});
+		const auto				  onTheFace = [&](double heightFraction) {
+			 return glm::dvec2{2.0, 0.1 - (0.04 + static_cast<double>(fullLift)) * heightFraction};
+		};
+		EXPECT_TRUE(reachOf(fullOpen, leafFace).empty());
+		EXPECT_EQ(drawnOver(fullOpen, origin, onTheFace(0.4)), 0U);
+		EXPECT_TRUE(fillsAt(fullOpen, origin, onTheFace(0.9), faceColor(0.0F, 1.0F)));
+		// Off the cap's middle, where its two triangles' shared side runs.
+		for (const double across : {-0.03, 0.03}) {
+			EXPECT_TRUE(fillsAt(fullOpen, origin, {2.0, across - static_cast<double>(fullLift)}, wallColor)) << across;
+		}
 	}
 
 	// The rule is the notch's depth in pixels under notchMinimumPixels: a notch exactly that deep draws.
@@ -1367,14 +1530,14 @@ namespace {
 		const Box leaf = boxOf(atTheThreshold, leafFace);
 		ASSERT_FALSE(leaf.empty());
 		EXPECT_NEAR(leaf.minY, -0.16F, 0.0015F);
-		EXPECT_FALSE(boxOf(atTheThreshold, wallColor, 1.0F, 3.0F).empty());
+		EXPECT_EQ(capFillsOver(atTheThreshold, origin, 2.0, wallColor), 0U);
 
 		// The least amount over it, and the door is flat on an uncut wall.
 		config.walls.notchMinimumPixels = std::nextafter(1.5F, 2.0F);
 		const worldview::WallView under = view();
 		ASSERT_TRUE(under.error.empty()) << under.error;
 		EXPECT_TRUE(boxOf(under, leafFace).empty());
-		EXPECT_TRUE(boxOf(under, wallColor, 1.0F, 3.0F).empty());
+		EXPECT_EQ(capFillsOver(under, origin, 2.0, wallColor), 6U);
 		EXPECT_FALSE(reachOf(under, leafFace).empty());
 	}
 
@@ -1412,7 +1575,8 @@ namespace {
 		// The Thick door, 4.05 to 4.95 m: the cap and the face run on uncut, its elevation lies on the face from the
 		// ground to the cap, and its plan drawing crosses the cap's drawn width.
 		EXPECT_TRUE(boxOf(mixed, leafFace, 4.0F, 5.0F).empty());
-		EXPECT_TRUE(boxOf(mixed, wallColor, 3.0F, 5.5F).empty());
+		EXPECT_EQ(capFillsOver(mixed, origin, 4.5, wallColor), 6U);
+		EXPECT_EQ(capFillsOver(mixed, origin, 1.5, wallColor), 0U);
 		const Box flush = reachOf(mixed, leafFace, 4.0F, 5.0F);
 		ASSERT_FALSE(flush.empty());
 		EXPECT_NEAR(flush.minX, 4.05F, 0.002F);
@@ -1422,6 +1586,167 @@ namespace {
 		const Box across = reachOf(mixed, openingColor, 4.0F, 5.0F);
 		EXPECT_LE(across.minY, -0.26F + 0.002F);
 		EXPECT_GE(across.maxY, -0.14F - 0.002F);
+
+		// Each opens by itself: the other's leaf is drawn as it was.
+		for (const auto& [opened, openFrom, shutFrom] : {std::tuple{regular, 1.0F, 4.0F}, std::tuple{thick, 4.0F, 1.0F}}) {
+			const worldview::WallView open = drawnWith(mixed, {opened});
+			EXPECT_TRUE(reachOf(open, openingColor, openFrom, openFrom + 1.0F).empty()) << openFrom;
+			EXPECT_TRUE(reachOf(open, leafFace, openFrom, openFrom + 1.0F).empty()) << openFrom;
+			for (const cedar::Color& of : {openingColor, leafFace}) {
+				const Box before = reachOf(mixed, of, shutFrom, shutFrom + 1.0F);
+				const Box after = reachOf(open, of, shutFrom, shutFrom + 1.0F);
+				EXPECT_EQ(before.minX, after.minX) << shutFrom;
+				EXPECT_EQ(before.minY, after.minY) << shutFrom;
+				EXPECT_EQ(before.maxX, after.maxX) << shutFrom;
+				EXPECT_EQ(before.maxY, after.maxY) << shutFrom;
+			}
+		}
+	}
+
+	// Section 7.10: an open door's doorway is clear. Over the middle of it and as near each jamb as nothing of the jamb
+	// or its strokes reaches (across the wall's thickness a turned wall's jamb is seen beside its own foot), on the wall's near face from the ground to the
+	// head, nothing at all is drawn, and in the short-wall view, where the doorway cuts the cap, nothing on its far face
+	// either; a shut one is covered there. In every wall thickness, square to the screen and turned 20 degrees each way,
+	// at levels that notch the wall (160, 48), draw the door flat on it (16), and draw the wall as a line (8).
+	TEST_F(WallViewTest, AnOpenDoorsDoorwayIsClear) {
+		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		const auto	 thicknessOf = [](const std::string& preset) { return preset == "Light" ? 0.15 : preset == "Standard" ? 0.2 : 0.3; };
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const bool	 full = wallLook == worldview::WallLook::FullHeight;
+			const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+			for (const std::string preset : {"Light", "Standard", "Heavy"}) {
+				for (const double degrees : {0.0, 20.0, 340.0}) {
+					world = construction::ConstructionWorld();
+					const double				  radians = degrees * std::numbers::pi / 180.0;
+					const glm::dvec2			  along{std::cos(radians), std::sin(radians)};
+					const SegmentId				  segment = wall({0, 0}, {std::llround(4000.0 * along.x), std::llround(4000.0 * along.y)}, preset);
+					const construction::OpeningId door = world.addOpening(segment, 0.5F, "Door", "Wood", "Regular");
+					ASSERT_NE(door, construction::kInvalidOpening);
+					ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+					for (const float density : {160.0F, 48.0F, 16.0F, 8.0F}) {
+						pixelsPerMeter = density;
+						SCOPED_TRACE(testing::Message() << preset << ", " << degrees << " degrees, " << density << " px a metre, " << (full ? "full" : "short"));
+						const worldview::WallView shut = view();
+						ASSERT_TRUE(shut.error.empty()) << shut.error;
+						const worldview::WallView open = drawnWith(shut, {door});
+						const double			  head = full ? static_cast<double>(shape.notches.front().headMm) * 0.001 / wallHeight : 1.0;
+						const glm::dvec2		  toFace = glm::dvec2{-along.y, along.x} * (thicknessOf(preset) * 0.5);
+						// A stroke's reach short of a corner, where no mitre carries it further.
+						const double strokeReach = static_cast<double>(worldview::wallStrokeReachMeters(config, density) / assets::kFeatherMitreLimit);
+						const double jambReach = thicknessOf(preset) * std::abs(along.y / along.x) + strokeReach + 0.02;
+						ASSERT_LT(jambReach, 0.4);
+						for (const double from : {jambReach - 0.45, 0.0, 0.45 - jambReach}) {
+							std::size_t coveredShut = 0;
+							for (const double up : {0.15, 0.5, 0.85}) {
+								const glm::dvec2 lifted = along * (2.0 + from) - glm::dvec2{0.0, lift * head * up};
+								coveredShut += drawnOver(shut, origin, lifted + toFace);
+								EXPECT_EQ(drawnOver(open, origin, lifted + toFace), 0U) << from << " along, " << up;
+								if (!full) {
+									coveredShut += drawnOver(shut, origin, lifted - toFace);
+									EXPECT_EQ(drawnOver(open, origin, lifted - toFace), 0U) << from << " along, " << up << ", far face";
+								}
+							}
+							EXPECT_GT(coveredShut, 0U) << from << " along";
+						}
+						if (full) {
+							// The wall over the head stands.
+							EXPECT_GT(drawnOver(open, origin, along * 2.0 - glm::dvec2{0.0, lift * (1.0 + head) * 0.5} + toFace), 0U);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Section 7.10: beside an open door and over its head the wall's face is the colour it is while the door is shut. Two
+	// walls of two colours in line share a face, drawn in the colour of one of them, so a door by the join in the other
+	// stands in a face that is not its wall's colour. At levels that notch the wall (160, 48) and draw the door flat (16).
+	TEST_F(WallViewTest, AnOpenDoorLeavesTheFaceBesideItItsColour) {
+		const double	   wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		const cedar::Color westColor{0.6F, 0.45F, 0.3F, 1.0F};
+		const cedar::Color eastColor{0.3F, 0.5F, 0.6F, 1.0F};
+		const SegmentId	   west = wall({0, 0}, {3000, 0});
+		const SegmentId	   east = wall({3000, 0}, {6000, 0});
+		segmentColor = {{west, westColor}, {east, eastColor}};
+		struct Doored {
+			construction::OpeningId id;
+			double					middle;
+			cedar::Color			another; // the other wall's
+		};
+		const std::array<Doored, 2> doors{
+			Doored{world.addOpening(west, 2.3F / 3.0F, "Door", "Wood", "Regular"), 2.3, eastColor},
+			Doored{world.addOpening(east, 0.7F / 3.0F, "Door", "Wood", "Regular"), 3.7, westColor},
+		};
+		for (const Doored& door : doors) {
+			ASSERT_NE(door.id, construction::kInvalidOpening);
+			ASSERT_TRUE(world.setOpeningState(door.id, FoundationState::Built));
+		}
+		const float southTone = assets::faceTone({0.0F, 1.0F}, config);
+		const auto	onTheSouthFace = [&](const cedar::Color& color) { return cedar::Color{color.r * southTone, color.g * southTone, color.b * southTone, 1.0F}; };
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const bool	 full = wallLook == worldview::WallLook::FullHeight;
+			const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+			for (const float density : {160.0F, 48.0F, 16.0F}) {
+				pixelsPerMeter = density;
+				const worldview::WallView shut = view();
+				ASSERT_TRUE(shut.error.empty()) << shut.error;
+				std::size_t ofAnother = 0;
+				for (const Doored& door : doors) {
+					const worldview::WallView open = drawnWith(shut, {door.id});
+					// On the face past each jamb's lean, and in the full-height view over the head.
+					std::vector<std::pair<double, double>> points{{-0.48, 0.3}, {0.48, 0.3}};
+					if (full) {
+						points.emplace_back(0.01, 0.95);
+					}
+					for (const auto& [from, up] : points) {
+						SCOPED_TRACE(testing::Message() << (full ? "full, " : "short, ") << density << " px a metre, " << door.middle << " m, " << from << ", " << up);
+						const glm::dvec2 point{door.middle + from, 0.1 - 0.04 * up - lift * up};
+						for (const cedar::Color& color : {westColor, eastColor}) {
+							EXPECT_EQ(fillsAt(open, origin, point, onTheSouthFace(color)), fillsAt(shut, origin, point, onTheSouthFace(color)));
+						}
+						EXPECT_NE(fillsAt(shut, origin, point, onTheSouthFace(westColor)), fillsAt(shut, origin, point, onTheSouthFace(eastColor)));
+						ofAnother += fillsAt(shut, origin, point, onTheSouthFace(door.another)) ? 1 : 0;
+					}
+				}
+				EXPECT_GT(ofAnother, 0U) << density;
+			}
+		}
+	}
+
+	// Section 7.10: a door open alone costs up to 14 draws among shut ones on a square wall, each step of the drawing broken
+	// off at the door and taken up past it, and up to 20 on one turned 20 degrees, whose doorway lies in several strips. All
+	// 20 open at once are 15 draws on the square wall, where their pieces lie together, and up to 335 on the turned one.
+	TEST_F(WallViewTest, AnOpenDoorIsAFewDraws) {
+		pixelsPerMeter = 48.0F;
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			for (const auto& [degrees, most, mostOfAll] : {std::tuple{0.0, std::size_t{16}, std::size_t{20}}, std::tuple{20.0, std::size_t{24}, std::size_t{360}}}) {
+				for (const int count : {1, 20}) {
+					SCOPED_TRACE(testing::Message() << degrees << " degrees, " << count << " doors, look " << static_cast<int>(wallLook));
+					world = construction::ConstructionWorld();
+					const double	radians = degrees * std::numbers::pi / 180.0;
+					const double	lengthMm = 2000.0 * count;
+					const SegmentId segment = wall({0, 0}, {std::llround(lengthMm * std::cos(radians)), std::llround(lengthMm * std::sin(radians))});
+					std::unordered_set<construction::OpeningId> doors;
+					for (int door = 0; door < count; ++door) {
+						const construction::OpeningId id =
+							world.addOpening(segment, (static_cast<float>(door) + 0.5F) / static_cast<float>(count), "Door", "Wood", "Regular");
+						ASSERT_NE(id, construction::kInvalidOpening);
+						ASSERT_TRUE(world.setOpeningState(id, FoundationState::Built));
+						doors.insert(id);
+					}
+					const worldview::WallView drawn = view();
+					ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+					ASSERT_EQ(drawsOf(drawn, {}), drawn.chunks.size());
+					for (const construction::OpeningId door : doors) {
+						EXPECT_LE(drawsOf(drawn, {door}), most) << door;
+					}
+					EXPECT_LE(drawsOf(drawn, doors), count == 1 ? most : mostOfAll);
+				}
+			}
+		}
 	}
 
 	// An opening whose thickness preset the registry does not hold has no thickness to notch to: it draws flat at
@@ -1443,7 +1768,7 @@ namespace {
 		ASSERT_TRUE(flat.error.empty()) << flat.error;
 		EXPECT_TRUE(flat.warning.empty()) << flat.warning;
 		EXPECT_TRUE(boxOf(flat, leafFace).empty());
-		EXPECT_TRUE(boxOf(flat, wallColor, 1.0F, 3.0F).empty());
+		EXPECT_EQ(capFillsOver(flat, origin, 2.0, wallColor), 6U);
 		EXPECT_FALSE(reachOf(flat, leafFace).empty());
 	}
 
@@ -1485,7 +1810,8 @@ namespace {
 	// 12 m and one of 100 m cover the same area in the opening's colours and in the blueprint's, and none falls back to
 	// flat. Two headings, one of them 1,000,000 m from the origin: a notch search that lays its line through two
 	// rounded points loses the Standard and the Heavy wall's notches at every one of these, and geometry's
-	// WallNotch.AnyAngleLengthAndPlaceOnThePlanet sweeps the angles, the lengths to 200 m, and the places.
+	// WallNotch.AnyAngleLengthAndPlaceOnThePlanet sweeps the angles, the lengths to 200 m, and the places. With the door
+	// open nothing in its colour is left where it stands, and the window and the unbuilt one are drawn as they were.
 	TEST_F(WallViewTest, LongWallsAtAnyAngleDrawTheirOpenings) {
 		struct Pairing {
 			const char* wall;
@@ -1512,6 +1838,7 @@ namespace {
 				for (const Pairing& pairing : {Pairing{"Standard", "Regular"}, Pairing{"Heavy", "Thin"}, Pairing{"Light", "Thick"}}) {
 					double shortestOpeningArea = 0.0;
 					double shortestBlueprintArea = 0.0;
+					double shortestOpenArea = 0.0;
 					for (const double lengthMeters : {12.0, 100.0}) {
 						const double  radians = heading.degrees * std::numbers::pi / 180.0;
 						const Vec2i64 end{
@@ -1542,10 +1869,38 @@ namespace {
 							openingArea += isOpeningTint(tint) ? area : 0.0;
 							blueprintArea += isBlueprintTint(tint) ? area : 0.0;
 						}
+						const worldview::WallView open = drawnWith(drawn, {door});
+						double					  openArea = 0.0;
+						double					  openBlueprintArea = 0.0;
+						const ChunkTally		  openTally = tallyOf(open);
+						for (const auto& [tint, area] : openTally.areaByColor) {
+							openArea += isOpeningTint(tint) ? area : 0.0;
+							openBlueprintArea += isBlueprintTint(tint) ? area : 0.0;
+						}
+						// From the graph's origin, a metre along the wall.
+						const glm::dvec2 doorAt{
+							static_cast<double>(heading.start.x - origin.x) * 0.001 + std::cos(radians), static_cast<double>(heading.start.y - origin.y) * 0.001 + std::sin(radians)
+						};
+						const auto ofTheDoor = [&](const worldview::WallView& of) {
+							std::size_t found = 0;
+							eachStripTriangle(of, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+								const bool beside = std::all_of(corners.begin(), corners.end(), [&](const DrawnVertex& corner) {
+									return glm::length(glm::dvec2(corner.x, corner.y) - doorAt) < 1.0;
+								});
+								found += beside && tonedFrom(corners[0].color, openingColor) ? 1 : 0;
+							});
+							return found;
+						};
 						if (lengthMeters == 12.0) {
 							shortestOpeningArea = openingArea;
 							shortestBlueprintArea = blueprintArea;
+							shortestOpenArea = openArea;
 						}
+						EXPECT_GT(ofTheDoor(drawn), 0U) << label;
+						EXPECT_EQ(ofTheDoor(open), 0U) << label;
+						EXPECT_LT(openArea, openingArea) << label;
+						EXPECT_NEAR(openArea, shortestOpenArea, shortestOpenArea * 0.01) << label;
+						EXPECT_NEAR(openBlueprintArea, blueprintArea, 1e-6) << label;
 						EXPECT_GT(openingArea, 0.0) << label;
 						EXPECT_GT(blueprintArea, 0.0) << label;
 						EXPECT_NEAR(openingArea, shortestOpeningArea, shortestOpeningArea * 0.01) << label;
@@ -1849,45 +2204,6 @@ namespace {
 		EXPECT_EQ(cutEdges, (wallView.strips.size() - 1) * 2);
 	}
 
-	/// Whether a colour is `color` at any tone and any coverage: a face's tone multiplies its three channels alike.
-	bool tonedFrom(const cedar::Color& drawn, const cedar::Color& color) {
-		const float tone = drawn.r / color.r;
-		return tone > 0.0F && std::abs(drawn.g - color.g * tone) < 1e-3F && std::abs(drawn.b - color.b * tone) < 1e-3F;
-	}
-
-	/// Calls `each(strip, corners)` for every triangle of the view with the strip that holds it, the corners in the
-	/// view's own metres.
-	template <typename Each>
-	void eachStripTriangle(const worldview::WallView& wallView, Each each) {
-		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
-			const worldview::WallViewStrip& held = wallView.strips[strip];
-			if (held.range.indexCount == 0) {
-				continue; // a strip that draws nothing may name a chunk the view never made
-			}
-			const cedar::TessellatedMesh& mesh = wallView.chunks[held.chunk].mesh;
-			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
-				std::array<DrawnVertex, 3> corners{};
-				for (std::uint32_t corner = 0; corner < 3; ++corner) {
-					const std::uint16_t vertex = mesh.indices[index + corner];
-					corners[corner] = {mesh.colors[vertex], mesh.vertices[vertex].x, mesh.vertices[vertex].y};
-				}
-				each(strip, corners);
-			}
-		}
-	}
-
-	/// Whether a triangle holds a point, clear of its edges.
-	bool holdsWithin(const std::array<DrawnVertex, 3>& triangle, float x, float y) {
-		const auto side = [&](std::size_t from, std::size_t to) {
-			return (static_cast<double>(triangle[to].x) - triangle[from].x) * (static_cast<double>(y) - triangle[from].y) -
-				   (static_cast<double>(triangle[to].y) - triangle[from].y) * (static_cast<double>(x) - triangle[from].x);
-		};
-		constexpr double			kClear = 1e-7; // of an edge two pieces share
-		const std::array<double, 3> sides{side(0, 1), side(1, 2), side(2, 0)};
-		return std::all_of(sides.begin(), sides.end(), [](double value) { return value > kClear; }) ||
-			   std::all_of(sides.begin(), sides.end(), [](double value) { return value < -kClear; });
-	}
-
 	// A room a hair off square. Its side walls are cut each 0.1 m south or so, and the long walls they meet are not cut at
 	// them, so a room of 100 m fits its chunks. Two pieces that share a cut side are cut at the same point: a corner part
 	// way along another piece's side is only where the wall's own parts meet, some 90 of them however long the walls.
@@ -1976,40 +2292,65 @@ namespace {
 		}
 	}
 
-	// Sections 7.3 and 7.7: a wall's vertices grow with its openings, not with their square, and a strip with more than a
-	// chunk may hold is drawn from two, every triangle of it once.
+	// Sections 7.3 and 7.7: a wall's vertices grow with its openings, not with their square: with twice the length and twice
+	// the openings it has about twice as many, whichever way it runs. Under a limit its chunks pass it is drawn from more of
+	// them, a square wall's one strip from two, every triangle of it once.
 	TEST_F(WallViewTest, AWallOfManyOpeningsIsDrawnFromTwoChunks) {
-		constexpr int	kOpenings = 100;
-		for (const Vec2i64 end : {Vec2i64{200'000, 0}, {0, 200'000}, {3, 200'000}}) {
+		constexpr int kOpenings = 100;
+		const auto	  viewOf = [&](int openings, Vec2i64 end) {
+			   world = {};
+			   const SegmentId longWall = wall({0, 0}, end);
+			   for (int opening = 0; opening < openings; ++opening) {
+				   const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(openings);
+				   const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
+				   EXPECT_NE(id, construction::kInvalidOpening);
+				   world.setOpeningState(id, FoundationState::Built);
+			   }
+			   return view();
+		};
+		pixelsPerMeter = 160.0F;
+		for (const Vec2i64 end : {Vec2i64{200'000, 0}, {0, 200'000}, {3, 200'000}, {187'939, 68'404}}) {
 			SCOPED_TRACE(testing::Message() << end.x << ", " << end.y);
-			world = {};
-			const SegmentId longWall = wall({0, 0}, end);
-			for (int opening = 0; opening < kOpenings; ++opening) {
-				const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(kOpenings);
-				const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
-				ASSERT_NE(id, construction::kInvalidOpening);
-				world.setOpeningState(id, FoundationState::Built);
-			}
-			pixelsPerMeter = 160.0F;
-			constexpr std::uint32_t	  kUncut = std::numeric_limits<std::uint32_t>::max();
-			const worldview::WallView whole = view(-1.0F, kUncut, kUncut);
+			const bool				  turned = std::min(end.x, end.y) > 3;
+			const worldview::WallView half = viewOf(kOpenings / 2, {end.x / 2, end.y / 2});
+			ASSERT_TRUE(half.error.empty()) << half.error;
+			const worldview::WallView whole = viewOf(kOpenings, end);
 			ASSERT_TRUE(whole.error.empty()) << whole.error;
-			EXPECT_LT(whole.vertexCount, kOpenings * 300U);
+			EXPECT_LT(whole.vertexCount, half.vertexCount * 21 / 10);
+			EXPECT_LT(whole.openVertexCount, half.openVertexCount * 21 / 10);
+			// Turned, it is cut into 755 strips, and its long triangles at each: 2,062 an opening before doors were cut out of it.
+			EXPECT_LT(whole.vertexCount, kOpenings * (turned ? 2300U : 300U));
+			EXPECT_LT(whole.openVertexCount, kOpenings / 2 * (turned ? 450U : 300U));
 
-			const std::uint32_t		  limit = whole.vertexCount * 2 / 3;
-			const worldview::WallView halves = view(-1.0F, limit, limit);
-			ASSERT_TRUE(halves.error.empty()) << halves.error;
-			EXPECT_EQ(halves.chunks.size(), 2U);
-			std::vector<std::array<float, 6>> wholeTriangles;
-			std::vector<std::array<float, 6>> halvesTriangles;
-			const auto						  into = [](std::vector<std::array<float, 6>>& triangles) {
-				   return [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
-					   triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
-				   };
+			std::size_t most = 0;
+			for (const worldview::WallViewChunk& chunk : whole.chunks) {
+				most = std::max(most, chunk.mesh.vertices.size());
+			}
+			const auto				  limit = static_cast<std::uint32_t>(most * 2 / 3);
+			const worldview::WallView pieces = view(-1.0F, limit, limit);
+			ASSERT_TRUE(pieces.error.empty()) << pieces.error;
+			EXPECT_GT(pieces.chunks.size(), whole.chunks.size());
+			if (!turned) {
+				EXPECT_EQ(pieces.chunks.size(), 2U);
+			}
+			const auto trianglesOf = [](const worldview::WallView& of) {
+				std::vector<std::array<float, 6>> triangles;
+				eachStripTriangle(of, [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
+					triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
+				});
+				return triangles;
 			};
-			eachStripTriangle(whole, into(wholeTriangles));
-			eachStripTriangle(halves, into(halvesTriangles));
-			EXPECT_TRUE(wholeTriangles == halvesTriangles); // in the same order too
+			EXPECT_TRUE(trianglesOf(whole) == trianglesOf(pieces)); // in the same order too
+
+			// And the same with every door open.
+			std::unordered_set<construction::OpeningId> doors;
+			for (const construction::WallNotchSpec& notch : shape.notches) {
+				if (notch.door) {
+					doors.insert(notch.opening);
+				}
+			}
+			ASSERT_EQ(doors.size(), static_cast<std::size_t>(kOpenings / 2));
+			EXPECT_TRUE(trianglesOf(drawnWith(whole, doors)) == trianglesOf(drawnWith(pieces, doors)));
 		}
 	}
 
@@ -2163,6 +2504,38 @@ namespace {
 						<< label << ": " << color[0] << "," << color[1] << "," << color[2];
 				}
 
+				// Section 7.10: with every door shut, or a window named as if it were one, a chunk's strips are one range.
+				for (std::size_t first = 0, past = 0; first < strips.strips.size(); first = past) {
+					while (past < strips.strips.size() && strips.strips[past].chunk == strips.strips[first].chunk) {
+						++past;
+					}
+					const auto							  run = std::span(strips.strips).subspan(first, past - first);
+					std::vector<worldview::WallDrawRange> ranges;
+					for (const std::unordered_set<construction::OpeningId>& open :
+						 {std::unordered_set<construction::OpeningId>{}, std::unordered_set<construction::OpeningId>{window, planned}}) {
+						worldview::wallDrawRanges(run, strips.doorPieces, open, ranges);
+						const auto held = static_cast<std::uint32_t>(strips.chunks[strips.strips[first].chunk].mesh.indices.size());
+						EXPECT_EQ(ranges, (std::vector<worldview::WallDrawRange>{{.open = false, .firstIndex = 0, .indexCount = held}})) << label;
+					}
+					// Open, only the ranges are others: what is drawn of the shut mesh is left in its order.
+					worldview::wallDrawRanges(run, strips.doorPieces, {door}, ranges);
+					EXPECT_GT(ranges.size(), 1U) << label;
+					std::uint32_t drawnTo = 0;
+					for (const worldview::WallDrawRange& range : ranges) {
+						if (!range.open) {
+							EXPECT_GE(range.firstIndex, drawnTo) << label;
+							drawnTo = range.firstIndex + range.indexCount;
+						}
+					}
+				}
+				const ChunkTally wholeOpen = tallyOf(drawnWith(whole, {door}));
+				const ChunkTally stripsOpen = tallyOf(drawnWith(strips, {door}));
+				ASSERT_EQ(stripsOpen.areaByColor.size(), wholeOpen.areaByColor.size()) << label;
+				for (const auto& [color, area] : wholeOpen.areaByColor) {
+					ASSERT_TRUE(stripsOpen.areaByColor.contains(color)) << label << ": " << color[0] << "," << color[1] << "," << color[2];
+					EXPECT_NEAR(stripsOpen.areaByColor.at(color), area, 1e-4) << label << ": " << color[0] << "," << color[1] << "," << color[2];
+				}
+
 				// A fill is cut on its band's edges; a stroke goes with the stretch it runs along and lies within its
 				// reach of them. A line wall's door is a band along its wall, a stroke, and so is every blueprint line.
 				const float reach = worldview::wallStrokeReachMeters(config, density);
@@ -2256,7 +2629,8 @@ namespace {
 	// at the doorway, and south of them when he stands as clear of its north face. And a door's elevation drawn up
 	// the screen over a wall north of its own stays in its own wall's strip: of two walls 0.5 m apart at full height
 	// with a door in the southern one, nothing of the door is in the northern wall's strip, which a colonist between
-	// the two draws after.
+	// the two draws after. With the door open nothing of the wall is drawn over the doorway's near face from the ground to
+	// the head, and what is drawn beside it, its jambs and the wall over the head, sorts as the shut door did.
 	TEST_F(WallViewTest, ADoorSortsWithItsWallAtTheDoorway) {
 		config.walls.notchMinimumPixels = 1.0F;
 		static constexpr double kColonistRadius = 0.3;
@@ -2305,6 +2679,15 @@ namespace {
 					});
 					EXPECT_GT(besideTheSouthern, 0U) << label;
 					EXPECT_GT(besideTheNorthern, 0U) << label;
+
+					const worldview::WallView open = drawnWith(drawn, {door});
+					const double wallHeight = static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters);
+					const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+					const double head = wallLook == worldview::WallLook::FullHeight ? static_cast<double>(shape.notches.front().headMm) * 0.001 / wallHeight : 1.0;
+					const glm::dvec2 nearFace = glm::dvec2{static_cast<double>(start.x + end.x), static_cast<double>(start.y + end.y)} * 0.0005 + south * kHalfWall;
+					for (const double up : {0.05, 0.3, 0.6, 0.85}) {
+						EXPECT_EQ(drawnOver(open, origin, nearFace - glm::dvec2{0.0, lift * head * up}), 0U) << label << ", " << up << " of the way to the head";
+					}
 				}
 			}
 		}
@@ -2495,6 +2878,7 @@ namespace {
 				EXPECT_TRUE(drawn.error.empty()) << level << ": " << drawn.error;
 				tops.push_back(reachOf(drawn, openingColor));
 				EXPECT_FALSE(tops.back().empty()) << level;
+				EXPECT_TRUE(reachOf(drawnWith(drawn, {door}), openingColor).empty()) << level;
 			}
 			return tops;
 		};

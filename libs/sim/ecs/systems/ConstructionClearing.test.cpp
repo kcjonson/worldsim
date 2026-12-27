@@ -45,6 +45,7 @@
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -52,6 +53,7 @@
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
+#include <test-support/RepoRoot.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -216,6 +218,7 @@ namespace ecs::test {
 				world.reset();
 				GoalTaskRegistry::Get().clear();
 				assets::AssetRegistry::Get().clearDefinitions();
+				assets::ConstructionRegistry::Get().clear();
 			}
 
 			/// A thing that stands on the ground, and the chunk it is on.
@@ -1283,6 +1286,56 @@ namespace ecs::test {
 		const std::uint64_t searches = construction->setDownSearches();
 		runUntil([] { return false; }, 300);
 		EXPECT_EQ(construction->setDownSearches(), searches);
+	}
+
+	// A thing's spot lies past a door in a wall along the site. Locked, the door has it carried elsewhere, and unlocked, there
+	// again.
+	TEST_F(FootprintClearingTest, ASpotToSetAThingDownOnGoesByTheLocksOfDoors) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		const auto wall = topology.commitSegment(
+			construction::test::landingFrame(), {-2000, -250}, {10000, -250}, "Wood", "Standard", construction::kInvalidFoundation, topology.version()
+		);
+		ASSERT_TRUE(wall.ok());
+		ASSERT_EQ(wall.createdSegments.size(), 1U);
+		ASSERT_TRUE(topology.setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built));
+		const construction::OpeningId door = topology.addOpening(wall.createdSegments.front(), 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		land.stand(kLanding.place(), 300.0);
+		placeEveryChunk(land.keeper());
+		placeNothingElsewhere(executor);
+		auto& navigation = world->registerSystem<NavigationSystem>();
+		navigation.setGround(&land.keeper());
+		navigation.setPlacementData(&executor);
+		navigation.setConstructionWorld(&topology);
+		const glm::vec2 at{4.0F, 1.0F};
+		pileAt(at, "Pebble");
+		deliverEverything();
+		// Nobody carries it off.
+		const EntityID colonist = createColonist({-3.0F, -3.0F}, {});
+		world->addComponent<AgentRadius>(colonist, AgentRadius{});
+		world->getComponent<Memory>(colonist)->sightRadius = 60.0F;
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("clear_site"), WorkPrioritySetting{.forbidden = true});
+
+		const auto isPastTheDoor = [&](bool expected) {
+			return runUntil([&] {
+				navigation.finishPendingBuilds();
+				const Mark* mark = siteMark(at, "Pebble");
+				return mark != nullptr && mark->setDownAt.has_value() &&
+					   (glm::distance(world::offset(kLanding, *mark->setDownAt), {4.0F, -0.5F}) < 0.1F) == expected;
+			}, 300);
+		};
+		ASSERT_TRUE(isPastTheDoor(true));
+		const std::uint64_t version = topology.version();
+		ASSERT_TRUE(topology.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		EXPECT_TRUE(isPastTheDoor(false)) << "through a locked door";
+		ASSERT_TRUE(topology.setDoorSetting(door, construction::DoorSetting::Ordinary));
+		EXPECT_TRUE(isPastTheDoor(true)) << "kept from when it was locked";
+		EXPECT_EQ(topology.version(), version) << "test setup: the walls changed";
 	}
 
 	// What lies on a part of a floor being taken up is carried off as Hauling before anybody works on it: nothing moves by

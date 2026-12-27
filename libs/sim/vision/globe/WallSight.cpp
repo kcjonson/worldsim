@@ -51,15 +51,15 @@ namespace vision::globe {
 			++body;
 		}
 		for (const geometry::Ring& join : structure.outline.joins) {
-			std::vector<StructureOutline::Edge> edges;
-			for (std::size_t corner = 0; corner < join.size(); ++corner) {
-				edges.push_back({.from = join[corner], .to = join[(corner + 1) % join.size()]});
-			}
-			*body = *body == kNoBody ? addBody(frame, edges, true) : *body;
+			*body = *body == kNoBody ? addFiller(frame, join) : *body;
 			++body;
 		}
-		for (const StructureOutline::Opening& opening : structure.outline.openings) {
-			structure.openings.push_back(addOpening(frame, opening));
+		for (std::size_t index = 0; index < structure.outline.openings.size(); ++index) {
+			const StructureOutline::Opening& opening = structure.outline.openings[index];
+			const std::int32_t				 slot = structure.openings.emplace_back(addOpening(frame, opening, key, index));
+			if (!opening.leaf.empty()) {
+				openings[static_cast<std::size_t>(slot)]->leaf = addLeaf(frame, structure, opening);
+			}
 		}
 		structures.emplace(key, std::move(structure));
 		++changes;
@@ -76,21 +76,84 @@ namespace vision::globe {
 	}
 
 	void WallSight::take(Structure& structure) {
-		for (const std::int32_t body : structure.bodies) {
-			if (body == kNoBody) {
-				continue;
-			}
-			bodies.remove(body);
-			wallBodies[static_cast<std::size_t>(body)].reset();
-		}
+		// The leaves before the walls they are let into.
 		for (const std::int32_t opening : structure.openings) {
+			if (const std::int32_t leaf = openings[static_cast<std::size_t>(opening)]->leaf; leaf != kNoBody) {
+				removeBody(leaf);
+			}
 			openingGrid.erase(opening);
+			// It may be in another structure by now.
+			if (const auto found = slotOf.find(openings[static_cast<std::size_t>(opening)]->id); found != slotOf.end() && found->second == opening) {
+				slotOf.erase(found);
+			}
 			openings[static_cast<std::size_t>(opening)].reset();
 			freeOpenings.push_back(opening);
 		}
+		for (const std::int32_t body : structure.bodies) {
+			if (body != kNoBody) {
+				removeBody(body);
+			}
+		}
 	}
 
-	std::int32_t WallSight::addBody(const Frame& frame, std::span<const StructureOutline::Edge> edges, bool isJoin) {
+	void WallSight::removeBody(std::int32_t body) {
+		bodies.remove(body);
+		wallBodies[static_cast<std::size_t>(body)].reset();
+	}
+
+	void WallSight::setOpenDoors(const std::function<bool(construction::OpeningId)>& isOpen) {
+		for (std::optional<Opening>& opening : openings) {
+			if (opening.has_value() && opening->hasLeaf) {
+				setOpen(*opening, isOpen(opening->id));
+			}
+		}
+	}
+
+	void WallSight::setDoorOpen(construction::OpeningId door, bool isOpen) {
+		const auto found = slotOf.find(door);
+		if (found == slotOf.end()) {
+			return;
+		}
+		Opening& opening = *openings[static_cast<std::size_t>(found->second)];
+		if (opening.hasLeaf) {
+			setOpen(opening, isOpen);
+		}
+	}
+
+	void WallSight::setOpen(Opening& opening, bool isOpen) {
+		if (isOpen && opening.leaf != kNoBody) {
+			removeBody(std::exchange(opening.leaf, kNoBody));
+		} else if (!isOpen && opening.leaf == kNoBody) {
+			const Structure& structure = structures.at(opening.structure);
+			opening.leaf = addLeaf(Frame(planet, structure.origin), structure, structure.outline.openings[opening.index]);
+		}
+	}
+
+	std::int32_t WallSight::addFiller(const Frame& frame, const geometry::Ring& ring, std::optional<std::int32_t> letInto) {
+		std::vector<StructureOutline::Edge> edges;
+		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+			edges.push_back({.from = ring[corner], .to = ring[(corner + 1) % ring.size()]});
+		}
+		return addBody(frame, edges, true, letInto);
+	}
+
+	std::int32_t WallSight::addLeaf(const Frame& frame, const Structure& structure, const StructureOutline::Opening& opening) {
+		std::optional<std::int32_t> wallBody;
+		for (std::size_t graph = 0; graph < structure.outline.graphs.size() && !wallBody.has_value(); ++graph) {
+			if (std::ranges::find(structure.outline.graphs[graph], opening.wall, &StructureOutline::Edge::wall) !=
+				structure.outline.graphs[graph].end()) {
+				wallBody = structure.bodies[graph];
+			}
+		}
+		return addFiller(frame, opening.leaf, wallBody);
+	}
+
+	std::int32_t WallSight::addBody(
+		const Frame&							frame,
+		std::span<const StructureOutline::Edge> edges,
+		bool									isFiller,
+		std::optional<std::int32_t>				letInto
+	) {
 		std::vector<Vec2i64>			 corners;
 		std::vector<OccluderSegment>	 flat;
 		std::map<Vec2i64, std::uint32_t> edgeEndingAt;
@@ -109,7 +172,7 @@ namespace vision::globe {
 			.faces = {},
 			.centre = frame.toPlace(meanOf(sum, static_cast<std::int64_t>(corners.size()))),
 			.diameterSquared = diameterSquared(corners),
-			.isJoin = isJoin,
+			.isFiller = isFiller,
 		};
 		body.diameterMm = wholeSquareRoot(body.diameterSquared);
 		for (const StructureOutline::Edge& edge : edges) {
@@ -121,7 +184,8 @@ namespace vision::globe {
 		for (const vision::Face& face : facesOf(flat, body.previousEdge)) {
 			body.faces.push_back({frame.toPlace(face.from), frame.toPlace(face.to)});
 		}
-		drawn.isOpaque = isJoin || kindOf(body.diameterSquared, opaqueLeastMm) == BodyKind::Opaque;
+		drawn.isOpaque = isFiller || kindOf(body.diameterSquared, opaqueLeastMm) == BodyKind::Opaque;
+		drawn.letInto = letInto;
 		const std::int32_t id = bodies.add(std::move(drawn));
 		if (wallBodies.size() <= static_cast<std::size_t>(id)) {
 			wallBodies.resize(static_cast<std::size_t>(id) + 1);
@@ -130,7 +194,7 @@ namespace vision::globe {
 		return id;
 	}
 
-	std::int32_t WallSight::addOpening(const Frame& frame, const StructureOutline::Opening& opening) {
+	std::int32_t WallSight::addOpening(const Frame& frame, const StructureOutline::Opening& opening, StructureKey key, std::size_t index) {
 		if (freeOpenings.empty()) {
 			freeOpenings.push_back(static_cast<std::int32_t>(openings.size()));
 			openings.emplace_back();
@@ -140,11 +204,20 @@ namespace vision::globe {
 		const auto faceOf = [&](const StructureOutline::Opening::Face& face) {
 			return Face{frame.toPlace(face.start), frame.toPlace(face.end)};
 		};
-		const Opening made{opening.id, faceOf(opening.left), faceOf(opening.right)};
+		const Opening made{
+			.id = opening.id,
+			.left = faceOf(opening.left),
+			.right = faceOf(opening.right),
+			.hasLeaf = !opening.leaf.empty(),
+			.leaf = kNoBody,
+			.structure = key,
+			.index = index
+		};
 		openingGrid.insert(
 			slot, geometry::globe::boxRound(planet, std::array{made.left.from, made.left.to, made.right.from, made.right.to})
 		);
 		openings[static_cast<std::size_t>(slot)] = made;
+		slotOf[made.id] = slot;
 		return slot;
 	}
 
@@ -157,7 +230,7 @@ namespace vision::globe {
 		for (auto& [key, structure] : structures) {
 			for (std::int32_t& id : structure.bodies) {
 				geometry::globe::SightBody drawn = bodies.body(id);
-				const bool isOpaque = bodyOf(id).isJoin || kindOf(bodyOf(id).diameterSquared, opaqueLeastMm) == BodyKind::Opaque;
+				const bool isOpaque = bodyOf(id).isFiller || kindOf(bodyOf(id).diameterSquared, opaqueLeastMm) == BodyKind::Opaque;
 				if (drawn.isOpaque == isOpaque) {
 					continue;
 				}
@@ -211,7 +284,7 @@ namespace vision::globe {
 				continue;
 			}
 			const Body& walls = bodyOf(static_cast<std::int32_t>(body.id));
-			for (std::size_t edge = 0; edge < body.edges.size() && !walls.isJoin; ++edge) {
+			for (std::size_t edge = 0; edge < body.edges.size() && !walls.isFiller; ++edge) {
 				if (geometry::withinDistanceOfSegment({0, 0}, body.edges[edge].a, body.edges[edge].b, radiusMm)) {
 					out.push_back({walls.wallOfEdge[edge], body.edges[edge]});
 				}
@@ -232,13 +305,30 @@ namespace vision::globe {
 		const geometry::globe::SpaceBox spot = geometry::globe::boxAt(planet, geometry::globe::directionOf(eye.origin()));
 		for (const std::int32_t slot : openingGrid.idsIn(spot.grown(radiusMm + 1))) {
 			const Opening&	  opening = *openings[static_cast<std::size_t>(slot)];
-			const OpeningSeen seen{opening.id, flat(opening.left), flat(opening.right)};
+			const OpeningSeen seen{
+				.id = opening.id,
+				.left = flat(opening.left),
+				.right = flat(opening.right),
+				.hasLeaf = opening.hasLeaf,
+				.isShut = opening.leaf != kNoBody
+			};
 			if (isNear(seen.left) || isNear(seen.right)) {
 				out.push_back(seen);
 			}
 		}
 		std::ranges::sort(out, {}, &OpeningSeen::id);
 		return out;
+	}
+
+	std::vector<std::int32_t> WallSight::leavesOf(std::span<const construction::OpeningId> doors) const {
+		std::vector<std::int32_t> leaves;
+		for (const construction::OpeningId door : doors) {
+			const auto found = slotOf.find(door);
+			if (found != slotOf.end() && openings[static_cast<std::size_t>(found->second)]->leaf != kNoBody) {
+				leaves.push_back(openings[static_cast<std::size_t>(found->second)]->leaf);
+			}
+		}
+		return leaves;
 	}
 
 	std::size_t WallSight::edgeCount() const {

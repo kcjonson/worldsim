@@ -1444,7 +1444,7 @@ namespace ecs {
 				goals[index] = task.sourceChoices[index].goal;
 			}
 		}
-		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief);
+		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief, entity);
 		task.routeGoal			= task.targetPosition;
 		task.routeBeliefVersion = memory.beliefVersion;
 		task.routeWaitTicks		= 0;
@@ -1519,6 +1519,7 @@ namespace ecs {
 				route.waypoints			 = joinRoute(std::move(answer->waypoints), position);
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
 				route.valid				 = true;
+				route.routeNumber		 = ++m_routesLanded;
 				route.builtBeliefVersion = task.routeBeliefVersion;
 				route.builtNavVersion	 = m_navSystem->generation();
 				LOG_DEBUG(Engine, "[Nav] Entity %llu: route to %s, %zu waypoints", static_cast<unsigned long long>(entity),

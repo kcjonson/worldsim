@@ -334,10 +334,10 @@ namespace ecs {
 		wallStandsFor(const Structure& structure, const construction::BuiltSeamClosures& builtClosures) const;
 
 		/// Work out every Available wall umbrella's sides again when what they depend on has changed (a
-		/// segment or an opening built, added, or removed), checked every frame rather than every
+		/// segment or an opening built, added, or removed, or a door locked or unlocked), checked every frame rather than every
 		/// kUpdateFrameInterval: a wall completing beside one being built can close its loop.
 		void refreshWallStands();
-		/// The segments and openings by id and built state, hashed: what a wall's sides depend on.
+		/// The segments and openings by id and built state, and the doors locked, hashed: what a wall's sides depend on.
 		[[nodiscard]] std::uint64_t wallSidesInputs() const;
 
 		/// How far into the footprint a builder spot sits from the ring: a colonist's half-width
@@ -443,8 +443,9 @@ namespace ecs {
 		// the warning to once per entity (headless/test contexts where no callback is wired).
 		std::unordered_set<EntityID> m_warnedNoDeconstructCallback;
 
-		// The topology version and wallSidesInputs() the wall umbrellas' sides were last worked out at.
+		// The topology and door setting versions and wallSidesInputs() the wall umbrellas' sides were last worked out at.
 		std::uint64_t wallSidesVersion = 0;
+		std::uint64_t wallSidesDoorSettingVersion = 0;
 		std::uint64_t wallSidesHash = 0;
 
 		/// The spawned harvestables a site's scan reads, kept until they could have changed.
@@ -456,12 +457,14 @@ namespace ecs {
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		std::vector<FootprintBounds> sitesCompletedAtOnce;
 		static constexpr float		 kPileMoveMargin = 0.5F;
-		/// The topology version the marks' set-down spots were last found at, and the nav mesh's, which counts for a thing
-		/// with no spot alone.
+		/// The topology version and the closed doors' revision the marks' set-down spots were last found at, and the nav
+		/// mesh's epoch, which counts for a thing with no spot alone.
 		std::uint64_t setDownSpotsVersion = 0;
+		std::uint64_t setDownSpotsClosedDoors = 0;
 		std::uint64_t setDownSpotsMeshEpoch = 0;
 		std::uint64_t setDownSearchCount = 0;
 		[[nodiscard]] std::uint64_t navMeshEpoch() const;
+		[[nodiscard]] std::uint64_t closedDoorsRevision() const;
 
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables and what can be
 		/// carried are gone by then (their marks hold the site until they are), but for a site completed at once, where a

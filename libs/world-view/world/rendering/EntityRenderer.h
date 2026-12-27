@@ -97,10 +97,10 @@ class EntityRenderer {
 	/// The view's bakes, for the tests and the dev views.
 	[[nodiscard]] const ViewBakes& viewBakes() const { return bakes; }
 
-	/// Follows the world, the work done on its walls (read from `entities`), the look, and the running configs with
-	/// the wall views, before the committed pass, which draws flat every graph whose view could not be built
-	/// (wallsDrawnFlat).
-	void syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look, const assets::RenderFrame& frame);
+	/// Follows the world, the work done on its walls and the doors the player is shown open (both read from `entities`),
+	/// the look, and the running configs with the wall views, before the committed pass, which draws flat every graph
+	/// whose view could not be built (wallsDrawnFlat).
+	void syncWalls(const construction::ConstructionWorld& world, ecs::World& entities, WallLook look, const assets::RenderFrame& frame);
 
 	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }

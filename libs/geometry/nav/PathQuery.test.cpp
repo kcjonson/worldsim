@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
@@ -397,6 +398,41 @@ TEST(PathQuery, BeliefKnowsWallAndDoorRoutesThroughDoor) {
 
 	// And a truth query routes the same way (door passes, walls block).
 	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 0).reachable);
+}
+
+TEST(PathQuery, ADoorClosedToTheMoverIsWall) {
+	const NavMesh mesh = buildNavMesh(buildBoxRoom(/*withDoor=*/true));
+
+	const std::unordered_set<std::uint64_t> segs{
+		static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegS),
+		static_cast<std::uint64_t>(kSegW), static_cast<std::uint64_t>(kSegE)};
+	const std::unordered_set<std::uint64_t> ops{static_cast<std::uint64_t>(kDoorOp)};
+	const std::unordered_set<std::uint64_t> none;
+	const auto listOf = [](std::int64_t opening) {
+		return std::make_shared<const std::vector<std::uint64_t>>(std::size_t{1}, static_cast<std::uint64_t>(opening));
+	};
+	const Vec2i64 inDoorway{1000, 100};
+
+	for (const bool isTruth : {true, false}) {
+		SCOPED_TRACE(isTruth ? "truth" : "belief");
+		const auto believing = [&](std::shared_ptr<const std::vector<std::uint64_t>> closed) {
+			return isTruth ? BeliefFilter{nullptr, nullptr, std::move(closed)} : BeliefFilter{&segs, &ops, std::move(closed)};
+		};
+		const BeliefFilter closed = believing(listOf(kDoorOp));
+		EXPECT_FALSE(pathThrough(mesh, kOutside, kInside, 0, closed).reachable);
+		EXPECT_FALSE(pathThrough(mesh, kInside, kOutside, 0, closed).reachable);
+		EXPECT_FALSE(pathThrough(mesh, kOutside, inDoorway, 0, closed).reachable);
+		EXPECT_FALSE(pathThrough(mesh, inDoorway, kOutside, 0, closed).reachable);
+
+		// The closing of another door is no matter of this one's.
+		const BeliefFilter other = believing(listOf(kDoorOp + 1));
+		EXPECT_EQ(pathThrough(mesh, kOutside, kInside, 0, other).points, pathThrough(mesh, kOutside, kInside, 0, believing(nullptr)).points);
+		EXPECT_TRUE(pathThrough(mesh, inDoorway, kOutside, 0, other).reachable);
+		EXPECT_TRUE(pathThrough(mesh, inDoorway, kInside, 0, other).reachable);
+	}
+
+	// In a wall he hasn't seen there is no door to be closed.
+	EXPECT_TRUE(pathThrough(mesh, kOutside, kInside, 0, BeliefFilter{&none, &none, listOf(kDoorOp)}).reachable);
 }
 
 TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {

@@ -1,6 +1,7 @@
 #include "OrderReplay.h"
 
 #include "scenes/game/world/GameSimulation.h"
+#include "scenes/game/world/construction/DoorSettingNames.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 
@@ -55,7 +56,7 @@ namespace world_sim {
 
 			std::string give() {
 				using Verb = std::string (Giving::*)();
-				static constexpr std::array<std::pair<std::string_view, Verb>, 18> kVerbs = {{
+				static constexpr std::array<std::pair<std::string_view, Verb>, 19> kVerbs = {{
 					{"speed", &Giving::speed},
 					{"mark", &Giving::mark},
 					{"unmark", &Giving::unmark},
@@ -73,6 +74,7 @@ namespace world_sim {
 					{"foundation", &Giving::foundation},
 					{"wall", &Giving::wall},
 					{"opening", &Giving::opening},
+					{"door", &Giving::door},
 					{"demolish", &Giving::demolish},
 				}};
 				const auto verb = std::ranges::find(kVerbs, std::string_view(line.verb), [](const auto& known) { return known.first; });
@@ -453,6 +455,25 @@ namespace world_sim {
 				return made != construction::kInvalidOpening ? std::string() : "the wall doesn't take it";
 			}
 
+			[[nodiscard]] construction::OpeningId openingAt(construction::SegmentId wall) const {
+				const double along = readNumber(line.value("along")).value_or(0.0);
+				for (const construction::Opening& opening : to.drawing.world().openings()) {
+					if (opening.segment == wall && std::abs(static_cast<double>(opening.t) - along) < 1e-3) {
+						return opening.id;
+					}
+				}
+				return construction::kInvalidOpening;
+			}
+
+			std::string door() {
+				const auto on = wallBetween(line.value("wall"));
+				const auto setting = doorSettingNamed(line.value("set"));
+				if (!setting) {
+					return kUnreadable;
+				}
+				return on && to.drawing.world().setDoorSetting(openingAt(*on), *setting) ? std::string() : "it isn't there";
+			}
+
 			std::string demolish() {
 				DrawingSystem::DemolitionOrder order;
 				if (const auto building = floor(line.value("building"))) {
@@ -462,13 +483,7 @@ namespace world_sim {
 				} else if (const auto wall = wallBetween(line.value("wall"))) {
 					order = to.drawing.demolishWall(*wall);
 				} else if (const auto host = wallBetween(line.value("opening"))) {
-					const auto along = readNumber(line.value("along")).value_or(0.0);
-					for (const construction::Opening& opening : to.drawing.world().openings()) {
-						if (opening.segment == *host && std::abs(static_cast<double>(opening.t) - along) < 1e-3) {
-							order = to.drawing.demolishOpening(opening.id);
-							break;
-						}
-					}
+					order = to.drawing.demolishOpening(openingAt(*host));
 				}
 				if (order.cancelledRemovalOrder != ecs::kInvalidEntity) {
 					to.simulation.removeLater(order.cancelledRemovalOrder);

@@ -335,6 +335,21 @@ namespace construction {
 
 	} // namespace
 
+	bool isDoor(const Opening& opening) {
+		const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
+		return type != nullptr && type->pathable;
+	}
+
+	world::WorldPoint openingMiddle(const ConstructionWorld& world, const Opening& opening) {
+		const WallSegment* wall = world.getSegment(opening.segment);
+		if (wall == nullptr) {
+			return {};
+		}
+		const glm::dvec2 from(world.getVertex(wall->v0)->millimeters.x, world.getVertex(wall->v0)->millimeters.y);
+		const glm::dvec2 to(world.getVertex(wall->v1)->millimeters.x, world.getVertex(wall->v1)->millimeters.y);
+		return world.structureFrame(wall->structure).point(glm::mix(from, to, static_cast<double>(opening.t)) / 1000.0);
+	}
+
 	geometry::Ring openingFootprint(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening) {
 		const WallSegment* wall = world.getSegment(opening.segment);
 		return wall == nullptr ? geometry::Ring{} : footprintAcross(world, frame, opening, wall, halfThicknessMm(*wall));

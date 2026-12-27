@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../ClosedDoors.h"
 #include "../RouteQueue.h"
 
 #include <globe/PatchableMesh.h>
@@ -27,7 +28,7 @@
 //
 // Each tick, on the main thread: `note` every report of the mesh since the last slice, `admit`, and if that says so start
 // `runSlice`, on whatever thread. While it runs the mesh may only be read, and of this only `request`, `refuse`, `cancel`,
-// `take`, and `isLive` may be called.
+// `dropFor`, `dropAskedBy`, `take`, and `isLive` may be called.
 //
 // A slice's work is shared by turns of at most kRouteQuantum. Each request new since the last slice gets one, in ticket
 // order. Then all that are running take turns in ticket order, from the one after the last to have had such a turn.
@@ -39,6 +40,8 @@ namespace nav::globe {
 		std::span<const geometry::globe::Place> goals; // the answer is to the one nearest by walk
 		std::int64_t							radiusMillimeters = 0;
 		geometry::nav::BeliefFilter				belief; // copied, so its sets may change at once
+		RouteMover								mover = RouteMover::Person;
+		std::uint64_t							askedBy = 0; // for dropAskedBy; 0 is nobody
 	};
 
 	struct RouteAnswer {
@@ -79,6 +82,10 @@ namespace nav::globe {
 		// A ticket answered already: no known way.
 		RouteTicket refuse();
 		void		cancel(RouteTicket ticket);
+		// Cancels all of their kind, answered or not. Other doors are closed to them: a search keeps the ones it was asked with, and
+		// its goals were picked by them, so whoever finds his ticket gone asks again from where he is by then.
+		void dropFor(RouteMover mover);
+		void dropAskedBy(std::uint64_t asker);
 		// Once there is an answer, and once only.
 		std::optional<RouteAnswer> take(RouteTicket ticket);
 		// Whether it is being searched for or its answer waits to be taken. One that isn't never will be answered.
@@ -102,6 +109,8 @@ namespace nav::globe {
 			std::uint64_t			   holdFrom = 0; // the first tick it was still running after a turn
 			std::optional<RouteAnswer> answer;
 			std::uint64_t			   answeredAt = 0;
+			RouteMover				   mover = RouteMover::Person;
+			std::uint64_t			   askedBy = 0;
 		};
 
 		struct Route {
@@ -120,6 +129,7 @@ namespace nav::globe {
 		static bool hasRead(const Route& route, const geometry::globe::PatchReport& report);
 		static void growBox(Route& route, const geometry::globe::PatchableMesh& mesh);
 		RouteAnswer answerOf(const Route& route, const Ticket& ticket) const;
+		void		dropWhere(const std::function<bool(const Ticket&)>& isDropped);
 		void		noteSlice();
 		void		countHeld();
 		void		dropUntaken();

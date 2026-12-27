@@ -1975,6 +1975,9 @@ private:
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
 
+	/// The number of the last route to land (NavPath::routeNumber)
+	std::uint64_t m_routesLanded = 0;
+
 	DecisionCounts counts;
 
 	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)

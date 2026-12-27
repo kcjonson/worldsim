@@ -108,7 +108,7 @@ namespace worldview {
 		lastWalked = stats.chunksWalked;
 	}
 
-	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look, const assets::RenderFrame& frame) {
+	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, ecs::World& entities, WallLook look, const assets::RenderFrame& frame) {
 		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
 		walls.sync({
 			.world = world,

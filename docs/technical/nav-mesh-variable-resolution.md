@@ -308,8 +308,7 @@ obstacle" (snap forward, 4.7) from "in water" (the AI's off-mesh recovery).
 Walls and doors are global: the nav update diffs them by content whenever
 `ConstructionWorld::version` moves and patches them in at once. A door is a tag edit on the
 triangles along its portal, applied in the patch job. That is for a door built or taken out: one
-opening, closing, or locking edits nothing in the mesh ([Doors](./doors.md#5-nav-collision-and-reach),
-not built).
+opening, closing, or locking edits nothing in the mesh ([Doors](./doors.md#5-nav-collision-and-reach)).
 
 **The structural layer (deleted 2026-11-12).** Until the correction a second, structural mesh of
 ground, water, walls and doors sat beside the nav mesh. Reach, the reach forests, the far route

@@ -1,5 +1,7 @@
 #include "PlayerState.h"
 
+#include "scenes/game/world/construction/DoorSettingNames.h"
+
 #include <assets/AssetRegistry.h>
 #include <ecs/ColonyClothing.h>
 #include <ecs/WorkPriorities.h>
@@ -165,6 +167,15 @@ namespace world_sim {
 							 {"along", numberValue(static_cast<double>(opening.along))},
 							 {"type", opening.type},
 							 {"thickness", opening.thickness}}
+						);
+					}
+					const PlayerState::Opening* held = heldIn(before.openings, id);
+					if (wall != nullptr && opening.setting != (held != nullptr ? held->setting : construction::DoorSetting::Ordinary)) {
+						write(
+							"door",
+							{{"wall", ends(*wall)},
+							 {"along", numberValue(static_cast<double>(opening.along))},
+							 {"set", std::string(doorSettingName(opening.setting))}}
 						);
 					}
 				}
@@ -538,6 +549,7 @@ namespace world_sim {
 					.type = opening.type,
 					.thickness = opening.thicknessPreset,
 					.orderedDown = orderedDown(opening.entity),
+					.setting = opening.setting,
 				}
 			);
 		}

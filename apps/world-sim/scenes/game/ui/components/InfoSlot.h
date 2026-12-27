@@ -56,6 +56,14 @@ namespace world_sim {
 		std::function<void(const std::string&)> onChoose;
 	};
 
+	/// One of a few values, each shown and picked with one click
+	struct RadioSlot {
+		std::string				 role; // what is chosen ("door_setting"), in the group's id in the tree; unique in a panel
+		std::vector<std::string> options;
+		int						 selected = 0;
+		std::function<void(int)> onChoose;
+	};
+
 	/// How many of a storage container's slots are in use
 	struct StorageFullness {
 		std::uint32_t usedSlots = 0;
@@ -95,7 +103,7 @@ namespace world_sim {
 	};
 
 	/// Union of all slot types - adapters return vectors of these
-	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot, StorageSlot>;
+	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot, RadioSlot, StorageSlot>;
 
 	/// Colonist data for the tabbed panel: header (name/mood/task) + Needs/Bio/Gear
 	/// tabs + the Draft/Go-to action row. Produced by adaptColonistStatus.

@@ -60,7 +60,8 @@ namespace vision {
 
 		Source	 source = Source::Placed;
 		BodyKind kind	= BodyKind::Soft;
-		// The wall body's index in WallSight's last build, or the placed ring's serial.
+		// The wall body's id in SightBodies, which another body may have once the walls change or a door opens or shuts, or the
+		// placed ring's serial, which no other ever has.
 		std::uint64_t						   id = 0;
 		std::vector<geometry::OccluderSegment> edges;
 		// Per edge, the edge that ends at its corner.
@@ -91,8 +92,8 @@ namespace vision {
 	constexpr std::int64_t kFaceDriftMm = static_cast<std::int64_t>(0.7072 + 3.0 * geometry::kClipCrossingDriftMm) + 1;
 
 	// Which sides of a colonist's bright `outline` are rim (7.2), in `rim`, one a side. A side is not rim
-	// when it runs out along a ray from `buildEye` (a shadow side), or when both its ends lie within
-	// kFaceDriftMm of one of `bodies`' faces (a body face) and not both within that of one side of any of
+	// when it runs out along a ray from `buildEye` (a shadow side), or when every part of it lies
+	// within kFaceDriftMm of one or another of `bodies`' faces (a body face, or a wall's and its shut door's end to end) and its ends not both within that of one side of any of
 	// `rings`, the convex rings that cut the shape: a stretch of a cutting ring is rim even where it passes
 	// that close to a face, as it does beside a shallow crossing of one.
 	void tagRimSides(

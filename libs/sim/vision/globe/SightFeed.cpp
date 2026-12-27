@@ -16,6 +16,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <utility>
 
 namespace vision::globe {
@@ -263,6 +264,7 @@ namespace vision::globe {
 	void SightFeed::dropWallSight() {
 		wallSight = false;
 		walk.clear();
+		openDoors.clear();
 	}
 
 	// So that what he sees from where he stops isn't left to vision's next build.
@@ -275,7 +277,8 @@ namespace vision::globe {
 			at,
 			{.sightRadiusMm = sightMm,
 			 .rimRanges = rim,
-			 .walk = {.corners = sweepWanted ? std::move(walk) : std::vector<Place>{}, .startRanges = walkStartRanges}}
+			 .walk = {.corners = sweepWanted ? std::move(walk) : std::vector<Place>{}, .startRanges = walkStartRanges},
+			 .openDoors = openDoors}
 		);
 		walk.assign(1, at.origin());
 		walkStartRanges = rim;
@@ -287,16 +290,21 @@ namespace vision::globe {
 		Ring			   inSight = geometry::starClippedToConvex(*build.polygon, {0, 0}, rimOf({0, 0}, rim));
 		sweepWanted = build.opaqueWallInReach;
 		if (geometry::simpleAround(inSight, {0, 0})) {
+			// One open for some of the way counts as open for all of it (docs/technical/doors.md section 4).
+			std::vector<construction::OpeningId> openOnTheWay;
+			std::ranges::set_union(openDoors, build.openDoors, std::back_inserter(openOnTheWay));
 			seen.queueSightPolygon(
 				*build.eye,
 				std::move(inSight),
 				{.sightRadiusMm = build.sightMm,
 				 .rimRanges = rim,
-				 .walk = {.corners = sweepWanted ? std::move(walk) : std::vector<Place>{}, .startRanges = walkStartRanges}}
+				 .walk = {.corners = sweepWanted ? std::move(walk) : std::vector<Place>{}, .startRanges = walkStartRanges},
+				 .openDoors = std::move(openOnTheWay)}
 			);
 		}
 		walk.assign(1, build.eye->origin());
 		walkStartRanges = rim;
+		openDoors.assign(build.openDoors.begin(), build.openDoors.end());
 		stretch.emplace(*build.eye);
 		sightMm = build.sightMm;
 		wallSight = true;

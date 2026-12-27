@@ -23,6 +23,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -122,6 +123,30 @@ namespace worldview {
 			bool operator==(const TriangleSource&) const = default;
 		};
 
+		/// When a triangle is drawn (section 7.10): always, or only while the door at a notch of the shape shows shut, or
+		/// only while it shows open.
+		using DoorTag = std::uint32_t;
+		constexpr DoorTag kAlways = 0;
+
+		DoorTag tagOf(std::size_t notch, bool open) {
+			return static_cast<DoorTag>(notch * 2 + (open ? 2 : 1));
+		}
+		bool isOpenTag(DoorTag tag) {
+			return tag != kAlways && tag % 2 == 0;
+		}
+		std::size_t notchOf(DoorTag tag) {
+			return (tag - 1) / 2;
+		}
+
+		/// A step of a region's drawing (section 7.1), for the split at its doors.
+		enum class Phase : std::uint8_t {
+			Elevation, ///< an opening's, on a face
+			Cap,	  ///< one colour and whole, so its triangles may be painted in any order; the faces are before it
+			OneColor, ///< one colour at any coverage, so its triangles may be painted in any order
+			Openings,
+			BlueprintLines, ///< no part of any built door
+		};
+
 		/// Triangles with 32-bit indices while a view is put together; chunks make them 16-bit at the end.
 		struct WorkMesh {
 			std::vector<glm::vec2>		   positions;
@@ -141,6 +166,34 @@ namespace worldview {
 				std::uint32_t part = 0;
 			};
 			std::vector<PartStart> parts;
+
+			/// When every triangle from `firstIndex` on is drawn, up to the next one's; those before the first, always.
+			struct DoorStart {
+				std::size_t firstIndex = 0;
+				DoorTag		tag = kAlways;
+			};
+			std::vector<DoorStart> doors;
+
+			/// The phase every triangle from `firstIndex` on is of, up to the next one's.
+			struct PhaseStart {
+				std::size_t firstIndex = 0;
+				Phase		phase = Phase::OneColor;
+			};
+			std::vector<PhaseStart> phases;
+
+			void beginPhase(Phase phase) { phases.push_back({.firstIndex = indices.size(), .phase = phase}); }
+
+			/// Every triangle appended from here on is drawn when `tag` says.
+			void beginDoor(DoorTag tag) {
+				if (tag == (doors.empty() ? kAlways : doors.back().tag)) {
+					return;
+				}
+				if (!doors.empty() && doors.back().firstIndex == indices.size()) {
+					doors.back().tag = tag;
+					return;
+				}
+				doors.push_back({.firstIndex = indices.size(), .tag = tag});
+			}
 
 			/// Every triangle appended from here on is of `part`.
 			void beginPart(std::uint32_t part) { parts.push_back({.firstIndex = indices.size(), .part = part}); }
@@ -298,6 +351,20 @@ namespace worldview {
 				}
 			}
 			return std::nullopt;
+		}
+
+		/// Adds a convex polygon to `held`, joined to every one there it can be (joinedAcrossSide).
+		void holdJoined(std::vector<std::vector<glm::dvec2>>& held, std::vector<glm::dvec2> part) {
+			for (std::size_t other = 0; other < held.size();) {
+				if (std::optional<std::vector<glm::dvec2>> joined = joinedAcrossSide(held[other], part)) {
+					part = std::move(*joined);
+					held.erase(held.begin() + static_cast<std::ptrdiff_t>(other));
+					other = 0;
+				} else {
+					++other;
+				}
+			}
+			held.push_back(std::move(part));
 		}
 
 		/// A cap's triangles as drawn, in a tree over their boxes: what a highlight band is clipped against, so each
@@ -1091,6 +1158,10 @@ namespace worldview {
 				// How far up the wall the opening starts and stops, in metres of lift.
 				double sillLift = 0.0;
 				double headLift = 0.0;
+				std::size_t notch = 0;
+
+				/// When what is drawn of the opening is: a window's always, a door's while it shows shut.
+				[[nodiscard]] DoorTag tag() const { return window ? kAlways : tagOf(notch, false); }
 			};
 			std::vector<Piece> pieces;
 			std::vector<Break> breaks;
@@ -1180,6 +1251,7 @@ namespace worldview {
 						.to = std::clamp(std::max(from, to), first, last),
 						.color = look.window ? cedar::Color{glass.r, glass.g, glass.b, glass.a} : look.color,
 						.window = look.window,
+						.notch = notchIndex,
 					};
 					// An opening wholly above what stands of its wall draws nothing, as on a standing wall.
 					const std::optional<OpeningSlab> slab = openingSlab(notch, build.look, heightMm);
@@ -1199,7 +1271,9 @@ namespace worldview {
 						onFace.push_back(opening);
 					}
 				}
-				std::sort(breaks.begin(), breaks.end(), [](const Break& left, const Break& right) { return left.from < right.from; });
+				for (std::vector<Break>* openings : {&breaks, &onFace}) {
+					std::sort(openings->begin(), openings->end(), [](const Break& left, const Break& right) { return left.from < right.from; });
+				}
 				const auto width = static_cast<float>(lineWidthMm(build, member) * 0.001);
 				if (faces) {
 					const glm::dvec2 start = toDouble(segment.a);
@@ -1276,7 +1350,29 @@ namespace worldview {
 								corners[end] = turnCorner(end, hand);
 							}
 						}
-						faceOf(corners[0], corners[1], ownCentre, side, 0.0);
+						// Section 7.10: the face over a door's width is drawn while the door shows shut, and while it shows open
+						// only what is over its head.
+						glm::dvec2	 reached = corners[0];
+						const double farEnd = glm::dot(corners[1] - start, along);
+						for (const Break& opening : onFace) {
+							const double from = std::max(opening.from, glm::dot(reached - start, along));
+							const double to = std::min(opening.to, farEnd);
+							if (opening.window || to <= from) {
+								continue;
+							}
+							const glm::dvec2 jambFrom = start + along * from + side * half;
+							const glm::dvec2 jambTo = start + along * to + side * half;
+							faceOf(reached, jambFrom, ownCentre, side, 0.0);
+							if (liftMeters - opening.headLift > kNoWidthMeters) {
+								out.beginDoor(tagOf(opening.notch, true));
+								faceOf(jambFrom, jambTo, ownCentre, side, opening.headLift);
+							}
+							out.beginDoor(opening.tag());
+							faceOf(jambFrom, jambTo, ownCentre, side, 0.0);
+							out.beginDoor(kAlways);
+							reached = jambTo;
+						}
+						faceOf(reached, corners[1], ownCentre, side, 0.0);
 						for (const Break& opening : onFace) {
 							// A leaf may be the colour of the face it stands in, and no stroke is drawn round it here: it takes the
 							// outline's share into its colour as the wall's line does.
@@ -1286,6 +1382,7 @@ namespace worldview {
 								static_cast<float>((liftMeters - opening.sillLift) * side.y),
 								featherMeters
 							);
+							out.beginDoor(opening.tag());
 							appendLineFace(
 								ground(start + along * opening.from + side * half),
 								ground(start + along * opening.to + side * half),
@@ -1295,6 +1392,7 @@ namespace worldview {
 								opening.window ? onTheFace : mixed(onTheFace, build.config.outlineColor, build.config.walls.lineOutlineMix),
 								out
 							);
+							out.beginDoor(kAlways);
 						}
 					}
 					for (std::size_t end = 0; end < 2; ++end) {
@@ -1354,8 +1452,10 @@ namespace worldview {
 						const std::array<std::optional<cedar::Color>, 1> faceColor{longFaceColor(member)};
 						cedar::TessellatedMesh							 under;
 						appendUnderBand(ends, false, faceColor, mesh, under);
+						out.beginDoor(opening.tag());
 						appendAlong(ends, false, levelAt(liftMeters), under, out);
 						appendAlong(ends, false, levelAt(liftMeters), mesh, out);
+						out.beginDoor(kAlways);
 					}
 					reached = std::max(reached, opening.to);
 				}
@@ -1862,6 +1962,7 @@ namespace worldview {
 			Flush,	 ///< no notch at this level: the opening lies on the cap and on the faces
 			Cut,	 ///< the wall's outline steps in to the leaf or glass on both faces
 			Through, ///< as thick as the cap beside it: the wall is cut through and the leaf or glass stands in the gap
+			Clear,	 ///< an open door's (section 7.10): the wall is cut through up to the head and nothing stands in the gap
 		};
 
 		struct NotchPlan {
@@ -1872,8 +1973,15 @@ namespace worldview {
 			double to = 1.0;
 
 			[[nodiscard]] bool reachesTheCap() const { return to >= 1.0; }
-			[[nodiscard]] bool cutsTheWall() const { return form == NotchForm::Cut || form == NotchForm::Through; }
+			[[nodiscard]] bool cutsTheWall() const { return cutsThrough() || form == NotchForm::Cut; }
+			[[nodiscard]] bool cutsThrough() const { return form == NotchForm::Through || form == NotchForm::Clear; }
 		};
+
+		/// The gap an opening leaves in its wall where the wall is cut through.
+		geometry::WallGap gapOf(const geometry::WallSegment& wall, const construction::WallNotchSpec& notch) {
+			const glm::dvec2 start = toDouble(wall.a);
+			return {std::llround(glm::length(toDouble(notch.from) - start)), std::llround(glm::length(toDouble(notch.to) - start))};
+		}
 
 		/// Per notch of the shape, built or not: an unbuilt opening's plan says where its lines go.
 		std::vector<NotchPlan> notchPlans(const WallBuild& build, const WallForms& forms) {
@@ -1928,6 +2036,8 @@ namespace worldview {
 			/// Drawn over the rings: an opening's elevation (section 7.4), and the plane of the face it is drawn on.
 			cedar::TessellatedMesh overlay;
 			LiftPlane			   overlayPlane;
+			/// When it is drawn: a door's leaf, or its elevation on a face, while the door shows shut.
+			DoorTag tag = kAlways;
 		};
 
 		/// One face of a wall where an opening's notch is cut into it, as the outline and its prism hold it, so what is
@@ -1955,12 +2065,20 @@ namespace worldview {
 			bool	   hasTo = false;
 		};
 
+		class RegionDrawer;
+
 		/// How a RegionDrawer draws its walls.
 		struct RegionDraw {
 			/// The walls' height as a share of a full wall's.
 			double heightFraction = 1.0;
 			/// Section 7.8: the walls' edges as lines and no fill, the wireframe of what would be drawn.
 			bool wireframe = false;
+			/// Section 7.10: the region these walls are a piece of, drawn already: its cap's and faces' colours and its strokes'
+			/// widths are theirs. Null for a region of its own.
+			const RegionDrawer* pieceOf = nullptr;
+			/// The outlines uncut where a wall is cut through under a head, for the cap that runs over it. Null where no
+			/// wall is.
+			const geometry::WallRegionOutlines* overHeads = nullptr;
 		};
 
 		/// One region's standing walls drawn: faces, cap, highlight, openings, top stroke, silhouette (section 7.1); or,
@@ -2024,7 +2142,7 @@ namespace worldview {
 							 .to = notch.to,
 							 .wallHalfMm = notch.wallHalfMm,
 							 .openingHalfMm = notch.openingHalfMm,
-							 .through = plans[index].form == NotchForm::Through}
+							 .through = plans[index].cutsThrough()}
 						);
 						cutNotches.push_back(index);
 					}
@@ -2061,6 +2179,9 @@ namespace worldview {
 					strokeMaximumMeters =
 						static_cast<double>(build.config.walls.strokeWallFraction) * static_cast<double>(thinnestMm) * 0.001;
 				}
+				if (how.pieceOf != nullptr) {
+					strokeMaximumMeters = how.pieceOf->strokeMaximumMeters;
+				}
 				featherMeters = 1.0 / density;
 				if (!inset(notched.loops, true)) {
 					return false;
@@ -2071,22 +2192,61 @@ namespace worldview {
 					return true;
 				}
 				collectNotchSides();
-				capColor = build.segmentColors[standing.front()];
+				capColor = how.pieceOf != nullptr ? how.pieceOf->capColor : build.segmentColors[standing.front()];
 
+				facedLoops = loops;
 				drawFaces();
+				const geometry::WallRegionOutlines& capOutlines = how.overHeads != nullptr ? *how.overHeads : outlines;
 				if (capCuts.size() != cuts.size() &&
-					!inset(geometry::notchOutline(outlines.regions[region], capCuts).loops, false)) {
+					!inset(geometry::notchOutline(capOutlines.regions[region], capCuts).loops, false)) {
 					return false;
 				}
+				out.beginPhase(Phase::Cap);
 				drawCap();
+				out.beginPhase(Phase::OneColor);
 				drawHighlight();
+				out.beginPhase(Phase::Openings);
 				drawOpenings();
 				drawStrokes();
+				out.beginPhase(Phase::BlueprintLines);
 				drawBlueprintOpenings();
 				return true;
 			}
 
 		  private:
+			/// The colour of the region's face over a point of the ground, facing `outward`: that of the wall its edge names, the
+			/// first of a run of walls in line (wallPrism joins them), whichever wall of the run the point is on.
+			[[nodiscard]] std::optional<cedar::Color> regionsFaceAt(glm::dvec2 groundMm, glm::dvec2 outward) const {
+				constexpr double kSameWay = 0.99;
+				for (const std::vector<geometry::RegionEdge>& loop : facedLoops) {
+					for (const geometry::RegionEdge& candidate : loop) {
+						const glm::dvec2 normal = outwardNormal(candidate.from, candidate.to);
+						if (candidate.kind != geometry::RegionEdgeKind::Wall || glm::dot(normal, outward) < kSameWay) {
+							continue;
+						}
+						const glm::dvec2 reach = toDouble(candidate.to) - toDouble(candidate.from);
+						const glm::dvec2 offset = groundMm - toDouble(candidate.from);
+						const double	 along = glm::dot(offset, reach) / glm::length(reach);
+						if (std::abs(glm::dot(offset, normal)) <= geometry::kFaceWithinMm && along >= -geometry::kFaceWithinMm &&
+							along <= glm::length(reach) + geometry::kFaceWithinMm) {
+							return build.segmentColors[candidate.index];
+						}
+					}
+				}
+				return std::nullopt;
+			}
+
+			/// The colour of a wall's face over a point of the ground: where these walls are a piece of a region, that
+			/// region's there, and the wall's own where it has none.
+			[[nodiscard]] cedar::Color faceColorAt(std::size_t segment, glm::dvec2 groundMm, glm::dvec2 outward) const {
+				if (how.pieceOf != nullptr) {
+					if (const std::optional<cedar::Color> color = how.pieceOf->regionsFaceAt(groundMm, outward)) {
+						return *color;
+					}
+				}
+				return build.segmentColors[segment];
+			}
+
 			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
 
 			/// The prism of `outline`, whose edges are its loops from here on, and its faces where they are drawn from it.
@@ -2197,6 +2357,9 @@ namespace worldview {
 				};
 			}
 
+			/// When what is drawn of a built opening is: a window's always, a door's while it shows shut.
+			[[nodiscard]] DoorTag tagOfOpening(std::size_t notch) const { return build.openings[notch].window ? kAlways : tagOf(notch, false); }
+
 			/// A point of a notch at a height: on the line from its place on the ground to its place at the cap.
 			[[nodiscard]] static geometry::RaisedPoint notchPoint(Vec2i64 base, Vec2i64 cap, double raise) {
 				const glm::dvec2 point = toDouble(base) + (toDouble(cap) - toDouble(base)) * raise;
@@ -2210,6 +2373,7 @@ namespace worldview {
 				const std::size_t wallFaces = faces.size();
 				for (const NotchSide& side : sides) {
 					const NotchPlan&   plan = plans[side.notch];
+					const bool		   clear = plan.form == NotchForm::Clear;
 					const cedar::Color wallColor = build.segmentColors[plan.segment];
 					const glm::dvec2   along = glm::normalize(toDouble(side.to) - toDouble(side.from));
 					const glm::dvec2   outward = -side.inward;
@@ -2233,7 +2397,7 @@ namespace worldview {
 					const auto backFrom = [&](double raise) { return notchPoint(side.leafFrom, side.leafCapFrom, raise); };
 					const auto backTo = [&](double raise) { return notchPoint(side.leafTo, side.leafCapTo, raise); };
 
-					if (faceShows(outward, 0.0)) {
+					if (!clear && faceShows(outward, 0.0)) {
 						const float tone = toneOf(outward);
 						FaceDraw&	leaf = push({backFrom(low), backTo(low), backTo(high), backFrom(high)}, toned(build.openings[side.notch].color, tone));
 						// The leaf or glass itself stands straight over the clear width.
@@ -2244,6 +2408,7 @@ namespace worldview {
 							onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high),
 						};
 						leaf.overlayPlane = planeOfFace(upright, low, high);
+						leaf.tag = tagOfOpening(side.notch);
 						appendOpeningElevation(
 							{.face = upright,
 							 .look = openingLookOf(side.notch),
@@ -2256,14 +2421,26 @@ namespace worldview {
 					if (low > 0.0 && side.depthMm > side.wallInsetMm * low) {
 						push({wallFrom(low), wallTo(low), backTo(low), backFrom(low)}, wallColor);
 					}
-					if (faceShows(along, side.jambInsetFromMm)) {
+					if (clear) {
+						// One jamb from face to face, drawn from the face it leaves: the other end of it is the other face's.
+						const auto across = std::find_if(sides.begin(), sides.end(), [&](const NotchSide& other) {
+							return other.notch == side.notch && &other != &side;
+						});
+						if (across != sides.end() && faceShows(along, side.jambInsetFromMm)) {
+							push(
+								{wallFrom(low), notchPoint(across->to, across->capTo, low), notchPoint(across->to, across->capTo, high), wallFrom(high)},
+								toned(wallColor, toneOf(along))
+							);
+						}
+					} else if (faceShows(along, side.jambInsetFromMm)) {
 						push({wallFrom(low), backFrom(low), backFrom(high), wallFrom(high)}, toned(wallColor, toneOf(along)));
 					}
-					if (faceShows(-along, side.jambInsetToMm)) {
+					if (!clear && faceShows(-along, side.jambInsetToMm)) {
 						push({backTo(low), wallTo(low), wallTo(high), backTo(high)}, toned(wallColor, toneOf(-along)));
 					}
 					if (faceShows(outward, side.wallInsetMm)) {
-						const cedar::Color faceColor = toned(wallColor, toneOf(outward));
+						const cedar::Color faceColor =
+							toned(faceColorAt(plan.segment, (toDouble(side.from) + toDouble(side.to)) * 0.5, outward), toneOf(outward));
 						if (low > 0.0) {
 							push({wallFrom(0.0), wallTo(0.0), wallTo(low), wallFrom(low)}, faceColor);
 						}
@@ -2412,6 +2589,7 @@ namespace worldview {
 						face.southMm = under.southMm;
 						const std::array<glm::vec2, 4> onIt = onFace(under, plan.from, plan.to);
 						face.overlayPlane = planeOfFace(onIt, plan.from, plan.to);
+						face.tag = tagOfOpening(index);
 						appendOpeningElevation(
 							{.face = onIt,
 							 .look = openingLookOf(index),
@@ -2489,7 +2667,14 @@ namespace worldview {
 						FaceDraw face;
 						face.southMm = static_cast<double>(std::max(from.y, to.y));
 						const float tone = assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
-						face.color = toned(build.segmentColors[source.index], tone);
+						// A piece of a region is seen only beside its doorway, so its colour is the region's at that end.
+						glm::dvec2 seenAt = toDouble(from);
+						if (how.pieceOf != nullptr) {
+							const construction::WallNotchSpec& doorway = build.shape.notches.front();
+							const glm::dvec2				   middle = (toDouble(doorway.from) + toDouble(doorway.to)) * 0.5;
+							seenAt = glm::distance(toDouble(from), middle) < glm::distance(toDouble(to), middle) ? toDouble(from) : toDouble(to);
+						}
+						face.color = toned(faceColorAt(source.index, seenAt, normal), tone);
 						if (straight && lowest > 0.0) {
 							for (const std::vector<geometry::RaisedPoint>& ring : prism.upright[loopIndex][edge]) {
 								std::vector<geometry::RaisedPoint> above = raisedFrom(ring, lowest);
@@ -2629,6 +2814,9 @@ namespace worldview {
 					}
 				}
 				for (std::size_t face = 0; face < faces.size(); ++face) {
+					// Its fill and its ramps are one colour, its rings side by side; an elevation is several.
+					out.beginPhase(Phase::OneColor);
+					out.beginDoor(faces[face].tag);
 					for (std::size_t ringIndex = 0; ringIndex < faces[face].rings.size(); ++ringIndex) {
 						std::vector<glm::vec2> ring;
 						for (const geometry::RaisedPoint& point : faces[face].rings[ringIndex]) {
@@ -2638,9 +2826,12 @@ namespace worldview {
 						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
 					}
 					if (!faces[face].overlay.indices.empty()) {
+						out.beginPhase(Phase::Elevation);
 						out.use(faces[face].overlayPlane);
 						out.append(faces[face].overlay, faces[face].color);
+						out.beginPhase(Phase::OneColor);
 					}
+					out.beginDoor(kAlways);
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
 						for (std::size_t edge = 0; edge < points.size(); ++edge) {
 							const geometry::RaisedPoint& from = points[edge];
@@ -2791,16 +2982,7 @@ namespace worldview {
 						if (part.size() < 3) {
 							return;
 						}
-						for (std::size_t other = 0; other < held.size();) {
-							if (std::optional<std::vector<glm::dvec2>> joined = joinedAcrossSide(held[other], part)) {
-								part = std::move(*joined);
-								held.erase(held.begin() + static_cast<std::ptrdiff_t>(other));
-								other = 0;
-							} else {
-								++other;
-							}
-						}
-						held.push_back(part);
+						holdJoined(held, part);
 					});
 					for (const std::vector<glm::dvec2>& polygon : held) {
 						drawFan(polygon);
@@ -2937,10 +3119,12 @@ namespace worldview {
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
 					const NotchPlan&				   plan = plans[notchIndex];
-					if (!notch.built || plan.form == NotchForm::None || !plan.reachesTheCap() || !standsHere(plan.segment) || notch.from == notch.to) {
+					if (!notch.built || plan.form == NotchForm::None || plan.form == NotchForm::Clear || !plan.reachesTheCap() ||
+						!standsHere(plan.segment) || notch.from == notch.to) {
 						continue;
 					}
 					const WallOpeningLook& look = build.openings[notchIndex];
+					out.beginDoor(tagOfOpening(notchIndex));
 					if (plan.form == NotchForm::Through) {
 						// No cap lies under it: the leaf's own top from jamb to jamb, the jambs' lean included.
 						std::vector<glm::vec2> top;
@@ -2967,6 +3151,7 @@ namespace worldview {
 					);
 					out.append(mesh, look.color);
 				}
+				out.beginDoor(kAlways);
 			}
 
 			/// Section 7.8: an unbuilt opening is its lines, over a standing wall drawn whole or in its wall's wireframe.
@@ -3051,6 +3236,7 @@ namespace worldview {
 			void drawStrokes() {
 				const assets::ViewConfig& config = build.config;
 				// The top stroke runs along the cap's own edges, at the region's lift.
+				out.beginPhase(Phase::OneColor);
 				for (const std::vector<glm::vec2>& ring : capRings) {
 					appendStroke(ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), [this](glm::dvec2, glm::dvec2) {
 						return levelAt(liftMeters);
@@ -3095,6 +3281,7 @@ namespace worldview {
 				const SilhouetteSources sources(silhouetteSources);
 				const auto				planeOf = [&](glm::dvec2 from, glm::dvec2 to) { return sources.planeOf(from, to, liftMeters); };
 				const float				width = strokeWidth(config.outlineWidthMeters);
+				out.beginPhase(Phase::OneColor);
 				for (const geometry::RegionPolygon& piece : geometry::unionOfFills(groups)) {
 					appendStroke(toMetres(piece.outer), config.outlineColor, width, planeOf);
 					for (const geometry::Ring& hole : piece.holes) {
@@ -3159,6 +3346,7 @@ namespace worldview {
 			std::vector<std::vector<geometry::RegionEdge>> loops;
 			std::vector<std::vector<std::int64_t>>	 insetsMm;
 			geometry::InsetOutline					 prism;
+			std::vector<std::vector<geometry::RegionEdge>> facedLoops; // the faces', where `loops` is the cap's once it is drawn
 			WallFaces																  faceRings;
 			cedar::Color						 capColor;
 			std::vector<std::vector<glm::vec2>>		 capRings;
@@ -3368,6 +3556,11 @@ namespace worldview {
 			std::vector<glm::vec2>	   positions;
 			std::vector<cedar::Color>  colors;
 			std::vector<std::uint32_t> indices;
+			/// When each triangle is drawn. One drawn while a door shows open has its corners in the vertices below, so
+			/// the strip's own are what it draws with every door shut.
+			std::vector<DoorTag>	  tags;
+			std::vector<glm::vec2>	  openPositions;
+			std::vector<cedar::Color> openColors;
 
 			/// A part's triangles in the strip, one run a part in the order built: where they start, the box of what they
 			/// draw on the screen, and how far north and south their ground lies, measured from each line of GroundSlopes.
@@ -3389,10 +3582,26 @@ namespace worldview {
 			};
 			std::vector<Run> runs;
 
-			/// A drawn point of `part` that stands on `ground` (groundOf).
-			void hold(std::uint32_t part, glm::vec2 position, glm::dvec2 ground, const GroundSlopes& slopes) {
+			/// The next triangle is of `part`, drawn when `tag` says.
+			void enter(std::uint32_t part, DoorTag tag) {
 				if (runs.empty() || runs.back().part != part) {
 					runs.push_back({.part = part, .firstIndex = indices.size()});
+				}
+				open = isOpenTag(tag);
+			}
+
+			std::uint32_t add(glm::vec2 position, cedar::Color color) {
+				std::vector<glm::vec2>& into = open ? openPositions : positions;
+				into.push_back(position);
+				(open ? openColors : colors).push_back(color);
+				return static_cast<std::uint32_t>(into.size() - 1);
+			}
+
+			/// A drawn point of the part entered that stands on `ground` (groundOf). What is drawn while a door shows open
+			/// lies within what is while it shows shut, and is not measured: the order is the shut doors'.
+			void hold(glm::vec2 position, glm::dvec2 ground, const GroundSlopes& slopes) {
+				if (open) {
+					return;
 				}
 				Run& run = runs.back();
 				run.minX = std::min(run.minX, position.x);
@@ -3405,22 +3614,27 @@ namespace worldview {
 					run.groundSouth[line] = std::max(run.groundSouth[line], south);
 				}
 			}
+
+		  private:
+			bool open = false; // the triangle entered
 		};
+
+		/// The point of a source's edge nearest `point`.
+		glm::dvec2 nearestOnEdge(const TriangleSource& source, glm::dvec2 point) {
+			const glm::dvec2 along = source.to - source.from;
+			const double	 lengthSquared = glm::dot(along, along);
+			return source.from + along * (lengthSquared > 0.0 ? std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0);
+		}
 
 		/// The ground under a drawn point: the point set back down by its lift plane, and for a stroke the point of its
 		/// edge nearest it, since a stroke lies half outside what it outlines and its joins reach past the edge's ends.
 		/// A line wall's face stands on the point of its wall's centre line nearest that (TriangleSource).
 		glm::dvec2 groundOf(const TriangleSource& source, glm::dvec2 position) {
-			const glm::dvec2 along = source.to - source.from;
-			const double	 lengthSquared = glm::dot(along, along);
-			const auto		 nearestOnIt = [&](glm::dvec2 point) {
-				  return source.from + along * (lengthSquared > 0.0 ? std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0);
-			};
 			if (source.alongEdge) {
-				position = nearestOnIt(position);
+				position = nearestOnEdge(source, position);
 			}
 			const glm::dvec2 ground{position.x, position.y + source.plane.at(position)};
-			return source.onCentreLine ? nearestOnIt(ground) : ground;
+			return source.onCentreLine ? nearestOnEdge(source, ground) : ground;
 		}
 
 		/// Section 8.4, the order within a strip. The parts come in the order built, lowest first, and stay in it where
@@ -3554,17 +3768,572 @@ namespace worldview {
 				order.push_back(next);
 			}
 			std::vector<std::uint32_t> indices;
+			std::vector<DoorTag>	   tags;
 			indices.reserve(strip.indices.size());
+			tags.reserve(strip.tags.size());
 			const auto endOf = [&](std::size_t run) { return run + 1 < strip.runs.size() ? strip.runs[run + 1].firstIndex : strip.indices.size(); };
-			for (const std::size_t run : order) {
+			const auto take = [&](std::size_t from, std::size_t to) {
 				indices.insert(
-					indices.end(),
-					strip.indices.begin() + static_cast<std::ptrdiff_t>(strip.runs[run].firstIndex),
-					strip.indices.begin() + static_cast<std::ptrdiff_t>(endOf(run))
+					indices.end(), strip.indices.begin() + static_cast<std::ptrdiff_t>(from), strip.indices.begin() + static_cast<std::ptrdiff_t>(to)
 				);
+				tags.insert(tags.end(), strip.tags.begin() + static_cast<std::ptrdiff_t>(from / 3), strip.tags.begin() + static_cast<std::ptrdiff_t>(to / 3));
+			};
+			for (const std::size_t run : order) {
+				take(strip.runs[run].firstIndex, endOf(run));
 			}
-			indices.insert(indices.end(), strip.indices.begin() + static_cast<std::ptrdiff_t>(endOf(standing - 1)), strip.indices.end());
+			take(endOf(standing - 1), strip.indices.size());
 			strip.indices = std::move(indices);
+			strip.tags = std::move(tags);
+		}
+
+		/// A built door's stretch of its wall (section 7.10): along it, all that is drawn otherwise while the door shows
+		/// open, in metres from the graph's origin.
+		struct DoorPlace {
+			std::size_t notch = 0; ///< index into the shape's notches
+			glm::dvec2	start{};   ///< its wall's first end
+			glm::dvec2	along{};   ///< the wall's way from there, a unit long
+			double		from = 0.0;
+			double		to = 0.0;
+			double		halfMeters = 0.0; ///< the wall's half thickness
+			bool		underHead = false; ///< the cap runs whole over it, so nothing on the cap is the door's
+			double		capLift = 0.0;
+
+			[[nodiscard]] double alongOf(glm::dvec2 ground) const { return glm::dot(ground - start, along); }
+			/// Whether ground in its stretch is its wall's, and not another's across the stretch's line.
+			[[nodiscard]] bool isOfTheWall(glm::dvec2 ground) const { return std::abs(crossOf(along, ground - start)) <= acrossMeters(); }
+			[[nodiscard]] double acrossMeters() const {
+				constexpr double kRoundedMeters = 0.005;
+				return halfMeters + kRoundedMeters;
+			}
+			/// A box round its stretch of its wall's ground.
+			[[nodiscard]] geometry::TreeBox box() const {
+				const glm::dvec2 across = glm::dvec2{-along.y, along.x} * acrossMeters();
+				const glm::dvec2 first = start + along * from;
+				const glm::dvec2 last = start + along * to;
+				return CapTriangles::boxOf(std::array<glm::dvec2, 4>{first - across, first + across, last - across, last + across});
+			}
+			[[nodiscard]] bool mayHold(const LiftPlane& plane) const {
+				return !underHead || plane.alongX != 0.0 || plane.alongY != 0.0 || std::abs(plane.atOrigin - capLift) > kNoWidthMeters;
+			}
+		};
+
+		/// The stretches of the built doors on a region's walls that stand, `standing`, whose drawing at a height of
+		/// `heightFraction` of a full wall's lifts its cap `liftMeters`.
+		std::vector<DoorPlace> doorPlaces(
+			const WallBuild& build, std::span<const std::size_t> standing, std::span<const NotchPlan> plans, double heightFraction, double liftMeters
+		) {
+			const construction::WallGraphShape& shape = build.shape;
+			const double						density = static_cast<double>(build.pixelsPerMeter);
+			std::vector<DoorPlace>				places;
+			for (std::size_t index = 0; index < shape.notches.size(); ++index) {
+				const construction::WallNotchSpec& notch = shape.notches[index];
+				const NotchPlan&				   plan = plans[index];
+				if (!notch.built || build.openings[index].window || plan.form == NotchForm::None || notch.from == notch.to ||
+					!std::binary_search(standing.begin(), standing.end(), plan.segment)) {
+					continue;
+				}
+				const geometry::WallSegment& wall = shape.geometrySegments[plan.segment];
+				const glm::dvec2			 start = (toDouble(wall.a) - toDouble(shape.origin)) * 0.001;
+				const glm::dvec2			 run = (toDouble(wall.b) - toDouble(wall.a)) * 0.001;
+				const double				 length = glm::length(run);
+				DoorPlace					 place{
+										.notch = index,
+										.start = start,
+										.along = run / length,
+										.halfMeters = static_cast<double>(wall.halfThicknessMm) * 0.001,
+										.underHead = !plan.reachesTheCap(),
+										.capLift = liftMeters,
+				};
+				const auto spanOf = [&](const construction::WallNotchSpec& of) {
+					const double one = place.alongOf((toDouble(of.from) - toDouble(shape.origin)) * 0.001);
+					const double other = place.alongOf((toDouble(of.to) - toDouble(shape.origin)) * 0.001);
+					return std::minmax({one, other});
+				};
+				const auto [from, to] = spanOf(notch);
+				// The wall's ends and its nearest openings, each of which has the half of the wall between that is its own.
+				double before = static_cast<double>(shape.bands.trimAtA[plan.segment]) * 0.001;
+				double after = length - static_cast<double>(shape.bands.trimAtB[plan.segment]) * 0.001;
+				for (std::size_t other = 0; other < shape.notches.size(); ++other) {
+					if (other == index || !shape.notches[other].built || plans[other].segment != plan.segment) {
+						continue;
+					}
+					const auto [otherFrom, otherTo] = spanOf(shape.notches[other]);
+					if (otherTo <= from) {
+						before = std::max(before, otherTo);
+					} else if (otherFrom >= to) {
+						after = std::min(after, otherFrom);
+					}
+				}
+				// Past the clear width the jambs lean back, and the strokes and the highlight turn along them.
+				const double taper = static_cast<double>(shape.taperMm[plan.segment]) * 0.001 * heightFraction;
+				const double jamb = std::max(taper, static_cast<double>(build.config.walls.faceMinimumPixels) / density);
+				const double highlight =
+					2.0 * place.halfMeters * static_cast<double>(build.config.walls.highlightInsetFraction + build.config.walls.highlightWidthFraction);
+				const double reach = jamb + std::max(static_cast<double>(wallStrokeReachMeters(build.config, build.pixelsPerMeter)), highlight) + 1.0 / density;
+				place.from = std::min(from, std::max(from - reach, (before + from) * 0.5));
+				place.to = std::max(to, std::min(to + reach, (to + after) * 0.5));
+				places.push_back(place);
+			}
+			return places;
+		}
+
+		/// A corner of a piece of a triangle, as ClipVertex, at a double's precision until it is drawn: pieces are joined
+		/// where they meet to a tenth of a micrometre, finer than a float holds a few metres out.
+		struct PieceVertex {
+			glm::dvec2	 position{0.0};
+			cedar::Color color;
+			std::uint8_t from = 0;
+			std::uint8_t to = 0;
+			std::uint32_t vertex = 0; ///< of the drawing's, for a corner of the triangle
+		};
+
+		/// Section 7.10: hands a region's drawing on to the view, its triangles cut where a door's stretch of a wall
+		/// starts and ends. Of the drawing with every door shut, what lies in a door's stretch is drawn while that door
+		/// shows shut and the rest always. Of a drawing of one door's wall with its doorway clear, what lies in the
+		/// stretch is drawn while the door shows open and the rest is dropped.
+		class DoorShare {
+		  public:
+			DoorShare(const WorkMesh& drawn, std::span<const DoorPlace> doors, bool open, WorkMesh& out)
+				: drawn(drawn),
+				  doors(doors),
+				  open(open),
+				  out(out),
+				  movedTo(drawn.positions.size(), kNotMoved) {
+				std::vector<geometry::TreeBox> boxes;
+				boxes.reserve(doors.size());
+				for (const DoorPlace& door : doors) {
+					boxes.push_back(door.box());
+				}
+				tree = geometry::BoxTree(std::move(boxes));
+			}
+
+			void copyFaces() { copy(0, capPhase()); }
+			void copyTheRest() { copy(capPhase(), drawn.phases.size()); }
+
+		  private:
+			using Piece = std::vector<PieceVertex>;
+			static constexpr std::uint32_t kNotMoved = std::numeric_limits<std::uint32_t>::max();
+			/// PieceVertex::to of a cut across the triangle's inside, along no edge of it.
+			static constexpr std::uint8_t kInside = 4;
+			static inline const TriangleSource kNoSource{};
+
+			[[nodiscard]] std::size_t capPhase() const {
+				const auto cap = std::find_if(drawn.phases.begin(), drawn.phases.end(), [](const WorkMesh::PhaseStart& start) {
+					return start.phase == Phase::Cap;
+				});
+				return static_cast<std::size_t>(cap - drawn.phases.begin());
+			}
+
+			void copy(std::size_t firstPhase, std::size_t pastPhase) {
+				for (std::size_t phase = firstPhase; phase < pastPhase; ++phase) {
+					const std::size_t first = drawn.phases[phase].firstIndex;
+					const std::size_t past = phase + 1 < drawn.phases.size() ? drawn.phases[phase + 1].firstIndex : drawn.indices.size();
+					if (first == past) {
+						continue;
+					}
+					const Phase step = drawn.phases[phase].phase;
+					anyOrder = step == Phase::Cap || step == Phase::OneColor;
+					cutTo.clear();
+					copyTriangles(first, past, step != Phase::BlueprintLines);
+					drawHeld();
+				}
+				out.beginDoor(kAlways);
+			}
+
+			/// What the drawing tags as a door's own, its leaf, is the door's whole, its outline past the wall with it.
+			void copyTriangles(std::size_t first, std::size_t past, bool ofDoors) {
+				auto tagged = std::upper_bound(drawn.doors.begin(), drawn.doors.end(), first, [](std::size_t index, const WorkMesh::DoorStart& start) {
+					return index < start.firstIndex;
+				});
+				auto at = std::upper_bound(drawn.sources.begin(), drawn.sources.end(), first, [](std::size_t index, const WorkMesh::SourceStart& start) {
+					return index < start.firstIndex;
+				});
+				Piece whole;
+				for (std::size_t index = first; index + 2 < past; index += 3) {
+					while (at != drawn.sources.end() && at->firstIndex <= index) {
+						++at;
+					}
+					while (tagged != drawn.doors.end() && tagged->firstIndex <= index) {
+						++tagged;
+					}
+					source = at == drawn.sources.begin() ? &kNoSource : &std::prev(at)->source;
+					const DoorTag tag = tagged == drawn.doors.begin() ? kAlways : std::prev(tagged)->tag;
+					whole.clear();
+					for (std::uint8_t corner = 0; corner < 3; ++corner) {
+						vertices[corner] = drawn.indices[index + corner];
+						corners[corner] = {
+							.position = glm::dvec2(drawn.positions[vertices[corner]]), .color = drawn.colors[vertices[corner]], .from = corner, .to = kCorner, .vertex = vertices[corner]
+						};
+						whole.push_back(corners[corner]);
+					}
+					if (tag != kAlways && std::ranges::binary_search(doors, notchOf(tag), {}, &DoorPlace::notch)) {
+						give(whole, tag, 0);
+						continue;
+					}
+					nearDoors.clear();
+					if (ofDoors) {
+						findNear();
+					}
+					share(whole, 0, 0);
+				}
+				for (const auto& [place, pieces] : cutPieces) {
+					for (const CutPiece& piece : pieces) {
+						source = piece.source;
+						appendFan(ringOf(piece.corners), piece.tag);
+					}
+				}
+				cutPieces.clear();
+			}
+
+			/// The doors, ascending, that some part of the triangle may be given to: `nearDoors`.
+			void findNear() {
+				std::array<glm::dvec2, 3> set{};	///< its corners set down
+				std::array<glm::dvec2, 3> ground{}; ///< and the ground each is sorted by, its edge's for a stroke
+				double					  apart = 0.0;
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					const glm::dvec2 position = corners[corner].position;
+					set[corner] = {position.x, position.y + source->plane.at(position)};
+					ground[corner] = groundOf(*source, position);
+					if (source->alongEdge) {
+						apart = std::max(apart, glm::distance(position, nearestOnEdge(*source, position)));
+					}
+				}
+				// How far a point set down can be from its edge's ground: as far as they are on the screen, and by the plane's rise
+				// over that.
+				apart *= 1.0 + std::hypot(source->plane.alongX, source->plane.alongY);
+				geometry::TreeBox box = CapTriangles::boxOf(set);
+				box = {box.lowX - apart, box.lowY - apart, box.highX + apart, box.highY + apart};
+				tree.each(box, [&](std::size_t index) {
+					const DoorPlace& door = doors[index];
+					if (!door.mayHold(source->plane)) {
+						return;
+					}
+					const auto [low, high] = std::minmax({door.alongOf(set[0]), door.alongOf(set[1]), door.alongOf(set[2])});
+					const auto acrossOf = [&](std::size_t corner) { return crossOf(door.along, ground[corner] - door.start); };
+					const auto [left, right] = std::minmax({acrossOf(0), acrossOf(1), acrossOf(2)});
+					if (high > door.from + kNoWidthMeters && low < door.to - kNoWidthMeters && right >= -door.acrossMeters() && left <= door.acrossMeters()) {
+						nearDoors.push_back(index);
+					}
+				});
+				std::sort(nearDoors.begin(), nearDoors.end());
+			}
+
+			[[nodiscard]] double alongOf(const DoorPlace& door, glm::dvec2 position) const {
+				return door.alongOf({position.x, position.y + source->plane.at(position)});
+			}
+
+			/// Gives `piece` of the triangle to the doors of `nearDoors` from `next` on whose stretches it lies in. `place` is where
+			/// along the walls it was last cut to lie: before, in, or past a door's stretch.
+			void share(const Piece& piece, std::size_t next, std::size_t place) {
+				for (; next < nearDoors.size(); ++next) {
+					const DoorPlace& door = doors[nearDoors[next]];
+					double			 low = std::numeric_limits<double>::infinity();
+					double			 high = -low;
+					for (const PieceVertex& vertex : piece) {
+						const double along = alongOf(door, vertex.position);
+						low = std::min(low, along);
+						high = std::max(high, along);
+					}
+					if (high <= door.from + kNoWidthMeters || low >= door.to - kNoWidthMeters) {
+						continue;
+					}
+					const bool	before = low < door.from - kNoWidthMeters;
+					const bool	after = high > door.to + kNoWidthMeters;
+					const Piece fromStart = before ? cutAt(piece, door, door.from, true) : piece;
+					const Piece within = after ? cutAt(fromStart, door, door.to, false) : fromStart;
+					if (within.size() < 3) {
+						continue;
+					}
+					glm::dvec2 middle{0.0};
+					for (const PieceVertex& vertex : within) {
+						middle += vertex.position / static_cast<double>(within.size());
+					}
+					if (!door.isOfTheWall(groundOf(*source, middle))) {
+						continue;
+					}
+					const std::size_t doorsPlace = nearDoors[next] * 3;
+					if (before) {
+						share(cutAt(piece, door, door.from, false), next + 1, doorsPlace);
+					}
+					give(within, tagOf(door.notch, open), doorsPlace + 1);
+					if (after) {
+						share(cutAt(piece, door, door.to, true), next + 1, doorsPlace + 2);
+					}
+					return;
+				}
+				give(piece, kAlways, place);
+			}
+
+			/// The part of `piece` past `line` along the door's wall, or short of it.
+			[[nodiscard]] Piece cutAt(const Piece& piece, const DoorPlace& door, double line, bool past) const {
+				Piece kept;
+				for (std::size_t index = 0; index < piece.size(); ++index) {
+					const PieceVertex& current = piece[index];
+					const PieceVertex& following = piece[(index + 1) % piece.size()];
+					const double	   currentSide = (alongOf(door, current.position) - line) * (past ? 1.0 : -1.0);
+					const double	   followingSide = (alongOf(door, following.position) - line) * (past ? 1.0 : -1.0);
+					if (currentSide >= 0.0) {
+						kept.push_back(current);
+					}
+					if ((currentSide > 0.0 && followingSide < 0.0) || (currentSide < 0.0 && followingSide > 0.0)) {
+						kept.push_back(cutBetween(current, following, door, line));
+					}
+				}
+				return kept;
+			}
+
+			/// Where the side between two corners of a piece crosses `line`. Along an edge of the triangle it is cut from
+			/// the whole edge with its ends in a fixed order, as cutOnEdge does, so two triangles that share the edge on
+			/// one plane have the point bit for bit.
+			[[nodiscard]] PieceVertex cutBetween(const PieceVertex& current, const PieceVertex& following, const DoorPlace& door, double line) const {
+				const PieceVertex& cut = current.to != kCorner ? current : following;
+				const PieceVertex& other = &cut == &current ? following : current;
+				const PieceVertex* low = &current;
+				const PieceVertex* high = &following;
+				std::uint8_t	   from = kInside;
+				std::uint8_t	   to = kInside;
+				if (cut.to == kCorner) {
+					from = cut.from;
+					to = other.from;
+				} else if (cut.to != kInside && (other.to == kCorner ? other.from == cut.from || other.from == cut.to
+																	 : std::minmax(other.from, other.to) == std::minmax(cut.from, cut.to))) {
+					from = cut.from;
+					to = cut.to;
+				}
+				if (to != kInside) {
+					low = &corners[from];
+					high = &corners[to];
+				}
+				if (high->position.x < low->position.x || (high->position.x == low->position.x && high->position.y < low->position.y)) {
+					std::swap(low, high);
+				}
+				const double lowAlong = alongOf(door, low->position);
+				const double portion = (line - lowAlong) / (alongOf(door, high->position) - lowAlong);
+				const auto	 mix = [portion](float one, float two) {
+					  return static_cast<float>(static_cast<double>(one) + (static_cast<double>(two) - static_cast<double>(one)) * portion);
+				};
+				return {
+					.position = low->position + (high->position - low->position) * portion,
+					.color = {mix(low->color.r, high->color.r), mix(low->color.g, high->color.g), mix(low->color.b, high->color.b), mix(low->color.a, high->color.a)},
+					.from = from,
+					.to = to,
+				};
+			}
+
+			void give(const Piece& piece, DoorTag tag, std::size_t place) {
+				if (piece.size() < 3 || (open && tag == kAlways)) {
+					return;
+				}
+				const bool isCut = std::any_of(piece.begin(), piece.end(), [](const PieceVertex& vertex) { return vertex.to != kCorner; });
+				if (anyOrder && isCut) {
+					// A long wall is drawn in long thin triangles, each cut at every door it runs past.
+					hold({.tag = tag, .source = source, .coverage = Coverage(corners), .corners = piece}, cutPieces[place]);
+					return;
+				}
+				appendFan(ringOf(piece), tag);
+			}
+
+			/// A piece's corners as the view's vertices.
+			std::vector<std::uint32_t> ringOf(const Piece& piece) {
+				std::vector<std::uint32_t> ring;
+				for (const PieceVertex& vertex : piece) {
+					if (vertex.to != kCorner) {
+						ring.push_back(cutVertex(vertex.position, vertex.color));
+						continue;
+					}
+					std::uint32_t& moved = movedTo[vertex.vertex];
+					if (moved == kNotMoved) {
+						moved = out.add(glm::vec2(vertex.position), vertex.color);
+					}
+					ring.push_back(moved);
+				}
+				return ring;
+			}
+
+			/// The vertex of a cut, one for all the pieces of a phase that have it.
+			std::uint32_t cutVertex(glm::dvec2 position, cedar::Color color) {
+				const glm::vec2			   point(position);
+				const std::array<float, 6> key{point.x, point.y, color.r, color.g, color.b, color.a};
+				const auto [found, added] = cutTo.try_emplace(key, 0U);
+				if (added) {
+					found->second = out.add(point, color);
+				}
+				return found->second;
+			}
+
+			void appendFan(std::span<const std::uint32_t> ring, DoorTag tag) {
+				for (std::size_t corner = 2; corner < ring.size(); ++corner) {
+					const HeldTriangle triangle{.tag = tag, .source = source, .corners = {ring[0], ring[corner - 1], ring[corner]}};
+					if (anyOrder) {
+						held.push_back(triangle);
+					} else {
+						draw(triangle);
+					}
+				}
+			}
+
+			/// Draws what a phase held whose order is free. Each door's together, and the rest together, leave the fewest
+			/// ranges to draw round a door that shows open, and fewer still with the ones like the last drawn first.
+			void drawHeld() {
+				const DoorTag before = lastTag;
+				const auto	  turnOf = [before](const HeldTriangle& triangle) {
+					   const bool last = before != kAlways && triangle.tag == kAlways;
+					   return std::pair(triangle.tag == before ? 0 : last ? 2 : 1, triangle.tag);
+				};
+				std::ranges::stable_sort(held, {}, turnOf);
+				for (const HeldTriangle& triangle : held) {
+					draw(triangle);
+				}
+				held.clear();
+			}
+
+			struct HeldTriangle {
+				DoorTag						 tag = kAlways;
+				const TriangleSource*		 source = nullptr;
+				std::array<std::uint32_t, 3> corners{};
+			};
+
+			void draw(const HeldTriangle& triangle) {
+				lastTag = triangle.tag;
+				out.use(*triangle.source);
+				out.beginDoor(triangle.tag);
+				out.indices.insert(out.indices.end(), triangle.corners.begin(), triangle.corners.end());
+			}
+
+			/// A triangle's coverage as it runs over the plane.
+			struct Coverage {
+				Coverage() = default;
+				explicit Coverage(const std::array<PieceVertex, 3>& corners)
+					: from(corners[0].position),
+					  atFrom(static_cast<double>(corners[0].color.a)) {
+					const glm::dvec2 one = corners[1].position - from;
+					const glm::dvec2 other = corners[2].position - from;
+					const double	 toOne = static_cast<double>(corners[1].color.a) - atFrom;
+					const double	 toOther = static_cast<double>(corners[2].color.a) - atFrom;
+					const double	 across = crossOf(one, other);
+					if (across != 0.0) {
+						slope = glm::dvec2{toOne * other.y - toOther * one.y, toOther * one.x - toOne * other.x} / across;
+					}
+				}
+				/// Whether it is what is drawn at every corner of a piece, to a step of an eight-bit colour.
+				[[nodiscard]] bool holds(const Piece& piece) const {
+					return std::ranges::all_of(piece, [this](const PieceVertex& vertex) {
+						return std::abs(atFrom + glm::dot(slope, vertex.position - from) - static_cast<double>(vertex.color.a)) < 1.0 / 255.0;
+					});
+				}
+
+				glm::dvec2 from{0.0};
+				double	   atFrom = 0.0;
+				glm::dvec2 slope{0.0};
+			};
+
+			/// A convex piece of a phase whose order is free, cut to one place along the walls.
+			struct CutPiece {
+				DoorTag				  tag = kAlways;
+				const TriangleSource* source = nullptr;
+				Coverage			  coverage;
+				Piece				  corners;
+			};
+
+			/// Adds a piece to those of its place, joined to every one there it can be: on one plane, with one coverage
+			/// running through both. Their colours are not compared: a phase whose order is free has one.
+			static void hold(CutPiece piece, std::vector<CutPiece>& pieces) {
+				const auto pointsOf = [](const Piece& of) {
+					std::vector<glm::dvec2> points;
+					for (const PieceVertex& vertex : of) {
+						points.push_back(vertex.position);
+					}
+					return points;
+				};
+				for (std::size_t other = 0; other < pieces.size();) {
+					const CutPiece& beside = pieces[other];
+					std::optional<std::vector<glm::dvec2>> joined;
+					if (*beside.source == *piece.source && beside.coverage.holds(piece.corners) && piece.coverage.holds(beside.corners)) {
+						joined = joinedAcrossSide(pointsOf(beside.corners), pointsOf(piece.corners));
+					}
+					if (!joined) {
+						++other;
+						continue;
+					}
+					Piece corners;
+					for (const glm::dvec2 point : *joined) {
+						const auto isThere = [point](const PieceVertex& vertex) { return vertex.position == point; };
+						const auto mine = std::ranges::find_if(piece.corners, isThere);
+						corners.push_back(mine != piece.corners.end() ? *mine : *std::ranges::find_if(beside.corners, isThere));
+					}
+					piece.corners = std::move(corners);
+					pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(other));
+					other = 0;
+				}
+				pieces.push_back(std::move(piece));
+			}
+
+			const WorkMesh&			   drawn;
+			std::span<const DoorPlace> doors; // by notch, ascending
+			geometry::BoxTree		   tree;  // of their boxes
+			bool					   open;
+			WorkMesh&				   out;
+			std::vector<std::uint32_t> movedTo; // by vertex of `drawn`
+			std::map<std::array<float, 6>, std::uint32_t> cutTo; // by place and colour
+			std::map<std::size_t, std::vector<CutPiece>>  cutPieces; // by place
+			std::vector<HeldTriangle>					  held;
+			// The triangle being shared.
+			const TriangleSource*		 source = &kNoSource;
+			std::array<std::uint32_t, 3> vertices{};
+			std::array<PieceVertex, 3>	 corners{};
+			std::vector<std::size_t>	 nearDoors;
+			bool						 anyOrder = false;
+			DoorTag						 lastTag = kAlways;
+		};
+
+		/// Section 7.10: a door's wall drawn alone from end to end, uncut but for its doorway, clear from the ground to
+		/// the head. `beside` has drawn the region the wall is in, `heightFraction` of a full wall tall. False when it
+		/// cannot be drawn.
+		bool drawClearDoorway(
+			const WallBuild&	build,
+			const DoorPlace&	door,
+			const NotchPlan&	plan,
+			std::uint16_t		heightSteps,
+			double				heightFraction,
+			const RegionDrawer& beside,
+			WorkMesh&			out,
+			WallBuildWork&		work
+		) {
+			const construction::WallGraphShape& shape = build.shape;
+			const geometry::WallSegment&		wall = shape.geometrySegments[plan.segment];
+			construction::WallNotchSpec			notch = shape.notches[door.notch];
+			notch.openingHalfMm = 1; // nothing stands in it, and an outline cuts no opening of no thickness
+			WallBuild alone;
+			alone.shape.segments = {shape.segments[plan.segment]};
+			alone.shape.geometrySegments = {wall};
+			alone.shape.bands = geometry::resolveWallBands(alone.shape.geometrySegments, geometry::kDefaultMiterLimit);
+			alone.shape.taperMm = {shape.taperMm[plan.segment]};
+			alone.shape.notches = {notch};
+			alone.shape.origin = shape.origin;
+			alone.config = build.config;
+			alone.look = build.look;
+			alone.wallLift = build.wallLift;
+			alone.pixelsPerMeter = build.pixelsPerMeter;
+			alone.wallHeightMeters = build.wallHeightMeters;
+			alone.fullHeightSteps = build.fullHeightSteps;
+			alone.segmentColors = {build.segmentColors[plan.segment]};
+			alone.openings = {build.openings[door.notch]};
+			alone.openingStyle = build.openingStyle;
+			WallForms forms;
+			forms.heightSteps.assign(1, heightSteps);
+			forms.line.assign(1, 0);
+			forms.region.assign(1, 0);
+			forms.wireframe.assign(1, 0);
+			const std::vector<NotchPlan>					clear{{.form = NotchForm::Clear, .segment = 0, .from = 0.0, .to = plan.to}};
+			const std::vector<std::size_t>					onlyWall{0};
+			const std::vector<std::vector<geometry::WallGap>> gaps(1, {gapOf(wall, notch)});
+			const geometry::WallRegionOutlines cutThrough = geometry::wallRegionOutlines(alone.shape.geometrySegments, gaps, alone.shape.bands, onlyWall, {});
+			const geometry::WallRegionOutlines uncut = geometry::wallRegionOutlines(alone.shape.geometrySegments, {}, alone.shape.bands, onlyWall, {});
+			std::vector<construction::OpeningId> flushed;
+			RegionDrawer						 drawer(
+				alone, forms, cutThrough, 0, onlyWall, clear, {.heightFraction = heightFraction, .pieceOf = &beside, .overHeads = &uncut}, out, work, flushed
+			);
+			return drawer.draw() && flushed.empty();
 		}
 
 		/// Which band edges each triangle of a view is cut at. A triangle is cut where its strip changes, and where one it
@@ -3796,6 +4565,7 @@ namespace worldview {
 			std::vector<ClipVertex>	   polygon;
 			std::vector<ClipVertex>	   spare;
 			std::size_t				   partAt = 0;
+			std::size_t				   doorAt = 0; // past the last that starts by the triangle
 			sourceAt = 0;
 			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
 				while (sourceAt + 1 < whole.sources.size() && whole.sources[sourceAt + 1].firstIndex <= triangle) {
@@ -3804,6 +4574,10 @@ namespace worldview {
 				while (partAt + 1 < whole.parts.size() && whole.parts[partAt + 1].firstIndex <= triangle) {
 					++partAt;
 				}
+				while (doorAt < whole.doors.size() && whole.doors[doorAt].firstIndex <= triangle) {
+					++doorAt;
+				}
+				const DoorTag			 tag = doorAt == 0 ? kAlways : whole.doors[doorAt - 1].tag;
 				const std::uint32_t		 part = whole.parts[partAt].part;
 				const TriangleSource	 source = whole.sources.empty() ? TriangleSource{} : whole.sources[sourceAt].source;
 				const Spanning			 spanning = spanningOf(triangle);
@@ -3819,16 +4593,16 @@ namespace worldview {
 					const std::uint32_t strip = stretches[stretch].strip;
 					StripMesh&			out = strips[strip];
 					if (edges.size() == 1) {
+						out.enter(part, tag);
 						for (const std::uint32_t corner : spanning.vertices) {
-							out.hold(part, whole.positions[corner], groundOf(source, glm::dvec2(whole.positions[corner])), slopes);
+							out.hold(whole.positions[corner], groundOf(source, glm::dvec2(whole.positions[corner])), slopes);
 							if (keptStrip[corner] != strip) {
 								keptStrip[corner] = strip;
-								keptIndex[corner] = static_cast<std::uint32_t>(out.positions.size());
-								out.positions.push_back(whole.positions[corner]);
-								out.colors.push_back(whole.colors[corner]);
+								keptIndex[corner] = out.add(whole.positions[corner], whole.colors[corner]);
 							}
 							out.indices.push_back(keptIndex[corner]);
 						}
+						out.tags.push_back(tag);
 					} else {
 						clipToBands(
 							spanning.corners,
@@ -3838,14 +4612,16 @@ namespace worldview {
 							spare
 						);
 						if (polygon.size() >= 3) {
-							const auto base = static_cast<std::uint32_t>(out.positions.size());
+							out.enter(part, tag);
+							std::uint32_t last = 0;
 							for (const ClipVertex& vertex : polygon) {
-								out.hold(part, vertex.position, groundOf(source, glm::dvec2(vertex.position)), slopes);
-								out.positions.push_back(vertex.position);
-								out.colors.push_back(vertex.color);
+								out.hold(vertex.position, groundOf(source, glm::dvec2(vertex.position)), slopes);
+								last = out.add(vertex.position, vertex.color);
 							}
+							const std::uint32_t base = last + 1 - static_cast<std::uint32_t>(polygon.size());
 							for (std::uint32_t corner = 2; corner < polygon.size(); ++corner) {
 								out.indices.insert(out.indices.end(), {base, base + corner - 1, base + corner});
+								out.tags.push_back(tag);
 							}
 						}
 					}
@@ -3858,65 +4634,80 @@ namespace worldview {
 			return true;
 		}
 
-		cedar::TessellatedMesh toMesh(StripMesh&& work) {
+		cedar::TessellatedMesh toMesh(std::vector<glm::vec2>&& positions, std::vector<cedar::Color>&& colors, std::span<const std::uint32_t> indices) {
 			cedar::TessellatedMesh mesh;
-			mesh.vertices = std::move(work.positions);
-			mesh.colors = std::move(work.colors);
-			mesh.indices.reserve(work.indices.size());
-			for (const std::uint32_t index : work.indices) {
+			mesh.vertices = std::move(positions);
+			mesh.colors = std::move(colors);
+			mesh.indices.reserve(indices.size());
+			for (const std::uint32_t index : indices) {
 				mesh.indices.push_back(static_cast<std::uint16_t>(index));
 			}
 			return mesh;
 		}
 
-		/// Section 7.7: a strip with more vertices than a chunk may hold hands its last triangles on to the empty strip
+		/// Section 7.7: a strip with more vertices than a chunk may hold, in either of its meshes (7.10), hands its last triangles on to the empty strip
 		/// after it at its anchor, one of those wallStripCut leaves it.
 		void handOn(std::vector<StripMesh>& strips, const assets::StripCut& cut, std::uint32_t limit) {
 			constexpr std::uint32_t kNotMoved = std::numeric_limits<std::uint32_t>::max();
 			for (std::size_t strip = 0; strip + 1 < strips.size(); ++strip) {
 				StripMesh& next = strips[strip + 1];
-				if (strips[strip].positions.size() <= limit || !next.positions.empty() || cut.strips[strip + 1].anchorLocalY != cut.strips[strip].anchorLocalY) {
+				if (std::max(strips[strip].positions.size(), strips[strip].openPositions.size()) <= limit || !next.indices.empty() || cut.strips[strip + 1].anchorLocalY != cut.strips[strip].anchorLocalY) {
 					continue;
 				}
 				const StripMesh			   full = std::exchange(strips[strip], {});
 				std::vector<std::uint32_t> movedTo(full.positions.size(), kNotMoved);
+				std::vector<std::uint32_t> openMovedTo(full.openPositions.size(), kNotMoved);
 				StripMesh*				   to = &strips[strip];
 				for (std::size_t triangle = 0; triangle + 2 < full.indices.size(); triangle += 3) {
-					if (to != &next && to->positions.size() + 3 > limit) {
+					if (to != &next && std::max(to->positions.size(), to->openPositions.size()) + 3 > limit) {
 						to = &next;
 						std::fill(movedTo.begin(), movedTo.end(), kNotMoved);
+						std::fill(openMovedTo.begin(), openMovedTo.end(), kNotMoved);
 					}
+					const DoorTag tag = full.tags[triangle / 3];
+					const bool	  open = isOpenTag(tag);
+					to->enter(0, tag); // the runs are done with: the order is settled
 					for (std::size_t corner = triangle; corner < triangle + 3; ++corner) {
 						const std::uint32_t vertex = full.indices[corner];
-						if (movedTo[vertex] == kNotMoved) {
-							movedTo[vertex] = static_cast<std::uint32_t>(to->positions.size());
-							to->positions.push_back(full.positions[vertex]);
-							to->colors.push_back(full.colors[vertex]);
+						std::uint32_t&		moved = (open ? openMovedTo : movedTo)[vertex];
+						if (moved == kNotMoved) {
+							moved = open ? to->add(full.openPositions[vertex], full.openColors[vertex]) : to->add(full.positions[vertex], full.colors[vertex]);
 						}
-						to->indices.push_back(movedTo[vertex]);
+						to->indices.push_back(moved);
 					}
+					to->tags.push_back(tag);
 				}
 			}
 		}
 
 		/// Sections 7.7 and 8.2: the strips in their order, each one contiguous index range of its chunk with the box of
-		/// what it draws, a chunk started before a strip would take it past the budget.
-		void packChunks(std::vector<StripMesh>&& strips, const assets::StripCut& cut, std::uint32_t budget, WallView& view) {
-			StripMesh held;
-			const auto close = [&]() {
+		/// what it draws, a chunk started before a strip would take it past the budget. Section 7.10: what is drawn while a
+		/// door shows open is in the chunk's other mesh, and each strip lists its doors' pieces by where they are drawn.
+		void packChunks(
+			std::vector<StripMesh>&& strips, const assets::StripCut& cut, std::span<const construction::WallNotchSpec> notches, std::uint32_t budget, WallView& view
+		) {
+			StripMesh				   held;
+			std::vector<std::uint32_t> openIndices;
+			const auto				   close = [&]() {
 				view.vertexCount += static_cast<std::uint32_t>(held.positions.size());
-				view.chunks.push_back({.mesh = toMesh(std::move(held))});
+				view.openVertexCount += static_cast<std::uint32_t>(held.openPositions.size());
+				view.chunks.push_back(
+					{.mesh = toMesh(std::move(held.positions), std::move(held.colors), held.indices),
+					 .whenOpen = toMesh(std::move(held.openPositions), std::move(held.openColors), openIndices)}
+				);
 				held = StripMesh{};
+				openIndices.clear();
 			};
 			view.strips.reserve(strips.size());
 			for (std::size_t strip = 0; strip < strips.size(); ++strip) {
 				const StripMesh& piece = strips[strip];
-				if (!held.positions.empty() && held.positions.size() + piece.positions.size() > budget) {
+				if ((!held.positions.empty() || !held.openPositions.empty()) &&
+					std::max(held.positions.size() + piece.positions.size(), held.openPositions.size() + piece.openPositions.size()) > budget) {
 					close();
 				}
 				assets::ViewStrip range{
 					.firstIndex = static_cast<std::uint32_t>(held.indices.size()),
-					.indexCount = static_cast<std::uint32_t>(piece.indices.size()),
+					.indexCount = 0,
 					.anchorLocalY = cut.strips[strip].anchorLocalY,
 					.minX = std::numeric_limits<float>::max(),
 					.maxX = std::numeric_limits<float>::lowest(),
@@ -3932,10 +4723,40 @@ namespace worldview {
 				}
 				held.positions.insert(held.positions.end(), piece.positions.begin(), piece.positions.end());
 				held.colors.insert(held.colors.end(), piece.colors.begin(), piece.colors.end());
-				for (const std::uint32_t index : piece.indices) {
-					held.indices.push_back(base + index);
+				const auto openBase = static_cast<std::uint32_t>(held.openPositions.size());
+				held.openPositions.insert(held.openPositions.end(), piece.openPositions.begin(), piece.openPositions.end());
+				held.openColors.insert(held.openColors.end(), piece.openColors.begin(), piece.openColors.end());
+				const auto	 firstDoorPiece = static_cast<std::uint32_t>(view.doorPieces.size());
+				std::uint32_t drawnAlways = 0; // of the strip's own indices, the shut doors' too
+				for (std::size_t triangle = 0; triangle < piece.tags.size(); ++triangle) {
+					const DoorTag				tag = piece.tags[triangle];
+					const bool					open = isOpenTag(tag);
+					std::vector<std::uint32_t>& into = open ? openIndices : held.indices;
+					if (tag != kAlways) {
+						const construction::OpeningId door = notches[notchOf(tag)].opening;
+						const auto					  at = static_cast<std::uint32_t>(held.indices.size());
+						const auto					  first = static_cast<std::uint32_t>(into.size());
+						const bool					  goesOn = view.doorPieces.size() > firstDoorPiece && view.doorPieces.back().door == door &&
+											view.doorPieces.back().open == open &&
+											view.doorPieces.back().firstIndex + view.doorPieces.back().indexCount == first &&
+											(!open || view.doorPieces.back().at == at);
+						if (!goesOn) {
+							view.doorPieces.push_back({.door = door, .open = open, .firstIndex = first, .indexCount = 0, .at = at});
+						}
+						view.doorPieces.back().indexCount += 3;
+					}
+					for (std::size_t corner = triangle * 3; corner < triangle * 3 + 3; ++corner) {
+						into.push_back((open ? openBase : base) + piece.indices[corner]);
+					}
+					drawnAlways += open ? 0U : 3U;
 				}
-				view.strips.push_back({.chunk = static_cast<std::uint16_t>(view.chunks.size()), .range = range});
+				range.indexCount = drawnAlways;
+				view.strips.push_back(
+					{.chunk = static_cast<std::uint16_t>(view.chunks.size()),
+					 .range = range,
+					 .firstDoorPiece = firstDoorPiece,
+					 .doorPieceCount = static_cast<std::uint32_t>(view.doorPieces.size()) - firstDoorPiece}
+				);
 			}
 			if (!held.positions.empty()) {
 				close();
@@ -4101,6 +4922,46 @@ namespace worldview {
 		return faces;
 	}
 
+	void wallDrawRanges(
+		std::span<const WallViewStrip>					strips,
+		std::span<const WallDoorPiece>					doorPieces,
+		const std::unordered_set<construction::OpeningId>& openDoors,
+		std::vector<WallDrawRange>&						out
+	) {
+		out.clear();
+		if (strips.empty()) {
+			return;
+		}
+		const auto add = [&](bool open, std::uint32_t from, std::uint32_t to) {
+			if (from >= to) {
+				return;
+			}
+			if (!out.empty() && out.back().open == open && out.back().firstIndex + out.back().indexCount == from) {
+				out.back().indexCount += to - from;
+				return;
+			}
+			out.push_back({.open = open, .firstIndex = from, .indexCount = to - from});
+		};
+		std::uint32_t at = strips.front().range.firstIndex;
+		if (!openDoors.empty()) {
+			for (const WallViewStrip& strip : strips) {
+				for (const WallDoorPiece& piece : doorPieces.subspan(strip.firstDoorPiece, strip.doorPieceCount)) {
+					if (!openDoors.contains(piece.door)) {
+						continue;
+					}
+					add(false, at, piece.at);
+					if (piece.open) {
+						add(true, piece.firstIndex, piece.firstIndex + piece.indexCount);
+						at = piece.at;
+					} else {
+						at = piece.at + piece.indexCount;
+					}
+				}
+			}
+		}
+		add(false, at, strips.back().range.firstIndex + strips.back().range.indexCount);
+	}
+
 	WallView buildWallView(const WallBuild& build) {
 		WallView							view;
 		const construction::WallGraphShape& shape = build.shape;
@@ -4143,10 +5004,7 @@ namespace worldview {
 		for (std::size_t notch = 0; notch < shape.notches.size(); ++notch) {
 			if (shape.notches[notch].built && plans[notch].form == NotchForm::Through) {
 				gaps.resize(shape.segments.size());
-				const glm::dvec2 start = toDouble(shape.geometrySegments[plans[notch].segment].a);
-				gaps[plans[notch].segment].push_back(
-					{std::llround(glm::length(toDouble(shape.notches[notch].from) - start)), std::llround(glm::length(toDouble(shape.notches[notch].to) - start))}
-				);
+				gaps[plans[notch].segment].push_back(gapOf(shape.geometrySegments[plans[notch].segment], shape.notches[notch]));
 			}
 		}
 		const geometry::WallRegionOutlines outlines =
@@ -4212,15 +5070,47 @@ namespace worldview {
 					continue;
 				}
 				beginPart({.region = region});
-				RegionDrawer drawer(
-					build, forms, outlines, region, standing[region], plans, {.heightFraction = heightFractionOf(region)}, whole, view.work, flushed
+				const double heightFraction = heightFractionOf(region);
+				const double lift = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
+				const std::vector<DoorPlace> doors = doorPlaces(build, standing[region], plans, heightFraction, lift);
+				WorkMesh					 withDoors;
+				RegionDrawer				 drawer(
+					build, forms, outlines, region, standing[region], plans, {.heightFraction = heightFraction}, doors.empty() ? whole : withDoors, view.work, flushed
 				);
 				if (!drawer.draw()) {
 					problems.push_back(
 						"the region from segment " + std::to_string(shape.segments[standing[region].front()]) +
 						" insets away to fewer than three edges"
 					);
+					continue;
 				}
+				if (doors.empty()) {
+					continue;
+				}
+				// Section 7.10: a door whose wall cannot be drawn with it open is drawn shut whatever it shows.
+				std::vector<DoorPlace> opening;
+				std::vector<WorkMesh>  clear;
+				for (const DoorPlace& door : doors) {
+					WorkMesh doorway;
+					if (drawClearDoorway(build, door, plans[door.notch], build.regions[region].heightSteps, heightFraction, drawer, doorway, view.work)) {
+						opening.push_back(door);
+						clear.push_back(std::move(doorway));
+					}
+				}
+				std::vector<DoorShare> open;
+				open.reserve(opening.size());
+				for (std::size_t door = 0; door < opening.size(); ++door) {
+					open.emplace_back(clear[door], std::span<const DoorPlace>(&opening[door], 1), true, whole);
+				}
+				DoorShare shut(withDoors, opening, false, whole);
+				for (DoorShare& doorway : open) {
+					doorway.copyFaces();
+				}
+				shut.copyFaces();
+				for (DoorShare& doorway : open) {
+					doorway.copyTheRest();
+				}
+				shut.copyTheRest();
 			}
 			for (std::size_t index = from; index < to; ++index) {
 				const std::size_t region = order[index];
@@ -4353,13 +5243,14 @@ namespace worldview {
 			std::vector<StripMesh> strips;
 			if (cutIntoStrips(whole, *build.strips, parts, regionsMeet, regionCount, groundSlopes(shape.geometrySegments), strips)) {
 				handOn(strips, *build.strips, build.chunkVertexLimit);
-				packChunks(std::move(strips), *build.strips, build.chunkVertexBudget, view);
+				packChunks(std::move(strips), *build.strips, shape.notches, build.chunkVertexBudget, view);
 			} else {
 				problems.emplace_back("a band of its footprint holds no depth strip");
 			}
 			for (const WallViewChunk& chunk : view.chunks) {
-				if (chunk.mesh.vertices.size() > build.chunkVertexLimit) {
-					problems.push_back("a chunk holds " + std::to_string(chunk.mesh.vertices.size()) + " vertices, past the " + std::to_string(build.chunkVertexLimit) + " limit");
+				const std::size_t vertices = std::max(chunk.mesh.vertices.size(), chunk.whenOpen.vertices.size());
+				if (vertices > build.chunkVertexLimit) {
+					problems.push_back("a chunk holds " + std::to_string(vertices) + " vertices, past the " + std::to_string(build.chunkVertexLimit) + " limit");
 				}
 			}
 		}
@@ -4372,7 +5263,9 @@ namespace worldview {
 		if (!problems.empty()) {
 			view.chunks.clear();
 			view.strips.clear();
+			view.doorPieces.clear();
 			view.vertexCount = 0;
+			view.openVertexCount = 0;
 			view.error = graphName + " is drawn as bare lines:";
 			for (std::size_t index = 0; index < problems.size(); ++index) {
 				view.error += (index == 0 ? " " : "; ") + problems[index];

@@ -149,9 +149,8 @@ namespace assets {
 		int64_t widthMm = 0;
 		/// Whether colonists can walk through the finished opening (doors yes, windows no).
 		bool pathable = false;
-		/// Whether sight passes through the finished opening (doors AND windows yes).
-		/// Independent of pathable: a window blocks movement but not sight. The Vision
-		/// System treats a transparent opening as a gap in the wall's occluder line.
+		/// Whether sight passes the finished opening while it is closed (windows yes, doors no).
+		/// An open door always passes it, and an arm reaches through either.
 		bool transparentToSight = false;
 		/// Fixed material items consumed to build the opening (constant per type).
 		float costItems = 0.0F;
@@ -206,6 +205,11 @@ namespace assets {
 		// Opening margin (distance from corner/junction to opening edge)
 		float	openingMarginMeters = 0.3F;
 		int64_t openingMarginMm = 300;
+
+		// Doors (doors.md 3): how near a walker's route brings him before one opens for him, and how long one stays open
+		// after it was last needed, in seconds at the speed people walk by.
+		float openAheadMeters = 0.5F;
+		float holdOpenSeconds = 1.0F;
 
 		// Demolition refund
 		float refundPercent = 50.0F;

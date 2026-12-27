@@ -148,8 +148,8 @@
     real <Foundation>/<Wall> material (Wood here; Stone omitted for the same
     reason walls omit it — no item asset / source). pathable says whether
     colonists can walk through the finished opening (doors yes, windows no);
-    transparentToSight says whether sight passes through (doors AND windows yes,
-    independent of pathable — a window blocks movement but not vision).
+    transparentToSight says whether sight passes when the opening is closed (windows yes,
+    doors no: an open door always passes it).
 
       widthMeters - clear width of the opening along the wall centerline
       costItems   - fixed material items consumed to build the opening
@@ -178,8 +178,8 @@
       <!-- 0.9 m clear width: a standard single-leaf doorway a colonist walks through. -->
       <widthMeters>0.9</widthMeters>
       <pathable>true</pathable>
-      <!-- An open doorway passes sight as well as movement. -->
-      <transparentToSight>true</transparentToSight>
+      <!-- A closed door stops sight, an open one passes it. -->
+      <transparentToSight>false</transparentToSight>
       <!-- A door leaf + frame: a few planks, 3 game hours for a Construction 1 builder. -->
       <costItems>3.0</costItems>
       <workUnits>1944.0</workUnits>

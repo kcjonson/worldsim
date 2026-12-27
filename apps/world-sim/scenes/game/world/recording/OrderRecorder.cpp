@@ -40,6 +40,7 @@ namespace world_sim {
 			Reach{"foundation", {ChecksumPart::Positions, ChecksumPart::Construction}},
 			Reach{"wall", {ChecksumPart::Positions, ChecksumPart::Construction}},
 			Reach{"opening", {ChecksumPart::Positions, ChecksumPart::Construction}},
+			Reach{"door", {ChecksumPart::Construction}},
 			Reach{"demolish", {ChecksumPart::Construction, ChecksumPart::Goals}},
 		};
 

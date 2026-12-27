@@ -15,6 +15,7 @@ struct NavPath {
 	std::vector<world::WorldPoint> waypoints; // start..goal; [0] is near current pos
 	std::size_t					   current = 0; // index of the next waypoint to steer toward
 	bool						   valid = false;
+	std::uint64_t				   routeNumber = 0; // its own for every route that lands, so that what is worked out for one is not read for the next
 
 	// Staleness stamps captured when this route was planned. The replan-on-discovery
 	// loop compares them against the colonist's current Memory::beliefVersion and the

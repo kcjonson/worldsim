@@ -458,6 +458,7 @@ namespace {
 					const WallSegment& on = store.segments()[wall];
 					if (!alongSharedEdge(store, on)) {
 						const OpeningId door = store.addOpening(on.id, 0.5F, "Door", "Wood", ConstructionRegistry::Get().defaultOpeningThickness());
+						ASSERT_TRUE(store.setDoorSetting(door, doors.size() % 2 == 0 ? DoorSetting::LockedClosed : DoorSetting::AlwaysOpen));
 						doors.push_back(middleOf(store, *store.getOpening(door)));
 					}
 				}
@@ -488,6 +489,8 @@ namespace {
 				}
 				const ConstructionWorld copy = store;
 				expectWallsKept(copy, store, store.mergeTouching({}), inset);
+				EXPECT_EQ(store.doorSettingVersion(), doors.size());
+				EXPECT_EQ(store.excerpt({store.foundations().front().id}).doorSettingVersion(), doors.size());
 				expectFoundByPlace(store, plans);
 				ConstructionWorld again = copy;
 				(void)again.mergeTouching({});
@@ -508,6 +511,7 @@ namespace {
 					const glm::dvec2	off = frame.metersExact(middleOf(store, store.openings()[door])) - frame.metersExact(doors[door]);
 					// Exact but where a turned neighbour's wall draws the end it is joined to off its line.
 					EXPECT_LE(std::hypot(off.x, off.y), 0.015) << "door " << door;
+					EXPECT_EQ(store.openings()[door].setting, door % 2 == 0 ? DoorSetting::LockedClosed : DoorSetting::AlwaysOpen) << "door " << door;
 				}
 				if (HasFailure()) {
 					ADD_FAILURE() << "attempt " << attempt << ": " << describe(plans) << describe(drawn) << "\nbecame" << describe(store);

@@ -33,6 +33,8 @@ add_library(sim
     ecs/systems/CraftingGoalSystem.cpp
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
+    ecs/systems/Doorway.cpp
+    ecs/systems/DoorSystem.cpp
     ecs/systems/MarkSystem.cpp
     ecs/systems/ObtainableTools.cpp
     ecs/systems/RoomDetectionSystem.cpp
@@ -44,6 +46,7 @@ add_library(sim
     ecs/systems/UseRoom.cpp
     ecs/systems/DeliveryStands.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
+    ecs/systems/LastSeenDoors.cpp
     ecs/systems/PlayerVisibilitySystem.cpp
     ecs/systems/NavigationSystem.cpp
     ecs/spatial/AgentSpatialHash.cpp
@@ -113,6 +116,7 @@ add_library(sim
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
     construction/ItemSnap.cpp
+    construction/LockedRooms.cpp
     construction/MergeCheck.cpp
     construction/OpeningGeometry.cpp
     construction/RectangleSnap.cpp
@@ -127,6 +131,7 @@ add_library(sim
     construction/WallShape.cpp
     construction/WallSides.cpp
     construction/WallStand.cpp
+    nav/ClosedDoors.cpp
     nav/NavInputBuilder.cpp
     nav/globe/GroundNear.cpp
     nav/globe/NavFeed.cpp

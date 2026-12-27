@@ -5,6 +5,7 @@
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
+#include "DoorSystem.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "PlayerVisibilitySystem.h"
@@ -100,6 +101,7 @@ using ecs::testing::openLand;
 
 using namespace ecs;
 using construction::ConstructionWorld;
+using construction::DoorSetting;
 using construction::FoundationState;
 using construction::kInvalidFoundation;
 using construction::kInvalidOpening;
@@ -5287,6 +5289,330 @@ TEST_F(NavigationSystemTest, StructuralChangesReRequestOnlyTheRoutesTheyCross) {
 	EXPECT_TRUE(stale(world, sys, walker)) << "a wall across the route didn't";
 }
 
+// --- Doors by their settings ---------------------------------------------------------------------
+
+namespace {
+	// The landing's room with a door, and whoever walks near it, by nav and the doors alone: nobody moves.
+	struct DoorRig {
+		PlacementExecutor executor{AssetRegistry::Get()};
+		ConstructionWorld cw;
+		World			  world;
+		TimeSystem&		  clock = world.registerSystem<TimeSystem>(testPlanetClock());
+		DoorSystem&		  doors = world.registerSystem<DoorSystem>();
+		NavigationSystem& nav = world.registerSystem<NavigationSystem>();
+		OpeningId		  door = kInvalidOpening;
+
+		DoorRig() {
+			buildRoom(cw, /*withOpening=*/true, /*pathableOpening=*/true);
+			door = cw.openings().front().id;
+			placeNothingElsewhere(executor);
+			nav.setGround(openLand());
+			nav.setPlacementData(&executor);
+			nav.setConstructionWorld(&cw);
+			doors.setConstructionWorld(&cw);
+			// Wider than any walker's own limit, so the ground he would take is meshed already.
+			meshDisc(world, {2.0F, 10.0F}, 2.0F * (kDefaultSightRadius + kSightBufferMeters));
+			settle(nav);
+		}
+
+		// Somebody on a straight route, his task to walk it.
+		EntityID walking(glm::vec2 from, glm::vec2 to) {
+			const EntityID mover = routedMover(world, nav, from, to);
+			world.addComponent<MovementTarget>(mover, MovementTarget{.target = kLanding + to, .active = true});
+			Task task;
+			task.state = TaskState::Moving;
+			world.addComponent<Task>(mover, std::move(task));
+			return mover;
+		}
+
+		[[nodiscard]] bool isWalking(EntityID mover) {
+			return world.getComponent<NavPath>(mover)->valid && world.getComponent<MovementTarget>(mover)->active && !stale(world, nav, mover);
+		}
+
+		void set(DoorSetting setting) {
+			ASSERT_TRUE(cw.setDoorSetting(door, setting));
+			step(world, nav);
+		}
+
+		// The length of his way, or none.
+		std::optional<float> wayOf(EntityID mover, glm::vec2 from, glm::vec2 to) {
+			const std::array<world::WorldPoint, 1> goal{kLanding + to};
+			const nav::RouteTicket				   ticket = nav.requestRoute(kLanding + from, goal, kAgentRadius, {}, mover);
+			for (int tick = 0; tick < 100; ++tick) {
+				if (const std::optional<NavigationSystem::RouteAnswer> answer = nav.takeRouteAnswer(ticket)) {
+					return answer->outcome == nav::RouteOutcome::Routed ? std::optional<float>(answer->lengthMeters) : std::nullopt;
+				}
+				step(world, nav);
+			}
+			ADD_FAILURE() << "no answer";
+			return std::nullopt;
+		}
+	};
+} // namespace
+
+// A lock stops whoever is walking through the door and nobody else, and moves no wall, no mesh, and no label; the unlocking
+// lets every "no known way" lapse. A lock waits out a pause.
+TEST_F(NavigationSystemTest, ALockStopsOnlyThoseWhoseRouteGoesThroughTheDoor) {
+	DoorRig		   rig;
+	const EntityID through = rig.walking({2.0F, -4.0F}, kInside);
+	const EntityID past = rig.walking({-6.0F, -4.0F}, {10.0F, -4.0F});
+	const EntityID gone = rig.walking({2.0F, -4.0F}, {2.0F, 2.0F});
+	settle(rig.nav);
+	step(rig.world, rig.nav);
+	ecs::setPosition(rig.world, gone, kLanding + glm::vec2{2.0F, 1.0F}); // through it already
+	step(rig.world, rig.nav);
+	ASSERT_EQ(rig.doors.doorsOnRoute(gone).size(), 1U);
+	for (const EntityID mover : {through, past, gone}) {
+		ASSERT_TRUE(rig.isWalking(mover));
+	}
+	ASSERT_EQ(rig.doors.doorsOnRoute(through).size(), 1U);
+	(void)rig.nav.takeLandedPatchBoxes();
+
+	const auto untouched = [&rig] {
+		return std::array<std::uint64_t, 3>{rig.cw.version(), rig.nav.navMesh().epoch(), rig.nav.navMesh().components().epoch()};
+	};
+	const auto			before = untouched();
+	const std::uint64_t connectivity = rig.nav.connectivityEpoch();
+	const std::uint64_t generation = rig.nav.generation();
+
+	rig.clock.setSpeed(GameSpeed::Paused);
+	for (int tick = 0; tick < 5; ++tick) {
+		rig.set(DoorSetting::LockedClosed);
+	}
+	EXPECT_TRUE(rig.isWalking(through)) << "in a pause";
+	EXPECT_EQ(rig.nav.generation(), generation);
+	EXPECT_FALSE(rig.nav.wallBlocksReach(kLanding + glm::vec2{2.0F, -0.5F}, kLanding + glm::vec2{2.0F, 0.5F}));
+
+	rig.clock.setSpeed(GameSpeed::Normal);
+	step(rig.world, rig.nav);
+	EXPECT_FALSE(rig.world.getComponent<NavPath>(through)->valid);
+	EXPECT_FALSE(rig.world.getComponent<MovementTarget>(through)->active) << "he would walk straight at his goal";
+	EXPECT_EQ(rig.world.getComponent<Task>(through)->navState, NavState::AwaitingRoute);
+	EXPECT_TRUE(rig.isWalking(past));
+	EXPECT_TRUE(rig.isWalking(gone));
+	EXPECT_EQ(rig.nav.generation(), generation + 1);
+	EXPECT_EQ(rig.nav.connectivityEpoch(), connectivity) << "a lock opens no way";
+	EXPECT_EQ(rig.nav.takeLandedPatchBoxes().size(), 1U);
+	EXPECT_TRUE(rig.nav.wallBlocksReach(kLanding + glm::vec2{2.0F, -0.5F}, kLanding + glm::vec2{2.0F, 0.5F}));
+	EXPECT_FALSE(rig.wayOf(through, kOutside, kInside).has_value());
+
+	rig.set(DoorSetting::Ordinary);
+	EXPECT_NE(rig.nav.connectivityEpoch(), connectivity);
+	EXPECT_TRUE(rig.isWalking(past));
+	EXPECT_TRUE(rig.wayOf(through, kOutside, kInside).has_value());
+	EXPECT_EQ(untouched(), before);
+}
+
+// A door opening or closing is nothing to nav, and an ordinary one costs a person nothing over one always open. An animal
+// opens none: only an always-open door is a way for it, but for the doorway it is in.
+TEST_F(NavigationSystemTest, AnAnimalGoesOnlyThroughADoorSetAlwaysOpen) {
+	DoorRig		   rig;
+	const EntityID person = rig.walking({-6.0F, -4.0F}, {10.0F, -4.0F});
+	const EntityID animal = rig.world.createEntity();
+	ecs::setPosition(rig.world, animal, kLanding + kOutside);
+	rig.world.addComponent<AgentRadius>(animal, AgentRadius{});
+	rig.world.addComponent<WildAnimal>(animal, WildAnimal{});
+	settle(rig.nav);
+	step(rig.world, rig.nav);
+
+	const std::optional<float> ordinary = rig.wayOf(person, kOutside, kInside);
+	EXPECT_TRUE(ordinary.has_value());
+	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value());
+	const std::uint64_t generation = rig.nav.generation();
+	ecs::setPosition(rig.world, person, kLanding + glm::vec2{2.0F, 0.0F});
+	step(rig.world, rig.nav);
+	ASSERT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+	EXPECT_EQ(rig.nav.generation(), generation);
+	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value()) << "it stands open, but not for good";
+	ecs::setPosition(rig.world, person, kLanding + glm::vec2{-6.0F, -4.0F});
+
+	rig.set(DoorSetting::AlwaysOpen);
+	EXPECT_EQ(rig.wayOf(person, kOutside, kInside), ordinary);
+	EXPECT_TRUE(rig.wayOf(animal, kOutside, kInside).has_value());
+
+	ecs::setPosition(rig.world, animal, kLanding + glm::vec2{2.0F, 0.0F});
+	rig.set(DoorSetting::Ordinary);
+	EXPECT_TRUE(rig.wayOf(animal, {2.0F, 0.0F}, kOutside).has_value());
+	EXPECT_TRUE(rig.wayOf(animal, {2.0F, 0.0F}, kInside).has_value());
+	ecs::setPosition(rig.world, animal, kLanding + kOutside);
+	step(rig.world, rig.nav);
+	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value()) << "it is out of the doorway";
+}
+
+// On its way through a door left always open, an animal stands once the door is an ordinary one, and a person walks on.
+TEST_F(NavigationSystemTest, AnAnimalIsStoppedByADoorNoLongerAlwaysOpen) {
+	DoorRig		   rig;
+	const EntityID animal = rig.walking({2.0F, -4.0F}, kInside);
+	rig.world.addComponent<WildAnimal>(animal, WildAnimal{});
+	const EntityID person = rig.walking({2.2F, -4.0F}, kInside);
+	settle(rig.nav);
+	rig.set(DoorSetting::AlwaysOpen);
+	step(rig.world, rig.nav);
+	ASSERT_TRUE(rig.isWalking(animal));
+	rig.set(DoorSetting::Ordinary);
+	EXPECT_FALSE(rig.world.getComponent<NavPath>(animal)->valid);
+	EXPECT_TRUE(rig.isWalking(person));
+}
+
+// With another construction world, whose door has the same id and isn't locked, no lock of the old one holds, nor any search
+// asked under it.
+TEST_F(NavigationSystemTest, AnotherConstructionWorldHasNoneOfTheLocksOfTheLast) {
+	ConstructionWorld other;
+	buildRoom(other, /*withOpening=*/true, /*pathableOpening=*/true);
+	DoorRig rig;
+	ASSERT_EQ(other.openings().front().id, rig.door);
+	const EntityID person = rig.walking({-6.0F, -4.0F}, {10.0F, -4.0F});
+	settle(rig.nav);
+	rig.set(DoorSetting::LockedClosed);
+	const auto isBlocked = [&rig] { return rig.nav.wallBlocksReach(kLanding + glm::vec2{2.0F, -0.5F}, kLanding + glm::vec2{2.0F, 0.5F}); };
+	ASSERT_TRUE(isBlocked());
+	const std::uint64_t					   revision = rig.nav.closedDoorsRevision();
+	const std::array<world::WorldPoint, 1> goal{kLanding + kInside};
+	const nav::RouteTicket				   ticket = rig.nav.requestRoute(kLanding + kOutside, goal, kAgentRadius, {}, person);
+
+	rig.nav.setConstructionWorld(&other);
+	EXPECT_NE(rig.nav.closedDoorsRevision(), revision);
+	EXPECT_FALSE(isBlocked()) << "before a tick has run";
+	step(rig.world, rig.nav);
+	EXPECT_FALSE(rig.nav.routeTicketLive(ticket)) << "searched for by the old world's locks";
+	EXPECT_TRUE(rig.wayOf(person, kOutside, kInside).has_value());
+}
+
+namespace {
+	// Colonists the player sends through the room's door, who know it and its walls, with the doors and the walls solid.
+	struct LockRig : WalkRig {
+		DoorSystem& doors = world.registerSystem<DoorSystem>();
+		OpeningId	door = kInvalidOpening;
+
+		LockRig()
+			: WalkRig({2.0F, 12.0F}) {
+			buildRoom(cw, /*withOpening=*/true, /*pathableOpening=*/true);
+			door = cw.openings().front().id;
+			doors.setConstructionWorld(&cw);
+			start();
+			addWallCollision();
+		}
+
+		EntityID sent(glm::vec2 from, glm::vec2 to) {
+			const EntityID mover = walker(from, to);
+			Memory&		   memory = *world.getComponent<Memory>(mover);
+			for (const std::uint64_t wall : allSegmentIds(cw)) {
+				memory.rememberSegment(wall);
+			}
+			memory.rememberOpening(door);
+			return mover;
+		}
+
+		[[nodiscard]] glm::vec2 at(EntityID mover) { return world::offset(kLanding, world.getComponent<Location>(mover)->point); }
+		[[nodiscard]] bool		isTold(EntityID mover) { return world.getComponent<MovementTarget>(mover)->active; }
+		[[nodiscard]] bool		isInDoorway(EntityID mover) { return std::abs(at(mover).y) < kInDoorway - kTolerance; }
+
+		// One tick, in which nobody goes farther than he walks, and the door shuts on nobody.
+		void tick(const std::vector<EntityID>& movers) {
+			constexpr float		   kTick = 1.0F / 60.0F;
+			std::vector<glm::vec2> before;
+			for (const EntityID mover : movers) {
+				before.push_back(at(mover));
+			}
+			world.update(kTick);
+			for (std::size_t index = 0; index < movers.size(); ++index) {
+				const EntityID mover = movers[index];
+				const float	   stride = world.getComponent<MovementTarget>(mover)->speed * clock.speedScale() * kTick;
+				EXPECT_LT(glm::distance(at(mover), before[index]), stride + kTolerance) << "pushed at (" << at(mover).x << ", " << at(mover).y << ")";
+				EXPECT_TRUE(doors.stateOf(door)->isOpen || !isInDoorway(mover)) << "shut on at y " << at(mover).y;
+			}
+		}
+
+		// He is in it from his own radius short of the wall's face, 0.1 m off its middle.
+		static constexpr float kInDoorway = 0.1F + kAgentRadius;
+		static constexpr float kTolerance = 0.01F; // more than a place's rounding
+	};
+} // namespace
+
+// Locked with no more than his leading edge in the doorway, he goes through all the same, or back out if he is sent there.
+TEST_F(NavigationSystemTest, WhoeverIsInADoorwayAsItLocksLeavesItEitherWay) {
+	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+		for (const bool isSentBack : {false, true}) {
+			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << (isSentBack ? ", sent back" : ", going on"));
+			LockRig		   rig;
+			const EntityID mover = rig.sent({2.0F, -2.0F}, {1.0F, 2.0F});
+			rig.clock.setSpeed(speed);
+			for (int tick = 0; tick < 600 && !rig.isInDoorway(mover); ++tick) {
+				rig.tick({mover});
+			}
+			ASSERT_TRUE(rig.isInDoorway(mover));
+			if (speed == GameSpeed::Normal) {
+				ASSERT_LT(rig.at(mover).y, -0.1F) << "only his edge is to be in it";
+			}
+			ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+			if (isSentBack) {
+				ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(mover, fromLanding(6.0F, -2.0F)).has_value());
+			}
+			for (int tick = 0; tick < 600; ++tick) {
+				rig.tick({mover});
+			}
+			const glm::vec2 stands = rig.at(mover);
+			const glm::vec2 goal = isSentBack ? glm::vec2{6.0F, -2.0F} : glm::vec2{1.0F, 2.0F};
+			EXPECT_LT(glm::distance(stands, goal), 0.5F) << "he stands at (" << stands.x << ", " << stands.y << ")";
+
+			// Out of it, the door is locked to him as to anyone.
+			const bool wasInside = stands.y > 0.0F;
+			ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(mover, kLanding + (wasInside ? kOutside : kInside)).has_value());
+			for (int tick = 0; tick < 300; ++tick) {
+				rig.tick({mover});
+			}
+			EXPECT_EQ(rig.at(mover).y > 0.0F, wasInside);
+			EXPECT_FALSE(rig.isTold(mover)) << "left walking at the shut door";
+		}
+	}
+}
+
+// A stride short of a doorway somebody ahead of him holds open as it locks, he stops there, and neither follows him in nor
+// walks at the door once it is shut.
+TEST_F(NavigationSystemTest, NobodyFollowsAnotherThroughADoorLockedWhileItIsHeldOpen) {
+	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+		SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed));
+		LockRig		   rig;
+		const EntityID leader = rig.sent({2.0F, -3.0F}, {1.0F, 2.0F});
+		const EntityID follower = rig.sent({2.0F, -3.65F}, {3.0F, 2.0F});
+		for (int tick = 0; tick < 60 && !(rig.isTold(leader) && rig.isTold(follower)); ++tick) {
+			rig.tick({leader, follower});
+		}
+		ASSERT_TRUE(rig.isTold(leader) && rig.isTold(follower));
+
+		rig.clock.setSpeed(speed);
+		const auto isAStrideOff = [&rig, follower] {
+			const float stride = rig.world.getComponent<MovementTarget>(follower)->speed * rig.clock.speedScale() / 60.0F;
+			return rig.at(follower).y + stride > -LockRig::kInDoorway;
+		};
+		for (int tick = 0; tick < 600 && !isAStrideOff(); ++tick) {
+			rig.tick({leader, follower});
+		}
+		ASSERT_TRUE(isAStrideOff());
+		ASSERT_FALSE(rig.isInDoorway(follower));
+		ASSERT_LT(rig.at(follower).y, 0.0F);
+		ASSERT_TRUE(rig.isInDoorway(leader)) << "at y " << rig.at(leader).y;
+		ASSERT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+		ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+
+		float	   farthest = rig.at(follower).y;
+		const auto standsOutside = [&] {
+			for (int tick = 0; tick < 600; ++tick) {
+				rig.tick({leader, follower});
+				farthest = std::max(farthest, rig.at(follower).y);
+			}
+			EXPECT_LT(farthest, LockRig::kTolerance - LockRig::kInDoorway) << "he went in after the lock";
+			EXPECT_FALSE(rig.isTold(follower)) << "left walking at the shut door";
+		};
+		standsOutside();
+		EXPECT_LT(glm::distance(rig.at(leader), {1.0F, 2.0F}), 0.5F) << "whoever held it open goes on";
+		EXPECT_FALSE(rig.doors.stateOf(rig.door)->isOpen);
+
+		ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(follower, kLanding + kInside).has_value());
+		standsOutside();
+	}
+}
+
 // --- Anchored ground stays -----------------------------------------------------------------------
 
 // A player sends a colonist 300 m east over ground a lookout has meshed and since left, then the
@@ -6030,6 +6356,27 @@ TEST_F(NavigationSystemTest, DoorAddedWhileARouteRunsIsSeen) {
 	EXPECT_GE(answer->restarts, 1U);
 	const glm::vec2 end = world::offset(kLanding, answer->waypoints.back());
 	EXPECT_TRUE(end.x > kRoomLo.x && end.x < kRoomHi.x && end.y > kRoomLo.y && end.y < kRoomHi.y);
+
+	// Locked or unlocked while a search runs, the door is not in it as it is now: that search never answers, and one asked
+	// for after it does, a "no known way" holding until the door is unlocked.
+	field.tick();
+	for (const DoorSetting setting : {DoorSetting::LockedClosed, DoorSetting::Ordinary, DoorSetting::LockedClosed}) {
+		SCOPED_TRACE(static_cast<int>(setting));
+		const bool			   isLocked = setting == DoorSetting::LockedClosed;
+		const std::uint64_t	   connectivity = sys.connectivityEpoch();
+		const nav::RouteTicket overtaken = test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius);
+		field.tick();
+		ASSERT_TRUE(sys.routeTicketLive(overtaken));
+		ASSERT_TRUE(field.cw.setDoorSetting(door, setting));
+		field.tick();
+		EXPECT_FALSE(sys.routeTicketLive(overtaken));
+		EXPECT_EQ(sys.connectivityEpoch() == connectivity, isLocked);
+		const nav::RouteTicket			 next = test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius);
+		const std::optional<RouteAnswer> now = field.await(next, ticks);
+		ASSERT_TRUE(now.has_value());
+		EXPECT_EQ(now->outcome, isLocked ? nav::RouteOutcome::NoKnownWay : nav::RouteOutcome::Routed);
+		EXPECT_EQ(now->labelEpoch, sys.connectivityEpoch());
+	}
 }
 
 // The same room with no door: the search explores all the start can reach and answers no known way.
@@ -7839,6 +8186,36 @@ TEST_F(NavigationSystemTest, AStandPointThroughAnOpenDoorwayIsTaken) {
 	EXPECT_LT(stands[0].y, 24.0F) << "past the wall, through the door";
 	EXPECT_LT(std::abs(stands[0].x - 20.0F), 0.45F) << "in the doorway";
 	EXPECT_FALSE(lineThroughWall(target, stands[0], 24.0F, 17.0F, 23.0F, 0.10F, {{19.55F, 20.45F}}));
+
+	// Locked, it is wall: nobody works the target through it, and a job on the door itself is done from beside it, on either
+	// side. An ordinary door is worked from its doorway.
+	const glm::vec2 inDoorway{17.9F, 24.0F};
+	const auto		other = rig.cw.addOpening(wall, 0.15F, "Door", "Wood", "Regular");
+	ASSERT_NE(other, kInvalidOpening);
+	ASSERT_TRUE(rig.cw.setOpeningState(other, FoundationState::Built));
+	settle(rig.nav);
+	const auto standsFor = [&rig](glm::vec2 at) {
+		return standsFromLanding(rig.nav.standPointsBeside(kLanding + at, fromLanding(20.0F, 28.0F), kAgentRadius));
+	};
+	const auto label = rig.nav.componentAt(fromLanding(20.0F, 28.0F));
+	for (const DoorSetting setting : {DoorSetting::Ordinary, DoorSetting::LockedClosed, DoorSetting::Ordinary}) {
+		SCOPED_TRACE(static_cast<int>(setting));
+		const bool isLocked = setting == DoorSetting::LockedClosed;
+		rig.cw.setDoorSetting(door, setting);
+		rig.cw.setDoorSetting(other, setting);
+		rig.nav.update(0.016F);
+		const std::vector<glm::vec2> beyond = standsFor(target);
+		EXPECT_EQ(std::ranges::any_of(beyond, [](glm::vec2 stand) { return stand.y < 24.0F; }), !isLocked);
+		EXPECT_EQ(rig.nav.hasStandPointOn(label, kLanding + target, kAgentRadius), !beyond.empty()) << "the kept answer";
+		const std::vector<glm::vec2> atTheDoor = standsFor(inDoorway);
+		if (isLocked) {
+			ASSERT_EQ(atTheDoor.size(), 2U);
+			EXPECT_LT((atTheDoor[0].y - 24.0F) * (atTheDoor[1].y - 24.0F), 0.0F);
+		} else {
+			ASSERT_EQ(atTheDoor.size(), 1U);
+			EXPECT_TRUE(isNear(kLanding + atTheDoor[0], inDoorway));
+		}
+	}
 }
 
 // Where no ground is meshed nothing is valid, before any mesh and off the meshed ground after.

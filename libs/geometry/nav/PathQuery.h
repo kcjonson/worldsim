@@ -73,18 +73,23 @@ namespace geometry::nav {
 	// always blocks, filter or not. A face tagged with a blocker group (where several blockers
 	// meet, NavInputPolygon::blockerGroup) is seen when any blocker in the group is, and
 	// otherwise absent.
+	// closedOpenings are doors closed to this mover, truth or belief: their faces block him as the
+	// rest of the wall does, so one in a wall he hasn't seen is as absent as the wall. Null for none.
 	struct BeliefFilter {
-		const std::unordered_set<std::uint64_t>* knownSegments = nullptr;
-		const std::unordered_set<std::uint64_t>* knownOpenings = nullptr;
+		const std::unordered_set<std::uint64_t>*		  knownSegments = nullptr;
+		const std::unordered_set<std::uint64_t>*		  knownOpenings = nullptr;
+		std::shared_ptr<const std::vector<std::uint64_t>> closedOpenings = nullptr; // ascending
 	};
 
 	// A belief as a search holds it: its own copies, so a search that runs on another
 	// thread or across ticks reads nothing the mover's owner goes on changing, and keeps
-	// one belief from start to finish. Same meaning as BeliefFilter.
+	// one belief from start to finish. Same meaning as BeliefFilter. The closed openings are
+	// shared: nobody changes a list once it is made.
 	struct SearchBelief {
-		bool					   truth = true;   // knows every wall; the lists are not read
-		std::vector<std::uint64_t> knownSegments;  // ascending, each once
-		std::vector<std::uint64_t> knownOpenings;  // ascending, each once
+		bool											  truth = true;	  // knows every wall; the known lists are not read
+		std::vector<std::uint64_t>						  knownSegments; // ascending, each once
+		std::vector<std::uint64_t>						  knownOpenings; // ascending, each once
+		std::shared_ptr<const std::vector<std::uint64_t>> closedOpenings = nullptr;
 	};
 	SearchBelief copyBelief(const BeliefFilter& belief);
 

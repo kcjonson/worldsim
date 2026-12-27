@@ -51,7 +51,7 @@ namespace ecs {
 
 	/// The first of deliveryStands, for the asking at every decision: the point of the site nearest the asker is looked at
 	/// first, and the rest only when he can't stand there. A site with none for whoever stands on some ground is kept as such
-	/// until the mesh or the construction changes, and is not gone over again meanwhile.
+	/// until the mesh, the construction, or a lock changes, and is not gone over again meanwhile.
 	class DeliveryReach {
 	  public:
 		[[nodiscard]] std::optional<world::WorldPoint> nearestStand(
@@ -71,6 +71,7 @@ namespace ecs {
 			std::uint64_t						   meshEpoch = 0;
 			const construction::ConstructionWorld* topology = nullptr;
 			std::uint64_t						   topologyVersion = 0;
+			std::uint64_t						   closedDoors = 0; // NavigationSystem::closedDoorsRevision
 
 			bool operator==(const ReadFrom&) const = default;
 		};

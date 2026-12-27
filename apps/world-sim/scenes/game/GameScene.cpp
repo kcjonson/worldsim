@@ -19,6 +19,7 @@
 #include "scenes/game/world/GameSimulation.h"
 #include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
@@ -190,6 +191,7 @@ namespace {
 							m_camera->setCenter(location->point);
 						}
 					},
+				.onGoToColonist = [this](ecs::EntityID colonist) { goToColonist(colonist); },
 				.onColonistControlToggle =
 					[this](ecs::EntityID entityId) {
 						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
@@ -256,6 +258,7 @@ namespace {
 				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
+				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
 				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount(point, defName);
@@ -1200,6 +1203,19 @@ namespace {
 			// Vision debug overlay (sight and its bodies). No-op unless on (V).
 			m_visionOverlay->render(w, h);
 
+			lockMarks.render(
+				{.world = *ecsWorld,
+				 .construction = m_drawingSystem->world(),
+				 .camera = *m_camera,
+				 .viewportWidth = w,
+				 .viewportHeight = h,
+				 .pixelsPerMeter = kPixelsPerMeter,
+				 .uiScale = ui().getScale(),
+				 .look = m_wallLook},
+				ui().icons(),
+				ui().getTheme()
+			);
+
 			// Items with nowhere to stand.
 			world_sim::BlockedMarkers::render(
 				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
@@ -1711,16 +1727,19 @@ namespace {
 				message,
 				level == assets::ToastLevel::Crit ? sitka::ToastSeverity::Critical : sitka::ToastSeverity::Warning,
 				kColonistToastSeconds,
-				[this, colonist]() {
-					if (!ecsWorld->isAlive(colonist)) {
-						return;
-					}
-					m_selectionSystem->selectColonist(colonist);
-					if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
-						m_camera->setCenter(location->point);
-					}
-				}
+				[this, colonist] { goToColonist(colonist); }
 			);
+		}
+
+		/// Selects a colonist and moves the camera to him, if he is still there.
+		void goToColonist(ecs::EntityID colonist) {
+			if (!ecsWorld->isAlive(colonist)) {
+				return;
+			}
+			m_selectionSystem->selectColonist(colonist);
+			if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
+				m_camera->setCenter(location->point);
+			}
 		}
 
 		/// Tells the player that the colonist can't walk where he was ordered, in the words of his card.
@@ -2270,6 +2289,7 @@ namespace {
 		std::unique_ptr<world_sim::PlacementSystem>		  m_placementSystem;
 		std::unique_ptr<world_sim::SelectionSystem>		  m_selectionSystem;
 		std::unique_ptr<world_sim::DrawingSystem>		  m_drawingSystem;
+		world_sim::LockMarks							  lockMarks;
 		std::unique_ptr<world_sim::RoomOverlay>			  m_roomOverlay;
 		std::unique_ptr<world_sim::TerrainPolygonOverlay> m_terrainPolygonOverlay;
 		std::unique_ptr<world_sim::NavOverlay>			  m_navOverlay;

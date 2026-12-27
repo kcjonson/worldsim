@@ -201,7 +201,12 @@ namespace ecs {
 				return stand;
 			}
 		}
-		const ReadFrom now{.meshEpoch = navigation.navMesh().epoch(), .topology = topology, .topologyVersion = topology->version()};
+		const ReadFrom now{
+			.meshEpoch = navigation.navMesh().epoch(),
+			.topology = topology,
+			.topologyVersion = topology->version(),
+			.closedDoors = navigation.closedDoorsRevision(),
+		};
 		if (readFrom != now) {
 			readFrom = now;
 			outOfReach.clear();
