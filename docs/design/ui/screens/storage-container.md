@@ -23,7 +23,7 @@ Counted goods are one entry however many stacks they fill: 30 Wood in three stac
 
 ### Calling for
 
-One line for each item short of its minimum: its name, how many count toward the minimum over the minimum ("Stick 14 / 20"), and what is on its way ("4 on the way"). Nothing else: a line never says why an item isn't coming. The heading is left out when nothing is short. An item with no minimum isn't called for, since the container takes it as it turns up. A category short of its own minimum has a line the same way, under its own name: "Raw Materials 7 / 10".
+One line for each item short of its minimum: its name, how many count toward the minimum over the minimum ("Stick 14 / 20"), and what is on its way ("4 on the way"). Nothing else: a line never says why an item isn't coming. The heading is left out when nothing is short. An item with no minimum isn't called for, since the container takes it as it turns up. A category short of its own minimum has a line the same way, under its own name: "Raw Materials 7 / 10". The list is at most 96px tall, about five lines, and scrolls past that.
 
 An item somebody owns counts like any other: with Ana's Axe in it, a container with a minimum of one isn't short.
 
