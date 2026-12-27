@@ -50,12 +50,12 @@ namespace construction {
 	} // namespace
 
 	RectangleCornerSnap snapRectangleCorner(
-		const SnapShapes&				  shapes,
-		const assets::SnappingConfig&	  snapping,
-		const DrawingAids&				  aids,
-		::cedar::Vec2				  cursor,
-		std::optional<geometry::Vec2i64>  firstCorner,
-		bool							  freeform
+		const SnapShapes&				 shapes,
+		const assets::SnappingConfig&	 snapping,
+		const DrawingAids&				 aids,
+		::cedar::Vec2					 cursor,
+		std::optional<geometry::Vec2i64> firstCorner,
+		bool							 freeform
 	) {
 		const auto placedAt = [](const geometry::Vec2i64& placed, RectangleSnapKind kind) {
 			return RectangleCornerSnap{.point = metersFloatOf(placed), .kind = kind, .placed = placed};

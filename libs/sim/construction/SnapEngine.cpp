@@ -1211,7 +1211,11 @@ namespace construction {
 	}
 
 	bool SnapEngine::snapToWallVertex(
-		const ConstructionWorld& world, ::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, VertexId& outVertex
+		const ConstructionWorld& world,
+		::cedar::Vec2			 cursor,
+		FoundationId			 foundation,
+		::cedar::Vec2&			 out,
+		VertexId&				 outVertex
 	) const {
 		const float radius = snapping_->vertexSnapRadiusMeters;
 		float		best = radius;
@@ -1236,7 +1240,11 @@ namespace construction {
 	}
 
 	bool SnapEngine::snapToWallSegment(
-		const ConstructionWorld& world, ::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, SegmentId& outSegment
+		const ConstructionWorld& world,
+		::cedar::Vec2			 cursor,
+		FoundationId			 foundation,
+		::cedar::Vec2&			 out,
+		SegmentId&				 outSegment
 	) const {
 		const float radius = snapping_->edgeSnapRadiusMeters;
 		float		best = radius;
@@ -1323,9 +1331,9 @@ namespace construction {
 
 	GuideContext SnapEngine::guideContext(
 		const std::vector<::cedar::Vec2>& points,
-		::cedar::Vec2					   cursor,
-		const SnapInput&					   input,
-		const ConstructionWorld*			   walls
+		::cedar::Vec2					  cursor,
+		const SnapInput&				  input,
+		const ConstructionWorld*		  walls
 	) const {
 		return GuideContext{
 			.snapping = snapping_,
@@ -1456,10 +1464,10 @@ namespace construction {
 
 	SnapResult SnapEngine::polygonRules(
 		const std::vector<::cedar::Vec2>& points,
-		::cedar::Vec2					   cursor,
-		const SnapInput&					   input,
-		const GuideContext&					   context,
-		const LengthStep&					   lengths
+		::cedar::Vec2					  cursor,
+		const SnapInput&				  input,
+		const GuideContext&				  context,
+		const LengthStep&				  lengths
 	) const {
 		// Origin-close: once a closeable shape exists (>= 3 points), being within
 		// the origin radius snaps onto the first point and signals a close.
@@ -1552,7 +1560,10 @@ namespace construction {
 	}
 
 	SnapResult SnapEngine::snapWall(
-		const ConstructionWorld& world, const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input
+		const ConstructionWorld&		  world,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					  cursor,
+		const SnapInput&				  input
 	) const {
 		const GuideContext context = guideContext(points, cursor, input, &world);
 		const LengthStep   lengths = snap_lengths::prepareLengthStep(context, input.freeform, scratch().lengths);
@@ -1562,7 +1573,10 @@ namespace construction {
 	}
 
 	SnapResult SnapEngine::ontoTheFaceItMeets(
-		const ConstructionWorld& world, const SnapResult& result, const std::vector<::cedar::Vec2>& points, const SnapInput& input
+		const ConstructionWorld&		  world,
+		const SnapResult&				  result,
+		const std::vector<::cedar::Vec2>& points,
+		const SnapInput&				  input
 	) const {
 		const world::Frame& frame = shapes_->frame;
 		if (result.kind == SnapKind::Origin || input.wallHalfThicknessMm <= 0) {
@@ -1585,10 +1599,10 @@ namespace construction {
 	SnapResult SnapEngine::wallRules(
 		const ConstructionWorld&		  world,
 		const std::vector<::cedar::Vec2>& points,
-		::cedar::Vec2					   cursor,
-		const SnapInput&					   input,
-		const GuideContext&					   context,
-		const LengthStep&					   lengths
+		::cedar::Vec2					  cursor,
+		const SnapInput&				  input,
+		const GuideContext&				  context,
+		const LengthStep&				  lengths
 	) const {
 		const world::Frame& frame = shapes_->frame;
 		// Priority, most specific first (design Walls > Drawing walls), led by the close onto

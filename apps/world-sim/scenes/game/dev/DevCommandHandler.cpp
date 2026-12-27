@@ -2214,8 +2214,7 @@ namespace world_sim {
 			const float pixelsPerMeter = m_ctx.camera != nullptr ? m_ctx.pixelsPerMeter * m_ctx.camera->zoom() : assets::kSnapTuningPixelsPerMeter;
 			const assets::SnappingConfig snapping = assets::snappingAtScale(registry.snapping(), pixelsPerMeter);
 			const world::Frame			 frame = world::Frame::at(*point.point);
-			const auto					 os =
-				construction::snapOpening(constructionWorld, frame, snapping, frame.meters(*point.point), typeDef->widthMeters);
+			const auto os = construction::snapOpening(constructionWorld, frame, snapping, frame.meters(*point.point), typeDef->widthMeters);
 			if (!os.valid) {
 				return refuse("opening: no wall near pt that can hold a " + type);
 			}

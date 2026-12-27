@@ -41,7 +41,12 @@ namespace {
 		DrawingAids			 aids;
 		aids.roundLengths = roundLengths;
 		return snapRectangleCorner(
-			foundationSnapShapes(world, snap_test::landingFrame()), snapping, aids, cursor, firstCorner ? std::optional(nearestMillimeter(*firstCorner)) : std::nullopt, freeform
+			foundationSnapShapes(world, snap_test::landingFrame()),
+			snapping,
+			aids,
+			cursor,
+			firstCorner ? std::optional(nearestMillimeter(*firstCorner)) : std::nullopt,
+			freeform
 		);
 	}
 

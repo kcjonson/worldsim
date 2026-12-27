@@ -74,7 +74,7 @@ namespace construction::snap_guides {
 		Vec2d		point;
 		double		distanceMeters = 0.0;
 		double		axis = 0.0; // radians, the way its own frame's east runs in the drawing's
-		std::size_t order = 0;	 // the shapes then ring index, then vertices()
+		std::size_t order = 0;	// the shapes then ring index, then vertices()
 		std::size_t firstStructure = 0;
 		std::size_t structureCount = 0;
 		std::size_t firstEdge = 0;
@@ -84,7 +84,7 @@ namespace construction::snap_guides {
 	/// A committed edge of a structure the cursor may be near: a shape's ring edge, or
 	/// in the wall tool a wall segment's centerline.
 	struct NearbyEdge {
-		ShapeKey structure;
+		ShapeKey	 structure;
 		Vec2d		 start;
 		Vec2d		 end;
 		Vec2d		 run; // the way it runs, as long as it was drawn: a wall's whole line, whatever piece of it this is
@@ -113,7 +113,7 @@ namespace construction::snap_guides {
 	/// (a range into GuideStudy::matchingStructures).
 	struct NearbyDirection {
 		double		 angle = 0.0;
-		ShapeKey supplier;
+		ShapeKey	 supplier;
 		std::size_t	 firstMatchingStructure = 0;
 		std::size_t	 matchingStructureCount = 0;
 	};
@@ -187,15 +187,15 @@ namespace construction::snap_guides {
 
 		std::vector<GuideCorner>  corners; // in range, nearest first; the first cornersUsed are used
 		std::size_t				  cornersUsed = 0;
-		std::vector<ShapeKey> cornerStructures;
+		std::vector<ShapeKey>	  cornerStructures;
 		std::vector<Vec2d>		  cornerEdges; // each edge from the corner on, a wall's as long as its drawn line
 		std::vector<SegmentId>	  vertexSegments; // scratch: one wall vertex's segments, sorted, while collecting corners
 
 		std::vector<NearbyEdge>		 edges; // every non-degenerate edge of a structure near the cursor or a placed point
 		std::vector<NearbyWalkEntry> walk;	// the edges in range, nearest first
-		std::vector<ShapeKey>	 structuresInRange;
+		std::vector<ShapeKey>		 structuresInRange;
 		std::vector<NearbyDirection> directions;
-		std::vector<ShapeKey>	 matchingStructures;
+		std::vector<ShapeKey>		 matchingStructures;
 
 		std::vector<Vec2d>				 nodeRuns; // scratch: the edges at one point
 		std::vector<GuideLine>			 lines;

@@ -1744,8 +1744,7 @@ namespace construction {
 		}
 		for (const geometry::Ring& hole : region.holes()) {
 			const double area = std::abs(geometry::signedAreaSquareMeters(hole));
-			if (isAreaTooSmall(area, perimeterMeters(hole), outlineLimits(*constraints_)) &&
-				!holeStood(stood, hole)) {
+			if (isAreaTooSmall(area, perimeterMeters(hole), outlineLimits(*constraints_)) && !holeStood(stood, hole)) {
 				return {ValidationCode::HoleTooSmall, 0, 0, area};
 			}
 		}

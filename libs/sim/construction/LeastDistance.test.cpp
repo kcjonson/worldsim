@@ -546,7 +546,7 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 		const std::size_t rooms = detectRooms(store).size();
 		ASSERT_EQ(rooms, 2U);
 
-		const snap_test::WorldSnaps			engine(snapping, store, spot.own);
+		const snap_test::WorldSnaps engine(snapping, store, spot.own);
 		const ConstructionValidator validator = judge(store, spot.own);
 		const auto					snapped = [&](const Ring& chain, Vec2i64 cursor) {
 			 std::vector<cedar::Vec2> points;
@@ -612,7 +612,7 @@ TEST_F(LeastDistanceTest, AWallEndOnAnothersFaceJoinsIt) {
 		// Half off that end, on its long face: the wall joins the end itself.
 		const Vec2i64			  above = spot.at(Vec2d{6050, 4600});
 		const Vec2i64			  onCorner = spot.at(Vec2d{6050, 3000.0 + static_cast<double>(half) + 1.0});
-		const snap_test::WorldSnaps		  besideStub(snapping, withStub, spot.own);
+		const snap_test::WorldSnaps	   besideStub(snapping, withStub, spot.own);
 		const std::vector<cedar::Vec2> begun{geometry::dequantize(above)};
 		const Vec2i64			  joinedEnd = committedPoint(besideStub.snapWall(begun, geometry::dequantize(onCorner), input));
 		unjoined += withStub.vertexAt(spot.own.point(joinedEnd)) != kInvalidVertex ? 0 : 1;

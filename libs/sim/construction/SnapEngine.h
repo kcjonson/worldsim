@@ -414,7 +414,10 @@ namespace construction {
 		// nothing snapped. With input.wallFoundation set, every foundation and wall hit is
 		// that foundation's and every move keeps to it.
 		[[nodiscard]] SnapResult snapWall(
-			const ConstructionWorld& world, const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input
+			const ConstructionWorld&		  world,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					  cursor,
+			const SnapInput&				  input
 		) const;
 
 	  private:
@@ -430,7 +433,11 @@ namespace construction {
 		// Nearest existing WALL vertex within vertexSnapRadius, an end of a wall hosted on `foundation` when one is given. On a
 		// hit, `out` is the snapped point and `outVertex` the vertex id (so the chain joins it exactly).
 		[[nodiscard]] bool snapToWallVertex(
-			const ConstructionWorld& world, ::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, VertexId& outVertex
+			const ConstructionWorld& world,
+			::cedar::Vec2			 cursor,
+			FoundationId			 foundation,
+			::cedar::Vec2&			 out,
+			VertexId&				 outVertex
 		) const;
 
 		// Nearest point on any existing wall segment's interior within edgeSnapRadius, of a wall hosted
@@ -438,7 +445,11 @@ namespace construction {
 		// segment id (so the tool knows the commit will split it into a T-junction). Endpoints are
 		// excluded: those are wall-vertex hits, which win on priority anyway.
 		[[nodiscard]] bool snapToWallSegment(
-			const ConstructionWorld& world, ::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, SegmentId& outSegment
+			const ConstructionWorld& world,
+			::cedar::Vec2			 cursor,
+			FoundationId			 foundation,
+			::cedar::Vec2&			 out,
+			SegmentId&				 outSegment
 		) const;
 
 		// Angle-snap the segment (prev -> cursor) onto the nearest multiple of the
@@ -482,28 +493,34 @@ namespace construction {
 		// kept common lengths.
 		[[nodiscard]] SnapResult polygonRules(
 			const std::vector<::cedar::Vec2>& points,
-			::cedar::Vec2					   cursor,
-			const SnapInput&					   input,
-			const snap_guides::GuideContext&	   context,
-			const snap_lengths::LengthStep&		   lengths
+			::cedar::Vec2					  cursor,
+			const SnapInput&				  input,
+			const snap_guides::GuideContext&  context,
+			const snap_lengths::LengthStep&	  lengths
 		) const;
 		// Last for a wall's point, whatever rule gave it: an end that comes to a wall's face joins that wall, as if it had
 		// snapped to it (faceUnderEnd), and a length or a guide that brought it there gives way.
 		[[nodiscard]] SnapResult ontoTheFaceItMeets(
-			const ConstructionWorld& world, const SnapResult& result, const std::vector<::cedar::Vec2>& points, const SnapInput& input
+			const ConstructionWorld&		  world,
+			const SnapResult&				  result,
+			const std::vector<::cedar::Vec2>& points,
+			const SnapInput&				  input
 		) const;
 		[[nodiscard]] SnapResult wallRules(
 			const ConstructionWorld&		  world,
 			const std::vector<::cedar::Vec2>& points,
-			::cedar::Vec2					   cursor,
-			const SnapInput&					   input,
-			const snap_guides::GuideContext&	   context,
-			const snap_lengths::LengthStep&		   lengths
+			::cedar::Vec2					  cursor,
+			const SnapInput&				  input,
+			const snap_guides::GuideContext&  context,
+			const snap_lengths::LengthStep&	  lengths
 		) const;
 
 		// What a guide study reads for this call; `walls` for the wall tool, null for a polygon.
 		[[nodiscard]] snap_guides::GuideContext guideContext(
-			const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input, const ConstructionWorld* walls
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					  cursor,
+			const SnapInput&				  input,
+			const ConstructionWorld*		  walls
 		) const;
 
 		const assets::SnappingConfig* snapping_;

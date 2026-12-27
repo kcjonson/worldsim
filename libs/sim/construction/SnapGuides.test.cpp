@@ -85,7 +85,9 @@ namespace {
 		SnappingConfig snapping;
 		SnapWorld	   built;
 
-		[[nodiscard]] snap_test::WorldSnaps engine() const { return snap_test::WorldSnaps(snapping, built.world, snap_test::landingFrame()); }
+		[[nodiscard]] snap_test::WorldSnaps engine() const {
+			return snap_test::WorldSnaps(snapping, built.world, snap_test::landingFrame());
+		}
 		[[nodiscard]] SnapResult snap(const std::vector<Vec2>& points, Vec2 cursor, const SnapInput& input = foundationInput()) const {
 			return engine().snap(points, cursor, input);
 		}
@@ -966,7 +968,7 @@ TEST_F(SnapGuides, ABuildingBegunElsewhereIsLinedUpWith) {
 		ASSERT_TRUE(store.commitFoundation(its, rectangle(0.0, 0.0, 0.0, 8.0, 6.0), "Wood").ok());
 		const geometry::Ring house = inFrame(drawing, store, store.foundations().front())->outer;
 		const float			 slope = static_cast<float>(house[1].y - house[0].y) / static_cast<float>(house[1].x - house[0].x);
-		const snap_test::WorldSnaps	 engine(snapping, store, drawing);
+		const snap_test::WorldSnaps engine(snapping, store, drawing);
 		for (const auto& [corner, way] : {std::pair{0, -1.0F}, std::pair{1, 1.0F}}) {
 			for (const float meters : {1.0F, 3.0F, 6.0F, 7.5F, 20.0F}) {
 				const Vec2		 near = snap_test::meters(house[static_cast<std::size_t>(corner)]);
@@ -1086,7 +1088,7 @@ TEST_F(SnapGuides, WallsOnALeaningFloorAreSquareToIt) {
 		const geometry::Ring house = rectangle(0.0, 0.0, degrees, 8.0, 6.0);
 		SnapWorld			 leaning;
 		leaning.addFoundation(house);
-		const snap_test::WorldSnaps			   engine(snapping, leaning.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps	   engine(snapping, leaning.world, snap_test::landingFrame());
 		const auto					   onFloor = [&](double east, double south) { return polar(polar({0.0F, 0.0F}, degrees, east), degrees + 90.0, south); };
 		std::vector<geometry::Vec2i64> room;
 		std::vector<Vec2>			   points;
@@ -1180,7 +1182,7 @@ TEST_F(SnapGuides, AFlushWallIsOnBothEdgesOfAnInnerCorner) {
 		const geometry::Ring& kept = inner.world.foundations().front().ringMillimeters;
 		const auto			  corner = static_cast<std::size_t>(std::ranges::find(kept, turned(4, 4)) - kept.begin());
 		const Vec2			  start = metersFloatOf(outerFaceFlushCorner(kept, corner, kWallHalfThicknessMm));
-		const snap_test::WorldSnaps	  engine(snapping, inner.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps engine(snapping, inner.world, snap_test::landingFrame());
 		DrawingAids			  stepsOnly;
 		stepsOnly.angleSteps = true;
 		for (const double along : {33.0, 213.0, 303.0}) {

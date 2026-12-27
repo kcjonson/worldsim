@@ -1,14 +1,12 @@
 #include "SnapShapes.h"
 
 #include "ConstructionWorld.h"
-#include "RectangleSnap.h"
 #include "SnapEngine.h"
 #include "SnapTestFixtures.h"
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
-#include <vector>
 
 using namespace construction;
 using namespace construction::snap_test;

@@ -10,8 +10,8 @@
 #include "RoomDetection.h"
 #include "SeamClosure.h"
 #include "SnapEngine.h"
-#include "SnapTestFixtures.h"
 #include "SnapGuidesDetail.h"
+#include "SnapTestFixtures.h"
 #include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -1018,7 +1018,7 @@ namespace {
 				(void)floorOf(store, house);
 				const world::Frame& frame = construction::test::drawing::landingFrame();
 				const Ring			its = inFrame(frame, store, store.foundations().front())->outer;
-				const snap_test::WorldSnaps	engine(ConstructionRegistry::Get().snapping(), store, frame);
+				const snap_test::WorldSnaps engine(ConstructionRegistry::Get().snapping(), store, frame);
 				const DrawingAids	guides{.alignToExistingBuildings = true, .guidesFromNorthAndSouth = true};
 				const auto			westOf = [&](const Vec2i64& corner, double off) {
 					 const Vec2i64 pointer = world::rounded(corner, turned({-wide, off}, degrees));

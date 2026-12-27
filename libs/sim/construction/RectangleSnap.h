@@ -47,12 +47,12 @@ namespace construction {
 	/// `snapping`; rounding follows `aids.roundLengths`. `firstCorner` is the corner already
 	/// placed (a millimetre point), from which the second corner's sides round; none while placing the first.
 	[[nodiscard]] RectangleCornerSnap snapRectangleCorner(
-		const SnapShapes&				  shapes,
-		const assets::SnappingConfig&	  snapping,
-		const DrawingAids&				  aids,
-		::cedar::Vec2				  cursor,
-		std::optional<geometry::Vec2i64>  firstCorner,
-		bool							  freeform
+		const SnapShapes&				 shapes,
+		const assets::SnappingConfig&	 snapping,
+		const DrawingAids&				 aids,
+		::cedar::Vec2					 cursor,
+		std::optional<geometry::Vec2i64> firstCorner,
+		bool							 freeform
 	);
 
 	struct RectangleShape {
