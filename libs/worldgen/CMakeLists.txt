@@ -16,6 +16,8 @@ add_library(worldgen
     worldgen/stages/BiomeStage.cpp
     worldgen/stages/SnowStage.cpp
     worldgen/stages/GlacierStage.cpp
+    worldgen/globe/AirTemperature.cpp
+    worldgen/globe/CellBlend.cpp
     worldgen/globe/LandingRules.cpp
     worldgen/globe/PlaceLatLon.cpp
     worldgen/globe/PlanetBiomes.cpp

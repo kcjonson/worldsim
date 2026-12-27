@@ -9,6 +9,7 @@
 #include "DrawingAids.h"
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
+#include "SnapShapes.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -179,6 +180,33 @@ namespace construction::snap_test {
 		}
 	};
 
+	/// Every snap of a world as the tools ask it, in one frame, of the world as it is when asked.
+	class WorldSnaps {
+	  public:
+		WorldSnaps(const assets::SnappingConfig& snapping, const ConstructionWorld& world, const world::Frame& frame)
+			: snapping_(&snapping),
+			  world_(&world),
+			  frame_(frame) {}
+		WorldSnaps(const assets::SnappingConfig&& snapping, const ConstructionWorld& world, const world::Frame& frame) = delete;
+
+		[[nodiscard]] SnapResult snap(const std::vector<Vec2>& points, Vec2 cursor, const SnapInput& input) const {
+			const SnapShapes shapes = foundationSnapShapes(*world_, frame_);
+			return SnapEngine(*snapping_, shapes).snap(points, cursor, input);
+		}
+		[[nodiscard]] SnapResult snapWall(const std::vector<Vec2>& points, Vec2 cursor, const SnapInput& input) const {
+			const SnapShapes shapes = foundationSnapShapes(*world_, frame_);
+			return SnapEngine(*snapping_, shapes).snapWall(*world_, points, cursor, input);
+		}
+		[[nodiscard]] OpeningSnap snapOpening(Vec2 cursor, float openingWidthMeters) const {
+			return construction::snapOpening(*world_, frame_, *snapping_, cursor, openingWidthMeters);
+		}
+
+	  private:
+		const assets::SnappingConfig* snapping_;
+		const ConstructionWorld*	  world_;
+		world::Frame				  frame_;
+	};
+
 	/// The guide study a snap reads, for asserting what a stage decided.
 	inline snap_guides::GuideStudy studyGuides(
 		const assets::SnappingConfig& snapping,
@@ -188,9 +216,11 @@ namespace construction::snap_test {
 		const DrawingAids&			  aids,
 		snap_guides::SnapTool		  tool = snap_guides::SnapTool::Foundation
 	) {
+		const SnapShapes				shapes = foundationSnapShapes(world, landingFrame());
 		const snap_guides::GuideContext context{
 			.snapping = &snapping,
-			.world = &world, .frame = &snap_test::landingFrame(),
+			.shapes = &shapes,
+			.walls = &world,
 			.points = &points,
 			.cursor = {static_cast<double>(cursor.x), static_cast<double>(cursor.y)},
 			.aids = aids,

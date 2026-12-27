@@ -1,7 +1,7 @@
 # Scenario 48: Garments are things
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 15. 2026-12-27 (Debug, at 6aeac7ef0, before owned things counted in shared storage), the Contents tab in step 4, and steps 16 to 18. Changed on 2026-12-27 and not run since: what step 4 reads in Configuration  
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 15. 2026-12-27 (Debug, at 6aeac7ef0, before owned things counted in shared storage), the Contents tab in step 4, and steps 16 to 18. 2026-12-27 (Debug), steps 1 to 5  
 
 A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). On the ground it is drawn by itself, from the front, nobody in it.
 
