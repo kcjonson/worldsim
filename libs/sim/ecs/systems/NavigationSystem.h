@@ -273,7 +273,7 @@ class NavigationSystem : public ISystem {
 
 	// Where a landing party of `count` stands, judged like nearestTerrainWalkablePoint.
 	struct GroupSpawn {
-		world::WorldPoint			   center; // the group's anchor (clearing center, colony origin)
+		world::WorldPoint			   center; // the group's anchor (the clearing's center)
 		std::vector<world::WorldPoint> points; // one per member, in order
 	};
 	// First brings walls and the landing limit (kLandingSightMeters round `drop`, with its water and

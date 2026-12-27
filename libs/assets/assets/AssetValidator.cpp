@@ -47,9 +47,6 @@ namespace assets {
 
 	namespace {
 
-		// The ground's pictures are laid again from the start every so many metres.
-		constexpr double kGroundWrapMeters = 512.0;
-
 		bool isKnownAssetType(const std::string& s) {
 			return s == "simple" || s == "Simple" || s == "procedural" || s == "Procedural" || s == "parts" || s == "Parts" || s == "figure" ||
 				   s == "garment";
@@ -80,10 +77,6 @@ namespace assets {
 
 		bool isKnownRole(const std::string& s) {
 			return s == "groundcover" || s == "Groundcover" || s == "worldobject" || s == "WorldObject" || isGroundRole(s);
-		}
-
-		bool isWholeNumber(double v) {
-			return std::abs(v - std::round(v)) < 1e-6;
 		}
 
 		constexpr int	 kMinGroundPixelsPerMeter = 16;
@@ -179,9 +172,9 @@ namespace assets {
 
 			const pugi::xml_node periodNode = assetDef.child("period");
 			const double		 period = periodNode ? periodNode.text().as_double(0.0) : static_cast<double>(defaults.periodMeters);
-			const bool			 periodValid = period > 0.0 && isWholeNumber(kGroundWrapMeters / period);
+			const bool			 periodValid = std::isfinite(period) && period > 0.0;
 			if (!periodValid) {
-				report.add(Severity::Error, defName, "period", "period must divide 512 (meters) exactly so tiles line up where the ground is laid again", periodNode.text().as_string());
+				report.add(Severity::Error, defName, "period", "period must be a positive number of meters", periodNode.text().as_string());
 			} else if (pixelsValid) {
 				const GroundLayer layer = groundLayer(period, pixelsPerMeter);
 				if (!layer.whole) {

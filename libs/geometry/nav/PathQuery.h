@@ -24,11 +24,6 @@
 
 namespace geometry::nav {
 
-	// How a path query ended: a path found; no path at all (off-mesh, an endpoint on
-	// ground this belief cannot stand on, or every corridor tried and none reaches); or a limit reached with corridors still untried, so a path
-	// may exist past the limit.
-	enum class PathStop { Found, NoPath, LimitReached };
-
 	// A search's work is counted in expansions, with what its wall gate asks charged as well,
 	// in units of which an expansion is kWorkPerExpansion: a triangle's first ask (a read: a
 	// belief test, the touched set and the search's memo of answers, and a few exact
@@ -40,26 +35,12 @@ namespace geometry::nav {
 	constexpr std::int64_t kWorkPerClearanceRead	= 3;
 	constexpr std::int64_t kWorkPerClearanceLookup = 1;
 
-	// Bounds on one path query, each off by default.
-	struct PathLimits {
-		// Give up once no corridor still open can cost this or less. Scores are lower
-		// bounds on cost, so a path costing at most this is still found, and one costing
-		// more than a millimetre past it is never returned: the cap is inclusive to within
-		// a millimetre, since scores bound the unrounded walk and the cost is the rounded
-		// one's.
-		double maxCost = std::numeric_limits<double>::infinity();
-		// Give up after this much work (PathResult::work); 0 is no limit. A goal popped
-		// once the work is reached is still tried, so a path accepted there is Found, with
-		// one expansion over the limit.
-		std::uint32_t maxWork = 0;
-	};
-
 	// On points of the mesh's own kind.
 	template <typename Point> struct PathResultOn {
-		bool				 reachable = false; // false => no path (off-mesh or disconnected)
+		// False: off the mesh, an end on ground this belief can't stand on, or no corridor that reaches.
+		bool				 reachable = false;
 		std::vector<Point>	 points;			// taut polyline start..goal in mm; empty when !reachable
-		PathStop			 stop	   = PathStop::NoPath;
-		std::uint32_t		 work	   = 0; // as PathLimits::maxWork counts it (SearchState::work)
+		std::uint32_t		 work	   = 0; // PathSearch::work
 
 		// Search instrumentation: how hard the search worked. nodesExpanded counts
 		// labels popped and closed (each expanded once); peakOpenSet
@@ -74,7 +55,7 @@ namespace geometry::nav {
 		std::int64_t clearanceReads	   = 0;
 		std::int64_t clearanceLookups  = 0;
 
-		// The returned walk's length: what PathLimits::maxCost caps.
+		// The returned walk's length.
 		double cost = 0.0;
 	};
 
@@ -118,8 +99,6 @@ namespace geometry::nav {
 		std::vector<Point>	 goals; // the answer is the one with the shortest walk
 		std::int64_t		 agentRadiusMm = 0;
 		SearchBelief		 belief;
-		// PathLimits::maxCost.
-		double maxCost = std::numeric_limits<double>::infinity();
 		// With one goal, the search runs from the goal first for up to this many
 		// expansions: running dry there, or meeting the start, answers; otherwise it
 		// searches from the start. 0 searches from the start only.
@@ -132,8 +111,7 @@ namespace geometry::nav {
 	// work()) and stops, and the next call carries on where it stopped, so a search run in
 	// slices of any size expands the same labels in the same order and answers the same as
 	// one run to the end. It ends Found (a goal reached) or Exhausted (no goal reachable on
-	// this mesh for this disc and belief, or, when the result's stop says LimitReached,
-	// none within maxCost). There is no limit on the search itself.
+	// this mesh for this disc and belief). There is no limit on the search itself.
 	//
 	// Triangle A* over the dual graph, then a funnel (string-pulling) shrunk by the agent
 	// radius. Expansion and the start and goal triangles are gated by the belief, and a
@@ -173,7 +151,7 @@ namespace geometry::nav {
 		SearchProgress step(const View& mesh, std::uint32_t expansions);
 		SearchProgress progress() const;
 
-		// Running: stop LimitReached, nothing reachable. Counts are of all the work done.
+		// While progress() is Running it has no answer yet: nothing reachable, and the counts of the work so far.
 		Result result() const;
 		// The index in args().goals of the goal answered; -1 unless Found.
 		std::int32_t goalIndex() const;

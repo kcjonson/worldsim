@@ -176,7 +176,7 @@ TEST_F(TestBaseTest, ARefusedCellFailsTheWholeCallNamesTheCellAndBuildsNothing) 
 
 	BaseScene occupied;
 	const world_sim::TestBaseBuilding standing = world_sim::testBaseBuilding(world_sim::testBaseCells({0.0F, 0.0F}, 6)[3], 3);
-	ASSERT_TRUE(occupied.drawing->world().commitFoundation(construction::test::pointsAtMeters(standing.footprint), "Wood").ok());
+	ASSERT_TRUE(construction::test::commitFoundation(occupied.drawing->world(), construction::test::pointsAtMeters(standing.footprint), "Wood").ok());
 	const auto over = occupied.build(6);
 	const std::string overFailure = world_sim::testBaseFailure(over);
 	EXPECT_NE(overFailure.find("rank 3"), std::string::npos) << overFailure;

@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numeric>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -225,7 +226,7 @@ TEST(SnapEngine, SnapsToExistingEdge) {
 }
 
 // --- Guides ------------------------------------------------------------------
-// The world-axis lock is the world guide pair through each node; the cases are the
+// The north and south lock is that guide pair through each node; the cases are the
 // tuned prototype's (D12, Tests). The rest of the guide cases are in SnapGuides.test.cpp.
 
 TEST(SnapEngine, GuideShapeLinesCrossAtSquareCorner) {
@@ -292,24 +293,24 @@ TEST(SnapEngine, AngleStepsOffFallsToRaw) {
 	EXPECT_FLOAT_EQ(result.point.y, cursor.y);
 }
 
-TEST(SnapEngine, WorldGuidesOffLeaveTheAngleStep) {
+TEST(SnapEngine, NorthAndSouthGuidesOffLeaveTheAngleStep) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
 	SnapEngine		  engine(config, world, snap_test::landingFrame());
-	// 0.15 m off the north-south line through the only point: with the world guides off
+	// 0.15 m off the north-south line through the only point: with the north and south guides off
 	// nothing else draws a line there, and the angle step takes it (90 degrees off +x,
 	// distance kept).
 	std::vector<Vec2> points = {{0.0F, 0.0F}};
 	const Vec2		  cursor{0.15F, 3.0F};
 	DrawingAids		  aids = kAllAids;
-	aids.guidesFromWorldAxes = false;
+	aids.guidesFromNorthAndSouth = false;
 	auto result = engine.snap(points, cursor, input(/*freeform=*/false, /*originCloseRadiusMeters=*/-1.0F, aids));
 	EXPECT_EQ(result.kind, SnapKind::Angle);
 	EXPECT_NEAR(result.point.x, 0.0F, 1e-4F);
 	EXPECT_NEAR(result.point.y, dist(cursor, points.front()), 1e-4F);
 	ASSERT_EQ(result.guideCount, 1U);
 	EXPECT_EQ(result.guides[0].relation, GuideRelation::AngleStep);
-	EXPECT_EQ(result.guides[0].source, GuideSource::WorldAxes);
+	EXPECT_EQ(result.guides[0].source, GuideSource::NorthAndSouth);
 	EXPECT_TRUE(result.guides[0].throughPreviousPoint);
 
 	// Both off: nothing but the raw cursor.
@@ -2178,7 +2179,7 @@ TEST_F(WallRoomDrawing, AFortyFiveDegreeWallEndingPastAReflexCornerLeavesBothFlu
 	EXPECT_EQ(refusal(built.world, {corners[1]}, corners[2], host, false), tooClose()) << "the flush wall along the inner edge";
 }
 
-// Two rotated rooms beside a pentagon with a wall on it, copied to places across the map: three walls
+// Two rotated rooms beside a pentagon with a wall on it, where the building began and 1.8 km out two ways: three walls
 // placed on a room's inset corners, then the pointer anywhere within 14 cm along the closing wall's
 // line and 3 cm across it from the last corner. Wherever it lands on the floor, the closing wall is
 // placed, whatever the thickness of either wall: an end that stops a few centimetres short of the wall it closes on
@@ -2200,11 +2201,13 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 	const std::vector<std::pair<std::string, std::string>> standingThenDrawn{
 		{"Light", "Light"}, {"Standard", "Light"}, {"Standard", "Standard"}, {"Heavy", "Light"}, {"Heavy", "Standard"}, {"Heavy", "Heavy"},
 	};
-	int			placed = 0;
-	int			refused = 0;
-	std::string refusedLabels;
+	const std::vector<std::pair<double, double>> places{{0, 0}, {1400, 1200}, {-1400, 1200}};
+	int							   placed = 0;
+	std::vector<int>			   refusedAt(places.size(), 0);
+	std::string					   refusedLabels;
 	for (const auto& [standing, drawn] : standingThenDrawn) {
-		for (const auto& [dx, dy] : std::vector<std::pair<double, double>>{{0, 0}, {-90, 72}, {0, -72}, {0, -24}, {30, 120}, {90, 24}, {60, -96}}) {
+		for (std::size_t place = 0; place < places.size(); ++place) {
+			const auto [dx, dy] = places[place];
 			for (const bool closeA : {true, false}) {
 				for (const float pixelsPerMeter : {160.0F, 96.0F, 48.0F}) {
 					preset = standing;
@@ -2235,7 +2238,7 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 							if (!why) {
 								++placed;
 							} else {
-								++refused;
+								++refusedAt[place];
 								refusedLabels += "\n  " + drawn + " onto " + standing + (closeA ? ", room A at (" : ", room C at (") + std::to_string(dx) +
 												 ", " + std::to_string(dy) + "), " + std::to_string(pixelsPerMeter) + " px/m, step " +
 												 std::to_string(step) + ", " + std::to_string(across) + " across: " + *why;
@@ -2246,11 +2249,13 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 			}
 		}
 	}
-	// Six pairs, seven places, both rooms, three scales, 75 pointers each. 42 are refused today, all a Light wall onto a
-	// Heavy corner in room C: a guide takes the pointer, and moving that point out of the edge's band slides it 0.28 m
-	// away from the corner.
-	EXPECT_EQ(placed + refused, 18900);
-	EXPECT_LE(refused, 42) << "refused:" << refusedLabels;
+	// Six pairs, three places, both rooms, three scales, 75 pointers each. The same 6 are refused at each place,
+	// all a Light wall onto a Heavy corner in room C: a guide takes the pointer, and moving that point out of the
+	// edge's band slides it 0.28 m away from the corner.
+	EXPECT_EQ(placed + std::accumulate(refusedAt.begin(), refusedAt.end(), 0), 8100);
+	for (std::size_t place = 0; place < places.size(); ++place) {
+		EXPECT_LE(refusedAt[place], 6) << "place " << place << ", refused:" << refusedLabels;
+	}
 }
 
 // A wall drawn from a short wall's start at an angle to it: its end is nearer that wall's far end than the reach onto a

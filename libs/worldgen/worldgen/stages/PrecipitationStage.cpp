@@ -73,9 +73,10 @@
 //     drops at pits, so rivers resume below lakes. The sort is a total order, so
 //     float addition order, and the result, is identical at any thread count.
 //   - kFlagLake on ponded tiles (filled > terrain); waterDepth = filled - terrain
-//     (the basin's spill level above terrain, meters, clamped to uint16) for the
-//     chunk layer to fill to. kFlagRiver on the top kRiverLandFraction of land
-//     tiles by flowAccum (quantile cut, resolution-invariant).
+//     (the basin's spill level above terrain, meters, clamped to uint16), which
+//     gives rivers their slope across it. kFlagRiver on the top
+//     kRiverLandFraction of land tiles by flowAccum (quantile cut,
+//     resolution-invariant).
 //
 // Determinism: det_math for transcendentals (std::sqrt is correctly rounded per
 // IEEE 754 and wrapped by det_math::sqrt); all randomness from valueNoise3
@@ -526,8 +527,8 @@ void PrecipitationStage::run(StageContext& ctx) {
 
     // -------- Lake flags + spill levels; downhill from the flood route --------
     // A land tile whose filled level exceeds its terrain is under a lake surface.
-    // waterDepth stores the spill height above terrain (meters, clamped) so the
-    // chunk layer can fill the basin. downTarget/downhill follow floodParent.
+    // waterDepth stores the spill height above terrain (meters, clamped).
+    // downTarget/downhill follow floodParent.
     // A land tile the flood never reached (no ocean in its connected component)
     // keeps downhill 0xFF, a genuine endorheic sink we don't force to drain.
     for (TileId t = 0; t < totalTiles; ++t) {
@@ -538,7 +539,7 @@ void PrecipitationStage::run(StageContext& ctx) {
 
         downTarget[t] = parent;
         // Recover the neighbor index of `parent` for the downhill field, which
-        // indexes into grid.neighbors() order (consumed by the chunk sampler).
+        // indexes into grid.neighbors() order (read by PlanetRivers).
         std::array<TileId, 6> nbs{};
         const uint32_t cnt = ctx.grid.neighbors(t, nbs);
         for (uint32_t k = 0; k < cnt; ++k) {
@@ -547,8 +548,8 @@ void PrecipitationStage::run(StageContext& ctx) {
 
         // Flag a lake only once the spill height rounds to >= 1 m (depth >= 0.5 m), so a
         // flagged lake always carries a meaningful stored depth. Truncating toward zero would
-        // flag sub-1 m spills as lakes while storing waterDepth 0, leaving the chunk layer
-        // nothing to fill; a sub-1 m pond over a multi-km coarse tile is negligible. Guarding
+        // flag sub-1 m spills as lakes while storing waterDepth 0, a lake with
+        // no depth; a sub-1 m pond over a multi-km coarse tile is negligible. Guarding
         // on depth first also skips the cast for the common shallow case and keeps the
         // negative (never happens for land, filled >= terrain) out of the unsigned cast.
         const float depth = filled[t] - ctx.data.elevation[t];

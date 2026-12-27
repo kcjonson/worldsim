@@ -502,9 +502,9 @@ namespace assets {
 		/// Tool type an item provides (e.g. "Axe"), or empty if it is not a tool.
 		[[nodiscard]] const std::string& getToolType(uint32_t id) const;
 
-		/// Register a synthetic definition for terrain features (water tiles, etc.)
+		/// Register a synthetic definition for a thing with no asset, such as the shore
 		/// These don't have XML definitions but need to participate in the capability system.
-		/// @param defName The definition name (e.g., "Terrain_Water")
+		/// @param defName The definition name (e.g., "Terrain_Shore")
 		/// @param capabilityMask Bitmask of capabilities
 		/// @return The name's defNameId, never 0: a new one, or the one it already has. A definition loaded under the
 		/// name keeps its own capabilities.

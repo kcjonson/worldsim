@@ -7,10 +7,9 @@
 using namespace assets;
 
 namespace {
-	// The index is in its chunk's frame, [0, 512 m) on each axis: the tests measure from the chunk's middle, so they
-	// reach both ways.
+	// The index measures from its chunk's middle, both ways on each axis.
 	glm::dvec2 at(float x, float y) {
-		return glm::dvec2(256.0) + glm::dvec2(x, y);
+		return glm::dvec2(x, y);
 	}
 
 	PlacedEntity placed(const std::string& defName, float x, float y) {

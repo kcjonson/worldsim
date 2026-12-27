@@ -104,7 +104,7 @@ namespace world_sim {
 				return rows;
 			}
 			const bool guides =
-				settings.angleSteps || settings.guidesFromShape || settings.alignToExistingBuildings || settings.guidesFromWorldAxes;
+				settings.angleSteps || settings.guidesFromShape || settings.alignToExistingBuildings || settings.guidesFromNorthAndSouth;
 			if (guides) {
 				rows.push_back({LegendGlyph::Guide, "Lined up with something"});
 			}

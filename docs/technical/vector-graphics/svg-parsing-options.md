@@ -615,7 +615,6 @@ GameAsset ParseGameAsset(const char* filename) {
 - [architecture.md](./architecture.md) - How SVG parsing fits into system
 - [tessellation-options.md](./tessellation-options.md) - Consuming parsed path data
 - [rendering-backend-options.md](./rendering-backend-options.md) - Rendering pipeline
-- [asset-pipeline.md](./asset-pipeline.md) - Asset workflow from creation to runtime
 
 ## References
 

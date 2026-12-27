@@ -130,8 +130,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    Screenshot the built foundation: it sits on bare ground, with no bush, grass tuft or stone
    drawn on it.
 
-   With a pile of Stone on the footprint before it was drawn: `?what=marks` lists a `carry_off` mark on it, a colonist
-   reads "Clearing Stone from build site", lifts it, walks past the nearest edge and sets it down there. The phase stays
+   With a pile of Small Stone on the footprint before it was drawn: `?what=marks` lists a `carry_off` mark on it, a colonist
+   reads "Clearing Small Stone from build site", lifts it, walks past the nearest edge and sets it down there. The phase stays
    `AwaitingMaterials` until he has, nothing on the site jumps, and wood he had no hands for lies where its tree stood
    until it is delivered.
 
@@ -142,7 +142,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn is
    listed as a `carry_off` mark; a colonist reads "Clearing Storage Box from build site", carries it past the edge and sets it
    down, and building starts only then. Turn Clear site off for him while he carries it over the floor: he puts it down where he
-   stands, and the `carry_off` mark is on it there. One lying in the notch has not moved. A pile of Stone on its floor is carried off; one in the notch stays.
+   stands, and the `carry_off` mark is on it there. One lying in the notch has not moved. A pile of Small Stone on its floor is carried off; one in the notch stays.
 
 9. With the site built, give Bob an armful of wood (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`): if no storage container in the world still takes Wood, the next time he wanders he puts it down as a heap where he stands (`colonists[0].hands` empties, no deposit anywhere); if a storage container does take Wood, he carries it there instead.
 

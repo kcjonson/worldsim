@@ -57,21 +57,21 @@ The game world consists of four distinct object categories, each with different 
 ### 1. Terrain (Base Layer)
 
 **Characteristics:**
-- Tile-based ground: grass, dirt, stone, water
+- The ground: grass, dirt, stone, water
 - Changes rarely (player mining/construction)
-- Fixed grid positions
+- Fixed places on the planet
 - Foundation for all other objects
 
 **Synchronization:**
 - Sent once per chunk on initial load
-- Delta updates when tiles change (mining, construction)
+- Delta updates when the ground changes (mining, construction)
 - Heavy client-side caching (LRU, max 1000 chunks)
 
 ### 2. Flora (Vegetation Layer)
 
 **Characteristics:**
 - Plants, trees, bushes, crops
-- Positioned on terrain (not tile-locked)
+- Positioned on terrain (anywhere, no grid)
 - Dynamic: grow, die, affected by events (plagues, fires)
 - Properties: health, growth stage, species type
 
@@ -87,7 +87,7 @@ The game world consists of four distinct object categories, each with different 
 - **Buildings**: Player-constructed (workshops, storage, walls)
 - **Ruins**: Pre-existing world features (abandoned structures, monuments)
 - **Natural Formations**: Rock outcroppings, geysers
-- All use vector assets (SVG), not tiles
+- All use vector assets (SVG)
 - Properties: position, rotation, health, construction progress
 
 **Synchronization:**
@@ -182,9 +182,9 @@ GET /api/game/state
   Headers:  Authorization: Bearer {playerToken}
   Response: {colony position, initial chunks, colonist data}
 
-GET /api/world/chunk/{x}/{y}
+GET /api/world/chunk/{band}/{number}
   Headers:  Authorization: Bearer {playerToken}
-  Response: {terrain tiles, flora, structures, entities in chunk}
+  Response: {ground, flora, structures, entities in chunk}
 
 GET /api/health
   Response: {"status": "ok", "uptime": 1234, "players": 1}
@@ -731,7 +731,7 @@ class ClientStructure {
 **SVG Asset Management:**
 - Client has all SVG building definitions locally (`assets/buildings/workshop.svg`)
 - Server only sends: building ID, type, position, rotation, variant seed
-- Client rasterizes SVG with procedural variations (same system as terrain tiles)
+- Client rasterizes SVG with procedural variations (same system as the ground)
 - Rasterized textures cached aggressively (buildings don't change visual appearance often)
 
 ### Flora Synchronization (Plants, Trees)
@@ -828,8 +828,8 @@ class ClientWorld {
             m_loadedChunks[coord] = chunk;
             m_pendingRequests.erase(coord);
 
-            // Rasterize terrain tiles
-            RasterizeTerrainTiles(chunk);
+            // Bake the ground
+            BakeGround(chunk);
 
             // Instantiate flora/structures from metadata
             InstantiateFlora(chunk.flora);
@@ -969,9 +969,8 @@ target_link_libraries(engine-server PRIVATE httplib::httplib)
 
 ## Related Documentation
 
-- [Game Design Doc: Multiplayer Architecture](/docs/design/features/multiplayer/README.md)
 - [Process Management](./process-management.md) - Client spawns/monitors server
-- [HTTP Debug Server](./http-debug-server.md) - Separate debugging protocol (port 8080)
-- [ECS Design](./cpp-coding-standards.md#ecs) - Entity component system
+- [Developer Server](./observability/developer-server.md) - Separate debugging protocol (port 8080)
+- [ECS Design](./cpp-coding-standards.md#entity-component-system-ecs) - Entity component system
 - [World Generation Architecture](./world-generation-architecture.md) - Chunk generation
-- [Vector Asset Pipeline](./vector-asset-pipeline.md) - SVG rendering system
+- [Vector Graphics](./vector-graphics/INDEX.md) - SVG rendering system

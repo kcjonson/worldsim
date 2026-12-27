@@ -24,7 +24,6 @@
 #include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
-#include <nav/FlatNavMesh.h>
 #include <nav/NavInputBuilder.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/NearPlaces.test.h>
@@ -233,7 +232,7 @@ TEST_F(DrawingVisibilityTest, AClosePreviewReadsTheShapeTheClickCommits) {
 // the preview reads invalid.
 TEST_F(DrawingVisibilityTest, AClosePreviewTheClickRefusesDrawsNoHaloAndReadsInvalid) {
 	construction::ConstructionWorld& built = drawing->world();
-	const auto floor = built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}), "Wood");
+	const auto floor = construction::test::commitFoundation(built, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	built.setState(floor.id, construction::FoundationState::Built);
 	drawing->activateFoundationTool();
@@ -311,7 +310,7 @@ namespace {
 	// one of its inputs moved. Each case changes one input and counts evaluations.
 	class DrawingSnapMemoTest : public DrawingVisibilityTest {
 	  protected:
-		// The viewport's centre, which maps to the camera's position (the world origin)
+		// The viewport's centre, which maps to the camera's position (the landing)
 		// at every zoom, so a zoom change moves nothing else.
 		void hoverCentre(bool freeform = false) {
 			drawing->handleMouseMove(kViewportWidth / 2.0F, kViewportHeight / 2.0F, kViewportWidth, kViewportHeight, freeform);
@@ -375,8 +374,7 @@ TEST_F(DrawingSnapMemoTest, AConstructionWorldChangeRecomputes) {
 	drawing->activateFoundationTool();
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
-	ASSERT_TRUE(drawing->world()
-					.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}), "Wood")
+	ASSERT_TRUE(construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}), "Wood")
 					.ok());
 	EXPECT_EQ(evaluationsAfterHoveringTwice(kSeenPoint), before + 1);
 }
@@ -1027,7 +1025,7 @@ namespace {
 
 		void hostFoundation(float northY, float southY) {
 			const auto foundation =
-				drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{4.0F, northY}, {16.0F, northY}, {16.0F, southY}, {4.0F, southY}}), "Wood");
+				construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{4.0F, northY}, {16.0F, northY}, {16.0F, southY}, {4.0F, southY}}), "Wood");
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
 		}
@@ -1159,7 +1157,7 @@ namespace {
 // would build. Beside the rill that wall would cross water, so the point is red; the same room 10 m away, its closing
 // line on dry ground, is green there and closes.
 TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
-	const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{9.0F, 9.0F}, {27.0F, 9.0F}, {27.0F, 15.0F}, {9.0F, 15.0F}}), "Wood");
+	const auto foundation = construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{9.0F, 9.0F}, {27.0F, 9.0F}, {27.0F, 15.0F}, {9.0F, 15.0F}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	drawing->world().setState(foundation.id, construction::FoundationState::Built);
 	ASSERT_FALSE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{pointFromLanding({11.0F, 10.75F}), pointFromLanding({10.0F, 10.0F})})) << "the rill is under the closing line";
@@ -1198,8 +1196,8 @@ TEST_F(DrawingVisibilityTest, AnOpenEndReadsTheClosingWallsGroundAsItIsNow) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{};
 	const glm::vec2 origin{-world_sim::testing::kSeenRadiusMeters - 0.5F, 0.0F};
 	seen.camera.setCenter(pointFromLanding(glm::vec2(origin.x + 3.0F, origin.y + 2.0F)));
-	const auto foundation = drawing->world().commitFoundation(
-		construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{origin.x - 1.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y + 6.0F}, {origin.x - 1.0F, origin.y + 6.0F}}),
+	const auto foundation = construction::test::commitFoundation(
+		drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{origin.x - 1.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y + 6.0F}, {origin.x - 1.0F, origin.y + 6.0F}}),
 		"Wood"
 	);
 	ASSERT_TRUE(foundation.ok());
@@ -1497,7 +1495,7 @@ namespace {
 		}
 
 		construction::FoundationId builtFloor(const std::vector<cedar::Vec2>& ring) {
-			const auto floor = drawing->world().commitFoundation(construction::test::pointsAtMeters(ring), "Wood");
+			const auto floor = construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(ring), "Wood");
 			EXPECT_TRUE(floor.ok());
 			drawing->world().setState(floor.id, construction::FoundationState::Built);
 			return floor.id;
@@ -1598,8 +1596,8 @@ TEST_F(DrawingCloseTest, NoToolTakesAPointTooCloseToAPole) {
 			drawing->deactivate();
 		}
 
-		const auto floor = drawing->world().commitFoundation(
-			std::vector<world::WorldPoint>{pointAt(-4.0, -3.0), pointAt(4.0, -3.0), pointAt(4.0, 5.0), pointAt(-4.0, 5.0)}, "Wood"
+		const auto floor = construction::test::commitFoundation(
+			drawing->world(), std::vector<world::WorldPoint>{pointAt(-4.0, -3.0), pointAt(4.0, -3.0), pointAt(4.0, 5.0), pointAt(-4.0, 5.0)}, "Wood"
 		);
 		ASSERT_TRUE(floor.ok());
 		drawing->world().setState(floor.id, construction::FoundationState::Built);
@@ -1701,7 +1699,7 @@ TEST_F(DrawingCloseTest, ACommonLengthThatEndsOnAWallsFaceJoinsTheWall) {
 		.angleSteps = true,
 		.guidesFromShape = true,
 		.alignToExistingBuildings = true,
-		.guidesFromWorldAxes = true,
+		.guidesFromNorthAndSouth = true,
 		.guideCrossings = true,
 		.commonLengths = true,
 		.roundLengths = true,
@@ -1788,30 +1786,33 @@ TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) 
 	EXPECT_EQ(drawing->world().get(target)->ring.size(), 4U);
 }
 
-// The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
-// 40 km out a float's step is about 4 mm, so an end landed just beyond a corner's spacing would come
-// back from its float inside it, or off the edge. The chain keeps the millimetre each end landed on:
-// no landed end is refused, and a chain from one commits.
-TEST_F(DrawingCloseTest, FarFromTheOriginAnEndIsJudgedWhereItLanded) {
+// As far out as a building reaches from where it began, where a float's step is the coarsest the tool draws with,
+// an end landed just beyond a corner's spacing is judged on the millimetre it landed on: none is refused, and a
+// chain from one commits.
+TEST_F(DrawingCloseTest, AtABuildingsReachAnEndIsJudgedWhereItLanded) {
 	seen.visibility.setRevealed(true);
-	seen.camera.setCenter(pointFromLanding(glm::vec2(40005.0F, 40000.0F)));
+	seen.camera.setCenter(pointFromLanding(glm::vec2(1405.0F, 1400.0F)));
 	const auto far = drawing->world().commitFoundation(
-		construction::test::points(geometry::Ring{{40000000, 40000000}, {40010000, 40001000}, {40010000, 40010000}, {40000000, 40010000}}), "Wood"
+		construction::test::drawing::landingFrame(),
+		geometry::Ring{{1400000, 1400000}, {1410000, 1401000}, {1410000, 1410000}, {1400000, 1410000}},
+		"Wood"
 	);
 	ASSERT_TRUE(far.ok());
+	ASSERT_EQ(drawing->world().structures().front().frame, construction::test::drawing::landingFrame());
 	drawing->spawnBlueprintEntity(far.id);
 	drawing->activateModifyTool(far.id);
 	int refused = 0;
 	for (int millimetres = 480; millimetres <= 540; ++millimetres) {
 		const float along = static_cast<float>(millimetres) / 1000.0F;
-		hoverFreeform({40000.0F + along * 0.995F, 40000.0F + along * 0.0995F});
+		hoverFreeform({1400.0F + along * 0.995F, 1400.0F + along * 0.0995F});
 		refused += drawing->status().valid ? 0 : 1;
 	}
 	EXPECT_EQ(refused, 0) << "the last refusal: " << drawing->status().message;
-	place({{40002.0F, 40000.2F}, {40002.0F, 39998.0F}, {40005.0F, 39998.0F}, {40005.0F, 40000.5F}});
+	place({{1402.0F, 1400.2F}, {1402.0F, 1398.0F}, {1405.0F, 1398.0F}, {1405.0F, 1400.5F}});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
 }
 
+// The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
 TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
 	const construction::FoundationId target = blueprintFloor();
 	drawing->activateModifyTool(target);
@@ -1824,8 +1825,7 @@ TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
 // Drawn without a snap to within a sliver of another foundation, the addition is refused for the gap.
 TEST_F(DrawingCloseTest, AnAdditionInASliverOfAnotherFoundationIsRefused) {
 	const construction::FoundationId target = blueprintFloor();
-	ASSERT_TRUE(drawing->world()
-					.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}), "Wood")
+	ASSERT_TRUE(construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}), "Wood")
 					.ok());
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.5F, 2.0F}, {12.5F, 6.0F}});
@@ -1932,9 +1932,8 @@ TEST_F(DrawingCloseTest, ABuiltFoundationWithARemovalPendingTakesNoChange) {
 	drawing->setSubtractToggle(true);
 	hoverFreeform({4.0F, 0.0F});
 	EXPECT_TRUE(drawing->status().valid) << "a cut on a built floor starts: " << drawing->status().message;
-	ASSERT_TRUE(drawing->world()
-					.commitRemoval(
-						target,
+	ASSERT_TRUE(construction::test::commitRemoval(
+						drawing->world(), target,
 						construction::test::points({{6000, 0}, {8000, 0}, {8000, 2000}, {6000, 2000}}),
 						construction::test::points({{0, 0}, {6000, 0}, {6000, 2000}, {8000, 2000}, {8000, 8000}, {0, 8000}})
 					)
@@ -2282,7 +2281,7 @@ TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hover({0.0F, 0.0F});
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
-	ASSERT_TRUE(drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}), "Wood").ok());
+	ASSERT_TRUE(construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}), "Wood").ok());
 	hover({0.0F, 0.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_FALSE(drawing->status().valid);
@@ -2386,8 +2385,8 @@ TEST_F(DrawingCloseTest, AShapeTooSmallIsRefusedWhereItWouldFinishOnTheEdge) {
 // Two foundations that touch are two until they are built: only then is the neighbour's edge the first point's too.
 TEST_F(DrawingCloseTest, ANeighboursEdgeFinishesAShapeOnlyOnceTheTwoAreOne) {
 	builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	const auto neighbour = drawing->world().commitFoundation(
-		construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 8.0F}, {8.0F, 8.0F}, {8.0F, 14.0F}, {0.0F, 14.0F}}), "Wood"
+	const auto neighbour = construction::test::commitFoundation(
+		drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 8.0F}, {8.0F, 8.0F}, {8.0F, 14.0F}, {0.0F, 14.0F}}), "Wood"
 	);
 	ASSERT_TRUE(neighbour.ok());
 	drawing->activateFoundationTool();
@@ -2424,7 +2423,7 @@ TEST_F(DrawingCloseTest, TheFoundationRescueRefusesARingThatFailsItsCheck) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hoverFreeform(firstCorner + kPastTheCatch);
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo) << "the rescue reaches the pointer: " << drawing->status().message;
-	ASSERT_TRUE(drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}), "Wood").ok());
+	ASSERT_TRUE(construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}), "Wood").ok());
 	hoverFreeform(firstCorner + kPastTheCatch);
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	place({firstCorner + kPastTheCatch});
@@ -2586,8 +2585,8 @@ namespace {
 // the two walls along the line one wall holding what both cost, and the tool's target, on the one gone, is the one left.
 TEST_F(DrawingCutTest, BuiltFoundationsThatTouchBecomeOneHoldingWhatBothCost) {
 	const auto floorAt = [this](float west, float east) {
-		const auto floor = drawing->world().commitFoundation(
-			construction::test::pointsAtMeters({{west, 0.0F}, {east, 0.0F}, {east, 4.0F}, {west, 4.0F}}), "Wood"
+		const auto floor = construction::test::commitFoundation(
+			drawing->world(), construction::test::pointsAtMeters({{west, 0.0F}, {east, 0.0F}, {east, 4.0F}, {west, 4.0F}}), "Wood"
 		);
 		EXPECT_TRUE(floor.ok());
 		drawing->spawnBlueprintEntity(floor.id);
@@ -2984,7 +2983,7 @@ TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	order->workDone = 0.0F;
-	// A wall over the part, committed past the tools as only a dev verb or an older save could.
+	// A wall over the part, committed past the tools as only a dev verb could.
 	const auto wall =
 		drawing->world().commitSegment(construction::test::landingFrame(), geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());
@@ -3048,7 +3047,7 @@ TEST_F(DrawingCutTest, ACutHoveredBeforeAnotherChangeWentPendingPlacesNothing) {
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	hover({8.0F, 4.0F});
 	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
-	ASSERT_TRUE(drawing->world().commitExtension(target, construction::test::points({{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}})).ok());
+	ASSERT_TRUE(construction::test::commitExtension(drawing->world(), target, construction::test::points({{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}})).ok());
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Can't modify foundation: finish the pending extension first");
 	EXPECT_TRUE(drawing->world().removals().empty());
@@ -3208,8 +3207,8 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 	EXPECT_EQ(lastToast(), "Edge fill rejected: being removed");
 
 	// An L whose reflex corner sits on the middle of a wall marked for demolition.
-	const auto l = drawing->world().commitFoundation(
-		construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}), "Wood"
+	const auto l = construction::test::commitFoundation(
+		drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}), "Wood"
 	);
 	ASSERT_TRUE(l.ok());
 	ASSERT_TRUE(drawing->world().setState(l.id, construction::FoundationState::Built));
@@ -3481,7 +3480,7 @@ namespace {
 TEST_F(DrawingCutTest, WholeMetreFloorsAndCutsNeedWhatTheFlatSumSays) {
 	seen.visibility.setRevealed(true);
 	const auto floorAt = [this](const std::vector<glm::vec2>& corners) {
-		const auto floor = drawing->world().commitFoundation(construction::test::pointsAtMeters(corners), "Wood");
+		const auto floor = construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(corners), "Wood");
 		EXPECT_TRUE(floor.ok());
 		drawing->spawnBlueprintEntity(floor.id);
 		return floor.id;
@@ -4116,7 +4115,7 @@ TEST_F(DrawingCutTest, AnOrderOnTheBlueprintAfterAMoveRefusesTheCutOnTheNext) {
 TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	construction::ConstructionWorld world;
 	const auto						host =
-		world.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
+		construction::test::commitFoundation(world, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
 	ASSERT_TRUE(host.ok());
 	const auto wall = world.commitSegment(construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(wall.ok());
@@ -4146,7 +4145,7 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	construction::ConstructionWorld world;
 	const auto						host =
-		world.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
+		construction::test::commitFoundation(world, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
 	ASSERT_TRUE(host.ok());
 	const auto built = world.commitSegment(construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	const auto alsoBuilt = world.commitSegment(construction::test::landingFrame(), {1000, 4000}, {9000, 4000}, "Wood", "Standard", host.id, world.version());
@@ -6070,7 +6069,7 @@ TEST_F(DrawingSnapshotTest, AModifyChainEndingOnItsFirstPointReportsTheReasonItI
 
 TEST_F(DrawingSnapshotTest, ABuiltCutReportsItsModeAndTheReasonItIsRefused) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	ASSERT_TRUE(drawing->world().commitExtension(target, construction::test::points({{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}})).ok());
+	ASSERT_TRUE(construction::test::commitExtension(drawing->world(), target, construction::test::points({{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}})).ok());
 	drawing->activateModifyTool(target);
 	drawing->setSubtractToggle(true);
 	hover({4.0F, 0.0F});
@@ -6121,7 +6120,7 @@ TEST_F(DrawingSnapshotTest, ARescueCloseClosesTheShapeWithoutAnOriginSnap) {
 
 TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFrom) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
-		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromWorldAxes = true, .guideCrossings = true, .roundLengths = true
+		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromNorthAndSouth = true, .guideCrossings = true, .roundLengths = true
 	};
 	drawing->activateFoundationTool();
 	place({{0.0F, 0.0F}, {8.0F, 0.0F}});
@@ -6131,7 +6130,7 @@ TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFr
 	expectPoint(shot, shot.snap->point, {8.0F, -4.1F});
 	EXPECT_EQ(shot.snap->kind, construction::SnapKind::GuideLine);
 	ASSERT_EQ(shot.snap->guides.size(), 1U);
-	EXPECT_EQ(shot.snap->guides[0].source, construction::GuideSource::WorldAxes);
+	EXPECT_EQ(shot.snap->guides[0].source, construction::GuideSource::NorthAndSouth);
 	EXPECT_EQ(shot.snap->guides[0].relation, construction::GuideRelation::Perpendicular);
 	expectPoint(shot, shot.snap->guides[0].from, {8.0F, 0.0F});
 	EXPECT_NEAR(shot.snap->guides[0].distanceFromNodeMeters, 4.1F, 1e-3F);
@@ -6142,7 +6141,7 @@ TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFr
 // The length step reports what it set; the segment's length is whatever the point makes it.
 TEST_F(DrawingSnapshotTest, TheSegmentLengthIsMeasuredWhateverTheLengthStepDid) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
-		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromWorldAxes = true, .guideCrossings = true, .roundLengths = true
+		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromNorthAndSouth = true, .guideCrossings = true, .roundLengths = true
 	};
 	drawing->activateFoundationTool();
 	hover({3.0F, 2.0F});
@@ -6425,8 +6424,8 @@ namespace {
 	  protected:
 		void setUpRoom(double degrees, glm::vec2 standingFrom, glm::vec2 standingTo) {
 			turn = static_cast<float>(degrees * std::numbers::pi / 180.0);
-			const auto foundation = drawing->world().commitFoundation(
-				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{at({-3.0F, -2.0F}), at({3.0F, -2.0F}), at({3.0F, 2.0F}), at({-3.0F, 2.0F})}), "Wood"
+			const auto foundation = construction::test::commitFoundation(
+				drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{at({-3.0F, -2.0F}), at({3.0F, -2.0F}), at({3.0F, 2.0F}), at({-3.0F, 2.0F})}), "Wood"
 			);
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
@@ -6554,7 +6553,7 @@ TEST_F(DrawingWallChainTest, AShortStubHoversGreenDrawnEitherWay) {
 // as a straight wall at that offset does: the leg's corner and open end are judged as any wall's.
 TEST_F(DrawingWallChainTest, ABentChainRunsAlongAStandingWallAtTheLeastClearance) {
 	const auto foundation =
-		drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-16.0F, -11.0F}, {16.0F, -11.0F}, {16.0F, 11.0F}, {-16.0F, 11.0F}}), "Wood");
+		construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-16.0F, -11.0F}, {16.0F, -11.0F}, {16.0F, 11.0F}, {-16.0F, 11.0F}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	drawing->world().setState(foundation.id, construction::FoundationState::Built);
 	drawing->activateWallTool();

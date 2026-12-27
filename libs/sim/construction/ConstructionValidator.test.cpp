@@ -2310,7 +2310,7 @@ TEST_F(FoundationModifyValidation, ABuiltCutIsAcceptedWithTheWallsItTakes) {
 	const auto result = modify(kCornerCut, true);
 	ASSERT_TRUE(result.ok()) << validationReason(result.validation.code);
 	EXPECT_EQ(result.takenWalls, std::vector<SegmentId>{over}) << "the whole segment, the stretch on the kept floor too";
-	EXPECT_EQ(wallsOutsideOutline(world, target, construction::test::drawing::points(result.outline.outer), {}), result.takenWalls) << "the one rule the gate reads";
+	EXPECT_EQ(wallsOutsideOutline(world, target, construction::test::drawing::landingFrame(), result.outline), result.takenWalls) << "the one rule the gate reads";
 }
 
 // One change at a time on a built foundation: a pending removal refuses an addition and a second cut, and a pending
@@ -2979,9 +2979,9 @@ TEST_F(FoundationHoleValidation, AWallOverAHoleIsOutsideTheOutline) {
 	};
 	const SegmentId over = wall({1.0F, 5.0F}, {9.0F, 5.0F});
 	(void)wall({1.0F, 2.0F}, {9.0F, 2.0F});
-	const world::PointRing& outline = world.get(target)->ring;
-	EXPECT_EQ(wallsOutsideOutline(world, target, outline, {frame.ring(hole)}), std::vector<SegmentId>{over});
-	EXPECT_TRUE(wallsOutsideOutline(world, target, outline, {}).empty());
+	const geometry::RegionPolygon holed{world.get(target)->ringMillimeters, {hole}};
+	EXPECT_EQ(wallsOutsideOutline(world, target, frame, holed), std::vector<SegmentId>{over});
+	EXPECT_TRUE(wallsOutsideOutline(world, target, frame, holed.outer).empty());
 }
 
 // The edge a pending removal leaves open is the hole's too: nothing new is drawn against it from inside the courtyard.

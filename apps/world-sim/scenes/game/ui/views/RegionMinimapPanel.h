@@ -26,10 +26,10 @@ namespace world_sim {
 
 		RegionMinimapPanel();
 
-		// Once: the map window's centre, and the landing coordinates its label shows.
-		void setContext(cedar::Vec2 crashSite, double latDeg, double lonDeg);
-		// Each frame: the ground under the view's four corners, in order round it, and the colonists' dots, in the metres of
-		// the crash site's.
+		// Once: the landing coordinates its label shows.
+		void setContext(double latDeg, double lonDeg);
+		// Each frame: the ground under the view's four corners, in order round it, and the colonists' dots, in metres from
+		// the crash site.
 		void updateData(const std::array<cedar::Vec2, 4>& viewCorners, const std::vector<cedar::Vec2>& colonistDots);
 
 		[[nodiscard]] const char* typeName() const override { return "RegionMinimapPanel"; }

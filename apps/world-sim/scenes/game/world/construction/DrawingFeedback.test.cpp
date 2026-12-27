@@ -326,7 +326,7 @@ namespace {
 TEST_F(DrawingFeedbackTest, WorldGuideIsADottedAlignmentStrokeFromItsNode) {
 	cursor = {0.0F, 3.0F};
 	snap.kind = SnapKind::GuideLine;
-	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes, .relation = GuideRelation::Perpendicular});
+	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth, .relation = GuideRelation::Perpendicular});
 
 	const auto guides = strokesIn(plan(), FeedbackLayer::Alignment);
 	ASSERT_EQ(guides.size(), 1U);
@@ -345,7 +345,7 @@ TEST_F(DrawingFeedbackTest, WorldGuideIsADottedAlignmentStrokeFromItsNode) {
 
 TEST_F(DrawingFeedbackTest, LineStyleSetsTheDash) {
 	cursor = {0.0F, 3.0F};
-	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	style.guideLineStyle = assets::GuideLineStyle::Dashed;
 	const auto dashed = strokesIn(plan(), FeedbackLayer::Alignment);
@@ -362,13 +362,13 @@ TEST_F(DrawingFeedbackTest, CrossingOfTwoSourcesColorsEachGuideAndDotsThePointOv
 	style.guideColorMode = assets::GuideColorMode::BySource;
 	display.guideDistances = true;
 	addGuide({.from = {3.0F, 0.0F}, .to = cursor, .source = GuideSource::NearbyStructure});
-	addGuide({.from = {0.0F, 4.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {0.0F, 4.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	const DrawingFeedbackPlan result = plan();
 	const auto				  guides = strokesIn(result, FeedbackLayer::Alignment);
 	ASSERT_EQ(guides.size(), 2U);
 	expectColor(guides[0].color, style.guideColorNearby, style.guideOpacity);
-	expectColor(guides[1].color, style.guideColorWorld, style.guideOpacity);
+	expectColor(guides[1].color, style.guideColorNorthAndSouth, style.guideOpacity);
 
 	const auto crossing = dotsIn(result, FeedbackLayer::Target);
 	ASSERT_EQ(crossing.size(), 1U);
@@ -381,7 +381,7 @@ TEST_F(DrawingFeedbackTest, CrossingOfTwoSourcesColorsEachGuideAndDotsThePointOv
 	EXPECT_EQ(result.labels[0].text, "4.00 m");
 	expectColor(result.labels[0].color, style.guideColorNearby, 1.0F);
 	EXPECT_EQ(result.labels[1].text, "3.00 m");
-	expectColor(result.labels[1].color, style.guideColorWorld, 1.0F);
+	expectColor(result.labels[1].color, style.guideColorNorthAndSouth, 1.0F);
 }
 
 TEST_F(DrawingFeedbackTest, RightAngleMarkerSitsAtTheNodeAlongTheEdgeAndTheGuide) {
@@ -414,7 +414,7 @@ TEST_F(DrawingFeedbackTest, GuideDistanceLabelOnlyWhenTheNodeIsNotThePreviousPoi
 	display.guideDistances = true;
 	points = {{0.0F, 0.0F}};
 	cursor = {0.0F, 3.0F};
-	addGuide({.from = points[0], .to = cursor, .source = GuideSource::WorldAxes, .throughPreviousPoint = true});
+	addGuide({.from = points[0], .to = cursor, .source = GuideSource::NorthAndSouth, .throughPreviousPoint = true});
 
 	const DrawingFeedbackPlan through = plan();
 	ASSERT_EQ(through.labels.size(), 1U); // the segment label alone
@@ -434,7 +434,7 @@ TEST_F(DrawingFeedbackTest, GuideDistanceLabelOnlyWhenTheNodeIsNotThePreviousPoi
 TEST_F(DrawingFeedbackTest, GuideShorterThanFortyPixelsHasNoLabel) {
 	display.guideDistances = true;
 	cursor = {0.0F, 0.9F}; // 36 px
-	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	EXPECT_TRUE(plan().labels.empty());
 
 	snap.guides[0].to = cursor = {0.0F, 1.1F}; // 44 px
@@ -446,7 +446,7 @@ TEST_F(DrawingFeedbackTest, OverlappingGuideLabelMovesBackAlongItsGuide) {
 	display.guideDistances = true;
 	points = {{0.0F, -3.0F}}; // the segment comes down from above, so both labels go below their guides
 	cursor = {0.0F, 0.0F};
-	addGuide({.from = {-8.0F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {-8.0F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	addGuide({.from = {-8.0F, 0.2F}, .to = cursor, .source = GuideSource::NearbyStructure});
 
 	const DrawingFeedbackPlan result = plan();
@@ -472,7 +472,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelCoveredAfterEveryShiftIsDropped) {
 	willClose = true;
 	closeRadiusMeters = 20.0F; // a 400 px halo round the first point, whose box covers every place the label can go
 	cursor = {-1.0F, 1.0F};
-	addGuide({.from = {-3.0F, 1.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {-3.0F, 1.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	const DrawingFeedbackPlan result = plan();
 	ASSERT_EQ(result.labels.size(), 1U);
@@ -485,7 +485,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelShiftsStayOnItsStroke) {
 	display.guideDistances = true;
 	const cedar::Vec2 node = worldAt({300.0F, 400.0F});
 	cursor = worldAt({360.0F, 400.0F}); // 60 px: the middle is on the marker's box
-	addGuide({.from = node, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = node, .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	const DrawingFeedbackPlan shifted = plan();
 	ASSERT_EQ(shifted.labels.size(), 1U);
@@ -504,7 +504,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelSitsBesideThePartOfItsStrokeOnScreen) {
 	const cedar::Vec2 node{-1300.0F, -1600.0F};
 	const cedar::Vec2 tip{700.0F, 400.0F};
 	cursor = worldAt(tip);
-	addGuide({.from = worldAt(node), .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = worldAt(node), .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	const DrawingFeedbackPlan result = plan();
 	ASSERT_EQ(result.labels.size(), 1U);
@@ -520,7 +520,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelSitsBesideThePartOfItsStrokeOnScreen) {
 TEST_F(DrawingFeedbackTest, GuideLabelAlongTheSegmentTakesTheFixedSide) {
 	display.guideDistances = true;
 	cursor = {0.0F, 6.0F};
-	addGuide({.from = {0.0F, -4.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {0.0F, -4.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	for (const float jitter : {0.0F, 1e-4F, -1e-4F}) {
 		SCOPED_TRACE(::testing::Message() << "the previous point " << jitter << " m off the line");
 		points = {{5.0F, -5.0F}, {jitter, 1.0F}};
@@ -533,7 +533,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelAlongTheSegmentTakesTheFixedSide) {
 TEST_F(DrawingFeedbackTest, GuideLabelsKeepClearOfTheMarkerAndTheHalo) {
 	display.guideDistances = true;
 	cursor = {0.0F, 0.0F};
-	addGuide({.from = {0.0F, -1.2F}, .to = cursor, .source = GuideSource::WorldAxes}); // 48 px, ending at the marker
+	addGuide({.from = {0.0F, -1.2F}, .to = cursor, .source = GuideSource::NorthAndSouth}); // 48 px, ending at the marker
 
 	const DrawingFeedbackPlan alone = plan();
 	ASSERT_EQ(alone.labels.size(), 1U);
@@ -544,7 +544,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelsKeepClearOfTheMarkerAndTheHalo) {
 	willClose = true;
 	snap.guides[0] = {};
 	snap.guideCount = 0;
-	addGuide({.from = {-1.5F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes}); // 60 px, into the halo
+	addGuide({.from = {-1.5F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth}); // 60 px, into the halo
 	const DrawingFeedbackPlan closing = plan();
 	const auto				  halo = ringsIn(closing, FeedbackLayer::Marker);
 	ASSERT_EQ(halo.size(), 1U);
@@ -555,7 +555,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelsKeepClearOfTheMarkerAndTheHalo) {
 TEST_F(DrawingFeedbackTest, DuplicateGuidesDrawOneStrokeAndLabelAndEachEdgesMarker) {
 	display.guideDistances = true;
 	cursor = {0.0F, 3.0F};
-	const SnapGuide plain{.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes};
+	const SnapGuide plain{.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth};
 	const SnapGuide square{.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::DrawnShape, .rightAngle = true, .rightAngleEdgeDirection = {1.0F, 0.0F}};
 	SnapGuide		otherEdge = square;
 	otherEdge.rightAngleEdgeDirection = {-1.0F, 0.0F};
@@ -762,7 +762,7 @@ TEST_F(DrawingFeedbackTest, LabelsStayInsideTheViewport) {
 
 	points = {{-3.0F, 9.0F}};
 	cursor = {0.0F, 9.75F}; // 10 px from the bottom edge
-	addGuide({.from = {-3.0F, 9.75F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {-3.0F, 9.75F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	const DrawingFeedbackPlan bottom = plan();
 	ASSERT_EQ(bottom.labels.size(), 2U);
 	for (const FeedbackLabel& label : bottom.labels) {
@@ -814,14 +814,14 @@ TEST_F(DrawingFeedbackTest, GuideThroughThePreviousPointDrawsOverTheSegmentWithI
 	EXPECT_EQ(strokesIn(plan(), FeedbackLayer::Alignment).size(), 1U);
 }
 
-// The world-axis guide from an older corner runs on through the previous point to the snapped point:
+// The north-south guide from an older corner runs on through the previous point to the snapped point:
 // it draws all of it, over the segment, and its label reads its whole distance.
 TEST_F(DrawingFeedbackTest, GuideFromAnOlderNodeAlongTheSegmentDrawsWhole) {
 	display.guideDistances = true;
 	points = {{0.0F, -4.0F}, {0.0F, 1.0F}};
 	cursor = {0.0F, 6.0F};
 	snap.kind = SnapKind::GuideLine;
-	addGuide({.from = points[0], .to = cursor, .source = GuideSource::WorldAxes, .relation = GuideRelation::Perpendicular});
+	addGuide({.from = points[0], .to = cursor, .source = GuideSource::NorthAndSouth, .relation = GuideRelation::Perpendicular});
 
 	const DrawingFeedbackPlan result = plan();
 	const auto				  guides = strokesIn(result, FeedbackLayer::Alignment);
@@ -842,7 +842,7 @@ TEST_F(DrawingFeedbackTest, GuideFromAnOlderNodeAlongTheSegmentDrawsWhole) {
 TEST_F(DrawingFeedbackTest, GuideDistanceLabelSitsBesideTheWholeGuide) {
 	display.guideDistances = true;
 	cursor = {0.0F, 6.0F};
-	addGuide({.from = {0.0F, -4.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {0.0F, -4.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	for (const auto& [name, previous] : {
 			 std::pair{"off the guide", cedar::Vec2{-3.0F, 6.0F}},
 			 std::pair{"along the guide", cedar::Vec2{0.0F, -2.0F}},
@@ -866,7 +866,7 @@ TEST_F(DrawingFeedbackTest, GuideOffTheSegmentKeepsItsStrokeToAPixelShortOfThePo
 		SCOPED_TRACE(name);
 		points = {{5.0F, -5.0F}, previous};
 		snap.guideCount = 0;
-		addGuide({.from = from, .to = cursor, .source = GuideSource::WorldAxes});
+		addGuide({.from = from, .to = cursor, .source = GuideSource::NorthAndSouth});
 		const auto guides = strokesIn(plan(), FeedbackLayer::Alignment);
 		ASSERT_EQ(guides.size(), 1U);
 		expectNear(guides[0].points[0], screen(from));
@@ -998,7 +998,7 @@ TEST_F(DrawingFeedbackTest, GuideLabelKeepsOffTheWholeSnapRing) {
 	snap.kind = SnapKind::WallEndpoint;
 	display.guideDistances = true;
 	cursor = worldAt({500.0F, 400.0F});
-	addGuide({.from = worldAt({500.0F, 340.0F}), .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = worldAt({500.0F, 340.0F}), .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	const DrawingFeedbackPlan result = plan();
 	const auto				  rings = ringsIn(result, FeedbackLayer::Marker);
@@ -1070,7 +1070,7 @@ TEST_F(DrawingFeedbackTest, CloseRingWhileTheShapeCanCloseAndHaloOutsideTheTicks
 
 TEST_F(DrawingFeedbackTest, NoPointsPlacedDrawsOnlyTheSnappedPointMarker) {
 	cursor = {1.0F, 1.0F};
-	addGuide({.from = cursor, .to = cursor, .source = GuideSource::WorldAxes}); // zero length
+	addGuide({.from = cursor, .to = cursor, .source = GuideSource::NorthAndSouth}); // zero length
 
 	const DrawingFeedbackPlan result = plan();
 	EXPECT_TRUE(result.labels.empty());
@@ -1238,7 +1238,7 @@ TEST_F(DrawingFeedbackTest, NonFiniteInputDrawsNothingForThatElement) {
 	points = {{0.0F, 0.0F}};
 	cursor = {2.0F, 0.0F};
 	const float nan = std::numeric_limits<float>::quiet_NaN();
-	addGuide({.from = {nan, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {nan, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 
 	const DrawingFeedbackPlan badGuide = plan();
 	EXPECT_TRUE(strokesIn(badGuide, FeedbackLayer::Alignment).empty());
@@ -1281,7 +1281,7 @@ TEST_F(DrawingFeedbackTest, ALengthThatRoundsToZeroHasNoSegmentLabel) {
 	points.clear();
 	display.guideDistances = true;
 	cursor = {0.0F, 3.0F};
-	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {0.0F, 0.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	snap.guides[0].distanceFromNodeMeters = -0.001F;
 	ASSERT_EQ(plan().labels.size(), 1U);
 	EXPECT_EQ(plan().labels[0].text, "0.00 m");
@@ -1789,7 +1789,7 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 	points = {{0.0F, 0.0F}};
 	cursor = {0.0F, 3.0F};
 	snap = {};
-	addGuide({.from = {6.0F, 3.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {6.0F, 3.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	const float lineY = screen(cursor).y;
 	for (const float scale : {0.6F, 1.0F, 1.5F, 2.0F, 3.0F}) {
 		SCOPED_TRACE(::testing::Message() << "scale " << scale);
@@ -1892,7 +1892,7 @@ TEST_F(DrawingFeedbackTest, GuideDistanceLabelMatchesAKeptLengthInBoldAccent) {
 	display.guideDistances = true;
 	points = {{0.0F, 0.0F}};
 	cursor = {0.0F, 3.0F};
-	addGuide({.from = {2.0F, 3.0F}, .to = cursor, .source = GuideSource::WorldAxes}); // 2 m
+	addGuide({.from = {2.0F, 3.0F}, .to = cursor, .source = GuideSource::NorthAndSouth}); // 2 m
 	snap.commonLengths[0] = 2.02F;
 	snap.commonLengthCount = 1;
 	const DrawingFeedbackPlan matched = plan();
@@ -2226,7 +2226,7 @@ TEST_F(DrawingFeedbackTest, MatchedLabelPlatesFitTheirBoldText) {
 	display.guideDistances = true;
 	points = {{0.0F, 0.0F}};
 	cursor = {0.0F, 3.0F};
-	addGuide({.from = {2.0F, 3.0F}, .to = cursor, .source = GuideSource::WorldAxes}); // 2 m
+	addGuide({.from = {2.0F, 3.0F}, .to = cursor, .source = GuideSource::NorthAndSouth}); // 2 m
 	snap.commonLengths[0] = 3.0F;
 	snap.commonLengths[1] = 2.0F;
 	snap.commonLengthCount = 2;
@@ -2274,7 +2274,7 @@ TEST_F(DrawingFeedbackTest, AMatchedEdgeOfNoLengthDrawsNothing) {
 TEST_F(DrawingFeedbackTest, MatchedEdgeBandsDrawUnderTheGuides) {
 	points = {{0.0F, 0.0F}};
 	cursor = {0.0F, 4.0F};
-	addGuide({.from = {6.0F, 4.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+	addGuide({.from = {6.0F, 4.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 	snap.lengthSnap = construction::LengthSnapKind::CommonLength;
 	snap.matchedEdges[snap.matchedEdgeCount++] = {.start = {3.0F, 2.0F}, .end = {3.0F, 6.0F}}; // crosses the guide
 	const auto alignment = strokesIn(plan(), FeedbackLayer::Alignment);
@@ -2570,8 +2570,8 @@ TEST_F(DegreesLabelTest, TheLabelKeepsOffTheSegmentAndGuideLabels) {
 		points = {{-4.0F, 0.0F}, {0.0F, 0.0F}};
 		cursor = {3.0F * std::cos(static_cast<float>(degrees) * kDegreesToRadians), 3.0F * std::sin(static_cast<float>(degrees) * kDegreesToRadians)};
 		snap = {};
-		addGuide({.from = {cursor.x - 3.0F, cursor.y}, .to = cursor, .source = GuideSource::WorldAxes});
-		addGuide({.from = {cursor.x, cursor.y + 2.0F}, .to = cursor, .source = GuideSource::WorldAxes});
+		addGuide({.from = {cursor.x - 3.0F, cursor.y}, .to = cursor, .source = GuideSource::NorthAndSouth});
+		addGuide({.from = {cursor.x, cursor.y + 2.0F}, .to = cursor, .source = GuideSource::NorthAndSouth});
 		const DrawingFeedbackPlan		   result = plan();
 		const std::optional<FeedbackLabel> degreesPlate = degreesLabel(result);
 		if (!degreesPlate) {

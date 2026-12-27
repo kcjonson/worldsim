@@ -142,7 +142,7 @@ namespace construction {
 	}
 
 	StructureGroup piecesInReach(const ConstructionWorld& world, const world::Frame& frame) {
-		StructureGroup group{.id = kInvalidStructure, .frame = frame, .foundations = {}, .walls = {}, .removals = {}};
+		StructureGroup group{.id = kInvalidStructure, .frame = frame, .foundations = {}, .walls = {}};
 		for (const Foundation& foundation : world.foundations()) {
 			if (inFrame(frame, world, foundation)) {
 				group.foundations.push_back(foundation.id);
@@ -151,11 +151,6 @@ namespace construction {
 		for (const WallSegment& wall : world.segments()) {
 			if (inFrame(frame, world, wall)) {
 				group.walls.push_back(wall.id);
-			}
-		}
-		for (const FloorRemoval& removal : world.removals()) {
-			if (inFrame(frame, world, removal)) {
-				group.removals.push_back(removal.id);
 			}
 		}
 		return group;
@@ -167,10 +162,6 @@ namespace construction {
 
 	bool StructureGroup::holdsWall(SegmentId wall) const {
 		return std::ranges::binary_search(walls, wall);
-	}
-
-	bool StructureGroup::holdsRemoval(RemovalId removal) const {
-		return std::ranges::binary_search(removals, removal);
 	}
 
 	world::Frame ringFrame(const world::PointRing& ring) {

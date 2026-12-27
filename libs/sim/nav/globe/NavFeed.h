@@ -22,7 +22,7 @@
 #include <vector>
 
 // Grows the round planet's nav mesh round its movers, from the chunks a ChunkLoader keeps (docs/technical/world-coordinates.md
-// sections 6 and 9), by the rules NavigationSystem.h sets out for the flat one:
+// sections 6 and 9), by these rules:
 //   - Ground is where a mover has been, as far as he sees and a little more. Nothing else brings any in, but a landing.
 //   - It goes in once every chunk it needs is made, has its things placed, and is held by a mover. With it, or before it,
 //     go the water of those chunks and everything solid that stands on it.

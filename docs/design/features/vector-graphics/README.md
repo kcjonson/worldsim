@@ -30,7 +30,7 @@ World-Sim uses SVG assets in three primary ways:
 
 **Characteristics**:
 - Each SVG has position, rotation, scale
-- Placed on top of procedural tile ground covers
+- Placed on top of the ground covers
 - Can be animated (spline deformation)
 - Biome-appropriate placement (meadow flowers, desert cacti)
 
@@ -70,12 +70,12 @@ World-Sim uses SVG assets in three primary ways:
 
 **See**: [animated-vegetation.md](./animated-vegetation.md) - Grass and tree animation design
 
-## Integration with Procedural Tile System
+## Integration with the Ground
 
 ### Rendering Layers
 
 **Complete Visual Stack** (bottom to top):
-1. **Procedural Ground Covers** (grass, sand, rock, etc.) - Code-generated, biome-blended
+1. **Ground Covers** (grass, sand, rock, etc.) - Baked from ground assets, one land over another where they meet
 2. **SVG Texture Pattern Fills** (building foundations, paths) - Code-drawn shapes with SVG fills
 3. **Ground SVG Decorations** (flowers, pebbles) - Placed flat on ground
 4. **Standing SVG Entities** (trees, structures) - Vertical objects
@@ -85,20 +85,14 @@ World-Sim uses SVG assets in three primary ways:
 
 ### Biome-Aware SVG Placement
 
-**Decorations and Entities Follow Biome Percentages**:
-```
-Tile with { meadow: 70%, forest: 30% }:
-- Meadow decorations (flowers): 70% spawn probability
-- Forest decorations (mushrooms): 30% spawn probability
-- Mixed ecosystem appearance
-```
+**Decorations and Entities Follow the Biome**: each grows by the rules its asset has for the biome that holds the spot. Where two biomes meet, both kinds are found ([Biome influence system](../game-view/biome-influence-system.md)).
 
 **Natural Ecotones**: Gradual species mixing matches biome transitions
 
 ### Performance Architecture
 
 **From Vector Graphics System** [see technical docs]:
-- **Tier 1**: Pre-rasterized SVG patterns (texture atlas)
+- **Tier 1**: Ground assets baked to textures at load
 - **Tier 2**: Semi-static SVG entities (cached meshes) - buildings, rocks
 - **Tier 3**: Dynamic SVG entities (real-time tessellation) - animated grass, trees
 
@@ -180,12 +174,12 @@ Tile with { meadow: 70%, forest: 30% }:
 
 ### Related Game Design
 
-**2D Game View & Tile Rendering** (`/docs/design/features/game-view/`):
+**2D Game View** (`/docs/design/features/game-view/`):
 - [visual-style.md](../../visual-style.md) - Overall aesthetic direction
 - [Game View Overview](../game-view/README.md) - How 2D rendering works
 - [biome-ground-covers.md](../game-view/biome-ground-covers.md) - Ground layers SVGs sit on
-- [biome-influence-system.md](../game-view/biome-influence-system.md) - SVG placement probability system
-- [tile-transitions.md](../game-view/tile-transitions.md) - Visual blending (ground layer)
+- [biome-influence-system.md](../game-view/biome-influence-system.md) - What grows where biomes meet
+- [tile-transitions.md](../game-view/tile-transitions.md) - How the ground looks where biomes meet
 - [procedural-variation.md](../game-view/procedural-variation.md) - SVG placement variation
 
 ### Technical Documentation
@@ -194,7 +188,6 @@ Tile with { meadow: 70%, forest: 30% }:
 - [INDEX.md](../../../technical/vector-graphics/INDEX.md) - Technical architecture overview
 - [architecture.md](../../../technical/vector-graphics/architecture.md) - Four-tier rendering system
 - [svg-parsing-options.md](../../../technical/vector-graphics/svg-parsing-options.md) - SVG parser analysis
-- [asset-pipeline.md](../../../technical/vector-graphics/asset-pipeline.md) - Asset import and processing
 - [animation-system.md](../../../technical/vector-graphics/animation-system.md) - Spline deformation implementation
 
 ## Open Questions

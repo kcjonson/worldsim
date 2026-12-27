@@ -2,7 +2,7 @@
 
 ## Overview
 
-A declarative system for placing entities on the world map. **All placement configuration lives in the asset itself** - biome rules, relationships, everything in one place. Groups provide a way to reference collections of entity types.
+A declarative system for placing plants, rocks, and other things on the ground. **All placement configuration lives in the asset itself** - biome rules, relationships, everything in one place. Groups provide a way to reference collections of entity types.
 
 **Key Design Decisions:**
 - **Asset-centric**: Each asset defines its own complete placement behavior
@@ -25,13 +25,20 @@ Asset Definitions (XML)
        (topological sort)
               │
               ▼
+  globe::PlantPlacement
+   (which stand in a chunk)
+              │
+              ▼
      Placement Executor
-       (spawn in order)
+  (keeps them, and what has
+      become of them)
               │
               ▼
        Spatial Index
     (neighbor queries)
 ```
+
+`assets::globe::PlantPlacement` (`libs/assets/assets/placement/globe/`) works out what a chunk starts with, on a worker thread (`AsyncChunkProcessor`). `PlacementExecutor` gives it the spawn order, and keeps the result with what has been removed, harvested, or marked since.
 
 ---
 
@@ -40,7 +47,7 @@ Asset Definitions (XML)
 ### 1. Asset Placement (UNIFIED - everything in one place)
 
 ```xml
-<!-- In assets/definitions/flora/mushroom.xml -->
+<!-- In assets/world/flora/Mushroom/Mushroom.xml -->
 <AssetDef>
   <defName>Flora_Mushroom</defName>
   <!-- ... generator stuff ... -->
@@ -67,7 +74,7 @@ Asset Definitions (XML)
       <group>small_flora</group>
     </groups>
 
-    <!-- MY relationships to OTHER ENTITIES - not tile types -->
+    <!-- MY relationships to OTHER ENTITIES - not surfaces -->
     <relationships>
       <!-- I REQUIRE trees nearby to spawn -->
       <requires group="trees" distance="3.0" effect="required"/>
@@ -84,10 +91,10 @@ Asset Definitions (XML)
 
 ### Two Types of Proximity
 
-**Tile-Type Proximity** (`near` attribute on `<biome>`):
-- Controls proximity to **terrain features** (Water, Rock, Sand tile types)
+**Surface Proximity** (`near` attribute on `<biome>`):
+- Controls proximity to a **surface** (`world::Surface`: Mud, Rock, Sand, Water, and the rest)
 - Evaluated during biome eligibility check
-- Example: Reeds only spawn in Wetland biome within 2 tiles of Water
+- Example: Reeds only spawn in Wetland biome within 2 m of Water. A distance under 1 m counts as 1 m
 
 **Entity Relationships** (`<relationships>` element):
 - Controls proximity to **other spawned entities** (trees, grass, flowers)
@@ -100,11 +107,11 @@ Each biome can specify a distribution pattern:
 
 | Pattern  | Description | Use Case | Status |
 |----------|-------------|----------|--------|
-| `uniform` | Random placement within tile | Grass, small debris | ✅ Implemented |
+| `uniform` | Random placement | Grass, small debris | ✅ Implemented |
 | `clumped` | Groups together in patches | Flower patches, mushroom rings | ✅ Implemented |
 | `spaced`  | Maintains minimum distance | Trees, large bushes | ✅ Implemented |
 
-> **Note:** `spaced` keeps its minimum distance within a chunk; it is not enforced across chunk borders yet (WOR-309).
+> **Note:** `spaced` keeps its minimum distance across chunk borders too.
 
 ```
 UNIFORM                    CLUMPED                    SPACED
@@ -123,8 +130,8 @@ When `distribution="clumped"`:
 ```xml
 <clumping>
   <clumpSize min="3" max="12"/>      <!-- instances per clump -->
-  <clumpRadius min="0.5" max="2.0"/> <!-- tiles within clump -->
-  <clumpSpacing min="3" max="8"/>    <!-- tiles between clump centers -->
+  <clumpRadius min="0.5" max="2.0"/> <!-- metres from its middle -->
+  <clumpSpacing min="3" max="8"/>    <!-- metres between clump centers: read, but placement doesn't use it -->
 </clumping>
 ```
 
@@ -134,11 +141,11 @@ When `distribution="spaced"`:
 
 ```xml
 <spacing>
-  <minDistance>2.0</minDistance>     <!-- minimum tiles between instances -->
+  <minDistance>2.0</minDistance>     <!-- minimum metres between instances -->
 </spacing>
 ```
 
-Uses Poisson disk sampling - each new instance placed at least `minDistance` from all existing instances.
+A spot holds its plant only when none of its kind that stands before it is within `minDistance`. In a thicket the distance is a little shorter.
 
 ### 2. Groups (self-declared membership)
 
@@ -238,29 +245,26 @@ Any asset can then reference this group in relationships:
    - Topological sort determines spawn order, walking defs and their dependencies by name so the order is the same whatever order assets load in and with every standard library
    - Detect circular dependencies (error)
 
-2. **Per-Chunk Spawn**:
-   ```
-   for each entity_type in dependency_order:
-       for each sampled tile (one jittered tile per samplePitch block):
-           candidate = (chunk seed, entity_type, sample number)
-           if the biome matches and the spot is placeable:
-               chance = base_spawn_chance (scaled by the grove field for spaced flora)
-               chance *= requirement (0 when unmet)
-               chance *= affinity_multipliers(nearby placed entities and border candidates)
-               chance *= avoidance_multipliers(nearby placed entities and border candidates)
-               if draw(candidate, Chance) < chance:
-                   spawn(entity_type, position)
-                   spatial_index.insert(instance)
-   ```
+2. **Per-Chunk Spawn**, kind by kind in the spawn order:
+   - The spots a kind may start at are one in each cell of a lattice over the whole planet, cells about `samplePitch`
+     metres each way (`world::globe::PlantCells`). A spot is somewhere in its cell, given by the cell and the seed
+     alone, and belongs to the one chunk it is in.
+   - A spot goes by the biome of the nearest point of the ground mesh. With no rule for that biome, or in water, or
+     with the `near` surface too far, nothing starts there.
+   - Its chance is the biome's `spawnChance`, scaled by the grove field for spaced flora, times what its
+     relationships make of it: 0 for a requirement that isn't met, and the strength or penalty of each affinity or
+     avoidance with something near. A plant starts where the spot's own draw comes under that.
+   - What stands near a spot is what earlier kinds have there, and its own kind's spots that come before it in an
+     order that is drawn too.
 
-   Every number a candidate draws (its jitter, chance, spot in the tile, clump size and radius, a clump member's
-   offset, turn, scale, tint, and a harvestable's first resource pool) is a hash of the chunk's 64-bit seed, the
-   def's name, the candidate's number, and which draw it is, mapped to its range by explicit integer arithmetic.
-   A vetoed candidate moves no other candidate's numbers, and the numbers are the same with every compiler and
-   standard library. A clump's relationships are read at its centre, so its own members never thin it; each
-   member still needs any requirement met where it stands.
+   Every number (a spot's place in its cell, its chance, clump size and radius, a clump member's offset, turn, scale,
+   tint, and a harvestable's first resource pool) is a hash of the thing's own key on the planet and which draw it is,
+   mapped to its range by explicit arithmetic. One spot that stays empty moves no other's numbers, and the numbers are
+   the same with every compiler and standard library. A clump's relationships are read at its middle, so its own
+   members never thin it; each member still needs any requirement met where it stands, and none within reach of
+   something it avoids altogether (penalty 0).
 
-3. **Spatial Index**: Grid-based (4 tiles per cell) for O(1) neighbor queries
+3. **Spatial Index**: filed in cells of 4 m, for O(1) neighbor queries
 
 ---
 
@@ -292,9 +296,9 @@ struct BiomePlacement {
     ClumpingParams clumping;
     SpacingParams spacing;
 
-    // NEW: tile-type proximity
-    std::string nearTileType;     // e.g., "Water" (empty = no restriction)
-    float nearDistance = 0.0f;    // tiles from nearTileType
+    // Surface proximity
+    std::string nearSurface;      // e.g., "Water" (empty = no restriction)
+    float nearDistance = 0.0f;    // metres from nearSurface
 };
 ```
 
@@ -340,43 +344,27 @@ struct PlacementParams {
 
 ```
 libs/assets/assets/
-├── placement/                    # NEW directory
+├── placement/
 │   ├── PlacementTypes.h          # Enums, structs (above)
 │   ├── DependencyGraph.h/.cpp    # Topological sort
-│   ├── SpatialIndex.h/.cpp       # Grid-based neighbor queries
-│   ├── PlacementExecutor.h/.cpp  # Main placement engine
-│   └── *.test.cpp                # Unit tests
-├── AssetDefinition.h             # Add groups + relationships fields
-└── AssetRegistry.cpp             # Parse new XML elements, build group index
+│   ├── AsyncChunkProcessor.h     # Has chunks placed on workers
+│   ├── PlacementExecutor.h/.cpp  # Keeps what stands, and what became of it
+│   ├── SpatialIndex.h/.cpp       # Neighbor queries
+│   └── globe/
+│       ├── PlantRules.h/.cpp     # The definitions, in placement's terms
+│       ├── PlantPlacement.h/.cpp # Which plants and rocks a chunk starts with
+│       └── GroundAround.h/.cpp   # The ground of a chunk, and past its border
+├── AssetDefinition.h             # PlacementParams
+└── AssetRegistry.cpp             # Parses <placement>, builds the group index
 
-assets/definitions/
-└── flora/*.xml                   # Add <groups> + <relationships>
+assets/world/**/*.xml             # <placement> in each definition
 ```
 
 ---
 
-## Implementation Phases
+## Not built
 
-### Phase 1: Foundation
-- [ ] Extend AssetDefinition with groups and relationships fields
-- [ ] Parse `<groups>` and `<relationships>` in AssetRegistry
-- [ ] Build group index (group name → list of defNames) at load time
-- [ ] Create DependencyGraph with topological sort
-- [ ] Create SpatialIndex with grid-based queries
-- [ ] Unit tests for all components
-
-### Phase 2: Executor
-- [ ] Create PlacementExecutor
-- [ ] Integrate with the chunks (including adjacent chunk queries)
-- [ ] Wire up to GameScene
-
-### Phase 3: Content
-- [ ] Add groups + relationships to existing assets (grass, trees)
-- [ ] Visual validation in world-sim
-
-### Phase 4: (Future) Lua Extension
-- [ ] Optional Lua placement scripts for truly custom cases
-- [ ] Only if XML patterns prove insufficient
+Lua placement scripts, for truly custom cases, only if the XML proves insufficient.
 
 ---
 
@@ -387,14 +375,14 @@ assets/definitions/
 | Dependency graph build | O(E + V) one-time |
 | Spatial index insert | O(1) |
 | Spatial index query | O(k) entities in nearby cells |
-| Per-tile spawn decision | O(R * k) for R relationships |
+| Per-spot spawn decision | O(R * k) for R relationships |
 
 **Memory**: ~700 KB per active chunk placement (dominated by spatial index)
 
 **Optimizations**:
 - Pre-computed defName→relationships lookup tables
 - Early exit if required dependency has no matches
-- Parallel processing within same dependency group
+- Chunks placed side by side on worker threads
 
 ---
 
@@ -409,6 +397,6 @@ assets/definitions/
 
 2. **Self-declared groups**: Assets declare what groups they belong to. The system builds a group index at load time from all asset definitions.
 
-3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself from the same keyed draws: every candidate of a def a relationship names, in the neighbour's square and within that relationship's distance of the chunk, whose chance roll passes in the neighbour's own biome at that spot (picked as the neighbour picks it from the corner samples this chunk's sample holds for its 3x3 neighbourhood) at the spawn chance times the most the def's relationships can lift it. The strip holds every candidate the neighbour places and errs only toward including: candidates the neighbour vetoes (water, spacing, crown spacing, surface proximity, its own relationships, a lift that didn't come) still count, since vetoing them would need the neighbour's ground and its whole placement. Such a candidate can thin this chunk's through an avoidance, satisfy a requirement, or grant an affinity's lift.
+3. **Borders don't show**: whether a plant stands is a question about its place alone, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A chunk works out the spots past its border that have a say in its own just as their chunks do, with their ground, biome, water, spacing, and relationships, as far out as that goes. When the ground it asked for past the border was too little to be sure, it does the chunk again with twice as much.
 
 4. **Conflicting affinities**: Multiplicative - all applicable modifiers multiply together. Simple, predictable, no priority system needed initially.

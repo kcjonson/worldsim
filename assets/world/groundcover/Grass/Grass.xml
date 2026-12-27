@@ -13,7 +13,7 @@
          Distinct from <category>, which is the inventory ItemCategory. -->
     <role>groundcover</role>
 
-    <!-- Procedural Lua generator. Geometry is authored at world meter scale (not normalized).
+    <!-- Procedural Lua generator. Geometry is authored in meters from the tuft's base (not normalized).
          The engine generates several variant tufts (buildMesh per seed) and GPU-instances them. -->
     <generator>
       <scriptPath>grass.lua</scriptPath>
@@ -55,12 +55,12 @@
            Grassland group (TropicalSavanna/TemperateGrassland/AlpineGrassland) and
            the forests paint grass-green ground; the quickstart spawns in the dry
            XericShrubland, so that biome carries sparse tufts to make grass visible
-           at landing. With 512x512 tiles per chunk, spawnChance controls clump
-           frequency. -->
+           at landing. spawnChance is the share of the spots placement tries that
+           start a clump. -->
 
       <!-- Grassland group: dense, the canonical grass biomes -->
       <biome name="TemperateGrassland">
-        <!-- Dense patches with bare gaps: a fraction of tiles seed a clump, each a tight
+        <!-- Dense patches with bare gaps: a fraction of the spots seed a clump, each a tight
              cluster of many tufts almost touching. spawnChance = patch frequency. -->
         <spawnChance>0.27</spawnChance>
         <distribution>clumped</distribution>

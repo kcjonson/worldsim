@@ -11,11 +11,11 @@
 namespace assets {
 	namespace {
 
-		BiomePlacement placedIn(worldgen::Biome biome, float spawnChance, std::string nearTileType = {}) {
+		BiomePlacement placedIn(worldgen::Biome biome, float spawnChance, std::string nearSurface = {}) {
 			BiomePlacement placement;
 			placement.biomeName = worldgen::biomeToString(biome);
 			placement.spawnChance = spawnChance;
-			placement.nearTileType = std::move(nearTileType);
+			placement.nearSurface = std::move(nearSurface);
 			return placement;
 		}
 

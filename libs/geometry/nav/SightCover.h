@@ -20,7 +20,6 @@ namespace geometry::nav {
 	constexpr std::int64_t kSeenCoverToleranceMm = 5;
 
 	struct SightCoverScratch {
-		std::vector<std::int32_t>				 edgeIds;
 		std::vector<std::pair<Vec2i64, Vec2i64>> meshEdges;
 		std::vector<Vec2i64>					 offsets;
 		std::vector<double>						 sideLengths;
@@ -29,7 +28,6 @@ namespace geometry::nav {
 		std::vector<UnwrappedAngle>				 lowestFromHere; // per side, the lowest angle of it and every side after
 		std::vector<UnwrappedAngle>				 wedgeStart;	 // per side, where its core's wedge starts and ends
 		std::vector<UnwrappedAngle>				 wedgeEnd;
-		bool									 readRings = false; // the last answer was groundCovers'
 	};
 
 	// Fan `shape` from `centre` into one triangle per side. A counter-clockwise triangle's core is

@@ -37,7 +37,7 @@ using geometry::Vec2i64;
 namespace {
 
 	// Two 4 m squares side by side, A on the left and B on the right, sharing one edge: in a frame turned by
-	// `degrees` about `origin`, so a pair can be laid out at any angle. Local millimetres map to world millimetres
+	// `degrees` about `origin`, so a pair can be laid out at any angle. Local millimetres map to the structure frame's,
 	// rounded, and the two share the rounded corners of their shared edge exactly.
 	struct Frame {
 		double origin = 10000.0;

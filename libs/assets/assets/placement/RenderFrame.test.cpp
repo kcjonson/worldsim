@@ -76,7 +76,8 @@ namespace assets {
 					EXPECT_LT(glm::distance(drawn, frame.meters(world::WorldPoint::fromMiddle(chunk, inChunk))), 0.002F);
 					// The chunk's camera looks at the same spot from as far, turned with the chunk's axes
 					const glm::vec2 fromCamera = inChunk - glm::vec2(chunkCamera.position.x, chunkCamera.position.y);
-					EXPECT_LT(glm::distance(frame.axesOf(chunk).toView(fromCamera), drawn - frame.cameraPosition()), 0.002F);
+					const world::ViewTurn axes(frame.turnOf(chunk));
+					EXPECT_LT(glm::distance(axes.toView(fromCamera), drawn - frame.cameraPosition()), 0.002F);
 				}
 			}
 		}

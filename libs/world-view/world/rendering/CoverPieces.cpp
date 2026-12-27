@@ -394,7 +394,7 @@ namespace worldview {
 
 	} // namespace
 
-	std::vector<cedar::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm) {
+	std::vector<cedar::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces) {
 		constexpr std::size_t				   kTrianglesPerMesh = 65535 / 3;
 		std::vector<cedar::TessellatedMesh> meshes;
 		for (std::size_t first = 0; first < pieces.size(); first += kTrianglesPerMesh) {
@@ -405,7 +405,7 @@ namespace worldview {
 			mesh.colors.reserve(3 * count);
 			for (std::size_t piece = first; piece < first + count; ++piece) {
 				for (std::size_t corner = 0; corner < 3; ++corner) {
-					const glm::dvec2 metres = (pieces[piece].points[corner] - anchorMm) / 1000.0;
+					const glm::dvec2 metres = pieces[piece].points[corner] / 1000.0;
 					mesh.indices.push_back(static_cast<std::uint16_t>(mesh.vertices.size()));
 					mesh.vertices.push_back({static_cast<float>(metres.x), static_cast<float>(metres.y)});
 					mesh.colors.push_back({1.0F, 1.0F, 1.0F, pieces[piece].values[corner]});

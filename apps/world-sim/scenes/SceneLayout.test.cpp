@@ -781,7 +781,7 @@ namespace world_sim::testing {
 				.angleSteps = true,
 				.guidesFromShape = true,
 				.alignToExistingBuildings = true,
-				.guidesFromWorldAxes = true,
+				.guidesFromNorthAndSouth = true,
 				.guideCrossings = true,
 				.commonLengths = true,
 				.guideDistances = true,
@@ -812,8 +812,8 @@ namespace world_sim::testing {
 		}
 
 		construction::FoundationId commitFloor(DrawingSystem& drawing) {
-			const auto floor = drawing.world().commitFoundation(
-				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
+			const auto floor = construction::test::commitFoundation(
+				drawing.world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
 			);
 			EXPECT_TRUE(floor.ok());
 			return floor.id;
@@ -1168,7 +1168,7 @@ namespace world_sim::testing {
 		HudScene&						 scene = openHud();
 		construction::ConstructionWorld& topology = scene.drawing().world();
 		const auto						 floor =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{20.0F, 0.0F}, {28.0F, 0.0F}, {28.0F, 8.0F}, {20.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{20.0F, 0.0F}, {28.0F, 0.0F}, {28.0F, 8.0F}, {20.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		const ecs::EntityID entity = scene.ecsWorld().createEntity();
 		scene.ecsWorld().addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{.workTotal = 10.0F});
@@ -1465,8 +1465,8 @@ namespace world_sim::testing {
 	// and no material cards: its Add and Subtract toggle instead.
 	TEST_F(SceneLayout, ModifyShowsItsToggleAndNoToolPickerOrMaterials) {
 		HudScene&  scene = openHud();
-		const auto floor = scene.drawing().world().commitFoundation(
-			construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
+		const auto floor = construction::test::commitFoundation(
+			scene.drawing().world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
 		);
 		ASSERT_TRUE(floor.ok());
 		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Rectangle;
@@ -1494,7 +1494,7 @@ namespace world_sim::testing {
 		HudScene& scene = openHud([](HudScene& opened) {
 			construction::ConstructionWorld& built = opened.drawing().world();
 			const auto						 floor =
-				built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}), "Wood");
+				construction::test::commitFoundation(built, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}), "Wood");
 			ASSERT_TRUE(floor.ok());
 			built.setState(floor.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(construction::test::landingFrame(), {-2000, -6000}, {2000, -6000}, "Wood", "Standard", floor.id, built.version());

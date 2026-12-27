@@ -38,7 +38,7 @@ namespace worldview {
 			return static_cast<double>(mixed >> 11U) * 0x1.0p-53;
 		}
 
-		/// The board lattice: `s` along the boards and `t` across them, millimetres from the world origin.
+		/// The board lattice: `s` along the boards and `t` across them, millimetres from the structure frame's zero.
 		struct Lattice {
 			glm::dvec2 along{1.0, 0.0};
 			glm::dvec2 across{0.0, 1.0};

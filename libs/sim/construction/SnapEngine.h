@@ -25,7 +25,7 @@
 // by a shape guide) > guides > angle snap relative to the previous segment > raw.
 //
 // Guides (D12) are lines from three sources, the shape being drawn, nearby buildings,
-// and the world axes, captured near the cursor, merged, crossed, and ranked; the steps
+// and north and south, captured near the cursor, merged, crossed, and ranked; the steps
 // are in SnapGuidesDetail.h. A guide result within the close radius of the first point
 // closes onto it. Guides and the angle step follow the player's DrawingAids and are
 // suppressed when `freeform` is set (the tool maps this to holding Alt, per the design).
@@ -105,7 +105,7 @@ namespace construction {
 	enum class GuideSource {
 		DrawnShape,		 // the shape being drawn
 		NearbyStructure, // an existing building or wall near the cursor
-		WorldAxes,		 // the world's x and y axes
+		NorthAndSouth,	 // north and south, and east and west, by the frame
 	};
 
 	/// How a guide runs relative to its source direction. AngleStep is the angle
@@ -127,8 +127,8 @@ namespace construction {
 		::cedar::Vec2 rightAngleEdgeDirection{0.0F, 0.0F}; // unit, from `from` along the perpendicular edge
 		// Measured from the guide's own node; it is the segment's length only when throughPreviousPoint.
 		// It is |to - from|, except after an angle step with a length snap, where it is the snapped length itself
-		// (the snapped point is stored as a float, so far from the origin the measured distance can differ
-		// from the snapped length by the point's float rounding, about a tenth of a millimeter a few kilometers out).
+		// (the snapped point is stored as a float, so far from the frame's origin the measured distance can
+		// differ from the snapped length by the point's float rounding, about a tenth of a millimeter 1 km out).
 		float distanceFromNodeMeters = 0.0F;
 		// True when the node is within 1 mm of the last placed point: with one point placed a guide
 		// through it is true, with three or more a guide through the FIRST point is false.
@@ -238,7 +238,7 @@ namespace construction {
 
 	// Result of an opening snap: the wall segment (blueprint or built) the cursor snapped to, the
 	// centerline parameter t (clamped so an opening of the queried width honors the
-	// end margins), and the snapped world point (centerline at t) for the ghost
+	// end margins), and the snapped point in frame meters (centerline at t) for the ghost
 	// preview. `valid` is false when no wall is within the snap radius or every one
 	// there is too short to fit the opening; the other fields are unspecified then.
 	// A valid snap may be on a wall validateOpening refuses. The OpeningTool reads

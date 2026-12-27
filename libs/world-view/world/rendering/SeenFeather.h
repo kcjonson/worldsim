@@ -172,7 +172,6 @@ namespace worldview {
 		std::vector<DirectedEdge>					edges;
 		std::vector<const SeenShape*>				shapes; // of the cluster being cut
 		std::vector<CutBox>							region;
-		std::vector<std::int32_t>					scratch;
 	};
 
 } // namespace worldview

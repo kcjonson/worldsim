@@ -182,9 +182,6 @@ namespace construction {
 			return hit;
 		}
 
-		// The foot of `point` on the line `wall` was drawn as (WallSegment::lineStart, lineEnd). A piece of a
-		// wall that others have joined bends by up to the join tolerance at each split; a point put on the
-		// piece instead would carry that bend into the next junction, and the bends would add up.
 		// Where `point` (frame metres) falls along the line `wall` was drawn as (WallSegment::lineStart, lineEnd),
 		// 0 at its start and 1 at its end.
 		double alongDrawnLine(const WallInFrame& wall, Vec2d point) {
@@ -1342,7 +1339,7 @@ namespace construction {
 		result.guides[0] = SnapGuide{
 			.from = points.back(),
 			.to = result.point,
-			.source = points.size() >= 2 ? GuideSource::DrawnShape : GuideSource::WorldAxes,
+			.source = points.size() >= 2 ? GuideSource::DrawnShape : GuideSource::NorthAndSouth,
 			.relation = GuideRelation::AngleStep,
 			.distanceFromNodeMeters = static_cast<float>(guideLength),
 			.throughPreviousPoint = true,

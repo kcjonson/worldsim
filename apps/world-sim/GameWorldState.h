@@ -15,7 +15,6 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/WildAnimals.h>
-#include <ecs/components/Colony.h>
 #include <outfits/ClothingConditions.h>
 #include <outfits/OutfitWeights.h>
 #include <world/camera/WorldCamera.h>
@@ -55,21 +54,13 @@ namespace world_sim {
 		/// beside its water. GameScene moves the drop to cleared, walkable ground before spawning.
 		std::optional<worldgen::globe::Landing> landing;
 
-		/// Where planet time 0 is in the orbit and the clock then, set at the landing (startClock). Kept for the session
-		/// like the colony; it belongs in the session save when there is one.
+		/// Where planet time 0 is in the orbit and the clock then, set at the landing (startClock). Kept for the
+		/// session; it belongs in the session save when there is one.
 		worldgen::ClockStart clockStart;
 
 		/// Crew to spawn at landing, forwarded from GameStartConfig. Empty ->
 		/// GameScene spawns the single default colonist.
 		std::vector<PartyMember> party;
-
-		/// The colony: home anchor for the session. GameScene sets colony.originPosition
-		/// to the cleared, on-mesh clearing center once at landing. Single source of truth
-		/// for "where home is" -- the AI off-mesh recovery and any future home-relative
-		/// mechanic read it from here. Not persisted yet: there is no gameplay-session save
-		/// (only the planet itself round-trips via PlanetIO), so for now it is a durable
-		/// in-session value. Wiring it into a session save is a follow-up.
-		ecs::Colony colony;
 
 		/// The condition vocabulary and thought types, loaded with the rest of the config.
 		ecs::ColonistRules colonistRules;

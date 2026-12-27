@@ -4,6 +4,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
 #include "assets/VariantSeed.h"
+#include "assets/placement/globe/PlantTraits.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPointTestSupport.h"
@@ -11,6 +12,7 @@
 #include "world/globe/Groves.h"
 
 #include <cedar/vector/Types.h>
+#include <core/IntegerDivision.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -52,28 +54,51 @@ namespace assets {
 			return out;
 		}
 
+		world::globe::Groves testGroves() {
+			const double radiusMeters = static_cast<double>(world::WorldGrid::active().planet().radiusMillimeters()) * 1e-3;
+			return {radiusMeters, kSeed};
+		}
+
 		TreeTraits traitsAt(const AssetDefinition& def, world::WorldPoint spot) {
-			return computeTreeTraits(def, spot, kSeed);
+			const world::globe::Groves groves = testGroves();
+			return globe::plantTraits({.def = def, .groves = groves, .place = spot.place(), .worldSeed = kSeed});
 		}
 
 	} // namespace
 
-	TEST(TreeTraits, DeterministicAndSharedWithinADecimeterCell) {
+	TEST(TreeTraits, Deterministic) {
 		const AssetDefinition def = agedTree();
 		for (const world::WorldPoint& spot : spreadSpots(200)) {
 			EXPECT_EQ(traitsAt(def, spot), traitsAt(def, spot));
 		}
-		// Of the places 3 cm apart most are in one cell.
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		int						together = 0;
+	}
+
+	// Only the plant's own draws are its cell's: the age field is read at the place itself, so the def here has
+	// one age class.
+	TEST(TreeTraits, PlacesInOneTenCentimeterCellShareTheirTraits) {
+		AssetDefinition def;
+		def.defName = "Flora_TestPlain";
+		def.variantCount = 1000;
+		const auto sameCell = [](const geometry::globe::Place& one, const geometry::globe::Place& other) {
+			const auto same = [](std::int64_t a, std::int64_t b) { return geometry::floorDiv(a, 100) == geometry::floorDiv(b, 100); };
+			return same(one.x, other.x) && same(one.y, other.y) && same(one.z, other.z);
+		};
+		int together = 0;
+		int apart = 0;
+		int differing = 0;
 		for (const world::WorldPoint& spot : spreadSpots(200)) {
 			const world::WorldPoint beside = spot + glm::dvec2(0.03, 0.0);
-			if (grid.cell(spot, kTraitCellSize) == grid.cell(beside, kTraitCellSize)) {
+			if (sameCell(spot.place(), beside.place())) {
 				++together;
 				EXPECT_EQ(traitsAt(def, spot), traitsAt(def, beside));
+			} else {
+				++apart;
+				differing += traitsAt(def, spot) == traitsAt(def, beside) ? 0 : 1;
 			}
 		}
-		EXPECT_GT(together, 100);
+		EXPECT_GT(together, 50);
+		EXPECT_GT(apart, 10);
+		EXPECT_GT(differing, apart * 9 / 10) << "of " << apart << " pairs across a cell's edge";
 	}
 
 	// Over 10,000 trees the age mix is the def's weights within 0.03 each, and every
@@ -103,8 +128,7 @@ namespace assets {
 
 		int thicketTrees = 0;
 		int thicketSaplings = 0;
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		const world::globe::Groves groves(static_cast<double>(grid.planet().radiusMillimeters()) * 1e-3, kSeed);
+		const world::globe::Groves groves = testGroves();
 		for (const world::WorldPoint& spot : spreadSpots(200000)) {
 			if (world::grove::thicketWeight(groves.standAt(directionOf(spot.place()))) > 0.5F) {
 				++thicketTrees;

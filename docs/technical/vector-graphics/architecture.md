@@ -6,9 +6,9 @@ Status: Design
 
 ## Overview
 
-This document defines the architecture for vector graphics rendering in world-sim. The system must support **static tile backgrounds**, **semi-static structures**, and **thousands of dynamically animated entities** (grass, trees, water) all rendered from vector (SVG) sources at 60 FPS.
+This document defines the architecture for vector graphics rendering in world-sim. The system must support **a static ground**, **semi-static structures**, and **thousands of dynamically animated entities** (grass, trees, water) all rendered from vector (SVG) sources at 60 FPS.
 
-**Key Innovation**: Unlike traditional tile-based games that use static sprites, this system enables:
+**Key Innovation**: Unlike games that use static sprites, this system enables:
 - Real-time spline-based deformation (trees swaying, grass bending)
 - Per-entity procedural variation from base assets
 - Interactive visual feedback (trampling, wind, harvesting)
@@ -28,42 +28,22 @@ This document defines the architecture for vector graphics rendering in world-si
 
 The system uses four distinct rendering tiers based on update frequency and complexity:
 
-### Tier 1: Static Tile Backgrounds
+### Tier 1: Static Ground
 
-**What**: Unchanging tile terrain (grass texture, dirt, stone, etc.)
+**What**: The ground's texture (grass, dirt, rock, and the rest)
 
 **Rendering Strategy**:
 ```
-SVG Source → Pre-Rasterize (multiple LODs) → Texture Atlas → Static Quad Rendering
+SVG or Lua pattern -> baked once per variant at load -> texture arrays -> mixed in the ground shader
 ```
 
 **Characteristics**:
 - **Update Frequency**: Never (after initial load)
-- **Tessellation**: Offline, during asset import or first use
-- **GPU Storage**: Texture atlas (2D textures)
-- **Rendering**: Simple textured quads, batched
-- **Memory**: ~200 MB budget for texture atlases
+- **GPU Storage**: Texture arrays, mipmapped, one array a layer size
+- **Rendering**: One shader paints a chunk's ground: it picks the land at each pixel and mixes that land's variants by a hex lattice
+- **CPU cost during gameplay**: none
 
-**Use Cases**:
-- Tile ground textures (grass, dirt, stone)
-- Terrain base layers
-- Static decorative elements
-
-**Performance**:
-- Single draw call per atlas (instanced rendering)
-- Zero CPU cost during gameplay
-- Minimal GPU cost (textured quad fillrate)
-
-**Implementation Notes**:
-- Rasterize at 4 LOD levels: 16px, 32px, 64px, 128px
-- Pack into texture atlases using rect-packing algorithm
-- Generate mipmaps for smooth LOD transitions
-- UV coordinates stored per tile type
-
-**Detailed Specification**: See [Ground Textures](../ground-textures.md) for the complete implementation design, including:
-- SVG tile pattern format (micro-detail: grass stubble, dirt speckles, color variation)
-- GPU render-to-texture pipeline (SVG → tessellate → FBO → atlas)
-- Integration with Tier 3 vector grass entities for hybrid rendering
+**Detailed Specification**: See [Ground Textures](../ground-textures.md).
 
 ### Tier 2: Semi-Static Structures
 
@@ -250,7 +230,7 @@ Vector Primitives → GPU Compute Shaders → Tessellation/Rasterization → Fra
 
 2. **Visibility Culling**
    - Frustum culling based on camera
-   - Chunk-based visibility for tile world
+   - Chunk-based visibility
    - Distance-based LOD selection
 
 3. **Animation Updates** (Tier 3 only)
@@ -347,7 +327,7 @@ class Renderer {
 
     void RenderVectorGraphics(const Camera& camera) {
         // Tier 1: Static backgrounds
-        RenderTileBackgrounds(camera);
+        RenderGround(camera);
 
         // Tier 2: Semi-static structures
         m_vectorBatchRenderer->RenderCachedMeshes(camera);
@@ -359,21 +339,6 @@ class Renderer {
 ```
 
 ### Game-Systems Integration
-
-**Tile Rendering**:
-```cpp
-// In libs/game-systems/chunks/
-class ChunkRenderer {
-    void RenderChunk(const Chunk& chunk) {
-        // Tier 1: Render tile backgrounds from atlas
-        for (auto& tile : chunk.tiles) {
-            RenderStaticTileBackground(tile);
-        }
-
-        // Tier 2 & 3: ECS handles structures and entities
-    }
-};
-```
 
 **Animation System**:
 ```cpp
@@ -388,22 +353,21 @@ class VectorAnimationController {
 
 ### Memory Budget Breakdown
 
-**Total Budget**: ~350 MB for vector rendering
+**Total Budget**: ~220 MB for vector rendering
 
 | Tier | Purpose | Budget | Storage Type |
 |------|---------|--------|--------------|
-| Tier 1 | Texture atlases | ~200 MB | GPU textures (4 LODs × multiple atlases) |
+| Tier 1 | Ground textures | ~56 MB | GPU texture arrays, mipmapped |
 | Tier 2 | Cached meshes | ~100 MB | GPU VBOs (persistent, rarely updated) |
 | Tier 3 | Streaming buffers | ~50 MB | GPU VBOs (double/triple buffered, updated per frame) |
 | Scratch | Tessellation temp | ~10 MB | CPU memory arena (per-frame, reset) |
 
 ### Cache Management
 
-**Tier 1 - Static Atlases**:
-- Pre-generated at asset import or first load
+**Tier 1 - Ground Textures**:
+- Baked at load, and kept in a disk cache for the next
 - Never evicted during gameplay
-- Stored in `TextureAtlasManager`
-- Multiple atlases for different tile types
+- Held by `GroundTileBank`
 
 **Tier 2 - Mesh Cache**:
 ```cpp
@@ -575,7 +539,7 @@ class TessellationArena {
 **Considered**: Single rendering strategy for all objects
 
 **Rejected Because**:
-- Performance: Static tiles don't need per-frame tessellation
+- Performance: The static ground doesn't need per-frame tessellation
 - Memory: Caching everything is wasteful
 - Complexity: One-size-fits-all is actually more complex
 

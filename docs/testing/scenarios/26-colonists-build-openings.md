@@ -89,7 +89,3 @@ door, and he walks on at the decision after.
 **Fail:** an opening stays at `progress` 0 with its Wood delivered or carried; a
 `[Nav] Entity <BOB>: no known way to` line appears during steps 1 to 5 other than that one, a second
 one after the door's demolition included; a demolish order is never worked.
-
-Last verified 2026-11-20: setup and steps 1 to 6, word for word from a fresh Quick Start, on the merge
-of main (with WOR-1122) into `fix/WOR-1139-openings-reachable`, commit 3f655d62 (Debug). That run had
-the one line after the door's demolition, to his wander point (19.85, 7.82), and no other.

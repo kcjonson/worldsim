@@ -18,8 +18,6 @@ namespace geometry {
 		struct FlatKind {
 			using Point = Vec2i64;
 
-			static constexpr bool kRestoresAtEnd = true;
-
 			static Orientation orientation(const std::vector<Vec2i64>& vertices, std::uint32_t a, std::uint32_t b, std::uint32_t p) {
 				return geometry::orientation(vertices[a], vertices[b], vertices[p]);
 			}

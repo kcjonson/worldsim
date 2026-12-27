@@ -10,7 +10,7 @@
 <ConstructionSnapping>
 
   <!-- Angle snap increment. Segments snap to multiples of this relative to the
-       previous segment (or world axes for the first segment).
+       previous segment (or east for the first segment).
        15 degrees gives 90/45/30/15 increments, which covers the common cases. -->
   <angleIncrementDegrees>15.0</angleIncrementDegrees>
 
@@ -70,7 +70,7 @@
   <guideCrossingMinAngleDegrees>15.0</guideCrossingMinAngleDegrees>
 
   <!-- Which guide wins when several catch the cursor: sourceFirst (the shape's own,
-       then nearby buildings, then the world axes) or closest. -->
+       then nearby buildings, then north and south) or closest. -->
   <priorityRule>sourceFirst</priorityRule>
 
   <!-- Common lengths: snap a segment's length to a length already built. -->
@@ -117,7 +117,7 @@
     <angleSteps>true</angleSteps>
     <guidesFromShape>true</guidesFromShape>
     <alignToExistingBuildings>true</alignToExistingBuildings>
-    <guidesFromWorldAxes>true</guidesFromWorldAxes>
+    <guidesFromNorthAndSouth>true</guidesFromNorthAndSouth>
     <guideCrossings>true</guideCrossings>
     <commonLengths>true</commonLengths>
     <guideDistances>true</guideDistances>
