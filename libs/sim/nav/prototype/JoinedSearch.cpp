@@ -318,6 +318,8 @@ namespace prototype {
 		const std::span<const std::int32_t> read = leg.search.touchedTriangles();
 		std::vector<std::int32_t>			pocket(read.begin(), read.end());
 		std::ranges::sort(pocket);
+		// Every search reads the triangles of both its ends first, and this one never got to the other.
+		std::erase(pocket, at(node == leg.from ? leg.to : leg.from).on[leg.layer]);
 		owe(static_cast<std::int64_t>(pocket.size()) * kPartsForLookup);
 		at(node).pocket[leg.layer] = std::move(pocket);
 	}
