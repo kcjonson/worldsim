@@ -1,5 +1,7 @@
 #include "JoinedSearch.h"
 
+#include "Room.h"
+
 #include <globe/Spots.h>
 #include <nav/RouteQueue.h>
 
@@ -15,11 +17,13 @@
 
 namespace prototype {
 
+	using geometry::globe::KindMesh;
 	using geometry::globe::KindSearch;
 	using geometry::globe::Place;
-	using geometry::globe::Planet;
 	using geometry::globe::PlainVector3;
+	using geometry::globe::Planet;
 	using geometry::globe::SearchArgs;
+	using geometry::globe::Segment;
 	using geometry::globe::SpaceBox;
 	using geometry::globe::SpotLine;
 	using geometry::nav::SearchProgress;
@@ -33,6 +37,10 @@ namespace prototype {
 		constexpr std::int64_t kPartsForGate = 8;
 		constexpr std::int64_t kPartsForEntry = 4;
 		constexpr std::int64_t kPartsForLookup = 2;
+		constexpr std::int64_t kPartsForBox = 2 * kParts; // a look for gates in one
+		constexpr std::int64_t kPartsForFooting = 4 * kParts;
+		constexpr std::int64_t kPartsForLeg = 8 * kParts; // to begin one, and to know where its ends are
+		constexpr std::int64_t kPartsForBelief = 1;		  // to copy one wall or opening, and sort it
 
 		constexpr double	  kBesideMillimeters = 8'000.0; // how far from the way over sparse ground a gate is tried first
 		constexpr double	  kReachMillimeters = 10'000.0;
@@ -72,13 +80,26 @@ namespace prototype {
 	// ---- What it has read
 
 	void JoinedSearch::readBox(Layer layer, const SpaceBox& box) {
-		std::optional<SpaceBox>& all = state.readIn[layer];
+		state.readIn[layer].push_back(box);
+		std::optional<SpaceBox>& all = state.readRound[layer];
 		all = all ? all->with(box) : box;
+	}
+
+	void JoinedSearch::readAlong(Layer layer, const std::vector<PlainVector3>& way) {
+		for (std::size_t place = 1; place < way.size(); ++place) {
+			forEachBoxAlong(SpotLine{way[place - 1], way[place]}, width(), [&](const SpaceBox& box) { readBox(layer, box); });
+		}
 	}
 
 	bool JoinedSearch::hasRead(const GroundChanges& changes) const {
 		return std::ranges::any_of(kLayers, [&](Layer layer) {
-			return state.readIn[layer] && meetsAny(*state.readIn[layer], changes.on[layer]);
+			if (state.running && state.running->layer == layer && state.running->readIn &&
+				meetsAny(*state.running->readIn, changes.on[layer])) {
+				return true;
+			}
+			return state.readRound[layer] && std::ranges::any_of(changes.on[layer], [&](const SpaceBox& changed) {
+					   return state.readRound[layer]->meets(changed) && meetsAny(changed, state.readIn[layer]);
+				   });
 		});
 	}
 
@@ -106,14 +127,7 @@ namespace prototype {
 	// ---- Nodes: the start, the goal, and the gates it has taken in
 
 	void JoinedSearch::addNode(const JoinedGround& ground, const Place& place, const Footing& on) {
-		const PlainVector3 spot = spotOf(ground.meshes.detailed.globe(), place);
-		for (const Layer layer : kLayers) {
-			readBox(layer, boxAt(ground.meshes.detailed.globe(), directionOf(place)));
-			if (on[layer] >= 0) {
-				readBox(layer, ground.meshes.on(layer).boxOf(on[layer]));
-			}
-		}
-		state.nodes.push_back({.place = place, .spot = spot, .on = on});
+		state.nodes.push_back({.place = place, .spot = spotOf(ground.meshes.detailed.globe(), place), .on = on});
 	}
 
 	void JoinedSearch::addGates(const JoinedGround& ground, std::vector<Gate> gates) {
@@ -123,13 +137,26 @@ namespace prototype {
 		}
 		// The order of the seam hangs on how it came about.
 		std::ranges::sort(gates, {}, &Gate::place);
+		std::array<std::optional<SpaceBox>, 2> standOn;
 		for (const Gate& gate : gates) {
-			if (taken.insert(gate.place).second) {
-				addNode(ground, gate.place, gate.on);
-				state.nodes.back().toGoal = lengthOf(gate.spot - at(kGoal).spot);
+			if (!taken.insert(gate.place).second) {
+				continue;
+			}
+			addNode(ground, gate.place, gate.on);
+			state.nodes.back().toGoal = lengthOf(gate.spot - at(kGoal).spot);
+			for (const Layer layer : kLayers) {
+				if (gate.on[layer] >= 0) {
+					const SpaceBox& box = ground.meshes.on(layer).boxOf(gate.on[layer]);
+					standOn[layer] = standOn[layer] ? standOn[layer]->with(box) : box;
+				}
 			}
 		}
-		owe(static_cast<std::int64_t>(gates.size()) * kPartsForGate);
+		for (const Layer layer : kLayers) {
+			if (standOn[layer]) {
+				readBox(layer, *standOn[layer]);
+			}
+		}
+		owe(static_cast<std::int64_t>(gates.size()) * kPartsForGate + static_cast<std::int64_t>(state.nodes.size()) * 3 * kPartsForLookup);
 		state.groups = groupsOf(ground.meshes);
 	}
 
@@ -141,7 +168,9 @@ namespace prototype {
 			for (std::size_t node = 0; node < state.nodes.size(); ++node) {
 				const std::int32_t triangle = state.nodes[node].on[layer];
 				groups.push_back(
-					triangle < 0 ? -1 : firstWith.emplace(meshes.on(layer).components().label(triangle), static_cast<std::int32_t>(node)).first->second
+					triangle < 0
+						? -1
+						: firstWith.emplace(meshes.on(layer).components().label(triangle), static_cast<std::int32_t>(node)).first->second
 				);
 			}
 		}
@@ -151,7 +180,7 @@ namespace prototype {
 	// ---- Steps
 
 	std::int64_t JoinedSearch::step(const JoinedGround& ground, std::int64_t most) {
-		if (state.isBegun && state.seen != ground.version) {
+		if (state.isBegun && !state.isDone && state.seen != ground.version) {
 			// Labels are of whole meshes, so ground far from all it has read can change them.
 			owe(static_cast<std::int64_t>(state.nodes.size()) * kPartsForLookup);
 			if (groupsOf(ground.meshes) != state.groups) {
@@ -184,13 +213,20 @@ namespace prototype {
 		state.isBegun = true;
 		state.begunOn = ground.version;
 		for (const Place& place : {args.start, args.goal}) {
-			addNode(ground, place, footingOf(ground.meshes, place, ground.belief));
-			owe(kParts);
+			const Footing on = footingOf(ground.meshes, place, ground.belief);
+			addNode(ground, place, on);
+			for (const Layer layer : kLayers) {
+				readBox(layer, boxAt(ground.meshes.detailed.globe(), directionOf(place)));
+				if (on[layer] >= 0) {
+					readBox(layer, ground.meshes.on(layer).boxOf(on[layer]));
+				}
+			}
+			owe(kPartsForFooting);
 		}
 		at(kStart).toGoal = lengthOf(at(kStart).spot - at(kGoal).spot);
 		state.groups = groupsOf(ground.meshes);
 		if (!ground.seam.mayReach(ground.meshes, at(kStart).on, at(kGoal).on)) {
-			state.isDone = true;
+			finish(ground);
 		} else if (mayTry(ground.meshes, kStart, kGoal, kSparse)) {
 			startLeg(ground, Purpose::Direct, kSparse, kStart, kGoal);
 		} else {
@@ -203,6 +239,8 @@ namespace prototype {
 			runLeg(ground, most);
 		} else if (state.isBending) {
 			advanceBends(ground);
+		} else if (state.floodsFor > 0.0) {
+			advanceFloods(ground);
 		} else {
 			advanceRound(ground);
 		}
@@ -212,29 +250,39 @@ namespace prototype {
 
 	void JoinedSearch::startLeg(const JoinedGround& ground, Purpose purpose, Layer layer, std::int32_t from, std::int32_t to) {
 		SearchArgs search{.start = at(from).place, .goals = {at(to).place}, .agentRadiusMm = args.radiusMillimeters};
-		if (purpose == Purpose::Pocket || (args.isFromStart && to == kGoal)) {
+		if (purpose == Purpose::Pocket || purpose == Purpose::Flood || (args.isFromStart && to == kGoal)) {
 			search.goalSidePhase = 0;
 		}
+		owe(kPartsForLeg);
 		if (layer == kDetailed) {
 			search.belief = geometry::nav::copyBelief(ground.belief);
+			owe(static_cast<std::int64_t>(search.belief.knownSegments.size() + search.belief.knownOpenings.size()) * kPartsForBelief);
 		}
 		const std::int64_t goalSidePhase = search.goalSidePhase;
 		state.running.emplace(
-			Running{.search = KindSearch(std::move(search)), .purpose = purpose, .layer = layer, .from = from, .to = to, .goalSidePhase = goalSidePhase}
+			Running{
+				.search = KindSearch(std::move(search)),
+				.purpose = purpose,
+				.layer = layer,
+				.from = from,
+				.to = to,
+				.goalSidePhase = goalSidePhase
+			}
 		);
 	}
 
 	void JoinedSearch::runLeg(const JoinedGround& ground, std::int64_t most) {
-		Running&					   leg = *state.running;
+		Running&						 leg = *state.running;
 		const geometry::globe::KindMesh& mesh = ground.meshes.on(leg.layer);
-		const std::int64_t			   before = leg.search.work();
-		const SearchProgress		   progress =
+		const std::int64_t				 before = leg.search.work();
+		const SearchProgress			 progress =
 			leg.search.step(mesh.view(), static_cast<std::uint32_t>(std::min<std::int64_t>(most, nav::kRouteQuantum)));
 		owe((leg.search.work() - before) * kParts);
 		// Now, while the mesh is as it was read.
 		const std::span<const std::int32_t> read = leg.search.touchedTriangles();
 		for (; leg.boxed < read.size(); ++leg.boxed) {
-			readBox(leg.layer, mesh.boxOf(read[leg.boxed]));
+			const SpaceBox& box = mesh.boxOf(read[leg.boxed]);
+			leg.readIn = leg.readIn ? leg.readIn->with(box) : box;
 		}
 		if (progress != SearchProgress::Running) {
 			endLeg(ground);
@@ -244,24 +292,19 @@ namespace prototype {
 	void JoinedSearch::endLeg(const JoinedGround& ground) {
 		const Running leg = std::move(*std::exchange(state.running, std::nullopt));
 		state.expansions += leg.search.expansions();
+		if (leg.readIn) {
+			readBox(leg.layer, *leg.readIn);
+		}
+		if (leg.purpose == Purpose::Flood) {
+			return;
+		}
 		const bool isFound = leg.search.progress() == SearchProgress::Found;
 		Leg		   made;
 		if (isFound) {
 			auto result = leg.search.result();
 			made.length = result.cost;
 			made.points = std::move(result.points);
-			made.isUsable = true;
-		}
-		if (isFound && leg.layer == kSparse) {
-			const std::vector<PlainVector3> spots = spotsOf(ground.meshes.sparse.globe(), made.points);
-			std::int64_t					looked = 0;
-			made.isUsable = ground.meshes.solids.isClear(spots, static_cast<double>(args.radiusMillimeters), looked);
-			owe(looked * kPartsForSolidEdge);
-			for (std::size_t place = 1; place < spots.size(); ++place) {
-				forEachBoxAlong(SpotLine{spots[place - 1], spots[place]}, static_cast<double>(args.radiusMillimeters), [&](const SpaceBox& box) {
-					readBox(kDetailed, box);
-				});
-			}
+			made.isUsable = isUsable(ground, leg, made.points);
 		}
 		if (leg.purpose == Purpose::Bend) {
 			endBend(made.isUsable, made.points);
@@ -273,7 +316,7 @@ namespace prototype {
 				learnPocket(leg, leg.from);
 			}
 			if (isShutIn(ground, kGoal)) {
-				conclude();
+				conclude(ground);
 			}
 			return;
 		}
@@ -288,7 +331,7 @@ namespace prototype {
 				// No way is shorter: solids only make them longer.
 				state.bestLength = kept.length;
 				state.best.assign(1, Stretch{.from = kStart, .to = kGoal, .by = kSparse});
-				conclude();
+				conclude(ground);
 			} else if (isFound) {
 				state.leastLength = kept.length;
 				lookAlong(ground, way);
@@ -299,11 +342,19 @@ namespace prototype {
 		}
 
 		if (!isFound) {
-			const bool isGoalSideDry = leg.search.expansions() < leg.goalSidePhase;
-			learnPocket(leg, isGoalSideDry ? leg.to : leg.from);
+			const bool		   isGoalSideDry = leg.search.expansions() < leg.goalSidePhase;
 			const std::int32_t dry = isGoalSideDry ? leg.to : leg.from;
-			if ((dry == kStart || dry == kGoal) && isShutIn(ground, dry)) {
-				conclude();
+			learnPocket(leg, dry);
+			if (leg.goalSidePhase == 0 && leg.search.expansions() > (state.flood ? state.flood->expansions : 0)) {
+				state.flood = Flood{
+					.layer = leg.layer,
+					.from = leg.from,
+					.expansions = leg.search.expansions(),
+					.triangles = static_cast<std::int64_t>(leg.search.touchedTriangles().size())
+				};
+			}
+			if (!isGate(dry) && isShutIn(ground, dry)) {
+				conclude(ground);
 				return;
 			}
 			if (leg.to == kGoal && leg.layer == kDetailed && !at(kGoal).pocket[kDetailed]) {
@@ -312,6 +363,41 @@ namespace prototype {
 			}
 		}
 		follow(ground, leg.from, leg.to, leg.layer);
+	}
+
+	// Whether a walker can go the way a leg's search found.
+	bool JoinedSearch::isUsable(const JoinedGround& ground, const Running& leg, const std::vector<Place>& points) {
+		const Planet&					planet = ground.meshes.sparse.globe();
+		const std::vector<PlainVector3> spots = spotsOf(planet, points);
+		const double					radius = static_cast<double>(args.radiusMillimeters);
+		const bool						isSparse = leg.layer == kSparse;
+		readAlong(kDetailed, spots);
+		if (isSparse) {
+			readAlong(kSparse, spots);
+		}
+		std::vector<SpaceBox> untested;
+		if (leg.purpose == Purpose::Bend) {
+			untested.push_back(boxRound(planet, points));
+		} else {
+			for (const std::int32_t node : {leg.from, leg.to}) {
+				if (isGate(node)) {
+					untested.push_back(ground.meshes.on(leg.layer).boxOf(at(node).on[leg.layer]));
+				}
+			}
+		}
+		std::int64_t looked = 0;
+		const bool	 isOpen = (!isSparse || ground.meshes.solids.isClear(spots, radius, looked)) &&
+							hasRoom(
+								{.mesh = ground.meshes.on(leg.layer),
+								 .solids = isSparse ? &ground.meshes.solids : nullptr,
+								 .way = spots,
+								 .radiusMillimeters = radius,
+								 .untested = untested,
+								 .granted = std::array{at(kStart).spot, at(kGoal).spot}},
+								looked
+							);
+		owe(looked * kPartsForSolidEdge);
+		return isOpen;
 	}
 
 	void JoinedSearch::learnPocket(const Running& leg, std::int32_t node) {
@@ -324,17 +410,48 @@ namespace prototype {
 		at(node).pocket[leg.layer] = std::move(pocket);
 	}
 
-	// Whether the start or the goal is on detailed ground that a walker can't get off by any gate, nor to the other end.
+	// Whether the start or the goal is on detailed ground that a walker can't get off, nor to the other end.
 	bool JoinedSearch::isShutIn(const JoinedGround& ground, std::int32_t node) {
 		const auto& pocket = at(node).pocket[kDetailed];
 		const Node& other = at(node == kStart ? kGoal : kStart);
 		if (!pocket || (other.on[kDetailed] >= 0 && holds(*pocket, other.on[kDetailed]))) {
 			return false;
 		}
+		std::optional<SpaceBox> round;
+		for (const std::int32_t triangle : *pocket) {
+			const SpaceBox& box = ground.meshes.detailed.boxOf(triangle);
+			round = round ? round->with(box) : box;
+		}
+		if (round) {
+			// Its gates hang on both meshes.
+			for (const Layer layer : kLayers) {
+				readBox(layer, round->grown(static_cast<std::int64_t>(width())));
+			}
+		}
 		bool hasGate = false;
 		ground.seam.each([&](const Gate& gate) { hasGate = hasGate || holds(*pocket, gate.on[kDetailed]); });
 		owe(static_cast<std::int64_t>(ground.seam.gateCount()) * kPartsForLookup);
-		return !hasGate;
+		// From sparse ground under it a leg may go straight out, with no gate. It is on detailed ground up to the edge, and the
+		// pocket ends less than a walker's width from there: the detailed mesh takes its edge for a wall.
+		return !hasGate && (at(node).on[kSparse] < 0 || !comesByRim(ground, *pocket));
+	}
+
+	bool JoinedSearch::comesByRim(const JoinedGround& ground, const std::vector<std::int32_t>& pocket) {
+		const KindMesh& detailed = ground.meshes.detailed;
+		return std::ranges::any_of(pocket, [&](std::int32_t triangle) {
+			owe(kPartsForBox);
+			const auto& corners = detailed.triangles()[static_cast<std::size_t>(triangle)].v;
+			const auto	spotAt = [&](std::size_t corner) {
+				 return spotOf(detailed.globe(), detailed.vertices()[corners[corner % 3]]);
+			};
+			const auto links = detailed.meshEdgesNear(detailed.boxOf(triangle).grown(static_cast<std::int64_t>(width())));
+			return std::ranges::any_of(links, [&](const Segment& link) {
+				const SpotLine rim{spotOf(detailed.globe(), link.start), spotOf(detailed.globe(), link.end)};
+				return std::ranges::any_of(std::array<std::size_t, 3>{0, 1, 2}, [&](std::size_t corner) {
+					return rim.isWithin({spotAt(corner), spotAt(corner + 1)}, width());
+				});
+			});
+		});
 	}
 
 	// ---- Which gates
@@ -345,7 +462,10 @@ namespace prototype {
 		for (std::size_t place = 1; place < spots.size(); ++place) {
 			const SpotLine line{spots[place - 1], spots[place]};
 			forEachBoxAlong(line, kBesideMillimeters, [&](const SpaceBox& box) {
+				// Gates hang on both meshes.
+				readBox(kSparse, box);
 				readBox(kDetailed, box);
+				owe(kPartsForBox);
 				ground.seam.eachNear(box, [&](const Gate& gate) {
 					if (line.distanceTo(gate.spot) <= kBesideMillimeters) {
 						beside.push_back(gate);
@@ -361,20 +481,21 @@ namespace prototype {
 	// Takes in the gates of a longer way, or ends with what there is once it has them all.
 	void JoinedSearch::widen(const JoinedGround& ground) {
 		if (state.gatesIn == ground.seam.gateCount() && state.reach > 0.0) {
-			conclude();
+			conclude(ground);
 			return;
 		}
 		const double straight = at(kStart).toGoal;
 		if (state.bestLength < kFar) {
-			state.reach = std::max(state.reach, state.bestLength / kWithin + 1'000.0);
+			state.reach = std::max(state.reach, state.bestLength / args.within + 1'000.0);
 		} else if (state.reach == 0.0) {
-			state.reach = std::max(straight, state.leastLength) * kWithin + kReachMillimeters;
+			state.reach = std::max(straight, state.leastLength) * args.within + kReachMillimeters;
 		} else {
 			state.reach = straight + (state.reach - straight) * kWidening;
 		}
 		const PlainVector3 middle = (at(kStart).spot + at(kGoal).spot) * 0.5;
 		const double	   half = state.reach / 2.0 + 1.0;
 		const SpaceBox	   box{wholeOf(middle - half - 1.0), wholeOf(middle + half + 1.0)};
+		readBox(kSparse, box);
 		readBox(kDetailed, box);
 		std::vector<Gate> within;
 		std::int64_t	  looked = 0;
@@ -384,7 +505,7 @@ namespace prototype {
 				within.push_back(gate);
 			}
 		});
-		owe(looked);
+		owe(kPartsForBox + looked);
 		state.gatesIn = within.size();
 		addGates(ground, std::move(within));
 		beginRound();
@@ -407,7 +528,7 @@ namespace prototype {
 	}
 
 	void JoinedSearch::advanceRound(const JoinedGround& ground) {
-		// What is left leads to no way shorter than one kWithin-th of the least key.
+		// What is left leads to no way shorter than the least key over what it is let off with.
 		if (state.queue.empty() || state.queue.front().key >= state.bestLength) {
 			endRound(ground);
 			return;
@@ -471,7 +592,10 @@ namespace prototype {
 		}
 		if (node.nextOffer < node.offers.size() && node.best + node.offers[node.nextOffer].through < state.bestLength) {
 			push(
-				{.key = node.best + kWithin * node.offers[node.nextOffer].through, .what = Entry::What::Offer, .node = of, .length = node.best}
+				{.key = node.best + args.within * node.offers[node.nextOffer].through,
+				 .what = Entry::What::Offer,
+				 .node = of,
+				 .length = node.best}
 			);
 		}
 	}
@@ -527,17 +651,30 @@ namespace prototype {
 		if (leg.isUsable) {
 			const double length = before + leg.length;
 			if (length < at(to).best) {
-				push({.key = length + kWithin * at(to).toGoal, .what = Entry::What::Arrive, .node = to, .other = from, .length = length, .by = layer});
+				push(
+					{.key = length + args.within * at(to).toGoal,
+					 .what = Entry::What::Arrive,
+					 .node = to,
+					 .other = from,
+					 .length = length,
+					 .by = layer}
+				);
 			}
 		} else if (layer == kSparse && mayTry(ground.meshes, from, to, kDetailed)) {
 			const double least = std::max(lengthOf(at(to).spot - at(from).spot), leg.length);
-			push({.key = before + kWithin * (least + at(to).toGoal), .what = Entry::What::Detailed, .node = from, .other = to, .length = before});
+			push(
+				{.key = before + args.within * (least + at(to).toGoal),
+				 .what = Entry::What::Detailed,
+				 .node = from,
+				 .other = to,
+				 .length = before}
+			);
 		}
 	}
 
 	void JoinedSearch::endRound(const JoinedGround& ground) {
-		if (state.bestLength <= kWithin * std::max(state.leastLength, state.reach)) {
-			conclude();
+		if (state.bestLength <= args.within * std::max(state.leastLength, state.reach)) {
+			conclude(ground);
 		} else {
 			widen(ground);
 		}
@@ -545,10 +682,23 @@ namespace prototype {
 
 	// ---- The end of it
 
-	void JoinedSearch::conclude() {
+	void JoinedSearch::finish(const JoinedGround& ground) {
+		state.isDone = true;
+		state.doneOn = ground.version;
+	}
+
+	void JoinedSearch::conclude(const JoinedGround& ground) {
 		state.queue.clear();
 		if (state.bestLength == kFar) {
-			state.isDone = true;
+			if (args.spendsAsOneMesh && state.flood) {
+				// As many for each triangle as it took on the ground it did flood.
+				const std::int64_t triangles =
+					std::int64_t{ground.meshes.sparse.liveTriangleCount()} + ground.meshes.detailed.liveTriangleCount();
+				state.floodsFor = static_cast<double>(state.flood->expansions) * static_cast<double>(triangles) /
+								  static_cast<double>(state.flood->triangles);
+			} else {
+				finish(ground);
+			}
 			return;
 		}
 		for (const Stretch& stretch : state.best) {
@@ -567,20 +717,28 @@ namespace prototype {
 		state.isBending = true;
 	}
 
+	void JoinedSearch::advanceFloods(const JoinedGround& ground) {
+		if (static_cast<double>(state.expansions) + 0.5 * static_cast<double>(state.flood->expansions) >= state.floodsFor) {
+			finish(ground);
+		} else {
+			startLeg(ground, Purpose::Flood, state.flood->layer, state.flood->from, kGoal);
+		}
+	}
+
 	void JoinedSearch::advanceBends(const JoinedGround& ground) {
 		const Planet& planet = ground.meshes.sparse.globe();
 		if (state.nextBend == state.bends.size()) {
 			for (std::size_t place = 1; place < state.way.size(); ++place) {
 				state.lengthMeters += groundDistanceMeters(planet, state.way[place - 1], state.way[place]);
 			}
-			state.isDone = true;
+			finish(ground);
 			return;
 		}
 		owe(kParts);
 		const std::size_t bend = state.bends[state.nextBend];
 		const auto		  goOn = [&] {
-			 ++state.nextBend;
-			 state.bendTry = 0;
+			   ++state.nextBend;
+			   state.bendTry = 0;
 		};
 		if (bend == 0 || bend + 1 >= state.way.size()) {
 			goOn();
@@ -592,7 +750,8 @@ namespace prototype {
 		const double	   toGate = lengthOf(gate - before);
 		const double	   fromGate = lengthOf(after - gate);
 		const double	   cut = std::ldexp(std::min(toGate, fromGate), -state.bendTry);
-		if (toGate + fromGate - lengthOf(after - before) < kStraightMillimeters || state.bendTry == kMostBendTries || cut < kLeastCutMillimeters) {
+		if (toGate + fromGate - lengthOf(after - before) < kStraightMillimeters || state.bendTry == kMostBendTries ||
+			cut < kLeastCutMillimeters) {
 			goOn();
 			return;
 		}
@@ -601,6 +760,7 @@ namespace prototype {
 		const Place start = isWhole ? state.way[bend - 1] : along(planet, gate, before, cut);
 		const Place end = isWhole ? state.way[bend + 1] : along(planet, gate, after, cut);
 		SearchArgs	search{.start = start, .goals = {end}, .agentRadiusMm = args.radiusMillimeters};
+		owe(kPartsForLeg);
 		search.maxCost = isWhole ? toGate + fromGate - 1.0 : 2.0 * cut - 1.0;
 		state.running.emplace(Running{.search = KindSearch(std::move(search)), .purpose = Purpose::Bend});
 	}

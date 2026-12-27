@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <vector>
@@ -27,17 +28,22 @@ namespace prototype {
 
 		// Only whether both ends can be stood on is answered at once. Reads both meshes, and not the seam.
 		nav::RouteTicket request(const JoinedGround& ground, const JoinedArgs& ask, const IsComing& isComing);
-		// Once there is an answer, and once only. `epochs.patches` is the version it is an answer on.
+		// Once there is an answer, and once only. `epochs.patches` is the version it is an answer on: the one its search was done
+		// on, which can be some way back by the time its work is paid for.
 		std::optional<RouteAnswer> take(nav::RouteTicket ticket);
 
-		void		 note(const GroundChanges& changes, const geometry::globe::Planet& planet);
-		bool		 admit(std::uint32_t step);
-		void		 runSlice(const JoinedGround& ground, std::int64_t most);
+		void note(const GroundChanges& changes, const geometry::globe::Planet& planet);
+		bool admit(std::uint32_t step);
+		// Returns the work it did.
+		std::int64_t runSlice(const JoinedGround& ground, std::int64_t most);
 		std::int64_t workSoFar() const { return work.load(std::memory_order_acquire); }
 		// Work done for all of them together, which the slice pays for before any of them, or the ones after it.
 		void owe(std::int64_t spent) { owed += spent; }
 
-		bool holdsGrounds() const { return isHolding; }
+		bool		holdsGrounds() const { return isHolding; }
+		std::size_t runningCount() const { return running.size(); }
+		// The oldest version that an answer not handed out names. Not while a slice runs.
+		std::uint64_t oldestNamed() const;
 
 	  private:
 		struct Route {
@@ -45,15 +51,14 @@ namespace prototype {
 			JoinedSearch	 search;
 			bool			 hadTurn = false;
 			std::uint64_t	 holdFrom = 0; // the first step it was still running after a turn
-			std::uint64_t	 version = 0;  // once ended
 		};
 		struct Answered {
 			RouteAnswer	  answer;
 			std::uint64_t at = 0;
 		};
 
-		bool		takeTurn(std::size_t at, std::int64_t& left, const JoinedGround& ground);
-		std::size_t firstFrom(nav::RouteTicket ticket) const;
+		bool			   takeTurn(std::size_t at, std::int64_t& left, const JoinedGround& ground);
+		std::size_t		   firstFrom(nav::RouteTicket ticket) const;
 		static RouteAnswer answerOf(const Route& route);
 
 		std::uint64_t			  mostHeldSteps;

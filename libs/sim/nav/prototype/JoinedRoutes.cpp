@@ -50,11 +50,13 @@ namespace prototype {
 			return;
 		}
 		for (Route& route : running) {
-			if (route.search.hasRead(changes)) {
+			// One that only pays for its work has its answer, as those that ended have.
+			if (route.search.isDone() ? route.search.isCrossedBy(changes, planet) : route.search.hasRead(changes)) {
 				route.search.restart();
 			}
 		}
-		const auto stale = std::ranges::stable_partition(ended, [&](const Route& route) { return !route.search.isCrossedBy(changes, planet); });
+		const auto stale =
+			std::ranges::stable_partition(ended, [&](const Route& route) { return !route.search.isCrossedBy(changes, planet); });
 		for (Route& route : stale) {
 			route.search.restart();
 			running.insert(running.begin() + static_cast<std::ptrdiff_t>(firstFrom(route.ticket)), std::move(route));
@@ -90,7 +92,7 @@ namespace prototype {
 			.goalIndex = isFound ? 0 : -1,
 			.waypoints = route.search.waypoints(),
 			.lengthMeters = route.search.lengthMeters(),
-			.epochs = {.patches = route.version},
+			.epochs = {.patches = route.search.doneOn()},
 			.begunOn = route.search.begunOn(),
 			.restarts = route.search.restarts(),
 			.expansions = route.search.expansions(),
@@ -111,13 +113,25 @@ namespace prototype {
 		if (!route.search.isEnded()) {
 			return false;
 		}
-		route.version = ground.version;
 		ended.push_back(std::move(route));
 		running.erase(running.begin() + static_cast<std::ptrdiff_t>(at));
 		return true;
 	}
 
-	void JoinedRoutes::runSlice(const JoinedGround& ground, std::int64_t most) {
+	std::uint64_t JoinedRoutes::oldestNamed() const {
+		std::uint64_t oldest = std::numeric_limits<std::uint64_t>::max();
+		for (const std::vector<Route>* routes : {&running, &ended}) {
+			for (const Route& route : *routes) {
+				oldest = route.search.isDone() ? std::min(oldest, route.search.doneOn()) : oldest;
+			}
+		}
+		for (const auto& [ticket, answered] : answers) {
+			oldest = std::min(oldest, answered.answer.epochs.patches);
+		}
+		return oldest;
+	}
+
+	std::int64_t JoinedRoutes::runSlice(const JoinedGround& ground, std::int64_t most) {
 		std::int64_t	   left = most;
 		const std::int64_t paid = std::min(owed, left);
 		owed -= paid;
@@ -136,6 +150,7 @@ namespace prototype {
 			}
 			nextTurn = at < running.size() ? running[at].ticket : nav::kNoRouteTicket;
 		}
+		return most - left;
 	}
 
 } // namespace prototype
