@@ -466,7 +466,7 @@ the edges that get their constraint back; the game never does either.
 **Mover footprints** (not built: WOR-710 (Step 7: Mover footprints in the mesh)). Every mover has
 a footprint ring, sized from its clearance. It blocks every mover but its owner: the path query
 already filters faces per agent for belief, and "this face is my own footprint" is one more case
-of that filter. Its tag goes in the labels' open tags (4.6), so someone standing in a doorway
+of that filter. The labels have to read its tag as open (4.6), so someone standing in a doorway
 never changes what is connected, only what is passable right now, and removing or moving a
 footprint must count as non-opening or the label epoch would move every tick. Footprint patches
 would land every tick a mover moves, and a patch reuses freed triangle ids at once, so every
