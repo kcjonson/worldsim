@@ -46,9 +46,15 @@ namespace construction {
 	// The smallest room that holds the point, its boundary included; none on open ground.
 	[[nodiscard]] std::optional<std::size_t> smallestRoomAt(std::span<const WalledRoom> rooms, const world::WorldPoint& point);
 
-	// Per room, whether locks alone keep people in it: it has no way to open ground, room to room, through the built
-	// doors not in `impassable` (sorted), and has one through all of them.
-	[[nodiscard]] std::vector<bool>
-	lockedInRooms(const ConstructionWorld& world, std::span<const WalledRoom> rooms, std::span<const OpeningId> impassable);
+	// A room's way to open ground, room to room, through its built doors.
+	enum class WayOut : std::uint8_t {
+		Open,
+		Locked, // there would be one but for the locks
+		None,	// not even with every door unlocked
+	};
+
+	// Per room, with the doors in `impassable` (sorted) the locked ones.
+	[[nodiscard]] std::vector<WayOut>
+	waysOut(const ConstructionWorld& world, std::span<const WalledRoom> rooms, std::span<const OpeningId> impassable);
 
 } // namespace construction

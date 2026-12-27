@@ -1,8 +1,8 @@
 #pragma once
 
 // The warning naming the colonists a locked door keeps in (docs/design/game-systems/world/doors.md, Locked doors). It
-// stays up until everybody it names has a way out or the player dismisses it. Somebody he dismissed it for is named again
-// only once let out and locked in again.
+// stays up until everybody it names has a way out or the player dismisses it, whatever becomes of the door meanwhile.
+// Somebody he dismissed it for is named again only once let out and locked in again.
 
 #include <construction/ConstructionWorld.h>
 #include <construction/LockedRooms.h>
@@ -38,18 +38,20 @@ namespace world_sim {
 		void update(ecs::World& world, const construction::ConstructionWorld& constructionWorld);
 
 	  private:
-		/// Works out again which rooms are locked in, if what that hangs on has changed.
+		/// Works out each room's way out again, if what that hangs on has changed.
 		void refreshRooms(const ecs::World& world, const construction::ConstructionWorld& constructionWorld);
-		/// The colonists in a room locked in, ascending.
+		/// The colonists locked in, ascending: those a lock keeps in now, and those already warned of with no way out yet.
 		[[nodiscard]] std::vector<ecs::EntityID> peopleLockedIn(ecs::World& world) const;
+		/// Whether the warning has named somebody who has had no way out since, dismissed or not.
+		[[nodiscard]] bool						 isAnybodyWarnedOf() const { return !named.empty() || !dismissed.empty(); }
 		void									 warnOf(const ecs::World& world, const std::vector<ecs::EntityID>& lockedIn);
 
 		Args								 callbacks;
 		construction::LockedDoors			 lockedDoors;
 		std::vector<construction::OpeningId> impassable; // the locked doors but for those still standing open
-		/// The rooms, borrowed from RoomDetectionSystem's records as of `roomsVersion`, and which are locked in.
+		/// The rooms, borrowed from RoomDetectionSystem's records as of `roomsVersion`, and each one's way out.
 		std::vector<construction::WalledRoom> rooms;
-		std::vector<bool>					  isRoomLockedIn;
+		std::vector<construction::WayOut>	  waysOut;
 		std::optional<std::uint64_t>		  roomsVersion;
 		std::vector<ecs::EntityID>			  named; // on the warning now up; none with none up
 		std::set<ecs::EntityID>				  dismissed;

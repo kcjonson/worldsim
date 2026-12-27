@@ -2,7 +2,6 @@
 
 #include "OpeningGeometry.h"
 #include "RoomDetection.h"
-#include "SeamClosure.h"
 #include "WallSides.h"
 
 #include <predicates/Predicates.h>
@@ -10,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <numeric>
-#include <unordered_map>
 
 namespace construction {
 
@@ -72,40 +70,38 @@ namespace construction {
 		return smallest;
 	}
 
-	std::vector<bool>
-	lockedInRooms(const ConstructionWorld& world, std::span<const WalledRoom> rooms, std::span<const OpeningId> impassable) {
-		std::vector<bool> lockedIn(rooms.size(), false);
-		if (rooms.empty() || impassable.empty()) {
-			return lockedIn;
+	std::vector<WayOut>
+	waysOut(const ConstructionWorld& world, std::span<const WalledRoom> rooms, std::span<const OpeningId> impassable) {
+		std::vector<WayOut> ways(rooms.size(), WayOut::Open);
+		if (rooms.empty()) {
+			return ways;
 		}
 		const std::size_t openGround = rooms.size();
 		JoinedRegions	  withDoorsNow(rooms.size() + 1);
 		JoinedRegions	  withEveryDoor(rooms.size() + 1);
-
-		std::unordered_map<StructureId, BuiltSeamClosures> closures;
 		for (const Opening& opening : world.openings()) {
-			const StructureGroup* structure = world.structureOfWall(opening.segment);
-			if (opening.state != FoundationState::Built || !isDoor(opening) || structure == nullptr) {
+			const WallSegment* wall = world.getSegment(opening.segment);
+			if (opening.state != FoundationState::Built || !isDoor(opening) || wall == nullptr) {
 				continue;
 			}
-			const BuiltSeamClosures&		built = closures.try_emplace(structure->id, world, *structure).first->second;
-			std::vector<SeamClosure>		scratch;
-			const std::vector<SeamClosure>& seams = built.takingAsBuilt(opening.segment, scratch);
-			const std::optional<std::array<geometry::Vec2i64, 2>> beside = pointsBesideOpening(world, built.frame(), opening, seams);
+			const world::Frame&									  frame = world.structureFrame(wall->structure);
+			const std::optional<std::array<geometry::Vec2i64, 2>> beside = pointsBesideOpening(world, frame, opening);
 			if (!beside.has_value()) {
 				continue;
 			}
-			const std::size_t one = smallestRoomAt(rooms, built.frame().point((*beside)[0])).value_or(openGround);
-			const std::size_t other = smallestRoomAt(rooms, built.frame().point((*beside)[1])).value_or(openGround);
+			const std::size_t one = smallestRoomAt(rooms, frame.point((*beside)[0])).value_or(openGround);
+			const std::size_t other = smallestRoomAt(rooms, frame.point((*beside)[1])).value_or(openGround);
 			withEveryDoor.join(one, other);
 			if (!std::ranges::binary_search(impassable, opening.id)) {
 				withDoorsNow.join(one, other);
 			}
 		}
 		for (std::size_t room = 0; room < rooms.size(); ++room) {
-			lockedIn[room] = !withDoorsNow.areJoined(room, openGround) && withEveryDoor.areJoined(room, openGround);
+			if (!withDoorsNow.areJoined(room, openGround)) {
+				ways[room] = withEveryDoor.areJoined(room, openGround) ? WayOut::Locked : WayOut::None;
+			}
 		}
-		return lockedIn;
+		return ways;
 	}
 
 } // namespace construction

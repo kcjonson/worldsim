@@ -10,7 +10,6 @@
 #include <array>
 #include <cstddef>
 #include <optional>
-#include <span>
 #include <vector>
 
 // Which sides of a wall segment its builders may stand on, and whom completing it would shut in
@@ -24,11 +23,10 @@ namespace construction {
 	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment);
 
 	// A point just off the centreline on each side of an opening's wall, beside the opening, in `frame`'s millimetres: where
-	// the regions it opens onto are read. Past a neighbour's wall back to back with it by one of `closures`. nullopt when its
-	// wall is missing, or out of the frame's reach.
-	[[nodiscard]] std::optional<std::array<geometry::Vec2i64, 2>> pointsBesideOpening(
-		const ConstructionWorld& world, const world::Frame& frame, const Opening& opening, std::span<const SeamClosure> closures = {}
-	);
+	// the regions it opens onto are read. No opening stands in walls back to back, so neither point is in a slot between two.
+	// nullopt when its wall is missing, or out of the frame's reach.
+	[[nodiscard]] std::optional<std::array<geometry::Vec2i64, 2>>
+	pointsBesideOpening(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening);
 
 	// What completing a segment closes. Nothing, unless it closes a loop: its two ends, or the wall ends closing a
 	// seam against its side, already joined through built walls and seam closures (SeamClosure.h); then each side is

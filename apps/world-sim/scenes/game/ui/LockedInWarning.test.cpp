@@ -194,6 +194,50 @@ namespace world_sim {
 			EXPECT_EQ(up, "Ada");
 		}
 
+		// The locked doors taken down leave the walls solid: those already named stay named until there is a way out, and
+		// nobody else is, as no lock keeps him in.
+		TEST_F(LockedInWarningTest, TheLockedDoorsTakenDownStillLeaveThemShutIn) {
+			settle("Ada", kInside);
+			lockBoth();
+			frame();
+			ASSERT_EQ(up, "Ada");
+			const SegmentId frontWall = walls.getOpening(front)->segment;
+			ASSERT_TRUE(walls.removeOpening(front));
+			ASSERT_TRUE(walls.removeOpening(back));
+			settle("Bob", kInside + glm::vec2{0.7F, 0.0F});
+			for (int frames = 0; frames < 3; ++frames) {
+				frame();
+			}
+			EXPECT_EQ(up, "Ada");
+			EXPECT_EQ(shows, 1);
+
+			buildDoor(frontWall);
+			frame();
+			EXPECT_EQ(up, "");
+		}
+
+		TEST_F(LockedInWarningTest, ADismissalOutlastsTheLockedDoors) {
+			settle("Ada", kInside);
+			lockBoth();
+			frame();
+			ASSERT_EQ(up, "Ada");
+			dismiss();
+			const SegmentId frontWall = walls.getOpening(front)->segment;
+			ASSERT_TRUE(walls.removeOpening(front));
+			ASSERT_TRUE(walls.removeOpening(back));
+			frame();
+			const OpeningId another = buildDoor(frontWall);
+			set(another, DoorSetting::LockedClosed);
+			frame();
+			EXPECT_EQ(up, "") << "she has had no way out since";
+
+			set(another, DoorSetting::Ordinary);
+			frame();
+			set(another, DoorSetting::LockedClosed);
+			frame();
+			EXPECT_EQ(up, "Ada");
+		}
+
 		// Doors take up a setting once time runs, so nobody is locked in, or let out, during a pause.
 		TEST_F(LockedInWarningTest, NothingChangesInAPause) {
 			settle("Ada", kInside);

@@ -103,7 +103,7 @@ namespace construction {
 		// lands in the slot between it and a neighbour's wall back to back with it, just past that wall.
 		geometry::Vec2i64 regionProbe(
 			const ConstructionWorld&		world,
-			std::span<const SeamClosure>	closures,
+			const std::vector<SeamClosure>& closures,
 			const WallSegment&				segment,
 			const geometry::Vec2i64&		from,
 			const geometry::Vec2i64&		to,
@@ -189,9 +189,8 @@ namespace construction {
 		return bandOf(world, segment, [&](const Vertex& vertex) { return meters(vertex.id == segment.v0 ? inReach->start : inReach->end); });
 	}
 
-	std::optional<std::array<geometry::Vec2i64, 2>> pointsBesideOpening(
-		const ConstructionWorld& world, const world::Frame& frame, const Opening& opening, std::span<const SeamClosure> closures
-	) {
+	std::optional<std::array<geometry::Vec2i64, 2>>
+	pointsBesideOpening(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening) {
 		const WallSegment* host = world.getSegment(opening.segment);
 		if (host == nullptr) {
 			return std::nullopt;
@@ -201,8 +200,9 @@ namespace construction {
 		if (!first || !second) {
 			return std::nullopt;
 		}
-		const auto beside = [&](bool left) { return regionProbe(world, closures, *host, *first, *second, opening.t, left); };
-		return std::array{beside(true), beside(false)};
+		return std::array{
+			sideProbe(*first, *second, opening.t, true, kSideProbeMillimeters), sideProbe(*first, *second, opening.t, false, kSideProbeMillimeters)
+		};
 	}
 
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {

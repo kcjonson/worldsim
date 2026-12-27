@@ -66,8 +66,12 @@ namespace {
 			return id;
 		}
 
-		// Whether locks keep somebody at the point (mm) in, with every locked door shut but `stillOpen`.
 		[[nodiscard]] bool isLockedIn(Vec2i64 point, OpeningId stillOpen = kInvalidOpening) const {
+			return wayOutFrom(point, stillOpen) == WayOut::Locked;
+		}
+
+		// For somebody at the point (mm), with every locked door shut but `stillOpen`.
+		[[nodiscard]] WayOut wayOutFrom(Vec2i64 point, OpeningId stillOpen = kInvalidOpening) const {
 			LockedDoors locked;
 			locked.refresh(world);
 			std::vector<OpeningId> impassable = locked.ids();
@@ -78,9 +82,9 @@ namespace {
 			for (const RoomFace& face : faces) {
 				rooms.push_back({.frame = face.frame, .ring = &face.ring, .holes = &face.holes, .areaDoubled = face.areaDoubled});
 			}
-			const std::vector<bool>			 lockedIn = lockedInRooms(world, rooms, impassable);
+			const std::vector<WayOut>		 ways = waysOut(world, rooms, impassable);
 			const std::optional<std::size_t> room = smallestRoomAt(rooms, construction::test::at(point));
-			return room.has_value() && lockedIn[*room];
+			return room.has_value() ? ways[*room] : WayOut::Open;
 		}
 
 		ConstructionWorld world;
@@ -115,8 +119,8 @@ namespace {
 	TEST_F(LockedRoomsTest, ARoomWithNoDoorOutIsNotLockedIn) {
 		rectangle(0, 0, 4000, 4000);
 		lockedDoor(rectangle(10000, 0, 14000, 4000)[0]);
-		EXPECT_FALSE(isLockedIn({2000, 2000}));
-		EXPECT_TRUE(isLockedIn({12000, 2000}));
+		EXPECT_EQ(wayOutFrom({2000, 2000}), WayOut::None);
+		EXPECT_EQ(wayOutFrom({12000, 2000}), WayOut::Locked);
 	}
 
 	// Two rooms side by side, an ordinary door between them and the way out from the east one.
@@ -183,20 +187,6 @@ namespace {
 		wall({7898, 3898}, {4102, 3898}, east);
 		EXPECT_TRUE(isLockedIn({2000, 2000}));
 		EXPECT_TRUE(isLockedIn({6000, 2000}));
-	}
-
-	// A room on each, their walls back to back at the seam with a door in both: the way through leads into the other room,
-	// not out into the slot between the two walls.
-	TEST_F(LockedRoomsAcrossASeamTest, DoorsBackToBackLeadFromRoomToRoom) {
-		const std::vector<SegmentId> westWalls = rectangle(102, 102, 3898, 3898, west);
-		const std::vector<SegmentId> eastWalls = rectangle(4102, 102, 7898, 3898, east);
-		opening(westWalls[1]);
-		opening(eastWalls[3]);
-		const OpeningId out = lockedDoor(westWalls[3]);
-		EXPECT_TRUE(isLockedIn({2000, 2000}));
-		EXPECT_TRUE(isLockedIn({6000, 2000}));
-		ASSERT_TRUE(world.setDoorSetting(out, DoorSetting::Ordinary));
-		EXPECT_FALSE(isLockedIn({6000, 2000}));
 	}
 
 	// Two buildings far enough apart to be structures of their own, each room read in its own frame.

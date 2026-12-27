@@ -36,15 +36,18 @@ namespace world_sim {
 		: callbacks(std::move(args)) {}
 
 	void LockedInWarning::update(ecs::World& world, const construction::ConstructionWorld& constructionWorld) {
-		if (lockedDoors.ids().empty() && lockedDoors.isCurrent(constructionWorld)) {
+		if (lockedDoors.ids().empty() && !isAnybodyWarnedOf() && lockedDoors.isCurrent(constructionWorld)) {
 			return;
 		}
 		if (const auto* time = world.tryGetSystem<ecs::TimeSystem>(); time != nullptr && time->isPaused()) {
 			return;
 		}
 		lockedDoors.refresh(constructionWorld);
+		if (lockedDoors.ids().empty() && !isAnybodyWarnedOf()) {
+			return;
+		}
 		const auto* detection = world.tryGetSystem<ecs::RoomDetectionSystem>();
-		if (!lockedDoors.ids().empty() && detection != nullptr && detection->detectedVersion() != constructionWorld.version()) {
+		if (detection != nullptr && detection->detectedVersion() != constructionWorld.version()) {
 			return; // the rooms are of the walls as they were: wait for them
 		}
 		refreshRooms(world, constructionWorld);
@@ -67,22 +70,26 @@ namespace world_sim {
 		roomsVersion = constructionWorld.version();
 		impassable = std::move(shut);
 		rooms.clear();
-		if (const auto* detection = world.tryGetSystem<ecs::RoomDetectionSystem>(); detection != nullptr && !impassable.empty()) {
+		if (const auto* detection = world.tryGetSystem<ecs::RoomDetectionSystem>(); detection != nullptr) {
 			for (const ecs::RoomDetectionSystem::RoomRecord& record : detection->rooms()) {
 				rooms.push_back({.frame = record.frame, .ring = &record.ring, .holes = &record.holes, .areaDoubled = record.areaDoubled});
 			}
 		}
-		isRoomLockedIn = construction::lockedInRooms(constructionWorld, rooms, impassable);
+		waysOut = construction::waysOut(constructionWorld, rooms, impassable);
 	}
 
 	std::vector<ecs::EntityID> LockedInWarning::peopleLockedIn(ecs::World& world) const {
 		std::vector<ecs::EntityID> people;
-		if (std::find(isRoomLockedIn.begin(), isRoomLockedIn.end(), true) == isRoomLockedIn.end()) {
+		if (std::ranges::all_of(waysOut, [](construction::WayOut way) { return way == construction::WayOut::Open; })) {
 			return people;
 		}
 		for (auto [entity, colonist, member, location] : world.view<ecs::Colonist, ecs::ColonyMember, ecs::Location>()) {
 			const std::optional<std::size_t> room = construction::smallestRoomAt(rooms, location.point);
-			if (room.has_value() && isRoomLockedIn[*room]) {
+			if (!room.has_value() || waysOut[*room] == construction::WayOut::Open) {
+				continue;
+			}
+			// With the locked door taken down and its wall solid, no lock holds him, and he is no less shut in.
+			if (waysOut[*room] == construction::WayOut::Locked || std::ranges::binary_search(named, entity) || dismissed.contains(entity)) {
 				people.push_back(entity);
 			}
 		}
