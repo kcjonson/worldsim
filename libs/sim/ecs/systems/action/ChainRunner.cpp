@@ -1513,7 +1513,7 @@ namespace ecs {
 		if (!noWay && owner == goal.owner && containerTakes(*world, bound, item) && !nowhereToStand(*world, bound)) {
 			return true;
 		}
-		if (owner == actor.entity) {
+		if (owner == actor.entity && owner != goal.owner) {
 			progress.takenItem = 0;
 			progress.takenUniqueItem = kInvalidEntity;
 			progress.takenQuantity = 0;

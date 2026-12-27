@@ -374,6 +374,9 @@ struct Task {
 	/// the colonist's equipment, and food stays his as provisions. A material stays noted until a carry-in takes
 	/// it on or a decision finds nothing that takes it (task-claims.md, Cargo whose delivery ends).
 	std::vector<AbandonedCargo> abandoned;
+	/// The one thing he hauled by its id when the haul ended with it still on him, his own as well as another's. Survives
+	/// clear(). He sets it down before he does anything else (AIDecisionSystem::setDownWhatIsNotHisToKeep).
+	EntityID abandonedThing = kInvalidEntity;
 	/// The tools he lifted as goods for his work, which tells one from his equipment of the same kind when it is given away.
 	/// Survives clear(); the next lift drops from it one he no longer holds, or has kept to work with.
 	std::vector<EntityID> liftedTools;
@@ -434,8 +437,12 @@ struct Task {
 	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
 	/// goods are sized from its plan until a take rewrites them, so of those only what it holds is cargo: what it
 	/// was handed, what its takes lifted, and for a carry-in chain the amount it planned, which it carried from
-	/// its start. A load being carried off is cargo by no claim: all of it is.
+	/// its start. A load being carried off is cargo by no claim: all of it is, and one thing taken by its id is noted as itself.
 	void abandonCargo() {
+		if (chain.carriesOff && chain.takenUniqueItem != kInvalidEntity) {
+			abandonedThing = chain.takenUniqueItem;
+			return;
+		}
 		if (suspended && suspended->instanceId == instanceId) {
 			return;
 		}

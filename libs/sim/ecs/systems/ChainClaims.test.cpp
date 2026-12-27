@@ -11015,6 +11015,7 @@ namespace ecs::test {
 			const auto lay = [this](Goods goods, world::WorldPoint at, world::WorldPoint) {
 				const EntityID pile = world->createEntity();
 				ecs::setPosition(*world, pile, at);
+				world->addComponent<Appearance>(pile, Appearance{goods.defName()});
 				makeLoosePile(*world, pile, at, std::move(goods));
 			};
 			ai->setDropResourceCallback(lay);
@@ -12939,10 +12940,42 @@ namespace ecs::test {
 			return axe;
 		}
 
-		/// A shelf everybody has seen that takes every tool, `owner`'s when there is one.
+		/// A coat or an axe of Bob's own, lying where he has seen it.
+		EntityID hisOwn(bool coat, glm::vec2 position) {
+			if (coat) {
+				registerItem("Coat", 1, 1.0F, 1, false, assets::ItemCategory::Clothing);
+				assets::AssetDefinition definition = *assets::AssetRegistry::Get().getDefinition("Coat");
+				definition.itemProperties->stackSize = 1;
+				definition.garment = std::make_shared<assets::GarmentDef>();
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+			}
+			const char* const name = coat ? "Coat" : "Axe";
+			const EntityID	  pile = makePile(position, assets::AssetRegistry::Get().getDefNameId(name), 1);
+			remember(bob, position, name, assets::CapabilityType::Carryable);
+			const EntityID thing = world->getComponent<ResourceStack>(pile)->uniqueItem;
+			setOwner(*world, thing, bob);
+			return thing;
+		}
+
+		/// Whether `item` lies on the ground, where Bob has seen it from now on.
+		[[nodiscard]] bool liesWhereBobSees(EntityID item) {
+			const auto where = findItem(*world, item);
+			if (!where.has_value() || where->place != ItemPlace::Pile) {
+				return false;
+			}
+			const uint32_t definition = assets::AssetRegistry::Get().getDefNameId(world->getComponent<UniqueItem>(item)->defName);
+			world->getComponent<Memory>(bob)->rememberWorldEntity(
+				placeKeyCentre(placeKey(world->getComponent<Location>(where->holder)->point, definition)), definition,
+				assets::AssetRegistry::Get().getCapabilityMask(definition)
+			);
+			return true;
+		}
+
+		/// A shelf everybody has seen that takes every tool and garment, `owner`'s when there is one.
 		EntityID shelf(glm::vec2 position, StoragePriority priority = StoragePriority::Medium, EntityID owner = kInvalidEntity) {
 			const EntityID container = ruledStorageContainer(
-				position, {StorageRule{.defName = "*", .category = assets::ItemCategory::Tool, .priority = priority}}
+				position, {StorageRule{.defName = "*", .category = assets::ItemCategory::Tool, .priority = priority},
+						   StorageRule{.defName = "*", .category = assets::ItemCategory::Clothing, .priority = priority}}
 			);
 			remember(bob, position, "StorageContainer", assets::CapabilityType::Storage);
 			remember(ana, position, "StorageContainer", assets::CapabilityType::Storage);
@@ -13187,6 +13220,80 @@ namespace ecs::test {
 		EXPECT_FALSE(carries(bob, axe));
 		ASSERT_TRUE(findItem(*world, axe).has_value());
 		EXPECT_EQ(findItem(*world, axe)->place, ItemPlace::Pile);
+	}
+
+	// What he hauls for himself is no more his to keep than another's: whatever takes him off it, it goes down there, and in once
+	// he is back at it.
+	TEST_F(HaulForOwnerTest, CalledAwayWithHisOwnHeSetsItDownToo) {
+		enum class By : uint8_t { Thirst, Sleep, Player };
+		for (const By by : {By::Thirst, By::Sleep, By::Player}) {
+			for (const bool coat : {false, true}) {
+				SCOPED_TRACE(static_cast<int>(by));
+				SCOPED_TRACE(coat ? "his coat" : "his axe");
+				startOver();
+				const EntityID box = shelf({40.0F, 0.0F}, StoragePriority::Medium, bob);
+				const EntityID thing = hisOwn(coat, {5.0F, 0.0F});
+				if (by == By::Thirst) {
+					makeHuman(bob);
+					remember(bob, {-20.0F, 0.0F}, "Crate", assets::CapabilityType::Drinkable);
+				}
+				ASSERT_TRUE(lifts(bob, thing));
+				Need& thirst = world->getComponent<NeedsComponent>(bob)->get("thirst");
+				switch (by) {
+					case By::Thirst:
+						thirst.value = 5.0F;
+						ASSERT_TRUE(runStill([&] { return running(bob, "common/drink_at_water"); }, 600));
+						break;
+					case By::Sleep: sendToSleep(bob); break;
+					case By::Player:
+						ai->enterControl(bob);
+						ASSERT_TRUE(ai->issuePlayerMoveOrder(bob, kLanding + glm::vec2(-10.0F, 0.0F)).has_value());
+						break;
+				}
+				update();
+				EXPECT_FALSE(carries(bob, thing));
+				const bool lies = liesWhereBobSees(thing);
+				EXPECT_TRUE(lies);
+				if (!lies) {
+					continue;
+				}
+				EXPECT_EQ(ownerOf(*world, thing), bob);
+				if (by == By::Player) {
+					ai->releaseControl(bob);
+				} else if (by == By::Sleep) {
+					world->getComponent<NeedsComponent>(bob)->get("energy").value = 100.0F;
+					world->getComponent<Action>(bob)->clear();
+					getTask(bob)->clear();
+				}
+				EXPECT_TRUE(runLanding([&] {
+					thirst.value = std::max(thirst.value, 5.0F);
+					return holderOf(thing) == box;
+				}));
+				EXPECT_EQ(ownerOf(*world, thing), bob);
+				EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+			}
+		}
+	}
+
+	// Work that outranks the haul takes an axe: the one he hauls stays with him for it, unless he has another of his own.
+	TEST_F(HaulForOwnerTest, TheAxeHisWorkTakesStaysWithHim) {
+		for (const bool hasAnother : {false, true}) {
+			SCOPED_TRACE(hasAnother);
+			startOver();
+			remember(bob, {60.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+			shelf({0.0F, 40.0F}, StoragePriority::Medium, bob);
+			const EntityID hauled = hisOwn(false, {5.0F, 0.0F});
+			if (hasAnother) {
+				beltAxeOf(bob, bob);
+			}
+			ASSERT_TRUE(lifts(bob, hauled));
+			makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
+			ASSERT_TRUE(runStill([&] { return running(bob, "cut_and_carry_in"); }));
+			update();
+			EXPECT_EQ(carries(bob, hauled), !hasAnother);
+			EXPECT_EQ(liesWhereBobSees(hauled), hasAnother);
+			EXPECT_EQ(axesOn(bob), 1U);
+		}
 	}
 
 	// Only what the colony is short of is a refill: her own box asks nothing of it.
@@ -13447,58 +13554,6 @@ namespace ecs::test {
 		EXPECT_EQ(stall(), WorkStall::Unreachable);
 	}
 
-	// Her box is walled in and her axe is on a shared shelf, while walls go up elsewhere and every verdict lapses. He finds out
-	// once that there is no way, puts it back, and brings it when a door opens.
-	TEST_F(HaulForOwnerOnRealGroundTest, ATripToAWalledInBoxIsMadeOnce) {
-		assets::ConstructionRegistry::Get().clear();
-		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
-		construction::ConstructionWorld construction;
-		nav->setConstructionWorld(&construction);
-		world->registerSystem<MovementSystem>();
-		world->registerSystem<PhysicsSystem>();
-		const EntityID box = shelf({20.0F, 0.0F}, StoragePriority::Medium, ana);
-		const EntityID shared = shelf({10.0F, 6.0F});
-		const EntityID axe = herAxeOn(shared);
-		const auto	   west = wallIn(construction, {18000, -2000}, {22000, 2000}, bob);
-		nav->finishPendingBuilds();
-		ASSERT_TRUE(nav->hasMesh());
-		int			 lifted = 0;
-		int			 epochMoves = 0;
-		bool		 held = false;
-		std::int64_t wallsUp = 0;
-		const auto	 runTicks = [&](int ticks, bool wallsGoUp, const auto& done) {
-			for (int tick = 0; tick < ticks && !done(); ++tick) {
-				if (wallsGoUp && tick % 20 == 0) {
-					const std::int64_t east = -30000 - 1000 * wallsUp++;
-					const auto		   wall = construction.commitSegment(
-						construction::test::landingFrame(), {east, 20000}, {east, 22000}, "Wood", "Standard", construction::kInvalidFoundation,
-						construction.version()
-					);
-					ASSERT_TRUE(wall.ok());
-					construction.setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built);
-				}
-				const std::uint64_t epoch = nav->connectivityEpoch();
-				world->update(0.1F);
-				epochMoves += nav->connectivityEpoch() != epoch ? 1 : 0;
-				const bool holds = carries(bob, axe);
-				lifted += holds && !held ? 1 : 0;
-				held = holds;
-			}
-		};
-		ASSERT_NO_FATAL_FAILURE(runTicks(6000, true, [] { return false; }));
-		EXPECT_GT(epochMoves, 20);
-		EXPECT_EQ(lifted, 1) << "he knows of no wall in the way until he asks for a route";
-		EXPECT_EQ(holderOf(axe), shared);
-
-		const auto door = construction.addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
-		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
-		world->getComponent<Memory>(bob)->rememberOpening(static_cast<std::uint64_t>(door));
-		ASSERT_NO_FATAL_FAILURE(runTicks(2000, false, [&] { return holderOf(axe) == box; }));
-		EXPECT_EQ(holderOf(axe), box);
-		nav->setConstructionWorld(nullptr);
-		assets::ConstructionRegistry::Get().clear();
-	}
-
 	// A shelf that is gone, or stands elsewhere, is forgotten; one that is still there isn't.
 	TEST_F(HaulForOwnerOnRealGroundTest, OnlyAShelfStillThereHasAWayToProve) {
 		const EntityID gone = shelf({30.0F, 0.0F});
@@ -13553,6 +13608,114 @@ namespace ecs::test {
 			ASSERT_TRUE(runStill([&] { return getTask(bob)->chain.destination.entity() == next; }, 2));
 			EXPECT_TRUE(carries(bob, axe));
 			EXPECT_TRUE(arrives(axe, next));
+		}
+	}
+
+	/// Walls about (20, 0), which Bob has seen and knows of no way through until he asks for a route.
+	class HaulToAWalledInBoxTest : public HaulForOwnerOnRealGroundTest {
+	  protected:
+		static constexpr glm::vec2 kBox{20.0F, 0.0F};
+
+		void SetUp() override {
+			HaulForOwnerOnRealGroundTest::SetUp();
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			walls = std::make_unique<construction::ConstructionWorld>();
+			nav->setConstructionWorld(walls.get());
+			world->registerSystem<MovementSystem>();
+			world->registerSystem<PhysicsSystem>();
+			west = wallIn(*walls, {18000, -2000}, {22000, 2000}, bob);
+			nav->finishPendingBuilds();
+			ASSERT_TRUE(nav->hasMesh());
+			wallsUp = 0;
+			epochMoves = 0;
+			lifted = 0;
+			held = false;
+		}
+
+		void TearDown() override {
+			nav->setConstructionWorld(nullptr);
+			assets::ConstructionRegistry::Get().clear();
+			HaulForOwnerOnRealGroundTest::TearDown();
+		}
+
+		/// Until `done`, counting how often Bob lifts `item`, with walls going up elsewhere, so that every verdict lapses, or not.
+		template <typename Done> void runTicks(int ticks, bool wallsGoUp, EntityID item, Done done) {
+			for (int tick = 0; tick < ticks && !done(); ++tick) {
+				if (wallsGoUp && tick % 20 == 0) {
+					const std::int64_t east = -30000 - 1000 * wallsUp++;
+					const auto		   wall = walls->commitSegment(
+						construction::test::landingFrame(), {east, 20000}, {east, 22000}, "Wood", "Standard", construction::kInvalidFoundation,
+						walls->version()
+					);
+					ASSERT_TRUE(wall.ok());
+					walls->setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built);
+				}
+				const std::uint64_t epoch = nav->connectivityEpoch();
+				world->update(0.1F);
+				epochMoves += nav->connectivityEpoch() != epoch ? 1 : 0;
+				const bool holds = carries(bob, item);
+				lifted += holds && !held ? 1 : 0;
+				held = holds;
+			}
+		}
+
+		void openADoor() {
+			const auto door = walls->addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
+			ASSERT_TRUE(walls->setOpeningState(door, construction::FoundationState::Built));
+			world->getComponent<Memory>(bob)->rememberOpening(static_cast<std::uint64_t>(door));
+		}
+
+		std::unique_ptr<construction::ConstructionWorld> walls;
+		std::vector<construction::SegmentId>			 west;
+		std::int64_t									 wallsUp = 0;
+		int												 epochMoves = 0;
+		int												 lifted = 0;
+		bool											 held = false;
+	};
+
+	// Her axe is on a shared shelf. He finds out once that there is no way to her box, puts it back, and brings it when a door
+	// opens.
+	TEST_F(HaulToAWalledInBoxTest, OffASharedShelfItIsTriedOnce) {
+		const EntityID box = shelf(kBox, StoragePriority::Medium, ana);
+		const EntityID shared = shelf({10.0F, 6.0F});
+		const EntityID axe = herAxeOn(shared);
+		ASSERT_NO_FATAL_FAILURE(runTicks(6000, true, axe, [] { return false; }));
+		EXPECT_GT(epochMoves, 20);
+		EXPECT_EQ(lifted, 1) << "he knows of no wall in the way until he asks for a route";
+		EXPECT_EQ(holderOf(axe), shared);
+
+		ASSERT_NO_FATAL_FAILURE(openADoor());
+		ASSERT_NO_FATAL_FAILURE(runTicks(2000, false, axe, [&] { return holderOf(axe) == box; }));
+		EXPECT_EQ(holderOf(axe), box);
+	}
+
+	// It is his own box and his own thing: one trip takes it on to the shared shelf, or it lies where he had to stop until there is
+	// a way. He never keeps it.
+	TEST_F(HaulToAWalledInBoxTest, HisOwnGoesToTheSharedShelfOrLiesThere) {
+		for (const bool coat : {false, true}) {
+			for (const bool sharedOpen : {true, false}) {
+				SCOPED_TRACE(coat ? "his coat" : "his axe");
+				SCOPED_TRACE(sharedOpen ? "a shared shelf" : "no other shelf");
+				startOver();
+				const EntityID box = shelf(kBox, StoragePriority::Medium, bob);
+				const EntityID shared = sharedOpen ? shelf({10.0F, 6.0F}) : kInvalidEntity;
+				const EntityID thing = hisOwn(coat, {5.0F, 0.0F});
+				ASSERT_NO_FATAL_FAILURE(runTicks(2000, false, thing, [&] { return lifted > 0; }));
+				ASSERT_EQ(getTask(bob)->chain.destination.entity(), box) << "he sets out for his own";
+				const auto settled = [&] { return sharedOpen ? holderOf(thing) == shared : liesWhereBobSees(thing); };
+				ASSERT_NO_FATAL_FAILURE(runTicks(2000, false, thing, settled));
+				EXPECT_TRUE(settled());
+				ASSERT_NO_FATAL_FAILURE(runTicks(3000, true, thing, [] { return false; }));
+				EXPECT_TRUE(settled());
+				EXPECT_EQ(lifted, 1);
+				EXPECT_EQ(ownerOf(*world, thing), bob);
+
+				ASSERT_NO_FATAL_FAILURE(openADoor());
+				ASSERT_NO_FATAL_FAILURE(runTicks(2000, false, thing, [&] { return holderOf(thing) == box; }));
+				EXPECT_EQ(holderOf(thing), box);
+				EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+			}
 		}
 	}
 

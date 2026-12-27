@@ -243,6 +243,34 @@ namespace ecs::test {
 			EXPECT_EQ(ownerOf(*world, shoes), cyd);
 		}
 
+		// Called away as she hauls a shirt of her own, she sets it down, unless it is one she is about to put on.
+		TEST_F(ChoosingClothesTest, OfHerOwnThatSheHaulsOnlyWhatSheIsToPutOnStaysWithHer) {
+			for (const bool toPutOn : {false, true}) {
+				SCOPED_TRACE(toPutOn);
+				TearDown();
+				SetUp();
+				world->registerSystem<StorageGoalSystem>();
+				dress(ada);
+				wardrobe({40.0F, 0.0F});
+				const EntityID shirt = lying("GuardShirt", {5.0F, 0.0F});
+				setOwner(*world, shirt, ada);
+				remember(ada, {5.0F, 0.0F}, "GuardShirt", assets::CapabilityType::Carryable);
+				ASSERT_TRUE(runUntil([&] { return holdsItem(inventoryOf(ada), shirt); }));
+				ASSERT_EQ(world->getComponent<Task>(ada)->chain.goal.uniqueItem, shirt);
+				if (toPutOn) {
+					tellAda({on(shirt)});
+				}
+				world->getComponent<Task>(ada)->clear();
+				runFrames(1);
+				EXPECT_EQ(holdsItem(inventoryOf(ada), shirt), toPutOn);
+				if (toPutOn) {
+					EXPECT_TRUE(runUntil([&] { return hasOn(ada, shirt); }));
+				} else {
+					EXPECT_EQ(whereIs(shirt).place, ItemPlace::Pile);
+				}
+			}
+		}
+
 		/// Her own shoes on their way to a wardrobe in Ben's hands, or about to be, and a shared pair lying nearer her.
 		class ShoesOnTheirWayTest : public ChoosingClothesTest {
 		  protected:

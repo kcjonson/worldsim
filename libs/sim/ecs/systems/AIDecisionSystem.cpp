@@ -462,7 +462,7 @@ namespace ecs {
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
 			followMovedRoots(task);
-			setDownOthersThings(entity, task, inventory);
+			setDownWhatIsNotHisToKeep(entity, task, inventory);
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
@@ -928,7 +928,9 @@ namespace ecs {
 
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
-					if (!handedCargo && taskCargo(task) > 0 && selected != nullptr) {
+					// A thing hauled by its id is no cargo to stow: it is set down below.
+					const bool haulsThing = task.chain.carriesOff && task.chain.takenUniqueItem != kInvalidEntity;
+					if (!handedCargo && !haulsThing && taskCargo(task) > 0 && selected != nullptr) {
 						handleChainInterruption(entity, task, inventory, location.point, *selected);
 					}
 					if (selected != nullptr) {
@@ -952,8 +954,11 @@ namespace ecs {
 					}
 					dropRoute(task);
 					task.clear();
+					if (selected != nullptr && isToolFor(entity, inventory, *selected, task.abandonedThing)) {
+						task.abandonedThing = kInvalidEntity;
+					}
 					// Now, not at the next update: he may fall asleep where he stands and be at that by then.
-					setDownOthersThings(entity, task, inventory);
+					setDownWhatIsNotHisToKeep(entity, task, inventory);
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
@@ -2040,13 +2045,33 @@ namespace ecs {
 		});
 	}
 
-	void AIDecisionSystem::setDownOthersThings(EntityID entity, Task& task, Inventory& inventory) {
+	bool AIDecisionSystem::isToolFor(EntityID entity, const Inventory& inventory, const EvaluatedOption& selected, EntityID item) const {
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		if (!holdsItem(inventory, item) || !mayTake(*world, entity, item) || assets::toolStepOf(*library, offer.chain) == nullptr) {
+			return false;
+		}
+		const std::string& toolType = toolToCut(m_registry.getDefinitionById(offer.source.defNameId));
+		const auto		   serves = [&](const std::string& defName) {
+			return !toolType.empty() && !itemIsTwoHand(m_registry, defName) && m_registry.getToolType(m_registry.getDefNameId(defName)) == toolType;
+		};
+		return serves(world->getComponent<UniqueItem>(item)->defName) && forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			return stack.uniqueItem == item || ownerOf(*world, stack.uniqueItem) != entity || !serves(stack.defName);
+		});
+	}
+
+	void AIDecisionSystem::setDownWhatIsNotHisToKeep(EntityID entity, Task& task, Inventory& inventory) {
+		if (!holdsItem(inventory, task.abandonedThing) || isInClothesSteps(*world, entity, task.abandonedThing)) {
+			task.abandonedThing = kInvalidEntity;
+		}
 		if (const auto* action = world->getComponent<Action>(entity); action != nullptr && action->isActive()) {
 			return;
 		}
 		// What he is carrying off for a region goes down where it is bound.
 		const EntityID		  settingAside = task.chain.carriesOff ? task.chain.takenUniqueItem : kInvalidEntity;
-		std::vector<EntityID> others;
+		std::vector<EntityID> toSetDown;
+		const auto			  mayKeep = [&](EntityID item) {
+			   return item == kInvalidEntity || (item != task.abandonedThing && mayTake(*world, entity, item));
+		};
 		// Those in a pack he laid by and hasn't put back on go down beside it.
 		struct Resting {
 			EntityID		  item = kInvalidEntity;
@@ -2069,9 +2094,9 @@ namespace ecs {
 			return true;
 		});
 		const auto			  note = [&](const std::optional<ItemStack>& slot) {
-			   if (slot.has_value() && slot->uniqueItem != settingAside && !mayTake(*world, entity, slot->uniqueItem) &&
-				   std::ranges::find(others, slot->uniqueItem) == others.end()) {
-				   others.push_back(slot->uniqueItem);
+			   if (slot.has_value() && slot->uniqueItem != settingAside && !mayKeep(slot->uniqueItem) &&
+				   std::ranges::find(toSetDown, slot->uniqueItem) == toSetDown.end()) {
+				   toSetDown.push_back(slot->uniqueItem);
 			   }
 		};
 		note(inventory.leftHand);
@@ -2079,23 +2104,23 @@ namespace ecs {
 		note(inventory.belt[0]);
 		note(inventory.belt[1]);
 		for (const ItemStack& stack : inventory.items) {
-			if (stack.uniqueItem != settingAside && !mayTake(*world, entity, stack.uniqueItem)) {
-				others.push_back(stack.uniqueItem);
+			if (stack.uniqueItem != settingAside && !mayKeep(stack.uniqueItem)) {
+				toSetDown.push_back(stack.uniqueItem);
 			}
 		}
 		for (const Resting& each : inPack) {
-			others.push_back(each.item);
+			toSetDown.push_back(each.item);
 		}
-		const auto* standing = !others.empty() && onDropResource ? world->getComponent<Location>(entity) : nullptr;
+		const auto* standing = !toSetDown.empty() && onDropResource ? world->getComponent<Location>(entity) : nullptr;
 		if (standing == nullptr) {
 			return;
 		}
 		const world::WorldPoint position = standing->point;
 		bool					haulEnded = false;
-		for (const EntityID item : others) {
+		for (const EntityID item : toSetDown) {
 			const uint32_t itemId = m_registry.getDefNameId(world->getComponent<UniqueItem>(item)->defName);
 			LOG_INFO(
-				Engine, "[AI] Entity %llu: set down item %llu, given to somebody else", static_cast<unsigned long long>(entity),
+				Engine, "[AI] Entity %llu: set down item %llu, not his to keep", static_cast<unsigned long long>(entity),
 				static_cast<unsigned long long>(item)
 			);
 			const auto resting = std::ranges::find(inPack, item, &Resting::item);
@@ -2111,6 +2136,7 @@ namespace ecs {
 			}
 			task.clear();
 		}
+		task.abandonedThing = kInvalidEntity;
 	}
 
 	void AIDecisionSystem::setDownCarriedPackage(EntityID entity, Inventory& inventory, world::WorldPoint position, const EvaluatedOption& selected) {

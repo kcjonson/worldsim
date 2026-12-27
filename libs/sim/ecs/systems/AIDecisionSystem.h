@@ -862,10 +862,14 @@ private:
 		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
 	);
 
-	/// A thing he holds that was given to somebody else goes to the ground where he stands, and one in a pack he laid by
-	/// beside that pack, once he is awake and between actions, so whatever he uses next is his to use and its owner can reach it. The cargo claims it was part of go with
-	/// it, and so does the haul when it was the last of them.
-	void setDownOthersThings(EntityID entity, struct Task& task, struct Inventory& inventory);
+	/// Somebody else's thing that he holds goes to the ground where he stands, and so does one he was hauling, his own
+	/// included, once the haul has ended (Task::abandonedThing), unless a step of his clothes names it. One in a pack he laid
+	/// by goes beside that pack. All once he is awake and between actions, so whatever he uses next is his to use and its
+	/// owner can reach it. The cargo claims it was part of go with it, and so does the haul when it was the last of them.
+	void setDownWhatIsNotHisToKeep(EntityID entity, struct Task& task, struct Inventory& inventory);
+
+	/// Whether the work of `selected` takes `item`, a tool in `inventory`, and he has no other of his own for it there.
+	[[nodiscard]] bool isToolFor(EntityID entity, const struct Inventory& inventory, const EvaluatedOption& selected, EntityID item) const;
 
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
