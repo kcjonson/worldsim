@@ -5726,7 +5726,7 @@ namespace ecs::test {
 	}
 
 	// Two pull fifteen each for a box twenty short and put down at once, five each, as either leaves room for the other. The
-	// ten it still lacks come out of what they hold, and only the rest goes to the Critical box beside it.
+	// ten it still lacks come out of what they hold, though the Critical box beside it has fallen short on their way.
 	TEST_F(HaulingScoreTest, TwoPullsPutDownTogetherStillFillTheMinimum) {
 		const std::array<EntityID, 2> haulers{createColonist({0.0F, 0.0F}), createColonist({0.0F, 4.0F})};
 		const auto					  box = [&](glm::vec2 at, StoragePriority level, uint32_t held, uint32_t minimum) {
@@ -5742,6 +5742,9 @@ namespace ecs::test {
 		box({-20.0F, 4.0F}, StoragePriority::Low, 15, 0);
 		const EntityID low = box({10.0F, 0.0F}, StoragePriority::Low, 0, 20);
 		const EntityID critical = box({12.0F, 0.0F}, StoragePriority::Critical, 0, 0);
+		ASSERT_TRUE(runUntil([&] { return carried(haulers[0], "Stick") + carried(haulers[1], "Stick") == 30; }));
+		world->getComponent<StorageConfiguration>(critical)->rules.back().minAmount = 40;
+		ecs::storageChanged(*world);
 		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") > 0U; }));
 		ASSERT_EQ(stored(low, "Stick"), 10U) << "they did not put down together";
 		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(critical, "Stick") == 30U; }));
