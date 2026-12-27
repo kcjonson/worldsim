@@ -95,6 +95,7 @@ namespace {
 			return {.ok = true, .notice = {.title = "Shape placed", .message = "as drawn"}};
 		}
 		[[nodiscard]] world_sim::AreaModify* modify() override { return nullptr; }
+		[[nodiscard]] world_sim::AreaRows*	 rows() override { return nullptr; }
 		void								 describe(world_sim::DrawingStatus& /*status*/) const override {}
 	};
 

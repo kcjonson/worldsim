@@ -307,7 +307,7 @@ namespace world_sim {
 		placing->setConstructionWorld(&drawing->world());
 		areas.emplace(drawing->world(), fieldStore);
 		placing->setDrawnAreas(&*areas);
-		drawing->foundations().setDrawnAreas(&*areas);
+		drawing->setFields(fieldStore, *areas);
 
 		// NavigationSystem reads the same ConstructionWorld (walls/doors) to build
 		// its navmesh input; wired here for the same reason ConstructionSystem is.

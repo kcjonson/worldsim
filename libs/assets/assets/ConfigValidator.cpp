@@ -710,6 +710,13 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     const FoundationStyle& f = rendering.foundation;
     requireRamp("Foundation progressAlphaMin", f.progressAlphaMin, "Foundation progressAlphaMax", f.progressAlphaMax);
 
+    const FieldStyle& field = rendering.field;
+    requireOpacity("Field lineAlpha", field.lineAlpha);
+    requireWidth("Field lineWidth", field.lineWidth);
+    requireOpacity("Field fillAlpha", field.fillAlpha);
+    requireOpacity("Field rowLineAlpha", field.rowLineAlpha);
+    requireWidth("Field rowLineWidth", field.rowLineWidth);
+
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);
 

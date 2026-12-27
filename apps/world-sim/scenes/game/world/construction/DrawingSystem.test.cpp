@@ -1500,6 +1500,27 @@ TEST_F(DrawingFordTest, FoundationsSnapToFieldsAndWallsDoNot) {
 	drawing->foundations().setDrawnAreas(nullptr);
 }
 
+// No field over water, its corners on dry ground or not, and in a field's own words.
+TEST_F(DrawingFordTest, AFieldAcrossTheCreekIsRefused) {
+	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
+	fields::FieldStore			   store(rules);
+	const construction::DrawnAreas areas(drawing->world(), store);
+	drawing->setFields(store, areas);
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Freeform);
+	click({10.0F, kCreekY});
+	EXPECT_EQ(lastToast(), "Can't put a field here: not on buildable ground");
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	for (const glm::vec2 point :
+		 {glm::vec2{4.0F, kCreekY - 3.0F}, glm::vec2{16.0F, kCreekY - 3.0F}, glm::vec2{16.0F, kCreekY + 3.0F}, glm::vec2{4.0F, kCreekY + 3.0F}}) {
+		click(point);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	clickToClose({4.0F, kCreekY - 3.0F});
+	EXPECT_EQ(lastToast(), "Can't put a field here: not on buildable ground");
+	EXPECT_TRUE(store.all().empty());
+	drawing.reset();
+}
+
 // A rectangle whose first corner lands in the creek, then closed 0.2 m off its first placed
 // corner: every refused click toasts once.
 TEST_F(DrawingFordTest, ARefusedClickToastsOnce) {

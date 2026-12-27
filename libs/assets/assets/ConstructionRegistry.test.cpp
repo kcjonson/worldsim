@@ -991,6 +991,8 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Opening outlineWidthBuilt", "Opening");
 	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Opening fillAlpha", "Opening");
 	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
+	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Field fillAlpha", "Field");
+	expectLookRejected("<rowLineMinGapPx>0</rowLineMinGapPx>", "rowLineMinGapPx", "Field");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
 	expectLookRejected("<jambWidth>0.5</jambWidth>", "Opening jambWidth", "Opening");
 	expectLookRejected("<jambDarken>2</jambDarken>", "Opening jambDarken", "Opening");

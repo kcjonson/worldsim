@@ -873,6 +873,18 @@ namespace assets {
 				config.foundation.progressAlphaMin = section.number("progressAlphaMin");
 				config.foundation.progressAlphaMax = section.number("progressAlphaMax");
 			});
+			readSection("Field", [&](StyleSection& section) {
+				FieldStyle& style = config.field;
+				style.lineColor = section.color("lineColor");
+				style.lineAlpha = section.number("lineAlpha");
+				style.lineWidth = section.number("lineWidth");
+				style.fillAlpha = section.number("fillAlpha");
+				style.rowLineAlpha = section.number("rowLineAlpha");
+				style.rowLineWidth = section.number("rowLineWidth");
+				style.rowLineMinGapPx = section.positiveNumber("rowLineMinGapPx");
+				style.rowHandleLengthPx = section.positiveNumber("rowHandleLengthPx");
+				style.rowHandleRadiusPx = section.positiveNumber("rowHandleRadiusPx");
+			});
 			readSection("Wall", [&](StyleSection& section) {
 				config.wall.fallbackColor = section.color("fallbackColor");
 				config.wall.outlineWidthBuilt = section.number("outlineWidthBuilt");

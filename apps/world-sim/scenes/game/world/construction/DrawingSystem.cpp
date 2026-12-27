@@ -58,6 +58,8 @@ namespace world_sim {
 		assets::DrawingMode& modeSetting(AreaUse use) {
 			DrawingSettings& drawing = UserSettings::Get().drawing;
 			switch (use) {
+				case AreaUse::Field:
+					return drawing.fieldMode;
 				case AreaUse::Foundation:
 					break;
 			}
@@ -185,6 +187,12 @@ namespace world_sim {
 		  navigation_(args.navigation),
 		  callbacks_(args.callbacks),
 		  foundations_(constructionWorld_, args.world, args.navigation) {}
+
+	void DrawingSystem::setFields(fields::FieldStore& store, const construction::DrawnAreas& areas) {
+		foundations_.setDrawnAreas(&areas);
+		fields_.emplace(constructionWorld_, *ecsWorld_, navigation_, store, areas);
+		fieldStore_ = &store;
+	}
 
 	const ecs::PlayerVisibilitySystem* DrawingSystem::visibilityGate() const {
 		return ecsWorld_ != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld_) : nullptr;
@@ -364,6 +372,7 @@ namespace world_sim {
 		state_ = DrawingState::Drawing;
 		activeTool_ = tool;
 		clearWallChain();
+		forgetTurnedRows();
 		lastPlacement_.reset();
 		cancelPress();
 		pause();
@@ -718,7 +727,25 @@ namespace world_sim {
 		pendingClose_ = {};
 		modifyPreview_ = {};
 		clearRectangle();
+		forgetTurnedRows();
 		followModeSetting();
+	}
+
+	void DrawingSystem::forgetTurnedRows() {
+		if (AreaRows* rows = area_->rows()) {
+			rows->forgetTurn();
+		}
+	}
+
+	bool DrawingSystem::turnRows(int direction, bool freeform) {
+		AreaRows* rows = activeMode() ? area_->rows() : nullptr;
+		if (rows == nullptr) {
+			return false;
+		}
+		if (const geometry::Ring shape = shapeSoFar(); !shape.empty()) {
+			rows->turn(shape, direction, freeform);
+		}
+		return true;
 	}
 
 	bool DrawingSystem::rightClick() {
@@ -771,6 +798,7 @@ namespace world_sim {
 			// only point.
 			clearWallChain();
 			clearRectangle();
+			forgetTurnedRows();
 			followModeSetting();
 		}
 		return true;
@@ -1163,6 +1191,13 @@ namespace world_sim {
 			return rectangleCorners_;
 		}
 		return ec::metersFloatOf(area_->fitted(frame_, closesOnEdge() ? snapMemoEdgeClose_ : ec::nearestMillimeters(points_)));
+	}
+
+	geometry::Ring DrawingSystem::shapeSoFar() const {
+		if (rectangleCorners_.size() < kMinClosingShapePoints && points_.size() < kMinClosingShapePoints && !closesOnEdge()) {
+			return {};
+		}
+		return ec::nearestMillimeters(closingShape());
 	}
 
 	std::optional<DrawingSystem::Manifest> DrawingSystem::completeRemoval(ec::RemovalId removalId) {
@@ -3133,9 +3168,13 @@ namespace world_sim {
 		// An area tool: the area tracks the shape whatever its validity, once there is
 		// a closed one (three placed points, or a rectangle's two corners).
 		s.mode = activeMode();
+		s.use = area_->use();
 		s.finishesOnEdge = closesOnEdge();
-		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints || s.finishesOnEdge) {
-			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ec::nearestMillimeters(closingShape()))));
+		if (const geometry::Ring shape = shapeSoFar(); !shape.empty()) {
+			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(shape)));
+			if (const AreaRows* rows = area_->rows()) {
+				s.rowMillidegrees = rows->directionOver(shape);
+			}
 		}
 		return s;
 	}
@@ -3211,7 +3250,108 @@ namespace world_sim {
 		return 0.0F;
 	}
 
-	void DrawingSystem::renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat) {
+	void DrawingSystem::drawRowLines(
+		const world::Frame&			frame,
+		std::span<const RowLine>	lines,
+		double						spacingMeters,
+		cedar::Color				color,
+		int							key,
+		const world::VisibleGround& visible,
+		int							viewportW,
+		int							viewportH
+	) const {
+		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
+		if (static_cast<float>(spacingMeters) * pixelsPerWorldMeter() < style.rowLineMinGapPx) {
+			return;
+		}
+		const cedar::Rect shown = visibleIn(frame, visible, 0.0F);
+		for (const RowLine& line : lines) {
+			const cedar::Rect box{
+				std::min(line[0].x, line[1].x),
+				std::min(line[0].y, line[1].y),
+				std::abs(line[1].x - line[0].x),
+				std::abs(line[1].y - line[0].y),
+			};
+			if (!box.intersects(shown)) {
+				continue;
+			}
+			cedar::Primitives::drawLine({
+				.start = camera_->worldToScreen(frame.point(line[0]), viewportW, viewportH, kPixelsPerMeter),
+				.end = camera_->worldToScreen(frame.point(line[1]), viewportW, viewportH, kPixelsPerMeter),
+				.style = {.color = {color.r, color.g, color.b, style.rowLineAlpha}, .width = style.rowLineWidth},
+				.id = "field_row",
+				.key = key,
+			});
+		}
+	}
+
+	void DrawingSystem::renderRowPreview(int viewportW, int viewportH, cedar::Color color, int key) {
+		const AreaRows*		 rows = area_->rows();
+		const geometry::Ring shape = rows != nullptr ? shapeSoFar() : geometry::Ring{};
+		if (shape.empty()) {
+			return;
+		}
+		const std::int32_t direction = rows->directionOver(shape);
+		if (rowPreview_.shape != shape || rowPreview_.rowMillidegrees != direction) {
+			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->lineSpacingMeters())};
+		}
+		drawRowLines(
+			frame_, rowPreview_.lines, rows->lineSpacingMeters(), color, key, camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter), viewportW,
+			viewportH
+		);
+	}
+
+	void DrawingSystem::renderFields(
+		const world::VisibleGround& visible, float marginMeters, int viewportW, int viewportH, const ShownRows& shownRows
+	) {
+		if (fieldStore_ == nullptr) {
+			return;
+		}
+		fieldCache_.refresh(*fieldStore_, shownRows.turning);
+		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
+		const cedar::Color		  color = toColor(style.lineColor);
+		const bool				  drawingOne = activeMode() && area_->use() == AreaUse::Field;
+		std::vector<cedar::Vec2>  screen;
+		for (const FieldGeom& field : fieldCache_.all()) {
+			if (!field.aabb.intersects(visibleIn(field.frame, visible, marginMeters))) {
+				continue;
+			}
+			const auto toScreen = [&](cedar::Vec2 meters) {
+				return camera_->worldToScreen(field.frame.point(meters), viewportW, viewportH, kPixelsPerMeter);
+			};
+			screen.clear();
+			for (const cedar::Vec2 vertex : field.fillVertices) {
+				screen.push_back(toScreen(vertex));
+			}
+			cedar::Primitives::drawTriangles({
+				.vertices = screen.data(),
+				.indices = field.fillIndices.data(),
+				.vertexCount = screen.size(),
+				.indexCount = field.fillIndices.size(),
+				.color = {color.r, color.g, color.b, style.fillAlpha},
+				.id = "field_fill",
+				.key = 47,
+			});
+			if (drawingOne || shownRows.selected == field.id) {
+				drawRowLines(
+					field.frame, field.rowLines, fieldStore_->config().rowLineSpacingMeters, color, 48, visible, viewportW, viewportH
+				);
+			}
+			for (std::size_t corner = 0; corner < field.outline.size(); ++corner) {
+				cedar::Primitives::drawLine({
+					.start = toScreen(field.outline[corner]),
+					.end = toScreen(field.outline[(corner + 1) % field.outline.size()]),
+					.style = {.color = {color.r, color.g, color.b, style.lineAlpha}, .width = style.lineWidth},
+					.id = "field_edge",
+					.key = 49,
+				});
+			}
+		}
+	}
+
+	void DrawingSystem::renderCommitted(
+		int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat, const ShownRows& shownRows
+	) {
 		if (camera_ == nullptr) {
 			return;
 		}
@@ -3235,6 +3375,8 @@ namespace world_sim {
 		// half-thickness so edge geometry doesn't pop at the screen border.
 		constexpr float			 kCullMarginMeters = 2.0F;
 		const world::VisibleGround visible = camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter);
+
+		renderFields(visible, kCullMarginMeters, viewportW, viewportH, shownRows);
 
 		const auto&				fs = ConstructionRegistry::Get().rendering().foundation;
 		const auto&				blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
@@ -3349,7 +3491,7 @@ namespace world_sim {
 		}
 
 		// The centrelines of the wall graphs with no wall view and the openings on them, from the same cache. The
-		// z values (50-64) only order committed construction against itself: the caller flushes this pass before
+		// z values (47-64, the fields' first) only order this pass against itself: the caller flushes it before
 		// the entity pass, so they never compete with entity, preview, or UI order.
 		renderCommittedWalls(viewportW, viewportH);
 		renderCommittedOpenings(visible, kCullMarginMeters, viewportW, viewportH);
@@ -3417,6 +3559,7 @@ namespace world_sim {
 		if (!modifying && screen.size() >= 3) {
 			const cedar::Color fillColor{lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
+			renderRowPreview(viewportWidth, viewportHeight, lineColor, 900);
 		}
 
 		// Committed edges between placed points. A shape finishing on a foundation's edge has sides not
@@ -3506,6 +3649,7 @@ namespace world_sim {
 				screen.push_back(toScreen(corner));
 			}
 			fillPolygon(screen, {lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha}, "drawing_fill_preview", rectangleKey);
+			renderRowPreview(viewportWidth, viewportHeight, lineColor, rectangleKey);
 			for (std::size_t index = 0; index < screen.size(); ++index) {
 				cedar::Primitives::drawLine({
 					.start = screen[index],

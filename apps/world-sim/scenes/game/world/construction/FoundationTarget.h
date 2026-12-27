@@ -108,6 +108,7 @@ namespace world_sim {
 		[[nodiscard]] AreaNotice  refusedNotice(const std::string& reason) const override;
 		AreaCommit				  commit(const world::Frame& frame, const geometry::Ring& ring) override;
 		[[nodiscard]] AreaModify* modify() override { return this; }
+		[[nodiscard]] AreaRows*	  rows() override { return nullptr; }
 		void					  describe(DrawingStatus& status) const override;
 
 		// --- AreaModify ---

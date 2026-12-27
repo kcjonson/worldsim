@@ -132,6 +132,8 @@ add_library(world-sim-game STATIC
     scenes/game/world/construction/DrawingFeedback.cpp
     scenes/game/world/construction/DrawingStatusHint.cpp
     scenes/game/world/construction/DrawingSystem.cpp
+    scenes/game/world/construction/FieldGeometryCache.cpp
+    scenes/game/world/construction/FieldTarget.cpp
     scenes/game/world/construction/FoundationSizing.cpp
     scenes/game/world/construction/FoundationTarget.cpp
     scenes/game/world/construction/KeyGuideVisibility.cpp
@@ -315,6 +317,7 @@ if(BUILD_TESTING)
         scenes/game/world/construction/DrawingFeedback.test.cpp
         scenes/game/world/construction/DrawingSeams.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
+        scenes/game/world/construction/FieldTarget.test.cpp
         scenes/game/world/construction/LockMarks.test.cpp
         scenes/game/world/construction/RowDirection.test.cpp
         scenes/game/world/mood/EpisodeMarkers.test.cpp

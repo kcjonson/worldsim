@@ -452,6 +452,22 @@ namespace assets {
 		float	   progressAlphaMax = 0.9F;
 	};
 
+	/// A placed field: a faint fill and its outline, and while it is selected or one is being drawn, the lines of its rows.
+	/// Widths and lengths are logical pixels.
+	struct FieldStyle {
+		StyleColor lineColor{0.91F, 0.77F, 0.48F, 1.0F}; // rgb only, each part has its own alpha
+		float	   lineAlpha = 0.8F;
+		float	   lineWidth = 1.5F;
+		float	   fillAlpha = 0.1F;
+		float	   rowLineAlpha = 0.4F;
+		float	   rowLineWidth = 1.0F;
+		/// The lines are left out where they would be closer together on the screen than this.
+		float rowLineMinGapPx = 4.0F;
+		/// The selected field's row handle, from its middle to the grip, and the grip.
+		float rowHandleLengthPx = 56.0F;
+		float rowHandleRadiusPx = 7.0F;
+	};
+
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
 	/// a cap's colour when its material has no palette, and outlineWidthBuilt the
 	/// centrelines of walls whose view cannot be built.
@@ -577,6 +593,7 @@ namespace assets {
 	struct RenderingConfig {
 		BlueprintStyle	 blueprint;
 		FoundationStyle	 foundation;
+		FieldStyle		 field;
 		WallStyle		 wall;
 		OpeningStyle	 opening;
 		RoomShadeStyle	 roomShade;

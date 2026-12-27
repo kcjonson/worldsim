@@ -1143,7 +1143,7 @@ namespace {
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
 			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
-			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
+			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat(), {});
 			cedar::Primitives::flush();
 
 			// Time entity rendering (includes dynamic ECS entities)

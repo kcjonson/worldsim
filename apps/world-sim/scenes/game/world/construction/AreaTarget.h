@@ -32,7 +32,7 @@ namespace world_sim {
 	struct DrawingStatus;
 
 	/// What a drawn area is for. Each use keeps its own drawing mode in the Drawing Settings.
-	enum class AreaUse { Foundation };
+	enum class AreaUse { Foundation, Field };
 
 	/// What the player is told: a toast's title and its message.
 	struct AreaNotice {
@@ -94,6 +94,20 @@ namespace world_sim {
 		describeChange(std::uint64_t target, const construction::FoundationModifyResult* trial, DrawingStatus& status) const = 0;
 	};
 
+	/// The rows of a use that has them: which way they run over the shape being drawn. A direction is RowDirection.h's.
+	class AreaRows {
+	  public:
+		virtual ~AreaRows() = default;
+
+		/// What the player turned them to, or while they haven't, along the longest edge of `ring`.
+		[[nodiscard]] virtual std::int32_t directionOver(const geometry::Ring& ring) const = 0;
+		/// Q (`direction` -1) or E (+1) over `ring`.
+		virtual void turn(const geometry::Ring& ring, int direction, bool freeform) = 0;
+		/// The shape is placed or dropped, and the next one starts along its own longest edge.
+		virtual void				 forgetTurn() = 0;
+		[[nodiscard]] virtual double lineSpacingMeters() const = 0;
+	};
+
 	class AreaTarget {
 	  public:
 		virtual ~AreaTarget() = default;
@@ -142,6 +156,8 @@ namespace world_sim {
 
 		/// Null for a use that has no Modify.
 		[[nodiscard]] virtual AreaModify* modify() = 0;
+		/// Null for a use that has no rows.
+		[[nodiscard]] virtual AreaRows* rows() = 0;
 
 		/// The strip's readouts that are this use's own.
 		virtual void describe(DrawingStatus& status) const = 0;

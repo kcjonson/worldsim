@@ -6,7 +6,7 @@
 // tools' state machines, the SnapEngine and ConstructionValidator (both engine
 // pure-logic), and the app-level ConstructionWorld topology store. An area is drawn
 // in frame meters; on close its ring, in whole millimetres, goes to the AreaTarget being
-// drawn, which judges and commits it (AreaTarget.h).
+// drawn, a foundation's or a field's, which judges and commits it (AreaTarget.h).
 //
 // The tools share the one state machine, selected by activeTool_:
 //   Freeform:   a CLOSED polygon. snap() / AreaTarget::judgePoint / shapeRefusal /
@@ -43,7 +43,10 @@
 
 #include "CommittedGeometryCache.h"
 #include "DrawingFeedback.h"
+#include "FieldGeometryCache.h"
+#include "FieldTarget.h"
 #include "FoundationTarget.h"
+#include "RowDirection.h"
 #include "scenes/game/world/RectangleGesture.h"
 
 #include <construction/ConstructionValidator.h>
@@ -108,6 +111,8 @@ namespace world_sim {
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
 		bool								  finishesOnEdge = false; // Freeform: the click finishes the shape on the edge it started on
 		std::optional<assets::DrawingMode> mode;					  // the Rectangle or Freeform tool while one is on (the strip's picker)
+		AreaUse							   use = AreaUse::Foundation; // what an area tool draws
+		std::optional<std::int32_t>		   rowMillidegrees;			  // which way its rows run, for a use that has them, once there is a shape
 		int							  pointCount = 0;
 		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
 		float areaDeltaSquareMeters = 0.0F;		  // Modify: the outline the commit would leave minus the target's current area
@@ -211,9 +216,13 @@ namespace world_sim {
 		};
 
 		explicit DrawingSystem(const Args& args);
-		// foundations_ holds on to constructionWorld_.
+		// foundations_ and fields_ hold on to constructionWorld_.
 		DrawingSystem(const DrawingSystem&) = delete;
 		DrawingSystem& operator=(const DrawingSystem&) = delete;
+
+		/// The fields there are, and every area drawn: fields can be drawn from here on, and no foundation overlaps one. Both
+		/// outlive this. Needs the ecs world of Args.
+		void setFields(fields::FieldStore& store, const construction::DrawnAreas& areas);
 
 		// --- Tool lifecycle ---
 
@@ -335,16 +344,27 @@ namespace world_sim {
 		/// Backspace: remove the last placed point. @return true if a point was removed.
 		bool removeLastPoint();
 
+		/// Q (`direction` -1) or E (+1): turn the rows of the area being drawn. Taken while an area that has rows is drawn,
+		/// and does nothing before there is a shape to have them. @return true when taken.
+		bool turnRows(int direction, bool freeform);
+
 		// --- Rendering (INTERIM, see file header) ---
 
-		/// Committed construction (foundations, walls, openings). Called between
+		/// Which fields show their rows: `selected`, or all of them while one is being drawn. `turning` is what its handle
+		/// holds one at.
+		struct ShownRows {
+			fields::FieldId				selected = fields::kInvalidField;
+			std::optional<FieldRowTurn> turning;
+		};
+
+		/// Fields, and committed construction (foundations, walls, openings). Called between
 		/// the terrain and entity passes: the flat ground sub-layer, below
 		/// groundcover and every Y-sorted upright. Geometry comes from the
 		/// version-keyed CommittedGeometryCache and is culled to the viewport, so
 		/// per-frame cost scales with what is VISIBLE, not with the whole world.
 		/// `drawnFlat` (ascending) is every segment of a wall graph whose view could not be built: those graphs draw
 		/// as bare lines.
-		void renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat);
+		void renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat, const ShownRows& shownRows);
 
 		/// In-progress drawing feedback (preview polygon/chain, snap guides,
 		/// opening ghost). Called after the entity pass, alongside the placement
@@ -352,6 +372,24 @@ namespace world_sim {
 		void renderPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 	  private:
+		void renderFields(const world::VisibleGround& visible, float marginMeters, int viewportW, int viewportH, const ShownRows& shownRows);
+
+		/// The row lines of the shape being drawn, over its fill; nothing for a use that has none.
+		void renderRowPreview(int viewportW, int viewportH, cedar::Color color, int key);
+
+		/// `lines`, metres in `frame` and `spacingMeters` apart, but for those off the screen, and none where they would be
+		/// closer together there than the Field style's least gap.
+		void drawRowLines(
+			const world::Frame&			frame,
+			std::span<const RowLine>	lines,
+			double						spacingMeters,
+			cedar::Color				color,
+			int							key,
+			const world::VisibleGround& visible,
+			int							viewportW,
+			int							viewportH
+		) const;
+
 		/// Draw the centrelines of the wall graphs that have no wall view. Every other wall, built or blueprint,
 		/// draws in the wall views.
 		void renderCommittedWalls(int viewportW, int viewportH);
@@ -443,6 +481,9 @@ namespace world_sim {
 		/// Foundations as a thing to draw, and what makes, reshapes, and sizes one for the dev verbs and a replay too.
 		[[nodiscard]] FoundationTarget&		  foundations() { return foundations_; }
 		[[nodiscard]] const FoundationTarget& foundations() const { return foundations_; }
+
+		/// Fields as a thing to draw. After setFields.
+		[[nodiscard]] FieldTarget& fields() { return *fields_; }
 
 		/// The outline being drawn, its placed corners and the pointer's; empty for none.
 		[[nodiscard]] world::PointRing previewOutline() const;
@@ -594,6 +635,13 @@ namespace world_sim {
 		/// fitted to what is beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
 		/// corners make none).
 		[[nodiscard]] std::vector<cedar::Vec2> closingShape() const;
+
+		/// closingShape() as soon as there is one, whether or not the next click closes it: three placed points, or a
+		/// rectangle's two corners. Empty until then.
+		[[nodiscard]] geometry::Ring shapeSoFar() const;
+
+		/// The next shape's rows start along its own longest edge.
+		void forgetTurnedRows();
 
 		/// Enter Drawing with `tool` and nothing placed, and show the config strip.
 		void startTool(ToolKind tool);
@@ -986,13 +1034,25 @@ namespace world_sim {
 
 		construction::ConstructionWorld constructionWorld_;
 
-		FoundationTarget foundations_;
+		FoundationTarget		   foundations_;
+		std::optional<FieldTarget> fields_;
 		// What the area tool on draws. Walls and openings aren't areas: they snap to foundations.
 		AreaTarget* area_ = &foundations_;
 
 		// Committed-construction geometry, rebuilt only when constructionWorld_'s
 		// version moves (see CommittedGeometryCache.h).
 		CommittedGeometryCache committedCache_;
+
+		const fields::FieldStore* fieldStore_ = nullptr;
+		FieldGeometryCache		  fieldCache_;
+
+		// The row lines the preview last drew, and what they were worked out from.
+		struct RowPreview {
+			geometry::Ring		 shape;
+			std::int32_t		 rowMillidegrees = 0;
+			std::vector<RowLine> lines;
+		};
+		RowPreview rowPreview_;
 
 		DrawingState						   state_ = DrawingState::Idle;
 		ToolKind							   activeTool_ = ToolKind::Freeform;
