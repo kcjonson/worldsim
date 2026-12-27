@@ -4,7 +4,7 @@ What the player sees of a storage container: a compact summary in the [info pane
 
 ## Panel
 
-The info panel's place and width. From top to bottom:
+A summary of the [Configure dialog](#configure): everything here is there too. It has the info panel's place and width. From top to bottom:
 
 1. The container's name, with its owner's when it has one: "Storage Box (Bo's)". Close button.
 2. Owner, a menu.
@@ -37,20 +37,23 @@ If the thing leaves the container while its panel is open, the panel stays on it
 
 ## Configure
 
-A [dialog](../design-system/components.md) titled with the container's name, holding one table. A row for each category the container can hold, and under it one for each item in the category. Every change is made in its row and takes effect at once. There is no form to fill in and nothing to add or apply.
+A [dialog](../design-system/components.md) titled with the container's name. Under the title are the panel's owner menu, its bar with the slots in use, and Move, which closes the dialog. The rest is one table: a row for each category the container can hold, and under it one for each item in the category. Every change is made in its row and takes effect at once. There is no form to fill in and nothing to add or apply.
 
 | Column | What it holds |
 |---|---|
 | Takes | a tick and the name |
-| Current | how many are in it, as in the panel; empty for a category |
+| Current | how many are in it, as in the panel; empty for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for |
 | Priority | Critical, High, Medium, or Low |
 | Minimum | a number |
 | Maximum | a number, or "No limit" |
+| On the way | how many are being brought; empty when none are |
 | (no heading) | the problem icon |
 
 **Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim and has no priority, minimum, or maximum.
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
+
+**Single things.** A kind of garment or tool that is in the container has an arrow too, which unfolds a row for each one, named by material and owner. Clicking one closes the dialog and opens [its own panel](#one-garment-or-tool). They're folded when the dialog opens.
 
 **Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, minimum, and maximum, and changing the category's changes every item under it that still has the same three. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's change. An item whose three values are all the same as its category's follows the category again.
 
@@ -62,11 +65,11 @@ A [dialog](../design-system/components.md) titled with the container's name, hol
 
 A row with nothing wrong has no icon and no text, which covers a source being known, nothing to haul yet, and the container having no room. When each of these holds is in [Storage system](../../features/storage-system.md#container-configuration).
 
-**Size.** The dialog is as wide and as tall as its table with every row shown, and keeps that size while it's open. Past the height of the screen the rows scroll under the headings.
+**Size.** The dialog is as wide and as tall as its table with every category open, and keeps that size while it's open. Past the height of the screen the rows scroll under the headings.
 
 ## A container somebody owns
 
-The same panel and dialog, with the owner's name in both titles. Nobody stocks it for them, so the panel has no Calling for and the table no Minimum and no problem icon. Its other rules apply to the owner's things.
+The same panel and dialog, with the owner's name in both titles. Nobody stocks it for them, so the panel has no Calling for, and the table no Minimum, On the way, or problem icon. Its other rules apply to the owner's things.
 
 ## Addendum: decisions
 
@@ -79,3 +82,5 @@ On the same reason in the dialog: "how about even in the large pane its an icon,
 On the heading "In here": "in here could be \"current\"".
 
 On rows that followed their category being drawn dim: "why is \"small stone\" disabled?" So only an unticked row is dim.
+
+On a dialog that left out some of what the panel had: "everything in the small pane needs to show in the full pane. its a summary".
