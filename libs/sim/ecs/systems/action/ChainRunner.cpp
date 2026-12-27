@@ -1530,12 +1530,20 @@ namespace ecs {
 			 there.position = world->getComponent<Location>(container)->point;
 			 return decisions == nullptr || decisions->hasWayTo(actor.entity, there);
 		};
-		const EntityID	container = bestStorageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters, hasWay);
-		const GoalTask* root = container != kInvalidEntity ? GoalTaskRegistry::Get().getGoalByDestination(container) : nullptr;
-		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem) {
+		static const ClaimIndex	  kNoClaims;
+		StorageContainerRoomCache rooms;
+		OpenStorage				  open(
+			  *world, assets::AssetRegistry::Get(), rooms, decisions != nullptr ? decisions->claimIndex() : kNoClaims, ClaimExclusion::of(actor.task)
+		  );
+		const std::vector<OpenStorage::Way> ways =
+			open.waysFor(item, kInvalidEntity, storageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters));
+		const auto next = std::ranges::find_if(ways, [&](const OpenStorage::Way& way) { return hasWay(way.choice.container); });
+		if (next == ways.end()) {
 			endChain(actor, "no storage container he can get to takes what he hauls any more");
 			return false;
 		}
+		const GoalTask* root = next->root;
+		const EntityID	container = next->choice.container;
 		goal.owner = owner;
 		if (container != bound) {
 			for (Claim& claim : actor.task.claims) {
@@ -1545,8 +1553,7 @@ namespace ecs {
 					claim = Claim::inFlight(root->id, claim.itemDefNameId(), claim.quantity());
 				}
 			}
-			goal.refills =
-				ownerOf(*world, container) == kInvalidEntity && unitsBelowMinimum(*world, assets::AssetRegistry::Get(), container, goal.item) > 0;
+			goal.refills = next->choice.isShort;
 			goal.goalId = root->id;
 			goal.rootGoalId = root->id;
 			progress.destination.identity = EntityKey{container};

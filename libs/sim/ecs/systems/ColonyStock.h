@@ -4,12 +4,17 @@
 // what the player is told is in stock is what a colonist would go and get, less what one of them knows is gone. See
 // /docs/technical/crafting-provisioning-architecture.md (Provisioning model).
 
+#include "../ClaimIndex.h"
 #include "../PlaceKey.h"
+#include "../WhereItGoes.h"
 
 #include <queries/QueryEvaluator.h>
 
 #include <cstdint>
+#include <map>
+#include <span>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -18,8 +23,11 @@ namespace assets {
 
 namespace ecs {
 
+	struct ChainGoal;
 	class ColonyStorageKnowledge;
+	struct GoalTask;
 	struct ItemWhere;
+	class StorageContainerRoomCache;
 	class World;
 
 	/// Whether goods taken from storage for the root goal `rootGoalId` leave the storage container the minimum its own rules
@@ -61,6 +69,41 @@ namespace ecs {
 	/// shared one, to their owner's own. So while rules and owners stand still nothing goes back to where it was.
 	[[nodiscard]] bool
 	mayPull(const World& world, const assets::AssetRegistry& registry, EntityID thing, EntityID source, EntityID destination, bool refills);
+
+	/// Where things somebody owns could go once what others are bringing counts as there, whoever asks: he who picks a haul, he
+	/// who has to turn elsewhere with one, and the work table. Each storage container is asked once for each kind of item, so
+	/// keep one no longer than the claims it reads stand still.
+	class OpenStorage {
+	  public:
+		/// What `self` holds counts as not there yet, and so does the thing he is on a haul with, `running`.
+		OpenStorage(
+			World& world, const assets::AssetRegistry& registry, StorageContainerRoomCache& rooms, const ClaimIndex& claims, ClaimExclusion self = {},
+			const ChainGoal* running = nullptr
+		);
+
+		struct Way {
+			const GoalTask* root = nullptr; ///< the goal that stocks it
+			StorageChoice	choice;
+		};
+		/// Those of `choices` (storageFor) that `thing`, in the storage container `source` or kInvalidEntity, may still go to,
+		/// the best first (rankStorage).
+		[[nodiscard]] std::vector<Way> waysFor(EntityID thing, EntityID source, std::span<const StorageChoice> choices);
+
+	  private:
+		struct Room {
+			const GoalTask* root = nullptr; ///< none while it takes no more of the item
+			bool			isShort = false;
+		};
+		[[nodiscard]] const Room& roomIn(EntityID container, uint32_t item);
+
+		World&									  world;
+		const assets::AssetRegistry&			  registry;
+		StorageContainerRoomCache&				  rooms;
+		const ClaimIndex&						  claims;
+		ClaimExclusion							  self;
+		const ChainGoal*						  running;
+		std::map<std::pair<EntityID, uint32_t>, Room> asked;
+	};
 
 	/// Every storage container a colonist could take goods from now, with each shared item it holds and how many, its minimum
 	/// included: one the colony knows, set up, with room to stand at it.

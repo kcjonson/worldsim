@@ -394,6 +394,64 @@ TEST_F(OwnClothesTest, ASpareToolMakesWayForTheOneInHand) {
 	}
 }
 
+// Of two alike the one the player gave stays, and so does the one at work in a hand. With neither free to go, nothing does.
+TEST_F(OwnClothesTest, OfTwoToolsAlikeTheOneThePlayerGaveStays) {
+	registerItem("Axe", 1, 1, assets::ItemCategory::Tool).toolType = "Axe";
+	assets::AssetRegistry::Get().registerTestDefinition(assets::AssetDefinition{*assets::AssetRegistry::Get().getDefinition("Axe")});
+	world.addComponent<Task>(colonist);
+	enum class Second : uint8_t { InHand, InPack };
+	enum class Goes : uint8_t { First, Second, Neither };
+	struct Row {
+		bool   firstInHand;
+		Second second;
+		bool   firstGiven;
+		bool   secondGiven;
+		Goes   goes;
+	};
+	constexpr Row kRows[] = {
+		{false, Second::InPack, false, false, Goes::Second},
+		{false, Second::InPack, true, false, Goes::Second},
+		{false, Second::InPack, false, true, Goes::First},
+		{false, Second::InPack, true, true, Goes::Neither},
+		{true, Second::InPack, false, false, Goes::Second},
+		{true, Second::InPack, true, false, Goes::Second},
+		{true, Second::InPack, false, true, Goes::Neither},
+		{true, Second::InHand, false, false, Goes::Second},
+		{true, Second::InHand, true, false, Goes::Second},
+		{true, Second::InHand, false, true, Goes::First},
+	};
+	const auto axeOfHis = [this](bool given) {
+		ItemStack stack = stackOf(world, "Axe");
+		if (given) {
+			giveTo(world, stack.uniqueItem, colonist);
+		} else {
+			setOwner(world, stack.uniqueItem, colonist);
+		}
+		return stack;
+	};
+	for (const Row& row : kRows) {
+		SCOPED_TRACE(::testing::Message() << "row " << (&row - kRows));
+		held() = Inventory::createForColonist();
+		const ItemStack first = axeOfHis(row.firstGiven);
+		const ItemStack second = axeOfHis(row.secondGiven);
+		(row.firstInHand ? held().leftHand : held().belt[0]) = first;
+		if (row.second == Second::InHand) {
+			held().rightHand = second;
+		} else {
+			held().items.push_back(second);
+		}
+		const EntityID goes = row.goes == Goes::First ? first.uniqueItem : row.goes == Goes::Second ? second.uniqueItem : kInvalidEntity;
+		EXPECT_EQ(toolToPartWith(world, colonist, held()), goes);
+	}
+	// The first out of a hand this moment, and the second in the pack.
+	for (const bool secondGiven : {false, true}) {
+		held() = Inventory::createForColonist();
+		const ItemStack lifted = axeOfHis(false);
+		held().items.push_back(axeOfHis(secondGiven));
+		EXPECT_EQ(toolToPartWith(world, colonist, held(), lifted.uniqueItem), secondGiven ? kInvalidEntity : held().items.front().uniqueItem);
+	}
+}
+
 // Her axe set down within reach of a box goes in it, still hers.
 TEST_F(OwnClothesTest, SomebodysOwnLetGoOfGoesInABoxInReach) {
 	*world.getComponent<StorageConfiguration>(box) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});

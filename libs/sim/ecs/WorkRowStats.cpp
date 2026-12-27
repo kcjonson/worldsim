@@ -22,6 +22,7 @@
 #include "components/Task.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
+#include "systems/AIDecisionSystem.h"
 #include "systems/ActionSystem.h"
 #include "systems/ColonyStock.h"
 #include "systems/GoalSystemHelpers.h"
@@ -432,8 +433,8 @@ namespace ecs {
 				}
 			}
 
-			/// Things somebody owns that belong in a storage container, each toward the best it could go in, and those being
-			/// carried there. What its owner is on the way to is theirs.
+			/// Things somebody owns that belong in a storage container, each toward the one it is being hauled to or the best
+			/// that still takes it (OpenStorage), and those being carried there. What its owner is on the way to is theirs.
 			void countOwnedHauls() {
 				const auto openOne = [&](OpenWork piece) {
 					const auto same = std::ranges::find_if(count.work, [&](const OpenWork& each) {
@@ -445,6 +446,7 @@ namespace ecs {
 					}
 					same->stores.insert(same->stores.end(), piece.stores.begin(), piece.stores.end());
 					same->ownedPlaces.insert(same->ownedPlaces.end(), piece.ownedPlaces.begin(), piece.ownedPlaces.end());
+					same->otherRoots.insert(same->otherRoots.end(), piece.otherRoots.begin(), piece.otherRoots.end());
 					same->inHand = same->inHand || piece.inHand;
 				};
 				for (auto [colonist, task, member] : world.view<Task, ColonyMember>()) {
@@ -458,15 +460,25 @@ namespace ecs {
 				if (storage == nullptr) {
 					return;
 				}
-				ColonyStorageKnowledge knowledge;
+				ColonyStorageKnowledge	  knowledge;
+				StorageContainerRoomCache rooms;
+				OpenStorage				  open(world, definitions, rooms, claims);
 				for (const OwnedHaul& haul : storage->ownedHauls()) {
 					const std::optional<ClaimHolder> claimant = claimedById.holderOf(haul.item);
 					if (!isStillToHaul(world, haul) || (claimant.has_value() && !isMovingThing(world, claimant->colonist, haul.item))) {
 						continue;
 					}
 					const uint32_t	item = definitions.getDefNameId(world.getComponent<UniqueItem>(haul.item)->defName);
-					const GoalTask* root = goals.getGoalByDestination(haul.choices.front().container);
 					const bool		loose = haul.from.place == ItemPlace::Pile;
+					// Whoever is on the way to it has picked where it goes, and that one place is his.
+					std::vector<OpenStorage::Way> ways;
+					const GoalTask*				  root = nullptr;
+					if (claimant.has_value()) {
+						root = goals.getGoal(world.getComponent<Task>(claimant->colonist)->chain.goal.rootGoalId);
+					} else {
+						ways = open.waysFor(haul.item, loose ? kInvalidEntity : haul.from.holder, haul.choices);
+						root = !ways.empty() ? ways.front().root : nullptr;
+					}
 					const WorkHandle work = kinds.haulFrom(loose ? assets::CandidateSource::Pile : assets::CandidateSource::StorageContainer);
 					if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || !work.valid() ||
 						!isKnownAt(world, definitions, knowledge, haul.from, item)) {
@@ -480,6 +492,9 @@ namespace ecs {
 						.item = item,
 					};
 					(loose ? piece.ownedPlaces : piece.stores).push_back(loose ? placeKey(at, item) : verdictKeyOf(EntityKey{haul.from.holder}, at));
+					for (std::size_t other = 1; other < ways.size(); ++other) {
+						piece.otherRoots.push_back(ways[other].root->id);
+					}
 					openOne(std::move(piece));
 				}
 			}
@@ -1200,7 +1215,12 @@ namespace ecs {
 			} else {
 				way = true;
 			}
-			way = way && hasWay(verdictKeyOf(EntityKey{goal.destinationEntity}, goal.destinationPosition));
+			const auto hasWayTo = [&](const GoalTask* root) {
+				return root != nullptr && hasWay(verdictKeyOf(EntityKey{root->destinationEntity}, root->destinationPosition));
+			};
+			way = way && (hasWayTo(&goal) || std::ranges::any_of(work.otherRoots, [&](uint64_t root) {
+							  return hasWayTo(GoalTaskRegistry::Get().getGoal(root));
+						  }));
 		}
 		const Standing standing = way ? lastDecisionOn(who, work, goal, tool) : Standing::NoWay;
 		return {.standing = standing, .tool = standing == Standing::NoTool ? std::move(taking) : std::string{}};
@@ -1246,6 +1266,7 @@ namespace ecs {
 		if (work.item != 0 && work.source == 0 && work.rootGoalId != work.goalId) {
 			hear(work.rootGoalId);
 		}
+		std::ranges::for_each(work.otherRoots, hear);
 		// With work to do he was offered only what could outrank it. With none he was offered all he could get to, but
 		// for a cut whose tool he has no room for, or others are getting.
 		const Standing passedOver = tool == HasTool::NoRoom		 ? Standing::NoRoom

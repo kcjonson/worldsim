@@ -65,6 +65,9 @@ namespace ecs {
 		/// As of the last poll: the thing or its owner may have moved since.
 		[[nodiscard]] std::span<const OwnedHaul> ownedHauls() const { return hauls; }
 
+		/// How many owned things the last poll weighed against the storage containers: none that is already in its best.
+		[[nodiscard]] size_t getThingsWeighed() const { return thingsWeighed; }
+
 	  private:
 		/// Emit/maintain stocking Harvest goals for a storage's specific-item rules whose minAmount
 		/// exceeds the count already in the storage container, when a colonist knows a harvestable source. Each is
@@ -89,6 +92,7 @@ namespace ecs {
 
 		// Statistics
 		size_t activeGoalCount = 0;
+		size_t thingsWeighed = 0;
 	};
 
 } // namespace ecs

@@ -1694,8 +1694,11 @@ namespace ecs {
 				} else {
 					memo->recordVerdict(key, now, m_tick);
 				}
-				if (installsWork(task)) {
-					memo->failedInstalls.push_back({key, {}});
+				const ChainProgress& chain = task.chain;
+				const bool			 bringsOwned = chain.active() && chain.entryKind == ChainEntryKind::Work && chain.goal.uniqueItem != kInvalidEntity &&
+										 chain.stepTarget.entity() != kInvalidEntity && chain.stepTarget.entity() == chain.destination.entity();
+				if ((installsWork(task) || bringsOwned) && !memo->hasWayToProve(key)) {
+					memo->waysToProve.push_back({key, {}});
 				}
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {

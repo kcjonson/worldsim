@@ -62,6 +62,8 @@ namespace ecs {
 		std::vector<PlaceKey> stores;
 		/// Where things of somebody's lie that it takes by their ids.
 		std::vector<PlaceKey> ownedPlaces;
+		/// The roots of the other storage containers such a thing could go to, for somebody who can't get to this one.
+		std::vector<uint64_t> otherRoots;
 		/// Some of it is in a colonist's hands or pack, on its way in.
 		bool inHand = false;
 	};

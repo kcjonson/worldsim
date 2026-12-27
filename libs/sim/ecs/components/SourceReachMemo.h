@@ -131,10 +131,14 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
 
-		/// The packaged things and spots a placement's route found no way to, whether or not the verdict still holds, each with
-		/// the ticket of the route asked since and the belief it was asked under; gone once one finds a way
-		/// (AIDecisionSystem::chainRouteEnd).
-		std::vector<std::pair<PlaceKey, std::pair<std::uint64_t, std::uint64_t>>> failedInstalls;
+		/// Where work that lifts a thing first found no way, whether or not the verdict still holds: the packaged things and spots
+		/// of a placement, and the storage containers somebody's own thing was hauled to. Each with the ticket of the route
+		/// asked since and the belief it was asked under; gone once one finds a way (AIDecisionSystem::chainRouteEnd).
+		std::vector<std::pair<PlaceKey, std::pair<std::uint64_t, std::uint64_t>>> waysToProve;
+
+		[[nodiscard]] bool hasWayToProve(PlaceKey target) const {
+			return std::ranges::find(waysToProve, target, &decltype(waysToProve)::value_type::first) != waysToProve.end();
+		}
 
 		/// How many times a need's next nearest-of round is doubled, kept by the query its first `go` asks: each round of
 		/// a need that found no known way names twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the

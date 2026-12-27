@@ -1236,7 +1236,8 @@ private:
 		enum class Kind : uint8_t { Offered, NotNow, Over };
 		Kind		kind = Kind::Over;
 		const char* givenUp = nullptr;
-		/// Not now, for somebody's work is moving it (isMovingThing): it is to be waited for, and nothing chosen in its place.
+		/// Not now, for somebody's work is moving it (isMovingThing), and he could fetch it from where it lies, or once it is
+		/// carried from where it goes: it is to be waited for, and nothing chosen in its place.
 		bool onItsWay = false;
 	};
 	/// Each judges its step and changes nothing; `offer` takes the step's targets when it is Offered. The first is for what

@@ -9286,7 +9286,7 @@ namespace ecs::test {
 
 		// The door opens as a route to the spot is out, asked before he knew of it, and nothing else moves after.
 		const auto askedAgain = [&] {
-			const auto& failed = world->getComponent<SourceReachMemo>(colonist)->failedInstalls;
+			const auto& failed = world->getComponent<SourceReachMemo>(colonist)->waysToProve;
 			return !failed.empty() && nav->routeTicketLive(failed.front().second.first);
 		};
 		const Site later = buildSite({-4.0F, 9.0F}, {{-3.0F, 9.0F}});
@@ -12984,6 +12984,19 @@ namespace ecs::test {
 			return runLanding([&] { return taking(colonist, item); }) && runStill([&] { return carries(colonist, item); }, 1000);
 		}
 
+		/// Somebody who does nothing else has claims on bringing an axe to `container`.
+		void bringsAnAxeTo(EntityID container) {
+			const EntityID other = createColonist({220.0F, 0.0F});
+			world->addComponent<PlayerControlled>(other, PlayerControlled{});
+			Task& task = *getTask(other);
+			ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
+			task.claims.clear();
+			task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+			ASSERT_TRUE(task.claims.push(Claim::inbound(container, axeId, 1)));
+			ASSERT_TRUE(task.claims.push(Claim::inFlight(GoalTaskRegistry::Get().getGoalByDestination(container)->id, axeId, 1)));
+			ai->appendClaims(other, task);
+		}
+
 		/// Ten decisions and more, in which `item` never leaves where it is.
 		[[nodiscard]] bool stays(EntityID item) {
 			const EntityID holder = holderOf(item);
@@ -13276,6 +13289,51 @@ namespace ecs::test {
 		EXPECT_NE(stall(), WorkStall::None);
 	}
 
+	// The best shelf has one place, and another axe is on its way to it: hers is counted toward the next, where he would take it.
+	TEST_F(HaulForOwnerTest, TheWorkTableCountsItTowardTheShelfThatStillTakesIt) {
+		const EntityID best = shelf({30.0F, 0.0F}, StoragePriority::High);
+		world->getComponent<StorageConfiguration>(best)->setRule(
+			StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High, .maxAmount = 1}
+		);
+		const EntityID next = shelf({40.0F, 0.0F});
+		world->addComponent<PlayerControlled>(bob, PlayerControlled{});
+		herAxe({5.0F, 0.0F});
+		runStill([] { return false; }, 100);
+		const auto goesTo = [&] {
+			const OpenWorkCount count = countOpenWork(*world, ecs::testing::shippedEntries());
+			const auto			piece = std::ranges::find_if(count.work, [](const OpenWork& each) { return !each.ownedPlaces.empty(); });
+			return piece != count.work.end() ? GoalTaskRegistry::Get().getGoal(piece->rootGoalId)->destinationEntity : kInvalidEntity;
+		};
+		EXPECT_EQ(goesTo(), best);
+		bringsAnAxeTo(best);
+		EXPECT_EQ(goesTo(), next);
+	}
+
+	// A thing already where nothing better takes it is weighed against no container; it is again once one does.
+	TEST_F(HaulForOwnerTest, AThingInItsBestShelfIsNotWeighed) {
+		const auto weighed = [&] {
+			runStill([] { return false; }, 100);
+			return world->getSystem<StorageGoalSystem>().getThingsWeighed();
+		};
+		world->addComponent<PlayerControlled>(bob, PlayerControlled{});
+		const EntityID shared = shelf({30.0F, 0.0F});
+		const EntityID axe = herAxeOn(shared);
+		EXPECT_EQ(weighed(), 0U);
+		shelf({32.0F, 0.0F}, StoragePriority::Low);
+		EXPECT_EQ(weighed(), 0U);
+		const EntityID better = shelf({40.0F, 0.0F}, StoragePriority::High);
+		EXPECT_EQ(weighed(), 1U);
+		world->destroyEntity(better);
+		EXPECT_EQ(weighed(), 0U);
+		const EntityID lowShort = shelf({42.0F, 0.0F}, StoragePriority::Low);
+		world->getComponent<StorageConfiguration>(lowShort)->rules.front().minAmount = 1;
+		EXPECT_EQ(weighed(), 1U) << "one short of its minimum takes from any level";
+		world->destroyEntity(lowShort);
+		shelf({44.0F, 0.0F}, StoragePriority::Low, ana);
+		EXPECT_EQ(weighed(), 1U);
+		EXPECT_EQ(holderOf(axe), shared);
+	}
+
 	/// Over ground where a way to a container can be known to fail.
 	class HaulForOwnerOnRealGroundTest : public HaulForOwnerTest {
 	  protected:
@@ -13344,6 +13402,101 @@ namespace ecs::test {
 			ASSERT_TRUE(without([&] { return holderOf(axe) == best; }, 3000));
 			EXPECT_FALSE(without([&] { return holderOf(axe) != best; }, 600));
 		}
+	}
+
+	// Turned from the best on the way, he goes by what others are bringing, as when he set out: not to the shelf whose last
+	// place, or whose shortage, somebody else is about to fill.
+	TEST_F(HaulForOwnerOnRealGroundTest, TurnedAwayHePassesOverWhatAnotherWillFill) {
+		for (const bool byRoom : {true, false}) {
+			SCOPED_TRACE(byRoom);
+			startOver();
+			const EntityID best = axeRack({30.0F, 0.0F}, StoragePriority::High);
+			const EntityID spokenFor = axeRack({40.0F, 0.0F}, byRoom ? StoragePriority::Medium : StoragePriority::Low);
+			const EntityID left = axeRack({50.0F, 0.0F}, byRoom ? StoragePriority::Low : StoragePriority::Medium);
+			StorageRule&   rule = world->getComponent<StorageConfiguration>(spokenFor)->rules.front();
+			(byRoom ? rule.maxAmount : rule.minAmount) = 1;
+			ASSERT_TRUE(runStill([&] { return GoalTaskRegistry::Get().getGoalByDestination(spokenFor) != nullptr; }));
+			bringsAnAxeTo(spokenFor);
+			const EntityID axe = herAxe({5.0F, 0.0F});
+			ASSERT_TRUE(lifts(bob, axe));
+			ASSERT_EQ(getTask(bob)->chain.destination.entity(), best);
+			ASSERT_TRUE(runStill([&] { return getTask(bob)->navState == NavState::Traveling; }));
+			noWayTo(bob, best);
+			getTask(bob)->navState = NavState::CantFindWayTo;
+			ASSERT_TRUE(runStill([&] { return getTask(bob)->chain.destination.entity() != best; }, 1));
+			EXPECT_EQ(getTask(bob)->chain.destination.entity(), left);
+			EXPECT_FALSE(getTask(bob)->chain.goal.refills);
+		}
+	}
+
+	// Bob knows no way to the best shelf and could bring it to the next, so the table doesn't call it out of reach.
+	TEST_F(HaulForOwnerOnRealGroundTest, TheWorkTableAsksForAWayToAnyShelfThatTakesIt) {
+		const EntityID best = axeRack({30.0F, 0.0F}, StoragePriority::High);
+		const EntityID next = axeRack({40.0F, 0.0F}, StoragePriority::Medium);
+		set(ana, "hauling", kWorkForbidden);
+		world->addComponent<PlayerControlled>(bob, PlayerControlled{});
+		herAxe({5.0F, 0.0F});
+		runStill([] { return false; }, 100);
+		const auto stall = [&] {
+			const OpenWorkCount count = countOpenWork(*world, ecs::testing::shippedEntries());
+			return WorkStalls(*world, ecs::testing::shippedEntries(), count).of(rowNamed("stock_tools")).stall;
+		};
+		noWayTo(bob, best);
+		EXPECT_EQ(stall(), WorkStall::EveryoneBusy);
+		noWayTo(bob, next);
+		EXPECT_EQ(stall(), WorkStall::Unreachable);
+	}
+
+	// Her box is walled in and her axe is on a shared shelf, while walls go up elsewhere and every verdict lapses. He finds out
+	// once that there is no way, puts it back, and brings it when a door opens.
+	TEST_F(HaulForOwnerOnRealGroundTest, ATripToAWalledInBoxIsMadeOnce) {
+		assets::ConstructionRegistry::Get().clear();
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		construction::ConstructionWorld construction;
+		nav->setConstructionWorld(&construction);
+		world->registerSystem<MovementSystem>();
+		world->registerSystem<PhysicsSystem>();
+		const EntityID box = shelf({20.0F, 0.0F}, StoragePriority::Medium, ana);
+		const EntityID shared = shelf({10.0F, 6.0F});
+		const EntityID axe = herAxeOn(shared);
+		const auto	   west = wallIn(construction, {18000, -2000}, {22000, 2000}, bob);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		int			 lifted = 0;
+		int			 epochMoves = 0;
+		bool		 held = false;
+		std::int64_t wallsUp = 0;
+		const auto	 runTicks = [&](int ticks, bool wallsGoUp, const auto& done) {
+			for (int tick = 0; tick < ticks && !done(); ++tick) {
+				if (wallsGoUp && tick % 20 == 0) {
+					const std::int64_t east = -30000 - 1000 * wallsUp++;
+					const auto		   wall = construction.commitSegment(
+						construction::test::landingFrame(), {east, 20000}, {east, 22000}, "Wood", "Standard", construction::kInvalidFoundation,
+						construction.version()
+					);
+					ASSERT_TRUE(wall.ok());
+					construction.setSegmentState(wall.createdSegments.front(), construction::FoundationState::Built);
+				}
+				const std::uint64_t epoch = nav->connectivityEpoch();
+				world->update(0.1F);
+				epochMoves += nav->connectivityEpoch() != epoch ? 1 : 0;
+				const bool holds = carries(bob, axe);
+				lifted += holds && !held ? 1 : 0;
+				held = holds;
+			}
+		};
+		ASSERT_NO_FATAL_FAILURE(runTicks(6000, true, [] { return false; }));
+		EXPECT_GT(epochMoves, 20);
+		EXPECT_EQ(lifted, 1) << "he knows of no wall in the way until he asks for a route";
+		EXPECT_EQ(holderOf(axe), shared);
+
+		const auto door = construction.addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		world->getComponent<Memory>(bob)->rememberOpening(static_cast<std::uint64_t>(door));
+		ASSERT_NO_FATAL_FAILURE(runTicks(2000, false, [&] { return holderOf(axe) == box; }));
+		EXPECT_EQ(holderOf(axe), box);
+		nav->setConstructionWorld(nullptr);
+		assets::ConstructionRegistry::Get().clear();
 	}
 
 	// Nobody can stand at the best shelf: it is passed over before he sets out and as he comes.

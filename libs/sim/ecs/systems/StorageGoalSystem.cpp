@@ -9,6 +9,7 @@
 #include "../Ownership.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
+#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
@@ -23,8 +24,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -202,14 +205,57 @@ namespace ecs {
 
 	void StorageGoalSystem::listOwnedHauls() {
 		hauls.clear();
+		thingsWeighed = 0;
+		// The highest level at which a kind of thing is taken in its owner's own storage containers, and the highest rank
+		// (destinationRank) in the shared ones: one already there has nowhere better, however near another is (mayPull).
+		struct Best {
+			std::optional<StoragePriority> own;
+			uint8_t						   sharedRank = 0;
+		};
+		const assets::AssetRegistry&					 registry = assets::AssetRegistry::Get();
+		std::map<std::pair<EntityID, uint32_t>, Best> bests;
+		const auto										 bestFor = [&](EntityID owner, const assets::AssetDefinition& definition) -> const Best& {
+			  const uint32_t item = registry.getDefNameId(definition.defName);
+			  const auto [at, isNew] = bests.try_emplace({owner, item});
+			  if (isNew) {
+				  world->visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration& config) {
+					  const EntityID whose = ownerOf(*world, container);
+					  if (!config.acceptsItem(definition.defName, definition.category) || (whose != kInvalidEntity && whose != owner)) {
+						  return true;
+					  }
+					  const StoragePriority level = config.getPriorityFor(definition.defName, definition.category);
+					  if (whose == owner) {
+						  at->second.own = std::max(at->second.own.value_or(level), level);
+					  } else {
+						  const bool isShort = unitsBelowMinimum(*world, registry, container, item) > 0;
+						  at->second.sharedRank = std::max(at->second.sharedRank, destinationRank(level, isShort));
+					  }
+					  return true;
+				  });
+			  }
+			  return at->second;
+		};
+		const auto isWellPlaced = [&](const PlacedStack& stack, EntityID owner) {
+			const auto*	   config = stack.place != ItemPlace::Pile ? world->getComponent<StorageConfiguration>(stack.holder) : nullptr;
+			const auto*	   definition = registry.getDefinition(stack.defName);
+			const EntityID whose = ownerOf(*world, stack.holder);
+			if (config == nullptr || definition == nullptr || !config->acceptsItem(definition->defName, definition->category) ||
+				(whose != kInvalidEntity && whose != owner)) {
+				return false;
+			}
+			const StoragePriority level = config->getPriorityFor(definition->defName, definition->category);
+			const Best&			  best = bestFor(owner, *definition);
+			return whose == owner ? level >= best.own : !best.own.has_value() && static_cast<uint8_t>(level) >= best.sharedRank;
+		};
 		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
 			const auto* at = world->getComponent<Location>(stack.holder);
 			const bool	rests = stack.place == ItemPlace::Pile || world->hasComponent<StorageConfiguration>(stack.holder);
 			const EntityID owner = ownerOf(*world, stack.uniqueItem);
 			if (owner == kInvalidEntity || at == nullptr || !rests || world->hasComponent<LaidByPack>(stack.uniqueItem) ||
-				isInClothesSteps(*world, owner, stack.uniqueItem)) {
+				isInClothesSteps(*world, owner, stack.uniqueItem) || isWellPlaced(stack, owner)) {
 				return;
 			}
+			++thingsWeighed;
 			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
 			std::vector<StorageChoice> choices = storageFor(*world, stack.uniqueItem, source, at->point, kWorkDistanceLimitMeters);
 			if (!choices.empty()) {

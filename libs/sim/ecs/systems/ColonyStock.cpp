@@ -12,10 +12,12 @@
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PlaceKey.h"
+#include "../StoreOrDrop.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
 #include "../WorkServices.h"
 #include "../World.h"
+#include "../components/ChainProgress.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
 #include "../components/Location.h"
@@ -165,6 +167,63 @@ namespace ecs {
 																	  destinationRank(level, refills),
 																	  registry.getDefNameId(definition->defName)
 																  );
+	}
+
+	OpenStorage::OpenStorage(
+		World& storageWorld, const assets::AssetRegistry& definitions, StorageContainerRoomCache& roomCache, const ClaimIndex& claimIndex,
+		ClaimExclusion asker, const ChainGoal* runningGoal
+	)
+		: world(storageWorld),
+		  registry(definitions),
+		  rooms(roomCache),
+		  claims(claimIndex),
+		  self(asker),
+		  running(runningGoal) {}
+
+	const OpenStorage::Room& OpenStorage::roomIn(EntityID container, uint32_t item) {
+		const auto [at, isNew] = asked.try_emplace({container, item});
+		Room& room = at->second;
+		if (!isNew) {
+			return room;
+		}
+		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(container);
+		const auto*		config = world.getComponent<StorageConfiguration>(container);
+		const auto*		store = world.getComponent<Inventory>(container);
+		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || root->status != GoalStatus::Available || config == nullptr ||
+			store == nullptr || world.hasComponent<Packaged>(container)) {
+			return room;
+		}
+		const assets::AssetDefinition& definition = *registry.getDefinitionById(item);
+		if (storageRoomFor(*config, *store, definition.defName, definition.category) > claims.inboundItems(container, item, self) &&
+			rooms.roomNetOfInbound(world, registry, claims, self, container, item) > 0) {
+			room.root = root;
+			// Somebody's own container asks nothing of the colony.
+			room.isShort = ownerOf(world, container) == kInvalidEntity && refillLeft(world, registry, claims, self, *root, item) > 0;
+		}
+		return room;
+	}
+
+	std::vector<OpenStorage::Way> OpenStorage::waysFor(EntityID thing, EntityID source, std::span<const StorageChoice> choices) {
+		const uint32_t			   item = registry.getDefNameId(world.getComponent<UniqueItem>(thing)->defName);
+		std::vector<StorageChoice> open;
+		for (StorageChoice choice : choices) {
+			const Room& room = roomIn(choice.container, item);
+			if (room.root == nullptr) {
+				continue;
+			}
+			const bool refilling = running != nullptr && running->uniqueItem == thing && running->rootGoalId == room.root->id && running->refills &&
+								   ownerOf(world, choice.container) == kInvalidEntity;
+			choice.isShort = room.isShort || refilling;
+			if (mayPull(world, registry, thing, source, choice.container, choice.isShort)) {
+				open.push_back(choice);
+			}
+		}
+		rankStorage(open);
+		std::vector<Way> ways;
+		for (const StorageChoice& choice : open) {
+			ways.push_back({.root = roomIn(choice.container, item).root, .choice = choice});
+		}
+		return ways;
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {

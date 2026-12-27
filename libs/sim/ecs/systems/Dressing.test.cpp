@@ -440,19 +440,27 @@ namespace ecs {
 		};
 
 
-		// No way there as she decides is no way there now: she waits, and goes once there is one.
-		TEST_F(DressingOnGroundTest, WithNoWayToItNowSheWaitsForOne) {
-			const EntityID coat = lying("Coat", {6.0F, 0.0F});
-			remember(ada, {6.0F, 0.0F}, "Coat", assets::CapabilityType::Carryable);
-			runFrames(5);
-			noWayTo(ada, "Coat", {6.0F, 0.0F});
-			tellAda({on(coat)});
-			runFrames(10);
-			EXPECT_TRUE(isChanging(*world, ada));
-			EXPECT_FALSE(isRunning(ada, "human/put_on"));
-			++world->getComponent<Memory>(ada)->beliefVersion;
-			ASSERT_TRUE(runUntilChanged(ada));
-			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
+		// With no way there she gives it up. What she laid by to sleep waits for one, for it goes on before anything else does.
+		TEST_F(DressingOnGroundTest, WithNoWayToItOnlyWhatSheLaidByWaitsForOne) {
+			for (const bool laidBy : {false, true}) {
+				SCOPED_TRACE(laidBy);
+				const glm::vec2 at{6.0F, laidBy ? 4.0F : 0.0F};
+				const EntityID	coat = lying("Coat", at);
+				setOwner(*world, coat, ada);
+				runFrames(5);
+				noWayTo(ada, "Coat", at);
+				if (laidBy) {
+					fileLaidByStep(*world, ada, coat, {});
+				} else {
+					tellAda({on(coat)});
+				}
+				runFrames(60);
+				EXPECT_EQ(isChanging(*world, ada), laidBy);
+				EXPECT_FALSE(isRunning(ada, "human/put_on"));
+				++world->getComponent<Memory>(ada)->beliefVersion;
+				ASSERT_TRUE(runUntilChanged(ada));
+				EXPECT_EQ(whereIs(coat).place, laidBy ? ItemPlace::Worn : ItemPlace::Pile);
+			}
 		}
 
 		// ===== No room =====

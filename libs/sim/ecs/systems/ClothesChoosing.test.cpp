@@ -358,6 +358,82 @@ namespace ecs::test {
 			EXPECT_FALSE(hauls(ben));
 		}
 
+		/// Those shoes where a way to them, or to the wardrobe, can be known to fail for her.
+		class ShoesOutOfHerReachTest : public ShoesOnTheirWayTest {
+		  protected:
+			void SetUp() override {
+				ShoesOnTheirWayTest::SetUp();
+				meshGround();
+			}
+
+			/// Until `done`, she having no way to the shoes where they lie, nor to the wardrobe.
+			template <typename Done> [[nodiscard]] bool runWithNoWay(Done done, int mostFrames = 4000) {
+				return runUntil(
+					[&] {
+						noWayTo(ada, "Shoes", {15.0F, 0.0F});
+						noWayTo(ada, "Wardrobe", {20.0F, 0.0F});
+						return done();
+					},
+					mostFrames
+				);
+			}
+
+			[[nodiscard]] bool isAfter(EntityID shoes) { return clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shoes) != nullptr; }
+		};
+
+		// Ben is on his way to them, or has them: either way she could never get to them, so she lets them be and takes the others.
+		TEST_F(ShoesOutOfHerReachTest, SheDoesNotWaitForWhatSheCouldNotGetTo) {
+			for (const bool lifted : {false, true}) {
+				SCOPED_TRACE(lifted);
+				TearDown();
+				walking = false;
+				SetUp();
+				if (lifted) {
+					ASSERT_TRUE(benLifts());
+				} else {
+					walking = true;
+					ASSERT_TRUE(runUntil([&] { return hauls(ben); }));
+				}
+				noWayTo(ada, "Shoes", {15.0F, 0.0F});
+				noWayTo(ada, "Wardrobe", {20.0F, 0.0F});
+				world->removeComponent<PlayerControlled>(ada);
+				bool wanted = false;
+				EXPECT_TRUE(runWithNoWay([&] {
+					wanted = wanted || isAfter(hers);
+					return isAfter(shared);
+				}));
+				EXPECT_FALSE(wanted);
+				EXPECT_TRUE(hauls(ben));
+				walking = false;
+				EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
+				EXPECT_EQ(ownerOf(*world, hers), ada);
+			}
+		}
+
+		// She waits for him, and the way to the wardrobe shuts: she waits no longer.
+		TEST_F(ShoesOutOfHerReachTest, HerWaitEndsOnceSheCouldNotGetToThemWhereTheyGo) {
+			ASSERT_TRUE(benLifts());
+			world->removeComponent<PlayerControlled>(ada);
+			ASSERT_TRUE(runUntil([&] { return isAfter(hers); }));
+			runFrames(200);
+			ASSERT_TRUE(isAfter(hers));
+			ASSERT_TRUE(holdsItem(inventoryOf(ben), hers));
+			EXPECT_TRUE(runWithNoWay([&] { return !isAfter(hers) && isAfter(shared); }));
+			walking = false;
+			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
+		}
+
+		// Nobody is moving them: she gives them up, and they are anybody's to haul again.
+		TEST_F(ShoesOutOfHerReachTest, GivenUpOnTheyAreHauled) {
+			tellAda({on(hers)});
+			world->removeComponent<PlayerControlled>(ada);
+			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box; }));
+			EXPECT_FALSE(isAfter(hers));
+			EXPECT_EQ(ownerOf(*world, hers), ada);
+			++world->getComponent<Memory>(ada)->beliefVersion;
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, hers) || hasOn(ada, shared); }));
+		}
+
 		// ===== Work =====
 
 		TEST_F(ChoosingClothesTest, ARunOfTreesBringsGlovesAndASingleTreeDoesNot) {

@@ -1440,23 +1440,25 @@ namespace ecs {
 			return {.givenUp = "it is gone"};
 		}
 		const bool onAnother = where.has_value() && where->holder != decision.entity && world->hasComponent<Colonist>(where->holder);
-		if (!mayTake(*world, decision.entity, step.item) || (onAnother && !isMovingThing(*world, where->holder, step.item))) {
+		const std::optional<ClaimHolder> claimant = m_claims.useHolder(ClaimTarget::entity(step.item), ClaimExclusion::of(decision.currentTask));
+		const EntityID					 mover = onAnother ? where->holder : claimant.has_value() ? claimant->colonist : kInvalidEntity;
+		const bool						 isMoving = isMovingThing(*world, mover, step.item);
+		if (!mayTake(*world, decision.entity, step.item) || (onAnother && !isMoving)) {
 			return {.givenUp = "it is somebody else's now"};
-		}
-		if (onAnother) {
-			return kOnItsWay;
 		}
 		if ((where.has_value() && where->holder == decision.entity && where->place == ItemPlace::Worn) || (has && step.kind == ClothesStep::Kind::TakeBack)) {
 			return kOver;
 		}
-		const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, step.item, where);
-		const std::optional<ClaimHolder> claimant = m_claims.useHolder(ClaimTarget::entity(step.item), ClaimExclusion::of(decision.currentTask));
-		if (claimant.has_value()) {
-			return isMovingThing(*world, claimant->colonist, step.item) ? kOnItsWay : kNotNow;
-		}
-		// On its way between two places.
-		if (!target.has_value()) {
+		if (claimant.has_value() && !isMoving) {
 			return kNotNow;
+		}
+		// One somebody carries is fetched, as any is, from where it will be.
+		const std::optional<ItemWhere> rests =
+			onAnother ? std::optional(ItemWhere{.holder = world->getComponent<Task>(mover)->chain.destination.entity(), .place = ItemPlace::Pack}) : where;
+		const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, step.item, rests);
+		// On its way between two places, or to no storage container.
+		if (!target.has_value()) {
+			return isMoving ? kOnItsWay : kNotNow;
 		}
 		offer.target = *target;
 		if (has) {
@@ -1478,8 +1480,11 @@ namespace ecs {
 		if (key != nullptr && ownerOf(*world, step.item) != decision.entity && decision.memory.getWorldEntity(*key) == nullptr) {
 			return {.givenUp = "they don't know where it is"};
 		}
-		// No way there now may be one later.
-		return chainRouteEnd(decision, *target).has_value() ? StepOutlook{StepOutlook::Kind::Offered} : kNotNow;
+		if (!chainRouteEnd(decision, *target).has_value()) {
+			// What was laid by to sleep goes back on before anything else does, so it waits for a way.
+			return step.laidBy ? kNotNow : StepOutlook{.givenUp = "there is no way to it"};
+		}
+		return isMoving ? kOnItsWay : StepOutlook{StepOutlook::Kind::Offered};
 	}
 
 	AIDecisionSystem::StepOutlook AIDecisionSystem::outlookOnPutAway(
@@ -2326,7 +2331,8 @@ namespace ecs {
 			return true;
 		}
 		const auto* reach = world->getComponent<SourceReachMemo>(colonist);
-		if (reach != nullptr && reach->hasVerdict(verdictKeyOf(target.identity, target.position))) {
+		const PlaceKey key = verdictKeyOf(target.identity, target.position);
+		if (reach != nullptr && (reach->hasVerdict(key) || reach->hasWayToProve(key))) {
 			return false;
 		}
 		const auto* radius = world->getComponent<AgentRadius>(colonist);
@@ -2561,19 +2567,14 @@ namespace ecs {
 		}
 		const assets::WorkEntry& work = library->work[workIndex];
 		const WorkChains&		 resolved = workChains[workIndex];
-		const GoalTaskRegistry&	 goals = GoalTaskRegistry::Get();
 		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
 		const ChainGoal&		 running = decision.currentTask.chain.goal;
-		// A container it could go in, by the goal that stocks it.
-		struct Way {
-			const GoalTask* root = nullptr;
-			bool			refills = false;
-			float			score = 0.0F;
-		};
+		OpenStorage				 open(*world, m_registry, m_storageContainerRooms, m_claims, self, &running);
 		struct Haul {
-			ChainTarget		 source;
-			EntityID		 owner = kInvalidEntity;
-			std::vector<Way> ways;
+			ChainTarget					  source;
+			EntityID					  owner = kInvalidEntity;
+			std::vector<OpenStorage::Way> ways;
+			float						  score = 0.0F;
 		};
 		// Brings storageContainerKnowledge up to date.
 		uint64_t stamp = 0;
@@ -2598,47 +2599,19 @@ namespace ecs {
 			if (!known || liftForWork(decision, item) == 0) {
 				continue;
 			}
-			const assets::AssetDefinition& definition = *m_registry.getDefinitionById(item);
-			const float					   away = metersApart(decision.position, source->position);
-			std::vector<StorageChoice>	   choices;
-			for (StorageChoice choice : each.choices) {
-				const GoalTask* root = goals.getGoalByDestination(choice.container);
-				if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || root->status != GoalStatus::Available ||
-					switchedOff(decision, workIndex, *root, *root, item) || !containerTakes(*world, choice.container, each.item)) {
-					continue;
-				}
-				// What the colony is short of, less what others are bringing. Somebody's own container asks nothing of it.
-				const bool refilling = running.uniqueItem == each.item && running.rootGoalId == root->id && running.refills;
-				choice.isShort = ownerOf(*world, choice.container) == kInvalidEntity &&
-								 (refilling || refillLeft(*world, m_registry, m_claims, self, *root, item) > 0);
-				const uint32_t mostTaken = storageRoomFor(
-					*world->getComponent<StorageConfiguration>(choice.container), *world->getComponent<Inventory>(choice.container), definition.defName,
-					definition.category
-				);
-				if (mostTaken > m_claims.inboundItems(choice.container, item, self) &&
-					m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, choice.container, item) > 0 &&
-					mayPull(*world, m_registry, each.item, loose ? kInvalidEntity : each.from.holder, choice.container, choice.isShort)) {
-					choices.push_back(choice);
-				}
+			std::vector<OpenStorage::Way> ways = open.waysFor(each.item, loose ? kInvalidEntity : each.from.holder, each.choices);
+			std::erase_if(ways, [&](const OpenStorage::Way& way) { return switchedOff(decision, workIndex, *way.root, *way.root, item); });
+			if (ways.empty()) {
+				continue;
 			}
-			rankStorage(choices);
-			std::vector<Way> ways;
-			for (const StorageChoice& choice : choices) {
-				const GoalTask* root = goals.getGoalByDestination(choice.container);
-				const auto		level = m_storageContainerRooms.priority(*world, m_registry, choice.container, item);
-				ways.push_back({
-					.root = root,
-					.refills = choice.isShort,
-					.score = static_cast<float>(static_cast<int>(level.value_or(StoragePriority::Low)) * tuning.getStoragePriorityWeight()) - away -
-							 choice.meters,
-				});
-			}
-			if (!ways.empty()) {
-				hauls.push_back({.source = *source, .owner = owner, .ways = std::move(ways)});
-			}
+			const StorageChoice& best = ways.front().choice;
+			const auto			 level = m_storageContainerRooms.priority(*world, m_registry, best.container, item);
+			const float			 score = static_cast<float>(static_cast<int>(level.value_or(StoragePriority::Low)) * tuning.getStoragePriorityWeight()) -
+								metersApart(decision.position, source->position) - best.meters;
+			hauls.push_back({.source = *source, .owner = owner, .ways = std::move(ways), .score = score});
 		}
 		std::ranges::sort(hauls, {}, [](const Haul& haul) {
-			return std::tuple(!haul.ways.front().refills, -haul.ways.front().score, haul.source.uniqueItem);
+			return std::tuple(!haul.ways.front().choice.isShort, -haul.score, haul.source.uniqueItem);
 		});
 		bool found = false;
 		for (const Haul& haul : hauls) {
@@ -2648,7 +2621,7 @@ namespace ecs {
 				continue;
 			}
 			const uint32_t item = haul.source.item;
-			for (const Way& way : haul.ways) {
+			for (const OpenStorage::Way& way : haul.ways) {
 				ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}};
 				offer.ages = work.ages;
 				offer.stocks = true;
@@ -2659,7 +2632,7 @@ namespace ecs {
 					.rootGoalId = way.root->id,
 					.item = item,
 					.quantity = 1,
-					.refills = way.refills,
+					.refills = way.choice.isShort,
 					.uniqueItem = haul.source.uniqueItem,
 					.owner = haul.owner,
 				};
@@ -3513,17 +3486,17 @@ namespace ecs {
 			return target.position;
 		}
 		const std::optional<world::WorldPoint> end = routeEndFor(here, decision.hisLabel, decision.agentRadius, target.position);
-		// A packaged thing or its spot he once found no way to is offered again only when a route, asked while he does other
+		// Where he once found no way for a thing he lifts first is offered again only when a route, asked while he does other
 		// work and no oftener than its verdict lapses, finds one: he would lift the thing only to set it down.
-		const auto failed = std::ranges::find(decision.sourceReach.failedInstalls, verdictKeyOf(target.identity, target.position), &decltype(SourceReachMemo::failedInstalls)::value_type::first);
-		if (failed == decision.sourceReach.failedInstalls.end() || !end.has_value()) {
+		const auto failed = std::ranges::find(decision.sourceReach.waysToProve, verdictKeyOf(target.identity, target.position), &decltype(SourceReachMemo::waysToProve)::value_type::first);
+		if (failed == decision.sourceReach.waysToProve.end() || !end.has_value()) {
 			return end;
 		}
 		const std::optional<NavigationSystem::RouteAnswer> answer = m_navSystem->takeRouteAnswer(failed->second.first);
 		// An answer under a belief he has left since says nothing, and the route is asked again.
 		const bool wayFound = answer.has_value() && answer->outcome == nav::RouteOutcome::Routed && failed->second.second == decision.memory.beliefVersion;
 		if (wayFound) {
-			decision.sourceReach.failedInstalls.erase(failed);
+			decision.sourceReach.waysToProve.erase(failed);
 		} else if (answer.has_value() && failed->second.second == decision.memory.beliefVersion) {
 			// Under the epoch it was searched in, so one that is already out of date lapses.
 			decision.sourceReach.recordVerdict(failed->first, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);

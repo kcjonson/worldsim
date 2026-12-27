@@ -68,8 +68,9 @@ namespace ecs {
 	[[nodiscard]] std::vector<EntityID> ownTools(const World& world, EntityID colonist, std::string_view toolType);
 
 	/// What `colonist` gives up for a slot he needs: a spare, a one-hand tool of his in `inventory` with another of its type
-	/// that stays. The one in a hand stays before one on the belt, and that before one in the pack; `lifted`, out of a hand
-	/// this moment, stays before all. Neither is one that he hauls to storage, or that a step of his clothes names.
+	/// that stays. One the player gave him stays, and so does the one at work: `lifted`, out of a hand this moment, or else the
+	/// one in a hand. Of the rest one in the pack goes before one on the belt, and that before one in a hand. None is one
+	/// that he hauls to storage, or that a step of his clothes names.
 	/// kInvalidEntity when he has no spare.
 	[[nodiscard]] EntityID
 	toolToPartWith(const World& world, EntityID colonist, const Inventory& inventory, EntityID lifted = kInvalidEntity);

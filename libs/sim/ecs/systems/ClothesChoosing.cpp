@@ -637,12 +637,13 @@ namespace ecs {
 			}
 			const ChosenClothes::Lacking::Kind kind{m_registry.getDefNameId(thing->defName), thing->material};
 			const auto*						   at = world->getComponent<Location>(stack.holder);
-			if (!wouldDo(kind.first) || std::ranges::find(lacking.offered, kind) != lacking.offered.end() || at == nullptr) {
+			const bool told = colony.toldToWear(stack.uniqueItem) == decision.entity;
+			if (!wouldDo(kind.first) || (!told && std::ranges::find(lacking.offered, kind) != lacking.offered.end()) || at == nullptr) {
 				return;
 			}
 			const EntityID whose = whoseToWear(*world, spokenFor, stack.uniqueItem, stack.holder);
 			const float	   meters = metersApart(decision.position, at->point);
-			if ((whose == kInvalidEntity || whose == decision.entity) && meters <= lacking.farthest &&
+			if ((whose == kInvalidEntity || whose == decision.entity) && (told || meters <= lacking.farthest) &&
 				mayTake(*world, decision.entity, stack.holder) && knowsPlaceOf(*world, decision.entity, stack.uniqueItem, stack.holder)) {
 				there.push_back({.meters = meters, .item = stack.uniqueItem, .where = {.holder = stack.holder, .place = stack.place}});
 			}
@@ -694,7 +695,14 @@ namespace ecs {
 			}
 			lacksAny = lacksAny || isBare[slot] || !unmet[slot].empty();
 		}
-		if (!lacksAny) {
+		// What they were told to wear and gave up on is wanted, whatever else they have on.
+		for (const outfits::ToldToWear& told : colony.clothingOf(decision.entity).told) {
+			const auto* thing = world->getComponent<UniqueItem>(told.item);
+			if (thing != nullptr && std::ranges::find(chosen.gaveUp, told.item) != chosen.gaveUp.end()) {
+				lacking.wouldDo.push_back(m_registry.getDefNameId(thing->defName));
+			}
+		}
+		if (!lacksAny && lacking.wouldDo.empty()) {
 			return;
 		}
 		for (const std::string& defName : m_registry.getDefinitionNames()) {
