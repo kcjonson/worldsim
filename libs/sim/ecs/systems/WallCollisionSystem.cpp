@@ -1,12 +1,16 @@
 #include "WallCollisionSystem.h"
 
+#include "DoorSystem.h"
+
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Location.h"
+#include "../components/WildAnimal.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/OpeningGeometry.h>
 #include <construction/WallSides.h>
 
 #include <world/chunk/ChunkCoordinate.h>
@@ -28,16 +32,22 @@ namespace {
 
 	namespace cons = construction;
 
+	// The [from, to] share of the centreline a built door leaves open.
+	struct DoorSpan {
+		float				 from = 0.0F;
+		float				 to = 0.0F;
+		const cons::Opening* door = nullptr;
+	};
+
 	// One built wall's band (construction::wallBand, the footprint a wall also waits on to be clear
 	// before it completes), its ends as points, read exactly from the construction world's millimetres,
-	// and its precomputed door-gap spans (the [t0,t1] centerline ranges of built pathable openings). All
-	// resolved once per update() so the per-agent inner loop stays cheap -- no registry lookups and no
-	// rescan of every opening per agent.
+	// and its precomputed door-gap spans. All resolved once per update() so the per-agent inner loop stays
+	// cheap -- no registry lookups and no rescan of every opening per agent.
 	struct SolidWall {
-		cons::WallBand						 band;
-		world::WorldPoint					 start;
-		world::WorldPoint					 end;
-		std::vector<std::pair<float, float>> doorSpans;
+		cons::WallBand		  band;
+		world::WorldPoint	  start;
+		world::WorldPoint	  end;
+		std::vector<DoorSpan> doorSpans;
 	};
 
 	constexpr float kMillimetersPerMeter = 1000.0F;
@@ -62,6 +72,20 @@ namespace {
 	std::pair<float, float> openSpan(const cons::Opening& opening, const assets::OpeningTypeDef& type, float wallLengthMm) {
 		const float halfExtent = (static_cast<float>(type.widthMm) * 0.5F) / wallLengthMm;
 		return {std::clamp(opening.t - halfExtent, 0.0F, 1.0F), std::clamp(opening.t + halfExtent, 0.0F, 1.0F)};
+	}
+
+	// A door `doors` doesn't hold yet was solid wall until this tick, with nobody in it.
+	bool letsIn(const DoorSystem* doors, const cons::Opening& door, bool isAnimal) {
+		std::optional<DoorSystem::Passage> passage;
+		if (doors != nullptr) {
+			passage = doors->passageOf(door.id);
+		}
+		if (!passage.has_value()) {
+			passage = DoorSystem::Passage{
+				.people = door.setting != cons::DoorSetting::LockedClosed, .animals = door.setting == cons::DoorSetting::AlwaysOpen
+			};
+		}
+		return isAnimal ? passage->animals : passage->people;
 	}
 
 } // namespace
@@ -126,19 +150,16 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 		SolidWall band{.band = *wallBand, .start = first->point, .end = second->point, .doorSpans = {}};
 
 		// Precompute this segment's door gaps ONCE here, not per agent: the
-		// centerline span [t0,t1] of every BUILT, PATHABLE opening. Windows
-		// (non-pathable) and blueprint openings leave the band solid.
+		// centerline span of every BUILT door. Windows and blueprint openings
+		// leave the band solid.
 		const float segLengthMm = metersApart(band.start, band.end) * kMillimetersPerMeter;
 		if (segLengthMm > 0.0F) {
 			for (const cons::Opening& op : m_construction->openings()) {
-				if (op.segment != seg.id || op.state != cons::FoundationState::Built) {
+				if (op.segment != seg.id || op.state != cons::FoundationState::Built || !cons::isDoor(op)) {
 					continue;
 				}
-				const auto* type = registry.getOpeningType(op.type);
-				if (type == nullptr || !type->pathable) {
-					continue;
-				}
-				band.doorSpans.push_back(openSpan(op, *type, segLengthMm));
+				const auto [from, to] = openSpan(op, *registry.getOpeningType(op.type), segLengthMm);
+				band.doorSpans.push_back({.from = from, .to = to, .door = &op});
 			}
 		}
 		bands.push_back(std::move(band));
@@ -155,6 +176,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 	// Each agent is pushed in its chunk's own frame (world-coordinates.md section 4), into which the bands are read
 	// once.
 	std::unordered_map<world::ChunkCoordinate, std::vector<SolidWall>> bandsByFrame;
+	const DoorSystem*												   doors = world->tryGetSystem<DoorSystem>();
 	for (int iter = 0; iter < 2; ++iter) {
 		for (auto [entity, location, radius] : world->view<Location, AgentRadius>()) {
 			const world::ChunkCoordinate chunk = location.point.chunk();
@@ -180,12 +202,12 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 				const float tProj = glm::dot(band.band.closestPoint(p) - band.band.start, d) / len2;
 
 				// Door-gap exemption: if the projection lands in one of this band's
-				// precomputed pathable-opening spans, the wall has a real gap there
-				// and the agent may pass through it.
+				// precomputed door spans, the wall has a real gap there, and the agent
+				// may pass through it if the door lets them in.
 				bool inDoorGap = false;
-				for (const std::pair<float, float>& span : band.doorSpans) {
-					if (tProj >= span.first && tProj <= span.second) {
-						inDoorGap = true;
+				for (const DoorSpan& span : band.doorSpans) {
+					if (tProj >= span.from && tProj <= span.to) {
+						inDoorGap = letsIn(doors, *span.door, world->hasComponent<WildAnimal>(entity));
 						break;
 					}
 				}

@@ -54,6 +54,7 @@ namespace ecs {
 		constexpr float		kTick = 1.0F / 60.0F;
 		constexpr float		kRadius = 0.3F;
 		constexpr float		kNearFace = 0.1F;
+		constexpr float		kBesideWall = kNearFace + kRadius - 0.01F; // off the centreline, less what rounding a place can take
 		constexpr float		kOpenAhead = 0.5F;
 		constexpr double	kHoldOpen = 1.0;
 		constexpr glm::vec2 kDoorway{4.0F, 0.0F};
@@ -213,26 +214,35 @@ namespace ecs {
 			}
 		}
 
-		// An animal opens a door neither by its route nor by touching it, but one that is open never shuts on it.
+		// An animal opens a door neither by its route nor by touching it, which only puts it back out. It goes into one kept open,
+		// and that never shuts on it, nor squeezes it out, once it is an ordinary one again.
 		TEST_F(DoorSystemTest, AnAnimalOpensNoDoorButHoldsAnOpenOne) {
 			const EntityID animal = walk({4.0F, -0.45F}, {kInside});
 			world.addComponent<WildAnimal>(animal);
 			world.getComponent<MovementTarget>(animal)->speed = 0.0F;
 			world.update(kTick);
 			EXPECT_FALSE(isOpen());
-			EXPECT_TRUE(doors->doorsOnRoute(animal).empty());
+			ASSERT_EQ(doors->doorsOnRoute(animal).size(), 1U);
+			EXPECT_EQ(doors->doorsOnRoute(animal).front().door, door);
 
 			setPosition(world, animal, kLanding + kDoorway);
 			for (int tick = 0; tick < 10; ++tick) {
 				world.update(kTick);
 				ASSERT_FALSE(isOpen());
 			}
+			EXPECT_GT(std::abs(placeOf(animal).y), kBesideWall);
 
-			const EntityID person = stand(kDoorway);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
 			world.update(kTick);
-			EXPECT_TRUE(isOpen());
-			world.destroyEntity(person);
+			setPosition(world, animal, kLanding + kDoorway);
+			world.update(kTick);
+			setSpeed(GameSpeed::Paused);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
+			world.update(kTick);
+			EXPECT_LT(glm::distance(placeOf(animal), kDoorway), 0.01F) << "the setting waits out the pause";
+			setSpeed(GameSpeed::Normal);
 			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "the animal is in it";
+			EXPECT_LT(glm::distance(placeOf(animal), kDoorway), 0.01F);
 
 			setPosition(world, animal, kLanding + glm::vec2{4.0F, -0.45F});
 			const std::optional<double> shut = secondsUntilShut(5.0);
@@ -327,6 +337,7 @@ namespace ecs {
 				world.update(kTick);
 				ASSERT_FALSE(isOpen());
 			}
+			EXPECT_GT(std::abs(placeOf(body).y), kBesideWall) << "it is wall to him";
 
 			setPosition(world, body, kLanding + kOutside);
 			const EntityID walker = walk({4.0F, -0.45F}, {kInside});

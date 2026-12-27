@@ -334,10 +334,10 @@ namespace ecs {
 		wallStandsFor(const Structure& structure, const construction::BuiltSeamClosures& builtClosures) const;
 
 		/// Work out every Available wall umbrella's sides again when what they depend on has changed (a
-		/// segment or an opening built, added, or removed), checked every frame rather than every
+		/// segment or an opening built, added, or removed, or a door locked or unlocked), checked every frame rather than every
 		/// kUpdateFrameInterval: a wall completing beside one being built can close its loop.
 		void refreshWallStands();
-		/// The segments and openings by id and built state, hashed: what a wall's sides depend on.
+		/// The segments and openings by id and built state, and the doors locked, hashed: what a wall's sides depend on.
 		[[nodiscard]] std::uint64_t wallSidesInputs() const;
 
 		/// How far into the footprint a builder spot sits from the ring: a colonist's half-width
@@ -443,8 +443,9 @@ namespace ecs {
 		// the warning to once per entity (headless/test contexts where no callback is wired).
 		std::unordered_set<EntityID> m_warnedNoDeconstructCallback;
 
-		// The topology version and wallSidesInputs() the wall umbrellas' sides were last worked out at.
+		// The topology and door setting versions and wallSidesInputs() the wall umbrellas' sides were last worked out at.
 		std::uint64_t wallSidesVersion = 0;
+		std::uint64_t wallSidesDoorSettingVersion = 0;
 		std::uint64_t wallSidesHash = 0;
 
 		/// The spawned harvestables a site's scan reads, kept until they could have changed.

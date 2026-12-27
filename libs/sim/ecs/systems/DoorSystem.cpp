@@ -104,9 +104,22 @@ void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	++doorsRevision;
 }
 
-std::optional<DoorSystem::DoorState> DoorSystem::stateOf(cons::OpeningId door) const {
+const DoorSystem::Door* DoorSystem::find(cons::OpeningId door) const {
 	const auto found = std::ranges::lower_bound(doors, door, {}, &Door::id);
-	return found != doors.end() && found->id == door ? std::optional(found->state) : std::nullopt;
+	return found != doors.end() && found->id == door ? &*found : nullptr;
+}
+
+std::optional<DoorSystem::DoorState> DoorSystem::stateOf(cons::OpeningId door) const {
+	const Door* found = find(door);
+	return found != nullptr ? std::optional(found->state) : std::nullopt;
+}
+
+std::optional<DoorSystem::Passage> DoorSystem::passageOf(cons::OpeningId door) const {
+	const Door* found = find(door);
+	if (found == nullptr) {
+		return std::nullopt;
+	}
+	return Passage{.people = found->state.isOpen || found->setting != DoorSetting::LockedClosed, .animals = found->isClearForAnimals};
 }
 
 std::span<const DoorSystem::RouteDoor> DoorSystem::doorsOnRoute(EntityID mover) const {
@@ -176,6 +189,7 @@ void DoorSystem::refreshDoors() {
 		} else {
 			door = {.id = opening.id, .setting = opening.setting};
 			door.state.isOpen = opening.setting == DoorSetting::AlwaysOpen;
+			door.isClearForAnimals = door.state.isOpen;
 			door.neededTick = kFirstSeen;
 			isNew = true;
 		}
@@ -244,8 +258,11 @@ void DoorSystem::takeUpSettings() {
 			door.neededAtGameTime = gameTime;
 		}
 		door.setting = opening->setting;
-		if (door.setting == DoorSetting::AlwaysOpen && !door.state.isOpen) {
-			set(door, true);
+		if (door.setting == DoorSetting::AlwaysOpen) {
+			door.isClearForAnimals = true;
+			if (!door.state.isOpen) {
+				set(door, true);
+			}
 		}
 	}
 	listOpenDoors();
@@ -270,8 +287,13 @@ void DoorSystem::need(Door& door) {
 void DoorSystem::needWhereBodiesStand() {
 	for (auto [entity, location, body] : world->view<Location, AgentRadius>()) {
 		visitDoorwaysHolding(location.point, body.radiusMeters, [this, entity](std::size_t slot) {
-			if (doors[slot].state.isOpen || (doors[slot].setting != DoorSetting::LockedClosed && !world->hasComponent<WildAnimal>(entity))) {
-				need(doors[slot]);
+			Door&	   door = doors[slot];
+			const bool isAnimal = world->hasComponent<WildAnimal>(entity);
+			if (isAnimal) {
+				door.animalTick = tick;
+			}
+			if (door.state.isOpen || (door.setting != DoorSetting::LockedClosed && !isAnimal)) {
+				need(door);
 			}
 		});
 	}
@@ -282,7 +304,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 	const double		  openAhead = static_cast<double>(assets::ConstructionRegistry::Get().constraints().openAheadMeters);
 	std::size_t			  walking = 0;
 	for (auto [entity, location, target, path] : world->view<Location, MovementTarget, NavPath>()) {
-		if (!target.active || path.done() || world->hasComponent<WildAnimal>(entity)) {
+		if (!target.active || path.done()) {
 			continue;
 		}
 		Route& route = routes[entity];
@@ -294,7 +316,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 		while (route.next < route.doors.size() && route.doors[route.next].lastLeg < path.current) {
 			++route.next;
 		}
-		if (route.next == route.doors.size()) {
+		if (route.next == route.doors.size() || world->hasComponent<WildAnimal>(entity)) {
 			continue;
 		}
 		// However fast he goes, a door he walks straight at opens before any of him is in it. On a slant his side can be in it first.
@@ -388,6 +410,7 @@ void DoorSystem::closeUnneeded() {
 	const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 	std::erase_if(openDoors, [&](std::size_t slot) {
 		Door& door = doors[slot];
+		door.isClearForAnimals = door.isClearForAnimals && door.animalTick == tick;
 		if (door.neededTick == tick) {
 			return false;
 		}

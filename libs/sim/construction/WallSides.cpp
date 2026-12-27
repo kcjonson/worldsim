@@ -1,5 +1,6 @@
 #include "WallSides.h"
 
+#include "OpeningGeometry.h"
 #include "SnapGuidesDetail.h"
 #include "StructureFrame.h"
 
@@ -224,15 +225,13 @@ namespace construction {
 		}
 
 		// The regions once the segment is built: each room, and open ground last. Built doors join the
-		// regions either side of them.
+		// regions either side of them, unless locked.
 		rooms = detectRooms(world, builtClosures.structure(), closures, segmentId);
 		regionRoots.resize(rooms.size() + 1);
 		std::iota(regionRoots.begin(), regionRoots.end(), std::size_t{0});
-		const auto& registry = assets::ConstructionRegistry::Get();
 		for (const Opening& opening : world.openings()) {
-			const auto*		   type = registry.getOpeningType(opening.type);
 			const WallSegment* host = world.getSegment(opening.segment);
-			if (opening.state != FoundationState::Built || type == nullptr || !type->pathable || host == nullptr) {
+			if (opening.state != FoundationState::Built || !isDoor(opening) || opening.setting == DoorSetting::LockedClosed || host == nullptr) {
 				continue;
 			}
 			const std::optional<geometry::Vec2i64> hostFirst = vertexInFrame(frame, world, host->v0);

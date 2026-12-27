@@ -2,6 +2,7 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "CollisionSystem.h"
+#include "DoorSystem.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
@@ -12,6 +13,7 @@
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
+#include "../components/WildAnimal.h"
 
 #include <ecs/EntityPosition.h>
 #include <ecs/RouteMeters.test.h>
@@ -36,6 +38,7 @@ using ecs::test::kLanding;
 using namespace ecs;
 using assets::ConstructionRegistry;
 using construction::ConstructionWorld;
+using construction::DoorSetting;
 using construction::FoundationState;
 using construction::kInvalidFoundation;
 using construction::kInvalidOpening;
@@ -184,6 +187,98 @@ TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 	auto* location = world.getComponent<Location>(agent);
 	ASSERT_NE(location, nullptr);
 	EXPECT_EQ(location->point, kLanding + start);
+}
+
+namespace {
+	// The wall along y = 0 with a built door at its middle, x = 2, and the doors opening and shutting.
+	class DoorCollisionTest : public WallCollisionSystemTest {
+	  protected:
+		void SetUp() override {
+			WallCollisionSystemTest::SetUp();
+			door = walls.addOpening(buildWall(walls, {0, 0}, {4000, 0}), 0.5F, "Door", "Wood", "Regular");
+			ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
+			doors = &world.registerSystem<DoorSystem>();
+			doors->setConstructionWorld(&walls);
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&walls);
+		}
+
+		// Where `body` is a tick after it is set at `at`, or a tick from now where it stands.
+		glm::vec2 afterATickAt(EntityID body, glm::vec2 at) {
+			ecs::setPosition(world, body, kLanding + at);
+			return afterATick(body);
+		}
+		glm::vec2 afterATick(EntityID body) {
+			world.update(1.0F / 60.0F);
+			return world::offset(kLanding, world.getComponent<Location>(body)->point);
+		}
+		[[nodiscard]] bool isOpen() const { return doors->stateOf(door).value().isOpen; }
+
+		static constexpr float kMoved = 0.01F; // more than rounding a place can
+		static constexpr float kRadius = 0.3F;
+
+		ConstructionWorld walls;
+		World			  world;
+		DoorSystem*		  doors = nullptr;
+		OpeningId		  door = kInvalidOpening;
+	};
+} // namespace
+
+// Whoever has any part of him in the doorway when it is locked is left there, the door open round him. Once he is out and it
+// is shut it is wall, until it is unlocked.
+TEST_F(DoorCollisionTest, ALockedDoorIsWallToAPersonOnlyOnceItIsShut) {
+	const float		clear = standardHalfThicknessMeters() + kRadius;
+	const glm::vec2 outside{2.0F, -1.0F};
+	const EntityID	person = spawnAgent(world, outside, kRadius);
+	for (const glm::vec2 at : {glm::vec2{2.0F, 0.0F}, glm::vec2{2.0F, -0.35F}}) {
+		SCOPED_TRACE(at.y);
+		EXPECT_LT(glm::distance(afterATickAt(person, at), at), kMoved) << "ordinary";
+		ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
+		for (int tick = 0; tick < 10; ++tick) {
+			ASSERT_LT(glm::distance(afterATick(person), at), kMoved) << "squeezed out";
+			ASSERT_TRUE(isOpen());
+		}
+
+		afterATickAt(person, outside);
+		ASSERT_FALSE(isOpen());
+		const glm::vec2 held = afterATickAt(person, {2.0F, -0.2F});
+		EXPECT_NEAR(held.x, 2.0F, kMoved);
+		EXPECT_NEAR(held.y, -clear, kMoved);
+		EXPECT_FALSE(isOpen());
+
+		ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
+		afterATickAt(person, outside);
+	}
+}
+
+// To an animal a door is wall unless it is always open, though it stand open for a person. One in the doorway when that
+// setting ends is left there, and once out is held out.
+TEST_F(DoorCollisionTest, AnAnimalIsHeldOutOfEveryDoorNotAlwaysOpen) {
+	const float		clear = standardHalfThicknessMeters() + kRadius;
+	const glm::vec2 inIt{1.9F, -0.2F};
+	const EntityID	animal = spawnAgent(world, {2.0F, -1.0F}, kRadius);
+	world.addComponent<WildAnimal>(animal);
+	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
+	EXPECT_FALSE(isOpen());
+
+	const glm::vec2 personAt{2.2F, 0.0F};
+	const EntityID	person = spawnAgent(world, personAt, kRadius);
+	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
+	EXPECT_TRUE(isOpen());
+	EXPECT_LT(glm::distance(world::offset(kLanding, world.getComponent<Location>(person)->point), personAt), kMoved);
+	world.destroyEntity(person);
+
+	for (const DoorSetting after : {DoorSetting::Ordinary, DoorSetting::LockedClosed}) {
+		SCOPED_TRACE(static_cast<int>(after));
+		ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
+		EXPECT_LT(glm::distance(afterATickAt(animal, inIt), inIt), kMoved);
+		ASSERT_TRUE(walls.setDoorSetting(door, after));
+		for (int tick = 0; tick < 100; ++tick) {
+			ASSERT_LT(glm::distance(afterATick(animal), inIt), kMoved) << "squeezed out";
+			ASSERT_TRUE(isOpen());
+		}
+		afterATickAt(animal, {2.0F, -1.0F});
+		EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
+	}
 }
 
 // An agent at a WINDOW (built non-pathable opening) IS pushed out: windows leave
