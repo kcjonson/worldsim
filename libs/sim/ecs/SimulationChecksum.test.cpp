@@ -171,7 +171,7 @@ namespace ecs {
 			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
-				{[](DecisionTrace& trace) { trace.refillNext.emplace(); },
+				{[](DecisionTrace& trace) { trace.refillNext = DecisionTrace::RefillNext{}; },
 				 [](DecisionTrace& trace) { trace.refillNext->rootGoalId = 7; },
 				 [](DecisionTrace& trace) { trace.refillNext->item = 7; },
 				 [](DecisionTrace& trace) { trace.refillNext->units = 7; }}
