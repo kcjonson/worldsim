@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -14,6 +13,7 @@
 namespace prototype {
 
 	using geometry::globe::KindMesh;
+	using geometry::globe::NavOutline;
 	using geometry::globe::PatchReport;
 	using geometry::globe::Place;
 
@@ -97,84 +97,160 @@ namespace prototype {
 		return budget;
 	}
 
-	void VersionMesh::takeChunks(std::int64_t most, Batch& batch, Patch& next) {
-		for (std::int64_t count = 0; count < most && !chunkEvents.empty(); ++count) {
-			const ChunkEvent event = chunkEvents.front();
-			chunkEvents.pop_front();
-			if (event.isIn) {
-				asks.addSparseWater(event.chunk, batch);
-			} else {
-				asks.dropSparseWater(event.chunk, batch);
-			}
-			next.events.push_back(event);
+	void VersionMesh::gatherAsked(const GatherArgs& budget) {
+		if (asked) {
+			return;
 		}
+		Batch batch = asks.gather(askedWith(budget));
+		landings.insert(landings.end(), batch.done.begin(), batch.done.end());
+		if (batch.token != 0) {
+			asked = std::move(batch);
+		}
+	}
+
+	bool VersionMesh::restsOn(const Batch& batch, const ChunkGroup& group) const {
+		if (std::ranges::find(batch.restsOn, group.batch.token) != batch.restsOn.end()) {
+			return true;
+		}
+		// Ground brings the water of a chunk that is going again. With the old still there it would be in twice, and so dry.
+		return !group.batch.removes.empty() && std::ranges::any_of(group.events, [&](const ChunkEvent& event) {
+			return !event.isIn && std::ranges::any_of(batch.grounds, [&](std::uint32_t ground) {
+				return std::ranges::find(play.grounds[ground].chunks, event.chunk) != play.grounds[ground].chunks.end();
+			});
+		});
+	}
+
+	VersionMesh::ChunkGroup VersionMesh::makeGroup(std::int64_t most, const std::vector<ChunkGroup>& others) {
+		ChunkGroup				group;
+		std::vector<NavOutline> borderRings;
+		const auto				has = [](const ChunkGroup& each, std::int32_t chunk) {
+			 return std::ranges::find(each.events, chunk, &ChunkEvent::chunk) != each.events.end();
+		};
+		while (group.size() < most && !chunkEvents.empty()) {
+			const ChunkEvent event = chunkEvents.front();
+			if (has(group, event.chunk) || std::ranges::any_of(others, [&](const ChunkGroup& each) { return has(each, event.chunk); })) {
+				break;
+			}
+			chunkEvents.pop_front();
+			group.events.push_back(event);
+			if (event.isIn) {
+				asks.addSparseWater(event.chunk, group.batch);
+				borderRings.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(event.chunk)]));
+			} else {
+				asks.dropSparseWater(event.chunk, group.batch);
+				group.edits.removes.push_back(borders.at(event.chunk));
+				borders.erase(event.chunk);
+			}
+		}
+		rings.appendEdits(group.batch, group.edits);
+		std::ranges::move(borderRings, std::back_inserter(group.edits.adds));
+		return group;
+	}
+
+	std::int64_t VersionMesh::chunksUnderWay() const {
+		return std::max<std::int64_t>(0, chunksBegun - budgets.chunks * static_cast<std::int64_t>(now - chunksBegunAt));
 	}
 
 	void VersionMesh::gather() {
-		if (patch && !patch->isChunksAlone) {
+		if (patch && patch->asked) {
 			return;
 		}
 		const std::int64_t span = budgets.span;
-		auto			   next = std::make_unique<Patch>();
-		Batch			   batch = asks.gather(
-			 askedWith({.grounds = budgets.grounds * span, .solids = budgets.solids * span, .removals = budgets.removals * span})
-		 );
-		landings.insert(landings.end(), batch.done.begin(), batch.done.end());
-		if (batch.token == 0) {
-			if (patch || gaveWay || chunkEvents.empty()) {
-				return;
-			}
-			next->isChunksAlone = true;
-			takeChunks(budgets.chunks, batch, *next);
-		} else if (!patch) {
-			takeChunks(budgets.chunks * std::min<std::int64_t>(span, budgets.stepsFor(batch.counted)), batch, *next);
+		gatherAsked({.grounds = budgets.grounds * span, .solids = budgets.solids * span, .removals = budgets.removals * span});
+		if (!asked && (patch || gaveWay)) {
+			return;
 		}
-		next->batches.push_back(std::move(batch));
-		begin(std::move(next));
-	}
 
-	void VersionMesh::gatherAll() {
-		constexpr std::int64_t kChunksTogether = 8;
-		auto				   next = std::make_unique<Patch>();
-		Batch				   batch = asks.gather(askedWith({}));
-		landings.insert(landings.end(), batch.done.begin(), batch.done.end());
-		takeChunks(kChunksTogether, batch, *next);
-		if (batch.token != 0) {
-			next->batches.push_back(std::move(batch));
+		std::vector<const ChunkGroup*> waiting;
+		for (const std::vector<ChunkGroup>* some : {patch ? &patch->groups : nullptr, &groups}) {
+			if (some != nullptr) {
+				std::ranges::transform(*some, std::back_inserter(waiting), [](const ChunkGroup& each) { return &each; });
+			}
+		}
+		Counted			  counted = asked ? asked->counted : Counted{};
+		std::vector<bool> goes;
+		for (const ChunkGroup* group : waiting) {
+			goes.push_back(asked && restsOn(*asked, *group));
+			counted.chunks += goes.back() ? group->size() : 0;
+		}
+		const std::int64_t room = budgets.chunks * span - chunksUnderWay();
+		if (counted.chunks > room) {
+			return;
+		}
+		const std::int64_t most = std::min(room, budgets.chunks * static_cast<std::int64_t>(budgets.stepsFor(counted)));
+		bool			   isFull = false;
+		for (std::size_t at = 0; at < waiting.size(); ++at) {
+			if (goes[at]) {
+				continue;
+			}
+			// None before one that was asked earlier, though it would fit.
+			isFull = isFull || counted.chunks + waiting[at]->size() > most;
+			goes[at] = !isFull;
+			counted.chunks += isFull ? 0 : waiting[at]->size();
+		}
+
+		if (patch) {
+			giveWay();
+		}
+		auto					next = std::make_unique<Patch>();
+		std::vector<ChunkGroup> left;
+		for (std::size_t at = 0; at < groups.size(); ++at) {
+			(goes[at] ? next->groups : left).push_back(std::move(groups[at]));
+		}
+		groups = std::move(left);
+		while (groups.empty() && counted.chunks < most) {
+			ChunkGroup group = makeGroup(std::min(budgets.chunks, most - counted.chunks), next->groups);
+			if (group.events.empty()) {
+				break;
+			}
+			counted.chunks += group.size();
+			next->groups.push_back(std::move(group));
+		}
+		if (asked || !next->groups.empty()) {
 			begin(std::move(next));
 		}
 	}
 
-	void VersionMesh::giveWayTo(Patch& next) {
-		std::ranges::move(patch->batches, std::back_inserter(next.batches));
-		next.events = std::move(patch->events);
-		// Its thread may still read these.
-		next.edits.adds.insert(next.edits.adds.end(), patch->edits.adds.begin(), patch->edits.adds.end());
-		next.edits.removes.insert(next.edits.removes.end(), patch->edits.removes.begin(), patch->edits.removes.end());
+	void VersionMesh::gatherAll() {
+		constexpr std::int64_t kChunksTogether = 8;
+		gatherAsked({});
+		auto next = std::make_unique<Patch>();
+		next->groups = std::exchange(groups, {});
+		if (ChunkGroup group = makeGroup(kChunksTogether, next->groups); !group.events.empty()) {
+			next->groups.push_back(std::move(group));
+		}
+		if (asked || !next->groups.empty()) {
+			begin(std::move(next));
+		}
+	}
+
+	void VersionMesh::giveWay() {
+		// Its thread may still read its edits, and those are copies.
+		std::vector<ChunkGroup> first = std::exchange(patch->groups, {});
+		std::ranges::move(groups, std::back_inserter(first));
+		groups = std::move(first);
 		gaveWay = std::move(patch);
 		++timesGivenWay;
 	}
 
 	void VersionMesh::begin(std::unique_ptr<Patch> next) {
-		rings.appendEdits(next->batches.front(), next->edits);
-		if (patch) {
-			giveWayTo(*next);
-		} else {
-			for (const ChunkEvent& event : next->events) {
-				if (event.isIn) {
-					next->edits.adds.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(event.chunk)]));
-				} else {
-					next->edits.removes.push_back(borders.at(event.chunk));
-					borders.erase(event.chunk);
-				}
-			}
-		}
-		Counted counted = next->batches.front().counted;
-		counted.chunks = static_cast<std::int64_t>(next->events.size());
+		const Batch	 nothing{};
 		PatchRecord& record = next->record;
-		record.count(next->batches.front());
-		record.chunksIn = static_cast<std::int32_t>(std::ranges::count_if(next->events, &ChunkEvent::isIn));
-		record.chunksOut = static_cast<std::int32_t>(next->events.size()) - record.chunksIn;
+		next->asked = std::exchange(asked, std::nullopt);
+		const Batch& batch = next->asked ? *next->asked : nothing;
+		rings.appendEdits(batch, next->edits);
+		for (const ChunkGroup& group : next->groups) {
+			next->edits.adds.insert(next->edits.adds.end(), group.edits.adds.begin(), group.edits.adds.end());
+			next->edits.removes.insert(next->edits.removes.end(), group.edits.removes.begin(), group.edits.removes.end());
+			const auto arriving = static_cast<std::int32_t>(std::ranges::count_if(group.events, &ChunkEvent::isIn));
+			record.chunksIn += arriving;
+			record.chunksOut += static_cast<std::int32_t>(group.events.size()) - arriving;
+		}
+		Counted counted = batch.counted;
+		counted.chunks = record.chunksIn + record.chunksOut;
+		chunksBegun = chunksUnderWay() + counted.chunks;
+		chunksBegunAt = now;
+		record.count(batch);
 		record.startedAt = now;
 		record.dueAt = now + budgets.stepsFor(counted);
 		next->base = newest;
@@ -224,36 +300,43 @@ namespace prototype {
 		if (report.added.size() != landing.edits.adds.size()) {
 			throw std::logic_error("a patch refused some of what was asked");
 		}
-		auto next = report.added.begin();
-		for (const Batch& batch : landing.batches) {
-			const auto	end = next + static_cast<std::ptrdiff_t>(batch.adds.size());
-			PatchReport ofBatch;
-			ofBatch.added.assign(next, end);
-			// The other holds chunks alone, and those have no doors.
-			ofBatch.doorsAdded = &batch == &landing.batches.front() ? report.doorsAdded : std::vector<geometry::nav::DoorId>{};
-			ofBatch.refused = report.refused;
-			rings.landed(batch, ofBatch);
-			next = end;
-		}
-		for (const ChunkEvent& event : landing.events) {
-			if (event.isIn) {
-				borders[event.chunk] = *next++;
+		const Batch	 nothing{};
+		const Batch& batch = landing.asked ? *landing.asked : nothing;
+		auto		 next = report.added.begin();
+		const auto	 landBatch = [&](const Batch& of, const std::vector<geometry::nav::DoorId>& doors) {
+			  PatchReport ofBatch;
+			  ofBatch.added.assign(next, next + static_cast<std::ptrdiff_t>(of.adds.size()));
+			  ofBatch.doorsAdded = doors;
+			  ofBatch.refused = report.refused;
+			  rings.landed(of, ofBatch);
+			  next += static_cast<std::ptrdiff_t>(of.adds.size());
+		};
+		landBatch(batch, report.doorsAdded);
+		std::vector<Token> tokens;
+		for (const ChunkGroup& group : landing.groups) {
+			landBatch(group.batch, {});
+			tokens.push_back(group.batch.token);
+			for (const ChunkEvent& event : group.events) {
+				if (event.isIn) {
+					borders[event.chunk] = *next++;
+				}
+				landings.push_back({event.isIn ? AskKind::ChunkIn : AskKind::ChunkOut, static_cast<std::uint32_t>(event.chunk)});
 			}
-			landings.push_back({event.isIn ? AskKind::ChunkIn : AskKind::ChunkOut, static_cast<std::uint32_t>(event.chunk)});
 		}
 		outlinesIn += static_cast<std::int64_t>(landing.edits.adds.size() + landing.edits.doorAdds.size()) -
 					  static_cast<std::int64_t>(landing.edits.removes.size() + landing.edits.doorRemoves.size());
-		const Batch& asked = landing.batches.front();
-		const bool	 isGroundNewToAnimals = std::ranges::any_of(asked.grounds, [this](std::uint32_t ground) {
-			  return !std::ranges::all_of(play.grounds[ground].chunks, [this](std::int32_t chunk) { return borders.contains(chunk); });
-		  });
-		openings.note(asked, isGroundNewToAnimals, landing.record.chunksIn > 0);
-		// The chunks' first, as ground can rest on their water.
-		for (const Batch& batch : landing.batches | std::views::reverse) {
-			if (batch.token != 0) {
-				const std::vector<Landing> brought = asks.landed(batch.token);
-				landings.insert(landings.end(), brought.begin(), brought.end());
-			}
+		const bool isGroundNewToAnimals = std::ranges::any_of(batch.grounds, [this](std::uint32_t ground) {
+			return !std::ranges::all_of(play.grounds[ground].chunks, [this](std::int32_t chunk) { return borders.contains(chunk); });
+		});
+		openings.note(batch, isGroundNewToAnimals, landing.record.chunksIn > 0);
+		if (landing.asked) {
+			tokens.push_back(batch.token);
+		}
+		// A batch rests only on those gathered before it.
+		std::ranges::sort(tokens);
+		for (const Token token : tokens) {
+			const std::vector<Landing> brought = asks.landed(token);
+			landings.insert(landings.end(), brought.begin(), brought.end());
 		}
 		newest = std::move(landing.mesh);
 		letGoOf(landing);
@@ -279,6 +362,7 @@ namespace prototype {
 		}
 		landDue();
 		now = before;
+		chunksBegun = 0;
 		releasing.clear(); // no step ends in here, and a whole planet's versions would pile up
 	}
 
@@ -329,7 +413,11 @@ namespace prototype {
 		const auto isArriving = [chunk = map.chunkAt(place)](const ChunkEvent& event) {
 			return event.isIn && event.chunk == chunk;
 		};
-		return std::ranges::any_of(chunkEvents, isArriving) || (patch && std::ranges::any_of(patch->events, isArriving));
+		const auto brings = [&](const ChunkGroup& group) {
+			return std::ranges::any_of(group.events, isArriving);
+		};
+		return std::ranges::any_of(chunkEvents, isArriving) || std::ranges::any_of(groups, brings) ||
+			   (patch && std::ranges::any_of(patch->groups, brings));
 	}
 
 	bool VersionMesh::isIdle() const {
@@ -339,7 +427,7 @@ namespace prototype {
 
 	void VersionMesh::settle() {
 		landAll();
-		while (asks.hasWork() || !chunkEvents.empty()) {
+		while (asks.hasWork() || asked || !chunkEvents.empty() || !groups.empty()) {
 			gatherAll();
 			landAll();
 		}

@@ -25,10 +25,16 @@
 //
 // Walls, trees felled, and detailed ground come before sparse chunks:
 //
-//   - Chunks go along with a batch of those, as many as don't make it take longer.
-//   - Alone they go one step's budget at a time. Such a patch gives way: what is asked while it is out goes into a patch of its
-//     own at once, made on the same version, and the chunks are made again in that one. They add no step to it, and as they
-//     always go along they can't be put off for ever.
+//   - Chunks go in groups of one step's budget, first asked first: along with a batch of those as many as don't make it take
+//     longer, and alone as many as may be under way.
+//   - A patch of chunks alone gives way: what is asked while it is out goes into a patch of its own, made on the same version.
+//     Its groups are then as if they had never gone, but for what they cost.
+//   - A group that ground asked for rests on goes with it whatever it costs. Where that is more than may be under way, the
+//     batch waits for room, which is for less time than the chunks' own patch would take.
+//
+// None is put off for ever. A step's budget is free again whenever a patch begins, so each takes a group that waits, if any
+// does, and none is made before all that wait have gone. At most `span` groups wait, so each lands with one of the next `span`
+// patches, and if a wall comes at every step, within that many steps and one.
 //
 // The patch that gave way goes on to its end, on another thread, and counts as work until it was due. No other chunks go
 // alone before that, so two threads are enough.
@@ -73,12 +79,18 @@ namespace prototype {
 			std::shared_ptr<geometry::globe::KindWorkspace> workspace = std::make_shared<geometry::globe::KindWorkspace>();
 			Worker											worker;
 		};
-		struct Patch {
-			// Outlines in `edits` are the batches' in order, and then each arriving chunk's border.
-			std::vector<Batch>			batches;
+		// Chunks that go together. No chunk is in two groups that are waiting or out.
+		struct ChunkGroup {
+			Batch						batch; // their water
 			std::vector<ChunkEvent>		events;
-			bool						isChunksAlone = false;
-			geometry::globe::PatchEdits edits;
+			geometry::globe::PatchEdits edits; // the water, and then each arriving chunk's border
+
+			std::int64_t size() const { return static_cast<std::int64_t>(events.size()); }
+		};
+		struct Patch {
+			std::optional<Batch>		asked; // none in one of chunks alone
+			std::vector<ChunkGroup>		groups;
+			geometry::globe::PatchEdits edits; // what was asked, and then each group's
 			PatchRecord					record;
 			Maker*						maker = nullptr;
 			MeshVersion					base;
@@ -89,12 +101,18 @@ namespace prototype {
 
 		void	   noteChunks(const Requests& requests);
 		GatherArgs askedWith(GatherArgs budget) const;
-		void	   takeChunks(std::int64_t most, Batch& batch, Patch& next);
+		void	   gatherAsked(const GatherArgs& budget);
 		void	   gather();
 		void	   gatherAll();
-		// Puts the chunks of the patch that is out into the next one, and that patch aside.
-		void giveWayTo(Patch& next);
-		// Fills in the rest of a patch that has its batches, events, and edits.
+		// Whether what was asked can't go into the mesh before the group.
+		bool restsOn(const Batch& batch, const ChunkGroup& group) const;
+		// The next chunks waiting, `most` of them. Fewer or none before one that is in a group already.
+		ChunkGroup makeGroup(std::int64_t most, const std::vector<ChunkGroup>& others);
+		// Of the chunks' budget, at this step.
+		std::int64_t chunksUnderWay() const;
+		// Puts the patch that is out aside, and its groups before those that wait.
+		void giveWay();
+		// Fills in the rest of a patch that has its groups, with what was asked.
 		void		begin(std::unique_ptr<Patch> next);
 		static void make(Patch& making);
 		void		waitFor(Patch& making);
@@ -117,8 +135,13 @@ namespace prototype {
 		AskQueue			   asks;
 		RingBook			   rings;
 		ChunkBorders		   borders;
-		std::deque<ChunkEvent> chunkEvents; // waiting
-		std::int64_t		   outlinesIn = 0;
+		std::deque<ChunkEvent> chunkEvents; // waiting, in no group yet
+
+		std::vector<ChunkGroup> groups;			 // waiting, first asked first
+		std::optional<Batch>	asked;			 // waiting for room for what it rests on
+		std::int64_t			chunksBegun = 0; // and not worked off by `chunksBegunAt`, as WorkBook.h adds it up
+		Step					chunksBegunAt = 0;
+		std::int64_t			outlinesIn = 0;
 
 		MeshVersion				 newest;
 		std::unique_ptr<Patch>	 patch;
