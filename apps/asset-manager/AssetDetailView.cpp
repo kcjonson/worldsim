@@ -557,6 +557,7 @@ namespace asset_manager {
 			.id = "am_turn",
 			.size = {88.0F, sitka::kAuto},
 			.text = degreesText(partsTurnQuanta),
+			.selectAllOnFocus = true,
 			.onSubmit =
 				[this](const std::string& text) {
 					// A number and nothing else; any size, wrapped into a turn before it becomes quanta.
@@ -565,6 +566,7 @@ namespace asset_manager {
 					const auto		   parsed = std::from_chars(text.data(), end, degrees);
 					const bool		   whole = parsed.ec == std::errc() && parsed.ptr == end && std::isfinite(degrees);
 					setPartsTurn(whole ? assets::turnQuantaFromDegrees(std::fmod(degrees, 360.0)) : partsTurnQuanta);
+					turnEntry.get()->selectAll();
 				},
 		});
 		controls.addChild<sitka::Button>({

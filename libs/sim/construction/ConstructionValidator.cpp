@@ -1,10 +1,10 @@
 #include "ConstructionValidator.h"
 
-#include "BuildableGround.h"
 #include "ConstructionWorld.h"
 #include "ItemClearance.h"
 #include "LeastDistance.h"
 #include "OpeningGeometry.h"
+#include "OutlineRules.h"
 #include "SeamClosure.h"
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
@@ -64,10 +64,16 @@ namespace construction {
 			return std::sqrt(geometry::dot(run, run).toDouble());
 		}
 
-		// Whether the run from `from` to `to` is shorter than `leastMm` as drawn.
-		bool shorterThan(const geometry::Vec2i64& from, const geometry::Vec2i64& to, std::int64_t leastMm) {
-			const geometry::Vec2i64 run = to - from;
-			return geometry::dot(run, run) < geometry::Int128::product(leastMeasuredMm(leastMm), leastMeasuredMm(leastMm));
+		OutlineLimits outlineLimits(const assets::ConstraintConfig& constraints) {
+			return {
+				.maxPoints = constraints.maxPoints,
+				.leastPointDistanceMm = constraints.minVertexSpacingMm,
+				.leastAreaSquareMeters = static_cast<double>(constraints.minAreaSquareMeters),
+			};
+		}
+
+		ValidationResult tooManyPoints(const geometry::Ring& points) {
+			return {ValidationCode::TooManyPoints, points.size() - 1, 0, static_cast<double>(points.size())};
 		}
 
 		// Whether a corner or junction of `angleDegrees` is tighter than the junction angle, allowing for what
@@ -1620,18 +1626,16 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::checkSpacing(const geometry::Ring& ring, bool closed, const std::vector<geometry::RegionPolygon>& stood) const {
-		const auto&		  c = *constraints_;
-		const std::size_t n = ring.size();
-
-		// Consecutive vertices, plus the closing pair when closed.
-		const std::size_t spacingPairs = closed ? n : (n - 1);
-		for (std::size_t i = 0; i < spacingPairs; ++i) {
-			const std::size_t j = (i + 1) % n;
-			if (shorterThan(ring[i], ring[j], c.minVertexSpacingMm) && !spacingStood(stood, ring[i], ring[j])) {
-				return {ValidationCode::VerticesTooClose, i, j, lengthOf(ring[j] - ring[i]) / static_cast<double>(geometry::kMillimetersPerMeter)};
-			}
+		const auto excused = [&stood](const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
+			return spacingStood(stood, first, second);
+		};
+		const std::optional<OutlinePair> close = pointsTooClose(ring, closed, outlineLimits(*constraints_), excused);
+		if (!close) {
+			return {};
 		}
-		return {};
+		const double distanceMeters =
+			lengthOf(ring[close->second] - ring[close->first]) / static_cast<double>(geometry::kMillimetersPerMeter);
+		return {ValidationCode::VerticesTooClose, close->first, close->second, distanceMeters};
 	}
 
 	ValidationResult
@@ -1659,28 +1663,8 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkSimple(const geometry::Ring& ring, bool closed) const {
-		const std::size_t n = ring.size();
-
-		// Any pair of non-adjacent edges that crosses. For the open chain the
-		// closing edge is excluded; for the closed ring it is in.
-		const std::size_t edgeCount = closed ? n : (n - 1);
-		for (std::size_t i = 0; i < edgeCount; ++i) {
-			const auto& a0 = ring[i];
-			const auto& a1 = ring[(i + 1) % n];
-			for (std::size_t k = i + 1; k < edgeCount; ++k) {
-				const bool adjacent = (k == i + 1) || (closed && i == 0 && k == edgeCount - 1);
-				if (adjacent) {
-					continue;
-				}
-				const auto& b0 = ring[k];
-				const auto& b1 = ring[(k + 1) % n];
-				const auto	rel = geometry::intersectSegments(a0, a1, b0, b1).relation;
-				if (rel != geometry::SegmentRelation::Disjoint) {
-					return {ValidationCode::SelfIntersects, i, k, 0.0};
-				}
-			}
-		}
-		return {};
+		const std::optional<OutlinePair> meeting = edgesMeeting(ring, closed);
+		return meeting ? ValidationResult{ValidationCode::SelfIntersects, meeting->first, meeting->second, 0.0} : ValidationResult{};
 	}
 
 	ValidationResult ConstructionValidator::checkEdgeClearance(
@@ -1760,8 +1744,7 @@ namespace construction {
 		}
 		for (const geometry::Ring& hole : region.holes()) {
 			const double area = std::abs(geometry::signedAreaSquareMeters(hole));
-			if (area < static_cast<double>(constraints_->minAreaSquareMeters) - areaSlackSquareMeters(perimeterMeters(hole)) &&
-				!holeStood(stood, hole)) {
+			if (isAreaTooSmall(area, perimeterMeters(hole), outlineLimits(*constraints_)) && !holeStood(stood, hole)) {
 				return {ValidationCode::HoleTooSmall, 0, 0, area};
 			}
 		}
@@ -1770,7 +1753,7 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const {
-		if (tooCloseToPole(frame_.point(candidate))) {
+		if (pointNearPole(frame_, {candidate})) {
 			return {ValidationCode::TooCloseToPole, points.size(), 0, 0.0};
 		}
 		if (points.empty()) {
@@ -1780,9 +1763,8 @@ namespace construction {
 		geometry::Ring chain = points;
 		chain.push_back(candidate);
 
-		const auto& c = *constraints_;
-		if (static_cast<int>(chain.size()) > c.maxPoints) {
-			return {ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())};
+		if (hasTooManyPoints(chain, outlineLimits(*constraints_))) {
+			return tooManyPoints(chain);
 		}
 
 		return checkShape(chain, /*closed=*/false);
@@ -1792,8 +1774,8 @@ namespace construction {
 		if (ring.size() < 3) {
 			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ring.size())};
 		}
-		if (static_cast<int>(ring.size()) > constraints_->maxPoints) {
-			return {ValidationCode::TooManyPoints, ring.size() - 1, 0, static_cast<double>(ring.size())};
+		if (hasTooManyPoints(ring, outlineLimits(*constraints_))) {
+			return tooManyPoints(ring);
 		}
 
 		if (const ValidationResult pole = checkClearOfPole(ring); !pole.ok()) {
@@ -1804,13 +1786,8 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkClearOfPole(const geometry::Ring& points) const {
-		// Corners are enough: the line between two of them passes nearer the pole by under 1 mm in 10 m, 10 mm in 64 m.
-		for (std::size_t index = 0; index < points.size(); ++index) {
-			if (tooCloseToPole(frame_.point(points[index]))) {
-				return {ValidationCode::TooCloseToPole, index, 0, 0.0};
-			}
-		}
-		return {};
+		const std::optional<std::size_t> near = pointNearPole(frame_, points);
+		return near ? ValidationResult{ValidationCode::TooCloseToPole, *near, 0, 0.0} : ValidationResult{};
 	}
 
 	std::vector<geometry::RegionPolygon>
@@ -1898,11 +1875,11 @@ namespace construction {
 		// A drawn outline winds either way.
 		geometry::ensureCounterClockwise(outline.outer);
 		const double area = geometry::regionAreaSquareMeters(outline);
-		const double slack = areaSlackSquareMeters(perimeterMeters(outline));
-		if (area < static_cast<double>(c.minAreaSquareMeters) - slack) {
+		const double perimeter = perimeterMeters(outline);
+		if (isAreaTooSmall(area, perimeter, outlineLimits(c))) {
 			return {ValidationCode::AreaTooSmall, 0, 0, area};
 		}
-		if (area > static_cast<double>(c.maxAreaSquareMeters) + slack) {
+		if (area > static_cast<double>(c.maxAreaSquareMeters) + areaSlackSquareMeters(perimeter)) {
 			return {ValidationCode::AreaTooLarge, 0, 0, area};
 		}
 
@@ -2012,8 +1989,8 @@ namespace construction {
 
 		geometry::Ring chain = pointsMm;
 		chain.push_back(candidateMm);
-		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
-			return {ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())};
+		if (hasTooManyPoints(chain, outlineLimits(*constraints_))) {
+			return tooManyPoints(chain);
 		}
 		const ValidationResult spacing = checkSpacing(chain, /*closed=*/false);
 		if (!spacing.ok()) {
@@ -2067,8 +2044,8 @@ namespace construction {
 		if (const ValidationResult pole = checkClearOfPole(chainMm); !subtract && !pole.ok()) {
 			return reject(pole);
 		}
-		if (static_cast<int>(chainMm.size()) > constraints_->maxPoints) {
-			return reject({ValidationCode::TooManyPoints, chainMm.size() - 1, 0, static_cast<double>(chainMm.size())});
+		if (hasTooManyPoints(chainMm, outlineLimits(*constraints_))) {
+			return reject(tooManyPoints(chainMm));
 		}
 
 		const Foundation*							 target = world_->get(targetId);
@@ -2209,7 +2186,7 @@ namespace construction {
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
-		if (tooCloseToPole(frame_.point(candidate))) {
+		if (pointNearPole(frame_, {candidate})) {
 			return {ValidationCode::TooCloseToPole, points.size(), 0, 0.0};
 		}
 		// First point: no direction yet, so only the lower bound applies.

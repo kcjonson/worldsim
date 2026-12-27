@@ -205,6 +205,7 @@ void ParameterPanel::build(sitka::Ref<sitka::Component> body, const sitka::Theme
 		.size = {0.0F, sitka::percent(100.0F)},
 		.layout = {.flexGrow = 1.0F},
 		.placeholder = "Random seed...",
+		.selectAllOnFocus = true,
 		.onChange = [this](const std::string& text) { onSeedTextChanged(text); },
 	});
 	seedRow.addChild<sitka::Button>({
