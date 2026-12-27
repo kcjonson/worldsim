@@ -361,7 +361,8 @@ So a marked bush's sticks that nothing takes lie beside the bush, and he goes on
 stay with him from mark to mark, since marked work outranks stocking, and go in after the last.
 
 A note keeps where the goods were bound (`GoodsBound`): for storage or not, for goods pulled out of a storage container
-which one that was, and for those and goods gathered for a minimum which one they are for. A carry-in takes that on again.
+which one that was, and for those and goods gathered for a minimum which one they are for (`boundFor`). A carry-in takes that on
+again, and a pile they are set down in keeps the last (`ResourceStack::boundFor`).
 
 Goods no work of his gathered (a dev verb's gift) carry no note and stay with him until a put of the same item.
 
@@ -499,7 +500,7 @@ site, and storage container to storage container (storage-to-storage pull, sourc
 |---|---|
 | Accept | SourceQuantity(source, item, Q), Inbound(destination, item, Q), In-flight(root, item, Q) |
 | Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item as cargo skips the pickup and rewrites the same way, to what is carried; food or a tool of the colonist's own is not cargo ([Provisions and equipment](#provisions-and-equipment)), so the colonist picks up all the same |
-| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task; cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
+| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for a minimum puts in the shortage alone while another storage container is short; the rest is claimed toward that one only at his next decision. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
 
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile

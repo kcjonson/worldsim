@@ -2232,12 +2232,17 @@ Goods others are bringing or cutting toward it count as there; his own do not. T
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.
 
-A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Only
-while a storage container of a higher priority would take the goods from where they lie is it the shortage alone
-(`higherStorageTakes`): loose goods, a cut's, and those in his hands go to one that names the item or takes its category, goods
-in storage only to one that names it or is short of it. A carry-in of goods fetched for nobody is held to the shortage the same way. So is a load
-out of a storage container of a higher priority. Work
+A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Out of a storage
+container of a higher priority it is the shortage alone (`mostForRefill`). How much of it goes in is settled at the put
+(`AIDecisionSystem::mostToPutIn`): the shortage, net of what others bring, while another storage container he could take the
+rest to is short of the item, and else all that fits. The chain ends there, or before the put when it comes to nothing; what
+he still holds is noted as abandoned and his next decision brings it in. Food and tools of his own can't be told from what he
+would keep, so while another is short their load is cut to the shortage as it is offered. Work
 begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
+
+A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
+and a haul from it to that one, while it is short, scores `boundGoodsBonus`, whoever hauls. Of goods for two that land in one
+pile the last named wins. The id of one since gone matches nothing.
 
 #### A trip that ends for other work
 
@@ -2248,8 +2253,8 @@ the carry-ins aside. While he holds goods he could bring in, a stocking option i
 whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
-Goods cut or picked up while it was short of its minimum (`Task::fetchedForMinimum`, kept as `Task::pulledFrom` is) go to that
-one alone while it takes them and is still short, and by score after that.
+Goods cut or picked up while it was short of its minimum (`Task::boundFor`) go to that
+one alone while it takes them and is still short, then to any other that is short, and by score after that.
 The delivery is chosen from then on, so nothing on its rung turns him from it, and he never puts his goods down to go sooner.
 A load for storage (`boundForStorage`) whose claims ended with it still on him (the player took him over; `Task::abandoned`),
 or whose storage container takes no more of it, is brought in the same way, with nothing added to it. What is left of a craft

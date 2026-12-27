@@ -73,6 +73,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
       + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3) * 300
       + belowMinimumBonus   // stocking only: 900 to 1050 when it fills a storage container short of its minimum
+      + boundGoodsBonus     // stocking only: +1500 for a pile cut for the minimum it fills
       + sameGoodsBonus      // stocking only: +150 for more of what he is carrying
       + waitingBonus        // stocking only: 10 for each game hour the pile has lain there, at most 200
       + markBonus           // +60 for work on a player's mark
@@ -95,6 +96,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 | `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term, and the 10 m head start of the source he is walking to |
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><BelowMinimum>` (`bonus` 900, `missing` 150) | `calculateBelowMinimumBonus` | the below-minimum term |
+| `<Bonuses><BoundGoods><bonus>` (1500) | `getBoundGoodsBonus` | the cut-for-it term |
 | `<Bonuses><SameGoods><bonus>` (150) | `getSameGoodsBonus` | the more-of-the-same term |
 | `<Bonuses><Waiting>` (`bonusPerHour` 10, `maxBonus` 200) | `calculateWaitingBonus` | the waiting term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
@@ -191,6 +193,7 @@ public:
     // Within-tier score terms
     float   calculateDistanceFactor(float distance) const; // -300*log2(1+d/60)
     float   calculateBelowMinimumBonus(float missingShare) const;
+    int16_t getBoundGoodsBonus() const;
     int16_t getSameGoodsBonus() const;
     float   calculateWaitingBonus(double gameHours) const;
     int16_t getInProgressBonus() const;                    // within-tier hysteresis margin (50)
@@ -201,6 +204,7 @@ private:
     DistanceFactorConfig  distanceFactorConfig;
     InProgressBonusConfig inProgressConfig;
     BelowMinimumConfig    belowMinimumConfig;
+    BoundGoodsConfig      boundGoodsConfig;
     SameGoodsConfig       sameGoodsConfig;
     WaitingConfig         waitingConfig;
 };

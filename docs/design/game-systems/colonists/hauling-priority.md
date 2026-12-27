@@ -23,6 +23,7 @@ Three things kept the score from deciding:
 |---|---|---|
 | Container level | 0, 300, 600, or 900, for Low to Critical | A level says where the rest goes |
 | Below its minimum | 900, plus up to 150 by the share that is missing | Being short matters most, more than any level; how short matters a little |
+| Cut for it | 1500 | Goods cut for a container's minimum go there while it is short, whoever hauls them |
 | Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
 | Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
 | More of the same | 150 | A load of stones looks more natural than a mix |
@@ -36,6 +37,8 @@ Waiting counts from when a thing was put down, dropped, or cut. A stone the worl
 
 What is missing below a minimum leaves out what others are already bringing.
 
+A pile remembers the container whose minimum its goods were cut or fetched for, while that one is short and takes them. A Critical container just as short, right beside the pile, gets the goods only when the other is about 180 m farther off. Goods for two containers that land in one pile count as all for the last one named. When the container is gone, the pile is like any other.
+
 A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
 
 The weights are in `priority-tuning.xml`.
@@ -46,11 +49,17 @@ What he can carry is as in [Equipment](./equipment.md): both arms hold one stack
 
 - With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
 - What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
-- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. A load for storage that a need, a sleep, or the player took him off is brought in the same way, before other work of its kind; so is one whose container stops taking it, to another that does. Goods left over from a craft or a building site were never for storage, so they wait their turn by score. What he cut or picked up to fill a container's minimum goes to that container while it is short and takes it, or he would cut for it again and again. Other goods he gathered go to whichever container scores best for them, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever. Once the container those were for takes them no more, or he can't get to it, they go to any other, and back where they came from only when nothing else takes them.
+- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. A load for storage that a need, a sleep, or the player took him off is brought in the same way, before other work of its kind; so is one whose container stops taking it, to another that does. Goods left over from a craft or a building site were never for storage, so they wait their turn by score. What he cut or picked up to fill a container's minimum goes to that container while it is short and takes it, or he would cut for it again and again. What is left past the minimum goes to another container that is short, whatever its level, and when none is, all of it goes in where he stands. Other goods he gathered go to whichever container scores best for them, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever. Once the container those were for takes them no more, or he can't get to it, they go to any other, and back where they came from only when nothing else takes them.
 
 That covers a container that falls short while he is out, so no separate rule covers it.
 
 Until loads can be mixed, every haul carries one kind of thing, pack or not. Goods of another kind that score best count as going elsewhere: he brings in what he holds first, then goes for them. The inventory already allows a mix; the hauling job, which follows one kind of goods to one place, is what has to change.
+
+## Two requests
+
+A container short of its minimum asks for exactly what is missing, less what is on its way, and that request has the below-minimum worth. For whatever else it has room for it asks at its plain level. One load may serve both, or a second container.
+
+He sets out with a full load all the same. At the container he puts down what it is short of while another he could take the rest to is short of the same item, and otherwise everything that fits. Twelve sticks cut for a container short of 2, with another short of 10, end as 2 and 10; with nobody else short, all twelve go into the first. Food and tools can't be shared out that way, since what he keeps would pass for his own, so while another container is short he fetches only what the first is missing.
 
 ## Examples
 
@@ -78,3 +87,4 @@ With empty hands the whole trip counts, to the goods and on to the container.
 | The empty one at Medium, a trip of 200 m, or a trip of 10 m for a container above its minimum | 715, 233 | fills the empty one |
 | The one 1 short of 20, a trip of 500 m, or the trip of 10 m | 241, 233 | fills the one that is short |
 | The same, but a trip of 600 m | 170, 233 | does the near one |
+| Wood cut for an empty Low container, a trip of 100 m, or an empty Critical one, a trip of 10 m | 2125, 1883 | fills the Low one |
