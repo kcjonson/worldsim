@@ -164,9 +164,9 @@ namespace prototype {
 			};
 		}
 
-		// The goal is between the edge of detailed ground and a log 40 cm in from it, and the log is in the straight way. On the
-		// detailed mesh he can't leave there, and there is no gate: the links of the edge are too short for one. Over sparse ground he
-		// steps straight out.
+		// The goal is between the edge of detailed ground and a log 40 cm in from it, with a post by each end of the log that sticks out
+		// past the edge, and a slit between them that joins the two sides. The log is in the straight way. On the detailed mesh he can't
+		// leave there, and there is no gate: the links of the edge are too short for one. Over sparse ground he steps straight out.
 		//
 		// Undo in JoinedSearch::isShutIn: `&& (at(node).on[kSparse] < 0 || !comesByRim(...))`.
 		CheckResult goalBehindLog() {
@@ -181,7 +181,13 @@ namespace prototype {
 			}
 			rim.emplace_back(20.0, -20.0);
 			rim.emplace_back(20.0, 20.0);
-			field.put(kDetailed, {field.ground(rim), field.tree(box({-3.0, -19.6}, {3.0, -18.6}))});
+			field.put(
+				kDetailed,
+				{field.ground(rim),
+				 field.tree(box({-3.0, -19.6}, {3.0, -18.6})),
+				 field.tree(box({-3.4, -20.6}, {-3.15, -18.6})),
+				 field.tree(box({3.15, -20.6}, {3.4, -18.6}))}
+			);
 			// The nearest gates may be past the short links, on either side of it.
 			return likeOnOne("a goal between the edge and a log can be got to over sparse ground", field, {0.0, -10.0}, {0.0, -19.94}, 8.0);
 		}
@@ -242,23 +248,29 @@ namespace prototype {
 			return likeOnOne("a way goes round a shut thicket that sticks out past the edge", field, {10.0, -30.0}, {10.0, 30.0}, 0.0);
 		}
 
-		// Land so wide between two waters, with the edge of detailed ground across the middle of it.
-		void addStrip(Field& field, double meters) {
-			const double			half = meters / 2.0;
-			std::vector<NavOutline> waters{field.water(box({-10.0, -31.0}, {10.0, -half})), field.water(box({-10.0, half}, {10.0, 31.0}))};
+		// Land between two waters, with the edge of detailed ground across it.
+		void addNeck(Field& field, const std::vector<NavOutline>& waters, const Corners& detailedGround) {
 			std::vector<NavOutline> sparse = waters;
 			sparse.insert(sparse.begin(), field.ground(box({-40.0, -30.0}, {40.0, 30.0})));
 			field.put(kSparse, sparse);
-			std::vector<NavOutline> detailed = std::move(waters);
-			detailed.insert(detailed.begin(), field.ground(box({0.0, -20.0}, {35.0, 20.0})));
+			std::vector<NavOutline> detailed = waters;
+			detailed.insert(detailed.begin(), field.ground(detailedGround));
 			field.put(kDetailed, detailed);
 		}
+		void addStrip(Field& field, double meters) {
+			const double half = meters / 2.0;
+			addNeck(
+				field,
+				{field.water(box({-10.0, -31.0}, {10.0, -half})), field.water(box({-10.0, half}, {10.0, 31.0}))},
+				box({0.0, -20.0}, {35.0, 20.0})
+			);
+		}
 
-		// Legs that end at a gate in a narrow strip are tested for width on neither side of it.
+		// The search tests no width in the triangles a leg begins and ends in. The gate before the pinch is clear and in one of those
+		// beside it, and the goal is in the other.
 		//
-		// Undo in Seam::gateAt: `&& isClearOf(...)`, and the first fails. For the second, `&& hasRoom(...)` in
-		// JoinedSearch::isUsable has to go as well: either of them is enough to stop the way.
-		void addStrips(std::vector<CheckResult>& results) {
+		// Undo for the strip, in Seam::gateAt: `&& isClearOf(...)`. And for the pinch, in JoinedSearch::isUsable: `&& hasRoom(...)`.
+		void addNecks(std::vector<CheckResult>& results) {
 			const glm::dvec2 start(-30.0, 0.0);
 			const glm::dvec2 goal(30.0, 0.0);
 			Field			 narrow;
@@ -269,22 +281,32 @@ namespace prototype {
 				 .isPassed = gates == 0,
 				 .detail = std::to_string(gates) + " there"}
 			);
-			CheckResult through = likeOnOne("no way goes through a strip of land too narrow to walk", narrow, start, goal, 0.0);
-			through.isPassed = through.isPassed && !narrow.metersOnOne(start, goal);
-			results.push_back(std::move(through));
 
 			Field wide;
 			addStrip(wide, 0.8);
-			CheckResult open = likeOnOne("and one goes through a strip that is wide enough", wide, start, goal, 0.0);
+			CheckResult open = likeOnOne("a way goes through a strip that is wide enough", wide, start, goal, 0.0);
 			open.isPassed = open.isPassed && wide.metersOnOne(start, goal);
 			results.push_back(std::move(open));
+
+			const glm::dvec2 beyond(1.0, 0.75);
+			Field			 pinch;
+			addNeck(
+				pinch,
+				{pinch.water({{-10.0, -31.0}, {10.0, -31.0}, {0.0, -0.2}}), pinch.water({{-10.0, 31.0}, {10.0, 31.0}, {0.0, 0.2}})},
+				{{-1.05, -20.0}, {35.0, -20.0}, {35.0, 20.0}, {-1.05, 20.0}, {-1.05, 1.5}, {-1.07, 0.0}}
+			);
+			const std::size_t before = pinch.gatesWithin(0.2, {-1.0, 0.75});
+			CheckResult		  through = likeOnOne("no way goes through a pinch between two waters", pinch, start, beyond, 0.0);
+			through.isPassed = through.isPassed && !pinch.metersOnOne(start, beyond) && before == 1;
+			through.detail += ", " + std::to_string(before) + " before it";
+			results.push_back(std::move(through));
 		}
 
 	} // namespace
 
 	std::vector<CheckResult> checkHandover() {
 		std::vector<CheckResult> results{goalBehindLog(), chunkUnderSearch(), roundThicket()};
-		addStrips(results);
+		addNecks(results);
 		return results;
 	}
 
