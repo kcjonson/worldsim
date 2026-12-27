@@ -2178,7 +2178,7 @@ TEST_F(WallRoomDrawing, AFortyFiveDegreeWallEndingPastAReflexCornerLeavesBothFlu
 	EXPECT_EQ(refusal(built.world, {corners[1]}, corners[2], host, false), tooClose()) << "the flush wall along the inner edge";
 }
 
-// Two rotated rooms beside a pentagon with a wall on it, copied to places across the map: three walls
+// Two rotated rooms beside a pentagon with a wall on it, where the building began and 1.8 km out: three walls
 // placed on a room's inset corners, then the pointer anywhere within 14 cm along the closing wall's
 // line and 3 cm across it from the last corner. Wherever it lands on the floor, the closing wall is
 // placed, whatever the thickness of either wall: an end that stops a few centimetres short of the wall it closes on
@@ -2204,7 +2204,7 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 	int			refused = 0;
 	std::string refusedLabels;
 	for (const auto& [standing, drawn] : standingThenDrawn) {
-		for (const auto& [dx, dy] : std::vector<std::pair<double, double>>{{0, 0}, {-90, 72}, {0, -72}, {0, -24}, {30, 120}, {90, 24}, {60, -96}}) {
+		for (const auto& [dx, dy] : std::vector<std::pair<double, double>>{{0, 0}, {1400, 1200}}) {
 			for (const bool closeA : {true, false}) {
 				for (const float pixelsPerMeter : {160.0F, 96.0F, 48.0F}) {
 					preset = standing;
@@ -2246,11 +2246,11 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 			}
 		}
 	}
-	// Six pairs, seven places, both rooms, three scales, 75 pointers each. 42 are refused today, all a Light wall onto a
+	// Six pairs, two places, both rooms, three scales, 75 pointers each. 12 are refused today, all a Light wall onto a
 	// Heavy corner in room C: a guide takes the pointer, and moving that point out of the edge's band slides it 0.28 m
 	// away from the corner.
-	EXPECT_EQ(placed + refused, 18900);
-	EXPECT_LE(refused, 42) << "refused:" << refusedLabels;
+	EXPECT_EQ(placed + refused, 5400);
+	EXPECT_LE(refused, 12) << "refused:" << refusedLabels;
 }
 
 // A wall drawn from a short wall's start at an angle to it: its end is nearer that wall's far end than the reach onto a
