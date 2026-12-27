@@ -14,9 +14,11 @@
 // - WallSegmentSelection: A construction wall segment (ConstructionWorld topology)
 // - FoundationSelection: A construction foundation (ConstructionWorld topology)
 // - FloorRemovalSelection: A pending floor removal on a built foundation (ConstructionWorld topology)
+// - FieldSelection: A field (FieldStore)
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
+#include <fields/FieldStore.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
@@ -111,6 +113,13 @@ struct FoundationSelection {
 	bool operator==(const FoundationSelection&) const = default;
 };
 
+/// A field is selected. All of it is read from the FieldStore by id.
+struct FieldSelection {
+	fields::FieldId id = fields::kInvalidField;
+
+	bool operator==(const FieldSelection&) const = default;
+};
+
 /// A construction wall segment is selected. Like FoundationSelection, geometry,
 /// material, thickness, and state are queried from the ConstructionWorld by id
 /// (topology is the source of truth); the ECS mirror entity is reached via the
@@ -168,6 +177,7 @@ using Selection = std::variant<
 	OpeningSelection,
 	FoundationSelection,
 	FloorRemovalSelection,
+	FieldSelection,
 	RoomSelection>;
 
 /// Helper to check if selection is empty

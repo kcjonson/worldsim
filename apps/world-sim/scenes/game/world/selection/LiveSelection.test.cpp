@@ -22,6 +22,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
+#include <fields/FieldStore.h>
 
 #include <test-support/RepoRoot.h>
 
@@ -41,7 +42,10 @@ namespace world_sim {
 		class LiveSelectionTest : public ::testing::Test {
 		  protected:
 			[[nodiscard]] Selection live(const Selection& selection) const {
-				return liveSelection(selection, {.entities = entities, .placement = placement, .construction = construction, .rooms = rooms});
+				return liveSelection(
+					selection,
+					{.entities = entities, .placement = placement, .construction = construction, .fields = fieldStore, .rooms = rooms}
+				);
 			}
 
 			/// `selection` is unchanged while its thing is there, and nothing once `remove` has taken it.
@@ -61,6 +65,7 @@ namespace world_sim {
 			ecs::World											entities;
 			assets::PlacementExecutor							placement{assets::AssetRegistry::Get()};
 			construction::ConstructionWorld						construction;
+			fields::FieldStore									fieldStore{fields::FieldConfig{}};
 			std::vector<ecs::RoomDetectionSystem::RoomRecord> rooms;
 		};
 
@@ -130,6 +135,13 @@ namespace world_sim {
 			ASSERT_TRUE(removal.ok());
 			expectEndsWith(FloorRemovalSelection{removal.id}, [&] { ASSERT_TRUE(construction.removeRemoval(removal.id)); });
 			expectEndsWith(FoundationSelection{foundation.id}, [&] { ASSERT_TRUE(construction.removeFoundation(foundation.id)); });
+		}
+
+		TEST_F(LiveSelectionTest, ARemovedFieldEndsItsSelection) {
+			const fields::FieldStore::Added field =
+				fieldStore.add(construction::test::landingFrame(), geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}}, 0);
+			ASSERT_EQ(field.refusal, "");
+			expectEndsWith(FieldSelection{field.id}, [&] { ASSERT_EQ(fieldStore.remove(field.id), ""); });
 		}
 
 		// A wall 6 m long that a joined foundation's wall runs into 2 m along: its middle is on the longer piece.

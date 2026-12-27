@@ -167,6 +167,7 @@ namespace world_sim::testing {
 			[[nodiscard]] ecs::World&			  ecsWorld() { return world; }
 			[[nodiscard]] ecs::ThoughtEventTypeId thoughtType(std::string_view name) const { return thoughtTypes.type(name); }
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
+			[[nodiscard]] fields::FieldStore&	  fields() { return fieldStore; }
 			// One more in the colony, who hasn't decided anything.
 			ecs::EntityID addColonist(const std::string& name) {
 				const ecs::EntityID colonist = world.createEntity();
@@ -4246,7 +4247,8 @@ namespace world_sim::testing {
 		ASSERT_NE(shown("entity_info_back"), nullptr);
 		ASSERT_TRUE(world.getComponent<ecs::Inventory>(scene.entities().colonist)->addItem(stored.takeFromSlot(1, 1)).empty());
 		scene.selection = liveSelection(
-			*scene.selection, {.entities = world, .placement = placement, .construction = scene.drawing().world(), .rooms = {}}
+			*scene.selection,
+			{.entities = world, .placement = placement, .construction = scene.drawing().world(), .fields = scene.fields(), .rooms = {}}
 		);
 		frame();
 		EXPECT_EQ(shown("entity_info_back"), nullptr) << "it has left the container";

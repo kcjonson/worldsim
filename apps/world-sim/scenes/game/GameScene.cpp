@@ -426,6 +426,7 @@ namespace {
 				.camera = m_camera.get(),
 				.placementExecutor = m_placementExecutor.get(),
 				.constructionWorld = &m_drawingSystem->world(),
+				.fields = &simulation->fields(),
 				.movers = &drawnMovers,
 				.renderSystem = entityRender.get(),
 				.callbacks = {.onSelectionChanged = [this](const world_sim::Selection& sel) {
@@ -1056,6 +1057,7 @@ namespace {
 					{.entities = *ecsWorld,
 					 .placement = *m_placementExecutor,
 					 .construction = m_drawingSystem->world(),
+					 .fields = simulation->fields(),
 					 .rooms = ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms()}
 				);
 				live != m_selectionSystem->current()) {

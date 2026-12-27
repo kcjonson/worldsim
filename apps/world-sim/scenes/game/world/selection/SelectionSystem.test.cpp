@@ -35,6 +35,7 @@
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/TimeSystem.h>
+#include <fields/FieldStore.h>
 
 #include <assets/PartsAsset.test.h>
 #include <core/Vec2i64.h>
@@ -92,6 +93,7 @@ namespace {
 				.camera = &seen.camera,
 				.placementExecutor = placement.get(),
 				.constructionWorld = &construction,
+				.fields = &fieldStore,
 				.movers = &movers,
 				.callbacks = {}
 			});
@@ -142,6 +144,7 @@ namespace {
 
 		world_sim::testing::SeenWorld				seen;
 		construction::ConstructionWorld				construction;
+		fields::FieldStore							fieldStore{fields::FieldConfig{}};
 		worldview::DrawnMovers						movers;
 		std::unique_ptr<assets::PlacementExecutor>	placement;
 		std::unique_ptr<world_sim::SelectionSystem> selection;
@@ -174,6 +177,26 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	clickAt({35.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
 	clickAt({50.0F, 0.0F});
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
+// The store takes a field over a foundation, which the tool refuses, so a click has the two under it as on a shared edge.
+TEST_F(SelectionVisibilityTest, AFieldIsSelectedWhereSeenAndAfterAFoundationItTouches) {
+	const fields::FieldStore::Added field = fieldStore.add(
+		construction::test::landingFrame(), geometry::Ring{{7000, 0}, {60000, 0}, {60000, 8000}, {7000, 8000}}, 0
+	);
+	ASSERT_EQ(field.refusal, "");
+	ASSERT_TRUE(construction::test::commitFoundation(
+					construction, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood"
+	).ok());
+	clickAt({12.0F, 4.0F});
+	ASSERT_TRUE(selected<world_sim::FieldSelection>());
+	EXPECT_EQ(std::get<world_sim::FieldSelection>(selection->current()).id, field.id);
+	clickAt({7.5F, 4.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
+	clickAt({50.0F, 4.0F});
+	EXPECT_TRUE(selected<world_sim::NoSelection>()) << "nobody has seen that end of it";
+	clickAt({12.0F, 9.0F});
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
