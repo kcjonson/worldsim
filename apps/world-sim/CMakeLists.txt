@@ -96,6 +96,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/GameUI.cpp
     # Game scene - world subsystems
     scenes/game/world/Arrival.cpp
+    scenes/game/world/GameSimulation.cpp
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/WorldPointer.cpp
     scenes/game/world/mood/EpisodeMarkers.cpp
