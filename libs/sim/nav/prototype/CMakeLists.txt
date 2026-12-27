@@ -16,7 +16,9 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     CountryMap.cpp
     FakeMesh.cpp
     InPlaceMesh.cpp
+    KindLabels.cpp
     KindMesh.cpp
+    KindMeshJoin.cpp
     KindMeshReads.cpp
     KindRoutes.cpp
     KindSearch.cpp
@@ -27,6 +29,8 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     Runner.cpp
     Scenario.cpp
     Stage.cpp
+    VersionMesh.cpp
+    VersionRoutes.cpp
     WalkCheck.cpp
     Walls.cpp
     WorkBook.cpp

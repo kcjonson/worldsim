@@ -127,6 +127,8 @@ namespace geometry::globe {
 		const TrianglePages& triangles() const { return tris; }
 		bool				 triangleLive(std::int32_t triangle) const { return live[index(triangle)] != 0; }
 		std::int32_t		 liveTriangleCount() const { return liveTriangles; }
+		// Vertices, and what is let go of and not given out again. With areas, ids have gaps, so vertices() is longer.
+		std::int64_t vertexSlots() const;
 
 		// The outline edges a triangle's edge lies on, ascending; none for an edge that isn't fixed. An outline's edge where
 		// ground runs on across it is not among them.

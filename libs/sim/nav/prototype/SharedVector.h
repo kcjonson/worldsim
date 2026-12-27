@@ -27,6 +27,7 @@ namespace geometry::globe {
 	// What all versions of one mesh hold together, each page once.
 	struct ShareLedger {
 		std::atomic<std::int64_t> bytes = 0;
+		std::atomic<std::int64_t> unfinished = 0; // of those, in versions still being made and in none before
 	};
 
 	// Whoever makes one version. Its pages carry its stamp, and once sealed it can't change any.
@@ -38,17 +39,21 @@ namespace geometry::globe {
 			: ledger(std::move(ledger)),
 			  own(nextStamp()),
 			  held(held) {}
+		~ShareWriter() { settle(); }
+		ShareWriter(const ShareWriter&) = delete;
+		ShareWriter& operator=(const ShareWriter&) = delete;
 
 		std::uint64_t stamp() const { return own; }
-		void		  seal() { own = kSealed; }
+		void		  seal() {
+			 settle();
+			 own = kSealed;
+		}
 		bool		  isSealed() const { return own == kSealed; }
 
 		const std::shared_ptr<ShareLedger>& sharedLedger() const { return ledger; }
 
 		// The bytes of this version's pages, those it shares too.
 		std::int64_t heldBytes() const { return held; }
-		// Of the pages it made. May be asked while it makes more.
-		std::int64_t madeBytes() const { return made.load(std::memory_order_relaxed); }
 		std::int64_t copiedBytes() const { return copied; }
 		double		 copySeconds() const { return seconds; }
 
@@ -56,7 +61,8 @@ namespace geometry::globe {
 		// A page of `bytes` in the place of one of `instead`, which is 0 for one that had nothing on it.
 		void noteMade(std::int64_t bytes, std::int64_t instead, prototype::Clock::time_point begun) {
 			held += bytes - instead;
-			made.fetch_add(bytes, std::memory_order_relaxed);
+			made += bytes;
+			ledger->unfinished.fetch_add(bytes, std::memory_order_relaxed);
 			if (instead > 0) {
 				copied += bytes;
 				seconds += prototype::secondsSince(begun);
@@ -71,10 +77,12 @@ namespace geometry::globe {
 			return next.fetch_add(1, std::memory_order_relaxed);
 		}
 
+		void settle() { ledger->unfinished.fetch_sub(std::exchange(made, 0), std::memory_order_relaxed); }
+
 		std::shared_ptr<ShareLedger> ledger;
 		std::uint64_t				 own;
 		std::int64_t				 held;
-		std::atomic<std::int64_t>	 made = 0;
+		std::int64_t				 made = 0;
 		std::int64_t				 copied = 0;
 		double						 seconds = 0.0;
 	};

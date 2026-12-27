@@ -1141,6 +1141,14 @@ namespace geometry::globe {
 		return (made / kIdBlock * areas + area) * kIdBlock + made % kIdBlock;
 	}
 
+	std::int64_t KindMesh::vertexSlots() const {
+		std::int64_t slots = 0;
+		for (const SharedPage<IdPool>& pool : pools) {
+			slots += pool->of[static_cast<std::size_t>(IdOf::Place)].made;
+		}
+		return slots;
+	}
+
 	void KindMesh::growTriangles(std::size_t size) {
 		tris.growTo(size);
 		edgeLinks.growTo(size);
