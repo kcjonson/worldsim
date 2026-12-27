@@ -138,8 +138,10 @@ namespace ecs {
 
 	/// What every task `self` leaves out will take from `container`.
 	struct LeavingStorage {
-		Moving units;
-		/// The highest-ranked of those taking the category's other items; none while the category has no minimum.
+		Moving	 units;
+		uint32_t byName = 0; ///< of `units.ofItem`, those claimed by the count
+		/// The highest-ranked of those taking anything a count of the item by name misses: one of it by its id, or, while the
+		/// category has a minimum, any of the category's other items.
 		std::optional<ClaimHolder> holderOfOthers;
 	};
 	[[nodiscard]] LeavingStorage leavingFrom(
@@ -147,14 +149,18 @@ namespace ecs {
 		uint32_t item, ClaimExclusion self
 	);
 
-	/// How many units of `item`, spare in `container` but for the category's minimum, the takes of the category's other items by
-	/// every task `self` leaves out hold back, and the highest-ranked of those taking them.
+	/// Of `free` shared units of `item` in `container`, which a count of it by name has left for a taker that leaves the
+	/// minimums, how many must stay for them once all that every task `self` leaves out is on its way for has gone: somebody's
+	/// own of the item, taken by its id, and the category's other items. `taken` is what others take of it by name. With them
+	/// comes the highest-ranked of those taking the rest. What a query offers and what the runner then takes both ask this.
+	/// `totals` are counted only when somebody takes something.
 	struct HeldBack {
 		uint32_t				   units = 0;
 		std::optional<ClaimHolder> holder;
 	};
 	[[nodiscard]] HeldBack heldBackByOthers(
-		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, EntityID container, uint32_t item, ClaimExclusion self
+		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, EntityID container, uint32_t item, uint32_t free,
+		uint32_t taken, ClaimExclusion self, std::optional<CategoryTotals>* totals = nullptr
 	);
 
 } // namespace ecs

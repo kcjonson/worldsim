@@ -6,6 +6,7 @@
 #include "components/Inventory.h"
 #include "components/StorageConfiguration.h"
 #include "components/Task.h"
+#include "systems/ColonyStock.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -152,8 +154,55 @@ namespace ecs::test {
 		ASSERT_TRUE(leaving.holderOfOthers.has_value());
 		EXPECT_EQ(leaving.holderOfOthers->instanceId, 1U);
 		EXPECT_EQ(level("Hammer").spare(leaving.units), 0U);
-		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), {}).units, 1U);
-		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), {.current = 1}).units, 0U) << "his own take";
+		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), 1, 0, {}).units, 1U);
+		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), 1, 0, {.current = 1}).units, 0U) << "his own take";
+	}
+
+	// Hers beside a shared one of the same kind: once she has taken it the shared one is all the minimum has, whichever of
+	// the two sets it.
+	TEST_F(StorageLevelsTest, SomebodysOwnOfTheSameItemLeavingHoldsTheSharedOneBack) {
+		const EntityID hers = putOwned("Axe", world.createEntity());
+		putOwned("Axe", kInvalidEntity);
+		claiming(1, {Claim::use(hers)});
+		ClaimIndex claims;
+		claims.rebuild(world);
+		for (const char* named : {"Axe", "*"}) {
+			SCOPED_TRACE(named);
+			rules() = StorageConfiguration::createAcceptAll({kTool});
+			rules().setRule({.defName = named, .category = kTool, .minAmount = 1});
+			const HeldBack held = heldBackByOthers(world, registry, claims, container, id("Axe"), 1, 0, {});
+			EXPECT_EQ(held.units, 1U);
+			ASSERT_TRUE(held.holder.has_value());
+			EXPECT_EQ(held.holder->instanceId, 1U);
+			EXPECT_EQ(unitsAboveMinimum(world, registry, container, id("Axe"), 1, {.index = &claims}), 0U) << "as the withdraw reads it";
+		}
+	}
+
+	// Three of hers stay, so the shared Axe may go though every Hammer is on its way out.
+	TEST_F(StorageLevelsTest, SomebodysOwnThatStaysKeepsTheMinimumForASharedOne) {
+		const EntityID ana = world.createEntity();
+		putOwned("Axe", kInvalidEntity);
+		for (int each = 0; each < 3; ++each) {
+			putOwned("Axe", ana);
+		}
+		for (int each = 0; each < 4; ++each) {
+			putOwned("Hammer", kInvalidEntity);
+		}
+		rules().setRule({.defName = "*", .category = kTool, .minAmount = 2});
+		claiming(1, {Claim::sourceQuantity(container, id("Hammer"), 4)});
+		ClaimIndex claims;
+		claims.rebuild(world);
+		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Axe"), 1, 0, {}).units, 0U);
+		rules().setRule({.defName = "*", .category = kTool, .minAmount = 4});
+		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Axe"), 1, 0, {}).units, 1U);
+	}
+
+	TEST_F(StorageLevelsTest, NothingIsCountedWhileNobodyTakesAnything) {
+		put("Wood", 6);
+		rules().setRule({.defName = "*", .category = kRaw, .minAmount = 4});
+		std::optional<CategoryTotals> totals;
+		EXPECT_EQ(heldBackByOthers(world, registry, ClaimIndex{}, container, id("Wood"), 2, 0, {}, &totals).units, 0U);
+		EXPECT_FALSE(totals.has_value());
 	}
 
 	TEST_F(StorageLevelsTest, WhatOthersBringOrTakeOfTheCategoryIsCounted) {
@@ -172,7 +221,7 @@ namespace ecs::test {
 		EXPECT_EQ(wood.room(arriving), 5U);
 		EXPECT_EQ(arrivingAt(claims, registry, wood, kRoot, id("Wood"), {.current = 1}).ofCategory, 2U);
 
-		const HeldBack held = heldBackByOthers(world, registry, claims, container, id("Wood"), {});
+		const HeldBack held = heldBackByOthers(world, registry, claims, container, id("Wood"), 2, 0, {});
 		EXPECT_EQ(held.units, 2U);
 		ASSERT_TRUE(held.holder.has_value());
 		EXPECT_EQ(held.holder->instanceId, 1U);

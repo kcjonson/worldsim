@@ -22,6 +22,30 @@ namespace ecs {
 				return definition != nullptr && definition->category == category;
 			};
 		}
+
+		/// Calls `visit(units, isItem, holder)` for each thing in `container`, one of `item` or of its category's others, that
+		/// `claimed` has somebody on his way for by its id.
+		template <typename Visit>
+		void forEachClaimedById(
+			const World& world, const assets::AssetRegistry& registry, assets::ItemCategory category, EntityID container, uint32_t item,
+			const ItemsClaimed& claimed, Visit&& visit
+		) {
+			const auto* store = claimed.index != nullptr ? world.getComponent<Inventory>(container) : nullptr;
+			if (store == nullptr) {
+				return;
+			}
+			const auto isOther = othersOf(registry, category, item);
+			for (const ItemStack& stack : store->items) {
+				const auto holder = stack.uniqueItem != kInvalidEntity ? claimed.holderOf(stack.uniqueItem) : std::nullopt;
+				if (!holder.has_value()) {
+					continue;
+				}
+				const uint32_t each = registry.getDefNameId(stack.defName);
+				if (each == item || isOther(each)) {
+					visit(stack.quantity, each == item, *holder);
+				}
+			}
+		}
 	} // namespace
 
 	CategoryTotals::CategoryTotals(const StorageConfiguration& config, const Inventory& inventory, const assets::AssetRegistry& registry) {
@@ -95,20 +119,11 @@ namespace ecs {
 		const World& world, const assets::AssetRegistry& registry, const StorageLevel& level, EntityID container, uint32_t item,
 		const ItemsClaimed& claimed
 	) {
-		Moving		units;
-		const auto* store = claimed.index != nullptr ? world.getComponent<Inventory>(container) : nullptr;
-		if (store == nullptr) {
-			return units;
-		}
-		const auto isOther = othersOf(registry, level.category, item);
-		for (const ItemStack& stack : store->items) {
-			if (stack.uniqueItem == kInvalidEntity || !claimed.holderOf(stack.uniqueItem).has_value()) {
-				continue;
-			}
-			const uint32_t each = registry.getDefNameId(stack.defName);
-			units.ofItem += each == item ? stack.quantity : 0U;
-			units.ofCategory += each == item || isOther(each) ? stack.quantity : 0U;
-		}
+		Moving units;
+		forEachClaimedById(world, registry, level.category, container, item, claimed, [&](uint32_t quantity, bool isItem, const ClaimHolder&) {
+			units.ofItem += isItem ? quantity : 0U;
+			units.ofCategory += quantity;
+		});
 		return units;
 	}
 
@@ -116,42 +131,52 @@ namespace ecs {
 		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, const StorageLevel& level, EntityID container,
 		uint32_t item, ClaimExclusion self
 	) {
-		const ClaimTarget  source = ClaimTarget::entity(container);
-		const ItemsClaimed byIds{.index = &claims, .self = self};
-		LeavingStorage	   leaving{.units = claimedByIdIn(world, registry, level, container, item, byIds)};
-		const uint32_t	   ofItem = claims.sourceClaimed(source, item, self);
-		leaving.units.ofItem += ofItem;
-		leaving.units.ofCategory += ofItem;
-		if (level.categoryMinimum == 0) {
-			return leaving;
+		const ClaimTarget source = ClaimTarget::entity(container);
+		LeavingStorage	  leaving{.byName = claims.sourceClaimed(source, item, self)};
+		leaving.units = {.ofItem = leaving.byName, .ofCategory = leaving.byName};
+		const bool countsOthers = level.categoryMinimum > 0;
+		if (countsOthers) {
+			const ClaimIndex::SourceShare others = claims.sourceClaimedOf(source, self, othersOf(registry, level.category, item));
+			leaving.units.ofCategory += others.quantity;
+			leaving.holderOfOthers = others.holder;
 		}
-		const auto isOther = othersOf(registry, level.category, item);
-		const ClaimIndex::SourceShare others = claims.sourceClaimedOf(source, self, isOther);
-		leaving.units.ofCategory += others.quantity;
-		leaving.holderOfOthers = others.holder;
-		if (const auto* store = world.getComponent<Inventory>(container)) {
-			for (const ItemStack& stack : store->items) {
-				const auto holder = isOther(registry.getDefNameId(stack.defName)) ? byIds.holderOf(stack.uniqueItem) : std::nullopt;
-				if (holder.has_value() && (!leaving.holderOfOthers.has_value() || outranks(*holder, *leaving.holderOfOthers))) {
+		forEachClaimedById(
+			world, registry, level.category, container, item, {.index = &claims, .self = self},
+			[&](uint32_t quantity, bool isItem, const ClaimHolder& holder) {
+				leaving.units.ofItem += isItem ? quantity : 0U;
+				leaving.units.ofCategory += quantity;
+				if ((isItem || countsOthers) && (!leaving.holderOfOthers.has_value() || outranks(holder, *leaving.holderOfOthers))) {
 					leaving.holderOfOthers = holder;
 				}
 			}
-		}
+		);
 		return leaving;
 	}
 
 	HeldBack heldBackByOthers(
-		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, EntityID container, uint32_t item, ClaimExclusion self
+		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, EntityID container, uint32_t item, uint32_t free,
+		uint32_t taken, ClaimExclusion self, std::optional<CategoryTotals>* totals
 	) {
 		const auto* config = world.getComponent<StorageConfiguration>(container);
 		const auto* definition = registry.getDefinitionById(item);
-		if (config == nullptr || definition == nullptr || config->categoryValues(definition->category).keptMinimum() == 0) {
+		if (free == 0 || config == nullptr || definition == nullptr) {
 			return {};
 		}
-		const StorageLevel	 level = storageLevelOf(world, registry, container, item);
-		const LeavingStorage leaving = leavingFrom(world, registry, claims, level, container, item, self);
-		const uint32_t		 ofItem = leaving.units.ofItem;
-		return {.units = level.spare({.ofItem = ofItem, .ofCategory = ofItem}) - level.spare(leaving.units), .holder = leaving.holderOfOthers};
+		// Who takes anything is asked before what is there is counted.
+		const StorageLevel asked{.category = definition->category, .categoryMinimum = config->categoryValues(definition->category).keptMinimum()};
+		if (asked.categoryMinimum == 0 && !definition->isUniqueItem()) {
+			return {};
+		}
+		const LeavingStorage leaving = leavingFrom(world, registry, claims, asked, container, item, self);
+		if (!leaving.holderOfOthers.has_value()) {
+			return {};
+		}
+		const uint32_t spare = storageLevelOf(world, registry, container, item, totals)
+								   .spare(
+									   {.ofItem = leaving.units.ofItem - leaving.byName + taken,
+										.ofCategory = leaving.units.ofCategory - leaving.byName + taken}
+								   );
+		return {.units = free - std::min(free, spare), .holder = leaving.holderOfOthers};
 	}
 
 } // namespace ecs

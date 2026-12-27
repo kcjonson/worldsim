@@ -16,6 +16,7 @@
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/StorageLevels.h>
 #include <ecs/TargetIdentity.h>
 
 #include <assets/ConditionConfig.h>
@@ -731,6 +732,18 @@ namespace queries {
 		std::vector<float>			rowWeights;
 		/// The rows that apply to the evaluation, of a query some row of which has a condition.
 		std::vector<FactRowPlan> appliedRows;
+
+		/// What each storage container holds of its categories, empty until counted, for as long as
+		/// QueryWorld::storageContainersStamp stands still.
+		[[nodiscard]] std::optional<ecs::CategoryTotals>& totalsOf(ecs::EntityID container, uint64_t stamp) {
+			if (stamp != categoryTotalsStamp) {
+				categoryTotals.clear();
+				categoryTotalsStamp = stamp;
+			}
+			return categoryTotals[container];
+		}
+		std::unordered_map<ecs::EntityID, std::optional<ecs::CategoryTotals>> categoryTotals;
+		uint64_t															  categoryTotalsStamp = 0;
 	};
 
 } // namespace queries

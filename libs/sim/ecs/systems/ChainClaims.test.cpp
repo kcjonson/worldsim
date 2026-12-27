@@ -3580,14 +3580,10 @@ namespace ecs::test {
 			 StorageRule{.defName = "*", .category = assets::ItemCategory::Food}}
 		);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		const std::array<std::pair<const char*, uint32_t>, 4> piles = {{{"Stick", 10}, {"Wood", 5}, {"Stone", 10}, {"Flour", 4}}};
-		float x = -6.0F;
-		for (const auto& [item, quantity] : piles) {
-			const glm::vec2 position{x, 0.0F};
-			makePile(position, assets::AssetRegistry::Get().getDefNameId(item), quantity);
-			remember(colonist, position, item, assets::CapabilityType::Carryable);
-			x += 4.0F;
-		}
+		const auto	   lay = [&](const char* item, uint32_t quantity, float x) {
+			makePile({x, 0.0F}, assets::AssetRegistry::Get().getDefNameId(item), quantity);
+			remember(colonist, {x, 0.0F}, item, assets::CapabilityType::Carryable);
+		};
 		uint32_t   mostSticks = 0;
 		uint32_t   mostRaw = 0;
 		const auto raw = [&] { return stored(container, "Stick") + stored(container, "Wood") + stored(container, "Stone"); };
@@ -3595,17 +3591,31 @@ namespace ecs::test {
 			mostSticks = std::max(mostSticks, stored(container, "Stick"));
 			mostRaw = std::max(mostRaw, raw());
 		};
+		const auto settle = [&] {
+			runUntil([&] {
+				watch();
+				return false;
+			}, 600);
+		};
 
+		lay("Stick", 10, -6.0F);
+		ASSERT_TRUE(runUntil([&] {
+			watch();
+			return stored(container, "Stick") == 2;
+		}));
+		settle();
+		EXPECT_EQ(mostSticks, 2U) << "its own maximum, though the category has room";
+
+		lay("Wood", 5, -2.0F);
+		lay("Stone", 10, 2.0F);
+		lay("Flour", 4, 6.0F);
 		ASSERT_TRUE(runUntil([&] {
 			watch();
 			return raw() == 3 && stored(container, "Flour") == 4;
 		})) << "stick " << stored(container, "Stick") << ", wood " << stored(container, "Wood") << ", stone " << stored(container, "Stone")
 			<< ", flour " << stored(container, "Flour");
-		runUntil([&] {
-			watch();
-			return false;
-		}, 600);
-		EXPECT_LE(mostSticks, 2U);
+		settle();
+		EXPECT_EQ(mostSticks, 2U);
 		EXPECT_EQ(mostRaw, 3U) << "never past the total";
 	}
 
@@ -4014,6 +4024,46 @@ namespace ecs::test {
 			return false;
 		}, 300);
 		EXPECT_EQ(fewest, 10U);
+	}
+
+	// A shelf keeps one Axe, of its own rule or its category's, and holds Ana's and a shared one. While somebody is on the way
+	// to hers by its id the shared one is all that would be left, so nobody sets out for it. She stays home after all, and it may go.
+	TEST_F(CraftFromStorageTest, ASharedAxeStaysWhileSomebodysOwnIsOnItsWayOut) {
+		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
+		const_cast<assets::AssetDefinition&>(*assets::AssetRegistry::Get().getDefinition("Axe")).itemProperties->stackSize = 1;
+		const auto axeRule = [](const char* named, StoragePriority priority, uint32_t minimum) {
+			return StorageRule{.defName = named, .category = assets::ItemCategory::Tool, .priority = priority, .minAmount = minimum};
+		};
+		for (const char* named : {"Axe", "*"}) {
+			SCOPED_TRACE(named);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID giver = ruledStorageContainer({0.0F, 10.0F}, {axeRule(named, StoragePriority::Medium, 1)});
+			remember(colonist, {0.0F, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			Inventory& store = *world->getComponent<Inventory>(giver);
+			store.items.push_back(stackOf(*world, "Axe"));
+			store.items.push_back(stackOf(*world, "Axe"));
+			const EntityID ana = world->createEntity();
+			const EntityID hers = store.items.front().uniqueItem;
+			setOwner(*world, hers, ana);
+			Task onTheWay;
+			onTheWay.chain.depth = 1;
+			onTheWay.instanceId = onTheWay.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+			ASSERT_TRUE(onTheWay.claims.push(Claim::use(hers)));
+			const EntityID taker = ruledStorageContainer({12.0F, 10.0F}, {axeRule("Axe", StoragePriority::High, 0)});
+			world->addComponent<Task>(ana, onTheWay);
+			ecs::storageChanged(*world);
+
+			EXPECT_FALSE(setsOutToStorage(colonist));
+			const EvaluatedOption* reserved = chainOptionOf(colonist, "haul_from_container", OptionStatus::Reserved);
+			ASSERT_NE(reserved, nullptr);
+			EXPECT_EQ(reserved->reservedBy, ana);
+
+			world->removeComponent<Task>(ana);
+			EXPECT_TRUE(setsOutToStorage(colonist)) << "hers stays, and is all the shelf has to keep";
+			world->destroyEntity(colonist);
+			destroyWorldEntity(*world, giver);
+			destroyWorldEntity(*world, taker);
+		}
 	}
 
 	// Goods for another storage container leave the minimum. So do goods whose goal is gone: nothing wants them now.

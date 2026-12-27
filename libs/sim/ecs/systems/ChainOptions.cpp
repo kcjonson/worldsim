@@ -2390,10 +2390,17 @@ namespace ecs {
 			if (held > claimed && someoneCanFetch(fetchers, container.key, container.position, true)) {
 				const uint32_t unclaimed = held - claimed;
 				stored.all += unclaimed;
-				const StorageLevel level = storageLevelOf(*world, m_registry, container.storageContainer, item);
-				stored.spare += ownerOf(*world, container.storageContainer) != kInvalidEntity
-									? unclaimed
-									: std::min(unclaimed, level.spare(leavingFrom(*world, m_registry, m_claims, level, container.storageContainer, item, self).units));
+				if (ownerOf(*world, container.storageContainer) != kInvalidEntity) {
+					stored.spare += unclaimed;
+					continue;
+				}
+				// Its level is read once an update, with its goal's need; one with no goal yet is read here.
+				const GoalTask*	   root = GoalTaskRegistry::Get().getGoalByDestination(container.storageContainer);
+				const auto		   read = root != nullptr ? m_needs.of(*world, root->id, item).storage : std::nullopt;
+				const StorageLevel level = read.has_value() ? *read : storageLevelOf(*world, m_registry, container.storageContainer, item);
+				stored.spare += std::min(
+					unclaimed, level.spare(leavingFrom(*world, m_registry, m_claims, level, container.storageContainer, item, self).units)
+				);
 			}
 		}
 		return stored;
@@ -2439,12 +2446,11 @@ namespace ecs {
 			const auto*	   store = world->isAlive(root->destinationEntity) ? world->getComponent<Inventory>(root->destinationEntity) : nullptr;
 			const uint32_t arriving = store != nullptr ? m_claims.inFlight(goalId, item, self) : 0U;
 			if (arriving > 0) {
-				const uint32_t	   held = sharedQuantity(*world, *store, m_registry.getDefName(item));
-				const StorageLevel level = storageLevelOf(*world, m_registry, root->destinationEntity, item);
+				const uint32_t held = sharedQuantity(*world, *store, m_registry.getDefName(item));
+				const auto	   level = m_needs.of(*world, goalId, item).storage; // none of somebody's own, which keeps no minimum
 				stored.all += arriving;
-				stored.spare += ownerOf(*world, root->destinationEntity) != kInvalidEntity
-									? arriving
-									: std::min(held + arriving, level.with(arriving).spare()) - std::min(held, level.spare());
+				stored.spare += !level.has_value() ? arriving
+												   : std::min(held + arriving, level->with(arriving).spare()) - std::min(held, level->spare());
 			}
 		}
 		// Crafts and sites have what is stored first, and may take the last unit. A storage container short of its minimum may
