@@ -15,6 +15,7 @@
 #include <core/BoxTree.h>
 #include <cassert>
 #include <construction/ConstructionValidator.h>
+#include <construction/OpeningGeometry.h>
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -771,11 +772,34 @@ namespace world_sim {
 		return content;
 	}
 
+	namespace {
+
+		// The design's labels (doors.md), in DoorSetting's order.
+		RadioSlot doorSettingChoice(const construction::Opening& door, const OpeningPanelArgs& args) {
+			static_assert(
+				static_cast<int>(construction::DoorSetting::Ordinary) == 0 && static_cast<int>(construction::DoorSetting::AlwaysOpen) == 1 &&
+				static_cast<int>(construction::DoorSetting::LockedClosed) == 2
+			);
+			return {
+				.role = "door_setting",
+				.options = {"Open and close", "Keep open", "Lock closed"},
+				.selected = static_cast<int>(door.setting),
+				.onChoose =
+					[id = door.id, choose = args.onDoorSetting](int option) {
+						if (choose) {
+							choose(id, static_cast<construction::DoorSetting>(option));
+						}
+					},
+			};
+		}
+
+	} // namespace
+
 	PanelContent adaptOpening(
 		const ecs::World&							   world,
 		const construction::ConstructionWorld& constructionWorld,
 		const OpeningSelection&						   selection,
-		const std::function<void()>&				   onDemolish
+		const OpeningPanelArgs&						   args
 	) {
 		PanelContent content;
 
@@ -785,20 +809,23 @@ namespace world_sim {
 
 		content.slots.push_back(TextSlot{"Type", typeName});
 
-		// Material and pathability come from the type def (the topology stores the
+		// The material comes from the type def (the topology stores the
 		// type NAME; resolve the rest through the registry, same as the renderer).
 		const auto*		  type = (opening != nullptr) ? assets::ConstructionRegistry::Get().getOpeningType(opening->type) : nullptr;
 		const std::string material = (type != nullptr) ? type->material : (opening != nullptr ? opening->material : std::string{"--"});
 		content.slots.push_back(TextSlot{"Material", material});
-		if (type != nullptr) {
-			content.slots.push_back(TextSlot{"Pathable", type->pathable ? "Yes" : "No"});
-		}
 		if (const construction::WallSegment* wall = opening != nullptr ? constructionWorld.getSegment(opening->segment) : nullptr;
 			wall != nullptr) {
 			content.slots.push_back(TextSlot{"Wall", wall->material + ", " + thicknessText(*wall)});
 		}
 
 		const bool built = (opening != nullptr && opening->state == construction::FoundationState::Built);
+		if (opening != nullptr && construction::isDoor(*opening)) {
+			if (built) {
+				content.slots.push_back(TextSlot{"Door", args.showsOpen ? "Open" : "Closed"});
+			}
+			content.slots.push_back(doorSettingChoice(*opening, args));
+		}
 
 		// Build state + progress come from the ECS mirror's blueprint, exactly like a
 		// wall: a built opening has no blueprint progress; a blueprint shows phase, a
@@ -807,7 +834,7 @@ namespace world_sim {
 			opening != nullptr ? world.getComponent<ecs::StructureBlueprint>(opening->entity) : nullptr;
 
 		// Progress (state, materials, work bar) only while building; a finished opening
-		// shows none of it (type, material, pathable already describe it). Same rule as
+		// shows none of it (its type and material already describe it). Same rule as
 		// the foundation/wall panels.
 		if (!built && blueprint != nullptr) {
 			pushBuildProgress(content, opening->entity, *blueprint, buildPhaseLabel(blueprint->phase, blueprint->demolishing));
@@ -825,7 +852,7 @@ namespace world_sim {
 			ActionButtonSlot{
 				.role = "demolish_opening",
 				.label = cancels ? "Cancel" : "Demolish",
-				.onClick = onDemolish,
+				.onClick = args.onDemolish,
 			}
 		);
 

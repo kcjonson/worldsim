@@ -7,8 +7,10 @@
 
 #include <glm/vec2.hpp>
 
+#include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <vector>
 
 // Which sides of a wall segment its builders may stand on, and whom completing it would shut in
@@ -20,6 +22,13 @@ namespace construction {
 	// The band's ends in `frame`'s metres; nullopt when a vertex is missing, the segment's thickness preset is unknown or
 	// has no thickness, or the frame does not reach the wall and the line it was drawn as.
 	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment);
+
+	// A point just off the centreline on each side of an opening's wall, beside the opening, in `frame`'s millimetres: where
+	// the regions it opens onto are read. Past a neighbour's wall back to back with it by one of `closures`. nullopt when its
+	// wall is missing, or out of the frame's reach.
+	[[nodiscard]] std::optional<std::array<geometry::Vec2i64, 2>> pointsBesideOpening(
+		const ConstructionWorld& world, const world::Frame& frame, const Opening& opening, std::span<const SeamClosure> closures = {}
+	);
 
 	// What completing a segment closes. Nothing, unless it closes a loop: its two ends, or the wall ends closing a
 	// seam against its side, already joined through built walls and seam closures (SeamClosure.h); then each side is

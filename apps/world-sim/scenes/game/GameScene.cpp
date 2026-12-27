@@ -17,7 +17,9 @@
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
+#include "scenes/game/ui/LockedInWarning.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
@@ -308,6 +310,7 @@ namespace {
 				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
+				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
 				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount(point, defName);
@@ -901,6 +904,14 @@ namespace {
 
 			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->activeMaterial());
 			gameUI->showOrders(entries.marks);
+
+			lockedInWarning = std::make_unique<world_sim::LockedInWarning>(world_sim::LockedInWarning::Args{
+				.show =
+					[this](ecs::EntityID first, const std::string& names, std::function<void()> onDismissed) {
+						gameUI->showStandingWarning("Locked in", names, [this, first] { goToColonist(first); }, std::move(onDismissed));
+					},
+				.takeDown = [this] { gameUI->takeDownStandingWarning(); },
+			});
 		}
 
 		// The pointer, in the window's logical px, on the world, on the ui, or outside the window.
@@ -1290,6 +1301,7 @@ namespace {
 			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
 				toastNoWay(m_controlledColonist);
 			}
+			lockedInWarning->update(*ecsWorld, m_drawingSystem->world());
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -1445,6 +1457,20 @@ namespace {
 			// Vision debug overlay (sight and its bodies). No-op unless on (V).
 			m_visionOverlay->render(w, h);
 
+			lockMarks.render(
+				{.world = *ecsWorld,
+				 .construction = m_drawingSystem->world(),
+				 .camera = *m_camera,
+				 .viewportWidth = w,
+				 .viewportHeight = h,
+				 .pixelsPerMeter = kPixelsPerMeter,
+				 .uiScale = ui().getScale(),
+				 .look = m_wallLook,
+				 .config = assets::GameViewConfig::Get().config()},
+				ui().icons(),
+				ui().getTheme()
+			);
+
 			// Items with nowhere to stand.
 			world_sim::BlockedMarkers::render(
 				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
@@ -1572,6 +1598,7 @@ namespace {
 			m_selectionSystem.reset();
 			m_drawingSystem.reset();
 
+			lockedInWarning.reset();
 			gameUI.reset();
 			m_pendingSpawns.discard(*ecsWorld);
 			ecsWorld.reset();
@@ -2320,16 +2347,19 @@ namespace {
 				message,
 				level == assets::ToastLevel::Crit ? sitka::ToastSeverity::Critical : sitka::ToastSeverity::Warning,
 				kColonistToastSeconds,
-				[this, colonist]() {
-					if (!ecsWorld->isAlive(colonist)) {
-						return;
-					}
-					m_selectionSystem->selectColonist(colonist);
-					if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
-						m_camera->setCenter(location->point);
-					}
-				}
+				[this, colonist] { goToColonist(colonist); }
 			);
+		}
+
+		/// Selects a colonist and moves the camera to him, if he is still there.
+		void goToColonist(ecs::EntityID colonist) {
+			if (!ecsWorld->isAlive(colonist)) {
+				return;
+			}
+			m_selectionSystem->selectColonist(colonist);
+			if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
+				m_camera->setCenter(location->point);
+			}
 		}
 
 		/// Tells the player that the colonist can't walk where he was ordered, in the words of his card.
@@ -2847,6 +2877,7 @@ namespace {
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
+		std::unique_ptr<world_sim::LockedInWarning>		   lockedInWarning;
 
 		// ECS World containing all dynamic entities
 		std::unique_ptr<ecs::World> ecsWorld;
@@ -2920,6 +2951,7 @@ namespace {
 		std::unique_ptr<world_sim::PlacementSystem>		  m_placementSystem;
 		std::unique_ptr<world_sim::SelectionSystem>		  m_selectionSystem;
 		std::unique_ptr<world_sim::DrawingSystem>		  m_drawingSystem;
+		world_sim::LockMarks							  lockMarks;
 		std::unique_ptr<world_sim::RoomOverlay>			  m_roomOverlay;
 		std::unique_ptr<world_sim::TerrainPolygonOverlay> m_terrainPolygonOverlay;
 		std::unique_ptr<world_sim::NavOverlay>			  m_navOverlay;

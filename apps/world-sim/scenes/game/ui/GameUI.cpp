@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <utility>
 
 namespace world_sim {
 
@@ -26,7 +28,8 @@ namespace world_sim {
 		constexpr float kColonistPanelHeight = 380.0F;
 		constexpr float kRosterLeastHeight = 100.0F; // two cards, whatever is open under them
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
-		constexpr float kToastBottom = 130.0F;
+		constexpr float		  kToastBottom = 130.0F;
+		constexpr std::size_t kMostToasts = 5;
 
 		sitka::Layout absolute(sitka::Inset inset) {
 			return {.position = sitka::Position::Absolute, .inset = inset};
@@ -162,6 +165,7 @@ namespace world_sim {
 			.onModifyFoundation = args.onModifyFoundation,
 			.onDemolishWallSegment = args.onDemolishWallSegment,
 			.onDemolishOpening = args.onDemolishOpening,
+			.onDoorSetting = args.onDoorSetting,
 			.onCancelRemoval = args.onCancelRemoval,
 			.markOrders = args.markOrders,
 			.onOwnerChosen = args.onOwnerChosen,
@@ -189,7 +193,7 @@ namespace world_sim {
 			 .anchor = sitka::ToastAnchor::BottomRight,
 			 .spacing = 8.0F,
 			 .inset = {16.0F, 20.0F, kToastBottom, 16.0F},
-			 .maxToasts = 5,
+			 .maxToasts = kMostToasts,
 			 .toastWidth = 300.0F}
 		);
 
@@ -237,6 +241,7 @@ namespace world_sim {
 	}
 
 	GameUI::~GameUI() {
+		takeDownStandingWarning();
 		colonistDetailsDialog->close();
 		craftingDialog->close();
 		storageConfigDialog->close();
@@ -378,13 +383,53 @@ namespace world_sim {
 		float				  autoDismissTime,
 		std::function<void()> onClick
 	) {
-		toastStack.get()->add({
+		addToast({
 			.title = title,
 			.message = message,
 			.severity = severity,
 			.autoDismissMs = static_cast<double>(autoDismissTime) * 1000.0,
 			.onPress = std::move(onClick),
 		});
+	}
+
+	sitka::Ref<sitka::Toast> GameUI::addToast(sitka::Toast::Args args) {
+		const std::vector<sitka::Ref<sitka::Toast>> shown = toastStack.get()->toasts();
+		if (shown.size() >= kMostToasts) {
+			const sitka::Toast* standing = standingWarningUp ? standingWarning.get() : nullptr;
+			const auto oldest = std::ranges::find_if(shown, [standing](const sitka::Ref<sitka::Toast>& toast) { return toast.get() != standing; });
+			if (oldest != shown.end() && oldest->get() != nullptr) {
+				oldest->get()->dismiss();
+			}
+		}
+		return toastStack.get()->add(std::move(args));
+	}
+
+	void GameUI::showStandingWarning(
+		const std::string& title, const std::string& message, std::function<void()> onPress, std::function<void()> onDismissed
+	) {
+		takeDownStandingWarning();
+		standingWarning = addToast({
+			.id = "standing_warning",
+			.title = title,
+			.message = message,
+			.severity = sitka::ToastSeverity::Warning,
+			.autoDismissMs = 0.0,
+			.onPress = std::move(onPress),
+			// Heard however it goes, so whoever takes it down lowers the flag first.
+			.onDismiss =
+				[this, onDismissed = std::move(onDismissed)] {
+					if (std::exchange(standingWarningUp, false) && onDismissed) {
+						onDismissed();
+					}
+				},
+		});
+		standingWarningUp = true;
+	}
+
+	void GameUI::takeDownStandingWarning() {
+		if (std::exchange(standingWarningUp, false) && standingWarning.get() != nullptr) {
+			standingWarning.get()->dismiss();
+		}
 	}
 
 	void GameUI::toggleTaskList() {

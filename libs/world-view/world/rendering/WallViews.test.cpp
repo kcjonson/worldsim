@@ -595,6 +595,11 @@ namespace {
 			set(construction::DoorSetting::AlwaysOpen, true);
 			EXPECT_TRUE(drawnAt(density) == open);
 			unmoved();
+			set(construction::DoorSetting::LockedClosed, false);
+			set(construction::DoorSetting::Ordinary, false);
+			EXPECT_TRUE(drawnAt(density) == shut) << "a shut door is drawn the same locked or not";
+			unmoved();
+			set(construction::DoorSetting::AlwaysOpen, true);
 		}
 
 		const Draws					 open = drawnAt(24.0F);
