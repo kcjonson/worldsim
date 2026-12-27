@@ -178,9 +178,6 @@ namespace worldview {
 		void moveTo(const world::Frame& next);
 		// The build's shadow edges take up the running eases of the last build's (3.1).
 		void takeUpEases(const ecs::VisionSystem::SightBodies& bodies);
-		// The hiding faces, from where he stands, of every opaque body in the build. One with no shadow edge hides ground
-		// too: a shut door in line with its wall.
-		void findHiding(const ecs::VisionSystem::SightBodies& bodies, double brightReachMm);
 		// Moves each apex on and rebuilds the bands and the hidden ground; false when nothing they draw has changed.
 		bool buildBands(const ecs::VisionSystem::SightBodies& bodies, double reachLimit, bool force);
 		// Which rings a new build changes: a member dropped or reshaped, an arrival changed while he

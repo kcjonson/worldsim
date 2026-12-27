@@ -114,17 +114,11 @@ namespace worldview {
 				move(point);
 			}
 		}
-		move(hidden.eye);
-		for (HidingFace& face : hidden.faces) {
-			move(face.clockwise);
-			move(face.counterClockwise);
-			face.clockwiseRay = turn.toView(face.clockwiseRay);
-			face.counterClockwiseRay = turn.toView(face.counterClockwiseRay);
-		}
 		for (EdgeDrawn& edge : edgesDrawn) {
 			move(edge.band.apex);
 			edge.band.ray = turn.toView(edge.band.ray);
 		}
+		bandsBuilt = false; // the hidden ground is found afresh in the new frame
 	}
 
 	void DrawnShadows::takeUpEases(const ecs::VisionSystem::SightBodies& bodies) {
@@ -195,19 +189,6 @@ namespace worldview {
 		return rings;
 	}
 
-	void DrawnShadows::findHiding(const ecs::VisionSystem::SightBodies& bodies, double brightReachMm) {
-		hidden.eye = frameEye;
-		hidden.faces.clear();
-		for (const vision::SightBody& body : *bodies.bodies) {
-			if (body.kind == vision::BodyKind::Opaque) {
-				appendHidingFaces(body, frameEye, hidden.faces);
-			}
-		}
-		std::erase_if(hidden.faces, [&](const HidingFace& face) {
-			return distanceToSegment(frameEye, face.clockwise, face.counterClockwise) > brightReachMm;
-		});
-	}
-
 	bool DrawnShadows::buildBands(const ecs::VisionSystem::SightBodies& bodies, double reachLimit, bool force) {
 		const double easeMm = static_cast<double>(frameTunables.shadowCornerEaseMm);
 		// Standing still nothing a band draws moves: his walk is what eases an apex.
@@ -223,8 +204,8 @@ namespace worldview {
 		for (const geometry::Vec2i64& point : frameBright) {
 			brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - frameEye));
 		}
-		findHiding(bodies, brightReachMm);
-		if (hidden.faces.empty() && bodies.shadowEdges->empty() && bandTriangles.empty()) {
+		hidden.find(*bodies.bodies, frameEye, brightReachMm);
+		if (hidden.faces().empty() && bodies.shadowEdges->empty() && bandTriangles.empty()) {
 			return false;
 		}
 		bandTriangles.clear();

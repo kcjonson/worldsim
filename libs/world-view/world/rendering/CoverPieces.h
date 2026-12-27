@@ -101,23 +101,34 @@ namespace worldview {
 		std::vector<ValueTriangle>&		   out
 	);
 
-	// A face of an opaque body with its open side to an eye, by its ends as they turn round the eye. The ground past it
-	// between the rays through them is hidden.
-	struct HidingFace {
-		glm::dvec2 clockwise{0.0};
-		glm::dvec2 counterClockwise{0.0};
-		glm::dvec2 clockwiseRay{1.0, 0.0}; // unit, from the eye
-		glm::dvec2 counterClockwiseRay{1.0, 0.0};
-		double	   sweep = 0.0; // radians, from the one ray to the other
-	};
-	void appendHidingFaces(const vision::SightBody& body, glm::dvec2 eyeMm, std::vector<HidingFace>& out);
+	// The ground hidden from an eye by the faces of opaque bodies whose open side it is on.
+	class HiddenGround {
+	  public:
+		// A face by its ends as they turn round the eye. The ground past it between the rays through them is hidden.
+		struct Face {
+			glm::dvec2 clockwise{0.0};
+			glm::dvec2 counterClockwise{0.0};
+			glm::dvec2 clockwiseRay{1.0, 0.0}; // unit, from the eye
+			glm::dvec2 counterClockwiseRay{1.0, 0.0};
+			double	   sweep = 0.0; // radians, from the one ray to the other
+		};
 
-	// The ground hidden from an eye: all that `faces`, taken from it, hide.
-	struct HiddenGround {
-		glm::dvec2				eye{0.0};
-		std::vector<HidingFace> faces{};
+		// What the opaque ones of `bodies` hide from `eyeMm`, but for faces farther than `reachMm`.
+		void find(std::span<const vision::SightBody> bodies, glm::dvec2 eyeMm, double reachMm);
 
-		[[nodiscard]] bool holds(glm::dvec2 point) const;
+		[[nodiscard]] glm::dvec2			 eye() const { return from; }
+		[[nodiscard]] std::span<const Face> faces() const { return hiding; }
+		[[nodiscard]] bool					 holds(glm::dvec2 point) const;
+
+	  private:
+		// The directions round the eye, so that a point asks only the faces across its own.
+		static constexpr std::size_t kSectors = 64;
+		static std::size_t			 sectorOf(glm::dvec2 direction);
+
+		glm::dvec2								from{0.0};
+		std::vector<Face>						hiding;
+		std::array<std::uint32_t, kSectors + 1> sectorStarts{}; // into sectorFaces
+		std::vector<std::uint32_t>				sectorFaces;
 	};
 	// All of it at 1, out to `farMm` from the eye.
 	void appendHiddenGround(const HiddenGround& hidden, double farMm, std::vector<ValueTriangle>& out);

@@ -538,8 +538,8 @@ TEST(CoverPieces, AShadowEdgesBandAndFin) {
 // What a block hides (3.1): all past its near face between his rays through the ends, and nothing before it.
 TEST(CoverPieces, ABlockHidesTheGroundPastItsNearFace) {
 	const glm::dvec2		   eye{4500.0, 0.0};
-	worldview::HiddenGround	   hidden{.eye = eye};
-	worldview::appendHidingFaces(rectangleBody(5500.0, -1000.0, 1000.0, 2000.0, vision::BodyKind::Opaque), eye, hidden.faces);
+	worldview::HiddenGround	   hidden;
+	hidden.find(std::vector{rectangleBody(5500.0, -1000.0, 1000.0, 2000.0, vision::BodyKind::Opaque)}, eye, 30000.0);
 	std::vector<ValueTriangle> pieces;
 	worldview::appendHiddenGround(hidden, 30000.0, pieces);
 	EXPECT_NEAR(valueOrZero(pieces, {7000.0, -500.0}), 1.0, 1e-6) << "behind the block";
@@ -1959,8 +1959,8 @@ TEST(CoverPieces, TheGroundBesideAWallFadesAsItIsDrawn) {
 	const std::vector<worldview::DirectedEdge> rim = {{{9000, -9000}, {9000, 9000}}};
 	const vision::SightTunables			 tunables;
 	worldview::HiddenGround				 hidden;
-	worldview::appendHidingFaces(rectangleBody(150.0, 4100.0, 300.0, 200.0, vision::BodyKind::Opaque), hidden.eye, hidden.faces);
-	const worldview::ShadowBand			 band = worldview::shadowBandAt(hidden.eye, {0.0, 4000.0}, 1, 200.0, tunables);
+	hidden.find(std::vector{rectangleBody(150.0, 4100.0, 300.0, 200.0, vision::BodyKind::Opaque)}, {0.0, 0.0}, 30000.0);
+	const worldview::ShadowBand			 band = worldview::shadowBandAt(hidden.eye(), {0.0, 4000.0}, 1, 200.0, tunables);
 	const worldview::DrawnGround		 ground{.bright = bright, .rim = rim, .featherMm = 1500.0, .bands = {band}, .hidden = &hidden};
 	std::vector<ValueTriangle>			 pieces;
 	worldview::appendFeather(rim, 1500.0, 0.0, pieces);
