@@ -118,13 +118,13 @@ Shadows, when they come, read the same state: a closed door casts as wall, and a
 
 ## 7. What it costs
 
-One look costs about 0.4 ms among the houses of a town, and 0.6 ms in a street with a crowd's view of a dozen of them.
+A look costs a few tenths of a millisecond by houses, by how many walls are in range.
 
 | Event | Work |
 |---|---|
 | A door opens or closes, nobody in sight of it | one body in or out of a grid |
 | The same, seen by `n` observers | the above and `n` looks, 2 a frame |
-| 50 observers all in sight of one door | about 30 ms of looks, which is why section 4 spreads them, over 25 frames |
+| 50 observers all in sight of one door | 50 looks, which is why section 4 spreads them, over 25 frames |
 | The player changes a setting | the locked list, and new routes for those walking through that door |
 | A door at rest | nothing |
 

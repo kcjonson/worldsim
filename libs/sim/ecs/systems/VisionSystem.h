@@ -134,8 +134,9 @@ class VisionSystem : public ISystem {
 	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
 
 	/// The game time (TimeSystem::simulationSeconds) the last pass began at, once every look of it is over, those spread over
-	/// the frames after it too: each saw the doors as they stood then or later. A mover seen in a pass is stamped then or later, so a
-	/// sighting stamped no earlier is one an observer's sight holds now. None before the first pass.
+	/// the frames after it too: each saw the doors as they stood then or later. A mover seen in a pass is stamped then or
+	/// later, so a sighting stamped no earlier is as fresh as any look that is over, which while a crowd looks again at a
+	/// door is up to its turns old. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
 	/// Set the placement executor for entity queries, read only in chunks whose things are placed

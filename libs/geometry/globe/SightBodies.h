@@ -32,7 +32,8 @@ namespace geometry::globe {
 		bool isOpaque = true;
 
 		// The opaque body this one is let into: a door's leaf and its wall, whose faces run on from one another. An edge of the
-		// one that is an edge of the other the other way round is inside the two, so no look meets it. Anywhere else they overlap,
+		// one that is an edge of the other the other way round is inside the two when both are opaque, so no look from outside them
+		// meets it. Anywhere else they overlap,
 		// and no corner of what is seen lies where they cross.
 		std::optional<std::int32_t> letInto = std::nullopt;
 	};
@@ -60,7 +61,7 @@ namespace geometry::globe {
 		};
 		Occluders facing(const Frame& eye, std::int64_t radiusMillimeters, std::span<const std::int32_t> leftOut = {}) const;
 
-		// The same by bodies already worked out in the eye's frame, each with its edges in the order it was added with: a look
+		// The same edges, in another order, by bodies already worked out in the eye's frame, each with its edges in the order it was added with: a look
 		// has them all, and working them out again is a good part of its cost. `near` has every opaque body within the radius.
 		struct Flat {
 			std::int32_t					 body = 0;

@@ -697,6 +697,8 @@ TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 		before.push_back(vision.sightShape(observer)->buildRevision);
 	}
 	vision.setUpdateInterval(kInterval);
+	double		 lastPass = vision.lastPassAt().value_or(0.0);
+	const double firstPass = lastPass;
 	for (std::uint32_t frame = 0; frame < kInterval + (kCrowd / VisionSystem::kDoorLooksPerFrame); ++frame) {
 		const bool opens = frame / kInterval % 2 == 0;
 		if (frame % kInterval == 0) {
@@ -704,10 +706,39 @@ TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 		}
 		world.update(kFrame);
 		ASSERT_EQ(isOpen(door), opens) << "frame " << frame;
+		ASSERT_TRUE(vision.lastPassAt().has_value());
+		EXPECT_GE(*vision.lastPassAt(), lastPass) << "frame " << frame;
+		lastPass = *vision.lastPassAt();
 	}
 	for (std::size_t index = 0; index < kCrowd; ++index) {
 		EXPECT_GT(vision.sightShape(observers[index])->buildRevision, before[index]) << index;
 	}
+	EXPECT_GT(lastPass, firstPass) << "passes are over all the same";
+}
+
+// Passes far closer together than a crowd takes to look: a door still shuts, once everybody has seen it open.
+TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
+	std::vector<EntityID> observers;
+	for (std::size_t index = 0; index < 30 * VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	world.update(kFrame);
+	vision.setUpdateInterval(5);
+	const EntityID passer = spawnMover(world, kDoorway);
+	world.update(kFrame);
+	ASSERT_TRUE(isOpen(door));
+	setPosition(world, passer, kLanding + glm::vec2{40.0F, 1.5F});
+	std::vector<bool> hasSeen(observers.size(), false);
+	for (int frames = 0; frames < 600 && isOpen(door); ++frames) {
+		world.update(kFrame);
+		for (std::size_t index = 0; index < observers.size(); ++index) {
+			const EntityID observer = observers[index];
+			hasSeen[index] =
+				hasSeen[index] || vision.sightShape(observer)->holds(world.getComponent<Location>(observer)->point, kLanding + kEast);
+		}
+	}
+	EXPECT_FALSE(isOpen(door));
+	EXPECT_TRUE(std::ranges::all_of(hasSeen, std::identity{}));
 }
 
 // Somebody leaves a doorway in front of a crowd: the door waits until every one of them has had the look that saw it open.

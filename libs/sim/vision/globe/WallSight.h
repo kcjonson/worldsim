@@ -43,7 +43,7 @@ namespace vision::globe {
 		void setOpaqueLeastDiameterMm(std::int64_t leastMm);
 
 		// Takes the leaves of the open doors out and puts the others' in. `isOpen` is asked once of each door that has a leaf. A
-		// door that is put in, or whose walls change, is shut until the next call.
+		// door that is put in is shut until the next call, and one whose walls change may be.
 		void setOpenDoors(const std::function<bool(construction::OpeningId)>& isOpen);
 
 		// The same for one door. None with a leaf by that id: nothing.

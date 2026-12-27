@@ -89,7 +89,8 @@ namespace geometry::globe {
 
 	void SightBodies::cover(std::int32_t id, bool isIn) {
 		const Body& body = *bodies[static_cast<std::size_t>(id)];
-		if (!body.drawn.letInto.has_value() || !bodies[static_cast<std::size_t>(*body.drawn.letInto)].has_value()) {
+		if (!body.drawn.letInto.has_value() || !bodies[static_cast<std::size_t>(*body.drawn.letInto)].has_value() ||
+			!body.drawn.isOpaque || !bodies[static_cast<std::size_t>(*body.drawn.letInto)]->drawn.isOpaque) {
 			return;
 		}
 		for (const std::int32_t mine : body.edges) {

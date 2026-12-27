@@ -264,6 +264,14 @@ namespace vision::globe {
 		opaqueLeastMm = leastMm;
 		++changes;
 		for (auto& [key, structure] : structures) {
+			// The leaves come out first and go back last: each is let into a wall that may be put in again.
+			std::vector<std::int32_t> shut;
+			for (const std::int32_t slot : structure.openings) {
+				if (std::int32_t& leaf = openings[static_cast<std::size_t>(slot)]->leaf; leaf != kNoBody) {
+					removeBody(std::exchange(leaf, kNoBody));
+					shut.push_back(slot);
+				}
+			}
 			for (std::int32_t& id : structure.bodies) {
 				geometry::globe::SightBody drawn = bodies.body(id);
 				const bool isOpaque = bodyOf(id).isFiller || kindOf(bodyOf(id).diameterSquared, opaqueLeastMm) == BodyKind::Opaque;
@@ -274,6 +282,9 @@ namespace vision::globe {
 				bodies.remove(id);
 				[[maybe_unused]] const std::int32_t again = bodies.add(std::move(drawn));
 				assert(again == id); // the one just given back is the next one handed out
+			}
+			for (const std::int32_t slot : shut) {
+				setOpen(*openings[static_cast<std::size_t>(slot)], false);
 			}
 		}
 	}
