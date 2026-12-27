@@ -175,6 +175,18 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
+TEST_F(ConstructionStateJsonTest, AFieldSaysItsNameItsRowsAndItsCorners) {
+	fields::FieldStore store(fields::FieldConfig{});
+	EXPECT_EQ(world_sim::fieldsJson(store), "[]");
+	ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}, 30'500).refusal, "");
+	ASSERT_EQ(store.rename(1, "The \"big\" one"), "");
+	EXPECT_EQ(
+		world_sim::fieldsJson(store),
+		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"corners\":" +
+			world_sim::cornersJson(store.get(1)->outline) + "}]"
+	);
+}
+
 TEST_F(ConstructionStateJsonTest, NoOpeningsIsAnEmptyList) {
 	const construction::ConstructionWorld world;
 	EXPECT_EQ(world_sim::openingsJson(world, kNoBlueprint), "[]");

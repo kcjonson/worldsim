@@ -260,6 +260,11 @@ namespace world_sim {
 		// answers ok with what it changed (the extension of a built foundation, the removal a cut ordered, the entity
 		// carrying the work, and the outline's area), or a 400 with the reason the tool would give.
 		DevRefusal devFoundationModify(const DevCall& cmd);
+		// field?pts=x0,y0;x1,y1;...&rows=<degrees>: a field, by the checks and the function a player's is made by, its rows
+		// clockwise from east; answers ok with its id and entity.
+		DevRefusal devField(const DevCall& cmd);
+		// field-remove?id=<field>: what kill refuses, since a field's entity goes with its record.
+		DevRefusal devFieldRemove(const DevCall& cmd);
 		// flora?rect=x0,y0,x1,y1 (metres from the landing, default the camera's view): the trees in the rect
 		// per def and age class, canopy cover, and expected wood (assets::measureFlora). With
 		// age=<name>&near=x,y (and optionally def=) it lists the nearest trees of that age class

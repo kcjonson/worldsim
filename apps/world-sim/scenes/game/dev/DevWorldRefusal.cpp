@@ -20,6 +20,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/FieldArea.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -71,6 +72,9 @@ namespace world_sim {
 			return id + " is " + structureName(structure->kind) +
 				   ", whose construction record would stay behind; take it down as the game does, from its panel "
 				   "(Cancel or Demolish), or order a wall down with the work verb";
+		}
+		if (world.hasComponent<ecs::FieldArea>(entity)) {
+			return id + " is a field, whose record would stay behind; take it away with the field-remove verb";
 		}
 		if (world.hasComponent<ecs::UniqueItem>(entity)) {
 			std::string refusal = id + " is an item on its way to a place; kill the pile it lands in";

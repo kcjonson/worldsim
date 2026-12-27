@@ -5,6 +5,8 @@
 #include "scenes/game/world/placement/PlacementSystem.h"
 
 #include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
+#include <construction/DrawnAreas.h>
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
@@ -13,6 +15,8 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/Transform.h>
+#include <fields/FieldGround.h>
+#include <fields/FieldStore.h>
 
 #include <gtest/gtest.h>
 
@@ -79,6 +83,28 @@ TEST_F(GroundRefusalTest, FoundationAcrossTheCreekIsRefusedAndBesideItIsTaken) {
 	EXPECT_FALSE(world_sim::foundationGroundRefusal(&navigation, across).empty());
 	EXPECT_TRUE(world_sim::foundationGroundRefusal(&navigation, beside).empty());
 	EXPECT_TRUE(world_sim::foundationGroundRefusal(nullptr, across).empty()) << "headless takes anything";
+}
+
+// A field takes the ground a foundation does, whatever stands on it. The creek's ground can't be used, and ground nobody has
+// been near may turn out to be good.
+TEST_F(GroundRefusalTest, AFieldOverTheCreekIsRefusedForItAndOneFarOffForWantOfAVisitor) {
+	placement.spawnEntity(kStorageContainer, ecs::test::pointFromLanding({10.0F, kCreekY - 4.0F}), 0);
+	world.update(0.016F);
+	const construction::ConstructionWorld floors;
+	const fields::FieldStore			  store(fields::FieldConfig{});
+	const construction::DrawnAreas		  areas(floors, store);
+	const auto							  refusalAt = [&](glm::vec2 corner) {
+		 const geometry::Ring ring{
+			 geometry::quantize(corner),
+			 geometry::quantize(corner + glm::vec2{4.0F, 0.0F}),
+			 geometry::quantize(corner + glm::vec2{4.0F, 4.0F}),
+			 geometry::quantize(corner + glm::vec2{0.0F, 4.0F})
+		 };
+		 return fields::judgeGround(world, areas, construction::test::landingFrame(), ring);
+	};
+	EXPECT_EQ(refusalAt({8.0F, kCreekY - 6.0F}), "") << "over the storage container";
+	EXPECT_EQ(refusalAt({8.0F, kCreekY - 2.0F}), "not on buildable ground");
+	EXPECT_EQ(refusalAt({500.0F, 500.0F}), "no colonist has been near enough");
 }
 
 // The spawn verb sets furniture up where the placement tool would, never in the creek.

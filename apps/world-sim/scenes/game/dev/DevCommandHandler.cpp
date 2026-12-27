@@ -50,6 +50,7 @@
 
 #include <debug/Tunables.h>
 
+#include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 
 #include <ecs/systems/PlacedItemSystem.h>
@@ -184,6 +185,7 @@ namespace world_sim {
 		}
 
 		constexpr std::size_t kFoundationLeastPoints = 3;
+		constexpr std::size_t kFieldLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
 		constexpr std::size_t kModifyLeastPoints = 2;
 
@@ -339,6 +341,8 @@ namespace world_sim {
 		verb("foundation-modify",
 			 {DevParam::id("id").required(), DevParam::text("pts").required(), DevParam::flag("subtract")},
 			 &DevCommandHandler::devFoundationModify, kModifyLeastPoints);
+		verb("field", {DevParam::text("pts").required(), DevParam::number("rows", 0.0, 180.0)}, &DevCommandHandler::devField, kFieldLeastPoints);
+		verb("field-remove", {DevParam::id("id").required()}, &DevCommandHandler::devFieldRemove);
 		verb("walls",
 			 {DevParam::text("pts").required(), DevParam::text("material"), DevParam::text("thickness"), DevParam::id("host"),
 			  DevParam::flag("built"), DevParam::flag("close")},
@@ -1849,6 +1853,34 @@ namespace world_sim {
 		return {};
 	}
 
+	DevRefusal DevCommandHandler::devField(const DevCall& cmd) {
+		const std::vector<world::WorldPoint> points = pointsParam(cmd, "pts").points;
+		const world::Frame					 frame = world::Frame::at(points.front());
+		const double						 rows = std::strtod(param(cmd, "rows", "0").c_str(), nullptr);
+		const fields::FieldStore::Added		 added = fields::makeField(
+			*m_ctx.world,
+			m_ctx.simulation->fields(),
+			m_ctx.simulation->drawnAreas(),
+			frame,
+			frame.millimeters(points),
+			static_cast<std::int32_t>(std::lround(rows * fields::kMillidegreesPerDegree))
+		);
+		if (!added.refusal.empty()) {
+			return refuse("field: " + added.refusal);
+		}
+		const fields::Field& field = *m_ctx.simulation->fields().get(added.id);
+		LOG_INFO(Game, "[DevAPI] field #%llu made (%zu pts)", static_cast<unsigned long long>(field.id), field.ring.size());
+		return {.okFields = ",\"id\":" + std::to_string(field.id) + ",\"entity\":" + std::to_string(field.entity)};
+	}
+
+	DevRefusal DevCommandHandler::devFieldRemove(const DevCall& cmd) {
+		const fields::FieldId id = std::strtoull(param(cmd, "id").c_str(), nullptr, 10);
+		if (const std::string refusal = fields::removeField(*m_ctx.world, m_ctx.simulation->fields(), id); !refusal.empty()) {
+			return refuse("field-remove: " + refusal);
+		}
+		return {};
+	}
+
 	DevRefusal DevCommandHandler::devFoundationModify(const DevCall& cmd) {
 		const auto target = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "id").c_str(), nullptr, 10));
 		const bool subtract = devFlag(param(cmd, "subtract"));
@@ -2952,7 +2984,7 @@ namespace world_sim {
 
 		// Openings: the wall each is on, where along it, that point in meters from the landing, its build state and, with an entity, its phase and progress.
 		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
-			<< "}";
+			<< ",\"fields\":" << fieldsJson(m_ctx.simulation->fields()) << "}";
 	}
 
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {

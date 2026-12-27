@@ -24,6 +24,7 @@ namespace fields {
 
 	/// Rows have no front end, so half a turn is every direction there is.
 	inline constexpr std::int32_t kHalfTurnMillidegrees = 180'000;
+	inline constexpr double		  kMillidegreesPerDegree = 1000.0;
 
 	struct Field {
 		FieldId		id = kInvalidField;
