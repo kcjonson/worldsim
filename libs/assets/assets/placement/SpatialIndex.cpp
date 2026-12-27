@@ -30,12 +30,15 @@ namespace assets {
 			return glm::vec2(entity.offset.meters() - from);
 		}
 
-		/// The one test for "this is the entity at that place": find(), and through it remove()
-		/// and contains(), use it.
+		/// How far off a place may be asked for: a point converts back to metres a fraction of a millimetre away.
+		constexpr double kSlackMeters = 0.001;
+
+		/// The one test for "this is the entity at that place": find(), and through it contains(),
+		/// uses it.
 		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersFromMiddle, const std::string& defName) {
-			constexpr float kEpsilon = 0.001F;
+			constexpr auto	kSlack = static_cast<float>(kSlackMeters);
 			const glm::vec2 diff = offsetFrom(metersFromMiddle, entity);
-			return entity.defName == defName && diff.x * diff.x + diff.y * diff.y < kEpsilon * kEpsilon;
+			return entity.defName == defName && diff.x * diff.x + diff.y * diff.y < kSlack * kSlack;
 		}
 
 	} // namespace
@@ -112,32 +115,51 @@ namespace assets {
 		const ChunkOffset offset = entity.offset;
 		m_cells[cellKey(cellAt(offset.xMicrometers(), m_cellMicrometers), cellAt(offset.yMicrometers(), m_cellMicrometers))].push_back(entity);
 		++m_entityCount;
-		membershipChanged();
+		membershipChanged(entity.isTallOccluder);
 	}
 
 	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersFromMiddle, const std::string& defName) const {
+		const auto inCell = [&](uint32_t cell) -> const PlacedEntity* {
+			const auto cellIt = m_cells.find(cell);
+			if (cellIt == m_cells.end()) {
+				return nullptr;
+			}
+			const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromMiddle, defName); });
+			return it != cellIt->second.end() ? &*it : nullptr;
+		};
 		const std::optional<uint32_t> cell = cellOf(metersFromMiddle);
 		if (!cell) {
 			return nullptr;
 		}
-		const auto cellIt = m_cells.find(*cell);
-		if (cellIt == m_cells.end()) {
-			return nullptr;
+		if (const PlacedEntity* found = inCell(*cell)) {
+			return found;
 		}
-		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromMiddle, defName); });
-		return it != cellIt->second.end() ? &*it : nullptr;
+		// Within the slack of a border, the entity may be filed over it
+		for (const double east : {-kSlackMeters, kSlackMeters}) {
+			for (const double south : {-kSlackMeters, kSlackMeters}) {
+				const std::optional<uint32_t> neighbour = cellOf(metersFromMiddle + glm::dvec2(east, south));
+				if (!neighbour || *neighbour == *cell) {
+					continue;
+				}
+				if (const PlacedEntity* found = inCell(*neighbour)) {
+					return found;
+				}
+			}
+		}
+		return nullptr;
 	}
 
-	bool SpatialIndex::remove(glm::dvec2 metersFromMiddle, const std::string& defName) {
-		const PlacedEntity* found = find(metersFromMiddle, defName);
+	bool SpatialIndex::remove(ChunkOffset offset, const std::string& defName) {
+		const PlacedEntity* found = at(offset, defName);
 		if (found == nullptr) {
 			return false;
 		}
-		const auto cellIt	= m_cells.find(*cellOf(metersFromMiddle));
+		const bool tall = found->isTallOccluder;
+		const auto cellIt	= m_cells.find(*cellOf(offset.meters()));
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;
-		membershipChanged();
+		membershipChanged(tall);
 
 		if (entities.empty()) {
 			m_cells.erase(cellIt);
@@ -164,7 +186,9 @@ namespace assets {
 		if (found->templateId != templateId) {
 			auto& entities = m_cells.find(*cellOf(offset.meters()))->second;
 			entities[static_cast<size_t>(found - entities.data())].templateId = templateId;
-			m_version.value = nextVersion();
+			if (found->isTallOccluder) {
+				m_tallVersion.value = nextVersion();
+			}
 		}
 		return true;
 	}
@@ -176,7 +200,7 @@ namespace assets {
 	void SpatialIndex::clear() {
 		m_cells.clear();
 		m_entityCount = 0;
-		membershipChanged();
+		membershipChanged(true);
 	}
 
 	std::vector<const PlacedEntity*> SpatialIndex::queryRadius(glm::dvec2 center, float radius) const {

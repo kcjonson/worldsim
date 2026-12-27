@@ -269,6 +269,64 @@ TEST(PlacementExecutorTests, EachRemovalReaderReadsEveryRemovalOnce) {
 	EXPECT_EQ(executor.removalsHeld(), 0U) << "a cursor let go releases what it had yet to read";
 }
 
+// A removal says exactly where the index held the entity, though it is asked for by a point, which is a whole step of the
+// planet's lattice and so a fraction of a millimetre off.
+TEST(PlacementExecutorTests, ARemovalNamesTheOffsetTheIndexHeld) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		SCOPED_TRACE(place.name);
+		PlacementExecutor			 executor(registry);
+		const RemovalCursor			 cursor = executor.followRemovals();
+		const world::ChunkCoordinate chunk = world::test::pointAt(place).chunk();
+		PlacedEntity				 tuft;
+		tuft.defName = "Tuft";
+		tuft.offset = *ChunkOffset::fromMeters({123.456789, -87.654321});
+		AsyncChunkPlacementResult result{};
+		result.coord = chunk;
+		result.add(tuft);
+		executor.storeChunkResult(std::move(result));
+
+		const world::WorldPoint asked = tuft.point(chunk);
+		ASSERT_NE(ChunkOffset::fromMeters(world::WorldGrid::active().metersFromMiddle(chunk, asked)), tuft.offset)
+			<< "the point asked for gives the offset back, so this shows nothing";
+		ASSERT_TRUE(executor.removeEntity(chunk, asked, "Tuft"));
+		std::vector<ChunkOffset> removed;
+		executor.readRemovals(cursor, [&](const PlacementExecutor::RemovedEntity& entry) { removed.push_back(entry.storedOffset); });
+		EXPECT_EQ(removed, std::vector{tuft.offset});
+	}
+}
+
+// Of two tufts less than a millimetre apart, the one the log names is the one that leaves the index.
+TEST(PlacementExecutorTests, ARemovalTakesTheTuftItNamesFromBesideAnother) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	PlacementExecutor			 executor(registry);
+	const RemovalCursor			 cursor = executor.followRemovals();
+	const world::ChunkCoordinate chunk = world::test::origin().chunk();
+	// Set out from the point asked for, which is on the planet's lattice: only the second is within reach of it.
+	const world::WorldPoint		 asked = world::WorldPoint::fromMiddle(chunk, {12.0, -8.0});
+	const glm::dvec2			 askedInChunk = world::WorldGrid::active().metersFromMiddle(chunk, asked);
+	PlacedEntity				 first;
+	first.defName = "Tuft";
+	first.offset = *ChunkOffset::fromMeters(askedInChunk + glm::dvec2(0.0013, 0.0));
+	PlacedEntity second = first;
+	second.offset = *ChunkOffset::fromMeters(askedInChunk + glm::dvec2(0.0005, 0.0));
+	AsyncChunkPlacementResult result{};
+	result.coord = chunk;
+	result.add(first);
+	result.add(second);
+	executor.storeChunkResult(std::move(result));
+
+	ASSERT_TRUE(executor.removeEntity(chunk, asked, "Tuft"));
+	std::vector<ChunkOffset> removed;
+	executor.readRemovals(cursor, [&](const PlacementExecutor::RemovedEntity& entry) { removed.push_back(entry.storedOffset); });
+	EXPECT_EQ(removed, std::vector{second.offset});
+	const SpatialIndex& index = *executor.getChunkIndex(chunk);
+	EXPECT_NE(index.at(first.offset, "Tuft"), nullptr);
+	EXPECT_EQ(index.at(second.offset, "Tuft"), nullptr);
+}
+
 // A chunk's records are what play changed in it: each removal adds its key to the chunk's table of removed entities, a
 // regrowth its entry. They outlive the unloading, and the chunk stays among the recorded ones.
 TEST(PlacementExecutorTests, ChunkRecordsGrowWithRemovalsAndRegrowth) {
@@ -525,9 +583,9 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntity) {
 }
 
 // A short static is drawn from its chunk's baked mesh, so the renderer has to hear of its removal:
-// the removal count of its sub-region moves, and that sub-region baked again no longer holds it. A
-// grass tuft is drawn by the groundcover pass and moves its own count, so neither rebuilds for the
-// other. A tall occluder is drawn live, so felling one moves nothing.
+// the edit count of its sub-region moves, and that sub-region baked again no longer holds it. A tall
+// occluder is drawn live, and the groundcover pass follows the removals themselves, so felling the one
+// or taking out a grass tuft moves nothing.
 TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAgain) {
 	auto& registry = AssetRegistry::Get();
 	registry.clear();
@@ -568,6 +626,8 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 
 	ASSERT_TRUE(executor.removeEntity(coord, tree, "Oak"));
 	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a felled tree was never in the bake";
+	ASSERT_TRUE(executor.removeEntity(coord, tuft, "TestGrass"));
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "nor was a tuft";
 
 	ASSERT_TRUE(executor.removeEntity(coord, bush, "BerryBush"));
 	const PlacementExecutor::StaticEdits* edits = executor.staticEdits(coord);
@@ -575,10 +635,6 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	for (int region = 0; region < kSubChunkCount; ++region) {
 		EXPECT_EQ(edits->baked[static_cast<size_t>(region)], region == bushRegion ? 1U : 0U) << "sub-region " << region;
 	}
-
-	ASSERT_TRUE(executor.removeEntity(coord, tuft, "TestGrass"));
-	EXPECT_EQ(edits->groundcover[static_cast<size_t>(bushRegion)], 1U);
-	EXPECT_EQ(edits->baked[static_cast<size_t>(bushRegion)], 1U) << "a tuft is not in the bake";
 
 	const BakedSubChunkCPUData rebaked = bakeSubChunkEntities(*executor.getChunkIndex(coord), bushRegion, lookup);
 	EXPECT_EQ(rebaked.floraMesh.entityCount, 1U) << "only the neighbour is left to draw";

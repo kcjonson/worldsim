@@ -265,6 +265,7 @@ namespace assets {
 		struct RemovedEntity {
 			world::ChunkCoordinate coord;
 			world::WorldPoint	   point; // as the index stored it, the point every reader of the index was given
+			ChunkOffset			   storedOffset; // the same place exactly as the index held it: `point` may not convert back to it
 			std::string			   defName;
 			uint64_t			   indexBefore = 0;
 			uint64_t			   indexAfter = 0;
@@ -272,7 +273,8 @@ namespace assets {
 
 		/// Start reading the removals from now on (a destructive harvest felling a tree, a depleted resource node, a
 		/// site or the landing cleared). The nav mesh holds a ring per blocking entity and takes out just the removed
-		/// ones, and the mark system drops the marks on them; chunk membership alone doesn't show an in-chunk removal.
+		/// ones, the mark system drops the marks on them, and the groundcover renderer its tufts; chunk membership alone
+		/// doesn't show an in-chunk removal.
 		[[nodiscard]] RemovalCursor followRemovals();
 
 		/// Visit each removal since `cursor` last read, oldest first, and move it on. Nothing a reader follows is
@@ -294,18 +296,16 @@ namespace assets {
 
 		using SubRegionCounts = std::array<uint32_t, kSubChunkCount>;
 
-		/// How many times a short static in each sub-region of a chunk has changed since its index was stored, by
-		/// sub-region index (subChunkIndexOf) and by what draws them: `baked` for the short flora in the chunk's baked
-		/// mesh, which moves when removeEntity takes one out or setMark changes the template one draws, and `groundcover`
-		/// for the instanced tufts, which moves when one is taken out. Each of those renderers builds a chunk once and
-		/// keeps the counts it built at; where a count has moved since, what it holds for that sub-region is stale.
-		/// Tall occluders are drawn live from the index and counted nowhere: felling or marking a tree rebuilds nothing.
+		/// How many times the short flora in each sub-region of a chunk's baked mesh has changed since its index was
+		/// stored, by sub-region index (subChunkIndexOf): a count moves when removeEntity takes one out or setMark changes
+		/// the template one draws. The renderer bakes a chunk once and keeps the counts it baked at; where one has moved
+		/// since, what it holds for that sub-region is stale. Tall occluders are drawn live from the index, and groundcover
+		/// follows the removals (followRemovals), so neither is counted.
 		struct StaticEdits {
 			SubRegionCounts baked{};
-			SubRegionCounts groundcover{};
 		};
 
-		/// The chunk's counts; null while no short static in it has changed.
+		/// The chunk's counts; null while nothing in its baked mesh has changed.
 		[[nodiscard]] const StaticEdits* staticEdits(world::ChunkCoordinate coord) const;
 
 		/// Draw the thing of `defName` at `point` with its def's template for a mark of `kind` (a mark kind's id, as
