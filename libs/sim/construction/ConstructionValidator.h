@@ -4,8 +4,8 @@
 //
 // Draw-time UX validation for the foundation and wall tools (building-
 // construction D11). Pure logic, engine-lib so it is unit-testable without the
-// app: given the in-progress geometry (float world meters) and a candidate, it
-// quantizes to integer mm and runs the geometry constraint primitives.
+// app: given the in-progress geometry and a candidate, in whole millimeters
+// of the validator's frame, it runs the geometry constraint primitives.
 // Reject-don't-repair (D4): a violation reports a reason and the offending
 // vertex/edge; nothing is fixed.
 //

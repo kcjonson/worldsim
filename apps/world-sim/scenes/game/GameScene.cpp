@@ -1357,7 +1357,7 @@ namespace {
 			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
 			roomFills.sync(ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms());
 
-			// Time tile rendering
+			// Time the ground
 			auto tileStart = Clock::now();
 			m_tileGpuTimer.begin();
 			int framebufferWidth = 0;

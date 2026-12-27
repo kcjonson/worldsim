@@ -312,7 +312,7 @@ namespace {
 		);
 	}
 
-	// Map each template-local silhouette ring through `t` into world meters and append
+	// Map each template-local silhouette ring through `t` into the view's meters and append
 	// it as a closed loop. Degenerate rings (<2 verts) are skipped so worldRings stays
 	// free of undrawable entries.
 	void appendWorldRings(
@@ -335,7 +335,7 @@ namespace {
 		}
 	}
 
-	// The same mapping into world millimeters, for a composite outline's union.
+	// The same mapping into the view's millimeters, for a composite outline's union.
 	void appendWorldRingsMm(
 		const std::vector<geometry::Ring>& rings, const assets::InstanceTransform& t, std::vector<geometry::Ring>& out
 	) {
@@ -355,28 +355,28 @@ namespace {
 	}
 } // namespace
 
-const std::vector<geometry::Ring>& SelectionSystem::unionCompositeRings(std::vector<geometry::Ring> worldRingsMm) const {
-	if (worldRingsMm == compositeOutlineInput) {
+const std::vector<geometry::Ring>& SelectionSystem::unionCompositeRings(std::vector<geometry::Ring> ringsMm) const {
+	if (ringsMm == compositeOutlineInput) {
 		return compositeOutlineRings;
 	}
-	compositeOutlineInput = worldRingsMm;
+	compositeOutlineInput = ringsMm;
 
 	bool merged = true;
 	while (merged) {
 		merged = false;
-		for (std::size_t i = 0; i < worldRingsMm.size() && !merged; ++i) {
-			for (std::size_t j = i + 1; j < worldRingsMm.size(); ++j) {
-				geometry::BooleanResult u = geometry::unionRegions(worldRingsMm[i], worldRingsMm[j]);
+		for (std::size_t i = 0; i < ringsMm.size() && !merged; ++i) {
+			for (std::size_t j = i + 1; j < ringsMm.size(); ++j) {
+				geometry::BooleanResult u = geometry::unionRegions(ringsMm[i], ringsMm[j]);
 				if (u.ok() && u.region.holes.empty()) {
-					worldRingsMm[i] = std::move(u.region.outer);
-					worldRingsMm.erase(worldRingsMm.begin() + static_cast<std::ptrdiff_t>(j));
+					ringsMm[i] = std::move(u.region.outer);
+					ringsMm.erase(ringsMm.begin() + static_cast<std::ptrdiff_t>(j));
 					merged = true;
 					break;
 				}
 			}
 		}
 	}
-	compositeOutlineRings = std::move(worldRingsMm);
+	compositeOutlineRings = std::move(ringsMm);
 	return compositeOutlineRings;
 }
 
@@ -1128,7 +1128,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		if (pe == nullptr) {
 			return outline;
 		}
-		// Measured from the corner of the chunk whose index holds it, as the depth gather keeps it, so the keys match.
+		// Measured from the middle of the chunk whose index holds it, as the depth gather keeps it, so the keys match.
 		const assets::Upright drawn = assets::staticUprightOf(*pe, world::ViewTurn(view.turns().of(indexedIn)));
 		outline.origin = indexedIn;
 		anchorY = drawn.anchorY;
