@@ -8,6 +8,7 @@
 
 #include <ecs/EntityID.h>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -54,8 +55,32 @@ namespace world_sim {
 		std::function<void(const std::string&)> onChoose;
 	};
 
+	/// A placed storage container: how full it is, what is in it, and what it is short of
+	struct StorageSlot {
+		struct Held {
+			std::string	  defName;
+			std::string	  label;
+			std::uint32_t count = 0;
+			bool		  operator==(const Held&) const = default;
+		};
+		/// An item short of its minimum
+		struct Wanted {
+			std::string	  defName;
+			std::string	  label;
+			std::uint32_t held = 0; // how many count toward the minimum
+			std::uint32_t minimum = 0;
+			std::uint32_t onTheWay = 0;
+			bool		  operator==(const Wanted&) const = default;
+		};
+		std::uint32_t		usedSlots = 0;
+		std::uint32_t		slots = 0;
+		std::vector<Held>	current;	// one a kind, the largest count first, then by name
+		std::vector<Wanted> callingFor; // by name; none for a container somebody owns
+		bool				operator==(const StorageSlot&) const = default;
+	};
+
 	/// Union of all slot types - adapters return vectors of these
-	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot>;
+	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot, StorageSlot>;
 
 	/// Colonist data for the tabbed panel: header (name/mood/task) + Needs/Bio/Gear
 	/// tabs + the Draft/Go-to action row. Produced by adaptColonistStatus.

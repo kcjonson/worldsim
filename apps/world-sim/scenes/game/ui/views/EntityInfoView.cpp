@@ -1,5 +1,6 @@
 #include "EntityInfoView.h"
 
+#include "scenes/game/ui/components/StorageSummary.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/components/Needs.h>
@@ -8,6 +9,7 @@
 #include <sitka/components/Select.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <format>
 #include <string>
@@ -42,7 +44,7 @@ namespace world_sim {
 		// One row of a generic selection's slots. A TextListSlot is its header row and a row per item; a
 		// key always names the same kind, so an update knows the component it gets.
 		struct SlotRow {
-			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button, Choice };
+			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button, Choice, Storage };
 
 			std::string			  key;
 			std::string			  id; // a button's
@@ -51,6 +53,7 @@ namespace world_sim {
 			float				  percent = 0.0F;
 			std::function<void()> onClick;
 			ChoiceSlot			  choice;
+			StorageSlot			  storage;
 		};
 
 		std::vector<sitka::SelectOption> selectOptions(const std::vector<ChoiceSlot::Option>& options) {
@@ -113,9 +116,10 @@ namespace world_sim {
 		};
 
 		std::vector<SlotRow> rowsOf(const std::vector<InfoSlot>& slots, std::uint32_t generation) {
-			std::vector<SlotRow> rows;
-			for (std::size_t index = 0; index < slots.size(); ++index) {
-				const std::string key = std::format("{}_{}", generation, index);
+			std::vector<SlotRow>							rows;
+			std::array<std::size_t, std::variant_size_v<InfoSlot>> ofKind{};
+			for (const InfoSlot& each : slots) {
+				const std::string key = std::format("{}_{}", generation, ofKind[each.index()]++);
 				std::visit(
 					[&](const auto& slot) {
 						using T = std::decay_t<decltype(slot)>;
@@ -138,17 +142,19 @@ namespace world_sim {
 							assert(std::ranges::find(rows, id, &SlotRow::id) == rows.end() && "a role names one button in a panel");
 							// A component's id is fixed, so a button whose role changes in place is another row.
 							rows.push_back(
-								{.key = key + "_button_" + slot.role,
+								{.key = std::format("{}_button_{}", generation, slot.role),
 								 .id = id,
 								 .kind = SlotRow::Kind::Button,
 								 .text = slot.label,
 								 .onClick = slot.onClick}
 							);
 						} else if constexpr (std::is_same_v<T, ChoiceSlot>) {
-							rows.push_back({.key = key + "_choice", .kind = SlotRow::Kind::Choice, .choice = slot});
+							rows.push_back({.key = std::format("{}_choice_{}", generation, slot.label), .kind = SlotRow::Kind::Choice, .choice = slot});
+						} else if constexpr (std::is_same_v<T, StorageSlot>) {
+							rows.push_back({.key = key + "_storage", .kind = SlotRow::Kind::Storage, .storage = slot});
 						}
 					},
-					slots[index]
+					each
 				);
 			}
 			return rows;
@@ -388,8 +394,9 @@ namespace world_sim {
 		const construction::ConstructionWorld* constructionWorld,
 		const ecs::RoomDetectionSystem*		   roomDetection
 	) {
-		const auto updateType =
-			model.refresh(selection, world, assetRegistry, recipeRegistry, modelCallbacks, constructionWorld, roomDetection);
+		const auto updateType = model.refresh(
+			selection, world, assetRegistry, recipeRegistry, modelCallbacks, getContext()->getClock().now(), constructionWorld, roomDetection
+		);
 		switch (updateType) {
 			case EntityInfoModel::UpdateType::None:
 				break;
@@ -516,8 +523,8 @@ namespace world_sim {
 		showSlots(content.slots);
 	}
 
-	// Keyed by the slot's place and the selection's generation: a values update keeps every row, a list
-	// that grows or shrinks gains or loses only its items, and a new selection builds them all.
+	// Keyed by the slot's place among those of its kind and the selection's generation: a values update keeps every row but
+	// those that came or went, whatever else moves up or down, and a new selection builds them all.
 	void EntityInfoView::showSlots(const std::vector<InfoSlot>& slots) {
 		sitka::Component* column = slotsBody.get();
 		if (column == nullptr) {
@@ -541,6 +548,8 @@ namespace world_sim {
 						});
 					case SlotRow::Kind::Choice:
 						return column->addChild<ChoiceRow>({.choice = row.choice});
+					case SlotRow::Kind::Storage:
+						return column->addChild<StorageSummary>({.storage = row.storage});
 					case SlotRow::Kind::ListHeader:
 						return column->addChild<sitka::Text>(
 							{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}),
@@ -573,6 +582,9 @@ namespace world_sim {
 					}
 					case SlotRow::Kind::Choice:
 						static_cast<ChoiceRow&>(shown).show(row.choice);
+						return;
+					case SlotRow::Kind::Storage:
+						static_cast<StorageSummary&>(shown).show(row.storage);
 						return;
 					case SlotRow::Kind::Text:
 					case SlotRow::Kind::ListHeader:

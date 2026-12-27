@@ -59,7 +59,7 @@ namespace ecs {
 				const std::optional<uint32_t> live =
 					m_loosePiles != nullptr
 						? takeableUnits(
-							  *world, *m_loosePiles, m_registry, target, leavesMinimum(task.chain.goal.rootGoalId), {.index = &m_claims, .self = self}
+							  *world, *m_loosePiles, m_registry, target, leavesMinimum(*world, task.chain.goal.rootGoalId), {.index = &m_claims, .self = self}
 						  )
 						: std::nullopt;
 				const uint64_t wanted = claim.quantity() + othersClaimed;

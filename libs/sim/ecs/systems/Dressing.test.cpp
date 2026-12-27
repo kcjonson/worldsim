@@ -120,14 +120,20 @@ namespace ecs {
 			setOwner(*world, shirt, ada);
 			EXPECT_EQ(placeFor(shirt).kind, PutAwayPlace::Kind::OnThem);
 
-			// With another shirt on, storage: her own farther off before the shared one near by.
+			// With another shirt on, storage: a higher one before the nearest, and her own farther off before either.
 			wearing(ada, "Shirt");
 			EXPECT_EQ(placeFor(shirt).kind, PutAwayPlace::Kind::OnThem) << "no box, so with her rather than on the ground";
 			const EntityID shared = wardrobe({3.0F, 0.0F});
 			EXPECT_EQ(placeFor(shirt), (PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = shared}));
+			const EntityID high = wardrobe({12.0F, 0.0F});
+			for (StorageRule& rule : world->getComponent<StorageConfiguration>(high)->rules) {
+				rule.priority = StoragePriority::Critical;
+			}
+			EXPECT_EQ(placeFor(shirt).container, high);
 			const EntityID own = wardrobe({9.0F, 0.0F}, 1);
 			setOwner(*world, own, ada);
 			EXPECT_EQ(placeFor(shirt).container, own);
+			world->destroyEntity(high);
 			store(own, "Trousers");
 			EXPECT_EQ(placeFor(shirt).container, shared) << "hers is full";
 
@@ -388,7 +394,8 @@ namespace ecs {
 		// So is a spare she set down to have a hand for the coat: told to put it on and then not to, she doesn't leave it lying.
 		TEST_F(DressingTest, AGarmentSetDownForAHandIsNotLeftLyingWhenAskedForAndNot) {
 			registerItem("Axe", assets::ItemCategory::Tool, 1);
-			const EntityID coat = store(wardrobe({6.0F, 0.0F}), "Coat");
+			const EntityID coat = lying("Coat", {6.0F, 0.0F});
+			remember(ada, {6.0F, 0.0F}, "Coat", assets::CapabilityType::Carryable);
 			for (const EntityID axe : fillWithAxes(ada)) {
 				setOwner(*world, axe, kInvalidEntity);
 			}
@@ -433,19 +440,79 @@ namespace ecs {
 		};
 
 
-		// No way there as she decides is no way there now: she waits, and goes once there is one.
-		TEST_F(DressingOnGroundTest, WithNoWayToItNowSheWaitsForOne) {
-			const EntityID coat = lying("Coat", {6.0F, 0.0F});
-			remember(ada, {6.0F, 0.0F}, "Coat", assets::CapabilityType::Carryable);
-			runFrames(5);
-			noWayTo(ada, "Coat", {6.0F, 0.0F});
-			tellAda({on(coat)});
-			runFrames(10);
-			EXPECT_TRUE(isChanging(*world, ada));
-			EXPECT_FALSE(isRunning(ada, "human/put_on"));
-			++world->getComponent<Memory>(ada)->beliefVersion;
+		// With no way there she gives it up. What she laid by to sleep waits for one, for it goes on before anything else does.
+		TEST_F(DressingOnGroundTest, WithNoWayToItOnlyWhatSheLaidByWaitsForOne) {
+			for (const bool laidBy : {false, true}) {
+				SCOPED_TRACE(laidBy);
+				const glm::vec2 at{6.0F, laidBy ? 4.0F : 0.0F};
+				const EntityID	coat = lying("Coat", at);
+				setOwner(*world, coat, ada);
+				runFrames(5);
+				noWayTo(ada, "Coat", at);
+				if (laidBy) {
+					fileLaidByStep(*world, ada, coat, {});
+				} else {
+					tellAda({on(coat)});
+				}
+				runFrames(60);
+				EXPECT_EQ(isChanging(*world, ada), laidBy);
+				EXPECT_FALSE(isRunning(ada, "human/put_on"));
+				++world->getComponent<Memory>(ada)->beliefVersion;
+				ASSERT_TRUE(runUntilChanged(ada));
+				EXPECT_EQ(whereIs(coat).place, laidBy ? ItemPlace::Worn : ItemPlace::Pile);
+			}
+		}
+
+		// Caught in a rock she is joined to nothing, which says nothing of the way to her axe: she takes it back once she is out. A
+		// garment she has in hand for storage stays with her meanwhile.
+		TEST_F(DressingTest, CaughtInARockSheGivesUpNothing) {
+			constexpr glm::vec2 kRock{0.0F, 30.0F};
+			assets::AssetDefinition rock;
+			rock.defName = "Rock";
+			rock.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {6.0F, 6.0F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+			registerItem("Axe", assets::ItemCategory::Tool, 1);
+			const world::WorldPoint			  middle = kLanding + kRock;
+			assets::AsyncChunkPlacementResult placed;
+			placed.coord = middle.chunk();
+			placed.spatialIndex.insert({.defName = "Rock", .offset = assets::ChunkOffset::of(middle)});
+			placement.executor.storeChunkResult(std::move(placed));
+			meshGround();
+
+			const EntityID box = wardrobe({10.0F, 30.0F});
+			const EntityID axe = lying("Axe", {0.0F, 20.0F});
+			setOwner(*world, axe, ada);
+			Goods		   goods = makeGoods(*world, "Shirt", 1);
+			const EntityID shirt = goods.uniqueItems().front();
+			setOwner(*world, shirt, ada);
+			inventoryOf(ada).addItem(std::move(goods));
+			wearing(ada, "Shirt");
+			setPosition(*world, ada, middle);
+			fileAwayStep(*world, ada, shirt);
+			fileTakeBackStep(*world, ada, axe, ClothesStep::Kind::PutOn, kInvalidEntity);
+			runFrames(1000);
+			ASSERT_TRUE(nav->snapHolds(ada));
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::TakeBack, axe), nullptr);
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::PutAway, shirt), nullptr);
+
+			setPosition(*world, ada, kLanding + (kRock + glm::vec2{0.0F, -10.0F}));
 			ASSERT_TRUE(runUntilChanged(ada));
-			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
+			EXPECT_TRUE(holdsItem(inventoryOf(ada), axe));
+			EXPECT_EQ(whereIs(shirt).holder, box);
+		}
+
+		// She once found no way to the near wardrobe, and there is one now: she asks for it before she takes the shirt elsewhere.
+		TEST_F(DressingOnGroundTest, AWardrobeWhoseWayIsBeingAskedIsWaitedFor) {
+			const EntityID near = wardrobe({6.0F, 0.0F});
+			wardrobe({12.0F, 0.0F});
+			const EntityID old = wearing(ada, "Shirt");
+			const auto	   at = world->getComponent<Location>(near)->point;
+			world->getComponent<SourceReachMemo>(ada)->waysToProve.push_back(
+				{.target = verdictKeyOf(EntityKey{near}, at), .container = near, .at = at}
+			);
+			tellAda({on(store(ada, "Shirt"))});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(old).holder, near);
 		}
 
 		// ===== No room =====
@@ -462,6 +529,43 @@ namespace ecs {
 				EXPECT_EQ(whereIs(axe).holder, ada);
 				EXPECT_EQ(ownerOf(*world, axe), ada);
 			}
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+
+		// Of the tools she is full of, one is a second of its kind: it goes for good, and the others never leave her.
+		TEST_F(DressingTest, WithNoRoomASpareToolMakesWayForGood) {
+			registerItem("Axe", assets::ItemCategory::Tool, 1);
+			const EntityID		  coat = store(wardrobe({6.0F, 0.0F}), "Coat");
+			std::vector<EntityID> tools;
+			const auto			  toolOfHers = [&](const std::string& kind) {
+				   assets::AssetDefinition definition = *assets::AssetRegistry::Get().getDefinition("Axe");
+				   definition.defName = kind;
+				   definition.toolType = kind;
+				   assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+				   ItemStack stack = stackOf(*world, kind);
+				   tools.push_back(stack.uniqueItem);
+				   setOwner(*world, tools.back(), ada);
+				   return stack;
+			};
+			Inventory& inventory = inventoryOf(ada);
+			inventory.maxCapacity = 2;
+			inventory.leftHand = toolOfHers("Pickaxe");
+			inventory.rightHand = toolOfHers("Hammer");
+			inventory.belt[0] = toolOfHers("Saw");
+			inventory.belt[1] = toolOfHers("Shovel");
+			inventory.items = {toolOfHers("Trowel")};
+			inventory.items.push_back(toolOfHers("Pickaxe"));
+			tellAda({on(coat)});
+			ASSERT_TRUE(runUntil([&] {
+				for (const EntityID tool : tools) {
+					EXPECT_TRUE(tool == tools.back() || whereIs(tool).holder == ada);
+				}
+				return !isChanging(*world, ada);
+			}));
+			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
+			runFrames(300);
+			EXPECT_EQ(whereIs(tools.back()).place, ItemPlace::Pile);
+			EXPECT_EQ(ownerOf(*world, tools.back()), ada);
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 

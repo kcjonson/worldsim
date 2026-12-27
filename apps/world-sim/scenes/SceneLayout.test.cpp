@@ -1212,6 +1212,147 @@ namespace world_sim::testing {
 		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_place"});
 	}
 
+	// A storage container's panel with nothing in it, three kinds, and forty, called on for more than its list shows at once,
+	// under a long name, and with the note of a blocked one: it holds together, stays under the top bar and the roster with its
+	// buttons in the window, and scrolls only its lists. What comes and goes updates it in place, wherever a list was scrolled to.
+	TEST_F(SceneLayout, AStorageContainersPanelHoldsTogetherAndUpdatesInPlace) {
+		HudScene&			scene = openHud();
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID box = scene.entities().storageContainer;
+		scene.selection = FurnitureSelection{.entityId = box, .defName = "StorageBox", .point = {}, .isPackaged = false};
+		using Words = std::vector<std::string>;
+		const auto insideTheWindow = [this] {
+			return everywhere([this](const WindowSize& window) {
+				(void)app::lintAt(*app, *platform, window.width, window.height);
+				std::vector<std::string> found;
+				const cedar::Rect		 panel = shown("entity_panel")->screenBounds();
+				const cedar::Rect		 topBar = shown("top_bar")->screenBounds();
+				const float				 canvasHeight = app->scenes().top()->ui().getCanvas().y;
+				if (panel.y < topBar.y + topBar.height || panel.y + panel.height > canvasHeight) {
+					found.push_back(std::format("the panel is {:g} to {:g} on a canvas {:g} tall", panel.y, panel.y + panel.height, canvasHeight));
+				}
+				overlaps(*shown("entity_panel"), {"colonist_list", "zoom_panel"}, found);
+				return found;
+			});
+		};
+		const auto letItCountAgain = [this] {
+			for (int tick = 0; tick < kModelFillFrames; ++tick) {
+				frame();
+			}
+		};
+		const auto slots = [&world, box] { return std::to_string(world.getComponent<ecs::Inventory>(box)->maxCapacity) + " slots"; };
+		frame();
+		EXPECT_EQ(shownWords("container_fullness"), (Words{"Empty", "0 / " + slots()}));
+		EXPECT_EQ(shown("container_current"), nullptr);
+		EXPECT_EQ(shown("container_calling_for"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+		const sitka::Component* const move = shown("entity_action_move");
+
+		for (const auto& [item, count] : {std::pair{"Stick", 3U}, std::pair{"Wood", 7U}, std::pair{"SmallStone", 3U}}) {
+			addItem(*world.getComponent<ecs::Inventory>(box), item, count);
+		}
+		auto& config = *world.getComponent<ecs::StorageConfiguration>(box);
+		config.setRule({.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 20});
+		frame();
+		EXPECT_EQ(shownWords("container_fullness"), Words{"3 / " + slots()});
+		EXPECT_EQ(shownWords("container_current"), (Words{"Current", "Wood", "7", "Small Stone", "3", "Stick", "3"}));
+		EXPECT_EQ(shownWords("container_calling_for"), (Words{"Calling for", "Wood", "7 / 20"}));
+		EXPECT_EQ(shown("entity_action_move"), move) << "the lists came with no other row built again";
+		{
+			ecs::GoalTask goal;
+			goal.type = ecs::GoalType::Haul;
+			goal.owner = ecs::GoalOwner::StorageGoalSystem;
+			goal.destinationEntity = box;
+			goal.destinationPosition = ecs::test::pointFromLanding({3.0F, 0.0F});
+			const std::uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+			ecs::Task&			carrying = *world.getComponent<ecs::Task>(scene.entities().colonist);
+			ASSERT_TRUE(carrying.claims.push(ecs::Claim::inFlight(root, assets::AssetRegistry::Get().getDefNameId("Wood"), 4)));
+			letItCountAgain();
+			EXPECT_EQ(shownWords("container_calling_for"), (Words{"Calling for", "Wood", "7 / 20", "4 on the way"}));
+			EXPECT_EQ(lintEverywhere(), "");
+			carrying.claims.clear();
+			ecs::GoalTaskRegistry::Get().removeGoal(root);
+			letItCountAgain();
+			EXPECT_EQ(shownWords("container_calling_for"), (Words{"Calling for", "Wood", "7 / 20"}));
+		}
+		EXPECT_EQ(unexpectedScrollbars({}), "");
+		EXPECT_EQ(lintEverywhere(), "");
+		{
+			const sitka::Component& list = *shown("container_current_list");
+			const auto				rows = childrenOf(list);
+			ASSERT_EQ(rows.size(), 3U);
+			EXPECT_EQ(rows[0]->getBounds().y, rows[1]->getBounds().y) << "two columns";
+			EXPECT_GT(rows[1]->getBounds().x, rows[0]->getBounds().x);
+			EXPECT_EQ(rows[2]->getBounds().x, rows[0]->getBounds().x);
+		}
+
+		world.getComponent<ecs::Colonist>(scene.entities().colonist)->name = "Bartholomew Featherstonehaugh";
+		for (int kind = 3; kind < 40; ++kind) {
+			addItem(*world.getComponent<ecs::Inventory>(box), std::format("Kind of thing number {:02}", kind), 1);
+		}
+		std::uint32_t minimum = 30;
+		for (const char* item : {"Stick", "SmallStone", "PlantFiber", "Berry", "AxePrimitive", "Shirt", "Trousers"}) {
+			const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(item);
+			ASSERT_NE(definition, nullptr) << item;
+			config.setRule({.defName = item, .category = definition->category, .minAmount = minimum++});
+		}
+		frame();
+		frame();
+		sitka::Component* const list = shown("container_current_list");
+		ASSERT_NE(list, nullptr);
+		EXPECT_EQ(childrenOf(*list).size(), 40U);
+		EXPECT_FLOAT_EQ(list->getSize().y, 240.0F);
+		EXPECT_EQ(unexpectedScrollbars({{.id = "container_current_list"}, {.id = "container_calling_for_list"}, {.id = "colonist_list"}}), "");
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(insideTheWindow(), "");
+
+		// Blocked from here on: the note is over both lists at their tallest, and later over Current under an owner's long name
+		// (one somebody owns calls for nothing).
+		ecs::ColliderEntityIndex obstacles;
+		static_cast<void>(obstacles.refresh(world, assets::AssetRegistry::Get()));
+		ecs::PlacedItemIndex& placedItems = world.registerSystem<ecs::PlacedItemSystem>().items();
+		placedItems.refresh(obstacles, world, assets::AssetRegistry::Get());
+		placedItems.setUse(box, false, ecs::UseState::Blocked, {}, false);
+		frame();
+		ASSERT_EQ(shownWords("entity_info_slots").front(), "Blocked: nowhere to stand");
+		EXPECT_FLOAT_EQ(list->getSize().y, 240.0F);
+		EXPECT_FLOAT_EQ(shown("container_calling_for_list")->getSize().y, 96.0F);
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(insideTheWindow(), "");
+
+		list->scrollTo({0.0F, 100.0F});
+		frame();
+		ASSERT_EQ(list->getScroll().y, 100.0F);
+		const std::vector<sitka::ComponentId> before = list->getChildren();
+		frame();
+		EXPECT_EQ(list->getChildren(), before) << "nothing changed, so nothing was built";
+		addItem(*world.getComponent<ecs::Inventory>(box), "Stick", 20);
+		for (const char* item : {"Wood", "Stick", "SmallStone", "PlantFiber", "Berry", "AxePrimitive", "Shirt", "Trousers"}) {
+			config.setRule({.defName = item, .category = assets::AssetRegistry::Get().getDefinition(item)->category});
+		}
+		frame();
+		EXPECT_EQ(shown("container_calling_for"), nullptr);
+		EXPECT_EQ(shown("container_current_list"), list);
+		EXPECT_EQ(list->getScroll().y, 100.0F);
+		EXPECT_EQ(list->getChildren()[0], before[2]) << "Stick's own row, moved up to the first";
+
+		world.getComponent<ecs::Inventory>(box)->maxCapacity = 40;
+		ecs::setOwner(world, box, scene.entities().colonist);
+		frame();
+		EXPECT_EQ(shownWords("container_fullness"), (Words{"Full", "40 / 40 slots"}));
+		EXPECT_EQ(shownWords("entity_info_name"), Words{"Storage Box (Bartholomew Featherstonehaugh's)"});
+		EXPECT_EQ(list->getScroll().y, 100.0F);
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(insideTheWindow(), "");
+
+		ecs::package(world, box, ecs::Packaged{});
+		scene.selection = FurnitureSelection{.entityId = box, .defName = "StorageBox", .point = {}, .isPackaged = true};
+		frame();
+		EXPECT_EQ(shown("container_fullness"), nullptr);
+		EXPECT_EQ(shown("container_current"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+	}
+
 	// Both task lists and a stack of toasts, everything that grows over the play area at once, under each of the
 	// gameplay bar's menus in turn.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithItsPopupsOpen) {
@@ -1920,6 +2061,11 @@ namespace world_sim::testing {
 		for (const char* id : {"resources_scroll", "tasks_scroll", "task_list_content", "entity_info_log"}) {
 			scrollsFromAGap(id);
 		}
+		scene.selection = FurnitureSelection{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false};
+		frame();
+		scrollsFromAGap("container_current_list");
+		scene.selection.reset();
+		frame();
 		hud.showColonistDetails(ada);
 		frame();
 		scrollsFromAGap("dossier_tab_area");
@@ -3523,6 +3669,9 @@ namespace world_sim::testing {
 		press("storage_category_0");
 		holds("with the category open again");
 
+		press("storage_min");
+		platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'7'});
+		frame();
 		press("storage_add_rule");
 		const auto& rules = scene.ecsWorld().getComponent<ecs::StorageConfiguration>(scene.entities().storageContainer)->rules;
 		ASSERT_TRUE(std::ranges::any_of(rules, [](const ecs::StorageRule& rule) { return rule.defName == "Wood"; }));

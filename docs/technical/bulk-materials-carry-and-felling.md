@@ -182,7 +182,7 @@ first). Not code — engine touch-points are named so the work is concrete.
 - Store first: when a colonist gets rid of something it holds (freeing its hands for a pickup,
   stowing a tool for an armful, a chain-interrupted carry, crafted output that doesn't fit),
   `ecs::storeOrDrop` (`libs/sim/ecs/StoreOrDrop.h`) first deposits into placed storage within
-  `kStoreWithinReachMeters` (1.5 m) of the colonist, nearest first, taking what
+  `kStoreWithinReachMeters` (1.5 m) of the colonist, nearest first (a thing somebody owns goes to the best of those that takes it, `bestStorageFor`), taking what
   `ecs::storageRoomFor` allows (the storage container's rules accept the item; physical room clamped to its
   configured max, the same rule the storage-to-storage pull uses). Packaged storage containers and crafting
   stations never take it, a storage container behind a built wall is out of reach (the vision occluders, so

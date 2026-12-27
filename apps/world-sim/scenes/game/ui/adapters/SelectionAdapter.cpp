@@ -4,6 +4,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/adapters/ItemLabel.h"
+#include "scenes/game/ui/adapters/StorageAdapter.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 
@@ -31,7 +32,6 @@
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
-#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
@@ -259,8 +259,10 @@ namespace world_sim {
 	} // namespace
 
 	PanelContent adaptFurniture(
-		const ecs::World&			 world,
-		const assets::AssetRegistry& registry,
+		ecs::World&							 world,
+		const assets::AssetRegistry&		 registry,
+		adapters::StorageSummaryModel&		 storageSummary,
+		double								 nowMs,
 		const FurnitureSelection&			 selection,
 		const std::function<void()>&		 onPlace,
 		const std::function<void()>&		 onMoveFurniture,
@@ -270,33 +272,28 @@ namespace world_sim {
 		const std::function<void()>&		 onCancelInstall
 	) {
 		PanelContent content;
-		content.title = registry.labelOf(selection.defName);
-
-		// Look up asset definition for properties
 		const auto* def = registry.getDefinition(selection.defName);
+		const bool	isStorage = def != nullptr && def->capabilities.storage.has_value();
+		content.title = oneLine(
+			{.kind = registry.labelOf(selection.defName), .owner = isStorage ? ownerMark(world, selection.entityId) : std::string{}}
+		);
 
 		const auto* packaged = world.getComponent<ecs::Packaged>(selection.entityId);
 		const bool	awaitsInstall = selection.isPackaged && packaged != nullptr && packaged->targetPosition.has_value();
 
-		// Show type info
+		// A storage container's owner comes first, over its bar or, in its crate, over that.
+		if (onOwnerChosen && isStorage) {
+			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen));
+		}
 		if (selection.isPackaged) {
 			content.slots.push_back(TextSlot{"Status", awaitsInstall ? "Packaged (waiting to be installed)" : "Packaged (ready to place)"});
+		} else if (isStorage) {
+			content.slots.push_back(storageSummary.refresh(world, registry, selection.entityId, nowMs));
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}
-		const bool isStorage = def != nullptr && def->capabilities.storage.has_value();
 		if (onOwnerChosen && onCommunalChosen && ecs::isBed(world, selection.entityId)) {
 			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen, onCommunalChosen));
-		} else if (onOwnerChosen && isStorage) {
-			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen));
-		}
-
-		// Show storage info if it's a storage container
-		if (isStorage) {
-			const auto&		   storage = def->capabilities.storage.value();
-			std::ostringstream oss;
-			oss << storage.maxCapacity << " slots";
-			content.slots.push_back(TextSlot{"Capacity", oss.str()});
 		}
 
 		// Configure button for storage containers (only when placed)

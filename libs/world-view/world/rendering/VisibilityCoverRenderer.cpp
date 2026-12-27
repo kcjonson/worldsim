@@ -383,6 +383,8 @@ namespace worldview {
 			const double   walkedMm =
 				state.lastStanding.isSomewhere() && state.lastStanding != location.point ? world::distanceMeters(state.lastStanding, location.point) * kMillimeters : 0.0;
 			state.lastStanding = location.point;
+			const bool movedUnseen = walkedMm > 0.0 && state.lastDrawnFrame + 1 != frameNumber;
+			state.lastDrawnFrame = frameNumber;
 
 			// The feather: the same shape in the frame where he stands needs nothing new, and moves with him.
 			InView colonistInView{.entity = entity, .state = &state, .standing = location.point, .moved = walkedMm > 0.0};
@@ -441,7 +443,7 @@ namespace worldview {
 					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - standing));
 				}
 				state.shadows.update(
-					*bodies, sight->buildRevision, bodies->eye->millimeters(location.point), walkedMm, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
+					*bodies, sight->buildRevision, bodies->eye->millimeters(location.point), walkedMm, movedUnseen, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
 				);
 				colonistInView.hasBodies = true;
 				cover.shadows			 = &state.shadows;
@@ -545,7 +547,7 @@ namespace worldview {
 		}
 
 		// A colonist's pieces are kept while he is a colony member, in view or out of it, so coming back into
-		// view builds nothing and no ease starts again.
+		// view where he was builds nothing.
 		for (auto it = states.begin(); it != states.end();) {
 			if (!ecs::isColonyMember(world, it->first)) {
 				retire(it->second.followMeshes);

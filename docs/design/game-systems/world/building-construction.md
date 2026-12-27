@@ -338,7 +338,7 @@ Double doors and other widths would be new types, not stretchable assets.
 
 Doors and windows have their own material choice (wood, stone...) and properties: hit points, insulation, flammability, beauty. A door in a wall affects the wall's effective insulation; a cheap door in a thick stone wall is the thermal hole you'd expect.
 
-Doors are pathable (there is no open/close simulation; open/close states, speed, and locking are out of scope). Windows block movement.
+Doors are pathable. Windows block movement. Opening, closing, and locking a door are planned in [Doors](./doors.md) (not built); until then a built door lets everyone walk and see through it at all times, though it is drawn shut.
 
 ### Visuals
 
@@ -498,7 +498,7 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - Flooring overlays distinct from foundation material
 - [Roofs](./roofs.md), and with them open-air enclosures and temperature/insulation actually mattering per room
 - Lighting
-- Door open/close simulation, locks, ownership
+- Door ownership (opening, closing, and locking have their own doc: [Doors](./doors.md))
 - Double doors and other opening widths
 - Glass as a window material
 - Build quality tiers from skill
@@ -516,6 +516,7 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 
 - [Drawing system](./drawing-system.md): the shared drawing tools, snapping, Drawing Settings, and the key guide
 - [Rooms](./rooms.md): room types, ownership, bonuses
+- [Doors](./doors.md): when a door is open or closed, and the settings to keep it open or lock it (not built)
 - [Crafting](./crafting.md) — material production chains
 - [Entity Capabilities](./entity-capabilities.md) — capability advertising
 - [Task Chains](../colonists/task-chains.md) — hauling and build task flow

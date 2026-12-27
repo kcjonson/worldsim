@@ -16,6 +16,8 @@
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
+#include "../../WhereItGoes.h"
+#include "../../WorkServices.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -946,6 +948,12 @@ namespace ecs {
 			}
 		}
 
+		const EntityID hauls = task.chain.entryKind == ChainEntryKind::Work && !task.chain.carriesOff ? task.chain.goal.uniqueItem : kInvalidEntity;
+		if (hauls != kInvalidEntity && isInClothesSteps(*world, ownerOf(*world, hauls), hauls)) {
+			endChain(actor, "the owner of what he was to haul is after it");
+			return;
+		}
+
 		const assets::ChainStep& step = currentStep(task);
 		const auto*				 go = std::get_if<assets::GoStep>(&step.step);
 		if (step.ends != 0 && stepEndEvent(actor, step.ends)) {
@@ -963,6 +971,9 @@ namespace ecs {
 		}
 
 		if (go != nullptr) {
+			if (!keepsHaulBound(actor)) {
+				return;
+			}
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
 				if (fetchesForAFullContainer(task)) {
@@ -1107,6 +1118,11 @@ namespace ecs {
 		if (putting != nullptr && took) {
 			const uint32_t heldAfterPut = ecs::availableQuantity(actor.inventory, *putting);
 			cargoGone(task, assets::AssetRegistry::Get().getDefNameId(*putting), heldBeforePut > heldAfterPut ? heldBeforePut - heldAfterPut : 0U);
+			if (task.chain.carriesOff && action.putReceiver().uniqueItem == task.chain.takenUniqueItem) {
+				task.chain.takenItem = 0;
+				task.chain.takenUniqueItem = kInvalidEntity;
+				task.chain.takenQuantity = 0;
+			}
 			task.abandonCargo();
 			// The rest he holds of a material is noted with it, less what is somebody's own: a cut gives by its yield, not by
 			// what was wanted.
@@ -1172,7 +1188,7 @@ namespace ecs {
 		request.sharedOnly = sharedGoodsOnly(actor.task.chain.entryKind);
 		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
 		const auto&				  registry = assets::AssetRegistry::Get();
-		const ToolSearch		  search{actor.inventory, registry};
+		const ToolSearch		  search{*world, actor.entity, actor.inventory};
 		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
@@ -1279,8 +1295,10 @@ namespace ecs {
 		}
 		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
-		const auto unitsLeft = [&](const ItemsClaimed& claimed) {
-			return takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(rootTakenFor(actor.task)), claimed);
+		const auto					  unitsLeft = [&](const ItemsClaimed& claimed) {
+			   return takeableUnits(
+				   *world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(*world, rootTakenFor(actor.task)), claimed
+			   );
 		};
 		const std::optional<uint32_t> live = unitsLeft(claimedItems());
 		// So it is when every unit there is claimed by its id.
@@ -1480,6 +1498,75 @@ namespace ecs {
 		return true;
 	}
 
+	bool ActionSystem::keepsHaulBound(const ChainActor& actor) {
+		ChainProgress& progress = actor.task.chain;
+		ChainGoal&	   goal = progress.goal;
+		const EntityID item = goal.uniqueItem;
+		if (item == kInvalidEntity || !progress.carriesOff || !holdsItem(actor.inventory, item)) {
+			return true;
+		}
+		const EntityID owner = ownerOf(*world, item);
+		const EntityID bound = progress.destination.entity();
+		const bool	   noWay = actor.task.navState == NavState::CantFindWayTo;
+		if (!noWay && owner == goal.owner && containerTakes(*world, bound, item) && !nowhereToStand(*world, bound)) {
+			return true;
+		}
+		if (owner == actor.entity && owner != goal.owner) {
+			progress.takenItem = 0;
+			progress.takenUniqueItem = kInvalidEntity;
+			progress.takenQuantity = 0;
+			endChain(actor, "what he hauls is his own now");
+			return false;
+		}
+		const auto* decisions = decisionSystem();
+		const auto	hasWay = [&](EntityID container) {
+			 if (noWay && container == bound) {
+				 return false;
+			 }
+			 ChainTarget there;
+			 there.identity = EntityKey{container};
+			 there.position = world->getComponent<Location>(container)->point;
+			 return decisions == nullptr || decisions->hasWayTo(actor.entity, there);
+		};
+		static const ClaimIndex	  kNoClaims;
+		StorageContainerRoomCache rooms;
+		OpenStorage				  open(
+			  *world, assets::AssetRegistry::Get(), rooms, decisions != nullptr ? decisions->claimIndex() : kNoClaims, ClaimExclusion::of(actor.task)
+		  );
+		const std::vector<OpenStorage::Way> ways =
+			open.waysFor(item, kInvalidEntity, storageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters));
+		const auto next = std::ranges::find_if(ways, [&](const OpenStorage::Way& way) { return hasWay(way.choice.container); });
+		if (next == ways.end()) {
+			endChain(actor, "no storage container he can get to takes what he hauls any more");
+			return false;
+		}
+		const GoalTask* root = next->root;
+		const EntityID	container = next->choice.container;
+		goal.owner = owner;
+		if (container != bound) {
+			for (Claim& claim : actor.task.claims) {
+				if (claim.kind() == ClaimKind::Inbound) {
+					claim = Claim::inbound(container, claim.itemDefNameId(), claim.quantity());
+				} else if (claim.kind() == ClaimKind::InFlight) {
+					claim = Claim::inFlight(root->id, claim.itemDefNameId(), claim.quantity());
+				}
+			}
+			goal.refills = next->choice.isShort;
+			goal.goalId = root->id;
+			goal.rootGoalId = root->id;
+			progress.destination.identity = EntityKey{container};
+			progress.destination.defNameId = root->destinationDefNameId;
+			progress.destination.position = root->destinationPosition;
+			progress.destination.goal = root->destinationPosition;
+			progress.stepTarget = progress.destination;
+			progress.targetAtStepStart = standingAt(progress.stepTarget);
+			headToTarget(actor.entity, actor.task, progress.stepTarget);
+			actor.task.navState = NavState::AwaitingRoute;
+			fileClaims(actor);
+		}
+		return true;
+	}
+
 	queries::QueryWorld ActionSystem::chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
@@ -1563,7 +1650,7 @@ namespace ecs {
 											: sourceQuantity && (!use || target.kind() == ChainTarget::Kind::StorageContainer);
 			const uint32_t quantity = target.claimQuantity > 0 ? target.claimQuantity : std::max(goal.quantity, 1U);
 			const std::optional<Claim> claim =
-				target.uniqueItem != kInvalidEntity ? std::optional(Claim::use(target.uniqueItem)) : claimOn(target, fromSource, quantity);
+				target.uniqueItem != kInvalidEntity ? std::optional(Claim::use(target.uniqueItem, target.item)) : claimOn(target, fromSource, quantity);
 			if (claim.has_value()) {
 				take(*claim);
 			}
@@ -1632,10 +1719,13 @@ namespace ecs {
 		const ChainTarget& target = doTarget(task, step);
 		// A step that names either claim holds the one item its target names by a use.
 		const uint8_t naming = bit(assets::ClaimKind::Use) | (target.uniqueItem != kInvalidEntity ? bit(assets::ClaimKind::SourceQuantity) : 0U);
+		// What he hauls by its id stays his until it is put (cargoOnClaims).
+		const bool hauled = task.chain.entryKind == ChainEntryKind::Work && target.uniqueItem != kInvalidEntity &&
+							target.uniqueItem == task.chain.goal.uniqueItem;
 		task.claims.eraseIf([&](const Claim& claim) {
 			switch (claim.kind()) {
 				case ClaimKind::Use:
-					return (step.claims & naming) != 0 && claimsTarget(claim, target);
+					return (step.claims & naming) != 0 && !hauled && claimsTarget(claim, target);
 				case ClaimKind::SourceQuantity:
 					return (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0 && claimsTarget(claim, target);
 				case ClaimKind::Slot:
@@ -1732,6 +1822,11 @@ namespace ecs {
 		// So does a load carried off.
 		if (decisions != nullptr && decisions->carriesOff(task)) {
 			progress.carriesOff = true;
+			if (goal.uniqueItem == kInvalidEntity) {
+				progress.goal.owner = ownerOf(*world, lifted.uniqueItem);
+			}
+			// Its owner doesn't go for it where it was.
+			rememberOwnTool(*world, lifted.uniqueItem);
 			fileClaims(actor);
 			return true;
 		}
@@ -1867,8 +1962,8 @@ namespace ecs {
 	bool ActionSystem::fetchesForAFullContainer(const Task& task) const {
 		const ChainProgress& progress = task.chain;
 		const ChainGoal&	 goal = progress.goal;
-		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.cargo > 0 || progress.goodsTaken ||
-			progress.stepTarget.entity() == progress.destination.entity()) {
+		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.uniqueItem != kInvalidEntity ||
+			goal.cargo > 0 || progress.goodsTaken || progress.stepTarget.entity() == progress.destination.entity()) {
 			return false;
 		}
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -1963,6 +2058,9 @@ namespace ecs {
 		// What an episode he is in took to set down is the episode's, not his to have.
 		const auto* episode = world.getComponent<LowMoodEpisode>(holder);
 		uint32_t	held = 0;
+		if (step.item && step.item->kind == assets::ItemArgument::Kind::Goal && goal.uniqueItem != kInvalidEntity) {
+			return holdsItem(inventory, goal.uniqueItem);
+		}
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
 			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
 			// Goods for a goal are shared ones; anything else he holds is his to use.

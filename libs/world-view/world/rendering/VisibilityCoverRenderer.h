@@ -200,6 +200,7 @@ namespace worldview {
 		struct ColonistState {
 			DrawnShadows			  shadows;
 			world::WorldPoint		  lastStanding;
+			std::uint64_t			  lastDrawnFrame = 0;
 			bool					  hasOffsets = false;
 			std::vector<std::int64_t> lastOffsets;
 			geometry::Ring			  bright;

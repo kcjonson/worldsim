@@ -100,7 +100,7 @@ namespace worldview {
 			bool		  bandsRebuilt = false;
 		};
 
-		// The frame's first half, `seconds` after the last, with him at `eyeMm` having walked `walkedMm` since, over `bodies`
+		// The frame's first half, `seconds` after the last, with him at `eyeMm` having walked `walkedMm` since (`movedUnseen` when he moved while not drawn), over `bodies`
 		// (which stay as they are until build() is done with them) of the build `buildRevision`: marks the due rings with `frame` and moves the bands on. `bright`
 		// is his bright outline; bodies farther than the least of drawnShadowReachMm, the build's reach,
 		// and `brightReachMm` draw nothing, every piece being clipped to that outline, and nor do bodies
@@ -110,6 +110,7 @@ namespace worldview {
 			std::uint64_t						  buildRevision,
 			const geometry::Vec2i64&			  eyeMm,
 			double								  walkedMm,
+			bool								  movedUnseen,
 			double								  seconds,
 			std::span<const geometry::Vec2i64>	  bright,
 			double								  brightReachMm,
@@ -186,6 +187,7 @@ namespace worldview {
 		std::uint64_t									 lastBuild = 0;
 		world::Frame									 eyeFrame; // at the last build's eye
 		bool											 built = false;
+		bool											 jumpedSinceBuild = false;
 		glm::dvec2										 stillAt{0.0};
 		double											 stillSeconds = 0.0;
 		bool											 stopBuilt = false;

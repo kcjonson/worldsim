@@ -1,6 +1,6 @@
 # Wild animals
 
-**Status:** draft, waiting for Kevin's approval. Nothing here is built. The deer's drawing, its behavior, and the old herd placement are in the code, switched off.
+**Status:** approved by Kevin, 2026-12-26. Nothing here is built. The deer's drawing, its behavior, and the old herd placement are in the code, switched off.
 **Created:** 2026-12-26
 **Companions:** [Far Simulation](./far-simulation.md), [Low Resolution Mesh](./low-resolution-mesh.md) (what animals walk on away from colonists), [Hunting](../design/game-systems/world/hunting.md), [Colony Orders](./colony-orders.md) (Animals and hunting, as built)
 
@@ -16,6 +16,7 @@ Each is Kevin's, with the date it was given.
 4. Hunted-out ground recovers. Not every kind of animal lives in a herd; some travel alone. There has to be a balance against over-hunting, so new animals don't come just because none are there now: "maybe some sort of timer?" (2026-12-26)
 5. About 15 deer per square kilometre is a good starting point. (2026-12-26)
 6. Coming back to a place, the player doesn't find its animals where he left them: "animals should not be in the same place when you come back." (2026-12-26)
+7. Some species can have a leader with followers, tuned for each species. (2026-12-26)
 
 Requirement 3's set distance has become the chunks colonists keep active, his own later suggestion ([Low Resolution Mesh](./low-resolution-mesh.md), requirement 2).
 
@@ -26,6 +27,13 @@ Proposed. Colonist ground is the chunks a colonist keeps active. An animal is si
 - **Animals live in groups of one or more.** An animal that travels alone is a group of one, by the same rules. The land and the seed give each chunk its groups.
 - **A group has a home and a few places it grazes round**, a fixed set worked out from the seed when the group is first needed: up to 400 m from home, 100 to 300 m from one to the next, and all joined to home by ground that is dry or can be waded. Every so often it moves to a neighbouring one. Which one it is on at a given time follows from the seed and the time alone, with no replaying of earlier moves. Each member has its own spot round the place. A group therefore doesn't drift off for good, and the ground round a settled colony doesn't empty.
 - **Its places are real feeding ground, not random spots.** The seed offers a number of spots round the home and the group takes the best of them for its kind. Two things the land already has say how good a spot is: how open the wood is there (the grove field, whose glades and thickets are about 100 m across) and what the ground is (tall grass, meadow, bare rock). Both follow from the place alone, so they can be asked about ground that isn't active. What each kind of animal looks for is in its data: open grass for a grazer such as the deer, and something else for one that keeps to thick cover. Where nothing suits, it takes the best there is.
+- **A species can have leaders.** Its data says whether its groups have one, and how closely the others follow. Without one, each member goes to its own spot, as above.
+  - The leader decides for the group: when to move on, and which way. The followers keep near it, each at a distance of its own, and still graze and look about for themselves.
+  - Followers wake when the leader sets off, stops, or takes fright, so a group on the move costs about one decision and one long route. Each still finds its own way for the last few steps, so none is led through a wall or into deep water.
+  - When a leader dies, another of the group takes over at once, unless the species' data says the group scatters first.
+  - A follower cut off from its leader makes its own way to the group's place.
+  - Out of sight, a follower's place is worked out from the leader's route.
+  - Which place the group is on still follows from the seed and the time, so a group nobody is near needs no leader worked out.
 - **Water off colonist ground** is read from the planet's own water outlines, which can be worked out for any spot without keeping it active.
 - **A place has to be open.** One that is built on, or walled off from the open ground outside, is passed over for the group's next, both when the group walks and when it is found again.
 - **Coming near.** When a chunk becomes colonist ground and its mesh is in ([Low Resolution Mesh](./low-resolution-mesh.md)), the groups whose places are on it now are put there, before any colonist could see them, each animal where it can stand and walk away.

@@ -23,6 +23,7 @@
 #include "../../components/StructureBlueprint.h"
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
+#include "../../components/UniqueItem.h"
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
@@ -324,7 +325,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			const bool work = progress.entryKind == ChainEntryKind::Work;
-			const bool keepsMinimum = leavesMinimum(rootTakenFor(task));
+			const bool keepsMinimum = leavesMinimum(*world, rootTakenFor(task));
 			const auto sizedFor = [&](uint32_t item) -> uint32_t {
 				if (target.uniqueItem != kInvalidEntity) {
 					return !keepsMinimum || isBeyondMinimum(*world, registry, target.entity(), target.uniqueItem) ? 1U : 0U;
@@ -371,6 +372,8 @@ namespace ecs {
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
 			withdraw.uniqueItem = target.uniqueItem;
+			const AIDecisionSystem* decisions = decisionSystem();
+			withdraw.setsAside = decisions != nullptr && decisions->carriesOff(task);
 			withdraw.leavesMinimum = keepsMinimum;
 			withdraw.asEquipment = asEquipment;
 			started.rowTarget =withdraw;
@@ -470,16 +473,15 @@ namespace ecs {
 
 	bool ActionSystem::buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started) {
 		const ChainProgress& progress = actor.task.chain;
-		// A change of clothes puts away the one garment its option names, his own.
-		if (progress.entryKind == ChainEntryKind::Change) {
-			if (!holdsItem(actor.inventory, progress.target.uniqueItem) || !containerTakes(*world, actor.entity, target.entity(), progress.target.uniqueItem)) {
-				LOG_DEBUG(Engine, "[Chain] Its put has no garment to put away, or nowhere to put it");
+		if (const EntityID byId = progress.goal.uniqueItem; byId != kInvalidEntity) {
+			if (!holdsItem(actor.inventory, byId) || !containerTakes(*world, target.entity(), byId)) {
+				LOG_DEBUG(Engine, "[Chain] The one thing its put is for is gone, or its storage container no longer takes it");
 				return false;
 			}
 			started.rowTarget = PutReceiver{
-				.itemDefName = assets::AssetRegistry::Get().getDefName(progress.target.item),
+				.itemDefName = world->getComponent<UniqueItem>(byId)->defName,
 				.receiverEntityId = static_cast<uint64_t>(target.entity()),
-				.uniqueItem = progress.target.uniqueItem,
+				.uniqueItem = byId,
 			};
 			return true;
 		}

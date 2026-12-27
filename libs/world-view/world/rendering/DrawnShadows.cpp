@@ -313,6 +313,7 @@ namespace worldview {
 		std::uint64_t						  buildRevision,
 		const geometry::Vec2i64&			  eyeMm,
 		double								  walkedMm,
+		bool								  movedUnseen,
 		double								  seconds,
 		std::span<const geometry::Vec2i64>	  bright,
 		double								  brightReachMm,
@@ -333,9 +334,16 @@ namespace worldview {
 		frameTunables = tunables;
 		frameWalkedMm = walkedMm;
 		frameReachLimit = std::min(static_cast<double>(std::min(tunables.drawnShadowReachMm, bodies.reachMm)), brightReachMm);
+		// A whole ease's walk in one frame, a teleport, or a move he was not drawn for: no apex carries over from
+		// where he was, on this build's edges or into the next build, which may come frames later.
+		const bool jumped = movedUnseen || walkedMm >= static_cast<double>(tunables.shadowCornerEaseMm);
+		jumpedSinceBuild = jumpedSinceBuild || jumped;
+		const bool startAgain = jumped || (newBuild && jumpedSinceBuild);
 		for (CornerEase& ease : eases) {
 			ease.walkedMm += walkedMm;
+			ease.started = ease.started && !startAgain;
 		}
+		jumpedSinceBuild = jumpedSinceBuild && !newBuild;
 		// He has stopped once he has stayed within kStillMm of where the window began for kStillSeconds,
 		// once each stop; moving past it starts the window again.
 		if (glm::length(frameEye - stillAt) > kStillMm) {

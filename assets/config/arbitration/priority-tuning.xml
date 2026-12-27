@@ -70,6 +70,14 @@
       <weight>300</weight>
     </StoragePriority>
 
+    <!-- Where an owned thing is stored (ownership.md, Hauling owned things): each container that takes it is worth its level
+         by the StoragePriority weight, the DistanceFactor of its distance from the thing, and this when it is the owner's
+         own. The owner's own wins but where it is Low and 20 m or more farther than a Critical shared one. It picks the
+         place alone: no job scores by it. -->
+    <OwnContainer>
+      <weight>1000</weight>
+    </OwnContainer>
+
     <!-- Marked work (colony-orders.md): a player mark adds this to its work option's within-rung score, about one
          priority step (12 m of the distance factor), so a marked tree wins over a build at a similar distance and a
          build right beside him wins over a marked tree far off. -->
