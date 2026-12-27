@@ -126,7 +126,9 @@ namespace world_sim {
 						selectAll(); // or 25 put before it would be 250
 					}
 					sitka::TextInput::handleKey(event);
-					dropPastedText(before);
+					if (isPaste) {
+						keepPastedDigits(before);
+					}
 				}
 			}
 
@@ -142,15 +144,14 @@ namespace world_sim {
 				unedited = getText();
 			}
 
-			void dropPastedText(const std::string& before) {
-				std::string digits = getText();
-				if (std::erase_if(digits, [](char character) { return !isDigit(static_cast<unsigned char>(character)); }) == 0) {
-					return;
-				}
-				if (digits.empty()) { // pasted over the whole number, with no digit in it
+			void keepPastedDigits(const std::string& before) {
+				std::string		  digits = getText();
+				const std::size_t dropped =
+					std::erase_if(digits, [](char character) { return !isDigit(static_cast<unsigned char>(character)); });
+				if (digits.empty()) { // pasted over the whole number, with no digit in it or nothing at all
 					setText(before);
 					selectAll();
-				} else {
+				} else if (dropped > 0) {
 					setText(std::move(digits));
 				}
 			}

@@ -3855,7 +3855,7 @@ namespace world_sim::testing {
 		key(sitka::Key::Enter);
 
 		// Paste goes over the number as typing does, and one with no digit in it leaves the number alone.
-		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"25", "25"}}) {
+		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"", "12"}, std::pair{"\n", "12"}, std::pair{"25", "25"}}) {
 			platform->setClipboardText(pasted);
 			platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
 			frame();
