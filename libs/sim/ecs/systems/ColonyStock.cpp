@@ -29,6 +29,7 @@
 #include <assets/PriorityConfig.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace ecs {
 
@@ -108,7 +109,7 @@ namespace ecs {
 		const auto*	   at = world.getComponent<Location>(container);
 		const EntityID owner = ownerOf(world, container);
 		if (definition == nullptr || config == nullptr || at == nullptr) {
-			return 0.0F;
+			return -std::numeric_limits<float>::infinity();
 		}
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const int					  level =
@@ -196,6 +197,7 @@ namespace ecs {
 			room.root = root;
 			// Somebody's own container asks nothing of the colony.
 			room.isShort = ownerOf(world, container) == kInvalidEntity && level.shortage(arriving) > 0;
+			room.missingShare = room.isShort ? level.missingShare(arriving) : 0.0F;
 		}
 		return room;
 	}
@@ -211,6 +213,7 @@ namespace ecs {
 			const bool refilling = running != nullptr && running->uniqueItem == thing && running->rootGoalId == room.root->id && running->refills &&
 								   ownerOf(world, choice.container) == kInvalidEntity;
 			choice.isShort = room.isShort || refilling;
+			choice.missingShare = room.missingShare;
 			if (mayPull(world, registry, thing, source, choice.container, choice.isShort, {.index = &claims, .self = self})) {
 				open.push_back(choice);
 			}

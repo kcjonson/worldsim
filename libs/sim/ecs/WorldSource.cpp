@@ -27,7 +27,10 @@ namespace ecs {
 
 	void makeLoosePile(World& world, EntityID entity, world::WorldPoint position, Goods goods) {
 		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(goods.defName());
-		layOnPile(world.addComponent<ResourceStack>(entity, ResourceStack{}), std::move(goods));
+		const auto*	   clock = world.tryGetSystem<TimeSystem>();
+		ResourceStack& pile = world.addComponent<ResourceStack>(entity, ResourceStack{});
+		pile.waitingSince = clock != nullptr ? std::optional(clock->simulationSeconds()) : std::nullopt;
+		layOnPile(pile, std::move(goods));
 		garmentMoved(world, world.getComponent<ResourceStack>(entity)->uniqueItem);
 		rememberOwnTool(world, world.getComponent<ResourceStack>(entity)->uniqueItem);
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {

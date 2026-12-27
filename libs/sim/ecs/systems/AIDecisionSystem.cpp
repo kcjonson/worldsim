@@ -156,21 +156,20 @@ namespace ecs {
 		}
 
 		/// Populate the within-tier score of an evaluated option, whose tier (its rung's ladder position) was set when it
-		/// was offered: the score breakdown (distanceFactor, taskAgeBonus, hysteresisBonus), then option.score.
-		/// skillBonus and workPriorityBonus are set by the evaluators.
+		/// was offered: the terms of the score, then option.score. skillBonus and workPriorityBonus are set by the evaluators.
 		/// @param world ECS world (to read a stocking option's destination storage container priority)
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
 		/// @param currentTask Current colonist task (for the hysteresis margin)
-		/// @param currentTime Current game time (for task age calculation)
+		/// @param loadWalk The walk in of the goods he holds for storage, which he makes whichever stocking work he takes
 		void populatePriorityBonuses(
 			World&						 world,
 			StorageContainerRoomCache&	 containers,
 			const assets::AssetRegistry& registry,
 			EvaluatedOption&			 option,
 			const Task&					 currentTask,
-			float						 currentTime,
-			std::span<const ChainOffer>	 offers
+			std::span<const ChainOffer>	 offers,
+			const std::optional<LoadWalk>& loadWalk
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
@@ -181,71 +180,52 @@ namespace ecs {
 			}
 
 			// A wander (an idle row walking to a drawn place) is the idle floor: the draw, not its distance, chose the
-			// point, so no nearest preference applies. Its whole within-tier score is 0 (no distance, skill, age, or
-			// hysteresis).
+			// point, so no nearest preference applies. Its whole within-tier score is 0.
 			if (option.chainOffer < offers.size() && offers[option.chainOffer].drawsPlace) {
 				option.distanceFactor = 0.0F;
 				option.skillBonus = 0;
-				option.taskAgeBonus = 0;
 				option.hysteresisBonus = 0;
 				option.score = 0.0F;
 				return;
 			}
 
-			// Within-tier distance factor: the dominant score term, decreasing with distance, so the
-			// nearest reachable source wins within a tier.
-			option.distanceFactor = priorityConfig.calculateDistanceFactor(option.distanceToTarget);
+			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].goal.stocks ? &offers[option.chainOffer] : nullptr;
+
+			// Decreasing with distance, so of two alike the nearer wins within a tier.
+			const bool addsToWalkIn = loadWalk.has_value() && stockingChain != nullptr && stockingChain->wholeTrip;
+			option.distanceFactor = priorityConfig.calculateDistanceFactor(
+				addsToWalkIn ? loadWalk->addedBy(option.distanceToTarget, stockingChain->destination.position) : option.distanceToTarget
+			);
 
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
 			// by more than this to win (prevents thrashing). Only matters within a tier. Assigned, not
 			// only set: an option the walk moves to another source loses it.
 			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, offers);
 
-			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
-			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
-			// container's level for the item (Low=0..Critical=3), weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
-			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
-			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
-			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
+			// Work stocking a storage container (a pile pickup, a pull from another storage container, a carry-in, or a cut toward
+			// a storage root) is weighed by its DESTINATION storage container's level for the item (Low=0..Critical=3), by how
+			// short of its minimum that is, by how long the pile has lain there, and by whether it is more of what he carries
+			// (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
+			// work. 0 for every non-stocking option.
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
 					option.storagePriorityBias = static_cast<int16_t>(static_cast<int>(*destPriority) * priorityConfig.getStoragePriorityWeight());
-					option.fillsMinimum = stockingChain->goal.refills;
 				}
+				option.belowMinimumBonus = stockingChain->goal.refills ? priorityConfig.calculateBelowMinimumBonus(stockingChain->missingShare) : 0.0F;
+				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn
+											? priorityConfig.getSameGoodsBonus()
+											: int16_t{0};
+				option.waitingBonus = priorityConfig.calculateWaitingBonus(stockingChain->waitedHours);
 			}
 
 			option.markBonus =
 				option.chainOffer < offers.size() && offers[option.chainOffer].marked ? priorityConfig.getMarkBonus() : int16_t{0};
 
-			// Task age bonus: old unclaimed goals rise within their tier. A chain option of work ages by the goal it serves,
-			// unless its entry says it does not age.
-			const bool ages = option.chainOffer < offers.size() && offers[option.chainOffer].ages;
-			if (option.status == OptionStatus::Available && option.chainGoalId != 0 && ages) {
-				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId)) {
-					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(currentTime - goal->createdAt);
-				}
-			}
-
 			// Compose the within-tier score from the breakdown fields (kept for the UI display). A term added here is added to
-			// markScoreCeiling.
+			// markScoreCeiling, and one that goes by the source is set at its most in mostWithRoom.
 			option.score = option.computeScore();
 		}
-
-		/// populatePriorityBonuses with one deciding colonist's context.
-		struct OptionPriority {
-			World&							   world;
-			StorageContainerRoomCache&					   containers;
-			const assets::AssetRegistry&	   registry;
-			const Task&						   currentTask;
-			float							   currentTime = 0.0F;
-			/// The decision's chain offers, read as they stand when an option is ranked.
-			const std::vector<ChainOffer>& offers;
-
-			void operator()(EvaluatedOption& option) const {
-				populatePriorityBonuses(world, containers, registry, option, currentTask, currentTime, offers);
-			}
-		};
 
 		/// Sets EvaluatedOption::leadRank, once every option is scored. The thing in his hands leads whatever the numbers: work
 		/// ranked above it would outscore it as he walked past.
@@ -267,20 +247,20 @@ namespace ecs {
 
 	} // namespace
 
+	float LoadWalk::addedBy(float tripMeters, world::WorldPoint container) const {
+		return tripMeters + metersApart(container, to) - meters;
+	}
+
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
-	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const {
+	float AIDecisionSystem::markScoreCeiling(float skill, float meters, const GoalTask* goal, float priority) {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
-		const assets::WorkEntry&	  work = library->work[workIndex];
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
 		const float distance = tuning.calculateDistanceFactor(std::max(0.0F, meters - kPlaceKeyCentreReachMeters));
-		// No goal is made before the clock starts, so none is older than it.
-		const float createdAt = goal != nullptr ? goal->createdAt : 0.0F;
-		const float age = work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
 		const float bonus = static_cast<float>(tuning.getMarkBonus());
 		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
-		return distance + skill + age + mark + priority;
+		return distance + skill + mark + priority;
 	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
@@ -431,7 +411,7 @@ namespace ecs {
 		  m_rollRng(static_cast<uint32_t>(foundation::deriveSeed(rngSeed, kEpisodeRollStream))) {}
 
 	void AIDecisionSystem::update(float deltaTime) {
-		// Advance this system's monotonic clock (used for lastEvaluationTime + within-tier task age).
+		// Advance this system's monotonic clock (lastEvaluationTime).
 		m_elapsedTime += deltaTime;
 		++m_tick;
 		m_rungs = assets::PriorityConfig::Get().decisionRungs();
@@ -791,9 +771,9 @@ namespace ecs {
 				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
 				// nothing is stowed or dropped and they are never uncommitted between two cuts.
 				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
-				// The armful taken to another storage container because a refill ends the trip stays in his arms.
-				const bool endsTrip = selected != nullptr && selected->gatheringRank == kGatheringRankEndsTrip && carriesIn(*selected, chainGoods);
-				if (shouldSwitch && !leftColonyWork && !handedCargo && !endsTrip && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+				// The armful he brings in to another storage container, adding no more to it, stays in his arms.
+				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn && carriesIn(*selected, chainGoods);
+				if (shouldSwitch && !leftColonyWork && !handedCargo && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
@@ -1165,6 +1145,7 @@ namespace ecs {
 		SourceReachMemo&	  sourceReach,
 		DecisionTrace&		  trace
 	) {
+		const std::optional<DecisionTrace::NextWork> nextBefore = trace.next;
 		trace.clear();
 		noteForbiddenNeeds(entity, needs, trace);
 
@@ -1209,17 +1190,11 @@ namespace ecs {
 		if (evaluator != nullptr) {
 			evaluator->beginDecision();
 		}
-		// Goal createdAt is always 0, so a goal's age is m_elapsedTime, monotonic, which is all the
-		// within-tier age term needs.
-		const OptionPriority priority{
-			.world = *world,
-			.containers = m_storageContainerRooms,
-			.registry = m_registry,
-			.currentTask = currentTask,
-			.currentTime = m_elapsedTime,
-			.offers = chainOffers,
-		};
 		chainOffers.clear();
+		othersNext.reset();
+		loadWalk.reset();
+		awaitingRoom.clear();
+		longestWaits.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
@@ -1239,15 +1214,11 @@ namespace ecs {
 			.agentRadius = agentRadius,
 			.haveMesh = haveMesh,
 			.hisLabel = hisLabel,
+			.nextBefore = nextBefore,
 		};
 		addChainOptions(chainDecision, trace);
 
-		// Populate the (tier, score) key for all options: classify tier, compute the within-tier
-		// score (distance factor, skill, age, hysteresis).
-		for (auto& option : trace.options) {
-			priority(option);
-		}
-		rankWhatGoesFirst(trace.options, chainOffers, inventory);
+		scoreOptions(chainDecision, trace.options);
 
 		// Sort by the lexicographic (tier asc, score desc, tiebreakId asc) key. Tier is categorical
 		// and compared first: a far committed_work option always beats any ordinary_need option, with no floor
@@ -1294,7 +1265,7 @@ namespace ecs {
 			trace.options[at].status = OptionStatus::Selected;
 			break;
 		}
-		noteRefillNext(chainDecision, trace);
+		noteNextWork(chainDecision, trace);
 
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.
@@ -1304,24 +1275,15 @@ namespace ecs {
 	}
 
 	std::optional<EvaluatedOption> AIDecisionSystem::bestOption(const ChainDecision& decision, const DecisionTrace& trace) {
-		const OptionPriority priority{
-			.world = *world,
-			.containers = m_storageContainerRooms,
-			.registry = m_registry,
-			.currentTask = decision.currentTask,
-			.currentTime = m_elapsedTime,
-			.offers = chainOffers,
-		};
-		std::optional<EvaluatedOption> best;
-		for (EvaluatedOption option : trace.options) {
-			if (option.status == OptionStatus::Available) {
-				priority(option);
-				if (!best.has_value() || EvaluatedOption::higherPriority(option, *best)) {
-					best = option;
-				}
+		std::vector<EvaluatedOption> options = trace.options;
+		scoreOptions(decision, options);
+		const EvaluatedOption* best = nullptr;
+		for (const EvaluatedOption& option : options) {
+			if (option.status == OptionStatus::Available && (best == nullptr || EvaluatedOption::higherPriority(option, *best))) {
+				best = &option;
 			}
 		}
-		return best;
+		return best != nullptr ? std::optional(*best) : std::nullopt;
 	}
 
 	std::optional<uint8_t> AIDecisionSystem::sleepComesFirst(const ChainDecision& decision, const DecisionTrace& trace) {
@@ -1331,14 +1293,6 @@ namespace ecs {
 
 	AIDecisionSystem::RowCheck AIDecisionSystem::checkRow(const ChainDecision& decision, DecisionTrace& trace, std::size_t at) {
 		EvaluatedOption& option = trace.options[at];
-		const OptionPriority priority{
-			.world = *world,
-			.containers = m_storageContainerRooms,
-			.registry = m_registry,
-			.currentTask = decision.currentTask,
-			.currentTime = m_elapsedTime,
-			.offers = chainOffers,
-		};
 		// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
 		if (resolveDeferredChain(decision, option)) {
 			// A wander none of whose drawn points fits is no option: the next decision draws others.
@@ -1349,7 +1303,7 @@ namespace ecs {
 				trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
 				return RowCheck::Gone;
 			}
-			priority(option);
+			rankChainOption(option, decision.currentTask);
 			if (option.status != OptionStatus::Available) {
 				return RowCheck::Passed;
 			}
@@ -1818,7 +1772,23 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, m_elapsedTime, chainOffers);
+		scoreOption(option, currentTask, chainOffers);
+	}
+
+	void AIDecisionSystem::scoreOption(EvaluatedOption& option, const Task& currentTask, std::span<const ChainOffer> offers) {
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, offers, loadWalk);
+	}
+
+	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {
+		for (EvaluatedOption& option : options) {
+			// The options are scored more than once a decision, some of them copies (bestOption).
+			if (const AwaitingRoom* awaiting = awaitingRoomOf(option); awaiting != nullptr && awaiting->found.has_value()) {
+				option = *awaiting->found;
+			}
+			rankChainOption(option, decision.currentTask);
+		}
+		rankWhatGoesFirst(options, chainOffers, decision.inventory);
+		weighTopUps(decision, options);
 	}
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {

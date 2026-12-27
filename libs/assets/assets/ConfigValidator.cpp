@@ -30,9 +30,9 @@ bool ConfigValidator::validatePriorityConfig() {
         valid = false;
     }
 
-    const float maxDistance = priorityConfig.getDistanceFactorConfig().maxDistance;
-    if (std::isfinite(maxDistance) && maxDistance <= 0.0F) {
-        addError("PriorityConfig", "DistanceFactor maxDistance must be a positive number", "got " + std::to_string(maxDistance));
+    const float scale = priorityConfig.getDistanceFactorConfig().scale;
+    if (std::isfinite(scale) && scale <= 0.0F) {
+        addError("PriorityConfig", "DistanceFactor scale must be a positive number", "got " + std::to_string(scale));
         valid = false;
     }
 

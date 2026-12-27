@@ -70,7 +70,8 @@ INFINITE WORLD
 │  Tasks THIS colonist can do                                 │
 │  - Filtered by: This colonist's Memory (must know target)   │
 │  - Filtered by: Work preferences (enabled categories)       │
-│  - Scored with: tier, distance, skill bonus, task age       │
+│  - Scored with: tier, distance, skill bonus, and for        │
+│    storage its level, its minimum, and how long goods lay   │
 └─────────────────────────────────────────────────────────────┘
                               │
                               ▼ (aggregated for UI)

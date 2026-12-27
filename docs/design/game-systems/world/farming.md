@@ -70,7 +70,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 | Latest-sow date | The end of a sow window: the last date from the normals at which the crop still ripens before the usual killing frost |
 | Seed | Whatever a crop is planted from: true seed, seed tubers, or cuttings. An item by mass, stored and hauled like any other |
 | Weed | Any wild plant growing on a field's Tilled or Sown ground ([Weeds](#weeds), [Wild plant spread](./wild-plant-spread.md)) |
-| Ground state | What stage of the field's work a spot of ground has reached: Uncleared, Cleared, Tilled, Sown, or Unworkable. Kept in the ground data like the soil values |
+| Ground state | What stage of the field's work a spot of ground has reached: Uncleared, Cleared, Tilled, Sown, or Unworkable. It belongs to the ground and not to the field, and worked ground is kept as the exact shapes that were worked |
 | Strip | A band of a field along its rows, about one reach wide, that one colonist takes and walks end to end. Worked out from the field and its ground states each time work is offered |
 | Ground history | The five soil values, disease, and crop history, kept in the ground data ([Soil](./soil.md)) |
 
@@ -154,7 +154,7 @@ A field clears its ground with [Area clearing](./area-clearing.md), the one clea
 
 ### Ground states
 
-A field is one polygon the player drew and one keep-clear area for its whole life. Tilling and sowing are not areas and the player never creates or manages them. Each spot of ground inside the field has a state, kept in the ground data beside the soil values:
+A field is one polygon the player drew and one keep-clear area for its whole life. Tilling and sowing are not areas and the player never creates or manages them. Each spot of ground inside the field has a state, which belongs to the ground:
 
 | State | Meaning |
 |-------|---------|
@@ -164,7 +164,7 @@ A field is one polygon the player drew and one keep-clear area for its whole lif
 | Sown | Carries a planting (its crop and row direction), which grows as stands |
 | Unworkable | Skipped by tilling and sowing |
 
-The tilled and sown parts of a field are shapes derived from these states, for drawing and for cutting work strips. They are never objects. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
+The tilled and sown parts of a field are kept as the exact shapes that were worked, and Uncleared and Cleared are worked out from what stands there ([Ground state and strips](../../../technical/ground-state-and-strips.md)). They are never objects the player handles. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
 
 Unworkable ground is bare rock, or Stoniness above a limit: takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is cut out of the field from its edge with Modify; a field has no holes.
 
@@ -652,7 +652,7 @@ Plant, Tend, and Harvest Crops are on by default for colonists whose backstory o
 
 A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
 
-A colonist takes a strip for one step and walks it along the rows. The job carries how far along the strip they are, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, its ground is written into the ground data as Tilled (for sowing, Sown with the planting). From then on the drawn shape is the ground marked Tilled, clipped to the field outline, with furrows laid along the rows, which hide any steps at the edges. A colonist who stops leaves a clean edge mid-strip, and whoever resumes picks up at the saved distance. Part-way progress along a strip lives on the job, so it survives a save only if the job does; finished strips live in the ground. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
+A colonist takes a strip for one step and walks it along the rows. How far along the strip they are is kept with the ground, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, or its colonist stops, the ground done joins the Tilled ground (for sowing, Sown with the planting) as that exact shape, with furrows laid along the rows. A colonist who stops leaves a clean edge mid-strip, and whoever resumes carries on from it, so part-done work is never lost. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
 
 Strips are what let a large field take many workers at once, and what make a half-sown field look like a sown block beside a tilled one.
 
@@ -1140,3 +1140,5 @@ Decisions of 2026-12-27. Where an entry above says otherwise, these are later:
 - 2026-12-27: choices are one weighted score (urgency, distance, waiting time), never hard order rules, so the list of urgencies within a field says what weighs more and is no sequence. A spot of ground still goes through its steps in order.
 - 2026-12-27: corrections. The examples use the default planet's year of about 365 game days in place of 60. Knowledge is each colonist's own, by the owner's ruling of 2026-12-23 that colonists don't share it colony-wide, in place of "Knowledge is the colony's" above. The game has no named seasons. A stand is a single asset, and how it is stored is left to the technical design.
 - 2026-12-27: calls made by the design, not the owner, who left them to it ("Use your best judgement to move forward based on the other tools and systems we've built so far"): the panel counts what is left to clear, since trunks cover too little ground for a share of area to say anything; a placed field always shows its outline and a faint fill, as an unbuilt foundation does, and its row lines while it is selected or a field is being drawn; a field may be drawn over an installed item, as a foundation may, and the item stays until uninstalling is built (WOR-1231, uninstall a placed item back into its packaged form). How large farms get is settled after the first farm has been played.
+- 2026-12-27: tilled and sown ground is kept as the exact shapes that were worked, in place of being written to the tile data at the ground's points, since a strip is only about as wide as the points are apart. The soil values and the ground's history stay in the tile data. The design's call: asked whether to change it, the owner answered "Up to you".
+- 2026-12-27: calls made by the design for the first build, on the owner's "Use your best judgement": clicking a crop selects its field, and single stands can be selected once they carry something of their own; wild plants bear grain all year, until plants change over the year; and a field with no crop chosen is cleared, then waits for the choice before it is tilled.

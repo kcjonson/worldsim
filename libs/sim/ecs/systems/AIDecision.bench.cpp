@@ -30,6 +30,11 @@
 // holding one of the items and every colonist remembering bushes of five more. With a minimum each box is short of its
 // category, so that a decision offers a cut for each yield and a pull for each kind stored; the two together say what that costs.
 // Every other colonist may not haul, so he leaves what he cuts and counts what lies about, and the rest count what he is cutting.
+//
+// BM_LoadedHaulerDecision: haulers on a trip into storage, each with two of something in hand, room for more of it, and no
+// delivery chosen, among range(2) Storage Boxes, every third short of a minimum. With range(3) at 1 the goods are bulky, so
+// his arms have no room for any other kind. Each is put back in that state before every decision, and the run fails if one
+// isn't in it.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -43,9 +48,11 @@
 #include "../ClaimIndex.h"
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
+#include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../WorkPriorities.h"
+#include "../WorkServices.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
@@ -314,17 +321,30 @@ namespace {
 	constexpr int kPilesPerItem = 4;
 	constexpr int kBoxesPerRow = 10;
 
-	// `count` Storage Boxes, their goals as StorageGoalSystem makes them, and the loose piles of kLooseItems items, every
+	/// The Storage Boxes of a run and what lies about for them.
+	struct Stock {
+		int						boxes = 0;
+		std::optional<uint32_t> rawMinimum;
+		int						minimumEvery = 1; // the boxes with that minimum: every one, or every so many
+		bool					bulky = false;	  // the goods take both hands
+		bool					hauling = false;  // everybody is a hauler with goods in hand
+	};
+
+	std::string looseItem(const Stock& stock, int index) {
+		return (stock.bulky ? "BenchWork_Bulky" : "BenchWork_Loose") + std::to_string(index);
+	}
+
+	// The `boxes` of `stock`, their goals as StorageGoalSystem makes them, and the loose piles of kLooseItems items, every
 	// third a food and the rest raw materials, remembered in `memory`. With a `rawMinimum`, that is set for the raw materials,
 	// every fifth box holds one of them, and bushes of five others are remembered too.
-	void stockAt(ecs::World& world, int count, ecs::Memory& memory, std::optional<uint32_t> rawMinimum) {
+	void stockAt(ecs::World& world, const Stock& stock, ecs::Memory& memory) {
 		auto& registry = assets::AssetRegistry::Get();
-		static const bool registered = [&registry] {
+		if (registry.getDefinition(looseItem(stock, 0)) == nullptr) {
 			for (int index = 0; index < kLooseItems; ++index) {
 				assets::AssetDefinition item;
-				item.defName = "BenchWork_Loose" + std::to_string(index);
+				item.defName = looseItem(stock, index);
 				item.label = item.defName;
-				item.handsRequired = 1;
+				item.handsRequired = stock.bulky ? 2 : 1;
 				item.category = index % 3 == 0 ? assets::ItemCategory::Food : assets::ItemCategory::RawMaterial;
 				item.capabilities.carryable = assets::CarryableCapability{1};
 				item.itemProperties = assets::ItemProperties{};
@@ -332,16 +352,16 @@ namespace {
 				item.itemProperties->massKg = 0.5F;
 				registry.registerTestDefinition(std::move(item));
 			}
-			return true;
-		}();
-		(void)registered;
-		ecs::StorageConfiguration rules = ecs::StorageConfiguration::createDefault(
+		}
+		const std::optional<uint32_t>	rawMinimum = stock.rawMinimum;
+		const ecs::StorageConfiguration unshort = ecs::StorageConfiguration::createDefault(
 			assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::RawMaterial, assets::ItemCategory::Food}}
 		);
+		ecs::StorageConfiguration rules = unshort;
 		if (rawMinimum.has_value()) {
 			rules.setRule({.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = *rawMinimum});
 		}
-		for (int index = 0; index < count; ++index) {
+		for (int index = 0; index < stock.boxes; ++index) {
 			const glm::vec2 at{
 				-20.0F + 4.0F * static_cast<float>(index % kBoxesPerRow), -20.0F - 4.0F * static_cast<float>(index / kBoxesPerRow)
 			};
@@ -349,21 +369,21 @@ namespace {
 			ecs::setPosition(world, container, kLanding + at);
 			world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
-			world.addComponent<ecs::StorageConfiguration>(container, rules);
+			world.addComponent<ecs::StorageConfiguration>(container, index % stock.minimumEvery == 0 ? rules : unshort);
 			if (rawMinimum.has_value() && index % 5 == 0) {
 				const int item = index % kLooseItems;
-				ecs::addItem(*world.getComponent<ecs::Inventory>(container), "BenchWork_Loose" + std::to_string(item % 3 == 0 ? item + 1 : item), 5);
+				ecs::addItem(*world.getComponent<ecs::Inventory>(container), looseItem(stock, item % 3 == 0 ? item + 1 : item), 5);
 			}
 		}
 		if (rawMinimum.has_value()) {
 			const auto harvestableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable));
 			for (const int item : {1, 2, 4, 5, 7}) {
-				const std::string name = "BenchWork_Bush" + std::to_string(item);
+				const std::string name = (stock.bulky ? "BenchWork_BulkyBush" : "BenchWork_Bush") + std::to_string(item);
 				if (registry.getDefinition(name) == nullptr) {
 					assets::AssetDefinition bush;
 					bush.defName = bush.label = name;
 					bush.capabilities.harvestable = assets::HarvestableCapability{};
-					bush.capabilities.harvestable->yieldDefName = "BenchWork_Loose" + std::to_string(item);
+					bush.capabilities.harvestable->yieldDefName = looseItem(stock, item);
 					bush.capabilities.harvestable->amountMin = 2;
 					bush.capabilities.harvestable->amountMax = 3;
 					bush.capabilities.harvestable->durability = 1.0F;
@@ -383,7 +403,7 @@ namespace {
 
 		const auto carryableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Carryable));
 		for (int item = 0; item < kLooseItems; ++item) {
-			const uint32_t itemId = registry.getDefNameId("BenchWork_Loose" + std::to_string(item));
+			const uint32_t itemId = registry.getDefNameId(looseItem(stock, item));
 			for (int pile = 0; pile < kPilesPerItem; ++pile) {
 				const glm::vec2		at{-30.0F + 5.0F * static_cast<float>(item), 30.0F + 5.0F * static_cast<float>(pile)};
 				const ecs::EntityID entity = world.createEntity();
@@ -545,13 +565,87 @@ namespace {
 		return loaded;
 	}
 
+	/// A hauler as he stands once he has lifted the first goods of a trip into storage.
+	struct LoadedHauler {
+		ecs::Task	   task;
+		ecs::Inventory inventory;
+	};
+
+	/// What hauler `index` has at his feet, a raw material.
+	int itemInHand(int index) {
+		return 1 + (3 * (index % 4));
+	}
+
+	/// He holds goods of a trip into storage he hasn't chosen to end, with room for more of them. Bulky ones fill his arms: no
+	/// other kind fits.
+	bool isLoaded(const ecs::Task& task, const ecs::Inventory& inventory, const Stock& stock, int index) {
+		const auto&		  registry = assets::AssetRegistry::Get();
+		const std::string held = looseItem(stock, itemInHand(index));
+		const auto*		  root = ecs::GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId);
+		const float		  carriedKg = ecs::carriedCargoMassKg(inventory, registry);
+		const uint32_t	  otherFits = ecs::pickupUnitsThatFit(inventory, registry, looseItem(stock, itemInHand(index) + 1), carriedKg);
+		return root != nullptr && root->owner == ecs::GoalOwner::StorageGoalSystem &&
+			   ecs::gathersFor(task, root->id, registry.getDefNameId(held)) &&
+			   ecs::pickupUnitsThatFit(inventory, registry, held, carriedKg) > 0 && (ecs::handHeldQuantity(inventory, held) > 0) == stock.bulky &&
+			   (otherFits == 0) == stock.bulky;
+	}
+
+	/// Two of his item at the feet of each of `haulers`, who know of nothing else until each has lifted them; each as he then
+	/// stands, none if one didn't.
+	std::vector<LoadedHauler> loadHaulers(
+		ecs::World& world, ecs::AIDecisionSystem& ai, const std::vector<ecs::EntityID>& haulers, const std::vector<glm::vec2>& homes, const Stock& stock
+	) {
+		const auto carryableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Carryable));
+		std::vector<ecs::Memory>				 known;
+		std::vector<std::optional<LoadedHauler>> loaded(haulers.size());
+		for (std::size_t index = 0; index < haulers.size(); ++index) {
+			const uint32_t		item = assets::AssetRegistry::Get().getDefNameId(looseItem(stock, itemInHand(static_cast<int>(index))));
+			const ecs::EntityID pile = world.createEntity();
+			ecs::setPosition(world, pile, kLanding + homes[index]);
+			ecs::makeLoosePile(world, pile, item, kLanding + homes[index], 2);
+			ecs::Memory& memory = *world.getComponent<ecs::Memory>(haulers[index]);
+			known.push_back(memory);
+			memory = ecs::Memory{};
+			memory.rememberWorldEntity(kLanding + homes[index], item, carryableMask);
+			ecs::requestDecision(*world.getComponent<ecs::Task>(haulers[index]));
+		}
+		constexpr int kMostFrames = 6000;
+		for (int frame = 0; frame < kMostFrames && !std::ranges::all_of(loaded, [](const auto& each) { return each.has_value(); }); ++frame) {
+			ai.update(kTickSeconds);
+			for (std::size_t index = 0; index < haulers.size(); ++index) {
+				ecs::Task& task = *world.getComponent<ecs::Task>(haulers[index]);
+				if (!loaded[index].has_value() && task.state == ecs::TaskState::Moving) {
+					ecs::setPosition(world, haulers[index], task.targetPosition);
+					task.state = ecs::TaskState::Arrived;
+				}
+			}
+			world.getSystem<ecs::ActionSystem>().update(kTickSeconds);
+			for (std::size_t index = 0; index < haulers.size(); ++index) {
+				const ecs::Task&	  task = *world.getComponent<ecs::Task>(haulers[index]);
+				const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(haulers[index]);
+				if (!loaded[index].has_value() && task.chain.goodsTaken && isLoaded(task, inventory, stock, static_cast<int>(index))) {
+					loaded[index] = LoadedHauler{.task = task, .inventory = inventory};
+				}
+			}
+		}
+		std::vector<LoadedHauler> all;
+		for (std::size_t index = 0; index < haulers.size(); ++index) {
+			*world.getComponent<ecs::Memory>(haulers[index]) = known[index];
+			if (!loaded[index].has_value()) {
+				return {};
+			}
+			all.push_back(*loaded[index]);
+		}
+		return all;
+	}
+
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
 	void runWorkDecision(
-		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, int storageContainers = 0,
-		std::optional<uint32_t> rawMinimum = std::nullopt
+		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, const Stock& stock = {}
 	) {
+		const std::optional<uint32_t> rawMinimum = stock.rawMinimum;
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -574,7 +668,10 @@ namespace {
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
-			wantWood(world);
+			// A craft or a build in want of wood outranks stocking, so nobody would be hauling.
+			if (!stock.hauling) {
+				wantWood(world);
+			}
 			craftAt(world, craftStations);
 
 			// One memory of trees within 100 m of the colony, which every colonist holds. Memory keys a
@@ -594,8 +691,8 @@ namespace {
 				state.SkipWithError("could not place every tree in its own memory cell");
 				break;
 			}
-			if (storageContainers > 0) {
-				stockAt(world, storageContainers, trees, rawMinimum);
+			if (stock.boxes > 0) {
+				stockAt(world, stock, trees);
 			}
 
 			std::vector<ecs::EntityID> colonists;
@@ -624,7 +721,7 @@ namespace {
 				homes.push_back(home);
 			}
 			if (rawMinimum.has_value()) {
-				for (std::size_t c = 0; c < colonists.size(); c += 2) {
+				for (std::size_t c = 0; c < colonists.size() && !stock.hauling; c += 2) {
 					ecs::setWorkPriority(world, chains->library.workRows, colonists[c], chains->library.findWorkRow("hauling"), ecs::kWorkForbidden);
 				}
 				// Polled again now that somebody knows what can be cut and what the boxes hold.
@@ -639,14 +736,31 @@ namespace {
 				for (int frame = 0; frame < 60; ++frame) {
 					world.getSystem<ecs::StorageGoalSystem>().update(kTickSeconds);
 				}
-				if (ecs::GoalTaskRegistry::Get().goalCount(ecs::GoalType::Harvest) <= 3 && *rawMinimum > 0) {
+				if (ecs::GoalTaskRegistry::Get().goalCount(ecs::GoalType::Harvest) <= (stock.hauling ? 0U : 3U) && *rawMinimum > 0) {
 					state.SkipWithError("no box asks for a cut toward its category's minimum");
 					break;
 				}
 			}
 
-			// One update deciding every colonist, its time in us; nullopt if one did not decide.
+			const std::vector<LoadedHauler> haulers = stock.hauling ? loadHaulers(world, ai, colonists, homes, stock) : std::vector<LoadedHauler>{};
+			if (stock.hauling && haulers.empty()) {
+				state.SkipWithError("a hauler never lifted the first goods of a trip into storage");
+				break;
+			}
+
+			// One update deciding every colonist, its time in us; nullopt if one did not decide, or is no loaded hauler where all
+			// should be.
 			const auto decide = [&]() -> std::optional<double> {
+				for (std::size_t c = 0; c < haulers.size(); ++c) {
+					ecs::Task& task = *world.getComponent<ecs::Task>(colonists[c]);
+					task = haulers[c].task;
+					ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(colonists[c]);
+					inventory = haulers[c].inventory;
+					*world.getComponent<ecs::Action>(colonists[c]) = ecs::Action{};
+					if (!isLoaded(task, inventory, stock, static_cast<int>(c))) {
+						return std::nullopt;
+					}
+				}
 				for (std::size_t c = 0; c < colonists.size(); ++c) {
 					ecs::setPosition(world, colonists[c], kLanding + homes[c]);
 					ecs::requestDecision(*world.getComponent<ecs::Task>(colonists[c]));
@@ -680,7 +794,7 @@ namespace {
 				updateUs.push_back(us.value_or(0.0));
 			}
 			if (!allDecided) {
-				state.SkipWithError("a timed update did not re-decide every colonist");
+				state.SkipWithError("a timed update did not re-decide every colonist, or found a hauler without his load");
 				break;
 			}
 
@@ -726,11 +840,20 @@ namespace {
 	}
 
 	void BM_StorageGatheringDecision(benchmark::State& state) {
-		runWorkDecision(state, BenchChains::Gathering, 0, static_cast<int>(state.range(2)));
+		runWorkDecision(state, BenchChains::Gathering, 0, {.boxes = static_cast<int>(state.range(2))});
 	}
 
 	void BM_CategoryMinimumDecision(benchmark::State& state) {
-		runWorkDecision(state, BenchChains::Gathering, 0, static_cast<int>(state.range(2)), static_cast<uint32_t>(state.range(3)));
+		runWorkDecision(
+			state, BenchChains::Gathering, 0, {.boxes = static_cast<int>(state.range(2)), .rawMinimum = static_cast<uint32_t>(state.range(3))}
+		);
+	}
+
+	void BM_LoadedHaulerDecision(benchmark::State& state) {
+		runWorkDecision(
+			state, BenchChains::Gathering, 0,
+			{.boxes = static_cast<int>(state.range(2)), .rawMinimum = 40U, .minimumEvery = 3, .bulky = state.range(3) != 0, .hauling = true}
+		);
 	}
 
 } // namespace
@@ -747,3 +870,4 @@ BENCHMARK(BM_ChainGatheringDecision)
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CategoryMinimumDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 40})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_LoadedHaulerDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 1})->Iterations(1)->Unit(benchmark::kMillisecond);

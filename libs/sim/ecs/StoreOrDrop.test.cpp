@@ -537,7 +537,7 @@ namespace {
 
 } // namespace
 
-// Ana's axe lying about goes to her own container, but where that one is Low and 20 m or more farther than a Critical one.
+// Ana's axe lying about goes to her own container, but where that one is Low and a good deal farther than a Critical one.
 TEST_F(BestStorageTest, HerOwnWinsButWhereItIsLowAndFarFromACriticalOne) {
 	struct Row {
 		StoragePriority hers;
