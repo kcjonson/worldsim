@@ -2329,11 +2329,12 @@ namespace world_sim {
 			return reject(refusal);
 		}
 
-		if (!devFlag(param(cmd, "takes", "1"))) {
+		if (const std::string takes = param(cmd, "takes"); !takes.empty()) {
+			const bool taken = devFlag(takes);
 			if (defName == "*") {
-				storageConfig->refuseCategory(category);
+				taken ? storageConfig->takeCategory(category) : storageConfig->refuseCategory(category);
 			} else {
-				storageConfig->refuseItem(defName, category);
+				taken ? storageConfig->takeItem(defName, category) : storageConfig->refuseItem(defName, category);
 			}
 			ecs::storageChanged(*m_ctx.world);
 			return app::DevResponse{.body = R"({"status":"ok","verb":"storage"})"};

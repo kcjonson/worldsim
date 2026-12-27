@@ -257,7 +257,7 @@ namespace ecs::test {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID container = world.createEntity();
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
-		StorageConfiguration config;
+		StorageConfiguration config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
 		config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
 		config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
 		world.addComponent<StorageConfiguration>(container, std::move(config));
@@ -285,7 +285,7 @@ namespace ecs::test {
 		auto		   inventory = Inventory::createForStorage();
 		addItem(inventory, "Stone", 30);
 		world.addComponent<Inventory>(container, std::move(inventory));
-		StorageConfiguration config;
+		StorageConfiguration config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
 		config.setRule(
 			StorageRule{
 				.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 50

@@ -3148,6 +3148,7 @@ namespace queries::test {
 		const ecs::EntityID destination = conditionWorld.createEntity();
 		const auto category = assets::AssetRegistry::Get().getDefinitionById(berry)->category;
 		auto& rules = conditionWorld.addComponent<ecs::StorageConfiguration>(destination);
+		rules.takeCategory(category);
 		rules.setRule({.defName = "*", .category = category, .priority = ecs::StoragePriority::High});
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = crated,

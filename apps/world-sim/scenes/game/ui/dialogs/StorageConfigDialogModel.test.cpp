@@ -214,6 +214,10 @@ namespace world_sim {
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
 			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U) << "taken again";
+
+			config.refuseItem(kStone, assets::ItemCategory::RawMaterial);
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			EXPECT_TRUE(config.acceptsItem(kStone, assets::ItemCategory::RawMaterial)) << "with all of its category";
 		}
 
 		TEST_F(StorageConfigDialogModelTest, AddAllTwiceKeepsOneRuleForTheCategory) {

@@ -881,9 +881,10 @@ keeps the surplus carried. A rule naming the item governs it alone: its max, min
 replace a category wildcard's for that item (`StorageConfiguration::governingRule`), and the
 wildcard governs only the items no rule names. An item and a category have one rule each at most, and
 one with no max makes the item unlimited. Setting an item's rule leaves its category's as it was, and an item
-whose priority, minimum, and maximum are its category's has no rule of its own, whichever was set last
-(`StorageConfiguration::setRule`). An item can also be ruled out by name while its category is taken
-(`StorageConfiguration::refuseItem`): no rule governs it, so the storage container needs none of it, and what is
+whose priority, minimum, and maximum are its taken category's has no rule of its own, whichever was set last
+(`StorageConfiguration::setRule`). A category that isn't taken still has those three values, kept apart from the rules:
+setting them takes nothing, and changes the items taken in it that had the same three. An item can also be ruled out
+by name while its category is taken (`StorageConfiguration::refuseItem`): no rule governs it, so the storage container needs none of it, and what is
 already inside counts as the lowest priority with no minimum, as for any item no rule takes. A packaged storage container (crafted and not
 yet placed, or being moved) needs nothing, is no pull source, and has no umbrella. Each goal system
 touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is

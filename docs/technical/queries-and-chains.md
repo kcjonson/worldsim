@@ -1760,6 +1760,9 @@ per goal, item, and work entry to every colony member.
   maximum hold for each item of the category on its own, as the storage container's rules read them for any item
   (`StorageConfiguration::governingRule`); a rule naming an item governs that item alone. An item ruled out by name
   while its category is taken is governed by none, so the root needs none of it and no work is offered for it.
+  Nor is any for a category that isn't taken: the values it keeps (`StorageConfiguration::categoryValues`) are no rule.
+  Whether a storage container has an item pulled out of shared storage or cut for it is one question,
+  `StorageConfiguration::seeksItem`, today whether the rule that governs the item names it.
 
 The gathering and the pull, with their texts:
 

@@ -191,7 +191,7 @@ On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
 44. Teleport Ann 60 m off, drop 64 loose Wood by her (`give?material=Wood&n=64&where=loose&at=...`), and run three seconds: the box's row reads "Waiting (nobody allowed has seen it) - needs 60 Wood; needs 4 Mushroom Stew: no known source", and the "Cut for Wood" row is gone, as the Wood there is would do. Nothing in the panel says where it is.
 45. Forbid Bob `hauling` too: "Waiting (nobody allowed)". Set it back to `on`: as before.
 46. Teleport Bob to the Wood: the row reads "Working - Bob; needs 4 Mushroom Stew: no known source", and there is no "Cut for Wood" row. Once the box holds 60 neither row speaks of Wood; the box's is back to the Mushroom Stew, as in step 43.
-47. Give the box `item=MushroomStew&min=0&max=10`: once Bob has brought in the last loose Wood, it has no row.
+47. Give the box `item=MushroomStew&min=0&max=10`: its row no longer speaks of Mushroom Stew, and once Bob has brought in the last loose thing he has seen that it takes (Wood, or any other raw material, food, or clothing), it has no row.
 48. Set that minimum back to 4 and wall the box in on all four sides, 0.7 m from its middle (`walls?pts=...&host=0&close=1&built=1`), run two seconds: its row reads "Blocked: nowhere to stand - needs 4 Mushroom Stew".
 
 ---

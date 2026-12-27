@@ -5484,7 +5484,7 @@ namespace ecs::test {
 		Inventory store = Inventory::createForStorage();
 		store.maxCapacity = 8;
 		world->addComponent<Inventory>(container, std::move(store));
-		StorageConfiguration config;
+		StorageConfiguration config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
 		config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		remember(colonist, {30.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);

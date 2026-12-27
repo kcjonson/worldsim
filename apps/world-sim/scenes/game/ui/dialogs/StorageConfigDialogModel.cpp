@@ -233,6 +233,7 @@ bool StorageConfigDialogModel::addCategoryWildcard(ecs::World& world) {
 	}
 
 	config->setRule(acceptAll(itemData->category));
+	config->takeCategory(itemData->category);
 	ecs::storageChanged(world);
 	return true;
 }
@@ -254,6 +255,7 @@ void StorageConfigDialogModel::addAllCategories(ecs::World& world) {
 
 	for (const auto category : containerCategories) {
 		config->setRule(acceptAll(category));
+		config->takeCategory(category);
 	}
 	ecs::storageChanged(world);
 }
