@@ -242,7 +242,16 @@ Nothing is stored about which ground is clear. The driver holds what is there, s
 
 ```cpp
 bool clearAt(EntityID owner, const geometry::RegionRings& spot, const world::Frame&) const;
+
+struct RegionCandidates {
+    std::uint64_t                            version;    // moves when either list does
+    std::span<const RegionCandidate>         candidates; // each with the ground it covers, in the region's frame
+    std::span<const world::ChunkCoordinate>  unplaced;   // chunks under it whose flora isn't placed
+};
+RegionCandidates candidatesOf(EntityID owner) const;
 ```
+
+`candidatesOf` is the list `clearAt` answers from, to read and not to change. Step 2 cuts a whole field against it at once.
 
 A spot is clear when every chunk under it has had its flora placed and no candidate lies over it. It reads **every** candidate, never only the marked ones: a trunk outside the field leaning over its edge, and a pile waiting for a hauler, are both in the way though the field marks neither. A candidate covers its collision outline, or its position alone if it blocks nothing. This is exact, needs no cells or sampling, and can't go stale: when the last tree on a stretch falls, the next question about that stretch answers yes.
 
@@ -271,7 +280,7 @@ A spot is found by `groundOffSites` as now, off one list of ground kept clear: e
 
 ### Keeping it clear
 
-A field is a region for as long as it exists. When a plant comes up on it or somebody sets a thing down, the next pass finds one candidate more, and that one thing gets a mark. Nothing else is needed, and movers never appear in the scan. Step 2 will narrow this for tilled and sown ground.
+A field is a region for as long as it exists. When a plant comes up on it or somebody sets a thing down, the next pass finds one candidate more, and that one thing gets a mark. Nothing else is needed, and movers never appear in the scan. Narrowing this for tilled and sown ground waits for wild plant spread, since no plant comes up by itself before then.
 
 Removing a field drops the region, its goal, and its entity. A mark the player also placed by hand stays the player's, as `releaseRegion` does today, and what was felled stays felled.
 
@@ -353,10 +362,10 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 
 ## What the next steps attach to
 
-- **Step 2** asks `RegionClearing::clearAt` before a strip is cut and again as its work starts. Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. Till and sow goals hang under the field's root goal, and use its row direction and frame.
+- **Step 2** cuts strips from `RegionClearing::candidatesOf`, and asks `clearAt` as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
 - **Step 3** needs nothing from here but a field's place.
 - **Modify for fields**, its own item after Paint, gives `FieldTarget` its `AreaModify`, the store a `reshape` that keeps the frame, and the recorder a line for the new outline. The driver already follows a changed outline, since foundations change theirs.
-- **Step 4** adds the crop to the `Field` record, and its row spacing replaces the 1 m default.
+- **Step 4** adds sowing, with a Sow goal beside Till. It adds the crop to the `Field` record, and its row spacing replaces the 1 m default.
 
 ## Build order
 
@@ -400,10 +409,10 @@ Rectangle and Freeform; row direction; the Zones entry, strip, key guide, pickin
 
 ### 5. One clearing driver
 
-**Refactor**, with foundations and floor removals its only users. `RegionClearing` replaces the scan and marking code in `ConstructionSystem`; rescans follow changes; mark goals stop carrying outlines. Players see the same clearing. Marks are placed earlier in an update than now, and goals hash differently, so the checksum's values change.
+**Refactor**, with foundations and floor removals its only users. `RegionClearing`, with `clearAt` and `candidatesOf`, replaces the scan and marking code in `ConstructionSystem`; rescans follow changes; mark goals stop carrying outlines. Players see the same clearing. Marks are placed earlier in an update than now, and goals hash differently, so the checksum's values change.
 
 - **Files:** new `libs/sim/ecs/systems/RegionClearing.h/.cpp` and its bench. `libs/sim/ecs/systems/ConstructionSystem.h/.cpp`, `libs/sim/ecs/MarkRegistry.h/.cpp`, `GoalTaskRegistry.h/.cpp`, `SimulationChecksum.cpp`, `WorkRowStats.cpp`, `systems/ChainOptions.cpp`, `systems/action/ChainRunnerActions.cpp`, `libs/sim/CMakeLists.txt`, `world/GameSimulation`, and the tests that build a `MarkedThing`.
-- **Tests:** the existing `ConstructionClearing`, `MarkedWork`, and `MarkRegistry` tests keep their intent. New: after each kind of change, the list equals a fresh full scan; `clearAt` against bodies on, over, and past an edge; materials arriving while loose goods lie on a site; a stone marked once the blueprint needs no more; spots found again after a door locks; a floor removal that leaves plants alone.
+- **Tests:** the existing `ConstructionClearing`, `MarkedWork`, and `MarkRegistry` tests keep their intent. New: after each kind of change, the list equals a fresh full scan; `clearAt` against bodies on, over, and past an edge; `candidatesOf` agreeing with `clearAt`, and its version moving with every change to either list and with nothing else; materials arriving while loose goods lie on a site; a stone marked once the blueprint needs no more; spots found again after a door locks; a floor removal that leaves plants alone.
 - **Benchmark:** `RegionClearing.bench.cpp`, old scan against new at hut size.
 - **Depends on:** the hauling work (WOR-1862, hauling priority) being in main. Not on 1 to 4.
 
