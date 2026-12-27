@@ -393,6 +393,7 @@ namespace ecs {
 
 		gatherSeeables();
 		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
+			const MoverTimer timer = world->moverTimer(entity);
 			// Get optional Knowledge component for permanent discovery tracking
 			auto* knowledge = world->getComponent<Knowledge>(entity);
 

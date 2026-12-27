@@ -1925,7 +1925,7 @@ namespace ecs {
 			world->addComponent<PlayerOrder>(colonist, PlayerOrder{.order = order, .target = target});
 		}
 		if (auto* task = world->getComponent<Task>(colonist)) {
-			task->timeSinceEvaluation = std::max(task->timeSinceEvaluation, kReEvalInterval);
+			requestDecision(*task, DecisionCause::Order);
 		}
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: ordered %s at %s", static_cast<unsigned long long>(colonist), library->orders[order.index].id.c_str(),

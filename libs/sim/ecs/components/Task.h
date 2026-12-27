@@ -5,6 +5,7 @@
 // See /docs/design/game-systems/colonists/ai-behavior.md for design details.
 
 #include "../ClaimTarget.h"
+#include "../DecisionCause.h"
 #include "ChainProgress.h"
 #include "Needs.h"
 
@@ -323,6 +324,9 @@ struct Task {
 
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
+
+	/// What the last requestDecision was for.
+	DecisionCause decisionAskedFor = DecisionCause::Timer;
 
 	/// A bit per slot of the colonist's need list, set for each need acted on that was critical when the colonist
 	/// last decided. A need crossing into critical decides at once; one that stays critical waits for the re-decide

@@ -129,7 +129,7 @@ namespace ecs {
 		}
 		// Asked for now, so they decide at the next update.
 		if (auto* task = world.getComponent<Task>(colonist)) {
-			task->timeSinceEvaluation = std::numeric_limits<float>::max();
+			requestDecision(*task, DecisionCause::ClothesChange);
 		}
 		if (todo.empty()) {
 			world.removeComponent<ClothesChange>(colonist);

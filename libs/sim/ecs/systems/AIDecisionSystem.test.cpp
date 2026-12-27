@@ -13688,6 +13688,32 @@ namespace ecs::test {
 		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decided) << "no decision at the next update";
 	}
 
+	// The same walk to water, counted: the decision that set him off changed what he does, the bump's kept him walking.
+	TEST_F(AIDecisionFirstMeshTest, DecisionsAreCountedByCauseAndByWhetherTheyChangedAnything) {
+		constexpr float kShortTick = 0.01F;
+		const auto		colonist   = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		setNeedValue(colonist, "thirst", 30.0F);
+		addKnownEntity(colonist, {40.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		world->update(kShortTick);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).changed, 1U);
+		for (int tick = 0; tick < 2 * kRouteAnswerTicks && !followingRoute(colonist); ++tick) {
+			world->update(kShortTick);
+		}
+		ASSERT_TRUE(followingRoute(colonist));
+
+		decisions.resetDecisionCounts();
+		requestDecision(*getTask(colonist), DecisionCause::Bump);
+		world->update(kShortTick);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Bump).made, 1U);
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Bump).changed, 0U);
+	}
+
 	// A replacement route that bends round an obstacle (east along y = 0, then south past its corner) lands
 	// late, with him off its first leg where an older route took him. He joins it at his projection onto
 	// its nearest leg and walks along that leg: straight for the end of the leg would cut through the
