@@ -44,7 +44,7 @@ What he can carry is as in [Equipment](./equipment.md): both arms hold one stack
 
 - With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
 - What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
-- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner.
+- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. What he brings in goes to whichever container scores best for it, which may not be the one he set out for.
 
 That covers a container that falls short while he is out, so no separate rule covers it.
 

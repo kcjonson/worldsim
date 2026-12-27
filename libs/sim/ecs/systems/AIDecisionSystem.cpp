@@ -161,7 +161,7 @@ namespace ecs {
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
 		/// @param currentTask Current colonist task (for the hysteresis margin)
-		/// @param bringsGoodsIn He walks goods in to storage whichever stocking work he takes (AIDecisionSystem::bringsGoodsIn)
+		/// @param holdsGoodsToBringIn He walks goods in to storage whichever stocking work he takes (AIDecisionSystem::holdsGoodsToBringIn)
 		void populatePriorityBonuses(
 			World&						 world,
 			StorageContainerRoomCache&	 containers,
@@ -169,7 +169,7 @@ namespace ecs {
 			EvaluatedOption&			 option,
 			const Task&					 currentTask,
 			std::span<const ChainOffer>	 offers,
-			bool						 bringsGoodsIn
+			bool						 holdsGoodsToBringIn
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
@@ -192,7 +192,7 @@ namespace ecs {
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 
 			// Decreasing with distance, so of two alike the nearer wins within a tier.
-			const float walksAnyway = bringsGoodsIn && stockingChain != nullptr ? stockingChain->walkIn : 0.0F;
+			const float walksAnyway = holdsGoodsToBringIn && stockingChain != nullptr ? stockingChain->walkIn : 0.0F;
 			option.distanceFactor = priorityConfig.calculateDistanceFactor(std::max(0.0F, option.distanceToTarget - walksAnyway));
 
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
@@ -1186,7 +1186,7 @@ namespace ecs {
 		}
 		chainOffers.clear();
 		othersNext.reset();
-		bringsGoodsIn = false;
+		holdsGoodsToBringIn = false;
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
@@ -1764,7 +1764,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, bringsGoodsIn);
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, holdsGoodsToBringIn);
 	}
 
 	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {

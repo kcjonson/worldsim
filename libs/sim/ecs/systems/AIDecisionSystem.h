@@ -279,7 +279,7 @@ struct ChainOffer {
 	float  missingShare = 0.0F;
 	double waitedHours = 0.0;
 	/// Work as far as its whole trip, to its source and on to its destination: the straight walk to that destination, which
-	/// he makes anyway while he has goods to bring in (AIDecisionSystem::bringsGoodsIn).
+	/// he makes anyway while he has goods to bring in (AIDecisionSystem::holdsGoodsToBringIn).
 	float walkIn = 0.0F;
 	/// It works a player's mark: its score gains the mark bonus.
 	bool marked = false;
@@ -1776,7 +1776,7 @@ private:
 	std::optional<std::vector<DecisionTrace::NextWork>> othersNext;
 	/// The deciding colonist holds goods for storage and could bring them in now, so other stocking work is only as far as the
 	/// walk it adds to that (ChainOffer::walkIn).
-	bool bringsGoodsIn = false;
+	bool holdsGoodsToBringIn = false;
 	/// The work entry that carries in what he holds (`source="carried"`), whose rows say what he may carry.
 	assets::EntryHandle<assets::WorkEntry> carryIn;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.

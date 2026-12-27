@@ -2181,7 +2181,7 @@ namespace ecs {
 				}
 			}
 		}
-		bringsGoodsIn = std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+		holdsGoodsToBringIn = std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
 			if (option.status != OptionStatus::Available || option.chainOffer >= chainOffers.size()) {
 				return false;
 			}
@@ -2771,7 +2771,7 @@ namespace ecs {
 			const StorageChoice& best = ways.front().choice;
 			const auto			 level = m_storageContainerRooms.priority(*world, m_registry, best.container, item);
 			const double		 waited = loose ? hoursWaited(world->getComponent<ResourceStack>(each.from.holder), decision.now) : 0.0;
-			const float walksAnyway = bringsGoodsIn ? metersApart(decision.position, destinationOf(*ways.front().root).position) : 0.0F;
+			const float walksAnyway = holdsGoodsToBringIn ? metersApart(decision.position, destinationOf(*ways.front().root).position) : 0.0F;
 			// What its option scores, so that the one offered is the one he would pick of them all.
 			const float score = static_cast<float>(static_cast<int>(level.value_or(StoragePriority::Low)) * tuning.getStoragePriorityWeight()) +
 								(best.isShort ? tuning.calculateBelowMinimumBonus(best.missingShare) : 0.0F) + tuning.calculateWaitingBonus(waited) +

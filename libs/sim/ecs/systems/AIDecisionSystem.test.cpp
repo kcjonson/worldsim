@@ -2958,8 +2958,8 @@ namespace ecs::test {
 	}
 
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
-	// classifies on idle and, with my wander-floor fix,
-	// outranks the same-tier wander option because wander's within-tier score is pinned to 0.
+	// classifies on idle and outranks the same-tier wander option by its idle row, though a walk scores below the 0 a wander
+	// is pinned to.
 	TEST_F(AIDecisionSystemTest, GatherFoodClassifiesIdleAndBeatsWander) {
 		auto& registry = assets::AssetRegistry::Get();
 		// A harvestable yielding the already-registered edible Berry, so the gather-food path fires.
@@ -2989,10 +2989,10 @@ namespace ecs::test {
 
 		EXPECT_EQ(gatherFood->tier, rungNamed("idle")) << "gathering food is idle";
 		EXPECT_EQ(wander->tier, rungNamed("idle")) << "wander is idle";
-		EXPECT_FLOAT_EQ(wander->score, 0.0F) << "wander is the idle floor: within-tier score pinned to 0";
-		EXPECT_GT(gatherFood->score, wander->score) << "reachable gather-food outranks wander within the idle tier";
+		EXPECT_FLOAT_EQ(wander->score, 0.0F) << "a wander has no walk to weigh";
+		EXPECT_LT(gatherFood->score, wander->score) << "the bush is a walk off";
 		EXPECT_TRUE(EvaluatedOption::higherPriority(*gatherFood, *wander))
-			<< "gather-food wins the (tier, score) key over wander";
+			<< "gather-food's idle row comes before a wander's, whatever their scores";
 	}
 
 	// Within the idle rung, the gather-food row outranks wander by its place in the creature's idle rows, which ranks
