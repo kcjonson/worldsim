@@ -261,8 +261,8 @@ void DoorSystem::need(Door& door) {
 
 void DoorSystem::needWhereBodiesStand() {
 	for (auto [entity, location, body] : world->view<Location, AgentRadius>()) {
-		visitDoorwaysHolding(location.point, body.radiusMeters, [this](std::size_t slot) {
-			if (doors[slot].state.isOpen || doors[slot].setting != DoorSetting::LockedClosed) {
+		visitDoorwaysHolding(location.point, body.radiusMeters, [this, entity](std::size_t slot) {
+			if (doors[slot].state.isOpen || (doors[slot].setting != DoorSetting::LockedClosed && !world->hasComponent<WildAnimal>(entity))) {
 				need(doors[slot]);
 			}
 		});
@@ -289,7 +289,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 		if (route.next == route.doors.size()) {
 			continue;
 		}
-		// However fast he goes, a door on a route he is already walking opens before any of him is in it.
+		// However fast he goes, a door he walks straight at opens before any of him is in it. On a slant his side can be in it first.
 		const AgentRadius* body = world->getComponent<AgentRadius>(entity);
 		const float		   radius = body != nullptr ? body->radiusMeters : 0.0F;
 		const float		   ground = movement != nullptr ? movement->groundSpeedScale(location.point) : 1.0F;

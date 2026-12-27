@@ -212,8 +212,8 @@ namespace ecs {
 			}
 		}
 
-		// An animal at a door on its route doesn't open it. One in the doorway holds it open, as anybody does.
-		TEST_F(DoorSystemTest, AnAnimalsRouteOpensNoDoor) {
+		// An animal opens a door neither by its route nor by touching it, but one that is open never shuts on it.
+		TEST_F(DoorSystemTest, AnAnimalOpensNoDoorButHoldsAnOpenOne) {
 			const EntityID animal = walk({4.0F, -0.45F}, {kInside});
 			world.addComponent<WildAnimal>(animal);
 			world.getComponent<MovementTarget>(animal)->speed = 0.0F;
@@ -222,9 +222,21 @@ namespace ecs {
 			EXPECT_TRUE(doors->doorsOnRoute(animal).empty());
 
 			setPosition(world, animal, kLanding + kDoorway);
+			for (int tick = 0; tick < 10; ++tick) {
+				world.update(kTick);
+				ASSERT_FALSE(isOpen());
+			}
+
+			const EntityID person = stand(kDoorway);
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
-			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt);
+			world.destroyEntity(person);
+			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "the animal is in it";
+
+			setPosition(world, animal, kLanding + glm::vec2{4.0F, -0.45F});
+			const std::optional<double> shut = secondsUntilShut(5.0);
+			ASSERT_TRUE(shut.has_value());
+			EXPECT_NEAR(*shut, kHoldOpen, 2.0 * static_cast<double>(kTick));
 		}
 
 		// Nobody opens a door by walking along its wall, by standing at it, by a route that ends before it, or by one through
@@ -291,30 +303,9 @@ namespace ecs {
 			EXPECT_EQ(revision(), 2U);
 		}
 
-		// A locked door shuts the moment nobody is in it, and opens for no route.
-		TEST_F(DoorSystemTest, LockedShutsOnceTheDoorwayIsClear) {
-			const EntityID body = stand(kDoorway);
-			world.update(kTick);
-			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
-			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "somebody is in it";
-
-			setPosition(world, body, kLanding + kOutside);
-			world.update(kTick);
-			EXPECT_FALSE(isOpen());
-
-			const EntityID walker = walk({4.0F, -0.45F}, {kInside});
-			world.getComponent<MovementTarget>(walker)->speed = 0.0F;
-			world.update(kTick);
-			ASSERT_EQ(doors->doorsOnRoute(walker).size(), 1U);
-			EXPECT_FALSE(isOpen());
-			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
-			world.update(kTick);
-			EXPECT_TRUE(isOpen());
-		}
-
-		// Whoever gets into the doorway before the lock is taken up is not shut in it, a pause between them included. Once shut
-		// it stays shut, whoever touches it.
-		TEST_F(DoorSystemTest, ALockHoldsForWhoeverIsInItAndOpensForNobody) {
+		// Whoever gets into the doorway before the lock is taken up is not shut in it, a pause between them included. It shuts
+		// the moment he is out, and then opens for no touch and no route until it is unlocked.
+		TEST_F(DoorSystemTest, LockedShutsOnceTheDoorwayIsClearAndOpensForNobody) {
 			const EntityID body = stand(kOutside);
 			world.update(kTick);
 			setPosition(world, body, kLanding + kDoorway); // as the last tick before the pause left him
@@ -325,7 +316,7 @@ namespace ecs {
 			setSpeed(GameSpeed::Normal);
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
-			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt);
+			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "somebody is in it";
 
 			setPosition(world, body, kLanding + kOutside);
 			world.update(kTick);
@@ -335,6 +326,16 @@ namespace ecs {
 				world.update(kTick);
 				ASSERT_FALSE(isOpen());
 			}
+
+			setPosition(world, body, kLanding + kOutside);
+			const EntityID walker = walk({4.0F, -0.45F}, {kInside});
+			world.getComponent<MovementTarget>(walker)->speed = 0.0F;
+			world.update(kTick);
+			ASSERT_EQ(doors->doorsOnRoute(walker).size(), 1U);
+			EXPECT_FALSE(isOpen());
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
+			world.update(kTick);
+			EXPECT_TRUE(isOpen());
 		}
 
 		TEST_F(DoorSystemTest, NothingMovesInAPauseAndASettingWaitsItOut) {
@@ -391,7 +392,8 @@ namespace ecs {
 		TEST_F(DoorSystemTest, ListsTheDoorsARouteGoesThroughWithTheirLegs) {
 			const OpeningId second = buildDoor(buildWall({0, 2000}, {8000, 2000}), 0.5F);
 			const OpeningId slanted = buildDoor(buildWall({10000, 0}, {14000, 4000}), 0.5F);
-			const EntityID	walker = walk(kOutside, {{4.0F, 3.0F}, {8.0F, 5.0F}, {12.0F, 2.0F}, {14.0F, 0.0F}});
+			const std::vector<glm::vec2> way{{4.0F, 3.0F}, {8.0F, 5.0F}, {12.0F, 2.0F}, {14.0F, 0.0F}};
+			const EntityID				 walker = walk(kOutside, way);
 			world.update(kTick);
 			const auto listed = doors->doorsOnRoute(walker);
 			ASSERT_EQ(listed.size(), 3U);
@@ -409,6 +411,20 @@ namespace ecs {
 			send(walker, {{3.0F, -3.0F}, {7.0F, 3.0F}});
 			world.update(kTick);
 			EXPECT_TRUE(doors->doorsOnRoute(walker).empty()) << "a new route has a list of its own, and this one goes by them";
+
+			// The first door goes while he is on his way: the rest are still the ones he comes to.
+			send(walker, way);
+			world.update(kTick);
+			ASSERT_EQ(doors->doorsOnRoute(walker).size(), 3U);
+			walls.removeOpening(door);
+			setPosition(world, walker, kLanding + glm::vec2{4.0F, 1.55F});
+			world.update(kTick);
+			EXPECT_TRUE(doors->stateOf(second).value().isOpen);
+			EXPECT_FALSE(doors->stateOf(slanted).value().isOpen);
+			const auto left = doors->doorsOnRoute(walker);
+			ASSERT_EQ(left.size(), 2U);
+			EXPECT_EQ(left[0].door, second);
+			EXPECT_EQ(left[1].door, slanted);
 		}
 
 		// A stride at the fastest speed can cover two doorways: both open for it.
