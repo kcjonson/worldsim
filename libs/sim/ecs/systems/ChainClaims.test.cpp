@@ -5674,28 +5674,34 @@ namespace ecs::test {
 		world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
 		const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
 		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
-		const EntityID cutter = createColonist({-3.0F, 0.0F});
-		remember(cutter, {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
-		ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 5; }));
+		const std::array<EntityID, 1> cutter{createColonist({-3.0F, 0.0F})};
+		remember(cutter[0], {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		// He is at the bush still, not brought to the Low box as runUntil would.
+		ASSERT_TRUE(lift(cutter, "Stick"));
+		ASSERT_EQ(deliveryDestination(*getTask(cutter[0])), static_cast<uint64_t>(low));
 		addItem(*world->getComponent<Inventory>(low), "Stick", 20);
 		ecs::storageChanged(*world);
-		ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 0; }));
+		ASSERT_TRUE(runUntil([&] { return carried(cutter[0], "Stick") == 0; }));
 		EXPECT_EQ(stored(low, "Stick"), 20U);
 		EXPECT_GT(stored(critical, "Stick"), 40U);
 	}
 
-	// A pile fetched for a minimum is bound the same way: from where he sets out the empty box scores best, and at the pile the
-	// High one beside it does.
+	// A pile fetched for a minimum is bound the same way: the empty box scores best until he has the Sticks, and then the one
+	// beside the pile is made Critical and does.
 	TEST_F(HaulingScoreTest, APileFetchedForAMinimumGoesToTheBoxThatIsShort) {
-		const EntityID high = boxFor({5.0F, 0.0F}, "Stick", 0);
-		world->getComponent<StorageConfiguration>(high)->rules.back().priority = StoragePriority::High;
-		const EntityID low = boxFor({160.0F, 0.0F}, "Stick", 0, 5);
+		const EntityID nearBox = boxFor({5.0F, 0.0F}, "Stick", 0);
+		world->getComponent<StorageConfiguration>(nearBox)->rules.back().priority = StoragePriority::High;
+		const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 5);
 		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
 		const std::array<EntityID, 1> hauler{createColonist({-60.0F, 0.0F})};
 		lay(hauler, {0.0F, 0.0F}, stickId, 5);
 		ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
 		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(low));
-		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(high, "Stick") > 0; }));
+		ASSERT_TRUE(lift(hauler, "Stick"));
+		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(low));
+		world->getComponent<StorageConfiguration>(nearBox)->rules.back().priority = StoragePriority::Critical;
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(nearBox, "Stick") > 0; }));
 		EXPECT_EQ(stored(low, "Stick"), 5U);
 	}
 
