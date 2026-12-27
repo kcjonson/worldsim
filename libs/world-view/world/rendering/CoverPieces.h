@@ -6,14 +6,17 @@
 // whose vertices carry their values (salal docs/masks.md, a mask's mesh element). Float
 // arithmetic, drawn only: nothing here is read by the sim.
 
+#include <construction/WallShape.h>
 #include <vision/SightBody.h>
 #include <vision/SightTunables.h>
+#include <world/camera/GroundTurn.h>
 
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
 #include <cedar/vector/Types.h>
 
+#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
 #include <array>
@@ -161,10 +164,61 @@ namespace worldview {
 		double	   head = 1.0;
 	};
 
-	// A convex footprint, and the openings of the wall it is part of.
-	struct SeenWall {
-		geometry::Ring			 footprint;
-		std::vector<WallOpening> openings;
+	// A point of a wall as it stands: where it is on the ground, and how far up it is as a share of the wall's height.
+	struct StandingCorner {
+		glm::dvec2 ground{0.0};
+		double	   raise = 0.0;
+	};
+	using StandingPolygon = std::vector<StandingCorner>; // convex
+
+	// The built walls of a graph as the wall view draws them standing whole (WallView.h's wallPrism), in millimetres of the
+	// graph's frame, taken apart by what each part is of.
+	struct StandingRun {
+		// A wall's band, a junction, or the ground a seam closure makes wall.
+		struct Piece {
+			geometry::Ring						 ring;
+			std::vector<construction::SegmentId> walls{}; // it is seen with any of them
+			glm::dvec2							 axis{1.0, 0.0};
+			bool								 isBand = false;
+			std::vector<WallOpening>			 openings{};
+			std::vector<StandingPolygon>		 top{};
+		};
+		// One piece's stretch of a face, with its foot, the piece on the left of it.
+		struct Face {
+			std::size_t					 piece = 0;
+			glm::dvec2					 from{0.0};
+			glm::dvec2					 to{0.0};
+			glm::dvec2					 outward{0.0};
+			double						 back = 0.0; // how far the whole face's foot runs from this stretch's middle, before it
+			double						 on = 0.0;	 // and past it
+			double						 insetMm = 0.0; // how far in from its foot it leans
+			std::vector<StandingPolygon> polygons;
+		};
+		// Two pieces that meet, and where.
+		struct Joint {
+			std::size_t first = 0;
+			std::size_t second = 0;
+			glm::dvec2	at{0.0};
+		};
+		[[nodiscard]] bool holdsAny(std::span<const construction::SegmentId> ascending) const;
+
+		std::vector<Piece> pieces;
+		std::vector<Face>  faces;
+		std::vector<Joint> joints;
+	};
+
+	// Empty where no wall is built, and where the wall view draws bare lines for want of a prism. `openings` are those that
+	// sight passes through, a list a segment of the shape.
+	[[nodiscard]] StandingRun standingRun(const construction::WallGraphShape& shape, std::span<const std::vector<WallOpening>> openings);
+
+	// A run some walls of which are seen, and where its millimetres are among the others'.
+	struct SeenRun {
+		const StandingRun*						 run = nullptr;
+		std::span<const construction::SegmentId> walls; // the seen ones, ascending; others may be among them
+		world::ViewTurn							 turn;
+		glm::dvec2								 offsetMm{0.0};
+
+		[[nodiscard]] glm::dvec2 place(glm::dvec2 point) const { return turn.toView(point) + offsetMm; }
 	};
 
 	// Where how dark a stretch of one side of a wall is drawn is read.
@@ -184,35 +238,30 @@ namespace worldview {
 	class StandingWalls {
 	  public:
 		StandingWalls() = default;
-		explicit StandingWalls(std::span<const SeenWall> seen);
+		// Keeps nothing of the runs.
+		explicit StandingWalls(std::span<const SeenRun> seen);
 
+		// How many pieces of walls are seen, and whether one is of any of some walls, given ascending.
+		[[nodiscard]] std::size_t size() const { return walls.size(); }
+		[[nodiscard]] bool		  isAnyOf(std::size_t wall, std::span<const construction::SegmentId> some) const;
 		[[nodiscard]] const std::vector<WallReading>& readings() const { return allReadings; }
-		// Which readings are those of a wall, by its place in what the walls were made of.
+		// Which readings are those of a piece.
 		[[nodiscard]] std::pair<std::size_t, std::size_t> readingsOf(std::size_t wall) const { return {walls[wall].firstReading, walls[wall].lastReading}; }
 
-		// What is drawn of the walls standing up by `lift`, their free sides leaning in by `taperFraction` of their thickness,
-		// for a darkness at each reading: every point of it, dark ones too, and the ground behind it never. The nearer to the
-		// viewer the later, so that each is painted over those behind it.
-		void append(std::span<const double> darkness, glm::dvec2 lift, double taperFraction, std::vector<ValueTriangle>& out) const;
+		// What is drawn of the walls standing up by `lift`, for a darkness at each reading: every point of it, dark ones too, and
+		// the ground behind it never. The nearer to the viewer the later, so that each is painted over those behind it.
+		void append(std::span<const double> darkness, glm::dvec2 lift, std::vector<ValueTriangle>& out) const;
 
 	  private:
-		static constexpr std::size_t kNoReading = static_cast<std::size_t>(-1);
 		static constexpr std::size_t kNoWall = static_cast<std::size_t>(-1);
 
 		struct Side {
-			glm::dvec2	from{0.0};
-			glm::dvec2	to{0.0};
-			glm::dvec2	outward{0.0};
-			std::size_t against = kNoWall; // the wall it is joined to
-			std::size_t reading = kNoReading; // where the side has one darkness all along
-
-			[[nodiscard]] bool		 joined() const { return against != kNoWall; }
-			[[nodiscard]] glm::dvec2 middle() const { return (from + to) * 0.5; }
-			[[nodiscard]] glm::dvec2 along() const;
+			glm::dvec2 from{0.0};
+			glm::dvec2 outward{0.0};
 		};
 		struct Station {
 			double					   along = 0.0;
-			std::array<std::size_t, 2> readings{kNoReading, kNoReading}; // of a band's long sides, at `low` and `high`
+			std::array<std::size_t, 2> readings{}; // of a band's long sides, at `low` and `high`
 		};
 		struct OpeningAlong {
 			double from = 0.0;
@@ -220,51 +269,66 @@ namespace worldview {
 			double sill = 0.0;
 			double head = 1.0;
 		};
-		// An end of a band against a thinner one, which it stands out past on either side.
-		struct Step {
-			bool					   atHigh = false; // which end
-			std::size_t				   against = kNoWall;
-			std::array<double, 2>	   across{}; // the thinner band's sides
-			std::array<std::size_t, 2> readings{kNoReading, kNoReading};
+		// A side that has one darkness all along: any but a band's two long ones.
+		struct ShortSide {
+			std::size_t reading = 0;
+			double		from = 0.0; // along the axis
+			double		to = 0.0;
 		};
-		// A convex footprint measured along its axis.
+		// A seen piece, measured along its axis.
 		struct Wall {
-			std::vector<Side> sides;
-			glm::dvec2		  axis{1.0, 0.0};
-			glm::dvec2		  low{0.0}; // along the axis and across it
-			glm::dvec2		  high{0.0};
-			// A band, joined at its ends alone, or a junction.
-			bool					  isBand = false;
-			std::vector<Station>	  stations;
-			std::vector<OpeningAlong> openings;
-			std::vector<Step>		  steps;
-			std::vector<std::size_t>  nearby; // the walls whose footprints the ground read beside this one can lie in
-			std::size_t				  firstReading = 0;
-			std::size_t				  lastReading = 0;
+			std::vector<construction::SegmentId> ids;
+			std::vector<Side>					 sides;
+			glm::dvec2							 axis{1.0, 0.0};
+			glm::dvec2							 low{0.0}; // along the axis and across it
+			glm::dvec2							 high{0.0};
+			bool								 isBand = false;
+			std::vector<Station>				 stations;
+			std::vector<OpeningAlong>			 openings;
+			std::vector<ShortSide>				 shortSides;
+			std::vector<std::size_t>			 nearby; // those whose footprints the ground read beside this one can lie in
+			std::size_t							 firstReading = 0;
+			std::size_t							 lastReading = 0;
 
 			[[nodiscard]] double	 alongOf(glm::dvec2 point) const;
+			[[nodiscard]] double	 within(glm::dvec2 point) const { return glm::clamp(alongOf(point), low.x, high.x); }
 			[[nodiscard]] glm::dvec2 place(double along, double across) const;
-			[[nodiscard]] glm::dvec2 middle() const { return place((low.x + high.x) * 0.5, (low.y + high.y) * 0.5); }
-			[[nodiscard]] bool		 isAcross(const Side& side) const;
-			[[nodiscard]] double	 thickness() const { return high.y - low.y; } // of a band
 		};
-		struct Joint {
-			std::size_t first = 0;
-			std::size_t second = 0;
-			glm::dvec2	at{0.0};
+		struct Corner {
+			StandingCorner stands;
+			double		   share = 0.0; // of the way from the station before to its part's own
+		};
+		// A convex part of a face or a top between two stations, its darkness linear from one to the other: a face's the lesser
+		// of two readings at each, and a top's the top's there.
+		struct Part {
+			std::size_t				   wall = 0;
+			std::size_t				   station = 1;
+			glm::dvec2				   stands{0.0};
+			glm::dvec2				   outward{0.0};
+			double					   insetMm = 0.0;
+			std::array<std::size_t, 2> before{};
+			std::array<std::size_t, 2> after{};
+			std::size_t				   first = 0; // into the corners
+			std::size_t				   last = 0;
 		};
 		struct Tops;
 
-		static void shape(Wall& wall);
-		void		measure(Wall& wall, std::span<const WallOpening> openings);
-		void		measureSteps(Wall& wall);
+		void measure(Wall& wall, const SeenRun& run, std::span<const WallOpening> openings);
 		// A reading beside a side at `onSide`, or as little along it, by `least` to `most`, as clears the walls near: at an
 		// inner corner the ground straight off the end of one wall lies in the other. Closer in where no place is clear.
 		std::size_t readBeside(const Wall& wall, glm::dvec2 onSide, glm::dvec2 outward, double least, double most);
+		template <typename Take>
+		static void cutAtStations(const Wall& wall, const StandingPolygon& whole, Take&& take);
+		void		addPart(std::vector<Part>& to, Part part, const StandingPolygon& polygon);
+		void		addFace(std::size_t index, const SeenRun& run, const StandingRun::Face& face);
+		void		addTop(std::size_t index, const SeenRun& run, std::span<const StandingPolygon> polygons);
 
-		std::vector<Wall>		 walls;
-		std::vector<Joint>		 joints;
-		std::vector<WallReading> allReadings;
+		std::vector<Wall>				walls;
+		std::vector<StandingRun::Joint> joints;
+		std::vector<WallReading>		allReadings;
+		std::vector<Corner>				corners;
+		std::vector<Part>				faces;
+		std::vector<Part>				tops;
 	};
 
 	// The corner of the body's outline that his shadow side runs past from `eyeMm`, followed from the

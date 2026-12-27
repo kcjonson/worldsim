@@ -1217,6 +1217,24 @@ TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 		mixed("a thick wall on a thin", {{0, 0}, {0, 2000}}, {{-2000, 0}, {2000, 0}});
 		mixed("a thin wall on a thick", {{-2000, 0}, {2000, 0}}, {{0, 0}, {0, 2000}});
 	}
+	const auto towards = [](double degrees, double millimeters) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		return std::vector<Vec2i64>{{0, 0}, {std::llround(millimeters * std::cos(angle)), std::llround(millimeters * std::sin(angle))}};
+	};
+	for (const double degrees : {0.0, 30.0, 90.0, 160.0, 200.0, 270.0}) {
+		plans.push_back(
+			{.name = "thick becoming thin at a T",
+			 .walls = {towards(degrees, 2000.0), towards(degrees + 180.0, 2000.0), towards(degrees + 90.0, 1500.0)},
+			 .inside = {},
+			 .thicknesses = {"Heavy", "Light", "Light"}}
+		);
+		plans.push_back(
+			{.name = "four walls crossing at a skew",
+			 .walls = {towards(degrees + 40.0, 2000.0), towards(degrees + 110.0, 2000.0), towards(degrees + 220.0, 2000.0), towards(degrees + 290.0, 2000.0)},
+			 .inside = {},
+			 .thicknesses = {"Light", "Standard", "Heavy", "Heavy"}}
+		);
+	}
 	for (const glm::vec2 round : {glm::vec2{6.0F, 6.0F}, {-6.0F, 6.0F}, {6.0F, -6.0F}, {-6.0F, -6.0F}, {0.0F, 7.0F}, {0.0F, -7.0F}, {7.0F, 0.0F}, {-7.0F, 0.0F}}) {
 		addColonist(round);
 	}
@@ -1252,6 +1270,43 @@ TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 		while (!walls.segments().empty()) {
 			ASSERT_TRUE(walls.removeSegment(walls.segments().back().id));
 		}
+	}
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A short thick wall running straight on into a longer thin one, seen from the north alone: the walls and what they hide are dark,
+// and nothing of the ground he sees past their ends.
+TEST_F(VisibilityCoverPixelsTest, AWallsDarkSideEndsWhereTheWallDoes) {
+	startWalls();
+	const glm::dvec2 along{std::cos(20.0 * std::numbers::pi / 180.0), std::sin(20.0 * std::numbers::pi / 180.0)};
+	const auto		 end = [along](double millimeters) {
+		  return Vec2i64{std::llround(along.x * millimeters), std::llround(along.y * millimeters)};
+	};
+	buildWall(std::array<Vec2i64, 2>{{{0, 0}, end(-800.0)}}, "Heavy");
+	buildWall(std::array<Vec2i64, 2>{{{0, 0}, end(1700.0)}}, "Light");
+	addColonist({0.3F, -8.0F});
+	world.update(0.016F);
+	world.update(0.016F);
+	constexpr float kScale = 80.0F;
+	for (const worldview::WallLook look : {worldview::WallLook::FullHeight, worldview::WallLook::ShortWalls}) {
+		const std::vector<std::uint8_t> pixels = drawn(kScale, look);
+		const auto						lightAt = [&pixels](glm::dvec2 meters) {
+			 const glm::ivec2 at(glm::dvec2(kSide * 0.5) + meters * static_cast<double>(kScale));
+			 return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+		};
+		EXPECT_LT(lightAt({0.0, 0.0}), 200) << "their south face";
+		int dark = 0;
+		// Clear of the thick wall's end and of all that is behind it, and as far to the other side.
+		for (double x = -3.9; x < 3.9; x += 0.0125) {
+			for (double y = -3.9; y < 3.9; y += 0.0125) {
+				const bool isPastTheWest = x < -1.0 && y < -0.35;
+				const bool isPastTheEast = x > 1.75 && y < 0.5;
+				if ((isPastTheWest || isPastTheEast) && lightAt({x, y}) < 253 && dark++ < 4) {
+					ADD_FAILURE() << "light " << lightAt({x, y}) << " at " << x << ", " << y;
+				}
+			}
+		}
+		EXPECT_EQ(dark, 0) << (look == worldview::WallLook::ShortWalls ? "short" : "full height");
 	}
 	assets::ConstructionRegistry::Get().clear();
 }

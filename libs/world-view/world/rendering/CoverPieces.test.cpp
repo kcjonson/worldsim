@@ -1364,8 +1364,33 @@ namespace {
 		geometry::Ring bright;
 	};
 
-	std::vector<ValueTriangle> drawnWalls(const std::vector<worldview::SeenWall>& seen, const std::vector<Viewer>& viewers) {
-		const worldview::StandingWalls walls(seen);
+	// A built wall along its middle line.
+	struct PlanWall {
+		Vec2i64							   from;
+		Vec2i64							   to;
+		std::int64_t					   halfMm = 100;
+		std::vector<worldview::WallOpening> openings{};
+	};
+
+	// Of a plan, by the walls seen: the first `seenWalls`, or all.
+	worldview::StandingWalls standingWalls(const std::vector<PlanWall>& plan, std::size_t seenWalls = 100) {
+		construction::WallGraphShape					  shape;
+		std::vector<std::vector<worldview::WallOpening>> openings;
+		for (const PlanWall& wall : plan) {
+			shape.segments.push_back(shape.segments.size() + 1);
+			shape.geometrySegments.push_back({wall.from, wall.to, wall.halfMm});
+			shape.taperMm.push_back(std::llround(kWallTaper * 2.0 * static_cast<double>(wall.halfMm)));
+			shape.built.push_back(1);
+			openings.push_back(wall.openings);
+		}
+		shape.bands = geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
+		const worldview::StandingRun run = worldview::standingRun(shape, openings);
+		const worldview::SeenRun	 seen{.run = &run, .walls = std::span(shape.segments).first(std::min(seenWalls, plan.size()))};
+		return worldview::StandingWalls(std::span(&seen, 1));
+	}
+
+	std::vector<ValueTriangle> drawnWalls(const std::vector<PlanWall>& plan, const std::vector<Viewer>& viewers, std::size_t seenWalls = 100) {
+		const worldview::StandingWalls walls = standingWalls(plan, seenWalls);
 		std::vector<double>			   darkness(walls.readings().size(), 1.0);
 		for (const Viewer& viewer : viewers) {
 			const worldview::DrawnGround ground{.bright = viewer.bright, .rim = {}, .featherMm = 1500.0, .bands = {}};
@@ -1375,7 +1400,7 @@ namespace {
 			}
 		}
 		std::vector<ValueTriangle> pieces;
-		walls.append(darkness, kWallLift, kWallTaper, pieces);
+		walls.append(darkness, kWallLift, pieces);
 		return pieces;
 	}
 
@@ -1395,11 +1420,7 @@ namespace {
 // screen, and ground in sight on one side only: its face and its top are each lit or dark whole, and light fades along the
 // top of the wall nobody sees; nothing past what is drawn of it is covered.
 TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
-	const std::vector<worldview::SeenWall> walls = {
-		{.footprint = {{0, 0}, {4000, 0}, {4000, 200}, {0, 200}}, .openings = {}},
-		{.footprint = {{4000, 0}, {4200, 0}, {4200, 200}, {4000, 200}}, .openings = {}},
-		{.footprint = {{4000, -4000}, {4200, -4000}, {4200, 0}, {4000, 0}}, .openings = {}},
-	};
+	const std::vector<PlanWall> walls = {{.from = {0, 100}, .to = {4100, 100}}, {.from = {4100, 100}, .to = {4100, -4000}}};
 	const Viewer south{.eye = {2000.0, 3000.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 9000}, {-9000, 9000}}};
 	const Viewer north{.eye = {2000.0, -3000.0}, .bright = {{-9000, -9000}, {4000, -9000}, {4000, 0}, {-9000, 0}}};
 
@@ -1416,10 +1437,15 @@ TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
 	EXPECT_EQ(paintedAt(fromSouth, {5.0, -800.0}), 0.0) << "its top, to the wall's open end";
 	EXPECT_EQ(paintedAt(fromSouth, {5.0, -600.0}), 0.0) << "and its face";
 
+	const std::vector<ValueTriangle> oneSeen = drawnWalls(walls, {south}, 1);
+	EXPECT_EQ(paintedAt(oneSeen, {2000.0, -800.0}), 0.0) << "its top, the other wall unseen";
+	EXPECT_EQ(paintedAt(oneSeen, {4100.0, -800.0}), 0.0) << "and the corner's";
+	EXPECT_FALSE(paintedAt(oneSeen, {4100.0, -2000.0}).has_value()) << "the unseen wall keeps the ground's darkness";
+
 	const std::vector<ValueTriangle> fromNorth = drawnWalls(walls, {north});
 	EXPECT_EQ(paintedAt(fromNorth, {2000.0, -800.0}), 0.0) << "its top";
 	for (const double up : {190.0, 100.0, -300.0, -650.0}) {
-		EXPECT_EQ(paintedAt(fromNorth, {2000.0, up}), 1.0) << "the face he is behind, over dark ground and lit alike, at " << up;
+		EXPECT_DOUBLE_EQ(paintedAt(fromNorth, {2000.0, up}).value_or(-1.0), 1.0) << "the face he is behind, over dark ground and lit alike, at " << up;
 	}
 	EXPECT_FALSE(paintedAt(fromNorth, {2000.0, 201.0}).has_value()) << "and nothing dark on the ground at its foot";
 	EXPECT_EQ(paintedAt(drawnWalls(walls, {north, south}), {2000.0, -300.0}), 0.0) << "seen by one of two";
@@ -1428,11 +1454,7 @@ TEST(CoverPieces, ASeenWallsFaceIsLitOrDarkFromFootToTop) {
 
 // The two walls of an inner corner lean apart, and their faces are covered to the line where they meet.
 TEST(CoverPieces, AnInnerCornerIsCoveredWhole) {
-	const std::vector<worldview::SeenWall> walls = {
-		{.footprint = {{0, 0}, {4000, 0}, {4000, 200}, {0, 200}}, .openings = {}},
-		{.footprint = {{4000, 0}, {4200, 0}, {4200, 200}, {4000, 200}}, .openings = {}},
-		{.footprint = {{4000, 200}, {4200, 200}, {4200, 4000}, {4000, 4000}}, .openings = {}},
-	};
+	const std::vector<PlanWall>		 walls = {{.from = {0, 100}, .to = {4100, 100}}, {.from = {4100, 100}, .to = {4100, 4000}}};
 	const Viewer					 inside{.eye = {2000.0, 2000.0}, .bright = {{-9000, 200}, {4000, 200}, {4000, 9000}, {-9000, 9000}}};
 	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {inside});
 	for (double up = 190.0; up > -730.0; up -= 40.0) {
@@ -1444,11 +1466,7 @@ TEST(CoverPieces, AnInnerCornerIsCoveredWhole) {
 
 // Where a wall bends a little into the next, the end of each face at the bend is as dark as its own wall's.
 TEST(CoverPieces, EachFaceAtASlightBendKeepsItsOwnDarkness) {
-	const std::vector<worldview::SeenWall> walls = {
-		{.footprint = {{-4000, -300}, {0, -300}, {0, 0}, {-4000, 0}}, .openings = {}},
-		{.footprint = {{0, 0}, {0, -300}, {127, -272}}, .openings = {}},
-		{.footprint = {{0, 0}, {127, -272}, {3752, 1418}, {3625, 1690}}, .openings = {}},
-	};
+	const std::vector<PlanWall> walls = {{.from = {-4000, -150}, .to = {33, -150}, .halfMm = 150}, {.from = {33, -150}, .to = {3658, 1540}, .halfMm = 150}};
 	// Before the first wall, and past the back of the second.
 	const Viewer					 viewer{.eye = {3000.0, 700.0}, .bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}}};
 	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {viewer});
@@ -1491,19 +1509,19 @@ TEST(CoverPieces, AnInnerCornersFacesAreLitByTheGroundInTheRoom) {
 			}
 			return corners;
 		};
-		const std::vector<glm::dvec2> side{right, right + rightWay * down, right + rightWay * down + rightOut * 200.0, right + rightOut * 200.0};
-		const std::vector<glm::dvec2> joint{right, right + glm::dvec2{0.0, -200.0}, right + rightOut * 200.0};
-		const std::vector<worldview::SeenWall> walls = {
-			{.footprint = roundedRing({{-half, 0.0}, {half, 0.0}, {half, -200.0}, {-half, -200.0}}, room.turn), .openings = {}},
-			{.footprint = roundedRing(joint, room.turn), .openings = {}},
-			{.footprint = roundedRing(side, room.turn), .openings = {}},
-			{.footprint = roundedRing(mirrored(joint), room.turn), .openings = {}},
-			{.footprint = roundedRing(mirrored(side), room.turn), .openings = {}},
+		// Each wall's middle line, 100 mm out from the room's side, runs on past the room's corner to meet the other's.
+		const double				  past = 100.0 / std::tan(room.between * std::numbers::pi / 360.0);
+		const glm::dvec2			  corner{half + past, -100.0};
+		const std::vector<glm::dvec2> middles{corner, corner + rightWay * (past + down)};
+		const geometry::Ring		 rightWall = roundedRing(middles, room.turn);
+		const geometry::Ring		 leftWall = roundedRing(mirrored(middles), room.turn);
+		const std::vector<PlanWall>	 walls = {
+			{.from = leftWall[0], .to = rightWall[0]}, {.from = rightWall[0], .to = rightWall[1]}, {.from = leftWall[0], .to = leftWall[1]}
 		};
 		const glm::dvec2				bottom = right + rightWay * (room.between < 90.0 ? down : 2.0 * down);
 		const geometry::Ring			inTheRoom = roundedRing({right, bottom, mirrored({bottom})[0], -right}, room.turn);
-		const worldview::StandingWalls	standing(walls);
-		const std::array<std::pair<std::size_t, glm::dvec2>, 3> inwards{{{0, {0.0, 1.0}}, {2, -rightOut}, {4, {rightOut.x, -rightOut.y}}}};
+		const worldview::StandingWalls	standing = standingWalls(walls);
+		const std::array<std::pair<std::size_t, glm::dvec2>, 3> inwards{{{0, {0.0, 1.0}}, {1, -rightOut}, {2, {rightOut.x, -rightOut.y}}}};
 		for (const auto& [wall, inward] : inwards) {
 			int read = 0;
 			const auto [first, last] = standing.readingsOf(wall);
@@ -1533,7 +1551,7 @@ TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
 		.eye = {2000.0, -3000.0},
 		.bright = {{-9000, -9000}, {9000, -9000}, {9000, 0}, {3300, 0}, {5000, 9000}, {2400, 9000}, {2400, 0}, {1600, 0}, {1600, 9000}, {-1000, 9000}, {1000, 0}, {-9000, 0}},
 	};
-	const std::vector<ValueTriangle> pieces = drawnWalls({{.footprint = {{0, 0}, {5000, 0}, {5000, 200}, {0, 200}}, .openings = openings}}, {inside});
+	const std::vector<ValueTriangle> pieces = drawnWalls({{.from = {0, 100}, .to = {5000, 100}, .openings = openings}}, {inside});
 	const auto						 onFace = [&pieces](double along, double share) {
 		  return paintedAt(pieces, {along, 200.0 + share * (-900.0 - 40.0)});
 	};
@@ -1553,7 +1571,7 @@ TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
 TEST(CoverPieces, ANearerWallIsPaintedOverAFartherOne) {
 	const Viewer between{.eye = {2000.0, 450.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 700}, {-9000, 700}}};
 	const std::vector<ValueTriangle> pieces = drawnWalls(
-		{{.footprint = {{0, 700}, {4000, 700}, {4000, 900}, {0, 900}}, .openings = {}}, {.footprint = {{0, 0}, {4000, 0}, {4000, 200}, {0, 200}}, .openings = {}}},
+		{{.from = {0, 800}, .to = {4000, 800}}, {.from = {0, 100}, .to = {4000, 100}}},
 		{between}
 	);
 	EXPECT_EQ(paintedAt(pieces, {2000.0, -300.0}), 0.0) << "the farther one's face";

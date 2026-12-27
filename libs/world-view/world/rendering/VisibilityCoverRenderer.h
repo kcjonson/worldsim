@@ -209,9 +209,9 @@ namespace worldview {
 			bool					  featherBuilt = false;
 			std::int64_t			  featherWidthMm = 0;
 			std::vector<ValueTriangle> featherPieces;
-			std::vector<std::size_t>	  walls; // DrawnShape::walls
+			std::vector<construction::SegmentId> walls; // DrawnShape::walls
 			std::uint64_t				  wallsRevision = 0;
-			std::vector<double>			  wallDarkness; // at each reading of his walls, in their order
+			std::vector<double>			  wallDarkness; // at each reading, 1 at those of walls he sees nothing of
 			std::uint64_t				  wallDarknessOf = 0; // seenWallsMade when they were read
 			std::vector<cedar::InstancedMeshHandle>										  followMeshes; // his feather and bands
 			std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings> softMeshes;
@@ -227,10 +227,17 @@ namespace worldview {
 			bool			  wallsChanged = false;
 			bool			  moved = false;
 		};
+		// A structure's built walls as drawn, a run a graph.
+		struct StandingStructure {
+			construction::StructureId id = construction::kInvalidStructure;
+			world::Frame			  frame;
+			std::vector<StandingRun>  runs;
+		};
 		// What is drawn of the walls any colonist in view sees, each wall once, over every colonist's part of the tint.
 		struct SeenWalls {
-			std::vector<std::size_t>				footprints; // PlayerVisibilitySystem::wallFootprints() of `version`, ascending
-			std::uint64_t							version = 0;
+			std::vector<construction::SegmentId>	walls;	   // ascending
+			std::uint64_t							version = 0; // of the construction world
+			std::vector<StandingStructure>			structures; // of `version` and `look`, each made once a wall of it is seen
 			std::vector<ecs::EntityID>				colonists; // by whose sight `darkness` is
 			std::vector<double>						darkness;  // at each reading, as last drawn
 			world::WorldPoint						place;	   // on the first of them
@@ -285,7 +292,7 @@ namespace worldview {
 		std::deque<std::pair<std::uint64_t, std::vector<cedar::InstancedMeshHandle>>> retired;
 		// Reused each frame.
 		std::vector<InView>					inView;
-		std::vector<std::size_t>			wallScratch;
+		std::vector<construction::SegmentId> wallScratch;
 		std::vector<double>					darknessScratch;
 		std::vector<DrawnShadows::Due>		dueOfOne;
 		std::vector<DueBody>				due;

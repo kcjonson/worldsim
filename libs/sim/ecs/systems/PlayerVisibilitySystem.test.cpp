@@ -386,29 +386,17 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 	ASSERT_EQ(*shape->segmentsSeen, std::vector<construction::SegmentId>{seenWall}) << "only the larger-id wall is in sight";
 	const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
 	ASSERT_NE(drawn, nullptr);
-	ASSERT_EQ(drawn->walls.size(), 2U) << "what is drawn lit is the same band and junction";
-	const PlayerVisibilitySystem::WallFootprint& band = colony.visibility.wallFootprints()[drawn->walls.front()];
-	ASSERT_EQ(band.openings.size(), 1U) << "the wall's window, which leaves its band whole";
-	EXPECT_EQ(band.openings.front().sillMm, 900);
-	EXPECT_EQ(band.openings.front().headMm, 2000);
-	const Vec2i64 windowEnd = fromLandingMm(world::WorldPoint(band.openings.front().from));
-	EXPECT_NEAR(static_cast<double>(windowEnd.x), 10000.0, 2.0);
-	EXPECT_NEAR(std::abs(static_cast<double>(windowEnd.y) - 30000.0), 300.0, 2.0) << "half its width from its middle";
-	EXPECT_TRUE(colony.visibility.wallFootprints()[drawn->walls.back()].openings.empty()) << "the junction";
+	EXPECT_EQ(drawn->walls, std::vector<construction::SegmentId>{seenWall}) << "once, though he sees its window too";
 	const std::uint64_t wallsRevision = drawn->wallsRevision;
 	colony.standAt(colonist, {15.0F, 40.01F});
 	EXPECT_EQ(colony.visibility.drawnVisible(colonist)->wallsRevision, wallsRevision) << "a step short of a build changes no wall";
 
-	// A wall built out of his sight moves every footprint's place; what he is given, though he stands still, follows once
-	// another colonist's sight has brought them up to date.
 	buildWall(walls, {-90000, 0}, {-90000, 5000});
 	colony.addColonist({-88.0F, 2.0F});
 	colony.tick();
 	const PlayerVisibilitySystem::DrawnShape* after = colony.visibility.drawnVisible(colonist);
 	ASSERT_NE(after, nullptr);
-	EXPECT_GT(after->wallsRevision, wallsRevision);
-	ASSERT_EQ(after->walls.size(), 2U);
-	EXPECT_EQ(colony.visibility.wallFootprints()[after->walls.front()].openings.size(), 1U);
+	EXPECT_EQ(after->walls, std::vector<construction::SegmentId>{seenWall}) << "and none of one built out of his sight";
 
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.footprintsEntered(), 3U) << "the seen wall's band and the junction, and the far wall";

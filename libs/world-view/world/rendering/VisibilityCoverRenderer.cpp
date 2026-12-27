@@ -5,6 +5,8 @@
 #include "assets/ViewConfig.h"
 #include "assets/placement/RenderContext.h"
 
+#include <construction/ConstructionWorld.h>
+#include <construction/WallShape.h>
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Location.h>
@@ -111,6 +113,31 @@ namespace worldview {
 				screen.push_back(map(point));
 			}
 			return {screen.data() + first, points.size()};
+		}
+
+		// Per segment of a shape, its built doors and windows that sight passes through, up to where the wall view draws them.
+		std::vector<std::vector<WallOpening>> openingsSeenThrough(
+			const construction::ConstructionWorld& construction, const construction::WallGraphShape& shape, WallLook look, double heightMm
+		) {
+			std::vector<std::vector<WallOpening>> openings(shape.segments.size());
+			for (const construction::WallNotchSpec& notch : shape.notches) {
+				if (!notch.built) {
+					continue;
+				}
+				const assets::OpeningTypeDef* type = assets::ConstructionRegistry::Get().getOpeningType(construction.getOpening(notch.opening)->type);
+				if (type == nullptr || !type->transparentToSight) {
+					continue;
+				}
+				const auto segment = std::ranges::lower_bound(shape.segments, notch.segment) - shape.segments.begin();
+				// Over an opening in a short wall no wall is drawn (wall-look.md, Doors and windows).
+				openings[static_cast<std::size_t>(segment)].push_back(
+					{.from = toDouble(notch.from),
+					 .to = toDouble(notch.to),
+					 .sill = static_cast<double>(notch.sillMm) / heightMm,
+					 .head = look == WallLook::ShortWalls ? 1.0 : static_cast<double>(notch.headMm) / heightMm}
+				);
+			}
+			return openings;
 		}
 
 		// A shape's rim sides as edges with its inside on the left, into `out`. Its doubled area is taken about its first
@@ -553,37 +580,55 @@ namespace worldview {
 		}
 		std::ranges::sort(wallScratch);
 		wallScratch.erase(std::unique(wallScratch.begin(), wallScratch.end()), wallScratch.end());
-		if (wallScratch.empty()) {
+		const construction::ConstructionWorld* construction = visibility.construction();
+		if (wallScratch.empty() || construction == nullptr) {
 			retire(seenWalls.meshes);
 			seenWalls = SeenWalls{};
 			return;
 		}
 		const assets::ViewConfig& viewConfig = assets::GameViewConfig::Get().config();
 		const double heightMm = static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * kMillimeters;
-		const bool	 otherWalls = wallScratch != seenWalls.footprints || seenWalls.version != visibility.wallFootprintsVersion() || seenWalls.look != wallLook;
+		const bool	 otherShapes = seenWalls.version != construction->version() || seenWalls.look != wallLook;
+		const bool	 otherWalls = otherShapes || wallScratch != seenWalls.walls;
 		if (otherWalls) {
-			seenWalls.footprints = wallScratch;
-			seenWalls.version = visibility.wallFootprintsVersion();
+			if (otherShapes) {
+				seenWalls.structures.clear();
+			}
+			seenWalls.walls = wallScratch;
+			seenWalls.version = construction->version();
 			seenWalls.look = wallLook;
-			seenWalls.place = world::WorldPoint(visibility.wallFootprints()[wallScratch.front()].corners.front());
-			seenWalls.frame = world::Frame::at(seenWalls.place);
-			const auto inFrame = [&](const geometry::globe::Place& place) {
-				return seenWalls.frame.metersExact(world::WorldPoint(place)) * kMillimeters;
-			};
-			std::vector<SeenWall> seen;
-			for (const std::size_t index : wallScratch) {
-				const ecs::PlayerVisibilitySystem::WallFootprint& footprint = visibility.wallFootprints()[index];
-				SeenWall&										  wall = seen.emplace_back();
-				for (const geometry::globe::Place& corner : footprint.corners) {
-					wall.footprint.push_back(seenWalls.frame.globe().toMillimeters(corner));
+			std::vector<std::size_t> holding;
+			for (const construction::StructureGroup& structure : construction->structures()) {
+				if (std::ranges::none_of(seenWalls.walls, [&structure](construction::SegmentId wall) { return structure.holdsWall(wall); })) {
+					continue;
 				}
-				for (const auto& opening : footprint.openings) {
-					// Over an opening in a short wall no wall is drawn (wall-look.md, Doors and windows).
-					wall.openings.push_back(
-						{.from = inFrame(opening.from),
-						 .to = inFrame(opening.to),
-						 .sill = static_cast<double>(opening.sillMm) / heightMm,
-						 .head = wallLook == WallLook::ShortWalls ? 1.0 : static_cast<double>(opening.headMm) / heightMm}
+				const auto known = std::ranges::find(seenWalls.structures, structure.id, &StandingStructure::id);
+				holding.push_back(static_cast<std::size_t>(known - seenWalls.structures.begin()));
+				if (known != seenWalls.structures.end()) {
+					continue;
+				}
+				StandingStructure& standing = seenWalls.structures.emplace_back(StandingStructure{.id = structure.id, .frame = structure.frame, .runs = {}});
+				for (const construction::WallGraphShape& shape :
+					 construction::wallGraphShapes(*construction, structure, static_cast<double>(viewConfig.walls.taperFraction))) {
+					standing.runs.push_back(standingRun(shape, openingsSeenThrough(*construction, shape, wallLook, heightMm)));
+				}
+			}
+			std::vector<SeenRun> seen;
+			for (const std::size_t index : holding) {
+				const StandingStructure& structure = seenWalls.structures[index];
+				for (const StandingRun& run : structure.runs) {
+					if (!run.holdsAny(seenWalls.walls)) {
+						continue;
+					}
+					if (seen.empty()) {
+						seenWalls.place = structure.frame.point(run.pieces.front().ring.front());
+						seenWalls.frame = world::Frame::at(seenWalls.place);
+					}
+					seen.push_back(
+						{.run = &run,
+						 .walls = seenWalls.walls,
+						 .turn = world::ViewTurn(structure.frame.turnTo(seenWalls.frame)),
+						 .offsetMm = seenWalls.frame.metersExact(structure.frame.origin()) * kMillimeters}
 					);
 				}
 			}
@@ -600,7 +645,7 @@ namespace worldview {
 				continue;
 			}
 			changedDarkness = changedDarkness || colonist.wallsChanged || !state.walls.empty();
-			state.wallDarkness.clear();
+			state.wallDarkness.assign(seenWalls.standing.readings().size(), 1.0);
 			state.wallDarknessOf = seenWallsMade;
 			if (state.walls.empty()) {
 				continue;
@@ -616,15 +661,18 @@ namespace worldview {
 			const world::ViewTurn turn(seenWalls.frame.turnTo(his));
 			const glm::dvec2	  offset = his.metersExact(seenWalls.place) * kMillimeters;
 			const glm::dvec2	  eye = seenWalls.frame.metersExact(colonist.standing) * kMillimeters;
-			for (const std::size_t footprint : state.walls) {
-				const auto place = std::ranges::lower_bound(seenWalls.footprints, footprint);
-				const auto [first, last] = seenWalls.standing.readingsOf(static_cast<std::size_t>(place - seenWalls.footprints.begin()));
-				for (const WallReading& reading : std::span(seenWalls.standing.readings()).subspan(first, last - first)) {
-					const double hidden = reading.hiddenFrom(eye);
-					state.wallDarkness.push_back(hidden >= 1.0 ? 1.0 : std::max(hidden, beside.darknessAt(turn.toView(reading.ground) + offset)));
+			for (std::size_t wall = 0; wall < seenWalls.standing.size(); ++wall) {
+				if (!seenWalls.standing.isAnyOf(wall, state.walls)) {
+					continue;
 				}
+				const auto [first, last] = seenWalls.standing.readingsOf(wall);
+				for (std::size_t index = first; index < last; ++index) {
+					const WallReading& reading = seenWalls.standing.readings()[index];
+					const double	   hidden = reading.hiddenFrom(eye);
+					state.wallDarkness[index] = hidden >= 1.0 ? 1.0 : std::max(hidden, beside.darknessAt(turn.toView(reading.ground) + offset));
+				}
+				frameCounts.wallReadings += last - first;
 			}
-			frameCounts.wallReadings += state.wallDarkness.size();
 		}
 
 		// The first wall's own building's, so that it lies on that building as drawn.
@@ -638,13 +686,8 @@ namespace worldview {
 		darknessScratch.assign(seenWalls.standing.readings().size(), 1.0);
 		for (const InView& colonist : inView) {
 			seenWalls.colonists.push_back(colonist.entity);
-			std::size_t next = 0;
-			for (const std::size_t footprint : colonist.state->walls) {
-				const auto place = std::ranges::lower_bound(seenWalls.footprints, footprint);
-				const auto [first, last] = seenWalls.standing.readingsOf(static_cast<std::size_t>(place - seenWalls.footprints.begin()));
-				for (std::size_t reading = first; reading < last; ++reading, ++next) {
-					darknessScratch[reading] = std::min(darknessScratch[reading], colonist.state->wallDarkness[next]);
-				}
+			for (std::size_t reading = 0; reading < darknessScratch.size(); ++reading) {
+				darknessScratch[reading] = std::min(darknessScratch[reading], colonist.state->wallDarkness[reading]);
 			}
 		}
 		if (!otherWalls && darknessScratch == seenWalls.darkness && glm::distance(seenWalls.lift, lift) <= 1.0) {
@@ -653,7 +696,7 @@ namespace worldview {
 		seenWalls.lift = lift;
 		std::swap(seenWalls.darkness, darknessScratch);
 		pieceScratch.clear();
-		seenWalls.standing.append(seenWalls.darkness, lift, static_cast<double>(viewConfig.walls.taperFraction), pieceScratch);
+		seenWalls.standing.append(seenWalls.darkness, lift, pieceScratch);
 		uploadPieces(pieceScratch, seenWalls.meshes);
 		frameCounts.wallPieces = pieceScratch.size();
 		frameCounts.piecesBuilt += pieceScratch.size();
@@ -802,7 +845,7 @@ namespace worldview {
 				tint.push_back({.mesh = {mesh, wallCamera}});
 			}
 			frameCounts.tintElements += seenWalls.meshes.size();
-			frameTint.walls = seenWalls.footprints.size();
+			frameTint.walls = seenWalls.standing.size();
 		}
 		frameLayers.brightShapes = frameColonists.size();
 

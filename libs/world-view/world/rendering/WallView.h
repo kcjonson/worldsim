@@ -12,6 +12,7 @@
 #include <assets/ItemView.h>
 #include <assets/ViewConfig.h>
 #include <construction/WallShape.h>
+#include <offset/WallPrism.h>
 
 #include <cedar/graphics/Color.h>
 #include <cedar/vector/Types.h>
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -131,6 +133,25 @@ namespace worldview {
 		std::string warning;
 	};
 
+	/// Walls that stand as one, as a prism: what is drawn of them, and what the player visibility cover covers of it.
+	struct WallPrism {
+		std::vector<std::vector<geometry::RegionEdge>> loops; ///< the outline, its runs on one line joined
+		std::vector<std::vector<std::int64_t>>		   insetsMm; ///< per loop and edge
+		std::vector<std::int64_t>					   segmentInsetMm; ///< per segment, the most of any of its edges
+		geometry::InsetOutline						   outline;
+		/// Per loop and edge, its face: rings on the ground, each point with how far up it is.
+		std::vector<std::vector<std::vector<std::vector<geometry::RaisedPoint>>>> faces;
+	};
+
+	/// The prism of the loops of a region of `shape`: its edges joined, each given its inset from `taperMm`, per segment,
+	/// and the cap and faces from them. A visible face narrower than `faceMinimum` metres on the screen, up which the walls
+	/// rise by `liftMeters`, is held at it. A loop with a part narrower than its insets (what is left of a short wall, at a
+	/// join) can inset away to a defect: that loop then stands straight, with no taper, and the others keep theirs. The
+	/// outline is not simple when it is a defect even so.
+	[[nodiscard]] WallPrism wallPrism(
+		const construction::WallGraphShape& shape, std::vector<std::vector<geometry::RegionEdge>> loops, std::span<const std::int64_t> taperMm,
+		double liftMeters, double faceMinimum
+	);
 
 	/// Builds the view. A region at step 0 has nothing standing: a blueprint one is its wireframe alone, and a built
 	/// one, torn down to nothing, draws nothing.

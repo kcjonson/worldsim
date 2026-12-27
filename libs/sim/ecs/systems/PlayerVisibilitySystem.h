@@ -59,18 +59,6 @@ namespace ecs {
 		// within his sight radius of where he stands, in his polygon on the polygon path, and in the
 		// forest shape of his sight placed where he stands (sight-softening.md 5.2).
 		[[nodiscard]] bool isVisible(world::WorldPoint point) const;
-		// A built wall's band or junction, as nav has it, with what sight passes through in it.
-		struct WallFootprint {
-			// A door or window: where its clear width ends on the wall's middle line, and how far up the wall it starts and ends.
-			struct Opening {
-				geometry::globe::Place from;
-				geometry::globe::Place to;
-				std::int64_t		   sillMm = 0;
-				std::int64_t		   headMm = 0;
-			};
-			std::vector<geometry::globe::Place> corners; // closed
-			std::vector<Opening>				openings; // of the whole wall it is part of
-		};
 		// The ground drawn bright for one colonist, in millimetres of a frame, and which of its sides are rim: side k runs from
 		// outline[k] to the next vertex. A rim side draws the feather; a shadow side or a body face, on
 		// the polygon path, draws none (sight-softening.md 7.2).
@@ -81,10 +69,10 @@ namespace ecs {
 			// The opaque placed bodies he sees that stand whole inside his rim, each a ring of its own, grown to hold what
 			// is drawn past the collider. His sight ends at their near sides, so the outline never holds them.
 			std::vector<geometry::Ring> bodies;
-			// The walls, doors, and junctions he sees some of, which his sight ends at too, ascending into wallFootprints(): the
-			// cover sets how dark what is drawn of them is. `wallsRevision` moves when they do.
-			std::vector<std::size_t> walls;
-			std::uint64_t			 wallsRevision = 0;
+			// The walls he sees some of, or of a door or window in them, which his sight ends at too, ascending: the cover sets
+			// how dark what is drawn of them is. `wallsRevision` moves when they do.
+			std::vector<construction::SegmentId> walls;
+			std::uint64_t						 wallsRevision = 0;
 		};
 		// The ground drawn bright for `colonist` this frame (player-visibility.md 3.4, sight-softening.md
 		// 6.3): off the polygon path the eased forest shape round zero in the frame where he stands, whose
@@ -98,9 +86,8 @@ namespace ecs {
 		// The shape is kept until his build, his place, his eased rim, or the tunables it reads change, and
 		// the pointer is good until the next call for him or the next update.
 		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist) const;
-		// Every built wall's footprints, good until `wallFootprintsVersion` moves.
-		[[nodiscard]] const std::vector<WallFootprint>& wallFootprints() const { return footprints; }
-		[[nodiscard]] std::uint64_t						wallFootprintsVersion() const { return footprintVersion; }
+		// What DrawnShape::walls are walls of; null with no structures.
+		[[nodiscard]] const construction::ConstructionWorld* construction() const { return constructionWorld; }
 		// The whole outline is seen.
 		[[nodiscard]] bool covers(const std::vector<world::WorldPoint>& outline) const;
 		// The seen point on the segment from `from` to `to` nearest `to`; `to` when it is seen. None
@@ -156,8 +143,8 @@ namespace ecs {
 		void enterStructures(const VisionSystem::SightShape& shape);
 		using Footprint = std::vector<geometry::globe::Place>; // closed
 		void enterFootprint(const Footprint& ring);
-		// Which footprints are those of the structures the polygon of `shape` touched, each once.
-		[[nodiscard]] std::set<std::size_t> footprintsSeen(const VisionSystem::SightShape& shape) const;
+		// The walls the polygon of `shape` touched, and those of the openings it did, ascending.
+		[[nodiscard]] std::vector<construction::SegmentId> wallsSeen(const VisionSystem::SightShape& shape) const;
 		// Rebuilds the footprints by structure when the construction world has changed.
 		void refreshFootprints();
 
@@ -179,7 +166,6 @@ namespace ecs {
 			bool				hasOffsets = false;
 			std::int64_t		sightMm	   = 0;
 			std::int64_t		rimEaseMm  = 0;
-			std::uint64_t		footprints = 0;
 			bool				operator==(const DrawnKey&) const = default;
 		};
 		struct DrawnCache {
@@ -187,9 +173,8 @@ namespace ecs {
 			bool	   drawn = false;
 			DrawnKey   key;
 			DrawnShape shape;
-			// What the shape's walls were taken from.
-			std::uint64_t wallsPolygon	  = 0;
-			std::uint64_t wallsFootprints = ~std::uint64_t{0};
+			// The polygon the shape's walls were taken from.
+			std::optional<std::uint64_t> wallsPolygon;
 		};
 
 		vision::globe::SeenArea		 seen;
@@ -202,7 +187,7 @@ namespace ecs {
 
 		const construction::ConstructionWorld*								 constructionWorld = nullptr;
 		std::uint64_t														 footprintVersion  = ~std::uint64_t{0};
-		std::vector<WallFootprint>											 footprints;
+		std::vector<Footprint>												 footprints; // nav's wall and opening rings, as built
 		std::unordered_map<construction::SegmentId, std::vector<std::size_t>> footprintsBySegment;
 		std::unordered_map<construction::OpeningId, std::vector<std::size_t>> footprintsByOpening;
 		std::set<Footprint>													 enteredFootprints;
