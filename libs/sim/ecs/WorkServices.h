@@ -22,6 +22,7 @@ namespace ecs {
 
 	class World;
 	struct Inventory;
+	struct GoodsBound;
 	struct Task;
 
 	/// `amount` net of `cargo`, the goods the colonist already carries toward the root: what a root still wants of him
@@ -64,8 +65,13 @@ namespace ecs {
 		return toContainer && quantity > 0 ? std::min(quantity, containerRoom()) : quantity;
 	}
 
-	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
+	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)? He has from the take
+	/// where he pulled them for it (Task::pulledFrom), a need he left them for or not.
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
+
+	/// Where the goods of `item` he holds for storage are bound, whatever became of the work that brought them: his running
+	/// chain's, his record's, or noted as abandoned. None for goods that were for a craft or a build site.
+	[[nodiscard]] std::optional<GoodsBound> boundForStorage(const Task& task, uint32_t item);
 
 	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
 	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
@@ -86,7 +92,7 @@ namespace ecs {
 	constexpr int8_t kGatheringRankHaulsHisTool = -2;  // a haul of the tool a cut open to him would fetch
 	constexpr int8_t kGatheringRankDearerSource = -1;  // a cut or a pile some other way to the goods beats
 	constexpr int8_t kGatheringRankTopUp = 1;		   // the source he adds to his goods from before walking them in
-	constexpr int8_t kGatheringRankEndsTrip = 1;	   // the carry-in in its place, once he adds no more
+	constexpr int8_t kGatheringRankBringsIn = 1;	   // the carry-in in its place, once he adds no more
 	constexpr int8_t kGatheringRankChosenDelivery = 2; // the carry-in the colonist has chosen to walk
 
 	/// What a leg's rank depends on.
@@ -94,20 +100,21 @@ namespace ecs {
 		/// A cut or a pile: the one the colonist, gathering for its root and item (gathersFor), tops his trip up from.
 		bool topsUp = false;
 		/// A cut or a pile: another costs him less, or walking in first and coming back does. Not a cut he would set out for
-		/// whose row he puts before every cheaper one's: the score decides between those.
+		/// whose row he puts before every cheaper one's: the score decides between those. The source a trip into storage
+		/// ends without, for other work, too.
 		bool dearer = false;
 		/// A carry-in: the delivery he has chosen to walk, to this destination.
 		bool deliveryChosen = false;
-		/// A carry-in: a storage container waits for him to fill it to its minimum, and his trip fills none.
-		bool endsTrip = false;
+		/// A carry-in into storage: he adds no more to what he gathers, with nothing worth adding or other work before it.
+		bool addsNoMore = false;
 	};
 
 	/// The gathering rank of a leg: the chosen carry-in first, then the source that tops his trip up or the
-	/// carry-in that ends it, then anything no leg of a trip, the cheapest source of a fresh trip, and a carry-in not chosen
+	/// carry-in once none does, then anything no leg of a trip, the cheapest source of a fresh trip, and a carry-in not chosen
 	/// yet, then every dearer source.
 	[[nodiscard]] constexpr int8_t gatheringRank(GatheringLeg leg, const GatheringStanding& standing) {
 		if (leg == GatheringLeg::CarryIn) {
-			return standing.deliveryChosen ? kGatheringRankChosenDelivery : standing.endsTrip ? kGatheringRankEndsTrip : int8_t{0};
+			return standing.deliveryChosen ? kGatheringRankChosenDelivery : standing.addsNoMore ? kGatheringRankBringsIn : int8_t{0};
 		}
 		return standing.topsUp ? kGatheringRankTopUp : standing.dearer ? kGatheringRankDearerSource : int8_t{0};
 	}

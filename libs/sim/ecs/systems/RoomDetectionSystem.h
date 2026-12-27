@@ -82,9 +82,6 @@ namespace ecs {
 		/// fill ring and label anchor come from here. Live view; ids are monotonic.
 		[[nodiscard]] const std::vector<RoomRecord>& rooms() const { return roomRecords; }
 
-		/// The ConstructionWorld::version() the records are of.
-		[[nodiscard]] std::uint64_t detectedVersion() const { return lastVersion; }
-
 	  private:
 		// Re-detect rooms and reconcile against roomRecords: match, update, spawn, retire.
 		void reconcile();

@@ -191,6 +191,14 @@ void MovementSystem::update(float deltaTime) {
         // integrates, is the one stop: a colonist never coasts on the last stride's velocity.
         if (!target.active) {
             vel.value = {0.0f, 0.0f};
+            // Nobody stands in a locked doorway, whatever he is doing: he steps out of it.
+            const std::optional<world::WorldPoint> out = nav != nullptr ? nav->stepOutOfLockedDoorway(entity) : std::nullopt;
+            if (out.has_value() && scaledDt > 0.0f) {
+                const glm::vec2 toOut = glm::vec2(world::offsetExact(location.point, *out));
+                const float     distance = glm::length(toOut);
+                const float     stride = std::min(target.speed * groundSpeedScale(location.point) * scaledDt, distance);
+                vel.value = distance > 0.0f ? toOut * (stride / (distance * scaledDt)) : vel.value;
+            }
             continue;
         }
         const float speed = target.speed * groundSpeedScale(location.point);

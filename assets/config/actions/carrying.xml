@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Taking goods from a source and putting them into a target. See /docs/technical/queries-and-chains.md (The shared actions). -->
 <actions>
-  <action id="harvest" label="Harvest" motion="work" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false">
+  <action id="harvest" label="Harvest" motion="work" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="true">
     <take/>
   </action>
   <action id="pickup" label="Pick up" on="loose_item" seconds="30" hands="free" interruptable="false">

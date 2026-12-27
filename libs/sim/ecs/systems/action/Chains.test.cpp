@@ -1744,11 +1744,11 @@ namespace ecs::test {
 		EXPECT_FALSE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the chain for both needs jumped the relax in progress";
 	}
 
-	// Unwind and bask tied on score (the pond and the rock 2 m either side): the chain serving both needs wins the tie.
+	// Unwind and bask tied on score (the pond and the rock in one place): the chain serving both needs wins the tie.
 	TEST_F(ChainsTest, OneOptionForAChainSeveralNeedsNameRanksByTheNeedsItServes) {
 		const EntityID colonist = createTester();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		remember(colonist, {-2.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		remember(colonist, {2.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
 		setNeed(colonist, "recreation", 25.0F);
 		setNeed(colonist, "temperature", 30.0F);
 		world->update(kTick);
@@ -5965,8 +5965,8 @@ namespace ecs::test {
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 6U);
 	}
 
-	// A two-hand good pulled rides in the hands, and a fresh pull from another source on his rung does not make him drop
-	// the armful: he delivers it.
+	// A two-hand good pulled rides in the hands, and a fresh pull that scores above its delivery does not make him drop
+	// the armful: he brings it in first.
 	TEST_F(ChainPullTest, ATwoHandPullRidesInTheHandsAndHoldsAgainstAFreshPull) {
 		const EntityID colonist = createTester();
 		ruledContainer(colonist, {4.0F, 0.0F}, "Timber", 6, StoragePriority::Low);
@@ -5986,12 +5986,80 @@ namespace ecs::test {
 		world->update(kTick);
 		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		ASSERT_EQ(selected->chainGoalId, nearby.goal) << "no fresh work was what he would have switched to";
+		const std::vector<EvaluatedOption> fresh = optionsOf(colonist, "pull_up", nearby.goal);
+		ASSERT_EQ(fresh.size(), 1U);
+		ASSERT_GT(fresh.front().score, selected->score) << "the fresh pull was no better than the delivery";
 		EXPECT_TRUE(running(colonist, "pull_from_container")) << "switched from the delivery";
 		EXPECT_EQ(task(colonist).instanceId, instance);
 		EXPECT_EQ(ecs::handHeldQuantity(inventory(colonist), "Timber"), 6U) << "the armful was dropped";
 		EXPECT_TRUE(dropped.empty());
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Timber") >= 6U; }, 60.0F));
+	}
+
+	// Pulled goods go where they were pulled for, though the storage container they came from is at hand and scores better:
+	// back in it, they would be pulled again for ever. A need met on the way changes nothing, nor does the player taking him over
+	// or work on another rung. Once that one takes them no more they go to any other before the one they came from.
+	TEST_F(ChainPullTest, PulledGoodsNeverGoBackWhereTheyCameFrom) {
+		enum class TakenOffBy : uint8_t { Nothing, Need, Player };
+		struct Case {
+			const char*		name;
+			StoragePriority from;
+			StoragePriority to;
+			glm::vec2		at;
+			uint32_t		minimum;
+			TakenOffBy		takenOffBy;
+			bool			stopsTaking = false; // and another storage container beside it takes them
+		};
+		for (const Case& each : {
+				 Case{"Low to Medium, far off", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Nothing},
+				 Case{"the same, with a need on the way", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Need},
+				 Case{"the same, and the player takes him over", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Player},
+				 Case{"it stops taking them", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Nothing, true},
+				 Case{"it stops taking them once the player has let him go", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Player, true},
+				 Case{"Critical to a Low one short of its minimum", StoragePriority::Critical, StoragePriority::Low, {64.0F, 0.0F}, 6, TakenOffBy::Nothing},
+			 }) {
+			SCOPED_TRACE(each.name);
+			TearDown();
+			SetUp();
+			const EntityID	  colonist = createTester();
+			const StorageRoot from = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 6, each.from);
+			const StorageRoot to = ruledRoot(colonist, each.at, "Stick", 0, each.to, each.minimum);
+			const auto		  held = [&](const StorageRoot& root) { return world->getComponent<Inventory>(root.container)->getQuantity("Stick"); };
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "pull_from_container"));
+			ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+			ASSERT_EQ(held(from), 0U);
+			if (each.takenOffBy == TakenOffBy::Need) {
+				remember(colonist, {6.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+				setNeed(colonist, "recreation", 5.0F);
+				decideAtOnce(colonist);
+				world->update(kTick);
+				ASSERT_TRUE(running(colonist, "unwind"));
+				setNeed(colonist, "recreation", 100.0F);
+			}
+			if (each.takenOffBy == TakenOffBy::Player) {
+				ASSERT_TRUE(runUntil([&] { return position(colonist).x >= 10.0F; }));
+				ai->enterControl(colonist);
+				world->update(kTick);
+				ai->releaseControl(colonist);
+				ASSERT_EQ(inventory(colonist).getQuantity("Stick"), 6U);
+			}
+			StorageRoot last = to;
+			if (each.stopsTaking) {
+				last = ruledRoot(colonist, each.at + glm::vec2{0.0F, 6.0F}, "Stick", 0, each.to);
+				const auto category = assets::AssetRegistry::Get().getDefinition("Stick")->category;
+				world->getComponent<StorageConfiguration>(to.container)->refuseItem("Stick", category);
+				storageChanged(*world);
+				decideAtOnce(colonist);
+			}
+			bool putBack = false;
+			ASSERT_TRUE(runUntil([&] {
+				putBack = putBack || held(from) > 0;
+				return putBack || held(last) >= 6U;
+			}, 200.0F));
+			EXPECT_FALSE(putBack);
+			EXPECT_TRUE(dropped.empty());
+		}
 	}
 
 	// A full armful pulled, standing on the source, which still holds more: the pull has no room and shows so, and he
@@ -6130,9 +6198,8 @@ namespace ecs::test {
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 3U) << "his own berries went in";
 	}
 
-	// A pull's cargo goes on to a top-up pile toward the same root, as a haul's past its pickup does: the pile leg runs
-	// under the pull's instance, claiming the cargo with what it lifts.
-	TEST_F(ChainPullTest, APullsCargoIsHandedToATopUpPileAsAHaulsPastItsPickupIs) {
+	// A pull's delivery is chosen at its take: a pile beside him, seen before any decision has kept it, doesn't turn him from it.
+	TEST_F(ChainPullTest, APullsDeliveryIsChosenAtItsTake) {
 		const EntityID	  colonist = createTester();
 		ruledContainer(colonist, {2.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
 		const StorageRoot high = ruledRoot(colonist, {0.0F, 30.0F}, "Stick", 0, StoragePriority::High, 0, 20);
@@ -6143,14 +6210,10 @@ namespace ecs::test {
 		pileAt(colonist, position(colonist) + glm::vec2{1.0F, 1.0F}, "Stick", 4, 4);
 		decideAtOnce(colonist);
 		world->update(kTick);
-		ASSERT_TRUE(running(colonist, "haul_from_pile")) << "the pile did not top the pull's trip up";
-		EXPECT_EQ(task(colonist).instanceId, instance) << "the pull's goods were not handed on under their instance";
-		EXPECT_EQ(task(colonist).chain.goal.cargo, 6U);
-		EXPECT_EQ(claimed(task(colonist), ClaimKind::SourceQuantity), 4U);
-		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 10U) << "the pull's six and the pile's four";
-		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 10U);
-		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 10U);
-		EXPECT_EQ(ai->claimIndex().inboundItems(high.container, id("Stick"), {}), 10U);
+		EXPECT_TRUE(running(colonist, "pull_from_container")) << "turned back for a pile";
+		EXPECT_EQ(task(colonist).instanceId, instance);
+		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 6U);
+		EXPECT_EQ(ai->claimIndex().inboundItems(high.container, id("Stick"), {}), 6U);
 	}
 
 	// A pull's delivery a decision keeps is chosen: a pile learned on the way in no longer turns it back.

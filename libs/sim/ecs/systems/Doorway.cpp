@@ -27,6 +27,14 @@ bool Doorway::holdsPartOf(const world::WorldPoint& body, double radiusMeters) co
 	return glm::length(off) < radiusMeters - kTouchMeters;
 }
 
+std::array<world::WorldPoint, 2> Doorway::placesBeside(const world::WorldPoint& body, double radiusMeters, double marginMeters) const {
+	const glm::dvec2 at = frame.metersExact(body);
+	const glm::dvec2 straightAcross = along * glm::dot(at, along);
+	const glm::dvec2 out = across * (halfMeters.y + radiusMeters + marginMeters);
+	const double	 nearer = glm::dot(at, across) < 0.0 ? -1.0 : 1.0;
+	return {frame.point(straightAcross + out * nearer), frame.point(straightAcross - out * nearer)};
+}
+
 std::optional<Doorway::Span> Doorway::spanOf(const world::WorldPoint& from, const world::WorldPoint& to) const {
 	if (!frame.reaches(from) || !frame.reaches(to)) {
 		return std::nullopt;

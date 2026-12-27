@@ -8,6 +8,7 @@
 
 #include "EntityID.h"
 #include "Goods.h"
+#include "PlaceKey.h"
 #include "systems/ActionSystem.h"
 
 #include <world/coordinates/WorldPoint.h>
@@ -47,6 +48,9 @@ namespace ecs {
 	/// of it at once. Sight looks at a colonist one update in five, and until it did, the goods he had just put down would
 	/// be neither claimed nor known, and he would set out to cut the same again.
 	void rememberLandedPile(World& world, uint32_t defNameId, world::WorldPoint position, world::WorldPoint droppedFrom);
+
+	/// The thing is gone, and with it any work done on cutting it.
+	void forgetCutWork(World& world, const PlaceKey& thing);
 
 	/// Destroy a world entity outside any view (the deferred removal drain, a dev kill), taking it out
 	/// of the pile index first if it is a pile.
