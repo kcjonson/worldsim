@@ -112,6 +112,9 @@ namespace worldview {
 	};
 	void appendHidingFaces(const vision::SightBody& body, glm::dvec2 eyeMm, std::vector<HidingFace>& out);
 
+	// The ground `hiding` hides from `eyeMm` at 1, out to `farMm` from there.
+	void appendHiddenGround(std::span<const HidingFace> hiding, glm::dvec2 eyeMm, double farMm, std::vector<ValueTriangle>& out);
+
 	// An opaque shadow edge's band and fin as seen from `eyeMm` (3.1).
 	struct ShadowBand {
 		glm::dvec2 apex{0.0};
@@ -119,20 +122,16 @@ namespace worldview {
 		double	   cornerDistance = 0.0;
 		double	   widening = 0.0;
 		double	   litAngle = 0.0; // radians, each turned from the ray from the eye through the apex
-		double	   shadowAngle = 0.0;
 		double	   finAngle = 0.0;
 		int		   litTurn = 1;
-		// What hides ground from the same eye, which bounds the shadow side: one list for all of a colonist's bands, kept by
-		// whoever made them.
+		// What hides ground from the same eye: one list for all of a colonist's bands, kept by whoever made them.
 		std::span<const HidingFace> hiding;
 	};
 
 	// The band's angles for an apex seen from `eyeMm` with the shadow's lit side `litTurn` (+1
 	// counter-clockwise of its shadow side) and `wideningMm` the greater of the lead and his distance
 	// from the build eye: litAngle = asin(min(widening / cornerDistance, sin(shadowWideningMostDegrees))),
-	// shadowAngle = min(180 degrees, asin(min(1, widening / cornerDistance)) + 90 degrees x clamp(2 -
-	// cornerDistance / widening, 0, 1)), finAngle = min(shadowFinMostDegrees, atan(shadowEdgeWidthMm /
-	// (2 x cornerDistance))).
+	// finAngle = min(shadowFinMostDegrees, atan(shadowEdgeWidthMm / (2 x cornerDistance))).
 	ShadowBand shadowBandAt(glm::dvec2 eyeMm, glm::dvec2 apexMm, int litTurn, double wideningMm, const vision::SightTunables& tunables);
 
 	// How many triangles a fin is cut into across: its value steps from 1 to 0 in that many, each exact
@@ -141,13 +140,12 @@ namespace worldview {
 	constexpr std::size_t kShadowFinSlices = 63;
 	static_assert(0.5 / static_cast<double>(kShadowFinSlices) <= kDrawnValueTolerance);
 
-	// The band at 1, the wedge at the apex from its lit line to the eye's ray, and from there round to its shadow line
-	// what of the ground its hiding faces hide; and the fin beside its lit line falling across to 0. Each out to
-	// `farMm` from the apex, the hidden ground from the eye.
+	// The band at 1, the wedge at the apex from the eye's ray to its lit line, and the fin beside that falling across to 0.
+	// Each out to `farMm` from the apex.
 	void appendShadowBand(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out);
 
 	// How dark one colonist's cover draws the ground at a point: 1 outside his bright shape, and inside it the greatest of
-	// his feather and his shadow bands. A soft body's shadow is left out.
+	// his feather, his shadow bands, and, where he has any, what hides ground from him. A soft body's shadow is left out.
 	struct DrawnGround {
 		const geometry::Ring&			   bright;
 		std::span<const DirectedEdge>	   rim;

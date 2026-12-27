@@ -258,6 +258,9 @@ namespace worldview {
 				 .ease = eased}
 			);
 		}
+		if (!edgesDrawn.empty()) {
+			appendHiddenGround(hidingFaces, frameEye, brightReachMm + kBandPastBrightMm, bandTriangles);
+		}
 		bandsBuilt = true;
 		bandEye = frameEye;
 		bandTunables = frameTunables;
