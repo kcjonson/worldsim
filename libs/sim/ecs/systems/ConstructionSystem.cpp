@@ -780,16 +780,19 @@ namespace ecs {
 		}
 		mix(0);
 		for (const construction::Opening& opening : m_constructionWorld->openings()) {
-			mix(opening.id * 2 + (opening.state == construction::FoundationState::Built ? 1 : 0));
+			mix(opening.id * 4 + (opening.state == construction::FoundationState::Built ? 1 : 0) +
+				(opening.setting == construction::DoorSetting::LockedClosed ? 2 : 0));
 		}
 		return hash;
 	}
 
 	void ConstructionSystem::refreshWallStands() {
-		if (m_constructionWorld == nullptr || m_constructionWorld->version() == wallSidesVersion) {
+		if (m_constructionWorld == nullptr || (m_constructionWorld->version() == wallSidesVersion &&
+											   m_constructionWorld->doorSettingVersion() == wallSidesDoorSettingVersion)) {
 			return;
 		}
 		wallSidesVersion = m_constructionWorld->version();
+		wallSidesDoorSettingVersion = m_constructionWorld->doorSettingVersion();
 		const std::uint64_t inputs = wallSidesInputs();
 		if (inputs == wallSidesHash) {
 			return;

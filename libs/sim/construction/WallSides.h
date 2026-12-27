@@ -25,8 +25,8 @@ namespace construction {
 	// seam against its side, already joined through built walls and seam closures (SeamClosure.h); then each side is
 	// judged by the region it opens onto once the segment is built (past a neighbour's wall back to back with it):
 	// open ground, or a room
-	// joined to open ground through built doors (pathable openings) room to room, is a way out; a room whose
-	// only openings are windows or door blueprints is not.
+	// joined to open ground through built doors that are not locked, room to room, is a way out; a room whose
+	// only openings are windows, door blueprints, or locked doors is not.
 	class WallClosure {
 	  public:
 		WallClosure(const ConstructionWorld& world, SegmentId segment);
