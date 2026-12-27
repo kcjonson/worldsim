@@ -119,6 +119,12 @@ namespace world_sim {
 				<< "\",\"pointCount\":" << status.pointCount << ",\"areaSquareMeters\":" << jsonNumber(static_cast<double>(status.areaSquareMeters))
 				<< ",\"valid\":" << (status.valid ? "true" : "false") << ",\"message\":\"" << jsonEscape(status.message)
 				<< "\",\"hint\":\"" << jsonEscape(statusHint(status).text) << "\"";
+			if (status.mode) {
+				out << ",\"use\":\"" << (status.use == AreaUse::Field ? "field" : "foundation") << "\"";
+			}
+			if (status.rowMillidegrees) {
+				out << ",\"rowDegrees\":" << jsonNumber(*status.rowMillidegrees / 1000.0);
+			}
 			if (status.wall) {
 				out << ",\"thicknessPreset\":\"" << jsonEscape(status.thicknessPreset)
 					<< "\",\"segmentLengthMeters\":" << jsonNumber(static_cast<double>(status.segmentLengthMeters))

@@ -103,7 +103,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; ///< Called when an item is given to a colonist, or shared
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; ///< Called when a colonist is told to wear a garment, or nobody
 			std::function<void(ecs::EntityID bed)> onCommunalChosen; ///< Called when a bed is set communal
-			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
+			std::function<void(const std::string&)> onStructureSelected; ///< Called when a drawing tool (e.g. "foundation" or "field") is chosen
 			std::function<void(assets::DrawingMode)>
 				onDrawingModeSelected; ///< Called when the config strip's tool picker picks a drawing mode
 			std::function<void(const std::string&)> onConstructionMaterialSelected; ///< Called when a config-strip material card is clicked
@@ -176,8 +176,8 @@ namespace world_sim {
 		// The door and window thickness cards, the same for every opening type and material.
 		void			   showOpeningThicknesses(const assets::ConstructionRegistry& construction);
 		void			   setConstructionStatus(const DrawingStatus& status);
-		// The key guide over the strip, for the drawing tool on (none while none is).
-		void			   setKeyGuide(std::optional<ToolKind> tool, bool placing, const DrawingSettings& settings, bool collapsed);
+		// The key guide over the strip, for the drawing tool on (none while none is) and what an area tool draws.
+		void setKeyGuide(std::optional<ToolKind> tool, AreaUse use, bool placing, const DrawingSettings& settings, bool collapsed);
 		void			   setRoomsOverlayActive(bool active);
 		// The wall view shown, which the GameplayBar's wall view button names.
 		void			   setWallLook(worldview::WallLook look);

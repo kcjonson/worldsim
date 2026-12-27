@@ -6,6 +6,7 @@
 
 #include "GameStartConfig.h"
 #include <construction/ConstructionPoints.test.h>
+#include <construction/DrawnAreas.h>
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
@@ -67,6 +68,8 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
+#include <fields/FieldConfig.h>
+#include <fields/FieldStore.h>
 #include <nlohmann/json.hpp>
 #include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
@@ -216,7 +219,7 @@ namespace world_sim::testing {
 					.onDrawingModeSelected =
 						[this](assets::DrawingMode mode) {
 							pickedModes.push_back(mode);
-							drawingSystem->pickAreaTool(drawingSystem->foundations(), mode);
+							drawingSystem->pickMode(mode);
 						},
 					.onOpeningThicknessSelected = [this](const std::string& name) { drawingSystem->setActiveOpeningThickness(name); },
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
@@ -237,6 +240,8 @@ namespace world_sim::testing {
 				camera.setCenter(ecs::test::kLanding);
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
+				areas.emplace(drawingSystem->world(), fieldStore);
+				drawingSystem->setFields(fieldStore, *areas);
 				gameUI->showCatalogue(
 					assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->foundations().material()
 				);
@@ -274,7 +279,7 @@ namespace world_sim::testing {
 			void update(const app::FrameContext& frame) override {
 				worldview::test::showNow(world, movers, frame.dt);
 				gameUI->setConstructionStatus(drawingSystem->status());
-				gameUI->setKeyGuide(drawingSystem->activeTool(), false, drawingSettings, drawingSystem->keyGuideCollapsed());
+				gameUI->setKeyGuide(drawingSystem->activeTool(), drawingSystem->areaUse(), false, drawingSettings, drawingSystem->keyGuideCollapsed());
 				gameUI->update(
 					static_cast<float>(frame.dt),
 					camera,
@@ -411,6 +416,8 @@ namespace world_sim::testing {
 			Entities						 spawned;
 			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;
+			fields::FieldStore				 fieldStore{fields::FieldConfig{}};
+			std::optional<construction::DrawnAreas> areas;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
 			std::vector<assets::DrawingMode> pickedModes;
@@ -1149,7 +1156,13 @@ namespace world_sim::testing {
 		EXPECT_TRUE(allEnabled(itemsOf("build_dropdown")));
 		EXPECT_FALSE(itemsOf("production_dropdown").empty());
 		EXPECT_TRUE(allEnabled(itemsOf("production_dropdown")));
-		EXPECT_TRUE(noneEnabled(itemsOf("zones_dropdown")));
+		std::vector<std::string> zonesOffered;
+		for (const sitka::MenuItem& item : itemsOf("zones_dropdown")) {
+			if (item.enabled) {
+				zonesOffered.push_back(item.id);
+			}
+		}
+		EXPECT_EQ(zonesOffered, std::vector<std::string>{"zones_menu_field"});
 		EXPECT_TRUE(shown("rooms_toggle")->isEnabledInTree());
 		EXPECT_TRUE(shown("wall_view_toggle")->isEnabledInTree());
 	}
@@ -1169,16 +1182,13 @@ namespace world_sim::testing {
 			  Entry{"build_dropdown", "build_menu_wall", "build wall"},
 			  Entry{"build_dropdown", "build_menu_door", "build door"},
 			  Entry{"build_dropdown", "build_menu_window", "build window"},
+			  Entry{"zones_dropdown", "zones_menu_field", "build field"},
 			  Entry{"production_dropdown", "production_menu_CraftingArea", "place CraftingArea"},
 			  Entry{"production_dropdown", "production_menu_SleepingSpot", "place SleepingSpot"}}) {
 			scene.calls.clear();
 			press(entry.dropdown);
 			press(entry.id);
 			EXPECT_EQ(scene.calls, std::vector<std::string>{entry.call}) << entry.id;
-		}
-		press("zones_dropdown");
-		for (const char* id : {"zones_menu_stockpile", "zones_menu_growing", "zones_menu_dumping"}) {
-			EXPECT_NE(shown(id), nullptr) << id;
 		}
 	}
 
@@ -1573,6 +1583,30 @@ namespace world_sim::testing {
 		press("config_strip_tool_Rectangle");
 		EXPECT_EQ(scene.modePicks().back(), assets::DrawingMode::Rectangle);
 		EXPECT_TRUE(scene.drawing().isRectangleTool());
+	}
+
+	// A field's strip has the tool picker and its row direction, but no material: a field is made of nothing. The picker
+	// goes on drawing a field.
+	TEST_F(SceneLayout, AFieldsStripShowsItsRowsAndNoMaterials) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			opened.drawing().activateAreaTool(opened.drawing().fields(), assets::DrawingMode::Rectangle);
+		});
+		const auto rowsRead = [this] {
+			const auto* line = static_cast<const sitka::Text*>(shown("config_strip_readout_bottom"));
+			return line != nullptr ? line->getText() : std::string{"(none)"};
+		};
+		frame();
+		ASSERT_NE(shown("config_strip_tools"), nullptr);
+		EXPECT_EQ(shown("config_strip_materials"), nullptr);
+		EXPECT_EQ(rowsRead(), "Rows: -");
+		EXPECT_EQ(lintEverywhere(), "");
+		press("config_strip_tool_Freeform");
+		frame();
+		EXPECT_EQ(scene.drawing().areaUse(), AreaUse::Field);
+		EXPECT_EQ(shown("config_strip_materials"), nullptr);
+		EXPECT_EQ(rowsRead(), "Points: 0  Rows: -");
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({}), "");
 	}
 
 	// Modify draws in Freeform whatever the foundation tool setting, so the strip shows no tool picker,
@@ -4502,20 +4536,20 @@ namespace world_sim::testing {
 			ASSERT_NE(foot, nullptr) << when;
 			EXPECT_EQ(childrenOf(*foot).size(), content.foot.size()) << when;
 		};
-		expectBuiltFrom(keyGuideContent(ToolKind::Wall, scene.drawingSettings), "the wall tool");
-		EXPECT_FALSE(keyGuideContent(ToolKind::Wall, scene.drawingSettings).legendRows.empty());
+		expectBuiltFrom(keyGuideContent(ToolKind::Wall, AreaUse::Foundation, scene.drawingSettings), "the wall tool");
+		EXPECT_FALSE(keyGuideContent(ToolKind::Wall, AreaUse::Foundation, scene.drawingSettings).legendRows.empty());
 
 		scene.drawing().activateAreaTool(scene.drawing().foundations(), assets::DrawingMode::Freeform);
 		frame();
-		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, scene.drawingSettings), "the Freeform tool");
+		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, scene.drawingSettings), "the Freeform tool");
 
 		scene.drawingSettings = everyHelperOn();
 		frame();
-		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, scene.drawingSettings), "every helper on");
+		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, scene.drawingSettings), "every helper on");
 
 		scene.drawingSettings = {.showKeyGuide = true};
 		frame();
-		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, scene.drawingSettings), "every helper off");
+		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, scene.drawingSettings), "every helper off");
 		EXPECT_EQ(shown("key_guide_legend"), nullptr);
 	}
 

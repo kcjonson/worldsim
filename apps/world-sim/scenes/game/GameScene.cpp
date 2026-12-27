@@ -298,6 +298,8 @@ namespace {
 							m_drawingSystem->pickAreaTool(
 								m_drawingSystem->foundations(), world_sim::UserSettings::Get().drawing.foundationMode
 							);
+						} else if (structure == "field") {
+							m_drawingSystem->pickAreaTool(m_drawingSystem->fields(), world_sim::UserSettings::Get().drawing.fieldMode);
 						} else if (structure == "wall") {
 							m_drawingSystem->activateWallTool();
 						} else if (structure == "door") {
@@ -309,8 +311,13 @@ namespace {
 				.onDrawingModeSelected =
 					[this](assets::DrawingMode mode) {
 						if (m_drawingSystem) {
-							m_drawingSystem->pickAreaTool(m_drawingSystem->foundations(), mode);
-							LOG_INFO(Game, "Setting: foundation mode -> %s", world_sim::drawingModeName(mode));
+							m_drawingSystem->pickMode(mode);
+							LOG_INFO(
+								Game,
+								"Setting: %s mode -> %s",
+								m_drawingSystem->areaUse() == world_sim::AreaUse::Field ? "field" : "foundation",
+								world_sim::drawingModeName(mode)
+							);
 							world_sim::UserSettings::Get().save(owner->settings());
 						}
 					},
@@ -1095,6 +1102,7 @@ namespace {
 			gameUI->setConstructionStatus(m_drawingSystem->status());
 			gameUI->setKeyGuide(
 				m_drawingSystem->activeTool(),
+				m_drawingSystem->areaUse(),
 				m_placementSystem->state() == world_sim::PlacementState::Placing,
 				world_sim::UserSettings::Get().drawing,
 				m_drawingSystem->keyGuideCollapsed()
@@ -1382,14 +1390,14 @@ namespace {
 
 	  private:
 		// The world's one-press keys; false for a key that isn't one, or does nothing now. `freeform` is Alt held,
-		// which turns a placed item by a degree instead of to the next stop.
+		// which turns a placed item, or a field's rows, by a degree instead of to the next stop.
 		bool handleHotkey(sitka::Key key, bool freeform) {
 			auto& timeSystem = ecsWorld->getSystem<ecs::TimeSystem>();
 			switch (key) {
-				case sitka::Key::Q: // turns the item being placed counter-clockwise
-					return m_placementSystem->handleTurnKey(-1, freeform);
+				case sitka::Key::Q: // turns the rows of the field being drawn, or the item being placed, counter-clockwise
+					return m_drawingSystem->turnRows(-1, freeform) || m_placementSystem->handleTurnKey(-1, freeform);
 				case sitka::Key::E: // and clockwise
-					return m_placementSystem->handleTurnKey(1, freeform);
+					return m_drawingSystem->turnRows(1, freeform) || m_placementSystem->handleTurnKey(1, freeform);
 				case sitka::Key::Backspace: // the last placed point, while drawing
 					if (!m_drawingSystem->isActive()) {
 						return false;

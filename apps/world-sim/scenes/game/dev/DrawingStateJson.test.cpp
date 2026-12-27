@@ -244,6 +244,11 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 			.active = true, .mode = assets::DrawingMode::Freeform, .pointCount = points, .valid = valid, .message = message
 		};
 	};
+	const auto field = [](assets::DrawingMode mode, int points, bool valid, const char* message) {
+		return DrawingStatus{
+			.active = true, .mode = mode, .use = world_sim::AreaUse::Field, .pointCount = points, .valid = valid, .message = message
+		};
+	};
 	const auto wall = [](int points, bool valid, const char* message) {
 		return DrawingStatus{.active = true, .wall = true, .pointCount = points, .valid = valid, .message = message};
 	};
@@ -266,6 +271,12 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		{"freeform, refused", freeform(3, false, "crosses itself"), "crosses itself", StatusHintTone::Crit},
 		{"freeform, refused with one point", freeform(1, false, "crosses itself"), "crosses itself", StatusHintTone::Crit},
 		{"freeform, invalid with no message", freeform(3, false, ""), "Ready", StatusHintTone::Ok},
+		{"field, no corner", field(assets::DrawingMode::Rectangle, 0, true, ""), "Ready", StatusHintTone::Ok},
+		{"field, two points", field(assets::DrawingMode::Freeform, 2, true, ""), "Ready", StatusHintTone::Ok},
+		{"field, refused",
+		 field(assets::DrawingMode::Freeform, 2, false, "overlaps Field 1"),
+		 "overlaps Field 1",
+		 StatusHintTone::Crit},
 		{"modify, no point", modify(0, false, true, ""), "Start on the foundation's edge", StatusHintTone::Ok},
 		{"modify, first point off the edge",
 		 modify(0, false, false, "start on the foundation's edge"),
@@ -299,4 +310,22 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		const auto parsed = nlohmann::json::parse(render(shot));
 		EXPECT_EQ(parsed.at("status").at("hint").get<std::string>(), entry.text) << entry.name;
 	}
+}
+
+// The status names what an area tool draws, and which way its rows run once it has a shape; no other tool has either.
+TEST(DrawingStateJson, AnAreaToolNamesItsUseAndAFieldItsRowDirection) {
+	const auto statusOf = [](const world_sim::DrawingStatus& status) {
+		DrawingSnapshot shot;
+		shot.status = status;
+		return nlohmann::json::parse(render(shot)).at("status");
+	};
+	const auto field = statusOf(
+		{.active = true, .mode = assets::DrawingMode::Rectangle, .use = world_sim::AreaUse::Field, .rowMillidegrees = 22500, .pointCount = 1}
+	);
+	EXPECT_EQ(field.at("use").get<std::string>(), "field");
+	EXPECT_DOUBLE_EQ(field.at("rowDegrees").get<double>(), 22.5);
+	const auto foundation = statusOf({.active = true, .mode = assets::DrawingMode::Freeform});
+	EXPECT_EQ(foundation.at("use").get<std::string>(), "foundation");
+	EXPECT_FALSE(foundation.contains("rowDegrees"));
+	EXPECT_FALSE(statusOf({.active = true, .wall = true}).contains("use"));
 }

@@ -229,11 +229,14 @@ namespace world_sim {
 		/// Draw `area` in `mode`. Enters Drawing. `area` outlives the tool.
 		void activateAreaTool(AreaTarget& area, assets::DrawingMode mode);
 
-		/// The Build menu's Foundation entry and the config strip's tool picker: draw `area` in
+		/// An area's menu entry (Build > Foundation, Zones > Field): draw `area` in
 		/// `mode`, dropping any other tool's shape in progress, and make it the Drawing Settings'
 		/// mode for that use, what its menu entry opens. With that tool already on, nothing
 		/// changes and its shape in progress stays.
 		void pickAreaTool(AreaTarget& area, assets::DrawingMode mode);
+
+		/// The config strip's tool picker: pickAreaTool for the area being drawn.
+		void pickMode(assets::DrawingMode mode) { pickAreaTool(*area_, mode); }
 
 		/// An area tool left on with nothing placed switches to the mode the Drawing Settings
 		/// now hold (a preset pressed over the paused game); one with a point or a pressed
@@ -271,6 +274,8 @@ namespace world_sim {
 		[[nodiscard]] const world::Frame& toolFrame() const { return frame_; }
 		/// The tool on, while one is.
 		[[nodiscard]] std::optional<ToolKind> activeTool() const { return isActive() ? std::optional<ToolKind>(activeTool_) : std::nullopt; }
+		/// What the area tools draw; the last one's while another tool is on.
+		[[nodiscard]] AreaUse areaUse() const { return area_->use(); }
 		[[nodiscard]] bool isWallTool() const { return activeTool_ == ToolKind::Wall; }
 		[[nodiscard]] bool isRectangleTool() const { return isActive() && activeTool_ == ToolKind::Rectangle; }
 

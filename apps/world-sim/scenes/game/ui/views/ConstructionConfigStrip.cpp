@@ -1,6 +1,7 @@
 #include "ConstructionConfigStrip.h"
 
 #include "scenes/game/world/construction/DrawingStatusHint.h"
+#include "scenes/game/world/construction/RowDirection.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
@@ -262,7 +263,7 @@ namespace world_sim {
 	void ConstructionConfigStrip::setStatus(const DrawingStatus& value) {
 		const bool picksChanged = status.material != value.material || status.thicknessPreset != value.thicknessPreset ||
 								  status.wall != value.wall || status.modify != value.modify ||
-								  status.subtractToggle != value.subtractToggle || status.mode != value.mode ||
+								  status.subtractToggle != value.subtractToggle || status.mode != value.mode || status.use != value.use ||
 								  status.opening != value.opening || status.openingThickness != value.openingThickness ||
 								  status.openingThicknessesRefused != value.openingThicknessesRefused || pointerOnStrip != isHovered();
 		status = value;
@@ -316,8 +317,9 @@ namespace world_sim {
 		if (status.mode.has_value()) {
 			std::erase_if(offeredMaterials, [](const auto& material) { return !foundationMaterialRefusal(material.first).empty(); });
 		}
-		// Modify keeps the foundation's material, so there's nothing to pick.
-		materialRow->setVisible(!status.modify && !offeredMaterials.empty());
+		// Modify keeps the foundation's material and a field has none, so there's nothing to pick.
+		const bool drawingField = status.mode && status.use == AreaUse::Field;
+		materialRow->setVisible(!status.modify && !drawingField && !offeredMaterials.empty());
 		materialRow->reconcileChildren(
 			offeredMaterials,
 			[](const std::pair<std::string, float>& material) { return material.first; },
@@ -386,17 +388,22 @@ namespace world_sim {
 		}
 
 		const bool rectangle = status.mode == assets::DrawingMode::Rectangle;
+		const bool field = status.mode && status.use == AreaUse::Field;
 		// A rectangle has no points to count, and its size reads at the cursor.
-		bottom->setVisible(!rectangle);
+		bottom->setVisible(!rectangle || field);
 		if (status.modify) {
 			// The edit and the foundation's material, then the outline the commit would leave and how
 			// much it changes the foundation by.
 			top->setText("Modify foundation (" + lowercase(status.material) + ")");
 			bottom->setText(std::format("Area: {:.1f} m\xC2\xB2 ({:+.1f})", status.areaSquareMeters, status.areaDeltaSquareMeters));
 		} else if (status.mode) {
-			// The shape's area and its point count (hidden for a rectangle).
+			// The shape's area, then its point count (none for a rectangle) and a field's row direction.
 			top->setText(std::format("Area: {:.1f} m\xC2\xB2", status.areaSquareMeters));
-			bottom->setText(std::format("Points: {}", status.pointCount));
+			std::string detail = rectangle ? std::string{} : std::format("Points: {}", status.pointCount);
+			if (field) {
+				detail += (detail.empty() ? "Rows: " : "  Rows: ") + (status.rowMillidegrees ? rowDirectionText(*status.rowMillidegrees) : "-");
+			}
+			bottom->setText(std::move(detail));
 		} else if (status.opening) {
 			// The type comes from the Build menu and the thickness from the cards; the validity line carries the
 			// snap and placement feedback.

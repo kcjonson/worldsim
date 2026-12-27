@@ -31,7 +31,7 @@ namespace world_sim {
 		// A tool's rows as the player reads them, "Keys: Action." each.
 		std::string rowsRead(ToolKind tool) {
 			std::string read;
-			for (const KeyGuideKeyRow& row : keyGuideContent(tool, DrawingSettings{}).keyRows) {
+			for (const KeyGuideKeyRow& row : keyGuideContent(tool, AreaUse::Foundation, DrawingSettings{}).keyRows) {
 				read += (read.empty() ? "" : " ") + phrase(row.keys) + ": " + row.action + ".";
 			}
 			return read;
@@ -53,7 +53,7 @@ namespace world_sim {
 
 		std::vector<LegendGlyph> glyphs(ToolKind tool, const DrawingSettings& settings) {
 			std::vector<LegendGlyph> shown;
-			for (const KeyGuideLegendRow& row : keyGuideContent(tool, settings).legendRows) {
+			for (const KeyGuideLegendRow& row : keyGuideContent(tool, AreaUse::Foundation, settings).legendRows) {
 				shown.push_back(row.glyph);
 			}
 			return shown;
@@ -101,10 +101,24 @@ namespace world_sim {
 		);
 	}
 
+	// Drawing a field adds the keys that turn its rows, before the row for Alt.
+	TEST(KeyGuideContentTest, AFieldListsTheKeysThatTurnItsRows) {
+		for (const ToolKind tool : {ToolKind::Rectangle, ToolKind::Freeform}) {
+			std::vector<KeyGuideKeyRow>		  rows = keyGuideContent(tool, AreaUse::Field, DrawingSettings{}).keyRows;
+			const std::vector<KeyGuideKeyRow> foundation = keyGuideContent(tool, AreaUse::Foundation, DrawingSettings{}).keyRows;
+			ASSERT_EQ(rows.size(), foundation.size() + 1);
+			const auto turn = rows.end() - 2;
+			EXPECT_EQ(phrase(turn->keys), "Q / E");
+			EXPECT_EQ(turn->action, "Turn the rows");
+			rows.erase(turn);
+			EXPECT_EQ(rows, foundation);
+		}
+	}
+
 	// Only the keys themselves are chips, in every tool's rows; the words among them are not.
 	TEST(KeyGuideContentTest, OnlyKeysAreChips) {
 		for (const ToolKind tool : kEveryTool) {
-			for (const KeyGuideKeyRow& row : keyGuideContent(tool, DrawingSettings{}).keyRows) {
+			for (const KeyGuideKeyRow& row : keyGuideContent(tool, AreaUse::Field, DrawingSettings{}).keyRows) {
 				ASSERT_FALSE(row.keys.empty()) << row.action;
 				EXPECT_TRUE(row.keys.front().chip) << row.action;
 				for (const KeyGuidePart& part : row.keys) {
@@ -123,11 +137,11 @@ namespace world_sim {
 		}
 		EXPECT_EQ(actions, (std::vector<std::string>{"Turn", "Turn to face the pointer", "Hold to turn freely", "Leave"}));
 		EXPECT_TRUE(content.legendRows.empty());
-		EXPECT_EQ(content.foot, keyGuideContent(ToolKind::Freeform, DrawingSettings{}).foot);
+		EXPECT_EQ(content.foot, keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, DrawingSettings{}).foot);
 	}
 
 	TEST(KeyGuideContentTest, TheFootLineSaysHowToHideIt) {
-		const KeyGuideContent content = keyGuideContent(ToolKind::Freeform, DrawingSettings{});
+		const KeyGuideContent content = keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, DrawingSettings{});
 		ASSERT_EQ(content.foot.size(), 4U);
 		EXPECT_EQ(
 			content.foot,
@@ -165,7 +179,7 @@ namespace world_sim {
 
 	TEST(KeyGuideContentTest, LegendRowsReadAsTheDesignSpecsLines) {
 		std::vector<std::string> lines;
-		for (const KeyGuideLegendRow& row : keyGuideContent(ToolKind::Freeform, everyHelper()).legendRows) {
+		for (const KeyGuideLegendRow& row : keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, everyHelper()).legendRows) {
 			lines.push_back(row.text);
 		}
 		EXPECT_EQ(
@@ -181,8 +195,8 @@ namespace world_sim {
 	}
 
 	TEST(KeyGuideContentTest, TheRectangleAndOpeningToolsHaveNoLegend) {
-		EXPECT_TRUE(keyGuideContent(ToolKind::Rectangle, everyHelper()).legendRows.empty());
-		EXPECT_TRUE(keyGuideContent(ToolKind::Opening, everyHelper()).legendRows.empty());
+		EXPECT_TRUE(keyGuideContent(ToolKind::Rectangle, AreaUse::Field, everyHelper()).legendRows.empty());
+		EXPECT_TRUE(keyGuideContent(ToolKind::Opening, AreaUse::Foundation, everyHelper()).legendRows.empty());
 	}
 
 	TEST(KeyGuideToggleTest, TheQuestionMarkCharacterAndAPressOfHToggleIt) {
