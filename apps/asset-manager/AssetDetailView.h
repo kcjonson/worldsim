@@ -9,8 +9,9 @@
 // Vectors / Bake switch; Bake swaps both columns for its GroundBakeView.
 //
 // A skeleton figure def shows its FigurePreview in place of both columns, its validation issues and source XML under the
-// figure's own facts. A garment def shows its picture by itself, nobody in it, and beside it the text of every file it
-// is made of: its XML, each slot's drawings, and any script.
+// figure's own facts. A garment def shows its picture by itself, nobody in it, and beside it the same picture at the
+// size a list shows it and larger, in each material it can be made of, and the text of every file it is made of: its
+// XML, each slot's drawings, and any script.
 //
 // A parts def (rotatable-placed-items.md, section 16) shows its item view at a turn instead: step buttons, a
 // degrees entry, and Left / Right (Alt for 1 degree) once the preview has focus; overlay toggles that are the
@@ -72,6 +73,7 @@ namespace asset_manager {
 		void partsInfo(sitka::Ref<sitka::Component> column);
 		void issues(sitka::Ref<sitka::Component> column);
 		void garmentInfo(sitka::Ref<sitka::Component> column);
+		void garmentMaterials(sitka::Ref<sitka::Component> column);
 		void definitionWell(sitka::Ref<sitka::Component> column, bool fill);
 		void fileWell(sitka::Ref<sitka::Component> column, const std::string& kind, const std::filesystem::path& path, bool fill);
 		void applyOverlays();

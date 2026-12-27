@@ -153,6 +153,8 @@ A garment goes by its `label`. At each level the branches come first and then th
 
 A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings and measured parts: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
 
+A list shows the same picture at the height of a line of text, 20 pixels at 100% scale, at the [detail level](#level-of-detail) nearest its size there: at 100%, 24 for a shirt or a coat, 48 for what is small enough to be drawn larger, such as a helmet or a backpack. A screen or interface at a higher scale has more pixels in the same space, and draws a finer level. The asset manager's page of a garment shows it that size, and larger, in each material it can be made of. If it doesn't read there, look for marks tagged too low.
+
 #### What is drawn over what
 
 Along one bone only the outermost plate shows, and where no plate covers a bone the skin does. Cloth is painted over the skin and over the plates of what is worn under it, and what a drawing leaves open shows what is under it.
