@@ -573,7 +573,9 @@ private:
 	/// his pack has room for and his rung may take, ranked after `taken` (0: from the best), with its claim; true when it
 	/// found one. Asked as the first take starts and after each take that lifted goods, so the step runs once an item.
 	bool takeNextOfEvery(const ChainActor& actor, const assets::DoStep& step, uint32_t taken);
-	bool buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
+	/// Refused with nothing to put or nowhere to put it; Ended when its storage container is to have none of it now
+	/// (AIDecisionSystem::mostToPutIn).
+	DoStart buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
 	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
 	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
 	/// `<craft>`: Started on the station's current job while its store holds every input of it, else Ended, as the

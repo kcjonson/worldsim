@@ -74,6 +74,13 @@
       <bonus>150</bonus>
     </SameGoods>
 
+    <!-- Cut for it: what a haul of a loose pile gains toward the container the pile was cut for, while that is short of its
+         minimum. Past the three levels a Critical container has on a Low one it leaves 600, so a Critical one just as short,
+         right beside the pile, wins only when the other is 180 m off or more. -->
+    <BoundGoods>
+      <bonus>1500</bonus>
+    </BoundGoods>
+
     <!-- Waiting: what stocking a loose pile gains for each game hour since it was put down, dropped, or cut. What the world
          scattered has waited for nobody and gains nothing. -->
     <Waiting>

@@ -210,8 +210,8 @@ namespace ecs {
 
 			// Work stocking a storage container (a pile pickup, a pull from another storage container, a carry-in, or a cut toward
 			// a storage root) is weighed by its DESTINATION storage container's level for the item (Low=0..Critical=3), by how
-			// short of its minimum that is, by how long the pile has lain there, and by whether it is more of what he carries
-			// (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
+			// short of its minimum that is, by whether the pile was cut for that, by how long it has lain there, and by
+			// whether it is more of what he carries (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
 			// work. 0 for every non-stocking option.
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
@@ -219,6 +219,7 @@ namespace ecs {
 					option.storagePriorityBias = static_cast<int16_t>(static_cast<int>(*destPriority) * priorityConfig.getStoragePriorityWeight());
 				}
 				option.belowMinimumBonus = stockingChain->goal.refills ? priorityConfig.calculateBelowMinimumBonus(stockingChain->missingShare) : 0.0F;
+				option.boundGoodsBonus = stockingChain->liftsBoundGoods ? priorityConfig.getBoundGoodsBonus() : int16_t{0};
 				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn
 											? priorityConfig.getSameGoodsBonus()
 											: int16_t{0};
@@ -1207,7 +1208,7 @@ namespace ecs {
 		othersNext.reset();
 		loadWalk.reset();
 		awaitingRoom.clear();
-		longestWaits.clear();
+		knownPiles.clear();
 		leftAfterDeliveries.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
@@ -2013,10 +2014,11 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::putAway(
-		EntityID entity, Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
+		EntityID entity, Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why, EntityID boundFor
 	) {
 		const std::string& name = m_registry.getDefName(item);
 		Goods			   goods = removeShared(*world, inventory, name, quantity);
+		goods.boundFor = boundFor;
 		const uint32_t	   setDown = goods.quantity();
 		if (setDown == 0) {
 			return false;
@@ -2186,12 +2188,13 @@ namespace ecs {
 			   ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName);
 	}
 
-	uint32_t AIDecisionSystem::putDownArmful(Inventory& inventory, world::WorldPoint position) {
+	uint32_t AIDecisionSystem::putDownArmful(Inventory& inventory, world::WorldPoint position, EntityID boundFor) {
 		// Put down only when it can land: with no drop callback the goods would leave the world.
 		if (!onDropResource) {
 			return 0;
 		}
-		Goods		   dropped = inventory.putDown(std::string(inventory.leftHand->defName));
+		Goods dropped = inventory.putDown(std::string(inventory.leftHand->defName));
+		dropped.boundFor = boundFor;
 		const uint32_t shared = anyOwned(*world, dropped) ? 0U : dropped.quantity();
 		LOG_DEBUG(Engine, "[AI] Put down %u x %s", dropped.quantity(), dropped.defName().c_str());
 		onDropResource(std::move(dropped), position, position);
@@ -2206,6 +2209,7 @@ namespace ecs {
 			return;
 		}
 		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		const EntityID boundFor = containerBoundFor(task, item);
 		if (offer.kind == ChainEntryKind::Need && selected.critical && !offer.searches()) {
 			if (!onDropResource || !needsFreeHands(entity, selected)) {
 				return;
@@ -2214,7 +2218,8 @@ namespace ecs {
 				m_claims.retire(task.suspended->instanceId);
 				task.discardSuspended();
 			}
-			Goods		   armful = inventory.putDown(std::string(inventory.leftHand->defName));
+			Goods armful = inventory.putDown(std::string(inventory.leftHand->defName));
+			armful.boundFor = boundFor;
 			const uint32_t shared = anyOwned(*world, armful) ? 0U : armful.quantity();
 			ecs::storeOrDropHeld(*world, entity, std::move(armful), position, onDropResource, [this](EntityID container) {
 				storageContainerChanged(container);
@@ -2228,7 +2233,7 @@ namespace ecs {
 		// Goods fetched or cut toward a goal are carried in with what he holds of them.
 		const bool moved = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
 		if (!moved) {
-			carryAbandonedOn(task, item, putDownArmful(inventory, position));
+			carryAbandonedOn(task, item, putDownArmful(inventory, position, boundFor));
 		}
 	}
 
@@ -2257,7 +2262,8 @@ namespace ecs {
 		bool any = false;
 		for (const std::string& name : forbidden) {
 			const uint32_t item = m_registry.getDefNameId(name);
-			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "he may not carry") || any;
+			const EntityID boundFor = containerBoundFor(task, item);
+			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "he may not carry", boundFor) || any;
 		}
 		return any;
 	}

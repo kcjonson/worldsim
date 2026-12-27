@@ -279,14 +279,13 @@ struct ChainOffer {
 	/// first, or of the storage container.
 	bool carryGated = false;
 	bool containerGated = false;
-	/// Work filling a storage container up to its minimum: what it is still short of beyond his own goods, and whether what
-	/// lies past the minimum belongs to a higher one, which would take it from where it lies (mostForRefill).
+	/// Work filling a storage container up to its minimum: what it is still short of beyond his own goods.
 	uint32_t shortage = 0;
-	bool	 restGoesHigher = false;
 	/// Work stocking a storage container (goal.stocks) is scored by the storage container's priority for the item; by how much
-	/// of the minimum it fills (goal.refills) is missing, what others bring counted as there; and by the game hours the pile it
-	/// lifts has lain.
+	/// of the minimum it fills (goal.refills) is missing, what others bring counted as there; by whether the pile it lifts was
+	/// cut for that minimum (ResourceStack::boundFor); and by the game hours the pile has lain.
 	float  missingShare = 0.0F;
+	bool   liftsBoundGoods = false;
 	double waitedHours = 0.0;
 	/// Work as far as its whole trip, to its source and on to its destination, so with goods in hand for storage only what it
 	/// adds to his walk in counts (LoadWalk).
@@ -606,6 +605,11 @@ public:
 	/// forbidden `colonist` to carry them there.
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
 
+	/// The most of its goods a load of `task`, brought for a storage container's minimum, puts down there: what that one is
+	/// short of while another within his work's distance is short of the item too, and else all it has room for. None for any
+	/// other put, and for food and tools, of which what he kept would pass for his own.
+	[[nodiscard]] std::optional<uint32_t> mostToPutIn(EntityID colonist, const Task& task) const;
+
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;
@@ -873,7 +877,7 @@ private:
 	[[nodiscard]] bool holdsArmful(const Inventory& inventory) const;
 
 	/// Put the armful he holds (holdsArmful) down where he stands as a loose pile; the units put down.
-	uint32_t putDownArmful(Inventory& inventory, world::WorldPoint position);
+	uint32_t putDownArmful(Inventory& inventory, world::WorldPoint position, EntityID boundFor = kInvalidEntity);
 
 	/// Starting `selected`, work that moves no two-hand armful he holds, he puts it down first: a pile anyone can haul,
 	/// where held it would keep a chopper's hands full from one marked tree to the next. So he does setting out to search for
@@ -908,9 +912,10 @@ private:
 	[[nodiscard]] uint32_t heldBeyondClaims(const struct Task& task, const struct Inventory& inventory, uint32_t item) const;
 
 	/// Take `quantity` shared units of `item` off him, into storage within reach or onto the ground where he stands
-	/// (storeOrDrop), and log it with `why`. True when he had any.
+	/// (storeOrDrop), bound for `boundFor`, and log it with `why`. True when he had any.
 	bool putAway(
-		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
+		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why,
+		EntityID boundFor = kInvalidEntity
 	);
 
 	/// Somebody else's thing that he holds goes to the ground where he stands, and so does one he was hauling, his own
@@ -1551,23 +1556,13 @@ private:
 	/// to cut (ChainOffer::metersSaved).
 	[[nodiscard]] static float markScoreCeiling(float skill, float meters, const GoalTask* goal, float priority);
 
-	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
-	/// it from where the goods lie: the rest of a load brought for a minimum belongs there. `stored` goods, in another storage
-	/// container, go only to one whose rules name the item, since a category rule pulls nothing out of storage; goods lying
-	/// loose, cut, or in his hands go to either.
-	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self);
-	/// The highest level of the storage containers in storageRoots that would take more of `item` (higherStorageTakes);
-	/// nullopt when none would. Worked out once a decision for each item and `stored`, as nothing it reads moves while
-	/// work is offered.
-	[[nodiscard]] std::optional<StoragePriority> highestLevelTaking(uint32_t item, bool stored, ClaimExclusion self);
-
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
 	);
 
-	/// The most a load of `offer` set out for now may bring from `source`: the shortage alone where what lies past the minimum
-	/// belongs higher up, as it does out of a storage container of a higher level; unbounded otherwise.
+	/// The most a load of `offer` set out for now may bring from `source`: the shortage alone out of a storage container of a
+	/// higher level, which gives nothing for storing alone and would take the rest back; unbounded otherwise.
 	[[nodiscard]] uint32_t mostForRefill(const ChainOffer& offer, const ChainTarget& source);
 
 	/// Does he turn from `kept`, the source he is on his way to, to `other`: only when that can give him something and its trip
@@ -1605,10 +1600,17 @@ private:
 		const ChainDecision& decision, uint32_t containerRoom, uint32_t underWay, EvaluatedOption& option, ChainOffer& offer
 	);
 
-	/// The game hours the pile of `item` lying `at` has waited.
-	[[nodiscard]] double pileWaited(const ChainDecision& decision, uint32_t item, world::WorldPoint at) const;
-	/// The longest any pile of `item` he remembers has waited, worked out once a decision for each item.
-	[[nodiscard]] double longestWait(const ChainDecision& decision, uint32_t item);
+	/// The pile of `item` lying `at`; null for none.
+	[[nodiscard]] const struct ResourceStack* pileAt(uint32_t item, world::WorldPoint at) const;
+	/// What the piles of an item he remembers could add to a score: the game hours the longest there has waited, and the
+	/// storage containers they were cut for.
+	struct PilesKnown {
+		uint32_t			  item = 0;
+		double				  longestWait = 0.0;
+		std::vector<EntityID> boundFor;
+	};
+	/// Worked out once a decision for each item.
+	[[nodiscard]] const PilesKnown& pilesKnown(const ChainDecision& decision, uint32_t item);
 
 	/// Work into storage he has no room for but could go for once what he holds is in (roomIfHisTripEnds). It is shown as no
 	/// room, and its source is asked for only once it could change what he does (unaskedMostFirst).
@@ -1723,6 +1725,12 @@ private:
 	/// those trips (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless
 	/// coming back for more once his goods are in would take him less.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
+
+	/// `option` brings his goods of `item`, `bound` for storage, in to a storage container short of a minimum, and not back
+	/// where they were pulled from.
+	[[nodiscard]] bool isShortOfThem(const struct EvaluatedOption& option, const struct GoodsBound& bound, uint32_t item) const;
+	/// Whether any of `options` does so for another than the one they are bound for.
+	[[nodiscard]] bool anotherIsShort(const std::vector<struct EvaluatedOption>& options, const struct GoodsBound& bound, uint32_t item) const;
 
 	/// Score every option of this decision (rankChainOption), then rank what goes before the score: what goes first
 	/// (EvaluatedOption::leadRank), and what a gathering toward storage does next (weighTopUps).
@@ -1877,12 +1885,8 @@ private:
 	DecisionTrace arrivalOptions;
 	/// This decision's work awaiting room, by chain offer; reused across colonists.
 	std::vector<AwaitingRoom> awaitingRoom;
-	/// What longestWait has worked out this decision; reused across colonists.
-	struct LongestWait {
-		uint32_t item = 0;
-		double	 hours = 0.0;
-	};
-	std::vector<LongestWait> longestWaits;
+	/// What pilesKnown has worked out this decision; reused across colonists.
+	std::vector<PilesKnown> knownPiles;
 	/// What leftOnceDelivered has worked out this decision; reused across colonists.
 	std::vector<LeftOnceDelivered> leftAfterDeliveries;
 	/// The arbitration key of a chain option `currentTask`'s creature is offered, as the decision sets it.
@@ -1893,13 +1897,6 @@ private:
 	std::vector<uint64_t> nearGoals;
 	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
 	std::vector<uint64_t> storageRoots;
-	/// What highestLevelTaking has worked out from storageRoots; emptied when they are found.
-	struct HighestLevelTaking {
-		uint32_t					   item = 0;
-		bool						   stored = false;
-		std::optional<StoragePriority> level;
-	};
-	std::vector<HighestLevelTaking> highestLevelsTaking;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
@@ -2007,9 +2004,6 @@ private:
 	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
 	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
-	/// Goals highestLevelTaking has read since construction. Tests read it to show it reads storage containers' alone, and
-	/// each no more than once a decision for an item and where it lies.
-	uint64_t higherStorageReads = 0;
 #endif
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:

@@ -124,6 +124,7 @@ namespace assets {
 		storagePriorityConfig = StoragePriorityConfig{};
 		belowMinimumConfig = BelowMinimumConfig{};
 		sameGoodsConfig = SameGoodsConfig{};
+		boundGoodsConfig = BoundGoodsConfig{};
 		waitingConfig = WaitingConfig{};
 		ownContainerConfig = OwnContainerConfig{};
 		markBonusConfig = MarkBonusConfig{};
@@ -189,6 +190,9 @@ namespace assets {
 
 		sameGoodsConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("SameGoods"), "SameGoods", "bonus", 0, kInt16Max));
+
+		boundGoodsConfig.bonus =
+			static_cast<int16_t>(reader.childInteger(node.child("BoundGoods"), "BoundGoods", "bonus", 0, kInt16Max));
 
 		const pugi::xml_node waitingNode = node.child("Waiting");
 		waitingConfig.bonusPerHour = static_cast<int16_t>(reader.childInteger(waitingNode, "Waiting", "bonusPerHour", 0, kInt16Max));

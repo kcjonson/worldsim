@@ -4618,39 +4618,6 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(puller)->chain.source.entity(), five);
 	}
 
-	// A Low storage container short of three, beside a High one that takes Stone by its category's rule, as a Storage Box does
-	// until the player changes it: the rest of the Stone goes to the High one, lying loose or in his hands.
-	TEST_F(CraftFromStorageTest, WhatLiesPastAMinimumGoesToAHigherContainerThatTakesTheCategory) {
-		for (const bool inHand : {false, true}) {
-			SCOPED_TRACE(inHand ? "in his hands" : "lying loose");
-			const EntityID colonist = createColonist({0.0F, 0.0F});
-			const auto	   box = [&](glm::vec2 at, const char* item, StoragePriority priority, uint32_t minimum) {
-				  const EntityID made = ruledStorageContainer(
-					  at, {StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum}}
-				  );
-				  remember(colonist, at, "StorageContainer", assets::CapabilityType::Storage);
-				  return made;
-			};
-			const EntityID low = box({4.0F, 0.0F}, "Stone", StoragePriority::Low, 3);
-			const EntityID high = box({0.0F, 10.0F}, "*", StoragePriority::High, 0);
-			if (inHand) {
-				addItem(*world->getComponent<Inventory>(colonist), "Stone", 40);
-			} else {
-				makePile({2.0F, 2.0F}, stoneId, 40);
-				remember(colonist, {2.0F, 2.0F}, "Stone", assets::CapabilityType::Carryable);
-			}
-			for (int frame = 0; frame < 2000 && stored(low, "Stone") + stored(high, "Stone") < 40U; ++frame) {
-				world->update(0.016F);
-				arriveEveryone();
-			}
-			EXPECT_EQ(stored(low, "Stone"), 3U);
-			EXPECT_EQ(stored(high, "Stone"), 37U);
-			world->destroyEntity(colonist);
-			destroyWorldEntity(*world, low);
-			destroyWorldEntity(*world, high);
-		}
-	}
-
 	// A category rule pulls nothing out of storage, so beside a higher container that has only that, a refill out of storage
 	// is a full load: two drawn at a time costs no trip each.
 	TEST_F(CraftFromStorageTest, ARefillOutOfStorageIsAFullLoadBesideAHigherContainerThatTakesTheCategory) {
@@ -4728,43 +4695,6 @@ namespace ecs::test {
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
 	}
 
-	// The same for a cut: another's full load covers the one Stone his three leave short, a higher storage container gets room
-	// for what lies past the minimum, and he learns of a rock nearer by more than the margin. It could give nothing, so he goes
-	// on to his own, past other work.
-	TEST_F(CraftFromStorageTest, ACutKeepsItsSourceWhileANearerOneCanGiveNothing) {
-		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
-		const EntityID cutter = createColonist({0.0F, 0.0F});
-		setMinimum(storageHolding({0.0F, 4.0F}, "Stone", 0, {cutter}, StoragePriority::Low), "Stone", 4);
-		const EntityID high = ruledStorageContainer(
-			{0.0F, -20.0F},
-			{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}},
-			/*slots=*/1
-		);
-		addItem(*world->getComponent<Inventory>(high), "Stick", 1);
-		remember(cutter, {0.0F, -20.0F}, "StorageContainer", assets::CapabilityType::Storage);
-		remember(cutter, {40.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
-		storageHolding({0.0F, 8.0F}, "Stick", 0, {cutter}, StoragePriority::Low);
-		makePile({0.0F, 1.0F}, stickId, 5);
-		remember(cutter, {0.0F, 1.0F}, "Stick", assets::CapabilityType::Carryable);
-		ASSERT_EQ(setsOutOn(cutter), "cut_and_carry_in");
-		const EntityID hauler = createColonist({0.0F, 8.0F});
-		remember(hauler, {0.0F, 4.0F}, "StorageContainer", assets::CapabilityType::Storage);
-		makePile({-8.0F, 0.0F}, stoneId, 6);
-		remember(hauler, {-8.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
-		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
-		takeOut(high, "Stick", 1);
-		for (int frame = 0; frame < 200; ++frame) {
-			world->update(0.016F);
-		}
-		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
-		ASSERT_TRUE(running(hauler, "haul_from_pile"));
-		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 6U);
-		remember(cutter, {10.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
-		decide(cutter);
-		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
-		EXPECT_EQ(getTask(cutter)->chain.source.position, fromLanding(40.0F, 0.0F));
-	}
-
 	// Out and back to the source he is on is 60 m, 50 with the margin off it: one 25.5 m the other way holds him, one 24.5 m
 	// turns him.
 	TEST_F(CraftFromStorageTest, APileOrAStorageContainerHoldsByTheInProgressMargin) {
@@ -4796,53 +4726,6 @@ namespace ecs::test {
 				for (const EntityID each : made) {
 					destroyWorldEntity(*world, each);
 				}
-			}
-		}
-	}
-
-	// A higher storage container gets room for the Sticks while he is on his way to a full load of them, lying loose or in
-	// storage. The load he set out for keeps its size; one nearer that he turns to is the shortage alone.
-	TEST_F(CraftFromStorageTest, ARefillThatTurnsToAnotherSourceTakesTheShortageAloneOnceAHigherContainerHasRoom) {
-		for (const bool isStored : {false, true}) {
-			SCOPED_TRACE(isStored ? "in storage" : "lying loose");
-			const EntityID colonist = createColonist({0.0F, 0.0F});
-			const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
-			setMinimum(low, "Stick", 3);
-			const EntityID high = ruledStorageContainer(
-				{0.0F, -20.0F},
-				{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}},
-				/*slots=*/1
-			);
-			addItem(*world->getComponent<Inventory>(high), "Stone", 1);
-			remember(colonist, {0.0F, -20.0F}, "StorageContainer", assets::CapabilityType::Storage);
-			const auto fortySticks = [&](glm::vec2 at) {
-				if (isStored) {
-					return storageHolding(at, "Stick", 40, {colonist}, StoragePriority::Low);
-				}
-				remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
-				return makePile(at, stickId, 40);
-			};
-			const char*	   chain = isStored ? "haul_from_container" : "haul_from_pile";
-			const EntityID farther = fortySticks({40.0F, 0.0F});
-			ASSERT_EQ(setsOutOn(colonist), chain);
-			ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
-			takeOut(high, "Stone", 1);
-			for (int frame = 0; frame < 200; ++frame) {
-				world->update(0.016F);
-			}
-			decide(colonist);
-			ASSERT_TRUE(running(colonist, chain));
-			EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
-			const EntityID nearer = fortySticks({-10.0F, 0.0F});
-			for (int frame = 0; frame < 200 && metersApart(getTask(colonist)->chain.source.position, fromLanding(-10.0F, 0.0F)) > 1.0F; ++frame) {
-				world->update(0.016F);
-			}
-			ASSERT_TRUE(running(colonist, chain));
-			EXPECT_LT(metersApart(getTask(colonist)->chain.source.position, fromLanding(-10.0F, 0.0F)), 1.0F);
-			EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
-			world->destroyEntity(colonist);
-			for (const EntityID each : {low, high, farther, nearer}) {
-				destroyWorldEntity(*world, each);
 			}
 		}
 	}
@@ -5334,7 +5217,7 @@ namespace ecs::test {
 			system.othersNext.reset();
 			system.loadWalk.reset();
 			system.awaitingRoom.clear();
-			system.longestWaits.clear();
+			system.knownPiles.clear();
 			system.leftAfterDeliveries.clear();
 			system.returnTrips.clear();
 			system.cutShortfalls.clear();
@@ -5666,6 +5549,54 @@ namespace ecs::test {
 				takeOut(low, "Stick", 20);
 			}
 		}
+	}
+
+	// Twelve Sticks for a Low box two short, cut or lying in a pile: ten go on to another Low one that is ten short, far off
+	// though it is, and with nobody else short all twelve go in there. The Critical box beside it, short of nothing, gets none.
+	TEST_F(HaulingScoreTest, WhatALoadHoldsPastAMinimumGoesWhereAnotherIsShort) {
+		for (const bool isCut : {true, false}) {
+			for (const uint32_t farMinimum : {10U, 0U}) {
+				SCOPED_TRACE(::testing::Message() << (isCut ? "cut" : "a pile") << ", the far one short " << farMinimum);
+				startOver();
+				registerHarvestable("FullStickBush", "Stick", 12, 12);
+				const auto box = [&](glm::vec2 at, StoragePriority level, uint32_t minimum) {
+					const EntityID made = boxFor(at, "Stick", 0, minimum);
+					world->getComponent<StorageConfiguration>(made)->rules.back().priority = level;
+					return made;
+				};
+				const EntityID near = box({10.0F, 0.0F}, StoragePriority::Low, 2);
+				const EntityID far = box({60.0F, 0.0F}, StoragePriority::Low, farMinimum);
+				const EntityID critical = box({10.0F, 3.0F}, StoragePriority::Critical, 0);
+				const std::array<EntityID, 1> colonist{createColonist({-3.0F, 0.0F})};
+				if (isCut) {
+					remember(colonist[0], {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+				} else {
+					lay(colonist, {-3.0F, 0.0F}, stickId, 12);
+				}
+				ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") + stored(critical, "Stick") >= 12U; }));
+				EXPECT_EQ(stored(near, "Stick"), farMinimum > 0 ? 2U : 12U);
+				EXPECT_EQ(stored(far, "Stick"), farMinimum);
+				EXPECT_EQ(stored(critical, "Stick"), 0U);
+			}
+		}
+	}
+
+	// A pile fills a Low box three short, all forty of it. The High one then draws what stands above the minimum, and gives
+	// none of it back.
+	TEST_F(HaulingScoreTest, AFullLoadPastAMinimumGoesUpOnceAndNeverBack) {
+		const EntityID low = boxFor({10.0F, 0.0F}, "Stick", 0, 3);
+		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+		const EntityID high = boxFor({20.0F, 0.0F}, "Stick", 0);
+		world->getComponent<StorageConfiguration>(high)->rules.back().priority = StoragePriority::High;
+		const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
+		for (const glm::vec2 at : {glm::vec2{10.0F, 0.0F}, glm::vec2{20.0F, 0.0F}}) {
+			remember(hauler[0], at, "StorageContainer", assets::CapabilityType::Storage);
+		}
+		lay(hauler, {-3.0F, 0.0F}, stickId, 40);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") == 40U; }));
+		ASSERT_TRUE(runUntil([&] { return stored(high, "Stick") == 37U; }));
+		EXPECT_FALSE(runUntil([&] { return stored(high, "Stick") != 37U || carried(hauler[0], "Stick") > 0U; }, 2000));
+		EXPECT_EQ(stored(low, "Stick"), 3U);
 	}
 
 	// Another fills the Low box while he is cutting for it: what he has cut goes to the better one.
@@ -11609,9 +11540,11 @@ namespace ecs::test {
 		void SetUp() override {
 			WorkTableDecisionTest::SetUp();
 			registerTree("Oak", "Wood", kTreeYield);
-			const auto letGo = ecs::countedDrops([this](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint from) {
-				falling.push_back({item, at, quantity, from});
-			});
+			const auto letGo = [this](Goods goods, world::WorldPoint at, world::WorldPoint from) {
+				Falling landing{.item = goods.defName(), .at = at, .boundFor = goods.boundFor, .from = from};
+				landing.quantity = unitsOf(std::move(goods));
+				falling.push_back(landing);
+			};
 			actions->setDropResourceCallback(letGo);
 			ai->setDropResourceCallback(letGo);
 		}
@@ -11630,12 +11563,14 @@ namespace ecs::test {
 			for (const Falling& goods : std::exchange(falling, {})) {
 				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(goods.item);
 				const EntityID there = actions->loosePiles().find(*world, item, goods.at);
+				Goods		   laid = makeGoods(*world, goods.item, goods.quantity);
+				laid.boundFor = goods.boundFor;
 				if (there != kInvalidEntity) {
-					world->getComponent<ResourceStack>(there)->quantity += goods.quantity;
+					layOnPile(*world->getComponent<ResourceStack>(there), std::move(laid));
 				} else {
 					const EntityID pile = world->createEntity();
 					world->addComponent<Appearance>(pile, Appearance{goods.item, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-					makeLoosePile(*world, pile, item, goods.at, goods.quantity);
+					makeLoosePile(*world, pile, goods.at, std::move(laid));
 				}
 				rememberLandedPile(*world, item, goods.at, goods.from);
 				if (watcher != kInvalidEntity) {
@@ -11688,11 +11623,39 @@ namespace ecs::test {
 		struct Falling {
 			std::string		  item;
 			world::WorldPoint at;
-			uint32_t		  quantity;
+			uint32_t		  quantity = 0;
+			EntityID		  boundFor = kInvalidEntity;
 			world::WorldPoint from;
 		};
 		std::vector<Falling> falling;
 	};
+
+	// The Critical box right beside the stump falls as short as the Low one a hundred metres off that the tree was felled for.
+	// The hauler, who had no part in the felling, takes the Wood to the Low one.
+	TEST_F(CutAndLeaveTest, WoodGoesToTheMinimumItWasCutForPastANearerCriticalBoxAsShort) {
+		const auto box = [&](glm::vec2 at, StoragePriority priority) {
+			return ruledStorageContainer(
+				at, {StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = kTreeYield}}
+			);
+		};
+		const EntityID critical = box({-30.0F, 5.0F}, StoragePriority::Critical);
+		addItem(*world->getComponent<Inventory>(critical), "Wood", kTreeYield);
+		const EntityID low = box({70.0F, 0.0F}, StoragePriority::Low);
+		createChopper({-28.0F, 0.0F}, {{-30.0F, 0.0F}});
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
+		world->visitEach<ResourceStack>([&](EntityID, const ResourceStack& pile) {
+			EXPECT_EQ(pile.boundFor, low);
+			return true;
+		});
+		takeOut(critical, "Wood", kTreeYield);
+		const EntityID hauler = createColonist({-28.0F, 1.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		for (auto [pile, stack, at] : world->view<ResourceStack, Location>()) {
+			world->getComponent<Memory>(hauler)->rememberWorldEntity(at.point, woodId, assets::AssetRegistry::Get().getCapabilityMask(woodId));
+		}
+		ASSERT_TRUE(runLanding([&] { return stored(low, "Wood") + stored(critical, "Wood") > 0U; }));
+		EXPECT_EQ(stored(low, "Wood"), kTreeYield);
+	}
 
 	// One only fells and leaves the Wood lying, and the other only hauls it. It goes to the empty Low box with a minimum before
 	// the Critical one as near, or the Low one would stay short and be felled for until the Critical one was full.

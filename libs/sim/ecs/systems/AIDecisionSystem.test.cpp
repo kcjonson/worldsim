@@ -296,9 +296,6 @@ namespace ecs::test {
 
 		/// Times the storage container list has been built so far.
 		uint64_t storageContainerListBuilds() { return world->getSystem<AIDecisionSystem>().storageContainerListBuilds; }
-
-		/// Goals read so far to learn whether a higher storage container would pull a refill out again.
-		uint64_t higherStorageReads() { return world->getSystem<AIDecisionSystem>().higherStorageReads; }
 #endif
 
 		/// An entity at `at` as a work chain's destination: a station a craft is switched to.
@@ -2587,38 +2584,6 @@ namespace ecs::test {
 		EXPECT_EQ(pull->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight()) << "a High storage container";
 		EXPECT_FLOAT_EQ(pull->belowMinimumBonus, assets::PriorityConfig::Get().calculateBelowMinimumBonus(1.0F)) << "all of it missing";
 	}
-
-#ifdef DEVELOPMENT_BUILD
-	// How much a refill may bring is asked of the storage containers alone, however many marks stand about, and of each once
-	// for the Wood lying loose and once for the stored, however many are short of it.
-	TEST_F(AIDecisionSystemTest, WhatARefillMayBringIsAskedOfNoMark) {
-		auto&		   registry = assets::AssetRegistry::Get();
-		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "StorageContainer");
-		for (int index = 0; index < 5; ++index) {
-			const glm::vec2 at{static_cast<float>(index) * 4.0F, 10.0F};
-			makeUmbrellaGoal(makeStorageContainer(at, "StorageContainer", "Wood", ecs::StoragePriority::Medium, /*qty=*/0, /*minAmount=*/5), at, woodId);
-		}
-		const auto colonist = createHuman({0.0F, 0.0F});
-		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, {-5.0F, 0.0F}, woodId, assets::CapabilityType::Carryable);
-		const auto readsInADecision = [&] {
-			const uint64_t before = higherStorageReads();
-			getTask(colonist)->clear();
-			requestDecision(*getTask(colonist));
-			world->update(0.016F);
-			return higherStorageReads() - before;
-		};
-		const uint64_t reads = readsInADecision();
-		EXPECT_GT(reads, 0U);
-		EXPECT_LE(reads, 10U);
-		for (int index = 0; index < 50; ++index) {
-			const glm::vec2 at{static_cast<float>(index), 20.0F};
-			regionMark(woodId, at, "chop", FootprintBounds{world::PointRing{}}, kLanding + at);
-		}
-		EXPECT_EQ(readsInADecision(), reads);
-	}
-#endif
 
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).
 	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityStorageContainers) {

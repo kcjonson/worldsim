@@ -71,7 +71,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
       <bonus>40</bonus>
     </InProgress>
     <StoragePriority><weight>300</weight></StoragePriority>
-    <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>
+    <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>
     <Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>
     <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
@@ -168,7 +168,7 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
 
 namespace {
 	/// What makes up a haul's score, at the shipped values.
-	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>"
+	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>"
 								 "<Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>";
 
 	/// Every bonus an <arbitration> file must give, at the shipped values.
@@ -229,6 +229,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(1)), 32.0F);
 	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(9)), -32.0F);
 	EXPECT_EQ(config.getSameGoodsBonus(), 150);
+	EXPECT_EQ(config.getBoundGoodsBonus(), 1500);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
 	const DecisionRungs& rungs = config.decisionRungs();
 	EXPECT_LT(rungs.criticalNeed, rungs.lowMood);
@@ -419,7 +420,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
 		"<factor>+300</factor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
-		"<SameGoods><bonus> 150 </bonus></SameGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
+		"<SameGoods><bonus> 150 </bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
@@ -438,7 +439,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
 		"<factor>+300</factor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
-		"<SameGoods><bonus>150</bonus></SameGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>-1</maxBonus></Waiting>"
+		"<SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>-1</maxBonus></Waiting>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"

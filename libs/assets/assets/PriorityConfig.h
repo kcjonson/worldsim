@@ -51,6 +51,11 @@ namespace assets {
 		int16_t bonus = 0;
 	};
 
+	/// What a haul gains for a loose pile cut for the minimum it fills (ResourceStack::boundFor).
+	struct BoundGoodsConfig {
+		int16_t bonus = 0;
+	};
+
 	/// What a haul of a loose pile gains for each game hour it has lain there (ResourceStack::waitingSince), up to `maxBonus`.
 	struct WaitingConfig {
 		int16_t bonusPerHour = 0;
@@ -189,6 +194,9 @@ namespace assets {
 		/// What the source a hauler tops his load up from gains.
 		[[nodiscard]] int16_t getSameGoodsBonus() const { return sameGoodsConfig.bonus; }
 
+		/// What a haul gains for a pile cut for the minimum it fills.
+		[[nodiscard]] int16_t getBoundGoodsBonus() const { return boundGoodsConfig.bonus; }
+
 		/// What a haul gains for a pile that has lain `gameHours`.
 		[[nodiscard]] float calculateWaitingBonus(double gameHours) const;
 
@@ -225,6 +233,7 @@ namespace assets {
 		StoragePriorityConfig storagePriorityConfig;
 		BelowMinimumConfig	  belowMinimumConfig;
 		SameGoodsConfig		  sameGoodsConfig;
+		BoundGoodsConfig	  boundGoodsConfig;
 		WaitingConfig		  waitingConfig;
 		OwnContainerConfig	  ownContainerConfig;
 		MarkBonusConfig		  markBonusConfig;

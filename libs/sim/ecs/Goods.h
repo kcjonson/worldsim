@@ -51,11 +51,14 @@ namespace ecs {
 		/// One id a unit when the item is unique, none when it is counted.
 		[[nodiscard]] std::span<const EntityID> uniqueItems() const { return items; }
 
+		/// The storage container whose minimum they were cut or fetched for (ResourceStack::boundFor), if any.
+		EntityID boundFor = kInvalidEntity;
+
 		/// Up to `quantity` units taken off these.
 		Goods split(uint32_t quantity);
 
 		/// Take in `other`, which is the same item (or empty). Another item is refused, logged, and asserted, and both stay
-		/// as they were.
+		/// as they were. Bound goods bind the whole to their container.
 		void join(Goods&& other);
 
 		/// Up to `quantity` units leave these for a place that now holds them, a unique item one at a time.

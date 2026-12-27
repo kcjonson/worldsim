@@ -2065,6 +2065,32 @@ namespace ecs {
 			   carryingForbidden(world->getComponent<WorkPriorities>(colonist), *root, task.chain.goal.item);
 	}
 
+	std::optional<uint32_t> AIDecisionSystem::mostToPutIn(EntityID colonist, const Task& task) const {
+		const ChainGoal& goal = task.chain.goal;
+		if (!goal.refills || !goal.stocks || goal.uniqueItem != kInvalidEntity || carriedAsOwn(m_registry.getDefinitionById(goal.item))) {
+			return std::nullopt;
+		}
+		const GoalTaskRegistry&	  goals = GoalTaskRegistry::Get();
+		const ClaimExclusion	  self = ClaimExclusion::of(task);
+		const auto*				  at = world->getComponent<Location>(colonist);
+		const auto*				  reach = world->getComponent<SourceReachMemo>(colonist);
+		const auto*				  priorities = world->getComponent<WorkPriorities>(colonist);
+		StorageContainerRoomCache rooms;
+		const auto				  roomIn = [&](EntityID container) {
+			return rooms.roomNetOfInbound(*world, m_registry, m_claims, self, container, goal.item);
+		};
+		const auto shortOf = [&](uint64_t root) { return goals.needLeft(*world, m_claims, root, goal.item, NeedBasis::Harvest, self); };
+		const auto takesTheRest = [&](const GoalTask* other) {
+			return other->id != goal.rootGoalId && !other->parentGoalId.has_value() && other->status != GoalStatus::NowhereToStand &&
+				   other->destinationEntity != task.pulledFrom && at != nullptr &&
+				   metersApart(at->point, other->destinationPosition) <= kWorkDistanceLimitMeters && shortOf(other->id) > 0 &&
+				   roomIn(other->destinationEntity) > 0 && !carryingForbidden(priorities, *other, goal.item) &&
+				   (reach == nullptr || !reach->hasVerdict(verdictKeyOf(EntityKey{other->destinationEntity}, other->destinationPosition)));
+		};
+		const uint32_t room = roomIn(task.chain.destination.entity());
+		return std::ranges::any_of(goals.getGoalsByOwner(GoalOwner::StorageGoalSystem), takesTheRest) ? std::min(room, shortOf(goal.rootGoalId)) : room;
+	}
+
 	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
 		const WorkChains& resolved = workChains[workIndex];
 		// A pull between storage containers neither tops a trip up nor is weighed against a cut.
@@ -2144,7 +2170,6 @@ namespace ecs {
 		std::ranges::sort(nearGoals);
 		nearGoals.erase(std::ranges::unique(nearGoals).begin(), nearGoals.end());
 		storageRoots.clear();
-		highestLevelsTaking.clear();
 		m_needs.goodsAbout.clear();
 		// Only a colonist the player has set something for can be on such a cut, so with nothing set this walks nobody.
 		for (auto [cutter, priorities, task] : world->view<WorkPriorities, Task>()) {
@@ -3009,6 +3034,20 @@ namespace ecs {
 		std::sort(workItems.begin() + static_cast<std::ptrdiff_t>(named), workItems.end());
 	}
 
+	bool AIDecisionSystem::isShortOfThem(const EvaluatedOption& option, const GoodsBound& bound, uint32_t item) const {
+		if (option.status != OptionStatus::Available || !carriesIn(option, item)) {
+			return false;
+		}
+		const ChainOffer& offer = chainOffers[option.chainOffer];
+		return offer.gatheringLeg == GatheringLeg::CarryIn && offer.missingShare > 0.0F && offer.destination.entity() != bound.pulledFrom;
+	}
+
+	bool AIDecisionSystem::anotherIsShort(const std::vector<EvaluatedOption>& options, const GoodsBound& bound, uint32_t item) const {
+		return std::ranges::any_of(options, [&](const EvaluatedOption& option) {
+			return isShortOfThem(option, bound, item) && chainOffers[option.chainOffer].destination.entity() != bound.boundFor;
+		});
+	}
+
 	void AIDecisionSystem::rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, DecisionTrace& trace) {
 		if (!gathersAny) {
 			return;
@@ -3027,7 +3066,8 @@ namespace ecs {
 			if (offer.gatheringLeg == GatheringLeg::CarryIn) {
 				const EntityID					into = offer.destination.entity();
 				const std::optional<GoodsBound> bound = offer.goal.stocks ? boundForStorage(task, item) : std::nullopt;
-				const bool						pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->boundFor == into;
+				const bool						pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->boundFor == into &&
+										 (offer.missingShare > 0.0F || !anotherIsShort(trace.options, *bound, item));
 				option.gatheringRank = gatheringRank(
 					GatheringLeg::CarryIn,
 					{.deliveryChosen = pulledForIt || (deliveringTo(task, root, item) &&
@@ -3263,9 +3303,16 @@ namespace ecs {
 			const bool minimumFirst = std::ranges::any_of(options, [&](const EvaluatedOption& option) {
 				return option.tier == delivery.tier && bringsIn(option, goal.item) && fillsItsMinimum(option);
 			});
+			// What is left of them goes to another that is short, whatever the levels.
+			const bool shortFirst = !minimumFirst && bound.has_value() && bound->boundFor != kInvalidEntity && anotherIsShort(options, *bound, goal.item);
+			const auto goesTo = [&](const EvaluatedOption& option) {
+				if (minimumFirst) {
+					return fillsItsMinimum(option);
+				}
+				return shortFirst ? isShortOfThem(option, *bound, goal.item) : !(elsewhere && wherePulledFrom(option));
+			};
 			for (EvaluatedOption& carryIn : options) {
-				if (carryIn.tier == delivery.tier && bringsIn(carryIn, goal.item) && carryIn.gatheringRank == 0 &&
-					(minimumFirst ? fillsItsMinimum(carryIn) : !(elsewhere && wherePulledFrom(carryIn)))) {
+				if (carryIn.tier == delivery.tier && bringsIn(carryIn, goal.item) && carryIn.gatheringRank == 0 && goesTo(carryIn)) {
 					carryIn.gatheringRank = gatheringRank(GatheringLeg::CarryIn, {.addsNoMore = true});
 				}
 			}
@@ -3568,37 +3615,6 @@ namespace ecs {
 		});
 	}
 
-	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self) {
-		return highestLevelTaking(item, stored, self) > m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
-	}
-
-	std::optional<StoragePriority> AIDecisionSystem::highestLevelTaking(uint32_t item, bool stored, ClaimExclusion self) {
-		const auto known = std::ranges::find_if(highestLevelsTaking, [&](const HighestLevelTaking& each) {
-			return each.item == item && each.stored == stored;
-		});
-		if (known != highestLevelsTaking.end()) {
-			return known->level;
-		}
-		std::optional<StoragePriority> highest;
-		for (const uint64_t goalId : storageRoots) {
-#ifdef DEVELOPMENT_BUILD
-			++higherStorageReads;
-#endif
-			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
-			// Stored goods leave for one that names them, or is short of them (mayPull).
-			if (goal == nullptr || (stored && !isNamedByRule(*world, m_registry, goal->destinationEntity, item) &&
-									m_needs.left(*world, m_claims, goalId, item, NeedBasis::Harvest, self) == 0)) {
-				continue;
-			}
-			const auto level = m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item);
-			if (level > highest && m_needs.left(*world, m_claims, goalId, item, NeedBasis::Stock, self) > 0) {
-				highest = level;
-			}
-		}
-		highestLevelsTaking.push_back({.item = item, .stored = stored, .level = highest});
-		return highest;
-	}
-
 	void AIDecisionSystem::offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, DecisionTrace& trace
 	) {
@@ -3717,7 +3733,6 @@ namespace ecs {
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
 		// Filling a storage container to its minimum is worth more than filling it further. Work begun for that keeps its worth
 		// though others fill the storage container meanwhile.
-		uint32_t   mostCarriedIn = std::numeric_limits<uint32_t>::max();
 		const bool refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
 		if (toContainer) {
 			const StorageLevel level = m_needs.of(*world, root.id, item).storage.value_or(StorageLevel{});
@@ -3752,27 +3767,25 @@ namespace ecs {
 				}
 				offer.goal.quantity = std::min(offer.goal.quantity, toCut);
 			}
-			// What a load brings past the minimum belongs to a higher storage container that takes it. Goods fetched for this one
-			// are put down here all the same, and so is food, of which his cargo is only what was fetched for it (cargoToward).
-			const bool fetchedForIt = work.sourceCarried && (atIt || carriedAsOwn(m_registry.getDefinitionById(item)));
-			if (offer.goal.refills && !fetchedForIt && higherStorageTakes(root, item, resolved.withdraws, self)) {
-				if (work.sourceCarried) {
-					mostCarriedIn = left;
-				} else {
-					// His sources are weighed for the load he is on; the one picked is sized once it is known.
-					const uint32_t refill = std::max(offer.shortage, underWay);
-					if (refill == 0) {
-						return;
-					}
-					offer.restGoesHigher = true;
-					offer.goal.quantity = std::min(offer.goal.quantity, refill);
+			// Other goods are shared out where he puts them down (mostToPutIn). Food and tools all go in where they were fetched
+			// for, so while another is short he fetches no more than the shortage.
+			const auto otherShort = [&] {
+				return std::ranges::any_of(storageRoots, [&](uint64_t other) {
+					return other != root.id && m_needs.left(*world, m_claims, other, item, NeedBasis::Harvest, self) > 0;
+				});
+			};
+			if (offer.goal.refills && !work.sourceCarried && carriedAsOwn(m_registry.getDefinitionById(item)) && otherShort()) {
+				const uint32_t refill = std::max(offer.shortage, underWay);
+				if (refill == 0) {
+					return;
 				}
+				offer.goal.quantity = std::min(offer.goal.quantity, refill);
 			}
 		}
 		// A carry-in delivers the `carried` amount: his goods toward the root, no more than it still wants, and no more than a
 		// storage container has room for.
 		if (work.sourceCarried) {
-			const uint32_t carried = std::min(carriedAmount(cargo, rootLeft, toContainer, containerRoom), mostCarriedIn);
+			const uint32_t carried = carriedAmount(cargo, rootLeft, toContainer, containerRoom);
 			if (carried == 0) {
 				return;
 			}
@@ -3999,27 +4012,33 @@ namespace ecs {
 		}
 		offer.goal.stocks = true;
 		const bool pile = offer.source.kind() == ChainTarget::Kind::Thing && offer.source.defNameId == offer.goal.item;
-		offer.waitedHours = pile ? pileWaited(decision, offer.goal.item, offer.source.position) : 0.0;
+		const ResourceStack* lying = pile ? pileAt(offer.goal.item, offer.source.position) : nullptr;
+		offer.waitedHours = hoursWaited(lying, decision.now);
+		offer.liftsBoundGoods = offer.goal.refills && lying != nullptr && lying->boundFor == offer.destination.entity();
 		return true;
 	}
 
-	double AIDecisionSystem::pileWaited(const ChainDecision& decision, uint32_t item, world::WorldPoint at) const {
+	const ResourceStack* AIDecisionSystem::pileAt(uint32_t item, world::WorldPoint at) const {
 		const EntityID lying = m_loosePiles != nullptr ? m_loosePiles->find(*world, item, at) : kInvalidEntity;
-		return hoursWaited(lying != kInvalidEntity ? world->getComponent<ResourceStack>(lying) : nullptr, decision.now);
+		return lying != kInvalidEntity ? world->getComponent<ResourceStack>(lying) : nullptr;
 	}
 
-	double AIDecisionSystem::longestWait(const ChainDecision& decision, uint32_t item) {
-		const auto known = std::ranges::find(longestWaits, item, &LongestWait::item);
-		if (known != longestWaits.end()) {
-			return known->hours;
+	const AIDecisionSystem::PilesKnown& AIDecisionSystem::pilesKnown(const ChainDecision& decision, uint32_t item) {
+		const auto known = std::ranges::find(knownPiles, item, &PilesKnown::item);
+		if (known != knownPiles.end()) {
+			return *known;
 		}
-		double hours = 0.0;
+		PilesKnown piles{.item = item};
 		for (const PlaceKey& key : decision.memory.worldEntitiesOfDef(item)) {
-			const KnownWorldEntity* pile = decision.memory.getWorldEntity(key);
-			hours = pile != nullptr ? std::max(hours, pileWaited(decision, item, pile->position)) : hours;
+			const KnownWorldEntity* remembered = decision.memory.getWorldEntity(key);
+			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
+			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
+			if (pile != nullptr && pile->boundFor != kInvalidEntity) {
+				piles.boundFor.push_back(pile->boundFor);
+			}
 		}
-		longestWaits.push_back({.item = item, .hours = hours});
-		return hours;
+		knownPiles.push_back(std::move(piles));
+		return knownPiles.back();
 	}
 
 	AIDecisionSystem::AwaitingRoom* AIDecisionSystem::awaitingRoomOf(const EvaluatedOption& option) {
@@ -4072,7 +4091,11 @@ namespace ecs {
 		// The trip is no shorter than the straight way to the storage container, less what its legs' lengths are rounded by.
 		constexpr float kRoundingMeters = 0.05F;
 		offer.goal.stocks = true;
-		offer.waitedHours = resolved.cutsSource ? 0.0 : longestWait(decision, offer.goal.item);
+		if (!resolved.cutsSource) {
+			const PilesKnown& piles = pilesKnown(decision, offer.goal.item);
+			offer.waitedHours = piles.longestWait;
+			offer.liftsBoundGoods = offer.goal.refills && std::ranges::find(piles.boundFor, offer.destination.entity()) != piles.boundFor.end();
+		}
 		offer.wholeTrip = resolved.ranksByTrip;
 		EvaluatedOption most = option;
 		most.chainOffer = 0;
@@ -4102,11 +4125,9 @@ namespace ecs {
 	}
 
 	uint32_t AIDecisionSystem::mostForRefill(const ChainOffer& offer, const ChainTarget& source) {
-		// What lies past a minimum belongs with the higher of the two.
 		const auto level = [&](EntityID container) { return m_storageContainerRooms.priority(*world, m_registry, container, offer.goal.item); };
 		const bool boundToShortage =
-			offer.goal.refills && (offer.restGoesHigher || (source.kind() == ChainTarget::Kind::StorageContainer &&
-															level(source.entity()) > level(offer.destination.entity())));
+			offer.goal.refills && source.kind() == ChainTarget::Kind::StorageContainer && level(source.entity()) > level(offer.destination.entity());
 		return boundToShortage ? offer.shortage : std::numeric_limits<uint32_t>::max();
 	}
 
@@ -4646,9 +4667,8 @@ namespace ecs {
 			const uint32_t carry = offer.cutRoom.carry < offer.goal.quantity ? offer.cutRoom.carry : unbounded;
 			const uint32_t container = offer.cutRoom.container < offer.cutRoom.asks ? offer.cutRoom.container : unbounded;
 			request.gateStamp = ((uint64_t{carry} << 32U) | container) ^ lookForTools(decision, offer);
-			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin, and outright while
-			// no other could give him anything (turnsFor).
-			request.keepMarginMeters = mostForRefill(offer, {}) > 0 ? keepMarginMeters() : 0.0F;
+			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin.
+			request.keepMarginMeters = keepMarginMeters();
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
@@ -5138,14 +5158,15 @@ namespace ecs {
 			memory.rememberWorldEntity(offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId));
 		}
 		// Goods left of a pull keep where they came from, unless they go back there, and goods gathered for a minimum that they
-		// are for it, unless they go elsewhere.
+		// are for it, unless they go elsewhere. Brought in to a minimum, they are for that one.
 		const std::optional<GoodsBound> bound = offer.carriesIn && offer.goal.stocks ? boundForStorage(task, offer.goal.item) : std::nullopt;
 		EntityID						pulledFrom = bound.has_value() ? bound->pulledFrom : cargo ? cargo->pulledFrom : kInvalidEntity;
 		if (pulledFrom == offer.destination.entity()) {
 			pulledFrom = kInvalidEntity;
 		}
-		const bool fetchedForMinimum =
-			bound.has_value() ? bound->boundFor != kInvalidEntity && bound->boundFor == offer.destination.entity() : cargo && cargo->fetchedForMinimum;
+		const EntityID wereBoundFor = bound.has_value() ? bound->boundFor : cargo ? cargo->boundFor : kInvalidEntity;
+		const bool	   isBound = pulledFrom != kInvalidEntity || (offer.carriesIn && offer.goal.refills) ||
+							 (wereBoundFor != kInvalidEntity && wereBoundFor == offer.destination.entity());
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
 		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
@@ -5172,8 +5193,8 @@ namespace ecs {
 		if (run == ChainRun::Running && pulledFrom != kInvalidEntity) {
 			task.pulledFrom = pulledFrom;
 		}
-		if (run == ChainRun::Running && fetchedForMinimum) {
-			task.fetchedForMinimum = true;
+		if (run == ChainRun::Running && isBound) {
+			task.boundFor = offer.destination.entity();
 		}
 		if (task.suspended) {
 			m_claims.suspend(entity, task);
