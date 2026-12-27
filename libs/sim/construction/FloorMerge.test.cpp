@@ -1018,7 +1018,7 @@ namespace {
 				const world::Frame& frame = construction::test::drawing::landingFrame();
 				const Ring			its = inFrame(frame, store, store.foundations().front())->outer;
 				const SnapEngine	engine(ConstructionRegistry::Get().snapping(), store, frame);
-				const DrawingAids	guides{.alignToExistingBuildings = true, .guidesFromWorldAxes = true};
+				const DrawingAids	guides{.alignToExistingBuildings = true, .guidesFromNorthAndSouth = true};
 				const auto			westOf = [&](const Vec2i64& corner, double off) {
 					 const Vec2i64 pointer = world::rounded(corner, turned({-wide, off}, degrees));
 					 return committedPoint(engine.snap({}, metersFloatOf(pointer), {.aids = guides}));
@@ -1435,8 +1435,8 @@ namespace {
 			const FoundationId east = floorOf(store, {{{5500, 1000}, {8500, 0}, {8500, 6000}, {5500, 6000}}, {}});
 			store.setState(west, FoundationState::Built);
 			if (partComingOff) {
-				ASSERT_TRUE(store.commitRemoval(
-					west, construction::test::drawing::points({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}}),
+				ASSERT_TRUE(construction::test::commitRemoval(
+					store, west, construction::test::drawing::points({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}}),
 					construction::test::drawing::points({{2000, 0}, {5500, 0}, {5500, 6000}, {0, 6000}, {0, 2000}, {2000, 2000}})
 				).ok());
 			}
@@ -1543,7 +1543,7 @@ namespace {
 		{ // two materials
 			ConstructionWorld store;
 			built(store, floorOf(store, rectangle(0, 0, 4000, 4000)));
-			built(store, store.commitFoundation(construction::test::drawing::points(millimetersOf(rectangle(4000, 0, 8000, 4000))), "Stone").id);
+			built(store, construction::test::commitFoundation(store, construction::test::drawing::points(millimetersOf(rectangle(4000, 0, 8000, 4000))), "Stone").id);
 			EXPECT_TRUE(store.mergeTouching({}).empty());
 		}
 		// While something is pending on one, and one when it is done.
@@ -1554,8 +1554,8 @@ namespace {
 		EXPECT_TRUE(store.mergeTouching({}).empty()) << "the other is a blueprint";
 		built(store, east);
 		EXPECT_TRUE(store.mergeTouching({.floorOrderedDown = [east](const Foundation& floor) { return floor.id == east; }}).empty()) << "ordered down";
-		const RemovalCommitResult removal = store.commitRemoval(
-			east, construction::test::drawing::points({{10000, 0}, {12000, 0}, {12000, 4000}, {10000, 4000}}),
+		const RemovalCommitResult removal = construction::test::commitRemoval(
+			store, east, construction::test::drawing::points({{10000, 0}, {12000, 0}, {12000, 4000}, {10000, 4000}}),
 			construction::test::drawing::points({{6000, 0}, {10000, 0}, {10000, 4000}, {6000, 4000}})
 		);
 		ASSERT_TRUE(removal.ok());
@@ -1649,7 +1649,7 @@ namespace {
 								for (const Vec2d& corner : plans[index].corners) {
 									ring.push_back(rounded(corner + offset));
 								}
-								const CommitResult result = oneFrame ? store.commitFoundation(frame, ring, "Wood") : store.commitFoundation(frame.ring(ring), "Wood");
+								const CommitResult result = oneFrame ? store.commitFoundation(frame, ring, "Wood") : construction::test::commitFoundation(store, frame.ring(ring), "Wood");
 								ASSERT_TRUE(result.ok()) << static_cast<int>(result.status);
 								floors.push_back(result.id);
 							}

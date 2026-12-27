@@ -22,7 +22,7 @@ SVG assets can be used as **texture patterns** to fill code-drawn shapes with ha
 
 **Example - Building Foundation**:
 ```
-Code draws: Rectangular polygon (10x15 tiles)
+Code draws: Rectangular polygon (10 by 15 m)
 Fill with: "concrete_texture.svg" (seamless pattern)
 Result: Foundation with realistic concrete appearance
 ```
@@ -104,7 +104,7 @@ Result: Foundation with realistic concrete appearance
 ### Scale Consistency
 
 **Pattern Resolution**:
-- Define "pattern unit size" (e.g., 1 pattern unit = 0.5 tiles)
+- Define "pattern unit size" (e.g., 1 pattern unit = 0.5 m)
 - All patterns use consistent scale
 - Brick size similar across all brick patterns
 
@@ -266,7 +266,7 @@ Result: Foundation with realistic concrete appearance
 - No need for pre-made foundation sprites
 
 **Flexibility**:
-- 10x10 foundation uses same pattern as 20x5 foundation
+- 10 by 10 m foundation uses same pattern as 20 by 5 m foundation
 - Pattern scales to fit
 - Infinite building configurations
 

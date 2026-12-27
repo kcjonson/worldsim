@@ -1,12 +1,12 @@
 #include "EntityInfoView.h"
 
+#include "scenes/game/ui/components/ChoiceRow.h"
 #include "scenes/game/ui/components/StorageSummary.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/components/Needs.h>
 
 #include <sitka/Context.h>
-#include <sitka/components/Select.h>
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,6 @@ namespace world_sim {
 		constexpr float kIconButtonSize = 18.0F;
 		constexpr float kActionButtonHeight = 26.0F;
 		constexpr float kSlotButtonHeight = 28.0F;
-		constexpr float kChoiceWidth = 180.0F;
 		constexpr float kLogMaxHeight = 240.0F;
 		constexpr float kScrollbarReserve = 10.0F;
 
@@ -54,65 +53,6 @@ namespace world_sim {
 			std::function<void()> onClick;
 			ChoiceSlot			  choice;
 			StorageSlot			  storage;
-		};
-
-		std::vector<sitka::SelectOption> selectOptions(const std::vector<ChoiceSlot::Option>& options) {
-			std::vector<sitka::SelectOption> made;
-			made.reserve(options.size());
-			for (const ChoiceSlot::Option& option : options) {
-				made.push_back({.label = option.label, .value = option.value});
-			}
-			return made;
-		}
-
-		// A choice's label with its Select beside it.
-		class ChoiceRow : public sitka::Component {
-		  public:
-			struct Args {
-				UI_COMMON_ARGS
-				ChoiceSlot choice;
-			};
-
-			explicit ChoiceRow(const Args& args)
-				: choice(args.choice) {}
-
-			// Closes the open menu only when what it offers has changed.
-			void show(const ChoiceSlot& shown) {
-				sitka::Select* field = select.get();
-				if (field == nullptr) {
-					return;
-				}
-				if (shown.options != choice.options) {
-					field->setOptions(selectOptions(shown.options));
-				}
-				if (field->getValue() != shown.value) {
-					field->setValue(shown.value);
-				}
-				choice = shown;
-			}
-
-			[[nodiscard]] const char* typeName() const override { return "ChoiceRow"; }
-
-		  protected:
-			void onMount() override {
-				sitka::Component::onMount();
-				const sitka::Theme& theme = getContext()->getTheme();
-				setLayout({.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space2), .alignItems = sitka::AlignItems::Center});
-				addChild<sitka::Text>(
-					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text}), .text = choice.label + ":"}
-				);
-				select = addChild<sitka::Select>({
-					.size = {kChoiceWidth, sitka::kAuto},
-					.options = selectOptions(choice.options),
-					.value = choice.value,
-					.controlSize = sitka::ControlSize::Sm,
-					.onChange = [this](const std::string& chosen) { choice.onChoose(chosen); },
-				});
-			}
-
-		  private:
-			ChoiceSlot				   choice;
-			sitka::Ref<sitka::Select> select;
 		};
 
 		std::vector<SlotRow> rowsOf(const std::vector<InfoSlot>& slots, std::uint32_t generation) {
@@ -170,6 +110,7 @@ namespace world_sim {
 			  .onCancelInstall = args.onCancelInstall,
 			  .onMoveFurniture = args.onMoveFurniture,
 			  .onOpenStorageConfig = args.onOpenStorageConfig,
+			  .onOpenStorageContents = args.onOpenStorageContents,
 			  .queryResources = args.queryResources,
 			  .onDemolishFoundation = args.onDemolishFoundation,
 			  .onDemolishBuilding = args.onDemolishBuilding,
@@ -181,6 +122,7 @@ namespace world_sim {
 			  .onOwnerChosen = args.onOwnerChosen,
 			  .onWearerChosen = args.onWearerChosen,
 			  .onCommunalChosen = args.onCommunalChosen,
+			  .onSelected = args.onSelected,
 		  }),
 		  onClose(args.onClose),
 		  onDetails(args.onDetails),
@@ -227,6 +169,31 @@ namespace world_sim {
 		identityLayout.flexGrow = 1.0F;
 		sitka::Ref<sitka::Component> identity =
 			header.addChild<sitka::Component>({.id = "entity_info_identity", .size = {0.0F, sitka::kAuto}, .layout = identityLayout});
+		// Small inset squares; the state layers give them their hover.
+		const sitka::Style glyph{
+			.backgroundColor = theme.get(tokens::color::bgInset),
+			.borderColor = theme.get(tokens::color::lineEdge),
+			.borderWidth = theme.get(tokens::border::bw),
+			.borderRadius = theme.get(tokens::radius::rSm),
+			.color = theme.get(tokens::color::textDim),
+		};
+		const auto glyphButton = [&glyph](const sitka::Ref<sitka::Component>& parent, const char* id, const char* icon, std::function<void()> press) {
+			return parent.addChild<sitka::Button>({
+				.id = id,
+				.size = {kIconButtonSize, kIconButtonSize},
+				.layout = {.alignSelf = sitka::AlignItems::Start},
+				.style = glyph,
+				.icon = icon,
+				.controlSize = sitka::ControlSize::Sm,
+				.onPress = std::move(press),
+			});
+		};
+		backButton = glyphButton(identity, "entity_info_back", "chevronLeft", [this]() {
+			if (onBack) {
+				onBack();
+			}
+		});
+		backButton.get()->setVisible(false);
 		nameText = identity.addChild<sitka::Text>(
 			{.id = "entity_info_name",
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright}),
@@ -269,30 +236,12 @@ namespace world_sim {
 			.layout = {.display = sitka::Display::Flex, .gap = tight, .flexShrink = 0.0F},
 		});
 
-		// Small inset squares; the state layers give them their hover.
-		const sitka::Style glyph{
-			.backgroundColor = theme.get(tokens::color::bgInset),
-			.borderColor = theme.get(tokens::color::lineEdge),
-			.borderWidth = theme.get(tokens::border::bw),
-			.borderRadius = theme.get(tokens::radius::rSm),
-			.color = theme.get(tokens::color::textDim),
-		};
-		const auto glyphButton = [&](const char* id, const char* icon, std::function<void()> press) {
-			return buttons.addChild<sitka::Button>({
-				.id = id,
-				.size = {kIconButtonSize, kIconButtonSize},
-				.style = glyph,
-				.icon = icon,
-				.controlSize = sitka::ControlSize::Sm,
-				.onPress = std::move(press),
-			});
-		};
-		eyeButton = glyphButton("entity_info_details", "eye", [this]() {
+		eyeButton = glyphButton(buttons, "entity_info_details", "eye", [this]() {
 			if (onDetails) {
 				onDetails();
 			}
 		});
-		glyphButton("entity_info_close", "close", [this]() {
+		glyphButton(buttons, "entity_info_close", "close", [this]() {
 			if (onClose) {
 				onClose();
 			}
@@ -428,6 +377,8 @@ namespace world_sim {
 		if (nameText.get() == nullptr) {
 			return;
 		}
+		onBack = content.onBack;
+		backButton.get()->setVisible(static_cast<bool>(onBack));
 		if (content.colonist.has_value()) {
 			nameText.get()->setText(content.colonist->name);
 			applyColonist(*content.colonist, structural);

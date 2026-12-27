@@ -10,6 +10,7 @@
 // - CraftingStationSelection / FurnitureSelection: ECS stations and storage furniture
 // - ResourcePileSelection: A loose ground pile (ECS entity with a ResourceStack)
 // - GroundThingSelection: A loose ECS thing that is not a pile, furniture or station (a bio pile)
+// - ItemSelection: One garment or tool, opened from a storage container's contents, wherever it has gone since
 // - WallSegmentSelection: A construction wall segment (ConstructionWorld topology)
 // - FoundationSelection: A construction foundation (ConstructionWorld topology)
 // - FloorRemovalSelection: A pending floor removal on a built foundation (ConstructionWorld topology)
@@ -91,6 +92,15 @@ struct GroundThingSelection {
 	bool operator==(const GroundThingSelection&) const = default;
 };
 
+/// One garment or tool (ecs::UniqueItem), selected by what it is and not by where it lies, so it stays selected as it is
+/// carried, worn, stored, or set down.
+struct ItemSelection {
+	ecs::EntityID entityId;							   // the item itself, which has no Location
+	ecs::EntityID container = ecs::kInvalidEntity; // the one it was opened from, until it leaves it
+
+	bool operator==(const ItemSelection&) const = default;
+};
+
 /// A construction foundation is selected. Geometry, material, and state are
 /// queried from the ConstructionWorld by id (topology is the source of truth,
 /// not a snapshot here); the ECS mirror entity is reached via the foundation's
@@ -153,6 +163,7 @@ using Selection = std::variant<
 	FurnitureSelection,
 	ResourcePileSelection,
 	GroundThingSelection,
+	ItemSelection,
 	WallSegmentSelection,
 	OpeningSelection,
 	FoundationSelection,

@@ -38,7 +38,7 @@ namespace world_sim {
 		void			   setActive(bool value) { active = value; }
 		[[nodiscard]] bool isActive() const { return active; }
 
-		/// Unproject the click to world mm and hit-test it against the live rooms,
+		/// Read the click in each building's frame and hit-test it against the live rooms,
 		/// holes included, so a click in a room in a room picks the inner room.
 		/// Returns the hit roomId, or nullopt on a miss. Inverts the same camera
 		/// projection render() uses.

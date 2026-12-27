@@ -56,9 +56,6 @@ namespace world {
 
 			[[nodiscard]] Status status() const { return current.load(std::memory_order_acquire); }
 
-			/// Where the job sorts, set by the queue as it joins, on the thread that submitted it.
-			[[nodiscard]] std::chrono::steady_clock::time_point queueOrder() const { return order; }
-
 			/// Until the job is done or cancelled.
 			void waitFinished() const {
 				for (Status seen = status(); seen == Status::Queued || seen == Status::Running; seen = status()) {
@@ -80,6 +77,7 @@ namespace world {
 			}
 
 			std::atomic<Status>					  current{Status::Queued};
+			/// Where the job sorts, set by the queue as it joins, on the thread that submitted it.
 			std::chrono::steady_clock::time_point order;
 			uint64_t							  sequence = 0;
 		};
@@ -125,10 +123,6 @@ namespace world {
 
 		/// Until the job has run or was cancelled.
 		void wait() const { state->waitFinished(); }
-
-		/// Where the job sorts in the queue: when it joined, less its head start. A later job submitted at this order
-		/// sorts beside it.
-		[[nodiscard]] std::chrono::steady_clock::time_point order() const { return state->queueOrder(); }
 
 		/// The job's result, once done(): rethrows what the work threw.
 		[[nodiscard]] Result take() {
@@ -176,16 +170,9 @@ namespace world {
 
 		template <typename Result>
 		[[nodiscard]] ChunkJob<Result> submit(ChunkJobPriority priority, std::function<Result()> work) {
-			return submitAt<Result>(orderFor(priority), std::move(work));
-		}
-
-		/// Queue a job at a given order (an earlier job's order()), so follow-on work for a chunk waits as long as the
-		/// chunk's first job did rather than joining behind everything queued since.
-		template <typename Result>
-		[[nodiscard]] ChunkJob<Result> submitAt(Clock::time_point order, std::function<Result()> work) {
 			static_assert(!std::is_void_v<Result>, "a chunk job hands back what it made");
 			auto state = std::make_shared<detail::TypedChunkJobState<Result>>(std::move(work));
-			enqueue(state, order);
+			enqueue(state, orderFor(priority));
 			return ChunkJob<Result>(std::move(state));
 		}
 

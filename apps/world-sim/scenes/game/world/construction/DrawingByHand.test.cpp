@@ -41,7 +41,7 @@ class DrawingByHandAlongAFoundationTest : public DrawingWallChainTest {
 		seen.camera.setZoom(kCloseZoom);
 		seen.visibility.revealLanding(pointFromLanding(centre), 15.0F);
 		restartDrawing();
-		const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>(ring.begin(), ring.end())), "Wood");
+		const auto foundation = construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>(ring.begin(), ring.end())), "Wood");
 		ASSERT_TRUE(foundation.ok());
 		drawing->world().setState(foundation.id, construction::FoundationState::Built);
 		drawing->activateWallTool();
@@ -132,7 +132,7 @@ TEST_F(DrawingByHandAlongAFoundationTest, TheChainRoomIsPlacedWholeUnderEverySet
 		settings.angleSteps = switchedOn(0);
 		settings.guidesFromShape = switchedOn(1);
 		settings.alignToExistingBuildings = switchedOn(2);
-		settings.guidesFromWorldAxes = switchedOn(3);
+		settings.guidesFromNorthAndSouth = switchedOn(3);
 		settings.guideCrossings = switchedOn(4);
 		settings.commonLengths = switchedOn(5);
 		settings.guideDistances = switchedOn(6);

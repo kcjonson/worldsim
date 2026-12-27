@@ -88,9 +88,8 @@ namespace {
 			boxHigh = {std::max(boxHigh.x, vertex.x), std::max(boxHigh.y, vertex.y)};
 		}
 		const std::vector<std::pair<Vec2i64, Vec2i64>> allEdges = walkMeshEdges(record);
-		std::vector<std::int32_t>						edgeIds;
 		std::vector<std::pair<Vec2i64, Vec2i64>>		 near;
-		record.ground.meshEdgesNear(boxLow, boxHigh, edgeIds, near);
+		record.ground.meshEdgesNear(boxLow, boxHigh, near);
 		std::sort(near.begin(), near.end());
 		bool bandFree = true;
 		for (const auto& edge : allEdges) {

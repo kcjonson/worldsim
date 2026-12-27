@@ -20,8 +20,6 @@
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/vec2.hpp>
-
 #include <cstddef>
 #include <cstdint>
 #include <map>

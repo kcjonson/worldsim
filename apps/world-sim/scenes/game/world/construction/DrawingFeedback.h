@@ -58,7 +58,7 @@ namespace world_sim {
 		const construction::SnapResult&		 snap;
 		const std::vector<cedar::Vec2>& points; // placed points, frame meters
 		cedar::Vec2					 cursor; // the snapped cursor, frame meters
-		std::optional<cedar::Vec2>		 pointer;		   // the raw pointer, world meters, whenever one is followed: its ring always, the pull line while the snap moved the point
+		std::optional<cedar::Vec2>		 pointer;		   // the raw pointer, frame meters, whenever one is followed: its ring always, the pull line while the snap moved the point
 		bool								 freeform = false; // Alt held for the snap: no angle readout
 		const DrawingSettings&				 display;
 		const assets::PreviewStyle&			 style;

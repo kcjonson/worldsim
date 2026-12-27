@@ -2,7 +2,7 @@
 
 // The cover's partial pieces (sight-softening.md 3 and 7): the feather on an area's boundary, a soft
 // body's triangle and its fins, and an opaque shadow edge's band and fin. Each piece is a triangle in
-// world millimetres with a value at each corner, linear over it, which the cover uploads as a mesh
+// a frame's millimetres with a value at each corner, linear over it, which the cover uploads as a mesh
 // whose vertices carry their values (salal docs/masks.md, a mask's mesh element). Float
 // arithmetic, drawn only: nothing here is read by the sim.
 
@@ -46,7 +46,7 @@ namespace worldview {
 	// 0.75% of the feather, within kDrawnValueTolerance.
 	constexpr double kFeatherFanStepDegrees = 14.0;
 
-	// A triangle whose value is linear over it: values[k] at points[k], in world millimetres.
+	// A triangle whose value is linear over it: values[k] at points[k], in a frame's millimetres.
 	struct ValueTriangle {
 		std::array<glm::dvec2, 3> points{};
 		std::array<float, 3>	  values{};
@@ -54,10 +54,9 @@ namespace worldview {
 
 	using DirectedEdge = std::pair<geometry::Vec2i64, geometry::Vec2i64>;
 
-	// The pieces as meshes in world meters less `anchorMm`, each vertex's value its colour's alpha, split
-	// so no mesh passes 65,535 vertices. A mesh drawn under a camera moved by the anchor lies where its
-	// pieces do, so pieces that keep their shape about a moving point need no rebuild.
-	std::vector<cedar::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm = {0.0, 0.0});
+	// The pieces as meshes in metres of their frame, each vertex's value its colour's alpha, split so no mesh
+	// passes 65,535 vertices.
+	std::vector<cedar::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces);
 
 	// The feather of an area on one side of its boundary (7.2): for each edge, its area on the left, the
 	// rectangle `featherMm` into the area, 1 on the edge and 0 on its far side; and where an edge ending

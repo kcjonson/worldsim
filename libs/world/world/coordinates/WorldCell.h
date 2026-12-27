@@ -82,10 +82,6 @@ namespace world {
 	};
 	static_assert(sizeof(WorldCell) == 16);
 
-	inline std::string cellText(WorldCell cell) {
-		return cell.text();
-	}
-
 } // namespace world
 
 template <>

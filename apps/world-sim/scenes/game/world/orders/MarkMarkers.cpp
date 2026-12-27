@@ -88,7 +88,7 @@ namespace world_sim {
 		}
 
 		[[nodiscard]] std::string badgeId(const ecs::PlaceKey& key) {
-			return "mark-badge-" + cellText(key) + "-" + std::to_string(key.defNameId);
+			return "mark-badge-" + key.text() + "-" + std::to_string(key.defNameId);
 		}
 
 		// Whether `crate` still lies, packaged, where it was marked. Its mark stays while it is carried, and until its site

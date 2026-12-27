@@ -115,7 +115,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | Actions | `ActionSystem::update` | every frame | `kActionReachMeters` 0.4 m (`ActionSystem.cpp`) | G for progress, F for the arrival check | arrival check runs, progress stops |
 | Removal and spawn drains | `DeferredEditsSystem::update` at 800 | every frame, work when queued | none | F | runs |
 | Render data collect | `DynamicEntityRenderSystem::update` | every frame | none | F | runs |
-| Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 3 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
+| Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 2 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
 | Placement | `AsyncChunkProcessor::update` queues a job | per generated chunk not yet placed | none | W | runs |
 | Entity bake | `ViewBakes::update` queues a job | per placed chunk entering the view, or placed again in it; a bake that throws is tried again 30 then 60 frames later, given up after the third | none | W | runs |
 | Ground pictures | `GroundPictures` queues a job | per chunk of the view whose ground, and its neighbours', is made, and again when any of that is made again | none | W | runs |

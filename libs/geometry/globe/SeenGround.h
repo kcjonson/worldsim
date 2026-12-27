@@ -65,12 +65,7 @@ namespace geometry::globe {
 		std::int32_t locate(const Vec2i64& point) const { return mesh.locate(frame.toPlace(point)); }
 		bool		 groundCovers(const Ring& outline) const;
 		// Those whose own flat box meets the one asked for: a box in space holds about a third more.
-		void meshEdgesNear(
-			const Vec2i64&							  low,
-			const Vec2i64&							  high,
-			std::vector<std::int32_t>&				  scratch,
-			std::vector<std::pair<Vec2i64, Vec2i64>>& out
-		) const;
+		void meshEdgesNear(const Vec2i64& low, const Vec2i64& high, std::vector<std::pair<Vec2i64, Vec2i64>>& out) const;
 
 	  private:
 		const PatchableMesh& mesh;

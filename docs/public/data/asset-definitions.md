@@ -228,7 +228,7 @@ Where and how the asset appears in the world. Ground assets have no placement.
 | groups | element | - | - | - | no | `<group>` children: names this asset belongs to. An empty group is skipped. A garment's [`materialGroup`](garments.md#what-it-is-made-of) is one of these: what it can be made of is every item in the group with a `<color>` in its `<item>`. Whatever else is in the group shares it for placement alone; an item with no `<color>` there is a warning, and a group no item of which has one is an error on the garment. |
 | relationships | element | - | - | - | no | `<affinity>`, `<avoids>`, and `<requires>` children. |
 | scale | element | - | - | - | no | Attributes min and max. |
-| samplePitch | number | metres | - | 1, 2, 4 | no | Spacing of the placement sample grid. Any other text drops the element. |
+| samplePitch | number | metres | - | 1, 2, 4 | no | How far apart the spots placement tries are: one in each cell about this wide. Any other text drops the element. |
 | crownSpacing | number | - | - | above 0, at most 2 | no | Any other text drops the element. |
 
 #### biome
@@ -236,8 +236,8 @@ Where and how the asset appears in the world. Ground assets have no placement.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | - | yes | Biome name. A biome with no name is skipped. |
-| near | string | - | empty | - | no | Tile type the placement must be near. |
-| distance | number | metres | 0 | - | no | How near, used with near. |
+| near | string | - | empty | a surface name, Water included | no | Surface the placement must be near. |
+| distance | number | metres | 0 | - | no | How near, used with near. Under 1 counts as 1. |
 | spawnChance | number | - | 0.3 | - | no | Child element `<spawnChance>`. |
 | distribution | enum | - | uniform | uniform, clumped, spaced | no | Child element `<distribution>`. |
 | clumping | element | - | - | - | no | Children `<clumpSize>` (default 3,12), `<clumpRadius>` (default 0.5,2.0), `<clumpSpacing>` (default 3.0,8.0), each `min,max`; a single number sets both ends, a reversed pair is swapped. |
@@ -289,7 +289,7 @@ Read only when role is Ground. A ground def has no `<placement>` biome rules.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | surface | enum | - | - | a land surface name | no | Land surface the tile set paints. The loader warns and leaves it unset when missing or unknown; the asset validator reports that as an error. Water is not a land surface. |
-| period | number | metres | 4.0 | divides 512 | no | Metres one variant covers. |
+| period | number | metres | 4.0 | above 0 | no | Metres one variant covers. |
 | pixelsPerMeter | integer | pixels per metre | 64 | power of two, 16 to 512 | no | Bake density. |
 | rotate | enum | - | free | free, quarter, none, mirror | no | How the shader may rotate a tile. The first letter may be capitalised. Unknown text reads as free. |
 | seedGroup | string | - | defName | - | no | Defs sharing a group share generator seeds. |
@@ -605,7 +605,7 @@ The asset validator adds these checks, and reports the tree messages above as er
 | `Water is not a land surface; ground tiles paint land only` | surface is Water. |
 | `Another ground def already paints this surface` | Two ground defs share a surface. |
 | `pixelsPerMeter must be a power of two from 16 to 512` | pixelsPerMeter is another value. |
-| `period must divide 512 (meters) exactly so tiles line up across chunks` | period does not divide 512. |
+| `period must be a positive number of meters` | period is 0, negative, or not a number. |
 | `speedModifier must be positive (1.0 = no change)` | speedModifier is zero, negative, infinite, or not a number. |
 | `Unknown rotate; the loader treats it as free` | A warning for an unknown rotate. |
 | `Ground defs are never placed in the world; remove the <biome> rules` | A ground def has biome rules. |

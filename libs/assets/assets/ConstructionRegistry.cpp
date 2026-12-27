@@ -819,7 +819,7 @@ namespace assets {
 			defaults.angleSteps = settings.flag("angleSteps");
 			defaults.guidesFromShape = settings.flag("guidesFromShape");
 			defaults.alignToExistingBuildings = settings.flag("alignToExistingBuildings");
-			defaults.guidesFromWorldAxes = settings.flag("guidesFromWorldAxes");
+			defaults.guidesFromNorthAndSouth = settings.flag("guidesFromNorthAndSouth");
 			defaults.guideCrossings = settings.flag("guideCrossings");
 			defaults.commonLengths = settings.flag("commonLengths");
 			defaults.guideDistances = settings.flag("guideDistances");
@@ -922,7 +922,7 @@ namespace assets {
 					section.choice<GuideColorMode>("guideColorMode", {{"one", GuideColorMode::One}, {"bySource", GuideColorMode::BySource}});
 				style.guideColorShape = section.color("guideColorShape");
 				style.guideColorNearby = section.color("guideColorNearby");
-				style.guideColorWorld = section.color("guideColorWorld");
+				style.guideColorNorthAndSouth = section.color("guideColorNorthAndSouth");
 				style.guideColorLength = section.color("guideColorLength");
 				style.guideDistanceDecimals = section.wholeNumber("guideDistanceDecimals");
 				style.guideLabelPx = section.number("guideLabelPx");

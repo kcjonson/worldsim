@@ -102,9 +102,8 @@ class SphereGrid {
     // Return lat (degrees, -90..90) and lon (degrees, -180..180) of a tile center.
     void latLonOf(TileId t, double& latDeg, double& lonDeg) const;
 
-    // Lat/lon in degrees to a unit direction and back, the conversions fromLatLon and latLonOf make.
+    // The unit direction of a latitude and longitude in degrees, as fromLatLon takes it.
     static Vec3d unitVectorFromLatLon(double latDeg, double lonDeg);
-    static void  latLonFromUnitVector(Vec3d direction, double& latDeg, double& lonDeg);
 
     // Approximate tile width in meters on a sphere of the given radius.
     // Uses sqrt of the tile's spherical area as a proxy for width. The vertex's

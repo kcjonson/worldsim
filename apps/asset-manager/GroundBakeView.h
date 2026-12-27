@@ -2,8 +2,9 @@
 
 // The Bake view of a ground def (docs/technical/ground-textures.md, "Baker"): the def baked by the game's
 // worldview::GroundTileBaker, then the selected variant's mips 0 to 6 side by side at their texel size,
-// the same mips' heights (alpha) in gray, a zoom strip of what the game shows at 160 down to 3 px/m (each
-// a 2x2 of four variants, sampled the way the runtime does: one LOD a draw with its +0.25 bias, trilinear
+// the same mips' heights (alpha) in gray, a zoom strip of the ground at 160 down to 3 px/m (each
+// a 2x2 of four variants butted together, which shows the seams, though the game blends cells of rolled start, turn and
+// variant and draws no such corner; sampled the way the runtime does: one LOD a draw with its +0.25 bias, trilinear
 // between the two mips around it), and the bake's metrics and timings. Its update, which runs outside the
 // frame's batch, generates every variant's paths at once on the pool and draws their heights in one
 // frame, then renders one variant a frame, so the window stays live. Bakes are cached in memory by def until Reload clears them, and on

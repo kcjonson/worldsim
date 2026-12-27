@@ -88,7 +88,7 @@ namespace assets {
 		// by an integer. 0 = nothing to draw.
 		uint32_t templateId = 0;
 
-		// Age class and mesh variant (computeTreeTraits), set where the entity is made.
+		// Age class and mesh variant (globe::plantTraits), set where the entity is made.
 		TreeTraits traits{};
 
 		// Its own on the whole planet: what its removal record and its first resource roll are keyed on

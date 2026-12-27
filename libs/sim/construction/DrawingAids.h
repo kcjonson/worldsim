@@ -13,7 +13,7 @@ namespace construction {
 		bool  angleSteps = false;
 		bool  guidesFromShape = false;
 		bool  alignToExistingBuildings = false;
-		bool  guidesFromWorldAxes = false;
+		bool  guidesFromNorthAndSouth = false;
 		bool  guideCrossings = false;
 		bool  commonLengths = false;
 		bool  roundLengths = false;

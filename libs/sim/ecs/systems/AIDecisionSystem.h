@@ -49,7 +49,6 @@
 #include <deque>
 #include <functional>
 #include <limits>
-#include <glm/vec2.hpp>
 #include <optional>
 #include <random>
 #include <span>

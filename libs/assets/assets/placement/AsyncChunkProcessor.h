@@ -123,7 +123,6 @@ namespace assets {
 			using world::globe::GroundScope;
 			ChunkPlacementContext context{
 				.coord = chunk,
-				.worldSeed = with.worldSeed,
 				.planet = with.planet,
 				.ground = with.ground.ground(chunk, GroundScope::All),
 				.field = with.field,

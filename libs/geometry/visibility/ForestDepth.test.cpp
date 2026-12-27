@@ -1,4 +1,5 @@
 #include "visibility/ForestDepth.h"
+#include "visibility/ForestRanges.test.h"
 
 #include <gtest/gtest.h>
 
@@ -14,6 +15,7 @@ using geometry::kFractionOne;
 using geometry::kSightSides;
 using geometry::SightSideValues;
 using geometry::Vec2i64;
+using geometry::testing::forestRanges;
 
 namespace {
 
@@ -181,12 +183,12 @@ TEST(ForestDepth, WalkingChangesEachSideByAtMostTheStepBound) {
 		walks[1].push_back(oak + Vec2i64{along, 2000});
 	}
 	for (const std::vector<Vec2i64>& walk : walks) {
-		SightSideValues before = geometry::forestRanges(walk[0], kSightMm, kSightMm, bodies, ForestTunables{});
+		SightSideValues before = forestRanges(walk[0], kSightMm, kSightMm, bodies, ForestTunables{});
 		for (std::size_t index = 1; index < walk.size(); ++index) {
 			const Vec2i64		  moved = walk[index] - walk[index - 1];
 			const double		  movedMm = std::sqrt(static_cast<double>(moved.x * moved.x + moved.y * moved.y));
 			const double		  bound = 800.0 * (movedMm / (windowAngle * 10000.0) + 2.0 * movedMm / 10000.0) + 1.0;
-			const SightSideValues after = geometry::forestRanges(walk[index], kSightMm, kSightMm, bodies, ForestTunables{});
+			const SightSideValues after = forestRanges(walk[index], kSightMm, kSightMm, bodies, ForestTunables{});
 			for (std::size_t side = 0; side < kSightSides; ++side) {
 				ASSERT_LE(std::abs(static_cast<double>(after[side] - before[side])), bound) << "step " << index << " side " << side;
 			}
@@ -211,7 +213,7 @@ TEST(ForestDepth, LimitFourALoneBodyShortensTheRimByAtMost) {
 				const double  angle = 2.0 * kPi * (angleStep + 0.37) / 16.0;
 				const Vec2i64 eye{-4000, 9000};
 				const Vec2i64 centre = eye + Vec2i64{std::llround(distanceMm * std::cos(angle)), std::llround(distanceMm * std::sin(angle))};
-				const SightSideValues ranges = geometry::forestRanges(eye, kSightMm, kSightMm, std::vector<ForestBody>{{centre, widthFactor, kFractionOne}}, ForestTunables{});
+				const SightSideValues ranges = forestRanges(eye, kSightMm, kSightMm, std::vector<ForestBody>{{centre, widthFactor, kFractionOne}}, ForestTunables{});
 				most = std::max(most, kSightMm - *std::min_element(ranges.begin(), ranges.end()));
 			}
 		}
@@ -234,10 +236,10 @@ TEST(ForestDepth, LimitFiveWalkingPastAVeteranOrATallBody) {
 			for (const Speed speed : {Speed{500, 200}, Speed{1667, 300}}) {
 				std::int64_t	most = 0;
 				SightSideValues before =
-					geometry::forestRanges(bodies[0].centre + Vec2i64{-30000, offsetMm}, kSightMm, kSightMm, bodies, ForestTunables{});
+					forestRanges(bodies[0].centre + Vec2i64{-30000, offsetMm}, kSightMm, kSightMm, bodies, ForestTunables{});
 				for (std::int64_t along = -30000 + speed.betweenBuildsMm; along <= 30000; along += speed.betweenBuildsMm) {
 					const SightSideValues after =
-						geometry::forestRanges(bodies[0].centre + Vec2i64{along, offsetMm}, kSightMm, kSightMm, bodies, ForestTunables{});
+						forestRanges(bodies[0].centre + Vec2i64{along, offsetMm}, kSightMm, kSightMm, bodies, ForestTunables{});
 					for (std::size_t side = 0; side < kSightSides; ++side) {
 						most = std::max(most, std::abs(after[side] - before[side]));
 					}
@@ -434,7 +436,7 @@ TEST(ForestDepth, RangesArePinned) {
 		const std::int64_t arrival = index % 7 == 0 ? static_cast<std::int64_t>(rng() % kFractionOne) : kFractionOne;
 		bodies.push_back({centre + Vec2i64{100000, -50000}, squareWidthFactor(280 + static_cast<std::int64_t>(rng() % 900)), arrival});
 	}
-	const SightSideValues ranges = geometry::forestRanges({100000, -50000}, kSightMm, 32200, bodies, ForestTunables{});
+	const SightSideValues ranges = forestRanges({100000, -50000}, kSightMm, 32200, bodies, ForestTunables{});
 	const SightSideValues pinned{27489, 27705, 27940, 28244, 28642, 29064, 29308, 29357, 29231, 29044, 28814, 28644, 28321,
 								 27916, 27636, 27609, 27857, 28187, 28536, 28714, 28929, 29080, 29113, 29007, 28720, 28386,
 								 28157, 28111, 28113, 28269, 28549, 28859, 29236, 29615, 29779, 29892, 29950, 30007, 29926,

@@ -18,7 +18,7 @@ This directory contains comprehensive technical documentation for the vector gra
 
 The vector graphics system uses a **four-tier rendering architecture**:
 
-1. **Tier 1 - Static Backgrounds**: Pre-rasterized tile textures, cached in GPU atlases ✅ Complete
+1. **Tier 1 - Static Backgrounds**: Ground textures baked from SVG and Lua at load, in texture arrays ✅ Complete
 2. **Tier 2 - Semi-Static Structures**: CPU-tessellated meshes, cached and reused ✅ Complete
 3. **Tier 3 - Dynamic Animated Entities**: Real-time tessellation with batched GPU rendering ✅ Complete
 4. **Tier 4 - GPU Compute (Future)**: Advanced effects using compute shaders (deferred)
@@ -36,7 +36,6 @@ See [architecture.md](./architecture.md) for complete system design.
 - **[lod-system.md](./lod-system.md)** - Level of detail strategies for zoom-based rendering
 - **[memory-management.md](./memory-management.md)** - Memory architecture, cache policies, arena allocators
 - **[performance-targets.md](./performance-targets.md)** - Performance requirements, budgets, profiling methodology
-- **[asset-pipeline.md](./asset-pipeline.md)** - Asset workflow from SVG creation to runtime rendering
 - **[validation-plan.md](./validation-plan.md)** - Historical: bottom-up validation phases (completed)
 
 ### Comparative Analysis Documents
@@ -70,7 +69,7 @@ See [architecture.md](./architecture.md) for complete system design.
 - **Tessellation Pipeline**: Custom ear-clipping with convex polygon optimization
 - **SVG Loading**: NanoSVG integration with custom metadata parsing
 - **GPU Instancing**: Batched rendering achieving 34k+ entities @ 60 FPS
-- **Tile Texture System**: Tier 1 complete - SVG patterns rasterized to GPU atlas
+- **Ground textures**: Tier 1 complete - SVG and Lua patterns baked to texture arrays
 - **Asset System**: XML-driven definitions with SVG rendering
 
 ### Deferred (Post-MVP)
@@ -83,9 +82,9 @@ Tracked in Specboard as WOR-49, Complex Flora CPU Optimization (deferred).
 ## Game Requirements Context
 
 ### Visual Requirements
-- **Layered rendering**: Static tile backgrounds + dynamic vector entities on top
+- **Layered rendering**: Static ground + dynamic vector entities on top
 - **Real-time deformation**: Grass bending as entities walk through, trees swaying in wind
-- **Procedural variation**: Each tile instance varies (color, rotation, scale)
+- **Procedural variation**: Each instance varies (color, rotation, scale)
 - **Interactivity**: Grass harvestable by animals, visual feedback for trampling
 
 ### Performance Achieved
@@ -133,7 +132,7 @@ See [/docs/design/features/vector-graphics/](../../design/features/vector-graphi
 - Environmental interaction design
 
 ### Engine Integration
-- [/docs/technical/ground-textures.md](../ground-textures.md) - Tier 1 tile texture implementation
+- [/docs/technical/ground-textures.md](../ground-textures.md) - Tier 1, the ground's textures
 - [/docs/technical/cpp-coding-standards.md](../cpp-coding-standards.md) - ECS integration patterns
 
 ### Research Sources

@@ -204,10 +204,13 @@ TEST_P(RoundPlacedSight, AWoodIsWhatItsOutlinesSay) {
 			body.centre = ground.backFrom(eye, body.centre) - at;
 			roundBodies.push_back(body);
 		}
-		const auto flatRanges = geometry::forestRanges({0, 0}, 20'000, 20'000, flatBodies, forest);
-		const auto roundRanges = geometry::forestRanges({0, 0}, 20'000, 20'000, roundBodies, forest);
-		for (std::size_t side = 0; side < flatRanges.size(); ++side) {
-			EXPECT_LE(std::abs(flatRanges[side] - roundRanges[side]), 200) << "side " << side;
+		const auto depthOf = [&](const std::vector<geometry::ForestBody>& bodies) {
+			return geometry::forestLimitedDepth(geometry::forestRawDepth({0, 0}, 20'000, bodies, forest), 20'000, forest);
+		};
+		const auto flatDepth = depthOf(flatBodies);
+		const auto roundDepth = depthOf(roundBodies);
+		for (std::size_t side = 0; side < flatDepth.size(); ++side) {
+			EXPECT_LE(std::abs(flatDepth[side] - roundDepth[side]), 200) << "side " << side;
 		}
 	}
 	EXPECT_GT(found, 2'000U);

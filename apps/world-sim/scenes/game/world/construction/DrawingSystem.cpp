@@ -630,12 +630,12 @@ namespace world_sim {
 				}
 			);
 			snapMemoAttachMm_ =
-				modifying ? attachToTarget(modifyTarget_, points_.empty() ? std::nullopt : modifyStartMm_, snapMemoResult_, snapping) : std::nullopt;
+				modifying ? attachToTarget(modifyTarget_, points_, snapMemoResult_, snapping) : std::nullopt;
 			snapMemoEdgeClose_ = modifying ? geometry::Ring{} : closeOnEdge(snapMemoResult_, snapping);
 			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_, frame_);
 			snapMemoValidation_ =
 				modifying ? validator.validateModifyPoint(
-								modifyTarget_, modifyChainMm(), snapMemoAttachMm_.value_or(construction::committedPoint(snapMemoResult_))
+								modifyTarget_, ec::nearestMillimeters(points_), snapMemoAttachMm_.value_or(construction::committedPoint(snapMemoResult_))
 							)
 						  : validator.validatePoint(ec::nearestMillimeters(points_), construction::committedPoint(snapMemoResult_));
 			if (!snapMemoValidation_.ok()) {
@@ -741,10 +741,6 @@ namespace world_sim {
 			return true;
 		}
 
-		// Modify's first point keeps the millimetre the tool landed it on; the float is for drawing.
-		if (activeTool_ == ToolKind::FoundationModify && points_.empty()) {
-			modifyStartMm_ = cursorAttachMm_;
-		}
 		points_.push_back(cursor_);
 		recordPlacement();
 		return true;
@@ -1433,9 +1429,10 @@ namespace world_sim {
 		const ec::FoundationId targetId = removal->target;
 		const ecs::EntityID	   orderEntity = removal->entity;
 		auto*				   order = ecsWorld_ != nullptr ? ecsWorld_->getComponent<ecs::StructureBlueprint>(orderEntity) : nullptr;
-		// A wall may stand over the part again since the work opened (one only a dev verb or an older save could put
+		// A wall may stand over the part again since the work opened (one only a dev verb could put
 		// there): the floor stays, and the order waits for it from the start, its work to do again.
-		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, removal->outline, removal->outlineHoles).empty()) {
+		const world::Frame& frame = constructionWorld_.structureFrame(removal->structure);
+		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, frame, removal->outlineRegion()).empty()) {
 			if (order != nullptr) {
 				order->workDone = order->workTotal;
 			}
@@ -2006,10 +2003,10 @@ namespace world_sim {
 	}
 
 	std::optional<geometry::Vec2i64> DrawingSystem::attachToTarget(
-		construction::FoundationId				target,
-		const std::optional<geometry::Vec2i64>& start,
-		construction::SnapResult&				snapped,
-		const assets::SnappingConfig&			snapping
+		construction::FoundationId		target,
+		const std::vector<cedar::Vec2>& placed,
+		construction::SnapResult&		snapped,
+		const assets::SnappingConfig&	snapping
 	) const {
 		const std::optional<geometry::RegionAttach> attach = landOnTarget(target, frame_, ec::unroundedMillimeters(snapped.point), snapping);
 		if (!attach) {
@@ -2017,7 +2014,7 @@ namespace world_sim {
 		}
 		const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(target));
 		// Another ring's edge ends no chain: the point there is an ordinary one, as it was snapped.
-		if (start && geometry::ringHolding(*region, *start) != attach->ringIndex) {
+		if (!placed.empty() && geometry::ringHolding(*region, ec::nearestMillimeter(placed.front())) != attach->ringIndex) {
 			return std::nullopt;
 		}
 		const geometry::Ring& ring = geometry::RegionRings(*region)[attach->ringIndex];
@@ -2051,7 +2048,7 @@ namespace world_sim {
 				continue;
 			}
 			ec::SnapResult							landed = snapped;
-			const std::optional<geometry::Vec2i64> attach = attachToTarget(id, placed.front(), landed, snapping);
+			const std::optional<geometry::Vec2i64> attach = attachToTarget(id, points_, landed, snapping);
 			if (!attach) {
 				continue;
 			}
@@ -2079,14 +2076,6 @@ namespace world_sim {
 		return {};
 	}
 
-	geometry::Ring DrawingSystem::modifyChainMm() const {
-		geometry::Ring chain = ec::nearestMillimeters(points_);
-		if (!chain.empty() && modifyStartMm_) {
-			chain.front() = *modifyStartMm_;
-		}
-		return chain;
-	}
-
 	void DrawingSystem::refreshModifyPreview() {
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_, placedItems());
 		const bool								  subtract = modifySubtracting();
@@ -2100,7 +2089,7 @@ namespace world_sim {
 		if (points_.empty() || !lastValidation_.ok() || !cursorAttachMm_) {
 			return;
 		}
-		geometry::Ring chain = modifyChainMm();
+		geometry::Ring chain = ec::nearestMillimeters(points_);
 		chain.push_back(*cursorAttachMm_);
 		modifyPreview_ = validator.validateModify(modifyTarget_, chain, subtract, foundationBlueprint(modifyTarget_));
 		willClose_ = true;
@@ -4047,7 +4036,7 @@ namespace world_sim {
 
 	namespace {
 
-		// An opening's plan drawing, built in world metres and projected to the screen as foundations' are.
+		// An opening's plan drawing, built in frame metres and projected to the screen as foundations' are.
 		template <typename ToScreen>
 		void drawOpeningPlan(const worldview::OpeningPlanArgs& args, const ToScreen& toScreen, const char* id) {
 			static thread_local cedar::TessellatedMesh mesh;

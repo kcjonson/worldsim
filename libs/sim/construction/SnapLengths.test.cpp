@@ -454,15 +454,12 @@ TEST_F(CommonLengths, WallToolReadsInsetAtAnyDistanceUnderAllBuildings) {
 	expectLengths(keptLengths(lengths({}, {0.0F, -6.0F}, snap_guides::SnapTool::Wall)), {kInsetThreeMeters, kInsetFourMeters});
 }
 
-TEST_F(CommonLengths, WallToolReadsInsetLengthsExactlyFarFromTheOrigin) {
-	// 4000 m from the origin a float step is 2^-12 m, about a quarter of a millimeter: float corners
-	// would round each coordinate by up to half a step and miss a whole millimeter. The floor keeps a frame of its own,
-	// whose whole millimeters are not the snapping's, so its sides may be a millimeter off those asked for.
-	built.addFoundation(rectangle(4000.123, 3000.321, 0.0, 4.0, 3.0));
-	const std::vector<double> kept = keptLengths(lengths({}, {4000.1F, 2994.0F}, snap_guides::SnapTool::Wall));
-	ASSERT_EQ(kept.size(), 2U);
-	EXPECT_NEAR(kept[0], kInsetThreeMeters, world::test::kPlaceRoundingMeters);
-	EXPECT_NEAR(kept[1], kInsetFourMeters, world::test::kPlaceRoundingMeters);
+TEST_F(CommonLengths, WallToolReadsInsetLengthsExactlyAtABuildingsReach) {
+	// 1.9 km from where the building began, as far out as one reaches, a float step is 2^-13 m, about an eighth of a
+	// millimeter: float corners would round each coordinate by up to half a step and miss a whole millimeter.
+	built.addFoundation(rectangle(1400.123, 1300.321, 0.0, 4.0, 3.0));
+	const std::vector<double> kept = keptLengths(lengths({}, {1400.1F, 1294.0F}, snap_guides::SnapTool::Wall));
+	expectLengths(kept, {kInsetThreeMeters, kInsetFourMeters});
 	for (const double length : kept) {
 		EXPECT_NEAR(length * 1000.0, std::round(length * 1000.0), 0.01) << length;
 	}
@@ -875,8 +872,8 @@ namespace {
 		{"GuideCrossingOutsideRadiusIgnored", false, false, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {{{1100, 15000}, {3000, 15000}, {3000, 17000}, {1100, 17000}}}, {}, {0.9698174F, 12.0630779F}, SnapKind::GuideLine, 0.195890, 11.660191, LengthSnapKind::Rounded, 10.0},
 		{"GuideNearParallelLinesNeverCross", false, false, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {{{8000, 9000}, {11411, 11090}, {9843, 13648}, {6433, 11558}}}, {}, {13.7900639F, 8.11293125F}, SnapKind::GuideLine, 13.856305, 8.000176, LengthSnapKind::RoundedAlongGuide, 16.0},
 		{"GuideParallelToNearbyRotatedFoundation", false, false, {{0.0F, 0.0F}}, {{{6000, -2000}, {9195, 407}, {7389, 2803}, {4195, 396}}}, {}, {3.88572979F, 3.14660192F}, SnapKind::GuideLine, 3.993088, 3.009193, LengthSnapKind::Rounded, 5.0},
-		{"GuideDrawnShapeBeatsCloserWorldAxis", false, false, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {}, {}, {5.14600658F, 3.58659148F}, SnapKind::GuideLine, 4.945995, 3.433010, LengthSnapKind::Rounded, 0.5},
-		{"GuideDrawnShapeBeatsCloserWorldAxis, closest wins", false, true, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {}, {}, {5.14600658F, 3.58659148F}, SnapKind::GuideLine, 5.196, 3.6, LengthSnapKind::Rounded, 0.6},
+		{"GuideDrawnShapeBeatsCloserNorthAndSouth", false, false, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {}, {}, {5.14600658F, 3.58659148F}, SnapKind::GuideLine, 4.945995, 3.433010, LengthSnapKind::Rounded, 0.5},
+		{"GuideDrawnShapeBeatsCloserNorthAndSouth, closest wins", false, true, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {}, {}, {5.14600658F, 3.58659148F}, SnapKind::GuideLine, 5.196, 3.6, LengthSnapKind::Rounded, 0.6},
 		{"GuideParallelNeighboursBothGetLines", false, false, {}, {{{-10000, 3000}, {-6805, 5407}, {-8611, 7803}, {-11805, 5396}}, {{-1500, -500}, {1695, 1907}, {-111, 4303}, {-3305, 1896}}}, {}, {-2.5999999F, 8.67569447F}, SnapKind::GuideLine, -2.572643, 8.597165, LengthSnapKind::RoundedAlongGuide, 5.3},
 		{"GuideNoMarkerOnParallel", false, false, {{0.0F, 0.0F}, {5.196F, 3.0F}}, {}, {}, {7.796F, 4.6F}, SnapKind::GuideLine, 7.880773, 4.550100, LengthSnapKind::RoundedAlongGuide, 9.1},
 		{"WallGuidePerpendicularToNearbyWallSegment", true, false, {{1.0F, 2.5F}}, {}, {{0, 0, 5638, 2052}}, {-0.498426378F, 6.20873547F}, SnapKind::GuideLine, -0.368043, 6.258784, LengthSnapKind::Rounded, 4.0},
@@ -926,7 +923,7 @@ TEST(SnapLengths, HelpersOffRoundLengthsAndKeepNoCommonLengths) {
 		Vec2			  cursor;
 	} inputs[] = {
 		{{{0.0F, -10.0F}}, polar({0.0F, -10.0F}, 31.0, 3.94)}, // near the shack's 4 m, off any step
-		{{{0.0F, -10.0F}}, {3.9F, -10.1F}},					   // near the world line through the previous point
+		{{{0.0F, -10.0F}}, {3.9F, -10.1F}},					   // near the east-west line through the previous point
 		{{}, {-3.67F, 0.05F}},								   // near the line through the shack's corner
 		{{{0.0F, -10.0F}, {6.03F, -10.0F}, {6.03F, -5.93F}}, {0.15F, -6.0F}}, // near where two guides would cross
 	};

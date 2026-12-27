@@ -79,8 +79,6 @@ namespace geometry::globe {
 	struct PatchableMeshArgs {
 		// Corridor widths are exact below this, and read nav::kUnconstrainedWidth at or above it.
 		std::int64_t maxClearanceMillimeters = nav::kDefaultMaxClearanceMm;
-		// The face tags component labels read as open ground.
-		std::vector<std::int64_t> componentOpenTags;
 		// Ground is all that ever comes, and none goes: applyPatch throws std::invalid_argument for anything else. A new line
 		// isn't cut where it is deep in ground already, nor any line that is an edge nowhere. So the mesh depends on the order
 		// the outlines came in, by a millimetre or two: along its edge, and in whether a crack that wide is there.
@@ -258,10 +256,9 @@ namespace geometry::globe {
 		std::size_t sideOnLink(const Link& link, std::int32_t triangle, int edge) const {
 			return corner(triangle, edge) == link.from ? 0 : 1;
 		}
-		void		 setEdge(std::int32_t triangle, int edge, std::int32_t neighbor, std::int32_t link);
-		std::int64_t provenanceOf(const Link& link) const;
-		void		 legalize(std::vector<std::pair<std::int32_t, int>>& stack, std::vector<std::int32_t>& flipped);
-		void		 flip(std::int32_t triangle, int edge);
+		void setEdge(std::int32_t triangle, int edge, std::int32_t neighbor, std::int32_t link);
+		void legalize(std::vector<std::pair<std::int32_t, int>>& stack, std::vector<std::int32_t>& flipped);
+		void flip(std::int32_t triangle, int edge);
 
 		nav::TriangleTable triangleTable() const;
 		// The end of a patch: what it changed is in `report`.

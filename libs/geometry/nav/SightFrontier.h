@@ -64,7 +64,6 @@ namespace geometry::nav {
 			double		nearer = 0.0;
 		};
 
-		std::vector<std::int32_t>				 edgeIds;
 		std::vector<std::pair<Vec2i64, Vec2i64>> meshEdges;
 		std::vector<Vec2i64>					 offsets;
 		std::vector<double>						 sideLengths;

@@ -242,7 +242,7 @@ namespace world_sim {
 			g.frame = world.structureFrame(f.structure);
 			g.ring = dequantizeRing(f.ringMillimeters);
 			g.holes = dequantizeRings(f.holesMillimeters);
-			// Triangulated in world space: the camera transform is affine, so the
+			// Triangulated in the structure's frame: over a building the turn to the view is as good as affine, so the
 			// triangles stay valid once the vertices are projected each frame. A ring
 			// the tessellator refuses (past its 16-bit index range) is skipped, not
 			// drawn wrong.

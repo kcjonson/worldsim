@@ -167,7 +167,7 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		{"angleSteps", &DrawingSettings::angleSteps},
 		{"guidesFromShape", &DrawingSettings::guidesFromShape},
 		{"alignToExistingBuildings", &DrawingSettings::alignToExistingBuildings},
-		{"guidesFromWorldAxes", &DrawingSettings::guidesFromWorldAxes},
+		{"guidesFromNorthAndSouth", &DrawingSettings::guidesFromNorthAndSouth},
 		{"guideCrossings", &DrawingSettings::guideCrossings},
 		{"commonLengths", &DrawingSettings::commonLengths},
 		{"guideDistances", &DrawingSettings::guideDistances},

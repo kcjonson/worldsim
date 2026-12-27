@@ -831,53 +831,60 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 // meets it on the seen side only, a view over unseen ground meets nothing, a colonist walking past the record holds his open
 // leg, and with reveal on it holds everything.
 TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
+	// A view's bound, asked about boxes 10 m high given in metres from the landing.
+	struct ViewBound {
+		assets::DrawBound bound;
+		glm::vec2		  landing;
+
+		assets::VisibleBounds region(float minX, float maxX) const {
+			return {landing.x + minX, landing.x + maxX, landing.y - 5.0F, landing.y + 5.0F};
+		}
+		bool meets(float minX, float maxX) const { return bound.meets(region(minX, maxX)); }
+	};
 	constexpr float kWidePixelsPerMeter = 2.0F;
 	constexpr float kBoxReach = 111.0F;
 	constexpr float kMargin = worldview::kDrawBoundMarginPixels / kWidePixelsPerMeter + 1.0F;
 	const auto		boundAt = [this](glm::vec2 centre) {
 		 camera.setCenter(kLanding + centre);
 		 const assets::RenderFrame frame(camera, kViewportWidth, kViewportHeight, kWidePixelsPerMeter);
-		 const glm::vec2		   middle = frame.meters(kLanding + centre);
-		 return worldview::coverDrawBound(world, frame).shifted(centre.x - middle.x, centre.y - middle.y);
-	};
-	const auto region = [](float minX, float maxX) {
-		return assets::VisibleBounds{minX, maxX, -5.0F, 5.0F};
+		 return ViewBound{.bound = worldview::coverDrawBound(world, frame), .landing = frame.meters(kLanding + centre) - centre};
 	};
 
-	const assets::DrawBound overLanding = boundAt({0.0F, 0.0F});
-	EXPECT_TRUE(overLanding.meets(region(-10.0F, 10.0F)));
+	const ViewBound overLanding = boundAt({0.0F, 0.0F});
+	EXPECT_TRUE(overLanding.meets(-10.0F, 10.0F));
 
-	const assets::DrawBound overEdge = boundAt({150.0F, 0.0F});
-	EXPECT_TRUE(overEdge.meets(region(140.0F, 145.0F)));
-	EXPECT_FALSE(overEdge.meets(region(150.0F + kBoxReach + kMargin, 350.0F))) << "the landing is 150 m round the drop";
-	const std::optional<assets::VisibleBounds> cut = overEdge.within(region(100.0F, 350.0F));
+	const ViewBound overEdge = boundAt({150.0F, 0.0F});
+	EXPECT_TRUE(overEdge.meets(140.0F, 145.0F));
+	EXPECT_FALSE(overEdge.meets(150.0F + kBoxReach + kMargin, 350.0F)) << "the landing is 150 m round the drop";
+	const std::optional<assets::VisibleBounds> cut = overEdge.bound.within(overEdge.region(100.0F, 350.0F));
 	ASSERT_TRUE(cut.has_value());
-	EXPECT_LT(cut->maxX, 150.0F + kBoxReach + kMargin);
+	EXPECT_LT(cut->maxX - overEdge.landing.x, 150.0F + kBoxReach + kMargin);
 
-	const assets::DrawBound overUnseen = boundAt({1000.0F, 0.0F});
-	EXPECT_FALSE(overUnseen.meets(region(900.0F, 1100.0F)));
+	const ViewBound overUnseen = boundAt({1000.0F, 0.0F});
+	EXPECT_FALSE(overUnseen.meets(900.0F, 1100.0F));
 
 	// A colonist past the record: his open leg is held, round where he walked and no farther.
 	const ecs::EntityID colonist = addColonist({1000.0F, 0.0F});
 	walk(colonist, {1005.0F, 0.0F}, 0.1F);
-	const assets::DrawBound overColonist = boundAt({1000.0F, 0.0F});
-	EXPECT_TRUE(overColonist.meets(region(1028.0F, 1029.0F)));
+	const ViewBound overColonist = boundAt({1000.0F, 0.0F});
+	EXPECT_TRUE(overColonist.meets(1028.0F, 1029.0F));
 	const auto			 canShow = worldview::groundThatCanShow(world, kWidePixelsPerMeter);
 	const world::Frame	 there = world::Frame::at(kLanding + glm::vec2(1000.0F, 0.0F));
 	const geometry::globe::SpaceBox box =
 		geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(there.origin().place()));
 	EXPECT_FALSE(canShow.lasting(box));
 	EXPECT_TRUE(canShow.passing(box)) << "his walk isn't in the record yet";
-	EXPECT_FALSE(overColonist.meets(region(1035.0F + kBoxReach + kMargin, 1200.0F)));
+	EXPECT_FALSE(overColonist.meets(1035.0F + kBoxReach + kMargin, 1200.0F));
 
 	visibility.setRevealed(true);
-	const assets::DrawBound					   revealed = boundAt({5000.0F, 0.0F});
-	const std::optional<assets::VisibleBounds> whole = revealed.within(region(4900.0F, 5100.0F));
+	const ViewBound							   revealed = boundAt({5000.0F, 0.0F});
+	const assets::VisibleBounds				   shown = revealed.region(4900.0F, 5100.0F);
+	const std::optional<assets::VisibleBounds> whole = revealed.bound.within(shown);
 	ASSERT_TRUE(whole.has_value());
-	EXPECT_EQ(whole->minX, 4900.0F);
-	EXPECT_EQ(whole->maxX, 5100.0F);
-	EXPECT_EQ(whole->minY, -5.0F);
-	EXPECT_EQ(whole->maxY, 5.0F);
+	EXPECT_EQ(whole->minX, shown.minX);
+	EXPECT_EQ(whole->maxX, shown.maxX);
+	EXPECT_EQ(whole->minY, shown.minY);
+	EXPECT_EQ(whole->maxY, shown.maxY);
 }
 
 namespace {

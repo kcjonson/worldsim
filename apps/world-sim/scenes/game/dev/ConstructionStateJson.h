@@ -1,8 +1,8 @@
 #pragma once
 
 // The pieces of `/api/state?what=construction` that read the construction world alone, kept apart
-// from the dev server so a test can build them. Points are {x, y} in world meters, printed to
-// three decimals.
+// from the dev server so a test can build them. Points are {x, y} in meters from the landing,
+// printed to three decimals.
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
@@ -32,7 +32,7 @@ namespace world_sim {
 
 	/// Every opening as a JSON array: its own thickness (`thicknessPreset`, and `thicknessMeters` as the registry
 	/// resolves it, 0 for a preset it does not hold), its wall, `fractionAlongWall` (0 at the wall's first vertex, 1 at its
-	/// second) and the point that is on the wall, in world meters, with the blueprint fragment of an opening that has an entity.
+	/// second) and the point that is on the wall, in meters from the landing, with the blueprint fragment of an opening that has an entity.
 	std::string openingsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment);
 
 } // namespace world_sim

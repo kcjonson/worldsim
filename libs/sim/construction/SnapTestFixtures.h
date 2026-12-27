@@ -39,7 +39,7 @@ namespace construction::snap_test {
 		aids.angleSteps = true;
 		aids.guidesFromShape = true;
 		aids.alignToExistingBuildings = true;
-		aids.guidesFromWorldAxes = true;
+		aids.guidesFromNorthAndSouth = true;
 		aids.guideCrossings = true;
 		return aids;
 	}

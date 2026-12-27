@@ -62,7 +62,6 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 
 	// The container's display name, its def's <label>.
 	containerLabel = assets::AssetRegistry::Get().labelOf(containerDefName);
-	containerOwner.clear();
 
 	// Reset selection and pending form state
 	selectedItem.clear();
@@ -94,7 +93,6 @@ void StorageConfigDialogModel::clear() {
 	currentContainerId = ecs::EntityID{0};
 	currentContainerDefName.clear();
 	containerLabel.clear();
-	containerOwner.clear();
 	valid = false;
 	selectedItem.clear();
 	selectedItemRules.clear();
@@ -356,15 +354,8 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 }
 
 void StorageConfigDialogModel::updateContainerName(const ecs::World& world) {
-	std::string owner = ownerName(world, currentContainerId);
-	if (owner == containerOwner) {
-		return;
-	}
-	containerOwner = std::move(owner);
-	containerLabel = assets::AssetRegistry::Get().labelOf(currentContainerDefName);
-	if (!containerOwner.empty()) {
-		containerLabel += " (" + containerOwner + "'s)";
-	}
+	containerLabel =
+		oneLine({.kind = assets::AssetRegistry::Get().labelOf(currentContainerDefName), .owner = ownerMark(world, currentContainerId)});
 }
 
 void StorageConfigDialogModel::updateOwnedItems(const ecs::World& world, const assets::AssetRegistry& registry) {

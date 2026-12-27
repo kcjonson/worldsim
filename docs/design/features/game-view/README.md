@@ -10,7 +10,7 @@ This folder contains game design documentation for the **2D game view** - how th
 **Relationship to 3D World Generation**:
 - The [World Generation System](/docs/design/features/world-generation/README.md) creates a complete 3D spherical planet
 - The ground is made from that planet, near whoever needs it
-- This folder documents how that sampled data is **rendered visually** for the player
+- This folder documents how that ground **looks** to the player
 
 ## Architecture: 3D Source → 2D Rendering
 
@@ -32,87 +32,47 @@ The ground is made in chunks of about 512 m by 512 m, near colonists, animals, b
 
 See [Data Model - Chunk Loading](/docs/design/features/world-generation/data-model.md#chunk-loading-and-optimization).
 
-### Hybrid Approach to Biome Transitions
+### Where biomes meet
 
-The game uses a **two-scale system** for natural-looking biome transitions:
+- Each of the planet's tiles, kilometres across, has one biome.
+- Near the line between two of them the ground blends both, for about 500 m on each side today. Realistic widths are wanted: kilometres, and different for each pair of biomes (WOR-1801, "Biomes blend over realistic distances: kilometres, not 500 m").
+- The border wanders, with small islands of one biome in the other.
+- Within a biome, patches of ground, plants, and color vary from place to place.
 
-**Major Zones (from 3D World)**:
-- Spherical tiles (~5km across) each have a single definitive biome
-- At spherical tile boundaries, the 2D game blends neighboring biomes
-- Primary transition width: ~500m at boundaries
-- Creates coherent large-scale biome regions
-
-**Micro-Variation (2D Rendering)**:
-- Within pure biome regions, add procedural variation for natural feel
-- Extends visual transitions beyond 3D boundaries
-- Total effective transition depth: 2-10km
-- Creates organic ecotones without overwhelming the 3D structure
-
-**Result**: Major biome zones from realistic 3D world generation, enhanced with 2D procedural detail for hand-crafted feel.
+See [Biome influence system](./biome-influence-system.md).
 
 ## Documents in This Folder
 
 ### Core Rendering Systems
 
-**[biome-influence-system.md](./biome-influence-system.md)** - How tiles blend multiple biomes
-- Percentage-based influence from nearby biomes
-- Natural ecotones (transition zones) hundreds of tiles deep
-- How biome percentages determine tile properties
-- Relationship to 3D world: Major influences from spherical boundaries, minor from 2D variation
+**[biome-influence-system.md](./biome-influence-system.md)** - How a place comes to have more than one biome
+- What is built, and how wide transitions should be
+- Natural ecotones (transition zones)
+- What players find in them
 
 **[biome-ground-covers.md](./biome-ground-covers.md)** - Physical ground surface types
-- Grass, sand, rock, water, forest floor, etc.
+- Grass, dirt, sand, rock, snow, mud, and what lies on them
 - How biomes map to ground cover types
 - Visual appearance and gameplay properties
 - How ground covers blend in transition zones
 
 ### Visual Design
 
-**[tile-transitions.md](./tile-transitions.md)** - Visual appearance of biome blending
-- How percentage-based biomes create gradual transitions
-- Two-scale transitions: Major (3D boundaries) + Minor (2D variation)
-- Examples: meadow→forest, desert→savanna, ocean→beach
+**[tile-transitions.md](./tile-transitions.md)** - How the ground looks where biomes meet
+- Examples: meadow to forest, desert to savanna, ocean to beach
 - Visual goals: organic, irregular, beautiful, memorable
 
-**[procedural-variation.md](./procedural-variation.md)** - Making every tile unique
+**[procedural-variation.md](./procedural-variation.md)** - Making every place unique
 - Why variation matters (hand-crafted feel at scale)
 - What varies: colors, textures, entity placement, scales
 - What stays consistent: biome identity, gameplay properties
-- Per-tile, per-biome, and per-decoration variation
+- Variation by place, by region, and by plant or rock
 
 ## Key Concepts
 
-### Biome Influence System
+### Biome shares
 
-Instead of discrete tile types ("this is forest, that is grass"), tiles have **percentage influences** from multiple biomes:
-
-```
-Example tile at forest-meadow edge:
-{ meadow: 70%, forest: 30% }
-
-Visual result:
-- Ground: 70% grass, 30% forest floor
-- Entities: 70% chance wildflowers, 30% chance pine trees
-- Color: Green with brownish tint
-```
-
-This creates **ecotones** - natural transition zones where ecosystems blend gradually over hundreds of tiles.
-
-### Two-Scale Transitions
-
-**Scale 1: 3D World Boundaries**
-- Where spherical tiles meet (~every 5km)
-- Sharp boundary in 3D data
-- Smooth ~500m blend in 2D rendering
-- Creates major biome zones
-
-**Scale 2: 2D Micro-Variation**
-- Within and around 3D boundaries
-- Procedural noise adds natural irregularity
-- Extends transitions to 2-10km total width
-- Creates organic, hand-crafted appearance
-
-**Combined Effect**: Realistic large-scale geography with beautiful local detail.
+A place near the line between two planet tiles has a share of both their biomes. Farther off it has one. This makes **ecotones**: natural transition zones where one ecosystem goes over into the next.
 
 ### Ground Covers vs Biomes
 
@@ -122,25 +82,21 @@ This creates **ecotones** - natural transition zones where ecosystems blend grad
 - Determined by biome influences
 
 **Biomes** (ecological zones):
-- Use specific ground covers
-- Meadow → grass cover
-- Desert → sand cover
-- Forest → forest floor cover
-
-**Tiles** (what players see):
-- Blend multiple ground covers based on biome percentages
-- Example: 70% meadow tile shows 70% grass, 30% forest floor
+- Use specific ground covers, in patches
+- Meadow: grass covers, with bare dirt
+- Desert: sand, with rock
+- Forest: grass covers and dirt, with a forest floor under the trees
 
 ## Data Sources
 
 ### From 3D World Generation
 
-The 2D game receives this data by sampling the spherical world:
+The ground at a place comes from the planet at that place:
 
 **Biome Information**:
-- Primary biome at sampled location
-- Neighboring biomes at spherical boundaries
-- Distance to boundaries (determines blend percentages)
+- The biome of the planet tile the place is in
+- The neighboring tiles' biomes, near the line between them
+- The distance to that line, which decides each one's share
 
 **Environmental Data**:
 - Elevation (terrain height)
@@ -153,7 +109,7 @@ The 2D game receives this data by sampling the spherical world:
 - Snow coverage patterns
 - Temperature variations
 
-See [World Generation Data Model](/docs/design/features/world-generation/data-model.md) for complete sampling details.
+See [World Generation Data Model](/docs/design/features/world-generation/data-model.md).
 
 ### Generated by 2D System
 
@@ -161,7 +117,7 @@ See [World Generation Data Model](/docs/design/features/world-generation/data-mo
 - Individual entity placement (trees, rocks, flowers)
 - Procedural color variation
 - Texture patterns
-- Per-tile uniqueness seeds
+- Seeds, each from the planet's seed and the place
 
 **Result**: Macro-scale coherence from 3D world + micro-scale variety from 2D rendering
 
@@ -175,7 +131,7 @@ See [World Generation Data Model](/docs/design/features/world-generation/data-mo
 - Walking reveals gradual ecosystem changes
 
 **Hand-Crafted Feel**:
-- Every tile looks unique
+- Every place looks unique
 - Transitions are beautiful and organic
 - No obvious repetition or grid patterns
 - Coastlines, forest edges, and ecotones are memorable landmarks
@@ -209,7 +165,7 @@ See [World Generation Data Model](/docs/design/features/world-generation/data-mo
 
 This 2D rendering system depends on data from:
 - [World Generation Overview](/docs/design/features/world-generation/README.md) - Complete 3D system
-- [Data Model](/docs/design/features/world-generation/data-model.md) - How 2D samples 3D world
+- [Data Model](/docs/design/features/world-generation/data-model.md) - What a planet tile holds, and how the ground reads it
 - [Biomes](/docs/design/features/world-generation/biomes.md) - Biome types in 3D world
 - [Generation Phases](/docs/design/features/world-generation/generation-phases.md) - How biomes are assigned
 

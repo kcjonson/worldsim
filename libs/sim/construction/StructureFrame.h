@@ -44,7 +44,7 @@ namespace construction {
 	// two were rounded in different numbers.
 	[[nodiscard]] bool sharesGround(const geometry::RegionRings& floor, const geometry::RegionRings& other);
 
-	// Every piece `frame` reaches whole, as one group read in `frame`: what a tool or a check working in a frame at its
+	// Every foundation and wall `frame` reaches whole, as one group read in `frame`: what a tool or a check working in a frame at its
 	// subject reads (a validator, a snap, a drawn wall's outline).
 	[[nodiscard]] StructureGroup piecesInReach(const ConstructionWorld& world, const world::Frame& frame);
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// The one way an entity's position is written (docs/technical/world-coordinates.md section 13, step 2), and the
+// The one way an entity's position is written (docs/technical/world-coordinates.md section 3), and the
 // distance the decisions and actions rank by.
 
 #include "EntityID.h"

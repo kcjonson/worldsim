@@ -2,8 +2,6 @@
 
 #include <construction/WallStand.h>
 
-#include <glm/vec2.hpp>
-
 #include <optional>
 #include <span>
 

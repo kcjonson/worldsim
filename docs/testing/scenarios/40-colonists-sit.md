@@ -1,7 +1,7 @@
 # Scenario 40: Colonists sit
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo): steps 2 to 17 by dev verbs, the look read from screenshots at zoom 15 and zoom 3; step 1 not run. Step 13 was read from frames too far apart to catch a single wrong frame  
+**Last verified:** 2026-12-27 on the round planet, steps 1 to 17; step 6 failed at turn 0 with the 1.92 m sitter, who hides the whole or nearly the whole chair; step 2 moved onto the clearing. 2026-12-25 on the round planet (RelWithDebInfo): steps 2 to 17 by dev verbs, the look read from screenshots at zoom 15 and zoom 3; step 1 not run. Step 13 was read from frames too far apart to catch a single wrong frame  
 
 A colonist who eats with a free chair he has seen in reach sits on it to eat: on the seat, turned with the
 chair, in front of its back when the back is away from you and behind it when it is toward you, his feet on
@@ -36,7 +36,7 @@ Step 1 is the asset manager (`asset-manager --background`, port 8070).
 
 ### Sitting to eat
 
-2. Game. `speed=0`. Spawn six chairs 1.8 m apart at `y=-44`, `x` from 15 to 24, at turns 0, 35, 90, 150, 180, and 250.
+2. Game. `speed=0`. Spawn six chairs 1.8 m apart at `y=-37`, `x` from 34.6 to 43.6, at turns 0, 35, 90, 150, 180, and 250.
 3. Spawn a colonist 0.7 m in front of each chair (for a chair at turn `t`, at `x - 0.7 sin t`, `y + 0.7 cos t`) with `height=1.92`, and give each 4 berries where he stands (`/api/dev/give?material=Berry&n=4&where=colonist&at=<x>,<y>`).
 4. `speed=1`, half a second later set each one's Hunger to 20 (`/api/dev/need?colonist=<id>&need=Hunger&value=20`), and stop the clock when all six are seated. Each walked to a chair of his own; no two share one.
 5. Camera on the row at zoom 15. Each sits on his chair's seat, turned the way the chair faces: facing you at 0, three-quarters at 35, side on at 90, his back to you at 150, 180, and 250. Nobody sits square to you on a chair turned another way.

@@ -3,9 +3,12 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
+#include <sitka/components/Control.h>
 #include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 
 #include <format>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -77,12 +80,42 @@ namespace world_sim {
 			sitka::Ref<sitka::Text> onTheWayText;
 		};
 
-		std::string countOf(const StorageSlot::Held& item) {
-			return std::to_string(item.count);
-		}
-		std::string onTheWayOf(const StorageSlot::Held& /*item*/) {
-			return {};
-		}
+		// A CountRow the player presses.
+		class HeldRow : public sitka::Control {
+		  public:
+			struct Args {
+				UI_COMMON_ARGS
+				std::string			  label;
+				std::string			  count;
+				std::function<void()> onPress;
+			};
+
+			explicit HeldRow(const Args& args)
+				: label(args.label),
+				  count(args.count),
+				  onPress(args.onPress) {}
+
+			void show(const std::string& countShown) { row.get()->show(countShown, {}); }
+
+			[[nodiscard]] const char*	 typeName() const override { return "HeldRow"; }
+			[[nodiscard]] sitka::StyleId themeStyle() const override { return sitka::styles::listRow.theme; }
+
+		  protected:
+			void onMount() override {
+				sitka::Control::onMount();
+				setLayout({.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column});
+				row = addChild<CountRow>({.label = label, .count = count});
+			}
+
+			void activate() override { onPress(); }
+
+		  private:
+			std::string			  label;
+			std::string			  count;
+			std::function<void()> onPress;
+			sitka::Ref<CountRow>  row;
+		};
+
 		std::string countOf(const StorageSlot::Wanted& item) {
 			return std::format("{} / {}", item.held, item.minimum);
 		}
@@ -90,15 +123,37 @@ namespace world_sim {
 			return item.onTheWay > 0 ? std::format("{} on the way", item.onTheWay) : std::string{};
 		}
 
-		template <typename Item>
-		void fillRows(sitka::Component& list, const std::vector<Item>& items) {
+		void fillCurrent(sitka::Component& list, const StorageSlot& storage) {
+			list.reconcileChildren(
+				storage.current,
+				[](const StorageSlot::Held& item) { return item.defName; },
+				[&](const StorageSlot::Held& item) -> sitka::Ref<sitka::Component> {
+					return list.addChild<HeldRow>({
+						.id = "container_current_" + item.defName,
+						.label = item.label,
+						.count = std::to_string(item.count),
+						.onPress =
+							[open = storage.onOpenItem, defName = item.defName] {
+								if (open) {
+									open(defName);
+								}
+							},
+					});
+				},
+				[](sitka::Component& shown, const StorageSlot::Held& item) { static_cast<HeldRow&>(shown).show(std::to_string(item.count)); }
+			);
+		}
+
+		void fillCallingFor(sitka::Component& list, const std::vector<StorageSlot::Wanted>& items) {
 			list.reconcileChildren(
 				items,
-				[](const Item& item) { return item.defName; },
-				[&list](const Item& item) -> sitka::Ref<sitka::Component> {
+				[](const StorageSlot::Wanted& item) { return item.defName; },
+				[&list](const StorageSlot::Wanted& item) -> sitka::Ref<sitka::Component> {
 					return list.addChild<CountRow>({.label = item.label, .count = countOf(item), .onTheWay = onTheWayOf(item)});
 				},
-				[](sitka::Component& shown, const Item& item) { static_cast<CountRow&>(shown).show(countOf(item), onTheWayOf(item)); }
+				[](sitka::Component& shown, const StorageSlot::Wanted& item) {
+					static_cast<CountRow&>(shown).show(countOf(item), onTheWayOf(item));
+				}
 			);
 		}
 	} // namespace
@@ -110,7 +165,7 @@ namespace world_sim {
 			 return sitka::Layout{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = gap};
 		};
 		setLayout(column(theme.get(tokens::spacing::space2)));
-		fullness = addChild<sitka::ProgressBar>({.id = "container_fullness", .controlSize = sitka::ControlSize::Sm, .inlineLabel = true});
+		fullness = addChild<FullnessBar>({.id = "container_fullness"});
 
 		const auto section = [&](const std::string& id, const char* heading, sitka::Layout listLayout, float maxHeight) {
 			Section made;
@@ -145,17 +200,12 @@ namespace world_sim {
 	}
 
 	void StorageSummary::fill() {
-		const bool			full = storage.usedSlots >= storage.slots;
-		sitka::ProgressBar& bar = *fullness.get();
-		bar.setTone(full ? sitka::Tone::Warning : sitka::Tone::Info);
-		bar.setValue(full ? 1.0F : static_cast<float>(storage.usedSlots) / static_cast<float>(storage.slots));
-		bar.setLabel(full ? "Full" : storage.usedSlots == 0 ? "Empty" : "");
-		bar.setValueText(std::format("{} / {} slots", storage.usedSlots, storage.slots));
+		fullness.get()->show(storage.fullness);
 
 		current.whole.get()->setVisible(!storage.current.empty());
-		fillRows(*current.list.get(), storage.current);
+		fillCurrent(*current.list.get(), storage);
 		callingFor.whole.get()->setVisible(!storage.callingFor.empty());
-		fillRows(*callingFor.list.get(), storage.callingFor);
+		fillCallingFor(*callingFor.list.get(), storage.callingFor);
 	}
 
 } // namespace world_sim

@@ -272,7 +272,7 @@ namespace assets {
 		bool		   angleSteps = true;
 		bool		   guidesFromShape = true;
 		bool		   alignToExistingBuildings = true;
-		bool		   guidesFromWorldAxes = true;
+		bool		   guidesFromNorthAndSouth = true;
 		bool		   guideCrossings = true;
 		bool		   commonLengths = true;
 		bool		   guideDistances = true;
@@ -529,7 +529,7 @@ namespace assets {
 		GuideColorMode guideColorMode = GuideColorMode::One;
 		StyleColor	   guideColorShape{0.549F, 0.769F, 1.0F, 1.0F};
 		StyleColor	   guideColorNearby{1.0F, 0.678F, 0.361F, 1.0F};
-		StyleColor	   guideColorWorld{0.498F, 0.878F, 0.651F, 1.0F};
+		StyleColor	   guideColorNorthAndSouth{0.498F, 0.878F, 0.651F, 1.0F};
 		StyleColor	   guideColorLength{0.949F, 0.604F, 0.847F, 1.0F};
 		int			   guideDistanceDecimals = 2;
 		float		   guideLabelPx = 11.0F;
