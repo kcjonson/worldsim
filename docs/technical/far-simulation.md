@@ -1,6 +1,6 @@
 # Far simulation
 
-**Status:** first draft, being worked out with Kevin. Nothing here is built.
+**Status:** approved by Kevin, 2026-12-26. Nothing here is built, and section 6 lists what is still open.
 **Created:** 2026-12-26
 **Epic:** "Spec: how the game manages theoretical millions of AI agents on the planet's surface" on Specboard
 **Split off, each with its own spec:** [Low Resolution Mesh](./low-resolution-mesh.md), [Wild Animals](./wild-animals.md), [Hunting](../design/game-systems/world/hunting.md)

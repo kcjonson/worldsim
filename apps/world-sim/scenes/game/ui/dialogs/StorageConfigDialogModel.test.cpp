@@ -10,6 +10,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/Wearing.h>
 #include <ecs/World.h>
@@ -33,6 +34,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -138,12 +140,33 @@ namespace world_sim {
 				);
 			}
 
+			/// Another storage container for raw materials, empty, that the colonist remembers.
+			ecs::EntityID storageContainerAt(glm::vec2 position) {
+				const ecs::EntityID		 other = world.createEntity();
+				const world::WorldPoint at = ecs::test::pointFromLanding(position);
+				ecs::setPosition(world, other, at);
+				world.addComponent<ecs::Appearance>(other, ecs::Appearance{kStorageContainer});
+				world.addComponent<ecs::Inventory>(other, ecs::Inventory::createForStorage());
+				world.addComponent<ecs::StorageConfiguration>(other, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+				const auto&	   registry = assets::AssetRegistry::Get();
+				const uint32_t id = registry.getDefNameId(kStorageContainer);
+				world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(at, id, registry.getCapabilityMask(id));
+				return other;
+			}
+
 			StorageConfigDialogModel::UpdateType refresh() { return model.refresh(world, assets::AssetRegistry::Get()); }
 
-			/// The source line of the selected item's one rule; empty when it has none.
-			[[nodiscard]] std::string sourceLine() const {
+			/// The rule naming the selected item; null when only its category's takes it.
+			[[nodiscard]] const DisplayRule* ownRule() const {
 				const std::vector<DisplayRule>& rules = model.rulesForSelectedItem();
-				return rules.size() == 1U && rules.front().hasSourceLine ? sourceLineText(rules.front().source) : std::string{};
+				const auto						found = std::ranges::find(rules, false, &DisplayRule::isWildcard);
+				return found != rules.end() ? &*found : nullptr;
+			}
+
+			/// The source line of the selected item's own rule; empty when it has none.
+			[[nodiscard]] std::string sourceLine() const {
+				const DisplayRule* rule = ownRule();
+				return rule != nullptr && rule->hasSourceLine ? sourceLineText(rule->source) : std::string{};
 			}
 
 			ecs::World				 world;
@@ -159,8 +182,11 @@ namespace world_sim {
 			ASSERT_TRUE(model.addRule(world));
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High) << "a rule naming the item";
 
+			model.removeRule(world, 1);
+			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "the item's rule removed, its category's governs it again";
+
 			model.removeRule(world, 0);
-			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Low) << "a rule removed";
+			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Low) << "the category's rule removed";
 
 			ASSERT_TRUE(model.addCategoryWildcard(world));
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "a category wildcard";
@@ -182,12 +208,32 @@ namespace world_sim {
 			model.setMaxAmount(900);
 			ASSERT_TRUE(model.addRule(world));
 
-			ASSERT_EQ(config.getRuleCount(), 1U);
+			ASSERT_EQ(config.getRuleCount(), 2U) << "its own, and its category's as it was";
+			EXPECT_EQ(config.getPriorityFor(kWood, assets::ItemCategory::RawMaterial), ecs::StoragePriority::Medium);
 			EXPECT_EQ(config.getMinAmountFor(kStone, assets::ItemCategory::RawMaterial), 800U) << "the second minimum, not the sum";
 			EXPECT_EQ(config.getMaxAmountFor(kStone, assets::ItemCategory::RawMaterial), 900U);
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High);
 			(void)model.refresh(world, assets::AssetRegistry::Get());
-			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U);
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);
+		}
+
+		TEST_F(StorageConfigDialogModelTest, ARuledOutItemIsListedWithNoRuleThatTakesIt) {
+			auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			(void)refresh();
+			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U) << "its category's";
+			config.refuseItem(kStone, assets::ItemCategory::RawMaterial);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_TRUE(model.rulesForSelectedItem().empty());
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_FALSE(model.selectedItemData()->hasRules);
+
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U) << "taken again";
+
+			config.refuseItem(kStone, assets::ItemCategory::RawMaterial);
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			EXPECT_TRUE(config.acceptsItem(kStone, assets::ItemCategory::RawMaterial)) << "with all of its category";
 		}
 
 		TEST_F(StorageConfigDialogModelTest, AddAllTwiceKeepsOneRuleForTheCategory) {
@@ -234,6 +280,7 @@ namespace world_sim {
 		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.
 		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWaitsForLooseItemsWhateverCanBeCut) {
 			selectWood(/*treeKnown=*/true);
+			model.setPriority(ecs::StoragePriority::High);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "a known tree and no axe";
@@ -267,18 +314,9 @@ namespace world_sim {
 
 		// Short of its minimum a container takes from one of a higher level, and says so; at its minimum it does not.
 		TEST_F(StorageConfigDialogModelTest, AHigherContainerIsASourceUntilTheMinimumIsMet) {
-			const ecs::EntityID full = world.createEntity();
-			const auto			at = ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F});
-			ecs::setPosition(world, full, at);
-			world.addComponent<ecs::Appearance>(full, ecs::Appearance{kStorageContainer});
-			ecs::Inventory inventory = ecs::Inventory::createForStorage();
-			addItem(inventory, kStone, 50);
-			world.addComponent<ecs::Inventory>(full, std::move(inventory));
-			world.addComponent<ecs::StorageConfiguration>(full, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+			const ecs::EntityID full = storageContainerAt({8.0F, 0.0F});
+			addItem(*world.getComponent<ecs::Inventory>(full), kStone, 50);
 			world.getComponent<ecs::StorageConfiguration>(full)->rules[0].priority = ecs::StoragePriority::Critical;
-			const auto& registry = assets::AssetRegistry::Get();
-			const uint32_t containerId = registry.getDefNameId(kStorageContainer);
-			world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(at, containerId, registry.getCapabilityMask(containerId));
 
 			model.setMinAmount(10);
 			ASSERT_TRUE(model.addRule(world));
@@ -354,8 +392,8 @@ namespace world_sim {
 			model.setMaxAmount(3);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
-			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
-			EXPECT_EQ(model.rulesForSelectedItem().front().minAmount, 3U);
+			ASSERT_NE(ownRule(), nullptr);
+			EXPECT_EQ(ownRule()->minAmount, 3U);
 			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "one short of the maximum";
 
 			ASSERT_EQ(addItem(stored, kWood, 1), 1U);
@@ -373,8 +411,8 @@ namespace world_sim {
 			EXPECT_EQ(model.selectedItemData()->currentCount, 60U);
 		}
 
-		// What somebody owns is no part of the storage container's stock, for its rules or for the player's count.
-		TEST_F(StorageConfigDialogModelTest, TheItemListLeavesOutWhatSomebodyOwns) {
+		// What somebody owns counts toward a shared container's rules, and in the player's count, and is named under it too.
+		TEST_F(StorageConfigDialogModelTest, TheItemListCountsWhatSomebodyOwns) {
 			auto&					registry = assets::AssetRegistry::Get();
 			assets::AssetDefinition axe;
 			axe.defName = kAxe;
@@ -396,7 +434,7 @@ namespace world_sim {
 			}
 			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory) << "the open dialog shows it";
-			EXPECT_EQ(model.selectedItemData()->currentCount, 1U);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 2U);
 			const std::vector<OwnedItem> hers{{.defName = kAxe, .name = {.kind = kAxe, .owner = "(Ana's)"}, .count = 1}};
 			EXPECT_EQ(model.ownedItems(), hers);
 			ecs::setOwner(world, stored.items[stored.items.size() - 2].uniqueItem, ana);
@@ -404,18 +442,19 @@ namespace world_sim {
 			ASSERT_EQ(model.ownedItems().size(), 1U) << "one row for the two alike";
 			EXPECT_EQ(model.ownedItems().front().count, 2U);
 
-			// One that is hers already comes and goes: the shared count stays, and the rows alone have changed.
+			// One that is hers already comes and goes.
 			ecs::Goods another = ecs::makeGoods(world, kAxe, 1);
 			ecs::setOwner(world, another.uniqueItems().front(), ana);
 			ASSERT_TRUE(stored.addItem(std::move(another)).empty());
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
 			ASSERT_EQ(model.ownedItems().size(), 1U);
 			EXPECT_EQ(model.ownedItems().front().count, 3U);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 3U);
 			removeItem(stored, kAxe, 1);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory);
 			ASSERT_EQ(model.ownedItems().size(), 1U);
 			EXPECT_EQ(model.ownedItems().front().count, 2U);
-			EXPECT_EQ(model.selectedItemData()->currentCount, 0U);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 2U);
 
 			for (const ecs::ItemStack& stack : stored.items) {
 				ecs::setOwner(world, stack.uniqueItem, ecs::kInvalidEntity);
@@ -445,7 +484,7 @@ namespace world_sim {
 			model.setMinAmount(10);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
-			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
+			ASSERT_NE(ownRule(), nullptr);
 			EXPECT_EQ(sourceLine(), "");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
@@ -498,7 +537,8 @@ namespace world_sim {
 			EXPECT_EQ(toolOwnedText(world, registry, "Axe"), "");
 		}
 
-		// Ana's axe is known of and is no source: the rule says whose it is, and nobody is told no colonist has seen one.
+		// Ana's axe can be brought while it lies about, or in another shared container that gives it up. On her, or in one of her
+		// own, it is no source: the rule says whose it is, and nobody is told no colonist has seen one.
 		TEST_F(StorageConfigDialogModelTest, AMinimumOnlySomebodysToolCouldMeetSaysWhoseItIs) {
 			auto&					registry = assets::AssetRegistry::Get();
 			assets::AssetDefinition axe;
@@ -542,13 +582,48 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "No known source [X]");
 			remember(kAxe);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules) << "an open dialog follows it";
-			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
+			EXPECT_EQ(sourceLine(), "Source known [OK]");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
-			// Another of hers in the storage container itself, then one on Bo.
+			const auto moveTo = [&](ecs::EntityID holder) {
+				ecs::EntityID item = ecs::kInvalidEntity;
+				ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) { item = stack.defName == kAxe ? stack.uniqueItem : item; });
+				const std::optional<ecs::ItemWhere> from = ecs::findItem(world, item);
+				ASSERT_TRUE(from.has_value());
+				ecs::Goods axes;
+				if (from->place == ecs::ItemPlace::Pile) {
+					axes = ecs::liftFromPile(*world.getComponent<ecs::ResourceStack>(from->holder), kAxe, 1);
+					piles.remove(from->holder);
+					world.destroyEntity(from->holder);
+					world.getComponent<ecs::Memory>(colonist)->forgetWorldEntity(ecs::test::pointFromLanding({5.0F, 5.0F}), registry.getDefNameId(kAxe));
+				} else {
+					axes = ecs::takeItem(*world.getComponent<ecs::Inventory>(from->holder), item);
+				}
+				EXPECT_EQ(axes.quantity(), 1U);
+				EXPECT_TRUE(world.getComponent<ecs::Inventory>(holder)->addItem(std::move(axes)).empty());
+				ecs::storageChanged(world);
+				(void)refresh();
+			};
+			const ecs::EntityID other = storageContainerAt({10.0F, 0.0F});
+			moveTo(other);
+			EXPECT_EQ(sourceLine(), "Source known [OK]") << "it doesn't belong there";
+			world.getComponent<ecs::StorageConfiguration>(other)->setRule({.defName = kAxe, .category = assets::ItemCategory::Tool, .minAmount = 1});
+			ecs::storageChanged(world);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "The only Axe is Ana's") << "the other's minimum keeps it";
+			ecs::setOwner(world, other, ana);
+			ecs::storageChanged(world);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
+			moveTo(ana);
+			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
+
+			// Another of hers in the storage container itself, which counts toward a minimum that wants two, then one on Bo.
 			ecs::Goods second = ecs::makeGoods(world, kAxe, 1);
 			ecs::setOwner(world, second.uniqueItems().front(), ana);
 			ASSERT_TRUE(world.getComponent<ecs::Inventory>(container)->addItem(std::move(second)).empty());
+			model.setMinAmount(2);
+			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "Every Axe is Ana's");
 			ecs::Goods third = ecs::makeGoods(world, kAxe, 1);

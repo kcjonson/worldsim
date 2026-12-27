@@ -59,6 +59,12 @@ namespace assets {
 		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight, 4..7 while short of its minimum)
 	};
 
+	/// What a storage container being the owner's own is worth as a place for their things, beside its level and its
+	/// distance (ecs::storageWorth). No job scores by it.
+	struct OwnContainerConfig {
+		int16_t weight = 0;
+	};
+
 	/// Marked work (colony-orders.md): a player mark adds `bonus` to its work option's within-rung score.
 	struct MarkBonusConfig {
 		int16_t bonus = 0;
@@ -146,6 +152,9 @@ namespace assets {
 		/// @return Storage-priority weight value
 		[[nodiscard]] int16_t getStoragePriorityWeight() const;
 
+		/// What a storage container being the owner's own adds to its worth as a place for their things.
+		[[nodiscard]] int16_t getOwnContainerWeight() const { return ownContainerConfig.weight; }
+
 		/// The within-rung score a player mark adds to its work option.
 		[[nodiscard]] int16_t getMarkBonus() const { return markBonusConfig.bonus; }
 
@@ -206,6 +215,7 @@ namespace assets {
 		DistanceFactorConfig  distanceFactorConfig;
 		InProgressBonusConfig inProgressConfig;
 		StoragePriorityConfig storagePriorityConfig;
+		OwnContainerConfig	  ownContainerConfig;
 		MarkBonusConfig		  markBonusConfig;
 		HarvestedLeanConfig	  harvestedLeanConfig;
 		WorkPriorityConfig	  workPriorityConfig;

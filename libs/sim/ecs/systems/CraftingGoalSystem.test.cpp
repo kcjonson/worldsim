@@ -275,11 +275,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 		world->addComponent<Inventory>(entity);
 		auto& config = world->addComponent<StorageConfiguration>(entity);
 		// Accept all raw materials
-		config.setRule(StorageRule{
-		    .defName = "*",
-		    .category = assets::ItemCategory::RawMaterial,
-		    .priority = StoragePriority::Medium,
-		});
+		config.takeCategory(assets::ItemCategory::RawMaterial);
 		return entity;
 	}
 
@@ -918,6 +914,7 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	ecs::setPosition(*world, storage, fromLanding(0.0F, 0.0F));
 	world->addComponent<Inventory>(storage, Inventory::createForStorage());
 	auto& config = world->addComponent<StorageConfiguration>(storage);
+	config.takeCategory(assets::ItemCategory::RawMaterial);
 	config.setRule(StorageRule{
 	    .defName = "*",
 	    .category = assets::ItemCategory::RawMaterial,

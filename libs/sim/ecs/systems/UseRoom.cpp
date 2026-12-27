@@ -143,4 +143,18 @@ namespace ecs {
 		return stand.has_value() && navigation.componentAt(*stand) == his ? stand : std::nullopt;
 	}
 
+	bool isRouteEndUnknown(
+		const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, geometry::nav::ComponentLabel his, world::WorldPoint target
+	) {
+		if (his == geometry::nav::kNoComponent) {
+			return true;
+		}
+		if (usedItem == nullptr) {
+			return !navigation.inSimArea(target);
+		}
+		return std::ranges::any_of(usedItem->standing.pieces, [&](const geometry::RegionPolygon& piece) {
+			return !navigation.inSimArea(usedItem->frame.point(assets::pointInside(piece)));
+		});
+	}
+
 } // namespace ecs

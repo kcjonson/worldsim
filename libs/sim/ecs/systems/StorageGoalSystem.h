@@ -7,17 +7,23 @@
 //
 // Design:
 // - Runs periodically (not every frame)
-// - One umbrella goal per installed shared storage container with rules, full or not; none while it is packaged or somebody's
+// - One umbrella goal per installed storage container with rules, full or not; none while it is packaged. Somebody's own
+//   accepts nothing by name, so the colony's goods stay out of it: only what its owner owns goes in, by its id
+// - Lists the owned things that belong in another storage container (OwnedHaul), whoever hauls them
 // - Touches only goals it owns: a packaged storage container's placement goal is BuildGoalSystem's
 // - Goal specifies what items the storage accepts (from StorageConfiguration)
 // - Colonists query goals and find fulfillment items in their Memory
 
 #include "../EntityID.h"
 #include "../ISystem.h"
+#include "../UniqueItems.h"
+#include "../WhereItGoes.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace assets {
 	class AssetRegistry;
@@ -26,8 +32,21 @@ namespace assets {
 namespace ecs {
 
 	class GoalTaskRegistry;
+	class World;
 	struct ColonyHarvest;
 	struct StorageConfiguration;
+
+	/// A thing somebody owns that belongs in another storage container than where it is, and those it could go in, the best
+	/// first (storageFor): whoever hauls it takes it to the first he can get to.
+	struct OwnedHaul {
+		EntityID				   item = kInvalidEntity;
+		ItemWhere				   from;
+		std::vector<StorageChoice> choices;
+	};
+
+	/// Whether the thing `haul` names is still somebody's, lies where the last poll found it, and isn't what its owner is
+	/// putting on, taking off, or setting down for a moment.
+	[[nodiscard]] bool isStillToHaul(const World& world, const OwnedHaul& haul);
 
 	/// System that creates Haul goals from storage containers
 	/// Priority: 55 (runs after NeedsDecay, before AIDecision)
@@ -43,6 +62,12 @@ namespace ecs {
 		/// Get count of storage goals currently active
 		[[nodiscard]] size_t getActiveGoalCount() const { return activeGoalCount; }
 
+		/// As of the last poll: the thing or its owner may have moved since.
+		[[nodiscard]] std::span<const OwnedHaul> ownedHauls() const { return hauls; }
+
+		/// How many owned things the last poll weighed against the storage containers: none that is already in its best.
+		[[nodiscard]] size_t getThingsWeighed() const { return thingsWeighed; }
+
 	  private:
 		/// Emit/maintain stocking Harvest goals for a storage's specific-item rules whose minAmount
 		/// exceeds the count already in the storage container, when a colonist knows a harvestable source. Each is
@@ -54,6 +79,12 @@ namespace ecs {
 			std::optional<ColonyHarvest>& harvestThisPoll
 		);
 
+		/// Lists in `hauls` each owned thing, loose or in a storage container, that belongs in another. What is on somebody, in
+		/// a pack laid by, or named in a change of clothes stays where it is.
+		void listOwnedHauls();
+
+		std::vector<OwnedHaul> hauls;
+
 		// Throttle updates (not needed every frame), but one given to somebody wants nothing from that moment
 		uint64_t				 ownersSeen = 0;
 		uint32_t				 frameCounter = 0;
@@ -61,6 +92,7 @@ namespace ecs {
 
 		// Statistics
 		size_t activeGoalCount = 0;
+		size_t thingsWeighed = 0;
 	};
 
 } // namespace ecs

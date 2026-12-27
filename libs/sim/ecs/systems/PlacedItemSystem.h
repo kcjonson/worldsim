@@ -47,6 +47,6 @@ namespace ecs {
 	};
 
 	/// Whether `entity` is an item a colonist can't use because it has nowhere to stand (UseState::Blocked).
-	[[nodiscard]] bool nowhereToStand(World& world, EntityID entity);
+	[[nodiscard]] bool nowhereToStand(const World& world, EntityID entity);
 
 } // namespace ecs

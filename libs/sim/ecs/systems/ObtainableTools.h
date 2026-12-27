@@ -111,8 +111,8 @@ namespace ecs {
 		[[nodiscard]] ToolAccess accessOf(const std::string& toolType, EntityID colonist, const Memory* memory);
 		/// Whether `colonist`, a member of the colony, has a tool of `toolType` of his own (holdsOwnTool).
 		[[nodiscard]] bool hasOwn(const std::string& toolType, EntityID colonist);
-		/// Whether `colonist`, who could have a tool of `toolType` (couldHave), carries one or has a hand, belt slot, or pack slot
-		/// for one he knows of.
+		/// Whether `colonist`, who could have a tool of `toolType` (couldHave), carries one or could take one he knows of
+		/// (canTakeTool).
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 		/// The tools of `toolType` that `colonist` owns and can't get: not on him, nor about to be set down, and on somebody
