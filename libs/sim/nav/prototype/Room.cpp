@@ -55,12 +55,6 @@ namespace prototype {
 			return all;
 		}
 
-		PlainVector3 nearestOn(const SpotLine& line, const PlainVector3& spot) {
-			const PlainVector3 way = line.to - line.from;
-			const double	   squared = dot(way, way);
-			return squared > 0.0 ? line.from + way * std::clamp(dot(spot - line.from, way) / squared, 0.0, 1.0) : line.from;
-		}
-
 	} // namespace
 
 	bool isClearOf(const KindMesh& mesh, const PlainVector3& spot, double radiusMillimeters, std::int64_t& looked) {
@@ -71,6 +65,21 @@ namespace prototype {
 		return std::ranges::none_of(lines, [&](const SpotLine& line) {
 			return lengthOf(nearestOn(line, spot) - spot) < radiusMillimeters;
 		});
+	}
+
+	bool isOpenAlong(const KindMesh& mesh, const SpotLine& line, double reach, std::int64_t& looked) {
+		bool				  isOpen = true;
+		std::vector<SpotLine> lines;
+		forEachBoxAlong(line, reach, [&](const SpaceBox& box) {
+			if (!isOpen) {
+				return;
+			}
+			lines.clear();
+			addBlocked(mesh, box, lines, looked);
+			addEdge(mesh, box, lines, looked);
+			isOpen = std::ranges::none_of(lines, [&](const SpotLine& each) { return each.isWithin(line, reach); });
+		});
+		return isOpen;
 	}
 
 	bool hasRoom(const RoomArgs& args, std::int64_t& looked) {

@@ -3,6 +3,7 @@
 #include <nav/NavInputBuilder.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -19,6 +20,51 @@ namespace prototype {
 		// Places are rounded to about one.
 		constexpr double kRoundingMillimeters = 1.0;
 
+		// By the whole of a solid: a way to a spot close by one of its edges would be turned away by the edge round the corner.
+		template <typename Distance>
+		double leastTo(const std::vector<PlainVector3>& corners, const Distance& distance) {
+			double least = std::numeric_limits<double>::infinity();
+			for (std::size_t at = 0; at < corners.size(); ++at) {
+				least = std::min(least, distance(SpotLine{corners[at], corners[(at + 1) % corners.size()]}));
+			}
+			return least;
+		}
+
+		// A piece of a line, and how near it may come to a solid by the ends of the way it is within a walker's width of.
+		struct Piece {
+			SpotLine			line;
+			std::array<bool, 2> isBy{};
+		};
+		std::vector<Piece> piecesOf(const SpotLine& line, const std::array<PlainVector3, 2>& ends, double width) {
+			std::vector<double> marks{0.0, 1.0};
+			const PlainVector3	way = line.to - line.from;
+			const double		squared = dot(way, way);
+			for (const PlainVector3& end : ends) {
+				const PlainVector3 gap = line.from - end;
+				const double	   half = dot(gap, way);
+				const double	   under = half * half - squared * (dot(gap, gap) - width * width);
+				if (squared == 0.0 || under <= 0.0) {
+					continue;
+				}
+				for (const double root : {-std::sqrt(under), std::sqrt(under)}) {
+					const double share = (root - half) / squared;
+					if (share > 0.0 && share < 1.0) {
+						marks.push_back(share);
+					}
+				}
+			}
+			std::ranges::sort(marks);
+			std::vector<Piece> pieces;
+			for (std::size_t mark = 1; mark < marks.size(); ++mark) {
+				const PlainVector3 middle = line.from + way * ((marks[mark - 1] + marks[mark]) / 2.0);
+				pieces.push_back(
+					{.line = {line.from + way * marks[mark - 1], line.from + way * marks[mark]},
+					 .isBy = {lengthOf(middle - ends[0]) < width, lengthOf(middle - ends[1]) < width}}
+				);
+			}
+			return pieces;
+		}
+
 	} // namespace
 
 	double distanceBetween(const SpotLine& one, const SpotLine& other) {
@@ -26,6 +72,12 @@ namespace prototype {
 			return 0.0;
 		}
 		return std::min({one.distanceTo(other.from), one.distanceTo(other.to), other.distanceTo(one.from), other.distanceTo(one.to)});
+	}
+
+	PlainVector3 nearestOn(const SpotLine& line, const PlainVector3& spot) {
+		const PlainVector3 way = line.to - line.from;
+		const double	   squared = dot(way, way);
+		return squared > 0.0 ? line.from + way * std::clamp(dot(spot - line.from, way) / squared, 0.0, 1.0) : line.from;
 	}
 
 	bool Solids::isSolid(const NavOutline& outline) {
@@ -68,55 +120,92 @@ namespace prototype {
 		}
 	}
 
-	bool Solids::isClear(std::span<const PlainVector3> way, double radiusMillimeters, std::int64_t& looked) const {
-		// By its slot: how near a way may come to a solid is asked of the whole of it, or a way to a spot close by one of its edges
-		// would be turned away by the edge round the corner.
-		const auto isAnyTooNear = [&](const SpotLine& line, const auto& isTooNear) {
-			bool found = false;
-			forEachBoxAlong(line, radiusMillimeters, [&](const SpaceBox& box) {
-				++looked;
-				found = found || grid.any(box, [&](std::int32_t slot) {
-					const std::vector<PlainVector3>& corners = solids[static_cast<std::size_t>(slot)].corners;
-					looked += static_cast<std::int64_t>(corners.size());
-					return isTooNear(corners);
-				});
+	template <typename IsTooNear>
+	bool Solids::isAnyNear(const SpotLine& line, double reach, std::int64_t& looked, const IsTooNear& isTooNear) const {
+		bool found = false;
+		forEachBoxAlong(line, reach, [&](const SpaceBox& box) {
+			++looked;
+			found = found || grid.any(box, [&](std::int32_t slot) {
+				const std::vector<PlainVector3>& corners = solids[static_cast<std::size_t>(slot)].corners;
+				looked += static_cast<std::int64_t>(corners.size());
+				return isTooNear(corners);
 			});
-			return found;
-		};
-		const auto distanceTo = [](const std::vector<PlainVector3>& corners, const auto& distance) {
-			double least = std::numeric_limits<double>::infinity();
-			for (std::size_t at = 0; at < corners.size(); ++at) {
-				least = std::min(least, distance(SpotLine{corners[at], corners[(at + 1) % corners.size()]}));
-			}
-			return least;
-		};
-		if (way.size() == 1) {
-			const PlainVector3& spot = way.front();
-			return !isAnyTooNear({spot, spot}, [&](const std::vector<PlainVector3>& corners) {
-				return distanceTo(corners, [&](const SpotLine& edge) { return edge.distanceTo(spot); }) < radiusMillimeters;
-			}) && !holds(spot);
-		}
+		});
+		return found;
+	}
+
+	bool Solids::isClearAt(const PlainVector3& spot, double radiusMillimeters, std::int64_t& looked) const {
+		return !isAnyNear({spot, spot}, radiusMillimeters, looked, [&](const std::vector<PlainVector3>& corners) {
+			return leastTo(corners, [&](const SpotLine& edge) { return edge.distanceTo(spot); }) < radiusMillimeters;
+		}) && !holds(spot);
+	}
+
+	bool Solids::isClear(
+		std::span<const PlainVector3> way, const std::array<PlainVector3, 2>& ends, double radiusMillimeters, std::int64_t& looked
+	) const {
 		for (std::size_t at = 1; at < way.size(); ++at) {
 			const SpotLine line{way[at - 1], way[at]};
-			const bool	   isBlocked = isAnyTooNear(line, [&](const std::vector<PlainVector3>& corners) {
-				const double nearest = distanceTo(corners, [&](const SpotLine& edge) { return distanceBetween(line, edge); });
-				if (nearest >= radiusMillimeters - kRoundingMillimeters) {
+			const bool	   isBlocked = isAnyNear(line, radiusMillimeters, looked, [&](const std::vector<PlainVector3>& corners) {
+				const auto nearestTo = [&](const SpotLine& piece) {
+					return leastTo(corners, [&](const SpotLine& edge) { return distanceBetween(piece, edge); });
+				};
+				if (nearestTo(line) >= radiusMillimeters - kRoundingMillimeters) {
 					return false;
 				}
 				const auto fromEnds = [&](const SpotLine& edge) {
-					return std::min(edge.distanceTo(way.front()), edge.distanceTo(way.back()));
+					return std::min(edge.distanceTo(ends[0]), edge.distanceTo(ends[1]));
 				};
 				// Where an end touches a solid that nearness allows anything, so an edge no end is on may not be crossed.
-				const bool isCrossed = distanceTo(corners, [&](const SpotLine& edge) {
+				const bool isCrossed = leastTo(corners, [&](const SpotLine& edge) {
 										   return fromEnds(edge) > kRoundingMillimeters ? distanceBetween(line, edge) : radiusMillimeters;
 									   }) == 0.0;
-				return isCrossed || nearest < distanceTo(corners, fromEnds) - kRoundingMillimeters;
+				if (isCrossed) {
+					return true;
+				}
+				const std::array byEnd{
+					leastTo(corners, [&](const SpotLine& edge) { return edge.distanceTo(ends[0]); }),
+					leastTo(corners, [&](const SpotLine& edge) { return edge.distanceTo(ends[1]); })
+				};
+				return std::ranges::any_of(piecesOf(line, ends, 2.0 * radiusMillimeters), [&](const Piece& piece) {
+					const double allowed = std::min(
+						{radiusMillimeters, piece.isBy[0] ? byEnd[0] : radiusMillimeters, piece.isBy[1] ? byEnd[1] : radiusMillimeters}
+					);
+					return nearestTo(piece.line) < allowed - kRoundingMillimeters;
+				});
 			});
 			if (isBlocked) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	std::optional<PlainVector3> Solids::nearestWithin(const PlainVector3& spot, double reach, std::int64_t& looked) const {
+		std::optional<PlainVector3> nearest;
+		double						least = reach;
+		forEachBoxAlong(SpotLine{spot, spot}, reach, [&](const SpaceBox& box) {
+			++looked;
+			for (const std::int32_t slot : grid.idsIn(box)) {
+				const std::vector<PlainVector3>& corners = solids[static_cast<std::size_t>(slot)].corners;
+				looked += static_cast<std::int64_t>(corners.size());
+				for (std::size_t at = 0; at < corners.size(); ++at) {
+					const PlainVector3 on = nearestOn({corners[at], corners[(at + 1) % corners.size()]}, spot);
+					if (lengthOf(on - spot) < least) {
+						least = lengthOf(on - spot);
+						nearest = on;
+					}
+				}
+			}
+		});
+		return nearest;
+	}
+
+	std::optional<Solids::Kept> Solids::find(OutlineId id) const {
+		const auto found = slotOf.find(id);
+		if (found == slotOf.end()) {
+			return std::nullopt;
+		}
+		return Kept{.corners = &solids[static_cast<std::size_t>(found->second)].corners, .box = grid.boxOf(found->second)};
 	}
 
 	bool Solids::holds(const PlainVector3& spot) const {

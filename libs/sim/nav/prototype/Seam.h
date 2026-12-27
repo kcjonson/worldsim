@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -55,6 +56,15 @@ namespace prototype {
 		Footing						  on; // sparse ground always, and -1 for a place to turn that is on no detailed ground
 	};
 
+	// One at a spot, if a walker can stand there on sparse ground and has his radius on every side. Adds the work it was.
+	std::optional<Gate> gateAt(
+		const TwoMeshes&					meshes,
+		const geometry::nav::BeliefFilter&	belief,
+		const geometry::globe::PlainVector3& spot,
+		std::int64_t						radiusMillimeters,
+		std::int64_t&						work
+	);
+
 	class Seam {
 	  public:
 		explicit Seam(std::int64_t radiusMillimeters)
@@ -63,9 +73,20 @@ namespace prototype {
 		// Something changed there, in either mesh or among the solids. Nothing is worked out before `refresh`.
 		void note(const geometry::globe::SpaceBox& changed);
 
-		// Makes the gates anew where something changed, so that they are those of these meshes, whatever was there before.
-		// Returns the work it did, as the path search counts it.
-		std::int64_t refresh(const TwoMeshes& meshes, const geometry::nav::BeliefFilter& belief);
+		// Makes the gates anew where something changed, so that they are those of these meshes, whatever was there before. It stops
+		// once it has done `most` work, as the path search counts it, and goes on from there next time, even if more has changed
+		// since. Returns the work it did. Nothing may be asked of it before it is fresh.
+		std::int64_t refresh(
+			const TwoMeshes&				   meshes,
+			const geometry::nav::BeliefFilter& belief,
+			std::int64_t					   most = std::numeric_limits<std::int64_t>::max()
+		);
+		bool isFresh(const TwoMeshes& meshes) const;
+
+		// The spots of the gates that came or went since the last call, or are on another triangle now. Once it is fresh.
+		std::vector<geometry::globe::PlainVector3> takeMoved();
+		// How often all of them were made anew.
+		std::int64_t wholeTimes() const { return madeWhole; }
 
 		std::size_t gateCount() const { return gates; }
 
@@ -105,15 +126,19 @@ namespace prototype {
 			std::int64_t					   work = 0;
 		};
 
-		std::optional<Gate> gateAt(const geometry::globe::PlainVector3& middle, Making& making) const;
-		std::vector<Gate>	gatesOf(const Ends& ends, Making& making) const;
+		bool isGathered() const { return !isAllChanged && nextChange == changes.size(); }
+		void gatherAll(Making& making);
+		void gather(const geometry::globe::SpaceBox& changed, Making& making);
+		void gatherFrom(const geometry::globe::SpaceBox& changed, Making& making);
+		void makeNext(Making& making);
+
+		std::vector<Gate> gatesOf(const Ends& ends, Making& making) const;
 		std::vector<Gate>
 		turnsRound(const std::vector<geometry::globe::PlainVector3>& corners, const geometry::globe::SpaceBox& box, Making& making) const;
 		std::vector<geometry::globe::PlainVector3> cornersOff(const std::vector<geometry::globe::PlainVector3>& corners) const;
 		void									   put(const Origin& origin, const geometry::globe::SpaceBox& box, std::vector<Gate> made);
 		void									   drop(std::int32_t slot);
 		void									   joinLabels(const TwoMeshes& meshes);
-		std::size_t								   rootOf(std::size_t label) const;
 
 		std::int64_t						   radiusMillimeters;
 		std::vector<Group>					   groups;
@@ -122,8 +147,16 @@ namespace prototype {
 		geometry::globe::SpaceGrid			   grid;   // by a box round all that a group's gates hang on
 		std::size_t							   gates = 0;
 		std::vector<geometry::globe::SpaceBox> changes;
+		std::size_t							   nextChange = 0;
 		bool								   isAllChanged = true;
-		std::vector<std::size_t>			   joined; // the sparse mesh's labels, and then the detailed one's
+		std::set<Ends>						   edges;  // to be made anew
+		std::uint64_t						   edgesOf = 0; // the detailed mesh's epoch the first of them was found on
+		std::set<OutlineId>					   solids; // the same
+		std::vector<Gate>					   gone;   // since takeMoved
+		std::vector<Gate>					   come;
+		std::int64_t						   madeWhole = 0;
+		// The sparse mesh's labels, and then the detailed one's: each names the least it is joined to.
+		std::vector<std::size_t>			   joined;
 		std::size_t							   sparseLabels = 0;
 		std::array<std::uint64_t, 2>		   labelEpochs{}; // that `joined` was made of
 	};

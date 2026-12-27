@@ -661,10 +661,19 @@ namespace prototype {
 						<< patch.trianglesChanged << '\n';
 			}
 			std::ofstream bySlice(folder / (name + "-searches.csv"));
-			bySlice << "started,due,late,work,elapsed_ms,processor_ms\n";
+			bySlice << "started,due,late,work,elapsed_ms,processor_ms";
+			for (const char* kind : kWorkKindNames) {
+				bySlice << ',' << kind;
+			}
+			bySlice << ",legs,straight_legs,legs_without_room,whole_seams\n";
 			for (const SliceRecord& slice : slices) {
 				bySlice << slice.startedAt << ',' << slice.dueAt << ',' << slice.isLate << ',' << slice.work << ','
-						<< text(slice.time.elapsedSeconds() * 1000.0) << ',' << text(slice.time.processorSeconds * 1000.0) << '\n';
+						<< text(slice.time.elapsedSeconds() * 1000.0) << ',' << text(slice.time.processorSeconds * 1000.0);
+				for (const std::int64_t parts : slice.tally.parts) {
+					bySlice << ',' << text(static_cast<double>(parts) / kPartsOfWork);
+				}
+				bySlice << ',' << slice.tally.legs << ',' << slice.tally.straightLegs << ',' << slice.tally.legsWithoutRoom << ','
+						<< slice.tally.wholeSeams << '\n';
 			}
 		}
 		return row;

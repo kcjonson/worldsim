@@ -24,6 +24,10 @@ namespace prototype {
 		std::int64_t&						 looked
 	);
 
+	// Whether nothing that can't be walked on in a mesh, nor the mesh's edge, is so near to a line. Then the line is the shortest way
+	// between its ends for a disc of that width.
+	bool isOpenAlong(const geometry::globe::KindMesh& mesh, const geometry::globe::SpotLine& line, double reach, std::int64_t& looked);
+
 	struct RoomArgs {
 		const geometry::globe::KindMesh& mesh;
 		// For a way over the sparse mesh, which hasn't got them. With them its edge counts as solid too. None for the detailed mesh:

@@ -5,6 +5,7 @@
 #include "Clock.h"
 #include "Play.h"
 #include "WalkCheck.h"
+#include "WorkTally.h"
 
 #include <globe/Place.h>
 #include <nav/RouteQueue.h>
@@ -107,6 +108,7 @@ namespace prototype {
 		bool		 isLate = false;
 		std::int64_t work = 0;
 		WorkTime	 time;
+		WorkTally	 tally; // for a variant that keeps one. Some of it is paid for in a later turn's `work`.
 	};
 
 	// An edge the mesh has to keep, and what is on each side. Two meshes of the same ground have the same ones.

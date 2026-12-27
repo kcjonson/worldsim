@@ -113,6 +113,7 @@ namespace prototype {
 			makeAndLand(kSparse, gatherSparse(1));
 		}
 		seam.refresh(meshes(), animalsBelief());
+		seam.takeMoved();
 		landings.clear();
 		patches.clear();
 		reports.clear();
@@ -329,24 +330,45 @@ namespace prototype {
 		isSliceOnBoth = hasAnimals;
 		routeWorker.start([this, on = ground(), colonists = colonistTickets.size(), hasAnimals] {
 			const WorkTimer timer(slice->time);
-			runSlice(on, colonists, hasAnimals, budgets.search * budgets.searchTurn);
+			slice->tally = runSlice(on, colonists, hasAnimals, budgets.search * budgets.searchTurn);
 		});
 	}
 
 	// By turns, each kind for as many of a queue's quanta as it has searches: what they would have in one queue. Or colonists
-	// first, but for a quarter that animals have for certain.
-	void SeparateMesh::runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most) {
+	// first, but for a quarter that animals have for certain. The gates between the meshes are made anew out of the animals' share,
+	// before any of them goes on, however many turns that takes.
+	WorkTally SeparateMesh::runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most) {
 		const geometry::globe::KindView view = on.meshes.detailed.view();
-		if (hasAnimals) {
-			animals.owe(seam.refresh(on.meshes, on.belief));
-		}
+		const std::int64_t				wholeBefore = seam.wholeTimes();
+		std::int64_t					onSeam = 0;
+		const auto						runAnimals = [&](std::int64_t share) {
+			 std::int64_t spent = 0;
+			 while (spent < share && !seam.isFresh(on.meshes)) {
+				 const std::int64_t work =
+					 seam.refresh(on.meshes, on.belief, std::min<std::int64_t>(share - spent, nav::kRouteQuantum));
+				 animals.count(work);
+				 spent += work;
+				 onSeam += work;
+				 if (seam.isFresh(on.meshes)) {
+					 animals.noteGates(seam.takeMoved());
+				 }
+			 }
+			 return spent < share ? spent + animals.runSlice(on, share - spent) : spent;
+		};
+		const auto tally = [&] {
+			WorkTally done = animals.takeTally();
+			done.add(WorkKind::Search, routes.workSoFar() * kPartsOfWork);
+			done.add(WorkKind::Seam, onSeam * kPartsOfWork);
+			done.wholeSeams = seam.wholeTimes() - wholeBefore;
+			return done;
+		};
 		std::int64_t left = most;
 		if (options.isColonistsFirst) {
 			left -= colonists > 0 ? routes.runSlice(view, hasAnimals ? most / 4 * 3 : most) : 0;
 			if (hasAnimals) {
-				animals.runSlice(on, left);
+				runAnimals(left);
 			}
-			return;
+			return tally();
 		}
 		constexpr std::int64_t kLeastWork = 2; // that KindRoutes begins a turn with
 		bool				   hasColonists = colonists > 0;
@@ -354,7 +376,7 @@ namespace prototype {
 			const bool		   isAnimals = hasAnimals && (isAnimalsTurn || !hasColonists);
 			const std::size_t  searches = std::max<std::size_t>(1, isAnimals ? animals.runningCount() : colonists);
 			const std::int64_t share = std::min<std::int64_t>(left, static_cast<std::int64_t>(searches) * nav::kRouteQuantum);
-			const std::int64_t spent = isAnimals ? animals.runSlice(on, share) : routes.runSlice(view, share);
+			const std::int64_t spent = isAnimals ? runAnimals(share) : routes.runSlice(view, share);
 			left -= spent;
 			isAnimalsTurn = !isAnimals;
 			if (isAnimals) {
@@ -363,6 +385,7 @@ namespace prototype {
 				hasColonists = share - spent < kLeastWork; // else it ran out of searches
 			}
 		}
+		return tally();
 	}
 
 	void SeparateMesh::beginStep(Step step, const Requests& requests) {

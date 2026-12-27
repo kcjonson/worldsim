@@ -2,6 +2,7 @@
 
 #include "KindSearch.h"
 #include "Seam.h"
+#include "WorkTally.h"
 
 #include <globe/Place.h>
 #include <globe/PlainVector.h>
@@ -16,7 +17,9 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -40,7 +43,10 @@ namespace prototype {
 		double				   within = 1.1;
 		bool				   isFromStart = false; // legs into the goal are searched for from their start only
 		// RouteRequest::isHopeless: the goal stands for one in a large pocket, and finding no way has to cost what it does on one
-		// mesh, which floods all the ground there is. Here a look round the goal's own small pocket would end it.
+		// mesh, which searches all the ground the start can reach. Here a look round the goal's own small pocket would end it. So
+		// once that has, all that the start can reach over both meshes by their gates is searched, by the game's own search. What
+		// a search from the start's side has run dry on before isn't searched again, and sparse ground under detailed ground,
+		// which one mesh hasn't got, isn't charged for.
 		bool spendsAsOneMesh = false;
 	};
 
@@ -81,8 +87,14 @@ namespace prototype {
 		std::uint64_t begunOn() const { return state.begunOn; }
 		std::uint32_t restarts() const { return restartCount; }
 
+		// What it has done since the last call, paid for or not.
+		WorkTally takeTally() { return std::exchange(tally, {}); }
+
 		// Whether something changed where it has read, or may have. While it runs, it has to start again then.
 		bool hasRead(const GroundChanges& changes) const;
+		// The same of gates that came or went, by their spots. Only this tells of a new gate where it looked for some, and of one
+		// that stands on another triangle now.
+		bool hasTaken(const std::vector<geometry::globe::PlainVector3>& moved) const;
 		// Whether something changed by the way it found.
 		bool isCrossedBy(const GroundChanges& changes, const geometry::globe::Planet& planet) const;
 
@@ -136,7 +148,6 @@ namespace prototype {
 			Between, // two gates, or a gate and an end
 			Pocket,	 // from the goal, to learn what can be reached from there
 			Bend,	 // past a gate, to pull the way in
-			Flood,	 // again what is known to lead nowhere, for JoinedArgs::spendsAsOneMesh
 		};
 		struct Running {
 			geometry::globe::KindSearch				 search;
@@ -169,12 +180,27 @@ namespace prototype {
 			Layer		 by = kSparse;
 		};
 
-		// A search from the start's side that ran dry.
+		// For JoinedArgs::spendsAsOneMesh.
 		struct Flood {
-			Layer		 layer = kSparse;
-			std::int32_t from = -1;
-			std::int64_t expansions = 0;
-			std::int64_t triangles = 0;
+			geometry::globe::KindFlood				 search;
+			Layer									 layer = kSparse;
+			std::optional<geometry::globe::SpaceBox> readIn;
+			std::size_t								 boxed = 0;
+			std::int64_t							 ground = 0; // triangles that can be walked on
+			std::int64_t							 under = 0;	 // of those, sparse ones all under detailed ground
+		};
+		struct Foothold {
+			geometry::globe::Place place;
+			Layer				   layer = kSparse;
+			std::int32_t		   triangle = -1;
+		};
+		struct Floods {
+			std::vector<Gate>											   gates; // of those on both meshes, ascending
+			std::array<std::vector<std::pair<std::int32_t, std::size_t>>, 2> gatesOn; // by the triangle they are on, ascending
+			std::array<std::unordered_set<std::int32_t>, 2>				   reached; // triangles
+			std::vector<Foothold>										   footholds;
+			std::size_t													   next = 0;
+			std::optional<Flood>										   running;
 		};
 
 		struct State {
@@ -187,9 +213,11 @@ namespace prototype {
 			std::int64_t  owed = 0; // work done and not paid for, in kParts to one
 			std::int64_t  expansions = 0;
 
-			// One for each leg, for each look for gates, and for each few metres along a leg that solids are looked for.
+			// One for each leg, and for each few metres along a leg that solids are looked for.
 			std::array<std::vector<geometry::globe::SpaceBox>, 2>	readIn;
 			std::array<std::optional<geometry::globe::SpaceBox>, 2> readRound; // all of those
+			// Where it has looked for gates, besides all within `reach`.
+			std::vector<geometry::globe::SpaceBox> lookedIn;
 
 			std::vector<Node>		  nodes;
 			std::vector<std::int32_t> groups; // groupsOf the nodes
@@ -204,8 +232,10 @@ namespace prototype {
 			double				 bestLength = kFar;
 			std::vector<Stretch> best;
 
-			std::optional<Flood> flood;			  // the largest
-			double				 floodsFor = 0.0; // so many expansions in all, once it is known that there is no way
+			// What each search from the start's side that ran dry has read, where that is asked for, and what goes on from there
+			// once it is known that there is no way.
+			std::array<std::vector<std::vector<std::int32_t>>, 2> ranDry;
+			std::optional<Floods>								  floods;
 
 			bool								isBending = false;
 			std::vector<geometry::globe::Place> way;
@@ -218,18 +248,25 @@ namespace prototype {
 		void begin(const JoinedGround& ground);
 		void advance(const JoinedGround& ground, std::int64_t most);
 
-		void owe(std::int64_t parts) { state.owed += parts; }
-		void readBox(Layer layer, const geometry::globe::SpaceBox& box);
-		void readAlong(Layer layer, const std::vector<geometry::globe::PlainVector3>& way);
+		void owe(WorkKind kind, std::int64_t parts) {
+			state.owed += parts;
+			tally.add(kind, parts);
+		}
+		void					  readBox(Layer layer, const geometry::globe::SpaceBox& box);
+		geometry::globe::SpaceBox boxOfReach() const;
+		bool					  isWithinReach(const geometry::globe::PlainVector3& spot) const;
+		void					  readAlong(Layer layer, const std::vector<geometry::globe::PlainVector3>& way);
 
 		void					  addNode(const JoinedGround& ground, const geometry::globe::Place& place, const Footing& on);
 		void					  addGates(const JoinedGround& ground, std::vector<Gate> gates);
 		std::vector<std::int32_t> groupsOf(const TwoMeshes& meshes) const;
+		void					  addStepOff(const JoinedGround& ground, std::int32_t end);
 
 		void startLeg(const JoinedGround& ground, Purpose purpose, Layer layer, std::int32_t from, std::int32_t to);
 		void runLeg(const JoinedGround& ground, std::int64_t most);
 		void endLeg(const JoinedGround& ground);
 		bool isUsable(const JoinedGround& ground, const Running& leg, const std::vector<geometry::globe::Place>& points);
+		bool isStraightIntoSolid(const JoinedGround& ground, std::int32_t from, std::int32_t to);
 		void learnPocket(const Running& leg, std::int32_t node);
 		bool isShutIn(const JoinedGround& ground, std::int32_t node);
 		bool comesByRim(const JoinedGround& ground, const std::vector<std::int32_t>& pocket);
@@ -247,13 +284,16 @@ namespace prototype {
 		void follow(const JoinedGround& ground, std::int32_t from, std::int32_t to, Layer layer);
 		void tryLeg(const JoinedGround& ground, std::int32_t from, std::int32_t to, Layer layer);
 		void conclude(const JoinedGround& ground);
-		void advanceFloods(const JoinedGround& ground);
+		void beginFloods(const JoinedGround& ground);
+		void advanceFloods(const JoinedGround& ground, std::int64_t most);
+		void takeReached(Layer layer, std::span<const std::int32_t> triangles);
 		void finish(const JoinedGround& ground);
 		void advanceBends(const JoinedGround& ground);
 		void endBend(bool isShorter, const std::vector<geometry::globe::Place>& points);
 
 		static bool isGate(std::int32_t node) { return node > kGoal; }
 		double		width() const { return 2.0 * static_cast<double>(args.radiusMillimeters); }
+		std::array<geometry::globe::PlainVector3, 2> ends() const { return {at(kStart).spot, at(kGoal).spot}; }
 
 		Node&		at(std::int32_t node) { return state.nodes[static_cast<std::size_t>(node)]; }
 		const Node& at(std::int32_t node) const { return state.nodes[static_cast<std::size_t>(node)]; }
@@ -262,6 +302,7 @@ namespace prototype {
 
 		JoinedArgs	  args;
 		std::uint32_t restartCount = 0;
+		WorkTally	  tally;
 		State		  state;
 	};
 

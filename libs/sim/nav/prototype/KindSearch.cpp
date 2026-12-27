@@ -23,7 +23,9 @@ namespace geometry::nav::search {
 #include <array>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <tuple>
+#include <utility>
 
 namespace geometry::nav::search {
 
@@ -118,6 +120,76 @@ namespace geometry::globe {
 
 	std::int32_t standingTriangle(const KindView& mesh, const Place& place, const nav::BeliefFilter& belief) {
 		return nav::search::standingOn(mesh.resolved(), place, belief);
+	}
+
+	struct KindFlood::Impl {
+		using Surface = nav::search::PathSurface<KindView>;
+
+		explicit Impl(SearchArgs args)
+			: args(std::move(args)) {}
+
+		SearchArgs									 args;
+		nav::search::Touched						 touched;
+		nav::search::StarMemo						 stars;
+		nav::search::BeliefClearance				 clearance;
+		std::optional<nav::search::Sweep<KindView>> sweep; // reads `args` and `touched`
+		bool										 isBegun = false;
+		bool										 isDry = false;
+
+		void begin(const KindView& meshIn) {
+			isBegun = true;
+			const Surface	   surface(meshIn, args.start);
+			const KindView	   mesh = surface.reading(meshIn);
+			const std::int32_t triangle = nav::search::standOn(
+				mesh, surface.locate(mesh, args.start), surface.local(args.start), args.belief, [this](std::int32_t each) { touched.add(each); }
+			);
+			if (triangle < 0 || !nav::search::traversable(mesh, triangle, args.belief)) {
+				isDry = true;
+				return;
+			}
+			// No triangle holds the goal, so none ends it.
+			constexpr std::int32_t kNowhere = -1;
+			sweep.emplace(
+				surface,
+				mesh,
+				nav::search::Ends<Place>{surface.local(args.start), triangle, {surface.local(args.goals.front())}, {kNowhere}},
+				args.agentRadiusMm,
+				args.belief,
+				surface.costCap(args.maxCost),
+				touched
+			);
+		}
+	};
+
+	KindFlood::KindFlood(SearchArgs args)
+		: impl(std::make_unique<Impl>(std::move(args))) {}
+	KindFlood::KindFlood(KindFlood&&) noexcept = default;
+	KindFlood& KindFlood::operator=(KindFlood&&) noexcept = default;
+	KindFlood::~KindFlood() = default;
+
+	bool KindFlood::step(const KindView& meshIn, std::int64_t most) {
+		const KindView mesh = meshIn.resolved();
+		if (!impl->isBegun) {
+			impl->begin(mesh);
+		}
+		if (!impl->isDry) {
+			impl->isDry = impl->sweep->step(
+							  mesh, impl->stars, impl->clearance, most * nav::kWorkPerExpansion, std::numeric_limits<std::int64_t>::max()
+						  ) != nav::SearchProgress::Running;
+		}
+		return impl->isDry;
+	}
+
+	std::int64_t KindFlood::expansions() const {
+		return impl->sweep ? impl->sweep->nodesExpanded : 0;
+	}
+
+	std::int64_t KindFlood::work() const {
+		return expansions() + impl->clearance.work() / nav::kWorkPerExpansion;
+	}
+
+	std::span<const std::int32_t> KindFlood::touchedTriangles() const {
+		return impl->touched.ids;
 	}
 
 } // namespace geometry::globe

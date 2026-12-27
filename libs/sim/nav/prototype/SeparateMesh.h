@@ -119,7 +119,7 @@ namespace prototype {
 		std::int64_t				workSoFar() const { return routes.workSoFar() + animals.workSoFar(); }
 		bool						isSearchDue();
 		void						startSlice();
-		void						runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most);
+		WorkTally					runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most);
 		void						noteReports();
 		void						collectAnswers();
 		std::uint64_t				newestWith(std::uint64_t detailedEpoch) const;

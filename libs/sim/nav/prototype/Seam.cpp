@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <numbers>
+#include <tuple>
 #include <utility>
 
 namespace prototype {
@@ -38,7 +40,7 @@ namespace prototype {
 		constexpr std::int64_t kGateReachMillimeters = kMoverRadiusMillimeters + 160;
 		constexpr std::int64_t kTurnReachMillimeters = 2 * kMoverRadiusMillimeters + 460;
 
-		// In expansions of the path search, about 0.44 us each. Guesses, to be measured.
+		// In expansions of the path search. Guesses, to be measured by WorkTally.
 		constexpr std::int64_t kWorkForGate = 4;
 		constexpr std::int64_t kWorkForChange = 4;
 		constexpr std::int64_t kWorkForSolid = 4;
@@ -65,26 +67,31 @@ namespace prototype {
 		if (changes.size() == kMostChanges) {
 			isAllChanged = true;
 			changes.clear();
+			nextChange = 0;
 			return;
 		}
 		changes.push_back(changed);
 	}
 
-	// A gate or a place to turn at a spot, if a walker can stand there on sparse ground.
-	std::optional<Gate> Seam::gateAt(const PlainVector3& middle, Making& making) const {
-		const auto&		   planet = making.meshes.detailed.globe();
+	std::optional<Gate> gateAt(
+		const TwoMeshes&	meshes,
+		const BeliefFilter& belief,
+		const PlainVector3& middle,
+		std::int64_t		radiusMillimeters,
+		std::int64_t&		work
+	) {
+		const auto&		   planet = meshes.detailed.globe();
 		const Place		   place = placeToward(planet, glm::dvec3(middle.x, middle.y, middle.z));
 		const PlainVector3 spot = spotOf(planet, place);
 		const auto		   radius = static_cast<double>(radiusMillimeters);
 		std::int64_t	   looked = 0;
 		// Water and where active chunks end are the sparse mesh's to know.
-		const bool isClear =
-			making.meshes.solids.isClear(std::array{spot}, radius, looked) && isClearOf(making.meshes.sparse, spot, radius, looked);
-		making.work += kWorkForGate + looked / kLinesForWork;
+		const bool isClear = meshes.solids.isClearAt(spot, radius, looked) && isClearOf(meshes.sparse, spot, radius, looked);
+		work += kWorkForGate + looked / kLinesForWork;
 		if (!isClear) {
 			return std::nullopt;
 		}
-		const Footing on = footingOf(making.meshes, place, making.belief);
+		const Footing on = footingOf(meshes, place, belief);
 		return on[kSparse] >= 0 ? std::optional(Gate{place, spot, on}) : std::nullopt;
 	}
 
@@ -103,7 +110,8 @@ namespace prototype {
 		const double	   count = std::ceil(length / kGateSpacingMillimeters);
 		for (double stretch = 0.0; stretch < count; ++stretch) {
 			for (const double share : kTries) {
-				const std::optional<Gate> gate = gateAt(from + way * ((stretch + share) / count) + inward, making);
+				const std::optional<Gate> gate =
+					gateAt(making.meshes, making.belief, from + way * ((stretch + share) / count) + inward, radiusMillimeters, making.work);
 				if (gate && gate->on[kDetailed] >= 0) {
 					found.push_back(*gate);
 					break;
@@ -180,7 +188,7 @@ namespace prototype {
 			if (!isByRim && isOnDetailed(spot)) {
 				continue; // legs over detailed ground go round it there
 			}
-			if (const std::optional<Gate> gate = gateAt(spot, making)) {
+			if (const std::optional<Gate> gate = gateAt(making.meshes, making.belief, spot, radiusMillimeters, making.work)) {
 				found.push_back(*gate);
 			}
 		}
@@ -190,6 +198,7 @@ namespace prototype {
 	void Seam::drop(std::int32_t slot) {
 		Group& group = groups[static_cast<std::size_t>(slot)];
 		gates -= group.gates.size();
+		gone.insert(gone.end(), group.gates.begin(), group.gates.end());
 		slotOf.erase(*group.origin);
 		grid.erase(slot);
 		group = {};
@@ -211,75 +220,120 @@ namespace prototype {
 			freeSlots.pop_back();
 		}
 		gates += made.size();
+		come.insert(come.end(), made.begin(), made.end());
 		groups[static_cast<std::size_t>(slot)] = {.origin = origin, .gates = std::move(made)};
 		grid.insert(slot, box);
 		slotOf.emplace(origin, slot);
 	}
 
-	std::int64_t Seam::refresh(const TwoMeshes& meshes, const BeliefFilter& belief) {
-		Making making{.meshes = meshes, .belief = belief};
-		if (isAllChanged || !changes.empty()) {
-			// Those that were there, and those that are: an edge in both may have lost its ground's triangle or got a tree beside it.
-			std::set<std::int32_t> before;
-			std::set<Ends>		   edges;
-			struct Round {
-				const std::vector<PlainVector3>* corners;
-				SpaceBox						 box;
-			};
-			std::map<OutlineId, Round> solids;
-			const auto				   take = [&](const SpaceBox& changed) {
-				for (const Segment& link : meshes.detailed.meshEdgesNear(changed.grown(kGateReachMillimeters + 1))) {
-					edges.emplace(link.start, link.end);
-				}
-				meshes.solids.eachNear(
-					changed.grown(kTurnReachMillimeters + 1),
-					[&](OutlineId id, const std::vector<PlainVector3>& corners, const SpaceBox& box) {
-						solids.emplace(id, Round{&corners, box});
-					}
-				);
-				making.work += kWorkForChange;
-			};
-			if (isAllChanged) {
-				const glm::i64vec3 beyond(2 * meshes.detailed.globe().radiusMillimeters());
-				take({-beyond, beyond});
-				for (const auto& [origin, slot] : slotOf) {
-					before.insert(slot);
-				}
-			} else {
-				for (const SpaceBox& changed : changes) {
-					for (const std::int32_t slot : grid.idsIn(changed)) {
-						before.insert(slot);
-					}
-					take(changed);
-				}
-			}
-			std::ranges::for_each(before, [this](std::int32_t slot) { drop(slot); });
-			for (const Ends& ends : edges) {
-				++making.work;
-				put(ends,
-					boxRound(meshes.detailed.globe(), std::array{ends.first, ends.second}).grown(kGateReachMillimeters),
-					gatesOf(ends, making));
-			}
-			for (const auto& [id, solid] : solids) {
-				put(id, solid.box.grown(kTurnReachMillimeters), turnsRound(*solid.corners, solid.box, making));
-			}
-			isAllChanged = false;
-			changes.clear();
-			labelEpochs = {};
+	// Those that are there now. Those that were are dropped before: an edge in both may have lost its ground's triangle or got a tree
+	// beside it.
+	void Seam::gatherFrom(const SpaceBox& changed, Making& making) {
+		std::int64_t found = 0;
+		if (edges.empty()) {
+			edgesOf = making.meshes.detailed.epoch();
 		}
-		if (const std::array epochs{meshes.sparse.epoch(), meshes.detailed.epoch()}; epochs != labelEpochs) {
-			joinLabels(meshes);
-			labelEpochs = epochs;
-			making.work += static_cast<std::int64_t>(gates) / kLabelsForWork;
+		for (const Segment& link : making.meshes.detailed.meshEdgesNear(changed.grown(kGateReachMillimeters + 1))) {
+			edges.emplace(link.start, link.end);
+			++found;
+		}
+		making.meshes.solids.eachNear(
+			changed.grown(kTurnReachMillimeters + 1),
+			[&](OutlineId id, const std::vector<PlainVector3>&, const SpaceBox&) {
+				solids.insert(id);
+				++found;
+			}
+		);
+		making.work += kWorkForChange + found / kLinesForWork;
+	}
+
+	void Seam::gather(const SpaceBox& changed, Making& making) {
+		for (const std::int32_t slot : grid.idsIn(changed)) {
+			drop(slot);
+		}
+		gatherFrom(changed, making);
+	}
+
+	void Seam::gatherAll(Making& making) {
+		++madeWhole;
+		edges.clear();
+		solids.clear();
+		for (std::size_t slot = 0; slot < groups.size(); ++slot) {
+			if (groups[slot].origin) {
+				drop(static_cast<std::int32_t>(slot));
+			}
+		}
+		const glm::i64vec3 beyond(2 * making.meshes.detailed.globe().radiusMillimeters());
+		gatherFrom({-beyond, beyond}, making);
+	}
+
+	void Seam::makeNext(Making& making) {
+		if (!edges.empty()) {
+			const Ends ends = *edges.begin();
+			edges.erase(edges.begin());
+			++making.work;
+			const KindMesh& detailed = making.meshes.detailed;
+			const SpaceBox	box = boxRound(detailed.globe(), std::array{ends.first, ends.second});
+			// One that has waited through a patch may be gone, and what is there instead waits too.
+			const auto isIt = [&](const Segment& link) { return link.start == ends.first && link.end == ends.second; };
+			if (detailed.epoch() == edgesOf || std::ranges::any_of(detailed.meshEdgesNear(box), isIt)) {
+				put(ends, box.grown(kGateReachMillimeters), gatesOf(ends, making));
+			}
+			return;
+		}
+		// The same goes for a solid.
+		const OutlineId id = *solids.begin();
+		solids.erase(solids.begin());
+		if (const auto solid = making.meshes.solids.find(id)) {
+			put(id, solid->box.grown(kTurnReachMillimeters), turnsRound(*solid->corners, solid->box, making));
+		}
+	}
+
+	std::int64_t Seam::refresh(const TwoMeshes& meshes, const BeliefFilter& belief, std::int64_t most) {
+		Making making{.meshes = meshes, .belief = belief};
+		while (making.work < most && !isFresh(meshes)) {
+			if (isAllChanged) {
+				gatherAll(making);
+				isAllChanged = false;
+				labelEpochs = {};
+			} else if (!isGathered()) {
+				gather(changes[nextChange++], making);
+				if (isGathered()) {
+					changes.clear();
+					nextChange = 0;
+				}
+				labelEpochs = {};
+			} else if (!edges.empty() || !solids.empty()) {
+				makeNext(making);
+			} else {
+				joinLabels(meshes);
+				labelEpochs = {meshes.sparse.epoch(), meshes.detailed.epoch()};
+				making.work += static_cast<std::int64_t>(gates) / kLabelsForWork;
+			}
 		}
 		return making.work;
 	}
 
-	std::size_t Seam::rootOf(std::size_t label) const {
-		while (joined[label] != label) {
-			label = joined[label];
+	bool Seam::isFresh(const TwoMeshes& meshes) const {
+		return isGathered() && edges.empty() && solids.empty() &&
+			   labelEpochs == std::array{meshes.sparse.epoch(), meshes.detailed.epoch()};
+	}
+
+	std::vector<PlainVector3> Seam::takeMoved() {
+		const auto order = [](const Gate& one, const Gate& other) {
+			return std::tie(one.place, one.on) < std::tie(other.place, other.on);
+		};
+		std::ranges::sort(gone, order);
+		std::ranges::sort(come, order);
+		std::vector<Gate> moved;
+		std::ranges::set_symmetric_difference(gone, come, std::back_inserter(moved), order);
+		gone = {};
+		come = {};
+		std::vector<PlainVector3> spots;
+		for (const Gate& gate : moved) {
+			spots.push_back(gate.spot);
 		}
-		return label;
+		return spots;
 	}
 
 	void Seam::joinLabels(const TwoMeshes& meshes) {
@@ -299,6 +353,13 @@ namespace prototype {
 		for (std::size_t label = 0; label < joined.size(); ++label) {
 			joined[label] = label;
 		}
+		const auto rootOf = [this](std::size_t label) {
+			while (joined[label] != label) {
+				joined[label] = joined[joined[label]];
+				label = joined[label];
+			}
+			return label;
+		};
 		each([&](const Gate& gate) {
 			if (gate.on[kDetailed] < 0) {
 				return;
@@ -307,6 +368,10 @@ namespace prototype {
 			const std::size_t other = rootOf(sparseLabels + labelOf(kDetailed, gate));
 			joined[std::max(one, other)] = std::min(one, other);
 		});
+		// None is joined to a greater one, so what each is joined to is done before it.
+		for (std::size_t& label : joined) {
+			label = joined[label];
+		}
 	}
 
 	bool Seam::mayReach(const TwoMeshes& meshes, const Footing& from, const Footing& to) const {
@@ -325,7 +390,7 @@ namespace prototype {
 				const auto		  label = static_cast<std::size_t>(meshes.on(layer).components().label(on[layer]));
 				const std::size_t count = layer == kSparse ? sparseLabels : joined.size() - sparseLabels;
 				if (label < count) {
-					roots.push_back(rootOf(layer == kSparse ? label : sparseLabels + label));
+					roots.push_back(joined[layer == kSparse ? label : sparseLabels + label]);
 				}
 			}
 			return roots;

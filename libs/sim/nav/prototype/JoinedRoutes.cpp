@@ -64,6 +64,17 @@ namespace prototype {
 		ended.erase(stale.begin(), stale.end());
 	}
 
+	void JoinedRoutes::noteGates(const std::vector<geometry::globe::PlainVector3>& moved) {
+		if (moved.empty()) {
+			return;
+		}
+		for (Route& route : running) {
+			if (!route.search.isDone() && route.search.hasTaken(moved)) {
+				route.search.restart();
+			}
+		}
+	}
+
 	// Hands out what the last slice found and lets in what was asked since. Whether there is anything to search for.
 	bool JoinedRoutes::admit(std::uint32_t step) {
 		tick = step + 1; // 0 stands for never in holdFrom
@@ -108,7 +119,8 @@ namespace prototype {
 		Route&			   route = running[at];
 		const std::int64_t spent = route.search.step(ground, std::min<std::int64_t>(nav::kRouteQuantum, left));
 		left -= spent;
-		work.fetch_add(spent, std::memory_order_release);
+		count(spent);
+		tally += route.search.takeTally();
 		route.hadTurn = true;
 		if (!route.search.isEnded()) {
 			return false;
@@ -132,11 +144,7 @@ namespace prototype {
 	}
 
 	std::int64_t JoinedRoutes::runSlice(const JoinedGround& ground, std::int64_t most) {
-		std::int64_t	   left = most;
-		const std::int64_t paid = std::min(owed, left);
-		owed -= paid;
-		left -= paid;
-		work.fetch_add(paid, std::memory_order_release);
+		std::int64_t left = most;
 		for (std::size_t at = 0; at < running.size() && left > 0;) {
 			if (running[at].hadTurn || !takeTurn(at, left, ground)) {
 				++at;

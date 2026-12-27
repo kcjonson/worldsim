@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // The animals' route queue, over two meshes. It is KindRoutes' order of things: turns of nav::kRouteQuantum, first turns
@@ -37,8 +38,15 @@ namespace prototype {
 		// Returns the work it did.
 		std::int64_t runSlice(const JoinedGround& ground, std::int64_t most);
 		std::int64_t workSoFar() const { return work.load(std::memory_order_acquire); }
-		// Work done for all of them together, which the slice pays for before any of them, or the ones after it.
-		void owe(std::int64_t spent) { owed += spent; }
+		// Work done for all of them together, outside of runSlice.
+		void count(std::int64_t spent) { work.fetch_add(spent, std::memory_order_release); }
+
+		// Gates that came or went, by their spots. Whichever search has looked for gates there starts again. Between slices, or in one's
+		// place.
+		void noteGates(const std::vector<geometry::globe::PlainVector3>& moved);
+
+		// What the searches have done since the last call. Not while a slice runs.
+		WorkTally takeTally() { return std::exchange(tally, {}); }
 
 		bool		holdsGrounds() const { return isHolding; }
 		std::size_t runningCount() const { return running.size(); }
@@ -74,7 +82,7 @@ namespace prototype {
 		std::vector<Route> running; // by ticket
 		std::vector<Route> ended;
 		nav::RouteTicket   nextTurn = nav::kNoRouteTicket;
-		std::int64_t	   owed = 0;
+		WorkTally		   tally;
 	};
 
 } // namespace prototype
