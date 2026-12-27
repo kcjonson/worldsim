@@ -5,6 +5,8 @@
 #include "KindMesh.h"
 #include "MeshVariant.h"
 
+#include <nav/PathQuery.h>
+
 #include <cstdint>
 #include <map>
 #include <memory>
