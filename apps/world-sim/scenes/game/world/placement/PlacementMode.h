@@ -49,7 +49,7 @@ class PlacementMode {
 	/// Get currently selected item definition name (empty if none)
 	[[nodiscard]] const std::string& selectedDefName() const { return m_selectedDefName; }
 
-	/// Where the ghost stands.
+	/// Where the ghost stands; nowhere from a pick until the pointer gives it a position.
 	[[nodiscard]] world::WorldPoint ghostPosition() const { return m_ghostPosition; }
 
 	/// The ghost's turn in quanta: the turn the item is placed at.

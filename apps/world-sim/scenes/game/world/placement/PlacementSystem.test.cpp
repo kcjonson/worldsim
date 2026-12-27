@@ -3,6 +3,7 @@
 
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/GroundRefusal.h"
+#include "BaseShader.h"
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
@@ -14,6 +15,8 @@
 #include <assets/TurnQuanta.h>
 #include <assets/UseAreaRoom.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemClearance.h>
 #include <core/Vec2i64.h>
@@ -44,6 +47,7 @@
 #include <ecs/systems/OpenLand.test.h>
 #include <world/globe/MadeUpGround.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
 #include <world/rendering/TemplateBounds.h>
@@ -456,6 +460,51 @@ TEST_F(PlacementFordTest, TurnKeysTurnTheItemAndItIsPlacedAtThatTurn) {
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(29.0)) << "the last turn used for it";
 }
 
+// After a pick from a panel the pointer is still over the panel: nothing is drawn until it reaches the world, and the turn
+// keys turn the item meanwhile.
+TEST_F(PlacementFordTest, NoGhostIsDrawnUntilThePointerGivesItAPosition) {
+	loadTestPartsBox();
+	cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+	cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
+	{
+		const auto views = std::make_unique<worldview::InstancedEntityRenderer>();
+		const auto drawn = [&] {
+			cedar::Primitives::beginFrameStats();
+			cedar::Primitives::beginFrame();
+			placement->render(*views, kViewportWidth, kViewportHeight, 1.0F);
+			cedar::Primitives::endFrame();
+			return cedar::Primitives::getStats().triangleCount;
+		};
+		placement->selectBuildItem("TestPartsBox");
+		EXPECT_EQ(drawn(), 0U);
+		EXPECT_TRUE(placement->handleTurnKey(1, false));
+		EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(15.0));
+		EXPECT_FALSE(placement->ghostValid());
+		EXPECT_EQ(drawn(), 0U);
+
+		hover({10.0F, kCreekY + 3.0F});
+		EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(15.0));
+		EXPECT_GT(drawn(), 0U);
+	}
+	cedar::Primitives::shutdown();
+}
+
+// Whether the last placement was left or finished, a new pick's ghost has no position until the pointer moves.
+TEST_F(PlacementFordTest, ANewPickForgetsWhereTheLastGhostStood) {
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(placement->ghostPosition().isSomewhere());
+	placement->selectBuildItem(kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "picked over one being placed";
+
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "a crate's Place after one was placed";
+}
+
 // A wall built beside a still ghost reaches it on the next update: the construction world's revision is part of what
 // a move settles on, so the ghost slides flush without the pointer moving.
 TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
@@ -762,6 +811,7 @@ TEST_F(PlacementFordTest, OnlyAThingToSleepOnStaysOnThePointerOncePlaced) {
 		EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
 		EXPECT_EQ(placement->selectedDefName(), kSleepingSpot);
 		EXPECT_EQ(placement->ghostTurnQuanta(), turn);
+		EXPECT_TRUE(placement->ghostPosition().isSomewhere()) << "kept between placings";
 		EXPECT_FALSE(release()) << "a second click on the spot just taken";
 	}
 	EXPECT_EQ(placed(kSleepingSpot), 3U);

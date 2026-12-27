@@ -393,8 +393,14 @@ namespace world_sim {
 		if (placementMode.state() != PlacementState::Placing) {
 			return false;
 		}
-		const std::optional<uint32_t> alignment = alignmentAt(constructionWorld, rawPoint, snappingAtZoom());
-		settleGhost(construction::stepItemTurn(placementMode.ghostTurnQuanta(), direction, alignment, snappingAtZoom(), freeform));
+		const bool					  hasPosition = placementMode.ghostPosition().isSomewhere();
+		const std::optional<uint32_t> alignment = hasPosition ? alignmentAt(constructionWorld, rawPoint, snappingAtZoom()) : std::nullopt;
+		const uint32_t turnQuanta = construction::stepItemTurn(placementMode.ghostTurnQuanta(), direction, alignment, snappingAtZoom(), freeform);
+		if (hasPosition) {
+			settleGhost(turnQuanta);
+		} else {
+			placementMode.updateGhost({}, turnQuanta, false);
+		}
 		return true;
 	}
 
@@ -1039,8 +1045,8 @@ namespace world_sim {
 		}
 
 		ghostRenderer.beginFrame();
-		// Render active placement ghost (during placement mode)
-		if (placementMode.state() == PlacementState::Placing) {
+		// Render active placement ghost (during placement mode), once the pointer has given it a position
+		if (placementMode.state() == PlacementState::Placing && placementMode.ghostPosition().isSomewhere()) {
 			ghostRenderer.render(
 				itemViews, placementMode.selectedDefName(), placementMode.ghostPosition(), placementMode.ghostTurnQuanta(), *camera,
 				viewportW, viewportH, true,

@@ -16,6 +16,7 @@ void PlacementMode::selectItem(const std::string& defName, uint32_t turnQuanta, 
 		return;
 	}
 	m_selectedDefName = defName;
+	m_ghostPosition = {};
 	m_ghostTurnQuanta = turnQuanta;
 	m_afterPlacing = after;
 	m_state = PlacementState::Placing;

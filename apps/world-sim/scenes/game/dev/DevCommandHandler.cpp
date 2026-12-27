@@ -1457,9 +1457,12 @@ namespace world_sim {
 		out << "{\"state\":\"" << (placement.state() == PlacementState::Placing ? "placing" : "none") << "\"";
 		if (placement.state() == PlacementState::Placing) {
 			const world::WorldPoint ghost = placement.ghostPosition();
-			const glm::vec2			ghostLanding(devMetersFromLanding(ghost));
-			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost)
-				<< ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
+			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\"";
+			if (ghost.isSomewhere()) {
+				const glm::vec2 ghostLanding(devMetersFromLanding(ghost));
+				out << ",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost);
+			}
+			out << ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
 			if (const std::optional<construction::PlacementRefusal> refusal = placement.ghostRefusal()) {
 				out << ",\"reason\":\"" << construction::placementRefusalLabel(*refusal) << "\"";
 			}
