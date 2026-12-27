@@ -220,7 +220,7 @@ namespace world_sim {
 
 	} // namespace
 
-	KeyGuideContent keyGuideContent(ToolKind tool, const DrawingSettings& settings) {
+	KeyGuideContent keyGuideContent(ToolKind tool, AreaUse use, const DrawingSettings& settings) {
 		return {
 			.keyRows = keyRowsOf(tool, use),
 			.legendRows = legendRowsOf(tool, settings),
