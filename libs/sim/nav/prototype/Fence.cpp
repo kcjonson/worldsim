@@ -59,47 +59,63 @@ namespace prototype {
 		return std::ranges::any_of(active, [&box](const auto& chunk) { return chunk.second.meets(box); });
 	}
 
-	// A strip beside the edge, on its right seen from above, as the ground is on its left. At each end it stops at the line
-	// that halves the angle to the next edge round, so it never lies on ground.
+	// The side that the two strips at a corner share, on the line that halves the angle outside the ground. Reckoned from the
+	// corner, for both strips to have the same places to the millimetre.
+	Fence::Side Fence::sideAt(const Place& corner, const Place& before, const Place& after) const {
+		const Frame		 frame(planet, corner);
+		const glm::dvec2 back = frame.toMeters(before);
+		const glm::dvec2 on = frame.toMeters(after);
+		const glm::dvec2 along = glm::normalize(on);
+		const glm::dvec2 outward(-along.y, along.x); // right seen from above, as y runs south
+		double			 half = std::atan2(glm::dot(back, outward), glm::dot(back, along));
+		half = (half <= 0.0 ? half + 2.0 * std::numbers::pi : half) / 2.0;
+		double reach = std::min(kFenceMeters / std::max(std::sin(half), 1.0e-6), 2.0 * kFenceMeters);
+		if (std::cos(half) > 0.0) {
+			reach = std::min(reach, 0.45 * std::min(glm::length(back), glm::length(on)) / std::cos(half));
+		}
+		const glm::dvec2 bisector = along * std::cos(half) + outward * std::sin(half);
+		const double	 over = std::min(kFenceOverlapMeters / std::max(std::sin(half), 1.0e-6), 2.0 * kFenceOverlapMeters);
+		return {.inner = frame.toPlace(-bisector * over), .outer = frame.toPlace(bisector * reach)};
+	}
+
+	// A strip beside the edge, on its right seen from above, as the ground is on its left.
 	std::optional<NavOutline> Fence::outlineAt(const Segment& edge) const {
-		const Frame		 frame(planet, edge.start);
-		const glm::dvec2 a = frame.toMeters(edge.start);
-		const glm::dvec2 b = frame.toMeters(edge.end);
-		const double	 length = glm::length(b - a);
-		if (length < kLeastEdgeMeters) {
+		if (glm::length(Frame(planet, edge.start).toMeters(edge.end)) < kLeastEdgeMeters) {
 			return std::nullopt;
 		}
-		const glm::dvec2 along = (b - a) / length;
-		const glm::dvec2 outward(-along.y, along.x); // right seen from above, as y runs south
-
-		// `other` gives the far end of an edge that shares the corner on the right side, or nothing.
-		const auto cornerAt = [&](const Place& corner, const glm::dvec2& at, const glm::dvec2& inward, const auto& other) {
+		// The next edge round at a corner, going outside the ground from the edge itself.
+		const auto next = [this](const Place& corner, const Place& from, double side, const auto& farEnd) {
+			const Frame				   frame(planet, corner);
+			const glm::dvec2		   along = frame.toMeters(from);
+			const glm::dvec2		   outward = glm::dvec2(-along.y, along.x) * side;
 			const std::array<Place, 1> spot{corner};
-			double					   least = 2.0 * std::numbers::pi;
+			double					   least = 3.0 * std::numbers::pi;
+			Place					   nearest = from;
 			for (const Segment& each : ground.meshEdgesNear(boxRound(planet, spot))) {
-				if (const std::optional<Place> far = other(each)) {
-					const glm::dvec2 way = frame.toMeters(*far) - at;
-					double			 angle = std::atan2(glm::dot(way, outward), glm::dot(way, inward));
+				if (const std::optional<Place> far = farEnd(each)) {
+					const glm::dvec2 way = frame.toMeters(*far);
+					double			 angle = std::atan2(glm::dot(way, outward), glm::dot(way, along));
 					angle += angle <= 0.0 ? 2.0 * std::numbers::pi : 0.0;
-					least = std::min(least, angle);
+					if (angle < least) {
+						least = angle;
+						nearest = *far;
+					}
 				}
 			}
-			const double	 half = least / 2.0;
-			const glm::dvec2 bisector = inward * std::cos(half) + outward * std::sin(half);
-			double			 reach = std::min(kFenceMeters / std::max(std::sin(half), 1.0e-6), 2.0 * kFenceMeters);
-			if (std::cos(half) > 0.0) {
-				reach = std::min(reach, 0.45 * length / std::cos(half));
-			}
-			return at + bisector * reach;
+			return nearest;
 		};
-		const glm::dvec2 outerA = cornerAt(edge.start, a, along, [&](const Segment& each) {
+		const Place before = next(edge.start, edge.end, 1.0, [&](const Segment& each) {
 			return each.end == edge.start ? std::optional(each.start) : std::nullopt;
 		});
-		const glm::dvec2 outerB = cornerAt(edge.end, b, -along, [&](const Segment& each) {
+		const Place after = next(edge.end, edge.start, -1.0, [&](const Segment& each) {
 			return each.start == edge.end ? std::optional(each.end) : std::nullopt;
 		});
+		const Side first = sideAt(edge.start, before, edge.end);
+		const Side last = sideAt(edge.end, edge.start, after);
 		return NavOutline{
-			.ring = {edge.start, frame.toPlace(outerA), frame.toPlace(outerB), edge.end}, .blocked = true, .provenanceId = kFenceBlocker
+			.ring = {first.inner, first.outer, last.outer, last.inner},
+			.blocked = true,
+			.provenanceId = kFenceBlocker
 		};
 	}
 
@@ -120,13 +136,18 @@ namespace prototype {
 				there.insert({edge.start, edge.end});
 			}
 		}
-		// One whose post lies near a box may itself end just outside it.
+		// A strip's corners go by the edges next to it too, which may reach far outside the box they changed in.
+		std::set<Place> corners;
 		for (const auto& [ends, edge] : edges) {
-			if (!there.contains(ends)) {
-				for (const Segment& each : ground.meshEdgesNear(boxOf(planet, edge))) {
-					if (each.start == ends.first && each.end == ends.second) {
-						there.insert(ends);
-					}
+			corners.insert(ends.first);
+			corners.insert(ends.second);
+		}
+		for (const Place& corner : corners) {
+			const std::array<Place, 1> spot{corner};
+			for (const Segment& edge : ground.meshEdgesNear(boxRound(planet, spot))) {
+				if (edge.start == corner || edge.end == corner) {
+					edges.insert_or_assign({edge.start, edge.end}, edge);
+					there.insert({edge.start, edge.end});
 				}
 			}
 		}

@@ -300,7 +300,7 @@ namespace prototype {
 
 	void InPlaceMesh::collectAnswers() {
 		for (auto at = tickets.begin(); at != tickets.end();) {
-			const auto answer = routes.take(at->first);
+			auto answer = routes.take(at->first);
 			if (!answer) {
 				++at;
 				continue;
@@ -311,7 +311,8 @@ namespace prototype {
 				 .goal = answer->goalIndex,
 				 .lengthMeters = answer->lengthMeters,
 				 .restarts = answer->restarts,
-				 .expansions = answer->expansions}
+				 .expansions = answer->expansions,
+				 .waypoints = std::move(answer->waypoints)}
 			);
 			at = tickets.erase(at);
 		}

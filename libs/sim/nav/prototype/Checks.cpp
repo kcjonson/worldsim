@@ -1,6 +1,9 @@
 #include "Checks.h"
 
+#include "Fence.h"
+
 #include <globe/Frame.h>
+#include <globe/PathQuery.h>
 #include <nav/globe/NavFeed.h>
 #include <nav/globe/NavOutlines.h>
 #include <world/chunk/HoldKind.h>
@@ -10,7 +13,9 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <random>
 #include <set>
 #include <unordered_set>
 
@@ -153,14 +158,54 @@ namespace prototype {
 			return {.facts = std::move(facts), .outlines = static_cast<std::int64_t>(edits.adds.size() + edits.doorAdds.size())};
 		}
 
+		// Metres of a route that lie on none of the ground asked for by then, looked at every quarter of a metre.
+		double metersOffDetailed(const CountryMap& map, const Play& play, const RouteReply& answer) {
+			constexpr double					 kStep = 0.25;
+			constexpr double					 kRounding = 0.005; // a route may run along the very edge
+			std::vector<std::vector<glm::dvec2>> grounds;
+			for (const GroundAsk& ground : play.grounds) {
+				if (ground.askedAt <= play.routes[answer.id].askedAt) {
+					std::vector<glm::dvec2>& ring = grounds.emplace_back();
+					for (const Place& corner : ground.outline.ring) {
+						ring.push_back(map.frame().toMeters(corner));
+					}
+				}
+			}
+			// They are convex, whichever way round.
+			const auto holds = [&](const std::vector<glm::dvec2>& ring, const glm::dvec2& spot) {
+				double least = 1.0;
+				double most = -1.0;
+				for (std::size_t at = 0; at < ring.size(); ++at) {
+					const glm::dvec2 side = ring[(at + 1) % ring.size()] - ring[at];
+					const glm::dvec2 to = spot - ring[at];
+					const double	 away = (side.x * to.y - side.y * to.x) / glm::length(side);
+					least = at == 0 ? away : std::min(least, away);
+					most = at == 0 ? away : std::max(most, away);
+				}
+				return least >= -kRounding || most <= kRounding;
+			};
+			double off = 0.0;
+			for (std::size_t at = 1; at < answer.waypoints.size(); ++at) {
+				const glm::dvec2 from = map.frame().toMeters(answer.waypoints[at - 1]);
+				const glm::dvec2 leg = map.frame().toMeters(answer.waypoints[at]) - from;
+				for (double along = 0.0; along < glm::length(leg); along += kStep) {
+					const glm::dvec2 spot = from + leg * (along / glm::length(leg));
+					off += std::ranges::none_of(grounds, [&](const auto& ring) { return holds(ring, spot); }) ? kStep : 0.0;
+				}
+			}
+			return off;
+		}
+
 		CheckResult compareColonists(
-			const CountryMap& map, const Play& play, const std::vector<RouteReply>& answers, const std::vector<RouteReply>& wanted
+			const CountryMap& map, const Play& play, const std::vector<RouteReply>& answers, const std::vector<RouteReply>& wanted,
+			double bendSlackMeters
 		) {
 			constexpr double kSameMeters = 0.01; // corners are rounded to millimetres
 			std::size_t		 asked = 0;
 			std::size_t		 routed = 0;
 			std::size_t		 different = 0;
 			double			 most = 0.0;
+			double			 off = 0.0;
 			std::string		 first;
 			for (std::size_t at = 0; at < std::min(answers.size(), wanted.size()); ++at) {
 				const RouteRequest& route = play.routes[wanted[at].id];
@@ -171,8 +216,9 @@ namespace prototype {
 				routed += wanted[at].outcome == nav::RouteOutcome::Routed ? 1 : 0;
 				const double gap = std::abs(answers[at].lengthMeters - wanted[at].lengthMeters);
 				const bool	 isSame = answers[at].id == wanted[at].id && answers[at].outcome == wanted[at].outcome &&
-									  answers[at].goal == wanted[at].goal && gap <= kSameMeters;
+									  answers[at].goal == wanted[at].goal && gap <= kSameMeters + bendSlackMeters * static_cast<double>(wanted[at].waypoints.size());
 				most = std::max(most, gap);
+				off += metersOffDetailed(map, play, answers[at]);
 				if (!isSame && different++ == 0) {
 					first = "; first: route " + std::to_string(route.id) + " of tick " + std::to_string(route.askedAt) + " from " +
 							placeText(map, route.start) + " to " + placeText(map, route.goals.front()) + ", outcome " +
@@ -181,13 +227,14 @@ namespace prototype {
 							std::to_string(wanted[at].lengthMeters) + " m";
 				}
 			}
-			char text[160];
+			char text[200];
 			std::snprintf(
-				text, sizeof text, "%zu asked, %zu with a way, %zu different, lengths at most %.4f m apart", asked, routed, different, most
+				text, sizeof text, "%zu asked, %zu with a way, %zu different, lengths at most %.4f m apart, %.2f m of them off detailed ground", asked, routed,
+				different, most, off
 			);
 			return {
 				.name = "colonists' answers as with no sparse ground",
-				.isPassed = different == 0 && answers.size() == wanted.size() && answers.size() == play.routes.size(),
+				.isPassed = different == 0 && off == 0.0 && answers.size() == wanted.size() && answers.size() == play.routes.size(),
 				.detail = text + first
 			};
 		}
@@ -228,7 +275,7 @@ namespace prototype {
 			 .isPassed = outlines == alone.outlines,
 			 .detail = std::to_string(outlines) + " outlines of " + std::to_string(alone.outlines)}
 		);
-		results.push_back(compareColonists(map, play, answers, settledAnswers(entryNamed("detailed"), map, play)));
+		results.push_back(compareColonists(map, play, answers, settledAnswers(entryNamed("detailed"), map, play), entry.bendSlackMeters));
 		return results;
 	}
 
@@ -361,6 +408,74 @@ namespace prototype {
 			.name = "AskQueue asks as NavFeed does",
 			.isPassed = true,
 			.detail = std::to_string(patches) + " patches of " + std::to_string(outlines) + " outlines in all"
+		};
+	}
+
+	std::vector<CheckResult> checkFence(std::uint64_t seed) {
+		constexpr int				 kLayouts = 2000;
+		const geometry::globe::Planet planet(637'100'000);
+		const Place					 middle = geometry::globe::placeAtLatitudeLongitude(planet, 38.0, 71.0);
+		const geometry::globe::Frame frame(planet, middle);
+		std::mt19937_64				 random(seed);
+		const auto					 between = [&](double low, double high) {
+			  return low + (high - low) * static_cast<double>(random() >> 11U) * 0x1.0p-53;
+		};
+		const auto turned = [](double angle) { return glm::dvec2(std::cos(angle), std::sin(angle)); };
+		int			different = 0;
+		int			unanswered = 0;
+		double		most = 0.0;
+		std::string first;
+		for (int layout = 0; layout < kLayouts; ++layout) {
+			// Two grounds that meet at a narrow waist, so that a way from one to the other bends at a corner of it.
+			const glm::dvec2 onward = turned(between(0.0, 2.0 * std::numbers::pi));
+			const glm::dvec2 side(-onward.y, onward.x);
+			const glm::dvec2 other = onward * between(60.0, 90.0);
+			const double	 hand = layout % 2 == 0 ? 1.0 : -1.0;
+			const Place		 start = frame.toPlace(side * hand * between(25.0, 40.0));
+			const Place		 goal = frame.toPlace(other + side * hand * between(25.0, 40.0));
+			PatchEdits		 grounds;
+			grounds.adds = {
+				nav::globe::groundRound(planet, middle, kGroundMeters), nav::globe::groundRound(planet, frame.toPlace(other), kGroundMeters)
+			};
+			PatchableMesh alone(planet);
+			alone.applyPatch(grounds);
+			alone.refreshWidths();
+
+			const std::vector<Place> border{
+				frame.toPlace(glm::dvec2(-200.0, -200.0)), frame.toPlace(glm::dvec2(200.0, -200.0)), frame.toPlace(glm::dvec2(200.0, 200.0)), frame.toPlace(glm::dvec2(-200.0, 200.0))
+			};
+			Fence fence(planet, true);
+			fence.addGround(grounds.adds);
+			fence.addChunk(0, border);
+			PatchEdits both = grounds;
+			both.adds.push_back({.ring = border, .blocked = false});
+			fence.gather(both);
+			PatchableMesh fenced(planet);
+			fenced.applyPatch(both);
+			fenced.refreshWidths();
+
+			const auto wanted = geometry::globe::pathThrough(alone.view(), start, goal, kMoverRadiusMillimeters);
+			const auto has = geometry::globe::pathThrough(fenced.view(), start, goal, kMoverRadiusMillimeters);
+			if (wanted.reachable != has.reachable) {
+				++unanswered;
+				continue;
+			}
+			const double gap = std::abs(wanted.cost - has.cost) / 1000.0;
+			most = std::max(most, gap);
+			if (gap > 0.01 + 2.0 * kFenceOverlapMeters * static_cast<double>(wanted.points.size()) && different++ == 0) {
+				char text[200];
+				std::snprintf(
+					text, sizeof text, "; first: layout %d, the second ground %.3f m east and %.3f m south, %.4f m and not %.4f m", layout, other.x,
+					other.y, has.cost / 1000.0, wanted.cost / 1000.0
+				);
+				first = text;
+			}
+		}
+		return {
+			{.name = "a way past a corner of the fence is as long as without it",
+			 .isPassed = different == 0 && unanswered == 0,
+			 .detail = std::to_string(different) + " of " + std::to_string(kLayouts) + " differ, by " + std::to_string(most) + " m at most, and " +
+					   std::to_string(unanswered) + " have a way in only one" + first}
 		};
 	}
 

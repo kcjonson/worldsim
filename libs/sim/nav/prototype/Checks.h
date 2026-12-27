@@ -28,4 +28,8 @@ namespace prototype {
 	// That AskQueue gives the edits the game's own NavFeed gives, tick by tick, for the same movers.
 	CheckResult compareWithNavFeed(const CountryMap& map, const Play& play);
 
+	// The least that shows what Fence.h's stand-in costs in truth: two round grounds with sparse ground about them, and a way
+	// from one to the other, which bends at the waist between them.
+	std::vector<CheckResult> checkFence(std::uint64_t seed);
+
 } // namespace prototype

@@ -52,6 +52,7 @@ namespace prototype {
 		double							  lengthMeters = 0.0;
 		std::uint32_t					  restarts = 0;
 		std::int64_t					  expansions = 0;
+		std::vector<geometry::globe::Place> waypoints;
 	};
 
 	// One change to the mesh, however a variant makes it.
@@ -148,6 +149,9 @@ namespace prototype {
 		const char*					 name;
 		const char*					 holds;
 		bool						 hasSparseGround = false;
+		// How much longer or shorter a colonist's way may be for each bend than with no sparse ground. Nothing, for a variant
+		// that can keep an edge between the two kinds of ground.
+		double						 bendSlackMeters = 0.0;
 		std::unique_ptr<MeshVariant> (*make)(const VariantArgs& args);
 	};
 	const std::vector<VariantEntry>& allVariants();

@@ -20,6 +20,10 @@ namespace prototype {
 	// Under every blocker group's range, and no wall's id in a play.
 	inline constexpr std::int64_t kFenceBlocker = (std::int64_t{1} << 59) + 1;
 	inline constexpr double		  kFenceMeters = 0.1;
+	// How far it lies over the detailed ground. A strip that only touched the edge would cross the line of the ground there,
+	// which is the same but for rounding, a millimetre from a corner. That makes a second corner with no wall at it, and a
+	// search keeps no distance from one like that. Less than this leaves some of them; mesh-prototype --fence-check counts.
+	inline constexpr double kFenceOverlapMeters = 0.005;
 
 	class Fence {
 	  public:
@@ -50,6 +54,11 @@ namespace prototype {
 			geometry::nav::RingId		ring = geometry::nav::kNoRing;
 		};
 
+		struct Side {
+			geometry::globe::Place inner;
+			geometry::globe::Place outer;
+		};
+		Side sideAt(const geometry::globe::Place& corner, const geometry::globe::Place& before, const geometry::globe::Place& after) const;
 		std::optional<geometry::globe::NavOutline> outlineAt(const geometry::globe::Segment& edge) const;
 		bool									   isWanted(const geometry::globe::SpaceBox& box) const;
 

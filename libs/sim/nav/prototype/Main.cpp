@@ -1,7 +1,7 @@
 // Plays the recorded play on each variant and measures it, or checks that its answers are right.
 //
 //   mesh-prototype [--list] [--filter text,text] [--cases file] [--smoke] [--part 1/4] [--variants detailed,sparse]
-//                  [--seeds 1,2,3] [--check] [--feed-check] [--paced] [--simulation-ms 2] [--details] [--note text]
+//                  [--seeds 1,2,3] [--check] [--feed-check] [--fence-check] [--paced] [--simulation-ms 2] [--details] [--note text]
 //                  [--country folder] [--out folder] [--name run]
 //
 // Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv.
@@ -51,7 +51,7 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--fence-check", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
 			"--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one"
 		};
@@ -173,6 +173,17 @@ namespace {
 		std::filesystem::create_directories(out);
 		if (options.has("--one")) {
 			return runOne(options, countries, out);
+		}
+
+		if (options.has("--fence-check")) {
+			bool isPassed = true;
+			for (const std::string& seed : partsOf(options.get("--seeds", "1"))) {
+				for (const CheckResult& result : checkFence(std::stoull(seed))) {
+					std::printf("%s  %s: %s\n", result.isPassed ? "ok  " : "FAIL", result.name.c_str(), result.detail.c_str());
+					isPassed = isPassed && result.isPassed;
+				}
+			}
+			return isPassed ? 0 : 1;
 		}
 
 		const std::vector<Scenario> cases = chosen(options);

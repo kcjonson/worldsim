@@ -23,11 +23,11 @@ namespace prototype {
 
 	const std::vector<VariantEntry>& allVariants() {
 		static const std::vector<VariantEntry> all{
-			{"detailed", "variant one, detailed ground only: the game today", false,
+			{"detailed", "variant one, detailed ground only: the game today", false, 0.0,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::None); }},
-			{"sparse", "variant one, with active chunks' ground and water in the same mesh, fenced off from colonists", true,
+			{"sparse", "variant one, with active chunks' ground and water in the same mesh, fenced off from colonists", true, 2.0 * kFenceOverlapMeters,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Fenced); }},
-			{"merged", "the same without the fence: a floor under its cost, with colonists' answers wrong", true,
+			{"merged", "the same without the fence: a floor under its cost, with colonists' answers wrong", true, 0.0,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Merged); }},
 		};
 		return all;
