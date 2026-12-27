@@ -278,6 +278,39 @@ namespace world_sim {
 		};
 		EXPECT_TRUE(hasWornBy(pile, "Shirt"));
 		EXPECT_FALSE(hasWornBy(axe, "Axe"));
+
+		// By itself, wherever it is, a thing has the panel it has on the ground, and its menus do the same.
+		const auto rowsOf = [](const PanelContent& panel) {
+			std::vector<std::string> rows{panel.title};
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* text = std::get_if<TextSlot>(&slot)) {
+					rows.push_back(text->label + " " + text->value);
+				} else if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					rows.push_back(choice->label + " " + choice->value + " of " + std::to_string(choice->options.size()));
+				}
+			}
+			return rows;
+		};
+		const WearerChosenCallback wear = [this, &registry](ecs::EntityID item, ecs::EntityID wearer) { chooseWearer(world, registry, item, wearer); };
+		for (const auto& [entity, defName, menus] : {std::tuple{pile, "Shirt", 2}, std::tuple{axe, "Axe", 1}}) {
+			const ecs::EntityID item = world.getComponent<ecs::ResourceStack>(entity)->uniqueItem;
+			const auto			byItself = [&, thing = ItemSelection{.entityId = item}] { return adaptItem(world, registry, thing, give, wear); };
+			const auto			onGround = [&, name = std::string(defName), laid = entity] {
+				 return adaptResourcePile(world, registry, ResourcePileSelection{.entityId = laid, .defName = name, .point = {}}, give, wear);
+			};
+			EXPECT_EQ(rowsOf(byItself()), rowsOf(onGround()));
+			int chosen = 0;
+			for (const InfoSlot& slot : byItself().slots) {
+				if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					choice->onChoose(std::to_string(static_cast<uint64_t>(bo)));
+					++chosen;
+				}
+			}
+			EXPECT_EQ(chosen, menus);
+			EXPECT_EQ(ecs::ownerOf(world, item), bo);
+			EXPECT_EQ(rowsOf(byItself()), rowsOf(onGround()));
+		}
+		EXPECT_EQ(ecs::colonyOutfits(world)->toldToWear(world.getComponent<ecs::ResourceStack>(pile)->uniqueItem), bo);
 		registry.clearDefinitions();
 	}
 
@@ -1021,10 +1054,8 @@ namespace world_sim {
 				ASSERT_EQ(ecs::addItem(store, defName, quantity), quantity);
 			}
 		}
-		void keep(const char* defName, std::uint32_t minimum) {
-			world.getComponent<ecs::StorageConfiguration>(box)->setRule(
-				{.defName = defName, .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}
-			);
+		void keep(const char* defName, std::uint32_t minimum, assets::ItemCategory category = assets::ItemCategory::RawMaterial) {
+			world.getComponent<ecs::StorageConfiguration>(box)->setRule({.defName = defName, .category = category, .minAmount = minimum});
 		}
 
 		using Lines = std::vector<std::string>;
@@ -1040,8 +1071,8 @@ namespace world_sim {
 		EXPECT_TRUE(std::holds_alternative<ChoiceSlot>(content.slots[0]));
 		ASSERT_TRUE(std::holds_alternative<StorageSlot>(content.slots[1]));
 		EXPECT_EQ(buttonsOf(content), (Lines{"configure: Configure", "move: Move"}));
-		EXPECT_EQ(storageIn(content)->usedSlots, 0U);
-		EXPECT_EQ(storageIn(content)->slots, 5U);
+		EXPECT_EQ(storageIn(content)->fullness.usedSlots, 0U);
+		EXPECT_EQ(storageIn(content)->fullness.slots, 5U);
 		EXPECT_TRUE(storageIn(content)->current.empty());
 		EXPECT_TRUE(storageIn(content)->callingFor.empty());
 
@@ -1050,7 +1081,7 @@ namespace world_sim {
 		put("Test_PanelStick", 14);
 		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"}));
 		content = panel();
-		EXPECT_EQ(storageIn(content)->usedSlots, 5U) << "two stacks of Stick, one of Wood, and a slot for each Axe";
+		EXPECT_EQ(storageIn(content)->fullness.usedSlots, 5U) << "two stacks of Stick, one of Wood, and a slot for each Axe";
 
 		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items[1].uniqueItem, bo);
 		EXPECT_EQ(current(), (Lines{"Stick 14", "Axe 2", "Wood 2"})) << "somebody's own is one of its kind";
@@ -1094,6 +1125,12 @@ namespace world_sim {
 		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 2", "Wood 0 / 10, 0"})) << "another container was selected";
 		put("Test_PanelStick", 2);
 		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"});
+
+		keep("Test_PanelAxe", 1, assets::ItemCategory::Tool);
+		EXPECT_EQ(callingFor(), (Lines{"Axe 0 / 1, 0", "Wood 0 / 10, 0"}));
+		put("Test_PanelAxe", 1);
+		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items.back().uniqueItem, bo);
+		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"}) << "somebody's own counts toward the minimum";
 
 		ecs::setOwner(world, box, bo);
 		EXPECT_EQ(panel().title, "Storage Box (Bo's)");

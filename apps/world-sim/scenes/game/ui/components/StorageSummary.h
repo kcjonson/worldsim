@@ -2,12 +2,13 @@
 
 // StorageSummary - a storage container in the info panel: a bar of how full it is, what is in it under Current, and what it is
 // short of under Calling for (docs/design/ui/screens/storage-container.md, Panel). A list with nothing in it is left out with
-// its heading. Each scrolls past its most height, and keeps its place while what it lists changes.
+// its heading. Each scrolls past its most height, and keeps its place while what it lists changes. A press on an item under
+// Current calls StorageSlot::onOpenItem.
 
+#include "scenes/game/ui/components/FullnessBar.h"
 #include "scenes/game/ui/components/InfoSlot.h"
 
 #include <sitka/Component.h>
-#include <sitka/components/ProgressBar.h>
 
 namespace world_sim {
 
@@ -38,10 +39,10 @@ namespace world_sim {
 
 		void fill();
 
-		StorageSlot					   storage;
-		sitka::Ref<sitka::ProgressBar> fullness;
-		Section						   current;
-		Section						   callingFor;
+		StorageSlot				storage;
+		sitka::Ref<FullnessBar> fullness;
+		Section					current;
+		Section					callingFor;
 	};
 
 } // namespace world_sim

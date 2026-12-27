@@ -4,9 +4,12 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/WorkingStation.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/UniqueItem.h>
 #include <ecs/components/WildAnimal.h>
 
 #include <algorithm>
@@ -37,6 +40,11 @@ namespace world_sim {
 			};
 		}
 
+		bool isIn(const ecs::World& entities, ecs::EntityID item, ecs::EntityID container) {
+			const auto* stored = entities.getComponent<ecs::Inventory>(container);
+			return stored != nullptr && std::ranges::find(stored->items, item, &ecs::ItemStack::uniqueItem) != stored->items.end();
+		}
+
 		template <typename>
 		inline constexpr bool kUnhandled = false;
 
@@ -50,6 +58,12 @@ namespace world_sim {
 			return ItemState::Crated;
 		}
 		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+	}
+
+	Selection furnitureSelection(const ecs::World& entities, ecs::EntityID item) {
+		const auto* appearance = entities.getComponent<ecs::Appearance>(item);
+		return appearance != nullptr ? liveItem(FurnitureSelection{.entityId = item, .defName = appearance->defName, .point = {}, .isPackaged = false}, entities)
+									 : NoSelection{};
 	}
 
 	Selection selectionAfterMerge(Selection selection, const construction::Merged& merged) {
@@ -84,6 +98,14 @@ namespace world_sim {
 					return keptIf(world.entities.hasComponent<ecs::ResourceStack>(thing.entityId));
 				} else if constexpr (std::is_same_v<Kind, GroundThingSelection>) {
 					return keptIf(world.entities.isAlive(thing.entityId));
+				} else if constexpr (std::is_same_v<Kind, ItemSelection>) {
+					if (!world.entities.hasComponent<ecs::UniqueItem>(thing.entityId)) {
+						return NoSelection{};
+					}
+					return ItemSelection{
+						.entityId = thing.entityId,
+						.container = isIn(world.entities, thing.entityId, thing.container) ? thing.container : ecs::kInvalidEntity,
+					};
 				} else if constexpr (std::is_same_v<Kind, WallSegmentSelection>) {
 					return keptIf(world.construction.getSegment(thing.id) != nullptr);
 				} else if constexpr (std::is_same_v<Kind, OpeningSelection>) {

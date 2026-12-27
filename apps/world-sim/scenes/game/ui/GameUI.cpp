@@ -152,6 +152,10 @@ namespace world_sim {
 			.onCancelInstall = args.onCancelInstall,
 			.onMoveFurniture = args.onMoveFurniture,
 			.onOpenStorageConfig = args.onOpenStorageConfig,
+			.onOpenStorageContents =
+				[this](ecs::EntityID container, const std::string& containerDefName, const std::string& itemDefName) {
+					showStorageContents(container, containerDefName, itemDefName);
+				},
 			.queryResources = args.queryResources,
 			.onDemolishFoundation = args.onDemolishFoundation,
 			.onDemolishBuilding = args.onDemolishBuilding,
@@ -163,6 +167,7 @@ namespace world_sim {
 			.onOwnerChosen = args.onOwnerChosen,
 			.onWearerChosen = args.onWearerChosen,
 			.onCommunalChosen = args.onCommunalChosen,
+			.onSelected = args.onSelected,
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.
@@ -202,6 +207,15 @@ namespace world_sim {
 			.onNotify = [this](
 							const std::string& title, const std::string& message
 						) { pushNotification(title, message, sitka::ToastSeverity::Warning); },
+			.onOwnerChosen = args.onOwnerChosen,
+			.onOpenItem =
+				[this, select = args.onSelected](ecs::EntityID item) {
+					const ItemSelection opened{.entityId = item, .container = storageConfigDialog->getContainerId()};
+					hideStorageConfigDialog();
+					if (select) {
+						select(opened);
+					}
+				},
 		});
 		workPrioritiesDialog = std::make_unique<WorkPrioritiesDialog>(WorkPrioritiesDialog::Args{
 			.entries = args.entries,
@@ -485,6 +499,10 @@ namespace world_sim {
 
 	void GameUI::showStorageConfigDialog(ecs::EntityID containerId, const std::string& containerDefName) {
 		storageConfigDialog->open(*root.get(), containerId, containerDefName);
+	}
+
+	void GameUI::showStorageContents(ecs::EntityID containerId, const std::string& containerDefName, const std::string& itemDefName) {
+		storageConfigDialog->openContents(*root.get(), containerId, containerDefName, itemDefName);
 	}
 
 	void GameUI::hideStorageConfigDialog() {

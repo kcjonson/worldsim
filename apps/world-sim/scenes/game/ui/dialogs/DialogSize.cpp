@@ -20,14 +20,13 @@ namespace world_sim {
 		panel.getContext()->layout();
 		width = std::max(width, panel.getSize().x);
 		for (const sitka::Component* scroller : scrollers) {
-			around = panel.getSize().y - scroller->getSize().y;
-			tallest = std::max(tallest, scroller->getSize().y + scroller->getScrollMax().y);
+			height = std::max(height, panel.getSize().y + scroller->getScrollMax().y);
 		}
 	}
 
 	void DialogSize::hold() {
 		panel.setMaxSize({sitka::percent(kMaxWidthPercent), sitka::percent(kMaxHeightPercent)});
-		panel.setSize({width, around + tallest});
+		panel.setSize({width, height});
 	}
 
 } // namespace world_sim

@@ -4,7 +4,8 @@
 // - A colonist: a header (mood-ringed Avatar, name, mood and task meters, the dossier and close
 //   buttons), a TabBar (Needs, Bio, Gear, and Log, the colonist's thoughts) over the chosen tab's body, and an action row (Draft or
 //   Release, Go to, and Priorities, which opens the work table at his column).
-// - Anything else: the title and a dim subtitle with the close button, then the model's InfoSlot rows,
+// - Anything else: the title and a dim subtitle with the close button, over the title an arrow back to what it was opened
+//   from when there is that, then the model's InfoSlot rows,
 //   built again when another thing is selected and updated in place while the same one is.
 // kWidth wide unless its size says otherwise; its height follows the content.
 
@@ -53,6 +54,7 @@ namespace world_sim {
 			std::function<void()>				   onCancelInstall;
 			std::function<void()>				   onMoveFurniture;
 			OpenStorageConfigCallback			   onOpenStorageConfig;
+			EntityInfoModel::OpenStorageContentsCallback onOpenStorageContents; // a press on an item a container holds
 			EntityInfoModel::ResourceQueryCallback queryResources;
 			std::function<void()>				   onDemolishFoundation;
 			std::function<void()>				   onDemolishBuilding;
@@ -64,6 +66,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // gives an item to a colonist, or shares it
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; // tells a colonist to wear a garment, or nobody
 			std::function<void(ecs::EntityID bed)> onCommunalChosen; // sets a bed communal
+			std::function<void(const Selection&)> onSelected; // the arrow back selects what the panel's thing was opened from
 		};
 
 		explicit EntityInfoView(const Args& args);
@@ -99,6 +102,7 @@ namespace world_sim {
 		std::function<void(ecs::EntityID)> onToggleControl;
 		std::function<void(ecs::EntityID)> onGoTo;
 		std::function<void(ecs::EntityID)> onPriorities;
+		std::function<void()>			   onBack; // the shown content's
 		ecs::EntityID					   selectedColonistId{0};
 		std::string						   avatarSeed;
 		// Bumped by each structural change, so the slot rows are built again rather than reused.
@@ -106,6 +110,7 @@ namespace world_sim {
 
 		sitka::Ref<sitka::Component>			avatarSlot;
 		sitka::Ref<theme::Avatar>			avatar;
+		sitka::Ref<sitka::Button>				backButton;
 		sitka::Ref<sitka::Text>				nameText;
 		sitka::Ref<sitka::Text>				subtitleText;
 		sitka::Ref<sitka::ProgressBar>		moodBar;

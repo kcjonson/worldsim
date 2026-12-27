@@ -235,6 +235,7 @@ namespace {
 				.onZoomReset = [this]() { m_camera->setZoomIndex(world::kDefaultZoomIndex); },
 				.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); },
 				.onColonistSelected = [this](ecs::EntityID entityId) { m_selectionSystem->selectColonist(entityId); },
+				.onSelected = [this](const world_sim::Selection& selection) { m_selectionSystem->setSelection(selection); },
 				.onColonistFollowed =
 					[this](ecs::EntityID entityId) {
 						// Center camera on colonist position

@@ -18,6 +18,11 @@
 
 namespace world_sim::adapters {
 
+	StorageFullness storageFullness(const ecs::World& world, ecs::EntityID container) {
+		const auto* inventory = world.getComponent<ecs::Inventory>(container);
+		return inventory != nullptr ? StorageFullness{.usedSlots = inventory->usedSlots(), .slots = inventory->maxCapacity} : StorageFullness{};
+	}
+
 	namespace {
 		constexpr double kCountIntervalMs = 200.0;
 
@@ -64,10 +69,8 @@ namespace world_sim::adapters {
 
 		/// The summary with nothing on its way.
 		StorageSlot uncountedSummary(const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container) {
-			StorageSlot summary;
+			StorageSlot summary{.fullness = storageFullness(world, container)};
 			if (const auto* inventory = world.getComponent<ecs::Inventory>(container); inventory != nullptr) {
-				summary.usedSlots = inventory->usedSlots();
-				summary.slots = inventory->maxCapacity;
 				summary.current = heldIn(registry, *inventory);
 			}
 			const auto* config = world.getComponent<ecs::StorageConfiguration>(container);
