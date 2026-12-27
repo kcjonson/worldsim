@@ -1,6 +1,6 @@
 # Air temperature at a place and time
 
-**Status:** Settled, not built.
+**Status:** The day's mean is built (item 1 of the build order). The simulation's reading of it (item 2, WOR-1885) and the daily swing are not.
 **Created:** 2026-12-27
 **Tracks:** WOR-1884 (air temperature at a place and date), under WOR-1219 (weather)
 **Related:** [Weather](../design/game-systems/world/weather.md) (what this is the first slice of), [Farming, The first build](../design/game-systems/world/farming.md#the-first-build) (its first reader), [Planet orbit and rotation](./planet-orbit-and-rotation.md) (the sun it reads), [Worldgen seasonal climate](./worldgen-seasonal-climate.md) (WOR-1003, which replaces its yearly term)
@@ -185,7 +185,7 @@ The yearly harmonic and `kYearResponseDays` are deleted. The yearly term becomes
   - Eccentricity 0, 45 N: the warmest and coldest daily means are `mean` plus and minus `halfRange`, 29 days (within 1) after the sunlight's peak and low, and the year averages `mean`. 45 S is the same half a year apart. An eccentricity of 0.0167 moves the two lags apart (32.7 and 25.2 days with perihelion at the equinox), so the lag is tested on the circle.
   - Eccentricity 0.0167, perihelion at a season angle of 283 degrees: the equator's yearly amplitude is under half of `halfRange`, with no step on a walk from 10 S to 10 N. A pole has the full one.
   - No tilt and no eccentricity: every day the same. No tilt, eccentricity 0.1: the whole planet warmest together, after perihelion. A tilt of 156.56 has the year of 23.44.
-  - Walks across cell edges, seams, corners, and round a pentagon, on a coarse and a fine grid. With land in every cell, a step changes the result by no more than the steepest slope between two middles times the step and 0.7 m of place error. With sea cells among them, by no more than 100 times that.
+  - Walks across cell edges, seams, corners, and round a pentagon, on a coarse and a fine grid. With land in every cell, a step changes the result by no more than 1.35 times the steepest slope between two middles, times the step and 0.7 m of place error. The 1.35 is there because straight up a triangle is steeper than along its sides: 1.155 times where its corners are 60 degrees, 1.236 at a pentagon, where they are 72, and a little more on coarse grids. With sea cells among them, by no more than 100 times that.
   - A place on the line between a land and a sea cell reads within 5% of the land's climate.
   - The constructor throws for a planet missing any of its three fields.
   - A hash of the results over fixed places and times is the same on every CI compiler.

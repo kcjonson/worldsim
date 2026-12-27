@@ -13,7 +13,6 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>

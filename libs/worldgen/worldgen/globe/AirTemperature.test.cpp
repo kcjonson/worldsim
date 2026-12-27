@@ -25,6 +25,7 @@
 #include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <vector>
 
 using geometry::globe::groundDistanceMeters;
 using geometry::globe::Place;
@@ -135,16 +136,21 @@ namespace {
 
 	// Degrees C to the metre, between the middles of neighbours.
 	double steepestSlope(const GeneratedWorld& world, const Planet& ground) {
+		std::vector<Place> middles;
+		middles.reserve(world.grid->tileCount());
+		for (TileId tile = 0; tile < world.grid->tileCount(); ++tile) {
+			middles.push_back(placeOf(ground, world.grid->tileCenter(tile)));
+		}
 		double steepest = 0.0;
 		for (TileId tile = 0; tile < world.grid->tileCount(); ++tile) {
-			const Place			  middle = placeOf(ground, world.grid->tileCenter(tile));
 			std::array<TileId, 6> around{};
 			const std::uint32_t	  count = world.grid->neighbors(tile, around);
 			for (std::uint32_t i = 0; i < count; ++i) {
+				if (around[i] < tile) {
+					continue;
+				}
 				const double difference = std::abs(world.data.temperatureMean[around[i]] - world.data.temperatureMean[tile]) / 10.0;
-				steepest = std::max(
-					steepest, difference / groundDistanceMeters(ground, middle, placeOf(ground, world.grid->tileCenter(around[i])))
-				);
+				steepest = std::max(steepest, difference / groundDistanceMeters(ground, middles[tile], middles[around[i]]));
 			}
 		}
 		return steepest;
@@ -302,11 +308,13 @@ TEST(AirTemperature, NeverJumpsBetweenCells) {
 	constexpr double kSteeperThanBetweenMiddles = 1.35;
 	constexpr double kSteeperByTheSea = 100.0;
 	for (const std::uint32_t subdivision : {8U, 64U}) {
+		// The sea changes no cell's mean.
+		const auto	 land = makePatchwork(subdivision, false);
+		const double slope = steepestSlope(*land, groundOf(*land)) * kSteeperThanBetweenMiddles;
 		for (const bool hasSea : {false, true}) {
 			SCOPED_TRACE(testing::Message() << subdivision << (hasSea ? " with sea" : " without sea"));
 			const auto			 world = makePatchwork(subdivision, hasSea);
 			const AirTemperature air(world);
-			const double		 slope = steepestSlope(*world, groundOf(*world)) * kSteeperThanBetweenMiddles;
 			expectNoSteps(*world, air, hasSea ? slope * kSteeperByTheSea : slope);
 		}
 	}
