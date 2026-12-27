@@ -374,7 +374,13 @@ namespace prototype {
 		routes.begin(now, newest);
 		asks.ask(requests);
 		noteChunks(requests);
+		const bool wasHeld = asked.has_value();
+		holds.wallsAsked += wasHeld ? static_cast<std::int64_t>(requests.structures.size()) : 0;
 		gather();
+		if (asked) {
+			++holds.steps;
+			holds.wallsHeld += wasHeld ? 0 : static_cast<std::int64_t>(asked->structures.size());
+		}
 	}
 
 	void VersionMesh::endStep() {
@@ -407,6 +413,7 @@ namespace prototype {
 		counts.freeing = std::exchange(sweeps, {});
 		counts.searches = routes.counts();
 		counts.gaveWay = timesGivenWay;
+		counts.holds = holds;
 	}
 
 	bool VersionMesh::isChunkComing(const Place& place) const {

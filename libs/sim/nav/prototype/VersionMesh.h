@@ -159,6 +159,7 @@ namespace prototype {
 		std::vector<Landing>	 landings;
 		std::vector<PatchRecord> patches;
 		std::int64_t			 timesGivenWay = 0;
+		HoldCounts				 holds;
 	};
 
 } // namespace prototype

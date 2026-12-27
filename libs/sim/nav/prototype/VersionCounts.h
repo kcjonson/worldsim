@@ -21,8 +21,16 @@ namespace prototype {
 		std::uint32_t mostRestarts = 0;	   // of any one route
 	};
 
+	// Of what was asked, and waited because the sparse chunks its ground rests on were more than the budget had room for.
+	struct HoldCounts {
+		std::int64_t steps = 0;		 // in which something waited so
+		std::int64_t wallsHeld = 0;	 // asks for walls that waited with such ground, having been gathered with it
+		std::int64_t wallsAsked = 0; // while something waited, which were not even gathered. Trees are felled for walls alone.
+	};
+
 	struct VersionCounts {
 		SearchCounts		  searches;
+		HoldCounts			  holds;
 		std::int64_t		  gaveWay = 0; // patches of sparse chunks that were made again with what couldn't wait
 		std::int64_t		  scratchBytes = 0;
 		std::vector<WorkTime> freeing; // each turn of the thread that lets go of old versions

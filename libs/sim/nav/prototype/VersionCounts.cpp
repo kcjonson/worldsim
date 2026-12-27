@@ -40,6 +40,9 @@ namespace prototype {
 		put("way_may_be_longer", std::to_string(searches.mayBeLonger));
 		put("most_restarts", std::to_string(searches.mostRestarts));
 		put("patches_gave_way", std::to_string(counts.gaveWay));
+		put("steps_held_for_room", std::to_string(counts.holds.steps));
+		put("walls_held_for_room", std::to_string(counts.holds.wallsHeld));
+		put("walls_asked_while_held", std::to_string(counts.holds.wallsAsked));
 		put("scratch_mb", text(static_cast<double>(counts.scratchBytes) / 1.0e6));
 		double freeing = 0.0;
 		double longest = 0.0;
