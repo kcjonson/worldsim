@@ -4,7 +4,6 @@
 #include <ecs/Ownership.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/StorageLevels.h>
-#include <ecs/WorkRowStats.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
@@ -451,16 +450,19 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		}
 		return {.state = SourceState::Unknown};
 	};
-	const auto tell = [&](const std::string& key, const std::string& label, const ItemSource& source) {
+	const auto isMissing = [](const ItemSource& source) {
+		return source.state == SourceState::NeedsTool || source.state == SourceState::Unknown;
+	};
+	const auto list = [&](const std::string& key, const ItemSource& source) {
 		asked.insert(key);
 		sourceByKey.insert_or_assign(key, source);
-		if (source.state != SourceState::NeedsTool && source.state != SourceState::Unknown) {
+	};
+	const auto warn = [&](const std::string& key, const std::string& label, const ItemSource& source, const std::string& reason) {
+		if (!isMissing(source)) {
 			// Nothing to warn of: erasing lets a future loss toast once.
 			toastedReasons.erase(key);
 			return;
 		}
-		// The tool type, and whether its tools are all somebody's: the same reason however they are counted.
-		const std::string reason = source.missingTool + (source.owned.empty() ? "" : " owned");
 		if (const auto toasted = toastedReasons.find(key); toasted == toastedReasons.end() || toasted->second != reason) {
 			// Newly without a source, or for another reason: flag for the view to toast, and remember it.
 			newlyUnobtainable.push_back({.label = label, .missingTool = source.missingTool, .tooFewOfOne = {}, .toolOwned = source.owned});
@@ -468,9 +470,10 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		}
 	};
 
-	std::optional<ecs::CategoryTotals> totals;
-	const bool						   isPackaged = world.hasComponent<ecs::Packaged>(currentContainerId);
-	const auto						   levelOf = [&](const std::string& defName) {
+	std::unordered_set<assets::ItemCategory> warnedByItem; // the categories of the items with no source
+	std::optional<ecs::CategoryTotals>		 totals;
+	const bool								 isPackaged = world.hasComponent<ecs::Packaged>(currentContainerId);
+	const auto								 levelOf = [&](const std::string& defName) {
 		return ecs::storageLevelOf(world, registry, currentContainerId, registry.getDefNameId(defName), &totals);
 	};
 	for (const auto& rule : config->rules) {
@@ -482,7 +485,13 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		if (!isPackaged && level.room() > 0) {
 			choices.push_back(registry.getDefNameId(rule.defName));
 		}
-		tell(rule.defName, registry.labelOf(rule.defName), sourceOf(choices, level.ownShortage() > 0));
+		const ItemSource source = sourceOf(choices, level.ownShortage() > 0);
+		if (isMissing(source)) {
+			warnedByItem.insert(rule.category);
+		}
+		list(rule.defName, source);
+		// The tool type, and whether its tools are all somebody's: the same reason however they are counted.
+		warn(rule.defName, registry.labelOf(rule.defName), source, source.missingTool + (source.owned.empty() ? "" : " owned"));
 	}
 	for (const ecs::StorageLevel& category : ecs::categoriesKept(world, registry, currentContainerId, &totals)) {
 		std::vector<uint32_t> choices;
@@ -491,7 +500,15 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 				choices.push_back(registry.getDefNameId(item.defName));
 			}
 		}
-		tell(categoryKey(category.category), assets::itemCategoryLabel(category.category), sourceOf(choices, category.categoryShort() > 0));
+		const std::string key = categoryKey(category.category);
+		const ItemSource  source = sourceOf(choices, category.categoryShort() > 0);
+		list(key, source);
+		// What an item under it waits on would fill the category too, so the item's toast speaks for both.
+		if (isMissing(source) && warnedByItem.contains(category.category)) {
+			continue;
+		}
+		// Which of several tools is named first changes as sources are learned of, and is no news.
+		warn(key, assets::itemCategoryLabel(category.category), source, source.missingTool.empty() ? "" : "a tool");
 	}
 
 	// Forget toast state for what is no longer configured here.

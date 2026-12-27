@@ -4,7 +4,6 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/StorageLevels.h>
 #include <ecs/UniqueItems.h>
-#include <ecs/WorkRowStats.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>

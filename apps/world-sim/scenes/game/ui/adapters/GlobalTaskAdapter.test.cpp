@@ -41,6 +41,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -640,6 +641,64 @@ namespace world_sim::adapters {
 		trace.options = {option};
 		world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
 		EXPECT_EQ(onlyRow(), "Haul Raw Materials / Unassigned / known to Mara");
+	}
+
+	// Offered to somebody or worked on, a category's cut still says how much is needed. A cut for another of its items, which
+	// nobody is offered, is no row meanwhile.
+	TEST_F(GlobalTaskAdapterCutTest, ACategorysCutKeepsWhatItNeedsWhileSomebodyIsOnIt) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition stone = *registry.getDefinition("Test_TaskWood");
+		stone.defName = "Test_TaskStone";
+		stone.label = "Stone";
+		registry.registerTestDefinition(std::move(stone));
+		assets::AssetDefinition rock;
+		rock.defName = "Test_TaskRock";
+		rock.capabilities.harvestable = assets::HarvestableCapability{};
+		rock.capabilities.harvestable->yieldDefName = "Test_TaskStone";
+		registry.registerTestDefinition(std::move(rock));
+		const uint32_t rockId = registry.getDefNameId("Test_TaskRock");
+		world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+			ecs::test::pointFromLanding(glm::vec2{9.0F, 5.0F}), rockId, registry.getCapabilityMask(rockId)
+		);
+		giveAxe();
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		auto& config = world.addComponent<ecs::StorageConfiguration>(container);
+		config.takeCategory(assets::ItemCategory::RawMaterial);
+		config.setRule({.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
+		auto&		   goals = ecs::GoalTaskRegistry::Get();
+		const uint64_t root = rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
+		const uint64_t cut = goals.getChildGoals(root).front()->id;
+		ecs::GoalTask  other = *goals.getGoal(cut);
+		other.acceptedDefNameIds = {registry.getDefNameId("Test_TaskStone")};
+		other.yieldDefNameId = registry.getDefNameId("Test_TaskStone");
+		goals.createGoal(std::move(other));
+		const auto told = [&] {
+			std::map<std::string, std::string> details;
+			for (const GlobalTaskDisplayData& row : panel()) {
+				details[row.description] = row.statusDetail;
+			}
+			return details;
+		};
+		using Told = std::map<std::string, std::string>;
+		EXPECT_EQ(told(), (Told{{"Cut for Stone", "needs 10"}, {"Cut for Wood", "needs 10"}}));
+
+		ecs::EvaluatedOption offered;
+		offered.chainGoalId = cut;
+		offered.chainItem = wood;
+		offered.status = ecs::OptionStatus::Available;
+		ecs::DecisionTrace trace;
+		trace.options = {offered};
+		world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
+		EXPECT_EQ(told(), (Told{{"Cut for Wood", "needs 10; known to Mara"}}));
+
+		world.removeComponent<ecs::DecisionTrace>(colonist);
+		ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "cut_and_carry_in"));
+		task.chain.entryKind = ecs::ChainEntryKind::Work;
+		task.chain.goal = {.goalId = cut, .rootGoalId = root, .item = wood};
+		ASSERT_TRUE(task.claims.push(ecs::Claim::inFlight(root, wood, 4)));
+		EXPECT_EQ(told(), (Told{{"Cut for Wood", "Mara; needs 6, 4 on the way"}}));
 	}
 
 	// With no axe, the cut asks for what the Wood lying about doesn't make up, and for nothing once it does.

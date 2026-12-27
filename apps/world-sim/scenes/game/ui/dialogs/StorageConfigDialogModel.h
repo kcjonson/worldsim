@@ -185,6 +185,7 @@ class StorageConfigDialogModel {
 	/// source, or waiting on another tool than before, and that have not yet been toasted. The view drains this to
 	/// fire one warning toast per (container, item or category, reason); one that recovers a source, meets its
 	/// minimum, or has no room left is erased so a future loss re-toasts once, and setContainer forgets them all.
+	/// An item without a source speaks for its category too, and for a category any tool is the same reason.
 	[[nodiscard]] const std::vector<UnobtainableItem>& newlyUnobtainableItems() const {
 		return newlyUnobtainable;
 	}

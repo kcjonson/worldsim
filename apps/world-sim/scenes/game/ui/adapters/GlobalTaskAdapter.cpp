@@ -454,15 +454,15 @@ namespace world_sim::adapters {
 						if (!waits.has_value()) {
 							waits = world.getSystem<ecs::WorkHistorySystem>().refillWaits(claims);
 						}
-						// What other work toward a category's minimum brings is no reason to list this goal.
-						if (const auto found = waits->find(goal->id);
-							found != waits->end() && !std::ranges::all_of(found->second, [&](const ecs::RefillWait& wait) {
-								return wait.category != assets::ItemCategory::None && isComing(work, wait);
-							})) {
+						if (const auto found = waits->find(goal->id); found != waits->end()) {
 							waiting = found->second;
 						}
+						// What other work toward a category's minimum brings is no reason to list this goal.
+						const bool isWaiting = std::ranges::any_of(waiting, [&](const ecs::RefillWait& wait) {
+							return wait.category == assets::ItemCategory::None || !isComing(work, wait);
+						});
 						const bool toolless = !missingTool.empty() && workers.empty();
-						if (waiting.empty() && (toolless || !work.hasWork(*goal))) {
+						if (!isWaiting && (toolless || !work.hasWork(*goal))) {
 							continue;
 						}
 					}

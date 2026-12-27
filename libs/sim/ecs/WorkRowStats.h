@@ -99,7 +99,8 @@ namespace ecs {
 	///     still short after that and a colonist knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes
 	///     from, and one cut while it is short of its minimum after that; what only its category is short of is one cut,
-	///     whatever it could be of, or one for each item somebody is already cutting toward it
+	///     whatever it could be of, in a row somebody is allowed if there is one, or one for each item somebody is already
+	///     cutting toward it
 	///   - a storage container and an item some of which is somebody's and belongs in it (StorageGoalSystem::ownedHauls): one
 	///     supply, the same one as for shared goods of the item
 	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work: a craft or a
@@ -236,8 +237,8 @@ namespace ecs {
 
 	/// What the storage containers short of a minimum wait on, by the goal that would bring it: the container's own for goods
 	/// lying loose, for goods in another container, and for goods nobody knows of; its cut for what is still short after
-	/// those. A category short of its minimum is one wait, whichever of its items would do, and each cut that could make it up
-	/// has its own. One with all of its minimums, or on their way, has none. One nobody can stand at has its own alone.
+	/// those. A category short of its minimum is one wait, whichever of its items would do, for the reason of the one nearest to
+	/// being brought, and each cut that could make it up has its own. One with all of its minimums, or on their way, has none. One nobody can stand at has its own alone.
 	/// Whether somebody is offered an item already isn't asked. Each shortage is judged as if the stock were for it alone. A
 	/// minimum is what the player asked for; a rule without one takes what turns up, and waits on nothing.
 	[[nodiscard]] RefillWaits refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims);

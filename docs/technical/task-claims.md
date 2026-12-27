@@ -1362,8 +1362,8 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   colonist was offered work toward it or is working it (`ColonyGoalWork::hasWork`), and a
   storage container short of a minimum, net of what is on its way, shows whether or not anybody was, with what waits
   (`refillWaits`, `WorkRowStats.h`). Each item short of its own minimum is judged by itself, and each category short of its
-  as one, whichever of its items would fill it ("needs 8 Raw Materials"), as the work table judges it
-  (`WorkStalls`): the goods in stock and the source to cut that would make the shortage up, each container asked as if it
+  as one, whichever of its items would fill it ("needs 8 Raw Materials"), for the reason of the one nearest to being
+  brought, as the work table judges it (`WorkStalls`): the goods in stock and the source to cut that would make the shortage up, each container asked as if it
   were the only one, or "no known source" when no member knows of any. The umbrella speaks for goods in stock and for goods
   nobody knows of, the cut for what is short beyond the stock, so a cut the stock would do for is no row unless somebody
   who could have the tool was offered it. A cut nobody could have the tool for reads "Blocked: needs a tool", after "Working". An item somebody is

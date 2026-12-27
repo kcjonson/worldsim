@@ -43,6 +43,6 @@ A refill before more stones, in a fresh launch with Bob alone at -20,-25: a `def
 
 22. Run. As soon as Bob has his first stones (`inventory` in `/api/state?what=colonists`), `/api/dev/storage?at=-20,-28&item=Wood&min=14`: he picks up no more, but for one he may be reaching for already, puts the stones he has in a box, fetches Wood from the far box to the near one, and then goes back for the other stones.
 
-One total between two gatherers, in a fresh launch, paused, with nobody holding an axe: Bob at -20,-25, Ann at -28,-25, a `def=StorageBox` at -20,-28, and `/api/dev/spawn?def=Flora_WoodyBush&at=-26,-30&n=5&scatter=3`. The box: `item=SmallStone&takes=0`, then `item=*&category=RawMaterial&min=10`.
+One total between two gatherers, in a fresh launch, paused, with nobody holding an axe: Bob at -20,-25, Ann at -28,-25, a `def=StorageBox` at -20,-28, and `/api/dev/spawn?def=Flora_WoodyBush&at=-26,-30&n=5&scatter=3`. The box: `item=SmallStone&takes=0`, `item=PlantFiber&takes=0`, then `item=*&category=RawMaterial&min=10`.
 
-23. Run. Both pick the bushes and carry in, and neither starts another cut once 10 raw materials are in the box or on their way to it, counting what a cut under way will give. A Woody Bush gives one stick a cut, so bushes alone end at exactly 10; if the last cut is a reed, which gives up to 3 fibers, there may be 12 at most.
+23. Run. Both pick the bushes and carry in, and neither starts another cut once 10 raw materials are in the box or on their way to it, counting what a cut under way will give. A bush gives one stick a cut, so the storage container ends at exactly 10.

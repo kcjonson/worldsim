@@ -313,6 +313,70 @@ namespace world_sim {
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 		}
 
+		// An item and its category short together are one shortage to the player, told by the item.
+		TEST_F(StorageConfigDialogModelTest, AnItemAndItsCategoryShortTogetherRaiseOneToast) {
+			selectWood(/*treeKnown=*/false);
+			auto&	   config = *world.getComponent<ecs::StorageConfiguration>(container);
+			const auto keepWood = [&](uint32_t minimum) {
+				config.setRule({.defName = kWood, .category = assets::ItemCategory::RawMaterial, .minAmount = minimum});
+			};
+			const auto toasts = [&] {
+				(void)refresh();
+				std::vector<std::string> texts;
+				for (const UnobtainableItem& item : model.newlyUnobtainableItems()) {
+					texts.push_back(item.missingTool.empty() ? item.label : missingToolText(item));
+				}
+				return texts;
+			};
+			using Toasts = std::vector<std::string>;
+			config.setRule({.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
+			keepWood(5);
+			EXPECT_EQ(toasts(), Toasts{"Wood"});
+			const std::vector<DisplayRule>& rules = model.rulesForSelectedItem();
+			ASSERT_EQ(rules.size(), 2U);
+			for (const DisplayRule& rule : rules) {
+				EXPECT_EQ(sourceLineText(rule.source), "No known source [X]") << rule.label;
+			}
+			remember(kTree);
+			EXPECT_EQ(toasts(), Toasts{"Wood: Axe"});
+			EXPECT_EQ(toasts(), Toasts{});
+
+			keepWood(0);
+			EXPECT_EQ(toasts(), Toasts{"Raw Materials: Axe"}) << "the category is short by itself now";
+			EXPECT_EQ(toasts(), Toasts{});
+		}
+
+		// Learning of a source that takes another tool may change which one a category names, whichever is learned of first.
+		TEST_F(StorageConfigDialogModelTest, ACategoryThatNeedsAToolToastsOnceWhicheverIsNamed) {
+			selectWood(/*treeKnown=*/false);
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition reed = *registry.getDefinition(kWood);
+			reed.defName = "Test_DialogReed";
+			reed.label = "Reed";
+			registry.registerTestDefinition(std::move(reed));
+			assets::AssetDefinition bed;
+			bed.defName = "Test_DialogReedBed";
+			bed.capabilities.harvestable = assets::HarvestableCapability{};
+			bed.capabilities.harvestable->yieldDefName = "Test_DialogReed";
+			bed.capabilities.harvestable->requiredToolType = "Sickle";
+			registry.registerTestDefinition(std::move(bed));
+			world.getComponent<ecs::StorageConfiguration>(container)->setRule(
+				{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+			);
+			for (const auto& [first, second] : {std::pair{kTree, "Test_DialogReedBed"}, std::pair{"Test_DialogReedBed", kTree}}) {
+				SCOPED_TRACE(first);
+				world.getComponent<ecs::Memory>(colonist)->clear();
+				(void)refresh();
+				remember(first);
+				(void)refresh();
+				ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
+				EXPECT_FALSE(model.newlyUnobtainableItems().front().missingTool.empty());
+				remember(second);
+				(void)refresh();
+				EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+			}
+		}
+
 		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.
 		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWaitsForLooseItemsWhateverCanBeCut) {
 			selectWood(/*treeKnown=*/true);
