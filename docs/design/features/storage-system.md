@@ -158,6 +158,8 @@ On moving goods between containers: "it should pull from other containers at low
 
 On what a higher container spares a lower one: "if there was a box with a high call for wood and it happened to have 12 wood in it, and another box with a medium call for wood in it and no wood, it would take two wood. since the box with 12 is 2 over its minimum."
 
+On what minimums are for: "its a balancing mechanism. for instance if you have a crafting station for clothing, you want to ensure there is always 10 cloth right there so the crafters aren't taking long trips to the storage room. so as a crafter takes a cloth out, that box immediately calls for a hauler to [replenish it] from other supplies. its supply chain optimization".
+
 On a colonist given a container: "it should prioritize storing their own things there."
 
 On the owner's own container against a shared one: "it should generally always win. but the actual moving things to it needs to respect the distance and priority limits. at the edge boundary of a very high shared one and a low owned one that is far away, if some things stay in shared storage, thats totally ok."
