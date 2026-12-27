@@ -4,7 +4,6 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
-#include <world/rendering/DynamicEntityRenderSystem.h>
 #include <world/rendering/PosedSprite.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -25,10 +24,9 @@ namespace world_sim {
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
 
-	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
+	std::vector<EpisodeMarker>
+	episodeMarkers(ecs::World& world, const worldview::FigureDrawing& figures, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
 		std::vector<EpisodeMarker> markers;
-		auto* const				   render = world.tryGetSystem<worldview::DynamicEntityRenderSystem>();
-		worldview::FigureDrawing*  figures = render != nullptr ? &render->figureDrawing() : nullptr;
 		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
@@ -36,7 +34,7 @@ namespace world_sim {
 			// A skeleton figure the last frame drew: his head at his pose, standing or lying. Anything else is a cutout
 			// sprite, drawn where its pose puts it.
 			EpisodeMarker marker{.colonist = entity, .headEnd = location.point, .burstBeganAt = episode.burstBeganAt};
-			if (const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entity) : std::nullopt) {
+			if (const std::optional<worldview::FigureDrawing::Placed> placed = figures.placed(entity)) {
 				const glm::vec2 end = placed->lyingHead ? placed->lyingHead->point : placed->crown;
 				marker.headEnd = placed->origin + worldview::ViewFrame(placed->origin, ground).at(placed->origin).axes().toGround(end);
 				if (placed->lyingHead) {
@@ -51,8 +49,8 @@ namespace world_sim {
 	}
 
 	std::vector<EpisodeMarker>
-	EpisodeMarkers::frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
-		std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, ground);
+	EpisodeMarkers::frame(ecs::World& world, const worldview::FigureDrawing& figures, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
+		std::vector<EpisodeMarker> markers = episodeMarkers(world, figures, boxes, ground);
 		std::vector<SeenBurst>	   seen;
 		for (EpisodeMarker& marker : markers) {
 			if (!marker.burstBeganAt.has_value()) {
@@ -70,10 +68,10 @@ namespace world_sim {
 	}
 
 	void EpisodeMarkers::render(
-		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
+		ecs::World& world, const worldview::FigureDrawing& figures, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
 		double realSeconds, worldview::TemplateBoundsCache& boxes
 	) {
-		for (const EpisodeMarker& marker : frame(world, realSeconds, boxes, camera.ground())) {
+		for (const EpisodeMarker& marker : frame(world, figures, realSeconds, boxes, camera.ground())) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
 			cedar::Vec2 screen = camera.worldToScreen(marker.headEnd, viewportW, viewportH, pixelsPerMeter);
 			const float clear = radius + kGapUiPx * uiScale;

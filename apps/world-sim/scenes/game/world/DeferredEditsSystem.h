@@ -17,7 +17,7 @@ namespace world_sim {
 
 		void update(float /*deltaTime*/) override { drain(); }
 
-		// After ActionSystem (350), the last system that queues edits; before rendering (900).
+		// After ActionSystem (350), the last system that queues edits.
 		[[nodiscard]] int		  priority() const override { return 800; }
 		[[nodiscard]] const char* name() const override { return "DeferredEditsSystem"; }
 

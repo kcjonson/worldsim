@@ -13,6 +13,7 @@
 #include <cedar/graphics/Color.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/rendering/FigureDrawing.h>
 #include <world/rendering/TemplateBounds.h>
 
 #include <glm/vec2.hpp>
@@ -39,9 +40,10 @@ namespace world_sim {
 	/// on screen at every game speed, and over while the game is paused.
 	inline constexpr double kBurstFlashRealSeconds = 0.4;
 
-	/// A marker for every colony member holding a mood episode, from its pick to its end, none flashing. Figures' boxes are
-	/// read through `boxes`.
-	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground);
+	/// A marker for every colony member holding a mood episode, from its pick to its end, none flashing. A head is where
+	/// `figures` last drew it; sprites' boxes are read through `boxes`.
+	[[nodiscard]] std::vector<EpisodeMarker>
+	episodeMarkers(ecs::World& world, const worldview::FigureDrawing& figures, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground);
 
 	class EpisodeMarkers {
 	  public:
@@ -51,12 +53,13 @@ namespace world_sim {
 		};
 
 		/// The markers at `realSeconds`, any steady clock's seconds: each burst flashes from the first frame that sees it
-		/// begun for kBurstFlashRealSeconds. Figures' boxes are read through `boxes`.
-		[[nodiscard]] std::vector<EpisodeMarker> frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground);
+		/// begun for kBurstFlashRealSeconds. The rest is episodeMarkers'.
+		[[nodiscard]] std::vector<EpisodeMarker>
+		frame(ecs::World& world, const worldview::FigureDrawing& figures, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground);
 
 		/// Draws the markers within the view. `uiScale` is logical px per ui px.
 		void render(
-			ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
+			ecs::World& world, const worldview::FigureDrawing& figures, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
 			double realSeconds, worldview::TemplateBoundsCache& boxes
 		);
 

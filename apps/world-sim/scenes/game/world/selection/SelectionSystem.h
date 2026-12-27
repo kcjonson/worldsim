@@ -41,6 +41,10 @@ namespace ecs {
 class SpawnedHarvestables;
 }
 
+namespace worldview {
+class DynamicEntityRenderSystem;
+}
+
 namespace world_sim {
 
 /// A thing a click lands on: where it stands, and it as placement holds it.
@@ -67,7 +71,9 @@ class SelectionSystem {
 		world::WorldCamera*				 camera;
 		assets::PlacementExecutor*		 placementExecutor;
 		construction::ConstructionWorld* constructionWorld;
-		Callbacks								 callbacks;
+		/// What draws the entities, whose figures are clicked and outlined as it last drew them; none draws no figure.
+		worldview::DynamicEntityRenderSystem* renderSystem = nullptr;
+		Callbacks							  callbacks;
 	};
 
 	SelectionSystem() = default;
@@ -140,7 +146,8 @@ class SelectionSystem {
 	world::WorldCamera*				 camera = nullptr;
 	assets::PlacementExecutor*		 placementExecutor = nullptr;
 	construction::ConstructionWorld* constructionWorld = nullptr;
-	Callbacks								 callbacks;
+	worldview::DynamicEntityRenderSystem* renderSystem = nullptr;
+	Callbacks							  callbacks;
 
 	Selection selection = NoSelection{};
 

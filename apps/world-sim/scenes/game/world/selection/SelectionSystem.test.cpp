@@ -6,6 +6,7 @@
 #include "scenes/game/world/HumanFigureFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include "world/rendering/DrawnFrame.test.h"
 #include "world/rendering/DynamicEntityRenderSystem.h"
 #include "world/rendering/LooseItem.h"
 #include "world/rendering/PackagedLayout.h"
@@ -25,7 +26,6 @@
 #include <ecs/SpawnedThings.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
-#include <ecs/components/AnimationState.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -681,7 +681,7 @@ namespace {
 			ASSERT_NE(registry.getDefinition("Test_Still"), nullptr);
 			render.setOrigin(seen.camera.currentChunk(), seen.camera.ground());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
-				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .callbacks = {}
+				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .renderSystem = &render, .callbacks = {}
 			});
 		}
 
@@ -692,7 +692,7 @@ namespace {
 			const ecs::EntityID colonist = seen.addColonist({3.0F, 4.37F}, 5.0F);
 			seen.world.addComponent<ecs::Rotation>(colonist, ecs::Rotation{0.0F});
 			seen.world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-			seen.world.addComponent<ecs::AnimationState>(colonist, ecs::AnimationState{});
+			seen.world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{});
 			selection->setSelection(world_sim::ColonistSelection{colonist});
 			return colonist;
 		}
@@ -700,7 +700,8 @@ namespace {
 		assets::TempAssetFolder						folder;
 		world_sim::testing::SeenWorld				seen;
 		ecs::TimeSystem&							time = seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem&		render = seen.world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem		render;
+		worldview::DrawnMovers						movers;
 		construction::ConstructionWorld				construction;
 		std::unique_ptr<world_sim::SelectionSystem> selection;
 	};
@@ -710,7 +711,7 @@ namespace {
 TEST_F(SelectionAnimatedOutlineTest, AWalkersOutlineIsKeyedByTheRendererAndSitsBehindHim) {
 	(void)addSelected("Test_Walker");
 	seen.look();
-	seen.world.update(0.016F);
+	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
 	ASSERT_EQ(drawn.size(), 1U);
 
@@ -732,12 +733,12 @@ TEST_F(SelectionAnimatedOutlineTest, AWildAnimalOutOfSightHasNoOutline) {
 	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
 	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
 	seen.look();
-	seen.world.update(0.016F);
+	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	selection->setSelection(world_sim::AnimalSelection{deer});
 	EXPECT_TRUE(selection->buildEntityOutline().valid) << "in sight";
 
 	ecs::setPosition(seen.world, deer, ecs::test::pointFromLanding({40.0F, 0.0F}));
-	seen.world.update(0.016F);
+	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	ASSERT_FALSE(seen.visibility.isVisible(ecs::test::pointFromLanding({40.0F, 0.0F})));
 	EXPECT_FALSE(selection->buildEntityOutline().valid) << "out of sight";
 }
@@ -745,7 +746,7 @@ TEST_F(SelectionAnimatedOutlineTest, AWildAnimalOutOfSightHasNoOutline) {
 TEST_F(SelectionAnimatedOutlineTest, AnEntityWithNoMotionHasItsOutlineOverIt) {
 	(void)addSelected("Test_Still");
 	seen.look();
-	seen.world.update(0.016F);
+	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
 	ASSERT_EQ(drawn.size(), 1U);
 
@@ -766,11 +767,11 @@ namespace {
 			ASSERT_TRUE(human.loaded);
 			render.setOrigin(seen.camera.currentChunk(), seen.camera.ground());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
-				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .callbacks = {}
+				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .renderSystem = &render, .callbacks = {}
 			});
 			colonist = seen.addColonist(kStands, 5.0F);
 			world_sim::testing::drawAsHuman(seen.world, colonist);
-			seen.world.update(0.016F);
+			worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 		}
 
 		[[nodiscard]] bool clickSelectsHim(glm::vec2 meters) { return clickSelectsHimOn(seen.screenOf(meters)); }
@@ -784,7 +785,8 @@ namespace {
 		static constexpr glm::vec2					kStands{3.0F, 4.37F};
 		world_sim::testing::HumanFigureAssets		human;
 		world_sim::testing::SeenWorld				seen;
-		worldview::DynamicEntityRenderSystem&		render = seen.world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem		render;
+		worldview::DrawnMovers						movers;
 		construction::ConstructionWorld				construction;
 		std::unique_ptr<world_sim::SelectionSystem> selection;
 		ecs::EntityID								colonist = ecs::kInvalidEntity;
@@ -808,7 +810,7 @@ TEST_F(SelectionFigureTest, InATurnedViewAFigureStillStandsUpTheScreen) {
 		SCOPED_TRACE(viewDegrees);
 		seen.camera.setCenter(worldview::test::middleTurning(byThePole, viewDegrees));
 		render.setOrigin(byThePole.chunk(), seen.camera.ground());
-		seen.world.update(0.016F);
+		worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 		const cedar::Vec2 feet = seen.camera.worldToScreen(byThePole, kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
 		const auto		  by = [&](float right, float down) {
 			   return glm::vec2(feet.x, feet.y) + glm::vec2(right, down) * world_sim::testing::kPixelsPerMeter * seen.camera.zoom();
@@ -867,7 +869,7 @@ TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) 
 	seen.world.addComponent<ecs::Rotation>(coat, ecs::Rotation{});
 	seen.world.addComponent<ecs::Appearance>(coat, ecs::Appearance{"LongCoat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::makeLoosePile(seen.world, coat, ecs::test::pointFromLanding(at), std::move(one));
-	seen.world.update(0.016F);
+	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	const auto drawn = std::ranges::find(render.getRenderData(), "LongCoat", &assets::EntitySprite::defName);
 	ASSERT_NE(drawn, render.getRenderData().end());
 	EXPECT_EQ(drawn->rotation, look.turnRadians);

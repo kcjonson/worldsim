@@ -100,6 +100,7 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
+#include <world/rendering/DrawnMovers.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 
 #include <cstdlib>
@@ -418,6 +419,7 @@ namespace {
 				.camera = m_camera.get(),
 				.placementExecutor = m_placementExecutor.get(),
 				.constructionWorld = &m_drawingSystem->world(),
+				.renderSystem = entityRender.get(),
 				.callbacks = {.onSelectionChanged = [this](const world_sim::Selection& sel) {
 					// Control is bound to selection: when the selection moves off the controlled
 					// colonist (deselect, or selecting something else), release control and cancel
@@ -526,7 +528,7 @@ namespace {
 				const std::string uses = usesJson(levels.uses);
 				// The skeleton figures (skeleton-figures 5.15): what the stream drew, and what the last update built.
 				const worldview::FigureDrawing::Counters& figures =
-					ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>().figureCounters();
+					entityRender->figureCounters();
 				const std::string figuresJson = "{\"drawn\":" + std::to_string(levels.figuresDrawn) +
 												",\"meshesBuilt\":" + std::to_string(figures.meshesBuilt) +
 												",\"meshesWaited\":" + std::to_string(figures.meshesWaited) +
@@ -1028,19 +1030,11 @@ namespace {
 			buildings.sync(m_drawingSystem->world());
 			buildings.setPreview(m_drawingSystem->previewOutline());
 
-			// Update ECS world (movement, physics, render system)
-			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
-			auto& dynamicEntityRender = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
-			dynamicEntityRender.setOrigin(m_camera->currentChunk(), m_camera->ground());
-			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
-			{
-				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
-				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
-			}
 			if (app::kDevServerCompiledIn && recorder != nullptr) {
 				recorder->beforeUpdate();
 			}
 			ecsWorld->update(dt);
+			collectEntities(dt, viewportWidth, viewportHeight);
 			ground->letGoOfLanding(); // the crew took holds of their own in that update
 			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
 				toastNoWay(m_controlledColonist);
@@ -1146,14 +1140,13 @@ namespace {
 
 			// Time entity rendering (includes dynamic ECS entities)
 			auto		entityStart = Clock::now();
-			auto&		renderSystem = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
-			const auto& dynamicEntities = renderSystem.getRenderData();
+			const auto& dynamicEntities = entityRender->getRenderData();
 			// Feed the selected entity's outline into the depth-sort pass so nearer
 			// entities occlude it (construction outlines still draw flat below).
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
 			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
 			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
-			m_entityRenderer->render(ground->drawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame);
+			m_entityRenderer->render(ground->drawn(), dynamicEntities, entityRender->renderDataOrigin(), frameBound, renderFrame);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
 				m_silhouettesRequested = true;
@@ -1249,7 +1242,7 @@ namespace {
 
 			// Colonists in a mood episode.
 			episodeMarkers.render(
-				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
+				*ecsWorld, entityRender->figureDrawing(), *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
 				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)},
 				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), spriteBoxes
 			);
@@ -1345,6 +1338,8 @@ namespace {
 			m_drawingSystem.reset();
 
 			gameUI.reset();
+			entityRender.reset();
+			drawnMovers = {};
 			ecsWorld = nullptr;
 			simulation.reset();
 			rowConditions = {};
@@ -1563,7 +1558,7 @@ namespace {
 				},
 			});
 			ecsWorld = &simulation->entities();
-			ecsWorld->registerSystem<worldview::DynamicEntityRenderSystem>(); // Priority 900
+			entityRender = std::make_unique<worldview::DynamicEntityRenderSystem>();
 
 			// Where the crew stands, cleared round them.
 			const world::WorldPoint clearingCenter = simulation->land(landingSite->drop.place, m_party);
@@ -1578,6 +1573,19 @@ namespace {
 			gameUI->setMinimapContext(
 				clearingCenter, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
 			);
+		}
+
+		/// Records where the simulation's update left every mover, and makes this frame's records of the entities.
+		void collectEntities(float realSeconds, int viewportWidth, int viewportHeight) {
+			drawnMovers.record(*ecsWorld, static_cast<double>(realSeconds) * ecsWorld->getSystem<ecs::TimeSystem>().speedScale());
+			drawnMovers.showAt(drawnMovers.latest());
+
+			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
+			entityRender->setOrigin(m_camera->currentChunk(), m_camera->ground());
+			entityRender->setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
+			const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
+			entityRender->setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
+			entityRender->collect(*ecsWorld, drawnMovers);
 		}
 
 		void forgetControlOf(ecs::EntityID colonist) {
@@ -2219,6 +2227,9 @@ namespace {
 		std::unique_ptr<world_sim::OrderRecorder>  recorder;		// with --record-orders
 		// The simulation's world of all dynamic entities.
 		ecs::World* ecsWorld = nullptr;
+		// Where the movers are drawn, and the frame's records of them and of every other entity.
+		worldview::DrawnMovers									drawnMovers;
+		std::unique_ptr<worldview::DynamicEntityRenderSystem> entityRender;
 
 		// Async chunk processor (shared implementation with GameLoadingScene)
 		std::unique_ptr<assets::AsyncChunkProcessor> m_asyncProcessor;

@@ -11,8 +11,8 @@ enum class CardinalDirection {
 };
 
 /// Component tracking entity's facing direction for directional sprite selection.
-/// Updated by MovementSystem based on velocity, read by DynamicEntityRenderSystem
-/// to select the appropriate directional sprite variant.
+/// Updated by MovementSystem based on velocity; DynamicEntityRenderSystem draws the
+/// directional sprite variant it names.
 struct FacingDirection {
     CardinalDirection direction = CardinalDirection::Down;  // Default: facing camera
 };

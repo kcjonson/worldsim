@@ -3,6 +3,7 @@
 
 #include "FigureDrawing.h"
 
+#include "DrawnFrame.test.h"
 #include "DynamicEntityRenderSystem.h"
 #include "PackagedLayout.h"
 #include "TurnedView.test.h"
@@ -19,7 +20,7 @@
 #include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
-#include <ecs/components/AnimationState.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
 #include <construction/BuildableGround.h>
@@ -50,6 +51,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -101,14 +103,16 @@ namespace {
 			ecs::setPosition(world, entity, kLanding + at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{kPi / 2.0F});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-			world.addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});
+			world.addComponent<ecs::AgentRadius>(entity, ecs::AgentRadius{});
 			world.addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
 			return entity;
 		}
 
+		void draw(float seconds = kFrameSeconds) { worldview::test::drawFrame(world, movers, render, seconds); }
+
 		/// One frame, and the colonist's record in it.
 		const assets::EntitySprite& frame(float seconds = kFrameSeconds) {
-			world.update(seconds);
+			draw(seconds);
 			for (const assets::EntitySprite& sprite : render.getRenderData()) {
 				if (sprite.figureMesh != nullptr) {
 					return sprite;
@@ -121,7 +125,7 @@ namespace {
 
 		/// A frame, and one more of no time once the meshes it asked for are built, so every figure is drawn at its pose.
 		const assets::EntitySprite& settled(float seconds = kFrameSeconds) {
-			world.update(seconds);
+			draw(seconds);
 			render.figureDrawing().waitForBuilds();
 			return frame(0.0F);
 		}
@@ -278,7 +282,7 @@ namespace {
 			return entity;
 		}
 
-		[[nodiscard]] ecs::AnimationState& animation() { return *world.getComponent<ecs::AnimationState>(colonist); }
+		[[nodiscard]] const worldview::DrawnAnimation& animation() const { return *render.animationOf(colonist); }
 		void walking(glm::vec2 velocity) { world.getComponent<ecs::Velocity>(colonist)->value = velocity; }
 		void asleepWhereHeStands() {
 			world.addComponent<ecs::Action>(colonist, ecs::Action{});
@@ -291,7 +295,8 @@ namespace {
 		const assets::AssetDefinition*		  human = nullptr;
 		ecs::World							  world;
 		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers movers;
 		ecs::EntityID						  colonist = ecs::kInvalidEntity;
 		ecs::ActionValues					  sleeping{.asleep = true, .motion = "sleep"};
 		ecs::ActionValues					  eating{.motion = "eat"};
@@ -428,7 +433,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 	const ecs::EntityID small = add({9.0F, 0.0F});
 	world.addComponent<ecs::Body>(tall, bodyOf(ranges.height.to));
 	world.addComponent<ecs::Body>(small, bodyOf(ranges.height.from));
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().meshesBuilt, 3U) << "the base body's, the tall body's, and the small body's";
 	EXPECT_EQ(render.figureCounters().people, 3U);
 	ASSERT_EQ(render.getRenderData().size(), 3U);
@@ -470,7 +475,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	dressed(first, coat);
 	dressed(alike, coat);
 	dressed(other, green);
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().people, 3U) << "the def's first outfit, the coat, and the coat of another cloth";
 	ASSERT_EQ(render.getRenderData().size(), 4U);
 	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#7030B0")) << "the Long Coat is violet";
@@ -499,7 +504,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 TEST_F(FigureDrawingTest, AFrameDoesNotWaitForAFinerMesh) {
 	add({3.0F, 0.0F});
 	add({6.0F, 0.0F});
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().meshesWaited, 3U) << "a figure with no mesh is built in the frame";
 	const auto meshes = [&] {
 		std::vector<const assets::FigureMesh*> drawn;
@@ -512,18 +517,18 @@ TEST_F(FigureDrawingTest, AFrameDoesNotWaitForAFinerMesh) {
 	ASSERT_EQ(coarse.size(), 3U);
 
 	render.setScreenDensity(96.0F);
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
 	EXPECT_EQ(render.figureCounters().meshesBehind, 3U);
 	EXPECT_EQ(meshes(), coarse);
 	render.figureDrawing().waitForBuilds();
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().meshesBuilt, 3U);
 	EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
 		EXPECT_EQ(std::ranges::find(coarse, sprite.figureMesh), coarse.end());
 	}
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().meshesBuilt, 0U);
 }
 
@@ -700,6 +705,30 @@ TEST_F(FigureDrawingTest, AChangeOfHeadingIsEased) {
 	EXPECT_NEAR(*animation().turnRadians, kPi / 2.0F, 1e-4F) << "and no further than the heading";
 }
 
+// The eased turn goes the short way round, a bounded step at a time.
+TEST(EasedTurnTest, StepsTowardTheTargetTheShortWayRound) {
+	const float degree = kPi / 180.0F;
+	EXPECT_NEAR(worldview::easedTurn(0.0F, 90.0F * degree, 30.0F * degree), 30.0F * degree, 1e-5F);
+	EXPECT_NEAR(worldview::easedTurn(80.0F * degree, 90.0F * degree, 30.0F * degree), 90.0F * degree, 1e-5F) << "it stops at the target";
+	EXPECT_NEAR(worldview::easedTurn(170.0F * degree, -170.0F * degree, 5.0F * degree), 175.0F * degree, 1e-5F) << "across the wrap, not back round";
+	EXPECT_NEAR(worldview::easedTurn(175.0F * degree, -170.0F * degree, 10.0F * degree), -175.0F * degree, 1e-5F) << "and wrapped";
+}
+
+// He is at the bedside until the update that has him in the bed: the record does not slide him over it.
+TEST_F(FigureDrawingTest, LyingDownInABedIsAJump) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint bed = kLanding + glm::vec2{0.0F, -0.8F};
+	draw();
+	bedOf(colonist, bed, 0.0F);
+	draw();
+	EXPECT_TRUE(movers.shown(colonist)->pose.point.has_value());
+	const std::optional<worldview::DrawnMover> before = movers.at(colonist, movers.latest() - 0.01);
+	ASSERT_TRUE(before.has_value());
+	EXPECT_FALSE(before->pose.point.has_value());
+	EXPECT_LT(world::distanceMeters(before->drawnAt(), kLanding), ecs::test::kPlaceRoundingMeters);
+}
+
 // The camera's density picks the level the mesh is cut at.
 TEST_F(FigureDrawingTest, ACloserCameraDrawsAFinerMesh) {
 	render.setScreenDensity(8.0F);
@@ -746,14 +775,14 @@ TEST_F(FigureDrawingTest, OnlyFiguresByTheCameraHoldMeshes) {
 	worldview::FigureDrawing& figures = render.figureDrawing();
 	const auto				  look = [&](float middle) {
 		   render.setVisibleGround({middle - 5.0F, -5.0F}, {middle + 5.0F, 5.0F});
-		   world.update(kFrameSeconds);
+		   draw();
 		   figures.waitForBuilds();
 	};
 	look(0.0F);
 	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
 	EXPECT_FALSE(figures.placed(far).has_value());
-	EXPECT_EQ(world.getComponent<ecs::AnimationState>(far)->clip, "walk");
-	EXPECT_GT(world.getComponent<ecs::AnimationState>(far)->phase, 0.0F) << "his cycle runs unseen";
+	EXPECT_EQ(render.animationOf(far)->clip, "walk");
+	EXPECT_GT(render.animationOf(far)->phase, 0.0F) << "his cycle runs unseen";
 
 	// Four metres short of the ground shown: past his own reach, within the ground built ahead for.
 	static_cast<void>(built());
@@ -782,7 +811,7 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 	ASSERT_NO_FATAL_FAILURE(overfillTheBreastplate(""));
 	const ecs::EntityID stander = add({3.0F, 0.0F});
 	asleepWhereHeStands();
-	world.update(kFrameSeconds);
+	draw();
 	ASSERT_EQ(render.getRenderData().size(), 2U);
 	const auto meshOf = [&](ecs::EntityID entity) {
 		const glm::vec2 position = render.figureDrawing().placed(entity)->position;
@@ -1033,7 +1062,7 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 	EXPECT_EQ(coveredOfFive(), 1);
 	for (const ecs::EntityID sleeper : five) {
 		EXPECT_TRUE(render.figureDrawing().placed(sleeper).has_value()) << "one still waiting is drawn, lying with no cover";
-		EXPECT_EQ(world.getComponent<ecs::AnimationState>(sleeper)->clip, "sleep");
+		EXPECT_EQ(render.animationOf(sleeper)->clip, "sleep");
 	}
 	toBed(colonist);
 	for (int frames = 2; frames <= 5; ++frames) {
@@ -1085,7 +1114,7 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
 	const ecs::EntityID behind = add({11.3F, -0.8F});
 	const ecs::EntityID inFront = add({11.3F, 0.8F});
 	const ecs::EntityID clear = add({12.2F, 0.1F});
-	world.update(kFrameSeconds);
+	draw();
 
 	float bedFront = 0.0F;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
@@ -1121,8 +1150,8 @@ TEST_F(FigureDrawingTest, FiguresKeyedAfterOneItemAreOrderedNorthToSouthOverItsS
 	const ecs::EntityID south = add({11.3F, 0.3F});
 	const ecs::EntityID north = add({11.3F, -0.2F});
 	asleepInABedAt(colonist, at);
-	world.update(kFrameSeconds);
-	world.update(kFrameSeconds);
+	draw();
+	draw();
 
 	float bedFront = std::numeric_limits<float>::lowest();
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
@@ -1157,7 +1186,7 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideABushIsKeyedAfterItFromItsMiddleF
 	const ecs::EntityID nearer = add({9.62F, 0.1F});
 	const ecs::EntityID further = add({9.62F, -0.1F});
 	const ecs::EntityID clear = add({8.9F, 0.1F});
-	world.update(kFrameSeconds);
+	draw();
 
 	float bushKey = 0.0F;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
@@ -1181,7 +1210,7 @@ TEST_F(FigureDrawingTest, ASitterIsARecordASliceAndOutlivesHisChair) {
 	render.setVisibleGround({-5.0F, -5.0F}, {25.0F, 5.0F});
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
 	const ecs::EntityID		chair = seatedInAChairAt(colonist, at, 2.6F);
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(animation().clip, "sit");
 	const std::vector<float> keys = figureKeysAt({10.0F - 0.06F * std::sin(2.6F), 0.06F * std::cos(2.6F)});
 	ASSERT_GT(keys.size(), 1U) << "facing away, part of him is before the chair's back and part after its seat";
@@ -1194,11 +1223,11 @@ TEST_F(FigureDrawingTest, ASitterIsARecordASliceAndOutlivesHisChair) {
 	render.setVisibleGround({13.5F, -5.0F}, {23.5F, 5.0F});
 	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
 	world.destroyEntity(chair);
-	world.update(kFrameSeconds);
+	draw();
 	ASSERT_TRUE(figures.placed(colonist).has_value());
 	EXPECT_EQ(figures.placed(colonist)->anchorY, sorted.back());
 	render.figureDrawing().waitForBuilds();
-	world.update(kFrameSeconds);
+	draw();
 	ASSERT_TRUE(figures.placed(colonist).has_value());
 	EXPECT_EQ(figures.placed(colonist)->anchorY, figures.placed(colonist)->position.y) << "on his feet";
 }
@@ -1278,7 +1307,7 @@ TEST_F(FigureDrawingTest, SittersInARowShareNoSliceKey) {
 	const ecs::EntityID other = add({0.0F, 0.0F});
 	static_cast<void>(seatedInAChairAt(colonist, kLanding + glm::vec2{10.0F, 0.0F}, 2.6F));
 	static_cast<void>(seatedInAChairAt(other, kLanding + glm::vec2{10.6F, 0.0F}, 2.6F));
-	world.update(kFrameSeconds);
+	draw();
 	std::vector<float> keys;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
 		if (sprite.figureMesh != nullptr) {
@@ -1297,7 +1326,7 @@ TEST_F(FigureDrawingTest, ASittersLegsAreKeyedWhereTheyStand) {
 	world.registerSystem<InstalledItems>();
 	static_cast<void>(seatedInAChairAt(colonist, kLanding + glm::vec2{10.0F, 0.0F}, 0.0F));
 	const ecs::EntityID passer = add({10.5F, 0.3F});
-	world.update(kFrameSeconds);
+	draw();
 	float chairFront = std::numeric_limits<float>::lowest();
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
 		if (sprite.itemLayout != nullptr) {
@@ -1322,7 +1351,7 @@ TEST_F(FigureDrawingTest, AClickOnTheRailOverASittersBackIsNotOnHim) {
 	world.registerSystem<InstalledItems>();
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
 	static_cast<void>(seatedInAChairAt(colonist, at, kPi));
-	world.update(kFrameSeconds);
+	draw();
 	worldview::FigureDrawing& figures = render.figureDrawing();
 	const auto				  placed = figures.placed(colonist);
 	ASSERT_TRUE(placed.has_value());
@@ -1373,7 +1402,7 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 		inventory->rightHand = ecs::ItemStack{"Wood", quantity};
 	};
 	armful(1);
-	world.update(kFrameSeconds);
+	draw();
 	EXPECT_EQ(render.figureCounters().meshesBehind, 0U) << "built the frame he picked it up";
 	const auto& carrying = render.getRenderData();
 	ASSERT_EQ(carrying.size(), 3U);
@@ -1388,18 +1417,18 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + pile)) << "the pile is him to a click";
 
 	world.getComponent<ecs::Inventory>(colonist)->leftHand.reset();
-	world.update(kFrameSeconds);
+	draw();
 	ASSERT_EQ(render.getRenderData().size(), 1U) << "one hand is not an armful";
 	EXPECT_EQ(render.getRenderData()[0].figureSlice, assets::EntitySprite::kWholeFigure);
 	EXPECT_EQ(render.figureCounters().meshesBehind, 0U) << "whole again the frame he put it down";
 
 	armful(1);
-	world.update(kFrameSeconds);
+	draw();
 	ASSERT_EQ(render.getRenderData().size(), 3U);
 
 	// Out of view nothing of it is read or drawn.
 	render.setVisibleGround({500.0F, 500.0F}, {520.0F, 520.0F});
-	world.update(kFrameSeconds);
+	draw();
 	for (const assets::EntitySprite& record : render.getRenderData()) {
 		EXPECT_NE(record.figureMesh, nullptr);
 	}
@@ -1453,8 +1482,7 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	ASSERT_NE(crated.itemTemplate, 0U);
 	const auto facing = [&](float turnRadians) {
 		world.getComponent<ecs::Rotation>(colonist)->radians = turnRadians + kPi / 2.0F;
-		animation().turnRadians = turnRadians;
-		static_cast<void>(settled());
+		static_cast<void>(settled(1.0F)); // more than any turn takes
 	};
 	// The records between the two runs: the deck first, the item, and something of the crate after it.
 	const auto checkCrated = [&](const worldview::CratedItem& on, uint32_t turnQuanta) {

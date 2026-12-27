@@ -164,11 +164,6 @@ namespace {
 		return def != nullptr && def->figure != nullptr;
 	}
 
-	worldview::FigureDrawing* figureDrawingOf(ecs::World* world) {
-		auto* const render = world->tryGetSystem<worldview::DynamicEntityRenderSystem>();
-		return render != nullptr ? &render->figureDrawing() : nullptr;
-	}
-
 	bool isPartsTemplate(uint32_t templateId) {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(templateId).def;
 		return def != nullptr && def->parts != nullptr;
@@ -385,6 +380,7 @@ SelectionSystem::SelectionSystem(const Args& args)
 	, camera(args.camera)
 	, placementExecutor(args.placementExecutor)
 	, constructionWorld(args.constructionWorld)
+	, renderSystem(args.renderSystem)
 	, callbacks(args.callbacks) {}
 
 namespace {
@@ -516,7 +512,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	float		  closestColonistDist = kSelectionRadius;
 	ecs::EntityID closestColonist = 0;
 
-	worldview::FigureDrawing* const figures = figureDrawingOf(ecsWorld);
+	worldview::FigureDrawing* const figures = renderSystem != nullptr ? &renderSystem->figureDrawing() : nullptr;
 	for (auto [entity, location, member] : ecsWorld->view<ecs::Location, ecs::ColonyMember>()) {
 		// A colonist without an Appearance has no template to test; accept on the pre-cull.
 		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entity);
@@ -1098,7 +1094,6 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	auto& assetRegistry = assets::AssetRegistry::Get();
 	// An ECS entity's outline is measured in the view DynamicEntityRenderSystem measures it in, read from its Location as
 	// that does, so its depth keys equal the renderer's bit for bit.
-	auto* const					 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
 	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin()
 												: camera != nullptr		? camera->currentChunk()
 																		: world::ChunkCoordinate{};

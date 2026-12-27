@@ -3,7 +3,6 @@
 #include "ColliderEntityIndex.h"
 #include "World.h"
 #include "components/Action.h"
-#include "components/AnimationState.h"
 #include "components/Appearance.h"
 #include "components/Task.h"
 #include "components/Transform.h"
@@ -158,15 +157,6 @@ TEST_F(CreaturePoseTest, AWorkTargetWithNoUsePoseTurnsHimTowardIt) {
 
 	doing(eating, TaskState::Arrived);
 	EXPECT_FALSE(pose().turnRadians.has_value()) << "an action with no motion turns nothing";
-}
-
-// The drawn turn follows the heading the short way round, a bounded step at a time.
-TEST(EasedTurnTest, StepsTowardTheTargetTheShortWayRound) {
-	const float degree = std::numbers::pi_v<float> / 180.0F;
-	EXPECT_NEAR(easedTurn(0.0F, 90.0F * degree, 30.0F * degree), 30.0F * degree, 1e-5F);
-	EXPECT_NEAR(easedTurn(80.0F * degree, 90.0F * degree, 30.0F * degree), 90.0F * degree, 1e-5F) << "it stops at the target";
-	EXPECT_NEAR(easedTurn(170.0F * degree, -170.0F * degree, 5.0F * degree), 175.0F * degree, 1e-5F) << "across the wrap, not back round";
-	EXPECT_NEAR(easedTurn(175.0F * degree, -170.0F * degree, 10.0F * degree), -175.0F * degree, 1e-5F) << "and wrapped";
 }
 
 TEST(TurnTowardTest, IsTheTurnWhoseFrontIsTheDirection) {
