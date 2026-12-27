@@ -613,44 +613,72 @@ namespace ecs {
 					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank);
 					comingOf[{stocking.root->id, categoryOf(stocking.item)}] += stocking.coming.units - before;
 				}
-				// What an item is short of is cut for by itself. Any of a category's cuts would do for what the category alone is: the
-				// first whose row somebody is allowed, or the first of all when nobody is allowed any.
-				std::set<InCategory> cutFor;
-				const auto			 openCuts = [&](const auto& isTurn) {
+				// What an item is short of is cut for by itself. What its category is short of past those is one more task, which any
+				// of the category's cuts would do for: one open already that somebody can do, or else the first somebody can, the
+				// first somebody is allowed, or the first of all.
+				std::map<InCategory, uint32_t> ownShort;
+				std::set<InCategory>		   cutFor;
+				const auto					   wantsCut = [&](Stocking& each) {
+					return each.cut != nullptr && !each.opensCut && needOf(each).left(NeedBasis::Harvest, arriving(each)) > 0;
+				};
+				for (Stocking& each : stockings) {
+					if (!wantsCut(each)) {
+						continue;
+					}
+					const InCategory category{each.root->id, categoryOf(each.item)};
+					const auto&		 level = each.need->storage;
+					const uint32_t	 lacking = level.has_value() ? level->ownShortage(arriving(each)) : 0U;
+					const bool		 isWorked = worked.contains(each.cut->id);
+					if (lacking == 0 && !isWorked) {
+						continue;
+					}
+					each.opensCut = true;
+					ownShort[category] += lacking;
+					const uint32_t ofCategory = level.has_value() ? level->categoryShort(arriving(each)) : 0U;
+					// Its own maximum can keep an item from filling the category.
+					const bool fillsIt = ofCategory == 0 || level->shortage(arriving(each)) >= ofCategory;
+					if (ownShort[category] >= ofCategory || (fillsIt && (isWorked || someoneMayCut(each, true)))) {
+						cutFor.insert(category);
+					}
+				}
+				const auto openFirst = [&](const auto& isFit) {
 					for (Stocking& each : stockings) {
 						const InCategory category{each.root->id, categoryOf(each.item)};
-						if (each.cut != nullptr && !each.opensCut && needOf(each).left(NeedBasis::Harvest, arriving(each)) > 0 && isTurn(each, category)) {
+						if (!cutFor.contains(category) && wantsCut(each) && isFit(each)) {
 							each.opensCut = true;
 							cutFor.insert(category);
 						}
 					}
 				};
-				openCuts([&](const Stocking& each, const InCategory&) {
-					return worked.contains(each.cut->id) || (each.need->storage.has_value() && each.need->storage->ownShortage(arriving(each)) > 0);
-				});
-				openCuts([&](const Stocking& each, const InCategory& category) { return !cutFor.contains(category) && someoneMayCut(each); });
-				openCuts([&](const Stocking&, const InCategory& category) { return !cutFor.contains(category); });
+				openFirst([&](const Stocking& each) { return someoneMayCut(each, true); });
+				openFirst([&](const Stocking& each) { return someoneMayCut(each, false); });
+				openFirst([](const Stocking&) { return true; });
 				for (Stocking& each : stockings) {
 					openGoods(*each.root, each.item, std::move(each.coming), *each.root, each.opensCut ? each.cut : nullptr);
 				}
 			}
 
-			/// Whether any colonist is allowed the row `stocking`'s cut falls under.
-			[[nodiscard]] bool someoneMayCut(const Stocking& stocking) {
+			/// Whether any colonist is allowed the row `stocking`'s cut falls under and, with `ableToo`, could do the cut: has or
+			/// could get what it takes.
+			[[nodiscard]] bool someoneMayCut(const Stocking& stocking, bool ableToo) {
 				const WorkHandle work = kinds.forGoal(assets::WorkGoal::Harvest);
 				if (!work.valid()) {
 					return false;
 				}
+				const uint32_t	source = sourceOf(stocking.item);
 				const RowHandle row = goalWorkRow(
-					reading,
-					{.work = work, .goal = *stocking.cut, .root = *stocking.root, .item = stocking.item, .source = sourceOf(stocking.item)}
+					reading, {.work = work, .goal = *stocking.cut, .root = *stocking.root, .item = stocking.item, .source = source}
 				);
-				bool isAllowed = false;
+				bool isOne = false;
 				world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
-					isAllowed = !workPriorityOf(world, colonist, row).setting.forbidden;
-					return !isAllowed;
+					isOne = !workPriorityOf(world, colonist, row).setting.forbidden;
+					if (isOne && ableToo) {
+						const auto* memory = world.getComponent<Memory>(colonist);
+						isOne = source != 0 && memory != nullptr && tools.couldCut(source, colonist, *memory);
+					}
+					return !isOne;
 				});
-				return isAllowed;
+				return isOne;
 			}
 
 			/// Things somebody owns that belong in a storage container, each toward the one it is being hauled to or the best
