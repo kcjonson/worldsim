@@ -46,6 +46,7 @@
 #include <cstddef>
 #include <optional>
 #include <ranges>
+#include <tuple>
 #include <utility>
 
 namespace ecs {
@@ -491,10 +492,10 @@ namespace ecs {
 			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
 		};
 
-		gatherSeeables();
 		if (isPass) {
+			gatherSeeables();
 			m_frameCounter = 0;
-			passAt		   = time.simulationSeconds();
+			const std::optional<double> passBefore = std::exchange(passAt, time.simulationSeconds());
 			placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
 			wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
 			refreshWalls();
@@ -502,7 +503,7 @@ namespace ecs {
 			// Register terrain definitions on first update
 			ensureTerrainDefinitionsRegistered();
 
-			waitingLooks.clear();
+			const std::vector<WaitingLook> stillWaiting = std::exchange(waitingLooks, {});
 			for (auto [entity, location, memory] : world->view<Location, Memory>()) {
 				const MoverTimer timer = world->moverTimer(entity);
 				VisibilityCache& entry = m_visibilityCache[entity];
@@ -518,7 +519,12 @@ namespace ecs {
 					// margin absorbs keeps the build but lengthens the lead the drawing widens by.
 					entry.leadMm = std::max(entry.leadMm, stride.leadMm);
 					if (const std::optional<std::int64_t> doorMm = nearestMovedDoorMm(entry); doorMm.has_value()) {
-						waitingLooks.push_back({.observer = entity, .doorMm = *doorMm});
+						const auto earlier = std::ranges::find(stillWaiting, entity, &WaitingLook::observer);
+						waitingLooks.push_back(
+							earlier != stillWaiting.end()
+								? *earlier
+								: WaitingLook{.observer = entity, .doorMm = *doorMm, .askedAt = *passAt, .passBefore = passBefore}
+						);
 						continue;
 					}
 				}
@@ -526,15 +532,17 @@ namespace ecs {
 				// The Knowledge component is optional, for permanent discovery tracking.
 				lookOver(entity, location.point, memory.sightRadius, &shape, memory, world->getComponent<Knowledge>(entity));
 			}
-			std::ranges::sort(waitingLooks, {}, [](const WaitingLook& look) { return std::pair(look.doorMm, look.observer); });
+			std::ranges::sort(waitingLooks, {}, [](const WaitingLook& look) { return std::tuple(look.askedAt, look.doorMm, look.observer); });
 
 			// Prune cache entries for observers not seen this tick (dead/despawned).
 			// Mark-and-sweep keeps the map bounded.
 			std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
 		}
-		takeWaitingLooks(terms);
-		if (waitingLooks.empty()) {
-			m_lastPassAt = passAt;
+		takeWaitingLooks(terms, isPass);
+		if (oldestUntaken.has_value()) {
+			m_lastPassAt = oldestUntaken->passBefore;
+		} else {
+			m_lastPassAt = waitingLooks.empty() ? passAt : waitingLooks.front().passBefore;
 		}
 
 		for (const Discovery& discovery : m_learnedScratch) {
@@ -545,10 +553,8 @@ namespace ecs {
 		m_learnedScratch.clear();
 	}
 
-	void VisionSystem::takeWaitingLooks(const PassTerms& terms) {
-		const std::size_t framesLeft = std::max(std::uint32_t{1}, m_updateInterval - m_frameCounter);
-		const std::size_t share		 = std::max(kDoorLooksPerFrame, (waitingLooks.size() + framesLeft - 1) / framesLeft);
-		const auto		  taken		 = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(share, waitingLooks.size()));
+	void VisionSystem::takeWaitingLooks(const PassTerms& terms, bool isPass) {
+		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerFrame, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
 			const auto* location = world->getComponent<Location>(look.observer);
 			auto*		memory	 = world->getComponent<Memory>(look.observer);
@@ -559,8 +565,24 @@ namespace ecs {
 			const MoverTimer timer = world->moverTimer(look.observer);
 			VisibilityCache& entry = found->second;
 			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
-			const SightShape shape = shapeOf(entry);
-			lookOver(look.observer, location->point, memory->sightRadius, &shape, *memory, world->getComponent<Knowledge>(look.observer));
+		}
+		if (isPass) {
+			// Everybody waiting: those just built by their new sight, the others by the one they have.
+			for (const WaitingLook& look : waitingLooks) {
+				const SightShape shape = shapeOf(m_visibilityCache.at(look.observer));
+				auto&			 memory = *world->getComponent<Memory>(look.observer);
+				lookOver(
+					look.observer,
+					world->getComponent<Location>(look.observer)->point,
+					memory.sightRadius,
+					&shape,
+					memory,
+					world->getComponent<Knowledge>(look.observer)
+				);
+			}
+			oldestUntaken.reset();
+		} else if (!oldestUntaken.has_value()) {
+			oldestUntaken = waitingLooks.front();
 		}
 		waitingLooks.erase(waitingLooks.begin(), taken);
 	}
@@ -691,7 +713,17 @@ namespace ecs {
 		} else {
 			// The hard polygon the opaque bodies leave, its shadow edges tagged before the forest
 			// shape of his reach cuts it (3.1, 5.1).
-			const geometry::globe::SightBodies::Occluders facing = occluders.facing(at.globe(), reachMm);
+			opaqueScratch.clear();
+			const std::size_t firstPlaced = entry.bodies.size() - placedScratch.size();
+			for (std::size_t index = 0; index < entry.bodies.size(); ++index) {
+				const vision::SightBody& body = entry.bodies[index];
+				if (body.kind == vision::BodyKind::Opaque) {
+					opaqueScratch.push_back(
+						{index < firstPlaced ? static_cast<std::int32_t>(body.id) : placedScratch[index - firstPlaced]->body, body.edges}
+					);
+				}
+			}
+			const geometry::globe::SightBodies::Occluders facing = occluders.facing(at.globe(), reachMm, opaqueScratch);
 			geometry::Ring					hard   = geometry::computeVisibilityPolygon({0, 0}, reachMm, facing.edges);
 			meetDoors(hard, reachMm, entry);
 			std::vector<vision::ShadowEdge> tagged = vision::tagShadowEdges(hard, {0, 0}, entry.bodies);
