@@ -7856,7 +7856,7 @@ namespace ecs::test {
 		/// The cut: the floor becomes `lowCorner` to `highCorner` and the umbrella takes `spots`, as
 		/// ConstructionSystem::followReshapedFoundation leaves it.
 		void cut(const Site& site, glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
-			ASSERT_EQ(topology.reshapeFoundation(foundation, construction::test::points(ring(lowCorner, highCorner))), construction::CommitStatus::Ok);
+			ASSERT_EQ(construction::test::reshapeFoundation(topology, foundation, construction::test::points(ring(lowCorner, highCorner))), construction::CommitStatus::Ok);
 			GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = test::pointsFromLanding(spots);
 		}
 		[[nodiscard]] bool working(EntityID builder) {

@@ -19,7 +19,7 @@ namespace world_sim {
 
 	namespace {
 
-		// The map window's width in world metres. The default 100% view is about 128 m wide, so 256 m
+		// The map window's width in metres. The default 100% view is about 128 m wide, so 256 m
 		// shows it at half scale with working room around the clearing; the window's height follows the
 		// map's aspect (about 163 m).
 		constexpr float kWindowMeters = 256.0F;
@@ -49,8 +49,7 @@ namespace world_sim {
 	// marker, the dots and the chevrons, drawn at its key. The coordinate label is its children.
 	class RegionMinimapPanel::Map : public sitka::Rectangle {
 	  public:
-		void setContext(cedar::Vec2 site, double latDeg, double lonDeg) {
-			crashSite = site;
+		void setContext(double latDeg, double lonDeg) {
 			hasContext = true;
 			lat.get()->setText(degrees(latDeg));
 			latHemi.get()->setText(latDeg >= 0.0 ? "N" : "S");
@@ -146,7 +145,7 @@ namespace world_sim {
 				.id = "minimap_viewport",
 				.key = key,
 			});
-			const cedar::Vec2 site = toMap(crashSite);
+			const cedar::Vec2 site = toMap({0.0F, 0.0F});
 			const cedar::Vec2 marker[4] = {
 				{site.x, site.y - kMarkerHalf},
 				{site.x + kMarkerHalf, site.y},
@@ -190,7 +189,7 @@ namespace world_sim {
 		// Its width fixed, its height the map's aspect, so the projection is uniform with no dead margins.
 		[[nodiscard]] cedar::Rect windowRect() const {
 			const float height = kWindowMeters * (size.y / std::max(size.x, 1.0F));
-			return {crashSite.x - (kWindowMeters * 0.5F), crashSite.y - (height * 0.5F), kWindowMeters, height};
+			return {-kWindowMeters * 0.5F, -height * 0.5F, kWindowMeters, height};
 		}
 
 		[[nodiscard]] cedar::Vec2 toMap(cedar::Vec2 world) const {
@@ -201,14 +200,12 @@ namespace world_sim {
 
 		// The bearing projected onto the inset perimeter (the prototype's edgePoint()).
 		void drawBearing(cedar::Vec2 colonist, cedar::Color color, std::int32_t key) const {
-			const float dx = colonist.x - crashSite.x;
-			const float dy = colonist.y - crashSite.y;
-			const float length = std::sqrt((dx * dx) + (dy * dy));
+			const float length = std::sqrt((colonist.x * colonist.x) + (colonist.y * colonist.y));
 			if (length <= 0.0F) {
 				return;
 			}
-			const float			   nx = dx / length;
-			const float			   ny = dy / length;
+			const float			   nx = colonist.x / length;
+			const float			   ny = colonist.y / length;
 			const float			   reach = (0.5F - kEdgeInset) / std::max(std::abs(nx), std::abs(ny));
 			const cedar::Vec2 anchor{(0.5F + nx * reach) * size.x, (0.5F + ny * reach) * size.y};
 			const cedar::Vec2 points[3] = {
@@ -228,7 +225,6 @@ namespace world_sim {
 			});
 		}
 
-		cedar::Vec2			  crashSite{0.0F, 0.0F};
 		std::array<cedar::Vec2, 4> viewCorners{};
 		std::vector<cedar::Vec2> dots;
 		bool						  hasContext = false;
@@ -257,9 +253,9 @@ namespace world_sim {
 		map = body().addChild<Map>({.id = "minimap_surface", .size = {sitka::percent(100.0F), kBodyHeight}});
 	}
 
-	void RegionMinimapPanel::setContext(cedar::Vec2 crashSite, double latDeg, double lonDeg) {
+	void RegionMinimapPanel::setContext(double latDeg, double lonDeg) {
 		if (Map* shown = map.get()) {
-			shown->setContext(crashSite, latDeg, lonDeg);
+			shown->setContext(latDeg, lonDeg);
 		}
 	}
 

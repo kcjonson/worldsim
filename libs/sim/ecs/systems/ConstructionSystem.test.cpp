@@ -887,7 +887,7 @@ namespace {
 		cw::OpeningId makeOpeningOnSegment() {
 			// CCW integer-mm box (1000 mm == 1 m), the proven host-foundation shape.
 			geometry::Ring	 ring{{-10000, -10000}, {100000, -10000}, {100000, 100000}, {-10000, 100000}};
-			cw::CommitResult host = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
+			cw::CommitResult host = construction::test::commitFoundation(topology, construction::test::points(std::move(ring)), "wood");
 			EXPECT_TRUE(host.ok());
 			cw::SegmentCommitResult seg = topology.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "wood", "thin", host.id, topology.version());
 			EXPECT_TRUE(seg.ok());
@@ -1219,10 +1219,10 @@ TEST_F(OpeningHostGateTest, DemolishingABuiltWallMarksTheOpeningBlueprintsOnIt) 
 
 TEST_F(OpeningHostGateTest, DemolishingFoundationGatedWhileExtensionPending) {
 	geometry::Ring	 ring{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}};
-	cw::CommitResult target = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
+	cw::CommitResult target = construction::test::commitFoundation(topology, construction::test::points(std::move(ring)), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
-	cw::CommitResult extension = topology.commitExtension(target.id, construction::test::points({{4000, 0}, {7000, 0}, {7000, 4000}, {4000, 4000}}));
+	cw::CommitResult extension = construction::test::commitExtension(topology, target.id, construction::test::points({{4000, 0}, {7000, 0}, {7000, 4000}, {4000, 4000}}));
 	ASSERT_TRUE(extension.ok());
 
 	auto  targetBp = createBuiltDemolishing(StructureKind::Foundation, target.id);
@@ -1248,13 +1248,13 @@ TEST_F(OpeningHostGateTest, DemolishingFoundationGatedWhileExtensionPending) {
 // its Deconstruct goal goes Available. A pile and a crate nothing could have carried off (no mark system here) neither hold
 // it nor move.
 TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPart) {
-	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
+	const cw::CommitResult target = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
 	const cw::SegmentId across = topology.commitSegment(construction::test::landingFrame(), {1000, 2000}, {9000, 2000}, "wood", "thin", target.id, topology.version()).id;
 	ASSERT_TRUE(topology.commitSegment(construction::test::landingFrame(), {1000, 8000}, {9000, 8000}, "wood", "thin", target.id, topology.version()).ok());
-	const cw::RemovalCommitResult removal = topology.commitRemoval(
-		target.id,
+	const cw::RemovalCommitResult removal = construction::test::commitRemoval(
+		topology, target.id,
 		construction::test::points({{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}}),
 		construction::test::points({{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}})
 	);
@@ -1304,12 +1304,12 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPart) {
 // A floor with no work to undo (a material with no work rate) still waits on the wall over its part, paused or not,
 // and is never dumped as a cancelled site: it completes through the deconstructed callback once the wall is gone.
 TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
-	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
+	const cw::CommitResult target = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
 	const cw::SegmentId over = topology.commitSegment(construction::test::landingFrame(), {8000, 1000}, {8000, 3000}, "wood", "thin", target.id, topology.version()).id;
-	const cw::RemovalCommitResult removal = topology.commitRemoval(
-		target.id,
+	const cw::RemovalCommitResult removal = construction::test::commitRemoval(
+		topology, target.id,
 		construction::test::points({{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}}),
 		construction::test::points({{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}})
 	);
@@ -1361,11 +1361,11 @@ TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
 
 // An order whose record is gone (its foundation removed under it) keeps no goal, so nothing can work or finish it.
 TEST_F(OpeningHostGateTest, AnOrderWithNoRecordKeepsNoGoal) {
-	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
+	const cw::CommitResult target = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
-	const cw::RemovalCommitResult removal = topology.commitRemoval(
-		target.id,
+	const cw::RemovalCommitResult removal = construction::test::commitRemoval(
+		topology, target.id,
 		construction::test::points({{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}}),
 		construction::test::points({{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}})
 	);
@@ -1382,11 +1382,11 @@ TEST_F(OpeningHostGateTest, AnOrderWithNoRecordKeepsNoGoal) {
 
 // A cut that takes no wall is open to work at once.
 TEST_F(OpeningHostGateTest, AFloorRemovalThatTakesNoWallIsAvailableAtOnce) {
-	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
+	const cw::CommitResult target = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
-	const cw::RemovalCommitResult removal = topology.commitRemoval(
-		target.id,
+	const cw::RemovalCommitResult removal = construction::test::commitRemoval(
+		topology, target.id,
 		construction::test::points({{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}}),
 		construction::test::points({{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}})
 	);
@@ -1422,7 +1422,7 @@ namespace {
 
 		/// A 4 m x 5 m foundation: 20 m2, so base 1 + floor(20 * 0.1) = 3 builders.
 		cw::FoundationId commitTwentySquareMeterFoundation() {
-			cw::CommitResult foundation = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 5000}, {0, 5000}}), "wood");
+			cw::CommitResult foundation = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 5000}, {0, 5000}}), "wood");
 			EXPECT_TRUE(foundation.ok());
 			return foundation.id;
 		}
@@ -1491,7 +1491,7 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryKeepsTheUmbrellaAndItsSpot
 	// The edit the game makes while nothing is delivered: the ring grows to 4 m x 10 m and the
 	// blueprint's goals follow it, as DrawingSystem's resize has them do.
 	ASSERT_TRUE(world->getComponent<StructureBlueprint>(blueprint)->shapeEditable());
-	ASSERT_EQ(topology.reshapeFoundation(foundationId, construction::test::points({{0, 0}, {4000, 0}, {4000, 10000}, {0, 10000}})), cw::CommitStatus::Ok);
+	ASSERT_EQ(construction::test::reshapeFoundation(topology, foundationId, construction::test::points({{0, 0}, {4000, 0}, {4000, 10000}, {0, 10000}})), cw::CommitStatus::Ok);
 	construction->followReshapedFoundation(blueprint);
 	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
 	refresh();
@@ -1578,7 +1578,7 @@ TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
 	ASSERT_EQ(goal->builderSpots.size(), 3U);
 	const uint64_t goalId = goal->id;
 
-	ASSERT_EQ(topology.reshapeFoundation(foundationId, construction::test::points({{0, 0}, {4000, 0}, {4000, 2500}, {0, 2500}})), cw::CommitStatus::Ok);
+	ASSERT_EQ(construction::test::reshapeFoundation(topology, foundationId, construction::test::points({{0, 0}, {4000, 0}, {4000, 2500}, {0, 2500}})), cw::CommitStatus::Ok);
 	ecs::setPosition(*world, blueprint, fromLanding(2.0F, 1.25F));
 	construction->followReshapedFoundation(blueprint);
 
@@ -1650,8 +1650,8 @@ TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaTakesItsSidesAndFollowsTheWallsRou
 
 TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePartsBeingRemoved) {
 	construction::ConstructionWorld topology;
-	const auto						blueprint = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}), "wood");
-	const auto						built = topology.commitFoundation(construction::test::points(geometry::Ring{{10000, 0}, {14000, 0}, {14000, 4000}, {10000, 4000}}), "wood");
+	const auto						blueprint = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}), "wood");
+	const auto						built = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{10000, 0}, {14000, 0}, {14000, 4000}, {10000, 4000}}), "wood");
 	ASSERT_TRUE(blueprint.ok());
 	ASSERT_TRUE(built.ok());
 	ASSERT_TRUE(topology.setState(built.id, construction::FoundationState::Built));
@@ -1661,9 +1661,8 @@ TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePa
 	EXPECT_TRUE(anyFootprintContains(sites, fromLanding(2.0F, 2.0F))) << "inside the blueprint";
 	EXPECT_FALSE(anyFootprintContains(sites, fromLanding(12.0F, 2.0F))) << "inside the built foundation";
 
-	ASSERT_TRUE(topology
-					.commitRemoval(
-						built.id,
+	ASSERT_TRUE(construction::test::commitRemoval(
+						topology, built.id,
 						construction::test::points(geometry::Ring{{13000, 0}, {14000, 0}, {14000, 2000}, {13000, 2000}}),
 						construction::test::points(geometry::Ring{{10000, 0}, {13000, 0}, {13000, 2000}, {14000, 2000}, {14000, 4000}, {10000, 4000}})
 					)

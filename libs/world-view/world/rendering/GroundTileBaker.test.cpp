@@ -149,6 +149,7 @@ TEST(GroundTileBakerTest, SeedsAreSaltedBySeedGroupAndVariant) {
 	EXPECT_EQ(GroundTileBaker::variantSeed(defIn("grass", assets::AssetType::Simple), 3), 3U) << "an SVG def's seed picks its SVG";
 	EXPECT_EQ(GroundTileBaker::mipCount(512), 7) << "capped at mip 6";
 	EXPECT_EQ(GroundTileBaker::mipCount(32), 6) << "32 down to 1";
+	EXPECT_EQ(GroundTileBaker::mipCount(48), 6) << "48 down to 3, then 1";
 	EXPECT_EQ(GroundTileBaker::supersampleFor(1), 8);
 	EXPECT_EQ(GroundTileBaker::supersampleFor(2), 4);
 }
@@ -194,6 +195,68 @@ TEST(GroundTileBakerTest, BakesAWrappedChainAndDropsLodPaths) {
 	EXPECT_LT(heightAt(1, 3), heightAt(1, 16));
 	EXPECT_LT(heightAt(30, 16), heightAt(16, 16));
 	assets::AssetRegistry::Get().clearDefinitions();
+}
+
+TEST(GroundTileBakerTest, ALayerThatIsNoPowerOfTwoBakesAWholeChain) {
+	GlFixture gl;
+	SKIP_OR_FAIL_WITHOUT_GL(gl);
+	// 3 m at 16 px/m is 48 texels. A light square crosses the right edge, and a red one tagged setLod(10) is in
+	// mip 0 (16 texels a meter) and not mip 1 (8).
+	const TempDir t;
+	t.write(
+		"Tile/Tile.xml",
+		"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Ground_BakeTest</defName><role>ground</role>"
+		"<assetType>procedural</assetType><generator><scriptPath>gen.lua</scriptPath></generator>"
+		"<surface>Snow</surface><period>3</period><pixelsPerMeter>16</pixelsPerMeter><variantCount>1</variantCount>"
+		"</AssetDef></AssetDefinitions>"
+	);
+	t.write(
+		"Tile/gen.lua",
+		std::string(kScript).substr(0, std::string(kScript).find("asset:addPath")) +
+			"asset:addPath(rect(0, 0, 3, 3, 0.1, 0.1, 0.1))\n"
+			"asset:addPath(rect(2.625, 1.125, 3.375, 1.875, 0.9, 0.9, 0.9))\n"
+			"local fine = rect(1.3125, 1.3125, 1.6875, 1.6875, 0.9, 0.1, 0.1)\n"
+			"fine:setLod(10)\n"
+			"asset:addPath(fine)\n"
+	);
+	auto& registry = assets::AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+
+	const std::optional<GroundTileBake> bake = GroundTileBaker({}).bakeDef("Ground_BakeTest");
+	ASSERT_TRUE(bake.has_value());
+	const GroundVariantBake& v = bake->variants[0];
+	const std::vector<int>	 sizes{48, 24, 12, 6, 3, 1};
+	ASSERT_EQ(v.mips.size(), sizes.size());
+	const auto meanOf = [](const GroundMip& mip, int channel) {
+		double sum = 0.0;
+		for (int y = 0; y < mip.size; ++y) {
+			for (int x = 0; x < mip.size; ++x) {
+				sum += channel == 3 ? mip.rgba[(((static_cast<size_t>(y) * mip.size) + x) * 4) + 3] / 255.0 : linearAt(mip, x, y, channel);
+			}
+		}
+		return sum / (static_cast<double>(mip.size) * mip.size);
+	};
+	for (size_t k = 0; k < sizes.size(); ++k) {
+		SCOPED_TRACE("mip " + std::to_string(k));
+		ASSERT_EQ(v.mips[k].size, sizes[k]);
+		EXPECT_EQ(v.mips[k].rgba.size(), static_cast<size_t>(sizes[k]) * sizes[k] * 4);
+		EXPECT_EQ(v.mips[k].bc3.size(), bc3Bytes(sizes[k], sizes[k]));
+		EXPECT_NEAR(meanOf(v.mips[k], 3), meanOf(v.mips[0], 3), 1.0 / 255.0) << "the mean height";
+		if (sizes[k] > 1) {
+			EXPECT_LT(bake->metrics[k].meanErrorPercent, 0.5F) << "the mean color";
+		}
+	}
+	EXPECT_NEAR(meanOf(v.mips[5], 1), meanOf(v.mips[0], 1), 0.01) << "one texel's color is to the nearest code";
+
+	const GroundMip& mip0 = v.mips[0];
+	const float		 light = ground::srgbToLinear(0.9F);
+	EXPECT_NEAR(linearAt(mip0, 45, 24, 1), light, 0.01F) << "the light square inside the right edge";
+	EXPECT_NEAR(linearAt(mip0, 2, 24, 1), light, 0.01F) << "and the part past it, wrapped in at the left";
+	EXPECT_NEAR(linearAt(mip0, 2, 5, 1), ground::srgbToLinear(0.1F), 0.005F) << "the base above it";
+	EXPECT_NEAR(linearAt(mip0, 24, 24, 0), light, 0.01F) << "the setLod(10) square is in mip 0";
+	EXPECT_LT(linearAt(v.mips[1], 12, 12, 0), 0.5F * light) << "and gone from mip 1";
+	registry.clearDefinitions();
 }
 
 TEST(GroundTileBakerTest, HeightsRankByPaintOrderUnlessSet) {

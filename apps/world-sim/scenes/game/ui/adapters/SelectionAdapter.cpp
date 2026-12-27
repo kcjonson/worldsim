@@ -455,7 +455,9 @@ namespace world_sim {
 		// The walls that still reach over the part a removal takes off: what its floor work waits on.
 		std::vector<construction::SegmentId>
 		wallsOverPart(const construction::ConstructionWorld& constructionWorld, const construction::FloorRemoval& removal) {
-			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline, removal.outlineHoles);
+			return construction::wallsOutsideOutline(
+				constructionWorld, removal.target, constructionWorld.structureFrame(removal.structure), removal.outlineRegion()
+			);
 		}
 
 		constexpr float kPercentPerFraction = 100.0F;

@@ -10,12 +10,12 @@
 // member; change the two together.
 
 layout(std140) uniform GroundcoverUniforms {
-	vec2  cursorWorld;	  //  0 interaction centre, world space
+	vec2  cursorWorld;	  //  0 interaction centre, in the instances' metres
 	int   enabled;		  //  8 1 applies the deform
 	float openness;		  // 12 resting clump scale 0..1 (1 = full size)
 	float reach;		  // 16 max local vertex distance from a clump's base (meters)
-	float cursorRadius;	  // 20 interaction radius, world space
-	float cursorStrength; // 24 push distance at a clump's outer tips, world space
+	float cursorRadius;	  // 20 interaction radius, meters
+	float cursorStrength; // 24 push distance at a clump's outer tips, meters
 } groundcover;
 
 // Cursor influence on the clump at `instancePosition`: 0 far, 1 at the centre.

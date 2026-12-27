@@ -5,7 +5,7 @@ Status: Design
 
 ## Overview
 
-World generation is experienced in **two distinct phases**: first, a standalone 3D world generation UI where players create their planet, then transition to the 2D tile-based gameplay. This document describes the player experience, UI/UX, and flow between phases.
+World generation is experienced in **two distinct phases**: first, a standalone 3D world generation UI where players create their planet, then transition to the 2D gameplay on its ground. This document describes the player experience, UI/UX, and flow between phases.
 
 Generating a planet is optional. Planet settings and landing site selection are one screen, which opens on the default planet with a site already picked ([Landing](../game-start/landing.md#a-different-planet)). Its layout and states are in [Landing site](../../ui/screens/landing-site.md).
 
@@ -386,7 +386,7 @@ Estimated Time Remaining: 14 seconds
 
 **Fade Out**: 3D planet view
 **Loading**: "Preparing landing site..."
-**Fade In**: 2D tile-based view at landing coordinates
+**Fade In**: The ground from above, where the player landed
 
 **Initial 2D View**:
 - Shows immediate surroundings (chunk loaded from world model)
@@ -394,9 +394,9 @@ Estimated Time Remaining: 14 seconds
 - Player starts building colony
 
 **Connection to World Model**:
-- As player explores (moves camera), new chunks load
-- Each chunk samples the spherical world model at those coordinates
-- Walking east eventually wraps around planet
+- New chunks are made near colonists, animals, buildings, and the camera
+- Each is made from the spherical world model at that place
+- Walking east eventually comes back to where it began
 - Walking north/south reaches a pole, and colonists can walk past it. The camera stops a little short, with north still up
 
 **Player Understanding**:

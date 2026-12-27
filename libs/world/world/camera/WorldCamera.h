@@ -47,7 +47,7 @@ struct CoveredEdges {
 	float bottom = 0.0F;
 };
 
-/// Camera for 2D world view with panning support.
+/// The camera over the ground: a place on the planet, a zoom, and a pan.
 class WorldCamera {
   public:
 	WorldCamera() { setZoomIndex(kDefaultZoomIndex); }
@@ -67,7 +67,7 @@ class WorldCamera {
 	/// GroundTurn::setRedrawTurn, for the dev tools and tests.
 	void setRedrawTurn(double degrees) { groundTurn.setRedrawTurn(degrees); }
 
-	/// Set pan speed (world units per second)
+	/// Set pan speed, in metres a second at zoom 1.
 	void setPanSpeed(float speed) { m_panSpeed = speed; }
 	[[nodiscard]] float panSpeed() const { return m_panSpeed; }
 
@@ -129,7 +129,7 @@ class WorldCamera {
 	/// The same of a thing's many points, by the one footing asked for it (GroundTurn::footing).
 	[[nodiscard]] cedar::Vec2 worldToScreen(const Footing& footing, WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
-	/// Convert a world-space distance to screen pixels
+	/// Convert a distance on the ground, in metres, to screen pixels
 	[[nodiscard]] float worldDistanceToScreen(float worldDistance, float pixelsPerMeter) const {
 		return worldDistance * pixelsPerMeter * m_zoom;
 	}
@@ -151,7 +151,7 @@ class WorldCamera {
 	// longitude, and as easing along them goes round the pole and never faster than the pan does.
 	Angles	   target;
 	Angles	   fromTarget;
-	float	   m_panSpeed = 500.0F;	// World units per second
+	float	   m_panSpeed = 500.0F;	// Metres a second
 	float	   m_zoom = 3.0F;
 	size_t	   m_zoomIndex = kDefaultZoomIndex;
 	GroundTurn groundTurn;

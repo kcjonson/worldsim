@@ -165,7 +165,7 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	clickAt({50.0F, 20.0F});
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 
-	construction.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}), "Wood");
+	construction::test::commitFoundation(construction, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}), "Wood");
 	clickAt({35.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
 	clickAt({50.0F, 0.0F});
@@ -185,13 +185,13 @@ TEST_F(SelectionVisibilityTest, AThingWithANoteIsSelectableThoughNothingCanBeDon
 // again on the same spot goes down the stack, and round to the top.
 TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFloor) {
 	const auto floor =
-		construction.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+		construction::test::commitFoundation(construction, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(construction.setState(floor.id, construction::FoundationState::Built));
 	const auto wall = construction.commitSegment(construction::test::landingFrame(), {5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, construction.version());
 	ASSERT_TRUE(wall.ok());
-	const auto removal = construction.commitRemoval(
-		floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+	const auto removal = construction::test::commitRemoval(
+		construction, floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
 		construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 	);
 	ASSERT_TRUE(removal.ok());

@@ -175,7 +175,8 @@ namespace world_sim {
 		};
 
 		for (const TestBaseBuilding& building : plan) {
-			const construction::CommitResult foundation = constructionWorld.commitFoundation(pointsOf(frame, building.footprint), "Wood");
+			const geometry::Ring				 footprint = constructionWorld.fitted(frame, frame.millimeters(pointsOf(frame, building.footprint)));
+			const construction::CommitResult foundation = constructionWorld.commitFoundation(frame, footprint, "Wood");
 			if (!foundation.ok()) {
 				return stop(building, "the foundation was rejected (status " + std::to_string(static_cast<int>(foundation.status)) + ")");
 			}

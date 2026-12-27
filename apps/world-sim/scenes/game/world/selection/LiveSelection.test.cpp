@@ -106,8 +106,8 @@ namespace world_sim {
 		}
 
 		TEST_F(LiveSelectionTest, ADemolishedStructureEndsItsSelection) {
-			const auto foundation = construction.commitFoundation(
-				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood"
+			const auto foundation = construction::test::commitFoundation(
+				construction, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood"
 			);
 			ASSERT_TRUE(foundation.ok());
 			const auto wall = construction.commitSegment(
@@ -123,8 +123,8 @@ namespace world_sim {
 			expectEndsWith(WallSegmentSelection{wall.id}, [&] { ASSERT_TRUE(construction.removeSegment(wall.id)); });
 
 			ASSERT_TRUE(construction.setState(foundation.id, construction::FoundationState::Built));
-			const auto removal = construction.commitRemoval(
-				foundation.id, construction::test::points(geometry::Ring{{5000, 0}, {10000, 0}, {10000, 5000}, {5000, 5000}}),
+			const auto removal = construction::test::commitRemoval(
+				construction, foundation.id, construction::test::points(geometry::Ring{{5000, 0}, {10000, 0}, {10000, 5000}, {5000, 5000}}),
 				construction::test::points(geometry::Ring{{0, 0}, {5000, 0}, {5000, 5000}, {10000, 5000}, {10000, 10000}, {0, 10000}})
 			);
 			ASSERT_TRUE(removal.ok());
@@ -138,7 +138,7 @@ namespace world_sim {
 			registry.clear();
 			ASSERT_TRUE(registry.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 			const auto floor = [&](std::int64_t west, std::int64_t east) {
-				const auto placed = construction.commitFoundation(construction::test::points(geometry::Ring{{west, 0}, {east, 0}, {east, 6000}, {west, 6000}}), "Wood");
+				const auto placed = construction::test::commitFoundation(construction, construction::test::points(geometry::Ring{{west, 0}, {east, 0}, {east, 6000}, {west, 6000}}), "Wood");
 				EXPECT_TRUE(placed.ok());
 				construction.setState(placed.id, construction::FoundationState::Built);
 				return placed.id;

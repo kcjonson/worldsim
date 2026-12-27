@@ -54,13 +54,6 @@ namespace worldview {
 		constexpr GLint kAlphaBitsNeeded = 8;
 		constexpr GLint kDepthBitsNeeded = 24;
 
-		cedar::Vec2 toWorldMeters(const geometry::Vec2i64& millimetres) {
-			return {
-				static_cast<float>(static_cast<double>(millimetres.x) / static_cast<double>(geometry::kMillimetersPerMeter)),
-				static_cast<float>(static_cast<double>(millimetres.y) / static_cast<double>(geometry::kMillimetersPerMeter))
-			};
-		}
-
 		constexpr double kMillimeters = static_cast<double>(geometry::kMillimetersPerMeter);
 
 		glm::dvec2 toDouble(const geometry::Vec2i64& point) { return {static_cast<double>(point.x), static_cast<double>(point.y)}; }

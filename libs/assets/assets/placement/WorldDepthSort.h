@@ -122,8 +122,8 @@ namespace assets {
 	[[nodiscard]] Upright uprightOf(const EntitySprite& sprite);
 
 	/// The upright a placed static draws as in the depth gather: measured from the middle of the chunk whose index holds
-	/// it along the frame's axes (RenderFrame::axesOf that chunk), so its key is the same wherever the camera is. Anything that must
-	/// match a static's key bit for bit (a selection outline) takes it from here.
+	/// it along the frame's axes (that chunk's turn, RenderFrame::turnOf), so its key is the same wherever the camera is.
+	/// Anything that must match a static's key bit for bit (a selection outline) takes it from here.
 	[[nodiscard]] Upright staticUprightOf(const PlacedEntity& entity, const world::ViewTurn& axes);
 
 	// One sortable reference into the merged upright-occluder + actor stream, keyed and placed in the render frame: the

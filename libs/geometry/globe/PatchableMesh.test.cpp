@@ -301,7 +301,8 @@ namespace {
 		return inside;
 	}
 
-	// Every spot of ground is in one triangle, inside the outlines it was drawn inside, and other spots are in none.
+	// Every spot of ground is in one triangle, inside the outlines it was drawn inside, and blocked where one of them is
+	// solid or an odd number of them are water's. Other spots are in none.
 	void expectAsDrawn(const PatchableMesh& mesh, const Drawn& drawn, const Frame& frame, double size, std::mt19937_64& random, int spots) {
 		std::vector<std::pair<const NavOutline*, std::vector<Meters>>> outlines;
 		for (const auto& [name, outline] : drawn) {
@@ -326,6 +327,8 @@ namespace {
 			spot = frame.toMeters(place);
 			Ground expected;
 			bool   known = true;
+			bool   solid = false;
+			int	   waters = 0;
 			for (const auto& [outline, corners] : outlines) {
 				const std::optional<bool> inside = drawnHolds(corners, spot);
 				known = known && inside.has_value();
@@ -333,6 +336,8 @@ namespace {
 					expected.any = expected.any || !outline->blocked;
 					if (outline->blocked) {
 						expected.inside.push_back(outline->provenanceId);
+						solid = solid || (!outline->coverOnly && !outline->holeCapable);
+						waters += !outline->coverOnly && outline->holeCapable ? 1 : 0;
 					}
 				}
 			}
@@ -357,7 +362,9 @@ namespace {
 				ASSERT_EQ(located, holding.front());
 			}
 			if (expected.any) {
-				ASSERT_EQ(groundOf(mesh, located).inside, expected.inside);
+				const Ground found = groundOf(mesh, located);
+				ASSERT_EQ(found.inside, expected.inside);
+				ASSERT_EQ(found.blocker != nav::kNoBlocker, solid || waters % 2 == 1);
 			}
 		}
 		ASSERT_GT(asked, spots / 3);
@@ -677,6 +684,78 @@ TEST(GlobePatchableMesh, ObstaclesOfOneAreaTieByName) {
 		patched.remove({first});
 		patched.add({blocked(corners, first)});
 		EXPECT_EQ(tag(), 11);
+	}
+}
+
+// A lake's shore, its island's, and that of a pond on the island are outlines of their own: how many a spot is inside says
+// whether it is water. A stone is a stone on the island and in the water.
+TEST(GlobePatchableMesh, WaterByTheShoresRoundASpot) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const auto	 square = [&frame](double middle, double half) {
+		  return placesOf(frame, {{middle - half, -half}, {middle + half, -half}, {middle + half, half}, {middle - half, half}});
+	};
+	const auto shore = [&square](double half) {
+		NavOutline outline = blocked(square(0.0, half), -1);
+		outline.holeCapable = true;
+		return outline;
+	};
+	PatchableMesh mesh(planet);
+	mesh.applyPatch(
+		{.adds =
+			 {ground(square(0.0, 6.0), 1), shore(5.0), shore(3.0), shore(1.0), blocked(square(2.0, 0.5), -2), blocked(square(4.0, 0.5), -2)}}
+	);
+	ASSERT_EQ(mesh.validate(), "");
+	const auto blockerAt = [&](double east, double south) {
+		return groundOf(mesh, mesh.locate(frame.toPlace(Meters{east, south}))).blocker;
+	};
+	EXPECT_EQ(blockerAt(-5.5, 0.1), nav::kNoBlocker) << "round the lake";
+	EXPECT_EQ(blockerAt(-4.0, 0.1), -1) << "the lake";
+	EXPECT_EQ(blockerAt(-2.0, 0.1), nav::kNoBlocker) << "the island";
+	EXPECT_EQ(blockerAt(0.2, 0.1), -1) << "the pond";
+	EXPECT_EQ(blockerAt(2.1, 0.1), -2) << "the stone on the island";
+	EXPECT_EQ(blockerAt(4.1, 0.1), -2) << "the stone in the lake";
+}
+
+// Obstacles that meet each other and the ground's edge at single corners, and a hundred in rows, on a side of the cube where
+// all of their corners are in line.
+TEST(GlobePatchableMesh, ObstaclesThatMeetAtCorners) {
+	std::mt19937_64 random(15);
+	const Planet	planet(kEarthRadiusMillimeters);
+	const auto		square = [](double west, double north, double size) {
+		 return std::vector<Meters>{{west, north}, {west + size, north}, {west + size, north + size}, {west, north + size}};
+	};
+	const std::vector<Meters>		 field = square(-6.0, -6.0, 12.0);
+	std::vector<std::vector<Meters>> touching{
+		square(-3.0, -3.0, 1.0),
+		square(-2.0, -2.0, 1.0),
+		square(-1.0, -1.0, 1.0),
+		square(-1.0, -3.0, 1.0),
+		{{0.0, -6.0}, {2.0, -4.0}, {0.0, -2.0}, {-2.0, -4.0}},
+		{{6.0, 6.0}, {4.0, 5.5}, {3.0, 3.0}, {5.5, 4.0}},
+	};
+	std::vector<std::vector<Meters>> rows;
+	for (int row = 0; row < 10; ++row) {
+		for (int column = 0; column < 10; ++column) {
+			rows.push_back(square(column - 5.0, row - 5.0, 0.3));
+		}
+	}
+	for (const Spot& spot : {Spot{0.0, 0.0}, Spot{60.0, 40.0}, Spot{90.0, 0.0}}) {
+		const Frame frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+		for (const std::vector<std::vector<Meters>>& layout : {touching, rows}) {
+			std::vector<NavOutline> all{ground(placesOf(frame, field), 1000)};
+			for (const std::vector<Meters>& corners : layout) {
+				all.push_back(blocked(placesOf(frame, corners), -static_cast<std::int64_t>(all.size())));
+			}
+			std::ranges::shuffle(all, random);
+			Patched patched(planet);
+			for (const NavOutline& outline : all) {
+				patched.add({outline});
+			}
+			ASSERT_EQ(patched.mesh.validate(), "") << "latitude " << spot.latitude;
+			ASSERT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn))) << "latitude " << spot.latitude;
+			ASSERT_NO_FATAL_FAILURE(expectAsDrawn(patched.mesh, patched.drawn, frame, 7.0, random, 400)) << "latitude " << spot.latitude;
+		}
 	}
 }
 

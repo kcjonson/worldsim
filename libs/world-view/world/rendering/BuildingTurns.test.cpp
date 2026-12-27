@@ -90,7 +90,7 @@ namespace {
 		void SetUp() override { camera.setBuildings(&buildings); }
 
 		construction::FoundationId floor(glm::dvec2 low, glm::dvec2 size) {
-			const construction::CommitResult made = world.commitFoundation(rectangle(frameOf(low), glm::dvec2(0.0), size), "Wood");
+			const construction::CommitResult made = construction::test::commitFoundation(world, rectangle(frameOf(low), glm::dvec2(0.0), size), "Wood");
 			EXPECT_TRUE(made.ok());
 			buildings.sync(world);
 			return made.id;
@@ -280,7 +280,7 @@ namespace {
 			EXPECT_EQ(at(6.0, 6.0), nullptr);
 
 			const auto stand = [&](glm::dvec2 low, glm::dvec2 size) {
-				ASSERT_TRUE(world.commitFoundation(rectangle(frame, low, size), "Stone").ok());
+				ASSERT_TRUE(construction::test::commitFoundation(world, rectangle(frame, low, size), "Stone").ok());
 				buildings.sync(world);
 			};
 			stand({5.0, 5.0}, {1.0, 1.0});
@@ -369,7 +369,7 @@ namespace {
 		void build(double inset) {
 			world = construction::ConstructionWorld{};
 			buildings = worldview::Buildings{};
-			const construction::CommitResult made = world.commitFoundation(rectangle(house, glm::dvec2(0.0), glm::dvec2(kSide)), "Wood");
+			const construction::CommitResult made = construction::test::commitFoundation(world, rectangle(house, glm::dvec2(0.0), glm::dvec2(kSide)), "Wood");
 			ASSERT_TRUE(made.ok());
 			world.setState(made.id, construction::FoundationState::Built);
 			const world::PointRing corners = rectangle(house, glm::dvec2(inset), glm::dvec2(kSide - 2.0 * inset));

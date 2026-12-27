@@ -259,16 +259,4 @@ namespace geometry::globe {
 		return {.relation = SegmentRelation::CollinearOverlap, .overlap = Segment{low, high}};
 	}
 
-	std::strong_ordering compareAlongEdge(const Segment& edge, const Segment& first, const Segment& second) {
-		// A line cuts the edge at start / (start + end) of the way along, by the ends' distances from the line.
-		const Normal firstNormal = normalOf(first);
-		const Normal secondNormal = normalOf(second);
-		return Int128::compareMagnitudeProducts(
-				   sideVolume(firstNormal, edge.start),
-				   sideVolume(secondNormal, edge.end),
-				   sideVolume(secondNormal, edge.start),
-				   sideVolume(firstNormal, edge.end)
-			   ) <=> 0;
-	}
-
 } // namespace geometry::globe

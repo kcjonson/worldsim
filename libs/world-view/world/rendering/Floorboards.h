@@ -2,9 +2,10 @@
 
 // A floor laid in boards (docs/technical/rendering/walls-with-height.md, section 17.5): the outline less its holes filled once in the
 // floor's colour, and the joints between boards as thin feathered lines over it. No board has a fill or tone of its own. The
-// rows lie on a lattice fixed to the world origin and turned to the foundation's stored direction, so every floor
-// that runs one way has its rows on the same lines, and a floor never changes when a neighbour is built. Pure
-// functions, safe on any thread.
+// rows lie on a lattice fixed to the structure frame's zero and turned to the foundation's stored direction, so floors
+// of one structure that run one way have their rows on the same lines. A built floor's boards change only when it
+// becomes one with an older floor, taking that floor's direction (mergeTouching in ConstructionWorld.h), or when its
+// structure joins an older one, taking that frame's lattice. Pure functions, safe on any thread.
 
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>

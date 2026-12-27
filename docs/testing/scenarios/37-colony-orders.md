@@ -15,7 +15,7 @@ sections here.
 
 ## Wild animals
 
-A wild species (the Red Deer) lives in temperate biomes: herds are put down when a chunk is first placed, and each
+The Red Deer is switched off for now: its `<herd>` rows are commented out in `RedDeer.xml`, so no wild animal lives in the world. With them on, it lives in temperate biomes: herds are put down when a chunk is first placed, and each
 animal grazes about on the colonists' ground and can be selected. It doesn't attack, flee, or join the colony.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.

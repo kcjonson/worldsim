@@ -105,7 +105,6 @@
 #include <ecs/components/Body.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
-#include <ecs/components/Colony.h>
 #include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Knowledge.h>
@@ -202,7 +201,6 @@ namespace {
 			m_entityRenderer = std::move(loadedState->entityRenderer);
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			m_placementExecutor = std::move(loadedState->placementExecutor);
-			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
 			devLanding.emplace(landingSite->origin);
@@ -1360,7 +1358,7 @@ namespace {
 			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
 			roomFills.sync(ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms());
 
-			// Time tile rendering
+			// Time the ground
 			auto tileStart = Clock::now();
 			m_tileGpuTimer.begin();
 			int framebufferWidth = 0;
@@ -1959,10 +1957,8 @@ namespace {
 				}
 			);
 
-			// The drop point picked in GameLoadingScene comes from the 2D river-channel
-			// model, which can disagree with the terrain rings the navmesh reads, and it
-			// can have trees/rocks placed right on top of it. Either strands the colonist
-			// and makes the off-mesh recovery snap fire at spawn. prepareLandingClearing()
+			// The drop can have trees or rocks right on top of it, which would strand a
+			// colonist and make the off-mesh recovery snap fire at spawn. prepareLandingClearing()
 			// fixes it at the source: pick where each member stands on walkable terrain,
 			// remove the placed entities around them so there is an open clearing, and
 			// return those points with the clearing center.
@@ -1972,20 +1968,16 @@ namespace {
 			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
 			// from the same radius as nav's landing limit.
 			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
-			// The clearing center is the colony's home anchor. Store it once here, in the one
-			// place that owns colony state for the session; every other consumer reads it from
-			// m_colony.originPosition rather than keeping its own copy.
-			m_colony.originPosition = landing.center;
-			LOG_INFO(Game, "Colony origin set to %s", ecs::pointText(m_colony.originPosition).c_str());
+			LOG_INFO(Game, "Landing clearing at %s", ecs::pointText(landing.center).c_str());
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
-			m_camera->setCenter(m_colony.originPosition);
+			m_camera->setCenter(landing.center);
 
 			// The clearing center is also the region minimap's fixed window center;
 			// hand it over with the landing coordinates once, here, where it is final.
 			const worldgen::LatLon landingDegrees = worldgen::globe::latLonOf(landingSite->origin);
 			gameUI->setMinimapContext(
-				m_colony.originPosition, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
+				landing.center, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
 			);
 
 			// Spawn the crew on the points the landing picked: each on clear ground of its
@@ -2025,7 +2017,7 @@ namespace {
 			LOG_INFO(Game, "ECS initialized with %zu colonist(s)", crewSize);
 		}
 
-		/// Radius (world meters) of the open clearing carved around each colonist's landing spot.
+		/// Radius of the open clearing carved around each colonist's landing spot, in meters from the spot.
 		/// The party ring plus the widest crown's reach (a veteran oak, 4.9 m across at scale 1.2),
 		/// so no tree left standing hides a colonist under its crown at landing.
 		static constexpr float kLandingClearRadius = 4.5F;
@@ -2813,10 +2805,6 @@ namespace {
 		std::optional<world_sim::DevLanding>	devLanding;
 		// Where planet time 0 is in the orbit, from the landing; the TimeSystem's clock starts there.
 		worldgen::ClockStart clockStart;
-		// The colony: home anchor for the session. Single source of truth for the colony
-		// origin (the cleared, on-mesh clearing center), set once at landing. Read by the
-		// camera-home sync and pushed to AIDecisionSystem for the off-mesh recovery snap.
-		ecs::Colony m_colony;
 		// Crew assembled in PartySelect, forwarded through GameWorldState.
 		// Empty -> single default colonist.
 		std::vector<world_sim::PartyMember>				   m_party;

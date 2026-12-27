@@ -1,6 +1,6 @@
 #pragma once
 
-// How the ground stands on the screen (docs/technical/world-coordinates.md 7 and 9.4). The view is the flat ground at the
+// How the ground stands on the screen (docs/technical/world-coordinates.md 7). The view is the flat ground at the
 // place in its middle, north up. A chunk and a building lie flat along axes of their own, so away from the middle each stands
 // turned by a little of its own, which changes slowly as the view pans. footing() is the one call that says how a thing stands
 // and where every point of it is: a building (GroundPieces) as one rigid piece about its point nearest the middle, whatever

@@ -78,16 +78,4 @@ namespace geometry {
 	// neighbour's by more than forestSlopeMm.
 	SightSideValues forestLimitedDepth(const SightSideValues& rawDepth, std::int64_t sightMm, const ForestTunables& tunables);
 
-	// Each side's range: `radiusMm` (the sight radius, a polygon path's reach, or the seen record's
-	// sight radius less its slack) less its limited depth. A limited depth is at most sightMm less the
-	// floor, so `radiusMm` exceeds that and every range is positive; the forest shape asks more of
-	// its ranges (kForestShapeLeastRangeMm).
-	SightSideValues forestRanges(
-		const Vec2i64&				eye,
-		std::int64_t				sightMm,
-		std::int64_t				radiusMm,
-		std::span<const ForestBody> bodies,
-		const ForestTunables&		tunables
-	);
-
 } // namespace geometry

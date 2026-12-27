@@ -5,78 +5,22 @@ Status: Design / Initial Catalog
 
 ## Overview
 
-This document defines the **ground cover types** that form the visual and gameplay foundation of tiles. Ground covers are the base layers (what's underfoot) used by different biomes.
+This document defines the **ground cover types**: what's underfoot in each biome, how it looks, and what it does to walking and building.
 
-**Critical Distinction**:
-- **Ground Covers** (this doc): Permanent physical ground surface types - grass, dirt, sand, rock, water
-- **Biomes** (separate system): Ecological zones that use ground covers - meadow, boreal forest, tundra, desert
-- **Tiles** (rendering): Have percentage influence from multiple biomes, which determines ground cover blend
-- **Seasonal Overlays** (separate): Snow, frost, wetness - temporary coverage on top of ground covers
+- **Ground covers** (this doc): the physical surface - grass, dirt, sand, rock, mud, snow
+- **Biomes** (separate system): ecological zones that use ground covers - meadow, boreal forest, tundra, desert
+- **Seasonal overlays** (separate, not built): snow, frost, wetness - temporary coverage on top of ground covers
 
-## Architecture Concept
+## From biome to ground
 
-### Data Source: From 3D World to Ground Covers
+1. The planet gives each of its tiles, kilometres across, a biome ([World generation](../world-generation/README.md)).
+2. Near the line between two tiles both have a share, and at each spot one of them has the ground ([Biome influence system](./biome-influence-system.md)).
+3. That biome's list of patches gives the ground there. Patches come from waves 10 to 22 m long, so they have smooth edges.
+4. Beside water there is mud, in a band up the bank that swells to a few metres, shrinks, and is gone in places. Rock and snow take none.
 
-**The Flow**:
-```
-3D World Generation
-  ↓ (assigns biomes to spherical tiles ~5km across)
-Chunk Loading
-  ↓ (loads 512×512 tile regions (512m) by sampling 3D world)
-Biome Influence System
-  ↓ (tiles get biome percentages from their chunk)
-Ground Cover Rendering (this document)
-  ↓ (biomes map to ground covers, percentages determine blend)
-Visual Display
-```
+So every spot has one ground cover. Two that meet are drawn over one another along the edge ([Ground textures](/docs/technical/ground-textures.md)).
 
-**Key Point**: Ground covers are determined by biome percentages, which come from the [3D World Generation System](../world-generation/README.md) via chunk-level sampling. Chunks are fixed-size regions (512×512 tiles) that load on-demand as players explore. This document describes how those biomes translate into visual ground surfaces.
-
-See [biome-influence-system.md](./biome-influence-system.md) for complete details on how tiles get biome percentages.
-
-### How Ground Covers Work
-
-**Tiles Don't Have Single Types**:
-- Each tile has percentage influences from nearby biomes (from 3D world sampling)
-- Example: `{ meadow: 80%, borealForest: 20% }`
-- Biomes define which ground covers they use
-- Tile ground appearance = blend of biome ground covers weighted by percentages
-
-**Example Tile Rendering**:
-```
-Tile at forest edge:
-- Meadow influence: 80% → uses grass ground cover
-- Boreal forest influence: 20% → uses forest floor ground cover
-- Visual result: 80% grass appearance, 20% pine needle/moss appearance
-- Ground color: interpolated between meadow green and forest brown
-```
-
-**Entity Placement**:
-```
-Same tile:
-- Meadow wildflowers: 80% spawn chance
-- Pine trees: 20% spawn chance (sparse)
-- Result: Mostly meadow with occasional pine tree, natural ecotone
-```
-
-### Ground Cover vs Biome vs Seasonal Overlay
-
-**Ground Cover**: Permanent physical material
-- Grass, dirt, sand, forest floor, rock, water
-- Doesn't change with seasons
-- Rendered appearance base layer
-
-**Biome**: Ecological zone using ground covers (from 3D world)
-- Meadow biome → uses grass ground cover
-- Boreal forest biome → uses forest floor ground cover
-- Desert biome → uses sand ground cover
-- See [3D World Biomes](../world-generation/biomes.md) for complete biome catalog
-
-**Seasonal Overlay**: Temporary coverage (separate system)
-- Snow coverage: 0-100% while snow lies
-- Frost, ice, wetness
-- Renders on top of ground cover
-- Example: Grass ground + 80% snow overlay = snowy meadow
+The surfaces the game has are Grass, GrassTall, GrassShort, GrassMeadow, Dirt, Sand, Rock, Snow, and Mud, each a ground def in `assets/world/ground`. Water is not one of them: it is an outline laid over the ground. Nor is the forest floor: it is a tint on the grass covers under the trees of temperate, boreal, and montane forests. A wetland cover isn't built.
 
 ## Ground Cover Types
 
@@ -289,97 +233,31 @@ Same tile:
 - Murky water: Green-brown (swamp), low visibility
 - Clear water: Turquoise (tropical), high visibility
 
-## Ground Cover Blending
+## Which biome has which ground
 
-### How Biome Percentages Affect Ground
+What is built (`world::globe::groundRulesOf`):
 
-**Single Dominant Biome** (>90% influence):
-```
-Tile: { meadow: 95%, forest: 5% }
-Ground: Almost pure grass cover
-Visual: Meadow grass appearance, maybe slight color shift toward forest
-```
+| Biome | Mostly | With patches of |
+|---|---|---|
+| Forests, tropical to boreal and montane | Grass | GrassTall, Dirt |
+| Savanna, temperate and alpine grassland | Grass | GrassTall, GrassShort, GrassMeadow, Dirt |
+| Deserts, hot and cold, semi-desert, and xeric shrubland | Sand | Rock |
+| Arctic tundra and polar desert | Snow | Rock |
+| Alpine tundra | Rock | Snow |
+| Beach | Sand | Rock |
+| Wetlands | Water over Sand | islands of GrassTall |
+| Sea and lake | Water over Sand | |
 
-**Balanced Blend** (60/40 or similar):
-```
-Tile: { meadow: 60%, borealForest: 40% }
-Ground: Mixed grass + forest floor
-Visual: Grass with patches of pine needles, moss
-Color: Green-brown blend
-```
-
-**Transition Zone** (80/20):
-```
-Tile: { meadow: 80%, borealForest: 20% }
-Ground: Primarily grass, hints of forest floor
-Visual: Grass dominant, occasional pine needle patches
-Natural ecotone appearance
-```
-
-### Visual Blending Strategies
-
-**Color Interpolation**:
-- Blend ground cover colors by biome percentages
-- Meadow green (80%) + forest brown (20%) = slightly brownish green
-
-**Texture Mixing**:
-- Procedural noise determines which cover appears where
-- 80% meadow = 80% of tile surface shows grass texture
-- 20% forest = 20% shows forest floor texture
-- Organic mixing pattern, not uniform
-
-**Decoration Weighting**:
-- Meadow decorations (flowers): 80% spawn probability
-- Forest decorations (mushrooms): 20% spawn probability
-- Mixed ecosystem appearance
-
-## Biome Ground Cover Assignments
-
-### Temperate Meadow
-- Primary: Grass cover (100%)
-
-### Boreal Forest
-- Primary: Forest floor cover (pine needles, 80%)
-- Secondary: Grass cover (clearings, 20%)
-
-### Temperate Deciduous Forest
-- Primary: Forest floor cover (leaf litter, 70%)
-- Secondary: Grass cover (clearings, 30%)
-
-### Tropical Rainforest
-- Primary: Forest floor cover (thick litter, 90%)
-- Secondary: Wetland cover (very humid, 10%)
-
-### Desert (Hot)
-- Primary: Sand cover (90%)
-- Secondary: Rock cover (10%)
-
-### Tundra
-- Primary: Grass cover (short/brown, 60%)
-- Secondary: Rock cover (40%)
-- Note: Snow overlay while snow lies (separate seasonal system)
-
-### Savanna
-- Primary: Grass cover (dry grass, 80%)
-- Secondary: Dirt cover (bare patches, 20%)
-
-### Alpine/Mountain
-- Primary: Rock cover (70%)
-- Secondary: Grass cover (alpine meadows, 30%)
-- Note: Snow overlay at high elevation (separate seasonal system)
-
-### Coastal/Beach
-- Primary: Sand cover (70%)
-- Secondary: Grass cover (dunes, 20%)
-- Tertiary: Rock cover (rocky shores, 10%)
-
-### Swamp/Marsh
-- Primary: Wetland cover (80%)
-- Secondary: Water surface (shallow, 20%)
-
-### Badlands
-- Primary: Dirt cover (exposed soil, 60%)
-- Secondary: Rock cover (eroded, 40%)
+What is wanted beyond it:
+- **Boreal forest**: a floor of pine needles, with grass in clearings
+- **Temperate deciduous forest**: a floor of leaf litter, with grass in clearings
+- **Tropical rainforest**: thick litter, with some wetland where very humid
+- **Tundra**: short brown grass and rock, with snow only while it lies
+- **Savanna**: dry grass, with bare patches of dirt
+- **Alpine**: rock, with alpine meadows, and snow at high elevation
+- **Coast**: sand, with grass on the dunes and some rocky shores
+- **Swamp and marsh**: wetland cover, with shallow water
+- **Badlands**: exposed soil, with eroded rock
 
 ## Gameplay Properties by Ground Cover
 
@@ -411,10 +289,6 @@ Each land surface's modifier is its ground def's `<speedModifier>` (`assets/worl
 - **Rock**: Excellent (if flat), impossible (if cliff)
 - **Wetland**: Impossible (too soft)
 - **Water**: Impossible (except docks at edge)
-
-**Blended Tiles**: Require dominant buildable cover
-- 70% grass + 30% wetland = Can build (grass dominant)
-- 40% grass + 60% wetland = Cannot build (wetland dominant)
 
 ### Resource Availability
 
@@ -472,15 +346,11 @@ Thaw: snow melts once the place warms above freezing, grass visible again
 - Biome-specific color shifts (tropical grass vs temperate grass)?
 
 **Blending Appearance**:
-- How should 60/40 blends look visually?
 - Sharp transitions or smooth gradients between covers?
-- Procedural noise scale for mixing textures?
 
 ### Ground Cover Variants
 
 **Sub-Types Needed?**:
-- Multiple grass types (lush, dry, short, tall)?
-- Or handle through procedural variation + biome context?
 - Forest floor: deciduous vs coniferous as distinct types or variants?
 
 ### Seasonal Dynamics
@@ -490,28 +360,16 @@ Thaw: snow melts once the place warms above freezing, grass visible again
 - Wetland flooding/drying with seasons?
 - Dirt moisture appearance changes?
 
-### Blending Complexity
-
-**Rendering Performance**:
-- How many biome influences per tile (max 2? 3? 5?)?
-- Performance cost of blending multiple covers?
-- Simplification for distant tiles (LOD)?
-
-**Visual Quality**:
-- Transition zone width (hundreds of tiles)?
-- How smooth should percentage gradients be?
-- Edge irregularity in blends?
-
 ## Related Documentation
 
 **3D World Generation** (data source):
 - [World Generation Overview](../world-generation/README.md) - Complete 3D system
 - [Biome Types](../world-generation/biomes.md) - Biome catalog and which ground covers they use
-- [Data Model](../world-generation/data-model.md) - How 2D samples biome data from 3D world
+- [Data Model](../world-generation/data-model.md) - What a planet tile holds, and how the ground reads it
 
 **2D Game View** (this folder):
 - [Game View Overview](./README.md) - How 2D rendering works
-- [biome-influence-system.md](./biome-influence-system.md) - How tiles get biome percentages
+- [biome-influence-system.md](./biome-influence-system.md) - Where a place's biome shares come from
 - [tile-transitions.md](./tile-transitions.md) - How ground covers transition visually
 - [procedural-variation.md](./procedural-variation.md) - Ground cover variation
 
@@ -519,11 +377,10 @@ Thaw: snow melts once the place warms above freezing, grass visible again
 - [visual-style.md](../../visual-style.md) - Overall visual aesthetic
 
 **Future Documentation**:
-- [seasonal-systems.md](./seasonal-systems.md) - Snow and seasonal overlays (planned)
+- Snow and seasonal overlays (planned)
 
 **Technical Implementation**:
-- [Ground Textures](/docs/technical/ground-textures.md) - baked ground tile variants, hex-mixed texture arrays, surface transitions
-- [Vector Graphics Architecture](/docs/technical/vector-graphics/architecture.md) - Four-tier rendering system (Tier 1 = tile textures)
+- [Ground Textures](/docs/technical/ground-textures.md) - how the ground is drawn, and how two lands meet
 
 ## Revision History
 

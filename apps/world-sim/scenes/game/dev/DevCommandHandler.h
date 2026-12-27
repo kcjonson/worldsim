@@ -187,8 +187,8 @@ namespace world_sim {
 		/// posture?colonist=&posture=: holds one colonist in one of the human's postures whatever his mood, until
 		/// posture=mood gives it back to his mood.
 		DevRefusal devPosture(const DevCall& cmd);
-		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM in the landing's time
-		// zone (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
+		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM on the planet's
+		// clock (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
 		// stands still; skip advances planet time by minutes (no unit, or m), hours (h) or solar days (d).
 		DevRefusal devTime(const DevCall& cmd);
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
@@ -248,13 +248,13 @@ namespace world_sim {
 		// answers ok with what it changed (the extension of a built foundation, the removal a cut ordered, the entity
 		// carrying the work, and the outline's area), or a 400 with the reason the tool would give.
 		DevRefusal devFoundationModify(const DevCall& cmd);
-		// flora?rect=x0,y0,x1,y1 (world metres, default the camera's view): the trees in the rect
+		// flora?rect=x0,y0,x1,y1 (metres from the landing, default the camera's view): the trees in the rect
 		// per def and age class, canopy cover, and expected wood (assets::measureFlora). With
 		// age=<name>&near=x,y (and optionally def=) it lists the nearest trees of that age class
 		// instead (assets::nearestTreesOfAge). A route, not a state view, because a state
 		// provider is given no query parameters.
 		app::DevResponse devFlora(const DevCall& cmd);
-		// ground?pts=x0,y0;x1,y1;... (world metres): what each point is to the nav mesh (onMesh; valid:
+		// ground?pts=x0,y0;x1,y1;... (dev coordinates): what each point is to the nav mesh (onMesh; valid:
 		// clear to stand on; buildable: a foundation or a wall may go there once a tree or rock on it is
 		// cleared, isPointBuildableOnceCleared; buildableNow: furniture may go there as the ground stands,
 		// isAreaBuildableNow on the point) beside what its chunk's ground answers there, and the

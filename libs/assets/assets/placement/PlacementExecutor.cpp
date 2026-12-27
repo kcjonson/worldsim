@@ -287,7 +287,6 @@ namespace assets {
 	PlacementExecutor::computeChunkEntities(const ChunkPlacementContext& context) const {
 		AsyncChunkPlacementResult result;
 		result.coord = context.coord;
-		result.worldSeed = context.worldSeed;
 
 		if (!m_initialized) {
 			LOG_WARNING(Engine, "PlacementExecutor::computeChunkEntities called before initialize()");

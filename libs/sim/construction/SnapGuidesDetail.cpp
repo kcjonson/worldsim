@@ -650,7 +650,7 @@ namespace construction::snap_guides {
 			addLine(GuideSource::DrawnShape, GuideRelation::Parallel, node, angle);
 			addLine(GuideSource::DrawnShape, GuideRelation::Perpendicular, node, angle + kQuarterTurn);
 		};
-		// A nearby or world pair: along the edges at its node where they are near it, and never a hair from another line
+		// A nearby or north and south pair: along the edges at its node where they are near it, and never a hair from another line
 		// through that point.
 		const auto addPair = [&](GuideSource source, GuideNode node, double angle) {
 			if (node.kind == GuideNodeKind::ShapePoint) {
@@ -707,12 +707,12 @@ namespace construction::snap_guides {
 				}
 			}
 		}
-		if (context.aids.guidesFromWorldAxes) {
+		if (context.aids.guidesFromNorthAndSouth) {
 			for (const std::size_t index : study.shapeNodes) {
-				addPair(GuideSource::WorldAxes, shapeNode(index), 0.0);
+				addPair(GuideSource::NorthAndSouth, shapeNode(index), 0.0);
 			}
 			for (std::size_t index = 0; index < study.cornersUsed; ++index) {
-				addPair(GuideSource::WorldAxes, cornerNode(index), study.corners[index].axis);
+				addPair(GuideSource::NorthAndSouth, cornerNode(index), study.corners[index].axis);
 			}
 		}
 	}

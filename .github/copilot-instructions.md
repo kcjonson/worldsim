@@ -2,7 +2,7 @@
 
 ## Repository Overview
 
-**World-sim** is a C++20 game with 3D procedural world generation and 2D tile-based gameplay. Uses vector-based assets (SVG) and a custom Entity Component System (ECS). Built as a monorepo (~86K lines, 259 C++ files) using CMake + vcpkg, OpenGL, and custom core systems.
+**World-sim** is a C++20 game with 3D procedural world generation and top-down 2D gameplay on the true round planet (one continuous ground, no grid). Uses vector-based assets (SVG) and a custom Entity Component System (ECS). Built as a monorepo (~86K lines, 259 C++ files) using CMake + vcpkg, OpenGL, and custom core systems.
 
 **Monorepo Structure** - Strict dependency layers (each depends only on layers below):
 ```
@@ -37,9 +37,9 @@ void setText(const std::string& newText) { text = newText; }  // CORRECT
 
 **Critical**: Verify includes respect dependency hierarchy. No upward/cross-layer dependencies.
 
-**Memory**: Prefer stack allocation. Use smart pointers over raw new/delete. RAII for resources. Object pooling for tiles/chunks/entities.
+**Memory**: Prefer stack allocation. Use smart pointers over raw new/delete. RAII for resources. Object pooling for chunks/entities.
 
-**ECS** (custom): Use for game tiles, chunks, entities. NOT for UI, managers, rendering systems.
+**ECS** (custom): Use for game entities. NOT for UI, managers, rendering systems.
 
 ### 3. Performance Red Flags
 

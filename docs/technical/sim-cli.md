@@ -102,7 +102,7 @@ trips the one-session assert.
 | `assets::PlacementExecutor`, `AsyncChunkProcessor` | GameLoadingScene, GameScene |
 | `construction::ConstructionWorld` (ownership only in phase 1) | `DrawingSystem` (`DrawingSystem::world()`) |
 | Pending entity removals and pending spawns, and their drains | `GameScene::update`, after the ECS update (`m_pendingEntityRemoval`, `m_pendingSpawns`) |
-| Colony origin and the landing clearing | `GameScene::initializeECS` (the origin), `prepareLandingClearing`, `clearLandingArea` |
+| The landing and its clearing | `GameScene` (`landingSite`), `prepareLandingClearing`, `clearLandingArea` |
 | `EntityFactory` | `GameScene::spawnColonist`, `PlacementSystem::spawnEntity`, `PlacementSystem::dropPiles` |
 | The session seed and the per-system seeds derived from it | `GameScene::initializeECS` (`ecs::deriveSystemSeeds` in SystemSeeds.h) |
 | An event ring (see [Views](#views)) and per-system timing accumulators | none |
@@ -310,7 +310,7 @@ touched.
 | `water` | `none` | `none` or `pond` |
 | `pond` | `40,0,15` | pond center x, y and radius in meters, when `water=pond` |
 | `flora` | `none` | `none` places nothing at chunk processing; `generated` runs the biome's placement rules |
-| `origin` | `0,0` | colony origin and chunk focus |
+| `origin` | `0,0` | the landing and chunk focus |
 | `chunks` | `1` | chunk load radius around the origin (512 m chunks); 1 to 2, and 0 is rejected because nothing would load for the mesh to grow over |
 | `hz` | `60` | ticks per real second; `dt = 1 / hz` |
 | `clock` | `06:00` | starting time of day |

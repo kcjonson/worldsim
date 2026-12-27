@@ -19,7 +19,7 @@ libs/
 ├── theme/               # Worldsim's design system on sitka: the theme's tokens, the icon set
 ├── worldgen/            # Planet generation and 3D-to-2D sampling
 ├── planet-view/         # The planet globe's rendering
-├── world/               # Chunks, tiles, terrain, the world camera
+├── world/               # Places on the planet, chunks, ground, the world camera
 ├── assets/              # Asset definitions, registries, Lua, placement
 ├── sim/                 # The ECS and its systems, navigation, vision, construction
 └── world-view/          # Top layer - the world's rendering
@@ -110,7 +110,7 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 
 **worldgen/**
 - The planet pipeline: plates, crust, terrain, erosion, climate, biomes (namespace `worldgen`)
-- 3D-to-2D sampling (converting the spherical world to flat tiles)
+- 3D-to-2D sampling (the ground at a place, from the planet's tiles)
 - Depends on: `geometry` (places on the planet, and the outlines of its water), `foundation`, `core` (cedar)
 
 **planet-view/**
@@ -131,7 +131,7 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 The game's libraries each keep their include root at the library folder with one folder inside it, so `libs/sim/ecs/World.h` is `<ecs/World.h>` and `libs/assets/assets/AssetRegistry.h` is `<assets/AssetRegistry.h>`.
 
 **world/**
-- Chunks and their streaming, tiles, terrain polygons and distance fields, biome generation, the world camera (namespace `world`)
+- Places on the planet, chunks and their streaming, the ground mesh and its amounts, water outlines, the world camera (namespace `world`)
 - Depends on: `worldgen`, `geometry`, `foundation`, `core`
 
 **assets/**
@@ -192,6 +192,4 @@ libs/renderer/
 
 ## Related Documentation
 
-- Design Doc: [Project Requirements](/docs/design/requirements/functional.md)
-- Tech: [Build System](./build-system.md)
 - Code: *To be added once implemented*

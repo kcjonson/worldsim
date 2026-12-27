@@ -694,13 +694,14 @@ TEST(AssetValidatorTest, AnAssetsRootBehindALinkLoads) {
 	registry.setSharedScriptsPath({});
 }
 
-TEST(AssetValidatorTest, GroundPeriodMustDivideTheChunk) {
+TEST(AssetValidatorTest, GroundPeriodMustBeAPositiveLengthTheBakerTakes) {
 	EXPECT_EQ(validateGround("<surface>Grass</surface><period>0.5</period>").errorCount(), 0);
+	EXPECT_EQ(validateGround("<surface>Grass</surface><period>3</period>").errorCount(), 0);
 	EXPECT_EQ(validateGround("<surface>Grass</surface><period>64</period><pixelsPerMeter>16</pixelsPerMeter>").errorCount(), 0);
-	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>3</period>"), Severity::Error, "period"));
 	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>1000</period>"), Severity::Error, "period"));
 	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>0</period>"), Severity::Error, "period"));
 	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>-4</period>"), Severity::Error, "period"));
+	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>inf</period>"), Severity::Error, "period"));
 }
 
 TEST(AssetValidatorTest, GroundSpeedModifierMustBePositive) {
@@ -1016,8 +1017,8 @@ TEST(AssetValidatorTest, AnIssuesLineShowsEveryFileFromItsRoot) {
 }
 
 TEST(AssetValidatorTest, AnIssuesContextIsLeftOutOnlyWhenTheMessageSaysItWhole) {
-	EXPECT_EQ(describeIssue(issueOf("Grass", "period must divide 512", "5"), kInstall), "Grass: period must divide 512 (5)");
-	EXPECT_EQ(describeIssue(issueOf("Grass", "period 5 does not divide 512", "5"), kInstall), "Grass: period 5 does not divide 512");
+	EXPECT_EQ(describeIssue(issueOf("Grass", "period must be a positive number", "-4"), kInstall), "Grass: period must be a positive number (-4)");
+	EXPECT_EQ(describeIssue(issueOf("Grass", "period -4 is not positive", "-4"), kInstall), "Grass: period -4 is not positive");
 	EXPECT_TRUE(messageNames("got '5'.", "5"));
 	EXPECT_TRUE(messageNames("the value is 5.", "5"));
 	EXPECT_FALSE(messageNames("at least 2.5", "5"));

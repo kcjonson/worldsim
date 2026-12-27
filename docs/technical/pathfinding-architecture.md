@@ -14,7 +14,7 @@ From the game, not from the literature:
 
 1. **Vector-native.** The entire world is vector geometry: terrain features, freeform polygon buildings, even moving entities. Navigation should consume exact geometry, not rasterize it away.
 2. **Agents take up space (hard requirement).** Colonists, animals, and raiders cannot overlap. Doorway congestion, queues at chokepoints, and crowd pressure should emerge from agents being physical.
-3. **Infinite world.** Chunks stream around the camera and around movers (512 m; in the game the camera loads 3 by 3 chunks and keeps 5 by 5). Nav mesh exists only where movers have generated it, each within its sight distance plus a buffer, and it only grows; the camera's chunks are drawn, not meshed. Yet agents must traverse unloaded space: the signature scenario is a raid party crossing the globe to the settlement.
+3. **Infinite world.** Chunks (about 512 m across) stream around the camera and around movers. Nav mesh exists only where movers have generated it, each within its sight distance plus a buffer, and it only grows; the camera's chunks are drawn, not meshed. Yet agents must traverse unloaded space: the signature scenario is a raid party crossing the globe to the settlement.
 4. **The raid scenario end-to-end:** route from anywhere on the planet → arrive near the settlement → coordinate an approach as a group → pick targets → navigate interiors through doors. Section 6 traces it through every tier.
 5. **Colony-sim scale.** Dozens to low hundreds of exact agents near the action; arbitrarily many abstract parties far away.
 6. **Plays well with the engine:** TimeSystem speed multipliers (up to 10x), determinism-friendly (multiplayer future), async-friendly (TaskPool exists), and the construction contract (walls publish exact band polygons, openings publish portals, shared clearance constant, nav version counter).
@@ -28,8 +28,8 @@ The state when this doc was written, kept as the starting point the tiers were p
 |------|------|--------|
 | Movement | At writing: a straight-line beeline to `MovementTarget`, no obstacles, no collision. Since: routes from the nav mesh followed waypoint by waypoint, and agents pushed apart and out of walls and placed obstacles by the collision systems | `libs/sim/ecs/systems/MovementSystem.cpp`, `PhysicsSystem.cpp`, `CollisionSystem.cpp` |
 | Agent geometry | At writing: no radius or footprint component. Since: `AgentRadius` | ECS components |
-| Chunk streaming | 512 m chunks, load radius 2 (5×5 around camera), unload radius 4, async generation, ~4 MB tile data per chunk. At writing camera-anchored only. Since: counted holds (world-coordinates.md section 9); every mover holds, by the reach of his mesh limit (`NavFeed::holdMeters`), the chunks within the larger of 128 m and that reach, and keeps those within the larger of 256 m and twice it | `libs/world/world/chunk/ChunkManager.{h,cpp}` |
-| Terrain data | Per-tile `Surface` (Grass/Dirt/Water/Rock/...) in flat arrays per chunk; no passability or move-cost concept yet | `libs/world/world/chunk/Chunk.h` |
+| Chunk streaming | At writing: 512 m chunks, load radius 2 (5×5 around camera), unload radius 4, async generation, ~4 MB tile data per chunk, camera-anchored only. Since: the planet's own chunks and counted holds (world-coordinates.md section 9); every mover holds, by the reach of his mesh limit (`NavFeed::holdMeters`), the chunks within the larger of 128 m and that reach, and keeps those within the larger of 256 m and twice it | `libs/world/world/globe/ChunkLoader.{h,cpp}` |
+| Terrain data | At writing: a `Surface` (Grass/Dirt/Water/Rock/...) a tile, in flat arrays per chunk; no passability or move-cost concept yet. Since: amounts at the points of the ground mesh and drawn water outlines, which nav takes in ([World Coordinates](./world-coordinates.md) section 2) | `libs/world/world/globe/` |
 | Planet graph | **The whole generated planet is resident in RAM.** `SphereGrid::neighbors(TileId)` gives hex adjacency; `world::PlanetGround` answers for any place, loaded or not (at writing, `PlanetSampler::sampleAt(x,y)`). Hex width ~4.3 km at n=256 (≈100 chunks per hex) | `libs/worldgen/worldgen/grid/SphereGrid.h`, `libs/world/world/planet/PlanetGround.h` |
 | Simulation LOD | None by distance: nothing runs less often for being far from the camera. Rates are per system, not per entity: vision every 5 frames, goal polls every 30 or 60 frames, AI decisions gated per colonist (an event, else every 0.5 s); [Main loop timing](./main-loop-timing.md) has the full list | ECS systems |
 | Spatial index | Grid hash for **placed** entities only (trees etc.), per chunk; dynamic entities have no spatial index | `libs/assets/assets/placement/SpatialIndex.h` |
@@ -139,7 +139,7 @@ give-loose, colonist, teleport and the build-placement preview.
 **World-data-vs-runtime boundary (load-bearing).** The 3D world/planet data exists ONLY to spawn
 chunk data at initial load and during chunk generation. It is NOT read at runtime for anything
 else. Runtime walkability / "is this a valid world position" is a nav-mesh query, never a
-world-data query: do NOT reach back into `terrainTraversable` / `isWaterAt` to answer validity.
+world-data query: do NOT reach back into the planet or the chunk's ground to answer validity.
 The nav mesh already bakes in water, obstacles, clearance, and connectivity, so it is the single
 runtime authority; this keeps a clean load-time-vs-runtime separation. A point off meshed ground is not
 placeable.
@@ -243,7 +243,7 @@ Believed reachability is optimistic by construction (unknown walls don't partiti
 
 ### Hard dependency: vision occlusion
 
-Belief is only as honest as vision. VisionSystem today is a radius query that sees through walls; under that model a raider strolling past the base learns the entire interior through the stone, and door discovery is trivial. Wall-occluded line of sight ships with belief filtering in P4, built on the same geometry substrate — specified in full in [Vision Architecture](./vision-architecture.md) (visibility polygons over the shared GeometryIndex, which also yields the unexplored area). Two consequences worth designing on purpose: **windows pass sight while blocking movement** (window placement becomes a real security tradeoff, and interiors can be scouted through them), and **player-placed blueprints stay broadcast** (the memory design's existing decision — player directives are known to all colonists — so builders never have to "discover" their own work orders).
+Belief is only as honest as vision. VisionSystem today is a radius query that sees through walls; under that model a raider strolling past the base learns the entire interior through the stone, and door discovery is trivial. Wall-occluded line of sight ships with belief filtering in P4, built on the same geometry substrate — specified in full in [Vision Architecture](./vision-architecture.md) (visibility polygons over the sight bodies, which also yields the unexplored area). Two consequences worth designing on purpose: **windows pass sight while blocking movement** (window placement becomes a real security tradeoff, and interiors can be scouted through them), and **player-placed blueprints stay broadcast** (the memory design's existing decision — player directives are known to all colonists — so builders never have to "discover" their own work orders).
 
 ### Search behaviors
 
@@ -337,4 +337,4 @@ Each phase lands independently testable and useful.
 - [World Coordinates](./world-coordinates.md): places on the round planet, and the mesh on it
 - [AI Behavior](../design/game-systems/colonists/ai-behavior.md) — the decision system pathfinding serves
 - [Memory System](../design/game-systems/colonists/memory.md) — the belief source for section 5
-- [Vision Architecture](./vision-architecture.md) — belief's write path; shares the GeometryIndex perception substrate
+- [Vision Architecture](./vision-architecture.md) — belief's write path; reads the same walls and placed obstacles
