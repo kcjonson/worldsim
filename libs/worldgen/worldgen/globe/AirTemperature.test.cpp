@@ -382,7 +382,6 @@ TEST(AirTemperature, BitIdentity) {
 			}
 		}
 	}
-	// NOT PINNED YET: 0 stands in until the first build, whose failure prints the value to put here.
-	constexpr std::uint64_t kGoldenHash = 0;
+	constexpr std::uint64_t kGoldenHash = 0x708360c2db4670f2ULL;
 	EXPECT_EQ(hash, kGoldenHash) << "air temperature bits drifted: 0x" << std::hex << hash;
 }
