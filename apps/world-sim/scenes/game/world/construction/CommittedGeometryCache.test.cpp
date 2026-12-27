@@ -58,7 +58,7 @@ namespace {
 
 		construction::FoundationId foundation(Vec2i64 least, Vec2i64 most, FoundationState state) {
 			const construction::CommitResult result =
-				world.commitFoundation(construction::test::points(geometry::Ring{least, {most.x, least.y}, most, {least.x, most.y}}), "Wood");
+				construction::test::commitFoundation(world, construction::test::points(geometry::Ring{least, {most.x, least.y}, most, {least.x, most.y}}), "Wood");
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, state);
 			return result.id;
@@ -153,7 +153,7 @@ namespace {
 		// An L, so the fill is a real tessellation: every triangle's corners and centre lie on or in the ring, none in
 		// the step's face below a south edge.
 		const geometry::Ring			   ring{{0, 0}, {9000, 0}, {9000, 4000}, {5000, 4000}, {5000, 7000}, {0, 7000}};
-		const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
+		const construction::CommitResult result = construction::test::commitFoundation(world, construction::test::points(ring), "Wood");
 		ASSERT_TRUE(result.ok());
 		cache.refresh(world, {}, stepAt(24.0F));
 		const FoundationGeom* geometry = foundationGeometry(result.id);

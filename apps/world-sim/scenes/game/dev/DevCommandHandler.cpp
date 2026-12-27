@@ -1776,7 +1776,7 @@ namespace world_sim {
 			!clear.ok()) {
 			return refuse("foundation: " + construction::validationReason(clear.code));
 		}
-		const auto commit = constructionWorld.commitFoundation(frame.ring(ring), material);
+		const auto commit = constructionWorld.commitFoundation(frame, constructionWorld.fitted(frame, ring), material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
 		}
@@ -1938,7 +1938,7 @@ namespace world_sim {
 			const float		  nearX = nearMeters.x;
 			const float		  nearY = nearMeters.y;
 			if (!assets::floraPointWithinWorld(nearX, nearY)) {
-				return badRequest("flora: near must be within 16777216 m of the origin on both axes");
+				return badRequest("flora: near must be within 16777216 m of the landing on both axes");
 			}
 			const std::string defName = param(cmd, "def");
 			gather({nearX - kNearSearchMeters, nearY - kNearSearchMeters, nearX + kNearSearchMeters, nearY + kNearSearchMeters});
@@ -1969,7 +1969,7 @@ namespace world_sim {
 			float y1 = 0.0F;
 			if (std::sscanf(param(cmd, "rect").c_str(), "%f,%f,%f,%f", &x0, &y0, &x1, &y1) != 4 || !std::isfinite(x0) ||
 				!std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) {
-				return badRequest("flora: rect must be x0,y0,x1,y1 in world metres");
+				return badRequest("flora: rect must be x0,y0,x1,y1 in metres from the landing");
 			}
 			rect = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
 		} else {
@@ -1982,7 +1982,7 @@ namespace world_sim {
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
-			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the origin");
+			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the landing");
 		}
 
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
@@ -2889,7 +2889,7 @@ namespace world_sim {
 			out << "}";
 		}
 
-		// Openings: the wall each is on, where along it, that point in world meters, its build state and, with an entity, its phase and progress.
+		// Openings: the wall each is on, where along it, that point in meters from the landing, its build state and, with an entity, its phase and progress.
 		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
 			<< "}";
 	}

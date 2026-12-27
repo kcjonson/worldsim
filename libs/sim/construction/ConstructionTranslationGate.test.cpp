@@ -482,7 +482,7 @@ namespace construction {
 		};
 		ConstructionWorld  store;
 		const FoundationId west = store.commitFoundation(frame, square(0, 10'000), "Wood").id;
-		const FoundationId east = store.commitFoundation(frame.ring(square(700'000, 10'000)), "Wood").id;
+		const FoundationId east = construction::test::commitFoundation(store, frame.ring(square(700'000, 10'000)), "Wood").id;
 		ASSERT_EQ(store.structures().size(), 2U) << "begun too far apart to be one";
 		EXPECT_FALSE(store.structureOfFoundation(east)->frame == frame);
 		const Ring westNumbers = store.get(west)->ringMillimeters;

@@ -377,7 +377,7 @@ namespace construction {
 
 		// Every commit takes whole millimetres in a frame and stores them in its structure's. A tool that works in
 		// frameAt() hands over the numbers that are stored; from any other frame each corner is rounded once, through its
-		// place. The forms that take places read them in the frame at the first of them.
+		// place. The two forms that take places read them in the frame at the first of them.
 
 		// Commit a new foundation from a ring.
 		// Validates structural invariants, normalizes winding to CCW, rejects on
@@ -390,9 +390,8 @@ namespace construction {
 
 		// Replace the foundation's outline and holes with `region`, re-validating the
 		// structural invariants and overlap against every other foundation. They
-		// are left unchanged when the replacement is rejected. The form that takes places leaves no hole.
+		// are left unchanged when the replacement is rejected.
 		CommitStatus reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::RegionRings& region);
-		CommitStatus reshapeFoundation(FoundationId id, const world::PointRing& ring);
 
 		// An addition to a BUILT foundation: the added region becomes its own
 		// blueprint foundation (an extension) that merges into `target` once built.
@@ -406,7 +405,6 @@ namespace construction {
 		// fail. The two can close round open ground, which is a hole once they are one. The extension is exempt from the overlap check
 		// against its own target: they share edges, and the booleans round to 1 mm.
 		CommitResult commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring);
-		CommitResult commitExtension(FoundationId target, const world::PointRing& ring);
 
 		// Makes every two built floors that share a stretch of outline one: an extension and its target, and any two of one
 		// material, whichever was drawn or built first. The older keeps its id, its boards, and its entity, and its ring
@@ -433,7 +431,7 @@ namespace construction {
 		// `ring` with a gap or an overlap of at most kFloorGapClosedMm between it and a floor beside it closed, its corners
 		// moved onto that floor's outline, in `frame`'s millimetres. Two floors can be turned from each other by a hair, and
 		// the wedge between them is nothing a player drew. `of` is the floor it changes, if any. The tools fit an outline
-		// once, to show it, and the overloads that take a frame commit that very outline; those that take points fit it.
+		// once, to show it, and commit that very outline.
 		[[nodiscard]] geometry::Ring fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of = kInvalidFoundation) const;
 
 		// A drawn rectangle beside its neighbours, still a rectangle: turned whole to face as the floor it is drawn along,

@@ -352,8 +352,8 @@ TEST_F(DrawingWallNeighboursTest, AStillPointersFoundationFollowsTheGroundAsItIs
 	const float seam = -world_sim::testing::kSeenRadiusMeters;
 	seen.camera.setCenter(pointFromLanding(glm::vec2{seam, 0.0F}));
 	const auto floorAt = [&](float west, float east) {
-		const auto floor = drawing->world().commitFoundation(
-			construction::test::pointsAtMeters({{west, -1.0F}, {east, -1.0F}, {east, 1.0F}, {west, 1.0F}}), "Wood"
+		const auto floor = construction::test::commitFoundation(
+			drawing->world(), construction::test::pointsAtMeters({{west, -1.0F}, {east, -1.0F}, {east, 1.0F}, {west, 1.0F}}), "Wood"
 		);
 		EXPECT_TRUE(floor.ok());
 		drawing->world().setState(floor.id, construction::FoundationState::Built);
@@ -853,7 +853,7 @@ TEST_F(DrawingWallNeighboursTest, AFirstClickSnappedOntoAWallEndFromOutsideTheFo
 	freshTool(pixelsPerMeter);
 	construction::ConstructionWorld& built = drawing->world();
 	const auto						 foundation =
-		built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-20.0F, -10.0F}, {20.0F, -10.0F}, {20.0F, 10.0F}, {-20.0F, 10.0F}}), "Wood");
+		construction::test::commitFoundation(built, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-20.0F, -10.0F}, {20.0F, -10.0F}, {20.0F, 10.0F}, {-20.0F, 10.0F}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	built.setState(foundation.id, construction::FoundationState::Built);
 	const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;

@@ -6,6 +6,7 @@
 
 #include "construction/BuildableGround.h"
 #include "construction/ConstructionWorld.h"
+#include "construction/StructureFrame.h"
 
 #include <ecs/LandingPoints.test.h>
 #include <world/coordinates/Frame.h>
@@ -24,6 +25,8 @@
 #include <array>
 #include <cstdint>
 #include <numbers>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace construction::test {
@@ -83,6 +86,38 @@ namespace construction::test {
 			out.push_back(millimeters(point));
 		}
 		return out;
+	}
+
+	// A shape given as places, in the frame at its first, as a dev verb hands one over: a floor beside no other begins a
+	// structure there, and one beside another is fitted to it.
+	struct ShapeInItsFrame {
+		world::Frame   frame;
+		geometry::Ring ring;
+
+		explicit ShapeInItsFrame(const world::PointRing& places)
+			: frame(ringFrame(places)),
+			  ring(frame.millimeters(places)) {}
+	};
+
+	inline CommitResult commitFoundation(ConstructionWorld& store, const world::PointRing& places, std::string material) {
+		const ShapeInItsFrame shape(places);
+		return store.commitFoundation(shape.frame, store.fitted(shape.frame, shape.ring), std::move(material));
+	}
+
+	inline CommitStatus reshapeFoundation(ConstructionWorld& store, FoundationId floor, const world::PointRing& places) {
+		const ShapeInItsFrame shape(places);
+		return store.reshapeFoundation(floor, shape.frame, store.fitted(shape.frame, shape.ring, floor));
+	}
+
+	inline CommitResult commitExtension(ConstructionWorld& store, FoundationId target, const world::PointRing& places) {
+		const ShapeInItsFrame shape(places);
+		return store.commitExtension(target, shape.frame, store.fitted(shape.frame, shape.ring, target));
+	}
+
+	inline RemovalCommitResult
+	commitRemoval(ConstructionWorld& store, FoundationId target, const world::PointRing& piece, const world::PointRing& outline) {
+		const ShapeInItsFrame shape(piece);
+		return store.commitRemoval(target, shape.frame, shape.ring, shape.frame.millimeters(outline));
 	}
 
 	// The ends of the line a wall was drawn as.

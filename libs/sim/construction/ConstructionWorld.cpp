@@ -292,17 +292,6 @@ namespace construction {
 		return {CommitStatus::Ok, id};
 	}
 
-	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::PointRing& ring) {
-		if (find(id) == nullptr) {
-			return CommitStatus::UnknownFoundation;
-		}
-		if (ring.size() < 3) {
-			return CommitStatus::TooFewVertices;
-		}
-		const geometry::Ring own = inOwnFrame(ring);
-		return own.empty() ? CommitStatus::StructureTooLarge : reshapeFoundation(id, ringFrame(ring), fitted(ringFrame(ring), own, id));
-	}
-
 	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::RegionRings& region) {
 		Foundation* foundation = find(id);
 		if (foundation == nullptr) {
@@ -335,20 +324,6 @@ namespace construction {
 		setRegion(floor, berth->frame, std::move(berth->region));
 		piecesChanged();
 		return CommitStatus::Ok;
-	}
-
-	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::PointRing& ring) {
-		if (find(target) == nullptr) {
-			return {CommitStatus::UnknownFoundation, kInvalidFoundation};
-		}
-		if (ring.empty()) {
-			return {CommitStatus::TooFewVertices, kInvalidFoundation};
-		}
-		const geometry::Ring own = inOwnFrame(ring);
-		if (own.empty()) {
-			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
-		}
-		return commitExtension(target, ringFrame(ring), fitted(ringFrame(ring), own, target));
 	}
 
 	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring) {

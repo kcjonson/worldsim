@@ -211,7 +211,7 @@ TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {
 		GTEST_SKIP() << "nobody builds this near a pole";
 	}
 	construction::ConstructionWorld constructionWorld;
-	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
+	const auto						commit = construction::test::commitFoundation(constructionWorld, square(), "Wood");
 	ASSERT_TRUE(commit.ok());
 	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
 	ASSERT_NE(preset, nullptr);
@@ -230,7 +230,7 @@ TEST_F(DevWorldRefusalTest, ABlueprintIsNotFinishedOverATreeStillStandingOnIt) {
 		GTEST_SKIP() << "nobody builds this near a pole";
 	}
 	construction::ConstructionWorld constructionWorld;
-	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
+	const auto						commit = construction::test::commitFoundation(constructionWorld, square(), "Wood");
 	ASSERT_TRUE(commit.ok());
 	const world::Frame frame = constructionWorld.structureFrame(constructionWorld.get(commit.id)->structure);
 	const auto			span = constructionWorld.commitSegment(
@@ -269,7 +269,7 @@ TEST_F(DevWorldRefusalTest, AChainAskedForFlushStandsWhereTheWallToolPutsIt) {
 	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
 	ASSERT_NE(preset, nullptr);
 	construction::ConstructionWorld constructionWorld;
-	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
+	const auto						commit = construction::test::commitFoundation(constructionWorld, square(), "Wood");
 	ASSERT_TRUE(commit.ok());
 	const construction::Foundation& floor = *constructionWorld.get(commit.id);
 	const world::Frame&				frame = constructionWorld.structureFrame(floor.structure);

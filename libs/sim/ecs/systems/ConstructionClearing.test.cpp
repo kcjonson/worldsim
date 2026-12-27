@@ -481,8 +481,8 @@ namespace ecs::test {
 					cutFloor = topology.commitFoundation(frame, {{20000, 0}, {30000, 0}, {30000, 10000}, {20000, 10000}}, "wood").id;
 					EXPECT_TRUE(topology.setState(cutFloor, construction::FoundationState::Built));
 				}
-				const construction::RemovalCommitResult removal = topology.commitRemoval(
-					cutFloor,
+				const construction::RemovalCommitResult removal = construction::test::commitRemoval(
+					topology, cutFloor,
 					construction::test::points(kPart),
 					construction::test::points({{20000, 0}, {27000, 0}, {27000, 4000}, {30000, 4000}, {30000, 10000}, {20000, 10000}})
 				);

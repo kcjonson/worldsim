@@ -98,7 +98,7 @@ namespace world_sim::testing {
 		void buildAcrossTheEdge() {
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 foundation =
-				built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}), "Wood");
+				construction::test::commitFoundation(built, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}), "Wood");
 			ASSERT_TRUE(foundation.ok());
 			built.setState(foundation.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(
@@ -128,8 +128,8 @@ namespace world_sim::testing {
 		static constexpr glm::vec2 kRoom[] = {{-8.0F, -8.0F}, {8.0F, -8.0F}, {8.0F, 8.0F}, {-8.0F, 8.0F}};
 
 		static construction::FoundationId hostFoundation(world_sim::DrawingSystem& tool) {
-			const auto foundation = tool.world().commitFoundation(
-				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}), "Wood"
+			const auto foundation = construction::test::commitFoundation(
+				tool.world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}), "Wood"
 			);
 			EXPECT_TRUE(foundation.ok());
 			tool.world().setState(foundation.id, construction::FoundationState::Built);

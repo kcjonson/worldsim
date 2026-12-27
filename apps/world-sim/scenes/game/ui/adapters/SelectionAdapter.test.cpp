@@ -360,7 +360,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheFoundationPanelOffersModifyButNotWhileDemolishingOrOnAnExtension) {
 		construction::ConstructionWorld topology;
 		const auto						foundation =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(foundation.ok());
 		const ecs::EntityID entity = world.createEntity();
 		world.addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{});
@@ -375,7 +375,7 @@ namespace world_sim {
 		topology.setState(foundation.id, construction::FoundationState::Built);
 		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions, {}))) << "built";
 		const auto extension =
-			topology.commitExtension(foundation.id, construction::test::points(geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}));
+			construction::test::commitExtension(topology, foundation.id, construction::test::points(geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}));
 		ASSERT_TRUE(extension.ok());
 		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions, {})))
 			<< "built, an extension pending: the tool says so";
@@ -411,7 +411,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheRemovalPanelReadsItsStateWhatComesBackAndCancelUntilTheFloorIsBeingTakenUp) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const ecs::EntityID floorEntity = world.createEntity();
@@ -426,8 +426,8 @@ namespace world_sim {
 		const auto across = topology.commitSegment(construction::test::landingFrame(), {5000, 3000}, {7000, 3000}, "Wood", "Standard", floor.id, topology.version());
 		ASSERT_TRUE(inPart.ok() && across.ok());
 		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
-		const auto removal = topology.commitRemoval(
-			floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+		const auto removal = construction::test::commitRemoval(
+			topology, floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
 			construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 		);
 		ASSERT_TRUE(removal.ok());
@@ -526,7 +526,7 @@ namespace world_sim {
 		}
 
 		construction::FoundationId commitFoundation(const std::vector<cedar::Vec2>& meters) {
-			const auto made = topology.commitFoundation(construction::test::pointsAtMeters(meters), "Wood");
+			const auto made = construction::test::commitFoundation(topology, construction::test::pointsAtMeters(meters), "Wood");
 			EXPECT_TRUE(made.ok());
 			return made.id;
 		}
@@ -892,11 +892,11 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheModelShowsARemoval) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
+			construction::test::commitFoundation(topology, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
-		const auto removal = topology.commitRemoval(
-			floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+		const auto removal = construction::test::commitRemoval(
+			topology, floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
 			construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 		);
 		ASSERT_TRUE(removal.ok());
