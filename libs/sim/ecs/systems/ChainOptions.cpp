@@ -2195,7 +2195,7 @@ namespace ecs {
 				continue;
 			}
 			const ChainOffer& offer = chainOffers[option.chainOffer];
-			if (!offer.stocks || !offer.carriesIn || claimedCargo(decision.currentTask, offer.goal.rootGoalId, offer.goal.item) == 0) {
+			if (!offer.goal.stocks || !offer.carriesIn || claimedCargo(decision.currentTask, offer.goal.rootGoalId, offer.goal.item) == 0) {
 				continue;
 			}
 			// Of goods for more than one storage container, those of the trip he is on.
@@ -2809,7 +2809,6 @@ namespace ecs {
 			const uint32_t item = haul.source.item;
 			for (const OpenStorage::Way& way : haul.ways) {
 				ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}};
-				offer.stocks = true;
 				offer.missingShare = way.choice.missingShare;
 				offer.waitedHours = haul.waitedHours;
 				offer.source = haul.source;
@@ -2820,6 +2819,7 @@ namespace ecs {
 					.item = item,
 					.quantity = 1,
 					.refills = way.choice.isShort,
+					.stocks = true,
 					.uniqueItem = haul.source.uniqueItem,
 					.owner = haul.owner,
 				};
@@ -3000,12 +3000,14 @@ namespace ecs {
 			const uint64_t	  root = offer.goal.rootGoalId;
 			const uint32_t	  item = offer.goal.item;
 			if (offer.gatheringLeg == GatheringLeg::CarryIn) {
+				const EntityID					into = offer.destination.entity();
+				const std::optional<GoodsBound> bound = offer.goal.stocks ? boundForStorage(task, item) : std::nullopt;
+				const bool						pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->pulledFor == into;
 				option.gatheringRank = gatheringRank(
 					GatheringLeg::CarryIn,
-					{.deliveryChosen =
-						 deliveringTo(task, root, item) &&
-						 (deliveryDestination(task) == static_cast<uint64_t>(offer.destination.entity()) ||
-						  (task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity())))}
+					{.deliveryChosen = pulledForIt || (deliveringTo(task, root, item) &&
+													   (deliveryDestination(task) == static_cast<uint64_t>(into) ||
+														(task.suspended && adoptsSuspended(*task.suspended, offer.goal, into))))}
 				);
 			} else if (option.status == OptionStatus::Available && offer.trip.has_value()) {
 				// The leg he is on holds unless another beats it by more than the in-progress margin, as the cut his query
@@ -3154,6 +3156,15 @@ namespace ecs {
 			return;
 		}
 		const Task& task = decision.currentTask;
+		const auto	bringsIn = [&](const EvaluatedOption& option, uint32_t item) {
+			return option.status == OptionStatus::Available && carriesIn(option, item) &&
+				   chainOffers[option.chainOffer].gatheringLeg == GatheringLeg::CarryIn;
+		};
+		// The delivery his goods set out for is on offer.
+		const auto deliversOn = [&](const EvaluatedOption& option, uint32_t item) {
+			return bringsIn(option, item) &&
+				   (option.gatheringRank == kGatheringRankChosenDelivery || gathersFor(task, chainOffers[option.chainOffer].goal.rootGoalId, item));
+		};
 		for (const EvaluatedOption& delivery : options) {
 			// One he has chosen to walk is walked to its end (kGatheringRankChosenDelivery).
 			if (delivery.status != OptionStatus::Available || delivery.chainOffer >= chainOffers.size() || delivery.gatheringRank != 0) {
@@ -3161,9 +3172,15 @@ namespace ecs {
 			}
 			const ChainOffer& offer = chainOffers[delivery.chainOffer];
 			const ChainGoal&  goal = offer.goal;
-			// A load whose claims ended with it still on him goes in as well, or a better haul would have him put it down.
-			const bool leftOnHim = std::ranges::find(task.abandoned, goal.item, &AbandonedCargo::itemDefNameId) != task.abandoned.end();
-			if (!offer.stocks || offer.gatheringLeg != GatheringLeg::CarryIn || (!leftOnHim && !gathersFor(task, goal.rootGoalId, goal.item))) {
+			if (!goal.stocks || offer.gatheringLeg != GatheringLeg::CarryIn) {
+				continue;
+			}
+			// A load for storage whose claims ended, or whose storage container takes no more, goes in as well, or a better haul
+			// would have him put it down.
+			const std::optional<GoodsBound> bound = boundForStorage(task, goal.item);
+			const bool						leftOnHim =
+				bound.has_value() && std::ranges::none_of(options, [&](const EvaluatedOption& option) { return deliversOn(option, goal.item); });
+			if (!leftOnHim && !gathersFor(task, goal.rootGoalId, goal.item)) {
 				continue;
 			}
 			const auto topUp = std::ranges::find_if(options, [&](const EvaluatedOption& option) {
@@ -3191,10 +3208,17 @@ namespace ecs {
 				topUp->gatheringRank = gatheringRank(*chainOffers[topUp->chainOffer].gatheringLeg, {.dearer = true});
 			}
 			// Every storage container that takes these goods, so that they go to the best of them and not only to the one he set
-			// out for. Goods pulled out of one are no gathering (gathersFor), and go where they were pulled for.
+			// out for. Goods pulled out of one get here only once the one they were pulled for takes them no more, and go back
+			// where they came from only when nothing else takes them.
+			const auto wherePulledFrom = [&](const EvaluatedOption& option) {
+				return bound.has_value() && bound->pulledFrom != kInvalidEntity && chainOffers[option.chainOffer].destination.entity() == bound->pulledFrom;
+			};
+			const bool elsewhere = std::ranges::any_of(options, [&](const EvaluatedOption& option) {
+				return option.tier == delivery.tier && bringsIn(option, goal.item) && !wherePulledFrom(option);
+			});
 			for (EvaluatedOption& carryIn : options) {
-				if (carryIn.status == OptionStatus::Available && carryIn.tier == delivery.tier && carriesIn(carryIn, goal.item) &&
-					chainOffers[carryIn.chainOffer].gatheringLeg == GatheringLeg::CarryIn && carryIn.gatheringRank == 0) {
+				if (carryIn.tier == delivery.tier && bringsIn(carryIn, goal.item) && carryIn.gatheringRank == 0 &&
+					!(elsewhere && wherePulledFrom(carryIn))) {
 					carryIn.gatheringRank = gatheringRank(GatheringLeg::CarryIn, {.addsNoMore = true});
 				}
 			}
@@ -3257,28 +3281,19 @@ namespace ecs {
 			if (!goal.refills || goal.uniqueItem != kInvalidEntity || work == nullptr || !work->source.has_value()) {
 				return std::nullopt;
 			}
-			auto ask = [&, asked = offer](std::size_t alternates) mutable {
-				return askChainQuery(
-					decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, alternates, std::nullopt, std::nullopt,
-					std::nullopt
-				);
-			};
-			const auto firstFree = [&](std::span<const queries::QueryCandidate> known) {
-				const auto free = std::ranges::find_if(known, [&](const queries::QueryCandidate& candidate) {
-					const ChainTarget from = chainTargetOf(candidate);
-					return !spokenFor(from, candidate.left) && !chainRefused(decision.entity, offer, from) &&
-						   chainRouteEnd(decision, from).has_value();
-				});
-				return free != known.end() ? std::optional(*free) : std::nullopt;
-			};
-			queries::QueryResult				   picked = ask(others.size());
-			std::optional<queries::QueryCandidate> free = firstFree(picked.ranked);
-			// As many as the others speak for may be refused him or out of reach besides: then every one is asked for.
-			if (!free.has_value() && picked.ranked.size() > others.size()) {
-				picked = ask(std::max<std::size_t>(picked.visits, 1));
-				free = firstFree(picked.ranked);
-			}
-			if (!free.has_value()) {
+			// Beside those the others speak for, a few may be refused him or out of reach. Past that many he counts on none.
+			constexpr std::size_t	   kSourcesPassedOver = 8;
+			ChainOffer				   asked = offer;
+			const queries::QueryResult picked = askChainQuery(
+				decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, others.size() + kSourcesPassedOver,
+				std::nullopt, std::nullopt, std::nullopt
+			);
+			const auto free = std::ranges::find_if(picked.ranked, [&](const queries::QueryCandidate& candidate) {
+				const ChainTarget from = chainTargetOf(candidate);
+				return !spokenFor(from, candidate.left) && !chainRefused(decision.entity, offer, from) &&
+					   chainRouteEnd(decision, from).has_value();
+			});
+			if (free == picked.ranked.end()) {
 				return std::nullopt;
 			}
 			source = chainTargetOf(*free);
@@ -3331,7 +3346,7 @@ namespace ecs {
 
 	void AIDecisionSystem::noteNextWork(const ChainDecision& decision, DecisionTrace& trace) {
 		const EvaluatedOption* selected = trace.getSelected();
-		if (selected == nullptr || selected->chainOffer >= chainOffers.size() || !chainOffers[selected->chainOffer].stocks ||
+		if (selected == nullptr || selected->chainOffer >= chainOffers.size() || !chainOffers[selected->chainOffer].goal.stocks ||
 			chainOffers[selected->chainOffer].gatheringLeg != GatheringLeg::CarryIn) {
 			return;
 		}
@@ -3368,7 +3383,7 @@ namespace ecs {
 		};
 		for (EvaluatedOption& haul : trace.options) {
 			const ChainOffer* lifts = offered(haul);
-			if (lifts == nullptr || !lifts->stocks || lifts->carriesIn || m_registry.getToolType(lifts->goal.item).empty()) {
+			if (lifts == nullptr || !lifts->goal.stocks || lifts->carriesIn || m_registry.getToolType(lifts->goal.item).empty()) {
 				continue;
 			}
 			const bool hisTool = std::ranges::any_of(trace.options, [&](const EvaluatedOption& cut) {
@@ -3877,7 +3892,7 @@ namespace ecs {
 		}
 		// Scored even with no room for it now: he may bring in what he holds to go for it (weighTopUps).
 		if (ChainOffer& offered = chainOffers.back(); toContainer) {
-			offered.stocks = true;
+			offered.goal.stocks = true;
 			const bool	   pile = m_loosePiles != nullptr && offered.source.kind() == ChainTarget::Kind::Thing && offered.source.defNameId == item;
 			const EntityID lying = pile ? m_loosePiles->find(*world, item, offered.source.position) : kInvalidEntity;
 			offered.waitedHours = hoursWaited(lying != kInvalidEntity ? world->getComponent<ResourceStack>(lying) : nullptr, decision.now);
@@ -4926,6 +4941,12 @@ namespace ecs {
 			lies != nullptr && memory.getWorldEntity(*lies) == nullptr && ownerOf(*world, offer.target.uniqueItem) == entity) {
 			memory.rememberWorldEntity(offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId));
 		}
+		// Goods left of a pull keep where they came from, unless they go back there.
+		const std::optional<GoodsBound> bound = offer.carriesIn && offer.goal.stocks ? boundForStorage(task, offer.goal.item) : std::nullopt;
+		EntityID						pulledFrom = bound.has_value() ? bound->pulledFrom : cargo ? cargo->pulledFrom : kInvalidEntity;
+		if (pulledFrom == offer.destination.entity()) {
+			pulledFrom = kInvalidEntity;
+		}
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
 		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
@@ -4949,7 +4970,9 @@ namespace ecs {
 		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {
 			task.deliveryChosen = true;
 		}
-		task.pulled = task.pulled || (run == ChainRun::Running && cargo && cargo->pulled);
+		if (run == ChainRun::Running && pulledFrom != kInvalidEntity) {
+			task.pulledFrom = pulledFrom;
+		}
 		if (task.suspended) {
 			m_claims.suspend(entity, task);
 		}

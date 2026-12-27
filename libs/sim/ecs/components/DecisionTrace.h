@@ -129,7 +129,7 @@ namespace ecs {
 		float	distanceFactor = 0.0F; // 0 at his feet, and falling for good with distance
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
-		// Work stocking a storage container only (ChainOffer::stocks): destination storage container's level (0..3) *
+		// Work stocking a storage container only (ChainGoal::stocks): destination storage container's level (0..3) *
 		// weight. Orders stocking work WITHIN its rung; 0 for every non-stocking option. Never crosses a tier (tier is
 		// compared first).
 		int16_t storagePriorityBias = 0;

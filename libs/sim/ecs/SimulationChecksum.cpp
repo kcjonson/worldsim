@@ -442,7 +442,7 @@ namespace ecs {
 			}
 			hash.addAll(
 				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.goal.expectedYield,
-				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
+				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.stocks, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
 				chain.takenItem, chain.takenQuantity, chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff,
 				chain.goodsTaken, chain.goodsClaimed, chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
 			);
@@ -485,12 +485,12 @@ namespace ecs {
 					   [](StateHash& hash, const Task& task) {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
-							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulled,
+							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
 							   task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
 							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
-							   into.addAll(cargo.itemDefNameId, cargo.quantity);
+							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.pulledFor);
 						   });
 						   add(hash, task.chain);
 					   }
@@ -579,7 +579,7 @@ namespace ecs {
 				const SuspendedWork& suspended = *task.suspended;
 				hash.addAll(
 					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
-					suspended.row.index, suspended.letGo, suspended.pulled
+					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom
 				);
 				add(hash, suspended.claims);
 			}

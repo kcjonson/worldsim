@@ -282,9 +282,9 @@ struct ChainOffer {
 	/// lies past the minimum belongs to a higher one, which would take it from where it lies (mostForRefill).
 	uint32_t shortage = 0;
 	bool	 restGoesHigher = false;
-	/// It stocks a storage container: scored by the storage container's priority for the item; by how much of the minimum it
-	/// fills (goal.refills) is missing, what others bring counted as there; and by the game hours the pile it lifts has lain.
-	bool   stocks = false;
+	/// Work stocking a storage container (goal.stocks) is scored by the storage container's priority for the item; by how much
+	/// of the minimum it fills (goal.refills) is missing, what others bring counted as there; and by the game hours the pile it
+	/// lifts has lain.
 	float  missingShare = 0.0F;
 	double waitedHours = 0.0;
 	/// Work as far as its whole trip, to its source and on to its destination, so with goods in hand for storage only what it

@@ -5997,20 +5997,26 @@ namespace ecs::test {
 	}
 
 	// Pulled goods go where they were pulled for, though the storage container they came from is at hand and scores better:
-	// back in it, they would be pulled again for ever. A need met on the way changes nothing.
+	// back in it, they would be pulled again for ever. A need met on the way changes nothing, nor does the player taking him over
+	// or work on another rung. Once that one takes them no more they go to any other before the one they came from.
 	TEST_F(ChainPullTest, PulledGoodsNeverGoBackWhereTheyCameFrom) {
+		enum class TakenOffBy : uint8_t { Nothing, Need, Player };
 		struct Case {
 			const char*		name;
 			StoragePriority from;
 			StoragePriority to;
 			glm::vec2		at;
 			uint32_t		minimum;
-			bool			getsThirsty;
+			TakenOffBy		takenOffBy;
+			bool			stopsTaking = false; // and another storage container beside it takes them
 		};
 		for (const Case& each : {
-				 Case{"Low to Medium, far off", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, false},
-				 Case{"the same, with a need on the way", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, true},
-				 Case{"Critical to a Low one short of its minimum", StoragePriority::Critical, StoragePriority::Low, {64.0F, 0.0F}, 6, false},
+				 Case{"Low to Medium, far off", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Nothing},
+				 Case{"the same, with a need on the way", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Need},
+				 Case{"the same, and the player takes him over", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Player},
+				 Case{"it stops taking them", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Nothing, true},
+				 Case{"it stops taking them once the player has let him go", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Player, true},
+				 Case{"Critical to a Low one short of its minimum", StoragePriority::Critical, StoragePriority::Low, {64.0F, 0.0F}, 6, TakenOffBy::Nothing},
 			 }) {
 			SCOPED_TRACE(each.name);
 			TearDown();
@@ -6023,7 +6029,7 @@ namespace ecs::test {
 			ASSERT_TRUE(running(colonist, "pull_from_container"));
 			ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
 			ASSERT_EQ(held(from), 0U);
-			if (each.getsThirsty) {
+			if (each.takenOffBy == TakenOffBy::Need) {
 				remember(colonist, {6.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 				setNeed(colonist, "recreation", 5.0F);
 				decideAtOnce(colonist);
@@ -6031,10 +6037,25 @@ namespace ecs::test {
 				ASSERT_TRUE(running(colonist, "unwind"));
 				setNeed(colonist, "recreation", 100.0F);
 			}
+			if (each.takenOffBy == TakenOffBy::Player) {
+				ASSERT_TRUE(runUntil([&] { return position(colonist).x >= 10.0F; }));
+				ai->enterControl(colonist);
+				world->update(kTick);
+				ai->releaseControl(colonist);
+				ASSERT_EQ(inventory(colonist).getQuantity("Stick"), 6U);
+			}
+			StorageRoot last = to;
+			if (each.stopsTaking) {
+				last = ruledRoot(colonist, each.at + glm::vec2{0.0F, 6.0F}, "Stick", 0, each.to);
+				const auto category = assets::AssetRegistry::Get().getDefinition("Stick")->category;
+				world->getComponent<StorageConfiguration>(to.container)->refuseItem("Stick", category);
+				storageChanged(*world);
+				decideAtOnce(colonist);
+			}
 			bool putBack = false;
 			ASSERT_TRUE(runUntil([&] {
 				putBack = putBack || held(from) > 0;
-				return putBack || held(to) >= 6U;
+				return putBack || held(last) >= 6U;
 			}, 200.0F));
 			EXPECT_FALSE(putBack);
 			EXPECT_TRUE(dropped.empty());

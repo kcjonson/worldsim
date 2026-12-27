@@ -178,16 +178,38 @@ struct SuspendedWork {
 	/// He is out searching for a need's source, which may take hours, so the record holds its goods for no one until another
 	/// chain starts. On the record, not read off the running chain, so it lasts from one leg of a search to the next.
 	bool letGo = false;
-	/// Task::pulled of the task it was.
-	bool pulled = false;
+	/// ChainGoal::stocks and Task::pulledFrom of the task it was.
+	bool	 stocks = false;
+	EntityID pulledFrom = kInvalidEntity;
+};
+
+/// Where goods on a colonist were bound.
+struct GoodsBound {
+	/// For storage: brought in before a better haul.
+	bool stocks = false;
+	/// Taken out of this storage container for that one; none for goods gathered.
+	EntityID pulledFrom = kInvalidEntity;
+	EntityID pulledFor = kInvalidEntity;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
-/// ended: the item and how many units (an entry of Task::abandoned).
+/// ended: the item, how many units, and where they were bound (an entry of Task::abandoned).
 struct AbandonedCargo {
-	uint32_t itemDefNameId = 0;
-	uint32_t quantity = 0;
+	uint32_t   itemDefNameId = 0;
+	uint32_t   quantity = 0;
+	GoodsBound bound;
 };
+
+/// The storage container, site, or station the Inbound of `item` names; none with no such claim.
+template <uint8_t Capacity>
+[[nodiscard]] EntityID inboundOf(const BasicClaimList<Capacity>& claims, uint32_t itemDefNameId) {
+	for (const Claim& claim : claims) {
+		if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
+			return static_cast<EntityID>(claim.target().entityId());
+		}
+	}
+	return kInvalidEntity;
+}
 
 /// One source a need's route request names: where the source is, where a route to it ends (beside the
 /// placed obstacle it lies in, or the source itself), and what the task takes from it (the Task fields
@@ -316,9 +338,9 @@ struct Task {
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
 
-	/// The goods it carries for its root were taken out of a storage container for the one they go to: the delivery was chosen
-	/// at the take. Any other storage container, the one they came from too, would only have them pulled again.
-	bool pulled = false;
+	/// The storage container the goods it carries for its root were taken out of for the one they go to: the delivery was
+	/// chosen at the take. Any other storage container, this one too, would only have them pulled again. None for other goods.
+	EntityID pulledFrom = kInvalidEntity;
 
 	/// The chain's progress: its chain and step, its targets, and what its takes lifted; the task is active while its chain
 	/// is. Reset by clear().
@@ -415,33 +437,48 @@ struct Task {
 	/// The record's delivery has ended with its goods still held: the record goes and its cargo is abandoned.
 	void abandonSuspended() {
 		if (suspended) {
-			abandon(suspended->claims);
+			const uint32_t item = suspended->itemDefNameId;
+			abandon(item, cargoOnClaims(suspended->claims, suspended->rootGoalId, item), suspendedBound());
 		}
 		suspended.reset();
 	}
 
+	/// Where the goods of the running chain, or of the record, are bound.
+	[[nodiscard]] GoodsBound chainBound(uint32_t itemDefNameId) const {
+		if (chain.goal.item != itemDefNameId) {
+			return {};
+		}
+		return {
+			.stocks = chain.goal.stocks,
+			.pulledFrom = pulledFrom,
+			.pulledFor = pulledFrom != kInvalidEntity ? chain.destination.entity() : kInvalidEntity
+		};
+	}
+	[[nodiscard]] GoodsBound suspendedBound() const {
+		return {
+			.stocks = suspended->stocks,
+			.pulledFrom = suspended->pulledFrom,
+			.pulledFor = suspended->pulledFrom != kInvalidEntity ? inboundOf(suspended->claims, suspended->itemDefNameId) : kInvalidEntity
+		};
+	}
+
 	/// Note `quantity` of the item as abandoned, beside what is already noted.
-	void abandon(uint32_t itemDefNameId, uint32_t quantity) {
+	void abandon(uint32_t itemDefNameId, uint32_t quantity, const GoodsBound& bound = {}) {
 		if (itemDefNameId == 0 || quantity == 0) {
 			return;
 		}
 		for (AbandonedCargo& cargo : abandoned) {
 			if (cargo.itemDefNameId == itemDefNameId) {
 				cargo.quantity += quantity;
+				cargo.bound.stocks = cargo.bound.stocks || bound.stocks;
+				if (bound.pulledFrom != kInvalidEntity) {
+					cargo.bound.pulledFrom = bound.pulledFrom;
+					cargo.bound.pulledFor = bound.pulledFor;
+				}
 				return;
 			}
 		}
-		abandoned.push_back({.itemDefNameId = itemDefNameId, .quantity = quantity});
-	}
-
-	/// Note the cargo `ended` carried toward each root its InFlight names as abandoned.
-	template <uint8_t Capacity>
-	void abandon(const BasicClaimList<Capacity>& ended) {
-		for (const Claim& claim : ended) {
-			if (claim.kind() == ClaimKind::InFlight) {
-					abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target().goalId(), claim.itemDefNameId()));
-			}
-		}
+		abandoned.push_back({.itemDefNameId = itemDefNameId, .quantity = quantity, .bound = bound});
 	}
 
 	/// Note the cargo the task's own claims carry as abandoned: every way a task ends without delivering calls this
@@ -466,7 +503,7 @@ struct Task {
 			const uint32_t item = claim.itemDefNameId();
 			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
 			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
-				abandon(item, std::min(cargoOnClaims(claims, claim.target().goalId(), item), held));
+			abandon(item, std::min(cargoOnClaims(claims, claim.target().goalId(), item), held), chainBound(item));
 		}
 		if (chain.carriesOff) {
 			abandon(chain.takenItem, chain.takenQuantity);
@@ -489,7 +526,7 @@ struct Task {
 		standsInUseArea = false;
 		targetPosition = {};
 		deliveryChosen = false;
-		pulled = false;
+		pulledFrom = kInvalidEntity;
 		chain = ChainProgress{};
 		boundForSleep = false;
 		bumpedBy = kInvalidEntity;

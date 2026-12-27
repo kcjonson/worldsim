@@ -360,6 +360,9 @@ with an id that is set down is the same thing where it lies.
 So a marked bush's sticks that nothing takes lie beside the bush, and he goes on to the next mark. Sticks something takes
 stay with him from mark to mark, since marked work outranks stocking, and go in after the last.
 
+A note keeps where the goods were bound (`GoodsBound`): for storage or not, and for goods pulled out of a storage container
+which one that was and which they were for. A carry-in takes that on again.
+
 Goods no work of his gathered (a dev verb's gift) carry no note and stay with him until a put of the same item.
 
 One tool of those noted he keeps, when the work he turns to begins with getting one of that kind and he has none of his
@@ -530,7 +533,7 @@ packaged item is never put down as a pile (`place_packaged`, below).
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
 committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
 felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds. Work on the rung of its
-carry-in to storage never comes to that: goods on his record, or noted as abandoned, are brought in before it
+carry-in to storage never comes to that: goods he holds for storage, on his record or noted as abandoned too, are brought in before it
 (`AIDecisionSystem::weighTopUps`).
 
 ### Place a packaged item (`place_packaged`)

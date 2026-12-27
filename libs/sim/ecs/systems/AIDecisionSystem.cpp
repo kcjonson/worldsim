@@ -189,7 +189,7 @@ namespace ecs {
 				return;
 			}
 
-			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
+			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].goal.stocks ? &offers[option.chainOffer] : nullptr;
 
 			// Decreasing with distance, so of two alike the nearer wins within a tier.
 			const bool addsToWalkIn = loadWalk.has_value() && stockingChain != nullptr && stockingChain->wholeTrip;

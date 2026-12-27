@@ -5431,6 +5431,51 @@ namespace ecs::test {
 		}
 	}
 
+	// The storage container he is walking his load to stops taking it: it goes to the other one that takes it before a Stick close
+	// by that scores better, and an armful is not put down for that Stick.
+	TEST_F(HaulingScoreTest, ALoadItsStorageContainerStopsTakingGoesToAnotherFirst) {
+		for (const char* item : {"Stone", "Wood"}) {
+			SCOPED_TRACE(item);
+			startOver();
+			const EntityID				  box = boxFor({0.0F, 0.0F}, item, 0);
+			const EntityID				  farther = boxFor({0.0F, 30.0F}, item, 0);
+			const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
+			const std::array<EntityID, 1> hauler{createColonist({60.0F, 0.0F})};
+			for (const glm::vec2 at : {glm::vec2{0.0F, 0.0F}, glm::vec2{0.0F, 30.0F}, glm::vec2{63.0F, 0.0F}}) {
+				remember(hauler[0], at, "StorageContainer", assets::CapabilityType::Storage);
+			}
+			lay(hauler, {60.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId(item), 2);
+			ASSERT_TRUE(lift(hauler, item));
+			ASSERT_EQ(carried(hauler[0], item), 2U);
+			ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(box));
+			world->getComponent<StorageConfiguration>(box)->refuseItem(item, assets::ItemCategory::RawMaterial);
+			ecs::storageChanged(*world);
+			lay(hauler, {62.0F, 0.0F}, stickId, 1);
+			ASSERT_TRUE(runUntil([&] { return stored(farther, item) + stored(nearBox, "Stick") > 0; }));
+			EXPECT_EQ(stored(farther, item), 2U) << "he went for the Stick first";
+			EXPECT_TRUE(runUntil([&] { return stored(nearBox, "Stick") == 1; }));
+		}
+	}
+
+	// Stones fetched for a craft that is cancelled were never for storage: they wait in his pack for a Stick close by that scores
+	// better, and go in after it.
+	TEST_F(HaulingScoreTest, WhatIsLeftOfACraftCompetesByScore) {
+		const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
+		const EntityID				  station = makeStation({58.0F, 0.0F}, {{"Stone", 3}}, 1);
+		const std::array<EntityID, 1> hauler{createColonist({60.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(hauler[0], {63.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {60.0F, 0.0F}, stoneId, 3);
+		ASSERT_TRUE(lift(hauler, "Stone"));
+		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(station));
+		const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+		world->getComponent<WorkQueue>(station)->removeJob("Recipe_Flow");
+		lay(hauler, {62.0F, 0.0F}, stickId, 1);
+		ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(nearBox, "Stick") > 0; }));
+		EXPECT_EQ(stored(nearBox, "Stick"), 1U) << "he walked the stones in first";
+		EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") == 3; }));
+	}
+
 	// The spec's examples with empty hands, and a container one short whose goods are as near as the rest. He stands at the
 	// containers, so each trip is twice the way to its goods.
 	TEST_F(HaulingScoreTest, WithEmptyHandsHeChoosesAsTheSpecsExamplesSay) {

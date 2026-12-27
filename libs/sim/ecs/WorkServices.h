@@ -65,8 +65,12 @@ namespace ecs {
 	}
 
 	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)? He has from the take
-	/// where he pulled them for it (Task::pulled), a need he left them for or not.
+	/// where he pulled them for it (Task::pulledFrom), a need he left them for or not.
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
+
+	/// Where the goods of `item` he holds for storage are bound, whatever became of the work that brought them: his running
+	/// chain's, his record's, or noted as abandoned. None for goods that were for a craft or a build site.
+	[[nodiscard]] std::optional<GoodsBound> boundForStorage(const Task& task, uint32_t item);
 
 	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
 	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
