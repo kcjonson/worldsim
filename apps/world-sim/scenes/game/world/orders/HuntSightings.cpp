@@ -40,13 +40,17 @@ namespace world_sim {
 			}
 		}
 		for (auto& [creature, top] : tops) {
-			top = followSighting(top, world, movers, creature, sight, boxes, ground);
+			const auto* appearance = world.getComponent<ecs::Appearance>(creature);
+			if (appearance != nullptr && sight.seesCreature(world, movers, creature)) {
+				top.held = worldview::spriteTop(*movers.at(creature, movers.latest()), *appearance, boxes, ground);
+			}
+			top.badge = followSighting(top.held, world, movers, creature, sight, boxes, ground);
 		}
 	}
 
 	std::optional<world::WorldPoint> HuntSightings::lastSeen(ecs::EntityID creature) const {
 		const auto found = tops.find(creature);
-		return found != tops.end() ? found->second : std::nullopt;
+		return found != tops.end() ? found->second.badge : std::nullopt;
 	}
 
 	std::vector<ecs::EntityID> HuntSightings::heldBadgesUnder(
@@ -56,10 +60,10 @@ namespace world_sim {
 		const float								   lift = badgeLiftPx(screen.uiScale);
 		std::vector<std::pair<float, ecs::EntityID>> hits;
 		for (const auto& [creature, top] : tops) {
-			if (!top.has_value() || !world.isAlive(creature) || sight.seesCreature(world, movers, creature)) {
+			if (!top.badge.has_value() || !world.isAlive(creature) || sight.seesCreature(world, movers, creature)) {
 				continue;
 			}
-			const cedar::Vec2 onScreen = screen.camera.worldToScreen(*top, screen.viewportW, screen.viewportH, screen.pixelsPerMeter);
+			const cedar::Vec2 onScreen = screen.camera.worldToScreen(*top.badge, screen.viewportW, screen.viewportH, screen.pixelsPerMeter);
 			const float		  distance = glm::length(glm::vec2(onScreen.x, onScreen.y - lift) - at);
 			if (distance <= radius) {
 				hits.emplace_back(distance, creature);

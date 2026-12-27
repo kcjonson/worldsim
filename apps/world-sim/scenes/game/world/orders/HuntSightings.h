@@ -45,14 +45,15 @@ namespace world_sim {
 	class HuntSightings {
 	  public:
 		/// Carries the top of every creature a mark is on a frame on (followSighting), sprite boxes read through `boxes`;
-		/// a top goes with its mark. The marks are walked only when their version moves; a frame walks the hunted
+		/// a top goes with its mark. Out of sight it holds over where the creature truly stood when last in sight, which the
+		/// picture may not have reached. The marks are walked only when their version moves; a frame walks the hunted
 		/// creatures alone.
 		void update(
 			const ecs::World& world, const worldview::DrawnMovers& movers, const ecs::MarkRegistry& marks, const PlayerSight& sight,
 			worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
 		);
 
-		/// Where the player last saw `creature`'s top; none while no mark is on it, or before he first saw it.
+		/// The top `creature`'s badge stands on; none while no mark is on it, or before the player first saw it.
 		[[nodiscard]] std::optional<world::WorldPoint> lastSeen(ecs::EntityID creature) const;
 
 		/// The marked creatures out of sight whose held badge is under `at` (logical px), nearest first. A held badge
@@ -62,8 +63,12 @@ namespace world_sim {
 		) const;
 
 	  private:
-		std::map<ecs::EntityID, std::optional<world::WorldPoint>> tops;
-		std::optional<uint64_t>									  marksVersion;
+		struct Top {
+			std::optional<world::WorldPoint> badge;
+			std::optional<world::WorldPoint> held; // the badge's once out of sight
+		};
+		std::map<ecs::EntityID, Top> tops;
+		std::optional<uint64_t>		 marksVersion;
 	};
 
 } // namespace world_sim

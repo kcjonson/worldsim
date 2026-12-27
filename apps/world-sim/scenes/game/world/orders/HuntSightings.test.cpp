@@ -161,8 +161,8 @@ namespace world_sim {
 		EXPECT_FALSE(finds(atNear + glm::vec2(0.0F, badgeLiftPx(kUiScale)))) << "on the top itself: the badge stands its lift above it";
 	}
 
-	// With the picture behind the simulation, the badge stands over the deer as it is drawn and is clicked there, and holds
-	// there when the drawn deer goes out of sight.
+	// With the picture behind the simulation, a deer shows only while both where it is drawn and where it stands are in
+	// sight. The badge is over it as drawn, holds over where it was truly seen last, and is clicked where it is.
 	TEST_F(HuntSightingsTest, ABadgeIsWhereItsDeerIsDrawn) {
 		const ecs::EntityID deer = deerAt({0.0F, 0.0F});
 		const double		before = movers.latest();
@@ -172,22 +172,30 @@ namespace world_sim {
 		movers.showAt(before);
 		ecs::MarkRegistry marks;
 		marks.markCreature({.index = 0}, deer, 0, ecs::placeOf(world, deer), 0.0);
-		HuntSightings sightings;
+		const PlayerSight onlyDrawn{.visible = [](world::WorldPoint point) { return ecs::test::metersFromLanding(point).x < 0.5F; }};
+		const PlayerSight onlyTrue{.visible = [](world::WorldPoint point) { return ecs::test::metersFromLanding(point).x > 0.5F; }};
+		HuntSightings	  sightings;
+		for (const PlayerSight& half : {onlyDrawn, onlyTrue}) {
+			EXPECT_FALSE(half.seesCreature(world, movers, deer));
+			sightings.update(world, movers, marks, half, boxes, kGround);
+			EXPECT_FALSE(sightings.lastSeen(deer).has_value());
+		}
+		EXPECT_TRUE(seeing.seesCreature(world, movers, deer));
 		sightings.update(world, movers, marks, seeing, boxes, kGround);
 		ASSERT_TRUE(sightings.lastSeen(deer).has_value());
-		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(deer)).x, 0.0F, 0.01F);
+		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(deer)).x, 0.0F, 0.01F) << "over it as drawn";
 
-		movers.showAt(movers.latest());
-		sightings.update(world, movers, marks, blind, boxes, kGround);
+		sightings.update(world, movers, marks, onlyDrawn, boxes, kGround);
+		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(deer)).x, 1.0F, 0.01F) << "where it was when last in sight";
 		world::WorldCamera camera;
 		camera.setCenter(ecs::test::kLanding);
 		camera.setZoom(4.0F);
 		const BadgeScreen screen{.camera = camera, .viewportW = 1000, .viewportH = 1000, .pixelsPerMeter = 16.0F, .uiScale = 1.0F};
 		const cedar::Vec2 top = camera.worldToScreen(*sightings.lastSeen(deer), 1000, 1000, 16.0F);
 		const glm::vec2	  badge(top.x, top.y - badgeLiftPx(1.0F));
-		EXPECT_EQ(sightings.heldBadgesUnder(badge, screen, world, movers, blind), std::vector{deer});
-		const glm::vec2 aMetreOn = badge + glm::vec2(64.0F, 0.0F);
-		EXPECT_TRUE(sightings.heldBadgesUnder(aMetreOn, screen, world, movers, blind).empty()) << "where it truly is";
+		EXPECT_EQ(sightings.heldBadgesUnder(badge, screen, world, movers, onlyDrawn), std::vector{deer});
+		const glm::vec2 asDrawn = badge - glm::vec2(64.0F, 0.0F);
+		EXPECT_TRUE(sightings.heldBadgesUnder(asDrawn, screen, world, movers, onlyDrawn).empty());
 	}
 
 } // namespace world_sim

@@ -37,7 +37,7 @@ namespace world_sim {
 		[[nodiscard]] bool hasSeen(world::WorldPoint point) const { return !seen || seen(point); }
 		[[nodiscard]] bool sees(world::WorldPoint point) const { return !visible || visible(point); }
 
-		/// Whether `creature` lives and shows by the mover rule where `movers` has it drawn, as the renderer asks.
+		/// Whether `creature` lives and shows by the mover rule, drawn where `movers` has it, as the renderer asks.
 		[[nodiscard]] bool seesCreature(const ecs::World& world, const worldview::DrawnMovers& movers, ecs::EntityID creature) const {
 			if (!world.isAlive(creature)) {
 				return false;
