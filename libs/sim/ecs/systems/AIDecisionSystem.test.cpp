@@ -3815,6 +3815,8 @@ namespace ecs::test {
 			for (int frame = 0; frame < 20 && !picking(); ++frame) {
 				step(1);
 			}
+			// With the bush forgotten the picking is no option of his decisions, so whatever else he could do is selected.
+			world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding, bushId);
 			return picking();
 		};
 		ASSERT_TRUE(pickHungry()) << "precondition: he picks to eat";
