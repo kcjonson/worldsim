@@ -2209,8 +2209,8 @@ TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
 	doorways.emplace_back(pointsFromLanding(doorway));
 	for (const bool isCrowded : {false, true}) {
 		SCOPED_TRACE(isCrowded ? "crowded" : "open ground");
-		for (int column = -26; isCrowded && column <= 26; ++column) {
-			for (int row = -26; row <= 26; ++row) {
+		for (int column = -34; isCrowded && column <= 34; ++column) {
+			for (int row = -34; row <= 34; ++row) {
 				if (std::abs(column) > 1 || std::abs(row) > 1) {
 					const ecs::EntityID crate = seen.world.createEntity();
 					ecs::setPosition(seen.world, crate, pointFromLanding(center + glm::vec2{static_cast<float>(column), static_cast<float>(row)} * 0.6F));
