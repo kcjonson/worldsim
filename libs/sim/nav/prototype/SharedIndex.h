@@ -737,8 +737,8 @@ namespace geometry::globe {
 			assert(false && "SharedGrid: an id that isn't in it");
 		}
 
-		SharedVector<SpaceBox, 64>		  boxes; // by id
-		SharedVector<Entries, 64>		  lists;
+		SharedVector<SpaceBox, 32>		  boxes; // by id
+		SharedVector<Entries, 32>		  lists;
 		SharedFreeIds					  listIds;
 		SharedKeyMap					  cells; // the first list of each cell that has any
 		std::array<std::int32_t, kLevels> idsAt{};

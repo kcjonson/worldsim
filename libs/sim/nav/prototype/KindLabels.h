@@ -16,8 +16,8 @@
 
 namespace geometry::globe {
 
-	using TrianglePages = SharedVector<nav::NavTriangle, 16>;
-	using FlagPages = SharedVector<std::uint8_t, 1024>;
+	using TrianglePages = SharedVector<nav::NavTriangle, 8>;
+	using FlagPages = SharedVector<std::uint8_t, 256>;
 
 	// The triangles labels are made of.
 	struct LabelledGround {
@@ -96,7 +96,7 @@ namespace geometry::globe {
 		class Update;
 
 		std::vector<std::int64_t>			   openTags;
-		SharedVector<nav::ComponentLabel, 512> labels; // per triangle slot
+		SharedVector<nav::ComponentLabel, 128> labels; // per triangle slot
 		SharedVector<std::int32_t, 128>		   sizes;  // triangles per label, 0 when free
 		SharedVector<nav::ComponentLabel, 128> freeLabels;
 		std::uint64_t						   connectivityEpoch = nav::nextMeshGeneration();
