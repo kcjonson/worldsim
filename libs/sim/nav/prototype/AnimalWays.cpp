@@ -280,7 +280,7 @@ namespace prototype {
 
 	bool AnimalWays::isClear(const Place& place, const Ground& ground) const {
 		const glm::dvec2 at = map.frame().toMeters(place);
-		for (const NavOutline* outline : ground.solids.near({place}, ground.version)) {
+		for (const NavOutline* outline : ground.solids.nearWay({place}, ground.version)) {
 			std::vector<glm::dvec2> ring;
 			for (const Place& corner : outline->ring) {
 				ring.push_back(map.frame().toMeters(corner));

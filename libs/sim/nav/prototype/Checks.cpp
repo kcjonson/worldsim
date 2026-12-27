@@ -564,7 +564,7 @@ namespace prototype {
 						continue;
 					}
 					const auto walkOn = [&](std::uint64_t version) {
-						return variant.walkPast(answer, route, version, known.near(answer.waypoints, version));
+						return variant.walkPast(answer, route, version, known.nearWay(answer.waypoints, version));
 					};
 					if (const Walk walk = walkOn(answer.version); !walk.fault.empty()) {
 						wrong(name + walk.fault);
@@ -774,7 +774,7 @@ namespace prototype {
 			for (std::size_t at = 0; at < answers.size(); ++at) {
 				const RouteReply&	answer = answers[at];
 				const RouteRequest& route = play.routes[answer.id];
-				const Walk walk = tested.mesh().walkPast(answer, route, answer.version, known.near(answer.waypoints, answer.version));
+				const Walk walk = tested.mesh().walkPast(answer, route, answer.version, known.nearWay(answer.waypoints, answer.version));
 				if (walkFault.empty() && !walk.fault.empty()) {
 					walkFault = "route " + std::to_string(answer.id) + ": " + walk.fault;
 				}

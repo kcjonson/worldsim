@@ -39,7 +39,7 @@ namespace prototype {
 		void structureLanded(std::uint32_t structure, std::uint64_t version);
 
 		// Those of a version near a way, or near a place.
-		Outlines near(const std::vector<geometry::globe::Place>& way, std::uint64_t version) const;
+		Outlines nearWay(const std::vector<geometry::globe::Place>& way, std::uint64_t version) const;
 		Outlines all() const; // of the newest
 
 	  private:

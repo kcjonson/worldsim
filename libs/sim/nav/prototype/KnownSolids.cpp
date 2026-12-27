@@ -87,7 +87,7 @@ namespace prototype {
 		}
 	}
 
-	KnownSolids::Outlines KnownSolids::near(const std::vector<Place>& way, std::uint64_t version) const {
+	KnownSolids::Outlines KnownSolids::nearWay(const std::vector<Place>& way, std::uint64_t version) const {
 		Outlines found;
 		if (way.empty()) {
 			return found;
