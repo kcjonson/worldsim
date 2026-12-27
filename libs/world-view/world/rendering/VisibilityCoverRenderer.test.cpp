@@ -680,6 +680,39 @@ TEST_F(VisibilityCoverTest, LeavingTheViewKeepsHisPieces) {
 	EXPECT_EQ(cover->counts().meshUploads, 0U);
 }
 
+// Moved while out of view, by less than an ease's walk and across a face's line: back in view, his shadow edges
+// start at their own corners.
+TEST_F(VisibilityCoverTest, AMoveOutOfViewStartsNoEase) {
+	place({6.0F, 0.0F}, 3.0F);
+	const ecs::EntityID colonist = addColonist({0.0F, 1.2F});
+	const auto			settle = [&] {
+		 for (int i = 0; i < 10; ++i) {
+			 world.update(0.016F);
+			 frame();
+		 }
+	};
+	const auto apices = [&] {
+		std::vector<glm::dvec2> told;
+		for (const worldview::DrawnShadows::EdgeDrawn& edge : cover->colonists().at(0).shadows->edges()) {
+			EXPECT_EQ(edge.ease, 1.0);
+			told.push_back(edge.band.apex);
+		}
+		return told;
+	};
+	settle();
+	const std::vector<glm::dvec2> before = apices();
+	ASSERT_EQ(before.size(), 2U);
+	camera.setCenter(kLanding + glm::vec2(400.0F, 0.0F));
+	frame();
+	ecs::setPosition(world, colonist, kLanding + glm::vec2(0.0F, 1.9F));
+	world.update(0.016F);
+	camera.setCenter(kLanding);
+	frame();
+	const std::vector<glm::dvec2> after = apices();
+	ASSERT_EQ(after.size(), 2U);
+	EXPECT_GT(std::max(glm::length(after[0] - before[0]), glm::length(after[1] - before[1])), 2000.0) << "a corner switched";
+}
+
 // Fifty colonists walking 2 m/s through trunks 4 m apart: no frame builds more soft pieces than
 // kDrawnShadowPiecesPerFrame and one body's, a frame that leaves bodies due spends the budget, the
 // longest due waits a bounded time, and every walker gets builds in turn.

@@ -201,6 +201,7 @@ namespace {
 				revision,
 				build.there({std::llround(eye.x), std::llround(eye.y)}),
 				walkedMm,
+				false,
 				seconds,
 				kOpenBright,
 				brightReachMm,
@@ -580,6 +581,23 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 		EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(0.0, 1000.0)));
 		EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
 	}
+
+	// A jump drawn first over the old build, then its own build. Between the line of a shallow notch's ends and its
+	// near face's line both ends are corners: the old build follows the near one, the new build's edge is the far one.
+	const std::vector<Vec2i64>			  notched = {{-2000, -2000}, {2000, -2000}, {2000, 0}, {0, -400}, {-2000, 0}};
+	const std::vector<vision::SightBody>  wall = {bodyOf(notched, vision::BodyKind::Opaque, 0)};
+	const std::vector<vision::ShadowEdge> nearEnd = {{.body = 0, .corner = 4, .litTurn = 1}};
+	const std::vector<vision::ShadowEdge> farEnd = {{.body = 0, .corner = 2, .litTurn = 1}};
+	const Sight before{.bodies = &wall, .shadowEdges = &nearEnd, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-5000, -1800}};
+	const Sight after{.bodies = &wall, .shadowEdges = &farEnd, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-5000, 200}};
+	Drawn		jumping;
+	jumping.step(before, 1, {-5000.0, -1800.0}, 0.0, tunables);
+	jumping.step(before, 1, {-5000.0, 200.0}, 2000.0, tunables);
+	ASSERT_EQ(jumping.shadows.edges()[0].followedCorner, 4U);
+	jumping.step(after, 2, {-5000.0, 200.0}, 0.0, tunables);
+	EXPECT_EQ(jumping.shadows.edges()[0].followedCorner, 2U);
+	EXPECT_TRUE(isAt(jumping.apex(), glm::dvec2(2000.0, 0.0)));
+	EXPECT_EQ(jumping.shadows.edges()[0].ease, 1.0);
 }
 
 // Limit 8e on a ring of many faces (a 24-sided rock 1 m round, 5 m off): walking south past it, the
@@ -1090,7 +1108,7 @@ TEST(CoverPieces, ABodyLeavingARingStaysUntilItsNewRingHoldsIt) {
 	std::uint64_t				frame = 1;
 	const SightThere			there(sight);
 	const auto					update = [&](double eyeX, double walked) {
-		 shadows.update(*there, 1, {std::llround(eyeX), 0}, walked, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
+		 shadows.update(*there, 1, {std::llround(eyeX), 0}, walked, false, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
 	};
 	update(0.0, 0.0);
 	for (std::size_t ring = 0; ring < worldview::DrawnShadows::kSoftRings; ++ring) {
