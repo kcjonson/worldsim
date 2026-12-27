@@ -740,8 +740,13 @@ namespace world_sim {
 			return badRequest(refuse(message).message);
 		};
 		const std::string def = param(cmd, "def");
-		if (assets::AssetRegistry::Get().getDefinition(def) == nullptr) {
+		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(def);
+		if (definition == nullptr) {
 			return reject("spawn: unknown asset '" + def + "'");
+		}
+		// A figure is drawn only as a mover, which a spawned thing isn't.
+		if (definition->figure != nullptr) {
+			return reject("spawn: " + def + " is a person, which the colonist verb makes");
 		}
 		const bool	isAnimal = m_ctx.wildAnimals != nullptr && m_ctx.wildAnimals->isWild(def);
 		const float scatter = std::strtof(param(cmd, "scatter", isAnimal ? "1" : "0").c_str(), nullptr);
