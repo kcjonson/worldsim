@@ -55,11 +55,11 @@ Emergency
   Rescue, Firefight
 Medical
   Doctoring, Surgery, Patient care
+Hunting
 Food
   Farming
     Sow, Tend crops, Harvest crops
   Foraging
-  Hunting
   Fishing
 Cooking
   Meals
@@ -216,6 +216,7 @@ Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technic
 - **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`, the same for every rung, and is settled in playtesting. The starting default is 60 score points per displayed step: distance is worth 5 points a metre (300 at the door, nothing past 60 m), so one step outweighs 12 m, and priority 1 against 5 outweighs 48 m.
 - **Installing a placed item goes first** (`goesFirst` in its work entry): before all other `committed_work` at the same priority or a worse one, whatever the distances. Work set to a better number than Install furniture is weighed against it by score, until the item is in the colonist's arms; then it goes to its spot. Stocking storage can't be put above installing by number, since it is on `opportunistic_work`, a lower rung; to have a colonist stock instead, forbid them Install furniture.
 - **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys. It scales with the preference's strength, up to 30 points (6 m) by default, half a step of priority, so it never outweighs one.
+- **The table's order** (not built) adds a tiny amount, so that near ties go to the higher row (Kevin, 2026-12-26). It is a term in the same place: each top-level row is worth 3 points (0.6 m) more than the one below it, and the rows under one share out its 3 points in their own order. The whole table never spans more than 45 points, however many rows mods add, so it stays under one step of priority. Both numbers are tuning, beside the points per step.
 - Discovery gating holds: the table never offers work the colonists haven't found, and its counts only count what they know.
 
 ## Recreation
