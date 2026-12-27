@@ -71,7 +71,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
       <bonus>40</bonus>
     </InProgress>
     <StoragePriority><weight>300</weight></StoragePriority>
-    <BelowMinimum><bonus>600</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>
+    <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>
     <Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>
     <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
@@ -168,7 +168,7 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
 
 namespace {
 	/// What makes up a haul's score, at the shipped values.
-	const std::string kHauling = "<BelowMinimum><bonus>600</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>"
+	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods>"
 								 "<Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>";
 
 	/// Every bonus an <arbitration> file must give, at the shipped values.
@@ -418,7 +418,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 	const std::string path = writeTempFile(
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
 		"<factor>+300</factor></DistanceFactor>"
-		"<InProgress><bonus>-32768</bonus></InProgress><BelowMinimum><bonus>600</bonus><missing>150</missing></BelowMinimum>"
+		"<InProgress><bonus>-32768</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
 		"<SameGoods><bonus> 150 </bonus></SameGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
@@ -437,7 +437,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 	const std::string path = writeTempFile(
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
 		"<factor>+300</factor></DistanceFactor>"
-		"<InProgress><bonus>40000</bonus></InProgress><BelowMinimum><bonus>600</bonus><missing>150</missing></BelowMinimum>"
+		"<InProgress><bonus>40000</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
 		"<SameGoods><bonus>150</bonus></SameGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>-1</maxBonus></Waiting>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
@@ -728,9 +728,9 @@ TEST_F(WorkConfigTest, PriorityConfig_EveryMetreCountsAndEachLessThanTheLast) {
 TEST_F(WorkConfigTest, PriorityConfig_AHaulGainsByWhatIsMissingAndByHowLongItHasWaited) {
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), writeTempFile(priorityTuningWith("<scale>60</scale>"), ".xml")));
 	const PriorityConfig& config = PriorityConfig::Get();
-	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.0F), 600.0F) << "work begun for a minimum others have since filled";
-	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.05F), 607.5F);
-	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(1.0F), 750.0F);
+	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.0F), 900.0F) << "work begun for a minimum others have since filled";
+	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.05F), 907.5F);
+	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(1.0F), 1050.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(0.0), 0.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(2.5), 25.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(20.0), 200.0F);

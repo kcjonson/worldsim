@@ -17,6 +17,7 @@
 #include "RoomDetection.h"
 #include "SeamClosure.h"
 #include "SnapEngine.h"
+#include "SnapTestFixtures.h"
 #include "StructureFrame.h"
 #include "WallShape.h"
 #include "WallSides.h"
@@ -388,7 +389,7 @@ namespace construction {
 
 				// What the snap gives a pointer near the west floor's corner.
 				const Vec2i64	 pointer = turned(-kSide, kSide) + Vec2i64{170, -130};
-				const SnapEngine snapEngine(registry.snapping(), store, store.frameAt(frame.point(pointer)));
+				const snap_test::WorldSnaps snapEngine(registry.snapping(), store, store.frameAt(frame.point(pointer)));
 				const SnapResult snapped = snapEngine.snap({}, geometry::dequantize(pointer), SnapInput{});
 				trace.add(static_cast<std::int64_t>(snapped.kind));
 				trace.add(committedPoint(snapped));

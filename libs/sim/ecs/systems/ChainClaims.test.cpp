@@ -5000,9 +5000,9 @@ namespace ecs::test {
 
 		[[nodiscard]] bool bringsIn(EntityID hauler) { return getTask(hauler)->deliveryChosen && onWorkDelivery(*getTask(hauler)); }
 
-		/// Run frames until each of `haulers` has lifted some of `item`, one who has standing where he lifted it.
-		[[nodiscard]] bool lift(std::span<const EntityID> haulers, const char* item) {
-			const auto lifted = [&](EntityID hauler) { return carried(hauler, item) > 0; };
+		/// Run frames until each of `haulers` has lifted `units` of `item`, one who has standing where he lifted it.
+		[[nodiscard]] bool lift(std::span<const EntityID> haulers, const char* item, uint32_t units = 1) {
+			const auto lifted = [&](EntityID hauler) { return carried(hauler, item) >= units; };
 			for (int frame = 0; frame < 6000 && !std::ranges::all_of(haulers, lifted); ++frame) {
 				for (const EntityID hauler : haulers) {
 					Task& task = *getTask(hauler);
@@ -5335,6 +5335,7 @@ namespace ecs::test {
 			system.loadWalk.reset();
 			system.awaitingRoom.clear();
 			system.longestWaits.clear();
+			system.leftAfterDeliveries.clear();
 			system.returnTrips.clear();
 			system.cutShortfalls.clear();
 			system.toolsToGet.clear();
@@ -5628,6 +5629,83 @@ namespace ecs::test {
 		}
 	}
 
+	// Sticks he cuts for the minimum of a Low box far off go there and not into the Critical one beside the bush, though that
+	// scores better, a need or the player taking him off them or not. Emptied, it is filled the same way again.
+	TEST_F(HaulingScoreTest, SticksCutForAMinimumGoToTheBoxThatIsShort) {
+		enum class TakenOffBy : uint8_t { Nothing, Need, Player };
+		for (const TakenOffBy takenOffBy : {TakenOffBy::Nothing, TakenOffBy::Need, TakenOffBy::Player}) {
+			SCOPED_TRACE(static_cast<int>(takenOffBy));
+			startOver();
+			registerHarvestable("FullStickBush", "Stick", 5, 5);
+			// Nobody has seen the Critical box, so no Sticks are pulled out of it.
+			const EntityID critical = boxFor({0.0F, 0.0F}, "Stick", 40);
+			world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
+			const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
+			world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+			const std::array<EntityID, 1> cutters{createColonist({-3.0F, 0.0F})};
+			const EntityID cutter = cutters[0];
+			remember(cutter, {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+			for (int round = 0; round < 2; ++round) {
+				SCOPED_TRACE(::testing::Message() << "round " << round);
+				ASSERT_TRUE(lift(cutters, "Stick", 20));
+				if (round == 0 && takenOffBy == TakenOffBy::Need) {
+					auto& needs = *world->getComponent<NeedsComponent>(cutter);
+					needs.get("digestion").value = 5.0F;
+					decide(cutter);
+					ASSERT_NE(getTask(cutter)->chain.needs, 0U);
+					ASSERT_TRUE(getTask(cutter)->suspended.has_value());
+				}
+				if (round == 0 && takenOffBy == TakenOffBy::Player) {
+					ai->enterControl(cutter);
+					world->update(0.016F);
+					ai->releaseControl(cutter);
+				}
+				ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 0; }));
+				EXPECT_EQ(stored(low, "Stick"), 20U);
+				EXPECT_EQ(stored(critical, "Stick"), 40U);
+				takeOut(low, "Stick", 20);
+			}
+		}
+	}
+
+	// Another fills the Low box while he is cutting for it: what he has cut goes to the better one.
+	TEST_F(HaulingScoreTest, SticksCutForAMinimumAnotherMeetsCompeteByScore) {
+		registerHarvestable("FullStickBush", "Stick", 5, 5);
+		const EntityID critical = boxFor({0.0F, 0.0F}, "Stick", 40);
+		world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
+		const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
+		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+		const std::array<EntityID, 1> cutter{createColonist({-3.0F, 0.0F})};
+		remember(cutter[0], {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		// He is at the bush still, not brought to the Low box as runUntil would.
+		ASSERT_TRUE(lift(cutter, "Stick"));
+		ASSERT_EQ(deliveryDestination(*getTask(cutter[0])), static_cast<uint64_t>(low));
+		addItem(*world->getComponent<Inventory>(low), "Stick", 20);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runUntil([&] { return carried(cutter[0], "Stick") == 0; }));
+		EXPECT_EQ(stored(low, "Stick"), 20U);
+		EXPECT_GT(stored(critical, "Stick"), 40U);
+	}
+
+	// A pile fetched for a minimum is bound the same way: the empty box scores best until he has the Sticks, and then the one
+	// beside the pile is made Critical and does.
+	TEST_F(HaulingScoreTest, APileFetchedForAMinimumGoesToTheBoxThatIsShort) {
+		const EntityID nearBox = boxFor({5.0F, 0.0F}, "Stick", 0);
+		world->getComponent<StorageConfiguration>(nearBox)->rules.back().priority = StoragePriority::High;
+		const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 5);
+		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+		const std::array<EntityID, 1> hauler{createColonist({-60.0F, 0.0F})};
+		lay(hauler, {0.0F, 0.0F}, stickId, 5);
+		ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(low));
+		ASSERT_TRUE(lift(hauler, "Stick"));
+		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(low));
+		world->getComponent<StorageConfiguration>(nearBox)->rules.back().priority = StoragePriority::Critical;
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(nearBox, "Stick") > 0; }));
+		EXPECT_EQ(stored(low, "Stick"), 5U);
+	}
+
 	// Stones fetched for a craft that is cancelled were never for storage: they wait in his pack for a Stick close by that scores
 	// better, and go in after it.
 	TEST_F(HaulingScoreTest, WhatIsLeftOfACraftCompetesByScore) {
@@ -5663,11 +5741,12 @@ namespace ecs::test {
 			bool			stick;
 		};
 		for (const Example& each : {
-				 Example{"one short of twenty, or empty", 19, 20, StoragePriority::Medium, 30.0F, 607.5F, 20, 30.0F, 750.0F, true},
-				 Example{"Critical above its minimum, or empty", 5, 5, StoragePriority::Critical, 30.0F, 600.0F, 20, 30.0F, 750.0F, true},
-				 Example{"above its minimum and near, or empty and far", 5, 5, StoragePriority::Medium, 5.0F, 233.0F, 20, 100.0F, 415.0F, true},
-				 Example{"one short and very far, or near", 19, 20, StoragePriority::Medium, 250.0F, -59.0F, 0, 5.0F, 233.0F, true},
-				 Example{"one short and near, or near", 19, 20, StoragePriority::Medium, 5.0F, 841.0F, 0, 5.0F, 233.0F, false},
+				 Example{"one short of twenty, or empty", 19, 20, StoragePriority::Medium, 30.0F, 907.5F, 20, 30.0F, 1050.0F, true},
+				 Example{"Critical above its minimum, or empty", 5, 5, StoragePriority::Critical, 30.0F, 600.0F, 20, 30.0F, 1050.0F, true},
+				 Example{"above its minimum and near, or empty and far", 5, 5, StoragePriority::Medium, 5.0F, 233.0F, 20, 100.0F, 715.0F, true},
+				 Example{"one short and very far, or near", 19, 20, StoragePriority::Medium, 250.0F, 241.0F, 0, 5.0F, 233.0F, false},
+				 Example{"one short and farther still, or near", 19, 20, StoragePriority::Medium, 300.0F, 170.0F, 0, 5.0F, 233.0F, true},
+				 Example{"one short and near, or near", 19, 20, StoragePriority::Medium, 5.0F, 1141.0F, 0, 5.0F, 233.0F, false},
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
@@ -11199,9 +11278,9 @@ namespace ecs::test {
 		}
 	}
 
-	// Being short of a minimum is worth more than one level and less than three, and his numbers count beside it: of two boxes
-	// both short, or a Low one short and a High one that isn't, Hauling at 1 and Gathering at 9 have him bring the pile. With
-	// his numbers alike the short one goes first, but not before a Critical one.
+	// Being short of a minimum is worth more than three levels, and his numbers count beside it: of two boxes both short, or a
+	// Low one short and a High one that isn't, Hauling at 1 and Gathering at 9 have him bring the pile. With his numbers alike
+	// the short one goes first, before a Critical one too.
 	TEST_F(WorkTableDecisionTest, AShortStorageContainerIsWeighedAgainstLevelsAndHisNumbers) {
 		struct Case {
 			const char*		name;
@@ -11214,7 +11293,7 @@ namespace ecs::test {
 		for (const Case& each : {
 				 Case{"both short", StoragePriority::Medium, 3, StoragePriority::Medium, true, true},
 				 Case{"the rock's alone short", StoragePriority::Medium, 0, StoragePriority::Low, false, false},
-				 Case{"the rock's alone short, the pile's Critical", StoragePriority::Critical, 0, StoragePriority::Low, false, true},
+				 Case{"the rock's alone short, the pile's Critical", StoragePriority::Critical, 0, StoragePriority::Low, false, false},
 				 Case{"the rock's alone short, his numbers for the pile", StoragePriority::High, 0, StoragePriority::Low, true, true},
 			 }) {
 			SCOPED_TRACE(each.name);
@@ -11614,6 +11693,36 @@ namespace ecs::test {
 		};
 		std::vector<Falling> falling;
 	};
+
+	// One only fells and leaves the Wood lying, and the other only hauls it. It goes to the empty Low box with a minimum before
+	// the Critical one as near, or the Low one would stay short and be felled for until the Critical one was full.
+	TEST_F(CutAndLeaveTest, WoodLeftLyingFillsTheMinimumItWasCutForBeforeACriticalBox) {
+		registerTree("Ash", "Wood", 5);
+		const auto box = [&](glm::vec2 at, StoragePriority priority, uint32_t minimum) {
+			return ruledStorageContainer(
+				at, {StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum}}
+			);
+		};
+		const EntityID critical = box({0.0F, 8.0F}, StoragePriority::Critical, 0);
+		const EntityID low = box({0.0F, -8.0F}, StoragePriority::Low, 20);
+		const EntityID chopper = createChopper({-20.0F, 0.0F}, {});
+		for (int tree = 0; tree < 8; ++tree) {
+			remember(chopper, {-20.0F - (3.0F * static_cast<float>(tree)), 0.0F}, "Ash", assets::CapabilityType::Harvestable);
+		}
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		watcher = hauler;
+		ASSERT_TRUE(runLanding([&] { return stored(low, "Wood") + stored(critical, "Wood") >= 20U; }, 12000));
+		EXPECT_EQ(stored(low, "Wood"), 20U);
+		bool cutAgain = false;
+		runLanding([&] {
+			cutAgain = cutAgain || running(chopper, "cut_and_leave");
+			return false;
+		});
+		EXPECT_FALSE(cutAgain);
+		EXPECT_EQ(stored(low, "Wood"), 20U);
+		EXPECT_EQ(stored(critical, "Wood") + lying(woodId) + carried(hauler, "Wood"), 0U);
+	}
 
 	// Wood wanted, two choppers who may not haul: what they have cut, let lie, and are cutting never passes the need by more
 	// than one tree. They stop there, with nothing in hand.

@@ -62,10 +62,10 @@
     </StoragePriority>
 
     <!-- Below its minimum: a haul, cut, or delivery that fills a storage container short of its minimum gains the bonus, and
-         up to `missing` more by the share of the minimum that is missing once what others are bringing is counted. Being
-         short matters most; how short matters a little. -->
+         up to `missing` more by the share of the minimum that is missing once what others are bringing is counted. The
+         bonus is the three levels from Low to Critical, so at a like distance one that is short comes before any that isn't. -->
     <BelowMinimum>
-      <bonus>600</bonus>
+      <bonus>900</bonus>
       <missing>150</missing>
     </BelowMinimum>
 

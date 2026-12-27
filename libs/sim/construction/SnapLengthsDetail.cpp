@@ -53,8 +53,7 @@ namespace construction::snap_lengths {
 		study.keptCount = 0;
 
 		const assets::SnappingConfig& snapping = *context.snapping;
-		const ConstructionWorld&	  world = *context.world;
-		const world::Frame&			  frame = *context.frame;
+		const world::Frame&			  frame = context.shapes->frame;
 		const double				  minimum = static_cast<double>(snapping.commonLengthMinimumMeters);
 		const double				  range = static_cast<double>(snapping.commonLengthRangeMeters);
 		const bool					  everywhere = snapping.commonLengthAllBuildings;
@@ -90,12 +89,8 @@ namespace construction::snap_lengths {
 		if (snapping.commonLengthSourceBuildings) {
 			const bool wallTool = context.tool == snap_guides::SnapTool::Wall;
 			const bool inset = wallTool && context.wallHalfThicknessMm > 0 && snapping.commonLengthWallsReadInsetFoundation;
-			for (const Foundation& foundation : world.foundations()) {
-				const std::optional<geometry::RegionPolygon> inReach = inFrame(frame, world, foundation);
-				if (!inReach) {
-					continue;
-				}
-				const geometry::RegionRings rings(*inReach);
+			for (const SnapShape& shape : context.shapes->shapes) {
+				const geometry::RegionRings rings = shape.drawn();
 				if (rings.outer().empty() || (culling && distanceToBounds(context.cursor, rings.outer()) > cullBeyond)) {
 					continue;
 				}
@@ -121,13 +116,14 @@ namespace construction::snap_lengths {
 					Vec2d		start = first;
 					for (std::size_t index = 0; index < count; ++index) {
 						const Vec2d end = index + 1 < count ? corner(index + 1) : first;
-						add(start, end, true, foundation.placementOrder, ownerMeters);
+						add(start, end, true, shape.placementOrder, ownerMeters);
 						start = end;
 					}
 				}
 			}
 
 			if (wallTool) {
+				const ConstructionWorld& world = *context.walls;
 				collectWallChains(world, frame, study);
 				const std::vector<WallSegment>& segments = world.segments();
 				const auto						endpoints = [&](std::size_t segmentIndex) {

@@ -47,6 +47,6 @@ One total between two gatherers, in a fresh launch, paused, with nobody holding 
 
 23. Run. Both pick the bushes and carry in, and neither starts another cut once 10 raw materials are in the box or on their way to it, counting what a cut under way will give. A bush gives one stick a cut, so the storage container ends at exactly 10.
 
-Other work before a far stone, in a fresh launch, paused, with Bob alone at -20,-25: a `def=StorageBox` at -20,-28, and with `/api/dev/give?where=loose&n=1` a `SmallStone` at -21,-25 and at -20,-65 and a `Stick` at -14,-25.
+Other work before a far stone, in a fresh launch, paused, with Bob alone at -20,-50 and no box: with `/api/dev/give?where=loose&n=1` a `SmallStone` at -20,-65. Run a second so that he sees it (he sees about 40 m), and pause. Teleport him to -20,-25, then a `def=StorageBox` at -20,-28, a `SmallStone` at -21,-25, and a `Stick` at -14,-25.
 
-24. Run. If Bob goes for stones that lay there already, start again with `/api/dev/storage?at=-20,-28&item=SmallStone&takes=0` and Wood in place of both stones. Bob takes the near stone, brings it to the box, then fetches the stick, and goes for the far stone last. His task queue (select him, Tasks) shows each haul's distance, level, and waiting.
+24. Run. Bob takes the near stone, brings it to the box, then fetches the stick, and goes for the far stone last, after any stones that lay nearer already, to the east. His task queue (select him, Tasks) shows each haul's distance, level, and waiting.

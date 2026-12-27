@@ -1208,6 +1208,7 @@ namespace ecs {
 		loadWalk.reset();
 		awaitingRoom.clear();
 		longestWaits.clear();
+		leftAfterDeliveries.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();

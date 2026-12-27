@@ -72,7 +72,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
       + skillBonus          // 0 to +100
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
       + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3) * 300
-      + belowMinimumBonus   // stocking only: 600 to 750 when it fills a storage container short of its minimum
+      + belowMinimumBonus   // stocking only: 900 to 1050 when it fills a storage container short of its minimum
       + sameGoodsBonus      // stocking only: +150 for more of what he is carrying
       + waitingBonus        // stocking only: 10 for each game hour the pile has lain there, at most 200
       + markBonus           // +60 for work on a player's mark
@@ -94,7 +94,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 | `<Bonuses><DistanceFactor>` (`factor` 300, `scale` 60) | `calculateDistanceFactor` | the distance term |
 | `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term, and the 10 m head start of the source he is walking to |
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
-| `<Bonuses><BelowMinimum>` (`bonus` 600, `missing` 150) | `calculateBelowMinimumBonus` | the below-minimum term |
+| `<Bonuses><BelowMinimum>` (`bonus` 900, `missing` 150) | `calculateBelowMinimumBonus` | the below-minimum term |
 | `<Bonuses><SameGoods><bonus>` (150) | `getSameGoodsBonus` | the more-of-the-same term |
 | `<Bonuses><Waiting>` (`bonusPerHour` 10, `maxBonus` 200) | `calculateWaitingBonus` | the waiting term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
@@ -139,14 +139,14 @@ Chain steps are kept together by tier classification, not score inflation. Any w
 
 A shown step is worth 60 points, which is the first 9 m of the distance factor and more metres farther off, so Crafting at 1 takes a colonist 44 m off past a haul at 5 at his feet. A cut, a loose pile, and stored goods for one goal are weighed by what each trip costs a unit, and there a step takes off what walking 12 m takes, over as many units as the largest of those trips is for. Two kinds of work on the same number are weighed as if neither had one. Where a colonist setting out has a better number for cutting than for the cheaper source's work, the two are compared by score like any two kinds of work, so with Gathering at 1 and Hauling at 9 he cuts while there is something wanted to cut. A better number never turns him from a source he is already walking to to another of the same goods; it counts when he next picks ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)).
 
-Between two stocking jobs the storage containers count for more than the colonist's own numbers. A level is worth 300, five steps, and being short of a minimum 600 to 750, ten steps or more. Of two that are as short at one level his numbers choose: with Hauling at 1 and Gathering at 9 he fills the one a pile feeds before the one a rock feeds. Numbers more than five steps apart do outweigh a single level at the same distance.
+Between two stocking jobs the storage containers count for more than the colonist's own numbers. A level is worth 300, five steps, and being short of a minimum 900 to 1050, fifteen steps or more. Of two that are as short at one level his numbers choose: with Hauling at 1 and Gathering at 9 he fills the one a pile feeds before the one a rock feeds. Numbers more than five steps apart do outweigh a single level at the same distance.
 
 ### Stocking storage
 
 A haul, a cut, or a delivery into storage has four terms no other work has. [Hauling priority](./hauling-priority.md) says why each is there and works through examples.
 
 - **Level:** 300 for each step of the destination's level for the item, Low to Critical.
-- **Below its minimum:** 600, and up to 150 more by the share of the minimum that is missing, the item's or its category's, whichever lacks more. Goods others are bringing count as there. Work begun for a minimum keeps the 600 until it ends, so nobody turns back as the container reaches it.
+- **Below its minimum:** 900, which is what lies between Low and Critical, and up to 150 more by the share of the minimum that is missing, the item's or its category's, whichever lacks more. Goods others are bringing count as there. Work begun for a minimum keeps the 900 until it ends, so nobody turns back as the container reaches it.
 - **More of the same:** 150 for the source he would add to the goods in his hands from.
 - **Waiting:** 10 for each game hour a loose pile has lain where it was put down, dropped, or cut (`ResourceStack::waitingSince`), at most 200. What joins a pile later has waited as long as the first of it. What the world scattered, stored goods, and a cut get nothing.
 

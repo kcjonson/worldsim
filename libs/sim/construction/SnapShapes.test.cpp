@@ -1,0 +1,43 @@
+#include "SnapShapes.h"
+
+#include "ConstructionWorld.h"
+#include "SnapEngine.h"
+#include "SnapTestFixtures.h"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+
+using namespace construction;
+using namespace construction::snap_test;
+
+// Two foundations side by side share a corner and an edge, so the pointer is as far from the one as from the other. The
+// list keeps the order of foundations(), and the later one is the one caught.
+TEST(SnapShapes, ATieGoesToTheLaterFoundation) {
+	const geometry::Ring west{{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
+	const geometry::Ring east{{5000, 0}, {10000, 0}, {10000, 5000}, {5000, 5000}};
+	const world::Frame	 elsewhere = world::Frame::at(landingFrame().point(geometry::Vec2i64{20000, 20000}));
+	for (const bool westFirst : {true, false}) {
+		ConstructionWorld world;
+		ASSERT_TRUE(world.commitFoundation(landingFrame(), westFirst ? west : east, westFirst ? "Wood" : "Stone").ok());
+		const CommitResult later = world.commitFoundation(landingFrame(), westFirst ? east : west, westFirst ? "Stone" : "Wood");
+		ASSERT_TRUE(later.ok());
+
+		for (const world::Frame& frame : {landingFrame(), elsewhere}) {
+			SCOPED_TRACE(testing::Message() << "west first " << westFirst << ", own frame " << (frame == landingFrame()));
+			const SnapShapes shapes = foundationSnapShapes(world, frame);
+			ASSERT_EQ(shapes.shapes.size(), world.foundations().size());
+			for (std::size_t index = 0; index < shapes.shapes.size(); ++index) {
+				EXPECT_EQ(shapes.shapes[index].key, (ShapeKey{ShapeKind::Foundation, world.foundations()[index].id}));
+				EXPECT_EQ(shapes.shapes[index].placementOrder, world.foundations()[index].placementOrder);
+			}
+
+			const auto corner = nearestShapeCorner(shapes, frame.meters(landingFrame().point(geometry::Vec2i64{5000, -100})), 0.4F);
+			ASSERT_TRUE(corner.has_value());
+			EXPECT_EQ(corner->shape.id, later.id);
+			const auto edge = nearestShapeEdge(shapes, frame.meters(landingFrame().point(geometry::Vec2i64{5000, 2500})), 0.3F);
+			ASSERT_TRUE(edge.has_value());
+			EXPECT_EQ(edge->shape.id, later.id);
+		}
+	}
+}
