@@ -4,8 +4,9 @@
 //
 // Cursor snapping for the foundation drawing tool (building-construction D11).
 // Pure logic, engine-lib so the snap math is unit-testable without the app.
-// Given the raw cursor, the in-progress polygon, and the committed ConstructionWorld,
-// it returns a snapped point plus a kind tag the tool uses for visual feedback.
+// Given the raw cursor, the in-progress polygon, and the closed shapes standing (SnapShapes.h),
+// it returns a snapped point plus a kind tag the tool uses for visual feedback. The wall and opening
+// snaps read the walls of a ConstructionWorld besides.
 //
 // Every point it takes and returns is metres in one world::Frame, the tool's frame at the
 // pointer (world-coordinates section 4), and every millimetre is that frame's: the stored
@@ -65,6 +66,7 @@
 
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
+#include "SnapShapes.h"
 
 #include <assets/ConstructionRegistry.h>
 
@@ -92,8 +94,8 @@ namespace construction {
 	enum class SnapKind {
 		None,		   // raw cursor, no snap applied
 		Angle,		   // snapped onto an angle increment off the previous segment
-		Vertex,		   // snapped onto an existing foundation vertex
-		Edge,		   // snapped onto the nearest point of an existing foundation edge
+		Vertex,		   // snapped onto an existing shape's vertex
+		Edge,		   // snapped onto the nearest point of an existing shape's edge
 		Origin,		   // within originClose radius of the first point: closes the shape
 		WallEndpoint,  // snapped onto an existing wall vertex (endpoint/junction)
 		WallSegment,   // snapped onto the nearest point along an existing wall segment (a T-junction)
@@ -279,40 +281,40 @@ namespace construction {
 	// The result's point in frame metres, in double precision: from its construction when it has one.
 	[[nodiscard]] geometry::Vec2d constructedPoint(const SnapResult& result);
 
-	/// An existing foundation corner near the cursor: the raw ring vertex, which
-	/// foundation, which of its rings (0 the outer, then its holes) and which vertex of
+	/// An existing shape's corner near the cursor: the raw ring vertex, which
+	/// shape, which of its rings (0 the outer, then its holes) and which vertex of
 	/// that ring, and how far it is from the cursor.
-	struct FoundationCornerHit {
+	struct ShapeCornerHit {
 		::cedar::Vec2 point{0.0F, 0.0F};
-		FoundationId	   foundation = kInvalidFoundation;
+		ShapeKey		   shape;
 		std::size_t		   ringIndex = 0;
 		std::size_t		   vertexIndex = 0;
 		float			   distanceMeters = 0.0F;
 		geometry::Vec2i64  corner; // the ring vertex, in frame millimetres
 	};
 
-	/// An existing foundation edge near the cursor: the foot of the cursor on edge
+	/// An existing shape's edge near the cursor: the foot of the cursor on edge
 	/// `edgeIndex` of ring `ringIndex` (ring[edgeIndex] to the next vertex), clamped to the edge.
-	struct FoundationEdgeHit {
+	struct ShapeEdgeHit {
 		::cedar::Vec2 point{0.0F, 0.0F};
-		FoundationId	   foundation = kInvalidFoundation;
+		ShapeKey		   shape;
 		std::size_t		   ringIndex = 0;
 		std::size_t		   edgeIndex = 0;
 		float			   distanceMeters = 0.0F;
 		SnapConstruction   foot; // the foot, built from the edge's start; `point` is it as a float
 	};
 
-	/// The nearest foundation ring vertex within `radiusMeters` of `cursor`, blueprints
-	/// included and holes' corners as the outer ones. Ties go to the later foundation in
-	/// foundations() order, then the later ring, then the later vertex. The snap engine's corner rule uses this.
-	[[nodiscard]] std::optional<FoundationCornerHit>
-	nearestFoundationCorner(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 cursor, float radiusMeters);
+	/// The nearest ring vertex of `shapes` within `radiusMeters` of `cursor`, holes' corners
+	/// as the outer ones, of the shape `only` alone when given. Ties go to the later shape in the list's
+	/// order, then the later ring, then the later vertex. The snap engine's corner rule uses this.
+	[[nodiscard]] std::optional<ShapeCornerHit>
+	nearestShapeCorner(const SnapShapes& shapes, ::cedar::Vec2 cursor, float radiusMeters, std::optional<ShapeKey> only = std::nullopt);
 
-	/// The nearest point on any foundation ring edge within `radiusMeters` of `cursor`,
-	/// with the same tie rule as nearestFoundationCorner. The snap engine's edge rule
+	/// The nearest point on a ring edge of `shapes` within `radiusMeters` of `cursor`,
+	/// with the same tie rule as nearestShapeCorner. The snap engine's edge rule
 	/// uses this.
-	[[nodiscard]] std::optional<FoundationEdgeHit>
-	nearestFoundationEdge(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 cursor, float radiusMeters);
+	[[nodiscard]] std::optional<ShapeEdgeHit>
+	nearestShapeEdge(const SnapShapes& shapes, ::cedar::Vec2 cursor, float radiusMeters, std::optional<ShapeKey> only = std::nullopt);
 
 	/// The foundations a wall-tool pointer could put a point on: each one under it, or with a corner
 	/// within the vertex snap radius or an edge within the edge snap radius of it, in ascending id.
@@ -364,22 +366,22 @@ namespace construction {
 
 	class SnapEngine {
 	  public:
-		SnapEngine(const assets::SnappingConfig& snapping, const ConstructionWorld& world, const world::Frame& frame)
+		// Works in the shapes' frame.
+		SnapEngine(const assets::SnappingConfig& snapping, const SnapShapes& shapes)
 			: snapping_(&snapping),
-			  world_(&world),
-			  frame_(frame) {}
-		// The engine points at its config, so one built on the spot would be gone before the first snap.
-		SnapEngine(const assets::SnappingConfig&& snapping, const ConstructionWorld& world, const world::Frame& frame) = delete;
-
-		[[nodiscard]] const world::Frame& frame() const { return frame_; }
+			  shapes_(&shapes) {}
+		// The engine points at both, so one built on the spot would be gone before the first snap.
+		SnapEngine(const assets::SnappingConfig&& snapping, const SnapShapes& shapes) = delete;
+		SnapEngine(const assets::SnappingConfig& snapping, const SnapShapes&& shapes) = delete;
 
 		// Snap `cursor` given the points already placed (`points`).
-		// Priority: origin-close (3+ points, regardless of freeform) > foundation
-		// vertex > foundation edge (squared) > guides > angle step > raw.
+		// Priority: origin-close (3+ points, regardless of freeform) > shape
+		// vertex > shape edge (squared) > guides > angle step > raw.
 		[[nodiscard]] SnapResult
 		snap(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const;
 
-		// Wall-chain snap. `points` is the in-progress polyline.
+		// Wall-chain snap. `points` is the in-progress polyline, `world` what the walls stand in, whose
+		// foundations the shapes are.
 		// Priority: origin-close > wall endpoint > foundation vertex >
 		// point-on-wall-segment (T-junction, squared) > foundation edge (squared) > guides >
 		// angle step off the previous chain point > raw. Origin-close needs
@@ -411,18 +413,9 @@ namespace construction {
 		// endpoints, points on walls, the close onto the first point, and a raw pointer
 		// nothing snapped. With input.wallFoundation set, every foundation and wall hit is
 		// that foundation's and every move keeps to it.
-		[[nodiscard]] SnapResult
-		snapWall(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const;
-
-		// Opening snap (Epic F). Find the nearest wall segment, blueprint or built, whose centerline
-		// passes within edgeSnapRadius of `cursor`, project the cursor onto it, and
-		// return the placement for an opening of `openingWidthMeters`. t is clamped to
-		// openingRange (OpeningGeometry.h), the range the validator accepts: the end
-		// margins from openingMargin config, measured from each end of the wall's
-		// band as its corners trim it. A wall too short to fit the opening is skipped,
-		// and a farther wall may win. Returns valid=false if no wall in range is left.
-		// Reads segments() in stable order; ties keep the lowest-id segment.
-		[[nodiscard]] OpeningSnap snapOpening(::cedar::Vec2 cursor, float openingWidthMeters) const;
+		[[nodiscard]] SnapResult snapWall(
+			const ConstructionWorld& world, const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input
+		) const;
 
 	  private:
 		// Whether `cursor` is within the origin-close radius of the first point, once
@@ -436,13 +429,17 @@ namespace construction {
 
 		// Nearest existing WALL vertex within vertexSnapRadius, an end of a wall hosted on `foundation` when one is given. On a
 		// hit, `out` is the snapped point and `outVertex` the vertex id (so the chain joins it exactly).
-		[[nodiscard]] bool snapToWallVertex(::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, VertexId& outVertex) const;
+		[[nodiscard]] bool snapToWallVertex(
+			const ConstructionWorld& world, ::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, VertexId& outVertex
+		) const;
 
 		// Nearest point on any existing wall segment's interior within edgeSnapRadius, of a wall hosted
 		// on `foundation` when one is given. On a hit, `out` is the projected point and `outSegment` the
 		// segment id (so the tool knows the commit will split it into a T-junction). Endpoints are
 		// excluded: those are wall-vertex hits, which win on priority anyway.
-		[[nodiscard]] bool snapToWallSegment(::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, SegmentId& outSegment) const;
+		[[nodiscard]] bool snapToWallSegment(
+			const ConstructionWorld& world, ::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, SegmentId& outSegment
+		) const;
 
 		// Angle-snap the segment (prev -> cursor) onto the nearest multiple of the
 		// configured increment, measured relative to the previous segment when one
@@ -483,7 +480,7 @@ namespace construction {
 
 		// snap()'s and snapWall()'s rules, first that applies wins; the callers add the
 		// kept common lengths.
-		[[nodiscard]] SnapResult foundationRules(
+		[[nodiscard]] SnapResult polygonRules(
 			const std::vector<::cedar::Vec2>& points,
 			::cedar::Vec2					   cursor,
 			const SnapInput&					   input,
@@ -492,9 +489,11 @@ namespace construction {
 		) const;
 		// Last for a wall's point, whatever rule gave it: an end that comes to a wall's face joins that wall, as if it had
 		// snapped to it (faceUnderEnd), and a length or a guide that brought it there gives way.
-		[[nodiscard]] SnapResult
-		ontoTheFaceItMeets(const SnapResult& result, const std::vector<::cedar::Vec2>& points, const SnapInput& input) const;
+		[[nodiscard]] SnapResult ontoTheFaceItMeets(
+			const ConstructionWorld& world, const SnapResult& result, const std::vector<::cedar::Vec2>& points, const SnapInput& input
+		) const;
 		[[nodiscard]] SnapResult wallRules(
+			const ConstructionWorld&		  world,
 			const std::vector<::cedar::Vec2>& points,
 			::cedar::Vec2					   cursor,
 			const SnapInput&					   input,
@@ -502,13 +501,29 @@ namespace construction {
 			const snap_lengths::LengthStep&		   lengths
 		) const;
 
-		// What a guide study reads for this call.
-		[[nodiscard]] snap_guides::GuideContext
-		guideContext(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input, bool wallTool) const;
+		// What a guide study reads for this call; `walls` for the wall tool, null for a polygon.
+		[[nodiscard]] snap_guides::GuideContext guideContext(
+			const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input, const ConstructionWorld* walls
+		) const;
 
 		const assets::SnappingConfig* snapping_;
-		const ConstructionWorld*	  world_;
-		world::Frame				  frame_;
+		const SnapShapes*			  shapes_;
 	};
+
+	// Opening snap (Epic F). Find the nearest wall segment, blueprint or built, whose centerline
+	// passes within edgeSnapRadius of `cursor`, project the cursor onto it, and
+	// return the placement for an opening of `openingWidthMeters`. t is clamped to
+	// openingRange (OpeningGeometry.h), the range the validator accepts: the end
+	// margins from openingMargin config, measured from each end of the wall's
+	// band as its corners trim it. A wall too short to fit the opening is skipped,
+	// and a farther wall may win. Returns valid=false if no wall in range is left.
+	// Reads segments() in stable order; ties keep the lowest-id segment.
+	[[nodiscard]] OpeningSnap snapOpening(
+		const ConstructionWorld&	  world,
+		const world::Frame&			  frame,
+		const assets::SnappingConfig& snapping,
+		::cedar::Vec2				  cursor,
+		float						  openingWidthMeters
+	);
 
 } // namespace construction

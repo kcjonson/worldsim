@@ -48,6 +48,7 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/SnapEngine.h>
+#include <construction/SnapShapes.h>
 
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
@@ -722,6 +723,9 @@ namespace world_sim {
 		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
 		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
 
+		/// The shapes the tools snap to, in frame_, read again only when the world or the frame has changed.
+		[[nodiscard]] const construction::SnapShapes& snapShapes() const;
+
 		/// Origin-close catch radius in meters at the current zoom, the same on screen at every zoom.
 		/// Drives the snap and the dotted close ring, drawn at this radius so it shows the catch exactly.
 		[[nodiscard]] float effectiveOriginCloseRadiusMeters() const;
@@ -1094,6 +1098,10 @@ namespace world_sim {
 		bool							followingPointer_ = false;
 		cedar::Vec2				pointerWorld_{0.0F, 0.0F}; // the last move's pointer before any snap, read only while followingPointer_
 		construction::ValidationResult	lastValidation_;
+
+		// snapShapes() as last read, and the world's version then.
+		mutable std::optional<construction::SnapShapes> snapShapes_;
+		mutable std::uint64_t							snapShapesVersion_ = 0;
 
 		// The last evaluated snap and point validation, and what they were evaluated
 		// for. Kept apart from lastSnap_ and lastValidation_, which other paths clear.

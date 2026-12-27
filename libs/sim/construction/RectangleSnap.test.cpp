@@ -40,9 +40,8 @@ namespace {
 		const SnappingConfig snapping;
 		DrawingAids			 aids;
 		aids.roundLengths = roundLengths;
-		const world::Frame& frame = snap_test::landingFrame();
 		return snapRectangleCorner(
-			world, frame, snapping, aids, cursor, firstCorner ? std::optional(nearestMillimeter(*firstCorner)) : std::nullopt, freeform
+			foundationSnapShapes(world, snap_test::landingFrame()), snapping, aids, cursor, firstCorner ? std::optional(nearestMillimeter(*firstCorner)) : std::nullopt, freeform
 		);
 	}
 

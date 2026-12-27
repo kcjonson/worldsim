@@ -127,6 +127,7 @@ add_library(sim
     construction/SnapEngine.cpp
     construction/SnapGuidesDetail.cpp
     construction/SnapLengthsDetail.cpp
+    construction/SnapShapes.cpp
     construction/StructureFrame.cpp
     construction/WallJoin.cpp
     construction/WallShape.cpp

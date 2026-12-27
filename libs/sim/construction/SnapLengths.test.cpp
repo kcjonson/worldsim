@@ -85,7 +85,7 @@ namespace {
 		SnappingConfig snapping;
 		SnapWorld	   built;
 
-		[[nodiscard]] SnapEngine engine() const { return SnapEngine(snapping, built.world, snap_test::landingFrame()); }
+		[[nodiscard]] snap_test::WorldSnaps engine() const { return snap_test::WorldSnaps(snapping, built.world, snap_test::landingFrame()); }
 		[[nodiscard]] SnapResult
 		snap(const std::vector<Vec2>& points, Vec2 cursor, const SnapInput& input = foundationInput(everyAidOn())) const {
 			return engine().snap(points, cursor, input);
@@ -94,9 +94,10 @@ namespace {
 			return engine().snapWall(points, cursor, input);
 		}
 		[[nodiscard]] LengthStudy lengths(const std::vector<Vec2>& points, Vec2 cursor, snap_guides::SnapTool tool = snap_guides::SnapTool::Foundation) const {
+			const SnapShapes shapes = foundationSnapShapes(built.world, snap_test::landingFrame());
 			const snap_guides::GuideContext context{
 				.snapping = &snapping,
-				.world = &built.world, .frame = &snap_test::landingFrame(),
+				.shapes = &shapes, .walls = &built.world,
 				.points = &points,
 				.cursor = {static_cast<double>(cursor.x), static_cast<double>(cursor.y)},
 				.aids = everyAidOn(),
@@ -228,7 +229,7 @@ TEST_F(CommonLengths, MergeKeepsHigherPriorityLength) {
 	SnapWorld older;
 	older.addFoundation(rectangle(0.0, 0.0, 0.0, 4.0, 9.0));
 	older.addFoundation(rectangle(10.0, 0.0, 0.0, 4.03, 7.0));
-	const SnapResult newer = SnapEngine(snapping, older.world, snap_test::landingFrame()).snap({{0.0F, -10.0F}}, {4.1F, -10.0F}, foundationInput(everyAidOn()));
+	const SnapResult newer = snap_test::WorldSnaps(snapping, older.world, snap_test::landingFrame()).snap({{0.0F, -10.0F}}, {4.1F, -10.0F}, foundationInput(everyAidOn()));
 	EXPECT_NEAR(newer.lengthMeters, 4.03F, kOracleTolerance);
 }
 
@@ -250,8 +251,9 @@ TEST_F(CommonLengths, MergeDistanceBoundary) {
 	SnapWorld apart;
 	apart.addFoundation(rectangle(0.0, 0.0, 0.0, 4.0, 4.051));
 	std::vector<Vec2> points{{0.0F, -10.0F}};
+	const SnapShapes shapes = foundationSnapShapes(apart.world, snap_test::landingFrame());
 	const snap_guides::GuideContext context{
-		.snapping = &snapping, .world = &apart.world, .frame = &snap_test::landingFrame(), .points = &points, .cursor = {4.1, -10.0}, .aids = everyAidOn()
+		.snapping = &snapping, .shapes = &shapes, .walls = &apart.world, .points = &points, .cursor = {4.1, -10.0}, .aids = everyAidOn()
 	};
 	LengthStudy study;
 	snap_lengths::studyCommonLengths(context, study);
@@ -286,7 +288,7 @@ TEST_F(CommonLengths, ExistingCornerKeepsItsPoint) {
 	SnapWorld world;
 	world.addFoundation({{3.03, 0.07}, {7.0, 0.07}, {7.0, 3.0}, {3.03, 3.0}});
 	const SnapResult rounding =
-		SnapEngine(snapping, world.world, snap_test::landingFrame()).snap({{0.0F, -4.0F}}, {3.2F, 0.2F}, foundationInput(without(everyAidOn(), &DrawingAids::commonLengths)));
+		snap_test::WorldSnaps(snapping, world.world, snap_test::landingFrame()).snap({{0.0F, -4.0F}}, {3.2F, 0.2F}, foundationInput(without(everyAidOn(), &DrawingAids::commonLengths)));
 	EXPECT_EQ(rounding.kind, SnapKind::Vertex);
 	expectPoint(rounding.point, 3.03, 0.07);
 	EXPECT_EQ(rounding.lengthSnap, LengthSnapKind::None);
@@ -325,13 +327,14 @@ TEST_F(CommonLengths, RankingNewestBuildingFirst) {
 	swapped.addFoundation(longhouse);
 	swapped.addFoundation(shack);
 	std::vector<Vec2>				points{start};
+	const SnapShapes shapes = foundationSnapShapes(swapped.world, snap_test::landingFrame());
 	const snap_guides::GuideContext context{
-		.snapping = &snapping, .world = &swapped.world, .frame = &snap_test::landingFrame(), .points = &points, .cursor = {3.9, -8.0}, .aids = everyAidOn()
+		.snapping = &snapping, .shapes = &shapes, .walls = &swapped.world, .points = &points, .cursor = {3.9, -8.0}, .aids = everyAidOn()
 	};
 	LengthStudy study;
 	snap_lengths::studyCommonLengths(context, study);
 	expectLengths(keptLengths(study), {3.0, 4.0, 5.0, 10.0});
-	EXPECT_EQ(SnapEngine(snapping, swapped.world, snap_test::landingFrame()).snap(points, {3.9F, -8.0F}, foundationInput(everyAidOn())).lengthSnap, LengthSnapKind::CommonLength);
+	EXPECT_EQ(snap_test::WorldSnaps(snapping, swapped.world, snap_test::landingFrame()).snap(points, {3.9F, -8.0F}, foundationInput(everyAidOn())).lengthSnap, LengthSnapKind::CommonLength);
 }
 
 TEST_F(CommonLengths, GroupRankingKeys) {
@@ -346,7 +349,8 @@ TEST_F(CommonLengths, GroupRankingKeys) {
 	world.addFoundation(rectangle(20.0, 0.0, 0.0, 4.0, 11.0)); // far: 4 and 11
 	world.addFoundation(rectangle(-20.0, 0.0, 0.0, 4.0, 6.0)); // newest: 4 and 6
 	std::vector<Vec2>				points;
-	const snap_guides::GuideContext context{.snapping = &snapping, .world = &world.world, .frame = &snap_test::landingFrame(), .points = &points, .cursor = {}, .aids = everyAidOn()};
+	const SnapShapes shapes = foundationSnapShapes(world.world, snap_test::landingFrame());
+	const snap_guides::GuideContext context{.snapping = &snapping, .shapes = &shapes, .walls = &world.world, .points = &points, .cursor = {}, .aids = everyAidOn()};
 	LengthStudy						study;
 	snap_lengths::studyCommonLengths(context, study);
 	expectLengths(keptLengths(study), {6.0, 4.0, 11.0, 9.0});
@@ -484,9 +488,10 @@ TEST_F(CommonLengths, BoundsInsideTheRangeAreRead) {
 	diamond.addFoundation({{30.0, 0.0}, {0.0, 30.0}, {-30.0, 0.0}, {0.0, -30.0}});
 	diamond.addWall({millimeters(0.0, 130.0), millimeters(130.0, 0.0)});
 	std::vector<Vec2>				points;
+	const SnapShapes shapes = foundationSnapShapes(diamond.world, snap_test::landingFrame());
 	const snap_guides::GuideContext context{
 		.snapping = &snapping,
-		.world = &diamond.world, .frame = &snap_test::landingFrame(),
+		.shapes = &shapes, .walls = &diamond.world,
 		.points = &points,
 		.cursor = {40.0, 40.0},
 		.aids = everyAidOn(),
@@ -614,7 +619,7 @@ TEST_F(CommonLengths, ReportedListsStopAtTheirCaps) {
 	for (int index = 0; index < 17; ++index) {
 		sheds.addFoundation(rectangle(10.0 * index, 0.0, 0.0, 4.0, 2.0 + 0.5 * index));
 	}
-	const SnapResult matched = SnapEngine(snapping, sheds.world, snap_test::landingFrame()).snap({{1.0F, -5.0F}}, {5.1F, -5.0F}, foundationInput(everyAidOn()));
+	const SnapResult matched = snap_test::WorldSnaps(snapping, sheds.world, snap_test::landingFrame()).snap({{1.0F, -5.0F}}, {5.1F, -5.0F}, foundationInput(everyAidOn()));
 	ASSERT_EQ(matched.lengthSnap, LengthSnapKind::CommonLength);
 	ASSERT_EQ(matched.matchedEdgeCount, kMaxMatchedLengthEdges);
 	expectPoint(matched.matchedEdges[0].start, 160.0, 0.0);
@@ -652,7 +657,7 @@ TEST_F(CommonLengths, ResultFieldsAfterACommonLength) {
 	SnapWorld yielding;
 	yielding.addFoundation(rectangle(-3.0, 7.0, 0.0, 5.8, 2.0));
 	snapping.commonLengthBeatsCrossing = true;
-	const SnapResult yielded = SnapEngine(snapping, yielding.world, snap_test::landingFrame())
+	const SnapResult yielded = snap_test::WorldSnaps(snapping, yielding.world, snap_test::landingFrame())
 								   .snap({{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 4.0F}}, {0.18F, 4.05F}, foundationInput(everyAidOn()));
 	ASSERT_EQ(yielded.guideCount, 1U);
 	expectPoint(yielded.guides[0].from, 6.0, 4.0);
@@ -726,7 +731,7 @@ TEST_F(DrawingLevels, CommonLengthBeatsRounding) {
 	for (const auto& [corner, cursor] : {std::pair{10.0, Vec2{3.42F, 4.0F}}, std::pair{20.0, Vec2{3.42F, 4.05F}}}) {
 		SnapWorld world;
 		world.addFoundation({{corner, corner}, {corner + 3.37, corner}, {corner + 3.37, corner + 2.0}, {corner, corner + 2.0}});
-		const SnapResult result = SnapEngine(snapping, world.world, snap_test::landingFrame()).snap({{0.0F, 4.0F}}, cursor, foundationInput(everyAidOn()));
+		const SnapResult result = snap_test::WorldSnaps(snapping, world.world, snap_test::landingFrame()).snap({{0.0F, 4.0F}}, cursor, foundationInput(everyAidOn()));
 		EXPECT_EQ(result.lengthSnap, LengthSnapKind::CommonLength) << corner;
 		expectPoint(result.point, 3.37, 4.0);
 	}
@@ -894,7 +899,7 @@ TEST(SnapLengths, PrototypeGuideCasesWithLengthsOn) {
 		}
 		SnappingConfig snapping;
 		snapping.priorityRule = row.closest ? assets::GuidePriorityRule::Closest : assets::GuidePriorityRule::SourceFirst;
-		const SnapEngine engine(snapping, built.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps engine(snapping, built.world, snap_test::landingFrame());
 		const SnapResult result = row.wallTool ? engine.snapWall(row.points, row.cursor, wallInput(everyAidOn()))
 											   : engine.snap(row.points, row.cursor, foundationInput(everyAidOn()));
 		EXPECT_EQ(result.kind, row.kind);
@@ -930,10 +935,10 @@ TEST(SnapLengths, HelpersOffRoundLengthsAndKeepNoCommonLengths) {
 	for (const bool wallTool : {false, true}) {
 		const SnapInput input = wallTool ? wallInput(helpersOffAids()) : foundationInput(helpersOffAids());
 		for (const auto& [points, cursor] : inputs) {
-			const SnapResult usual = wallTool ? SnapEngine(shipped, built.world, snap_test::landingFrame()).snapWall(points, cursor, input)
-											  : SnapEngine(shipped, built.world, snap_test::landingFrame()).snap(points, cursor, input);
-			const SnapResult pushed = wallTool ? SnapEngine(extreme, built.world, snap_test::landingFrame()).snapWall(points, cursor, input)
-											   : SnapEngine(extreme, built.world, snap_test::landingFrame()).snap(points, cursor, input);
+			const SnapResult usual = wallTool ? snap_test::WorldSnaps(shipped, built.world, snap_test::landingFrame()).snapWall(points, cursor, input)
+											  : snap_test::WorldSnaps(shipped, built.world, snap_test::landingFrame()).snap(points, cursor, input);
+			const SnapResult pushed = wallTool ? snap_test::WorldSnaps(extreme, built.world, snap_test::landingFrame()).snapWall(points, cursor, input)
+											   : snap_test::WorldSnaps(extreme, built.world, snap_test::landingFrame()).snap(points, cursor, input);
 			EXPECT_EQ(usual.commonLengthCount, 0U);
 			EXPECT_EQ(pushed.commonLengthCount, 0U);
 			EXPECT_EQ(usual.kind, SnapKind::None);

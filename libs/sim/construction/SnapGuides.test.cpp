@@ -85,7 +85,7 @@ namespace {
 		SnappingConfig snapping;
 		SnapWorld	   built;
 
-		[[nodiscard]] SnapEngine engine() const { return SnapEngine(snapping, built.world, snap_test::landingFrame()); }
+		[[nodiscard]] snap_test::WorldSnaps engine() const { return snap_test::WorldSnaps(snapping, built.world, snap_test::landingFrame()); }
 		[[nodiscard]] SnapResult snap(const std::vector<Vec2>& points, Vec2 cursor, const SnapInput& input = foundationInput()) const {
 			return engine().snap(points, cursor, input);
 		}
@@ -707,7 +707,7 @@ TEST_F(SnapGuides, GuideSquaringMinimumAngle) {
 		 const double radians = angleDegrees * kRadiansPerDegree;
 		 SnapWorld	  edge;
 		 edge.addFoundation(rectangle(-3.0 * std::cos(radians), -3.0 * std::sin(radians), angleDegrees, 6.0, 3.0));
-		 return SnapEngine(snapping, edge.world, snap_test::landingFrame()).snap(points, cursor, foundationInput());
+		 return snap_test::WorldSnaps(snapping, edge.world, snap_test::landingFrame()).snap(points, cursor, foundationInput());
 	};
 
 	const SnapResult shallow = onEdgeAt(14.0);
@@ -927,7 +927,7 @@ TEST_F(SnapGuides, ALeaningEdgesGuideRunsAlongIt) {
 		const geometry::Ring house = rectangle(0.0, 0.0, degrees, 8.0, 6.0);
 		SnapWorld			 leaning;
 		leaning.addFoundation(house);
-		const SnapEngine engine(snapping, leaning.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps engine(snapping, leaning.world, snap_test::landingFrame());
 		for (std::size_t side = 0; side < 4; ++side) {
 			const geometry::Vec2i64& start = house[side];
 			const geometry::Vec2i64& end = house[(side + 1) % 4];
@@ -966,7 +966,7 @@ TEST_F(SnapGuides, ABuildingBegunElsewhereIsLinedUpWith) {
 		ASSERT_TRUE(store.commitFoundation(its, rectangle(0.0, 0.0, 0.0, 8.0, 6.0), "Wood").ok());
 		const geometry::Ring house = inFrame(drawing, store, store.foundations().front())->outer;
 		const float			 slope = static_cast<float>(house[1].y - house[0].y) / static_cast<float>(house[1].x - house[0].x);
-		const SnapEngine	 engine(snapping, store, drawing);
+		const snap_test::WorldSnaps	 engine(snapping, store, drawing);
 		for (const auto& [corner, way] : {std::pair{0, -1.0F}, std::pair{1, 1.0F}}) {
 			for (const float meters : {1.0F, 3.0F, 6.0F, 7.5F, 20.0F}) {
 				const Vec2		 near = snap_test::meters(house[static_cast<std::size_t>(corner)]);
@@ -1050,7 +1050,7 @@ TEST_F(SnapGuides, WhatBeginsOnALeaningEdgeIsSquareToIt) {
 		for (const geometry::Ring& ring : {rectangle(0.0, 0.0, degrees, 8.0, 6.0), joined}) {
 			SnapWorld leaning;
 			leaning.addFoundation(ring);
-			const SnapEngine engine(snapping, leaning.world, snap_test::landingFrame());
+			const snap_test::WorldSnaps engine(snapping, leaning.world, snap_test::landingFrame());
 			const Vec2		 inLine = polar(polar(east, degrees, 7.5), degrees - 90.0, 0.05);
 			EXPECT_LE(distanceFromLine({0.0F, 0.0F}, degrees, engine.snap({}, inLine, foundationInput()).point), 2.5e-3) << ring.size();
 			for (std::size_t side = 0; side < ring.size(); ++side) {
@@ -1086,7 +1086,7 @@ TEST_F(SnapGuides, WallsOnALeaningFloorAreSquareToIt) {
 		const geometry::Ring house = rectangle(0.0, 0.0, degrees, 8.0, 6.0);
 		SnapWorld			 leaning;
 		leaning.addFoundation(house);
-		const SnapEngine			   engine(snapping, leaning.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps			   engine(snapping, leaning.world, snap_test::landingFrame());
 		const auto					   onFloor = [&](double east, double south) { return polar(polar({0.0F, 0.0F}, degrees, east), degrees + 90.0, south); };
 		std::vector<geometry::Vec2i64> room;
 		std::vector<Vec2>			   points;
@@ -1114,7 +1114,7 @@ TEST_F(SnapGuides, TheFirstAngleStepTurnsOnlyOffAnEdgeItBeginsOn) {
 	for (const double degrees : {17.0, 33.0}) {
 		SnapWorld turned;
 		turned.addFoundation(rectangle(0.0, 0.0, degrees, 8.0, 6.0));
-		const SnapEngine engine(snapping, turned.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps engine(snapping, turned.world, snap_test::landingFrame());
 		DrawingAids		 stepsOnly;
 		stepsOnly.angleSteps = true;
 		for (const DrawingAids& aids : {guideAidsOn(), stepsOnly}) {
@@ -1143,7 +1143,7 @@ TEST_F(SnapGuides, AFlushWallTakesNoLeanFromTheFloorBeside) {
 		const double lean = atTop ? -0.7 : 0.7;
 		const Vec2	 origin = atTop ? Vec2{6.0F, 0.0F} : polar({6.0F, 5.0F}, lean + 90.0, -7.0);
 		beside.addFoundation(rectangle(origin.x, origin.y, lean, 6.0, 7.0));
-		const SnapEngine engine(snapping, beside.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps engine(snapping, beside.world, snap_test::landingFrame());
 		const Vec2		 start{5.898F, atTop ? 0.102F : 4.898F};
 		const double	 inward = atTop ? -3.0 : 3.0;
 		for (const DrawingAids& aids : {guideAidsOn(), stepsOnly}) {
@@ -1180,7 +1180,7 @@ TEST_F(SnapGuides, AFlushWallIsOnBothEdgesOfAnInnerCorner) {
 		const geometry::Ring& kept = inner.world.foundations().front().ringMillimeters;
 		const auto			  corner = static_cast<std::size_t>(std::ranges::find(kept, turned(4, 4)) - kept.begin());
 		const Vec2			  start = metersFloatOf(outerFaceFlushCorner(kept, corner, kWallHalfThicknessMm));
-		const SnapEngine	  engine(snapping, inner.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps	  engine(snapping, inner.world, snap_test::landingFrame());
 		DrawingAids			  stepsOnly;
 		stepsOnly.angleSteps = true;
 		for (const double along : {33.0, 213.0, 303.0}) {
