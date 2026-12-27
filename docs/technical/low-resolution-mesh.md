@@ -20,71 +20,83 @@ Each is Kevin's, with the date it was given.
 
 Proposed. There is one nav mesh, and its ground is of two kinds:
 
-| Ground | Where | Holds | Lasts |
-|---|---|---|---|
-| Detailed | round each colonist as far as he sees and 16 m more, wherever he has been, and round the landing | water, walls, doors, and everything solid, such as trees | for good |
-| Sparse | the rest of the chunks colonists keep active | water, and later cliffs and the like | as long as a colonist keeps the chunk active |
-| None | the rest of the planet | | |
+| Ground | Where | Holds |
+|---|---|---|
+| Detailed | round each colonist as far as he sees and 16 m more, wherever he has been, and round the landing | water, walls, doors, and everything solid, such as trees |
+| Sparse | the rest of the chunks colonists keep active | water, and later cliffs and the like |
 
-Sparse ground is a few large triangles where the land is open and more along a shore. It becomes detailed when a colonist comes near: its trees and walls go in, and its shores stay as they are.
+There is none anywhere else. Sparse ground is a few large triangles where the land is open, and more along a shore. It becomes detailed when a colonist comes near: its trees and walls go in, and its shores stay as they are.
+
+The mesh keeps two facts about each piece of ground, apart from each other: **whether its trees and other solid things are in**, and **whose people may use it**. For now they go together, since the ground colonists have been near is the ground that is detailed. They part once another colony lives on detailed ground that the player's colonists have never seen.
 
 ### Who walks where
 
-- **Each request says which ground it may use.** Detailed only is the default, so a request that forgets to say can't lead anyone over sparse ground.
-- **Colonists use detailed ground only.** Sparse ground would take them round rivers they have never seen. To them the mesh ends where it does today, and a goal past it reads "no known way" as today.
-- **Animals use both.** One search runs over both, so there is nothing to hand over at the edge between them. On detailed ground an animal goes round trees and walls like anyone. On sparse ground it goes through where trees stand, out of every colonist's sight.
-- **A mover other than a colonist is real while it is on either.** Past the last active chunk it becomes a record ([Far Simulation](./far-simulation.md), 3).
-- **Only colonists make detailed ground**, and only the chunks they keep active have sparse ground. Animals, buildings, and the camera add none. People from elsewhere are open (below).
+- **Each request says which ground it may use.** Its own people's detailed ground is the default, so a request that forgets to say can't lead anyone over sparse ground.
+- **Colonists use only the detailed ground they know.** Sparse ground would take them round rivers they have never seen. To them the mesh ends where it does today, and a goal past it reads "no known way" as today. Nothing a colonist decides, and no reason the player is shown, comes from sparse ground.
+- **Animals use both kinds, on the chunks colonists keep active.** One search runs over both, so there is nothing to hand over at the edge between them. On detailed ground an animal goes round trees and walls like anyone. On sparse ground it goes through where trees stand, out of every colonist's sight.
+- **The chunk decides whether an animal is real, not the ground under it.** Detailed ground stays behind on chunks nobody keeps active. Animals aren't real there, and their routes don't use it.
+- **Animals, buildings, and the camera add no ground.** People from elsewhere make detailed ground of their own, as the rules have it, and it is marked as theirs.
 
 ### What the mesh has to tell apart
 
-- **The edge between the two kinds is a real edge in the mesh**, so that no triangle lies on both sides of it. Between two pieces of ground of one kind there is no edge, so chunk borders leave nothing behind.
-- **That edge stops colonists and not animals.** Room to pass is measured from it for a colonist, as from the mesh's edge today, and isn't for an animal. A triangle near it therefore has two widths.
-- **"Is there any way" has two answers**, one over detailed ground and one over both. Each keeps its own labels.
-- **A change to sparse ground alone is no change to colonists.** Their routes stand, and what they remember as unreachable stays so. Only a change to detailed ground touches either.
+- **The edge between the kinds is a real edge in the mesh**, so that no triangle lies on both sides. It stops colonists, as the mesh's edge does today, and not animals. Room to pass is measured for whoever asks near that edge, and stored once everywhere else.
+- **"Is there any way" is answered for each class of traveller**: the player's colonists and animals to begin with, others when they exist.
+- **"Is this on the mesh" means detailed ground** unless the one asking says otherwise. Many things ask it: whether a colonist's new ground is needed, whether ground is still coming, whether a place is unexplored or blocked, where something can be built or dropped.
+- **Sparse ground never cuts detailed ground.** A chunk's border is not drawn where the ground is detailed, so what colonists walk on doesn't depend on which chunks are active.
+- **A change to sparse ground is no change to colonists.** Every record of what changed says which kind of ground it was. Colonists' routes and searches go on, and what they remember as unreachable stays so.
 - **Something solid goes in whole** if any of it touches detailed ground.
 
 ### Coming and going
 
-- **Sparse ground goes in when a colonist's chunk becomes active, and out when it is given back.** The ground can say who holds a chunk but tells its readers only of changes between the simulation and the view, so it needs a feed of its own for colonists.
-- **Detailed ground stays when its chunk goes**, with the water on it. Only what is sparse is taken out. The same chunk made again gives the same ground.
-- **When detailed ground grows over an animal**, one standing in a tree moves to the nearest place it can stand, as any mover does when something lands on it. If the growth touches its route, it asks for a new one. This happens past 30 m, so no colonist sees it.
+- **Sparse ground follows the chunks colonists keep active.** The ground can say who holds a chunk but tells its readers only of changes between the simulation and the view, so it needs a feed of its own for colonists.
+- **A chunk's border is thinned to a few corners**, and is the same line from both sides. As stored it has a point about every metre, which would make some 2,000 triangles a chunk before any water. Between two sparse chunks there is no edge at all on land.
+- **Detailed ground stays when its chunk goes**, and the chunk's water with it. The rest goes. The same chunk made again gives the same ground.
+- **Detailed ground may one day go back to being sparse.** Dense forest costs about 40 MB for each kilometre walked, so a colony that walks far for years can't keep all of it. That isn't built now, but nothing may take "it is detailed" to mean "colonists know it".
+- **When detailed ground grows over an animal** that stands in a tree, it moves to the nearest place it can stand. If the growth touches its route, it asks for a new one. This happens past 30 m, so no colonist sees it.
 
-### Not making colonists wait
+### Nobody waits
 
-The mesh can't be searched while it is being changed. On the old flat mesh a chunk's ground took 4.4 ms to put in on average and 9.7 ms at worst, measured before later improvements. Nobody has measured it on the round planet. Colonists' routes and their own new ground must not wait that long.
+Today the mesh can't be read while it is being changed. On the old flat mesh a chunk's ground took 4.4 ms on average and 9.7 ms at worst, before later improvements. Even with the triangles made beforehand, putting them in would cost about a millisecond per thousand while every search waits. Nobody has measured the round planet. So:
 
-- **Sparse ground is never urgent.** A chunk becomes active when a colonist is still 128 m from it, so it can go in over many ticks, after anything colonists need.
-- **It is prepared to one side and joined in quickly.** The slow part, cutting the outlines and making the triangles, only reads the mesh. Cutting a chunk into smaller squares was tried on the flat mesh and made it slower ([findings 37 and 38](./nav-mesh-variable-resolution.md)).
-- **Long animal searches don't hold up colonists' ground.** Today any long search asks ground that can wait to do so.
+- **Searches read a finished version of the mesh while the next one is built.** The new version takes over at a set tick, counted in work and not in time, so that the game plays out the same on any machine. Only the parts that changed are copied. Nothing waits for a change, and it suits a simulation on many threads later.
+- **What is urgent goes first.** A wall, a felled tree, or a colonist's new ground never waits behind a sparse chunk. The chunk's work gives way and carries on after.
+- **Sparse ground always gets some share**, so that it arrives. It has until a colonist walks from 128 m to where he could see an animal, 30 m: about 50 seconds at normal speed, and 5 at ten times.
+- **Colonists' searches come before animals'**, which have a share of their own.
+- **A search ends on the version it began on.** Its route is then checked against the newest, and asked for again only if something on it changed. As it is today, an animal's long search would start again each time a colonist's walk changed a triangle it had read, and might never end.
 
 ## Why one mesh and not two
 
-Two meshes, one sparse and one detailed, would keep animals' ground from ever getting in colonists' way. But a route from one to the other needs a handover at an edge that is ragged and moves as colonists walk, and could take a worse way or miss one. Raiders, caravans, and visitors will all come from sparse ground right up to a door. With one mesh they get the best route by the same search, each new feature of the land goes in once, and a shore is a single line.
+Raiders, caravans, and visitors will all come from sparse ground right up to a door. In one mesh they get the best route by one search, each new feature of the land goes in once, and a shore is a single line. With two, one sparse and one detailed, a route needs a handover at an edge that is ragged and moves as colonists walk, and could take a worse way or miss one.
 
-The waiting above is the one lasting reason for two. The first task builds enough to measure it, and two meshes are the answer if it can't be made short.
+What two meshes have for them is that work on one never holds up the other, and that a colonist's walk never touches sparse ground. Versions take away most of that. The prototype decides the rest.
 
 ## Rules this changes
 
 In [nav-mesh-variable-resolution.md](./nav-mesh-variable-resolution.md):
 
-- **31, one mesh at full detail with no resolution levels.** It is still one mesh, now with sparse ground in it. The rule came from colonists being sent through trees the mesh didn't hold. Colonists still never use ground that lacks its trees.
-- **22 and 33, only movers make mesh, and it only grows.** Both hold for detailed ground. Sparse ground follows the chunks colonists keep active, and goes with them.
+- **23 and 31, one mesh at full detail with no lesser tier.** It is still one mesh, now with sparse ground in it. The rule came from colonists being sent through trees the mesh didn't hold. Colonists still never use ground that lacks its trees.
+- **22, 23, and 32, every mover makes detailed ground round it.** Wild animals don't.
+- **24 and 33, the mesh never unloads and only grows.** That holds for detailed ground as things stand. Sparse ground goes with its chunk.
 - **38, a geography mesh apart from the nav mesh, made at load, that always exists.** Sparse ground takes its place round colonists. What a caravan uses to cross a country while it is a record stays open.
-- **40, where corners come from.** The outer edge of sparse ground adds a kind: the outline of the active chunks.
+- **39, outside the movers' limits there is no mesh.** For colonists it stays so.
+- **40, where corners come from.** The thinned border of the active chunks is a new kind.
 
-## To measure
+## The prototype
 
-The prototype comes first, on real chunks from the Quick Start world, on the round planet:
+It comes first, and settles whether this is built as one mesh or two. On real chunks from the Quick Start world, on the round planet, it runs the same recorded play three ways: one mesh changed in place, one mesh with versions, and a sparse mesh apart from the detailed one.
 
-1. Putting a chunk's sparse ground in and taking it out, dry and with a river: the whole time, and the longest anything waits.
-2. A colonist walking through sparse ground: the cost of each step's new detailed ground, against today.
-3. Colonists' routes with sparse ground coming and going, against today: how long until each is answered.
-4. Animals' routes over both kinds, at growing counts.
+- 1, 10, and 30 colonists spread out, at normal speed and ten times, with 0, 100, and 300 animals.
+- Dry, river, and shore chunks, several becoming active at once, and chunks already crossed by 1, 10, and 50 km of old paths.
+- For each: the longest the main thread waits, how long colonists and animals wait for a route, what each step of a colonist's walk costs, animals' routes against the best possible, and memory.
 
-It passes if colonists' answers come no later than today by more than a tick, and no frame gets longer.
+One mesh with versions passes if:
+
+1. The main thread never waits more than 1 ms longer than with no sparse ground, and colonists' routes come no later.
+2. No animal waits without end for a route.
+3. After thousands of chunks have come and gone, the mesh is the same as one made fresh, and every answer to a colonist is the same as with no sparse ground at all.
 
 ## Open
 
-- **People from elsewhere.** A raider walking up unseen could use sparse ground as animals do. Another colony's people live among their own walls and trees, so their ground must be detailed, and colonists must not route over that until they have been there. The mark on ground may need to say whose it is.
+- **What people from elsewhere use on the way in**: sparse ground as animals do, or detailed ground of their own from the start.
 - **Very long routes** over dense ground may want a coarse index worked out from the mesh. Left until measurements call for it.
+- **Boats** would need widths and answers of their own, since water blocks everyone here. Fliers need no mesh.
