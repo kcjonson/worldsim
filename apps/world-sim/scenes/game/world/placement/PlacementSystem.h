@@ -350,12 +350,14 @@ class PlacementSystem {
 
 	/// What lies on the ground, for a drop to space around: every pile and set-down crate, the ground each covers from the
 	/// shared layouts so spacing matches what's drawn, and every sleeper where he is drawn. Only a pile of `dropDef` off `sites`
-	/// can take a top-up; an empty `dropDef` tops up nothing.
+	/// and out of every doorway can take a top-up; an empty `dropDef` tops up nothing.
 	struct GroundSurvey {
 		std::vector<ecs::GroundOccupant> occupants;
 		std::vector<ecs::ResourceStack*> stacks;			///< the piles' stacks, in occupants' order
 		ecs::DroppedGround				 dropped;	///< `dropDef`'s at scale 1
 	};
+	/// The ground a loose pile or a crate covers, about its point: what groundSurvey spaces a drop by.
+	[[nodiscard]] ecs::GroundBox groundCoveredBy(ecs::EntityID thing) const;
 	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
 
 	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built. `frame` is the

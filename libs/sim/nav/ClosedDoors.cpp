@@ -24,8 +24,9 @@ namespace nav {
 			   (face.faceOpening == geometry::nav::kNoOpening || !holds(closed, static_cast<cons::OpeningId>(face.faceOpening)));
 	}
 
-	bool ClosedDoors::isCurrent(const cons::ConstructionWorld* world) const {
-		return readFrom == world && (world == nullptr || (wallsVersion == world->version() && settingVersion == world->doorSettingVersion()));
+	bool ClosedDoors::isCurrent(const cons::ConstructionWorld* world, Held held) const {
+		return readFrom == world && (world == nullptr || (wallsVersion == world->version() && settingVersion == world->doorSettingVersion() &&
+														  std::ranges::equal(heldWhenRead, held)));
 	}
 
 	void ClosedDoors::forgetWorld() {
@@ -38,16 +39,18 @@ namespace nav {
 		}
 	}
 
-	ClosedDoors::Changes ClosedDoors::takeUp(const cons::ConstructionWorld* world) {
+	ClosedDoors::Changes ClosedDoors::takeUp(const cons::ConstructionWorld* world, Held held) {
 		std::vector<Door> found;
 		if (world != nullptr) {
 			for (const cons::Opening& opening : world->openings()) {
 				if (opening.state == cons::FoundationState::Built && cons::isDoor(opening)) {
-					found.push_back({.id = opening.id, .setting = opening.setting});
+					const bool isHeldOpen = opening.setting == cons::DoorSetting::LockedClosed && std::ranges::binary_search(held, opening.id);
+					found.push_back({.id = opening.id, .setting = isHeldOpen ? cons::DoorSetting::Ordinary : opening.setting});
 				}
 			}
 			wallsVersion = world->version();
 			settingVersion = world->doorSettingVersion();
+			heldWhenRead.assign(held.begin(), held.end());
 		}
 		readFrom = world;
 

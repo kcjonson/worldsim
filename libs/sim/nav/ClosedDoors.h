@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 // Which built doors are closed to whom, by the player's settings (docs/technical/doors.md 5). Never by whether one stands
-// open or shut: that is no matter of a route's.
+// open or shut: that is no matter of a route's. A locked door that a thing lying in it keeps open is closed to nobody it wouldn't
+// be closed to unlocked, until the thing is gone.
 
 namespace nav {
 
@@ -36,9 +38,12 @@ namespace nav {
 		};
 		using Changes = std::array<Change, kRouteMovers.size()>; // by RouteMover
 
-		// Whether nothing has moved since the last takeUp. Two counters.
-		[[nodiscard]] bool isCurrent(const construction::ConstructionWorld* world) const;
-		Changes			   takeUp(const construction::ConstructionWorld* world);
+		// Doors that things lying in them keep open, ascending.
+		using Held = std::span<const construction::OpeningId>;
+
+		// Whether nothing has moved since the last takeUp.
+		[[nodiscard]] bool isCurrent(const construction::ConstructionWorld* world, Held held) const;
+		Changes			   takeUp(const construction::ConstructionWorld* world, Held held);
 		// The doors are another world's from now on. Nobody has a door closed to him until the next takeUp, which calls every list
 		// new if any was closed.
 		void forgetWorld();
@@ -50,7 +55,7 @@ namespace nav {
 	  private:
 		struct Door {
 			construction::OpeningId	  id = construction::kInvalidOpening;
-			construction::DoorSetting setting = construction::DoorSetting::Ordinary;
+			construction::DoorSetting setting = construction::DoorSetting::Ordinary; // a held one's is Ordinary when it is locked
 		};
 
 		std::vector<Door>							doors; // ascending id
@@ -61,6 +66,7 @@ namespace nav {
 		const construction::ConstructionWorld* readFrom = nullptr;
 		std::uint64_t						   wallsVersion = 0;
 		std::uint64_t						   settingVersion = 0;
+		std::vector<construction::OpeningId>   heldWhenRead;
 	};
 
 } // namespace nav

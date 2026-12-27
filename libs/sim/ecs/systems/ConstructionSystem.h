@@ -287,7 +287,7 @@ namespace ecs {
 			const StructureBlueprint* wanted = nullptr;
 			SiteScan*				  scan = nullptr;
 		};
-		/// Every loose pile and crate once, each into the scan of the ground `groundAt` names for where it lies.
+		/// Every loose pile and crate once, each into the scan of the ground `groundAt` names for it and where it lies.
 		template <typename GroundAt> void scanLoose(const GroundAt& groundAt) const;
 		/// The loose piles to be carried off: each the marks can have carried and `wanted` asks for no more of.
 		template <typename GroundAt> void scanPiles(const GroundAt& groundAt) const;

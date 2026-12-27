@@ -5,6 +5,7 @@
 #include "../components/Location.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Packaged.h"
 #include "../components/WildAnimal.h"
 #include "MovementSystem.h"
 #include "TimeSystem.h"
@@ -31,6 +32,9 @@ namespace {
 
 	// Many more than open and close between two of vision's passes.
 	constexpr std::size_t kChangesKept = 1024;
+
+	// More than any pile or crate reaches from its point.
+	constexpr float kThingReachMeters = 3.0F;
 } // namespace
 
 void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
@@ -67,11 +71,9 @@ std::unordered_set<cons::OpeningId> DoorSystem::openOnes() const {
 	return open;
 }
 
-std::optional<cons::OpeningId> DoorSystem::doorwayAt(const world::WorldPoint& point) const {
-	constexpr float				   kPointMeters = 0.01F; // past the rounding a body's touch leaves out
-	std::optional<cons::OpeningId> found;
-	visitDoorwaysHolding(point, kPointMeters, [&](std::size_t slot) { found = found.value_or(doors[slot].id); });
-	return found;
+std::optional<cons::OpeningId> DoorSystem::doorwayReachedBy(EntityID thing) const {
+	const auto found = std::ranges::find(reaching, thing, &InDoorway::thing);
+	return found != reaching.end() && found->slot < doors.size() ? std::optional(doors[found->slot].id) : std::nullopt;
 }
 
 std::optional<DoorSystem::Passage> DoorSystem::passageOf(cons::OpeningId door) const {
@@ -103,6 +105,7 @@ void DoorSystem::update(float deltaTime) {
 	clock += static_cast<double>(scaledDeltaTime);
 	needWhereBodiesStand(); // by the settings as they were, so that a lock never shuts on somebody who got in before it
 	takeUpSettings();
+	needWhereThingsLie();
 	if (doors.empty()) {
 		routes.clear();
 		return;
@@ -276,6 +279,49 @@ void DoorSystem::needWhereBodiesStand() {
 			}
 		});
 	}
+}
+
+void DoorSystem::needWhereThingsLie() {
+	reaching.clear();
+	doorsHeld.clear();
+	if (doors.empty()) {
+		return;
+	}
+	const auto look = [this](EntityID thing, const world::WorldPoint& at, std::size_t slot, bool holds) {
+		const Doorway& doorway = doors[slot].doorway;
+		if (!doorway.frame.reaches(at)) {
+			return;
+		}
+		const GroundBox door{.half = glm::vec2(doorway.halfMeters), .along = glm::vec2(doorway.along)};
+		const GroundBox covered = thingGround ? thingGround(thing) : GroundBox{};
+		if (!groundBoxesMeet({0.0F, 0.0F}, door, doorway.frame.meters(at), covered, 0.0F)) {
+			return;
+		}
+		reaching.push_back({.thing = thing, .slot = slot});
+		if (holds) {
+			need(doors[slot]);
+			doorsHeld.push_back(doors[slot].id);
+		}
+	};
+
+	const PilesBy now{.doors = doorsRevision, .stacks = world->revisionOf<ResourceStack>(), .locations = world->revisionOf<Location>()};
+	if (pilesReadAt != now) {
+		pilesReadAt = now;
+		pilesNear.clear();
+		for (auto [pile, stack, location] : world->view<ResourceStack, Location>()) {
+			visitDoorwaysHolding(location.point, kThingReachMeters, [this, pile](std::size_t slot) { pilesNear.push_back({.thing = pile, .slot = slot}); });
+		}
+	}
+	for (const InDoorway& near : pilesNear) {
+		const auto* stack = world->getComponent<ResourceStack>(near.thing);
+		look(near.thing, world->getComponent<Location>(near.thing)->point, near.slot, stack->quantity > 0);
+	}
+	for (auto [crate, packaged, location] : world->view<Packaged, Location>()) {
+		visitDoorwaysHolding(location.point, kThingReachMeters, [&](std::size_t slot) { look(crate, location.point, slot, !packaged.beingCarried); });
+	}
+	std::ranges::sort(doorsHeld);
+	const auto repeated = std::ranges::unique(doorsHeld);
+	doorsHeld.erase(repeated.begin(), repeated.end());
 }
 
 void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {

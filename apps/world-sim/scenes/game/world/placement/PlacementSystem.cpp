@@ -41,6 +41,7 @@
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
 #include <world/rendering/TemplateBounds.h>
+#include <ecs/systems/DoorSystem.h>
 #include <world/rendering/ViewFrame.h>
 
 #include <glm/common.hpp>
@@ -509,6 +510,19 @@ namespace world_sim {
 		};
 	}
 
+	ecs::GroundBox PlacementSystem::groundCoveredBy(ecs::EntityID thing) const {
+		const auto* stack = ecsWorld->getComponent<ecs::ResourceStack>(thing);
+		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(thing);
+		if (stack == nullptr || appearance == nullptr) {
+			return {.center = worldview::packagedFootprintCenter({0.0F, 0.0F}), .half = kCrateGround.half};
+		}
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		return pileGround(
+			worldview::templateBounds(registry.getTemplate(appearance->defName, {})), appearance->scale,
+			worldview::pileItem(registry.getDefinition(appearance->defName)), stack->quantity
+		);
+	}
+
 	PlacementSystem::GroundSurvey
 	PlacementSystem::groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -523,11 +537,13 @@ namespace world_sim {
 			return it->second;
 		};
 
+		const auto*	 doors = ecsWorld->tryGetSystem<ecs::DoorSystem>();
 		GroundSurvey survey;
 		// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so any cutoff could leave out
 		// something a crowded drop ends up next to.
 		for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
-			const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !ecs::anyFootprintContains(sites, location.point);
+			const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !ecs::anyFootprintContains(sites, location.point) &&
+									 (doors == nullptr || !doors->doorwayReachedBy(entity).has_value());
 			const auto& [bounds, item] = layoutInputs(appearance.defName);
 			survey.occupants.push_back(
 				{location.point, pileGround(bounds, appearance.scale, item, stack.quantity),

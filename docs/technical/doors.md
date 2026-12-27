@@ -93,7 +93,7 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 
 ### 5.1 Doorways kept clear
 
-What lies in a built door's doorway is carried off by the code that clears building sites ([Region marks](./colony-orders.md#region-marks-clearing-through-marks)). A pile doesn't count as a body, so the door shuts over it meanwhile. Ground drops and crates set down keep off doorways as they do off sites (`ecs::builtDoorways`), wherever there is other ground.
+What lies in a built door's doorway is carried off by the code that clears building sites ([Region marks](./colony-orders.md#region-marks-clearing-through-marks)). Until it's gone `DoorSystem` keeps the door open, locked or not (`needWhereThingsLie`): it holds the door while the ground it is drawn on, which `PlacementSystem::groundCoveredBy` gives, overlaps the doorway. `nav::ClosedDoors` leaves such a door out of the locked list, so routes, reach, and stand points take it as unlocked; it is closed to animals still. The piles by a doorway are looked up again only when a pile or a doorway comes or goes. Ground drops and crates set down keep off doorways as they do off sites (`ecs::builtDoorways`), wherever there is other ground.
 
 ## 6. Drawing
 

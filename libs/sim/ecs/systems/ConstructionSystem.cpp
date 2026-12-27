@@ -213,8 +213,8 @@ namespace ecs {
 			SiteScan		scan;
 		};
 		std::map<EntityID, Doorstep> lying; // by the door, those with something in them alone
-		scanLoose([&](const world::WorldPoint& point) -> ScannedGround {
-			const std::optional<construction::OpeningId> door = doors->doorwayAt(point);
+		scanLoose([&](EntityID thing, const world::WorldPoint&) -> ScannedGround {
+			const std::optional<construction::OpeningId> door = doors->doorwayReachedBy(thing);
 			const auto*									 opening = door.has_value() ? m_constructionWorld->getOpening(*door) : nullptr;
 			if (opening == nullptr) {
 				return {};
@@ -668,7 +668,7 @@ namespace ecs {
 	void ConstructionSystem::scanPiles(const GroundAt& groundAt) const {
 		const auto& assetRegistry = assets::AssetRegistry::Get();
 		for (const auto& [pile, stack, location, appearance] : world->view<ResourceStack, Location, Appearance>()) {
-			const ScannedGround ground = stack.quantity > 0 ? groundAt(location.point) : ScannedGround{};
+			const ScannedGround ground = stack.quantity > 0 ? groundAt(pile, location.point) : ScannedGround{};
 			if (ground.scan != nullptr) {
 				// Somebody's own thing is no material, and stays his where it is set down.
 				const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
@@ -682,7 +682,7 @@ namespace ecs {
 
 	ConstructionSystem::SiteScan ConstructionSystem::scanPart(const FootprintBounds& part) const {
 		SiteScan scan;
-		scanLoose([&](const world::WorldPoint& point) {
+		scanLoose([&](EntityID, const world::WorldPoint& point) {
 			return part.contains(point) ? ScannedGround{.bounds = &part, .scan = &scan} : ScannedGround{};
 		});
 		return scan;
@@ -705,7 +705,7 @@ namespace ecs {
 			return;
 		}
 		for (const auto& [crate, packaged, location, appearance] : world->view<Packaged, Location, Appearance>()) {
-			const ScannedGround ground = groundAt(location.point);
+			const ScannedGround ground = groundAt(crate, location.point);
 			if (ground.scan == nullptr) {
 				continue;
 			}
@@ -737,7 +737,7 @@ namespace ecs {
 			}
 		};
 
-		scanLoose([&](const world::WorldPoint& point) {
+		scanLoose([&](EntityID, const world::WorldPoint& point) {
 			return bounds.contains(point) ? ScannedGround{.bounds = &bounds, .wanted = &blueprint, .scan = &scan} : ScannedGround{};
 		});
 

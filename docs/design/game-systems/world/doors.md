@@ -39,12 +39,13 @@ A new door is ordinary. Only a built door has a state. A window has neither.
 |---|---|---|
 | Ordinary | someone is in the doorway, or is walking a way that goes through it and has come up to it, and for one second of game time after | the rest of the time |
 | Always open | always | never |
-| Locked closed | only while someone is still in the doorway | the rest of the time |
+| Locked closed | only while someone is still in the doorway, or something lies in it | the rest of the time |
 
 - Walking past a door, or working beside it, doesn't open it. Only going through does.
 - Opening a door doesn't slow anybody down.
 - One second is long enough that people following each other don't make a door flap, and short enough that rooms are usually shut.
-- A door never closes on anybody. While any part of a body is in the doorway, it stays open, whatever its setting. Only people and animals count as a body: a pile dropped in the doorway doesn't hold it open, or a room would be left open to view with no sign of why.
+- A door never closes on anybody. While any part of a body is in the doorway, it stays open, whatever its setting. 
+- A thing lying in a doorway blocks the door. While any of a pile or a crate reaches into the doorway, the door stands open and people can walk through it, whatever its setting, a locked one included. It goes back to its setting once the thing is gone. (Kevin, 2026-12-27: "if it clips the door rect, then it must block the door and keep the door passible.")
 - Doorways are kept clear. A pile or a crate lying in one, whatever the door's setting, is carried off to the nearest ground beside it, the way a building site is cleared and ahead of other work of its kind. Things set down or dropped go beside a doorway rather than in it where there's room, but nothing relies on that. (Kevin, 2026-12-27: "doorways should be kept clear as best possible, but don't count on blocking things from being dropped there, just get them cleared fast")
 - When several people use a door together, or two come from opposite sides, it stays open until the last is clear. Who goes first in a narrow doorway isn't changed by this.
 - While the game is paused no door moves. A setting changed during the pause takes hold when time runs again.
