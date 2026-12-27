@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Nothing here is built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built, the rest is not.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -183,14 +183,21 @@ One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks
 A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
 
 - `/api/state?what=cost`: each system's time since the last reset, and each colonist's and animal's share while movers are timed.
-- `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save.
+- `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated.
 - `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover. Timing them costs something itself, so read the systems' own times with `movers=0`.
 
 ### Checking a game against itself
 
-`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers, routes, positions, memories, needs, tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game. It leaves out what plants still hold and when they grow back, and the outfits the player has made.
+`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers, routes, positions, memories, people (skills, attributes, traits, and work done), needs (mood, thoughts, and episodes with them), tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game.
 
-`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself, and anything it has no words for is a line that says `unrecorded`. A game with such a line won't play out the same.
+It leaves out, so a difference that begins there shows only in what comes of it:
+
+- what plants still hold and when they grow back, the outfits and conditions the player has made, and whether the dev tools let building go on for nothing
+- what systems keep for themselves from one update to the next (timers, how far a pass over the movers has come), but for the random generators, the marks, and the jobs held for colonists who are dressing
+- what is only drawn, shown, or read by the drawing tools
+- caches, indexes, and version numbers, and the nav mesh
+
+`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. A second game in one run gets a file of its own, `orders-2.txt` after `orders.txt`. The flag is there only in builds with the dev server.
 
 `world-sim-replay <file>` plays a recording twice without a window, by a fixed step, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
 
