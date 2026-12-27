@@ -101,6 +101,17 @@ namespace worldview {
 		std::vector<ValueTriangle>&		   out
 	);
 
+	// A face of an opaque body with its open side to an eye, by its ends as they turn round the eye. The ground past it
+	// between the rays through them is hidden.
+	struct HidingFace {
+		glm::dvec2 clockwise{0.0};
+		glm::dvec2 counterClockwise{0.0};
+		glm::dvec2 clockwiseRay{1.0, 0.0}; // unit, from the eye
+		glm::dvec2 counterClockwiseRay{1.0, 0.0};
+		double	   sweep = 0.0; // radians, from the one ray to the other
+	};
+	void appendHidingFaces(const vision::SightBody& body, glm::dvec2 eyeMm, std::vector<HidingFace>& out);
+
 	// An opaque shadow edge's band and fin as seen from `eyeMm` (3.1).
 	struct ShadowBand {
 		glm::dvec2 apex{0.0};
@@ -111,6 +122,9 @@ namespace worldview {
 		double	   shadowAngle = 0.0;
 		double	   finAngle = 0.0;
 		int		   litTurn = 1;
+		// What hides ground from the same eye, which bounds the shadow side: one list for all of a colonist's bands, kept by
+		// whoever made them.
+		std::span<const HidingFace> hiding;
 	};
 
 	// The band's angles for an apex seen from `eyeMm` with the shadow's lit side `litTurn` (+1
@@ -127,8 +141,9 @@ namespace worldview {
 	constexpr std::size_t kShadowFinSlices = 63;
 	static_assert(0.5 / static_cast<double>(kShadowFinSlices) <= kDrawnValueTolerance);
 
-	// The band at 1, the wedge at the apex from its lit line round through the eye's ray to its shadow
-	// line, and the fin beside its lit line falling across to 0, each out to `farMm` from the apex.
+	// The band at 1, the wedge at the apex from its lit line to the eye's ray, and from there round to its shadow line
+	// what of the ground its hiding faces hide; and the fin beside its lit line falling across to 0. Each out to
+	// `farMm` from the apex, the hidden ground from the eye.
 	void appendShadowBand(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out);
 
 	// How dark one colonist's cover draws the ground at a point: 1 outside his bright shape, and inside it the greatest of

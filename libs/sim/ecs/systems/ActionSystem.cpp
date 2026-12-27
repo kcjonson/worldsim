@@ -213,6 +213,11 @@ namespace ecs {
 				break;
 			}
 			++action.rounds;
+			// The last unit ends it now: another round would only run out its seconds with nothing to take.
+			const auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
+			if (heldEdibleUnit(actor.inventory, action.context.consumedDefNameId, episode) == nullptr) {
+				break;
+			}
 		}
 		action.state = ActionState::Complete;
 	}
