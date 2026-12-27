@@ -373,6 +373,7 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 		}
 	}
 	ASSERT_GT(seenWall, hiddenWall) << "the wall he sees has the larger id";
+	ASSERT_TRUE(walls.setOpeningState(walls.addOpening(seenWall, 0.5F, "Window", "Wood", "Regular"), construction::FoundationState::Built));
 
 	Colony colony;
 	colony.vision.setConstructionWorld(&walls);
@@ -383,9 +384,22 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 	ASSERT_TRUE(shape.has_value());
 	ASSERT_NE(shape->segmentsSeen, nullptr);
 	ASSERT_EQ(*shape->segmentsSeen, std::vector<construction::SegmentId>{seenWall}) << "only the larger-id wall is in sight";
+	const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
+	ASSERT_NE(drawn, nullptr);
+	EXPECT_EQ(drawn->walls, std::vector<construction::SegmentId>{seenWall}) << "once, though he sees its window too";
+	const std::uint64_t wallsRevision = drawn->wallsRevision;
+	colony.standAt(colonist, {15.0F, 40.01F});
+	EXPECT_EQ(colony.visibility.drawnVisible(colonist)->wallsRevision, wallsRevision) << "a step short of a build changes no wall";
+
+	buildWall(walls, {-90000, 0}, {-90000, 5000});
+	colony.addColonist({-88.0F, 2.0F});
+	colony.tick();
+	const PlayerVisibilitySystem::DrawnShape* after = colony.visibility.drawnVisible(colonist);
+	ASSERT_NE(after, nullptr);
+	EXPECT_EQ(after->walls, std::vector<construction::SegmentId>{seenWall}) << "and none of one built out of his sight";
 
 	colony.remove(colonist);
-	EXPECT_EQ(colony.visibility.footprintsEntered(), 2U) << "the seen wall's band and the junction";
+	EXPECT_EQ(colony.visibility.footprintsEntered(), 3U) << "the seen wall's band and the junction, and the far wall";
 	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(9.95F, 0.05F))) << "the junction";
 	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(5.0F, 0.0F))) << "the hidden wall's body";
 	assets::ConstructionRegistry::Get().clear();

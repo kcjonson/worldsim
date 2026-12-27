@@ -47,9 +47,13 @@ namespace assets {
 
 	/// Appends a closed stroke of `width` centred on `ring` to `out` with both its edges feathered (featherProfile): a
 	/// line of vertices along the ring for each line of the profile, every one shared by the two segments that meet at
-	/// its ring point and mitred there (no further out than kFeatherMitreLimit offsets), so nothing is drawn twice at a
-	/// join. Each vertex takes `color` with its alpha times the line's coverage; `out` is given a colour a
-	/// vertex. A ring of fewer than three distinct points draws nothing.
+	/// its ring point and mitred there, so nothing is drawn twice at a join. A corner whose mitre would be longer than
+	/// kFeatherMitreLimit offsets (under 29 degrees) is cut square across its bisector instead: each outer line runs an
+	/// offset past the ring point, the ramp along the cut as along the edges, with a vertex for each segment there; the
+	/// inner lines keep one, held at the limit. A corner at the end of an edge too short for the cut (its far end turns
+	/// the other way and draws the line back further) is held at the limit whole. Each vertex takes `color` with its
+	/// alpha times the line's coverage; `out` is given a colour a vertex. A ring of fewer than three distinct points
+	/// draws nothing.
 	///
 	/// An edge shorter than its two mitres reach along it would turn a line back on itself. Where the edge's two
 	/// neighbours' lines meet instead, the line's two ends go there. Where they do not (the ring's two sides run
@@ -69,7 +73,8 @@ namespace assets {
 	/// every turn under 180 degrees none is.
 	///
 	/// With `edgeOfTriangle`, each triangle appended also appends the ring edge it runs along, by the index in `ring`
-	/// of the edge's first point: what a wall view sorts a silhouette's triangles by (walls-with-height 8.2).
+	/// of the edge's first point: what a wall view sorts a silhouette's triangles by (walls-with-height 8.2). A square
+	/// cut's triangles take the edge that arrives at the corner.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		cedar::Color		   color,
