@@ -271,7 +271,10 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] Buildability areaOnceCleared(const std::vector<world::WorldPoint>& polygon) const;
 
 	// Single-point buildability, the per-vertex / live-cursor counterpart of areaOnceCleared.
-	[[nodiscard]] bool isPointBuildableOnceCleared(world::WorldPoint point) const;
+	[[nodiscard]] Buildability pointOnceCleared(world::WorldPoint point) const;
+	[[nodiscard]] bool isPointBuildableOnceCleared(world::WorldPoint point) const {
+		return pointOnceCleared(point) == Buildability::Buildable;
+	}
 
 	// isPointBuildableOnceCleared for every point of the open polyline, its vertices and every segment
 	// between them, read as areaOnceCleared reads a polygon. One point validates just it;

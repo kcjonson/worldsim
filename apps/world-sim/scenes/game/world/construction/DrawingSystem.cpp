@@ -248,6 +248,9 @@ namespace world_sim {
 		if (construction::tooCloseToPole(frame_.point(cursor_))) {
 			return ec::validationReason(ec::ValidationCode::TooCloseToPole);
 		}
+		if (navigation_ != nullptr && navigation_->pointOnceCleared(frame_.point(cursor_)) == ecs::Buildability::NotMeshed) {
+			return "no colonist has been near enough";
+		}
 		return "not on buildable ground";
 	}
 

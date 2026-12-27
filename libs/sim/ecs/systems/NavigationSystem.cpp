@@ -1945,9 +1945,13 @@ namespace ecs {
 		return areaOnFaces(mesh, polygon, buildableOnceClearedFace);
 	}
 
-	bool NavigationSystem::isPointBuildableOnceCleared(world::WorldPoint point) const {
+	Buildability NavigationSystem::pointOnceCleared(world::WorldPoint point) const {
 		join();
-		return pointOnGround(mesh, point.place(), buildableOnceClearedFace);
+		const std::int32_t triangle = mesh.locate(point.place());
+		if (triangle < 0) {
+			return Buildability::NotMeshed;
+		}
+		return buildableOnceClearedFace(mesh, triangle) ? Buildability::Buildable : Buildability::Unbuildable;
 	}
 
 	bool NavigationSystem::isLineBuildableOnceCleared(const std::vector<world::WorldPoint>& points) const {

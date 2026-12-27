@@ -580,8 +580,8 @@ namespace world_sim {
 		[[nodiscard]] bool chainSeen(const std::vector<cedar::Vec2>& pts) const;
 		[[nodiscard]] bool openingSeen(float widthMeters) const;
 		[[nodiscard]] const ecs::PlayerVisibilitySystem* visibilityGate() const;
-		/// "the ground is unbuildable" too close to a pole, "the area is unexplored" over ground nobody has seen, and
-		/// "not on buildable ground" otherwise.
+		/// Why the cursor's ground takes no point: too close to a pole, unexplored, seen but with no colonist near enough yet
+		/// to know what it is, or not buildable.
 		[[nodiscard]] std::string cursorGroundReason() const;
 
 		// --- Area tools ---

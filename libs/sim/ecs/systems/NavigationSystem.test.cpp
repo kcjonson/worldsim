@@ -3302,9 +3302,10 @@ TEST_F(NavigationSystemTest, WaterBlocksBuildabilityUnlikeObstacles) {
 
 	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(spanning)), Buildability::Unbuildable);
 	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(enclosing)), Buildability::Unbuildable);
-	EXPECT_FALSE(sys.isPointBuildableOnceCleared(fromLanding(40.0F, 40.0F)));
+	EXPECT_EQ(sys.pointOnceCleared(fromLanding(40.0F, 40.0F)), Buildability::Unbuildable);
 	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(onLand)), Buildability::Buildable);
-	EXPECT_TRUE(sys.isPointBuildableOnceCleared(fromLanding(6.0F, 6.0F)));
+	EXPECT_EQ(sys.pointOnceCleared(fromLanding(6.0F, 6.0F)), Buildability::Buildable);
+	EXPECT_EQ(sys.pointOnceCleared(kLanding + kUnmeshed), Buildability::NotMeshed);
 	EXPECT_FALSE(sys.isPointBuildableOnceCleared(kLanding + kUnmeshed)) << "ground that isn't meshed is not buildable";
 
 	// An area reaching off the meshed ground, whichever corner is given first: water on the part that is meshed is the answer.

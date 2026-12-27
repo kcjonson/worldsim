@@ -1419,6 +1419,27 @@ TEST_F(DrawingFordTest, FoundationCloseAcrossTheCreekIsRefused) {
 	EXPECT_EQ(lastToast(), "Can't build here: foundation: not on buildable ground");
 }
 
+// A point beyond the nav mesh is refused for want of a visitor before the outline is ever judged, in both modes.
+TEST_F(DrawingFordTest, APointOnSeenGroundNobodyHasBeenNearSaysSo) {
+	const glm::vec2 farOff{500.0F, 500.0F};
+	seen.visibility.revealLanding(ecs::test::pointFromLanding(farOff), world_sim::testing::kSeenRadiusMeters);
+	seen.camera.setCenter(ecs::test::pointFromLanding(farOff));
+	ASSERT_EQ(navigation->pointOnceCleared(ecs::test::pointFromLanding(farOff)), ecs::Buildability::NotMeshed);
+	for (const assets::DrawingMode mode : {assets::DrawingMode::Freeform, assets::DrawingMode::Rectangle}) {
+		drawing->activateAreaTool(drawing->foundations(), mode);
+		toasts.clear();
+		hover(farOff);
+		EXPECT_FALSE(drawing->status().valid);
+		EXPECT_EQ(drawing->status().message, "no colonist has been near enough");
+		const glm::vec2 screen = seen.screenOf(farOff);
+		drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		click(farOff);
+		EXPECT_EQ(lastToast(), "Can't build here: foundation: no colonist has been near enough");
+		EXPECT_EQ(toasts.size(), 1U);
+		EXPECT_EQ(drawing->status().pointCount, 0);
+	}
+}
+
 // A foundation is closed on no field, nor is one that stands added to over one, by the tool or by the dev verb.
 TEST_F(DrawingFordTest, AFoundationOverAFieldIsRefusedByItsName) {
 	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
