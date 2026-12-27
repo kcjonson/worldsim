@@ -17,6 +17,21 @@ A colony started with the [Simplified farming](../../features/game-start/scenari
 7. Defined in data. Crops, families, care profiles, and tending tasks are XML, with an optional named Lua script where a crop needs logic XML can't express.
 8. Vector to the player. A field is a polygon, its rows run at any angle, and everything it holds is placed by position. No grid appears in what the player draws or sees.
 
+## The first build
+
+The first farm is one field and one stand-in plant, Crop One, taken through the whole loop: draw the field (Rectangle and Freeform; Paint follows directly after, and Modify after that), clear it, till it, sow it, grow it, harvest it, and sow again from that harvest. Crop One also grows wild, so colonists gather the first seed from wild plants, and its harvest is its seed. It grows by warmth, from the air temperature at the field's place and date. Until [Weather](./weather.md) gives soil temperature and frost risk, its sowing waits on the day's mean air temperature being warm enough for it.
+
+It is built in this order:
+
+1. Drawing and clearing.
+2. Ground that remembers its state, and strip work.
+3. Air temperature by place and date.
+4. The crop.
+
+Then each of these is added to the working farm, in this order: the rest of [Weather](./weather.md), [Soil](./soil.md), [Groundwater](./groundwater.md), [Wild plant spread](./wild-plant-spread.md) (weeds), and research (WOR-1222, research basics).
+
+The first build has no rain, soil values, wetness, weeds, tending, fertilizer, research gate, or scheduler. Amounts are counted in units until produce is counted by mass (WOR-1223, produce counted by mass). The rest of this spec is the full design the first build grows into.
+
 ## Plants as stands, produce by mass
 
 Plants in the world are already abstractions. One berry bush on screen is a patch of bushes, one tree is a few trees, and an item of berries in a pack is an unknown number of berries. Farming makes this explicit, and it is the architectural rule the rest of this spec builds on.
@@ -34,16 +49,16 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 - Crops update once a game day (development, water, weed competition, condition), with a frost check against each night's minimum. The slow seasonal plant tick trees use is too coarse for them.
 - Colonist memory holds fields and plantings, never single stands. A colonist working a field reads the stands in front of them.
 - A stand or weed blocks movement only if its asset has a collision shape, as a berry bush does ([Wild plant spread](./wild-plant-spread.md)). Stands without one are walked through. Where stands do block, the layout leaves an aisle, so colonists walk between the rows either way.
-- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 2,500 to 20,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most, since a stand is a whole patch of plants, not one plant. These figures are an example for a planet whose year is about 60 game days (a calendar ratio of about 6). They scale with the planet's year, its orbital period ([Game clock](../../features/game-clock.md)): a longer year makes the fields per colonist larger by the same factor.
+- A colony of 30 fed from its fields farms about 6 to 12 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 15,000 to 120,000 stands, and the weed cap (one weed per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 30,000 more, so farming can hold up to about 150,000 plants, each stand a whole patch and not one plant. These figures are for the default planet, whose year is about 365 game days (a calendar ratio of 1), with one crop a year. They scale with the planet's year, its orbital period ([Game clock](../../features/game-clock.md)): a longer year makes the fields per colonist larger by the same factor, and a shorter one smaller.
 
 ## Concepts
 
 | Term | Meaning |
 |------|---------|
 | Field | A drawn polygon designated for growing, with a name, a row direction, a priority, and a schedule |
-| Crop | A plant species the colony knows how to cultivate, defined by a plant def with a cultivation block |
+| Crop | A plant species that can be cultivated, defined by a plant def with a cultivation block |
 | Family | A crop's botanical family, which sets how many years it rests between crops on the same ground |
-| Stand | One entity covering a share of a field, holding its modifiers and its yield so far |
+| Stand | A single asset covering a share of a field, with its own modifiers and yield so far. How it is stored (a plant placement record or an ECS entity, for example) is the technical design's to choose |
 | Planting | One sowing on one patch: the stands of one crop sown together, sharing one development clock |
 | Entry | One position in a rotation: a crop, Fallow, or Field maintenance. A crop entry is sown as one or more plantings |
 | Care profile | A reusable definition of how much care a kind of crop needs: weed sensitivity, water need, fertilizer response, tending tasks |
@@ -51,6 +66,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 | Schedule | A field's rotation with each entry's steps (till, fertilize, sow, tend, water, harvest) and the trigger for each |
 | Trigger | What starts a step: a condition read from the weather (the default), a date, the end of the previous step, or the player |
 | Window | The span in which a step's condition holds. The scheduler shows the window predicted from climate normals; the actual one comes from the year's weather |
+| Growth speed | One config constant that multiplies every crop's development ([Growth speed](#growth-speed)) |
 | Latest-sow date | The end of a sow window: the last date from the normals at which the crop still ripens before the usual killing frost |
 | Seed | Whatever a crop is planted from: true seed, seed tubers, or cuttings. An item by mass, stored and hauled like any other |
 | Weed | Any wild plant growing on a field's Tilled or Sown ground ([Weeds](#weeds), [Wild plant spread](./wild-plant-spread.md)) |
@@ -132,7 +148,7 @@ A field clears its ground with [Area clearing](./area-clearing.md), the one clea
 - Region: the field's polygon.
 - Release: by position. Any spot of the field with nothing left standing on it takes the Cleared state as soon as it is clear, and tilling strips are cut over Cleared ground, so tilling starts at one end while felling goes on at the other.
 - Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under. Groundcover spreading in later is a weed on Tilled or Sown ground ([Weeds](#weeds)).
-- Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colony knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
+- Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colonist clearing it knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
 - Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant cuts it out of the field's edge with Modify.
 - Checks: cleared ground is not assumed to stay clear. The field is a [keep-clear area](./area-clearing.md#keep-clear-areas) for its whole life, with rules by the state of its ground. On Cleared ground, groundcover spreading in stays (it was left), while any other plant spreading in or an item set down gets a clear order for that one thing. On Tilled ground before sowing, any wild plant on it, groundcover included, is a weed; sowing prepares the seedbed and turns those weeds under as part of the sowing pass, so no clear order is issued for them, and an item set down gets a clear order. On Sown ground, a spreading plant is a weed handled by tending, and an item set down gets a clear order for that item alone. On every state, work that needs the ground waits on a colonist the player controls and steps any other mover out, and movers walk between rows on Sown ground.
 
@@ -172,7 +188,7 @@ Remove field, from the panel, takes a second click to confirm. Its stands become
 
 ### Many fields
 
-A colony can have any number of fields. Each has a name (Field 1, Field 2, renamable), a priority (Low, Normal, or High) that ranks its work against other fields' work of the same kind, and can be paused, which stops all work on it while its crops keep growing. A Fields list (from the Zones menu) shows every field in one table: crop and stage, area, predicted harvest in kg, next step, and its worst warning, with a click to jump the camera to it.
+A colony can have any number of fields. Each has a name (Field 1, Field 2, renamable), a priority (Low, Normal, or High) that weighs its work against other fields' work of the same kind, and can be paused, which stops all work on it while its crops keep growing. A Fields list (from the Zones menu) shows every field in one table: crop and stage, area, predicted harvest in kg, next step, and its worst warning, with a click to jump the camera to it.
 
 ## Crops and how they grow
 
@@ -183,10 +199,10 @@ The design rests on categories: life cycle, care profile, family, soil needs (Gr
 | Life cycle | Behaviour | Examples |
 |------------|-----------|----------|
 | Annual | Sown, grows, ripens, harvested, gone, all in one season | Barley, spring wheat, maize, field beans, squash, flax |
-| Winter annual | Sown in the cooling part of the year, overwinters small, needs a cold spell (vernalization) before it will flower, ripens the next summer | Winter wheat |
-| Biennial | Gives its food in the first season. Flowers and sets seed only in its second, after a winter | Carrot, turnip, cabbage |
+| Winter annual | Sown in the cooling part of the year, stays small through the cold, needs a cold spell (vernalization) before it will flower, ripens as the next year warms | Winter wheat |
+| Biennial | Gives its food in the first season. Flowers and sets seed only in its second, after a spell of cold | Carrot, turnip, cabbage |
 | Tuber | Annual top, replanted from part of its own harvest | Potato |
-| Perennial | Planted once, yields every year, dormant through winter, no tilling once established | Berry bushes. Orchards: [Technology extensions](#technology-extensions) |
+| Perennial | Planted once, yields every year, dormant through the cold, no tilling once established | Berry bushes. Orchards: [Technology extensions](#technology-extensions) |
 
 ### Growth stages in the world
 
@@ -200,35 +216,41 @@ A planting moves through stages, and each stage has its own art on its stands, s
 6. Ripe: ready to harvest.
 7. Past ripe: losing mass in the field (below).
 
-Perennials and winter crops add Dormant. Biennials kept for seed add Bolting and Seed head in their second year. A dead stand is shown dead (blackened by frost, collapsed by rot) until it is cleared or tilled under.
+Perennials and winter annuals add Dormant. Biennials kept for seed add Bolting and Seed head in their second year. A dead stand is shown dead (blackened by frost, collapsed by rot) until it is cleared or tilled under.
 
-On top of the stage, a stand shows its condition: pale and drooping when thirsty, yellowing when waterlogged, scorched tips after a heat wave, blackened leaves after a frost, spotted leaves when the crop's family has built up disease on that ground. Weeds are their own entities and are seen as themselves.
+On top of the stage, a stand shows its condition: pale and drooping when thirsty, yellowing when waterlogged, scorched tips after a heat wave, blackened leaves after a frost, spotted leaves when the crop's family has built up disease on that ground. Weeds are plants of their own and are seen as themselves.
 
 A crop's stages and conditions are data in its asset, never engine code: the XML def lists the states it draws (a `<states>` block, below), and its Lua generator draws each one from the stage and condition it is handed, or a simple asset names an SVG variant per state. The [Asset Manager](../../features/asset-manager/README.md) previews every one: a grid of the crop's stages against its conditions, so an artist sees a thirsty flowering potato and a frost-bitten ripe one without growing either in the game.
 
 ### The environment drives growth
 
-A crop responds to signals from the weather at its own field, the way the real plant does, and the weather comes from the planet's climate plus the year's variation ([Weather](./weather.md)). A warm spring sows early; a cold one waits.
+A crop responds to signals from the weather at its own field, the way the real plant does, and the weather comes from the planet's climate plus the year's variation ([Weather](./weather.md)). Where the ground warms early the crop is sown early; in a colder year it waits.
 
 #### Thermal time
 
-Development between stages runs on thermal time (growing degree days), the standard model of crop development. Each day a planting gains the day's mean air temperature above the crop's base temperature, capped at the crop's ceiling, times the calendar ratio (below):
+Development between stages runs on thermal time (growing degree days), the standard model of crop development. Each day a planting gains the day's mean air temperature above the crop's base temperature, capped at the crop's ceiling, times the calendar ratio and the growth speed (both below):
 
 ```
-gain = ratio x max(0, min(daily mean, ceiling) - base)
+gain = ratio x growth speed x max(0, min(daily mean, ceiling) - base)
 ```
 
 Each stage needs a set amount of thermal time, from the crop's def, in degree-days. For example, barley (base 0 C) needs about 1300 to 1500 degree-days from sowing to ripe; maize (base 10 C) needs about 1300 to 1600 above its higher base, which is why maize fails where barley thrives.
 
 #### The calendar ratio
 
-A crop def holds real agronomy: thermal time in real degree-days, and every other duration (vernalization, how long a ripe crop holds in the field) in real days. The pacing assumes the planet's year length, its orbital period in game days as the seasons model gives it ([Season system](../../features/season-system.md), [Planet parameters](../../features/world-generation/planet-parameters.md#derived-orbital-values)). The calendar ratio is 365 over that length, and the crop clock runs at it: each game day counts as that many days of development. For example, on a planet whose year is about 60 game days (a ratio of about 6), a day of 15 C mean gives barley 90 degree-days.
+A crop def holds real agronomy: thermal time in real degree-days, and every other duration (vernalization, how long a ripe crop holds in the field) in real days. The pacing assumes the planet's year length, its orbital period in game days as the seasons model gives it ([Season system](../../features/season-system.md), [Planet parameters](../../features/world-generation/planet-parameters.md#derived-orbital-values)). The calendar ratio is 365 over that length, and the crop clock runs at it: each game day counts as that many days of development, times the growth speed. The default planet's year is about 365 game days (365.26 by its orbit), so its ratio is 1: at real pace a day of 15 C mean gives barley 15 degree-days, and barley kept at that warmth ripens in about 87 to 100 game days.
 
-A crop takes the same share of the planet's year that it takes of Earth's under the same climate. Barley sown in spring ripens in summer whatever the year's length. Weather runs on the same clock: heat waves, dry spells, and cold snaps last the same share of the year they do on Earth, so a heat wave covers the same share of a crop's flowering it would in reality ([Weather](./weather.md)).
+At real pace a crop takes the same share of the planet's year that it takes of Earth's under the same climate. Barley sown as the soil warms ripens in the warm part of the year whatever the year's length. Weather runs on the same clock: heat waves, dry spells, and cold snaps last the same share of the year they do on Earth, so a heat wave covers the same share of a crop's flowering it would in reality ([Weather](./weather.md)).
 
 Colonist work keeps its real hours, since a day's digging is a day's digging. How long a ripe crop holds in the field before it starts to lose mass has a floor in game days (config, default 2), so a short year never makes a harvest window too short to work.
 
-Water scales with growth: a crop's water need is given per real day and scaled by the ratio, and the weather spreads a year's real rainfall over the planet's year, so supply and demand stay in step.
+Water scales with the calendar ratio: a crop's water need is given per real day and scaled by the ratio, and the weather spreads a year's real rainfall over the planet's year, so supply and demand stay in step.
+
+#### Growth speed
+
+Growth speed is one config constant that multiplies every crop's development. Crop defs always hold the real figures, and no crop is sped up on its own. A value of 1 is real pace; it is 3 while farming is being tested, so on the default planet a day of 15 C mean gives barley 45 degree-days, and barley kept at that warmth ripens in about 29 to 33 game days.
+
+It speeds development (thermal time and vernalization) and regrowth after picking. It doesn't touch the weather, a crop's water need per day, colonist work, or how long a ripe crop holds. Predicted windows and latest-sow dates include it.
 
 #### Signals
 
@@ -237,12 +259,12 @@ Water scales with growth: a crop's water need is given per real day and scaled b
 | Soil temperature at sowing depth | Seed won't germinate below the crop's minimum; the default sow trigger waits for it. Read from the weather's lagged soil temperature | Barley 4 C, potatoes 7 C, maize 10 C, squash 15 C |
 | Frost risk | The default sow trigger for a tender crop waits until frost is unlikely, from the normals and the year so far | Squash and maize after last frost; barley and beans tolerate a light one |
 | Thermal time | Moves a planting from stage to stage, from the daily mean | All crops |
-| Vernalization | A winter crop must spend a set number of days between about 0 and 8 C before it can flower. A mild winter that doesn't provide it leaves the crop growing leaves and never heading | Winter wheat; biennials before their seed year |
+| Vernalization | A winter annual must spend a set number of days between about 0 and 8 C before it can flower. A year too mild to provide them leaves the crop growing leaves and never heading | Winter wheat; biennials before their seed year |
 | Day length | Where a crop needs it, a stage waits for the day to be long or short enough. Day length comes from latitude and date ([Season system](../../features/season-system.md)) | Winter wheat heads in lengthening days |
-| Cooling | The default sow trigger for a winter crop: the year's warmest point has passed and the soil is in the crop's range, early enough for it to establish before the cold | Winter wheat |
+| Cooling | The default sow trigger for a winter annual: the year's warmest point has passed and the soil is in the crop's range, early enough for it to establish before the cold | Winter wheat |
 | Soil moisture | Where rain sets the season, the sow trigger can wait for the ground to wet up | Crops on planets with wet and dry seasons |
 
-Below its base temperature a crop doesn't develop, and a perennial or winter crop drops into Dormant while the cold lasts.
+Below its base temperature a crop doesn't develop, and a perennial or winter annual drops into Dormant while the cold lasts.
 
 ### Water
 
@@ -273,13 +295,13 @@ A stand's yield starts from its crop's potential, in kg/m2 times the stand's are
 - Disease built up from the crop's family on this ground.
 - How the ground was prepared: hand-scratched soil gives a little less than dug ground.
 - Stoniness, for root crops, whose roots fork in stony soil.
-- The farmers' skill and the colony's knowledge of the crop ([Skill and tools](#skill-and-tools)).
+- The farmers' skill and what they know of the crop ([Skill and tools](#skill-and-tools)).
 
 Sowing late needs no factor of its own: a late crop has less season to develop in, and frost or the end of the year catches it smaller.
 
 ### Left in the field
 
-A ripe crop holds for a while after it ripens (its def gives real days, scaled, with the floor above), and then loses mass in the way the real crop does:
+A ripe crop holds for a while after it ripens (its def gives real days, scaled by the calendar ratio and not the growth speed, with the floor above), and then loses mass in the way the real crop does:
 
 | Crop kind | What happens |
 |-----------|--------------|
@@ -300,7 +322,7 @@ Example crops, which show the range the definitions cover. Default values from a
 |------|-----------|--------|--------------|-------------|--------------------|-------|------------------|
 | Barley | Annual | Grasses | Hardy grain | 70 to 110 days | 0 C, 1300 to 1500 | Hardy as a seedling | Flowering above 30 C |
 | Spring wheat | Annual | Grasses | Hardy grain | 100 to 130 days | 0 C, 1500 to 1700 | Hardy as a seedling | Flowering above 30 C |
-| Winter wheat | Winter annual | Grasses | Hardy grain | 240 to 300 days | 0 C, about 1900, plus vernalization | Very hardy before spring | Flowering above 30 C |
+| Winter wheat | Winter annual | Grasses | Hardy grain | 240 to 300 days | 0 C, about 1900, plus vernalization | Very hardy until it grows on after the cold | Flowering above 30 C |
 | Field beans | Annual | Legumes | Enriching legume | 90 to 120 days | 0 C, about 1600 | Tolerates light frost | Flower drop above 30 C |
 | Potato | Tuber | Nightshades | Tuber | 90 to 140 days | 7 C, about 900 | Tops die at -2 C | Tubers stop filling above 29 C |
 | Maize | Annual | Grasses | Tender warm crop | 90 to 150 days | 10 C, 1300 to 1600 | Killed at 0 C | Pollination fails above 35 C |
@@ -310,7 +332,7 @@ Example crops, which show the range the definitions cover. Default values from a
 | Cabbage | Biennial | Brassicas | Brassica | 90 to 150 days | 4 C, about 1300 | Hardy to -6 C | Bolts in heat |
 | Flax | Annual | Flax | Fibre | 90 to 120 days | 3 C, about 1100 | Tolerates light frost | Flowering above 30 C |
 | Wild rice | Annual | Grasses | Water-loving | 100 to 180 days | 8 C, about 1400 | Killed at 0 C | Tolerant |
-| Berry bush | Perennial | Roses | Perennial bush | Fruits yearly | 5 C to fruit, about 900 | Dormant in winter | Tolerant |
+| Berry bush | Perennial | Roses | Perennial bush | Fruits yearly | 5 C to fruit, about 900 | Dormant in the cold | Tolerant |
 
 | Crop | Yield, kg/m2 | Seed, kg/m2 | Seed is | Typical stand area | Products |
 |------|-------------|-------------|---------|------------|----------|
@@ -369,7 +391,7 @@ The Quick Start landing biome, temperate deciduous forest, holds a wild grain an
 
 A weed is any wild plant growing on a field's Tilled or Sown ground; the term names a place and a state, and any species can be one. Groundcover is the most common weed. On Cleared ground the grass is left standing as groundcover, tilling turns it under, and the same grass creeping back over Tilled or Sown ground is then a weed, turned under by the sowing pass on Tilled ground and pulled by the Weed step once sown. Outside fields, and on a field's Cleared ground before tilling, groundcover is only groundcover.
 
-Weeds are wild plants, and their arrival in a field is [Wild plant spread](./wild-plant-spread.md): seed rain from nearby wild plants by species, the ground's seed bank, the ground's Fertility, groundwater, and season, colonizing bare and tilled ground as it colonizes any open ground. A field in temperate grassland fills with grasses and wildflowers; a field cut from forest fills with bramble and herbs. Each weed is an ordinary wild flora entity, seen and harvestable like any other, and capped in density by species, so fallow ground never fills with unbounded entities. A weed left to set seed raises the seed bank, so a weedy year makes a weedier next year; tilling turns weeds under before they seed.
+Weeds are wild plants, and their arrival in a field is [Wild plant spread](./wild-plant-spread.md): seed rain from nearby wild plants by species, the ground's seed bank, the ground's Fertility, groundwater, and season, colonizing bare and tilled ground as it colonizes any open ground. A field in temperate grassland fills with grasses and wildflowers; a field cut from forest fills with bramble and herbs. Each weed is an ordinary wild plant, seen and harvestable like any other, and capped in density by species, so fallow ground never fills without limit. A weed left to set seed raises the seed bank, so a weedy year makes a weedier next year; tilling turns weeds under before they seed.
 
 A weed takes water, nutrients, and light from the stands near it, in proportion to its size and the crop's weed sensitivity. That competition counts most in the crop's critical period, the first part of its development (about the first 4 to 6 weeks of a real season). Crops that close a canopy (potatoes, maize, squash) shade out new weeds once established; low crops like carrots and flax never do.
 
@@ -381,7 +403,7 @@ The care profile is what makes a crop easy or hard. Barley loses perhaps a fifth
 
 ### Watering
 
-Watering is a tending task. A colonist fills a vessel at open water, carries it to the field, and waters the driest stands first. Each litre wets a square metre by a millimetre. Water need per game day is the crop's real daily need times the calendar ratio, so, for example, at a ratio of 6 (a year of about 60 game days) a crop needing 4 mm a real day needs 24 L/m2 each game day, and a potato at flowering (5 mm) needs 30 L/m2. A 10 L vessel waters under half a square metre for a game day, and a colonist carrying twenty vessels a day keeps about 8 m2 going through a dry spell: hand watering saves a few rows of a kitchen plot and does nothing useful for a hectare of grain. The Water step runs when the ground at a stand is drier than its crop wants, and only if the colony has a vessel and the field is in reach of water; otherwise the field's panel says the field relies on rain.
+Watering is a tending task. A colonist fills a vessel at open water, carries it to the field, and waters there, the driest stands weighing most. Each litre wets a square metre by a millimetre. Water need per game day is the crop's real daily need times the calendar ratio, so, for example, on the default planet (a ratio of 1) a crop needing 4 mm a real day needs 4 L/m2 each game day, and a potato at flowering (5 mm) needs 5 L/m2. A 10 L vessel waters 2.5 m2 for a game day, and a colonist carrying twenty vessels a day keeps about 50 m2 going through a dry spell (40 m2 of flowering potatoes): hand watering saves a kitchen plot and does nothing useful for a hectare of grain. The Water step runs when the ground at a stand is drier than its crop wants, and only if the colony has a vessel and the field is in reach of water; otherwise the field's panel says the field relies on rain.
 
 ### Fertilizing
 
@@ -455,34 +477,34 @@ Seed is stored, hauled, and moved between containers like any other item, and it
 
 Seed is food of a sort, and colonists eat it the way they choose any food. A seed item that isn't also produce (Turnip Seed, Flaxseed) is edible in its item def with low nutrition and Poor quality, so the food choice, which weighs food by quality ([Food preference](../../../technical/queries-and-chains.md#food-preference)), leaves it until better food is gone. Where seed and food are one item (grain, beans, tubers), its edible values are that item's own. Seed has no eating rule of its own: how much an eater wants it is that eater's own taste, so a colonist who loves seed, or an animal such as a chicken, may go for it first. Keeping seed safe is a matter of where it is stored.
 
-Seed keeps for a while. Each seed item gives how many real years it keeps (scaled like everything else), and old seed sprouts less well, which shows as gaps in the rows.
+Seed keeps for a while. Each seed item gives how many real years it keeps (scaled by the calendar ratio), and old seed sprouts less well, which shows as gaps in the rows.
 
 ### Where seed comes from
 
-Discovery gates seed as it gates everything: colonists never go looking for plants they haven't seen, so seed comes from plants and stores the colony remembers.
+Discovery gates seed as it gates everything: colonists never go looking for plants they haven't seen, so each gathers seed from the plants they remember themselves.
 
 - Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which comes as the plant ripens under the weather: wild barley once enough warmth has built up, a wild turnip only in its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food brings its seed in with the harvest, since the grain, beans, or tubers harvested are the seed item, and a biennial leaves part of its planting in the ground to flower the next year ([Biennials kept for seed](#biennials-kept-for-seed)).
 - Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenarios](../../features/game-start/scenarios.md)), and seed may be among them like any other item.
-- Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
+- Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the plant to the colonist who sees it, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
-Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source. Knowledge grows past these facts as the colony grows a crop, and with it the crop's results ([Skill and tools](#skill-and-tools)).
+Farming needs three facts per plant, which research basics (WOR-1222) owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen, and each colonist knows what they have learned themselves. The crop picker offers a crop when at least one living colonist of the colony knows how to cultivate it. A plant's wild stands are a seed source only for a colonist who knows how to gather its seed. The work on a field is known to every colonist, as blueprints are, and any colonist with the work type does it. How knowledge passes from one colonist to another is open, and research basics settles it. A colonist's knowledge grows past these facts as they grow a crop, and with it the crop's results ([Skill and tools](#skill-and-tools)).
 
 ### Seed demand
 
-Each crop the colony cultivates has a standing seed goal, all year, and the goal is work. While the upcoming sowings of that crop (the next sowing of every field growing it, or taking it up next in its rotation) need more seed than storage holds, colonists gather it from every remembered wild source that is in seed (Harvest Wild) and from every planting in seed (Harvest Crops), and the seed goes to storage as an ordinary item. Each field's panel says what its next sowing needs and what storage holds. A crop with no wild form has nothing to gather until seed arrives from salvage, trade, other survivors, or discovery; its goal stays open and the field panel shows `no known source`. The goal doesn't wait for a sowing window. Wild sources seed in their own season, and seed gathered out of season waits in storage: wild barley gathered in late summer is sown the next spring, or that autumn for an autumn-sown crop like winter wheat.
+Each crop the colony cultivates has a standing seed goal, all year, and the goal is work. While the upcoming sowings of that crop (the next sowing of every field growing it, or taking it up next in its rotation) need more seed than storage holds, colonists gather it from wild sources in seed, each from those they remember and know how to gather (Harvest Wild), and from every planting in seed (Harvest Crops), and the seed goes to storage as an ordinary item. Each field's panel says what its next sowing needs and what storage holds. A crop with no wild form has nothing to gather until seed arrives from salvage, trade, other survivors, or discovery; its goal stays open. The field panel shows `no known source` while no living colonist knows of one. The goal doesn't wait for a sowing window. Wild sources seed in their own season, and seed gathered out of season waits in storage: wild barley gathered after the year's warmest days is sown when the soil warms the next year, while seed of a crop sown as the year cools, like winter wheat, goes in the same year.
 
 ### Biennials kept for seed
 
-For biennials the schedule leaves a share of the planting in the ground to go to seed, sized by default from next year's sowing of that crop across all fields, with half as much over, and never less than one seed stand, so the crop's seed line stays alive in a year no field grows it. That share overwinters and flowers in its second year beside whatever the field grows next, as its own planting. The player can change the share, or turn it off where seed comes from elsewhere.
+For biennials the schedule leaves a share of the planting in the ground to go to seed, sized by default from next year's sowing of that crop across all fields, with half as much over, and never less than one seed stand, so the crop's seed line stays alive in a year no field grows it. That share lives through the cold and flowers in its second year beside whatever the field grows next, as its own planting. The player can change the share, or turn it off where seed comes from elsewhere.
 
 ### Sowing what the seed covers
 
-Every sow window ends at its latest-sow date, from the normals at the field: the last date at which the thermal time left before the usual killing frost covers the crop's need to ripen, with a margin (default 15%). For a winter crop it is the last date the crop can establish before the cold stops its growth. The scheduler shows the date on the timeline, and sowing stops at it.
+Every sow window ends at its latest-sow date, from the normals at the field: the last date at which the thermal time left before the usual killing frost covers the crop's need to ripen, with a margin (default 15%), counted at the growth speed. For a winter annual it is the last date the crop can establish before the cold stops its growth. The scheduler shows the date on the timeline, and sowing stops at it.
 
-Prepare tills only the ground the seed will sow: the crop's seed in storage, plus the seed expected before the latest-sow date (wild sources the colony remembers coming into seed by then, plantings ripening by then, from the normals) less a margin (default 20%), so a shortfall in what was expected doesn't leave tilled ground bare. As more seed arrives, Prepare extends. Ground the seed won't reach stays as it is until a later season's seed covers it, and the panel says so in a line: `Barley: seed covers about 45 of 120 m2`.
+Prepare tills only the ground the seed will sow: the crop's seed in storage, plus the seed expected before the latest-sow date (wild sources that living colonists remember coming into seed by then, plantings ripening by then, from the normals) less a margin (default 20%), so a shortfall in what was expected doesn't leave tilled ground bare. As more seed arrives, Prepare extends. Ground the seed won't reach stays as it is until a later season's seed covers it, and the panel says so in a line: `Barley: seed covers about 45 of 120 m2`.
 
-Sowing takes its seed from storage as any work takes an input, hauled to the field strip by strip, and where several fields sow the same crop, the higher-priority field is served first. When seed is eaten, cooked, or used elsewhere after the ground was tilled, sowing sows what the seed in storage still covers, the tilled ground past it waits, and the panel and a one-line notification say so ([Failure and feedback](#failure-and-feedback)).
+Sowing takes its seed from storage as any work takes an input, hauled to the field strip by strip, and where several fields sow the same crop, the higher-priority field's sowing weighs more. When seed is eaten, cooked, or used elsewhere after the ground was tilled, sowing sows what the seed in storage still covers, the tilled ground past it waits, and the panel and a one-line notification say so ([Failure and feedback](#failure-and-feedback)).
 
 ### Filling a field
 
@@ -497,22 +519,22 @@ The numbers, for barley returning about 6 times its seed and a 1,500 m2 field ne
 | 2 kg | All | 114, 686 m2 | Year 3 |
 | 2 kg | Half | 114, 343, 1029 m2 | Year 4 |
 
-Grain from a few hundred grams of wild seed takes four to six years to fill a field that size if the colony keeps all of each harvest for seed or half of it, and the food in the first years is small, since a colony keeping half of a 1.2 kg harvest eats a meal of the rest. Seed gathered from wild stands each year adds to these and shortens them. Potatoes and beans fill at much the same pace. Biennials are faster: one square metre of turnip seed heads (about 0.05 kg of seed) sows about 170 m2, so a turnip field is full from its first sowing if the colony finds wild turnips in seed, and a new generation of seed waits a year.
+Grain from a few hundred grams of wild seed takes four to six years to fill a field that size if the colony keeps all of each harvest for seed or half of it, and the food in the first years is small, since a colony keeping half of a 1.2 kg harvest eats a meal of the rest. Seed gathered from wild stands each year adds to these and shortens them. The table counts sowings, so where a high growth speed or a long season fits more than one sowing in a year, the field fills in fewer years. Potatoes and beans fill at much the same pace. Biennials are faster: one square metre of turnip seed heads (about 0.05 kg of seed) sows about 170 m2, so a turnip field is full from its first sowing if the colony finds wild turnips in seed, and a new generation of seed waits a year.
 
 The field's panel shows the loop in numbers: `Seed 6 of 52 kg in storage. Sows about 12% this year`, and after the harvest: `Barley in storage covers about 40% of next year's sowing`.
 
 ## Picking what to plant
 
-The crop picker opens from the field tool's strip, from a new field's panel, and from each entry in the scheduler. It lists the crops the colony knows how to cultivate, and for each, its fit for this field, worked out from the field's soil and the climate normals at its location:
+The crop picker opens from the field tool's strip, from a new field's panel, and from each entry in the scheduler. It lists each crop that at least one living colonist of the colony knows how to cultivate, and for each, its fit for this field, worked out from the field's soil and the climate normals at its location:
 
 - Will it ripen here: in most years, about half, or rarely, from the crop's phenology run over the normals and their spread.
 - Expected yield for the whole field in kg, and per m2.
 - Soil and water fit: good, fair, or poor, with the reason (`Too wet in part`, `Prefers lighter soil`).
-- Seed: needed for the field, in storage, and whether a known source exists.
+- Seed: needed for the field, in storage, and whether any living colonist knows of a source.
 - Care: the care profile and its difficulty.
 - When: the usual sowing and harvest windows here, and the latest-sow date, as a small bar across the year.
 
-Crops that fit poorly are listed in orange or red with their reason; none is hidden. A plant the colony has seen but can't yet cultivate is listed greyed, with what's missing (`Investigate to learn how to grow it`).
+Crops that fit poorly are listed in orange or red with their reason; none is hidden. A plant some colonist has seen but none knows how to cultivate is listed greyed, with what's missing (`Investigate to learn how to grow it`).
 
 ## The scheduler
 
@@ -522,7 +544,7 @@ The scheduler is a Dialog, opened with Schedule on a field's panel. It holds the
 
 ### Rotation
 
-A rotation is an ordered list of entries the field cycles through, repeating on its own: crops, Fallow, and Field maintenance. In a climate with seasons the entries are grouped into years, and a year can hold more than one crop where the season is long enough (barley, then turnips after it). A winter crop's entry spans the turn of the year. A rotation is one to six years long.
+A rotation is an ordered list of entries the field cycles through, repeating on its own: crops, Fallow, and Field maintenance. In a climate with seasons the entries are grouped into years, and a year can hold more than one crop where the season is long enough (barley, then turnips after it). A winter annual's entry spans the turn of the year. A rotation is one to six years long.
 
 - Fallow rests the ground. It is tilled through the season, as fallow was ploughed, so weeds are turned under before they set seed and the weed seed bank falls; Fertility recovers slowly.
 - Field maintenance is a year of work in place of a crop: pick stones (lowering Stoniness), dig deep, and spread whatever fertilizer the step names, from the field's allowed list.
@@ -561,8 +583,8 @@ Steps that run whenever needed (weed, water) can be turned off. A step that can'
 
 The scheduler draws the year ahead as it usually goes at this field, and the year itself as it actually goes.
 
-- Predicted: each step's window comes from running the crop over the climate normals at the field's location, with the spread of a typical year round it, drawn as a band: `Sow: when soil reaches 7 C, usually spring days 4 to 9, latest day 14`. Frost risk is drawn as a shaded band at each end of the year.
-- Actual: steps fire on the real weather of this year. As the year goes, the prediction re-runs with the weather so far and the normals for the rest, so the bars move and the dialog says so in a line: `Spring is running warm: sowing likely 3 days early`.
+- Predicted: each step's window comes from running the crop over the climate normals at the field's location, with the spread of a typical year round it, drawn as a band: `Sow: when soil reaches 7 C, usually days 96 to 126 of the year, latest day 156`. Frost risk is drawn as a shaded band at each end of the year.
+- Actual: steps fire on the real weather of this year. As the year goes, the prediction re-runs with the weather so far and the normals for the rest, so the bars move and the dialog says so in a line: `Running warmer than usual: sowing likely 10 days early`.
 
 The prediction is a forecast from climate, never a promise. A late frost can still come.
 
@@ -570,7 +592,7 @@ The prediction is a forecast from climate, never a promise. A late frost can sti
 
 Picking a crop fills its steps with defaults for this field's climate, read from the crop's def and care profile: the sow conditions, the tending its profile calls for, weeding and watering on, fertilizing off, and for a biennial, its default seed share left in the ground.
 
-Picking a crop for a field also fills its rotation. A light crop whose family needs no rest repeats on its own: barley, year after year. A crop whose family needs rest, or that draws Fertility down heavily, fills a suggested rotation from the crops the colony can cultivate here, following the rules rotation runs on (a legume just before a heavy feeder, each family's rest years kept, a fallow year where nothing restores Fertility). For example, potatoes with barley and beans known become Potatoes, Barley, Field Beans; with only beans known, Potatoes, Fallow, Field Beans. Turnips with only barley known become Turnips, Barley, Fallow.
+Picking a crop for a field also fills its rotation. A light crop whose family needs no rest repeats on its own: barley, year after year. A crop whose family needs rest, or that draws Fertility down heavily, fills a suggested rotation from the crops the picker offers here, following the rules rotation runs on (a legume just before a heavy feeder, each family's rest years kept, a fallow year where nothing restores Fertility). For example, potatoes with barley and beans known become Potatoes, Barley, Field Beans; with only beans known, Potatoes, Fallow, Field Beans. Turnips with only barley known become Turnips, Barley, Fallow.
 
 Suggest rotation, in the scheduler, fills a rotation by the same rules at any time. Every entry stays editable.
 
@@ -587,7 +609,7 @@ A field warns before it goes wrong, in the scheduler and on its panel, one line 
 - `Won't ripen before frost in most years here`.
 - `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed as it ripens`).
 - `Barley: seed covers about 45 of 120 m2`.
-- `Harvest needs about 60 colonist-hours, the window here is usually 3 days`: the field is bigger than its farmers.
+- `Harvest needs about 360 colonist-hours, the window here is usually 18 days`: the field is bigger than its farmers.
 - `Fertility falls about 8% each rotation. Add a legume or fallow year, or fertilize`. The Fertility effect of each entry is shown beside it as a signed number, with the total per rotation.
 - `Potatoes 2 years running: disease risk`.
 - `Relies on rain; dry spells here usually come at flowering`.
@@ -598,12 +620,12 @@ A falling-Fertility warning shows as soon as the plan is made, before the soil i
 
 ### Climates without a killing frost
 
-Where the normals at a field never bring the night minimum below the kill temperature of its crops in a typical year (a planet in perpetual summer, the tropics), the field has no killing frost, and the scheduler shows the rotation as a cycle of crops in place of a year: Prepare follows right after the previous harvest, each entry is sown once its ground is prepared and its sow conditions hold, and the rotation advances one entry per crop. With no killing frost, a sow window has no latest-sow date. Where wet and dry seasons set the year, the default sow trigger is the wetting of the soil.
+Where the normals at a field never bring the night minimum below the kill temperature of its crops in a typical year (a planet that stays warm all year, the tropics), the field has no killing frost, and the scheduler shows the rotation as a cycle of crops in place of a year: Prepare follows right after the previous harvest, each entry is sown once its ground is prepared and its sow conditions hold, and the rotation advances one entry per crop. With no killing frost, a sow window has no latest-sow date. Where wet and dry seasons set the year, the default sow trigger is the wetting of the soil.
 
 ### Layout of the dialog
 
 - A list of the rotation's entries down the left, year by year, each with its crop, its Fertility effect, and its predicted harvest in kg. Add, remove, and reorder entries there; the picker opens from each.
-- A timeline across the year on the right, the field's season phase as a band across the top ([Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#9-seasons)), the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter crop's bar wraps visibly from one year into the next.
+- A timeline across the year on the right, the field's season phase as a band across the top ([Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#9-seasons)), the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter annual's bar wraps visibly from one year into the next.
 - Clicking a step opens its settings beside the timeline: its trigger, thresholds, and options (fertilizer and rate, a biennial's seed share).
 - A foot with the totals: predicted harvest per product in kg, seed needed and in storage, work estimated against the window, Fertility per rotation, and the warnings.
 
@@ -638,13 +660,17 @@ Strips are what let a large field take many workers at once, and what make a hal
 
 Each spot of ground goes through its entry's steps in order: clear, prepare, fertilize, sow, tend, harvest, with its state recording how far it has got. A strip waits only on its own ground's previous step, never on the rest of the field.
 
-Strips are offered from the end of the field nearest the colony's storage, along the rows, so the sown part grows as a block. When more than one step has ground waiting, the field's own order is:
+Which strip a colonist takes, when more than one step has ground waiting, is one weighted score like any other choice they make: how urgent the work is, how far off it is, and how long it has waited ([Hauling priority](../colonists/hauling-priority.md) scores hauls the same way). No step goes first by rule. A less urgent strip close by can win over a more urgent one across a large field, and work left waiting gains weight. Strips nearer the colony's storage weigh a little more, so the sown part grows as a block.
 
-1. Harvest of stands that are ripe and losing mass, most urgent first. A tender crop ripe at the edge of the frost window is the most urgent of all.
-2. Sowing tilled ground while the sow window is open and seed is on hand.
-3. Weeding a crop in its critical period.
-4. Preparing more ground for a window that is open or coming.
-5. Everything else: watering, other tending, weeding after the critical period, tilling fallow, field maintenance.
+What makes field work urgent, from what weighs most to what weighs least:
+
+- Harvest of stands that are ripe and losing mass, more the faster they lose it. A tender crop ripe at the edge of the frost window weighs most of all.
+- Sowing tilled ground while the sow window is open and seed is on hand, more as the latest-sow date nears.
+- Weeding a crop in its critical period.
+- Preparing more ground for a window that is open or coming.
+- Everything else: watering, other tending, weeding after the critical period, tilling fallow, field maintenance. A crop badly short of water weighs more than one a little dry.
+
+The weights are tuning, in config.
 
 ### What overlaps
 
@@ -652,18 +678,18 @@ Different parts of the ground are at different steps at once, so one colonist fe
 
 ### A big field with few hands
 
-A large field and two farmers progress as far as their hours allow, strip by strip, and every strip is useful the moment it's done. If the latest-sow date passes with tilled ground unsown, the tilled ground waits and the field says how much was sown (`Sown 1400 of 3000 m2`). If the harvest outruns the farmers, the stands not yet reached lose mass at their own crop's rate, the most urgent ones get reached first, and the scheduler's labour warning has been saying so since the plan was made. Nothing deadlocks: no step waits for the whole field.
+A large field and two farmers progress as far as their hours allow, strip by strip, and every strip is useful the moment it's done. If the latest-sow date passes with tilled ground unsown, the tilled ground waits and the field says how much was sown (`Sown 1400 of 3000 m2`). If the harvest outruns the farmers, the stands not yet reached lose mass at their own crop's rate, the most urgent ones weigh most in what is harvested next, and the scheduler's labour warning has been saying so since the plan was made. Nothing deadlocks: no step waits for the whole field.
 
 ### Between fields and other work
 
-Field work is ordinary work. Colonists pick it by their work priorities ([Work priorities](../colonists/work-priorities.md)) like anything else, and the field's priority ranks it against other fields' work of the same type. Within the Harvest Crops work type, harvest of stands losing mass rises in priority as the losses mount, so a ripe field is never left for calmer harvest work nearer by. Urgency never lifts Harvest Crops above the player's work priorities.
+Field work is ordinary work. Colonists pick it by their work priorities ([Work priorities](../colonists/work-priorities.md)) like anything else, and the field's priority weighs it against other fields' work of the same type. Within the Harvest Crops work type, harvest of stands losing mass weighs more as the losses mount, so a ripe field soon outweighs calmer harvest work nearer by. Urgency never lifts Harvest Crops above the player's work priorities.
 
 ### Skill and tools
 
-How well a crop does depends on who farms it and what the colony knows, as well as on the ground and the weather. Two things carry that, each with its own spec, and farming reads both:
+How well a crop does depends on who farms it and what they know, as well as on the ground and the weather. Two things carry that, each with its own spec, and farming reads both:
 
 - Skill. A colonist's Farming skill ([Skills](../colonists/skills.md)) sets how fast and how well they work: even sowing and good spacing (more seed comes up), thorough weeding, timely watering, clean harvesting (less left in the field). A novice's field shows it in gaps, weeds, and losses.
-- Knowledge. What the colony knows about a crop ([Technology discovery](../colonists/technology-discovery.md)) grows past the three facts above as it grows the crop season after season: its signals, its pests and diseases, the timing that suits this ground and climate. More knowledge means better default windows in the scheduler, earlier warnings, and higher success and growth for that crop.
+- Knowledge. What a colonist knows about a crop ([Technology discovery](../colonists/technology-discovery.md)) grows past the three facts above as they grow it season after season: its signals, its pests and diseases, the timing that suits this ground and climate. More knowledge means better default windows in the scheduler, earlier warnings, and higher success and growth for that crop. How what several colonists know counts toward one field is research's to settle.
 
 The skills and knowledge specs own the curves; farming owns where they apply: germination, growth rate, losses to weeds and disease, yield, and harvest losses.
 
@@ -692,7 +718,7 @@ Default values, per working hour of one colonist of middling skill, in config:
 
 ### Area per colonist
 
-A colonist fed only from fields needs a few hundred square metres of mixed crops a year, more where the soil is poor and the crops are grain, less where it's rich and the crop is potatoes, so a colony of ten farms a few thousand square metres. These figures are an example for a planet whose year is about 60 game days (a calendar ratio of about 6). They scale with the planet's year, its orbital period ([Game clock](../../features/game-clock.md)): a longer year makes the area per colonist larger by the same factor. A first field of 50 to 150 m2 supplements foraging. This falls out of real yields per area and the food a colonist eats in the planet's year; the yields stay true, and the food side is tuned in [Needs](../colonists/needs.md).
+A colonist fed only from fields needs about 2,000 to 4,000 m2 of mixed crops a year, fallow included, more where the soil is poor and the crops are grain, less where it's rich and the crop is potatoes, so a colony of ten farms about 2 to 4 ha. These figures are for the default planet, whose year is about 365 game days (a calendar ratio of 1), with one crop a year. They scale with the planet's year, its orbital period ([Game clock](../../features/game-clock.md)): a longer year makes the area per colonist larger by the same factor, and a shorter one smaller. A higher growth speed changes no harvest, but where it fits more crops into a year the area falls to match. A first field of 50 to 150 m2 supplements foraging: one harvest feeds one colonist for about 5 to 27 game days. This falls out of real yields per area and the food a colonist eats in the planet's year; the yields stay true, and the food side is tuned in [Needs](../colonists/needs.md).
 
 ## Terrain dependence
 
@@ -741,28 +767,28 @@ Colonists enjoy it. The first sprouts in a new field give whoever sowed it a goo
 
 ## Walkthroughs
 
-The walkthroughs use the example crops.
+The walkthroughs use the example crops, the default planet's year of about 365 game days, and a growth speed of 1.
 
 ### A first field by the river
 
-1. The colony lands in spring, in temperate deciduous forest beside a river. In the first days colonists see the meadow along the bank: wild turnips, some in their second year and flowering; wild barley, still green; berry bushes.
-2. A colonist investigates the wild turnip and another the wild barley. The colony now knows how to harvest, gather seed from, and cultivate both, and a standing seed goal opens for each.
-3. In early summer the flowering turnips set seed, and colonists on Harvest Wild gather about 60 g of it into storage. The barley isn't in seed yet.
-4. The player opens Zones, Field, picks Turnips in the strip, and paints along the bank with a large circle brush where the overlay is green: damp, loam, high Fertility. 120 m2. The strip reads `Clears 4 berry bushes, 1 rock`, the predicted harvest `about 230 kg`, seed `0.04 kg, 0.06 kg in storage`. Turnips are brassicas and need two years' rest, so the field's rotation fills as Turnips, Barley, Fallow. The scheduler shows the turnip sow window open now and its latest-sow date in late summer.
+1. The colony lands about 73 days before the year's longest day, in temperate deciduous forest beside a river. In the first days colonists see the meadow along the bank: wild turnips, some in their second year and flowering; wild barley, still green; berry bushes.
+2. A colonist investigates the wild turnip and another the wild barley. Each now knows how to harvest, gather seed from, and cultivate the plant they investigated, so the crop picker offers both, and a standing seed goal opens for each.
+3. Around the longest day the flowering turnips set seed, and the colonist who knows how, on Harvest Wild, gathers about 60 g of it into storage. The barley isn't in seed yet.
+4. The player opens Zones, Field, picks Turnips in the strip, and paints along the bank with a large circle brush where the overlay is green: damp, loam, high Fertility. 120 m2. The strip reads `Clears 4 berry bushes, 1 rock`, the predicted harvest `about 230 kg`, seed `0.04 kg, 0.06 kg in storage`. Turnips are brassicas and need two years' rest, so the field's rotation fills as Turnips, Barley, Fallow. The scheduler shows the turnip sow window open now and its latest-sow date, about 50 days after the longest day.
 5. A colonist picks the ripe berries off the bushes in the way, then clears them; the rock is hauled to the nearest ground outside the field. Nobody has a spade, so tilling is scratching, from the end nearest camp as the ground there clears, and sowing follows a strip behind. Watering says `Can't water: no vessel. Relies on rain and damp soil`, and the damp soil makes that fine.
 6. Turnips are up within days. Nobody weeds much and it hardly matters.
-7. In late summer the wild barley comes into seed, and the barley goal sends colonists to gather it: about 0.8 kg goes into storage, where it waits for spring.
-8. By early autumn the turnips are ripe, the farmers pull them, and 200-odd kg of Turnips are hauled from the field to storage. The default seed share stays in the ground at one end.
-9. Next spring the rotation moves to Barley. Prepare tills only the ground the seed covers, and the panel reads `Barley: seed covers about 45 of 120 m2`. The barley is sown when the soil reaches 4 C. Its harvest goes to storage; the colony eats half, and the Barley still in storage at the next sow window sows whichever field grows barley next.
-10. In summer the turnip seed share flowers beside the barley and sets seed, which is hauled to storage. The player draws a second turnip field by the first, and it sows from that seed before its latest-sow date.
+7. About 60 days after the longest day the wild barley comes into seed, and the barley goal sends the colonist who knows it to gather some: about 0.8 kg goes into storage, where it waits for the soil to warm the next year.
+8. About 90 days after the longest day the turnips are ripe, the farmers pull them, and 200-odd kg of Turnips are hauled from the field to storage. The default seed share stays in the ground at one end.
+9. The next year the rotation moves to Barley. Prepare tills only the ground the seed covers, and the panel reads `Barley: seed covers about 45 of 120 m2`. The barley is sown when the soil reaches 4 C. Its harvest goes to storage; the colony eats half, and the Barley still in storage at the next sow window sows whichever field grows barley next.
+10. Around the longest day the turnip seed share flowers beside the barley and sets seed, which is hauled to storage. The player draws a second turnip field by the first, and it sows from that seed before its latest-sow date.
 
 ### A working farm
 
-1. The colony has grown to a dozen, with a spade, sickles, a water vessel, wood ash from the kitchen fires, and barley, beans, and potatoes in storage. The player wants grain and potatoes for the winter.
-2. Three fields on the floodplain, each around 1500 m2, drawn as rectangles with rows square to the river. The player picks Potatoes for the first, and its rotation fills as Potatoes, Barley, Field Beans. Copy schedule; paste onto the other two starting at years 2 and 3.
-3. The scheduler warns: harvest of 1500 m2 of barley needs about 12 colonist-hours with sickles, and the window is fine; the potato field's harvest needs about 60 hours and fits only with three farmers. The player turns on Harvest Crops for a third colonist.
-4. Fertilize is turned on for the potato year only, with ash; the scheduler shows the gain, `+140 kg Potatoes`.
-5. A warm spring: the scheduler says sowing likely 4 days early, and the barley goes in early. The beans need weeding through their first weeks; one colonist on Tend keeps up.
+1. The colony has grown to a dozen, with a spade, sickles, a water vessel, wood ash from the kitchen fires, and barley, beans, and potatoes in storage. The player wants grain and potatoes for the cold part of the year.
+2. Three fields on the floodplain, each around 9,000 m2, drawn as rectangles with rows square to the river. The player picks Potatoes for the first, and its rotation fills as Potatoes, Barley, Field Beans. Copy schedule; paste onto the other two starting at years 2 and 3.
+3. The scheduler warns: harvest of 9,000 m2 of barley needs about 72 colonist-hours with sickles, and the window is fine; the potato field's harvest needs about 360 hours and fits only with three farmers. The player turns on Harvest Crops for a third colonist.
+4. Fertilize is turned on for the potato year only, with ash; the scheduler shows the gain, `+840 kg Potatoes`.
+5. The year warms early: the scheduler says sowing likely 10 days early, and the barley goes in early. The beans need weeding through their first weeks; one colonist on Tend keeps up.
 6. A heat wave arrives as the barley flowers. Scorched heads show in the field, and the barley comes in at 80% of its prediction; the field panel's factors show `Heat -20%`. The potatoes, earthed up and in damp ground, barely notice.
 7. Over the years the fields hold their Fertility, because beans restore what the potatoes take, and no family repeats too soon. A fourth field of flax goes in on the lighter upland soil the overlay marked fair; flax needs five years' rest, so its rotation fills to six years with flax once.
 
@@ -787,7 +813,7 @@ The `<cultivation>` and `<states>` blocks, the `stage`, `endsStand`, `regrowDays
 
 A crop is a plant def with a cultivation block. Where the plant also grows wild, the same def places it, by its `<placement>` block, and grows it in fields, so a wild potato and a field potato are one species with one look and one phenology. A plant without a cultivation block can't be planted; one without placement never grows wild, and its seed comes only from other sources ([Where seed comes from](#where-seed-comes-from)). A wild stand yields by its `<harvestable>`, in kg per stand (`kgMin` to `kgMax`), since a plant growing wild has no stand area; it names the same item as `<cultivation><products>` at the lower wild rate. A stand in a field yields by `<products>`, in kg per m2 of field times the stand's derived area and its factors. The stand's size comes from its asset, so a def gives no stand area or row spacing.
 
-A crop can give several products, each its own item def and its own `<product>`. Each product says when it is taken (`stage`, the growth stage it is harvested at) and whether taking it ends the stand (`endsStand`). A product that leaves the stand standing is picked again after its `regrowDays` (real days, scaled by the crop clock) while the stand stays in that stage. Each product is its own harvest job, with its own window in the schedule. Grain and straw share a stage and are taken in one pass; a tuber at Ripe ends the stand, and its stalk comes with it as plant waste, a separate item; a flower picked at Flowering leaves the plant to fruit later:
+A crop can give several products, each its own item def and its own `<product>`. Each product says when it is taken (`stage`, the growth stage it is harvested at) and whether taking it ends the stand (`endsStand`). A product that leaves the stand standing is picked again after its `regrowDays` (real days, scaled by the calendar ratio and the growth speed) while the stand stays in that stage. Each product is its own harvest job, with its own window in the schedule. Grain and straw share a stage and are taken in one pass; a tuber at Ripe ends the stand, and its stalk comes with it as plant waste, a separate item; a flower picked at Flowering leaves the plant to fruit later:
 
 ```xml
 <products>
@@ -871,7 +897,7 @@ Picking an early product can cost a later one, as picking blossoms costs fruit i
 </AssetDefinitions>
 ```
 
-Temperatures are in degrees C, wetness is [Groundwater](./groundwater.md)'s scale, and days are real days, scaled by the calendar ratio. A winter crop adds vernalization and day length, and may name a Lua script for anything the XML can't say:
+Temperatures are in degrees C, wetness is [Groundwater](./groundwater.md)'s scale, and days are real days, scaled by the calendar ratio (and by the [growth speed](#growth-speed) for vernalization and regrowth). A winter annual adds vernalization and day length, and may name a Lua script for anything the XML can't say:
 
 ```xml
 <phenology baseC="0" ceilingC="30">
@@ -1050,7 +1076,7 @@ Technology adds to farming at set points. Each is designed here as far as where 
 
 ## Addendum: decisions
 
-A supplement, not part of the spec. Where it and the spec disagree, the spec is right. The owner's words are dated 2026-11-30.
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. The owner's words are dated 2026-11-30 unless an entry gives another date.
 
 - Paint as a third drawing tool beside Rectangle and Freeform, shared with other systems: "the user should be able to paint a field in with a small variety of brush sizes. circle, square with size adjustments. we may use these paint tools elsewhere (dumping zones, maybe paths in the future)."
 - Fields clear like foundations, with one shared behaviour: "this should be a shared behavior in code, not duplicated and made generic for other systems to use".
@@ -1105,3 +1131,10 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: a crop gives one or more products, each its own item def, each saying when it is taken and whether taking it ends the stand. Owner, asked about a plant that produces "a Flower and a Fruit? Or a tuber and a stalk?": "add".
 - 2026-11-30: the colonists' own waste is the existing Bio Pile item, used as a fertilizer; no separate night soil item. Owner: "what is NightSoil? you mean bio mass? don't colonists poop already?"
 - 2026-11-30: a field is valid or refused, never trimmed, and takes a foundation's placement rules, so no water of any depth is in a field and water-loving crops grow on the waterlogged margin. Owner: "A pond cannot be in a farm. A shape must be valid. Same placement rules as a foundation."
+
+Decisions of 2026-12-27. Where an entry above says otherwise, these are later:
+
+- 2026-12-27: the first build is one field and one stand-in plant, Crop One, through the whole loop, from wild seed to sowing again from its own harvest. The owner chose the build order: drawing and clearing; ground that remembers its state, and strip work; air temperature by place and date; the crop. Then, each added to the working farm: the rest of weather, soil, groundwater, wild plant spread, research ([The first build](#the-first-build)).
+- 2026-12-27: one growth speed constant multiplies every crop's development, and is 3 while farming is being tested. Owner: "Let's make crops a bit quick just for testing. Might be nice to have a single acceleration constant."
+- 2026-12-27: choices are one weighted score (urgency, distance, waiting time), never hard order rules, so the list of urgencies within a field says what weighs more and is no sequence. A spot of ground still goes through its steps in order.
+- 2026-12-27: corrections. The examples use the default planet's year of about 365 game days in place of 60. Knowledge is each colonist's own, by the owner's ruling of 2026-12-23 that colonists don't share it colony-wide, in place of "Knowledge is the colony's" above. The game has no named seasons. A stand is a single asset, and how it is stored is left to the technical design.
