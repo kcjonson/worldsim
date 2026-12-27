@@ -4,7 +4,7 @@ What the player sees of a storage container: a compact summary in the [info pane
 
 ## Panel
 
-A summary of the [dialog](#dialog): everything here is there too. It has the info panel's place and width. From top to bottom:
+A summary of the [dialog](#dialog): everything it shows is there too, and only Move is the panel's alone. It has the info panel's place and width. From top to bottom:
 
 1. The container's name, with its owner's when it has one: "Storage Box (Bo's)". Close button.
 2. Owner, a menu.
@@ -29,7 +29,7 @@ An item somebody owns doesn't count toward a minimum, so "Calling for" can read 
 
 ## Dialog
 
-A [dialog](../design-system/components.md) titled with the container's name. Under the title are the panel's owner menu, its bar with the slots in use, and Move, which closes the dialog. Below them are two tabs, Configuration and Contents.
+A [dialog](../design-system/components.md) titled with the container's name. Under the title are the panel's owner menu and its bar with the slots in use. Below them are two tabs, Configuration and Contents.
 
 The dialog is as wide and as tall as the larger tab needs when it opens, Configuration with every category open, and keeps that size on both tabs for as long as it's open. Past the height of the screen the rows scroll under the headings.
 
@@ -104,3 +104,5 @@ On the columns of Contents: "material can be a column as well, as should quality
 On a column of its own for what is on its way: "on the way doesn't need to be its own column".
 
 On Contents as one list by name: "contents can be a tree view by category as well".
+
+On Move in the dialog: "I guess \"move\" doesn't need to be in the full pane".
