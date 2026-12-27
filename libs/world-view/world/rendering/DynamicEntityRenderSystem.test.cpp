@@ -542,7 +542,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsEverywher
 		outline.valid = true;
 
 		// The outline's keys are its owner's in the stream, bit for bit.
-		const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
+		assets::PlacementExecutor						 executor(assets::AssetRegistry::Get());
 		const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 		const assets::RenderContext						 context{
 									 .executor = executor,

@@ -573,10 +573,9 @@ namespace assets {
 		const world::WorldPoint stored = found->point(coord);
 		const uint64_t			key = found->key;
 		const ChunkOffset		storedOffset = found->offset;
-		if (!found->isTallOccluder) {
-			StaticEdits&		   edits = m_staticEdits[coord];
-			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? edits.groundcover : edits.baked;
-			++counts[static_cast<size_t>(subChunkIndexOf(storedInChunk))];
+		const bool				groundcover = def != nullptr && def->role == AssetRole::Groundcover;
+		if (!found->isTallOccluder && !groundcover) {
+			++m_staticEdits[coord].baked[static_cast<size_t>(subChunkIndexOf(storedInChunk))];
 		}
 		const uint64_t indexBefore = it->second.membershipVersion();
 		it->second.remove(storedInChunk, defName);
@@ -597,7 +596,12 @@ namespace assets {
 			}
 		}
 		m_removals.record(
-			{.coord = coord, .point = stored, .defName = defName, .indexBefore = indexBefore, .indexAfter = it->second.membershipVersion()}
+			{.coord = coord,
+			 .point = stored,
+			 .storedOffset = storedOffset,
+			 .defName = defName,
+			 .indexBefore = indexBefore,
+			 .indexAfter = it->second.membershipVersion()}
 		);
 		forgetReadRemovals();
 		LOG_DEBUG(

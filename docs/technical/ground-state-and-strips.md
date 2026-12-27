@@ -1,6 +1,6 @@
 # Ground state and strips
 
-**Status:** Settled, not built.
+**Status:** Settled. Item 2 of the build order is built, nothing else yet.
 **Created:** 2026-12-27
 **Tracks:** WOR-1882 (ground that remembers its state, and strip work)
 **Related:** [Fields: drawing and clearing](./fields-architecture.md) (step 1, which this builds on), [Farming](../design/game-systems/world/farming.md) (what the player sees), [Queries and chains](./queries-and-chains.md), [Task claims](./task-claims.md), [Soil](../design/game-systems/world/soil.md)
@@ -215,9 +215,9 @@ A patch's soil and furrows are one mesh, in metres from the patch's frame, uploa
 
 Tilling turns groundcover under. `advanceTill` removes the tufts standing in each half metre through `removeEntity`, as a foundation bares its ground. No baked mesh holds a tuft, so **tilling rebakes nothing**.
 
-The cost is in `dropRemovedGroundcover`. When a tuft goes, it walks every tuft of the chunk and looks up those in that 64 m sub-region, on the render thread. Baring a site does that once; a field does it at every half metre of every worker. So the renderer follows the removal log instead, as the nav mesh and the marks do. It reads the log every frame, also when zoomed too far out to draw grass, since the log holds each entry until every reader has read it.
+`GroundcoverRenderer` follows the removal log, as the nav mesh and the marks do, so a tuft that goes costs a search of its own sub-region (built, item 2). It reads the log every frame, also when zoomed too far out to draw grass, since the log holds each entry until every reader has read it.
 
-An entry gives a tuft's chunk, place, and definition. Its place was converted from the offset in the chunk and may not convert back exactly, so the entry gains `storedOffset`, which `removeEntity` has at hand. The variant follows from the offset, by the sum that chose it, which names one list. Each list is built in order of sub-region and keeps where each one starts, so the search is over one sub-region's tufts of one variant, for that offset. Taking the tuft out closes the gap and moves the later starts down by one. The list stays in one piece, so it is still one draw.
+An entry gives a tuft's chunk, place, and definition. Its place was converted from the offset in the chunk and may not convert back exactly, so the entry also has `storedOffset`, the offset itself. The variant follows from the offset, by the sum that chose it, which names one list. Each list is built in order of sub-region and keeps where each one starts, so the search is over one sub-region's tufts of one variant, for that offset. A frame finds all the tufts that went, then closes the gaps of each list once and moves the later starts down, since a bared site takes thousands together. The list stays in one piece, so it is still one draw.
 
 ### After a chunk reloads
 
@@ -288,7 +288,7 @@ The store, the cutter, and the checksum. No player sees a change.
 
 ### 2. Groundcover follows the removal log
 
-**Refactor.** `RemovedEntity` carries `storedOffset`, the renderer reads removals, its lists go by sub-region, and the groundcover half of `StaticEdits` goes. Which of two overlapping tufts is on top may change.
+**Refactor, built (WOR-1887).** `RemovedEntity` carries `storedOffset`, the renderer reads removals, its lists go by sub-region, and the groundcover half of `StaticEdits` goes. Which of two overlapping tufts is on top may change.
 
 - **Files:** `GroundcoverRenderer.h/.cpp`, a new test and bench, `PlacementExecutor.h/.cpp` and its test, `EntityRenderer`, `libs/world-view/CMakeLists.txt`.
 - **Tests:** after any mix of removals, chunk reloads, and zooming out, the instances equal a fresh build's, far from the landing too; the log empties.

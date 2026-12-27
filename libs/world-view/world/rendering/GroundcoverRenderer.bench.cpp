@@ -129,7 +129,7 @@ namespace {
 			return;
 		}
 		const std::size_t			   tufts = grassland.tuftCount();
-		worldview::GroundcoverRenderer renderer;
+		worldview::GroundcoverRenderer renderer(*grassland.executor);
 		benchmark::DoNotOptimize(grassland.secondsToRender(renderer)); // builds the chunk's lists
 
 		std::size_t next = 0;
@@ -148,7 +148,7 @@ namespace {
 
 	void aChunksListsBuilt(benchmark::State& state) {
 		const Grassland				   grassland;
-		worldview::GroundcoverRenderer renderer;
+		worldview::GroundcoverRenderer renderer(*grassland.executor);
 		for (auto _ : state) {
 			renderer.forgetChunk(grassland.chunk());
 			state.SetIterationTime(grassland.secondsToRender(renderer));
