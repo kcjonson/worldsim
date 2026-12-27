@@ -52,13 +52,15 @@ The rest is proposed.
 - **Whether current work still holds is checked every tick; what would be best is not.** The first is cheap and needs no search: the mark was taken off, the work was switched off, the goal is gone, the thing in his hand is gone. So cancelling stops him at once, as today.
 - **Someone with an action under way doesn't look for better work** until it ends or he is woken. Orders and urgent needs wake him.
 
-| | Moves | Thinks |
+| | How its walking is worked out | Thinks |
 |---|---|---|
-| Colonists, and whoever a colonist can see | every tick | when woken |
-| Movers no colonist can see | not at all: where it is now is worked out from its route when asked ([Far Simulation](./far-simulation.md), 3.1) | when woken |
-| Groups that are records | not at all | when their next moment comes |
+| Colonists, and whoever a colonist can see | a step every tick | when woken |
+| Movers no colonist can see | from its route and when it set out, whenever something needs to know where it is ([Far Simulation](./far-simulation.md), 3.1) | when woken |
+| Groups that are records | the same way, along a route across the planet | when their next moment comes |
 
-Colonists move every tick even when the camera is elsewhere, since they look round as they walk. The camera changes nothing in any of this.
+**Everyone keeps moving, seen or not.** A mover out of sight walks the same route at the same speed, round the same water, trees, and walls, and can walk into view. Only the bookkeeping differs.
+
+Colonists take a step every tick even when the camera is elsewhere, since they look round as they walk. The camera changes nothing in any of this.
 
 ### One tick
 
