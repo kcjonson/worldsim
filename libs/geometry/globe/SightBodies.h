@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 // What can stand in the way of sight on the round planet: walls, the pieces that join structures, trunks, and furniture
@@ -29,6 +30,10 @@ namespace geometry::globe {
 		// numbers: a frame's rounding could take one a millimetre under the limit on one spot and over it on another. A piece
 		// from joinPieces is always opaque, however small.
 		bool isOpaque = true;
+
+		// The opaque body this one is let into: a door's leaf and its wall. The two overlap, and their faces run on from one
+		// another, so nothing slips between them and no corner of what is seen lies where they cross.
+		std::optional<std::int32_t> letInto = std::nullopt;
 	};
 
 	class SightBodies {
@@ -36,7 +41,7 @@ namespace geometry::globe {
 		explicit SightBodies(const Planet& planet);
 
 		std::int32_t add(SightBody body);
-		// For one that is in it. Its id is used again.
+		// For one that is in it, after those let into it unless it goes back in at once. Its id is used again.
 		void remove(std::int32_t body);
 
 		const SightBody& body(std::int32_t id) const { return bodies[static_cast<std::size_t>(id)]->drawn; }
@@ -46,16 +51,16 @@ namespace geometry::globe {
 
 		// What a look from the frame's origin has to be stopped by, for computeVisibilityPolygon: the edges of opaque bodies
 		// within the radius. Those that face away are left out when what the eye sees is the same without them, to a
-		// millimetre, and `backsHidden` says whether they were.
+		// millimetre, and `backsHidden` says whether they were. `leftOut` are bodies taken as not there.
 		struct Occluders {
 			std::vector<OccluderSegment> edges;
 			bool						 backsHidden = false;
 			std::int64_t				 boxesCompared = 0;
 		};
-		Occluders facing(const Frame& eye, std::int64_t radiusMillimeters) const;
+		Occluders facing(const Frame& eye, std::int64_t radiusMillimeters, std::span<const std::int32_t> leftOut = {}) const;
 
 		// Whether a place is inside an opaque body or on its edge.
-		bool insideSolid(const Place& place) const;
+		bool insideSolid(const Place& place, std::span<const std::int32_t> leftOut = {}) const;
 
 		// Whether the frame's origin is on the solid side of an edge.
 		static bool facesAway(const OccluderSegment& edge);
@@ -69,14 +74,15 @@ namespace geometry::globe {
 		struct Edge {
 			Segment		 line;
 			std::int32_t body = 0;
-			// How many others it crosses or touches, but for one that runs on from its end. A back face there is what makes the
-			// crossing a corner of what is seen.
+			// How many others it crosses or touches, but for one that runs on from its end, or one of a body let into its own or
+			// that its own is let into. A back face there is what makes the crossing a corner of what is seen.
 			std::int32_t contacts = 0;
 		};
 
 		// An edge in the eye's frame, or nothing for one too short to be there.
 		static std::optional<OccluderSegment> inFrame(const Frame& frame, const Segment& line);
 
+		bool isLetInto(std::int32_t body, std::int32_t other) const;
 		bool touch(std::int32_t first, std::int32_t second) const;
 		void countContacts(std::int32_t edge, std::int32_t change);
 
