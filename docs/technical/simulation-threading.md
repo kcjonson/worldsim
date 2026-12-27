@@ -146,14 +146,34 @@ Crusader Kings 3 is reported to work in this way, reading side by side and then 
 
 ## Cost
 
-Measured, all before this design:
+Parts, measured before this design:
 
 | | Cost | Conditions |
 |---|---|---|
 | One decision about work, 100 to 5,000 trees known | 12 to 54 us | benchmark without the nav mesh, idle machine (PRs 608 and 609) |
 | All of AI, one colonist chopping, 4,047 marks | 0.36 ms a frame | busy machine (PR 775) |
 | Sight, 50 colonists in a base | 14 ms for each second of play | benchmark ([Player Visibility](./player-visibility.md), 6.8) |
-| One simulated deer | about 15 us a frame | rough, busy machine, flat map |
+
+Today's whole simulation, all before this design too. `world-sim-benchmarks` on an idle machine, 2026-12-27, the middle of three runs that agree within about 2%, at commit 89e107a25. A frame is 1/60 s of real time and nothing is drawn. The console log was on, so writing it is in the times.
+
+| Colonists | Deer | Speed | Mean frame | 99th percentile | AI | Sight | Colonists' decisions a frame | Of those, changed anything |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 1x | 0.53 ms | 0.86 ms | 0.42 ms | 0.07 ms | 0.98 | 0.001 |
+| 10 | 0 | 1x | 1.47 ms | 3.55 ms | 0.97 ms | 0.36 ms | 5.9 | 0.01 |
+| 30 | 0 | 1x | 4.71 ms | 10.5 ms | 3.23 ms | 1.08 ms | 21.9 | 0.08 |
+| 50 | 0 | 1x | 8.54 ms | 18.1 ms | 5.95 ms | 1.90 ms | 42.4 | 0.20 |
+| 1 | 0 | 10x | 0.50 ms | 0.89 ms | 0.39 ms | 0.07 ms | 0.86 | 0.01 |
+| 10 | 0 | 10x | 2.07 ms | 4.94 ms | 1.25 ms | 0.48 ms | 7.7 | 0.36 |
+| 30 | 0 | 10x | 5.57 ms | 13.2 ms | 3.20 ms | 1.34 ms | 26.1 | 1.4 |
+| 50 | 0 | 10x | 9.46 ms | 22.7 ms | 5.39 ms | 2.44 ms | 44.8 | 2.4 |
+| 1 | 30 | 1x | 0.94 ms | 2.16 ms | 0.48 ms | 0.28 ms | 0.98 | 0.001 |
+| 1 | 100 | 1x | 1.77 ms | 4.88 ms | 0.55 ms | 0.74 ms | 0.98 | 0.001 |
+| 1 | 30 | 10x | 0.98 ms | 2.42 ms | 0.48 ms | 0.31 ms | 0.86 | 0.01 |
+| 1 | 100 | 10x | 1.87 ms | 5.41 ms | 0.56 ms | 0.80 ms | 0.86 | 0.01 |
+
+- One of 30 or 50 colonists costs 153 to 185 us a frame, and one deer 10 to 13 us.
+- AI is more than half of the frame with 10 colonists or more, and sight most of the rest.
+- At 1x, with 50 colonists, about 1 decision in 200 changes anything. At 10x it is about 1 in 18: a frame there covers ten times the play.
 
 A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.
 
