@@ -1,6 +1,7 @@
 #include "../ActionSystem.h"
 
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../PointText.h"
 #include "../../StoreOrDrop.h"
 #include "../../EntityPosition.h"
@@ -33,8 +34,7 @@ namespace ecs {
 		const std::string* aside = asideUnits > 0 ? &registry.getDefName(asideItem) : nullptr;
 		const std::string* first = nullptr;
 		for (const std::string& food : registry.edibleItemNames()) {
-			const bool spare = aside != nullptr && food == *aside ? inventory.getQuantity(food) > asideUnits : inventory.hasItem(food);
-			if (!spare) {
+			if (availableQuantity(inventory, food) <= (aside != nullptr && food == *aside ? asideUnits : 0U)) {
 				continue;
 			}
 			if (named == nullptr || food == *named) {
@@ -54,7 +54,7 @@ namespace ecs {
 			return false;
 		}
 		const auto&	   registry = assets::AssetRegistry::Get();
-		const uint32_t removed = spend(*world, inventory.removeItem(*unit, row.count));
+		const uint32_t removed = spend(*world, removeShared(*world, inventory, *unit, row.count));
 		action.context.consumedDefNameId = registry.getDefNameId(*unit);
 		const auto quality = [&](uint32_t definition) {
 			const assets::AssetDefinition* def = definition != 0 ? registry.getDefinitionById(definition) : nullptr;

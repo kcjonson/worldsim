@@ -6,11 +6,14 @@
 namespace world_sim {
 
 	PlanetReader::~PlanetReader() {
-		cancel();
+		stop();
 	}
 
 	void PlanetReader::start(std::filesystem::path path) {
-		cancel();
+		if (read.valid() || (finished && finished->world)) {
+			return;
+		}
+		finished.reset();
 		share = 0.0F;
 		stopping = std::stop_source();
 		read = std::async(std::launch::async, [this, path = std::move(path), stop = stopping.get_token()] {
@@ -18,27 +21,24 @@ namespace world_sim {
 		});
 	}
 
-	bool PlanetReader::reading() const {
-		return read.valid() && read.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
-	}
-
-	std::optional<worldgen::PlanetRead> PlanetReader::take() {
-		if (!read.valid() || reading()) {
-			return std::nullopt;
+	const worldgen::PlanetRead* PlanetReader::result() {
+		if (read.valid() && read.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+			finished = read.get();
 		}
-		return read.get();
+		return finished ? &*finished : nullptr;
 	}
 
-	void PlanetReader::requestStop() {
+	void PlanetReader::stop() {
 		stopping.request_stop();
-	}
-
-	void PlanetReader::cancel() {
-		requestStop();
 		if (read.valid()) {
 			read.wait();
 			read = {};
 		}
+	}
+
+	PlanetReader& quickstartPlanetReader() {
+		static PlanetReader reader;
+		return reader;
 	}
 
 } // namespace world_sim

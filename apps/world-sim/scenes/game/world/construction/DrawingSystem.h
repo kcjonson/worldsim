@@ -10,7 +10,8 @@
 //
 // The tools share the one state machine, selected by activeTool_:
 //   Foundation: a CLOSED polygon. snap() / validatePoint / validateRing /
-//     commitFoundation. Origin-close commits.
+//     commitFoundation. Origin-close commits, and so does a point back on the edge of the
+//     foundation the first point is on (closeOnEdge).
 //   FoundationRectangle: two opposite corners, by two clicks or a press-drag-release.
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
@@ -104,6 +105,7 @@ namespace world_sim {
 		bool								  modify = false;		  // true while Modify is on (material locked to the target's)
 		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
+		bool								  finishesOnEdge = false; // Freeform: the click finishes the shape on the edge it started on
 		std::optional<assets::FoundationTool> foundationTool;		  // the Rectangle or Freeform tool while one is on (the strip's picker)
 		int							  pointCount = 0;
 		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
@@ -631,8 +633,8 @@ namespace world_sim {
 		/// Surfaces failures as a toast. Returns to an empty Drawing state on success.
 		void commitShape();
 
-		/// The closed shape the next closing click commits, to the millimetre: the placed points fitted to the
-		/// foundations beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
+		/// The closed shape the next closing click commits, to the millimetre: the placed points (or closeOnEdge's shape)
+		/// fitted to the foundations beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
 		/// corners make none).
 		[[nodiscard]] std::vector<cedar::Vec2> closingShape() const;
 
@@ -851,10 +853,25 @@ namespace world_sim {
 			const assets::SnappingConfig& snapping
 		) const;
 
-		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
+		/// Land the snapped point on foundation `target` (landOnTarget), moving it there, and return the
 		/// millimetre it landed on: the chain keeps that, and the float is for drawing. Nothing on another
-		/// ring than the chain started on, where it can't end.
-		std::optional<geometry::Vec2i64> attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
+		/// ring than the one `start`, the chain's first point, is on, where it can't end.
+		std::optional<geometry::Vec2i64> attachToTarget(
+			construction::FoundationId				target,
+			const std::optional<geometry::Vec2i64>& start,
+			construction::SnapResult&				snapped,
+			const assets::SnappingConfig&			snapping
+		) const;
+
+		/// Freeform: the shape a click at the snapped point finishes when the first point is on a foundation's edge and
+		/// the snapped point lands on that edge again: Modify's addition (geometry::spliceChain), the stretch of edge
+		/// between the two its last side. Moves the snapped point onto the edge as Modify does. Empty, with the point left
+		/// alone, when the points enclose no ground outside the foundation.
+		geometry::Ring closeOnEdge(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
+		/// Whether the next click finishes the shape that way.
+		[[nodiscard]] bool closesOnEdge() const {
+			return activeTool_ == ToolKind::Foundation && willClose_ && !snapMemoEdgeClose_.empty();
+		}
 
 		/// Modify's chain in millimetres: the first point as it landed, the rest quantized.
 		[[nodiscard]] geometry::Ring modifyChainMm() const;
@@ -1089,14 +1106,15 @@ namespace world_sim {
 		construction::SnapResult		snapMemoResult_;
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
+		geometry::Ring					snapMemoEdgeClose_;	  // closeOnEdge(), empty when the snapped point is refused
 		std::string						snapMemoWallCommitRefusal_; // wallCommitRefusal_ as the memo's snap found it
 		std::vector<CloseGround>		snapMemoClosesAsked_;		// the ground snapMemoWallCommitRefusal_ read
 		construction::FoundationId		snapMemoWallPointHost_ = construction::kInvalidFoundation; // wallPointHost_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
 		// Foundation tool: true when the next click will CLOSE the shape rather than
-		// place a vertex -- either the explicit origin-close (lastSnap_ Origin) or the
-		// near-start "snap not block" rescue (a would-be-rejected vertex near the start
+		// place a vertex -- the explicit origin-close (lastSnap_ Origin), a point back on the
+		// edge the shape started on (closeOnEdge), or the near-start "snap not block" rescue (a would-be-rejected vertex near the start
 		// whose closed ring is valid). Recomputed every move; suppresses the invalid highlight.
 		// In the Rectangle tool, true while the first corner and the snapped cursor span a
 		// rectangle: the next release commits it.

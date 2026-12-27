@@ -1116,7 +1116,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	write("config/work/placing.xml", R"xml(<colonyWork>
   <row id="hauling" label="Hauling"/>
-  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false" goesFirst="true">
     <chain id="walk"/>
   </work>
   <work id="plain" goal="place_packaged" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
@@ -1132,10 +1132,12 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	EXPECT_EQ(place.carrying, "Delivering {}");
 	EXPECT_EQ(place.card, "Placing");
 	EXPECT_FALSE(place.ages);
+	EXPECT_TRUE(place.goesFirst);
 	const WorkEntry& plain = library.work[library.findWork("plain").index];
 	EXPECT_TRUE(plain.label.empty() && plain.carrying.empty() && plain.card.empty());
 	EXPECT_TRUE(plain.awaiting.empty() && plain.unexplored.empty());
 	EXPECT_TRUE(plain.ages);
+	EXPECT_FALSE(plain.goesFirst);
 	const WorkEntry& craft = library.work[library.findWork("craft").index];
 	EXPECT_EQ(craft.awaiting, "Crafting {} (awaiting materials)");
 	EXPECT_EQ(craft.unexplored, "Crafting {} (use area unexplored)");
@@ -2342,6 +2344,8 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"mine_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = mine}, "clear_site"},
 		{{"harvest_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = harvest}, "clear_site"},
 		{{"carry_off_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = library.findMark("carry_off")}, "clear_site"},
+		{{"carry_off_crate"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Furniture, .cut = library.findMark("carry_off")}, "clear_site"},
+		{{"carry_off_crate"}, {.itemCategory = ItemCategory::Furniture, .cut = library.findMark("carry_off")}, "hauling"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}, "stock_food"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::RawMaterial}, "stock_materials"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Tool}, "stock_tools"},

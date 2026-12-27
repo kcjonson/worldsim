@@ -331,6 +331,9 @@ class NavigationSystem : public ISystem {
 	// thickness, round past a joined end, open across a built door or window.
 	[[nodiscard]] bool wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const;
 
+	// As wallBlocksReach, for walking the straight line: open across a built door alone.
+	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const;
+
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
 	// (nav::globe::groundNear). The faces only the rings of `openUnder` cover read as the ground beneath them, as if those
 	// were gone.

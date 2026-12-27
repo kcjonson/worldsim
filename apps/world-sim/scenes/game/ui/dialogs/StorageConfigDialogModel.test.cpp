@@ -296,6 +296,27 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "Source known [OK]");
 		}
 
+		// Goods somebody remembers and another colonist knows are gone are no source.
+		TEST_F(StorageConfigDialogModelTest, GoodsAColonistKnowsAreGoneAreNoSource) {
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			remember(kStone);
+			world.getComponent<ecs::Inventory>(container)->items.clear();
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Source known [OK]");
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kStone, 1)) << "crafting says the same";
+			const ecs::EntityID taker = world.createEntity();
+			world.addComponent<ecs::Memory>(taker);
+			ecs::joinColony(world, taker);
+			ecs::forgetGone(
+				world, *world.getComponent<ecs::Memory>(taker), ecs::test::pointFromLanding(glm::vec2{5.0F, 5.0F}),
+				assets::AssetRegistry::Get().getDefNameId(kStone)
+			);
+			(void)refresh();
+			EXPECT_NE(sourceLine(), "Source known [OK]");
+			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kStone, 1)) << "crafting says the same";
+		}
+
 		// Nobody cuts or hauls for a container that takes no more, so with no axe about it neither asks for one nor warns.
 		TEST_F(StorageConfigDialogModelTest, AFullContainerSaysNoRoomAndWarnsOfNothing) {
 			selectWood(/*treeKnown=*/true);

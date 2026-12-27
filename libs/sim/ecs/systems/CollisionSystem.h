@@ -5,10 +5,11 @@
 // Runs at priority 250, after PhysicsSystem (200) has integrated velocity into
 // position. Each frame it rebuilds a spatial hash of all AgentRadius entities
 // and runs two relaxation iterations: for each overlapping pair (A,B) it pushes
-// them apart by the penetration depth, split proportionally by inverse mass.
+// them apart by the penetration depth, split proportionally by inverse mass. Of two
+// walking into each other the higher id takes slightly more, and the push is turned slightly aside, so they get past.
 //
-// Writes only through ecs::setPosition, each push made in a frame at the first of the pair. Does NOT write to Velocity (no
-// velocity feedback in P1; ORCA velocity avoidance is a later phase). Does NOT do wall / static
+// Writes only through ecs::setPosition, each push made in a frame at the first of the pair. Reads Velocity but does NOT
+// write to it (no velocity feedback in P1; ORCA velocity avoidance is a later phase). Does NOT do wall / static
 // collision (Nav C2, later phase).
 //
 // Deterministic by design: pair ordering is enforced by EntityID comparison;

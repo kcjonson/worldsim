@@ -231,6 +231,8 @@ namespace nav {
 		std::vector<std::vector<gnav::NavInputPolygon>> polygonsOfSegment(geoSegments.size());
 		std::vector<Junction>							junctions;
 		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> openings = construction::openingGapsBySegment(world, {});
+		std::unordered_map<construction::SegmentId, construction::OpeningGaps> builtDoors =
+			construction::openingGapsBySegment(world, {.doorsOnly = true, .builtOnly = true});
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(geoSegments)) {
 			std::vector<geometry::WallSegment>	 members;
 			std::vector<construction::SegmentId> memberIds;
@@ -249,13 +251,12 @@ namespace nav {
 			std::vector<std::vector<construction::OpeningId>> gapOpenings(members.size());
 			bool												anyDoor = false;
 			for (std::size_t k = 0; k < graph.size(); ++k) {
-				if (hostsDoor[graph[k]] == 0) {
+				const auto doors = builtDoors.find(memberIds[k]);
+				if (hostsDoor[graph[k]] == 0 || doors == builtDoors.end()) {
 					continue;
 				}
-				construction::OpeningGaps doors =
-					construction::openingGaps(world, *world.getSegment(segmentIds[graph[k]]), {.doorsOnly = true, .builtOnly = true});
-				gaps[k]		   = std::move(doors.gaps);
-				gapOpenings[k] = std::move(doors.openings);
+				gaps[k]		   = std::move(doors->second.gaps);
+				gapOpenings[k] = std::move(doors->second.openings);
 				anyDoor		   = anyDoor || !gaps[k].empty();
 			}
 			const std::vector<std::vector<geometry::WallSpan>> spans =

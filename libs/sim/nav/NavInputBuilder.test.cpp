@@ -786,7 +786,7 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 			construction::wallGraphShapes(cw, construction::piecesInReach(cw, construction::test::landingFrame()), 0.0);
 		ASSERT_EQ(shapes.size(), 1u);
 		for (std::size_t wall = 0; wall < 2; ++wall) {
-			const construction::OpeningGaps gaps = construction::openingGaps(cw, *cw.getSegment(shapes[0].segments[wall]), {});
+			const construction::OpeningGaps gaps = construction::openingGapsBySegment(cw, {}).at(shapes[0].segments[wall]);
 			ASSERT_EQ(gaps.gaps.size(), 1u);
 			EXPECT_LE(shapes[0].bands.trimAtA[wall], gaps.gaps.front().fromMm);
 		}
@@ -816,7 +816,7 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 			const construction::WallSegment& wall = *cw.getSegment(segment);
 			const Vec2i64					 start = construction::test::millimeters(cw.getVertex(wall.v0)->point);
 			const Vec2i64					 end = construction::test::millimeters(cw.getVertex(wall.v1)->point);
-			const geometry::WallGap			 gap = construction::openingGaps(cw, wall, {}).gaps.front();
+			const geometry::WallGap			 gap = construction::openingGapsBySegment(cw, {}).at(segment).gaps.front();
 			for (const std::int64_t along : {gap.fromMm + 20, gap.toMm - 20}) {
 				const Vec2i64 middle = construction::pointAlong(start, end, along);
 				const Vec2i64 left	 = middle + construction::pointAlong({0, 0}, {start.y - end.y, end.x - start.x}, 1000);

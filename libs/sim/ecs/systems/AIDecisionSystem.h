@@ -190,6 +190,8 @@ struct ChainOffer {
 	bool carriesIn = false;
 	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
 	bool ages = true;
+	/// Work whose entry says `goesFirst` (EvaluatedOption::leadRank).
+	bool goesFirst = false;
 	/// Its destination is the spot a player gave a packaged thing: the running chain is this option only while it
 	/// walks to that very spot, so a spot moved by any distance is another trip.
 	bool exactDestination = false;
@@ -263,6 +265,10 @@ struct ChainOffer {
 	/// first, or of the storage container.
 	bool carryGated = false;
 	bool containerGated = false;
+	/// Work filling a storage container up to its minimum: what it is still short of beyond his own goods, and whether what
+	/// lies past the minimum belongs to a higher one, which would take it from where it lies (mostForRefill).
+	uint32_t shortage = 0;
+	bool	 restGoesHigher = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
 	/// It works a player's mark: its score gains the mark bonus.
@@ -289,6 +295,9 @@ struct ChainOffer {
 /// option once its query picks another, nor is a gathering's cut whose yield has landed another cut of the same plant.
 /// A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
+
+/// The needs `task` is meeting, a bit per slot: none while it looks for a source, or once its way is lost.
+[[nodiscard]] NeedMask needsSeenTo(const Task& task);
 
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
@@ -1124,6 +1133,10 @@ private:
 		const ChainDecision& decision, std::size_t workIndex, assets::EntryHandle<assets::ChainEntry> chain, const struct assets::AssetDefinition* definition
 	) const;
 
+	/// Whether he could cut a `definition` for `offer` with room for what it gives: he has the tool its cut takes or, by a
+	/// chain that fetches one, could get it (lookForTools first), and the player hasn't switched that kind of cut off for him.
+	[[nodiscard]] queries::GateAnswer mayCut(const ChainDecision& decision, const ChainOffer& offer, uint32_t definition) const;
+
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
 	/// it), for the order a colony member holds, for each work entry, goal, and item the colony's goals offer a colony
 	/// member, and for each of its idle rows,
@@ -1469,6 +1482,15 @@ private:
 	void offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
 	);
+
+	/// The most a load of `offer` set out for now may bring from `source`: the shortage alone where what lies past the minimum
+	/// belongs higher up, as it does out of a storage container of a higher level; unbounded otherwise.
+	[[nodiscard]] uint32_t mostForRefill(const ChainOffer& offer, const ChainTarget& source);
+
+	/// Does he turn from `kept`, the source he is on his way to, to `other`: only when that can give him something and its trip
+	/// costs less by more than the in-progress margin.
+	[[nodiscard]] bool
+	turnsFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& kept, const queries::QueryCandidate& other);
 
 	/// A craft's option (WorkChains::crafts) for `goal`, read from its station as it stands: no row for a station that is
 	/// no working station or has no job of a known recipe; a NoSource row (`unexplored`) while the room to stand at it is
