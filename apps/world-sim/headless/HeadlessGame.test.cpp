@@ -193,6 +193,11 @@ namespace {
 					shows(ecs::ChecksumPart::Construction, [&] {
 						const construction::SegmentId wall = built.segments().front().id;
 						EXPECT_NE(game.plans().devCommitOpening(wall, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
+						EXPECT_TRUE(built.setDoorSetting(built.openings().front().id, construction::DoorSetting::AlwaysOpen));
+					});
+				} else if (step == 28) {
+					shows(ecs::ChecksumPart::Construction, [&] {
+						EXPECT_TRUE(built.setDoorSetting(built.openings().front().id, construction::DoorSetting::LockedClosed));
 					});
 				} else if (step == 40) {
 					shows(ecs::ChecksumPart::Inventories, [&] {
@@ -260,7 +265,7 @@ namespace {
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
 				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
-				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"demolish", 4}
+				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}

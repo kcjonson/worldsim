@@ -69,11 +69,12 @@ namespace world_sim {
 			std::pair<geometry::Vec2i64, geometry::Vec2i64> line;
 		};
 		struct Opening {
-			construction::SegmentId wall = construction::kInvalidSegment;
-			float					along = 0.0F;
-			std::string				type;
-			std::string				thickness;
-			bool					orderedDown = false;
+			construction::SegmentId	  wall = construction::kInvalidSegment;
+			float					  along = 0.0F;
+			std::string				  type;
+			std::string				  thickness;
+			bool					  orderedDown = false;
+			construction::DoorSetting setting = construction::DoorSetting::Ordinary;
 		};
 		/// Of a station: what is left to make, in the order it is made in. A recipe limited to one material is a job of its
 		/// own.

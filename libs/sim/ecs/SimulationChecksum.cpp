@@ -705,7 +705,9 @@ namespace ecs {
 			}
 			for (const construction::Opening& opening : construction->openings()) {
 				StateHash hash = recordHash(Record::Opening, opening.id);
-				hash.addAll(opening.segment, opening.t, opening.type, opening.material, opening.thicknessPreset, opening.state, opening.entity);
+				hash.addAll(
+					opening.segment, opening.t, opening.type, opening.material, opening.thicknessPreset, opening.state, opening.entity, opening.setting
+				);
 				sum += hash.value();
 			}
 			for (const construction::FloorRemoval& removal : construction->removals()) {
