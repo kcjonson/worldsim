@@ -67,12 +67,14 @@ Everything in the container, one row for each stack of things that are exactly t
 
 | Column | What it holds |
 |---|---|
-| Item | a swatch of its colour, for a thing that has one, and its name, with its material when it was made of one: "Shirt, Material One" |
+| Item | a swatch of its colour, for a thing that has one, and its name |
 | Count | how many are in the stack |
+| Material | what it was made of; empty for a thing that isn't made of one material |
+| Quality | Terrible, Poor, Normal, Good, or Excellent; empty for a thing that has none |
 | Durability | how much of it is left, as a percentage; empty for a thing that doesn't wear |
 | Owner | whose it is; empty when it is shared |
 
-**What stacks.** Two things share a row only when nothing about them differs: the same item, material, colour, durability, and owner. Two new red Shirts are one row of 2, and a worn red one and a new blue one have a row each. Materials are all alike, so 30 Wood is one row however many slots it fills. Anything else that comes to tell one thing from another keeps them apart the same way.
+**What stacks.** Two things share a row only when nothing about them differs: the same item, material, colour, quality, durability, and owner. Two new red Shirts are one row of 2, and a worn red one and a new blue one have a row each. Materials are all alike, so 30 Wood is one row however many slots it fills. Anything else that comes to tell one thing from another keeps them apart the same way.
 
 A column that is empty for everything in the container is left out. An empty container's tab says "Empty".
 
@@ -97,3 +99,5 @@ On rows that followed their category being drawn dim: "why is \"small stone\" di
 On a dialog that left out some of what the panel had: "everything in the small pane needs to show in the full pane. its a summary".
 
 On the dialog: "the full pane needs to have two tabs, configuration and contents. contents is the raw list. materials and things that are exactly the same stack, but a bunch of shirts with different colors or durability values would not stack."
+
+On the columns of Contents: "material can be a column as well, as should quality".
