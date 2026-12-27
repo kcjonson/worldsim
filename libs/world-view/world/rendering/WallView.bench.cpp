@@ -175,8 +175,9 @@ namespace {
 	BENCHMARK(houseNearSquare)->Arg(0)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMicrosecond);
 
 	/// A block of `across` by `down` rooms 4 m square that share their walls: one connected graph of
-	/// across * (down + 1) + down * (across + 1) walls, one of them a blueprint. Returns the blueprint.
-	construction::SegmentId buildBlock(construction::ConstructionWorld& world, std::int64_t across, std::int64_t down) {
+	/// across * (down + 1) + down * (across + 1) walls, one of them a blueprint, and with `doors` a built door in the
+	/// middle of each of the others. Returns the blueprint.
+	construction::SegmentId buildBlock(construction::ConstructionWorld& world, std::int64_t across, std::int64_t down, bool doors = false) {
 		construction::SegmentId worked = construction::kInvalidSegment;
 		for (std::int64_t row = 0; row <= down; ++row) {
 			for (std::int64_t column = 0; column < across; ++column) {
@@ -186,6 +187,17 @@ namespace {
 		for (std::int64_t column = 0; column <= across; ++column) {
 			for (std::int64_t row = 0; row < down; ++row) {
 				builtWall(world, {column * 4000, row * 4000}, {column * 4000, (row + 1) * 4000});
+			}
+		}
+		if (doors) {
+			std::vector<construction::SegmentId> walls;
+			for (const auto& segment : world.segments()) {
+				if (segment.id != worked) {
+					walls.push_back(segment.id);
+				}
+			}
+			for (const construction::SegmentId wall : walls) {
+				world.setOpeningState(world.addOpening(wall, 0.5F, "Door", "Wood", "Regular"), construction::FoundationState::Built);
 			}
 		}
 		world.setSegmentState(worked, construction::FoundationState::Blueprint);
@@ -248,16 +260,24 @@ namespace {
 	BENCHMARK(oneDoorToggle)->Arg(60)->Unit(benchmark::kMicrosecond);
 
 	/// The view of the same block as oneStepChange's, its blueprint a wireframe: what the builder's thread does for one step.
-	void oneBlockView(benchmark::State& state) {
+	void blockView(benchmark::State& state, bool doors) {
 		construction::ConstructionWorld world;
-		buildBlock(world, state.range(0), state.range(1));
+		buildBlock(world, state.range(0), state.range(1), doors);
 		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
 		state.counters["walls"] = static_cast<double>(build.shape.segments.size());
 	}
+	void oneBlockView(benchmark::State& state) {
+		blockView(state, false);
+	}
 	BENCHMARK(oneBlockView)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
+	/// The same with a door in every wall.
+	void oneBlockViewWithDoors(benchmark::State& state) {
+		blockView(state, true);
+	}
+	BENCHMARK(oneBlockViewWithDoors)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
 
 	/// One connected graph: a staircase of `walls` walls 1.5 m long, each at a right angle to the last, an even count.
 	/// With `sharpEnd` one more wall leaves its last vertex 20 degrees off the last wall, so the whole region takes the
