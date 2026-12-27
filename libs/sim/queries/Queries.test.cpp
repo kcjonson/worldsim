@@ -17,6 +17,7 @@
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/CutWork.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
@@ -958,6 +959,8 @@ namespace queries::test {
 			float		 holds;
 			float		 perTake;
 			const Plant* plant = nullptr;
+			/// Of its durability, what a cut put down has done.
+			float workDone = 0.0F;
 		};
 		constexpr float kSecondsPerMeter = 30.0F;
 		constexpr float kPickupSeconds = 30.0F;
@@ -981,6 +984,7 @@ namespace queries::test {
 			memory = ecs::Memory{};
 			ecs::World			pileWorld;
 			ecs::LoosePileIndex piles;
+			ecs::CutWork		cutWork;
 			std::vector<Source> sources;
 			const float			extent = layout % 3 == 0 ? 60.0F : 220.0F;
 			const int			perPlant = layout % 2 == 0 ? 60 : 4;
@@ -991,6 +995,10 @@ namespace queries::test {
 					const float aCut = static_cast<float>(plant.amountMin + plant.amountMax) / 2.0F;
 					const float pool = static_cast<float>(plant.poolMin + plant.poolMax) / 2.0F;
 					sources.push_back({at, keyOf(at, plant.definition), pool > 0.0F ? pool : aCut, aCut, &plant});
+					if (index % 4 == 0) {
+						sources.back().workDone = between(0.1F, 0.95F) * plant.durability;
+						cutWork.add(keyOf(at, plant.definition), sources.back().workDone);
+					}
 				}
 			}
 			for (int index = 0; index < 80; ++index) {
@@ -1019,6 +1027,7 @@ namespace queries::test {
 			}
 			world.world = &pileWorld;
 			world.piles = &piles;
+			world.cutWork = &cutWork;
 			world.storageContainers = containers;
 
 			for (const uint32_t wanted : {1U, 4U, 12U}) {
@@ -1069,7 +1078,8 @@ namespace queries::test {
 								const float work = takes * (cut ? source.plant->durability / kCutRate : kPickupSeconds);
 								const float straightIn = carriesSome ? glm::distance(here, destination) : 0.0F;
 								const float seconds = (((walk * kSecondsPerMeter) + work) * static_cast<float>(wanted) / gives) +
-													  ((toTool + glm::distance(source.position, destination) - straightIn) * kSecondsPerMeter);
+													  ((toTool + glm::distance(source.position, destination) - straightIn) * kSecondsPerMeter) -
+													  (source.workDone / kCutRate);
 								mostLoads = std::max(mostLoads, static_cast<float>(wanted) / gives);
 								costs.emplace_back(seconds * (cut ? 1.0F : 1.0F - kLean), &source);
 							}

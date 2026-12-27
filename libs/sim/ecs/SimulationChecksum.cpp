@@ -114,7 +114,7 @@ namespace ecs {
 			hash.addAll(
 				source.itemDefName, source.quantity, source.sourcePosition, source.sourceDefName, source.destroySource, source.regrowthTime,
 				source.clears, source.setsAside, source.dropAt, source.leavesGoods, source.sourceStorageId, source.uniqueItem,
-				source.leavesMinimum, source.asEquipment
+				source.leavesMinimum, source.asEquipment, source.workPerSecond
 			);
 		}
 		void add(StateHash& hash, const WorkedBlueprint& work) { hash.addAll(work.targetEntityId, work.skillLevel); }
@@ -637,6 +637,14 @@ namespace ecs {
 					hash.addAll(
 						mark.kind.index, mark.position, mark.placedAt, mark.byPlayer, mark.regions, mark.setDownAt, mark.crate, mark.goalId, mark.wait
 					);
+					sum += hash.value();
+				}
+			}
+			if (const auto* actions = world.tryGetSystem<ActionSystem>()) {
+				for (const auto& [thing, done] : actions->cutWork().all()) {
+					StateHash hash;
+					add(hash, thing);
+					hash.add(done);
 					sum += hash.value();
 				}
 			}

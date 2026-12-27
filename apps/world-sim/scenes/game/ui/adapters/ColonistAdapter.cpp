@@ -15,6 +15,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ActionSystem.h>
 
 #include <bit>
 #include <string>
@@ -121,7 +122,9 @@ namespace world_sim::adapters {
 				progress = job != nullptr && recipe != nullptr && job->isFor(craft.recipeDefName, craft.material) ? job->progress(recipe->workAmount)
 																										   : action->progress();
 			} else {
-				progress = action->progress();
+				// A cut taken up part-way runs only the work left, as a craft does; the plant's own is the progress.
+				const auto* actions = world.tryGetSystem<ecs::ActionSystem>();
+				progress = (actions != nullptr ? actions->cutProgress(*action) : std::nullopt).value_or(action->progress());
 			}
 		}
 

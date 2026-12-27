@@ -170,6 +170,9 @@ namespace ecs {
 		/// The item is a tool he takes for himself: it goes where a tool is kept (ecs::seatOneHandItem), whatever he carries
 		/// weighs, and is none of the task's goods.
 		bool asEquipment = false;
+
+		/// The durability a cut goes through in a game second, sampled as it starts; 0 for a take that cuts nothing.
+		float workPerSecond = 0.0F;
 	};
 
 	/// The blueprint a `<work>` row works on (Build, Deconstruct).

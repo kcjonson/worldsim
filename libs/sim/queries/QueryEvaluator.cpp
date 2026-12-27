@@ -1,6 +1,7 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/ColonyMembership.h>
+#include <ecs/CutWork.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/FoodServices.h>
 #include <ecs/InventoryMass.h>
@@ -915,6 +916,9 @@ namespace queries {
 			// With nothing left of it for him it is only shown, at what it would cost were the holder not there.
 			if (harvested && candidate.claimQuantity > 0) {
 				trip.source.holds = static_cast<float>(candidate.claimQuantity);
+			}
+			if (!harvested && world.cutWork != nullptr && candidate.thing() != nullptr) {
+				trip.source.secondsDone = world.cutWork->doneOn(*candidate.thing()) / supply.cutRate;
 			}
 			if (request.goal != nullptr) {
 				trip.walkInSeconds = walk(candidate.position, request.goal->destinationPosition);
@@ -2044,6 +2048,7 @@ namespace queries {
 				if (tripWeight != 0.0F) {
 					addTripBound(seed);
 				}
+				considerPartCut(seed, fallbackPhase);
 				maxBound = std::max(maxBound, seed.bound);
 				loosestMeterWeight = std::max(loosestMeterWeight, seed.meterWeight);
 				seed.walk = walkOf(memo, seed.definition, *remembered, seed.through != nullptr ? seed.through->position : request.position);
@@ -2076,11 +2081,8 @@ namespace queries {
 				}
 				if (step.ordered) {
 					++seed.next;
-					const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
-					if (const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask)) {
-						QueryCandidate candidate = thingCandidate(known, step.key, *row, fallbackPhase);
-						walkThrough(candidate, seed.through);
-						consider(candidate, seed.terms);
+					if (!isAskedFirst(step.key)) {
+						considerRemembered(*memory.getWorldEntity(step.key), step.key, seed, fallbackPhase);
 					}
 				} else {
 					openNearestCell(memo.walks[seed.walk]);
@@ -2375,9 +2377,9 @@ namespace queries {
 		}
 
 		/// The best `trip_seconds` could score a thing of the seed's definition, as its bound and what a metre adds to it. A
-		/// cut's yield and time are its definition's; a pile's units are not known until it is read, so it may hold all that
-		/// is wanted. The walk in may be nothing. A definition remembered both ways takes the looser of each. A metre of the
-		/// walk to its way point is charged once, not for each source that fills the trip, so the bound makes up the rest.
+		/// cut's yield and time are its definition's, but for a part-cut thing (considerPartCut); a pile's units are not known
+		/// until it is read, so it may hold all that is wanted. The walk in may be nothing. A definition remembered both ways
+		/// takes the looser of each. A metre of the walk to its way point is charged once, not for each source that fills the trip, so the bound makes up the rest.
 		void addTripBound(Seed& seed) const {
 			if (tripWeight > 0.0F) {
 				seed.bound = kInfinity;
@@ -2413,6 +2415,32 @@ namespace queries {
 			}
 			seed.bound += bound - (meterWeight * wayMeters);
 			seed.meterWeight += meterWeight;
+		}
+
+		/// `key` costs less than its definition's bound allows, being part-cut, so it is asked before the walk and not again.
+		[[nodiscard]] bool isAskedFirst(const ecs::PlaceKey& key) const {
+			return tripWeight != 0.0F && world.cutWork != nullptr && world.cutWork->doneOn(key) > 0.0F;
+		}
+
+		/// The remembered part-cut things of the seed's definition, few at once, wherever they stand.
+		void considerPartCut(const Seed& seed, bool fallbackPhase) {
+			if (tripWeight == 0.0F || world.cutWork == nullptr) {
+				return;
+			}
+			for (const auto& [key, done] : world.cutWork->all()) {
+				const ecs::KnownWorldEntity* known = key.defNameId == seed.definition ? memory.getWorldEntity(key) : nullptr;
+				if (known != nullptr) {
+					considerRemembered(*known, key, seed, fallbackPhase);
+				}
+			}
+		}
+
+		void considerRemembered(const ecs::KnownWorldEntity& known, const ecs::PlaceKey& key, const Seed& seed, bool fallbackPhase) {
+			if (const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask)) {
+				QueryCandidate candidate = thingCandidate(known, key, *row, fallbackPhase);
+				walkThrough(candidate, seed.through);
+				consider(candidate, seed.terms);
+			}
 		}
 
 		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`; a

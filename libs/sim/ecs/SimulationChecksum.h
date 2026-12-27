@@ -39,7 +39,7 @@ namespace ecs {
 		Needs,		 // needs, mood, thoughts, and low-mood episodes
 		Tasks,		 // tasks, their chains, the actions running, and what each has chosen to wear
 		Inventories, // what is carried, stored, and lying about, and whose it is
-		Goals,		 // goals, claims, and marks, and what the player set that makes them
+		Goals,		 // goals, claims, marks, the work done on crafts and part-cut plants, and what the player set that makes them
 		Construction,
 	};
 	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Construction) + 1;

@@ -3785,6 +3785,52 @@ namespace ecs::test {
 		) << "and paid its berries";
 	}
 
+	/// Picking berries because he is very hungry, he goes on picking when another need is as urgent, and when his hunger
+	/// turns critical with food to hand: only a need that outranks the hunger puts the picking down.
+	TEST_F(AIActionIntegrationTest, PickingToEatIsNotPutDownForTheSameHungerOrANeedOnItsRung) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition bush;
+		bush.defName = "Flora_BerryBush";
+		bush.label = "Berry Bush";
+		bush.capabilities.harvestable = assets::HarvestableCapability{};
+		bush.capabilities.harvestable->yieldDefName = "Berry";
+		bush.capabilities.harvestable->durability = 600.0F;
+		bush.capabilities.harvestable->destructive = false;
+		bush.capabilities.harvestable->regrowthTime = 60.0F;
+		registry.registerTestDefinition(std::move(bush));
+		const uint32_t bushId = registry.getDefNameId("Flora_BerryBush");
+		rewireChains();
+
+		const auto colonist = createColonist({0.0F, 0.0F});
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding, bushId, registry.getCapabilityMask(bushId));
+		setNeedValue(colonist, "hunger", 20.0F);
+		const auto picking = [&] { return ecs::testing::isPerforming(*getAction(colonist), "harvest"); };
+		const auto step = [&](int frames) {
+			for (int frame = 0; frame < frames; ++frame) {
+				world->update(0.1F);
+			}
+		};
+		for (int frame = 0; frame < 20 && !picking(); ++frame) {
+			step(1);
+		}
+		ASSERT_TRUE(picking()) << "precondition: he picks to eat";
+
+		setNeedValue(colonist, "bladder", 11.0F);
+		step(10);
+		EXPECT_TRUE(picking()) << "a need as urgent as his hunger took him off the bush";
+		setNeedValue(colonist, "bladder", 100.0F);
+
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		setNeedValue(colonist, "hunger", 5.0F);
+		step(10);
+		EXPECT_TRUE(picking()) << "the hunger he was picking for took him off the bush";
+
+		setNeedValue(colonist, "hunger", 20.0F);
+		setNeedValue(colonist, "bladder", 5.0F);
+		step(2);
+		EXPECT_FALSE(picking()) << "a critical need waited for the picking";
+	}
+
 	/// Test that a colonist can complete a full need-fulfill cycle:
 	/// task assigned → movement → arrival → action → completion → new task
 	TEST_F(AIActionIntegrationTest, FullNeedFulfillmentCycle) {
