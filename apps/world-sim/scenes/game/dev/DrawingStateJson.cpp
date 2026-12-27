@@ -16,9 +16,9 @@ namespace world_sim {
 				return "none";
 			}
 			switch (*tool) {
-				case ToolKind::Foundation: return "foundationFreeform";
-				case ToolKind::FoundationRectangle: return "foundationRectangle";
-				case ToolKind::FoundationModify: return "foundationModify";
+				case ToolKind::Freeform: return "freeform";
+				case ToolKind::Rectangle: return "rectangle";
+				case ToolKind::Modify: return "modify";
 				case ToolKind::Wall: return "wall";
 				case ToolKind::Opening: return "opening";
 			}
@@ -145,7 +145,7 @@ namespace world_sim {
 		std::string settingsJson(const DrawingSettings& settings) {
 			const auto flag = [](bool value) { return value ? "true" : "false"; };
 			// Binding every member fails to compile when DrawingSettings gains one, so a new setting cannot go unreported.
-			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationTool] =
+			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationMode] =
 				settings;
 			std::ostringstream out;
 			out << "{\"angleSteps\":" << flag(angleSteps) << ",\"guidesFromShape\":" << flag(guidesFromShape)
@@ -153,14 +153,14 @@ namespace world_sim {
 				<< ",\"guidesFromNorthAndSouth\":" << flag(guidesFromNorthAndSouth) << ",\"guideCrossings\":" << flag(guideCrossings)
 				<< ",\"commonLengths\":" << flag(commonLengths) << ",\"guideDistances\":" << flag(guideDistances)
 				<< ",\"angleReadout\":" << flag(angleReadout) << ",\"roundLengths\":" << flag(roundLengths)
-				<< ",\"showKeyGuide\":" << flag(showKeyGuide) << ",\"foundationTool\":\"" << foundationToolName(foundationTool) << "\"}";
+				<< ",\"showKeyGuide\":" << flag(showKeyGuide) << ",\"foundationMode\":\"" << drawingModeName(foundationMode) << "\"}";
 			return out.str();
 		}
 
 	} // namespace
 
 	std::string drawingStateJson(const DrawingSnapshot& snapshot, const DrawingStateContext& context) {
-		const bool rectangleTool = snapshot.tool == ToolKind::FoundationRectangle;
+		const bool rectangleTool = snapshot.tool == ToolKind::Rectangle;
 		std::ostringstream out;
 		out << "{\"tool\":\"" << toolName(snapshot.tool)
 			<< "\",\"lengthIncrementMeters\":" << jsonNumber(static_cast<double>(snapshot.lengthIncrementMeters))
@@ -173,7 +173,7 @@ namespace world_sim {
 				<< (snapshot.points.empty() ? "null" : pointJson(snapshot.frame, snapshot.points.front())) << ",\"corners\":" << pointListJson(snapshot.frame, snapshot.rectangleCorners)
 				<< ",\"sizeLabel\":\"" << jsonEscape(snapshot.rectangleLabel) << "\"}";
 		}
-		if (snapshot.tool == ToolKind::FoundationModify) {
+		if (snapshot.tool == ToolKind::Modify) {
 			out << ",\"modify\":{\"target\":" << static_cast<unsigned long long>(snapshot.modifyTarget)
 				<< ",\"subtract\":" << (snapshot.modifySubtract ? "true" : "false") << "}";
 		}

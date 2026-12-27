@@ -104,8 +104,8 @@ namespace world_sim {
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; ///< Called when a colonist is told to wear a garment, or nobody
 			std::function<void(ecs::EntityID bed)> onCommunalChosen; ///< Called when a bed is set communal
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
-			std::function<void(assets::FoundationTool)>
-				onFoundationToolSelected; ///< Called when the config strip's tool picker picks a foundation tool
+			std::function<void(assets::DrawingMode)>
+				onDrawingModeSelected; ///< Called when the config strip's tool picker picks a drawing mode
 			std::function<void(const std::string&)> onConstructionMaterialSelected; ///< Called when a config-strip material card is clicked
 			std::function<void(const std::string&)> onConstructionThicknessSelected; ///< Called when a wall thickness preset is clicked
 			std::function<void(const std::string&)> onOpeningThicknessSelected;		 ///< Called when a door or window thickness preset is clicked

@@ -130,9 +130,7 @@ namespace {
 					shown->setOn(*field);
 				}
 			}
-			LOG_INFO(
-				Game, "Setting: drawing preset -> %s (foundation tool %s)", label, world_sim::foundationToolName(drawing.foundationTool)
-			);
+			LOG_INFO(Game, "Setting: drawing preset -> %s (foundation mode %s)", label, world_sim::drawingModeName(drawing.foundationMode));
 			saveSettings();
 		}
 

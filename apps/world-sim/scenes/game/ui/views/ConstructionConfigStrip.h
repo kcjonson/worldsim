@@ -33,7 +33,7 @@ namespace world_sim {
 
 		struct Args {
 			UI_COMMON_ARGS
-			std::function<void(assets::FoundationTool)> onFoundationToolSelected; // a tool picker card
+			std::function<void(assets::DrawingMode)>	onDrawingModeSelected; // a tool picker card
 			std::function<void(const std::string&)>		onMaterialSelected;
 			std::function<void(const std::string&)>		onThicknessSelected;		// wall mode
 			std::function<void(const std::string&)>		onOpeningThicknessSelected; // door and window mode
@@ -66,7 +66,7 @@ namespace world_sim {
 		// A thickness card was pressed: the wall tool's pick, or the door and window tools'.
 		void pickThickness(const std::string& name);
 
-		std::function<void(assets::FoundationTool)> onFoundationToolSelected;
+		std::function<void(assets::DrawingMode)>	onDrawingModeSelected;
 		std::function<void(const std::string&)>		onMaterialSelected;
 		std::function<void(const std::string&)>		onThicknessSelected;
 		std::function<void(const std::string&)>		onOpeningThicknessSelected;

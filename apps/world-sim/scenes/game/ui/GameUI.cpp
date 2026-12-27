@@ -97,7 +97,7 @@ namespace world_sim {
 		keyGuide = dock.addChild<DrawingKeyGuide>({.id = "key_guide", .onOpen = args.onKeyGuideOpened});
 		configStrip = dock.addChild<ConstructionConfigStrip>({
 			.id = "construction_config_strip",
-			.onFoundationToolSelected = args.onFoundationToolSelected,
+			.onDrawingModeSelected = args.onDrawingModeSelected,
 			.onMaterialSelected = args.onConstructionMaterialSelected,
 			.onThicknessSelected = args.onConstructionThicknessSelected,
 			.onOpeningThicknessSelected = args.onOpeningThicknessSelected,

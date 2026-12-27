@@ -1846,7 +1846,8 @@ namespace world_sim {
 		const auto target = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "id").c_str(), nullptr, 10));
 		const bool subtract = devFlag(param(cmd, "subtract"));
 		// The SAME validate + apply path the Modify tool's commit takes.
-		const FoundationTarget::ModifyOutcome outcome = m_ctx.drawing->foundations().applyModify(target, pointsParam(cmd, "pts").points, subtract);
+		const FoundationTarget::ModifyOutcome outcome =
+			m_ctx.drawing->foundations().applyModify(target, pointsParam(cmd, "pts").points, subtract);
 		if (!outcome.ok) {
 			return refuse("foundation-modify: " + outcome.reason + " (foundation #" + std::to_string(target) + ")");
 		}

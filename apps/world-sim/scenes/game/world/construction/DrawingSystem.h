@@ -9,13 +9,13 @@
 // drawn, which judges and commits it (AreaTarget.h).
 //
 // The tools share the one state machine, selected by activeTool_:
-//   Foundation: a CLOSED polygon. snap() / AreaTarget::judgePoint / shapeRefusal /
+//   Freeform:   a CLOSED polygon. snap() / AreaTarget::judgePoint / shapeRefusal /
 //     commit. Origin-close commits, and so does a point back on the edge of the
 //     area the first point is on (closeOnEdge).
-//   FoundationRectangle: two opposite corners, by two clicks or a press-drag-release.
+//   Rectangle:  two opposite corners, by two clicks or a press-drag-release.
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
-//   FoundationModify: Modify on one existing area, drawn in Freeform. An open
+//   Modify:     a change to one existing area, drawn in Freeform. An open
 //     chain from the target's edge or a hole's of it, outside it (an addition) or inside it (a cut,
 //     with Ctrl held or the strip's toggle); AreaModify::judgeChainPoint per point, and the
 //     point landing on that edge again commits with the judgeChain result the
@@ -91,9 +91,9 @@ namespace world_sim {
 
 	/// Which structure tool is active while Drawing.
 	enum class ToolKind {
-		Foundation,			 // the Freeform tool: a polygon, point by point
-		FoundationRectangle, // the Rectangle tool: two opposite corners (D13)
-		FoundationModify,	 // Modify on an existing foundation: an addition, or a cut
+		Rectangle, // an area by two opposite corners (D13)
+		Freeform,  // an area as a polygon, point by point
+		Modify,	   // an existing area: an addition, or a cut
 		Wall,
 		Opening,
 	};
@@ -108,7 +108,7 @@ namespace world_sim {
 		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
 		bool								  finishesOnEdge = false; // Freeform: the click finishes the shape on the edge it started on
-		std::optional<assets::FoundationTool> foundationTool;		  // the Rectangle or Freeform tool while one is on (the strip's picker)
+		std::optional<assets::DrawingMode> mode;					  // the Rectangle or Freeform tool while one is on (the strip's picker)
 		int							  pointCount = 0;
 		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
 		float areaDeltaSquareMeters = 0.0F;		  // Modify: the outline the commit would leave minus the target's current area
@@ -218,22 +218,19 @@ namespace world_sim {
 
 		// --- Tool lifecycle ---
 
-		/// Activate the Freeform foundation tool, the polygon point by point. Enters Drawing.
-		void activateFoundationTool();
+		/// Draw `area` in `mode`. Enters Drawing. `area` outlives the tool.
+		void activateAreaTool(AreaTarget& area, assets::DrawingMode mode);
 
-		/// Activate the Rectangle foundation tool. Enters Drawing.
-		void activateRectangleTool();
-
-		/// The Build menu's Foundation entry and the config strip's tool picker: activate
-		/// `tool`, dropping any other tool's shape in progress, and make it the Drawing Settings'
-		/// foundation tool, what Build > Foundation opens. With `tool` already on, nothing
+		/// The Build menu's Foundation entry and the config strip's tool picker: draw `area` in
+		/// `mode`, dropping any other tool's shape in progress, and make it the Drawing Settings'
+		/// mode for that use, what its menu entry opens. With that tool already on, nothing
 		/// changes and its shape in progress stays.
-		void pickFoundationTool(assets::FoundationTool tool);
+		void pickAreaTool(AreaTarget& area, assets::DrawingMode mode);
 
-		/// A foundation tool left on with nothing placed switches to the one the Drawing Settings
+		/// An area tool left on with nothing placed switches to the mode the Drawing Settings
 		/// now hold (a preset pressed over the paused game); one with a point or a pressed
-		/// corner keeps its shape and its tool until that shape ends.
-		void followFoundationToolSetting();
+		/// corner keeps its shape and its mode until that shape ends.
+		void followModeSetting();
 
 		/// Activate the wall tool (from the Build menu). Enters Drawing in wall mode.
 		void activateWallTool();
@@ -244,7 +241,7 @@ namespace world_sim {
 		void activateOpeningTool(const std::string& openingType);
 
 		/// Activate Modify on `target` (its info panel's Modify), in Freeform whatever the
-		/// foundation tool setting, with the toggle back on Add. Each commit is one change;
+		/// foundation mode setting, with the toggle back on Add. Each commit is one change;
 		/// the tool stays on the target for the next.
 		void activateModifyTool(construction::FoundationId target);
 
@@ -267,7 +264,7 @@ namespace world_sim {
 		/// The tool on, while one is.
 		[[nodiscard]] std::optional<ToolKind> activeTool() const { return isActive() ? std::optional<ToolKind>(activeTool_) : std::nullopt; }
 		[[nodiscard]] bool isWallTool() const { return activeTool_ == ToolKind::Wall; }
-		[[nodiscard]] bool isRectangleTool() const { return isActive() && activeTool_ == ToolKind::FoundationRectangle; }
+		[[nodiscard]] bool isRectangleTool() const { return isActive() && activeTool_ == ToolKind::Rectangle; }
 
 		/// The key guide (architecture D15) collapsed to its chip: session state, open when the
 		/// system is made, kept across tools, never saved.
@@ -332,7 +329,7 @@ namespace world_sim {
 
 		/// Enter / double-click: finish a wall chain (commit its segments); with one point or
 		/// none, the chain is dropped and nothing is committed or toasted. No-op for the
-		/// foundation tool (it closes on origin-click instead). @return true if it consumed
+		/// area tools (they close on origin-click instead). @return true if it consumed
 		/// the action.
 		bool finishChain();
 
@@ -603,7 +600,7 @@ namespace world_sim {
 		void startTool(ToolKind tool);
 
 		/// The Rectangle or Freeform tool while one is on.
-		[[nodiscard]] std::optional<assets::FoundationTool> activeFoundationTool() const;
+		[[nodiscard]] std::optional<assets::DrawingMode> activeMode() const;
 
 		// --- Rectangle tool ---
 
@@ -655,7 +652,8 @@ namespace world_sim {
 		/// (compared against snapMemoPoints_ so a frame builds no vector). The config
 		/// they also read is loaded once per game and never changes under the tool.
 		struct SnapMemoKey {
-			ToolKind							 tool = ToolKind::Foundation;
+			ToolKind							 tool = ToolKind::Freeform;
+			const AreaTarget*					 area = nullptr;
 			cedar::Vec2					 cursorWorld{0.0F, 0.0F};
 			construction::DrawingAids			 aids;
 			std::uint64_t						 areaVersion = 0; // AreaTarget::version; a wall's foundations share theirs with the walls
@@ -683,7 +681,7 @@ namespace world_sim {
 		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
 		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
 
-		/// The shapes the tools snap to, in frame_, read again only when the area target's version or the frame has changed.
+		/// The shapes the tools snap to, in frame_, read again only when the area target, its version, or the frame has changed.
 		[[nodiscard]] const construction::SnapShapes& snapShapes() const;
 
 		/// Origin-close catch radius in meters at the current zoom, the same on screen at every zoom.
@@ -821,7 +819,7 @@ namespace world_sim {
 		geometry::Ring closeOnEdge(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
 		/// Whether the next click finishes the shape that way.
 		[[nodiscard]] bool closesOnEdge() const {
-			return activeTool_ == ToolKind::Foundation && willClose_ && !snapMemoEdgeClose_.empty();
+			return activeTool_ == ToolKind::Freeform && willClose_ && !snapMemoEdgeClose_.empty();
 		}
 
 		/// After the move's snap: refuse every point while the target takes no change in the
@@ -897,7 +895,7 @@ namespace world_sim {
 
 		void clearWallChain();
 
-		/// Drop the shape in progress, committed or cancelled, and follow the foundation tool setting.
+		/// Drop the shape in progress, committed or cancelled, and follow the mode setting.
 		void endShape();
 
 		/// Whether `id` is marked for demolition: no wall goes on it.
@@ -990,7 +988,7 @@ namespace world_sim {
 		construction::ConstructionWorld constructionWorld_;
 
 		FoundationTarget foundations_;
-		// What is being drawn. Walls and openings aren't areas: they snap to foundations.
+		// What the area tool on draws. Walls and openings aren't areas: they snap to foundations.
 		AreaTarget* area_ = &foundations_;
 
 		// Committed-construction geometry, rebuilt only when constructionWorld_'s
@@ -998,7 +996,7 @@ namespace world_sim {
 		CommittedGeometryCache committedCache_;
 
 		DrawingState						   state_ = DrawingState::Idle;
-		ToolKind							   activeTool_ = ToolKind::Foundation;
+		ToolKind							   activeTool_ = ToolKind::Freeform;
 		world::Frame						   frame_;
 		std::vector<cedar::Vec2>		   points_;				// placed vertices, frame_ meters
 		cedar::Vec2					   cursor_{0.0F, 0.0F}; // snapped cursor, read only while followingPointer_
@@ -1009,8 +1007,9 @@ namespace world_sim {
 		cedar::Vec2				pointerWorld_{0.0F, 0.0F}; // the last move's pointer before any snap, read only while followingPointer_
 		construction::ValidationResult	lastValidation_;
 
-		// snapShapes() as last read, and the area target's version then.
+		// snapShapes() as last read, and whose they were and that one's version then.
 		mutable std::optional<construction::SnapShapes> snapShapes_;
+		mutable const AreaTarget*						snapShapesArea_ = nullptr;
 		mutable std::uint64_t							snapShapesVersion_ = 0;
 
 		// The last evaluated snap and point validation, and what they were evaluated
@@ -1027,10 +1026,10 @@ namespace world_sim {
 		construction::FoundationId		snapMemoWallPointHost_ = construction::kInvalidFoundation; // wallPointHost_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
-		// Foundation tool: true when the next click will CLOSE the shape rather than
-		// place a vertex -- the explicit origin-close (lastSnap_ Origin), a point back on the
-		// edge the shape started on (closeOnEdge), or the near-start "snap not block" rescue (a would-be-rejected vertex near the start
-		// whose closed ring is valid). Recomputed every move; suppresses the invalid highlight.
+		// Area tools: true when the next click will CLOSE the shape rather than place a
+		// vertex -- the explicit origin-close (lastSnap_ Origin), a point back on the edge the
+		// shape started on (closeOnEdge), or the near-start "snap not block" rescue (a
+		// would-be-rejected vertex near the start whose closed ring is valid). Recomputed every move; suppresses the invalid highlight.
 		// In the Rectangle tool, true while the first corner and the snapped cursor span a
 		// rectangle: the next release commits it.
 		bool willClose_ = false;
@@ -1076,7 +1075,7 @@ namespace world_sim {
 		// Cleared when a tool starts or is put away, by Backspace, and by the first move that leaves it
 		// (restsOnLastPlacement).
 		struct Placement {
-			ToolKind				tool = ToolKind::Foundation;
+			ToolKind				tool = ToolKind::Freeform;
 			world::WorldPoint		pointer;
 			std::size_t				pointCount = 0;
 			construction::OpeningId opening = construction::kInvalidOpening;

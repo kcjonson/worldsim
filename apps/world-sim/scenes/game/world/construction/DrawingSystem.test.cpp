@@ -93,7 +93,7 @@ using world_sim::testing::testedSettings;
 constexpr float kFloorAreaRounding = 40.0F * ecs::test::kPlaceRoundingMeters;
 
 TEST_F(DrawingVisibilityTest, FoundationPointOnUnseenGroundIsRefusedAsUnexplored) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	click(kSeenPoint);
 	ASSERT_EQ(drawing->status().pointCount, 1);
 	hover(kUnseenPoint);
@@ -105,7 +105,7 @@ TEST_F(DrawingVisibilityTest, FoundationPointOnUnseenGroundIsRefusedAsUnexplored
 }
 
 TEST_F(DrawingVisibilityTest, FoundationOnSeenGroundCommits) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}}) {
 		click(corner);
 	}
@@ -130,9 +130,9 @@ TEST_F(DrawingVisibilityTest, TheFirstCornerTooCloseToAPoleIsRefused) {
 			restartDrawing();
 			seen.camera.setCenter(atKilometers(kilometers));
 			if (rectangle) {
-				drawing->activateRectangleTool();
+				drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 			} else {
-				drawing->activateFoundationTool();
+				drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 			}
 			drawing->handleMouseMove(middleX, middleY, kViewportWidth, kViewportHeight, false);
 		};
@@ -161,7 +161,7 @@ TEST_F(DrawingVisibilityTest, AFoundationInAnUnknownMaterialIsRefused) {
 	EXPECT_EQ(world_sim::foundationMaterialRefusal("Driftglass"), "unknown material 'Driftglass'");
 
 	drawing->foundations().setMaterial("Driftglass");
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}}) {
 		click(corner);
 	}
@@ -193,7 +193,7 @@ TEST_F(DrawingWallChainTest, AFoundationInAMaterialOnlyForWallsIsRefused) {
 	EXPECT_EQ(world_sim::foundationMaterialRefusal("Material One"), "Material One has no floor");
 
 	drawing->foundations().setMaterial("Material One");
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}, glm::vec2{0.0F, 0.0F}}) {
 		click(corner);
 	}
@@ -212,7 +212,7 @@ TEST_F(DrawingWallChainTest, AFoundationInAMaterialOnlyForWallsIsRefused) {
 // The pointer on and near the first point: the click closes and commits a valid shape, so the
 // preview reads valid and draws the halo, though the point the pointer is on would be refused.
 TEST_F(DrawingVisibilityTest, AClosePreviewReadsTheShapeTheClickCommits) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{4.0F, 0.0F}, glm::vec2{4.0F, -4.0F}}) {
 		click(corner);
 	}
@@ -235,7 +235,7 @@ TEST_F(DrawingVisibilityTest, AClosePreviewTheClickRefusesDrawsNoHaloAndReadsInv
 	const auto floor = construction::test::commitFoundation(built, construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	built.setState(floor.id, construction::FoundationState::Built);
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{0.0F, -6.0F}, glm::vec2{20.0F, -6.0F}, glm::vec2{20.0F, 6.0F}}) {
 		click(corner);
 	}
@@ -292,7 +292,7 @@ TEST_F(DrawingVisibilityTest, AnUnexploredDemolishingWallIsRefusedAsUnexploredWh
 TEST_F(DrawingVisibilityTest, RevealTurnsTheRulesOff) {
 	seen.visibility.setRevealed(true);
 	buildAcrossTheEdge();
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	click(kUnseenPoint);
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	drawing->activateWallTool();
@@ -327,7 +327,7 @@ namespace {
 } // namespace
 
 TEST_F(DrawingSnapMemoTest, AnUnchangedFrameReusesTheSnap) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	const std::uint64_t first = drawing->snapEvaluationCount();
 	EXPECT_EQ(first, 1U);
@@ -337,14 +337,14 @@ TEST_F(DrawingSnapMemoTest, AnUnchangedFrameReusesTheSnap) {
 }
 
 TEST_F(DrawingSnapMemoTest, ACursorMoveRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	EXPECT_EQ(evaluationsAfterHoveringTwice(kSeenPoint + glm::vec2{1.0F, 0.0F}), before + 1);
 }
 
 TEST_F(DrawingSnapMemoTest, PlacingOrRemovingAPointRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	click(kSeenPoint);
 	ASSERT_EQ(drawing->status().pointCount, 1);
@@ -355,7 +355,7 @@ TEST_F(DrawingSnapMemoTest, PlacingOrRemovingAPointRecomputes) {
 }
 
 TEST_F(DrawingSnapMemoTest, ChangingAnAidRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	world_sim::UserSettings::Get().drawing.angleSteps = !world_sim::UserSettings::Get().drawing.angleSteps;
@@ -363,7 +363,7 @@ TEST_F(DrawingSnapMemoTest, ChangingAnAidRecomputes) {
 }
 
 TEST_F(DrawingSnapMemoTest, ADisplayOnlySettingDoesNotRecompute) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	world_sim::UserSettings::Get().drawing.guideDistances = !world_sim::UserSettings::Get().drawing.guideDistances;
@@ -371,7 +371,7 @@ TEST_F(DrawingSnapMemoTest, ADisplayOnlySettingDoesNotRecompute) {
 }
 
 TEST_F(DrawingSnapMemoTest, AConstructionWorldChangeRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	ASSERT_TRUE(construction::test::commitFoundation(drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}), "Wood")
@@ -380,7 +380,7 @@ TEST_F(DrawingSnapMemoTest, AConstructionWorldChangeRecomputes) {
 }
 
 TEST_F(DrawingSnapMemoTest, AZoomChangeRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hoverCentre();
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	seen.camera.setZoom(2.0F);
@@ -390,7 +390,7 @@ TEST_F(DrawingSnapMemoTest, AZoomChangeRecomputes) {
 }
 
 TEST_F(DrawingSnapMemoTest, HoldingAltRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hoverCentre();
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	hoverCentre(/*freeform=*/true);
@@ -399,7 +399,7 @@ TEST_F(DrawingSnapMemoTest, HoldingAltRecomputes) {
 }
 
 TEST_F(DrawingSnapMemoTest, SwitchingToolsRecomputes) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	drawing->activateWallTool();
@@ -409,7 +409,7 @@ TEST_F(DrawingSnapMemoTest, SwitchingToolsRecomputes) {
 }
 
 TEST_F(DrawingSnapMemoTest, SwitchingToolsRecomputesWhenNothingElseInTheKeyChanged) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	drawing->setActiveThicknessPreset("NoSuchPreset");
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
@@ -1391,7 +1391,7 @@ TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefused) {
 // The dev verb's path refuses the same addition, with no tool and no close verdict before it.
 TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefusedThroughTheDevVerb) {
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
-	const construction::FoundationId						target = drawing->world().foundations().front().id;
+	const construction::FoundationId target = drawing->world().foundations().front().id;
 	const world_sim::FoundationTarget::ModifyOutcome outcome = drawing->foundations().applyModify(
 		target, pointsFromLanding({{6.0F, kCreekY - 2.0F}, {6.0F, kCreekY + 3.0F}, {14.0F, kCreekY + 3.0F}, {14.0F, kCreekY - 2.0F}}), false
 	);
@@ -1401,7 +1401,7 @@ TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefusedThroughTheDevVerb) {
 }
 
 TEST_F(DrawingFordTest, FoundationCloseAcrossTheCreekIsRefused) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 point :
 		 {glm::vec2{4.0F, kCreekY - 3.0F}, glm::vec2{16.0F, kCreekY - 3.0F}, glm::vec2{16.0F, kCreekY + 3.0F}, glm::vec2{4.0F, kCreekY + 3.0F}}) {
 		click(point);
@@ -1420,7 +1420,7 @@ TEST_F(DrawingFordTest, FoundationCloseAcrossTheCreekIsRefused) {
 // A rectangle whose first corner lands in the creek, then closed 0.2 m off its first placed
 // corner: every refused click toasts once.
 TEST_F(DrawingFordTest, ARefusedClickToastsOnce) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const auto clickCountingToasts = [this](glm::vec2 point) {
 		const std::size_t before = toasts.size();
 		click(point);
@@ -1440,7 +1440,7 @@ TEST_F(DrawingFordTest, ARefusedClickToastsOnce) {
 // Over the creek the Rectangle tool's marker reads red before the press, and the press is
 // refused: no first corner.
 TEST_F(DrawingFordTest, ARectangleCornerInTheCreekIsRefusedOnThePress) {
-	drawing->activateRectangleTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	const glm::vec2 inCreek = seen.screenOf({6.0F, kCreekY});
 	drawing->handleMouseMove(inCreek.x, inCreek.y, kViewportWidth, kViewportHeight, false);
 	EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
@@ -1462,7 +1462,7 @@ TEST_F(DrawingFordTest, ARectangleCornerInTheCreekIsRefusedOnThePress) {
 // Both corners on the banks, the rectangle across the creek: its whole footprint is judged, so it
 // previews red with the reason and the release commits nothing.
 TEST_F(DrawingFordTest, ARectangleAcrossTheCreekPreviewsRedAndDoesNotCommit) {
-	drawing->activateRectangleTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	const glm::vec2 first = seen.screenOf({4.0F, kCreekY - 3.0F});
 	const glm::vec2 second = seen.screenOf({16.0F, kCreekY + 3.0F});
 	drawing->handlePress(first.x, first.y, kViewportWidth, kViewportHeight, false);
@@ -1522,7 +1522,7 @@ namespace {
 		}
 		// A blueprint foundation, 8 m square, drawn with the tool.
 		construction::FoundationId blueprintFloor() {
-			drawing->activateFoundationTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 			for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}}) {
 				click(corner);
 			}
@@ -1580,7 +1580,7 @@ TEST_F(DrawingCloseTest, NoToolTakesAPointTooCloseToAPole) {
 
 		{
 			SCOPED_TRACE("rectangle");
-			drawing->activateRectangleTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 			hoverAt(0.0, -2.0);
 			EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
 			expectRefused(0.0, -2.0, 0);
@@ -1589,7 +1589,7 @@ TEST_F(DrawingCloseTest, NoToolTakesAPointTooCloseToAPole) {
 		}
 		{
 			SCOPED_TRACE("freeform");
-			drawing->activateFoundationTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 			expectRefused(0.0, -2.0, 0);
 			expectTaken(0.0, 2.0, 1);
 			expectRefused(0.0, -2.0, 1);
@@ -1651,7 +1651,7 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 	place({{8.0F, 6.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
 	EXPECT_EQ(toasts.back().first, "Extension placed") << lastToast();
-	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify) << "each commit is one change; the tool stays on";
+	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::Modify) << "each commit is one change; the tool stays on";
 
 	const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
 	ASSERT_NE(extension, construction::kInvalidFoundation);
@@ -1769,8 +1769,9 @@ TEST_F(DrawingCloseTest, AnAdditionThroughTheDevVerbNeedsNoPointerNearIt) {
 		SCOPED_TRACE(::testing::Message() << corner.x << ", " << corner.y);
 		const auto at = [corner](float x, float y) { return cedar::Vec2{corner.x + x, corner.y + y}; };
 		const construction::FoundationId						target = builtFloor({at(0.0F, 0.0F), at(8.0F, 0.0F), at(8.0F, 8.0F), at(0.0F, 8.0F)});
-		const world_sim::FoundationTarget::ModifyOutcome outcome =
-			drawing->foundations().applyModify(target, pointsFromLanding({at(8.0F, 2.0F), at(12.0F, 2.0F), at(12.0F, 6.0F), at(8.0F, 6.0F)}), false);
+		const world_sim::FoundationTarget::ModifyOutcome outcome = drawing->foundations().applyModify(
+			target, pointsFromLanding({at(8.0F, 2.0F), at(12.0F, 2.0F), at(12.0F, 6.0F), at(8.0F, 6.0F)}), false
+		);
 		EXPECT_TRUE(outcome.ok) << outcome.reason;
 		EXPECT_NE(outcome.extension, construction::kInvalidFoundation);
 	}
@@ -1998,7 +1999,7 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
 	seen.world.chunkHolds().attach(&ground.keeper());
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-4.0F, 2.0F}, glm::vec2{-4.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
 		click(corner);
 	}
@@ -2014,7 +2015,8 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	EXPECT_TRUE(holds(west));
 	EXPECT_FALSE(holds(east));
 
-	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{-4.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 8.0F}, {-4.0F, 8.0F}}), false);
+	const auto outcome =
+		drawing->foundations().applyModify(target, pointsFromLanding({{-4.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 8.0F}, {-4.0F, 8.0F}}), false);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	ASSERT_EQ(seen.world.getComponent<ecs::Location>(site)->point.chunk(), west) << "its Location stays west of the border";
 	EXPECT_TRUE(holds(east)) << "the grown part's chunk";
@@ -2035,7 +2037,7 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	seen.world.chunkHolds().attach(&ground.keeper());
 	const world::globe::ChunkLoader& loader = ground.keeper().loader();
 
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	for (const glm::vec2 corner : {glm::vec2{-13.0F, 2.0F}, glm::vec2{-3.0F, 2.0F}, glm::vec2{-3.0F, 10.0F}, glm::vec2{-13.0F, 10.0F}}) {
 		click(corner);
 	}
@@ -2203,7 +2205,7 @@ TEST_F(DrawingCloseTest, EscDropsTheChainThenLeavesModify) {
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	ASSERT_TRUE(drawing->cancel());
 	EXPECT_EQ(drawing->status().pointCount, 0);
-	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify);
+	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::Modify);
 	ASSERT_TRUE(drawing->cancel());
 	EXPECT_FALSE(drawing->activeTool().has_value());
 }
@@ -2215,7 +2217,7 @@ TEST_F(DrawingCloseTest, ModifyStaysOnAfterACommitForTheNextChange) {
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}});
 	ASSERT_EQ(lastToast(), "Foundation reshaped: area added");
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, kFloorAreaRounding);
-	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify);
+	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::Modify);
 	drawing->setSubtractToggle(true);
 	place({{0.0F, 2.0F}, {2.0F, 2.0F}, {2.0F, 4.0F}, {0.0F, 4.0F}});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
@@ -2276,7 +2278,7 @@ TEST_F(DrawingCloseTest, WorkOnTheBlueprintAfterAMoveReachesThePictureOnTheNext)
 // A foundation committed inside the drawn ring between two hovers at the same spot: the
 // closed ring's check is not reused from before it.
 TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hover({0.0F, 0.0F});
@@ -2331,7 +2333,7 @@ TEST_F(DrawingCloseTest, AFreeformShapeBackOnTheEdgeItStartedOnFinishesThere) {
 		} else {
 			builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 		}
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		for (const glm::vec2 point : shape.placed) {
 			place({point});
 		}
@@ -2358,7 +2360,7 @@ TEST_F(DrawingCloseTest, AFreeformShapeBackOnTheEdgeItStartedOnFinishesThere) {
 // A second point on the first one's edge encloses nothing, so it is a point like any other.
 TEST_F(DrawingCloseTest, TwoPointsOnOneEdgeFinishNothing) {
 	builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{8.0F, 2.0F}});
 	hoverFreeform({8.0F, 6.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
@@ -2371,7 +2373,7 @@ TEST_F(DrawingCloseTest, TwoPointsOnOneEdgeFinishNothing) {
 // The finishing click refuses what the close refuses, and doesn't place the point in its stead.
 TEST_F(DrawingCloseTest, AShapeTooSmallIsRefusedWhereItWouldFinishOnTheEdge) {
 	builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{8.0F, 2.0F}, {9.0F, 2.0F}, {9.0F, 4.0F}});
 	hoverFreeform({8.0F, 4.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
@@ -2389,7 +2391,7 @@ TEST_F(DrawingCloseTest, ANeighboursEdgeFinishesAShapeOnlyOnceTheTwoAreOne) {
 		drawing->world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 8.0F}, {8.0F, 8.0F}, {8.0F, 14.0F}, {0.0F, 14.0F}}), "Wood"
 	);
 	ASSERT_TRUE(neighbour.ok());
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{8.0F, 5.0F}, {12.0F, 5.0F}, {12.0F, 11.0F}, {8.0F, 11.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 4) << lastToast();
 	EXPECT_EQ(drawing->world().foundations().size(), 2U);
@@ -2398,7 +2400,7 @@ TEST_F(DrawingCloseTest, ANeighboursEdgeFinishesAShapeOnlyOnceTheTwoAreOne) {
 	drawing->world().setState(neighbour.id, construction::FoundationState::Built);
 	(void)drawing->world().mergeTouching({});
 	ASSERT_EQ(drawing->world().foundations().size(), 1U);
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{8.0F, 5.0F}, {12.0F, 5.0F}, {12.0F, 11.0F}, {8.0F, 11.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
 	ASSERT_EQ(drawing->world().foundations().size(), 2U);
@@ -2417,7 +2419,7 @@ namespace {
 // the click refuses the point instead of closing.
 TEST_F(DrawingCloseTest, TheFoundationRescueRefusesARingThatFailsItsCheck) {
 	seen.camera.setZoom(kRescueZoom);
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const glm::vec2 firstCorner{0.0F, 0.0F};
 	place({firstCorner, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
@@ -2979,7 +2981,7 @@ TEST_F(DrawingCutTest, ADevCutReadsItsChainWhereverThePointerIs) {
 // keeps its outline and manifest, and the order waits again with its work to do. With the wall gone it completes.
 TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	order->workDone = 0.0F;
@@ -3002,7 +3004,7 @@ TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 // nothing to finish, its salvage reads empty, and completing it fails; the floor's own teardown refunds the whole once.
 TEST_F(DrawingCutTest, ACancelledOrderHasNothingLeftToFinishOrSalvage) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	const ecs::EntityID colonist = teardownBy(outcome.entity);
 	actions().update(0.1F);
@@ -3088,7 +3090,8 @@ TEST_F(DrawingCutTest, ModifyWorksOnACourtyardsEdge) {
 	const auto across = drawing->foundations().applyModify(target, pointsFromLanding({{0.0F, 3.0F}, {4.0F, 4.5F}}), true);
 	EXPECT_FALSE(across.ok);
 	EXPECT_EQ(across.reason, "must end on the edge it started on");
-	const auto inside = drawing->foundations().applyModify(target, pointsFromLanding({{1.0F, 1.0F}, {3.0F, 1.0F}, {3.0F, 3.0F}, {1.0F, 3.0F}}), true);
+	const auto inside =
+		drawing->foundations().applyModify(target, pointsFromLanding({{1.0F, 1.0F}, {3.0F, 1.0F}, {3.0F, 3.0F}, {1.0F, 3.0F}}), true);
 	EXPECT_FALSE(inside.ok);
 	EXPECT_EQ(inside.reason, "start on the foundation's edge");
 
@@ -3113,7 +3116,8 @@ TEST_F(DrawingCutTest, AnOrderTakingInACourtyardStandsOnItsFloor) {
 		construction::test::placeFloor(drawing->world(), construction::test::landingFrame(), construction::test::courtyardFloor());
 	drawing->foundations().spawnBlueprintEntity(target);
 	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
-	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{3.0F, 0.0F}, {3.0F, 11.0F}, {9.0F, 11.0F}, {9.0F, 0.0F}}), true);
+	const auto outcome =
+		drawing->foundations().applyModify(target, pointsFromLanding({{3.0F, 0.0F}, {3.0F, 11.0F}, {9.0F, 11.0F}, {9.0F, 0.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	const world::WorldPoint site = seen.world.getComponent<ecs::Location>(outcome.entity)->point;
 	EXPECT_EQ(drawing->world().foundationAt(site), target);
@@ -3148,14 +3152,14 @@ TEST_F(DrawingCutTest, AFloorDrawnInACourtyardFillsItToItsEdges) {
 			drawing->world(), construction::test::landingFrame(), construction::test::courtyardFloor(), construction::FoundationState::Built
 		);
 		if (rectangle) {
-			drawing->activateRectangleTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 			for (const glm::vec2 corner : {glm::vec2{4.06F, 4.06F}, glm::vec2{7.95F, 9.93F}}) {
 				const glm::vec2 screen = seen.screenOf(corner);
 				drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 				click(corner);
 			}
 		} else {
-			drawing->activateFoundationTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 			for (const glm::vec2 corner :
 				 {glm::vec2{4.06F, 4.06F},
 				  glm::vec2{7.95F, 4.05F},
@@ -3181,7 +3185,7 @@ TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 	const construction::FoundationId target = builtSite();
 	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 6.0F}, {7.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId bar = drawing->world().segments().back().id;
-	const auto					  outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = true;
 
@@ -3200,7 +3204,7 @@ TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 // demolished, it is refused.
 TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	drawing->activateWallTool();
 	clickHolding({6.0F, 0.05F}, true);
@@ -3497,13 +3501,15 @@ TEST_F(DrawingCutTest, WholeMetreFloorsAndCutsNeedWhatTheFlatSumSays) {
 		SCOPED_TRACE(::testing::Message() << laid.at.x << ", " << laid.at.y << " turned " << laid.degrees);
 		const construction::FoundationId plan = floorAt(laid.rectangle({0.0F, 0.0F}, {6.0F, 6.0F}));
 		EXPECT_EQ(woodOf(plan), 72U);
-		const auto planCut = drawing->foundations().applyModify(plan, pointsFromLanding(laid({{3.0F, 0.0F}, {3.0F, 3.0F}, {6.0F, 3.0F}})), true);
+		const auto planCut =
+			drawing->foundations().applyModify(plan, pointsFromLanding(laid({{3.0F, 0.0F}, {3.0F, 3.0F}, {6.0F, 3.0F}})), true);
 		ASSERT_TRUE(planCut.ok) << planCut.reason;
 		EXPECT_EQ(woodOf(plan), 54U);
 
 		const construction::FoundationId built = floorAt(laid.rectangle({10.0F, 0.0F}, {16.0F, 6.0F}));
 		finish(built);
-		const auto builtCut = drawing->foundations().applyModify(built, pointsFromLanding(laid({{13.0F, 0.0F}, {13.0F, 3.0F}, {16.0F, 3.0F}})), true);
+		const auto builtCut =
+			drawing->foundations().applyModify(built, pointsFromLanding(laid({{13.0F, 0.0F}, {13.0F, 3.0F}, {16.0F, 3.0F}})), true);
 		ASSERT_TRUE(builtCut.ok) << builtCut.reason;
 		EXPECT_EQ(amountOf(seen.world.getComponent<ecs::StructureBlueprint>(builtCut.entity)->required, "Wood"), 18U);
 		ASSERT_TRUE(drawing->completeRemoval(builtCut.removal).has_value());
@@ -3557,7 +3563,7 @@ TEST_F(DrawingCutTest, WholeMetreWallsNeedWhatTheStripShowsAndTheFlatSumSays) {
 // and handed back to be destroyed, and the floor keeps its whole manifest, so its own teardown refunds it once.
 TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
 	runConstruction(30);
@@ -3602,7 +3608,8 @@ namespace {
 			playerOrdered = builtWall({5.0F, 2.5F}, {7.0F, 2.5F});
 			blueprintOf(drawing->world().getSegment(playerOrdered)->entity).demolishing = true;
 
-			const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+			const auto outcome =
+				drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 			ASSERT_TRUE(outcome.ok) << outcome.reason;
 			removal = outcome.removal;
 			order = outcome.entity;
@@ -3877,7 +3884,7 @@ TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
 	);
 	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId wall = drawing->world().segments().back().id;
-	const auto					  outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(outcome.removal), outcome.entity);
 	EXPECT_FALSE(seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(wall)->entity)->demolishing);
@@ -3963,7 +3970,8 @@ TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const float doorAlong = drawing->world().getOpening(door)->t;
 
-	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{0.0F, 1.0F}, {2.0F, 1.0F}, {2.0F, 3.0F}, {0.0F, 3.0F}}), true);
+	const auto outcome =
+		drawing->foundations().applyModify(target, pointsFromLanding({{0.0F, 1.0F}, {2.0F, 1.0F}, {2.0F, 3.0F}, {0.0F, 3.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_EQ(drawing->world().getSegment(shortLeg), nullptr);
 	ASSERT_NE(drawing->world().getSegment(longLeg), nullptr);
@@ -3989,7 +3997,8 @@ TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
 	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", "Regular", false);
 	ASSERT_NE(window, construction::kInvalidOpening);
 
-	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}), true);
+	const auto outcome =
+		drawing->foundations().applyModify(target, pointsFromLanding({{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_EQ(drawing->world().getSegment(westHalf), nullptr);
 	EXPECT_NE(drawing->world().getSegment(eastHalf), nullptr);
@@ -4175,7 +4184,7 @@ TEST_F(DrawingCloseTest, TheFeedbackInputCarriesTheAccentTheMergeDistanceAltAndT
 		world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .accentColor = accent}
 	);
 	seen.camera.setZoom(kRescueZoom);
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const glm::vec2 firstCorner{0.0F, 0.0F};
 	place({firstCorner, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
@@ -4212,7 +4221,7 @@ namespace {
 		void SetUp() override {
 			DrawingCloseTest::SetUp();
 			world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true, .showKeyGuide = true};
-			drawing->activateRectangleTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 		}
 
 		void pressAt(glm::vec2 screen) { drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, false); }
@@ -4271,7 +4280,7 @@ TEST_F(DrawingRectangleTest, WhatIsShownBesideAHouseIsPlaced) {
 				 return cedar::Vec2{x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn)};
 			};
 			builtFloor({turned(-8.0F, 0.0F), turned(0.0F, 0.0F), turned(0.0F, kDepth), turned(-8.0F, kDepth)});
-			drawing->activateRectangleTool();
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 			clickCorner({0.0F, 0.0F});
 			hover({4.0F, kDepth + off});
 			const world_sim::DrawingSnapshot shown = drawing->snapshot();
@@ -4388,7 +4397,7 @@ TEST_F(DrawingRectangleTest, LevelCornersMakeNoRectangleSilently) {
 		clickCorner(level);
 		EXPECT_EQ(drawing->status().pointCount, 1);
 	}
-	drawing->activateRectangleTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	// Released 0.625 m on, past the click distance: a side that rounds to 0.6 m, and no depth.
 	const glm::vec2 corner = seen.screenOf({1.6F, 1.0F});
 	pressAt(corner);
@@ -4425,12 +4434,12 @@ TEST_F(DrawingRectangleTest, AltOnTheFirstPressPlacesTheRawPointer) {
 
 TEST_F(DrawingRectangleTest, OnlyTheRectangleToolTakesAPress) {
 	const glm::vec2 corner = seen.screenOf({2.0F, 1.0F});
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	EXPECT_FALSE(drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false));
 	drawing->activateWallTool();
 	EXPECT_FALSE(drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false));
 	EXPECT_EQ(drawing->status().pointCount, 0);
-	drawing->activateRectangleTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	EXPECT_TRUE(drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false));
 }
 
@@ -4498,70 +4507,70 @@ namespace {
 	// tool at its default, Rectangle.
 	class DrawingFoundationPickTest : public DrawingCloseTest {
 	  protected:
-		static assets::FoundationTool& foundationToolSetting() { return world_sim::UserSettings::Get().drawing.foundationTool; }
+		static assets::DrawingMode& modeSetting() { return world_sim::UserSettings::Get().drawing.foundationMode; }
 
 		// What Build > Foundation does.
-		void pickFoundationEntry() { drawing->pickFoundationTool(foundationToolSetting()); }
+		void pickFoundationEntry() { drawing->pickAreaTool(drawing->foundations(), modeSetting()); }
 	};
 
 } // namespace
 
 TEST_F(DrawingFoundationPickTest, TheFoundationEntryOpensTheToolTheSettingNames) {
 	pickFoundationEntry();
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Rectangle) << "the default";
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Rectangle) << "the default";
 	drawing->deactivate();
-	foundationToolSetting() = assets::FoundationTool::Freeform;
+	modeSetting() = assets::DrawingMode::Freeform;
 	pickFoundationEntry();
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform) << "as a preset or the file left it";
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform) << "as a preset or the file left it";
 }
 
 // The strip's card writes the setting, even for the tool already on (a preset may have named the other
 // since); activating a tool directly does not.
 TEST_F(DrawingFoundationPickTest, AfterPickingFreeformTheFoundationEntryOpensFreeform) {
 	pickFoundationEntry();
-	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
-	foundationToolSetting() = assets::FoundationTool::Rectangle;
-	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
-	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "the card for the tool already on";
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
+	modeSetting() = assets::DrawingMode::Rectangle;
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
+	EXPECT_EQ(modeSetting(), assets::DrawingMode::Freeform) << "the card for the tool already on";
 	drawing->deactivate();
 	drawing->activateWallTool();
 	drawing->deactivate();
 	pickFoundationEntry();
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
-	drawing->activateRectangleTool();
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	drawing->deactivate();
-	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "activating a tool leaves the setting alone";
+	EXPECT_EQ(modeSetting(), assets::DrawingMode::Freeform) << "activating a tool leaves the setting alone";
 }
 
 // Back from Settings, a foundation tool with nothing placed becomes the one a preset named; one with a
 // corner or a point keeps its shape and its tool.
 TEST_F(DrawingFoundationPickTest, AToolWithNothingPlacedFollowsTheSettingAndOneWithAShapeKeepsIt) {
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
-	foundationToolSetting() = assets::FoundationTool::Freeform;
-	drawing->followFoundationToolSetting();
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+	modeSetting() = assets::DrawingMode::Freeform;
+	drawing->followModeSetting();
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
 
 	place({{0.0F, 0.0F}, {6.0F, 0.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
-	foundationToolSetting() = assets::FoundationTool::Rectangle;
-	drawing->followFoundationToolSetting();
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+	modeSetting() = assets::DrawingMode::Rectangle;
+	drawing->followModeSetting();
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
 	EXPECT_EQ(drawing->status().pointCount, 2);
 
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	const glm::vec2 corner = seen.screenOf({2.0F, 1.0F});
 	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
 	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
 	ASSERT_EQ(drawing->status().pointCount, 1);
-	foundationToolSetting() = assets::FoundationTool::Freeform;
-	drawing->followFoundationToolSetting();
+	modeSetting() = assets::DrawingMode::Freeform;
+	drawing->followModeSetting();
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the first corner keeps its tool";
 	EXPECT_EQ(drawing->status().pointCount, 1);
 
 	drawing->deactivate();
 	drawing->activateWallTool();
-	drawing->followFoundationToolSetting();
+	drawing->followModeSetting();
 	EXPECT_TRUE(drawing->status().wall) << "only a foundation tool follows";
 }
 
@@ -4574,36 +4583,40 @@ TEST_F(DrawingFoundationPickTest, AToolWhoseShapeEndsFollowsTheSetting) {
 	};
 	const auto cancel = [&] { drawing->cancel(); };
 	const auto removePoint = [&] { drawing->removeLastPoint(); };
-	const std::vector<std::tuple<const char*, assets::FoundationTool, std::function<void()>>> ends{
-		{"a freeform shape committed", assets::FoundationTool::Freeform, [&] {
+	const std::vector<std::tuple<const char*, assets::DrawingMode, std::function<void()>>> ends{
+		{"a freeform shape committed",
+		 assets::DrawingMode::Freeform,
+		 [&] {
 			 place({{6.0F, 0.0F}, {6.0F, 6.0F}, {0.0F, 6.0F}});
 			 click({0.0F, 0.0F});
 			 EXPECT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
 		 }},
-		{"a rectangle committed", assets::FoundationTool::Rectangle, [&] {
+		{"a rectangle committed",
+		 assets::DrawingMode::Rectangle,
+		 [&] {
 			 placeCorner({-4.0F, -4.0F});
 			 EXPECT_EQ(drawing->world().foundations().size(), 2U) << lastToast();
 		 }},
-		{"a freeform shape cancelled", assets::FoundationTool::Freeform, cancel},
-		{"a rectangle's corner cancelled", assets::FoundationTool::Rectangle, cancel},
-		{"a freeform shape's last point removed", assets::FoundationTool::Freeform, removePoint},
-		{"a rectangle's corner removed", assets::FoundationTool::Rectangle, removePoint},
+		{"a freeform shape cancelled", assets::DrawingMode::Freeform, cancel},
+		{"a rectangle's corner cancelled", assets::DrawingMode::Rectangle, cancel},
+		{"a freeform shape's last point removed", assets::DrawingMode::Freeform, removePoint},
+		{"a rectangle's corner removed", assets::DrawingMode::Rectangle, removePoint},
 	};
 	for (const auto& [what, tool, end] : ends) {
 		SCOPED_TRACE(what);
-		const bool freeform = tool == assets::FoundationTool::Freeform;
-		drawing->pickFoundationTool(tool);
+		const bool freeform = tool == assets::DrawingMode::Freeform;
+		drawing->pickAreaTool(drawing->foundations(), tool);
 		if (freeform) {
 			place({{0.0F, 0.0F}});
 		} else {
 			placeCorner({-10.0F, -10.0F});
 		}
 		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
-		const assets::FoundationTool set = freeform ? assets::FoundationTool::Rectangle : assets::FoundationTool::Freeform;
-		foundationToolSetting() = set;
+		const assets::DrawingMode set = freeform ? assets::DrawingMode::Rectangle : assets::DrawingMode::Freeform;
+		modeSetting() = set;
 		end();
 		EXPECT_EQ(drawing->status().pointCount, 0);
-		EXPECT_EQ(drawing->status().foundationTool, set);
+		EXPECT_EQ(drawing->status().mode, set);
 		drawing->deactivate();
 	}
 }
@@ -4611,23 +4624,23 @@ TEST_F(DrawingFoundationPickTest, AToolWhoseShapeEndsFollowsTheSetting) {
 // Switching tools drops the shape in progress, as the prototype's tool buttons do; picking the
 // tool already on keeps it.
 TEST_F(DrawingFoundationPickTest, ThePickerSwitchesToolsAndDropsTheShapeInProgress) {
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	const glm::vec2 corner = seen.screenOf({2.0F, 1.0F});
 	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
 	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
 	ASSERT_EQ(drawing->status().pointCount, 1);
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	EXPECT_EQ(drawing->status().pointCount, 1) << "the same tool keeps its corner";
 
-	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	place({{0.0F, 0.0F}, {6.0F, 0.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
-	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	EXPECT_EQ(drawing->status().pointCount, 2);
 
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	EXPECT_TRUE(drawing->isRectangleTool());
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->world().foundations().empty());
@@ -4648,7 +4661,7 @@ TEST_F(DrawingRectangleTest, ARefusedRectanglePreviewsRedAndDoesNotCommit) {
 	};
 	for (const auto& rectangle : refused) {
 		SCOPED_TRACE(rectangle.what);
-		drawing->activateRectangleTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 		clickCorner(rectangle.first);
 		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
 		hover(rectangle.second);
@@ -4665,7 +4678,7 @@ TEST_F(DrawingRectangleTest, ARefusedRectanglePreviewsRedAndDoesNotCommit) {
 		ASSERT_EQ(toasts.size(), toastsBefore + 1);
 		EXPECT_EQ(toasts.back().second, shown);
 	}
-	drawing->activateRectangleTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 	clickCorner({0.0F, 0.0F});
 	hover({4.0F, 3.0F});
 	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->status().message;
@@ -4701,7 +4714,7 @@ namespace {
 // WOR-973: the three placed points alone make a 26.6 degree corner, but the band to the pointer
 // is valid and the click places a point, so the strip reads valid.
 TEST_F(DrawingStripVerdictTest, AFreeformStripReadsThePointNotTheOpenShape) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({kThreeCorners[0], kThreeCorners[1], kThreeCorners[2]});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	hoverFreeform(kFourthCorner);
@@ -4717,7 +4730,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerOnThePointJustPlacedProposesNoth
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true, .showKeyGuide = true};
 	for (const bool freeform : {false, true}) {
 		SCOPED_TRACE(::testing::Message() << "Alt " << freeform);
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{6.03F, 0.02F}, glm::vec2{6.04F, 3.03F}}) {
 			const glm::vec2 screen = seen.screenOf(corner);
 			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform);
@@ -4741,7 +4754,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingOnAValidSnappedPointPropo
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.angleSteps = true, .roundLengths = true, .showKeyGuide = true};
 	for (const bool freeform : {false, true}) {
 		SCOPED_TRACE(::testing::Message() << "Alt " << freeform);
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		const glm::vec2 origin{0.0F, 0.0F};
 		const glm::vec2 pointer{9.97F, 1.0F};
 		ASSERT_TRUE(click(origin));
@@ -4761,7 +4774,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingOnAValidSnappedPointPropo
 // judged afresh and its too-close refusal shows.
 TEST_F(DrawingStripVerdictTest, AfterBackspaceTheRestNoLongerHidesATooCloseRefusal) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true, .showKeyGuide = true};
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	ASSERT_TRUE(click({0.0F, 0.0F}));
 	ASSERT_TRUE(click({0.46F, 0.0F})); // rounds to 0.5 m, the closest a point may be
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
@@ -4859,7 +4872,7 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerRestingWhereItPlacedAnExtensionAcr
 // pointer then snaps a 4.1 m step east from it, out of the disc, and that refusal shows.
 TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingWhereItsSnapIsUnexploredReadsTheRefusal) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.angleSteps = true, .roundLengths = true};
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const glm::vec2 pointer{24.14F, 33.75F};
 	ASSERT_TRUE(click({20.0F, 0.0F}));
 	ASSERT_TRUE(click(pointer));
@@ -4880,7 +4893,7 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingWhereItsSnapIsUnexploredR
 // refusal shows.
 TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingWhereItsSnapCrowdsAnEarlierEdgeReadsTheRefusal) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.angleSteps = true, .roundLengths = true};
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const glm::vec2 pointer{21.7F, 20.0F};
 	ASSERT_TRUE(click({22.0F, 25.0F}));
 	ASSERT_TRUE(click({22.0F, 0.0F}));
@@ -4912,7 +4925,7 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerOnTheEdgeDrawsTheTrialOutline) {
 
 // The rest ends for good when the pointer leaves the point: back on it, the refusal shows.
 TEST_F(DrawingStripVerdictTest, APointerThatLeavesThePointJustPlacedAndComesBackReadsTheRefusal) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({kThreeCorners[0], kThreeCorners[1]});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	hoverFreeform(kThreeCorners[2]);
@@ -5019,7 +5032,7 @@ TEST_F(DrawingPauseTest, APausedToolProposesNothing) {
 	}
 	{
 		SCOPED_TRACE("Freeform");
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		click(kSeenPoint);
 		hover(kUnseenPoint);
 		ASSERT_FALSE(drawing->status().valid);
@@ -5030,7 +5043,7 @@ TEST_F(DrawingPauseTest, APausedToolProposesNothing) {
 	}
 	{
 		SCOPED_TRACE("Rectangle");
-		drawing->activateRectangleTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 		clickCorner({0.0F, 0.0F});
 		hover({1.0F, 1.0F});
 		ASSERT_FALSE(drawing->status().valid);
@@ -5067,7 +5080,7 @@ TEST_F(DrawingPauseTest, APausedToolProposesNothing) {
 TEST_F(DrawingPauseTest, APauseOnAClosingSpotLeavesNoHaloAndNoRedMarker) {
 	{
 		SCOPED_TRACE("the close halo");
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}});
 		hover({0.0F, 0.0F});
 		ASSERT_TRUE(drawing->previewVerdict().closeHalo) << lastToast();
@@ -5107,7 +5120,7 @@ TEST_F(DrawingPauseTest, AToolStartsPausedUntilItsFirstMove) {
 	ASSERT_TRUE(drawing->pointerPreview().openingGhost);
 	{
 		SCOPED_TRACE("Freeform, after Door");
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		expectNothingProposed();
 		EXPECT_TRUE(drawing->status().valid);
 	}
@@ -5125,7 +5138,7 @@ TEST_F(DrawingPauseTest, AToolStartsPausedUntilItsFirstMove) {
 	ASSERT_FALSE(drawing->status().valid);
 	{
 		SCOPED_TRACE("Rectangle, after Wall");
-		drawing->activateRectangleTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 		expectNothingProposed();
 		EXPECT_TRUE(drawing->status().valid);
 	}
@@ -5202,14 +5215,14 @@ TEST_F(DrawingPauseTest, ResumingAtTheSamePointerRestoresTheProposal) {
 		{.name = "Freeform on its close halo",
 		 .start =
 			 [this] {
-				 drawing->activateFoundationTool();
+				 drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 				 place({{-10.0F, -10.0F}, {-2.0F, -10.0F}, {-2.0F, -2.0F}});
 			 },
 		 .pointer = {-10.0F, -10.0F}},
 		{.name = "Freeform on unseen ground",
 		 .start =
 			 [this] {
-				 drawing->activateFoundationTool();
+				 drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 				 click(kSeenPoint);
 			 },
 		 .pointer = kUnseenPoint},
@@ -5233,7 +5246,7 @@ TEST_F(DrawingPauseTest, ResumingAtTheSamePointerRestoresTheProposal) {
 		{.name = "Rectangle",
 		 .start =
 			 [this] {
-				 drawing->activateRectangleTool();
+				 drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
 				 clickCorner({-12.0F, 4.0F});
 			 },
 		 .pointer = {-8.0F, 7.0F}},
@@ -5540,7 +5553,7 @@ TEST_F(DrawingPauseTest, WhatEndsAChainForgetsTheFirstClick) {
 		SCOPED_TRACE("a tool switch and back, then the same spot");
 		drawing->activateWallTool();
 		releaseWithTool({-12.0F, 0.0F}, 1.0);
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		doubleClick.forget();
 		drawing->activateWallTool();
 		doubleClick.forget();
@@ -5593,11 +5606,11 @@ TEST_F(DrawingSnapshotTest, NoToolHoldsNothing) {
 }
 
 TEST_F(DrawingSnapshotTest, FreeformWithTwoPointsAndThePointerOnAThirdReportsTheProposal) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{0.0F, 0.0F}, {4.0F, 0.0F}});
 	hoverFreeform({4.0F, -4.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
-	EXPECT_EQ(shot.tool, world_sim::ToolKind::Foundation);
+	EXPECT_EQ(shot.tool, world_sim::ToolKind::Freeform);
 	EXPECT_TRUE(shot.followingPointer);
 	ASSERT_EQ(shot.points.size(), 2U);
 	expectPoint(shot, shot.points[0], {0.0F, 0.0F});
@@ -5612,7 +5625,7 @@ TEST_F(DrawingSnapshotTest, FreeformWithTwoPointsAndThePointerOnAThirdReportsThe
 }
 
 TEST_F(DrawingSnapshotTest, ARefusedPointReportsTheReasonTheStripShows) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({kSeenPoint});
 	hoverFreeform(kUnseenPoint);
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
@@ -5629,7 +5642,7 @@ TEST_F(DrawingSnapshotTest, TheRectangleToolReportsItsCornerAndThePendingRectang
 	{
 		SCOPED_TRACE("before the first press");
 		const world_sim::DrawingSnapshot shot = drawing->snapshot();
-		EXPECT_EQ(shot.tool, world_sim::ToolKind::FoundationRectangle);
+		EXPECT_EQ(shot.tool, world_sim::ToolKind::Rectangle);
 		EXPECT_TRUE(shot.points.empty());
 		EXPECT_FALSE(shot.pressPending);
 		EXPECT_FALSE(shot.snap.has_value()) << "no move yet";
@@ -5680,12 +5693,12 @@ TEST_F(DrawingSnapshotTest, AWallChainReportsItsHostAndPoints) {
 }
 
 TEST_F(DrawingSnapshotTest, APausedToolProposesNothingButKeepsItsPlacedPoints) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{0.0F, 0.0F}, {4.0F, 0.0F}});
 	hoverFreeform({4.0F, -4.0F});
 	drawing->pause();
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
-	EXPECT_EQ(shot.tool, world_sim::ToolKind::Foundation);
+	EXPECT_EQ(shot.tool, world_sim::ToolKind::Freeform);
 	EXPECT_FALSE(shot.followingPointer);
 	EXPECT_EQ(shot.points.size(), 2U);
 	EXPECT_FALSE(shot.snap.has_value());
@@ -6043,7 +6056,7 @@ TEST_F(DrawingSnapshotTest, AModifyCommitReportsItsTargetModeAndTheAreaItAdds) {
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
 	hover({8.0F, 6.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
-	EXPECT_EQ(shot.tool, world_sim::ToolKind::FoundationModify);
+	EXPECT_EQ(shot.tool, world_sim::ToolKind::Modify);
 	EXPECT_EQ(shot.modifyTarget, target);
 	EXPECT_FALSE(shot.modifySubtract);
 	ASSERT_TRUE(shot.snap.has_value());
@@ -6084,7 +6097,7 @@ TEST_F(DrawingSnapshotTest, ABuiltCutReportsItsModeAndTheReasonItIsRefused) {
 TEST_F(DrawingSnapshotTest, APointerOnTheFirstPointReportsTheOriginSnapThatClosesTheShape) {
 	{
 		SCOPED_TRACE("a freeform shape");
-		drawing->activateFoundationTool();
+		drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 		place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}});
 		hover({0.0F, 0.0F});
 		const world_sim::DrawingSnapshot shot = drawing->snapshot();
@@ -6108,7 +6121,7 @@ TEST_F(DrawingSnapshotTest, APointerOnTheFirstPointReportsTheOriginSnapThatClose
 
 TEST_F(DrawingSnapshotTest, ARescueCloseClosesTheShapeWithoutAnOriginSnap) {
 	seen.camera.setZoom(kRescueZoom);
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const glm::vec2 firstCorner{0.0F, 0.0F};
 	place({firstCorner, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	hoverFreeform(firstCorner + kPastTheCatch);
@@ -6122,7 +6135,7 @@ TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFr
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
 		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromNorthAndSouth = true, .guideCrossings = true, .roundLengths = true
 	};
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{0.0F, 0.0F}, {8.0F, 0.0F}});
 	hover({8.2F, -4.1F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
@@ -6143,7 +6156,7 @@ TEST_F(DrawingSnapshotTest, TheSegmentLengthIsMeasuredWhateverTheLengthStepDid) 
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
 		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromNorthAndSouth = true, .guideCrossings = true, .roundLengths = true
 	};
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	hover({3.0F, 2.0F});
 	{
 		SCOPED_TRACE("no placed point");
@@ -6176,7 +6189,7 @@ TEST_F(DrawingSnapshotTest, TheSegmentLengthIsMeasuredWhateverTheLengthStepDid) 
 }
 
 TEST_F(DrawingSnapshotTest, ThePointerIsTheRawOneAndGoneWhileTheToolIsPaused) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	{
 		SCOPED_TRACE("before any move");
 		EXPECT_FALSE(drawing->snapshot().pointer.has_value());
@@ -6204,7 +6217,7 @@ TEST_F(DrawingSnapshotTest, ThePointerIsTheRawOneAndGoneWhileTheToolIsPaused) {
 // zoom, one 18 px away does not (the corner catch is 16 px).
 TEST_F(DrawingSnapshotTest, ACornerCatchesAtTheSameScreenDistanceAtEveryZoom) {
 	builtFloor({{1.0F, 0.0F}, {3.0F, 0.0F}, {3.0F, 2.0F}, {1.0F, 2.0F}});
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	const glm::vec2 corner{1.0F, 0.0F};
 	const glm::vec2 outward = glm::normalize(glm::vec2{-1.0F, -1.0F});
 	for (const float zoom : {1.0F, 3.0F, 8.0F}) {
@@ -6224,7 +6237,7 @@ TEST_F(DrawingSnapshotTest, ACornerCatchesAtTheSameScreenDistanceAtEveryZoom) {
 
 // The close catch is 20 px at every zoom, far out included: no floor of its own.
 TEST_F(DrawingSnapshotTest, TheCloseRadiusIsTwentyPixelsAtEveryZoom) {
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}});
 	const assets::PreviewStyle& style = assets::ConstructionRegistry::Get().rendering().preview;
 	for (const float zoom : {0.25F, 3.0F, 20.0F}) {
@@ -6241,7 +6254,7 @@ TEST_F(DrawingSnapshotTest, TheCloseRadiusIsTwentyPixelsAtEveryZoom) {
 // view reads the increment in use.
 TEST_F(DrawingSnapshotTest, ALengthRoundsToTheIncrementOfTheZoomsBand) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true};
-	drawing->activateFoundationTool();
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
 	place({{0.0F, 0.0F}});
 	for (const auto& [zoom, increment, length] : {std::tuple{3.0F, 0.5F, 1.5F}, std::tuple{20.0F, 0.1F, 1.4F}}) {
 		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);

@@ -37,8 +37,7 @@ namespace world_sim {
 			return read;
 		}
 
-		constexpr std::array
-			kEveryTool{ToolKind::FoundationRectangle, ToolKind::Foundation, ToolKind::Wall, ToolKind::Opening, ToolKind::FoundationModify};
+		constexpr std::array kEveryTool{ToolKind::Rectangle, ToolKind::Freeform, ToolKind::Wall, ToolKind::Opening, ToolKind::Modify};
 
 		// The words among the keys, which are dim text and never chips.
 		const std::set<std::string> kDimWords{
@@ -79,12 +78,12 @@ namespace world_sim {
 
 	TEST(KeyGuideContentTest, EachToolListsTheDesignSpecsKeyRows) {
 		EXPECT_EQ(
-			rowsRead(ToolKind::FoundationRectangle),
+			rowsRead(ToolKind::Rectangle),
 			"Click: Place two opposite corners (or drag). Backspace / Esc / Right-click: Drop the first corner. Esc again: Leave "
 			"the tool. Alt: Hold to place the raw cursor (no snapping)."
 		);
 		EXPECT_EQ(
-			rowsRead(ToolKind::Foundation),
+			rowsRead(ToolKind::Freeform),
 			"Click: Place a point. Click point 1: Close the shape. Backspace: Undo a point. Esc / Right-click: Cancel the shape. "
 			"Esc again: Leave the tool. Alt: Hold to turn snapping off."
 		);
@@ -96,7 +95,7 @@ namespace world_sim {
 		);
 		EXPECT_EQ(rowsRead(ToolKind::Opening), "Click a wall: Place it. Esc / Right-click: Leave the tool.");
 		EXPECT_EQ(
-			rowsRead(ToolKind::FoundationModify),
+			rowsRead(ToolKind::Modify),
 			"Click the edge, points outside, the edge again: Add. Ctrl: Hold to subtract (points inside). Backspace: Undo a "
 			"point. Esc / Right-click: Cancel the edit. Esc again: Stop modifying. Alt: Hold to turn snapping off."
 		);
@@ -124,11 +123,11 @@ namespace world_sim {
 		}
 		EXPECT_EQ(actions, (std::vector<std::string>{"Turn", "Turn to face the pointer", "Hold to turn freely", "Leave"}));
 		EXPECT_TRUE(content.legendRows.empty());
-		EXPECT_EQ(content.foot, keyGuideContent(ToolKind::Foundation, DrawingSettings{}).foot);
+		EXPECT_EQ(content.foot, keyGuideContent(ToolKind::Freeform, DrawingSettings{}).foot);
 	}
 
 	TEST(KeyGuideContentTest, TheFootLineSaysHowToHideIt) {
-		const KeyGuideContent content = keyGuideContent(ToolKind::Foundation, DrawingSettings{});
+		const KeyGuideContent content = keyGuideContent(ToolKind::Freeform, DrawingSettings{});
 		ASSERT_EQ(content.foot.size(), 4U);
 		EXPECT_EQ(
 			content.foot,
@@ -157,7 +156,7 @@ namespace world_sim {
 			{DrawingSettings{.roundLengths = true}, {}},
 			{everyHelper(), {Guide, RightAngle, Crossing, CommonLength, AngleArc}},
 		};
-		for (const ToolKind tool : {ToolKind::Foundation, ToolKind::Wall, ToolKind::FoundationModify}) {
+		for (const ToolKind tool : {ToolKind::Freeform, ToolKind::Wall, ToolKind::Modify}) {
 			for (std::size_t index = 0; index < cases.size(); ++index) {
 				EXPECT_EQ(glyphs(tool, cases[index].first), cases[index].second) << "case " << index << ", tool " << static_cast<int>(tool);
 			}
@@ -166,7 +165,7 @@ namespace world_sim {
 
 	TEST(KeyGuideContentTest, LegendRowsReadAsTheDesignSpecsLines) {
 		std::vector<std::string> lines;
-		for (const KeyGuideLegendRow& row : keyGuideContent(ToolKind::Foundation, everyHelper()).legendRows) {
+		for (const KeyGuideLegendRow& row : keyGuideContent(ToolKind::Freeform, everyHelper()).legendRows) {
 			lines.push_back(row.text);
 		}
 		EXPECT_EQ(
@@ -182,7 +181,7 @@ namespace world_sim {
 	}
 
 	TEST(KeyGuideContentTest, TheRectangleAndOpeningToolsHaveNoLegend) {
-		EXPECT_TRUE(keyGuideContent(ToolKind::FoundationRectangle, everyHelper()).legendRows.empty());
+		EXPECT_TRUE(keyGuideContent(ToolKind::Rectangle, everyHelper()).legendRows.empty());
 		EXPECT_TRUE(keyGuideContent(ToolKind::Opening, everyHelper()).legendRows.empty());
 	}
 

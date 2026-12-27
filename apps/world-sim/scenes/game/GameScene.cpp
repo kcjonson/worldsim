@@ -294,7 +294,9 @@ namespace {
 						}
 						orderTool.leave();
 						if (structure == "foundation") {
-							m_drawingSystem->pickFoundationTool(world_sim::UserSettings::Get().drawing.foundationTool);
+							m_drawingSystem->pickAreaTool(
+								m_drawingSystem->foundations(), world_sim::UserSettings::Get().drawing.foundationMode
+							);
 						} else if (structure == "wall") {
 							m_drawingSystem->activateWallTool();
 						} else if (structure == "door") {
@@ -303,11 +305,11 @@ namespace {
 							m_drawingSystem->activateOpeningTool("Window");
 						}
 					},
-				.onFoundationToolSelected =
-					[this](assets::FoundationTool tool) {
+				.onDrawingModeSelected =
+					[this](assets::DrawingMode mode) {
 						if (m_drawingSystem) {
-							m_drawingSystem->pickFoundationTool(tool);
-							LOG_INFO(Game, "Setting: foundation tool -> %s", world_sim::foundationToolName(tool));
+							m_drawingSystem->pickAreaTool(m_drawingSystem->foundations(), mode);
+							LOG_INFO(Game, "Setting: foundation mode -> %s", world_sim::drawingModeName(mode));
 							world_sim::UserSettings::Get().save(owner->settings());
 						}
 					},
@@ -653,7 +655,9 @@ namespace {
 				.ground = ground.get(),
 			});
 
-			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->foundations().material());
+			gameUI->showCatalogue(
+				assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->foundations().material()
+			);
 			gameUI->showOrders(entries.marks);
 		}
 
@@ -1315,10 +1319,10 @@ namespace {
 			}
 		}
 
-		// Back from Settings, where a preset may have changed the foundation tool.
+		// Back from Settings, where a preset may have changed the drawing mode.
 		void onUncovered() override {
 			if (m_drawingSystem) {
-				m_drawingSystem->followFoundationToolSetting();
+				m_drawingSystem->followModeSetting();
 			}
 		}
 

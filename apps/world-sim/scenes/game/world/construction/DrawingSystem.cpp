@@ -54,6 +54,16 @@ namespace world_sim {
 		using assets::StyleColor;
 		namespace ec = construction;
 
+		// The Drawing Settings' mode for `use`.
+		assets::DrawingMode& modeSetting(AreaUse use) {
+			DrawingSettings& drawing = UserSettings::Get().drawing;
+			switch (use) {
+				case AreaUse::Foundation:
+					break;
+			}
+			return drawing.foundationMode;
+		}
+
 		// Why nothing new is built onto a wall marked for demolition: no opening on it, no wall splitting it.
 		constexpr const char* kWallBeingDemolished = "the wall is being demolished";
 
@@ -271,7 +281,7 @@ namespace world_sim {
 	}
 
 	std::optional<geometry::RegionPolygon> DrawingSystem::modifiedOutline() const {
-		return activeTool_ == ToolKind::FoundationModify ? area_->modify()->outline(modifyTarget_, frame_) : std::nullopt;
+		return activeTool_ == ToolKind::Modify ? area_->modify()->outline(modifyTarget_, frame_) : std::nullopt;
 	}
 
 	std::vector<world::WorldPoint> DrawingSystem::worldPoints(const std::vector<cedar::Vec2>& frameMeters) const {
@@ -287,7 +297,7 @@ namespace world_sim {
 		if (!rectangleCorners_.empty()) {
 			return worldPoints(rectangleCorners_);
 		}
-		if (points_.empty() || (activeTool_ != ToolKind::Foundation && activeTool_ != ToolKind::FoundationModify)) {
+		if (points_.empty() || (activeTool_ != ToolKind::Freeform && activeTool_ != ToolKind::Modify)) {
 			return {};
 		}
 		world::PointRing outline = worldPoints(points_);
@@ -359,47 +369,38 @@ namespace world_sim {
 		}
 	}
 
-	void DrawingSystem::activateFoundationTool() {
-		startTool(ToolKind::Foundation);
-		LOG_INFO(Game, "Freeform foundation tool activated (material=%s)", foundations_.material().c_str());
+	void DrawingSystem::activateAreaTool(AreaTarget& area, assets::DrawingMode mode) {
+		area_ = &area;
+		startTool(mode == assets::DrawingMode::Rectangle ? ToolKind::Rectangle : ToolKind::Freeform);
+		LOG_INFO(Game, "%s tool activated", drawingModeName(mode));
 	}
 
-	void DrawingSystem::activateRectangleTool() {
-		startTool(ToolKind::FoundationRectangle);
-		LOG_INFO(Game, "Rectangle foundation tool activated (material=%s)", foundations_.material().c_str());
-	}
-
-	void DrawingSystem::pickFoundationTool(assets::FoundationTool tool) {
-		// Recorded even with `tool` already on: a preset may have named the other one since.
-		UserSettings::Get().drawing.foundationTool = tool;
-		if (activeFoundationTool() == tool) {
+	void DrawingSystem::pickAreaTool(AreaTarget& area, assets::DrawingMode mode) {
+		// Recorded even with `mode` already on: a preset may have named the other one since.
+		modeSetting(area.use()) = mode;
+		if (area_ == &area && activeMode() == mode) {
 			return;
 		}
-		if (tool == assets::FoundationTool::Rectangle) {
-			activateRectangleTool();
-		} else {
-			activateFoundationTool();
-		}
+		activateAreaTool(area, mode);
 	}
 
-	void DrawingSystem::followFoundationToolSetting() {
-		const std::optional<assets::FoundationTool> active = activeFoundationTool();
-		if (!active || !points_.empty() || rectangleGesture_.pending()) {
+	void DrawingSystem::followModeSetting() {
+		if (!activeMode() || !points_.empty() || rectangleGesture_.pending()) {
 			return;
 		}
-		pickFoundationTool(UserSettings::Get().drawing.foundationTool);
+		pickAreaTool(*area_, modeSetting(area_->use()));
 	}
 
-	std::optional<assets::FoundationTool> DrawingSystem::activeFoundationTool() const {
+	std::optional<assets::DrawingMode> DrawingSystem::activeMode() const {
 		if (!isActive()) {
 			return std::nullopt;
 		}
 		switch (activeTool_) {
-			case ToolKind::FoundationRectangle:
-				return assets::FoundationTool::Rectangle;
-			case ToolKind::Foundation:
-				return assets::FoundationTool::Freeform;
-			case ToolKind::FoundationModify:
+			case ToolKind::Rectangle:
+				return assets::DrawingMode::Rectangle;
+			case ToolKind::Freeform:
+				return assets::DrawingMode::Freeform;
+			case ToolKind::Modify:
 			case ToolKind::Wall:
 			case ToolKind::Opening:
 				return std::nullopt;
@@ -408,12 +409,14 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::activateWallTool() {
+		area_ = &foundations_;
 		startTool(ToolKind::Wall);
 		LOG_INFO(Game, "Wall tool activated (material=%s, preset=%s)", foundations_.material().c_str(), activeThicknessPreset_.c_str());
 	}
 
 	void DrawingSystem::activateOpeningTool(const std::string& openingType) {
 		activeOpeningType_ = openingType;
+		area_ = &foundations_;
 		startTool(ToolKind::Opening);
 		LOG_INFO(Game, "Opening tool activated (type=%s, thickness=%s)", activeOpeningType_.c_str(), activeOpeningThickness().c_str());
 	}
@@ -432,7 +435,7 @@ namespace world_sim {
 
 	void DrawingSystem::setSubtractToggle(bool subtract) {
 		subtractToggle_ = subtract;
-		if (!isActive() || activeTool_ != ToolKind::FoundationModify || !followingPointer_) {
+		if (!isActive() || activeTool_ != ToolKind::Modify || !followingPointer_) {
 			return;
 		}
 		lastValidation_ = snapMemoValidation_;
@@ -450,12 +453,14 @@ namespace world_sim {
 		modifyTarget_ = target;
 		subtractToggle_ = false;
 		subtractHeld_ = false;
-		startTool(ToolKind::FoundationModify);
+		area_ = &foundations_;
+		startTool(ToolKind::Modify);
 		LOG_INFO(Game, "Modify tool activated on foundation #%llu", static_cast<unsigned long long>(target));
 	}
 
 	void DrawingSystem::deactivate() {
 		state_ = DrawingState::Idle;
+		area_ = &foundations_;
 		clearWallChain();
 		cancelPress();
 		modifyTarget_ = construction::kInvalidFoundation;
@@ -493,7 +498,7 @@ namespace world_sim {
 		if (state_ != DrawingState::Drawing || camera_ == nullptr) {
 			return;
 		}
-		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		const bool modifying = activeTool_ == ToolKind::Modify;
 		if (modifying) {
 			// Ctrl and Alt together are AltGr on many keyboards: neither is read then.
 			const bool altGr = ctrl && freeform;
@@ -521,7 +526,7 @@ namespace world_sim {
 			handleOpeningMove({world.x, world.y});
 			return;
 		}
-		if (activeTool_ == ToolKind::FoundationRectangle) {
+		if (activeTool_ == ToolKind::Rectangle) {
 			handleRectangleMove({world.x, world.y}, freeform);
 			return;
 		}
@@ -604,7 +609,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Opening) {
 			return handleOpeningClick(pointerWorld_);
 		}
-		if (activeTool_ == ToolKind::FoundationRectangle) {
+		if (activeTool_ == ToolKind::Rectangle) {
 			const bool pressPlacedCorner = rectanglePressPlacedCorner_;
 			rectanglePressPlacedCorner_ = false;
 			const std::optional<GestureRelease> released =
@@ -622,7 +627,7 @@ namespace world_sim {
 		}
 
 		// Modify commits when the snapped point lands on the outline after the first point.
-		if (activeTool_ == ToolKind::FoundationModify && willClose_) {
+		if (activeTool_ == ToolKind::Modify && willClose_) {
 			commitModify();
 			return true;
 		}
@@ -643,7 +648,7 @@ namespace world_sim {
 		// Reject the point if it would violate a hard per-vertex constraint.
 		if (!lastValidation_.ok()) {
 			toast({
-				.title = activeTool_ == ToolKind::FoundationModify ? area_->modify()->changeRefusedTitle() : "Invalid point",
+				.title = activeTool_ == ToolKind::Modify ? area_->modify()->changeRefusedTitle() : "Invalid point",
 				.message = ec::validationReason(lastValidation_.code),
 			});
 			return true; // consumed: the click was a deliberate (rejected) action
@@ -710,7 +715,7 @@ namespace world_sim {
 		pendingClose_ = {};
 		modifyPreview_ = {};
 		clearRectangle();
-		followFoundationToolSetting();
+		followModeSetting();
 	}
 
 	bool DrawingSystem::rightClick() {
@@ -763,7 +768,7 @@ namespace world_sim {
 			// only point.
 			clearWallChain();
 			clearRectangle();
-			followFoundationToolSetting();
+			followModeSetting();
 		}
 		return true;
 	}
@@ -850,8 +855,9 @@ namespace world_sim {
 	}
 
 	const ec::SnapShapes& DrawingSystem::snapShapes() const {
-		if (!snapShapes_ || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_) {
+		if (!snapShapes_ || snapShapesArea_ != area_ || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_) {
 			snapShapes_ = area_->snapShapes(frame_);
+			snapShapesArea_ = area_;
 			snapShapesVersion_ = area_->version();
 		}
 		return *snapShapes_;
@@ -863,6 +869,7 @@ namespace world_sim {
 			.tool = activeTool_,
 			.cursorWorld = cursorWorld,
 			.aids = UserSettings::Get().drawingAids(),
+			.area = area_,
 			.areaVersion = area_->version(),
 			.freeform = freeform,
 			.zoom = camera_ != nullptr ? camera_->zoom() : 0.0F,
@@ -903,7 +910,7 @@ namespace world_sim {
 		if (refusal) {
 			keepClear = refusal->plate;
 		}
-		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		const bool modifying = activeTool_ == ToolKind::Modify;
 		return DrawingFeedbackInput{
 			.tool = activeTool_,
 			.snap = lastSnap_,
@@ -930,7 +937,7 @@ namespace world_sim {
 			.accentColor = accentColor_,
 			.commonLengthMergeMeters = ConstructionRegistry::Get().snapping().commonLengthMergeMeters,
 			.keepClear = keepClear,
-			.rectangleSnap = activeTool_ == ToolKind::FoundationRectangle ? rectangleSnapKind_ : construction::RectangleSnapKind::None,
+			.rectangleSnap = activeTool_ == ToolKind::Rectangle ? rectangleSnapKind_ : construction::RectangleSnapKind::None,
 			.sizeLabel = rectangleLabel_,
 		};
 	}
@@ -974,7 +981,7 @@ namespace world_sim {
 			}
 			return closedShapeCheck();
 		}
-		if (activeTool_ == ToolKind::FoundationModify) {
+		if (activeTool_ == ToolKind::Modify) {
 			// While the click commits, the move validated the chain it finishes into
 			// modifyPreview_; it reads the target's blueprint, so it is not kept with the snap.
 			if (const std::string refusal = area_->modify()->changeRefusal(modifyPreview_, frame_); !refusal.empty()) {
@@ -1017,7 +1024,7 @@ namespace world_sim {
 			}
 			return *snapMemoClosedShape_;
 		}
-		const char* title = activeTool_ == ToolKind::FoundationRectangle ? "Cannot place" : "Cannot close";
+		const char* title = activeTool_ == ToolKind::Rectangle ? "Cannot place" : "Cannot close";
 		std::string refusal = area_->shapeRefusal(frame_, ec::nearestMillimeters(closingShape()));
 		snapMemoClosedShape_ = refusal.empty() ? CloseVerdict{} : refusedClose({.title = title, .message = std::move(refusal)});
 		return *snapMemoClosedShape_;
@@ -1112,7 +1119,7 @@ namespace world_sim {
 			// it would build on: the outline takes the close's verdict. A
 			// rectangle does not close onto a first point, and Modify ends on the outline, so
 			// neither draws a halo.
-			const bool closesOnFirstPoint = activeTool_ != ToolKind::FoundationRectangle && activeTool_ != ToolKind::FoundationModify;
+			const bool closesOnFirstPoint = activeTool_ != ToolKind::Rectangle && activeTool_ != ToolKind::Modify;
 			verdict.closeHalo = pendingClose_.accepted && closesOnFirstPoint;
 			verdict.markerInvalid = !pendingClose_.accepted;
 			verdict.trialOutlineValid = pendingClose_.accepted;
@@ -1125,7 +1132,7 @@ namespace world_sim {
 	DrawingSystem::PointerPreview DrawingSystem::pointerPreview() const {
 		return {
 			.snapFeedback = followingPointer_,
-			.trialOutline = activeTool_ == ToolKind::FoundationModify && followingPointer_ && willClose_ && !modifyPreview_.outline.outer.empty(),
+			.trialOutline = activeTool_ == ToolKind::Modify && followingPointer_ && willClose_ && !modifyPreview_.outline.outer.empty(),
 			.openingGhost = activeTool_ == ToolKind::Opening && openingSnap_.valid && clickVerdict().proposed,
 		};
 	}
@@ -1147,7 +1154,7 @@ namespace world_sim {
 	}
 
 	std::vector<cedar::Vec2> DrawingSystem::closingShape() const {
-		if (activeTool_ == ToolKind::FoundationRectangle) {
+		if (activeTool_ == ToolKind::Rectangle) {
 			return rectangleCorners_;
 		}
 		return ec::metersFloatOf(area_->fitted(frame_, closesOnEdge() ? snapMemoEdgeClose_ : ec::nearestMillimeters(points_)));
@@ -3108,7 +3115,7 @@ namespace world_sim {
 			return s;
 		}
 
-		if (activeTool_ == ToolKind::FoundationModify) {
+		if (activeTool_ == ToolKind::Modify) {
 			// The material is the target's. The area is the outline the commit would leave
 			// while the click would commit, and the target's own otherwise.
 			s.modify = true;
@@ -3118,9 +3125,9 @@ namespace world_sim {
 			return s;
 		}
 
-		// The foundation tools: the area tracks the shape whatever its validity, once there is
+		// An area tool: the area tracks the shape whatever its validity, once there is
 		// a closed one (three placed points, or a rectangle's two corners).
-		s.foundationTool = activeFoundationTool();
+		s.mode = activeMode();
 		s.finishesOnEdge = closesOnEdge();
 		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints || s.finishesOnEdge) {
 			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ec::nearestMillimeters(closingShape()))));
@@ -3150,14 +3157,14 @@ namespace world_sim {
 		shot.rectangleLabel = rectangleLabel_;
 		shot.status = status();
 		switch (activeTool_) {
-			case ToolKind::FoundationModify:
+			case ToolKind::Modify:
 				shot.modifyTarget = modifyTarget_;
 				shot.modifySubtract = modifySubtracting();
 				break;
 			case ToolKind::Wall: shot.wallHost = wallHost_; break;
 			case ToolKind::Opening: shot.openingType = activeOpeningType_; break;
-			case ToolKind::Foundation:
-			case ToolKind::FoundationRectangle: break;
+			case ToolKind::Freeform:
+			case ToolKind::Rectangle: break;
 		}
 
 		const ClickVerdict click = clickVerdict();
@@ -3350,11 +3357,11 @@ namespace world_sim {
 
 		const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measureFeedbackText);
 		switch (activeTool_) {
-			case ToolKind::Foundation:
-			case ToolKind::FoundationModify:
+			case ToolKind::Freeform:
+			case ToolKind::Modify:
 				renderPolygonPreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
-			case ToolKind::FoundationRectangle:
+			case ToolKind::Rectangle:
 				renderRectanglePreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
 			case ToolKind::Wall:
@@ -3380,7 +3387,7 @@ namespace world_sim {
 		};
 
 		// Modify: the target and the outline the commit would leave, under the chain.
-		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		const bool modifying = activeTool_ == ToolKind::Modify;
 		if (modifying) {
 			renderModifyPreview(viewportWidth, viewportHeight);
 		}
@@ -3474,7 +3481,7 @@ namespace world_sim {
 		// The prototype's order: the first corner, the fill, and the outline, then the rings, the size label, and the marker over
 		// them. The rectangle draws at the rings' key before the feedback, so the rings, drawn
 		// later at the same key, go over it.
-		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);
+		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::Rectangle, FeedbackLayer::Marker);
 		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
 		if (!points_.empty()) {
 			cedar::Primitives::drawCircle({

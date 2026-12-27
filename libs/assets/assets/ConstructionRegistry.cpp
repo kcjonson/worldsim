@@ -826,8 +826,8 @@ namespace assets {
 			defaults.angleReadout = settings.flag("angleReadout");
 			defaults.roundLengths = settings.flag("roundLengths");
 			defaults.showKeyGuide = settings.flag("showKeyGuide");
-			defaults.foundationTool = settings.choice<FoundationTool>(
-				"foundationTool", {{"rectangle", FoundationTool::Rectangle}, {"freeform", FoundationTool::Freeform}}
+			defaults.foundationMode = settings.choice<DrawingMode>(
+				"foundationMode", {{"rectangle", DrawingMode::Rectangle}, {"freeform", DrawingMode::Freeform}}
 			);
 			settings.refuseTheRest(snappingProblems);
 		}

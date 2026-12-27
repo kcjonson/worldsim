@@ -574,7 +574,7 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_TRUE(shipped.angleReadout);
 	EXPECT_TRUE(shipped.roundLengths);
 	EXPECT_TRUE(shipped.showKeyGuide);
-	EXPECT_EQ(shipped.foundationTool, FoundationTool::Rectangle);
+	EXPECT_EQ(shipped.foundationMode, DrawingMode::Rectangle);
 }
 
 // Every key set away from its shipped value, so one read into another's field can't pass.
@@ -626,7 +626,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <angleReadout>true</angleReadout>
     <roundLengths>false</roundLengths>
     <showKeyGuide>false</showKeyGuide>
-    <foundationTool>freeform</foundationTool>
+    <foundationMode>freeform</foundationMode>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
 	ASSERT_TRUE(validates({.snapping = writeTempFile(xml, ".xml")})) << "a non-default set that fails validation proves nothing";
@@ -683,7 +683,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_TRUE(d.angleReadout);
 	EXPECT_FALSE(d.roundLengths);
 	EXPECT_FALSE(d.showKeyGuide);
-	EXPECT_EQ(d.foundationTool, FoundationTool::Freeform);
+	EXPECT_EQ(d.foundationMode, DrawingMode::Freeform);
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
@@ -771,8 +771,8 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 		Problems{"snapping.xml: <ConstructionSnapping> priorityRule must be one of sourceFirst, closest, got \"nearest\""}
 	);
 	EXPECT_EQ(
-		snappingProblems("<foundationTool>wall</foundationTool>", "DrawingSettingsDefaults"),
-		Problems{"snapping.xml: <DrawingSettingsDefaults> foundationTool must be one of rectangle, freeform, got \"wall\""}
+		snappingProblems("<foundationMode>wall</foundationMode>", "DrawingSettingsDefaults"),
+		Problems{"snapping.xml: <DrawingSettingsDefaults> foundationMode must be one of rectangle, freeform, got \"wall\""}
 	);
 	EXPECT_EQ(
 		snappingProblems("<lengthIncrementBands><band incrementMeters=\"0.1\"/></lengthIncrementBands>"),

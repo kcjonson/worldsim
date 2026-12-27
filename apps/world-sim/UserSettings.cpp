@@ -11,7 +11,7 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr const char* kFoundationToolKey = "drawing.foundationTool";
+		constexpr const char* kFoundationModeKey = "drawing.foundationMode";
 
 		const std::array<std::pair<const char*, bool DrawingSettings::*>, 10> kSwitches{{
 			{"drawing.angleSteps", &DrawingSettings::angleSteps},
@@ -42,7 +42,7 @@ namespace world_sim {
 			{"landing.showSuggestedSites", &LandingSettings::showSuggestedSites},
 		}};
 
-		const std::array<assets::FoundationTool, 2> kFoundationTools{assets::FoundationTool::Rectangle, assets::FoundationTool::Freeform};
+		const std::array<assets::DrawingMode, 2> kDrawingModes{assets::DrawingMode::Rectangle, assets::DrawingMode::Freeform};
 
 	} // namespace
 
@@ -52,12 +52,12 @@ namespace world_sim {
 			settings.*helper = helpers;
 		}
 		settings.roundLengths = true;
-		settings.foundationTool = preset == DrawingPreset::Basic ? assets::FoundationTool::Rectangle : assets::FoundationTool::Freeform;
+		settings.foundationMode = preset == DrawingPreset::Basic ? assets::DrawingMode::Rectangle : assets::DrawingMode::Freeform;
 		return settings;
 	}
 
-	const char* foundationToolName(assets::FoundationTool tool) {
-		return tool == assets::FoundationTool::Rectangle ? "Rectangle" : "Freeform";
+	const char* drawingModeName(assets::DrawingMode mode) {
+		return mode == assets::DrawingMode::Rectangle ? "Rectangle" : "Freeform";
 	}
 
 	void UserSettings::load(const app::Settings& file) {
@@ -65,10 +65,10 @@ namespace world_sim {
 		for (const auto& [key, field] : kSwitches) {
 			drawing.*field = file.get(key, drawing.*field);
 		}
-		const std::string tool = file.get(kFoundationToolKey, foundationToolName(drawing.foundationTool));
-		for (const assets::FoundationTool offered : kFoundationTools) {
-			if (tool == foundationToolName(offered)) {
-				drawing.foundationTool = offered;
+		const std::string mode = file.get(kFoundationModeKey, drawingModeName(drawing.foundationMode));
+		for (const assets::DrawingMode offered : kDrawingModes) {
+			if (mode == drawingModeName(offered)) {
+				drawing.foundationMode = offered;
 			}
 		}
 		landing = LandingSettings{};
@@ -81,7 +81,7 @@ namespace world_sim {
 		for (const auto& [key, field] : kSwitches) {
 			file.set(key, drawing.*field);
 		}
-		file.set(kFoundationToolKey, std::string(foundationToolName(drawing.foundationTool)));
+		file.set(kFoundationModeKey, std::string(drawingModeName(drawing.foundationMode)));
 		for (const auto& [key, field] : kLandingSwitches) {
 			file.set(key, landing.*field);
 		}

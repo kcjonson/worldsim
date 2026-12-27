@@ -37,14 +37,14 @@ namespace world_sim {
 		std::vector<KeyGuideKeyRow> keyRowsOf(ToolKind tool) {
 			const KeyGuidePart either = words("/");
 			switch (tool) {
-				case ToolKind::FoundationRectangle:
+				case ToolKind::Rectangle:
 					return {
 						{{key("Click")}, "Place two opposite corners (or drag)"},
 						{{key("Backspace"), either, key("Esc"), either, key("Right-click")}, "Drop the first corner"},
 						{{key("Esc"), words("again")}, "Leave the tool"},
 						{{key("Alt")}, "Hold to place the raw cursor (no snapping)"},
 					};
-				case ToolKind::Foundation:
+				case ToolKind::Freeform:
 					return {
 						{{key("Click")}, "Place a point"},
 						{{key("Click"), words("point 1")}, "Close the shape"},
@@ -70,7 +70,7 @@ namespace world_sim {
 						{{key("Click"), words("a wall")}, "Place it"},
 						{{key("Esc"), either, key("Right-click")}, "Leave the tool"},
 					};
-				case ToolKind::FoundationModify:
+				case ToolKind::Modify:
 					return {
 						{{key("Click"), words("the edge, points outside, the edge again")}, "Add"},
 						{{key("Ctrl")}, "Hold to subtract (points inside)"},
@@ -86,11 +86,11 @@ namespace world_sim {
 		// The tools that draw the helpers' marks: those that run the snap engine's guides.
 		bool drawsHelpers(ToolKind tool) {
 			switch (tool) {
-				case ToolKind::Foundation:
+				case ToolKind::Freeform:
 				case ToolKind::Wall:
-				case ToolKind::FoundationModify:
+				case ToolKind::Modify:
 					return true;
-				case ToolKind::FoundationRectangle:
+				case ToolKind::Rectangle:
 				case ToolKind::Opening:
 					return false;
 			}

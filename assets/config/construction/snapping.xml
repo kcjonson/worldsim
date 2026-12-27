@@ -111,7 +111,7 @@
 
   <!-- The player's Drawing Settings at first launch, what a new player meets: every
        helper on, as the prototype's "Freeform with helpers" has them, Round lengths and
-       Show key guide on, and Build > Foundation opening the Rectangle tool (foundationTool:
+       Show key guide on, and Build > Foundation opening the Rectangle tool (foundationMode:
        rectangle or freeform). The Basic and Freeform presets turn the helpers off. -->
   <DrawingSettingsDefaults>
     <angleSteps>true</angleSteps>
@@ -124,7 +124,7 @@
     <angleReadout>true</angleReadout>
     <roundLengths>true</roundLengths>
     <showKeyGuide>true</showKeyGuide>
-    <foundationTool>rectangle</foundationTool>
+    <foundationMode>rectangle</foundationMode>
   </DrawingSettingsDefaults>
 
 </ConstructionSnapping>
