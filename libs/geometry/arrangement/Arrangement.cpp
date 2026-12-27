@@ -199,33 +199,8 @@ namespace geometry {
 
 	} // namespace
 
-	struct ArrangementWorkspace::Storage {
-		std::vector<WorkSegment> work;
-		std::vector<WorkSegment> next;
-		std::vector<Box>		 boxes;
-		SegmentGrid				 grid;
-		std::vector<std::size_t> fill;
-		std::vector<std::size_t> lastSeen;
-		std::vector<Vec2i64>	 cuts;
-		std::vector<Piece>		 pieces;
-	};
-
-	ArrangementWorkspace::ArrangementWorkspace() : store(std::make_unique<Storage>()) {}
-	ArrangementWorkspace::~ArrangementWorkspace()											  = default;
-	ArrangementWorkspace::ArrangementWorkspace(ArrangementWorkspace&& other) noexcept			  = default;
-	ArrangementWorkspace& ArrangementWorkspace::operator=(ArrangementWorkspace&& other) noexcept = default;
-
 	Arrangement buildArrangement(const std::vector<InputSegment>& segments) {
-		ArrangementWorkspace workspace;
-		Arrangement			 out;
-		buildArrangement(segments, workspace, out);
-		return out;
-	}
-
-	void buildArrangement(const std::vector<InputSegment>& segments, ArrangementWorkspace& workspace, Arrangement& out) {
-		ArrangementWorkspace::Storage& ws	= workspace.storage();
-		std::vector<WorkSegment>&	   work = ws.work;
-		work.clear();
+		std::vector<WorkSegment> work;
 		for (const InputSegment& in : segments) {
 			if (in.a == in.b) {
 				continue; // reject zero-length input
@@ -242,12 +217,13 @@ namespace geometry {
 		// distinct interior points is bounded: a cut lies in its segment's box
 		// (clampToBox) and is never an end, so each piece's squared length, an
 		// integer, is below its parent's, and every chain of splits ends.
-		bool					  changed  = !work.empty();
-		std::vector<Vec2i64>&	  cuts	   = ws.cuts;
-		std::vector<WorkSegment>& next	   = ws.next;
-		std::vector<Box>&		  boxes	   = ws.boxes;
-		SegmentGrid&			  grid	   = ws.grid;
-		std::vector<std::size_t>& lastSeen = ws.lastSeen;
+		bool					 changed = !work.empty();
+		std::vector<Vec2i64>	 cuts;
+		std::vector<WorkSegment> next;
+		std::vector<Box>		 boxes;
+		SegmentGrid				 grid;
+		std::vector<std::size_t> fill;
+		std::vector<std::size_t> lastSeen;
 		while (changed) {
 			changed = false;
 			next.clear();
@@ -255,7 +231,7 @@ namespace geometry {
 			for (const WorkSegment& s : work) {
 				boxes.push_back(boxOf(s));
 			}
-			buildSegmentGrid(boxes, grid, ws.fill);
+			buildSegmentGrid(boxes, grid, fill);
 			lastSeen.assign(boxes.size(), SIZE_MAX);
 
 			for (std::size_t i = 0; i < work.size(); ++i) {
@@ -314,7 +290,7 @@ namespace geometry {
 		}
 
 		// Canonicalize vertices: the unique points, sorted, indexed by position.
-		out.vertices.clear();
+		Arrangement out;
 		for (const WorkSegment& s : work) {
 			out.vertices.push_back(s.a);
 			out.vertices.push_back(s.b);
@@ -327,8 +303,7 @@ namespace geometry {
 
 		// Edges keyed by canonical {from,to} (from < to). Coincident pieces land on the
 		// same key, so sorting gathers them and their sources merge into one edge.
-		std::vector<Piece>& pieces = ws.pieces;
-		pieces.clear();
+		std::vector<Piece> pieces;
 		for (const WorkSegment& s : work) {
 			if (s.a == s.b) {
 				continue; // defensive: never emit zero-length
@@ -338,23 +313,17 @@ namespace geometry {
 			pieces.push_back({std::min(u, v), std::max(u, v), s.source});
 		}
 		std::sort(pieces.begin(), pieces.end());
-		// Edges left from the last build keep their provenance storage.
-		std::size_t edgeCount = 0;
 		for (std::size_t i = 0; i < pieces.size();) {
-			if (out.edges.size() == edgeCount) {
-				out.edges.emplace_back();
-			}
-			ArrangementEdge& edge = out.edges[edgeCount++];
+			ArrangementEdge& edge = out.edges.emplace_back();
 			edge.from			  = pieces[i].from;
 			edge.to				  = pieces[i].to;
-			edge.provenance.clear();
 			for (; i < pieces.size() && pieces[i].from == edge.from && pieces[i].to == edge.to; ++i) {
 				if (edge.provenance.empty() || edge.provenance.back() != pieces[i].source) {
 					edge.provenance.push_back(pieces[i].source);
 				}
 			}
 		}
-		out.edges.resize(edgeCount);
+		return out;
 	}
 
 } // namespace geometry

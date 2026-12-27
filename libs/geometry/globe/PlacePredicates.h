@@ -3,7 +3,6 @@
 #include "../predicates/Predicates.h"
 #include "Place.h"
 
-#include <compare>
 #include <optional>
 
 // Exact questions about places (docs/technical/world-coordinates.md section 3.1). Lines are the shortest on the ground.
@@ -60,8 +59,5 @@ namespace geometry::globe {
 	};
 
 	PlaceIntersection intersectSegments(const Planet& planet, const Segment& first, const Segment& second);
-
-	// Which of two segments that meet `edge` does so nearer its start. Neither runs along it.
-	std::strong_ordering compareAlongEdge(const Segment& edge, const Segment& first, const Segment& second);
 
 } // namespace geometry::globe

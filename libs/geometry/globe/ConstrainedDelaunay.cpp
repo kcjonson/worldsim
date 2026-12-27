@@ -59,9 +59,6 @@ namespace geometry::globe {
 		  public:
 			using Point = Place;
 
-			// Recovering a constraint picks its triangles by the same test, so there is nothing left to flip.
-			static constexpr bool kRestoresAtEnd = false;
-
 			GlobeKind(const std::vector<Place>& places, const Corners& frame)
 				: corners(frame) {
 				sizes.reserve(places.size() + corners.size());
@@ -126,8 +123,6 @@ namespace geometry::globe {
 		class FaceKind {
 		  public:
 			using Point = Place;
-
-			static constexpr bool kRestoresAtEnd = false;
 
 			// Nothing when the places aren't all on one face, or are too far apart.
 			static std::optional<FaceKind> of(const Planet& planet, const std::vector<Place>& places, const Corners& frame) {

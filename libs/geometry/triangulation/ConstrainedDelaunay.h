@@ -13,9 +13,9 @@
 // Vertices go in first, in index order, each located by a visibility walk and
 // spliced in with Lawson flips. Then each constraint is recovered by clearing the
 // triangles it crosses and retriangulating the pseudo-polygon on either side
-// (Anglada 1997), and a last Lawson pass restores the Delaunay property on every
-// unconstrained edge. Every decision is an exact orientation or inCircle sign and
-// nothing depends on hash order, so the result is a pure function of the input.
+// (Anglada 1997), which leaves every unconstrained edge Delaunay. Every decision is
+// an exact orientation or inCircle sign and nothing depends on hash order, so the
+// result is a pure function of the input.
 //
 // The triangulation covers a frame rectangle strictly enclosing the input, so
 // every input vertex is interior and there is no convex-hull special case.
@@ -53,7 +53,7 @@ namespace geometry {
 	// coordinate differences reach three times that extent and must stay within the
 	// ~2^30 mm inCircle is exact for (inputs up to ~350 km across). Absolute
 	// coordinates may be large, within +/-2^61 mm, which keeps the extent and the frame's
-	// corners inside int64; world coordinates sit many orders of magnitude inside that.
+	// corners inside int64.
 	ConstrainedDelaunay buildConstrainedDelaunay(
 		const std::vector<Vec2i64>& vertices, const std::vector<std::array<std::uint32_t, 2>>& constraints);
 
