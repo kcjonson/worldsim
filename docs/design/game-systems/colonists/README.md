@@ -37,6 +37,7 @@ This folder contains all design documents related to colonist behavior and mecha
 | [Preferences](./preferences.md) | Colonists' own likes and dislikes of work, food, materials, animals, rooms |
 | [Clothing](./clothing/README.md) | What colonists wear, how they choose and change it, how garments are made |
 | [Ownership](./ownership.md) | Clothes, tools, beds, and storage that belong to one colonist |
+| [Hauling priority](./hauling-priority.md) | Proposed: what a hauler does next, as one weighted score |
 | [Equipment](./equipment.md) | Hands, belt, and pack |
 
 ---
