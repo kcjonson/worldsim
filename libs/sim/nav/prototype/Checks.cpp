@@ -46,8 +46,9 @@ namespace prototype {
 		constexpr double kSameMeters = 0.01; // corners are rounded to millimetres
 		// Some 2 cm is seen. Trees left out of one of two meshes have shown as little as 9.
 		constexpr double kMostByTightBends = 0.05;
-		// The most that the game's own search may be wrong by before a difference is held against the variant.
-		constexpr double kMostBySearchBug = 0.25;
+		// The most by which the better of two directions may differ where a mesh's two disagree. 5.2 cm is the most seen, in some
+		// 1,800 animals' ways at full size, and trees left out have shown as 9.
+		constexpr double kMostBySearchBug = 0.08;
 		// Round the ends of Walls.h, sharp bends on an open plain: 5.7 cm is seen, and a wrong wall is metres.
 		constexpr double kMostByTightWalls = 0.1;
 		// How far apart every two states of Walls.h have to be.
@@ -297,6 +298,7 @@ namespace prototype {
 				if (isFault && apart < kMostBySearchBug) {
 					++excused;
 					most = std::max(most, apart);
+					excuses += "; route " + std::to_string(route.id) + " " + bothText(has) + " against " + bothText(wanted);
 				} else if (isTight && apart < mostByTight) {
 					++tight;
 					mostTight = std::max(mostTight, apart);
@@ -315,7 +317,7 @@ namespace prototype {
 					for (std::size_t at = 0; at < std::min<std::size_t>(faults.size(), 12); ++at) {
 						detail += " " + std::to_string(faults[at]);
 					}
-					detail += ", " + std::to_string(excused) + " of them different by up to " + std::to_string(most) + " m";
+					detail += ", " + std::to_string(excused) + " of them let through with ways different by up to " + std::to_string(most) + " m" + excuses;
 				}
 				if (tight > 0) {
 					detail += "; cut corners: " + std::to_string(tight) + " different by up to " + std::to_string(mostTight) + " m";
@@ -325,6 +327,8 @@ namespace prototype {
 
 		  private:
 			static constexpr std::size_t kListed = 4;
+
+			static std::string bothText(const BothWays& ways) { return metersText(ways.there) + " and back " + metersText(ways.back); }
 
 			const CountryMap&		   map;
 			const char*				   what;
@@ -337,6 +341,7 @@ namespace prototype {
 			double					   mostTight = 0.0;
 			std::vector<std::uint32_t> faults;
 			std::string				   list;
+			std::string				   excuses;
 		};
 
 		BothWays waysOf(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
@@ -831,7 +836,11 @@ namespace prototype {
 	}
 
 	std::vector<CheckResult> checkInterface(const CountryMap& map, const Play& play) {
-		const Budgets			 budgets = Budgets::ofPlay();
+		// Little enough that both areas want all of it at once, and that trees are left for a later batch.
+		Budgets budgets = Budgets::ofPlay();
+		budgets.grounds = 1;
+		budgets.solids = 8;
+		budgets.removals = 4;
 		WaitClock				 waits;
 		FakeMesh				 fake({.map = map, .play = play, .waits = waits, .budgets = budgets});
 		const Played			 played = playCounted(fake, false, play, budgets, false, 0.0);
