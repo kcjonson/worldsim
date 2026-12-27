@@ -1,15 +1,15 @@
 # Doors: technical design
 
-**Status:** approved with its design, [Doors](../design/game-systems/world/doors.md), 2026-12-27. Nothing here is built.
+**Status:** approved with its design, [Doors](../design/game-systems/world/doors.md), 2026-12-27. Built; timing (section 7.1) is still to come, and the scenario hasn't been played.
 **Created:** 2026-12-26
 
 How a door's state and setting are stored, what reads each, and how a door opens in a busy base without a nav patch, a rebuilt wall view, or every colonist looking again.
 
-## 1. What a door is today
+## 1. What a door was before this design
 
-Checked against `main` on 2026-12-26, commit d46b5706.
+Checked against `main` on 2026-12-26, commit d46b5706, before any of it was built.
 
-| Part | Today |
+| Part | Then |
 |---|---|
 | Record | `construction::Opening` (`libs/sim/construction/ConstructionWorld.h`) holds the wall, the place along it, type, material, thickness preset, and blueprint or built. No open, closed, or lock |
 | Sight | Passes through every built door, always. `materials.xml` gives Door `transparentToSight` true, and `structureOutline` (`libs/sim/vision/globe/StructureOutline.cpp`) cuts the wall's sight outline at every built opening of such a type. The opening's own two faces are kept in `outline.openings` whatever the flag, which is how a colonist comes to know the door |
@@ -64,7 +64,7 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 ## 4. Sight
 
-**The leaf is a body of its own.** The wall's outline is cut at every built door, as it is now, and never changes when a door does. A closed door whose definition isn't transparent adds one opaque body to `SightBodies`: the opening's footprint, run a few millimetres into each jamb so that no line slips between leaf and wall. It is opaque whatever its size, as the pieces that join two walls are. Opening the door takes the body out. That is four edges in or out of the grid, with no outline worked out and no other body touched. The faces a colonist knows a door by stay where they are, so a closed door is still learned by its own face being seen, and never by its wall.
+**The leaf is a body of its own.** The wall's outline is cut at every built door and never changes when a door does. A closed door whose definition isn't transparent adds one opaque body to `SightBodies`: the opening's footprint, run a few millimetres into each jamb so that no line slips between leaf and wall. It is opaque whatever its size, as the pieces that join two walls are. Opening the door takes the body out. That is four edges in or out of the grid, with no outline worked out and no other body touched. The faces a colonist knows a door by stay where they are, so a closed door is still learned by its own face being seen, and never by its wall.
 
 **Only those who see it look again.** `VisionSystem` now rebuilds every observer when `wallSight.generation()` moves. A leaf doesn't move it. Instead each build records the doors that its polygon meets, taken before forest thins it, with each one's revision. On a pass, an observer is due if any of those revisions has moved. That covers every case: a door opening was a face they could see, and a door closing was a gap they could see into. A door out of their sight can't change what they see.
 
@@ -76,7 +76,7 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 ## 5. Nav, collision, and reach
 
-A lock is a rule for the search, not a change to the mesh. The nav system keeps a sorted, shared, unchanging list of locked opening ids (`nav::ClosedDoors`), made again when `doorSettingVersion()` or `version()` moves, between two slices of the route worker and never in a pause, and every search is handed the list as it stood when it was asked for. `traversable` refuses a face whose opening is on it, for the truth and for a belief alike. A wall the mover hasn't seen stays open to them, as today, so they can still set off for a wall they don't know of and learn of it there. Nothing in nav reads whether a door is open or closed.
+A lock is a rule for the search, not a change to the mesh. The nav system keeps a sorted, shared, unchanging list of locked opening ids (`nav::ClosedDoors`), made again when `doorSettingVersion()` or `version()` moves, between two slices of the route worker and never in a pause, and every search is handed the list as it stood when it was asked for. `traversable` refuses a face whose opening is on it, for the truth and for a belief alike. A wall the mover hasn't seen stays open to them, so they can still set off for a wall they don't know of and learn of it there. Nothing in nav reads whether a door is open or closed.
 
 - When the list changes, every search under way and every answer not yet taken is dropped, and whoever asked finds the ticket dead and asks again from where they stand. A search can't be put right by starting it again: its goals were picked by the old list, and its start is old too.
 - Locking stops whoever has the door still ahead on their route, by the list from section 3. They stand until they have another route, since walking on would take them into the doorway. Everybody else's route stays current. It moves `generation()`, as taking a door out does.
@@ -110,7 +110,7 @@ A flag in the graph's `shapeHash` would rebuild the whole graph's view on the ma
 
 The leaf alone can't be the part that is drawn or skipped. The outline, the highlight, and the cap turn in along a clear doorway's jambs, and at a shut door they run past it or step in only as far as its leaf. A leaf laid over a clear doorway would leave the jambs' lines showing at its ends, and a shut door would not look as it should. So the wall just round the door changes with it.
 
-A locked door's mark is an overlay, not built: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked that the player has seen and last saw shut, so a door locked out of sight gets its mark when somebody next sees it shut. It stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 0.35 m, kept between 10 and 22 ui px.
+A locked door's mark is an overlay, in no wall view: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked that the player has seen and last saw shut, so a door locked out of sight gets its mark when somebody next sees it shut. It stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 0.35 m, kept between 10 and 22 ui px.
 
 A door's panel has its setting as three choices of one click each, on a blueprint too, and once it's built a Door row that reads Open or Closed. The row and the mark read `showsDoorOpen`, never `DoorSystem`.
 
@@ -130,13 +130,15 @@ Known figures are from [Player visibility 6.8](./player-visibility.md), measured
 
 Neither state nor setting costs a nav patch, a room detection, or a wall view.
 
-### 7.1 How it will be measured
+### 7.1 How it's measured
+
+No timing result is recorded yet.
 
 **By count**, in unit tests, so that a slow machine can't fail them: over a colonist walking through a door and it closing behind them, `ConstructionWorld::version()` and the count of nav patches don't move, `viewBuilds` doesn't move, and `polygonBuildCount()` rises only for observers who see the door.
 
 **By time**, in the benches, on `main` and the branch, on a machine that `machine-load.mjs` calls idle or mostly idle:
 
-- a new `BM_SightTickDoor` beside `BM_SightTickWallBuilt`: one door of the town toggled each iteration, with 0, 1, 10, and 50 colonists in sight of it. The first should be too small to matter, and the last should stay under 2 ms in any one tick
+- `BM_SightTickDoor`, beside `BM_SightTickWallBuilt`: a house's front door opened or shut each iteration, with 0, 1, 10, and 50 colonists in the street in sight of it, timing the whole pass and its slowest frame. The first should be too small to matter, and the last should stay under 2 ms in any one tick
 - `BM_PlayerVisibilityRooms`, whose colonists already walk from room to room through doors, with `DoorSystem` running. Closed doors shorten what most looks see, so its mean should not rise
 
 **In the game**, `node scripts/perf.mjs capture --view town`, 60 buildings with a door each and colonists walking in and out, against `main`, by the rules in the [testing README](../testing/README.md#performance). It needs a fresh launch each time. The nightly batch leaves `town` out unless it's named, so the sight and drawing tasks name it.
@@ -145,21 +147,22 @@ Neither state nor setting costs a nav patch, a room detection, or a wall view.
 
 **Unit tests**, merged into the suites that already cover each path:
 
-- `DoorSystem`, new: opens for a route through it and not for one past it; stays open for a body in it, two passing, or a stray; closes after its hold; always open; locked with someone in it; a setting changed while paused; the same at 1x and 10x
-- `VisionSystem`: a target behind a closed door isn't seen, and is once it opens (`TargetVisibleThroughDoorGap` becomes this); an observer in the doorway sees both rooms; a closed door is learned from its own face and not from its wall; an observer with no sight of the door doesn't rebuild
+- `DoorSystem`: opens for a route through it and not for one past it; stays open for a body in it, two passing, or a stray; closes after its hold; always open; locked with someone in it; a setting changed while paused; the same at 1x and 10x
+- `VisionSystem`: a target behind a closed door isn't seen, and is once it opens; an observer in the doorway sees both rooms; a closed door is learned from its own face and not from its wall; an observer with no sight of the door doesn't rebuild
 - `WallSight`: no line passes between leaf and jamb, for each wall thickness and angle, and at every place in `WORLD_TEST_PLACE`
 - `PlayerVisibilitySystem`: a walk through a door that closes behind the walker leaves no gap in the seen ground
 - `NavigationSystem`: no way through a locked door, and one again when it's unlocked; a route under way asks again when its door is locked; a start in a locked doorway gets out; a stand point beside a locked door; reach through an ordinary closed door, and not through a locked one
 - `WallCollisionSystem`, `WallSides`, and the wall view: a locked door is solid, is no way out, and its state rebuilds no view
-- `ConstructionWorld`: the setting survives a split and a merge
+- `ConstructionWorld`: the setting survives a split and a merge (the merge in `FloorMerge`)
+- `LockedRooms`, `LockedInWarning`, `LockMarks`, and the opening's panel (`SelectionAdapter`): who a lock keeps in, when the warning comes and goes, which doors are marked and where, and what the panel shows
 
-**Scenarios.** A new `docs/testing/scenarios/60-doors.md`: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it, lock one in, unlock, take a locked door down. The steps that count on seeing through a shut door change with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
+**Scenarios.** [`60-doors.md`](../testing/scenarios/60-doors.md), written and not yet played: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it, lock one in, unlock, take a locked door down. The steps that counted on seeing through a shut door changed with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
 
 **Dev routes.** A `/api/dev` verb sets a door, and a `/api/state` view lists each door's id, place, setting, and state, so that a scenario needn't judge by eye.
 
 ## 9. Order of work
 
-Small tasks, each leaving the game whole.
+Small tasks, each leaving the game whole. 1 to 6 are built. Of 7, the scenario and docs are written; the scenario run and the `town` capture are still to come.
 
 1. The setting on `Opening`, its counter, kept through splits and merges, with the dev verb and state view.
 2. `DoorSystem`: the state, and the doors a route crosses. Nothing reads it yet but the state view.

@@ -9,7 +9,7 @@ Colonists reveal the ground: bright in sight, tinted once seen, black never seen
 
 ## Setup
 
-Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, so the landing is the same each run: forest, the drop at (-26, 25) (`/api/state?what=landing`), with a river south-west of it. Teleport Bob to (-23, -29) before step 1 (`/api/dev/teleport?colonist=<id>&to=-23,-29`): every place he walks to below is round there, north of the river and west of the creek. The sight steps spawn a `BigRock` (1.5 m tall, so too low to block sight) and a `TestTallBox` (2 m tall, 1.2 m square and centred on the spawn point, the tall opaque body; the spawn goes by the placement rules, so its whole square must be clear buildable ground). The verbs used are `/api/dev/` `spawn`, `ground`, `select`, `walls`, `opening`, `colonist`, `kill`, `teleport`, `reveal`, `time`, and `visibility?x=&y=` (seen, visible). To order drafted Bob to a point, jump the camera there and right-click the window's centre. Once he is drafted, never left-click empty ground with no tool active: that deselects him, which releases him. +y is south.
+Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, so the landing is the same each run: forest, the drop at (-26, 25) (`/api/state?what=landing`), with a river south-west of it. Teleport Bob to (-23, -29) before step 1 (`/api/dev/teleport?colonist=<id>&to=-23,-29`): every place he walks to below is round there, north of the river and west of the creek. The sight steps spawn a `BigRock` (1.5 m tall, so too low to block sight) and a `TestTallBox` (2 m tall, 1.2 m square and centred on the spawn point, the tall opaque body; the spawn goes by the placement rules, so its whole square must be clear buildable ground). The verbs used are `/api/dev/` `spawn`, `ground`, `select`, `walls`, `opening`, `door`, `colonist`, `kill`, `teleport`, `reveal`, `time`, and `visibility?x=&y=` (seen, visible); `/api/state?what=doors` gives each door's `id` and whether it is open. To order drafted Bob to a point, jump the camera there and right-click the window's centre. Once he is drafted, never left-click empty ground with no tool active: that deselects him, which releases him. +y is south.
 
 ---
 
@@ -45,8 +45,8 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 28. Build a 0.5 m wall from (-15.1, -64.95) to (-15.1, -64.45): a barely visible triangle behind it, about a metre long.
 29. Build a 2 m wall from (-15.1, -62.7) to (-15.1, -60.7): a full shadow with soft sides.
 30. Build a closed wall loop (-20, -69.2), (-16, -69.2), (-16, -65.2), (-20, -65.2): a 4 m room.
-31. Add a door at (-18, -65.2) and a window at (-18, -69.2): a doorway in the south wall, a window in the north.
-32. Order Bob to (-18, -67.2): light leaves through the door and the window only, each beam soft-sided.
+31. Add a door at (-18, -65.2) and a window at (-18, -69.2): a door in the south wall, a window in the north. Note the door's id.
+32. Order Bob to (-18, -67.2): once the door reads `closed`, light leaves through the window only. `door?id=<id>&set=always-open`: it leaves by the doorway too, each beam soft-sided.
 33. Order him to (-18, -65.9): the beam through the door keeps a bright core.
 34. Set the game speed to 0 (`time?speed=0`): no one moves, Bob stays at (-18, -65.9).
 35. Spawn a colonist at (-28, -67.2), 8 m west of the room: along its west wall no dark strip, only the shadows off its two west corners.
@@ -71,7 +71,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 54. Build a wall from (-14, -35) to (-14, -29), 9 m east of Bob, and zoom 20 on it: the tint starts past it, on its east side.
 55. Look at its top: light tan, even.
 56. Turn reveal on: the top stays as it was. Turn reveal off.
-57. Build a closed room from (-25.8, -41.8) to (-18.2, -37.2) with a door in the middle of its south wall and a window 2.5 m to either side. Teleport Bob to (-22.8, -39.5), set the walls to full height, and view (-22, -39.5) at zoom 30: the walls' faces inside the room are lit from foot to top, each evenly. The south wall's outer face is dark but for the glass and the door, and light falls on the ground from under them.
-58. Teleport him to (-23, -33): the south wall's outer face is lit from foot to top, each other face he can't see is dark, and no light or dark fleck shows on any wall.
-59. Set the walls to short: the same faces are lit and dark.
+57. Build a closed room from (-25.8, -41.8) to (-18.2, -37.2) with a door in the middle of its south wall and a window 2.5 m to either side. Teleport Bob to (-22.8, -39.5), set the walls to full height, and view (-22, -39.5) at zoom 30: the walls' faces inside the room are lit from foot to top, each evenly. The south wall's outer face is dark but for the glass and the door, and light falls on the ground from under the windows only, the door `closed`. Set it `always-open`: light falls from the doorway too.
+58. Set that door `ordinary` and teleport him to (-23, -33): it reads `closed`, the south wall's outer face is lit from foot to top, each other face he can't see is dark, and no light or dark fleck shows on any wall.
+59. Set the walls to short: the same faces are lit and dark, the door still `closed`.
 60. Click Release, then exit.

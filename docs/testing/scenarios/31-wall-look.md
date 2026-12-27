@@ -28,7 +28,9 @@ stands on the point he is sent to, his figure drawn upward (north) from it, and 
 sorts him by: at `-39.7,16.8` he is just north of the south wall's inner face (y 16.9), at `-39.7,17.3`
 south of its outer face (y 17.1). Step 107's storage container is 0.54 m deep, its body
 flush with that inner face. Steps 114 to 116 take Bob through step 112's doorway at x -42: at `-42,16.95` he is
-at the wall's centreline, at `-42,17.15` south of its outer face. Steps 120 to 140 are the full-height view
+at the wall's centreline, at `-42,17.15` south of its outer face. Teleported there with time stopped he leaves the door shut; on step 116's walk the leaf
+goes before he reaches the doorway and is back about a second after he leaves it. A door's setting takes hold only
+while time runs, so where a step sets one, run `time?speed=1` until `what=doors` reads the new `state`, then `time?speed=0`. Steps 120 to 140 are the full-height view
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `-40.5,16.4` Bob, north of the south wall, is behind its face.
@@ -255,7 +257,8 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 116. `teleport?colonist=<BOB_ID>&to=-42,15.9`, `time?speed=1`, and
      `order?colonist=<BOB_ID>&order=relieve_here&at=-42,18` (the order walks him to the point): Bob walks south
      through the doorway, behind the wall and the door until his feet pass the south face and over both after,
-     with no moment when the leaf or a jamb is on the other side of him from the cap. `time?speed=0`.
+     with no moment when the leaf or a jamb is on the other side of him from the cap. The leaf is gone as he reaches it.
+     Wait for `what=doors` to read it `closed` before `time?speed=0`, or the steps below find no leaf.
 117. `spawn?def=Flora_TreeMaple&at=-43.5,17.3&n=1&scatter=0`: the maple's trunk and crown draw over the south wall.
 118. `camera&x=-42&y=15&zoom=3`: the room and step 108's wall are whole in the frame.
 119. `what=walls`: two graphs, `strips` 4 and 1, `stripsDrawn` 5, `chunksDrawn` 2.
@@ -283,7 +286,9 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 133. `camera&x=-41.1&y=16.6&zoom=12`: the door and the window are both in the middle of the frame, and the cap
      runs whole over them. The door's leaf stands between two darker jambs from the floor to its head, the
      wall's outline stepping in at its foot, and the window's glass sits in the face between its sill and its
-     head, a lighter sill strip under it.
+     head, a lighter sill strip under it. Then `door?id=<step 112's door>&set=always-open`: the doorway is clear from the
+     ground to its head, a jamb each side and the wall over it, and after `wall-view?view=short` clear too. Set it
+     `ordinary` (wait for `closed`) and `wall-view?view=full`.
 134. `camera&x=-42&y=15&zoom=1`: the walls running east to west are dark slabs standing on the floor, the door a
      darker patch and the window a blue-grey one on the south wall's face; the walls running north to south
      are lines. No wall is a line hanging clear of the floor with nothing under it.
@@ -292,7 +297,8 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 137. `camera&x=-42&y=15&zoom=1`: the east wall is a whole line with no sign of step 136's door. A line wall
      running north to south has no long face to show a door on, and its line runs over one.
 138. `wall-view?view=short`: `"status":"ok"`, `"view":"short"`, and the button reads "Short walls"; the east
-     wall's line breaks at step 136's door.
+     wall's line breaks at step 136's door, the break filled in the door's colour. Set that door `always-open`: the break
+     is bare. Set it `ordinary`: the colour is back.
 139. `camera&x=-42&y=15&zoom=3`: the walls are short again, as at step 118 with step 132's window in the south
      wall and step 136's door in the east wall.
 140. `what=walls`: `"view":"short"`, `"lift":0.08`.
