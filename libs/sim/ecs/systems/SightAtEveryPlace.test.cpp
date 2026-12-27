@@ -212,7 +212,7 @@ namespace ecs {
 					told.visible.push_back(askEverywhere(at, visibleEdgeMeters(place), [&](const world::WorldPoint& spot) {
 						return visibility.isVisible(spot);
 					}));
-					const PlayerVisibilitySystem::DrawnShape* shape = visibility.drawnVisible(colonist);
+					const PlayerVisibilitySystem::DrawnShape* shape = visibility.drawnVisible(colonist, ecs::placeOf(world, colonist));
 					if (shape == nullptr) {
 						ADD_FAILURE() << "nothing drawn bright at step " << step;
 						return told;

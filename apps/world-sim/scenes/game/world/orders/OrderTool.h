@@ -17,6 +17,7 @@
 #include <ecs/MarkRegistry.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/rendering/DrawnMovers.h>
 
 #include <glm/vec2.hpp>
 
@@ -42,7 +43,8 @@ namespace ecs {
 namespace world_sim {
 
 	/// A thing an order tool may touch: `target`, a placed thing or a creature, of `defNameId` standing at `point`, which
-	/// a mark of `kind` takes, counted as `noun`, and the mark on it now (null when unmarked).
+	/// a mark of `kind` takes, counted as `noun`, and the mark on it now (null when unmarked). A creature's `point` is
+	/// where the player sees it (orderCreature), and no order is given to that spot.
 	struct OrderThing {
 		ecs::MarkTarget						   target;
 		uint32_t							   defNameId = 0;
@@ -81,8 +83,9 @@ namespace world_sim {
 	[[nodiscard]] OrderPlan planClick(OrderToolPick tool, bool ctrl, std::span<const OrderThing> under);
 
 	/// Makes the plan's change through the mark registry, the way the selection panel's button does (MarkOrder.h): how
-	/// many things it changed.
-	std::size_t applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now);
+	/// many things it changed. A creature's mark names it, and keeps where it stands in `world`, not where it was drawn as
+	/// the player pointed at it.
+	std::size_t applyOrder(const ecs::World& world, ecs::MarkRegistry& marks, const OrderPlan& plan, double now);
 
 	/// The label beside the pointer while dragging: the change and the count of each noun, the most first and a tie in
 	/// the order the nouns were met ("Chop 5 trees", "Unmark 1 tree", "Cancel 3 trees, 2 rocks"); empty when the plan
@@ -97,10 +100,12 @@ namespace world_sim {
 		const assets::PlacementExecutor& placement;
 		const ecs::SpawnedHarvestables&	 spawned;
 		/// Its wild animals, which a huntable kind takes. Not const: World::view, which looks through them, is not.
-		ecs::World&					 world;
-		const assets::EntryLibrary&	 entries;
-		const assets::AssetRegistry& registry;
-		const ecs::MarkRegistry&	 marks;
+		ecs::World& world;
+		/// Where its animals are drawn, which is where they are found.
+		const worldview::DrawnMovers& movers;
+		const assets::EntryLibrary&	  entries;
+		const assets::AssetRegistry&  registry;
+		const ecs::MarkRegistry&	  marks;
 		/// A thing is found only where the player has seen, a creature only while it stands in sight.
 		PlayerSight sight;
 		/// Where the player last saw each hunted creature: one out of sight is found by its held badge. Null for the dev
@@ -129,7 +134,7 @@ namespace world_sim {
 	/// mark kind takes it.
 	[[nodiscard]] std::optional<OrderThing> orderThing(const OrderWorld& from, world::WorldPoint point, const assets::PlacedEntity& placed);
 
-	/// The wild animal `creature` is to the order tools, at its feet while it is in sight, and while it is out of sight and
+	/// The wild animal `creature` is to the order tools, at its feet as drawn while it is in sight, and while it is out of sight and
 	/// the player's mark is on it, at its held badge's top. None once it is gone, while it is out of sight otherwise, or
 	/// when no mark kind takes it.
 	[[nodiscard]] std::optional<OrderThing> orderCreature(const OrderWorld& from, ecs::EntityID creature);

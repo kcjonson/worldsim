@@ -20,6 +20,8 @@
 // cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
 // without it. Each cover's script is readied once and kept until the asset registry reloads.
 
+#include "world/rendering/DrawnAnimation.h"
+#include "world/rendering/DrawnMovers.h"
 #include "world/rendering/FigureBuilder.h"
 #include "world/rendering/FigureKey.h"
 #include "world/rendering/PackagedLayout.h"
@@ -35,7 +37,6 @@
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <cedar/graphics/Rect.h>
-#include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
 #include <ecs/figure/WornLooks.h>
@@ -97,11 +98,12 @@ namespace worldview {
 		/// (GameViewConfig::revision), those being built included.
 		void beginFrame(const Frame& frame);
 
-		/// Takes `entity` into the frame: a creature whose def is the figure def `def`, doing what `pose` says. Its clip is
-		/// advanced and its turn eased in its AnimationState, and its key's mesh asked for when it is not the one it holds.
+		/// Takes `entity` into the frame: a creature whose def is the figure def `def`, drawn as `mover` has it. Its clip is
+		/// advanced and its turn eased in `animation`, and its key's mesh asked for when it is not the one it holds.
 		/// In view is with its origin no further from the visible ground than its own height and a half. A mesh that
 		/// cannot be built is logged once a person and not tried again until the registry is cleared.
-		void add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
+		void
+		add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const DrawnMover& mover, DrawnAnimation& animation);
 
 		/// Once every figure of the frame is in: builds, all together, the meshes that figures in view cannot be drawn
 		/// without.
@@ -229,7 +231,7 @@ namespace worldview {
 			uint64_t frame = 0;
 			const Look*								  look = nullptr;
 			std::vector<ecs::EntityID>				  worn; ///< the garments `look` was made from
-			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
+			glm::vec2								  ground{0.0F};		///< where its pose or its place puts it
 			bool									  atPosePoint = false;
 			std::optional<float>					  restingKey;
 			glm::vec2								  position{0.0F};
@@ -245,14 +247,10 @@ namespace worldview {
 			bool needed = false; ///< it cannot be drawn until its pose's mesh is built
 			/// The turn his pose asks for this frame, in radians.
 			float turn = 0.0F;
-			/// What he has in both arms, null with nothing, and what of his inventory it was looked up from, so the
-			/// registry is asked again only when that changes.
+			/// What he has in both arms, null with nothing, and the load it was looked up from, so the registry is asked
+			/// again only when that changes.
 			std::shared_ptr<const CarriedLook> carried;
-			bool							   carriedRead = false;
-			uint64_t						   carriedPackage = 0; ///< the packaged entity's id and one, 0 for an armful
-			ecs::EntityID					   carriedItem = ecs::kInvalidEntity; ///< the armful's one unique thing
-			std::string						   carriedDef;
-			uint32_t						   carriedQuantity = 0;
+			std::optional<DrawnMover::Load>	   carriedLoad;
 			/// Whether his mesh is cut for it, so it is drawn between the mesh's two runs; else it is on the ground by
 			/// him. The turn it has: his while he holds it, and the last he held it at once it is down. How many
 			/// records it has this frame. One he never held in this view (he came into view lying down) has his heading.
@@ -309,10 +307,10 @@ namespace worldview {
 		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
-		/// Reads what `entity` has in both arms into `mine` (4.11), from what the sim already holds: a packaged thing
-		/// he has lifted is that item on its crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on
-		/// the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
-		void readCarried(ecs::World& world, ecs::EntityID entity, Held& mine);
+		/// Looks up what `mine` draws for what he has in both arms (4.11): a packaged thing he has lifted is that item on
+		/// its crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on the ground.
+		/// Anything else he has (in one hand, on the belt, in the pack) is not drawn.
+		void lookUpCarried(const ecs::World& world, const std::optional<DrawnMover::Load>& load, Held& mine);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook(const std::string& itemDefName);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const ecs::World& world, const std::string& defName, ecs::EntityID uniqueItem, uint32_t quantity);
 		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's and its item's

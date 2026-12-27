@@ -6,7 +6,6 @@
 #include "World.h"
 #include "components/Action.h"
 #include "components/AgentRadius.h"
-#include "components/AnimationState.h"
 #include "components/Appearance.h"
 #include "components/DecisionTrace.h"
 #include "components/FacingDirection.h"
@@ -139,7 +138,6 @@ namespace ecs {
 		}
 		world.addComponent<MovementTarget>(entity, movement);
 		world.addComponent<FacingDirection>(entity, FacingDirection{});
-		world.addComponent<AnimationState>(entity, AnimationState{});
 		world.addComponent<Appearance>(entity, Appearance{kind->name, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world.addComponent<NeedsComponent>(entity, NeedsComponent(kind->needs));
 		// A route is planned over what its mover has seen, so an animal keeps a sight radius for its routes; it has no

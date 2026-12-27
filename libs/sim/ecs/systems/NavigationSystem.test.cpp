@@ -2007,7 +2007,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 		ASSERT_TRUE(shape.has_value());
 		ASSERT_EQ(shape->path, blocker == Blocker::None ? VisionSystem::SightPath::Leg : VisionSystem::SightPath::Polygon);
 		// He has stood still, so on every path it lies round zero in the frame where he stands.
-		const PlayerVisibilitySystem::DrawnShape* const drawn = visibility.drawnVisible(observer);
+		const PlayerVisibilitySystem::DrawnShape* const drawn = visibility.drawnVisible(observer, ecs::placeOf(world, observer));
 		ASSERT_NE(drawn, nullptr);
 		const world::Frame						standingFrame = drawn->frame;
 		const std::vector<geometry::Vec2i64>	bright = drawn->outline;
@@ -2041,7 +2041,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 
 		const std::uint64_t forestBuilds = visibility.drawnForestBuildCount();
 		world.update(0.016F);
-		ASSERT_TRUE(visibility.drawnVisible(observer) != nullptr);
+		ASSERT_TRUE(visibility.drawnVisible(observer, ecs::placeOf(world, observer)) != nullptr);
 		EXPECT_EQ(visibility.drawnForestBuildCount(), forestBuilds) << "a frame between builds builds no forest shape";
 
 		std::int64_t east = 0;

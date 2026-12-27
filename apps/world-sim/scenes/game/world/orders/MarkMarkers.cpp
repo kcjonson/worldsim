@@ -575,11 +575,12 @@ namespace world_sim {
 				cedar::Vec2		  centre;
 				const char*		  id = "order-preview-badge";
 				if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target); creature != nullptr && cluster.count == 1) {
-					// Over the creature where it is now while it is in sight: it may have walked on since the plan was worked
+					// Over the creature where it is drawn now while it is in sight: it may have walked on since the plan was worked
 					// out. A merged badge stands where the plan found its creatures, re-binned at each new plan only, since
 					// binning every frame would undo what keeps a drag frame free of work per thing.
 					centre = args.camera.worldToScreen(
-						followSighting(thing.point, args.world, creature->entity, args.sight, args.boxes, args.camera.ground()).value_or(thing.point),
+						followSighting(thing.point, args.world, args.movers, creature->entity, args.sight, args.boxes, args.camera.ground())
+							.value_or(thing.point),
 						args.viewportW, args.viewportH, args.pixelsPerMeter
 					);
 				} else if (cluster.count == 1) {

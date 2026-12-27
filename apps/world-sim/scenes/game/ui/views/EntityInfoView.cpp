@@ -347,6 +347,7 @@ namespace world_sim {
 
 	void EntityInfoView::update(
 		ecs::World&							   world,
+		const worldview::DrawnMovers&		   movers,
 		const assets::AssetRegistry&		   assetRegistry,
 		const assets::RecipeRegistry&		   recipeRegistry,
 		const Selection&					   selection,
@@ -354,7 +355,8 @@ namespace world_sim {
 		const ecs::RoomDetectionSystem*		   roomDetection
 	) {
 		const auto updateType = model.refresh(
-			selection, world, assetRegistry, recipeRegistry, modelCallbacks, getContext()->getClock().now(), constructionWorld, roomDetection
+			selection, world, movers, assetRegistry, recipeRegistry, modelCallbacks, getContext()->getClock().now(), constructionWorld,
+			roomDetection
 		);
 		switch (updateType) {
 			case EntityInfoModel::UpdateType::None:

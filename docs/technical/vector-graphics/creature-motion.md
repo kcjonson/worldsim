@@ -71,7 +71,7 @@ A part's drives apply in the order written, each onto what the earlier ones left
 
 ## Which clip plays
 
-Each frame, for a cutout creature with an `AnimationState`:
+Each frame, for a cutout creature that moves by itself (an `AgentRadius`):
 
 1. Moving: `walk`.
 2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: an item it is using names one with `<usePose motion>`, else the running action names one with `<action motion>`. A cutout creature takes the clip and the use pose's point only; a use pose's `facing`, `on`, and `hands` are a skeleton figure's. No deer behavior names a clip today, so a deer walks or stands.
