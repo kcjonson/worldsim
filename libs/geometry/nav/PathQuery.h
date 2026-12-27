@@ -24,16 +24,21 @@
 
 namespace geometry::nav {
 
-	// A search's work is counted in expansions, with what its wall gate asks charged as well,
-	// in units of which an expansion is kWorkPerExpansion: a triangle's first ask (a read: a
+	// A search's work is counted in expansions, with what grows apart from their number charged as
+	// well, in units of which an expansion is kWorkPerExpansion. The wall gate's asks: a triangle's first ask (a read: a
 	// belief test, the touched set and the search's memo of answers, and a few exact
 	// products) kWorkPerClearanceRead, a repeat (a lookup in that memo or the memo of a
-	// pair's answer) kWorkPerClearanceLookup. The ratios are an estimate of relative cost
-	// from counting what each does (an expansion pulls a funnel, scores a portal, and touches
+	// pair's answer) kWorkPerClearanceLookup. Following corridors back, which costs more the longer
+	// they are: a portal a string-pull reads (its label, and two to four turns)
+	// kWorkPerPortalPulled, and a pair of stretches compared (up to eight distances and leans)
+	// kWorkPerStretchCompared. The ratios are an estimate of relative cost
+	// from counting what each does (an expansion narrows a funnel, scores a portal, and touches
 	// the open set and two hash maps for each neighbour); nothing was timed.
 	constexpr std::int64_t kWorkPerExpansion		= 24;
 	constexpr std::int64_t kWorkPerClearanceRead	= 3;
 	constexpr std::int64_t kWorkPerClearanceLookup = 1;
+	constexpr std::int64_t kWorkPerPortalPulled = 1;
+	constexpr std::int64_t kWorkPerStretchCompared = 1;
 
 	// On points of the mesh's own kind.
 	template <typename Point> struct PathResultOn {
@@ -50,10 +55,15 @@ namespace geometry::nav {
 		std::int64_t peakOpenSet   = 0;
 		// The wall gate: width searches it ran against the belief, the triangles it asked the
 		// belief about (reads, each once a search), and its repeat asks of a triangle or a pair
-		// (lookups). Work is these and the expansions at their rates (kWorkPerExpansion).
+		// (lookups).
 		std::int64_t clearanceSearches = 0;
 		std::int64_t clearanceReads	   = 0;
 		std::int64_t clearanceLookups  = 0;
+		// Following corridors: the portals its string-pulls read, and the pairs of stretches it
+		// compared. Work is these, the gate's asks, and the expansions at their rates
+		// (kWorkPerExpansion).
+		std::int64_t portalsPulled = 0;
+		std::int64_t stretchesCompared = 0;
 
 		// The returned walk's length.
 		double cost = 0.0;
@@ -127,8 +137,8 @@ namespace geometry::nav {
 	// is held to his disc (nav-mesh-variable-resolution.md, wall gaps). Each
 	// corridor is scored by a lower bound on its walk to the nearest goal (its funnel so
 	// far, then the best way on through the portal it last crossed), and a goal is
-	// accepted only at its exact string-pulled length, so the search returns the
-	// shortest walk of the corridors it keeps (see PathSearch.h's label cap).
+	// accepted only at its exact string-pulled length. A corridor is dropped only for one that
+	// is no longer whatever way they go on, so the search returns the shortest walk of all.
 	//
 	// Every step must be given the same mesh, unchanged since the search began or last
 	// restarted: ids it holds name that mesh's triangles. A caller that patches the mesh
@@ -162,10 +172,12 @@ namespace geometry::nav {
 		std::int32_t goalIndex() const;
 		// Expansions so far, the goal-side phase included.
 		std::int64_t expansions() const;
-		// Work charged so far, in expansions: an expansion is one, and the wall gate's reads
-		// and lookups their share (kWorkPerExpansion). A step is charged at most its count and
-		// one expansion more, the goal it accepts; reads its last expansion made past that are
-		// charged to the steps after it, a step that owes its whole count doing no expansion.
+		// Work charged so far, in expansions: an expansion is one, and the rest its share
+		// (kWorkPerExpansion). A step is charged at most its count and one expansion more, the goal
+		// it accepts. It does at most its count and what its last label takes, whose cost grows with
+		// the length of its corridor and the corridors it is compared with, and to accept a goal one
+		// more pull of the goal's corridor. What it did past the charge is charged to the steps after
+		// it, a step that owes its whole count doing nothing; what the last step owes is never charged.
 		std::int64_t work() const;
 
 		// Every triangle id the search has read, in the order first read.
