@@ -123,13 +123,19 @@ The foundation path is moved, never copied. The same change deletes `FoundationR
 
 ```cpp
 struct SnapShape {
-    ShapeKey              key;             // kind and id
-    const world::Frame*   frame;           // its own: guides run along its edges as it was drawn
-    geometry::RegionRings rings;
-    std::uint64_t         placementOrder;  // what common lengths rank by
+    ShapeKey                               key;                // kind and id
+    world::Frame                           frame;              // its own: guides run along its edges as it was drawn
+    geometry::RegionPolygon                own;                // its rings in that frame
+    std::optional<geometry::RegionPolygon> moved;              // and in the drawing's, where that is another
+    std::uint64_t                          placementOrder = 0; // what common lengths rank by
 };
-using SnapShapes = std::vector<SnapShape>;
+struct SnapShapes {
+    world::Frame           frame;  // the drawing's
+    std::vector<SnapShape> shapes; // ties break on this order
+};
 ```
+
+A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version or the frame changes.
 
 The list keeps the order the code walks now, foundations as `ConstructionWorld::foundations()` gives them, with fields after. Equal hits and equal guides are settled by walk order, so another order would snap differently.
 
