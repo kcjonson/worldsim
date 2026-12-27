@@ -85,7 +85,7 @@ namespace world_sim {
 		if (std::string refusal = store.shapeRefusal(ring); !refusal.empty()) {
 			return refusal;
 		}
-		if (construction::pointNearPole(frame, ring)) {
+		if (construction::ringNearPole(frame, ring)) {
 			return construction::validationReason(construction::ValidationCode::TooCloseToPole);
 		}
 		return areas.overlapRefusal(frame, ring);
