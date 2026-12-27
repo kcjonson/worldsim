@@ -606,9 +606,10 @@ public:
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
 
 	/// The most of its goods a load of `task`, brought for a storage container's minimum, puts down there: what that one is
-	/// short of while the rest scores better elsewhere (restGoesElsewhere), and else all it has room for. None for any other
-	/// put, and for food and tools, of which what he kept would pass for his own.
-	[[nodiscard]] std::optional<uint32_t> mostToPutIn(EntityID colonist, const Task& task) const;
+	/// short of, and of the rest what would not score better elsewhere (unitsElsewhere), as far as it has room for beside
+	/// what others bring. None for any other put, and for food and tools, of which what he kept would pass for his own.
+	/// `held` is how many he has.
+	[[nodiscard]] std::optional<uint32_t> mostToPutIn(EntityID colonist, const Task& task, uint32_t held) const;
 
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
@@ -1600,17 +1601,33 @@ private:
 		const ChainDecision& decision, uint32_t containerRoom, uint32_t underWay, EvaluatedOption& option, ChainOffer& offer
 	);
 
+	/// What a storage container asks for of an item, net of what others bring: a fill of its shortage, and storing at its level
+	/// for whatever else it has room for.
+	struct StorageRequest {
+		uint64_t		  root = 0;
+		EntityID		  container = kInvalidEntity;
+		world::WorldPoint at;
+		float			  levelPoints = 0.0F;
+		float			  fillPoints = 0.0F;
+		uint32_t		  shortage = 0;
+		uint32_t		  room = 0;
+		bool			  names = false; ///< its rules name the item, so stored goods go there for storing alone (mayPull)
+	};
+	/// What every storage container he may carry `item` to asks for.
+	[[nodiscard]] std::vector<StorageRequest> storageRequests(EntityID colonist, uint32_t item, ClaimExclusion self) const;
+	/// The same once a decision for each item.
+	[[nodiscard]] const std::vector<StorageRequest>& requestsNow(const ChainDecision& decision, uint32_t item);
+
 	/// What a load brought for a storage container's minimum holds past it, where he stands with it.
 	struct Rest {
-		uint32_t		  item = 0;
 		world::WorldPoint at;
 		EntityID		  pulledFrom = kInvalidEntity; ///< it never goes back there
 		bool			  wasStored = false;
 	};
-	/// Whether bringing `rest` in to another storage container, for its minimum or to store it, scores better than storing it
-	/// in `here`'s, at its level and with no walk. The terms are populatePriorityBonuses's for a carry-in: one added there that
-	/// differs between storage containers is added here.
-	[[nodiscard]] bool restGoesElsewhere(EntityID colonist, const GoalTask& here, const Rest& rest, ClaimExclusion self) const;
+	/// How many units the requests scoring better than storing `rest` in `here`'s, at its level and with no walk, take between
+	/// them. The terms are populatePriorityBonuses's for a carry-in: one added there that differs between storage containers
+	/// is added here.
+	[[nodiscard]] static uint32_t unitsElsewhere(std::span<const StorageRequest> requests, const StorageRequest& here, const Rest& rest);
 
 	/// The pile of `item` lying `at`; null for none.
 	[[nodiscard]] const struct ResourceStack* pileAt(uint32_t item, world::WorldPoint at) const;
@@ -1690,7 +1707,8 @@ private:
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
 	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
-	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
+	/// listed only when the query reads them. With `keptIsWorthMeters` another thing wins over the one kept by beating it by
+	/// more than that much walk. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
 	/// source query is gated on what each definition its take cuts asks (the tool, held or to be got, and the room its cut
 	/// needs), and notes
 	/// on `offer` a definition gated for want of room (ChainOffer::carryGated, ChainOffer::containerGated).
@@ -1700,7 +1718,8 @@ private:
 			std::size_t								alternates,
 			std::optional<PlaceKey>					keep,
 			std::optional<uint16_t>					keepSpot,
-			std::optional<float>					mealShortfall
+			std::optional<float>					mealShortfall,
+			float									keptIsWorthMeters = 0.0F
 	);
 
 	/// The world a query of `decision` reads, its storage containers left for the caller to list.
@@ -1814,6 +1833,8 @@ private:
 
 	/// The metres of the distance factor `points` of score are worth: what a priority or a margin is worth in walking.
 	[[nodiscard]] static float metersWorth(float points);
+	/// How many metres of trip a source is worth to `offer` for being a pile cut for the minimum it fills, 0 for any other.
+	[[nodiscard]] float boundPileMeters(const ChainOffer& offer, const queries::QueryCandidate& source) const;
 
 	/// How many metres nearer another source must be to take him off the one he is on.
 	[[nodiscard]] static float keepMarginMeters();
@@ -1899,6 +1920,12 @@ private:
 	DecisionTrace arrivalOptions;
 	/// This decision's work awaiting room, by chain offer; reused across colonists.
 	std::vector<AwaitingRoom> awaitingRoom;
+	/// What requestsNow has worked out this decision; reused across colonists.
+	struct RequestsRead {
+		uint32_t					item = 0;
+		std::vector<StorageRequest> requests;
+	};
+	std::vector<RequestsRead> requestsRead;
 	/// What pilesKnown has worked out this decision; reused across colonists.
 	std::vector<PilesKnown> knownPiles;
 	/// What leftOnceDelivered has worked out this decision; reused across colonists.
@@ -2054,6 +2081,9 @@ private:
 #ifdef DEVELOPMENT_BUILD
 	/// Shortfalls worked out since construction; tests read it to show each is worked out once a decision.
 	uint64_t cutShortfallsCounted = 0;
+	/// Storage containers storageRequests has read since construction; tests read it to show each is read once a decision for
+	/// an item, and nothing but storage containers.
+	mutable uint64_t storageRequestsRead = 0;
 #endif
 
 	/// The cuts, piles, and stored goods the deciding colonist could take, as rankGatheringLegs orders them: by

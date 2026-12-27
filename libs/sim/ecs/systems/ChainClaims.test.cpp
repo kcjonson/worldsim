@@ -5251,6 +5251,7 @@ namespace ecs::test {
 			system.loadWalk.reset();
 			system.awaitingRoom.clear();
 			system.knownPiles.clear();
+			system.requestsRead.clear();
 			system.leftAfterDeliveries.clear();
 			system.returnTrips.clear();
 			system.cutShortfalls.clear();
@@ -5584,56 +5585,113 @@ namespace ecs::test {
 		}
 	}
 
-	// Twelve Sticks for a Low box two short, cut or lying in a pile. The rest goes on 60 m to a Low one that is ten short, or to
-	// a Critical one short of nothing. A Low one short of nothing doesn't outscore storing them where he stands.
+	// Twelve Sticks for a Low box two short. Of a pile, he goes on with what scores better 60 m off: ten for a Low box as many
+	// short, or for a Critical one short of nothing, and one where the Critical has room for one. Cut, with only a Low box short
+	// of nothing there, all twelve go in at once.
 	TEST_F(HaulingScoreTest, WhatALoadHoldsPastAMinimumGoesWhereItScoresBest) {
-		struct Other {
+		struct Case {
 			const char*		name;
-			StoragePriority level;
-			uint32_t		minimum;
-			uint32_t		gets;
+			bool			isCut;
+			StoragePriority otherLevel;
+			uint32_t		otherMinimum;
+			uint32_t		otherMaximum;
+			uint32_t		goesOn;
 		};
-		for (const bool isCut : {true, false}) {
-			for (const Other& other :
-				 {Other{"Low and short", StoragePriority::Low, 10, 10}, Other{"Critical", StoragePriority::Critical, 0, 10},
-				  Other{"Low", StoragePriority::Low, 0, 0}}) {
-				SCOPED_TRACE(::testing::Message() << (isCut ? "cut, the other " : "a pile, the other ") << other.name);
-				startOver();
-				registerHarvestable("FullStickBush", "Stick", 12, 12);
-				const EntityID near = boxFor({10.0F, 0.0F}, "Stick", 0, 2);
-				world->getComponent<StorageConfiguration>(near)->rules.back().priority = StoragePriority::Low;
-				const EntityID far = boxFor({70.0F, 0.0F}, "Stick", 0, other.minimum);
-				world->getComponent<StorageConfiguration>(far)->rules.back().priority = other.level;
-				const std::array<EntityID, 1> colonist{createColonist({-3.0F, 0.0F})};
-				if (isCut) {
-					remember(colonist[0], {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
-				} else {
-					lay(colonist, {-3.0F, 0.0F}, stickId, 12);
-				}
-				ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") >= 12U; }));
-				EXPECT_EQ(stored(near, "Stick"), 12U - other.gets);
-				EXPECT_EQ(stored(far, "Stick"), other.gets);
+		for (const Case& each :
+			 {Case{"a Low one short", false, StoragePriority::Low, 10, 0, 10}, Case{"a Critical one", false, StoragePriority::Critical, 0, 0, 10},
+			  Case{"a Critical one with room for one", false, StoragePriority::Critical, 0, 1, 1},
+			  Case{"a Low one, and they are cut", true, StoragePriority::Low, 0, 0, 0}}) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			registerHarvestable("FullStickBush", "Stick", 12, 12);
+			const EntityID near = boxFor({10.0F, 0.0F}, "Stick", 0, 2);
+			world->getComponent<StorageConfiguration>(near)->rules.back().priority = StoragePriority::Low;
+			const EntityID far = boxFor({70.0F, 0.0F}, "Stick", 0, each.otherMinimum);
+			StorageRule&   rule = world->getComponent<StorageConfiguration>(far)->rules.back();
+			rule.priority = each.otherLevel;
+			if (each.otherMaximum > 0) {
+				rule.maxAmount = each.otherMaximum;
 			}
+			const std::array<EntityID, 1> colonist{createColonist({-3.0F, 0.0F})};
+			if (each.isCut) {
+				remember(colonist[0], {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+			} else {
+				lay(colonist, {-3.0F, 0.0F}, stickId, 12);
+			}
+			ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") > 0U; }));
+			EXPECT_EQ(stored(near, "Stick"), 12U - each.goesOn);
+			EXPECT_EQ(carried(colonist[0], "Stick"), each.goesOn);
+			EXPECT_TRUE(runUntil([&] { return stored(far, "Stick") == each.goesOn; }));
 		}
 	}
 
-	// Forty Sticks out of a Low box fill another's minimum of three, and the rest goes on to the High one. None of it is
-	// fetched again.
-	TEST_F(HaulingScoreTest, APullSharedOutIsNotFetchedBack) {
+	// Two loads for a box twenty short, fifteen and twelve, with another seven short: each leaves room for what the other
+	// brings, so between them they fill both and no more.
+	TEST_F(HaulingScoreTest, TwoLoadsForOneShortageFillItOnce) {
+		const EntityID near = boxFor({10.0F, 0.0F}, "Stick", 0, 20);
+		const EntityID far = boxFor({70.0F, 0.0F}, "Stick", 0, 7);
+		const std::array<EntityID, 2> haulers{createColonist({-3.0F, 0.0F}), createColonist({-3.0F, 4.0F})};
+		lay({&haulers[0], 1}, {-3.0F, 0.0F}, stickId, 15);
+		lay({&haulers[1], 1}, {-3.0F, 4.0F}, stickId, 12);
+		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 27U; }));
+		EXPECT_EQ(stored(near, "Stick"), 20U);
+		EXPECT_EQ(stored(far, "Stick"), 7U);
+	}
+
+	// Three Sticks are on their way to a box that takes ten and is five short. Of the twelve another cuts for the two missing,
+	// seven go in.
+	TEST_F(HaulingScoreTest, ALoadLeavesRoomUnderTheMaximumForWhatOthersBring) {
+		registerHarvestable("FullStickBush", "Stick", 12, 12);
+		const EntityID box = boxFor({10.0F, 0.0F}, "Stick", 0, 5);
+		world->getComponent<StorageConfiguration>(box)->rules.back().maxAmount = 10;
+		const std::array<EntityID, 1> bringer{createColonist({0.0F, 10.0F})};
+		lay(bringer, {-30.0F, 10.0F}, stickId, 3);
+		ASSERT_EQ(setsOutOn(bringer[0]), "haul_from_pile");
+		const EntityID cutter = createColonist({-3.0F, 0.0F});
+		remember(cutter, {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		for (int frame = 0; frame < 6000 && stored(box, "Stick") == 0U; ++frame) {
+			world->update(0.016F);
+			if (Task& task = *getTask(cutter); task.state == TaskState::Moving) {
+				ecs::setPosition(*world, cutter, task.targetPosition);
+				task.state = TaskState::Arrived;
+			}
+		}
+		EXPECT_EQ(stored(box, "Stick"), 7U);
+	}
+
+	// Forty Sticks out of a Low box, for another's minimum of three. He goes on with the rest in one trip, to the High box that
+	// names them and not to the nearer Critical one that takes them by category, and none is fetched again.
+	TEST_F(HaulingScoreTest, APullIsSharedOutInOneTripAmongThoseThatMayPull) {
 		const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
-		const auto					  box = [&](glm::vec2 at, StoragePriority level, uint32_t held, uint32_t minimum) {
-			 const EntityID made = boxFor(at, "Stick", held, minimum);
+		const auto					  box = [&](glm::vec2 at, const char* item, StoragePriority level, uint32_t held, uint32_t minimum) {
+			 const EntityID made = boxFor(at, item, 0, minimum);
+			 addItem(*world->getComponent<Inventory>(made), "Stick", held);
 			 world->getComponent<StorageConfiguration>(made)->rules.back().priority = level;
 			 remember(hauler[0], at, "StorageContainer", assets::CapabilityType::Storage);
 			 return made;
 		};
-		const EntityID giver = box({-20.0F, 0.0F}, StoragePriority::Low, 40, 0);
-		const EntityID low = box({10.0F, 0.0F}, StoragePriority::Low, 0, 3);
-		const EntityID high = box({20.0F, 0.0F}, StoragePriority::High, 0, 0);
-		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(high, "Stick") == 40U; }));
+		box({-20.0F, 0.0F}, "Stick", StoragePriority::Low, 40, 0);
+		const EntityID low = box({10.0F, 0.0F}, "Stick", StoragePriority::Low, 0, 3);
+		const EntityID high = box({20.0F, 0.0F}, "Stick", StoragePriority::High, 0, 0);
+		box({12.0F, 0.0F}, "*", StoragePriority::Critical, 0, 0);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") > 0U; }));
 		EXPECT_EQ(stored(low, "Stick"), 3U);
-		EXPECT_FALSE(runUntil([&] { return stored(high, "Stick") != 37U || carried(hauler[0], "Stick") > 0U; }, 2000));
-		EXPECT_EQ(stored(giver, "Stick"), 0U);
+		EXPECT_EQ(carried(hauler[0], "Stick"), 37U);
+		ASSERT_TRUE(runUntil([&] { return carried(hauler[0], "Stick") == 0U; }));
+		EXPECT_EQ(stored(high, "Stick"), 37U);
+		EXPECT_FALSE(runUntil([&] { return stored(low, "Stick") != 3U || stored(high, "Stick") != 37U; }, 2000));
+	}
+
+	// The pile cut for the box lies 100 m off, one like it at 3 m, and a bush at 30 m: he takes the first, and cuts nothing.
+	TEST_F(HaulingScoreTest, AFarPileCutForTheMinimumIsTakenBeforeANearBush) {
+		registerHarvestable("FullStickBush", "Stick", 5, 5);
+		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stick", 0, 5);
+		const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
+		world->getComponent<ResourceStack>(lay(hauler, {-100.0F, 0.0F}, stickId, 5))->boundFor = box;
+		lay(hauler, {3.0F, 0.0F}, stickId, 5);
+		remember(hauler[0], {0.0F, 30.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(-100.0F, 0.0F));
 	}
 
 	// Of two piles he could fill a minimum from, he takes the one cut for it, though the other is nearer.

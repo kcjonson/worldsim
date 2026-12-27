@@ -37,7 +37,7 @@ Waiting counts from when a thing was put down, dropped, or cut. A stone the worl
 
 What is missing below a minimum leaves out what others are already bringing.
 
-A pile remembers the container whose minimum its goods were cut or fetched for, while that one is short and takes them. A Critical container just as short, right beside the pile, gets the goods only when the other is about 180 m farther off. Goods for two containers that land in one pile count as all for the last one named. A hauler filling that container takes such a pile before any other. When the container is gone, the pile is like any other.
+A pile remembers the container whose minimum its goods were cut or fetched for, while that one is short and takes them. A Critical container just as short, right beside the pile, gets the goods only when the other is about 180 m farther off. Goods for two containers that land in one pile count as all for the last one named. A hauler filling that container takes such a pile before another unless its trip is over 300 m longer. When the container is gone, the pile is like any other.
 
 A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
 
@@ -59,7 +59,7 @@ Until loads can be mixed, every haul carries one kind of thing, pack or not. Goo
 
 A container short of its minimum asks for exactly what is missing, less what is on its way, and that request has the below-minimum worth. For whatever else it has room for it asks at its plain level. One load may serve both, or a second container.
 
-He sets out with a full load all the same. At the container he puts down what it is short of. The rest is weighed there against every other request for it, a fill or plain storing: leaving it here is worth this container's level with no walk, and bringing it to another is worth what that haul scores from where he stands. Where another scores better he takes the rest there, and otherwise it stays, between equals too. Goods taken out of storage go on only to a container that names them or is short of them, as for any pull, and never back where they came from.
+He sets out with a full load all the same. At the container he puts down what it is short of. The rest is weighed there against every other request for it, a fill or plain storing: leaving it here is worth this container's level with no walk, and bringing it to another is worth what that haul scores from where he stands. Where another scores better he takes there what it has room for, or, where only its fill scores better, what it is short of. Everything else stays, between equals too. Goods taken out of storage go on only to a container that names them or is short of them, as for any pull, and never back where they came from.
 
 Twelve sticks cut for a Low container short of 2, and another 60 m off:
 
@@ -69,7 +69,7 @@ Twelve sticks cut for a Low container short of 2, and another 60 m off:
 | Critical, not short | 0, 600 | go there |
 | Low, not short | 0, -300 | stay |
 
-Food and tools can't be shared out that way, since what he keeps would pass for his own. While the rest would score better elsewhere he fetches only what the first is missing.
+Food and tools can't be shared out that way, since what he keeps would pass for his own. While the rest would score better elsewhere he fetches that much less, though never less than the first is missing.
 
 ## Examples
 

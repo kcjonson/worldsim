@@ -356,7 +356,12 @@ namespace ecs {
 		if (inventory.leftHand.has_value() && inventory.rightHand.has_value()
 			&& inventory.leftHand->defName == inventory.rightHand->defName
 			&& ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory.leftHand->defName)) {
-			ecs::storeOrDrop(*world, inventory.putDown(), dropPosition, m_onDropResource);
+			const uint32_t item = assets::AssetRegistry::Get().getDefNameId(inventory.leftHand->defName);
+			Goods		   armful = inventory.putDown();
+			if (const Task* task = world->getComponent<Task>(colonist)) {
+				armful.boundFor = containerBoundFor(*task, item);
+			}
+			ecs::storeOrDrop(*world, std::move(armful), dropPosition, m_onDropResource);
 			return;
 		}
 		clearHandItem(colonist, inventory.leftHand, inventory, dropPosition, "left");

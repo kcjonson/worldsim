@@ -2234,17 +2234,21 @@ puts the work down ends it, and the goods he still holds are ranked afresh.
 
 A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Out of a storage
 container of a higher priority it is the shortage alone (`mostForRefill`). How much of it goes in is settled at the put
-(`AIDecisionSystem::mostToPutIn`): the shortage, net of what others bring, while the rest scores better elsewhere, and else
-all that fits. `restGoesElsewhere` compares what a carry-in to each other storage container would score from where he stands,
+(`AIDecisionSystem::mostToPutIn`): the shortage, and of the rest what would not score better elsewhere, as far as there is
+room beside what others bring. `unitsElsewhere` counts what would: the room of each storage container where storing it wins,
+and of one where only its fill does, the shortage. It compares what a carry-in to each other storage container would score from where he stands,
 its level, the walk, and the below-minimum worth, with this one's level alone; a tie stays. Goods pulled out of storage count
 only those that may pull them (`mayPull`), and never the one they came from. The chain ends there, or before the put when it
-comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores. Food and
+comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores, pulled goods
+to one that may pull them while any takes them. Food and
 tools of his own can't be told from what he would keep, so by the same comparison their load is cut to the shortage as it is
 offered. Work begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
 
 A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
-and a haul from it to that one, while it is short, scores `boundGoodsBonus`, whoever hauls. The nearest such pile is asked first by the haul's
-source query, as a kept target is, and taken while it can be. Of goods for two that land in one
+and a haul from it to that one, while it is short, scores `boundGoodsBonus`, whoever hauls. The haul's source query asks the
+nearest such pile first and gives it the bonus as metres of trip (`metersWorth`, 300 m for 1500), so the best other pile wins
+only by beating it by more, and the same metres count for it against a cut for the same goods. A source that tops a load up
+is only the cheapest. Of goods for two that land in one
 pile the last named wins. The id of one since gone matches nothing.
 
 #### A trip that ends for other work

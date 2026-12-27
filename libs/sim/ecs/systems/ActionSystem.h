@@ -443,6 +443,9 @@ private:
 		/// A `<work>` its guards do not let start (its target built, torn down, gone, or ordered demolished): the chain
 		/// ends and the creature decides again at once, as a builder arriving after completion is cleared; no refusal.
 		Ended,
+		/// A put whose goods all go elsewhere (AIDecisionSystem::mostToPutIn): the chain ends the same way, his next decision
+		/// bringing them in.
+		GoesElsewhere,
 	};
 
 	/// What a take lifted: units of an item.

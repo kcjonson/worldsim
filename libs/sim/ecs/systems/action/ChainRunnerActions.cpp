@@ -508,15 +508,14 @@ namespace ecs {
 			quantity = std::min(held, progress.goal.quantity + progress.goal.cargo);
 		}
 		const AIDecisionSystem* decisions = decisionSystem();
-		if (const auto most = decisions != nullptr ? decisions->mostToPutIn(actor.entity, actor.task) : std::nullopt) {
+		if (const auto most = decisions != nullptr ? decisions->mostToPutIn(actor.entity, actor.task, held) : std::nullopt) {
 			quantity = std::min(held, *most);
 			// Pulled goods go nowhere but where they are bound, and what he keeps goes elsewhere.
 			if (quantity < held && actor.task.pulledFrom != kInvalidEntity) {
 				actor.task.boundFor = kInvalidEntity;
 			}
 			if (quantity == 0) {
-				LOG_DEBUG(Engine, "[Chain] Its storage container is to have none of what it would put there now");
-				return DoStart::Ended;
+				return DoStart::GoesElsewhere;
 			}
 		}
 		PutReceiver receiver;

@@ -1209,6 +1209,7 @@ namespace ecs {
 		loadWalk.reset();
 		awaitingRoom.clear();
 		knownPiles.clear();
+		requestsRead.clear();
 		leftAfterDeliveries.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
@@ -1877,10 +1878,9 @@ namespace ecs {
 			}
 			const uint32_t quantity = stack->quantity;
 			LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, set down %u x %s to keep his own tool", entityId, quantity, item.c_str());
-			ecs::storeOrDrop(
-				*world, inventory.takeFromSlot(static_cast<size_t>(stack - inventory.items.begin()), quantity), position, onDropResource,
-				[this](EntityID container) { storageContainerChanged(container); }
-			);
+			Goods setDown = inventory.takeFromSlot(static_cast<size_t>(stack - inventory.items.begin()), quantity);
+			setDown.boundFor = containerBoundFor(task, itemId);
+			ecs::storeOrDrop(*world, std::move(setDown), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 			cargoGone(task, itemId, std::min(quantity, cargo));
 			return true;
 		};
@@ -1951,8 +1951,10 @@ namespace ecs {
 			while (std::optional<ItemStack>* hand = handWithGoods()) {
 				lifted.push_back(handsRequired == 1 ? liftFrom(*hand, (*hand)->quantity) : inventory.putDown(item));
 			}
-			bool stayed = false;
+			bool		   stayed = false;
+			const EntityID boundFor = containerBoundFor(task, itemId);
 			for (Goods& goods : lifted) {
+				goods.boundFor = boundFor;
 				const uint32_t quantity = goods.quantity();
 				// His own is no cargo.
 				const bool	   own = anyOwned(*world, goods);
@@ -2001,7 +2003,7 @@ namespace ecs {
 			return cargo.quantity == 0 || carriedAsOwn(m_registry.getDefinitionById(cargo.itemDefNameId));
 		});
 		for (const AbandonedCargo& cargo : tools) {
-			putAway(entity, inventory, cargo.itemDefNameId, cargo.quantity, position, "whose delivery ended");
+			putAway(entity, inventory, cargo.itemDefNameId, cargo.quantity, position, "whose delivery ended", cargo.bound.boundFor);
 		}
 	}
 
@@ -2034,18 +2036,19 @@ namespace ecs {
 		if (task.abandoned.empty() || !onDropResource) {
 			return false;
 		}
-		std::vector<uint32_t> unwanted;
+		std::vector<AbandonedCargo> unwanted;
 		std::erase_if(task.abandoned, [&](const AbandonedCargo& cargo) {
 			const bool wanted = isCarriedIn(trace, cargo.itemDefNameId);
 			if (!wanted) {
-				unwanted.push_back(cargo.itemDefNameId);
+				unwanted.push_back(cargo);
 			}
 			return !wanted;
 		});
 		bool any = false;
-		for (const uint32_t item : unwanted) {
+		for (const AbandonedCargo& cargo : unwanted) {
+			const uint32_t item = cargo.itemDefNameId;
 			// All he holds of it that is nobody's own: one shared unit is as good as another.
-			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "that nothing takes any more") || any;
+			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "that nothing takes any more", cargo.bound.boundFor) || any;
 		}
 		return any;
 	}

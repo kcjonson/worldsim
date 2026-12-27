@@ -2585,6 +2585,41 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(pull->belowMinimumBonus, assets::PriorityConfig::Get().calculateBelowMinimumBonus(1.0F)) << "all of it missing";
 	}
 
+#ifdef DEVELOPMENT_BUILD
+	// What storage asks for of a food, which sizes a refill of it, is asked of the storage containers alone, however many marks
+	// stand about, and of each once a decision, however many are short of it.
+	TEST_F(AIDecisionSystemTest, WhatStorageAsksForIsReadOnceADecision) {
+		auto& registry = assets::AssetRegistry::Get();
+		(void)registerPullItem(registry, "Wood");
+		assets::AssetDefinition food = *registry.getDefinition("Wood");
+		food.defName = "Nut";
+		food.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
+		registry.registerTestDefinition(std::move(food));
+		const uint32_t nutId = registry.getDefNameId("Nut");
+		registerStorageDef(registry, "StorageContainer");
+		for (int index = 0; index < 5; ++index) {
+			const glm::vec2 at{static_cast<float>(index) * 4.0F, 10.0F};
+			makeUmbrellaGoal(makeStorageContainer(at, "StorageContainer", "Nut", ecs::StoragePriority::Medium, /*qty=*/0, /*minAmount=*/5), at, nutId);
+		}
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addKnownEntity(colonist, {-5.0F, 0.0F}, nutId, assets::CapabilityType::Carryable);
+		const auto readsInADecision = [&] {
+			const uint64_t before = world->getSystem<AIDecisionSystem>().storageRequestsRead;
+			getTask(colonist)->clear();
+			requestDecision(*getTask(colonist));
+			world->update(0.016F);
+			return world->getSystem<AIDecisionSystem>().storageRequestsRead - before;
+		};
+		EXPECT_EQ(readsInADecision(), 5U);
+		for (int index = 0; index < 50; ++index) {
+			const glm::vec2 at{static_cast<float>(index), 20.0F};
+			regionMark(nutId, at, "chop", FootprintBounds{world::PointRing{}}, kLanding + at);
+		}
+		EXPECT_EQ(readsInADecision(), 5U);
+	}
+#endif
+
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).
 	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityStorageContainers) {
 		auto& registry = assets::AssetRegistry::Get();
