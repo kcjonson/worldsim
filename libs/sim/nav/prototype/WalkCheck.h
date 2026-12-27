@@ -24,4 +24,13 @@ namespace prototype {
 		bool keepsToDetailed
 	);
 
+	// The same over ground that is in two meshes, for a walker who may use both. `solids` are the outlines near the walk that the
+	// detailed mesh was given, whether or not they stand on its ground: nothing else tells of one that sticks out over the sparse
+	// mesh. A wall counts only off detailed ground, which knows itself where its doors are.
+	Walk walkOverBoth(
+		const geometry::globe::KindMesh& sparse, const geometry::globe::KindMesh& detailed,
+		const std::vector<const geometry::globe::NavOutline*>& solids, const std::vector<geometry::globe::Place>& waypoints,
+		std::int64_t radiusMillimeters
+	);
+
 } // namespace prototype

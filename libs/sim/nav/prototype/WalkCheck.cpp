@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdio>
 #include <limits>
+#include <utility>
 
 namespace prototype {
 
@@ -52,6 +53,24 @@ namespace prototype {
 				}
 				least = std::min({least, distanceTo(from, to, corner), distanceTo(corner, next, from), distanceTo(corner, next, to)});
 				isInside = isInside && across(next - corner, from - corner) * across(triangle[(at + 2) % 3] - corner, next - corner) <= 0.0;
+			}
+			return isInside ? 0.0 : least;
+		}
+
+		double distanceTo(const glm::dvec2& from, const glm::dvec2& to, const std::vector<glm::dvec2>& ring) {
+			double least = std::numeric_limits<double>::infinity();
+			bool   isInside = false;
+			for (std::size_t at = 0; at < ring.size(); ++at) {
+				const glm::dvec2& corner = ring[at];
+				const glm::dvec2& next = ring[(at + 1) % ring.size()];
+				if (cross(from, to, corner, next)) {
+					return 0.0;
+				}
+				least = std::min({least, distanceTo(from, to, corner), distanceTo(corner, next, from), distanceTo(corner, next, to)});
+				if ((corner.y > from.y) != (next.y > from.y) &&
+					corner.x + (next.x - corner.x) * (from.y - corner.y) / (next.y - corner.y) > from.x) {
+					isInside = !isInside;
+				}
 			}
 			return isInside ? 0.0 : least;
 		}
@@ -99,6 +118,80 @@ namespace prototype {
 					!isNearGround({0.0, -1.0})) {
 					walk.fault = text(leg, "is off the ground it may use", along);
 					return walk;
+				}
+			}
+		}
+		walk.isTight = walk.nearestMeters < radius - kRoundingMeters;
+		return walk;
+	}
+
+	Walk walkOverBoth(
+		const KindMesh& sparse, const KindMesh& detailed, const std::vector<const geometry::globe::NavOutline*>& solids,
+		const std::vector<Place>& waypoints, std::int64_t radiusMillimeters
+	) {
+		const double radius = static_cast<double>(radiusMillimeters) / 1000.0;
+		const auto	 fault = [](std::size_t leg, const char* what, double meters) {
+			  char out[120];
+			  std::snprintf(out, sizeof out, "leg %zu %s, at %.3f m", leg, what, meters);
+			  return std::string(out);
+		};
+		Walk walk{.nearestMeters = radius};
+		for (std::size_t leg = 1; leg < waypoints.size(); ++leg) {
+			const Frame		 frame(detailed.globe(), waypoints[leg - 1]);
+			const glm::dvec2 from(0.0);
+			const glm::dvec2 to = frame.toMeters(waypoints[leg]);
+			const auto		 box = boxRound(detailed.globe(), std::array{waypoints[leg - 1], waypoints[leg]}).grown(radiusMillimeters + 1);
+			for (const KindMesh* mesh : {&sparse, &detailed}) {
+				for (const std::int32_t triangle : mesh->trianglesNear(box)) {
+					const auto& at = mesh->triangles()[static_cast<std::size_t>(triangle)];
+					if (!mesh->triangleLive(triangle) || geometry::nav::truthTraversable(at)) {
+						continue;
+					}
+					std::array<glm::dvec2, 3> corners{};
+					for (std::size_t corner = 0; corner < 3; ++corner) {
+						corners[corner] = frame.toMeters(mesh->vertices()[at.v[corner]]);
+					}
+					walk.nearestMeters = std::min(walk.nearestMeters, distanceTo(from, to, corners));
+				}
+			}
+			std::vector<std::vector<glm::dvec2>> walls;
+			for (const geometry::globe::NavOutline* solid : solids) {
+				if (!boxRound(detailed.globe(), solid->ring).meets(box)) {
+					continue;
+				}
+				std::vector<glm::dvec2> ring;
+				for (const Place& corner : solid->ring) {
+					ring.push_back(frame.toMeters(corner));
+				}
+				if (solid->provenanceId > 0) {
+					walls.push_back(std::move(ring));
+				} else {
+					walk.nearestMeters = std::min(walk.nearestMeters, distanceTo(from, to, ring));
+				}
+			}
+			if (walk.nearestMeters < kRoundingMeters) {
+				walk.fault = fault(leg, "touches something solid", walk.nearestMeters);
+				return walk;
+			}
+			const double length = glm::length(to);
+			for (double along = 0.0; along <= length; along += 0.25) {
+				const glm::dvec2 spot = to * (length > 0.0 ? along / length : 0.0);
+				const auto		 isOn = [&](const KindMesh& mesh) {
+					  const auto holds = [&](const glm::dvec2& off) { return mesh.locate(frame.toPlace(spot + off * kRoundingMeters)) >= 0; };
+					  return holds({0.0, 0.0}) || holds({1.0, 0.0}) || holds({-1.0, 0.0}) || holds({0.0, 1.0}) || holds({0.0, -1.0});
+				};
+				if (isOn(detailed)) {
+					continue;
+				}
+				if (!isOn(sparse)) {
+					walk.fault = fault(leg, "is off the ground of both meshes", along);
+					return walk;
+				}
+				for (const std::vector<glm::dvec2>& wall : walls) {
+					if (distanceTo(spot, spot, wall) < kRoundingMeters) {
+						walk.fault = fault(leg, "goes through a wall off detailed ground", along);
+						return walk;
+					}
 				}
 			}
 		}
