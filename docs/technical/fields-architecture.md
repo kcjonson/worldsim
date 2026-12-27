@@ -91,7 +91,7 @@ class AreaTarget {
     virtual AreaUse            use() const = 0;                   // whose drawing mode setting this is
     // what is on the ground already
     virtual world::Frame       frameAt(const world::WorldPoint& first) const = 0;
-    virtual SnapShapes         snapShapes(const world::Frame&) const = 0;
+    virtual SnapShapes         snapShapes(const world::Frame&, double reachMeters) const = 0;
     virtual std::uint64_t      version() const = 0;               // part of the snap memo's key
     // what a shape must be
     virtual geometry::Ring     fitted(const world::Frame&, geometry::Ring) const = 0;
@@ -116,7 +116,7 @@ class AreaTarget {
 
 A finished shape is judged in three parts, asked in this order, because they are kept for different times. The choice (a foundation's material) costs nothing. The shape is the expensive one, and its answer is kept in the snap memo until the points or `version()` change. The ground reads player visibility and the navigation mesh, which no version covers, so it is asked on every move, and with places on the planet since both read those.
 
-`DrawingSystem` keeps the last `snapShapes()` and asks again when the target, its `version()`, or the frame changes, so `version()` moves with everything the shapes, the fits, `judgePoint`, and `shapeRefusal` read. `leastPointDistanceMm` and `sideClearanceMeters` are what closing on an edge and near the first point need of the use's own limits.
+`DrawingSystem` keeps the last `snapShapes()` and asks again when the target, its `version()`, the frame, or the reach changes. Before the first point, away from every structure, each pointer place is a new frame, so it asks only for the shapes in reach of the snaps, guides, and common lengths (`firstPointSnapReachMeters`); after it, or in a structure's frame, for all the frame reaches. `version()` moves with everything the shapes, the fits, `judgePoint`, and `shapeRefusal` read. `leastPointDistanceMm` and `sideClearanceMeters` are what closing on an edge and near the first point need of the use's own limits.
 
 `AreaModify` holds what only Modify asks: whether the target is still there, its outline, the verdicts on the change, on each point, and on the finished chain, the commit, and the strip's readouts. `FoundationTarget` is its own `AreaModify`, and `FieldTarget` gives null, so the shared code never offers it for a field. It speaks of a chain's result as `construction::FoundationModifyResult`, since foundations are its only user.
 
@@ -146,7 +146,7 @@ struct SnapShapes {
 };
 ```
 
-A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version or the frame changes.
+A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version, the frame, or the reach it asks for changes.
 
 The list keeps the order the code walks now, foundations as `ConstructionWorld::foundations()` gives them, with fields after. Equal hits and equal guides are settled by walk order, so another order would snap differently.
 

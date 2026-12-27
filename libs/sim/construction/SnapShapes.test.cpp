@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <limits>
 
 using namespace construction;
 using namespace construction::snap_test;
@@ -58,7 +59,7 @@ TEST(SnapShapes, FieldsComeAfterFoundations) {
 	ASSERT_NE(field, fields::kInvalidField);
 
 	for (const world::Frame& frame : {landingFrame(), fieldFrame}) {
-		const SnapShapes shapes = areaSnapShapes(world, areas, frame);
+		const SnapShapes shapes = areaSnapShapes(world, areas, frame, std::numeric_limits<double>::infinity());
 		ASSERT_EQ(shapes.shapes.size(), 2U);
 		EXPECT_EQ(shapes.shapes[0].key.kind, ShapeKind::Foundation);
 		EXPECT_EQ(shapes.shapes[1].key, (ShapeKey{ShapeKind::Field, field}));
@@ -68,4 +69,35 @@ TEST(SnapShapes, FieldsComeAfterFoundations) {
 		EXPECT_EQ(edge->shape, (ShapeKey{ShapeKind::Field, field}));
 	}
 	EXPECT_EQ(foundationSnapShapes(world, landingFrame()).shapes.size(), 1U);
+}
+
+// The shapes in reach of the pointer snap a first point as every shape does, guides and common lengths included.
+TEST(SnapShapes, AFirstPointSnapsTheSameToTheShapesInReach) {
+	const fields::FieldConfig rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
+	ConstructionWorld		  world;
+	fields::FieldStore		  store(rules);
+	const DrawnAreas		  areas(world, store);
+	ASSERT_TRUE(world.commitFoundation(landingFrame(), rectangle(0.0, 0.0, 0.0, 5.0, 5.0), "Wood").ok());
+	ASSERT_TRUE(world.commitFoundation(landingFrame(), rectangle(150.0, 0.0, 0.0, 5.0, 5.0), "Wood").ok());
+	ASSERT_EQ(store.add(landingFrame(), rectangle(12.0, 2.0, 30.0, 10.0, 6.0), 0).refusal, "");
+	ASSERT_EQ(store.add(landingFrame(), rectangle(-300.0, 0.0, 0.0, 10.0, 6.0), 0).refusal, "");
+
+	const assets::SnappingConfig snapping;
+	const Vec2					 atItsOrigin{0.0F, 0.0F};
+	for (int east = -20; east <= 40; ++east) {
+		for (int south = -20; south <= 20; ++south) {
+			const geometry::Vec2i64 pointer{east * 730 + 40, south * 610 - 30};
+			SCOPED_TRACE(testing::Message() << pointer.x << ", " << pointer.y);
+			const world::Frame frame = world::Frame::at(landingFrame().point(pointer));
+			const SnapShapes   inReach = areaSnapShapes(world, areas, frame, firstPointSnapReachMeters(snapping));
+			const SnapShapes   all = areaSnapShapes(world, areas, frame, std::numeric_limits<double>::infinity());
+			ASSERT_EQ(all.shapes.size(), 4U);
+			ASSERT_LE(inReach.shapes.size(), 2U);
+			const SnapResult part = SnapEngine(snapping, inReach).snap({}, atItsOrigin, foundationInput(everyAidOn()));
+			const SnapResult whole = SnapEngine(snapping, all).snap({}, atItsOrigin, foundationInput(everyAidOn()));
+			ASSERT_EQ(part.kind, whole.kind);
+			ASSERT_EQ(part.point, whole.point);
+			ASSERT_EQ(part.guideCount, whole.guideCount);
+		}
+	}
 }

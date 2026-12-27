@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace construction {
 
@@ -24,6 +25,11 @@ namespace construction {
 				farthest = std::max(farthest, std::sqrt(geometry::dot(away, away).toDouble()));
 			}
 			return farthest / static_cast<double>(geometry::kMillimetersPerMeter);
+		}
+
+		// And how far its box can, whichever way the frame it is boxed in is turned.
+		double boxReachMetersOf(const geometry::Ring& ring) {
+			return reachMetersOf(ring) * std::numbers::sqrt2;
 		}
 
 	} // namespace
@@ -47,14 +53,14 @@ namespace construction {
 					  .frame = &construction.structureFrame(foundation.structure),
 					  .rings = foundation.region()},
 				 .corner = foundation.ring.front(),
-				 .reachMeters = reachMetersOf(foundation.ringMillimeters)}
+				 .reachMeters = boxReachMetersOf(foundation.ringMillimeters)}
 			);
 		}
 		for (const fields::Field& field : fieldStore.all()) {
 			list.push_back(
 				{.area = {.kind = AreaKind::Field, .id = field.id, .name = field.name, .frame = &field.frame, .rings = field.ring},
 				 .corner = field.outline.front(),
-				 .reachMeters = reachMetersOf(field.ring)}
+				 .reachMeters = boxReachMetersOf(field.ring)}
 			);
 		}
 		listedAt = now;

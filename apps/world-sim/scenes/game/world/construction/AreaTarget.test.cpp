@@ -52,11 +52,16 @@ namespace {
 		mutable std::optional<bool>			 rectangleTurns; // what the last rectangle fit was asked
 		mutable int							 shapesJudged = 0;
 		mutable int							 snapShapesRead = 0;
+		mutable double						 reachAskedMeters = 0.0;
+		bool								 frameGoesWithPointer = false;
 
 		[[nodiscard]] world_sim::AreaUse use() const override { return world_sim::AreaUse::Foundation; }
-		[[nodiscard]] world::Frame frameAt(const world::WorldPoint& /*first*/) const override { return world_sim::testing::landingFrame(); }
-		[[nodiscard]] construction::SnapShapes snapShapes(const world::Frame& frame) const override {
+		[[nodiscard]] world::Frame frameAt(const world::WorldPoint& first) const override {
+			return frameGoesWithPointer ? world::Frame::at(first) : world_sim::testing::landingFrame();
+		}
+		[[nodiscard]] construction::SnapShapes snapShapes(const world::Frame& frame, double reachMeters) const override {
 			++snapShapesRead;
+			reachAskedMeters = reachMeters;
 			return {.frame = frame, .shapes = neighbours};
 		}
 		[[nodiscard]] std::uint64_t	 version() const override { return changes; }
@@ -276,6 +281,19 @@ TEST_F(AreaTargetTest, APointSnapsToTheTargetsShapesAsTheyAreNow) {
 	++target.changes;
 	EXPECT_EQ(kindAt({-9.95F, 5.0F}), construction::SnapKind::Vertex);
 	EXPECT_EQ(target.snapShapesRead, 2);
+}
+
+TEST_F(AreaTargetTest, OnlyTheFirstPointReadsJustTheShapesInReach) {
+	target.frameGoesWithPointer = true;
+	drawing->activateAreaTool(target, assets::DrawingMode::Freeform);
+	hover({3.0F, 2.0F});
+	EXPECT_LT(target.reachAskedMeters, 100.0);
+	place({{3.0F, 2.0F}});
+	hover({9.0F, 2.0F});
+	EXPECT_TRUE(std::isinf(target.reachAskedMeters)) << "the frame stays, and the pointer leaves its origin";
+	const int read = target.snapShapesRead;
+	hover({12.0F, 4.0F});
+	EXPECT_EQ(target.snapShapesRead, read);
 }
 
 TEST_F(AreaTargetTest, PickingAnotherAreaInTheSameModeDropsTheShapeInProgress) {

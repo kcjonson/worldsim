@@ -49,8 +49,9 @@ namespace construction {
 	/// Every foundation `frame` reaches whole, blueprints included, in foundations() order.
 	[[nodiscard]] SnapShapes foundationSnapShapes(const ConstructionWorld& world, const world::Frame& frame);
 
-	/// What a drawn area snaps to: foundationSnapShapes, then the fields near enough for an outline in `frame` to come to, in
-	/// id order. `areas` reads `world`.
-	[[nodiscard]] SnapShapes areaSnapShapes(const ConstructionWorld& world, const DrawnAreas& areas, const world::Frame& frame);
+	/// What a drawn area snaps to: the foundations in foundationSnapShapes' order, then the fields in id order, those that may
+	/// come within `reachMeters` of the frame's origin. Infinity takes all the frame reaches. `areas` reads `world`.
+	[[nodiscard]] SnapShapes
+	areaSnapShapes(const ConstructionWorld& world, const DrawnAreas& areas, const world::Frame& frame, double reachMeters);
 
 } // namespace construction

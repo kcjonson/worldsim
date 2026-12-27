@@ -334,6 +334,7 @@ namespace world_sim {
 				frame_ = at;
 				snapMemoValid_ = false;
 			}
+			frameIsPointers_ = frame_ == world::Frame::at(pointer);
 		} else if (!frame_.reaches(pointer)) {
 			return std::nullopt;
 		}
@@ -888,10 +889,16 @@ namespace world_sim {
 	const ec::SnapShapes& DrawingSystem::snapShapes() const {
 		const bool		  forArea = activeTool_ != ToolKind::Wall && activeTool_ != ToolKind::Opening;
 		const AreaTarget* area = forArea ? area_ : nullptr;
-		if (!snapShapes_ || snapShapesArea_ != area || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_) {
-			snapShapes_ = forArea ? area_->snapShapes(frame_) : ec::foundationSnapShapes(constructionWorld_, frame_);
+		// A frame that goes with the pointer is read again at every move, so it takes only what the point can snap to.
+		const bool	 firstPoint = points_.empty() && !rectangleGesture_.pending();
+		const double reachMeters = forArea && firstPoint && frameIsPointers_ ? ec::firstPointSnapReachMeters(snappingAtZoom())
+																			 : std::numeric_limits<double>::infinity();
+		if (!snapShapes_ || snapShapesArea_ != area || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_ ||
+			snapShapesReachMeters_ != reachMeters) {
+			snapShapes_ = forArea ? area_->snapShapes(frame_, reachMeters) : ec::foundationSnapShapes(constructionWorld_, frame_);
 			snapShapesArea_ = area;
 			snapShapesVersion_ = area_->version();
+			snapShapesReachMeters_ = reachMeters;
 		}
 		return *snapShapes_;
 	}

@@ -40,7 +40,7 @@ namespace world_sim {
 
 		[[nodiscard]] AreaUse				   use() const override { return AreaUse::Field; }
 		[[nodiscard]] world::Frame			   frameAt(const world::WorldPoint& first) const override;
-		[[nodiscard]] construction::SnapShapes snapShapes(const world::Frame& frame) const override;
+		[[nodiscard]] construction::SnapShapes snapShapes(const world::Frame& frame, double reachMeters) const override;
 		[[nodiscard]] std::uint64_t			   version() const override;
 		[[nodiscard]] geometry::Ring		   fitted(const world::Frame& frame, geometry::Ring ring) const override;
 		[[nodiscard]] construction::RectangleShape

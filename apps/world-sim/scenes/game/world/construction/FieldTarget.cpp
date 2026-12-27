@@ -36,8 +36,8 @@ namespace world_sim {
 		return constructionWorld.frameAt(first);
 	}
 
-	construction::SnapShapes FieldTarget::snapShapes(const world::Frame& frame) const {
-		return construction::areaSnapShapes(constructionWorld, areas, frame);
+	construction::SnapShapes FieldTarget::snapShapes(const world::Frame& frame, double reachMeters) const {
+		return construction::areaSnapShapes(constructionWorld, areas, frame, reachMeters);
 	}
 
 	std::uint64_t FieldTarget::version() const {

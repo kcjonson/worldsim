@@ -1076,6 +1076,9 @@ namespace world_sim {
 		mutable std::optional<construction::SnapShapes> snapShapes_;
 		mutable const AreaTarget*						snapShapesArea_ = nullptr;
 		mutable std::uint64_t							snapShapesVersion_ = 0;
+		mutable double									snapShapesReachMeters_ = 0.0;
+		// Before the first point, away from every structure, each pointer place has a frame of its own.
+		bool frameIsPointers_ = false;
 
 		// The last evaluated snap and point validation, and what they were evaluated
 		// for. Kept apart from lastSnap_ and lastValidation_, which other paths clear.

@@ -87,8 +87,8 @@ namespace world_sim {
 		return constructionWorld.frameAt(first);
 	}
 
-	construction::SnapShapes FoundationTarget::snapShapes(const world::Frame& frame) const {
-		return drawnAreas != nullptr ? construction::areaSnapShapes(constructionWorld, *drawnAreas, frame)
+	construction::SnapShapes FoundationTarget::snapShapes(const world::Frame& frame, double reachMeters) const {
+		return drawnAreas != nullptr ? construction::areaSnapShapes(constructionWorld, *drawnAreas, frame, reachMeters)
 									 : construction::foundationSnapShapes(constructionWorld, frame);
 	}
 

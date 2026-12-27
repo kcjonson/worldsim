@@ -43,8 +43,8 @@ namespace construction {
 		/// Moves whenever an area comes, goes, or changes.
 		[[nodiscard]] std::uint64_t version() const;
 
-		/// The areas that may come within `reachMeters` of `at`, and perhaps some a little farther off, foundations before
-		/// fields and each in id order. Good until version() moves.
+		/// The areas whose box, in any frame, may come within `reachMeters` of `at`, and perhaps some a little farther off,
+		/// foundations before fields and each in its store's order. Good until version() moves.
 		[[nodiscard]] std::vector<const DrawnArea*> areasNear(const world::WorldPoint& at, double reachMeters) const;
 
 		/// The first area that `region`, millimetres in `frame`, shares ground with (sharesGround: edges and corners that only
@@ -63,7 +63,7 @@ namespace construction {
 		struct Listed {
 			DrawnArea		  area;
 			world::WorldPoint corner;			 // its first
-			double			  reachMeters = 0.0; // from there, holding all of it
+			double			  reachMeters = 0.0; // from there, holding its box in any frame
 		};
 		const std::vector<Listed>& listed() const;
 

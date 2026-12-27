@@ -118,7 +118,8 @@ namespace world_sim {
 
 		/// The frame an area begun at `first` is drawn in.
 		[[nodiscard]] virtual world::Frame			   frameAt(const world::WorldPoint& first) const = 0;
-		[[nodiscard]] virtual construction::SnapShapes snapShapes(const world::Frame& frame) const = 0;
+		/// Those that may come within `reachMeters` of the frame's origin, or with infinity, all it reaches; more do no harm.
+		[[nodiscard]] virtual construction::SnapShapes snapShapes(const world::Frame& frame, double reachMeters) const = 0;
 		/// Moves with every change to what snapShapes, the fits, judgePoint, and shapeRefusal read.
 		[[nodiscard]] virtual std::uint64_t version() const = 0;
 
