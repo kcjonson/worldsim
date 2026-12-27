@@ -83,6 +83,7 @@ const kBenchTargets = {
 	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
 	assets: { paths: [/^libs\/assets\//, /^assets\//], repetitions: 1 },
 	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
+	'world-view': { paths: [/^libs\/(world-view|world|assets)\//, /^assets\//], repetitions: 1 },
 	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, readsPlanet: true },
 };
 const kIdleChecksNeeded = 2;

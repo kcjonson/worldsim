@@ -46,10 +46,12 @@
 #include "assets/placement/PlacementExecutor.h"
 
 #include <ecs/EntityPosition.h>
+#include <cedar/utils/Log.h>
 #include <construction/ConstructionWorld.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -631,6 +633,47 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
 	EXPECT_EQ(heard[1].aboutDefinition, assets::AssetRegistry::Get().getDefNameId("Berry"));
+}
+
+namespace {
+	struct ConsumeWarnings {
+		int count = 0;
+		ConsumeWarnings() { cedar::Logger::setSink(&ConsumeWarnings::sink, this); }
+		~ConsumeWarnings() { cedar::Logger::setSink(nullptr, nullptr); }
+		ConsumeWarnings(const ConsumeWarnings&) = delete;
+		ConsumeWarnings& operator=(const ConsumeWarnings&) = delete;
+		static void sink(void* context, const cedar::LogRecord& record) {
+			if (record.level == cedar::LogLevel::Warning && std::strstr(record.message, "Failed to consume") != nullptr) {
+				++static_cast<ConsumeWarnings*>(context)->count;
+			}
+		}
+	};
+} // namespace
+
+// The last unit ends the meal in the round that eats it: from 20, two berries leave him short of full with nothing to eat.
+TEST_F(ActionSystemTest, EatEndsWithTheLastUnitHeld) {
+	const ConsumeWarnings	 warnings;
+	std::vector<ActionEvent> heard;
+	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
+	auto colonist = createColonist();
+	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
+	setNeedValue(colonist, "hunger", 20.0F);
+	auto* inventory = world->getComponent<Inventory>(colonist);
+	addItem(*inventory, "Berry", 2);
+
+	world->update(0.1F);
+	auto* action = world->getComponent<Action>(colonist);
+	ASSERT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
+	world->update(4.0F); // just past the second round
+
+	EXPECT_EQ(inventory->getQuantity("Berry"), 0U);
+	EXPECT_FALSE(action->isActive()) << "no round with nothing left to eat";
+	world->update(4.0F);
+	EXPECT_NEAR(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 80.0F, 2.0F);
+	ASSERT_EQ(heard.size(), 2U);
+	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
+	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
+	EXPECT_EQ(warnings.count, 0);
 }
 
 // Food gone from the pack by the time the meal ends feeds nothing and finishes nothing.

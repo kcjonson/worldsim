@@ -9,12 +9,11 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 
-#include <world/coordinates/WorldPoint.h>
-
 #include <string>
 #include <vector>
 
 namespace ecs {
+	struct Action;
 	struct Task;
 }
 
@@ -25,11 +24,6 @@ struct ColonistData {
 	ecs::EntityID id;
 	std::string name;
 	float mood;  // 0-100, the sim's mood
-
-	// Where he stands. Ticks every frame while walking; deliberately
-	// excluded from ColonistListModel's change detection (it feeds the region
-	// minimap, not the roster rebuild).
-	world::WorldPoint point;
 
 	// Current activity, for the roster tile's task meter. `activity` is a concise verb
 	// ("Harvesting"), empty when idle. `activityProgress` is 0..1 once the action is
@@ -60,9 +54,12 @@ struct ColonistActivity {
 /// is empty for none.
 [[nodiscard]] std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task);
 
+/// How far along a running action is, 0..1: what a build, a craft, or a cut works on keeps its own progress, across
+/// interruptions; anything else reads the action clock. <0 when the blueprint is gone.
+[[nodiscard]] float actionProgress(const ecs::World& world, const ecs::Action& action);
+
 /// Current activity + action progress for one colonist. Shared by the roster tile and
-/// the dossier so both read progress the same way (construction reads the blueprint's
-/// workDone; everything else reads the action clock).
+/// the dossier.
 [[nodiscard]] ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist);
 
 /// Query all colonists from the ECS world

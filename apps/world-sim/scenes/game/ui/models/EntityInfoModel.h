@@ -27,6 +27,10 @@
 #include <functional>
 #include <string>
 
+namespace worldview {
+	class DrawnMovers;
+}
+
 namespace world_sim {
 
 /// Cached selection identity for detecting structural vs value-only updates
@@ -133,6 +137,7 @@ class EntityInfoModel {
 	[[nodiscard]] UpdateType refresh(
 		const Selection&							   selection,
 		ecs::World&									   world,
+		const worldview::DrawnMovers&				   movers,
 		const assets::AssetRegistry&		   assetRegistry,
 		const assets::RecipeRegistry&		   recipeRegistry,
 		const Callbacks&							   callbacks,

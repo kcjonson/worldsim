@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built, the rest is not.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. The rest is not built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -202,7 +202,7 @@ One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks
 
 A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
 
-- `/api/state?what=cost`: each system's time since the last reset, and each colonist's and animal's share while movers are timed.
+- `/api/state?what=cost`: each system's time since the last reset (and, last, `CollectEntities`: recording the movers and making the frame's records, which is no system), and each colonist's and animal's share while movers are timed.
 - `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated.
 - `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover. Timing them costs something itself, so read the systems' own times with `movers=0`.
 

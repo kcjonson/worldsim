@@ -95,6 +95,7 @@ namespace world_sim {
 
 			const assets::PlacementExecutor placement{registry};
 			const ecs::SpawnedHarvestables	spawned;
+			const worldview::DrawnMovers	movers;
 			const HuntSightings				sightings;
 			const PlayerSight				sight;
 			worldview::TemplateBoundsCache	boxes;
@@ -112,6 +113,7 @@ namespace world_sim {
 					 .placement = placement,
 					 .spawned = spawned,
 					 .world = world,
+					 .movers = movers,
 					 .sightings = sightings,
 					 .sight = sight,
 					 .boxes = boxes,

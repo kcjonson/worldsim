@@ -1,4 +1,5 @@
 #include "DynamicEntityRenderSystem.h"
+#include "DrawnFrame.test.h"
 #include "TurnedView.test.h"
 
 #include <ecs/EntityPosition.h>
@@ -8,7 +9,6 @@
 #include <ecs/World.h>
 #include <assets/AssetRegistry.test.h>
 #include <ecs/components/AgentRadius.h>
-#include <ecs/components/AnimationState.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
@@ -89,7 +89,7 @@ namespace {
 		}
 
 		[[nodiscard]] std::size_t drawn(const char* defName) {
-			world.update(0.016F);
+			worldview::test::drawFrame(world, movers, render, 0.016F);
 			const auto& data = render.getRenderData();
 			return static_cast<std::size_t>(std::count_if(data.begin(), data.end(), [defName](const assets::EntitySprite& placed) {
 				return placed.defName == defName;
@@ -99,7 +99,8 @@ namespace {
 		ecs::World								world;
 		ecs::VisionSystem&						vision = world.registerSystem<ecs::VisionSystem>();
 		ecs::PlayerVisibilitySystem&			visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
-		worldview::DynamicEntityRenderSystem&	render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers movers;
 		ecs::EntityID							colonist = ecs::kInvalidEntity;
 	};
 
@@ -173,13 +174,14 @@ namespace {
 		static glm::vec2 farOff() { return {0.0F, world::test::testPlace().latitude < 0.0 ? -107880.0F : 107880.0F}; }
 
 		const std::vector<assets::EntitySprite>& records() {
-			world.update(0.016F);
+			worldview::test::drawFrame(world, movers, render, 0.016F);
 			return render.getRenderData();
 		}
 
 		ecs::World							  world;
 		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers movers;
 	};
 
 } // namespace
@@ -399,25 +401,29 @@ namespace {
 			ecs::setPosition(world, walker, kLanding + glm::vec2{0.0F, 0.0F});
 			world.addComponent<ecs::Rotation>(walker, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(walker, ecs::Appearance{kWalkerDefName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-			world.addComponent<ecs::AnimationState>(walker, ecs::AnimationState{});
+			world.addComponent<ecs::AgentRadius>(walker, ecs::AgentRadius{});
 			world.addComponent<ecs::Velocity>(walker, ecs::Velocity{{1.0F, 0.0F}});
 		}
 
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
-		[[nodiscard]] float phase() { return world.getComponent<ecs::AnimationState>(walker)->phase; }
+		[[nodiscard]] float phase() {
+			const worldview::DrawnAnimation* animation = render.animationOf(walker);
+			return animation != nullptr ? animation->phase : 0.0F;
+		}
 
-		// How far one update of `seconds` moves the walk phase at the current speed.
+		// How far one frame of `seconds` moves the walk phase at the current speed.
 		float phaseAdvance(float seconds) {
 			const float before = phase();
-			world.update(seconds);
+			worldview::test::drawFrame(world, movers, render, seconds);
 			return phase() - before;
 		}
 
 		assets::TempAssetFolder				  folder;
 		ecs::World							  world;
 		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers movers;
 		ecs::EntityID						  walker = ecs::kInvalidEntity;
 	};
 
@@ -434,14 +440,13 @@ TEST_F(WalkPhaseTest, PausedGameHoldsThePhaseWhateverTheFrameTime) {
 	const float held = phase();
 	ASSERT_GT(held, 0.0F);
 	time.pause();
-	world.update(1.0F);
+	worldview::test::drawFrame(world, movers, render, 1.0F);
 	EXPECT_EQ(phase(), held);
 }
 
 TEST_F(WalkPhaseTest, FastSpeedAdvancesThePhaseThreeTimesAsFarAsNormal) {
 	time.setSpeed(ecs::GameSpeed::Normal);
 	const float normal = phaseAdvance(0.1F);
-	world.getComponent<ecs::AnimationState>(walker)->phase = 0.0F;
 	time.setSpeed(ecs::GameSpeed::Fast);
 	const float fast = phaseAdvance(0.1F);
 	ASSERT_GT(normal, 0.0F);
@@ -509,7 +514,8 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsEverywher
 		const world::WorldPoint				  camera = world::test::origin(world::test::pointAt(place).chunk()) + glm::dvec2(3.5, 3.25);
 		ecs::World							  things;
 		things.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem& render = things.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers				  movers;
 		for (const glm::dvec2& offset : around) {
 			const ecs::EntityID entity = things.createEntity();
 			ecs::setPosition(things, entity, camera + offset);
@@ -521,7 +527,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsEverywher
 		view.setZoom(3.0F);
 		const world::ChunkCoordinate beside = world::WorldGrid::active().neighbors(view.currentChunk()).front();
 		render.setOrigin(beside, view.ground());
-		things.update(0.016F);
+		worldview::test::drawFrame(things, movers, render, 0.016F);
 		const std::vector<assets::EntitySprite>& records = render.getRenderData();
 		EXPECT_FALSE(records.empty());
 
@@ -542,7 +548,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsEverywher
 		outline.valid = true;
 
 		// The outline's keys are its owner's in the stream, bit for bit.
-		const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
+		assets::PlacementExecutor						 executor(assets::AssetRegistry::Get());
 		const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 		const assets::RenderContext						 context{
 									 .executor = executor,

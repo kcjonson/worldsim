@@ -828,6 +828,58 @@ namespace {
 		}
 	}
 
+	// Where a move order goes, worked out on the main thread at the click, for a colonist with 100 m of ground meshed round
+	// him, in the obstacle field. range(0) is the click: 0 on open ground 40 m off, 1 in the middle of a locked room 4 m by
+	// 6 m, 2 in the middle of a locked yard 50 m square, from outside it. Reports the median and the worst time of a click,
+	// and how far from it he is sent.
+	void BM_MoveOrderPoint(benchmark::State& state) {
+		constexpr int			   kClicks = 200;
+		constexpr std::array	   kClicked{glm::vec2{40.0F, 0.0F}, glm::vec2{-40.0F, 0.0F}, glm::vec2{0.0F, -45.0F}};
+		constexpr std::array	   kEnclosed{glm::vec2{0.0F}, glm::vec2{4.0F, 6.0F}, glm::vec2{50.0F, 50.0F}};
+		const auto				   which = static_cast<std::size_t>(state.range(0));
+		for (auto _ : state) {
+			Rig rig(0);
+			rig.addMover(kLanding + kColony, sightMeshing(100.0F));
+			if (which != 0) {
+				const glm::vec2 low = kColony + kClicked[which] - kEnclosed[which] * 0.5F;
+				const glm::vec2 high = low + kEnclosed[which];
+				rig.wall(low, {high.x, low.y}, true);
+				rig.wall({high.x, low.y}, high, false);
+				rig.wall(high, {low.x, high.y}, false);
+				rig.wall({low.x, high.y}, low, false);
+				if (rig.construction.segments().size() != 4 || rig.construction.openings().size() != 1 ||
+					!rig.construction.setDoorSetting(rig.construction.openings().front().id, construction::DoorSetting::LockedClosed)) {
+					state.SkipWithError("the enclosure or its lock was refused");
+					return;
+				}
+			}
+			rig.settle();
+			rig.world.update(kTickSeconds); // takes in the lock
+			rig.settle();
+
+			const std::optional<world::WorldPoint> from = rig.nav.nearestPathablePoint(kLanding + kColony, kAgentRadius);
+			const std::optional<world::WorldPoint> clicked = rig.nav.nearestPathablePoint(kLanding + (kColony + kClicked[which]), kAgentRadius);
+			if (!from.has_value() || !clicked.has_value()) {
+				state.SkipWithError("no ground to stand on or to click");
+				return;
+			}
+			std::vector<double>					   clickUs;
+			std::optional<world::WorldPoint> goal;
+			for (int click = 0; click < kClicks; ++click) {
+				const Clock::time_point start = Clock::now();
+				goal = rig.nav.moveOrderPoint(*clicked, *from, kAgentRadius, {}, rig.movers.front());
+				clickUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+			}
+			if (!goal.has_value() || (*goal == *clicked) != (which == 0)) {
+				state.SkipWithError("he is sent to the click exactly when it is on open ground, and here he wasn't");
+				return;
+			}
+			state.counters["medianUs"] = atPercentile(clickUs, 0.5);
+			state.counters["maxUs"]	   = atPercentile(clickUs, 1.0);
+			state.counters["offMeters"] = world::distanceMeters(*clicked, *goal);
+		}
+	}
+
 	// Two colonists 160 m apart on connected ground.
 	void BM_TwoGroupsApart(benchmark::State& state) {
 		for (auto _ : state) {
@@ -913,6 +965,7 @@ BENCHMARK(BM_OrderToFirstStep)->Arg(1)->Arg(20)->Iterations(512)->UseManualTime(
 BENCHMARK(BM_RouteSlice)->Arg(1)->Arg(20)->Arg(200)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_MoveOrderPoint)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_TwoGroupsApart)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_WallEditMeshedChunks)->Args({500, 0})->Args({1500, 0})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RealChunksGround)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);

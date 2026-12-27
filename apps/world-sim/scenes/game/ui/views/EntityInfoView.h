@@ -33,6 +33,10 @@
 #include <string>
 #include <vector>
 
+namespace worldview {
+	class DrawnMovers;
+}
+
 namespace world_sim {
 
 	class EntityInfoView : public theme::Panel {
@@ -75,6 +79,7 @@ namespace world_sim {
 		// Each frame, with the current selection: shows, hides or refreshes the panel as the model says.
 		void update(
 			ecs::World&							   world,
+			const worldview::DrawnMovers&		   movers,
 			const assets::AssetRegistry&		   assetRegistry,
 			const assets::RecipeRegistry&		   recipeRegistry,
 			const Selection&					   selection,

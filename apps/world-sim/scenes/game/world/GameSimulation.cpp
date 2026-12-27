@@ -20,7 +20,6 @@
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/AgentRadius.h>
-#include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
@@ -635,7 +634,6 @@ namespace world_sim {
 			movement.speed = *human->walkSpeed;
 		}
 		ecsWorld.addComponent<ecs::MovementTarget>(entity, movement);
-		ecsWorld.addComponent<ecs::AnimationState>(entity, ecs::AnimationState{}); // Clip phase and eased turn
 		ecsWorld.addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		ecsWorld.addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
 		ecs::joinColony(ecsWorld, entity);
