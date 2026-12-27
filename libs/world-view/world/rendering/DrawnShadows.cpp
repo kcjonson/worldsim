@@ -114,7 +114,8 @@ namespace worldview {
 				move(point);
 			}
 		}
-		for (HidingFace& face : hidingFaces) {
+		move(hidden.eye);
+		for (HidingFace& face : hidden.faces) {
 			move(face.clockwise);
 			move(face.counterClockwise);
 			face.clockwiseRay = turn.toView(face.clockwiseRay);
@@ -195,13 +196,14 @@ namespace worldview {
 	}
 
 	void DrawnShadows::findHiding(const ecs::VisionSystem::SightBodies& bodies, double brightReachMm) {
-		hidingFaces.clear();
+		hidden.eye = frameEye;
+		hidden.faces.clear();
 		for (const vision::SightBody& body : *bodies.bodies) {
 			if (body.kind == vision::BodyKind::Opaque) {
-				appendHidingFaces(body, frameEye, hidingFaces);
+				appendHidingFaces(body, frameEye, hidden.faces);
 			}
 		}
-		std::erase_if(hidingFaces, [&](const HidingFace& face) {
+		std::erase_if(hidden.faces, [&](const HidingFace& face) {
 			return distanceToSegment(frameEye, face.clockwise, face.counterClockwise) > brightReachMm;
 		});
 	}
@@ -210,17 +212,20 @@ namespace worldview {
 		const double easeMm = static_cast<double>(frameTunables.shadowCornerEaseMm);
 		// Standing still nothing a band draws moves: his walk is what eases an apex.
 		const bool changing = force || frameWalkedMm > 0.0 || !bandsBuilt || frameEye != bandEye || !(frameTunables == bandTunables);
-		if (!changing || (bodies.shadowEdges->empty() && bandTriangles.empty())) {
+		if (!changing) {
 			return false;
 		}
-		bandTriangles.clear();
-		edgesDrawn.clear();
 		const double widening = std::max(static_cast<double>(bodies.leadMm), glm::length(frameEye));
 		double		 brightReachMm = 0.0;
 		for (const geometry::Vec2i64& point : frameBright) {
 			brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - frameEye));
 		}
 		findHiding(bodies, brightReachMm);
+		if (hidden.faces.empty() && bodies.shadowEdges->empty() && bandTriangles.empty()) {
+			return false;
+		}
+		bandTriangles.clear();
+		edgesDrawn.clear();
 		for (std::size_t index = 0; index < bodies.shadowEdges->size(); ++index) {
 			const vision::ShadowEdge& edge = (*bodies.shadowEdges)[index];
 			const vision::SightBody&  body = (*bodies.bodies)[edge.body];
@@ -245,8 +250,7 @@ namespace worldview {
 			if (glm::length(ease.apex - frameEye) > reachLimit) {
 				continue;
 			}
-			ShadowBand band = shadowBandAt(frameEye, ease.apex, edge.litTurn, widening, frameTunables);
-			band.hiding = hidingFaces;
+			const ShadowBand band = shadowBandAt(frameEye, ease.apex, edge.litTurn, widening, frameTunables);
 			appendShadowBand(band, band.cornerDistance + brightReachMm + kBandPastBrightMm, bandTriangles);
 			edgesDrawn.push_back(
 				{.body = edge.body,
@@ -258,9 +262,7 @@ namespace worldview {
 				 .ease = eased}
 			);
 		}
-		if (!edgesDrawn.empty()) {
-			appendHiddenGround(hidingFaces, frameEye, brightReachMm + kBandPastBrightMm, bandTriangles);
-		}
+		appendHiddenGround(hidden, brightReachMm + kBandPastBrightMm, bandTriangles);
 		bandsBuilt = true;
 		bandEye = frameEye;
 		bandTunables = frameTunables;

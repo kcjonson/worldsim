@@ -112,8 +112,15 @@ namespace worldview {
 	};
 	void appendHidingFaces(const vision::SightBody& body, glm::dvec2 eyeMm, std::vector<HidingFace>& out);
 
-	// The ground `hiding` hides from `eyeMm` at 1, out to `farMm` from there.
-	void appendHiddenGround(std::span<const HidingFace> hiding, glm::dvec2 eyeMm, double farMm, std::vector<ValueTriangle>& out);
+	// The ground hidden from an eye: all that `faces`, taken from it, hide.
+	struct HiddenGround {
+		glm::dvec2				eye{0.0};
+		std::vector<HidingFace> faces{};
+
+		[[nodiscard]] bool holds(glm::dvec2 point) const;
+	};
+	// All of it at 1, out to `farMm` from the eye.
+	void appendHiddenGround(const HiddenGround& hidden, double farMm, std::vector<ValueTriangle>& out);
 
 	// An opaque shadow edge's band and fin as seen from `eyeMm` (3.1).
 	struct ShadowBand {
@@ -124,8 +131,6 @@ namespace worldview {
 		double	   litAngle = 0.0; // radians, each turned from the ray from the eye through the apex
 		double	   finAngle = 0.0;
 		int		   litTurn = 1;
-		// What hides ground from the same eye: one list for all of a colonist's bands, kept by whoever made them.
-		std::span<const HidingFace> hiding;
 	};
 
 	// The band's angles for an apex seen from `eyeMm` with the shadow's lit side `litTurn` (+1
@@ -145,12 +150,13 @@ namespace worldview {
 	void appendShadowBand(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out);
 
 	// How dark one colonist's cover draws the ground at a point: 1 outside his bright shape, and inside it the greatest of
-	// his feather, his shadow bands, and, where he has any, what hides ground from him. A soft body's shadow is left out.
+	// his feather, his shadow bands, and the ground hidden from him. A soft body's shadow is left out.
 	struct DrawnGround {
 		const geometry::Ring&			   bright;
 		std::span<const DirectedEdge>	   rim;
 		double							   featherMm = 0.0;
 		std::vector<ShadowBand>			   bands;
+		const HiddenGround*				   hidden = nullptr;
 
 		[[nodiscard]] double darknessAt(glm::dvec2 point) const;
 	};

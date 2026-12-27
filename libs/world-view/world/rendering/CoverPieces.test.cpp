@@ -537,11 +537,11 @@ TEST(CoverPieces, AShadowEdgesBandAndFin) {
 
 // What a block hides (3.1): all past its near face between his rays through the ends, and nothing before it.
 TEST(CoverPieces, ABlockHidesTheGroundPastItsNearFace) {
-	const glm::dvec2				   eye{4500.0, 0.0};
-	std::vector<worldview::HidingFace> hiding;
-	worldview::appendHidingFaces(rectangleBody(5500.0, -1000.0, 1000.0, 2000.0, vision::BodyKind::Opaque), eye, hiding);
+	const glm::dvec2		   eye{4500.0, 0.0};
+	worldview::HiddenGround	   hidden{.eye = eye};
+	worldview::appendHidingFaces(rectangleBody(5500.0, -1000.0, 1000.0, 2000.0, vision::BodyKind::Opaque), eye, hidden.faces);
 	std::vector<ValueTriangle> pieces;
-	worldview::appendHiddenGround(hiding, eye, 30000.0, pieces);
+	worldview::appendHiddenGround(hidden, 30000.0, pieces);
 	EXPECT_NEAR(valueOrZero(pieces, {7000.0, -500.0}), 1.0, 1e-6) << "behind the block";
 	EXPECT_NEAR(valueOrZero(pieces, {30000.0, -50.0}), 1.0, 1e-6) << "far behind it";
 	EXPECT_EQ(valueOrZero(pieces, {7000.0, 50.0}), 0.0) << "beside it";
@@ -862,6 +862,17 @@ namespace {
 		)};
 	}
 
+	// A closed room bent round an inner corner at (4, 4) m, its walls 200 mm thick: four boxes round it and the block in the bend.
+	std::vector<vision::SightBody> closedRoomWithABend() {
+		return {
+			rectangleBody(5000.0, -100.0, 10400.0, 200.0, vision::BodyKind::Opaque, 0),
+			rectangleBody(-100.0, 5000.0, 200.0, 10000.0, vision::BodyKind::Opaque, 1),
+			rectangleBody(10100.0, 2000.0, 200.0, 4000.0, vision::BodyKind::Opaque, 2),
+			rectangleBody(2000.0, 10100.0, 4400.0, 200.0, vision::BodyKind::Opaque, 3),
+			rectangleBody(7100.0, 7100.0, 6200.0, 6200.0, vision::BodyKind::Opaque, 4)
+		};
+	}
+
 	// Where he is on a walk, the bright shape of his last build, and what is drawn.
 	class Standing {
 	  public:
@@ -876,7 +887,9 @@ namespace {
 		// The same as the walls beside it take it.
 		[[nodiscard]] double besideWallsAt(glm::dvec2 point) const {
 			const geometry::Ring	everywhere = {{-60000, -60000}, {60000, -60000}, {60000, 60000}, {-60000, 60000}};
-			worldview::DrawnGround ground{.bright = everywhere, .rim = {}, .featherMm = 1500.0, .bands = {}};
+			worldview::DrawnGround ground{
+				.bright = everywhere, .rim = {}, .featherMm = 1500.0, .bands = {}, .hidden = &drawn.shadows.hiddenGround()
+			};
 			std::ranges::transform(drawn.shadows.edges(), std::back_inserter(ground.bands), &worldview::DrawnShadows::EdgeDrawn::band);
 			return ground.darknessAt(there(point));
 		}
@@ -891,7 +904,14 @@ namespace {
 	// Walks an eye straight from `from` to `to`, 100 mm a frame, with a build from its own polygon and tags once it has
 	// gone more than 500 mm since the last, from `behindMm` farther on than he is drawn, and hands `look` each frame.
 	template <typename Look>
-	void walkThrough(const std::vector<vision::SightBody>& bodies, glm::dvec2 from, glm::dvec2 to, std::int64_t leadMm, double behindMm, Look&& look) {
+	void walkThrough(
+		const std::vector<vision::SightBody>& bodies,
+		glm::dvec2							  from,
+		glm::dvec2							  to,
+		std::int64_t						  leadMm,
+		double								  behindMm,
+		Look&&								  look
+	) {
 		constexpr double					   kStepMm = 100.0;
 		const vision::SightTunables			   tunables;
 		std::vector<geometry::OccluderSegment> occluders;
@@ -959,6 +979,7 @@ TEST(CoverPieces, TheGroundHiddenFromHimIsDarkAndNoOther) {
 		{roomWithADoorway(), {-38200.0, 3800.0}, {-37800.0, 7000.0}},
 		{{bodyOf(regularRing(-38000.0, 5000.0, 700.0, 12), vision::BodyKind::Opaque, 0)}, {-39200.0, 6500.0}, {-39000.0, 3500.0}},
 		{{bentWall(2, 4000.0, 10.0 * kDegree)}, {-1500.0, -1200.0}, {-1500.0, 1200.0}},
+		{closedRoomWithABend(), {3700.0, 3500.0}, {5700.0, 3500.0}}, // from the diagonal of its inner corner no build tags an edge
 	};
 	int seenPoints = 0;
 	int hiddenPoints = 0;
@@ -968,7 +989,7 @@ TEST(CoverPieces, TheGroundHiddenFromHimIsDarkAndNoOther) {
 		for (const vision::SightBody& body : walk.bodies) {
 			occluders.insert(occluders.end(), body.edges.begin(), body.edges.end());
 		}
-		for (const auto& [leadMm, behindMm] : {std::pair{std::int64_t{670}, 0.0}, std::pair{std::int64_t{2200}, 0.0}, std::pair{std::int64_t{670}, 100.0}}) {
+		for (const auto& [leadMm, behindMm] : {std::pair{670LL, 0.0}, std::pair{2200LL, 0.0}, std::pair{670LL, 100.0}}) {
 			walkThrough(walk.bodies, walk.from, walk.to, leadMm, behindMm, [&](const Standing& standing) {
 				const geometry::Ring sees = geometry::computeVisibilityPolygon(whole(standing.eye), 30000, occluders);
 				const glm::dvec2	 middle = (walk.from + walk.to) / 2.0;
@@ -1937,15 +1958,14 @@ TEST(CoverPieces, TheGroundBesideAWallFadesAsItIsDrawn) {
 	const geometry::Ring				 bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}};
 	const std::vector<worldview::DirectedEdge> rim = {{{9000, -9000}, {9000, 9000}}};
 	const vision::SightTunables			 tunables;
-	std::vector<worldview::HidingFace>	 hiding;
-	worldview::appendHidingFaces(rectangleBody(150.0, 4100.0, 300.0, 200.0, vision::BodyKind::Opaque), {0.0, 0.0}, hiding);
-	worldview::ShadowBand				 band = worldview::shadowBandAt({0.0, 0.0}, {0.0, 4000.0}, 1, 200.0, tunables);
-	band.hiding = hiding;
-	const worldview::DrawnGround		 ground{.bright = bright, .rim = rim, .featherMm = 1500.0, .bands = {band}};
+	worldview::HiddenGround				 hidden;
+	worldview::appendHidingFaces(rectangleBody(150.0, 4100.0, 300.0, 200.0, vision::BodyKind::Opaque), hidden.eye, hidden.faces);
+	const worldview::ShadowBand			 band = worldview::shadowBandAt(hidden.eye, {0.0, 4000.0}, 1, 200.0, tunables);
+	const worldview::DrawnGround		 ground{.bright = bright, .rim = rim, .featherMm = 1500.0, .bands = {band}, .hidden = &hidden};
 	std::vector<ValueTriangle>			 pieces;
 	worldview::appendFeather(rim, 1500.0, 0.0, pieces);
 	worldview::appendShadowBand(band, 30000.0, pieces);
-	worldview::appendHiddenGround(hiding, {0.0, 0.0}, 30000.0, pieces);
+	worldview::appendHiddenGround(hidden, 30000.0, pieces);
 	for (double across = -8900.0; across <= 8900.0; across += 50.0) {
 		const glm::dvec2 point{across, 8000.0};
 		EXPECT_NEAR(ground.darknessAt(point), valueOrZero(pieces, point), 0.02) << across;

@@ -789,35 +789,30 @@ namespace worldview {
 		}
 	}
 
-	void appendHiddenGround(std::span<const HidingFace> hiding, glm::dvec2 eyeMm, double farMm, std::vector<ValueTriangle>& out) {
-		thread_local ClipPolygon hidden;
-		for (const HidingFace& face : hiding) {
-			// All a face hides lies onward from its ends along the rays through them.
-			const double reach = std::max({farMm, glm::length(face.clockwise - eyeMm), glm::length(face.counterClockwise - eyeMm)});
-			const auto	 arcSteps = std::max(1, static_cast<int>(std::ceil(face.sweep / kHiddenArcStep)));
-			const double arcReach = reach / std::cos(kHiddenArcStep / 2.0);
-			hidden.points.assign({face.counterClockwise, face.clockwise, eyeMm + arcReach * face.clockwiseRay});
-			for (int step = 1; step < arcSteps; ++step) {
-				const double angle = face.sweep * static_cast<double>(step) / static_cast<double>(arcSteps);
-				hidden.points.push_back(eyeMm + arcReach * turned(face.clockwiseRay, angle));
-			}
-			hidden.points.push_back(eyeMm + arcReach * face.counterClockwiseRay);
-			hidden.values.assign(hidden.points.size(), 1.0F);
-			appendFan(hidden, out);
-		}
+	bool HiddenGround::holds(glm::dvec2 point) const {
+		return std::ranges::any_of(faces, [&](const HidingFace& face) {
+			return crossOf(face.clockwise - eye, point - eye) >= 0.0 && crossOf(point - eye, face.counterClockwise - eye) >= 0.0 &&
+				   crossOf(face.counterClockwise - face.clockwise, point - face.clockwise) <= 0.0;
+		});
 	}
 
-	namespace {
-
-		bool isHidden(glm::dvec2 point, const ShadowBand& band) {
-			const glm::dvec2 eye = band.apex - band.ray * band.cornerDistance;
-			return std::ranges::any_of(band.hiding, [&](const HidingFace& face) {
-				return crossOf(face.clockwise - eye, point - eye) >= 0.0 && crossOf(point - eye, face.counterClockwise - eye) >= 0.0 &&
-					   crossOf(face.counterClockwise - face.clockwise, point - face.clockwise) <= 0.0;
-			});
+	void appendHiddenGround(const HiddenGround& hidden, double farMm, std::vector<ValueTriangle>& out) {
+		thread_local ClipPolygon ground;
+		for (const HidingFace& face : hidden.faces) {
+			// All a face hides lies onward from its ends along the rays through them.
+			const double reach = std::max({farMm, glm::length(face.clockwise - hidden.eye), glm::length(face.counterClockwise - hidden.eye)});
+			const auto	 arcSteps = std::max(1, static_cast<int>(std::ceil(face.sweep / kHiddenArcStep)));
+			const double arcReach = reach / std::cos(kHiddenArcStep / 2.0);
+			ground.points.assign({face.counterClockwise, face.clockwise, hidden.eye + arcReach * face.clockwiseRay});
+			for (int step = 1; step < arcSteps; ++step) {
+				const double angle = face.sweep * static_cast<double>(step) / static_cast<double>(arcSteps);
+				ground.points.push_back(hidden.eye + arcReach * turned(face.clockwiseRay, angle));
+			}
+			ground.points.push_back(hidden.eye + arcReach * face.counterClockwiseRay);
+			ground.values.assign(ground.points.size(), 1.0F);
+			appendFan(ground, out);
 		}
-
-	} // namespace
+	}
 
 	void appendShadowBand(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out) {
 		if (band.cornerDistance <= 0.0) {
@@ -873,7 +868,7 @@ namespace worldview {
 			darkness = std::max(darkness, angle <= band.litAngle ? 1.0 : 1.0 - (angle - band.litAngle) / band.finAngle);
 		}
 		// Last, since it asks every face.
-		return darkness < 1.0 && !bands.empty() && isHidden(point, bands.front()) ? 1.0 : darkness;
+		return darkness < 1.0 && hidden != nullptr && hidden->holds(point) ? 1.0 : darkness;
 	}
 
 	double WallReading::hiddenFrom(glm::dvec2 eye) const {
