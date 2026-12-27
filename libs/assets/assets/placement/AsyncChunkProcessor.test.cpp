@@ -146,9 +146,9 @@ namespace {
 	}
 
 	// Queues the chunk and waits until it is handed over. No deadline: a slow runner can't be told from a hang by the
-	// clock, so a job that never finishes is left to the assets-tests ctest TIMEOUT.
+	// clock, so a job that never finishes is left to the assets-tests ctest TIMEOUT. The update publishes nothing: a quick
+	// worker can have placed the chunk by the end of it.
 	::testing::AssertionResult placeAndWait(AsyncChunkProcessor& processor, const OneChunk& world) {
-		// Publishing nothing yet: the worker may be done with the chunk before the update that queued it ends
 		processor.update(AsyncChunkProcessor::kNone);
 		if (!processor.isProcessing(world.chunk)) {
 			return ::testing::AssertionFailure() << "the chunk was not queued";
@@ -343,7 +343,7 @@ TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 	world.letGo();
 	const std::size_t queued = world.keeper.jobs().queuedCount();
 	const std::size_t spent = world.keeper.jobs().spentCount();
-	processor.update(AsyncChunkProcessor::kNone);
+	processor.update();
 	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
 	EXPECT_EQ(world.keeper.jobs().spentCount(), spent + 1) << "its index waits for the worker";
 	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued);
@@ -355,7 +355,7 @@ TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 // Publishing a chunk asks for no def by name, however many things stand on it: their pools were rolled on the worker.
 TEST_F(AsyncChunkProcessorTests, PublishingLooksUpNoNames) {
 	AsyncChunkProcessor processor(world.with(*executor));
-	processor.update();
+	processor.update(AsyncChunkProcessor::kNone);
 	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
 	after.wait(); // the one worker has placed the chunk by now
 
