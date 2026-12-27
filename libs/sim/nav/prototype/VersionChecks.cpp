@@ -144,6 +144,10 @@ namespace prototype {
 				wrong("nothing was ever counted for older versions");
 			}
 			const SearchCounts& searches = counts.searches;
+			// Its walls move while they are searched round, and each that goes may open a way.
+			if (play.scenario.kind == Kind::Walls && searches.wayClosed > 0 && searches.mayBeLonger == 0) {
+				wrong("walls went while ways were searched for, and no search was told");
+			}
 			return resultOf(
 				"versions, " + std::to_string(budgets.search) +
 					" of search a step: each is sound, and \"no way\" is asked again where one opened",
