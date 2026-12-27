@@ -31,6 +31,10 @@ namespace fields {
 
 	} // namespace
 
+	std::string nameGiven(FieldId id) {
+		return "Field " + std::to_string(id);
+	}
+
 	const Field* FieldStore::get(FieldId id) const {
 		const auto found = std::ranges::lower_bound(records, id, {}, &Field::id);
 		return found != records.end() && found->id == id ? &*found : nullptr;
@@ -75,7 +79,7 @@ namespace fields {
 		world::PointRing outline = frame.ring(ring);
 		records.push_back({
 			.id = id,
-			.name = "Field " + std::to_string(id),
+			.name = nameGiven(id),
 			.frame = frame,
 			.ring = std::move(ring),
 			.outline = std::move(outline),

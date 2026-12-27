@@ -133,6 +133,28 @@ namespace world_sim {
 		return world::WorldPoint(geometry::globe::Place(*x, *y, *z));
 	}
 
+	std::string ringValue(const geometry::Ring& ring) {
+		std::string text;
+		for (const geometry::Vec2i64& corner : ring) {
+			text += (text.empty() ? "" : ";") + std::to_string(corner.x) + ',' + std::to_string(corner.y);
+		}
+		return text;
+	}
+
+	std::optional<geometry::Ring> readRing(std::string_view text) {
+		geometry::Ring ring;
+		for (const std::string_view corner : splitValue(text, ';')) {
+			const std::vector<std::string_view> parts = splitValue(corner, ',');
+			const auto							x = parts.size() == 2 ? parsed<std::int64_t>(parts[0]) : std::nullopt;
+			const auto							y = parts.size() == 2 ? parsed<std::int64_t>(parts[1]) : std::nullopt;
+			if (!x || !y) {
+				return std::nullopt;
+			}
+			ring.push_back({*x, *y});
+		}
+		return ring;
+	}
+
 	std::string textOf(const RecordedStart& start) {
 		std::string out = textOf(RecordedLine{
 			.verb = "game",

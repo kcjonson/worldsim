@@ -38,6 +38,9 @@ namespace fields {
 		ecs::EntityID	 entity = ecs::kInvalidEntity;
 	};
 
+	/// What a field is called until the player renames it: "Field 2".
+	[[nodiscard]] std::string nameGiven(FieldId id);
+
 	class FieldStore {
 	  public:
 		explicit FieldStore(const FieldConfig& config)
@@ -60,7 +63,7 @@ namespace fields {
 			FieldId		id = kInvalidField;
 			std::string refusal;
 		};
-		/// Named "Field " and its number. No number is given out twice. `ring` may wind either way.
+		/// Named by its number (nameGiven), which is given out once. `ring` may wind either way.
 		Added					  add(const world::Frame& frame, geometry::Ring ring, std::int32_t rowMillidegrees);
 		[[nodiscard]] std::string setRows(FieldId id, std::int32_t rowMillidegrees);
 		[[nodiscard]] std::string rename(FieldId id, const std::string& name);

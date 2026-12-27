@@ -409,6 +409,7 @@ namespace {
 						 .party = m_party},
 					.world = *ecsWorld,
 					.construction = m_drawingSystem->world(),
+					.fields = simulation->fields(),
 					.entries = entries,
 				});
 			}
@@ -441,6 +442,7 @@ namespace {
 			// via callbacks.
 			m_devHandler = std::make_unique<world_sim::DevCommandHandler>(world_sim::DevCommandContext{
 				.world = ecsWorld,
+				.simulation = simulation.get(),
 				.drawing = m_drawingSystem.get(),
 				.placement = m_placementSystem.get(),
 				.selection = m_selectionSystem.get(),

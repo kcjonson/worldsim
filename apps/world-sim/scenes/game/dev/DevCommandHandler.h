@@ -77,6 +77,7 @@ namespace worldview {
 namespace world_sim {
 
 	class DrawingSystem;
+	class GameSimulation;
 	class PlacementSystem;
 	class SelectionSystem;
 	class GameUI;
@@ -86,6 +87,7 @@ namespace world_sim {
 	/// handler, so the raw pointers are safe for the handler's lifetime.
 	struct DevCommandContext {
 		ecs::World*					 world = nullptr;
+		GameSimulation*				 simulation = nullptr; // its fields
 		world_sim::DrawingSystem*	 drawing = nullptr;
 		world_sim::PlacementSystem*	 placement = nullptr;
 		world_sim::SelectionSystem*	 selection = nullptr;

@@ -25,6 +25,7 @@
 #include "scenes/game/dev/WorkPriorityCommand.h"
 #include "scenes/game/dev/WorkRowsJson.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/world/GameSimulation.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -48,6 +49,8 @@
 #include <construction/SnapEngine.h>
 
 #include <debug/Tunables.h>
+
+#include <fields/FieldStore.h>
 
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
@@ -429,7 +432,7 @@ namespace world_sim {
 			return decisionsJson(m_ctx.world->getSystem<ecs::AIDecisionSystem>().decisionCounts());
 		}));
 		registrations.push_back(server.stateProvider("checksum", [this] {
-			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world()));
+			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world(), &m_ctx.simulation->fields()));
 		}));
 		view("placement", &DevCommandHandler::serializePlacement);
 		view("stations", &DevCommandHandler::serializeStations);
