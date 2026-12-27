@@ -417,6 +417,8 @@ public:
 	/// Told of a colonist an episode took from the player's direct control, once control has been released, so whatever
 	/// drives him learns it from the sim. Unwired, nobody is told.
 	using ControlTakenCallback = std::function<void(EntityID colonist)>;
+	void setControlTakenCallback(ControlTakenCallback callback) { onControlTaken = std::move(callback); }
+
 	/// Every decision made since resetDecisionCounts.
 	[[nodiscard]] const DecisionCounts& decisionCounts() const { return counts; }
 	void								resetDecisionCounts() { counts = {}; }
@@ -427,8 +429,13 @@ public:
 		visit(m_rng);
 		visit(m_rollRng);
 	}
-
-	void setControlTakenCallback(ControlTakenCallback callback) { onControlTaken = std::move(callback); }
+	/// And each job held for a colonist dressing for it: (EntityID colonist, const Task& claims).
+	template <typename Visit>
+	void visitHeldJobs(Visit&& visit) const {
+		for (const HeldJob& job : heldJobs) {
+			visit(job.colonist, job.claims);
+		}
+	}
 
 	/// Why an order or direct control was not given.
 	enum class OrderRefusal : uint8_t {

@@ -3,6 +3,14 @@
 // A checksum of the simulation's state, one sum for each part of it, so two runs that differ say where they first did.
 // The same state gives the same sums whatever order the component pools and hash maps hold it in.
 // docs/technical/simulation-threading.md (Checking a game against itself) says what it is for.
+//
+// Left out, so a difference that begins there shows only in what comes of it:
+// - what plants still hold and when they grow back, the outfits and conditions the player has made, and
+//   whether the dev tools let building go on for nothing
+// - what systems keep for themselves from one update to the next (timers, how far a pass over the movers has come), but for
+//   the generators, the marks, and the jobs held for colonists who are dressing
+// - what is only drawn, shown, or read by the drawing tools
+// - caches, indexes, and version numbers, and the nav mesh
 
 #include <array>
 #include <cstddef>
@@ -24,9 +32,10 @@ namespace ecs {
 		Random, // the generators of the decision, the actions, and the thoughts
 		Routes, // what each mover is walking to and along
 		Positions,
-		Memories,
-		Needs,
-		Tasks,		 // tasks, their chains, and the actions running
+		Memories, // of places and things, and what is known at all
+		People,	  // skills, attributes, traits, the work they have done, and who is of the colony
+		Needs,	  // needs, mood, thoughts, and low-mood episodes
+		Tasks,		 // tasks, their chains, the actions running, and what each has chosen to wear
 		Inventories, // what is carried, stored, and lying about, and whose it is
 		Goals,		 // goals, claims, and marks, and what the player set that makes them
 		Construction,

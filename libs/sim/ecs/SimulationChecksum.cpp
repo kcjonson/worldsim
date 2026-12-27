@@ -1,14 +1,21 @@
 #include "SimulationChecksum.h"
 
+#include "ColonyMembership.h"
 #include "GoalTaskRegistry.h"
 #include "MarkRegistry.h"
 #include "StateHash.h"
 #include "World.h"
 #include "components/Action.h"
 #include "components/Appearance.h"
+#include "components/Attributes.h"
+#include "components/ChosenClothes.h"
+#include "components/ClothesChange.h"
 #include "components/Communal.h"
 #include "components/Inventory.h"
+#include "components/Knowledge.h"
+#include "components/LaidByPack.h"
 #include "components/Location.h"
+#include "components/LowMood.h"
 #include "components/Memory.h"
 #include "components/Mood.h"
 #include "components/Movement.h"
@@ -18,13 +25,21 @@
 #include "components/Packaged.h"
 #include "components/PlayerControlled.h"
 #include "components/PlayerOrder.h"
+#include "components/Posture.h"
 #include "components/ResourceStack.h"
+#include "components/Skills.h"
+#include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
 #include "components/Structure.h"
 #include "components/StructureBlueprint.h"
+#include "components/StructureHealth.h"
 #include "components/Task.h"
+#include "components/ThoughtSourceState.h"
+#include "components/Thoughts.h"
+#include "components/Traits.h"
 #include "components/Transform.h"
 #include "components/UniqueItem.h"
+#include "components/WorkHistory.h"
 #include "components/WorkPriorities.h"
 #include "components/WorkQueue.h"
 #include "systems/AIDecisionSystem.h"
@@ -36,6 +51,7 @@
 #include <construction/ConstructionWorld.h>
 
 #include <random>
+#include <ranges>
 #include <utility>
 #include <variant>
 
@@ -44,8 +60,28 @@ namespace ecs {
 	namespace {
 
 		constexpr std::array<const char*, kChecksumParts> kPartNames = {
-			"clock", "random", "routes", "positions", "memories", "needs", "tasks", "inventories", "goals", "construction",
+			"clock", "random", "routes", "positions", "memories", "people", "needs", "tasks", "inventories", "goals", "construction",
 		};
+
+		/// A list whose order matters.
+		template <typename Range, typename AddOne>
+		void addEach(StateHash& hash, const Range& range, AddOne&& addOne) {
+			hash.add(std::ranges::size(range));
+			for (const auto& one : range) {
+				addOne(hash, one);
+			}
+		}
+		/// A table or set, whose order is nothing.
+		template <typename Range, typename AddOne>
+		void addSet(StateHash& hash, const Range& range, AddOne&& addOne) {
+			uint64_t sum = 0;
+			for (const auto& one : range) {
+				StateHash each;
+				addOne(each, one);
+				sum += each.value();
+			}
+			hash.addAll(std::ranges::size(range), sum);
+		}
 
 		void add(StateHash& hash, const PlaceKey& key) {
 			hash.add(static_cast<const world::WorldCell&>(key));
@@ -64,11 +100,49 @@ namespace ecs {
 		void add(StateHash& /*hash*/, const GoalStand& /*stand*/) {}
 		void add(StateHash& /*hash*/, const PointPlace& /*place*/) {}
 		void add(StateHash& /*hash*/, const std::monostate& /*nothing*/) {}
+		void add(StateHash& hash, const geometry::Ring& ring) {
+			addEach(hash, ring, [](StateHash& into, const geometry::Vec2i64& corner) { into.addAll(corner.x, corner.y); });
+		}
+		void add(StateHash& hash, const std::vector<std::pair<std::string, uint32_t>>& goods) {
+			addEach(hash, goods, [](StateHash& into, const auto& good) { into.addAll(good.first, good.second); });
+		}
+
+		// What an action's row acts on.
+		void add(StateHash& hash, const TakeSource& source) {
+			hash.addAll(
+				source.itemDefName, source.quantity, source.sourcePosition, source.sourceDefName, source.destroySource, source.regrowthTime,
+				source.clears, source.setsAside, source.dropAt, source.leavesGoods, source.sourceStorageId, source.uniqueItem,
+				source.leavesMinimum, source.asEquipment
+			);
+		}
+		void add(StateHash& hash, const WorkedBlueprint& work) { hash.addAll(work.targetEntityId, work.skillLevel); }
+		void add(StateHash& hash, const CraftAtStation& craft) {
+			hash.addAll(craft.recipeDefName, craft.material, craft.stationEntityId);
+			add(hash, craft.inputs);
+			addEach(hash, craft.outputs, [](StateHash& into, const CraftOutput& output) {
+				into.addAll(output.defName, output.count, output.material);
+			});
+		}
+		void add(StateHash& hash, const PutReceiver& put) {
+			hash.addAll(put.itemDefName, put.quantity, put.receiverEntityId, put.deliverToCraftStation, put.uniqueItem);
+		}
+		void add(StateHash& hash, const PackagedThing& thing) {
+			hash.addAll(thing.packagedEntityId, thing.targetPosition, thing.targetRotation);
+		}
+		void add(StateHash& hash, const KilledCreature& killed) { hash.addAll(killed.creature, killed.yieldDefName); }
+		void add(StateHash& hash, const ChangedGarment& garment) { hash.add(garment.item); }
 
 		template <typename... Alternatives>
 		void add(StateHash& hash, const std::variant<Alternatives...>& value) {
 			hash.add(value.index());
 			std::visit([&hash](const auto& held) { add(hash, held); }, value);
+		}
+
+		void add(StateHash& hash, const std::optional<ClaimTarget>& target) {
+			hash.add(target.has_value());
+			if (target.has_value()) {
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId>&>(*target));
+			}
 		}
 
 		void add(StateHash& hash, const ChainTarget& target) {
@@ -77,6 +151,7 @@ namespace ecs {
 				target.defNameId, target.item, target.uniqueItem, target.position, target.goal, target.claimKind, target.claimQuantity,
 				target.turn
 			);
+			add(hash, target.claimTarget);
 		}
 
 		template <uint8_t Capacity>
@@ -85,13 +160,6 @@ namespace ecs {
 			for (const Claim& claim : claims) {
 				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId>&>(claim.target()));
 				hash.addAll(claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
-			}
-		}
-
-		void add(StateHash& hash, const std::vector<std::pair<std::string, uint32_t>>& goods) {
-			hash.add(goods.size());
-			for (const auto& [defName, quantity] : goods) {
-				hash.addAll(defName, quantity);
 			}
 		}
 
@@ -143,14 +211,47 @@ namespace ecs {
 		[[nodiscard]] uint64_t routes(const World& world) {
 			return sumOver<MovementTarget>(
 					   world,
-					   [](StateHash& hash, const MovementTarget& movement) { hash.addAll(movement.target, movement.speed, movement.active); }
+					   [](StateHash& hash, const MovementTarget& movement) {
+						   const WalkProgress& progress = movement.progress;
+						   hash.addAll(
+							   movement.target, movement.speed, movement.active, progress.from, progress.creature, progress.goal,
+							   progress.orderedMeters, progress.looksHeld, progress.askedAgain
+						   );
+					   }
 				   ) +
 				   // Which nav generation a route was found over counts every patch, and patches land when the worker is done.
 				   sumOver<NavPath>(world, [](StateHash& hash, const NavPath& path) {
 					   hash.addAll(path.valid, path.current, path.waypoints);
 				   }) +
 				   sumOver<Task>(world, [](StateHash& hash, const Task& task) {
-					   hash.addAll(task.navState, task.routeTicket != 0, task.routeGoal, task.routeWaitTicks, task.awaitingSnap);
+					   hash.addAll(
+						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.routeWaitTicks, task.awaitingSnap,
+						   task.snapWaitDecisions, task.routeFailureDecided
+					   );
+					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {
+						   into.addAll(choice.target, choice.goal);
+						   add(into, choice.sourceKey);
+						   into.addAll(choice.storageId, choice.itemDefNameId, choice.quantity, choice.left, choice.uniqueItem);
+					   });
+				   }) +
+				   sumOver<SourceReachMemo>(world, [](StateHash& hash, const SourceReachMemo& memo) {
+					   addEach(hash, memo.held(), [](StateHash& into, const SourceReachMemo::Verdict& verdict) {
+						   add(into, verdict.target);
+						   into.addAll(verdict.tick, verdict.at);
+					   });
+					   hash.add(memo.forgetsBefore());
+					   const std::optional<SourceReachMemo::ShutIn>& shutIn = memo.lastShutIn();
+					   hash.add(shutIn.has_value());
+					   if (shutIn.has_value()) {
+						   hash.addAll(shutIn->at, shutIn->tick, shutIn->key.beliefVersion);
+					   }
+					   addEach(hash, memo.failedInstalls, [](StateHash& into, const auto& failed) {
+						   add(into, failed.first);
+						   into.addAll(failed.second.first != 0, failed.second.second);
+					   });
+					   addEach(hash, memo.queryRoundWidening, [](StateHash& into, const SourceReachMemo::QueryWidening& widening) {
+						   into.addAll(widening.query, widening.times);
+					   });
 				   });
 		}
 
@@ -163,31 +264,151 @@ namespace ecs {
 		}
 
 		[[nodiscard]] uint64_t memories(const World& world) {
-			return sumOver<Memory>(world, [](StateHash& hash, const Memory& memory) {
-				uint64_t things = 0;
-				for (const auto& [key, known] : memory.knownWorldEntities) {
-					StateHash thing;
-					add(thing, key);
-					thing.addAll(known.position, known.capabilityMask);
-					things += thing.value();
-				}
-				uint64_t movers = 0;
-				for (const auto& [entity, known] : memory.knownDynamicEntities) {
-					StateHash mover(entity);
-					mover.addAll(known.lastKnownPosition, known.lastSeenAt);
-					movers += mover.value();
-				}
-				uint64_t structures = 0;
-				for (const uint64_t segment : memory.knownSegments) {
-					structures += StateHash(segment).value();
-				}
-				for (const uint64_t opening : memory.knownOpenings) {
-					StateHash known(opening);
-					known.add(true);
-					structures += known.value();
-				}
-				hash.addAll(things, movers, structures, memory.lastPlaces.slept, memory.lastPlaces.ate, memory.lastPlaces.worked);
-			});
+			return sumOver<Memory>(
+					   world,
+					   [](StateHash& hash, const Memory& memory) {
+						   // The one seen longest ago first: that one is forgotten first.
+						   hash.add(memory.knownWorldEntities.size());
+						   for (uint32_t at = memory.lru.head; at != Memory::kLruNull; at = memory.lru.nodes[at].next) {
+							   const PlaceKey&		   key = memory.lru.nodes[at].key;
+							   const KnownWorldEntity* known = memory.getWorldEntity(key);
+							   add(hash, key);
+							   hash.add(known != nullptr);
+							   if (known != nullptr) {
+								   hash.addAll(known->position, known->capabilityMask);
+							   }
+						   }
+						   addSet(hash, memory.knownDynamicEntities, [](StateHash& into, const auto& mover) {
+							   into.addAll(mover.first, mover.second.defNameId, mover.second.lastKnownPosition, mover.second.lastSeenAt);
+						   });
+						   addSet(hash, memory.knownCrates, [](StateHash& into, const auto& crate) {
+							   into.add(crate.first);
+							   add(into, crate.second);
+						   });
+						   addEach(hash, memory.knownGone, [](StateHash& into, const PlaceKey& gone) { add(into, gone); });
+						   addEach(hash, memory.ownToolPlaces, [](StateHash& into, const Memory::OwnToolPlace& tool) {
+							   into.add(tool.tool);
+							   add(into, tool.place);
+						   });
+						   for (const std::unordered_set<uint64_t>* structures : {&memory.knownSegments, &memory.knownOpenings}) {
+							   addSet(hash, *structures, [](StateHash& into, uint64_t id) { into.add(id); });
+						   }
+						   const LastPlaces& places = memory.lastPlaces;
+						   hash.addAll(places.slept, places.ate, places.worked, places.idle.has_value());
+						   if (places.idle.has_value()) {
+							   hash.addAll(places.idle->query.index, places.idle->position, places.idle->drawnFrom, places.idle->keptUntil);
+						   }
+						   hash.add(memory.sightRadius);
+					   }
+				   ) +
+				   sumOver<Knowledge>(world, [](StateHash& hash, const Knowledge& knowledge) {
+					   addSet(hash, knowledge.knownDefs, [](StateHash& into, uint32_t defNameId) { into.add(defNameId); });
+				   });
+		}
+
+		[[nodiscard]] uint64_t people(const World& world) {
+			return sumOver<Skills>(
+					   world,
+					   [](StateHash& hash, const Skills& skills) {
+						   addSet(hash, skills.levels, [](StateHash& into, const auto& skill) { into.addAll(skill.first, skill.second); });
+					   }
+				   ) +
+				   sumOver<Attributes>(
+					   world,
+					   [](StateHash& hash, const Attributes& attributes) {
+						   for (const AttributeField& field : kAttributeFields) {
+							   hash.add(attributes.*(field.value));
+						   }
+					   }
+				   ) +
+				   sumOver<Traits>(world, [](StateHash& hash, const Traits& traits) { hash.add(traits.ids); }) +
+				   sumOver<WorkHistory>(world, [](StateHash& hash, const WorkHistory& history) { hash.add(history.lastDoneAt); }) +
+				   sumOver<ColonyMember>(world, [](StateHash& hash, const ColonyMember& /*member*/) { hash.add(std::string_view("member")); });
+		}
+
+		void add(StateHash& hash, const Thought& thought) {
+			const ThoughtSubject& subject = thought.subject;
+			hash.addAll(
+				thought.id, thought.eventType, subject.kind, subject.entity, subject.definition, subject.place, thought.feeling,
+				thought.typeFeeling, thought.line, thought.subjectName, thought.moodCause, thought.moodEffect.has_value()
+			);
+			if (thought.moodEffect.has_value()) {
+				hash.addAll(thought.moodEffect->amount, thought.moodEffect->lasts, thought.moodEffect->durationGameHours);
+			}
+			hash.addAll(
+				thought.importance, thought.arrivedAt, thought.arrivedClock.day, thought.arrivedClock.minuteOfDay, thought.lastRepeatedAt,
+				thought.lastRepeatedClock.day, thought.lastRepeatedClock.minuteOfDay, thought.expiresAt, thought.nextCheckAt, thought.endedAt,
+				thought.count, thought.burstsHeard, thought.merged
+			);
+		}
+
+		[[nodiscard]] uint64_t moods(const World& world) {
+			return sumOver<Mood>(
+					   world,
+					   [](StateHash& hash, const Mood& mood) {
+						   hash.addAll(mood.value, mood.target, mood.cause.kind, mood.cause.needSlot, mood.cause.thought);
+						   for (const float contribution : mood.needContributions) {
+							   hash.add(contribution);
+						   }
+						   addEach(hash, mood.thoughtContributions, [](StateHash& into, const MoodThoughtContribution& contribution) {
+							   into.addAll(contribution.thought, contribution.amount);
+						   });
+						   hash.addAll(mood.easedAt, mood.band, mood.toastedBand, mood.toastedAt);
+					   }
+				   ) +
+				   sumOver<Thoughts>(
+					   world,
+					   [](StateHash& hash, const Thoughts& thoughts) {
+						   addEach(hash, thoughts.record, [](StateHash& into, const Thought& thought) { add(into, thought); });
+						   hash.addAll(thoughts.heldIds, thoughts.nextId, thoughts.subjectNames, thoughts.causeNames);
+						   addSet(hash, thoughts.lastLines, [](StateHash& into, const auto& line) { into.addAll(line.first, line.second); });
+					   }
+				   ) +
+				   sumOver<ThoughtSourceState>(
+					   world,
+					   [](StateHash& hash, const ThoughtSourceState& sources) {
+						   hash.add(sources.needLevels.has_value());
+						   if (sources.needLevels.has_value()) {
+							   for (const uint8_t level : *sources.needLevels) {
+								   hash.add(level);
+							   }
+						   }
+						   hash.addAll(sources.idleRollsAt, sources.idleRolls);
+						   addSet(hash, sources.firstsFired, [](StateHash& into, uint64_t fired) { into.add(fired); });
+					   }
+				   ) +
+				   sumOver<LowMoodEpisode>(
+					   world,
+					   [](StateHash& hash, const LowMoodEpisode& episode) {
+						   hash.add(episode.behavior.index);
+						   add(hash, episode.target);
+						   hash.addAll(
+							   episode.pickedAt, episode.actStartedAt, episode.cooldownHours, episode.setsDownTaken, episode.endsAskedAt,
+							   episode.started, episode.chainFinished, episode.takenItem, episode.takenQuantity, episode.ateTaken,
+							   episode.wantedBy, episode.bursts, episode.landed, episode.run, episode.runActed, episode.runLanded,
+							   episode.burstBeganAt, episode.latestVisited, episode.gaveUpOn, episode.unseenBy, episode.unseenWaitUntil,
+							   episode.walkCheckedAt, episode.walkCheckMeters
+						   );
+						   for (const std::vector<BurstReceiver>* receivers : {&episode.receivers, &episode.visited}) {
+							   addEach(hash, *receivers, [](StateHash& into, const BurstReceiver& receiver) {
+								   into.addAll(receiver.colonist, receiver.heard, receiver.lastRun);
+							   });
+						   }
+					   }
+				   ) +
+				   sumOver<MoodTendencies>(
+					   world,
+					   [](StateHash& hash, const MoodTendencies& tendencies) {
+						   addEach(hash, tendencies.affinities, [](StateHash& into, const BehaviorAffinity& affinity) {
+							   into.addAll(affinity.behavior.index, affinity.learned, affinity.recentPicks);
+						   });
+						   hash.addAll(tendencies.lastPicked.index, tendencies.inARow, tendencies.lookedAt, tendencies.cooldownEndsAt);
+						   for (const double lastAt : tendencies.lastAtOrAbove) {
+							   hash.add(lastAt);
+						   }
+					   }
+				   ) +
+				   sumOver<Posture>(world, [](StateHash& hash, const Posture& posture) { hash.addAll(posture.name, posture.forced); });
 		}
 
 		[[nodiscard]] uint64_t needs(const World& world) {
@@ -199,7 +420,7 @@ namespace ecs {
 						   }
 					   }
 				   ) +
-				   sumOver<Mood>(world, [](StateHash& hash, const Mood& mood) { hash.addAll(mood.value, mood.target); });
+				   moods(world);
 		}
 
 		void add(StateHash& hash, const ChainProgress& chain) {
@@ -210,13 +431,49 @@ namespace ecs {
 			hash.addAll(
 				chain.entryKind, chain.work.index, chain.order.index, chain.lowMood.index, chain.row.index, chain.idleRow != nullptr, chain.needs
 			);
+			if (chain.idleRow != nullptr) {
+				// Two rows may run one chain, and a row has no number of its own.
+				hash.addAll(chain.idleRow->chain.handle.index, chain.idleRow->when, chain.idleRow->label);
+			}
 			for (const ChainTarget* target : {&chain.target, &chain.source, &chain.destination, &chain.stepTarget}) {
 				add(hash, *target);
 			}
 			hash.addAll(
-				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.stepStartedAt,
-				chain.takenItem, chain.takenQuantity, chain.takenUniqueItem, chain.heldItem, chain.heldAtStart
+				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.goal.expectedYield,
+				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.stepStartedAt, chain.takenItem, chain.takenQuantity,
+				chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff, chain.goodsTaken, chain.goodsClaimed,
+				chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
 			);
+		}
+
+		[[nodiscard]] uint64_t clothesToChange(const World& world) {
+			return sumOver<ClothesChange>(
+					   world,
+					   [](StateHash& hash, const ClothesChange& change) {
+						   addEach(hash, change.steps, [](StateHash& into, const ClothesStep& step) {
+							   into.addAll(
+								   step.kind, step.item, step.putOnFor.definition, step.putOnFor.condition, step.laidBy, step.taken,
+								   step.madeTheirs, step.beforeBed
+							   );
+						   });
+					   }
+				   ) +
+				   sumOver<ChosenClothes>(world, [](StateHash& hash, const ChosenClothes& chosen) {
+					   addEach(hash, chosen.activities, [](StateHash& into, const assets::EntryHandle<assets::WorkRow>& row) {
+						   into.add(row.index);
+					   });
+					   addEach(hash, chosen.replaced, [](StateHash& into, const ChosenClothes::Replaced& replaced) {
+						   into.addAll(replaced.garment, replaced.by);
+					   });
+					   addEach(hash, chosen.lacking.offered, [](StateHash& into, const ChosenClothes::Lacking::Kind& kind) {
+						   into.addAll(kind.first, kind.second);
+					   });
+					   hash.addAll(
+						   chosen.asked.conditions, chosen.asked.amounts, chosen.asked.keptFromThem, chosen.reason, chosen.chosenAt,
+						   chosen.idleSince, chosen.forBed, chosen.sleepAsks, chosen.wearing, chosen.gaveUp, chosen.lacking.wouldDo,
+						   chosen.lacking.outOfReach, chosen.lacking.farthest, chosen.lacking.lookedAt
+					   );
+				   });
 		}
 
 		[[nodiscard]] uint64_t tasks(const World& world) {
@@ -225,22 +482,31 @@ namespace ecs {
 					   [](StateHash& hash, const Task& task) {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
-							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy
+							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen,
+							   task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
+							   task.urgentNeedsAtDecision, task.liftedTools
 						   );
+						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
+							   into.addAll(cargo.itemDefNameId, cargo.quantity);
+						   });
 						   add(hash, task.chain);
 					   }
 				   ) +
 				   sumOver<Action>(world, [](StateHash& hash, const Action& action) {
 					   hash.addAll(
 						   std::string_view(actionName(action)), action.state, action.duration, action.elapsed, action.paidFraction, action.rounds,
-						   action.targetPosition, action.rowTarget.index(), action.heldTarget
+						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.heldTarget,
+						   action.context.consumedDefNameId, action.context.bestConsumedDefNameId, action.context.nutrition,
+						   action.context.sleepQuality, action.context.targetCreature
 					   );
+					   add(hash, action.rowTarget);
 				   }) +
 				   sumOver<PlayerOrder>(world, [](StateHash& hash, const PlayerOrder& order) {
-					   hash.addAll(order.order.index, order.stage, order.underWay);
+					   hash.addAll(order.order.index, order.stage, order.underWay, order.urgentAtWork);
 					   add(hash, order.target);
 				   }) +
-				   sumOver<PlayerControlled>(world, [](StateHash& /*hash*/, const PlayerControlled& /*controlled*/) {});
+				   sumOver<PlayerControlled>(world, [](StateHash& /*hash*/, const PlayerControlled& /*controlled*/) {}) +
+				   clothesToChange(world);
 		}
 
 		void add(StateHash& hash, const ItemStack& stack) { hash.addAll(stack.defName, stack.quantity, stack.uniqueItem); }
@@ -251,21 +517,24 @@ namespace ecs {
 			}
 		}
 
+		void add(StateHash& hash, const Inventory& inventory) {
+			for (const std::optional<ItemStack>* slot :
+				 {&inventory.leftHand, &inventory.rightHand, &inventory.belt[0], &inventory.belt[1]}) {
+				add(hash, *slot);
+			}
+			for (const std::vector<ItemStack>* stacks : {&inventory.items, &inventory.worn}) {
+				addEach(hash, *stacks, [](StateHash& into, const ItemStack& stack) { add(into, stack); });
+			}
+			hash.addAll(inventory.carryingPackagedEntity, inventory.maxCapacity, inventory.carryCapacityKg);
+		}
+
 		[[nodiscard]] uint64_t inventories(const World& world) {
-			return sumOver<Inventory>(
+			return sumOver<Inventory>(world, [](StateHash& hash, const Inventory& inventory) { add(hash, inventory); }) +
+				   sumOver<LaidByPack>(
 					   world,
-					   [](StateHash& hash, const Inventory& inventory) {
-						   for (const std::optional<ItemStack>* slot :
-								{&inventory.leftHand, &inventory.rightHand, &inventory.belt[0], &inventory.belt[1]}) {
-							   add(hash, *slot);
-						   }
-						   for (const std::vector<ItemStack>* stacks : {&inventory.items, &inventory.worn}) {
-							   hash.add(stacks->size());
-							   for (const ItemStack& stack : *stacks) {
-								   add(hash, stack);
-							   }
-						   }
-						   hash.add(inventory.carryingPackagedEntity);
+					   [](StateHash& hash, const LaidByPack& pack) {
+						   hash.add(pack.colonist);
+						   add(hash, pack.goods);
 					   }
 				   ) +
 				   sumOver<ResourceStack>(
@@ -278,9 +547,54 @@ namespace ecs {
 					   }
 				   ) +
 				   sumOver<Appearance>(world, [](StateHash& hash, const Appearance& appearance) { hash.add(appearance.defName); }) +
-				   sumOver<UniqueItem>(world, [](StateHash& hash, const UniqueItem& item) { hash.addAll(item.defName, item.material); }) +
+				   sumOver<UniqueItem>(
+					   world,
+					   [](StateHash& hash, const UniqueItem& item) {
+						   hash.addAll(item.defName, item.material, item.putOnFor.definition, item.putOnFor.condition);
+					   }
+				   ) +
 				   sumOver<Owner>(world, [](StateHash& hash, const Owner& owner) { hash.addAll(owner.colonist, owner.given); }) +
 				   sumOver<Communal>(world, [](StateHash& hash, const Communal& /*communal*/) { hash.add(std::string_view("communal")); });
+		}
+
+		/// What a task holds for others to keep off.
+		void addClaims(StateHash& hash, const Task& task) {
+			hash.addAll(task.instanceId, task.claimSeq);
+			add(hash, task.claims);
+			hash.add(task.suspended.has_value());
+			if (task.suspended.has_value()) {
+				const SuspendedWork& suspended = *task.suspended;
+				hash.addAll(
+					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
+					suspended.row.index, suspended.letGo
+				);
+				add(hash, suspended.claims);
+			}
+		}
+
+		void add(StateHash& hash, const GoalTask& goal) {
+			hash.addAll(
+				goal.type, goal.destinationEntity, goal.destinationPosition, goal.destinationDefNameId, goal.createdAt, goal.owner,
+				goal.parentGoalId, goal.status, goal.yieldDefNameId, goal.acceptedDefNameIds, goal.acceptedCategories, goal.builderSpots,
+				goal.marked.has_value()
+			);
+			if (goal.marked.has_value()) {
+				const MarkedThing& marked = *goal.marked;
+				add(hash, marked.key);
+				hash.addAll(marked.kind.index, marked.ofRemoval, marked.region.has_value());
+				if (marked.region.has_value()) {
+					hash.addAll(marked.region->ring, marked.region->holes);
+				}
+			}
+			addEach(hash, goal.wallStands, [](StateHash& into, const construction::WallStand& stand) {
+				into.addAll(stand.midpoint, stand.outward, stand.halfThicknessMeters, stand.halfLengthMeters, stand.shutRegion != nullptr);
+				if (stand.shutRegion != nullptr) {
+					addEach(into, stand.shutRegion->rooms, [](StateHash& room, const construction::ShutRoom& shut) {
+						add(room, shut.ring);
+						addEach(room, shut.holes, [](StateHash& hole, const geometry::Ring& ring) { add(hole, ring); });
+					});
+				}
+			});
 		}
 
 		[[nodiscard]] uint64_t goals(const World& world) {
@@ -290,27 +604,26 @@ namespace ecs {
 				  GoalType::Marked}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
-					hash.addAll(
-						goal.type, goal.destinationEntity, goal.destinationPosition, goal.owner, goal.parentGoalId, goal.status, goal.yieldDefNameId,
-						goal.acceptedDefNameIds, goal.acceptedCategories
-					);
+					add(hash, goal);
 					sum += hash.value();
 				});
 			}
-			sum += sumOver<Task>(world, [](StateHash& hash, const Task& task) {
-				hash.add(task.claimSeq);
-				add(hash, task.claims);
-				hash.add(task.suspended.has_value());
-				if (task.suspended.has_value()) {
-					hash.addAll(task.suspended->instanceId, task.suspended->claimSeq, task.suspended->goalId, task.suspended->letGo);
-					add(hash, task.suspended->claims);
-				}
-			});
+			sum += sumOver<Task>(world, [](StateHash& hash, const Task& task) { addClaims(hash, task); });
+			if (const auto* decisions = world.tryGetSystem<AIDecisionSystem>()) {
+				decisions->visitHeldJobs([&sum](EntityID colonist, const Task& claims) {
+					StateHash hash(colonist);
+					hash.add(claims.priorityTier);
+					addClaims(hash, claims);
+					sum += hash.value();
+				});
+			}
 			if (const auto* marks = world.tryGetSystem<MarkSystem>()) {
 				for (const auto& [target, mark] : marks->registry().all()) {
 					StateHash hash;
 					add(hash, target);
-					hash.addAll(mark.kind.index, mark.placedAt, mark.byPlayer, mark.regions, mark.goalId, mark.wait);
+					hash.addAll(
+						mark.kind.index, mark.position, mark.placedAt, mark.byPlayer, mark.regions, mark.setDownAt, mark.crate, mark.goalId, mark.wait
+					);
 					sum += hash.value();
 				}
 			}
@@ -330,6 +643,9 @@ namespace ecs {
 				for (const WorkPrioritySetting& setting : priorities.settings) {
 					hash.addAll(setting.value, setting.forbidden);
 				}
+				addEach(hash, priorities.setRows, [](StateHash& into, const WorkPriorities::SetRow& set) {
+					into.addAll(set.row.index, set.setting.value, set.setting.forbidden);
+				});
 			});
 			return sum;
 		}
@@ -341,6 +657,7 @@ namespace ecs {
 				add(hash, blueprint.delivered);
 			});
 			sum += sumOver<Structure>(world, [](StateHash& hash, const Structure& structure) { hash.addAll(structure.kind, structure.graphId); });
+			sum += sumOver<StructureHealth>(world, [](StateHash& hash, const StructureHealth& health) { hash.addAll(health.hp, health.maxHp); });
 			if (construction == nullptr) {
 				return sum;
 			}
@@ -360,8 +677,13 @@ namespace ecs {
 				for (const construction::VertexId end : {segment.v0, segment.v1}) {
 					const construction::Vertex* vertex = construction->getVertex(end);
 					hash.add(vertex != nullptr ? vertex->point : world::WorldPoint{});
+					hash.add(vertex != nullptr && vertex->madeByMerge);
+					hash.add(vertex != nullptr ? vertex->formerCorner : std::nullopt);
 				}
-				hash.addAll(segment.material, segment.thicknessPreset, segment.hostFoundation, segment.state, segment.entity);
+				hash.addAll(
+					segment.material, segment.thicknessPreset, segment.hostFoundation, segment.state, segment.entity, segment.lineStart.x,
+					segment.lineStart.y, segment.lineEnd.x, segment.lineEnd.y, segment.madeByMerge
+				);
 				sum += hash.value();
 			}
 			for (const construction::Opening& opening : construction->openings()) {
@@ -371,7 +693,10 @@ namespace ecs {
 			}
 			for (const construction::FloorRemoval& removal : construction->removals()) {
 				StateHash hash = recordHash(Record::Removal, removal.id);
-				hash.addAll(removal.target, removal.piece, removal.outline, removal.entity);
+				hash.addAll(
+					removal.target, removal.piece, removal.pieceHoles, removal.outline, removal.outlineHoles, removal.entity,
+					removal.wallsOrderedDown, removal.openingsOrderedDown
+				);
 				sum += hash.value();
 			}
 			return sum;
@@ -400,6 +725,7 @@ namespace ecs {
 		sum.of(ChecksumPart::Routes) = routes(world);
 		sum.of(ChecksumPart::Positions) = positions(world);
 		sum.of(ChecksumPart::Memories) = memories(world);
+		sum.of(ChecksumPart::People) = people(world);
 		sum.of(ChecksumPart::Needs) = needs(world);
 		sum.of(ChecksumPart::Tasks) = tasks(world);
 		sum.of(ChecksumPart::Inventories) = inventories(world);

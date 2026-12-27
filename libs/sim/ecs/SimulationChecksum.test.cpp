@@ -7,12 +7,24 @@
 #include "ShippedConfig.test.h"
 #include "TestPlanetClock.test.h"
 #include "World.h"
+#include "components/Action.h"
+#include "components/Attributes.h"
+#include "components/ClothesChange.h"
 #include "components/Inventory.h"
+#include "components/Knowledge.h"
+#include "components/LowMood.h"
 #include "components/Memory.h"
+#include "components/Mood.h"
 #include "components/Movement.h"
 #include "components/NavPath.h"
 #include "components/Needs.h"
+#include "components/Posture.h"
+#include "components/Skills.h"
+#include "components/SourceReachMemo.h"
 #include "components/Task.h"
+#include "components/Thoughts.h"
+#include "components/Traits.h"
+#include "components/WorkHistory.h"
 #include "components/WorkQueue.h"
 #include "systems/ActionSystem.h"
 #include "systems/TimeSystem.h"
@@ -60,6 +72,9 @@ namespace ecs {
 						memory.rememberWorldEntity(pointFromLanding(kPlaces[place]), 3, 1);
 						memory.rememberSegment(place + 1);
 					}
+					for (const glm::vec2 place : kPlaces) { // seen again, all in one order: which was seen last matters
+						memory.rememberWorldEntity(pointFromLanding(place), 3, 1);
+					}
 				}
 			}
 
@@ -83,7 +98,7 @@ namespace ecs {
 				mover = entity;
 				return false;
 			});
-			const std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
+			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
 				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
 				{ChecksumPart::Positions, [&] { setPosition(world, mover, pointFromLanding({1.001F, 2.0F})); }},
@@ -98,6 +113,63 @@ namespace ecs {
 									 .ok());
 				 }},
 			};
+			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
+				if (!world.hasComponent<T>(mover)) {
+					world.addComponent<T>(mover, T{});
+				}
+				for (const auto edit : each) {
+					changes.emplace_back(part, [&world, &mover, edit] { edit(*world.getComponent<T>(mover)); });
+				}
+			};
+			edits.operator()<Skills>(ChecksumPart::People, {[](Skills& skills) { skills.levels["Construction"] = 2.0F; }});
+			edits.operator()<Attributes>(ChecksumPart::People, {[](Attributes& attributes) { attributes.strength += 1.0F; }});
+			edits.operator()<Traits>(ChecksumPart::People, {[](Traits& traits) { traits.ids.emplace_back("trait"); }});
+			edits.operator()<WorkHistory>(ChecksumPart::People, {[](WorkHistory& history) { history.lastDoneAt.push_back(1.0); }});
+			edits.operator()<Knowledge>(ChecksumPart::Memories, {[](Knowledge& knowledge) { knowledge.knownDefs.insert(5); }});
+			edits.operator()<Memory>(
+				ChecksumPart::Memories,
+				{[](Memory& memory) { memory.rememberWorldEntity(pointFromLanding(kPlaces[0]), 3, 1); }, // no longer the first to go
+				 [](Memory& memory) { memory.knownGone.push_back(placeKey(pointFromLanding(kPlaces[0]), 3)); },
+				 [](Memory& memory) { memory.knownGone.back().defNameId = 4; },
+				 [](Memory& memory) { memory.knownCrates[7] = placeKey(pointFromLanding(kPlaces[0]), 3); },
+				 [](Memory& memory) { memory.ownToolPlaces.push_back({.tool = 7, .place = placeKey(pointFromLanding(kPlaces[0]), 3)}); },
+				 [](Memory& memory) { memory.lastPlaces.idle.emplace(); },
+				 [](Memory& memory) { memory.sightRadius += 1.0F; }}
+			);
+			edits.operator()<Mood>(ChecksumPart::Needs, {[](Mood& mood) { mood.easedAt += 1.0; }});
+			edits.operator()<Thoughts>(
+				ChecksumPart::Needs,
+				{[](Thoughts& thoughts) { thoughts.record.emplace_back(); },
+				 [](Thoughts& thoughts) { thoughts.record.back().expiresAt = 9.0; },
+				 [](Thoughts& thoughts) { thoughts.heldIds.push_back(1); }}
+			);
+			edits.operator()<LowMoodEpisode>(
+				ChecksumPart::Needs,
+				{[](LowMoodEpisode& episode) { episode.landed += 1; }, [](LowMoodEpisode& episode) { episode.receivers.emplace_back(); }}
+			);
+			edits.operator()<MoodTendencies>(ChecksumPart::Needs, {[](MoodTendencies& tendencies) { tendencies.cooldownEndsAt = 5.0; }});
+			edits.operator()<Posture>(ChecksumPart::Needs, {[](Posture& posture) { posture.forced = "lying"; }});
+			edits.operator()<MovementTarget>(ChecksumPart::Routes, {[](MovementTarget& target) { target.progress.askedAgain = true; }});
+			edits.operator()<SourceReachMemo>(
+				ChecksumPart::Routes, {[](SourceReachMemo& memo) { memo.failedInstalls.push_back({PlaceKey{}, {1, 2}}); }}
+			);
+			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
+			edits.operator()<Task>(
+				ChecksumPart::Tasks,
+				{[](Task& task) { task.searchMisses += 1; },
+				 [](Task& task) { task.boundForSleep = !task.boundForSleep; },
+				 [](Task& task) { task.criticalNeedsAtDecision += 1; },
+				 [](Task& task) { task.abandoned.emplace_back(); },
+				 [](Task& task) { task.chain.stepStartedAt += 1.0; },
+				 [](Task& task) { task.chain.liesDown = !task.chain.liesDown; },
+				 [](Task& task) { task.chain.goal.expectedYield += 1; }}
+			);
+			edits.operator()<Action>(
+				ChecksumPart::Tasks,
+				{[](Action& action) { action.restored += 1.0F; },
+				 [](Action& action) { action.rowTarget = TakeSource{}; },
+				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
+			);
 			SimulationChecksum before = checksumOf(world, &construction);
 			for (const auto& [part, change] : changes) {
 				change();
