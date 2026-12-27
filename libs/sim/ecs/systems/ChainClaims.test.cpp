@@ -5621,10 +5621,15 @@ namespace ecs::test {
 	// fetched again.
 	TEST_F(HaulingScoreTest, APullSharedOutIsNotFetchedBack) {
 		const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
-		const EntityID				  giver = storageHolding({-20.0F, 0.0F}, "Stick", 40, {hauler[0]}, StoragePriority::Low);
-		const EntityID				  low = storageHolding({10.0F, 0.0F}, "Stick", 0, {hauler[0]}, StoragePriority::Low);
-		setMinimum(low, "Stick", 3);
-		const EntityID high = storageHolding({20.0F, 0.0F}, "Stick", 0, {hauler[0]}, StoragePriority::High);
+		const auto					  box = [&](glm::vec2 at, StoragePriority level, uint32_t held, uint32_t minimum) {
+			 const EntityID made = boxFor(at, "Stick", held, minimum);
+			 world->getComponent<StorageConfiguration>(made)->rules.back().priority = level;
+			 remember(hauler[0], at, "StorageContainer", assets::CapabilityType::Storage);
+			 return made;
+		};
+		const EntityID giver = box({-20.0F, 0.0F}, StoragePriority::Low, 40, 0);
+		const EntityID low = box({10.0F, 0.0F}, StoragePriority::Low, 0, 3);
+		const EntityID high = box({20.0F, 0.0F}, StoragePriority::High, 0, 0);
 		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(high, "Stick") == 40U; }));
 		EXPECT_EQ(stored(low, "Stick"), 3U);
 		EXPECT_FALSE(runUntil([&] { return stored(high, "Stick") != 37U || carried(hauler[0], "Stick") > 0U; }, 2000));
