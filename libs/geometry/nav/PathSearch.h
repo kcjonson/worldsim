@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -603,21 +605,15 @@ namespace geometry::nav::search {
 		return true;
 	}
 
-	// Mononen's "simple stupid funnel" string-pull of `portals` into `f`: each
-	// portal narrows the cone, and one wholly past a bound bends the path at that
-	// bound, which becomes the apex; the pull then resumes from the portal after the
-	// one that bound came from. A bound from before `portals` resumes at the start,
-	// so the cone after it is only as narrow as the portals given; the result says
-	// whether that happened. `bends` (when given) collects the bend points.
-	template <typename Surface, typename Spot>
-	inline bool pull(const Surface& surface, Funnel<Spot>& f, const std::vector<Portal<Spot>>& portals, std::vector<typename Surface::Point>* bends) {
-		bool		 lostHistory = false;
-		std::int64_t leftIdx	 = -1;
-		std::int64_t rightIdx	 = -1;
-		auto		 bendAt		 = [&](const Spot& p, std::int32_t from, std::int64_t idx) {
-			if (bends != nullptr) {
-				appendTaut<Surface>(*bends, surface.rounded(p));
-			}
+	// Mononen's "simple stupid funnel" string-pull of `portals` into `f`, whose bounds are its
+	// apex or from `portals`: each portal narrows the cone, and one wholly past a bound bends
+	// the path at that bound, which becomes the apex; the pull then resumes from the portal
+	// after the one that bound came from. `onBend` is told the funnel after each bend.
+	template <typename Surface, typename Spot, typename OnBend>
+	inline void pull(const Surface& surface, Funnel<Spot>& f, const std::vector<Portal<Spot>>& portals, OnBend&& onBend) {
+		std::int64_t leftIdx = -1;
+		std::int64_t rightIdx = -1;
+		auto		 bendAt = [&](const Spot& p, std::int32_t from, std::int64_t idx) {
 			f.length += surface.distance(f.apex, p);
 			f.apex		= p;
 			f.apexFrom	= from;
@@ -627,7 +623,7 @@ namespace geometry::nav::search {
 			f.rightFrom = from;
 			leftIdx		= idx;
 			rightIdx	= idx;
-			lostHistory = lostHistory || idx < 0;
+			onBend(f);
 			return idx + 1;
 		};
 		for (std::int64_t i = 0; i < static_cast<std::int64_t>(portals.size()); ++i) {
@@ -657,7 +653,6 @@ namespace geometry::nav::search {
 				}
 			}
 		}
-		return lostHistory;
 	}
 
 	// A lower bound on the walk from the corridor's start to `target` that leaves the
@@ -742,12 +737,13 @@ namespace geometry::nav::search {
 		double		 best	  = 0.0;
 		std::int32_t state	  = -1;
 		std::int32_t cameFrom = -1;
+		std::int32_t next = -1; // the next label at its state
 		bool		 closed	  = false;
 		bool		 exact	  = false; // best is the corridor's taut length to goal `goal`
 		std::int32_t goal	  = -1;
-		// Its funnel's lengths to its entry (reachOf), once another corridor has come to its state.
-		std::array<double, 3> reach{};
-		bool				  reachKnown = false;
+		// Its walks to its entry (see Stretch), worked out once another corridor has come to its state.
+		std::size_t firstStretch = 0; // in Sweep::stretches
+		std::size_t stretchCount = 0;
 	};
 
 	// Labels by id, in pages that never move. A search makes thousands, and a page is small enough for the heap to hand on
@@ -772,40 +768,76 @@ namespace geometry::nav::search {
 		std::size_t									count = 0;
 	};
 
-	// A state holds up to kLabelsPerState corridors at once. Corridors that bend at
-	// different corners can each be the better one depending on the portals still
-	// to come, so one is dropped only when another is at least as short to every
-	// point of the shared portal (its ends and middle), or, with the state full,
-	// when it scores worst.
-	constexpr int kLabelsPerState = 2;
-
-	struct StateLabels {
-		std::array<std::int32_t, kLabelsPerState> ids{};
-		int										  count = 0;
+	// The shortest walk of a corridor to a point of its last portal bends last at one corner for
+	// every point of a stretch of that portal. The stretches follow each other from the portal's
+	// left end to its right.
+	template <typename Spot>
+	struct Stretch {
+		Spot   corner;
+		double length; // of the walk to the corner
+		double end;	   // of the stretch, as a share of the way from the portal's left end to its right
 	};
 
-	// A funnel's lengths to the sample points of a portal: its ends and middle.
-	// The corridor's taut length to p, a point of the portal it was last pulled
-	// through: straight when the cone sees p, else round the bound p lies past.
+	// Is the walk by `one` at least as short as the walk by `other` to every point from `from` to
+	// `to`, on `portal`, when it is to those two? The difference between a point's distances from
+	// two corners has a turning point only where the point sees both at one angle to the portal.
+	// With both on one side of the portal that is where the line through them crosses it, and
+	// `one` loses there only if it is the farther. With one on each side it is where the line
+	// through one and the other's mirror image does, which isn't worth working out. Either way
+	// the difference is never more than the corners are apart.
 	template <typename Surface, typename Spot>
-	inline double reachTo(const Surface& surface, const Funnel<Spot>& f, const Spot& p) {
-		if (!surface.same(f.left, f.apex) && surface.lean(f.apex, f.left, p) < 0.0) {
-			return f.length + surface.distance(f.apex, f.left) + surface.distance(f.left, p);
+	inline bool staysNoLonger(
+		const Surface&		 surface,
+		const Portal<Spot>&	 portal,
+		const Stretch<Spot>& one,
+		const Stretch<Spot>& other,
+		const Spot&			 from,
+		const Spot&			 to
+	) {
+		if (surface.same(one.corner, other.corner)) {
+			return true;
 		}
-		if (!surface.same(f.right, f.apex) && surface.lean(f.apex, f.right, p) > 0.0) {
-			return f.length + surface.distance(f.apex, f.right) + surface.distance(f.right, p);
+		const double oneSide = surface.lean(portal.left, portal.right, one.corner);
+		const double otherSide = surface.lean(portal.left, portal.right, other.corner);
+		if (oneSide * otherSide >= 0.0 &&
+			(std::abs(oneSide) <= std::abs(otherSide) ||
+			 surface.lean(one.corner, other.corner, from) * surface.lean(one.corner, other.corner, to) >= 0.0)) {
+			return true;
 		}
-		return f.length + surface.distance(f.apex, p);
+		return one.length + surface.distance(one.corner, other.corner) <= other.length;
 	}
 
+	// Is a corridor with stretches `one` at least as short as one with `other` to every point of
+	// `portal`? Then whatever way goes on from there is no longer by the first.
 	template <typename Surface, typename Spot>
-	inline std::array<double, 3> reachOf(const Surface& surface, const Funnel<Spot>& f, const Portal<Spot>& portal) {
-		return {reachTo(surface, f, portal.left), reachTo(surface, f, portal.right), reachTo(surface, f, Spot((portal.left + portal.right) * 0.5))};
-	}
-
-	// Is a corridor reaching a portal with lengths `a` at least as short as one with `b`?
-	inline bool noLonger(const std::array<double, 3>& a, const std::array<double, 3>& b) {
-		return a[0] <= b[0] && a[1] <= b[1] && a[2] <= b[2];
+	inline bool
+	noLonger(const Surface& surface, const Portal<Spot>& portal, std::span<const Stretch<Spot>> one, std::span<const Stretch<Spot>> other) {
+		const auto isAt = [&](const Stretch<Spot>& a, const Stretch<Spot>& b, const Spot& p) {
+			return a.length + surface.distance(a.corner, p) <= b.length + surface.distance(b.corner, p);
+		};
+		if (!isAt(one.front(), other.front(), portal.left) || !isAt(one.back(), other.back(), portal.right)) {
+			return false;
+		}
+		const Spot	across = portal.right - portal.left;
+		Spot		from = portal.left;
+		std::size_t i = 0;
+		std::size_t j = 0;
+		for (;;) {
+			const bool	 isLast = i + 1 == one.size() && j + 1 == other.size();
+			const double end = std::min(one[i].end, other[j].end);
+			const Spot	 to = isLast ? portal.right : portal.left + across * end;
+			if ((!isLast && !isAt(one[i], other[j], to)) || !staysNoLonger(surface, portal, one[i], other[j], from, to)) {
+				return false;
+			}
+			if (isLast) {
+				return true;
+			}
+			const bool oneEnds = i + 1 < one.size() && one[i].end <= end;
+			const bool otherEnds = j + 1 < other.size() && other[j].end <= end;
+			i += oneEnds ? 1 : 0;
+			j += otherEnds ? 1 : 0;
+			from = to;
+		}
 	}
 
 	// Mixes a coordinate into a geometric tie key.
@@ -859,7 +891,9 @@ namespace geometry::nav::search {
 	// taut path would be if the rest were open ground, and never more than it. A
 	// corridor's score depends on where its walls and corners are, not on how its open
 	// ground is cut into triangles, so seams and free diagonals do not steer the search.
-	// A state keeps up to kLabelsPerState labels (see there). A label popped in a goal's
+	// Corridors that bend at different corners can each be the better one, depending on the
+	// portals still to come, so a state keeps every corridor but those that another is no longer
+	// than, to every point of the portal they share. A label popped in a goal's
 	// triangle is pulled exactly to that goal and pushed again at that length;
 	// the first to pop at its exact length is the corridor the search returns. Where
 	// other goals lie in other triangles, the corridor also goes on, and its exact walk
@@ -891,10 +925,7 @@ namespace geometry::nav::search {
 			first.best	 = score(first.funnel, first.entry);
 			first.state	 = startState;
 			labels.push_back(first);
-			StateLabels held;
-			held.ids[0] = 0;
-			held.count	= 1;
-			heldMap.insert(startState, held);
+			newestAt.insert(startState, 0);
 			open.push({first.best, nearest(startSpot), tieOf(mesh, mesh.triangle(ends.startTri), ends.start, ends.start, startSpot), 0});
 			peakOpenSet = static_cast<std::int64_t>(open.size());
 		}
@@ -944,8 +975,6 @@ namespace geometry::nav::search {
 		// corridor in the triangle every goal is in.
 		bool expandsNothing(const Label<Spot>& label, std::int32_t tri) const { return label.exact || (goalsShareTriangle && holdsGoal(tri)); }
 
-		const StateLabels* heldAt(std::int32_t key) const { return heldMap.find(key); }
-
 		// Every triangle round corner i of t: what the corner's star and walls answer depends on.
 		void touchFan(const View& mesh, std::int32_t t, int i) {
 			const std::uint32_t v = mesh.triangle(t).v[i];
@@ -980,7 +1009,9 @@ namespace geometry::nav::search {
 			}
 		}
 
-		void advance(std::int32_t li, Funnel<Spot>& funnel, const Portal<Spot>& step, const Spot& a, const Spot& b);
+		void   replaySince(std::int32_t from, std::int32_t li, const Portal<Spot>& step);
+		void   advance(std::int32_t li, Funnel<Spot>& funnel, const Portal<Spot>& step);
+		void   appendStretches(const Funnel<Spot>& funnel, std::int32_t li, const Portal<Spot>& entry);
 		double walkCorridor(std::int32_t li, std::int32_t goal, std::vector<Point>& points);
 
 		Surface				 surface;
@@ -997,25 +1028,30 @@ namespace geometry::nav::search {
 
 		LabelPages<Spot>												 labels;
 		std::priority_queue<Node, std::vector<Node>, NodeWorse>			 open;
-		IncrementalHashMap<std::int32_t, StateLabels, IdHash>  heldMap; // by state
+		IncrementalHashMap<std::int32_t, std::int32_t, IdHash>			 newestAt; // by state, the first of its labels
 		CornerAnswers										   corners;
 		std::vector<Portal<Spot>>							   replay;
+		std::vector<Stretch<Spot>>										 stretches; // of the labels that have been compared
 		std::vector<Point>									   points; // a candidate corridor's string-pull
 	};
 
-	// Pull one more portal into the funnel of label li's corridor. When the path bends at
-	// a bound, the bound becomes the apex and the funnel restarts there with this portal
-	// alone: looser than the string-pull's, which would resume with every portal after
-	// the one that set the bound, so its scores stay lower bounds while every walk
-	// through this portal must round the bound, which holds while the bound and the
-	// apex lie on this portal's near side (left of its edge (a, b), the side of the
-	// triangle the step leaves). Wrapping a wall's end the portals turn past half a
-	// turn, and either can lie beyond the portal's line, where the restart over-scores:
-	// then the pull resumes as the string-pull does, with the portals since the bound,
-	// found back along the corridor's labels. Sides are read against the edge, not the
-	// portal: one pulled in from both ends can shrink to a point.
+	// The portals of label li's corridor after the one of label `from`, and then `step`, into `replay`.
 	template <typename View>
-	void Sweep<View>::advance(std::int32_t li, Funnel<Spot>& funnel, const Portal<Spot>& step, const Spot& a, const Spot& b) {
+	void Sweep<View>::replaySince(std::int32_t from, std::int32_t li, const Portal<Spot>& step) {
+		replay.clear();
+		for (std::int32_t at = li; at > 0 && at != from; at = labels[static_cast<std::size_t>(at)].cameFrom) {
+			replay.push_back(labels[static_cast<std::size_t>(at)].entry);
+		}
+		std::reverse(replay.begin(), replay.end());
+		replay.push_back(step);
+	}
+
+	// Pull one more portal into the funnel of label li's corridor. Where the path bends at a
+	// bound, the pull resumes with every portal since the one the bound came from, found back
+	// along the corridor's labels, so the funnel is always the corridor's own: its length is the
+	// true one to its apex, and its cone the part of the portal the apex sees.
+	template <typename View>
+	void Sweep<View>::advance(std::int32_t li, Funnel<Spot>& funnel, const Portal<Spot>& step) {
 		if (narrow(surface, funnel, step)) {
 			return;
 		}
@@ -1026,20 +1062,6 @@ namespace geometry::nav::search {
 		const bool		   rightCrossesLeft = rightTightens && !surface.same(funnel.apex, funnel.right) && surface.turn(funnel.apex, funnel.left, step.right) <= 0.0;
 		const Spot		   bound			= rightCrossesLeft ? funnel.left : (rightTightens ? step.right : funnel.right);
 		const std::int32_t from				= rightCrossesLeft ? funnel.leftFrom : (rightTightens ? step.label : funnel.rightFrom);
-		replay.assign(1, step);
-		if (surface.turn(a, b, bound) >= 0.0 && surface.turn(a, b, funnel.apex) >= 0.0) {
-			pull(surface, funnel, replay, nullptr);
-			return;
-		}
-		// Bending at the step's own end leaves no portal after it to resume with.
-		replay.clear();
-		if (from != step.label) {
-			for (std::int32_t at = li; at > 0 && at != from; at = labels[static_cast<std::size_t>(at)].cameFrom) {
-				replay.push_back(labels[static_cast<std::size_t>(at)].entry);
-			}
-			std::reverse(replay.begin(), replay.end());
-			replay.push_back(step);
-		}
 		funnel.length += surface.distance(funnel.apex, bound);
 		funnel.apex		 = bound;
 		funnel.left		 = bound;
@@ -1047,7 +1069,46 @@ namespace geometry::nav::search {
 		funnel.apexFrom	 = from;
 		funnel.leftFrom	 = from;
 		funnel.rightFrom = from;
-		pull(surface, funnel, replay, nullptr);
+		if (from != step.label) { // else no portal comes after the bound's
+			replaySince(from, li, step);
+			pull(surface, funnel, replay, [](const Funnel<Spot>&) {});
+		}
+	}
+
+	// The stretches of `entry` for the corridor with this funnel, which came from label li, at the
+	// end of `stretches`: the part the apex sees, and on either side the parts past a bound, each
+	// seen from one of the corners the walk to that end of the portal bends at.
+	template <typename View>
+	void Sweep<View>::appendStretches(const Funnel<Spot>& funnel, std::int32_t li, const Portal<Spot>& entry) {
+		const std::size_t first = stretches.size();
+		const auto		  bendsTo = [&](const Spot& bound, std::int32_t from, const Spot& target) {
+			   Funnel<Spot> past = funnelAt(bound, from);
+			   past.length = funnel.length + surface.distance(funnel.apex, bound);
+			   stretches.push_back({past.apex, past.length, 1.0});
+			   replaySince(from, li, entry);
+			   replay.push_back({target, target, -1});
+			   pull(surface, past, replay, [&](const Funnel<Spot>& bent) { stretches.push_back({bent.apex, bent.length, 1.0}); });
+		};
+		if (!surface.same(funnel.left, funnel.apex) && surface.lean(funnel.apex, funnel.left, entry.left) < 0.0) {
+			bendsTo(funnel.left, funnel.leftFrom, entry.left);
+			std::reverse(stretches.begin() + static_cast<std::ptrdiff_t>(first), stretches.end());
+		}
+		const std::size_t middle = stretches.size();
+		stretches.push_back({funnel.apex, funnel.length, 1.0});
+		if (!surface.same(funnel.right, funnel.apex) && surface.lean(funnel.apex, funnel.right, entry.right) > 0.0) {
+			bendsTo(funnel.right, funnel.rightFrom, entry.right);
+		}
+		// Two neighbours part where the line from the one nearer the apex through the other meets the portal.
+		double reached = 0.0;
+		for (std::size_t at = first; at + 1 < stretches.size(); ++at) {
+			const bool	 isLeft = at < middle;
+			const Spot&	 inner = stretches[isLeft ? at + 1 : at].corner;
+			const Spot&	 outer = stretches[isLeft ? at : at + 1].corner;
+			const double atLeft = surface.lean(inner, outer, entry.left);
+			const double atRight = surface.lean(inner, outer, entry.right);
+			reached = std::clamp(atLeft != atRight ? atLeft / (atLeft - atRight) : reached, reached, 1.0);
+			stretches[at].end = reached;
+		}
 	}
 
 	// The string-pull of label li's corridor to goal `goal`, every portal from the start:
@@ -1066,7 +1127,7 @@ namespace geometry::nav::search {
 		replay.push_back({goalSpot, goalSpot, -1});
 		out.assign(1, ends.start);
 		Funnel<Spot> taut = funnelAt(startSpot, -1);
-		pull(surface, taut, replay, &out);
+		pull(surface, taut, replay, [&](const Funnel<Spot>& bent) { appendTaut<Surface>(out, surface.rounded(bent.apex)); });
 		appendTaut<Surface>(out, ends.goals[static_cast<std::size_t>(goal)]);
 		return lengthTo(surface, taut, goalSpot);
 	}
@@ -1179,100 +1240,72 @@ namespace geometry::nav::search {
 					continue; // adjacency inconsistency; skip safely
 				}
 				const std::int32_t ns = stateId(nb, back);
-				const StateLabels  none;
-				const StateLabels* heldFound = heldAt(ns);
-				const StateLabels& held		 = heldFound != nullptr ? *heldFound : none;
-				if (held.count == kLabelsPerState) {
-					bool anyOpen = false;
-					for (int k = 0; k < held.count; ++k) {
-						anyOpen = anyOpen || !labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])].closed;
-					}
-					if (!anyOpen) {
-						continue; // full of expanded corridors: nothing this one could take over
-					}
-				}
-				const std::int32_t label = static_cast<std::int32_t>(labels.size()); // the label a new one would take
+				std::int32_t*	   newest = newestAt.find(ns);
+				const std::int32_t label = static_cast<std::int32_t>(labels.size());
 				// A state is entered through one portal, so a corridor it holds has worked it out.
 				Portal<Spot> step;
-				if (held.count > 0) {
-					step = labels[static_cast<std::size_t>(held.ids[0])].entry;
+				if (newest != nullptr) {
+					step = labels[static_cast<std::size_t>(*newest)].entry;
 				} else {
 					const PortalSpan<Spot> span = portalSpan(surface, mesh, ti, e, radius, cornerAt);
 					step						= {span.left, span.right, label};
 				}
 				step.label = label;
 				Funnel<Spot>		   next = funnel;
-				advance(li, next, step, surface.spot(mesh.vertex(tri.v[e])), surface.spot(mesh.vertex(tri.v[(e + 1) % 3])));
+				advance(li, next, step);
 				// Width gate (walls): the same squeeze measured against what this belief
 				// blocks, walls included, where the stored width admits the disc, since it is
 				// never wider. Skipped for the start state like the stored gate, so a walker
-				// already standing in a gap can leave his triangle. Asked only once the cheaper
-				// discards below have kept the step.
+				// already standing in a gap can leave his triangle. Asked only of a step
+				// that no corridor the state holds beats.
 				auto passes = [&] { return apex < 0 || clearance.admits(mesh, ti, apex, diameterMm, radiusMm, belief, touched); };
 				const double score = this->score(next, step);
-				std::int32_t				slot   = -1; // the label this corridor takes over, if any
-				bool						beaten = false;
-				const std::array<double, 3> reach  = held.count > 0 ? reachOf(surface, next, step) : std::array<double, 3>{};
-				// The discards that cost no width search: beaten by a corridor the state holds
-				// (before this one retires any), or the state full with nothing this one may
-				// take over.
-				std::array<std::array<double, 3>, kLabelsPerState> otherReaches{};
-				int												   dominated = 0;
-				bool											   discard	 = false;
-				for (int k = 0; k < held.count; ++k) {
-					Label<Spot>& other = labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])];
-					if (!other.reachKnown) {
-						other.reach		 = reachOf(surface, other.funnel, step);
-						other.reachKnown = true;
+				if (newest != nullptr) {
+					// The first corridor of a state is left without its stretches until a second comes.
+					Label<Spot>& other = labels[static_cast<std::size_t>(*newest)];
+					if (other.stretchCount == 0) {
+						other.firstStretch = stretches.size();
+						appendStretches(other.funnel, other.cameFrom, other.entry);
+						other.stretchCount = stretches.size() - other.firstStretch;
 					}
-					otherReaches[static_cast<std::size_t>(k)] = other.reach;
-					if (other.exact ? score >= other.best : noLonger(otherReaches[static_cast<std::size_t>(k)], reach)) {
-						discard = dominated < 2;
-						break;
-					}
-					dominated += (!other.closed && !other.exact && noLonger(reach, otherReaches[static_cast<std::size_t>(k)])) ? 1 : 0;
 				}
-				if (!discard && dominated == 0 && held.count == kLabelsPerState) {
-					discard = std::none_of(held.ids.begin(), held.ids.begin() + held.count, [&](std::int32_t id) {
-						const Label<Spot>& other = labels[static_cast<std::size_t>(id)];
-						return !other.closed && !other.exact && other.best > score;
-					});
+				const std::size_t firstStretch = stretches.size();
+				if (newest != nullptr) {
+					appendStretches(next, li, step);
 				}
-				if (discard || !passes()) {
+				const std::size_t stretchCount = stretches.size() - firstStretch;
+				const auto		  stretchesAt = [this](std::size_t first, std::size_t count) {
+					   return std::span<const Stretch<Spot>>(stretches).subspan(first, count);
+				};
+				bool beaten = false;
+				for (std::int32_t id = newest != nullptr ? *newest : -1; id >= 0 && !beaten;
+					 id = labels[static_cast<std::size_t>(id)].next) {
+					const Label<Spot>& other = labels[static_cast<std::size_t>(id)];
+					// A goal label pulled exactly is known by its walk: it beats only a corridor
+					// whose own bound is no better.
+					beaten = other.exact ? score >= other.best
+										 : noLonger(
+											   surface,
+											   step,
+											   stretchesAt(other.firstStretch, other.stretchCount),
+											   stretchesAt(firstStretch, stretchCount)
+										   );
+				}
+				if (beaten || !passes()) {
+					stretches.resize(firstStretch);
 					continue;
 				}
-				for (int k = 0; k < held.count && !beaten; ++k) {
-					Label<Spot>&						 other		= labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])];
-					const std::array<double, 3>& otherReach = otherReaches[static_cast<std::size_t>(k)];
-					// A goal label pulled exactly is known by its walk, not its funnel (whose
-					// reach is a bound from a restarted cone): it beats only a corridor whose own
-					// bound is no better.
-					if (other.exact ? score >= other.best : noLonger(otherReach, reach)) {
-						beaten = true;
-					} else if (!other.closed && !other.exact && noLonger(reach, otherReach)) {
-						if (slot < 0) {
-							slot = held.ids[static_cast<std::size_t>(k)];
-						} else {
-							other.closed = true; // dominated twice over: retire it
-						}
-					}
-				}
-				if (beaten) {
-					continue;
-				}
-				if (slot < 0 && held.count == kLabelsPerState) {
-					// Full: take over the worst-scoring open corridor if this one scores better.
-					// A goal label already pulled exactly is never taken over: its score is its
-					// walk, and a newcomer's is only a bound that can come out longer.
-					for (int k = 0; k < held.count; ++k) {
-						const std::int32_t id	 = held.ids[static_cast<std::size_t>(k)];
-						const Label<Spot>&	   other = labels[static_cast<std::size_t>(id)];
-						if (!other.closed && !other.exact && other.best > score && (slot < 0 || other.best > labels[static_cast<std::size_t>(slot)].best)) {
-							slot = id;
-						}
-					}
-					if (slot < 0) {
-						continue;
+				// Those still to be expanded that this one beats go.
+				for (std::int32_t* at = newest; at != nullptr && *at >= 0;) {
+					Label<Spot>& other = labels[static_cast<std::size_t>(*at)];
+					if (!other.closed && !other.exact &&
+						noLonger(
+							surface, step, stretchesAt(firstStretch, stretchCount), stretchesAt(other.firstStretch, other.stretchCount)
+						)) {
+						other.closed = true;
+						*at = other.next;
+					} else {
+						at = &other.next;
 					}
 				}
 				Label<Spot> fresh;
@@ -1281,36 +1314,20 @@ namespace geometry::nav::search {
 				fresh.best	   = score;
 				fresh.state	   = ns;
 				fresh.cameFrom = li;
-				fresh.reach		 = reach;
-				fresh.reachKnown = held.count > 0;
-				if (slot < 0) {
-					slot = label;
-					if (heldFound != nullptr) {
-						StateLabels& grow = *const_cast<StateLabels*>(heldFound);
-						grow.ids[static_cast<std::size_t>(grow.count++)] = label;
-					} else {
-						StateLabels first;
-						first.ids[0] = label;
-						first.count	 = 1;
-						heldMap.insert(ns, first);
-					}
-					labels.push_back(fresh);
+				fresh.firstStretch = firstStretch;
+				fresh.stretchCount = stretchCount;
+				if (newest != nullptr) {
+					fresh.next = std::exchange(*newest, label);
 				} else {
-					// The new corridor takes over an open label; the portal it records as
-					// its own must name the label it now is.
-					fresh.entry.label = slot;
-					if (fresh.funnel.leftFrom == label) {
-						fresh.funnel.leftFrom = slot;
-					}
-					if (fresh.funnel.rightFrom == label) {
-						fresh.funnel.rightFrom = slot;
-					}
-					if (fresh.funnel.apexFrom == label) {
-						fresh.funnel.apexFrom = slot;
-					}
-					labels[static_cast<std::size_t>(slot)] = fresh;
+					newestAt.insert(ns, label);
 				}
-				open.push({score, nearest(Spot((step.left + step.right) * 0.5)), tieOf(mesh, mesh.triangle(nb), mesh.vertex(tri.v[e]), mesh.vertex(tri.v[(e + 1) % 3]), next.apex), slot});
+				labels.push_back(fresh);
+				open.push(
+					{score,
+					 nearest(Spot((step.left + step.right) * 0.5)),
+					 tieOf(mesh, mesh.triangle(nb), mesh.vertex(tri.v[e]), mesh.vertex(tri.v[(e + 1) % 3]), next.apex),
+					 label}
+				);
 				const std::int64_t sz = static_cast<std::int64_t>(open.size());
 				if (sz > peakOpenSet) {
 					peakOpenSet = sz;

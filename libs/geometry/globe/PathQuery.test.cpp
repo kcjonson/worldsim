@@ -3,7 +3,9 @@
 #include "../nav/LimitPolygon.h"
 #include "../nav/PathLayouts.test.h"
 #include "../predicates/Predicates.h"
+#include "ApexView.h"
 #include "PatchableMesh.h"
+#include "PathSurface.h"
 #include "PlaceSamples.test.h"
 
 #include <gtest/gtest.h>
@@ -13,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <string>
@@ -248,6 +251,81 @@ namespace {
 		}
 		return ring;
 	}
+
+	// The shortest walk through any corridor that enters no triangle twice, by trying them all.
+	class EveryCorridor {
+	  public:
+		using Surface = nav::search::PathSurface<NavView>;
+		using Portal = nav::search::Portal<Surface::Spot>;
+
+		EveryCorridor(const NavView& view, const Place& start, const Place& goal, std::int64_t agentRadiusMm)
+			: mesh(view),
+			  surface(view, start),
+			  startSpot(surface.spot(start)),
+			  goalSpot(surface.spot(goal)),
+			  goalTriangle(surface.locate(view, goal)),
+			  radiusMm(agentRadiusMm) {
+			follow(surface.locate(view, start), -1);
+		}
+
+		double shortest = std::numeric_limits<double>::infinity();
+
+	  private:
+		// The walk through the portals so far and straight on to the goal: no way on from here is shorter.
+		double lengthSoFar() {
+			portals.push_back({goalSpot, goalSpot, -1});
+			auto funnel = nav::search::funnelAt(startSpot, -1);
+			nav::search::pull(surface, funnel, portals, [](const auto&) {});
+			portals.pop_back();
+			return funnel.length + surface.distance(funnel.apex, goalSpot);
+		}
+
+		void follow(std::int32_t triangle, int entry) {
+			const double length = lengthSoFar();
+			if (length >= shortest) {
+				return;
+			}
+			if (triangle == goalTriangle) {
+				shortest = length;
+				return;
+			}
+			entered.insert(triangle);
+			const nav::NavTriangle& face = mesh.triangle(triangle);
+			for (int edge = 0; edge < 3; ++edge) {
+				const std::int32_t next = face.neighbor[edge];
+				if (edge == entry || next < 0 || entered.contains(next) || !nav::search::traversable(mesh, next, belief)) {
+					continue;
+				}
+				if (entry >= 0) {
+					const int apex = nav::search::apexVertexOfEdgePair(entry, edge);
+					if (!nav::search::widthAdmits(face, apex, 2 * radiusMm) ||
+						!clearance.admits(mesh, triangle, apex, 2 * radiusMm, radiusMm, belief, touched)) {
+						continue;
+					}
+				}
+				const auto isCorner = [&](int corner) {
+					return nav::search::isCorner(mesh, triangle, corner, belief);
+				};
+				const auto span = nav::search::portalSpan(surface, mesh, triangle, edge, static_cast<double>(radiusMm), isCorner);
+				portals.push_back({span.left, span.right, -1});
+				follow(next, nav::search::sharedEdgeIndex(mesh.triangle(next), triangle));
+				portals.pop_back();
+			}
+			entered.erase(triangle);
+		}
+
+		NavView							 mesh;
+		Surface							 surface;
+		Surface::Spot					 startSpot;
+		Surface::Spot					 goalSpot;
+		std::int32_t					 goalTriangle;
+		std::int64_t					 radiusMm;
+		nav::SearchBelief				 belief;
+		nav::search::BeliefClearance	 clearance;
+		nav::search::Touched			 touched;
+		std::vector<Portal>				 portals;
+		std::unordered_set<std::int32_t> entered;
+	};
 
 	globe::PatchableMesh meshOf(const Planet& planet, std::vector<NavOutline> outlines) {
 		globe::PatchableMesh mesh(planet);
@@ -678,6 +756,129 @@ TEST(GlobePathQuery, StraightBack) {
 		pathThrough(mesh.view(), frame.toPlace(Meters{1.5, -4.9}), frame.toPlace(Meters{0.5, -1.0}), 450, {&known, &none});
 	ASSERT_TRUE(path.reachable);
 	EXPECT_NEAR(lengthOf(planet, path), path.cost, 5.0);
+}
+
+// Corridors that come together and bend at different corners: which is shorter turns on what lies beyond, so the search has
+// to keep them all until it knows.
+TEST(GlobePathQuery, TheShorterWayRoundIsKept) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const auto	 expectShortestBothWays = [&](const Place&							 start,
+											  const Place&							 goal,
+											  const std::vector<std::vector<Place>>& ground,
+											  const std::vector<std::vector<Place>>& obstacles) {
+		  std::vector<NavOutline> outlines;
+		  for (const std::vector<Place>& ring : ground) {
+			  outlines.push_back({.ring = ring, .blocked = false, .provenanceId = 1});
+		  }
+		  for (const std::vector<Place>& ring : obstacles) {
+			  outlines.push_back({.ring = ring, .blocked = true, .provenanceId = 2});
+		  }
+		  const globe::PatchableMesh mesh = meshOf(planet, std::move(outlines));
+		  for (const std::int64_t radius : {0, 300}) {
+			  SCOPED_TRACE(radius);
+			  const double	   shortest = EveryCorridor(mesh.view(), start, goal, radius).shortest;
+			  const PathResult there = pathThrough(mesh.view(), start, goal, radius);
+			  const PathResult back = pathThrough(mesh.view(), goal, start, radius);
+			  ASSERT_TRUE(there.reachable);
+			  ASSERT_TRUE(back.reachable);
+			  EXPECT_NEAR(there.cost, shortest, 0.01);
+			  EXPECT_NEAR(back.cost, shortest, 0.01);
+		  }
+	};
+	{
+		SCOPED_TRACE("two huts in the open");
+		expectShortestBothWays(
+			{6'371'000'000, 2'901'584'913, 3'822'158'476},
+			{6'371'000'000, 2'901'879'366, 3'822'057'162},
+			{{{6'371'000'000, 2'901'946'132, 3'821'856'347},
+			  {6'371'000'000, 2'901'947'362, 3'822'586'943},
+			  {6'371'000'000, 2'901'243'050, 3'821'779'985},
+			  {6'371'000'000, 2'901'242'769, 3'821'778'496}}},
+			{{{6'371'000'000, 2'901'583'428, 3'822'140'616},
+			  {6'371'000'000, 2'901'583'532, 3'822'140'532},
+			  {6'371'000'000, 2'901'597'550, 3'822'165'455},
+			  {6'371'000'000, 2'901'597'414, 3'822'165'482}},
+			 {{6'371'000'000, 2'901'597'414, 3'822'165'482},
+			  {6'371'000'000, 2'901'597'550, 3'822'165'455},
+			  {6'371'000'000, 2'901'600'197, 3'822'179'853},
+			  {6'371'000'000, 2'901'600'074, 3'822'179'953}},
+			 {{6'371'000'000, 2'901'598'981, 3'822'133'559},
+			  {6'371'000'000, 2'901'598'877, 3'822'133'643},
+			  {6'371'000'000, 2'901'589'231, 3'822'116'494},
+			  {6'371'000'000, 2'901'589'271, 3'822'116'296}},
+			 {{6'371'000'000, 2'901'602'421, 3'822'136'721},
+			  {6'371'000'000, 2'901'602'317, 3'822'136'805},
+			  {6'371'000'000, 2'901'598'877, 3'822'133'643},
+			  {6'371'000'000, 2'901'598'981, 3'822'133'559}},
+			 {{6'371'000'000, 2'901'606'647, 3'822'144'234},
+			  {6'371'000'000, 2'901'606'543, 3'822'144'318},
+			  {6'371'000'000, 2'901'602'317, 3'822'136'805},
+			  {6'371'000'000, 2'901'602'421, 3'822'136'721}},
+			 {{6'371'000'000, 2'901'723'892, 3'822'065'712},
+			  {6'371'000'000, 2'901'723'996, 3'822'065'628},
+			  {6'371'000'000, 2'901'738'015, 3'822'090'551},
+			  {6'371'000'000, 2'901'737'879, 3'822'090'578}},
+			 {{6'371'000'000, 2'901'737'879, 3'822'090'578},
+			  {6'371'000'000, 2'901'738'015, 3'822'090'551},
+			  {6'371'000'000, 2'901'742'936, 3'822'117'322},
+			  {6'371'000'000, 2'901'742'789, 3'822'117'288}},
+			 {{6'371'000'000, 2'901'737'879, 3'822'141'777},
+			  {6'371'000'000, 2'901'738'015, 3'822'141'866},
+			  {6'371'000'000, 2'901'723'996, 3'822'160'444},
+			  {6'371'000'000, 2'901'723'892, 3'822'160'313}},
+			 {{6'371'000'000, 2'901'742'789, 3'822'117'288},
+			  {6'371'000'000, 2'901'742'936, 3'822'117'322},
+			  {6'371'000'000, 2'901'738'015, 3'822'141'866},
+			  {6'371'000'000, 2'901'737'879, 3'822'141'777}}}
+		);
+	}
+	{
+		SCOPED_TRACE("ground round three ponds, where three corridors meet");
+		expectShortestBothWays(
+			{6'371'000'000, 2'902'437'088, 3'822'017'222},
+			{6'371'000'000, 2'902'496'937, 3'822'438'570},
+			{{{6'371'000'000, 2'902'371'232, 3'821'982'935},
+			  {6'371'000'000, 2'902'376'143, 3'822'009'648},
+			  {6'371'000'000, 2'902'481'387, 3'822'055'172},
+			  {6'371'000'000, 2'902'495'376, 3'822'036'634}},
+			 {{6'371'000'000, 2'902'535'164, 3'822'458'203},
+			  {6'371'000'000, 2'902'500'240, 3'822'414'089},
+			  {6'371'000'000, 2'902'475'546, 3'822'537'218},
+			  {6'371'000'000, 2'902'500'241, 3'822'537'715}},
+			 {{6'371'000'000, 2'902'541'545, 3'822'260'934},
+			  {6'371'000'000, 2'902'546'457, 3'822'287'648},
+			  {6'371'000'000, 2'902'651'704, 3'822'333'176},
+			  {6'371'000'000, 2'902'665'694, 3'822'314'638}},
+			 {{6'371'000'000, 2'902'608'733, 3'822'304'396},
+			  {6'371'000'000, 2'902'594'743, 3'822'322'934},
+			  {6'371'000'000, 2'902'608'733, 3'822'399'013},
+			  {6'371'000'000, 2'902'629'667, 3'822'418'256}},
+			 {{6'371'000'000, 2'902'446'915, 3'822'023'449},
+			  {6'371'000'000, 2'902'411'993, 3'822'051'752},
+			  {6'371'000'000, 2'902'471'609, 3'822'157'751},
+			  {6'371'000'000, 2'902'496'303, 3'822'158'248}},
+			 {{6'371'000'000, 2'902'479'026, 3'822'147'943},
+			  {6'371'000'000, 2'902'549'348, 3'822'272'979},
+			  {6'371'000'000, 2'902'570'283, 3'822'263'213},
+			  {6'371'000'000, 2'902'584'272, 3'822'244'675}},
+			 {{6'371'000'000, 2'902'634'122, 3'822'405'567},
+			  {6'371'000'000, 2'902'613'188, 3'822'386'324},
+			  {6'371'000'000, 2'902'523'963, 3'822'427'940},
+			  {6'371'000'000, 2'902'528'874, 3'822'454'655}}},
+			{{{6'371'000'000, 2'902'449'533, 3'822'099'378},
+			  {6'371'000'000, 2'902'449'809, 3'822'099'440},
+			  {6'371'000'000, 2'902'449'809, 3'822'099'154},
+			  {6'371'000'000, 2'902'449'533, 3'822'099'092}},
+			 {{6'371'000'000, 2'902'450'996, 3'822'113'417},
+			  {6'371'000'000, 2'902'451'282, 3'822'113'482},
+			  {6'371'000'000, 2'902'451'282, 3'822'113'185},
+			  {6'371'000'000, 2'902'450'996, 3'822'113'120}},
+			 {{6'371'000'000, 2'902'454'874, 3'822'078'731},
+			  {6'371'000'000, 2'902'455'224, 3'822'078'810},
+			  {6'371'000'000, 2'902'455'224, 3'822'078'447},
+			  {6'371'000'000, 2'902'454'874, 3'822'078'368}}}
+		);
+	}
 }
 
 // Ice tens of kilometres across with next to nothing on it: lines this long must still pass a corner on the right side.
