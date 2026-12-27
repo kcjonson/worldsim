@@ -558,8 +558,8 @@ namespace ecs {
 		} else if (packagedAt(target.entity())) {
 			placing = target.entity();
 		}
-		// At the placement the option took (its destination), position and turn together, so a thing given another spot
-		// since is installed at one of them, never half of each.
+		// At the placement the option took (its destination), position and turn together. A thing cancelled or given another
+		// spot or turn since is not installed: a carried one is set down beside him (applyInstall).
 		const ChainTarget& destination = actor.task.chain.destination;
 		if (placing == kInvalidEntity || !destination.resolved()) {
 			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing, or no placement to put it at");
