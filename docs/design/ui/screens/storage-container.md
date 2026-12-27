@@ -33,6 +33,8 @@ A [dialog](../design-system/components.md) titled with the container's name. Und
 
 The dialog is as wide and as tall as the larger tab needs when it opens, Configuration with every category open, and keeps that size on both tabs for as long as it's open. Past the height of the screen the rows scroll under the headings.
 
+On both tabs, a cell whose column has nothing to say about its row holds a small, very faint dash, so the columns still read as columns. Only the problem icon's place is left empty.
+
 ### Configuration
 
 One table: a row for each category the container can hold, and under it one for each item in the category. Every change is made in its row and takes effect at once. There is no form to fill in and nothing to add or apply.
@@ -40,13 +42,13 @@ One table: a row for each category the container can hold, and under it one for 
 | Column | What it holds |
 |---|---|
 | Takes | a tick and the name |
-| Current | how many are in it, as in the panel; empty for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour |
+| Current | how many are in it, as in the panel; a dash for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour |
 | Priority | Critical, High, Medium, or Low |
 | Minimum | a number |
 | Maximum | a number, or "No limit" |
 | (no heading) | the problem icon |
 
-**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim and has no priority, minimum, or maximum.
+**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum.
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
@@ -68,14 +70,14 @@ Everything in the container, under its categories in the same order as Configura
 |---|---|
 | Item | a swatch of its colour, for a thing that has one, and its name |
 | Count | how many are in the stack |
-| Material | what it was made of; empty for a thing that isn't made of one material |
-| Quality | Terrible, Poor, Normal, Good, or Excellent; empty for a thing that has none |
-| Durability | how much of it is left, as a percentage; empty for a thing that doesn't wear |
-| Owner | whose it is; empty when it is shared |
+| Material | what it was made of; a dash for a thing that isn't made of one material |
+| Quality | Terrible, Poor, Normal, Good, or Excellent; a dash for a thing that has none |
+| Durability | how much of it is left, as a percentage; a dash for a thing that doesn't wear |
+| Owner | whose it is; a dash when it is shared |
 
 **What stacks.** Two things share a row only when nothing about them differs: the same item, material, colour, quality, durability, and owner. Two new red Shirts are one row of 2, and a worn red one and a new blue one have a row each. Materials are all alike, so 30 Wood is one row however many slots it fills. Anything else that comes to tell one thing from another keeps them apart the same way.
 
-A column that is empty for everything in the container is left out. An empty container's tab says "Empty".
+A column with only dashes is left out. An empty container's tab says "Empty".
 
 **One garment or tool.** Clicking the row of a garment or tool closes the dialog and opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. From a row of several it opens one of them, since they are all the same. An arrow above the panel's title goes back to the container. If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. Rows of materials can't be clicked.
 
@@ -106,3 +108,5 @@ On a column of its own for what is on its way: "on the way doesn't need to be it
 On Contents as one list by name: "contents can be a tree view by category as well".
 
 On Move in the dialog: "I guess \"move\" doesn't need to be in the full pane".
+
+On cells left empty: "columns that don't apply to a particular cell should have a small very light dash in their cells to hold the table structure better".
