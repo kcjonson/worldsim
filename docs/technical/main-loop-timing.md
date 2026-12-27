@@ -48,7 +48,7 @@ Navigation is one persistent mesh, never rebuilt: each nav update gathers what m
 
 ### ECS systems in execution order
 
-`World::update` sorts the systems by `priority()` alone (`std::sort`, on the first update after a registration; every priority is distinct) and, with `ECS_ENABLE_SYSTEM_TIMING` (on by default), times each `update`. Registration order in `GameScene::initializeECS` doesn't matter: `NavigationSystem` is registered after `RoomDetectionSystem` and still runs eighth.
+`World::update` sorts the systems by `priority()` alone (`std::sort`, on the first update after a registration; every priority is distinct) and, with `ECS_ENABLE_SYSTEM_TIMING` (on by default), times each `update`. Registration order in `GameSimulation::registerSystems` doesn't matter: `NavigationSystem` is registered after `RoomDetectionSystem` and still runs eighth.
 
 | Order | Priority | System | What it does each frame |
 |---|---|---|---|
