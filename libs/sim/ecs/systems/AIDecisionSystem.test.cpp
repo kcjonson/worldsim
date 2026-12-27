@@ -9481,6 +9481,17 @@ namespace ecs::test {
 		ASSERT_TRUE(routed) << "he never set off to demolish the door";
 		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kDoorAt)) << "the doorway is its own stand point";
 		EXPECT_FALSE(getTask(colonist)->obstructedTarget.has_value());
+
+		// Locked while he walks to it, it is wall: he works it from beside it, on his own side.
+		ASSERT_TRUE(construction.setDoorSetting(opening, construction::DoorSetting::LockedClosed));
+		for (int i = 0; i < kTicksAfterMesh && !getTask(colonist)->obstructedTarget.has_value(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(getTask(colonist)->obstructedTarget.has_value());
+		EXPECT_TRUE(isNear(*getTask(colonist)->obstructedTarget, kDoorAt));
+		EXPECT_LT(world::offset(kLanding, getTask(colonist)->targetPosition).x, kDoorAt.x - 0.3F);
+		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), "deconstruct"));
+		EXPECT_NE(getTask(colonist)->navState, NavState::CantFindWayTo);
 	}
 
 	// Two known waters, one near another colonist 21 m away, one 30 m away the other way. All loaded
@@ -13855,17 +13866,27 @@ namespace ecs::test {
 		rememberWalls(colonist, walls);
 		nav->finishPendingBuilds();
 
-		const Strolls shut = strollsOver(colonist, 600);
-		EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
-		EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
-		for (const glm::vec2 to : shut.walked) {
-			EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
-		}
+		const auto expectShutIn = [&] {
+			const Strolls shut = strollsOver(colonist, 600);
+			EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
+			EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
+			for (const glm::vec2 to : shut.walked) {
+				EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
+			}
+		};
+		expectShutIn();
 
 		const construction::OpeningId door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
 		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
 		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		nav->finishPendingBuilds();
+		{
+			SCOPED_TRACE("behind a locked door");
+			expectShutIn();
+		}
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
 		EXPECT_TRUE(std::ranges::any_of(strollsOver(colonist, 600).walked, [&](glm::vec2 to) {
 			return std::max(std::abs(to.x), std::abs(to.y)) > kHalf;
 		})) << "with a door he wanders out";
