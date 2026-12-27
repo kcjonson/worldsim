@@ -45,8 +45,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/storage?at=<BX+8>,<BY>&item=Wood&prior
 
 `min=200` is how far Bob cuts trees for the storage container. `max=0` sets no limit, so past 200 he stops
 cutting but still carries any wood he knows of lying loose (a fell's leftover heap) into the storage container,
-until it is full. The verb leaves the storage container's default "all raw materials" rule in place, as the storage
-dialog does when a named rule is added.
+until it is full. The verb leaves the storage container's default "all raw materials" rule in place.
 
 The natural forest has trees. Optionally spawn a few `Flora_TreeOak` nearby if the nearest
 natural trees are far away — but **do not cram many into a small area**, since that can trigger

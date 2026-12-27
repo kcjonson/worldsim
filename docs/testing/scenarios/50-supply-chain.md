@@ -20,14 +20,14 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 7. The box falls under 60. Ann goes for a tree by herself. Bob hauls the logs, and the box is at 60 or over again.
 8. Fifteen crates. Bob made none of them, and Ann carried no logs.
 9. Orders, Chop, and drag over two trees: Ann fells those two, and Bob hauls their logs, though the box is over its minimum.
-10. Set the Wood rule to Min 150 and Max 200, and switch Ann's Gathering off in the table: Fell trees, Materials, and Workbench show the hours done. Two game hours later Fell trees reads "Nobody allowed" in red. Switch it on: she is at a tree at once.
+10. Set Wood's Minimum to 150 and its Maximum to 200 in the box's dialog, and switch Ann's Gathering off in the table: Fell trees, Materials, and Workbench show the hours done. Two game hours later Fell trees reads "Nobody allowed" in red. Switch it on: she is at a tree at once.
 11. Build, Foundation: a rectangle from -18.5,-33.5 to -16,-31. In the table, Cid: Crafting off, Construction on, and Build sites on. He carries 13 Wood from the box to the site and builds the floor.
 12. Ann fells the next tree and Bob fills the box again behind the builder.
 13. `/api/dev/storage?at=-20,-28&item=SmallStone&max=<the SmallStone the box holds in what=storage, plus 4>`, and `/api/dev/give?material=SmallStone&n=4&where=loose&at=-12,-26`. As soon as Bob has the stones (`inventory` in `/api/state?what=colonists`), `/api/dev/give?material=SmallStone&n=4&where=storage&at=-20,-28`: the box is full when he gets there. He sets his four down beside it and goes on with none on him.
 14. `/api/dev/storage?at=-20,-28&item=Stick&takes=0`. In the table, switch Ann's Hauling on. Two `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0`, at -30,-30 and -33,-30. Orders, Harvest, and drag over both. Nothing takes sticks, so she sets each bush's down beside it, a pile by each, and goes on with none on her. Switch her Hauling off.
 15. Queue 30 more chairs, Cid back on Crafting, and leave their needs alone for two days. They sleep, eat, and drink by themselves. Idle, nobody is off by himself: in `what=colonists` `idlesAbout` is, once he has slept, mostly where he last did, he is within 10 m of it nearly always, and Bob is never over 30 m from the box. The logs are picked up within an hour or so of falling, unless Bob is asleep.
 
-From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -21.5,-31.5, and the rule and the roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
+From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -21.5,-31.5, and the numbers and roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
 
 16. In the box's Configure dialog Wood has a red icon that says "Needs an Axe".
 17. Queue 1 Primitive Axe at the crafting area and 15 Wooden Chairs at the bench. Cid carries the four things in and makes the axe, which ends on the ground beside the crafting area.
