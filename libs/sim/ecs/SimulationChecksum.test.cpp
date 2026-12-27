@@ -1,0 +1,223 @@
+#include "SimulationChecksum.h"
+
+#include "ActionEntries.h"
+#include "EntityPosition.h"
+#include "GoalTaskRegistry.h"
+#include "LandingPoints.test.h"
+#include "ShippedConfig.test.h"
+#include "TestPlanetClock.test.h"
+#include "WorkPriorities.h"
+#include "World.h"
+#include "components/Action.h"
+#include "components/Attributes.h"
+#include "components/ClothesChange.h"
+#include "components/DecisionTrace.h"
+#include "components/Inventory.h"
+#include "components/Knowledge.h"
+#include "components/LowMood.h"
+#include "components/Memory.h"
+#include "components/Mood.h"
+#include "components/Movement.h"
+#include "components/NavPath.h"
+#include "components/Needs.h"
+#include "components/Posture.h"
+#include "components/Skills.h"
+#include "components/SourceReachMemo.h"
+#include "components/StorageConfiguration.h"
+#include "components/Task.h"
+#include "components/Thoughts.h"
+#include "components/Traits.h"
+#include "components/WorkHistory.h"
+#include "components/WorkQueue.h"
+#include "systems/ActionSystem.h"
+#include "systems/TimeSystem.h"
+
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ecs {
+	namespace {
+
+		using test::pointFromLanding;
+
+		constexpr std::array<glm::vec2, 3> kPlaces{{{1.0F, 2.0F}, {-30.0F, 4.0F}, {250.0F, -90.0F}}};
+
+		class SimulationChecksumTest : public ::testing::Test {
+		  protected:
+			void SetUp() override { GoalTaskRegistry::Get().clear(); }
+			void TearDown() override { GoalTaskRegistry::Get().clear(); }
+
+			/// Three movers and a floor, their components added in the order `filled` names them.
+			void build(World& world, const std::array<std::size_t, 3>& filled) {
+				world.registerSystem<TimeSystem>(testPlanetClock());
+				world.registerSystem<ActionSystem>(actions, 7U);
+				std::array<EntityID, 3> movers{};
+				for (EntityID& mover : movers) {
+					mover = world.createEntity();
+				}
+				for (const std::size_t index : filled) {
+					const EntityID mover = movers[index];
+					setPosition(world, mover, pointFromLanding(kPlaces[index]));
+					world.addComponent<MovementTarget>(mover, MovementTarget{pointFromLanding({5.0F, 5.0F}), 2.0F, true});
+					world.addComponent<NeedsComponent>(mover, testing::shippedNeeds());
+					world.addComponent<Inventory>(mover, Inventory::createForColonist());
+					world.addComponent<Task>(mover, Task{});
+					Memory& memory = world.addComponent<Memory>(mover, Memory{.owner = mover});
+					for (const std::size_t place : filled) {
+						memory.rememberWorldEntity(pointFromLanding(kPlaces[place]), 3, 1);
+						memory.rememberSegment(place + 1);
+					}
+					for (const glm::vec2 place : kPlaces) { // seen again, all in one order: which was seen last matters
+						memory.rememberWorldEntity(pointFromLanding(place), 3, 1);
+					}
+				}
+			}
+
+			ActionEntries actions;
+		};
+
+		TEST_F(SimulationChecksumTest, StorageOrderIsNothingToIt) {
+			World one;
+			World other;
+			build(one, {0, 1, 2});
+			build(other, {2, 0, 1});
+			EXPECT_TRUE(checksumOf(one, nullptr).partsUnlike(checksumOf(other, nullptr)).empty());
+		}
+
+		TEST_F(SimulationChecksumTest, EachChangeShowsInItsOwnPart) {
+			World world;
+			build(world, {0, 1, 2});
+			construction::ConstructionWorld construction;
+			EntityID						mover = kInvalidEntity;
+			world.visitEach<Task>([&mover](EntityID entity, const Task& /*task*/) {
+				mover = entity;
+				return false;
+			});
+			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
+				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast); }},
+				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
+				{ChecksumPart::Positions, [&] { setPosition(world, mover, pointFromLanding({1.001F, 2.0F})); }},
+				{ChecksumPart::Memories, [&] { world.getComponent<Memory>(mover)->rememberWorldEntity(pointFromLanding({9.0F, 9.0F}), 3, 1); }},
+				{ChecksumPart::Needs, [&] { world.getComponent<NeedsComponent>(mover)->get("hunger").value -= 0.001F; }},
+				{ChecksumPart::Tasks, [&] { world.getComponent<Task>(mover)->state = TaskState::Arrived; }},
+				{ChecksumPart::Inventories, [&] { world.getComponent<Inventory>(mover)->leftHand = ItemStack{.defName = "Berry", .quantity = 1}; }},
+				{ChecksumPart::Goals, [&] { world.addComponent<WorkQueue>(mover, WorkQueue{}).addJob("Recipe_Test", 1, 0); }},
+				{ChecksumPart::Construction,
+				 [&] {
+					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
+									 .ok());
+				 }},
+			};
+			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
+				if (!world.hasComponent<T>(mover)) {
+					world.addComponent<T>(mover, T{});
+				}
+				for (const auto edit : each) {
+					changes.emplace_back(part, [&world, &mover, edit] { edit(*world.getComponent<T>(mover)); });
+				}
+			};
+			edits.operator()<Skills>(ChecksumPart::People, {[](Skills& skills) { skills.levels["Construction"] = 2.0F; }});
+			edits.operator()<Attributes>(ChecksumPart::People, {[](Attributes& attributes) { attributes.strength += 1.0F; }});
+			edits.operator()<Traits>(ChecksumPart::People, {[](Traits& traits) { traits.ids.emplace_back("trait"); }});
+			edits.operator()<WorkHistory>(ChecksumPart::People, {[](WorkHistory& history) { history.lastDoneAt.push_back(1.0); }});
+			edits.operator()<Knowledge>(ChecksumPart::Memories, {[](Knowledge& knowledge) { knowledge.knownDefs.insert(5); }});
+			edits.operator()<Memory>(
+				ChecksumPart::Memories,
+				{[](Memory& memory) { memory.rememberWorldEntity(pointFromLanding(kPlaces[0]), 3, 1); }, // no longer the first to go
+				 [](Memory& memory) { memory.knownGone.push_back(placeKey(pointFromLanding(kPlaces[0]), 3)); },
+				 [](Memory& memory) { memory.knownGone.back().defNameId = 4; },
+				 [](Memory& memory) { memory.knownCrates[7] = placeKey(pointFromLanding(kPlaces[0]), 3); },
+				 [](Memory& memory) { memory.ownToolPlaces.push_back({.tool = 7, .place = placeKey(pointFromLanding(kPlaces[0]), 3)}); },
+				 [](Memory& memory) { memory.lastPlaces.idle.emplace(); },
+				 [](Memory& memory) { memory.sightRadius += 1.0F; }}
+			);
+			edits.operator()<Mood>(ChecksumPart::Needs, {[](Mood& mood) { mood.easedAt += 1.0; }});
+			edits.operator()<Thoughts>(
+				ChecksumPart::Needs,
+				{[](Thoughts& thoughts) { thoughts.record.emplace_back(); },
+				 [](Thoughts& thoughts) { thoughts.record.back().expiresAt = 9.0; },
+				 [](Thoughts& thoughts) { thoughts.heldIds.push_back(1); }}
+			);
+			edits.operator()<LowMoodEpisode>(
+				ChecksumPart::Needs,
+				{[](LowMoodEpisode& episode) { episode.landed += 1; }, [](LowMoodEpisode& episode) { episode.receivers.emplace_back(); }}
+			);
+			edits.operator()<MoodTendencies>(ChecksumPart::Needs, {[](MoodTendencies& tendencies) { tendencies.cooldownEndsAt = 5.0; }});
+			edits.operator()<Posture>(ChecksumPart::Needs, {[](Posture& posture) { posture.forced = "lying"; }});
+			edits.operator()<MovementTarget>(ChecksumPart::Routes, {[](MovementTarget& target) { target.progress.askedAgain = true; }});
+			edits.operator()<SourceReachMemo>(
+				ChecksumPart::Routes,
+				{[](SourceReachMemo& memo) { memo.waysToProve.emplace_back(); },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().container = 7; },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().at = pointFromLanding(kPlaces[0]); },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().ticket = 7; },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; }}
+			);
+			edits.operator()<StorageConfiguration>(
+				ChecksumPart::Goals,
+				{[](StorageConfiguration& storage) { storage.takeCategory(assets::ItemCategory::Food); },
+				 [](StorageConfiguration& storage) { storage.refuseItem("Berry", assets::ItemCategory::Food); },
+				 [](StorageConfiguration& storage) {
+					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
+				 }}
+			);
+			edits.operator()<DecisionTrace>(
+				ChecksumPart::Tasks,
+				{[](DecisionTrace& trace) { trace.refillNext = DecisionTrace::RefillNext{}; },
+				 [](DecisionTrace& trace) { trace.refillNext->rootGoalId = 7; },
+				 [](DecisionTrace& trace) { trace.refillNext->item = 7; },
+				 [](DecisionTrace& trace) { trace.refillNext->units = 7; }}
+			);
+			changes.emplace_back(ChecksumPart::Tasks, [&] {
+				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
+			});
+			// Worked out at another state of the work table, they forbid nothing.
+			changes.emplace_back(ChecksumPart::Tasks, [&] { world.getComponent<DecisionTrace>(mover)->needsOff.tableRevision += 1; });
+			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
+			edits.operator()<Task>(
+				ChecksumPart::Tasks,
+				{[](Task& task) { task.searchMisses += 1; },
+				 [](Task& task) { task.boundForSleep = !task.boundForSleep; },
+				 [](Task& task) { task.criticalNeedsAtDecision += 1; },
+				 [](Task& task) { task.abandoned.emplace_back(); },
+				 [](Task& task) { task.abandonedThing = 7; },
+				 [](Task& task) { task.abandonedThingOwner = 7; },
+				 [](Task& task) { task.chain.goal.uniqueItem = 7; },
+				 [](Task& task) { task.chain.goal.owner = 7; },
+				 [](Task& task) { task.chain.stepStartedAt += 1.0; },
+				 [](Task& task) { task.chain.liesDown = !task.chain.liesDown; },
+				 [](Task& task) { task.chain.goal.expectedYield += 1; }}
+			);
+			edits.operator()<Action>(
+				ChecksumPart::Tasks,
+				{[](Action& action) { action.restored += 1.0F; },
+				 [](Action& action) { action.rowTarget = TakeSource{}; },
+				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
+			);
+			SimulationChecksum before = checksumOf(world, &construction);
+			for (const auto& [part, change] : changes) {
+				change();
+				const SimulationChecksum after = checksumOf(world, &construction);
+				EXPECT_EQ(after.partsUnlike(before), std::vector{part}) << checksumPartName(part);
+				before = after;
+			}
+		}
+
+		TEST_F(SimulationChecksumTest, AGeneratorsSeedShows) {
+			World one;
+			World other;
+			one.registerSystem<ActionSystem>(actions, 7U);
+			other.registerSystem<ActionSystem>(actions, 8U);
+			EXPECT_EQ(checksumOf(one, nullptr).partsUnlike(checksumOf(other, nullptr)), std::vector{ChecksumPart::Random});
+		}
+
+	} // namespace
+} // namespace ecs

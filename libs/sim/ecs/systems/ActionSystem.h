@@ -149,6 +149,8 @@ public:
 		actionNeedSlots.wire(actions.needIds);
 	}
 
+	[[nodiscard]] const std::mt19937& generator() const { return m_rng; }
+
 	void update(float deltaTime) override;
 
 	/// Priority 350: Runs after movement/physics, processes arrived colonists

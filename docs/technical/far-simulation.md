@@ -179,7 +179,7 @@ Which settlement something belongs to (2.5) has to be known everywhere before a 
 
 ## 5. Cost
 
-One rough figure exists: about 15 microseconds a frame for each fully simulated deer, worked out from PR 787 on the flat map with the machine busy. At that rate 2 ms a frame is about 130 deer. Nobody has measured what a person costs in these terms, and it will be more.
+Measured on the round planet, on an idle machine ([simulation-threading.md](./simulation-threading.md), Cost): 10 to 13 microseconds a frame for each fully simulated deer, with 30 and 100 of them beside one colonist, and 153 to 185 for each of 30 or 50 colonists at work. At the deer's rate 2 ms a frame is about 150 to 200 deer. Animals that travel far over sparse ground are not in it.
 
 To measure on the round planet, before the band and the caps are set:
 

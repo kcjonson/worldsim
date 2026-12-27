@@ -8,8 +8,11 @@
 #include "UserSettings.h"
 #include "WorldSaver.h"
 
+#include "scenes/game/world/recording/OrderRecorder.h"
+
 #include <application/App.h>
 #include <application/CommandLine.h>
+#include <DevServer/DevServer.h>
 #include <platform/Platform.h>
 #include <storage/UserDirectories.h>
 #include <theme/Fonts.h>
@@ -37,6 +40,7 @@ namespace {
 	// A run that neither reads nor saves the player's settings, so the window opens at its default size and the
 	// interface at 100%, and that leaves the player's kept worlds alone: what the perf captures run in.
 	constexpr std::string_view kNoSettingsFlag = "--no-settings";
+	constexpr std::string_view kRecordOrders = "--record-orders=";
 
 } // namespace
 
@@ -52,6 +56,9 @@ int main(int argc, char* argv[]) {
 		std::printf("  --http-port <port>   Enable HTTP debug server on port\n");
 		std::printf("  --background         Open the window behind the others, unfocused\n");
 		std::printf("  --no-settings        Neither read nor save the settings file: default window, 100%% interface; keep no world landed on\n");
+		if constexpr (app::kDevServerCompiledIn) {
+			std::printf("  --record-orders=<f>  Write the player's orders to a file (written over), for world-sim-replay\n");
+		}
 		std::printf("  --help               Show this help message\n");
 	}
 	if (commandLine.help || !commandLine.valid) {
@@ -69,8 +76,16 @@ int main(int argc, char* argv[]) {
 		return 1;
 	}
 	// These outlive the App, which holds a reference to the context.
-	std::optional<world_sim::WorldSaver> worldSaver;
+	std::optional<world_sim::WorldSaver>	  worldSaver;
+	std::optional<world_sim::OrderRecordings> orderRecordings;
 	world_sim::GameContext	  gameContext{.backgroundLaunch = commandLine.background};
+	if constexpr (app::kDevServerCompiledIn) {
+		for (const std::string_view argument : arguments) {
+			if (argument.starts_with(kRecordOrders)) {
+				gameContext.orderRecordings = &orderRecordings.emplace(argument.substr(kRecordOrders.size()));
+			}
+		}
+	}
 	std::unique_ptr<app::App> app = app::App::create(
 		{.organization = worldview::kOrganization,
 		 .applicationName = worldview::kGameName,

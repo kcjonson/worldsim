@@ -1809,7 +1809,7 @@ namespace ecs {
 			fileClaims(actor);
 			// A gathering's leg that lifted nothing walks in what it carries, after a decision that may find another source.
 			if (goods && gathers(task)) {
-				requestDecision(task);
+				requestDecision(task, DecisionCause::GoodsLifted);
 			}
 			return true;
 		}
@@ -1961,7 +1961,7 @@ namespace ecs {
 			return pickupUnitsThatFit(actor.inventory, registry, lifted.item, carriedCargoMassKg(actor.inventory, registry)) > 0;
 		};
 		if (gathering && (cut || cargo > 0 || (wants(NeedBasis::Stock) > carried && roomForMore()))) {
-			requestDecision(task);
+			requestDecision(task, DecisionCause::GoodsLifted);
 		}
 		return true;
 	}

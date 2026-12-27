@@ -102,6 +102,8 @@ namespace ecs {
 		/// Ends every held thought of this event type, whatever its subject; how many it ended.
 		std::size_t endEveryHeld(EntityID colonist, ThoughtEventTypeId eventType);
 
+		[[nodiscard]] const std::mt19937& generator() const { return random; }
+
 		void addArrivedObserver(ThoughtArrivedObserver observer);
 		void addEndedObserver(ThoughtEndedObserver observer);
 
