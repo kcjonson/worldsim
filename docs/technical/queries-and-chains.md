@@ -2393,7 +2393,8 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
   (`countLying`), and only until it covers the need. What is short by a category's total is met by a cut of any of its
   items, so whatever there is of the others counts there too, cut, lying, or stored, whether or not any cut is still open for
-  it (`AIDecisionSystem::stillToCut`). Goods another storage container wants by name are that one's first. Each item is
+  it (`AIDecisionSystem::stillToCut`). Goods there are of an item count once against the own minimums of all the storage
+  containers near him together, so what covers one leaves the other's to be cut. Goods another storage container wants by name are that one's first. Each item is
   counted once a decision (`GoodsAbout`), however many storage containers are short.
 - **Beside an item short of its own minimum**, what is cut or pulled for the category alone leaves room for what of that
   item is on its way or being cut to be left, and not for all it lacks: he who has claimed some may never get there.

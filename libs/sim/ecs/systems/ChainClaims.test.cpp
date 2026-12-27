@@ -11735,6 +11735,24 @@ namespace ecs::test {
 		std::vector<Falling> falling;
 	};
 
+	// Two boxes each ask for a tree's worth of Wood, and for more of the category, which the Sticks lying about cover. The Wood
+	// lying about is enough for one of them, so he fells one tree for the other, and no second.
+	TEST_F(CutAndLeaveTest, LooseWoodCountsOnceAgainstTheMinimumsOfTwoBoxes) {
+		for (const glm::vec2 at : {glm::vec2{0.0F, 5.0F}, glm::vec2{5.0F, 5.0F}}) {
+			ruledStorageContainer(
+				at, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = kTreeYield + 4},
+					 StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = kTreeYield}}
+			);
+		}
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-10.0F, 0.0F}, {-20.0F, 0.0F}});
+		makePile({3.0F, 0.0F}, woodId, kTreeYield);
+		remember(chopper, {3.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		makePile({4.0F, 0.0F}, stickId, 40);
+		remember(chopper, {4.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) > 0U; }));
+		EXPECT_FALSE(runLanding([&] { return lying(woodId) > kTreeYield; }));
+	}
+
 	// The Critical box right beside the stump falls as short as the Low one a hundred metres off that the tree was felled for.
 	// The hauler, who had no part in the felling, takes the Wood to the Low one.
 	TEST_F(CutAndLeaveTest, WoodGoesToTheMinimumItWasCutForPastANearerCriticalBoxAsShort) {

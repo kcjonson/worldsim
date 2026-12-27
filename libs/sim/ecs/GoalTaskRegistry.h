@@ -460,6 +460,7 @@ namespace ecs {
 			bool				  withLoose = false; ///< what lies loose counts
 			std::vector<uint32_t> asked;			 ///< by each storage root near him, in their order
 			uint32_t			  met = 0;			 ///< of all that together, what the goods come to
+			uint32_t			  ownAsked = 0;		 ///< what those roots together lack of the item's own minimums
 			/// Of the same, what the goods of its category's other items come to, for the roots that would have either.
 			std::optional<uint32_t> metByOthers;
 		};

@@ -2698,6 +2698,9 @@ namespace ecs {
 			for (const uint64_t goalId : storageRoots) {
 				supply.asked.push_back(m_needs.left(*world, m_claims, goalId, each, NeedBasis::Harvest, self));
 				asked += supply.asked.back();
+				if (const auto near = m_needs.of(*world, goalId, each).storage; near.has_value()) {
+					supply.ownAsked += near->ownShortage(arrivingAt(m_claims, m_registry, *near, goalId, each, self));
+				}
 			}
 			supply.met = asked > 0 ? asked - std::min(asked, stillShort(each).stocking) : 0U;
 			about.supplies.push_back(std::move(supply));
@@ -2753,9 +2756,10 @@ namespace ecs {
 			}
 			about.supplies[own].metByOthers = metByOthers;
 		}
-		// The item's own minimum only the item meets.
-		const uint32_t ownShort = netOfOwnCargo(
-			level->ownShortage(arrivingAt(m_claims, m_registry, *level, root.id, item, self, &decision.currentTask)), about.supplies[own].met
+		// The item's own minimum only the item meets, and what there is of it meets those of all the roots together once.
+		const uint32_t ownShort = std::min(
+			level->ownShortage(arrivingAt(m_claims, m_registry, *level, root.id, item, self, &decision.currentTask)),
+			netOfOwnCargo(about.supplies[own].ownAsked, about.supplies[own].met)
 		);
 		return std::max(std::min(ownShort, its.stocking), netOfOwnCargo(its.stocking, *about.supplies[own].metByOthers));
 	}
