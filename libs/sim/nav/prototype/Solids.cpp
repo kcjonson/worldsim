@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace prototype {
 
@@ -68,6 +69,8 @@ namespace prototype {
 	}
 
 	bool Solids::isClear(std::span<const PlainVector3> way, double radiusMillimeters, std::int64_t& looked) const {
+		// By its slot: how near a way may come to a solid is asked of the whole of it, or a way to a spot close by one of its edges
+		// would be turned away by the edge round the corner.
 		const auto isAnyTooNear = [&](const SpotLine& line, const auto& isTooNear) {
 			bool found = false;
 			forEachBoxAlong(line, radiusMillimeters, [&](const SpaceBox& box) {
@@ -75,27 +78,39 @@ namespace prototype {
 				found = found || grid.any(box, [&](std::int32_t slot) {
 					const std::vector<PlainVector3>& corners = solids[static_cast<std::size_t>(slot)].corners;
 					looked += static_cast<std::int64_t>(corners.size());
-					for (std::size_t at = 0; at < corners.size(); ++at) {
-						if (isTooNear(SpotLine{corners[at], corners[(at + 1) % corners.size()]})) {
-							return true;
-						}
-					}
-					return false;
+					return isTooNear(corners);
 				});
 			});
 			return found;
 		};
+		const auto distanceTo = [](const std::vector<PlainVector3>& corners, const auto& distance) {
+			double least = std::numeric_limits<double>::infinity();
+			for (std::size_t at = 0; at < corners.size(); ++at) {
+				least = std::min(least, distance(SpotLine{corners[at], corners[(at + 1) % corners.size()]}));
+			}
+			return least;
+		};
 		if (way.size() == 1) {
 			const PlainVector3& spot = way.front();
-			return !isAnyTooNear({spot, spot}, [&](const SpotLine& edge) { return edge.distanceTo(spot) < radiusMillimeters; }) &&
-				   !holds(spot);
+			return !isAnyTooNear({spot, spot}, [&](const std::vector<PlainVector3>& corners) {
+				return distanceTo(corners, [&](const SpotLine& edge) { return edge.distanceTo(spot); }) < radiusMillimeters;
+			}) && !holds(spot);
 		}
 		for (std::size_t at = 1; at < way.size(); ++at) {
 			const SpotLine line{way[at - 1], way[at]};
-			const bool	   isBlocked = isAnyTooNear(line, [&](const SpotLine& edge) {
-				const double distance = distanceBetween(line, edge);
-				return distance < radiusMillimeters - kRoundingMillimeters &&
-					   distance < std::min(edge.distanceTo(way.front()), edge.distanceTo(way.back())) - kRoundingMillimeters;
+			const bool	   isBlocked = isAnyTooNear(line, [&](const std::vector<PlainVector3>& corners) {
+				const double nearest = distanceTo(corners, [&](const SpotLine& edge) { return distanceBetween(line, edge); });
+				if (nearest >= radiusMillimeters - kRoundingMillimeters) {
+					return false;
+				}
+				const auto fromEnds = [&](const SpotLine& edge) {
+					return std::min(edge.distanceTo(way.front()), edge.distanceTo(way.back()));
+				};
+				// Where an end touches a solid that nearness allows anything, so an edge no end is on may not be crossed.
+				const bool isCrossed = distanceTo(corners, [&](const SpotLine& edge) {
+										   return fromEnds(edge) > kRoundingMillimeters ? distanceBetween(line, edge) : radiusMillimeters;
+									   }) == 0.0;
+				return isCrossed || nearest < distanceTo(corners, fromEnds) - kRoundingMillimeters;
 			});
 			if (isBlocked) {
 				return false;

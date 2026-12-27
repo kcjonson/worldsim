@@ -90,6 +90,9 @@ namespace prototype {
 			const Ground&							   ground,
 			int										   splits
 		) const;
+		// Whether a way of one mesh's goes, off detailed ground, where its walker doesn't fit. Its search tests no width in the
+		// triangles a way begins and ends in, and those can be metres long.
+		bool hasTooLittleRoom(const RouteRequest& route, const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
 		std::optional<geometry::globe::Place> gateNearest(const glm::dvec2& crossing, const Ground& ground) const;
 		bool								  isClear(const geometry::globe::Place& place, const Ground& ground) const;
 		bool								  isOverInactive(const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
@@ -112,6 +115,7 @@ namespace prototype {
 
 		std::size_t judged = 0;
 		std::size_t notJudged = 0;
+		std::size_t tooTight = 0; // of those that couldn't be judged
 		std::size_t overInactive = 0;
 		double		mostOver = 0.0; // of its bound, in metres
 		Faults		detours;

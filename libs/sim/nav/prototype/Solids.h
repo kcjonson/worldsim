@@ -28,7 +28,7 @@ namespace prototype {
 		// came or went to `changed`.
 		void apply(const Batch& batch, std::vector<geometry::globe::SpaceBox>& changed);
 
-		// Whether a disc can go along a way and touch nothing. Where one end of the way stands nearer to an edge than the radius, it
+		// Whether a disc can go along a way and touch nothing. Where one end of the way stands nearer to a solid than the radius, it
 		// may be that near to it all along. Adds how much it looked at to `looked`.
 		bool isClear(std::span<const geometry::globe::PlainVector3> way, double radiusMillimeters, std::int64_t& looked) const;
 

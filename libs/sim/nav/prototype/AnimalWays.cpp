@@ -350,6 +350,38 @@ namespace prototype {
 		return false;
 	}
 
+	bool AnimalWays::hasTooLittleRoom(const RouteRequest& route, const std::vector<Place>& way, const Ground& ground) const {
+		constexpr double kStep = 0.02;
+		const glm::dvec2 start = map.frame().toMeters(route.start);
+		const glm::dvec2 goal = map.frame().toMeters(route.goals.front());
+		for (std::size_t at = 1; at < way.size(); ++at) {
+			std::vector<std::vector<glm::dvec2>> rings;
+			for (const NavOutline* outline : ground.solids.nearWay({way[at - 1], way[at]}, ground.version)) {
+				std::vector<glm::dvec2>& ring = rings.emplace_back();
+				for (const Place& corner : outline->ring) {
+					ring.push_back(map.frame().toMeters(corner));
+				}
+			}
+			const glm::dvec2 from = map.frame().toMeters(way[at - 1]);
+			const glm::dvec2 leg = map.frame().toMeters(way[at]) - from;
+			const int		 steps = std::max(1, static_cast<int>(std::ceil(glm::length(leg) / kStep)));
+			for (int step = 0; step <= steps; ++step) {
+				const glm::dvec2 spot = from + leg * (static_cast<double>(step) / steps);
+				// However tight it is where he stands or wants to be.
+				if (std::min(glm::length(spot - start), glm::length(spot - goal)) < 2.0 * kRadiusMeters) {
+					continue;
+				}
+				const auto isTooNear = [&](const std::vector<glm::dvec2>& ring) {
+					return distanceTo(ring, spot) < kRadiusMeters - kSameByGatesMeters;
+				};
+				if (std::ranges::any_of(rings, isTooNear) && ground.detailed.locate(map.frame().toPlace(spot)) < 0) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	// The length of a way of `merged`'s with each crossing of the edge moved to the nearest gate, or nothing where that can't
 	// be told.
 	std::optional<double> AnimalWays::lengthByGates(
@@ -448,6 +480,11 @@ namespace prototype {
 		}
 		const double same = kSameByGatesMeters + kMostForBend * static_cast<double>(wanted->waypoints.size() - 1);
 		const auto	 exact = bestOn(on.exact, route);
+		if (exact && exact->lengthMeters > *most + same && hasTooLittleRoom(route, wanted->waypoints, ground)) {
+			++notJudged;
+			++tooTight;
+			return;
+		}
 		if (exact) {
 			mostOver = std::max(mostOver, exact->lengthMeters - *most);
 		}
@@ -490,7 +527,8 @@ namespace prototype {
 		CheckResult byGates = detours.result(
 			"the best animals' ways are as long as one mesh's by gates the check finds",
 			std::to_string(judged) + " judged, the most over its bound " + std::to_string(mostOver) + " m, " + std::to_string(notJudged) +
-				" of them that couldn't be, and " + std::to_string(overInactive) + " more left out over chunks that aren't active"
+				" of them that couldn't be (" + std::to_string(tooTight) + " as the one mesh's way has too little room), and " +
+				std::to_string(overInactive) + " more left out over chunks that aren't active"
 		);
 		byGates.isPassed = byGates.isPassed && judged > 0 && static_cast<double>(notJudged) <= kMostNotJudged * static_cast<double>(judged);
 		all.push_back(std::move(byGates));
