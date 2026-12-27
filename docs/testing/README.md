@@ -192,7 +192,7 @@ node scripts/perf.mjs capture --port <PORT> --view river --zooms 3,1.5 --no-scro
 node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 ```
 
-`--view` is `river`, `coast` or `desert` (or `--x` and `--y` in world meters). These time the world with the player
+`--view` is `river`, `coast` or `desert` (or `--x` and `--y` in meters from the landing). These time the world with the player
 visibility cover off. `river-cover` is the river with the cover drawn, at zooms 3, 1.5 and 0.75 with no scroll.
 `town` is 60 scripted walled buildings and their colonists, built by `/api/dev/test-base` about 110 m
 from the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
@@ -695,7 +695,7 @@ Every key but the last is true or false, and `foundationTool` is `Rectangle` or 
   - `/api/control?action=camera&x=&y=` sets it outright at the next update: `x` and `y` are metres from the landing, or from `anchor=` (any anchor of Coordinates above, such as `anchor=entity:42`); `anchor=` alone centres on it.
   - While a pan is in progress (a pan key held, or `panx` / `pany` set), `center` eases toward its target, so read the view again until `center` stops changing before converting. A `panx` / `pany` pan keeps going until it is set back to 0, so `center` never settles until then.
   - The view answers while the app is paused, but a pending control has not applied.
-- `zoom`: the zoom factor (3.000 is the 100 percent view). `pixelsPerMeter`: the screen scale at that zoom, in logical pixels per world meter.
+- `zoom`: the zoom factor (3.000 is the 100 percent view). `pixelsPerMeter`: the screen scale at that zoom, in logical pixels per meter.
 - `window`: `{width, height}`, the window's logical pixels, the ones `/api/input` takes, in whole numbers. It does not change with the Interface size.
 - `visible`: `{minX, minY, maxX, maxY}`, the world rectangle the window shows.
 
