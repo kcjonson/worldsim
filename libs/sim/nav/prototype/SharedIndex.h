@@ -203,7 +203,8 @@ namespace geometry::globe {
 			  nextWith(writer, -1) {}
 		SharedIds(const SharedIds& other, const Carry& carry)
 			: firstWith(other.firstWith, carry),
-			  nextWith(other.nextWith, carry) {}
+			  nextWith(other.nextWith, carry),
+			  count(other.count) {}
 
 		// The id under `key` that `same` says is the one, or -1.
 		template <typename Same>
@@ -215,8 +216,11 @@ namespace geometry::globe {
 			return id;
 		}
 
+		std::size_t size() const { return count; }
+
 		// For an id that isn't in it.
 		void insert(std::uint32_t key, std::int32_t id) {
+			++count;
 			const std::int32_t first = firstWith.find(key);
 			nextWith.growTo(static_cast<std::size_t>(id) + 1);
 			if (nextWith[static_cast<std::size_t>(id)] != first) {
@@ -231,6 +235,7 @@ namespace geometry::globe {
 
 		// For an id put in under the same key.
 		void erase(std::uint32_t key, std::int32_t id) {
+			--count;
 			const std::int32_t next = nextWith[static_cast<std::size_t>(id)];
 			std::int32_t	   at = firstWith.find(key);
 			if (at == id) {
@@ -250,6 +255,7 @@ namespace geometry::globe {
 	  private:
 		SharedKeyMap					firstWith;
 		SharedVector<std::int32_t, 512> nextWith; // by id: another with the same key, or -1
+		std::size_t						count = 0;
 	};
 
 	class SharedGrid {

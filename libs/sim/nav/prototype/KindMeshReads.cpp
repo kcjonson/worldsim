@@ -15,6 +15,7 @@
 #include <cmath>
 #include <map>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -81,41 +82,47 @@ namespace geometry::globe {
 
 	} // namespace
 
-	nav::TriangleTable KindMesh::triangleTable() const {
-		nav::TriangleTable table;
-		table.triangles.of(tris);
-		table.live.of(live);
-		return table;
-	}
-
-	// The sparse triangles read as gone, so labels made from it stop at the edge of detailed ground.
-	nav::TriangleTable KindMesh::detailedTable() const {
-		nav::TriangleTable table = triangleTable();
-		table.live.of(detailedLive);
-		return table;
+	// Of detailed ground alone, the sparse triangles read as gone, so labels made from it stop at its edge.
+	LabelledGround KindMesh::ground(bool detailedOnly) const {
+		return {
+			.triangles = TrianglePages::Reader(tris),
+			.live = FlagPages::Reader(detailedOnly ? detailedLive : live),
+			.slots = static_cast<std::int32_t>(tris.size()),
+		};
 	}
 
 	KindView KindMesh::view() const {
-		KindView view{triangleTable(), this};
-		view.detailed.of(detailedLive);
-		return view;
+		return {.ground = ground(false), .detailed = FlagPages::Reader(detailedLive), .mesh = this};
 	}
 
-	void KindMesh::settle(PatchReport& report) {
+	void KindMesh::settle(const PatchReport& report) {
 		for (const auto& [triangle, why] : report.changes) {
 			if (!triangleLive(triangle) || (why & nav::kTriangleCreated) == 0) {
 				continue;
 			}
 			freshWidthTriangles.push_back(triangle);
-			if (!doorsAt.empty()) {
+			if (!doorBook->at.empty()) {
 				applyDoorTags(triangle);
 			}
 		}
 		patchEpoch = nav::nextMeshGeneration();
-		labels.update(triangleTable(), report);
+	}
+
+	void KindMesh::updateLabels(const PatchReport& report, LabelScratch& scratch) {
+		labels.update(ground(false), report.changes, report.opens, scratch);
 		if (hasSparseGround) {
-			detailedLabels.update(detailedTable(), report);
+			detailedLabels.update(ground(true), report.changes, report.opens, scratch);
 		}
+	}
+
+	void KindMesh::finish(const PatchReport& report, KindWorkspace& scratch) {
+		if (!widthsCurrent()) {
+			throw std::logic_error("KindMesh: finished with widths that are out of date");
+		}
+		updateLabels(report, scratch.labels);
+		patchEpoch = nav::nextMeshGeneration();
+		workspace.reset();
+		writer->seal();
 	}
 
 	// A corner's width is how near an obstacle comes between the triangle's two sides there. The way to that obstacle crosses
@@ -129,8 +136,11 @@ namespace geometry::globe {
 		constexpr double kSlackMillimeters = 2.0;
 		const auto		 reach = static_cast<double>(maxClearance) + kSlackMillimeters;
 
-		std::vector<std::int32_t> reached;
-		NearLines				  rim;
+		growWorkspace();
+		std::vector<std::uint8_t>& marks = workspace->marks;
+		std::vector<std::int32_t>& scratchAt = workspace->scratchAt;
+		std::vector<std::int32_t>  reached;
+		NearLines				   rim;
 		for (const std::int32_t triangle : freshWidthTriangles) {
 			marks[index(triangle)] = kFresh;
 		}
@@ -216,6 +226,7 @@ namespace geometry::globe {
 
 		PatchReport	  report;
 		const KindView read = view();
+		nav::WidthSearch& widthSearch = workspace->widthSearch;
 		widthSearch.visited.growTo(tris.size());
 		for (std::size_t first = 0; first < stale.size();) {
 			const std::uint32_t vertex = vertexOf(stale[first]);
@@ -224,7 +235,8 @@ namespace geometry::globe {
 				const std::int32_t		  triangle = stale[first] / 3;
 				const int				  corner = stale[first] % 3;
 				const nav::CorridorWidths widths = kindWidths(KindAtApex{apex}, widthSearch, triangle, corner, maxClearance);
-				if (nav::storeCorridorWidths(tris[index(triangle)], corner, widths)) {
+				if (!nav::storesCorridorWidths(tris[index(triangle)], corner, widths)) {
+					nav::storeCorridorWidths(tris.write(index(triangle)), corner, widths);
 					report.changes.push_back({triangle, nav::kTriangleWidths});
 				}
 			}
@@ -245,16 +257,19 @@ namespace geometry::globe {
 	}
 
 	bool KindMesh::applyDoorTags(std::int32_t triangle) {
-		NavTriangle& at = tris[index(triangle)];
-		bool		 changed = false;
+		bool changed = false;
 		for (int edge = 0; edge < 3; ++edge) {
-			const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
-			const DoorPortal*  door = found != doorsAt.end() ? &*doors[index(found->second.front())] : nullptr;
+			const auto		   found = doorBook->at.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
+			const DoorPortal*  door = found != doorBook->at.end() ? &*doorBook->doors[index(found->second.front())] : nullptr;
 			const std::int64_t opening = door != nullptr ? door->openingId : nav::kNoOpening;
 			const std::int64_t width = door != nullptr ? door->clearWidthMm : nav::kUnconstrainedWidth;
-			changed = changed || at.edgeOpening[index(edge)] != opening || at.edgeClearWidthMm[index(edge)] != width;
-			at.edgeOpening[index(edge)] = opening;
-			at.edgeClearWidthMm[index(edge)] = width;
+			if (const NavTriangle& at = tris[index(triangle)];
+				at.edgeOpening[index(edge)] != opening || at.edgeClearWidthMm[index(edge)] != width) {
+				NavTriangle& changes = tris.write(index(triangle));
+				changes.edgeOpening[index(edge)] = opening;
+				changes.edgeClearWidthMm[index(edge)] = width;
+				changed = true;
+			}
 		}
 		return changed;
 	}
@@ -268,6 +283,10 @@ namespace geometry::globe {
 	}
 
 	void KindMesh::editDoors(const PatchEdits& edits, PatchReport& report) {
+		if (edits.doorRemoves.empty() && edits.doorAdds.empty()) {
+			return;
+		}
+		auto& [doors, freeDoors, doorsAt] = doorBook.write(*writer);
 		std::vector<SpaceBox> edited;
 		for (const DoorId id : edits.doorRemoves) {
 			assert(doors[index(id)]);
@@ -315,8 +334,8 @@ namespace geometry::globe {
 	}
 
 	const std::vector<std::int64_t>* KindMesh::blockerGroup(std::int64_t tag) const {
-		const auto found = blockerGroupOutlines.find(tag);
-		return found == blockerGroupOutlines.end() ? nullptr : &outline(found->second).blockerGroup;
+		const RingId found = groupOutlines.find(keyOfGroup(tag), [&](RingId ring) { return outline(ring).provenanceId == tag; });
+		return found < 0 ? nullptr : &outline(found).blockerGroup;
 	}
 
 	// By the triangles, one for each such link: by the outlines' lines, a link along a wall would come once for every line on it.
@@ -392,7 +411,7 @@ namespace geometry::globe {
 	}
 
 	std::string KindMesh::validateLabels(bool isDetailedOnly) const {
-		const nav::MeshComponents&					kept = isDetailedOnly ? detailedComponents() : labels;
+		const KindLabels&							kept = isDetailedOnly ? detailedComponents() : labels;
 		std::vector<nav::ComponentLabel>			flooded(tris.size(), nav::kNoComponent);
 		std::map<nav::ComponentLabel, std::int32_t> sizes;
 		std::vector<std::int32_t>					walk;
@@ -459,8 +478,8 @@ namespace geometry::globe {
 			};
 			const NavTriangle& at = tris[index(triangle)];
 			for (int edge = 0; edge < 3; ++edge) {
-				const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
-				const DoorPortal*  door = found == doorsAt.end() ? nullptr : &*doors[index(found->second.front())];
+				const auto		   found = doorBook->at.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
+				const DoorPortal*  door = found == doorBook->at.end() ? nullptr : &*doorBook->doors[index(found->second.front())];
 				if (at.edgeOpening[index(edge)] != (door == nullptr ? nav::kNoOpening : door->openingId) ||
 					at.edgeClearWidthMm[index(edge)] != (door == nullptr ? nav::kUnconstrainedWidth : door->clearWidthMm)) {
 					return wrong("has the wrong door on an edge");
@@ -485,7 +504,7 @@ namespace geometry::globe {
 				}
 			}
 		}
-		if (blockerGroupOutlines.size() > groups) {
+		if (groupOutlines.size() != groups) {
 			return "a blocker group's list outlived its outline";
 		}
 		return "";

@@ -122,8 +122,18 @@ namespace geometry::globe {
 			return page->held;
 		}
 
-		void make(Held&& held, ShareWriter& writer) {
-			replace(writer, [&held] { return new Page(std::move(held)); });
+		// Copies it, so that what it holds is counted.
+		void make(const Held& held, ShareWriter& writer) {
+			replace(writer, [&held] { return new Page(held); });
+		}
+
+		// Becomes another's, which made it.
+		void adopt(const SharedPage& other, ShareWriter& writer) {
+			if (writer.isSealed()) {
+				throw std::logic_error("SharedPage: a version that was handed on is written to");
+			}
+			writer.noteHeld(other.bytes() - bytes());
+			*this = other;
 		}
 
 		void reset(ShareWriter& writer) {
@@ -142,8 +152,6 @@ namespace geometry::globe {
 
 			explicit Page(const Held& from)
 				: held(from) {}
-			explicit Page(Held&& from)
-				: held(std::move(from)) {}
 			Page(const Page&) = delete;
 			Page& operator=(const Page&) = delete;
 			~Page() {
@@ -269,19 +277,6 @@ namespace geometry::globe {
 			}
 			branches.clear();
 			count = 0;
-		}
-
-		// Becomes the same as another version's, all of it.
-		void adopt(const SharedVector& other) {
-			for (std::size_t at = 0; at < std::max(branches.size(), other.branches.size()); ++at) {
-				const SharedPage<Branch>& has = branchAt(at);
-				const SharedPage<Branch>& gets = other.branchAt(at);
-				if (has != gets) {
-					writer->noteHeld(bytesUnder(gets) - bytesUnder(has));
-				}
-			}
-			branches = other.branches;
-			count = other.count;
 		}
 
 		// Calls `visit` with each id whose value isn't what it is in `base`, a version this one was made from. Looks only into
