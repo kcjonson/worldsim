@@ -180,7 +180,14 @@ namespace {
 		const VariantEntry& entry = variantNamed(options.get("--variants"));
 		if (options.has("--check")) {
 			const bool isSettled = print(checkSettled(entry, *map, play));
-			return print(checkUnsettled(entry, *map, play, budgetsOf(options))) && isSettled ? 0 : 1;
+			Budgets	   budgets = budgetsOf(options);
+			const bool isRight = print(checkUnsettled(entry, *map, play, budgets));
+			if (!scenario.isSmoke) {
+				return isRight && isSettled ? 0 : 1;
+			}
+			// So little search that most of it runs over many steps, while the ground changes under it.
+			budgets.search = std::max<std::int64_t>(1, budgets.search / 200);
+			return print(checkUnsettled(entry, *map, play, budgets)) && isRight && isSettled ? 0 : 1;
 		}
 		RunOptions run;
 		run.budgets = budgetsOf(options);

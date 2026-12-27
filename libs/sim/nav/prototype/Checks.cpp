@@ -19,6 +19,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <set>
@@ -336,6 +337,8 @@ namespace prototype {
 			std::int64_t											  searchBugs = 0;
 			double													  mostByBug = 0.0; // metres, between an answer and the same search again
 			std::int64_t											  stops = 0;
+			std::int64_t											  restarts = 0;	// searches begun again
+			std::int64_t											  overtaken = 0; // answers on a version that wasn't the newest
 		};
 		Played playCounted(MeshVariant& variant, const Play& play, const Budgets& budgets, bool isChecked, double shake) {
 			Played				 played;
@@ -403,6 +406,8 @@ namespace prototype {
 					open.erase(answer.id);
 					played.log.emplace_back(step, 10 + static_cast<int>(answer.outcome), answer.id, answer.lengthMeters);
 					++played.answered;
+					played.restarts += answer.restarts;
+					played.overtaken += answer.version != variant.version() ? 1 : 0;
 					const std::string name = "route " + std::to_string(answer.id) + " at step " + std::to_string(step) + ": ";
 					if (++replies[answer.id] > 1) {
 						wrong(name + "answered twice");
@@ -484,7 +489,7 @@ namespace prototype {
 		}
 		Comparison		 colonists(map, "colonists' answers as with no sparse ground");
 		Comparison		 animals(map, "animals' answers as with one kind of ground");
-		Comparison		 game(map, "colonists' answers as on the game's own mesh, at each comparison");
+		Comparison		 game(map, "colonists' ways as on the game's own mesh, at each comparison");
 		std::string		 walkFault;
 		std::size_t		 tightWalks = 0;
 		double			 nearest = kMoverRadiusMillimeters / 1000.0;
@@ -503,6 +508,8 @@ namespace prototype {
 			const std::string wrong = tested.mesh().validate();
 			results.push_back({.name = when + "sound, widths, doors, and labels too", .isPassed = wrong.empty(), .detail = wrong});
 		};
+		constexpr std::uint32_t kRimWays = 150;
+		std::mt19937			random(11);
 		std::vector<RouteReply> lately; // colonists', since the last comparison
 		for (Tick tick = 0; tick < ticks; ++tick) {
 			std::vector<RouteReply> answers = tested.tick(tick);
@@ -545,9 +552,28 @@ namespace prototype {
 					// Asked of both now, whenever they were asked: the ground is another by this time.
 					const DetailedGround alone = detailedAlone(map, play, tested.mesh().groundsIn(), tick);
 					const std::size_t	 from = lately.size() > 60 ? lately.size() - 60 : 0;
+					std::vector<RouteRequest> asked;
 					for (std::size_t at = from; at < lately.size(); ++at) {
-						const RouteRequest& route = play.routes[lately[at].id];
-						const auto			on = [&](bool isBackwards) {
+						asked.push_back(play.routes[lately[at].id]);
+					}
+					// Few colonists go by the edge of their ground, where the kinds meet: so also short ways along it.
+					const std::vector<std::uint32_t> in = tested.mesh().groundsIn();
+					for (std::uint32_t count = 0; count < kRimWays && !in.empty(); ++count) {
+						const auto	 share = [&random] { return static_cast<double>(random()) * 0x1.0p-32; };
+						const auto	 middle = map.frame().toMeters(play.grounds[in[random() % in.size()]].centre);
+						const double angle = share() * 2.0 * std::numbers::pi;
+						const auto	 spot = [&](double turn) {
+							  return map.frame().toPlace(middle + glm::dvec2(std::cos(turn), std::sin(turn)) * (kGroundMeters - 5.0 * share()));
+						};
+						asked.push_back(
+							{.id = static_cast<std::uint32_t>(play.routes.size()) + count,
+							 .start = spot(angle),
+							 .goals = {spot(angle + 0.1 + 0.4 * share())},
+							 .askedAt = tick}
+						);
+					}
+					for (const RouteRequest& route : asked) {
+						const auto on = [&](bool isBackwards) {
 							 const auto way = geometry::globe::pathThrough(
 								 alone.mesh.view(), isBackwards ? route.goals.front() : route.start, isBackwards ? route.start : route.goals.front(),
 								 kMoverRadiusMillimeters
@@ -610,6 +636,7 @@ namespace prototype {
 	}
 
 	std::vector<CheckResult> checkUnsettled(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets) {
+		const std::string		 load = "under load, " + std::to_string(budgets.search) + " of search a step: ";
 		std::vector<CheckResult> results;
 		WaitClock				 waits;
 		const auto make = [&](bool keepsVersions) {
@@ -618,19 +645,20 @@ namespace prototype {
 		const auto	 first = make(true);
 		const Played played = playCounted(*first, play, budgets, true, 0.0);
 		results.push_back(resultOf(
-			"under load, each answer is right on the version it names, and each ground lands once", played.faults,
-			std::to_string(played.answered) + " answers, " + std::to_string(played.stops) + " stops, " + std::to_string(played.searchBugs) +
+			(load + "each answer is right on the version it names, and each ground lands once").c_str(), played.faults,
+			std::to_string(played.answered) + " answers, " + std::to_string(played.stops) + " stops, " + std::to_string(played.restarts) +
+				" restarts, " + std::to_string(played.overtaken) + " on an older version, " + std::to_string(played.searchBugs) +
 				" search bugs, by which an answer and the same search again differ by up to " + std::to_string(played.mostByBug) + " m"
 		));
-		results.push_back(compareFacts("under load, the mesh as made fresh", map, first->facts(), first->factsMadeFresh()));
+		results.push_back(compareFacts((load + "the mesh as made fresh").c_str(), map, first->facts(), first->factsMadeFresh()));
 		const std::string wrong = first->validate();
-		results.push_back({.name = "under load, the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
+		results.push_back({.name = load + "the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
 
 		const auto		  second = make(false);
 		const Played	  shaken = playCounted(*second, play, budgets, false, 4.0);
 		const std::size_t same = static_cast<std::size_t>(std::ranges::mismatch(played.log, shaken.log).in1 - played.log.begin());
 		CheckResult		  steady{
-				  .name = "under load, the same lands at the same steps however fast it runs",
+				  .name = load + "the same lands at the same steps however fast it runs",
 				  .isPassed = played.log == shaken.log,
 				  .detail = std::to_string(played.log.size()) + " landings and answers"
 		  };

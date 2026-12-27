@@ -118,6 +118,8 @@ namespace prototype {
 		running.insert(running.end(), std::move_iterator(inbox.begin()), std::move_iterator(inbox.end()));
 		inbox.clear();
 		countHeld();
+		// Here and not as a turn begins, or whoever asks before the worker gets to it is told of the turn before.
+		work.store(0, std::memory_order_release);
 		return !running.empty();
 	}
 
@@ -196,7 +198,6 @@ namespace prototype {
 		turns.clear();
 		const KindView view = mesh.resolved();
 		std::int64_t   left = most;
-		work.store(0, std::memory_order_release);
 		for (std::size_t at = 0; at < running.size() && left >= 2;) {
 			if (running[at].hadTurn || !takeTurn(at, left, view)) {
 				++at;
