@@ -723,10 +723,10 @@ TEST_F(FigureDrawingTest, ATimeBetweenTwoUpdatesIsDrawnWhole) {
 	ASSERT_NE(sided, drawn.end()) << "the side of the update that walks it";
 	EXPECT_LT(glm::distance(sided->position, glm::vec2(5.5F, 0.0F)), 2.0F * ecs::test::kPlaceRoundingMeters);
 
-	EXPECT_EQ(animation().clip, "walk");
+	EXPECT_EQ(animation().clip, "carry");
 	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
 	const float				 leg = body.value("thigh") + body.value("shin");
-	const float				 walked = 0.5F / (human->figure->clip("walk")->stride * leg);
+	const float				 walked = 0.5F / (human->figure->clip("carry")->stride * leg);
 	EXPECT_NEAR(std::remainder(animation().phase - phaseThen - walked, 1.0F), 0.0F, 1e-4F) << "half a second of steps";
 }
 
