@@ -8,6 +8,8 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/systems/DoorSystem.h>
+#include <ecs/systems/PlayerVisibilitySystem.h>
 #include <utils/WorldHash.h>
 #include <world/camera/GroundTurn.h>
 #include <world/coordinates/WorldPoint.h>
@@ -109,6 +111,7 @@ namespace worldview {
 			}
 			layTurned(input);
 			wantReferences();
+			readDoors(input.entities);
 			return;
 		}
 		lift = nextLift;
@@ -179,6 +182,35 @@ namespace worldview {
 		listUndrawable();
 		layTurned(input);
 		wantReferences();
+		readDoors(input.entities);
+	}
+
+	void WallViews::readDoors(ecs::World* entities) {
+		DoorsRead now{.shapesVersion = shapesVersion};
+		if (entities != nullptr) {
+			now.seen = ecs::PlayerVisibilitySystem::gate(*entities);
+			now.doors = entities->tryGetSystem<ecs::DoorSystem>();
+			if (now.seen != nullptr) {
+				now.revision = now.seen->doorsSeenRevision();
+			} else if (now.doors != nullptr) {
+				now.revision = now.doors->stateVersion();
+			}
+		}
+		if (now == doorsRead) {
+			return;
+		}
+		doorsRead = now;
+		openDoors.clear();
+		if (entities == nullptr) {
+			return;
+		}
+		for (const Graph& graph : graphs) {
+			for (const construction::WallNotchSpec& notch : graph.onGround.notches) {
+				if (notch.door && notch.built && ecs::PlayerVisibilitySystem::showsDoorOpen(*entities, notch.opening)) {
+					openDoors.insert(notch.opening);
+				}
+			}
+		}
 	}
 
 	glm::vec2 WallViews::originIn(const assets::RenderFrame& frame, const world::Footing& footing, const Graph& graph, const WallLaid& laid) {
@@ -455,6 +487,28 @@ namespace worldview {
 		graph.snapshot = std::make_shared<const WallBuild>(std::move(build));
 	}
 
+	void WallViews::upload(LevelView& levelView, const WallView& view) {
+		std::vector<cedar::InstancedMeshHandle> handles;
+		std::vector<cedar::InstancedMeshHandle> openHandles;
+		for (const WallViewChunk& chunk : view.chunks) {
+			handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
+			openHandles.push_back(chunk.whenOpen.indices.empty() ? cedar::InstancedMeshHandle{} : cedar::Primitives::uploadInstancedMesh(chunk.whenOpen, 1));
+		}
+		levelView.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
+		levelView.openHandles = std::move(openHandles);
+		levelView.strips = view.strips;
+		levelView.doorPieces = view.doorPieces;
+		measure(levelView);
+	}
+
+	void WallViews::release(LevelView& levelView) {
+		levelView.handles.clear();
+		levelView.openHandles.clear();
+		levelView.strips.clear();
+		levelView.doorPieces.clear();
+		levelView.residentKey = 0;
+	}
+
 	void WallViews::measure(LevelView& levelView) {
 		levelView.drawnNorth = 0.0F;
 		levelView.drawnSouth = 0.0F;
@@ -514,9 +568,7 @@ namespace worldview {
 					LOG_WARNING(Engine, "At %g px a metre: %s", static_cast<double>(done.key.pixelsPerMeter), done.result->error.c_str());
 				}
 				levelView.failedKey = done.key.viewKey;
-				levelView.handles.clear();
-				levelView.strips.clear();
-				levelView.residentKey = 0;
+				release(levelView);
 				continue;
 			}
 			++levelBuilds;
@@ -540,18 +592,12 @@ namespace worldview {
 				uploadQueue.pop_front();
 				continue;
 			}
-			if (!uploads.take(levelView->built->vertexCount)) {
+			if (!uploads.take(levelView->built->vertexCount + levelView->built->openVertexCount)) {
 				break;
 			}
 			uploadQueue.pop_front();
-			std::vector<cedar::InstancedMeshHandle> handles;
-			for (const WallViewChunk& chunk : levelView->built->chunks) {
-				handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
-			}
-			levelView->handles = std::move(handles); // a view under an older config goes as this one takes its place
-			levelView->strips = std::move(levelView->built->strips);
+			upload(*levelView, *levelView->built);
 			levelView->laid = std::move(levelView->builtLaid);
-			measure(*levelView);
 			levelView->residentKey = levelView->builtKey;
 			levelView->lastDrawnFrame = frame;
 			levelView->built.reset();
@@ -582,9 +628,7 @@ namespace worldview {
 					continue;
 				}
 				if (frame - levelView.lastDrawnFrame > kEvictAfterFrames) {
-					levelView.handles.clear();
-					levelView.strips.clear();
-					levelView.residentKey = 0;
+					release(levelView);
 				} else {
 					nextReleaseFrame = std::min(nextReleaseFrame, levelView.lastDrawnFrame + kEvictAfterFrames + 1);
 				}
@@ -620,14 +664,8 @@ namespace worldview {
 			// every frame from the one it is built in.
 			LevelView& reference = graph.levelViews[referenceLevel];
 			if (reference.residentKey != graph.referenceKey) {
-				std::vector<cedar::InstancedMeshHandle> handles;
-				for (const WallViewChunk& chunk : graph.view.chunks) {
-					handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
-				}
-				reference.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
-				reference.strips = graph.view.strips;
+				upload(reference, graph.view);
 				reference.laid = graph.viewLaid;
-				measure(reference);
 				reference.residentKey = graph.referenceKey;
 			}
 			if (cameraLevel != referenceLevel) {
@@ -697,27 +735,32 @@ namespace worldview {
 		return &drawn.strips[strip];
 	}
 
-	std::uint32_t WallViews::drawStrips(
+	WallStripsDrawn WallViews::drawStrips(
 		std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 position
 	) {
 		assert(count > 0 && strip(graph, first) != nullptr && strip(graph, first + count - 1) != nullptr);
 		Graph&				 drawing = graphs[graph];
 		const LevelView&	 drawn = drawing.levelViews[drawing.drawnLevel];
-		const WallViewStrip& from = drawn.strips[first];
-		const WallViewStrip& to = drawn.strips[first + count - 1];
-		assert(from.chunk == to.chunk && "a ranged draw stays in one chunk");
-		const std::uint32_t		  indices = to.range.firstIndex + to.range.indexCount - from.range.firstIndex;
+		const std::size_t	 chunk = drawn.strips[first].chunk;
+		assert(chunk == drawn.strips[first + count - 1].chunk && "a ranged draw stays in one chunk");
 		const cedar::InstanceData instance(position, drawing.drawnTurn, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
-		cedar::Primitives::drawInstanced(drawn.handles[from.chunk], &instance, 1, camera, {.first = from.range.firstIndex, .count = indices});
+		wallDrawRanges(std::span(drawn.strips).subspan(first, count), drawn.doorPieces, openDoors, drawRanges);
+		WallStripsDrawn made;
+		for (const WallDrawRange& range : drawRanges) {
+			const cedar::InstancedMeshHandle& mesh = range.open ? drawn.openHandles[chunk] : drawn.handles[chunk];
+			cedar::Primitives::drawInstanced(mesh, &instance, 1, camera, {.first = range.firstIndex, .count = range.indexCount});
+			made.triangles += range.indexCount / 3;
+			++made.draws;
+		}
 		stripsDrawn += count;
 		if (drawing.chunkFrames.size() < drawn.handles.size()) {
 			drawing.chunkFrames.resize(drawn.handles.size(), 0);
 		}
-		if (drawing.chunkFrames[from.chunk] != frame) {
-			drawing.chunkFrames[from.chunk] = frame;
+		if (drawing.chunkFrames[chunk] != frame) {
+			drawing.chunkFrames[chunk] = frame;
 			++chunksDrawn;
 		}
-		return indices / 3;
+		return made;
 	}
 
 	void WallViews::endFrame() {

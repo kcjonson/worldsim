@@ -1,6 +1,6 @@
 // Wall view builds at the reference level (walls-with-height 7.7): one wall, a base like the town perf view's, one
-// room's rebuild, a house a hair off square, one wall of a block of rooms coming to another height step, and that
-// block's view.
+// room's rebuild, a house a hair off square, one wall of a block of rooms coming to another height step, a door that
+// opens or shuts, and that block's view.
 
 #include "world/rendering/WallView.h"
 #include <construction/ConstructionPoints.test.h>
@@ -13,6 +13,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/World.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/systems/DoorSystem.h>
 
 #include <benchmark/benchmark.h>
 #include <test-support/RepoRoot.h>
@@ -220,7 +221,33 @@ namespace {
 	}
 	BENCHMARK(oneStepChange)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
 
-	/// The view of the same block, its blueprint a wireframe: what the builder's thread does for one step.
+	/// A door of a base of `range` buildings, one each, opens or shuts, on the frame's thread: which doors show open read
+	/// again, and no view keyed or built (section 7.10).
+	void oneDoorToggle(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		buildBase(world, static_cast<int>(state.range(0)));
+		const construction::OpeningId door = world.openings().front().id;
+		ecs::World					  entities;
+		ecs::DoorSystem&			  doors = entities.registerSystem<ecs::DoorSystem>();
+		doors.setConstructionWorld(&world);
+		worldview::WallViews		  views;
+		const worldview::WallViewsSync input{.world = world, .entities = &entities, .config = setup().config, .viewRevision = 1, .renderingRevision = 1};
+		views.sync(input);
+		const std::uint64_t built = views.report().viewBuilds;
+		bool				open = false;
+		for (auto _ : state) {
+			state.PauseTiming();
+			open = !open;
+			world.setDoorSetting(door, open ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed);
+			entities.update(1.0F / 60.0F);
+			state.ResumeTiming();
+			views.sync(input);
+		}
+		state.counters["viewsBuilt"] = static_cast<double>(views.report().viewBuilds - built);
+	}
+	BENCHMARK(oneDoorToggle)->Arg(60)->Unit(benchmark::kMicrosecond);
+
+	/// The view of the same block as oneStepChange's, its blueprint a wireframe: what the builder's thread does for one step.
 	void oneBlockView(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		buildBlock(world, state.range(0), state.range(1));
