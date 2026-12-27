@@ -6,6 +6,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <cedar/utils/Log.h>
+#include <construction/BuildableGround.h>
 #include <construction/StructureFrame.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/World.h>
@@ -14,7 +15,6 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/systems/ConstructionSystem.h>
-#include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <polygon/ChainSplice.h>
@@ -119,16 +119,8 @@ namespace world_sim {
 	}
 
 	std::string FoundationTarget::groundRefusal(const world::PointRing& outline) const {
-		// The same checks the /api/dev verbs make. Terrain only: what stands on the ground is cleared before anything is
-		// built on it, and walls are the validator's.
 		const ecs::PlayerVisibilitySystem* visibility = ecsWorld != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld) : nullptr;
-		if (visibility != nullptr && !visibility->covers(outline)) {
-			return "the area is unexplored";
-		}
-		if (navigation != nullptr && !navigation->isAreaBuildableOnceCleared(outline)) {
-			return "not on buildable ground";
-		}
-		return {};
+		return construction::groundRefusal(visibility, navigation, outline);
 	}
 
 	AreaNotice FoundationTarget::refusedNotice(const std::string& reason) const {

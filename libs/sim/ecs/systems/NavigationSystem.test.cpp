@@ -1006,7 +1006,7 @@ TEST_F(NavigationSystemTest, FootprintOverObstacleIsBuildableButNotOnMesh) {
 		{obstacleAt.x - 0.3F, obstacleAt.y + 0.3F},
 	};
 	EXPECT_FALSE(sys.isAreaBuildableNow(test::pointsFromLanding(footprint))) << "the nav mesh carves the obstacle";
-	EXPECT_TRUE(sys.isAreaBuildableOnceCleared(test::pointsFromLanding(footprint))) << "the obstacle is clearable, not a blocker";
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(footprint)), Buildability::Buildable) << "the obstacle is clearable, not a blocker";
 	EXPECT_TRUE(sys.isPointBuildableOnceCleared(kLanding + obstacleAt));
 }
 
@@ -3236,7 +3236,7 @@ TEST_F(NavigationSystemTest, GroupSpawnPointsNeverLandsInsideBuiltWallBand) {
 	}
 }
 
-// --- Whole-footprint buildability: isAreaBuildableNow and isAreaBuildableOnceCleared ---------
+// --- Whole-footprint buildability: isAreaBuildableNow and areaOnceCleared --------------------
 //
 // Vertex-only validity is insufficient: a footprint can have every corner on land yet span water,
 // or fully enclose a pond. All use pondLand()'s pond round (40,40), 16 m square. A line across water is LineBuildableOnceClearedRefusesACreekWaterAndUnmeshedGroundNotAnObstacle.
@@ -3300,12 +3300,22 @@ TEST_F(NavigationSystemTest, WaterBlocksBuildabilityUnlikeObstacles) {
 	const std::vector<glm::vec2> enclosing{{28.0F, 28.0F}, {52.0F, 28.0F}, {52.0F, 52.0F}, {28.0F, 52.0F}};
 	const std::vector<glm::vec2> onLand{{4.0F, 4.0F}, {8.0F, 4.0F}, {8.0F, 8.0F}, {4.0F, 8.0F}};
 
-	EXPECT_FALSE(sys.isAreaBuildableOnceCleared(test::pointsFromLanding(spanning)));
-	EXPECT_FALSE(sys.isAreaBuildableOnceCleared(test::pointsFromLanding(enclosing)));
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(spanning)), Buildability::Unbuildable);
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(enclosing)), Buildability::Unbuildable);
 	EXPECT_FALSE(sys.isPointBuildableOnceCleared(fromLanding(40.0F, 40.0F)));
-	EXPECT_TRUE(sys.isAreaBuildableOnceCleared(test::pointsFromLanding(onLand)));
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(onLand)), Buildability::Buildable);
 	EXPECT_TRUE(sys.isPointBuildableOnceCleared(fromLanding(6.0F, 6.0F)));
 	EXPECT_FALSE(sys.isPointBuildableOnceCleared(kLanding + kUnmeshed)) << "ground that isn't meshed is not buildable";
+
+	// An area reaching off the meshed ground, whichever corner is given first: water on the part that is meshed is the answer.
+	const float					 beyond = kUnmeshed.x;
+	const std::vector<glm::vec2> pastTheEdge{{4.0F, 4.0F}, {beyond, 4.0F}, {beyond, 8.0F}, {4.0F, 8.0F}};
+	const std::vector<glm::vec2> fromPastTheEdge{{beyond, 4.0F}, {beyond, 8.0F}, {4.0F, 8.0F}, {4.0F, 4.0F}};
+	const std::vector<glm::vec2> overWaterAndPast{{beyond, 38.0F}, {beyond, 42.0F}, {28.0F, 42.0F}, {28.0F, 38.0F}};
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(pastTheEdge)), Buildability::NotMeshed);
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(fromPastTheEdge)), Buildability::NotMeshed);
+	EXPECT_EQ(sys.areaOnceCleared(test::pointsFromLanding(overWaterAndPast)), Buildability::Unbuildable);
+	EXPECT_FALSE(sys.isAreaBuildableNow(test::pointsFromLanding(fromPastTheEdge)));
 }
 
 TEST_F(NavigationSystemTest, IsValidPositionFalseBeforeAnyMesh) {
@@ -7603,10 +7613,10 @@ TEST_F(NavigationSystemTest, FordableCreekIsWalkableAndNotBuildable) {
 
 	const std::vector<glm::vec2> across{{98.0F, 254.0F}, {102.0F, 254.0F}, {102.0F, 258.0F}, {98.0F, 258.0F}};
 	const std::vector<glm::vec2> beside{{98.0F, 244.0F}, {102.0F, 244.0F}, {102.0F, 248.0F}, {98.0F, 248.0F}};
-	EXPECT_FALSE(rig.nav.isAreaBuildableOnceCleared(test::pointsFromLanding(across))) << "a footprint across the creek is refused";
+	EXPECT_EQ(rig.nav.areaOnceCleared(test::pointsFromLanding(across)), Buildability::Unbuildable) << "a footprint across the creek is refused";
 	EXPECT_FALSE(rig.nav.isAreaBuildableNow(test::pointsFromLanding(across)));
 	EXPECT_FALSE(rig.nav.isPointBuildableOnceCleared(kLanding + inCreek));
-	EXPECT_TRUE(rig.nav.isAreaBuildableOnceCleared(test::pointsFromLanding(beside)));
+	EXPECT_EQ(rig.nav.areaOnceCleared(test::pointsFromLanding(beside)), Buildability::Buildable);
 	EXPECT_TRUE(rig.nav.isPointBuildableOnceCleared(kLanding + north));
 
 	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + underObstacle)) << "the obstacle is in";
@@ -7625,15 +7635,15 @@ TEST_F(NavigationSystemTest, FootprintAcrossACreekNarrowerThanTheSampleStepIsRef
 	for (const float half : {0.0F, 0.25F, 0.5F, 0.75F}) {
 		for (const glm::vec2 corner : {glm::vec2{98.0F, 254.0F + half}, glm::vec2{98.0F + half, 254.0F}}) {
 			const std::vector<glm::vec2> across{corner, corner + glm::vec2{4.0F, 0.0F}, corner + glm::vec2{4.0F, 4.0F}, corner + glm::vec2{0.0F, 4.0F}};
-			EXPECT_FALSE(rig.nav.isAreaBuildableOnceCleared(test::pointsFromLanding(across))) << "footprint from (" << corner.x << ", " << corner.y << ")";
+			EXPECT_EQ(rig.nav.areaOnceCleared(test::pointsFromLanding(across)), Buildability::Unbuildable) << "footprint from (" << corner.x << ", " << corner.y << ")";
 			EXPECT_FALSE(rig.nav.isAreaBuildableNow(test::pointsFromLanding(across))) << "footprint from (" << corner.x << ", " << corner.y << ")";
 		}
 	}
 	const std::vector<glm::vec2> beside{{98.0F, 250.0F}, {102.0F, 250.0F}, {102.0F, 254.0F}, {98.0F, 254.0F}};
-	EXPECT_TRUE(rig.nav.isAreaBuildableOnceCleared(test::pointsFromLanding(beside)));
+	EXPECT_EQ(rig.nav.areaOnceCleared(test::pointsFromLanding(beside)), Buildability::Buildable);
 	EXPECT_TRUE(rig.nav.isAreaBuildableNow(test::pointsFromLanding(beside)));
 	const std::vector<glm::vec2> diagonal{{100.0F, 253.0F}, {103.0F, 256.0F}, {100.0F, 259.0F}, {97.0F, 256.0F}};
-	EXPECT_FALSE(rig.nav.isAreaBuildableOnceCleared(test::pointsFromLanding(diagonal))) << "a footprint turned 45 degrees";
+	EXPECT_EQ(rig.nav.areaOnceCleared(test::pointsFromLanding(diagonal)), Buildability::Unbuildable) << "a footprint turned 45 degrees";
 }
 
 // A wall chain's gate reads every mesh triangle each segment meets, so a creek narrower than any
@@ -8226,7 +8236,7 @@ TEST_F(NavigationSystemTest, NoMeshedGroundIsNeverValid) {
 	const auto					 nothingValid = [&](const NavigationSystem& nav) {
 		  EXPECT_FALSE(nav.isValidPosition(kLanding + kUnmeshed));
 		  EXPECT_FALSE(nav.isPointBuildableOnceCleared(kLanding + kUnmeshed));
-		  EXPECT_FALSE(nav.isAreaBuildableOnceCleared(test::pointsFromLanding(square)));
+		  EXPECT_EQ(nav.areaOnceCleared(test::pointsFromLanding(square)), Buildability::NotMeshed);
 		  EXPECT_TRUE(nav.standPointsBeside(kLanding + kUnmeshed, kLanding + kUnmeshed, kAgentRadius).empty());
 		  EXPECT_FALSE(nav.nearestPathablePoint(kLanding + kUnmeshed).has_value());
 		  EXPECT_FALSE(nav.nearestPathablePoint(kLanding + kUnmeshed, kAgentRadius).has_value());

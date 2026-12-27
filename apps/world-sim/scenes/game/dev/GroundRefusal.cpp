@@ -19,10 +19,15 @@ namespace world_sim {
 	} // namespace
 
 	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts) {
-		if (navigation == nullptr || navigation->isAreaBuildableOnceCleared(pts)) {
-			return {};
+		switch (navigation != nullptr ? navigation->areaOnceCleared(pts) : ecs::Buildability::Buildable) {
+			case ecs::Buildability::Unbuildable:
+				return "foundation: footprint not on buildable ground (water or a fordable stream)";
+			case ecs::Buildability::NotMeshed:
+				return "foundation: footprint not on ground a mover has meshed (off the nav mesh)";
+			case ecs::Buildability::Buildable:
+				break;
 		}
-		return "foundation: footprint not on buildable ground (water, a fordable stream, or ground no mover has meshed)";
+		return {};
 	}
 
 	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts) {
