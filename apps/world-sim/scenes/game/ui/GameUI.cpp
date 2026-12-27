@@ -311,6 +311,7 @@ namespace world_sim {
 			}
 		}
 		infoPanel.get()->update(ecsWorld, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection);
+		configStrip.get()->keepCardsRightOf(infoPanel.get()->isVisible() ? kEdge + EntityInfoView::kWidth : 0.0F);
 		if (taskListExpanded && selectedColonistId != 0) {
 			taskListPanel.get()->update(ecsWorld, selectedColonistId);
 		}

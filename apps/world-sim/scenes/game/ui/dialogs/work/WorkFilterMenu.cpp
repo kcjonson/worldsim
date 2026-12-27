@@ -124,6 +124,7 @@ namespace world_sim {
 			.margin = -ring,
 			.layout = list,
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
 		});
 		showColonists();
 	}
