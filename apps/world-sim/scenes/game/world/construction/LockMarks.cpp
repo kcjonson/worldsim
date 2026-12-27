@@ -1,0 +1,97 @@
+#include "LockMarks.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <cedar/graphics/PrimitiveStyles.h>
+#include <cedar/primitives/Primitives.h>
+#include <construction/OpeningGeometry.h>
+#include <ecs/systems/PlayerVisibilitySystem.h>
+#include <theme/Tokens.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/rendering/ViewFrame.h>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <optional>
+
+namespace world_sim {
+
+	namespace {
+		namespace tokens = ::theme::tokens::theme;
+
+		// Over the visibility cover, under the other markers.
+		constexpr std::int32_t kMarkKey = 95;
+		constexpr float		   kMarkMeters = 0.35F;
+		constexpr float		   kLeastUiPx = 10.0F;
+		constexpr float		   kMostUiPx = 22.0F;
+		constexpr float		   kRimUiPx = 1.5F;
+
+		// Where the mark's middle is, in metres down the screen from the doorway's middle on the ground.
+		float downTheScreen(const LockMarks::View& view, const construction::Opening& door, const assets::OpeningTypeDef& type, glm::vec2 along) {
+			const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+			const float lift = worldview::wallLiftFor(view.look, view.config);
+			// Short walls show the leaf's top, as high as the wall's. Full height shows its face, unless the wall runs so far
+			// up the screen that the face is narrower than the mark.
+			if (view.look == worldview::WallLook::ShortWalls || type.widthMeters * std::abs(along.x) < kMarkMeters) {
+				return -wallHeight * lift;
+			}
+			const float halfThickness = static_cast<float>(construction::openingHalfThicknessMm(door)) / 1000.0F;
+			return halfThickness * std::abs(along.x) - type.headMeters * 0.5F * lift;
+		}
+	} // namespace
+
+	const std::vector<LockMarks::Mark>& LockMarks::marksIn(const View& view) {
+		marks.clear();
+		lockedDoors.refresh(view.construction);
+		if (lockedDoors.ids().empty()) {
+			return marks;
+		}
+		const ecs::PlayerVisibilitySystem* gate = ecs::PlayerVisibilitySystem::gate(view.world);
+		const float						   size = std::clamp(
+			view.camera.worldDistanceToScreen(kMarkMeters, view.pixelsPerMeter), kLeastUiPx * view.uiScale, kMostUiPx * view.uiScale
+		);
+		for (const construction::OpeningId id : lockedDoors.ids()) {
+			const construction::Opening*	 door = view.construction.getOpening(id);
+			const construction::WallSegment* wall = door != nullptr ? view.construction.getSegment(door->segment) : nullptr;
+			const assets::OpeningTypeDef*	 type = door != nullptr ? assets::ConstructionRegistry::Get().getOpeningType(door->type) : nullptr;
+			if (wall == nullptr || type == nullptr) {
+				continue;
+			}
+			const world::WorldPoint middle = construction::openingMiddle(view.construction, *door);
+			if ((gate != nullptr && !gate->isSeen(middle)) || ecs::PlayerVisibilitySystem::showsDoorOpen(view.world, id)) {
+				continue;
+			}
+			const worldview::ViewFrame frame(middle, view.camera.ground());
+			const auto placeOf = [&](construction::VertexId vertex) { return frame.meters(view.construction.getVertex(vertex)->point); };
+			const glm::vec2	  along = glm::normalize(placeOf(wall->v1) - placeOf(wall->v0));
+			const cedar::Vec2 centre = view.camera.worldToScreen(
+				frame.point(glm::vec2(0.0F, downTheScreen(view, *door, *type, along))), view.viewportWidth, view.viewportHeight, view.pixelsPerMeter
+			);
+			if (centre.x < -size || centre.y < -size || centre.x > static_cast<float>(view.viewportWidth) + size ||
+				centre.y > static_cast<float>(view.viewportHeight) + size) {
+				continue;
+			}
+			marks.push_back({.door = id, .centre = centre, .size = size});
+		}
+		return marks;
+	}
+
+	void LockMarks::render(const View& view, sitka::IconService& icons, const sitka::Theme& theme) {
+		const cedar::Color		color = theme.get(tokens::color::textBright);
+		const cedar::BoxShadow rim{.color = theme.get(tokens::color::bgVoid), .blur = 0.0F, .spread = kRimUiPx * view.uiScale};
+		for (const Mark& mark : marksIn(view)) {
+			const std::optional<cedar::FontRenderer::GlyphQuad> lock = icons.quad(
+				"lock", glm::vec2(mark.centre.x, mark.centre.y) - glm::vec2(mark.size * 0.5F), mark.size, glm::vec4(color.r, color.g, color.b, color.a)
+			);
+			if (lock.has_value()) {
+				cedar::Primitives::drawGlyphShadow(&*lock, 1, rim, kMarkKey);
+				cedar::Primitives::drawGlyphs(&*lock, 1, kMarkKey);
+			}
+		}
+	}
+
+} // namespace world_sim

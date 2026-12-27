@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-// Which rooms a locked door shuts people in (docs/technical/doors.md, section 10). Geometry over the topology store and
+// Which rooms a locked door shuts people in (docs/technical/doors.md, section 5.1). Geometry over the topology store and
 // rooms already detected: no ECS, no nav.
 
 namespace construction {

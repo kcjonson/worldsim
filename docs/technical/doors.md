@@ -90,6 +90,14 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 - The locked or unlocked doorway goes out with the boxes of the landed patches (`takeLandedPatchBoxes`), so what stands by it is looked at again.
 - `WallSides` doesn't join the ground across a locked door.
 
+### 5.1 Locked in
+
+`construction::lockedInRooms` says which rooms locks alone keep people in. The regions are the detected rooms and the open ground. They are joined twice across the built doors, once across those people can pass now (`DoorSystem::passageOf`, so a locked door that somebody is still holding open counts) and once across every one. A room is locked in when the second joining takes it to open ground and the first doesn't. A room with no door out at all is not locked in: that is no lock's doing. Each door's two sides are read just past a neighbouring foundation's wall that stands back to back with its own.
+
+`LockedInWarning` names the colony's people in those rooms, in one warning. The rooms are worked out again only when `version()` or what the locked doors let through moves. With no locked door, a frame costs a compare of two counters. It does nothing in a pause, when no setting is taken up. A dismissal lasts for each person it named until a frame finds them no longer locked in.
+
+The warning is `GameUI`'s standing warning, a toast with no timer. Toasts make room for a new one by dropping their oldest, and never that one.
+
 ## 6. Drawing
 
 [Walls with height, section 7.10](./rendering/walls-with-height.md#710-open-doors) is how an open door is drawn: clear from the ground to its head, with a jamb each side and the wall standing over the head in the full-height view. A door is drawn in the state the player last saw it in (`PlayerVisibilitySystem::showsDoorOpen`).
@@ -102,7 +110,9 @@ A flag in the graph's `shapeHash` would rebuild the whole graph's view on the ma
 
 The leaf alone can't be the part that is drawn or skipped. The outline, the highlight, and the cap turn in along a clear doorway's jambs, and at a shut door they run past it or step in only as far as its leaf. A leaf laid over a clear doorway would leave the jambs' lines showing at its ends, and a shut door would not look as it should. So the wall just round the door changes with it.
 
-A locked door's mark is an overlay on the leaf, not built.
+A locked door's mark is an overlay, not built: `LockMarks` draws a padlock over the world each frame, so locking a door moves no key and no version. It marks a built door set to stay locked that the player has seen and last saw shut, so a door locked out of sight gets its mark when somebody next sees it shut. It stands on the leaf's top with short walls and on the leaf's face at full height, or on top of the wall over the door where the wall runs so far up the screen that the face is narrower than the mark. It is 0.35 m, kept between 10 and 22 ui px.
+
+A door's panel has its setting as three choices of one click each, on a blueprint too, and once it's built a Door row that reads Open or Closed. The row and the mark read `showsDoorOpen`, never `DoorSystem`.
 
 Shadows, when they come, read the same state: a closed door casts as wall, and an open one lets light through by the window rule with its sill at 0.
 

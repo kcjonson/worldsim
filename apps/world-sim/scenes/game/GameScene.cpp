@@ -19,6 +19,7 @@
 #include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/ui/LockedInWarning.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
@@ -1455,6 +1456,20 @@ namespace {
 
 			// Vision debug overlay (sight and its bodies). No-op unless on (V).
 			m_visionOverlay->render(w, h);
+
+			lockMarks.render(
+				{.world = *ecsWorld,
+				 .construction = m_drawingSystem->world(),
+				 .camera = *m_camera,
+				 .viewportWidth = w,
+				 .viewportHeight = h,
+				 .pixelsPerMeter = kPixelsPerMeter,
+				 .uiScale = ui().getScale(),
+				 .look = m_wallLook,
+				 .config = assets::GameViewConfig::Get().config()},
+				ui().icons(),
+				ui().getTheme()
+			);
 
 			// Items with nowhere to stand.
 			world_sim::BlockedMarkers::render(
@@ -2936,6 +2951,7 @@ namespace {
 		std::unique_ptr<world_sim::PlacementSystem>		  m_placementSystem;
 		std::unique_ptr<world_sim::SelectionSystem>		  m_selectionSystem;
 		std::unique_ptr<world_sim::DrawingSystem>		  m_drawingSystem;
+		world_sim::LockMarks							  lockMarks;
 		std::unique_ptr<world_sim::RoomOverlay>			  m_roomOverlay;
 		std::unique_ptr<world_sim::TerrainPolygonOverlay> m_terrainPolygonOverlay;
 		std::unique_ptr<world_sim::NavOverlay>			  m_navOverlay;
