@@ -4,21 +4,21 @@
 //
 // Sibling of PlacementSystem (building-construction D11). Owns the structure
 // tools' state machines, the SnapEngine and ConstructionValidator (both engine
-// pure-logic), and the app-level ConstructionWorld topology store. Click-by-
-// click polygon drawing in frame meters; on close it quantizes the ring,
-// commits to ConstructionWorld, and spawns the ECS blueprint entity.
+// pure-logic), and the app-level ConstructionWorld topology store. An area is drawn
+// in frame meters; on close its ring, in whole millimetres, goes to the AreaTarget being
+// drawn, which judges and commits it (AreaTarget.h).
 //
 // The tools share the one state machine, selected by activeTool_:
-//   Foundation: a CLOSED polygon. snap() / validatePoint / validateRing /
-//     commitFoundation. Origin-close commits, and so does a point back on the edge of the
-//     foundation the first point is on (closeOnEdge).
+//   Foundation: a CLOSED polygon. snap() / AreaTarget::judgePoint / shapeRefusal /
+//     commit. Origin-close commits, and so does a point back on the edge of the
+//     area the first point is on (closeOnEdge).
 //   FoundationRectangle: two opposite corners, by two clicks or a press-drag-release.
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
-//   FoundationModify: Modify on one existing foundation, drawn in Freeform. An open
+//   FoundationModify: Modify on one existing area, drawn in Freeform. An open
 //     chain from the target's edge or a hole's of it, outside it (an addition) or inside it (a cut,
-//     with Ctrl held or the strip's toggle); validateModifyPoint per point, and the
-//     point landing on that edge again commits with the validateModify result the
+//     with Ctrl held or the strip's toggle); AreaModify::judgeChainPoint per point, and the
+//     point landing on that edge again commits with the judgeChain result the
 //     move already holds.
 //   Wall:       a polyline chain on a single host foundation
 //     (building-construction Walls). snapWall() / validateWallPoint /
@@ -43,6 +43,7 @@
 
 #include "CommittedGeometryCache.h"
 #include "DrawingFeedback.h"
+#include "FoundationTarget.h"
 #include "scenes/game/world/RectangleGesture.h"
 
 #include <construction/ConstructionValidator.h>
@@ -187,11 +188,6 @@ namespace world_sim {
 	/// panel's button reads Cancel. A structure with work done is torn down as demolition work instead.
 	[[nodiscard]] bool orderDownCancels(const ecs::World& world, ecs::EntityID entity);
 
-	/// Why no foundation is placed in `material`: empty when the construction registry holds it with a floor, which one
-	/// listed only for walls has not. The foundation tools, the dev foundation verb, and the dev test base all ask before
-	/// they commit, so every foundation has a material, and with it the floor pattern and the colour it is drawn in.
-	[[nodiscard]] std::string foundationMaterialRefusal(const std::string& material);
-
 	class DrawingSystem {
 	  public:
 		struct Callbacks {
@@ -201,21 +197,6 @@ namespace world_sim {
 			std::function<void(const std::string&, const std::string&)> onToast;
 			/// Floors that touched became one, and walls with them: what was selected may go by another id.
 			std::function<void(const construction::Merged&)> onMerged;
-		};
-
-		/// Result of a foundation Modify commit, from the tool or the dev verb.
-		/// `extension` is the new extension blueprint's id for an addition to a Built
-		/// foundation (0 otherwise); `removal` is the pending removal's id for a cut on a
-		/// Built foundation (0 otherwise); `entity` is the entity that now carries the
-		/// work (the resized target, the extension, or the removal order).
-		struct FoundationModifyOutcome {
-			bool							   ok = false;
-			std::string						   reason; // empty when ok
-			construction::FoundationId		   target = construction::kInvalidFoundation;
-			construction::FoundationId		   extension = construction::kInvalidFoundation;
-			construction::RemovalId			   removal = construction::kInvalidRemoval;
-			ecs::EntityID					   entity = ecs::kInvalidEntity;
-			float							   areaSquareMeters = 0.0F; // the target's outline once the commit lands
 		};
 
 		struct Args {
@@ -230,8 +211,10 @@ namespace world_sim {
 			Callbacks		  callbacks;
 		};
 
-		DrawingSystem() = default;
 		explicit DrawingSystem(const Args& args);
+		// foundations_ holds on to constructionWorld_.
+		DrawingSystem(const DrawingSystem&) = delete;
+		DrawingSystem& operator=(const DrawingSystem&) = delete;
 
 		// --- Tool lifecycle ---
 
@@ -292,10 +275,7 @@ namespace world_sim {
 		/// `?` or H, or a click on the chip.
 		void toggleKeyGuide() { keyGuideCollapsed_ = !keyGuideCollapsed_; }
 
-		// --- Material selection (from the config strip) ---
-
-		void							 setActiveMaterial(const std::string& material);
-		[[nodiscard]] const std::string& activeMaterial() const { return activeMaterial_; }
+		// --- What the config strip picks ---
 
 		/// Active wall thickness preset (Light/Standard/Heavy). The config strip
 		/// sets it while the wall tool is active.
@@ -464,7 +444,11 @@ namespace world_sim {
 		[[nodiscard]] construction::ConstructionWorld&		 world() { return constructionWorld_; }
 		[[nodiscard]] const construction::ConstructionWorld& world() const { return constructionWorld_; }
 
-		/// The foundation outline being drawn, its placed corners and the pointer's; empty for none.
+		/// Foundations as a thing to draw, and what makes, reshapes, and sizes one for the dev verbs and a replay too.
+		[[nodiscard]] FoundationTarget&		  foundations() { return foundations_; }
+		[[nodiscard]] const FoundationTarget& foundations() const { return foundations_; }
+
+		/// The outline being drawn, its placed corners and the pointer's; empty for none.
 		[[nodiscard]] world::PointRing previewOutline() const;
 
 		// --- Dev/test hook ---
@@ -505,19 +489,6 @@ namespace world_sim {
 		);
 
 		// --- Foundation lifecycle (shared with GameScene and the dev verbs) ---
-
-		/// Spawn the ECS blueprint entity for committed foundation `id`, sized from its
-		/// own ring and material (manifest, work, HP). kInvalidEntity for an unknown id.
-		ecs::EntityID spawnBlueprintEntity(construction::FoundationId id);
-
-		/// Validate and apply the finished Modify chain `chain` (both ends on
-		/// `target`'s outline) as an addition, or with `subtract` a cut. The one Modify
-		/// path: the tool's commit and /api/dev/foundation-modify both land here. A
-		/// blueprint is reshaped in place (resizeBlueprintEntity), a cut cancelling the
-		/// wall blueprints it takes; an addition to a Built foundation commits an extension
-		/// blueprint that merges once built; a cut on a Built foundation places a pending
-		/// removal order (spawnRemovalOrder) and takes its walls down (takeDownWalls).
-		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract);
 
 		/// Built foundations that touch become one, an extension and its target among them
 		/// (ConstructionWorld::mergeTouching): the older's entity takes over the other's manifest, work, and HP and
@@ -574,10 +545,6 @@ namespace world_sim {
 		/// follow on every opening, wall, the foundation, and its extension stand as the building's own.
 		DemolitionOrder demolishBuilding(construction::FoundationId foundation);
 
-		/// Foundation `id`'s ECS mirror blueprint (deliveries, work, demolish order),
-		/// or nullptr when it has no live entity. Modify's validator reads it.
-		[[nodiscard]] const ecs::StructureBlueprint* foundationBlueprint(construction::FoundationId id) const;
-
 	  private:
 		// --- Nav-mesh placement validity (shared by foundation + wall + opening) ---
 
@@ -599,22 +566,21 @@ namespace world_sim {
 		/// whatever frame it was snapped in.
 		[[nodiscard]] cedar::Vec2 placedPoint(const construction::SnapResult& snap) const;
 
-		/// True when the WHOLE `footprint` may be placed (placementRefusal is empty). On
+		/// True when the WHOLE wall chain `chain` may be placed (wallGroundRefusal is empty). On
 		/// failure toasts "Can't build here" and returns false so the caller commits NOTHING --
 		/// no partial structure.
-		[[nodiscard]] bool requirePlaceable(const std::vector<cedar::Vec2>& footprint, const char* what);
+		[[nodiscard]] bool requireWallGround(const std::vector<cedar::Vec2>& chain);
 
-		/// Why the WHOLE `footprint` may not be placed, or empty when it may. A FOUNDATION
-		/// validates its polygon area against footprintBuildable. A WALL validates its chain
-		/// centerline against isLineBuildableOnceCleared, the same terrain-only reading. The SAME shared
-		/// predicates the /api/dev verbs use.
-		[[nodiscard]] std::string placementRefusal(const std::vector<cedar::Vec2>& footprint) const;
+		/// Why the WHOLE wall chain `chain` may not be placed, or empty when it may: what has been seen of it, and its
+		/// centerline against isLineBuildableOnceCleared. The SAME shared predicate the /api/dev verbs use.
+		[[nodiscard]] std::string wallGroundRefusal(const std::vector<cedar::Vec2>& chain) const;
+
+		void toast(const AreaNotice& notice) const;
 
 		/// Player visibility (player-visibility.md 3.7): the tools build only on ground the colonists have
-		/// seen, and each of these is true when player visibility is off. A point; a closed shape's whole
-		/// area; an open chain's points and the strip along each segment; the snapped opening's span.
+		/// seen, and each of these is true when player visibility is off. A point; an open chain's points
+		/// and the strip along each segment; the snapped opening's span.
 		[[nodiscard]] bool pointSeen(cedar::Vec2 p) const;
-		[[nodiscard]] bool areaSeen(const world::PointRing& ring) const;
 		[[nodiscard]] bool chainSeen(const std::vector<cedar::Vec2>& pts) const;
 		[[nodiscard]] bool openingSeen(float widthMeters) const;
 		[[nodiscard]] const ecs::PlayerVisibilitySystem* visibilityGate() const;
@@ -622,20 +588,14 @@ namespace world_sim {
 		/// "not on buildable ground" otherwise.
 		[[nodiscard]] std::string cursorGroundReason() const;
 
-		/// NavigationSystem::isAreaBuildableOnceCleared over the polygon `ring`: a terrain-only mesh, so water and
-		/// off-mesh gaps block but clearable entities (trees/rocks) do NOT (placing over them spawns
-		/// clear tasks and the build waits for the footprint to clear). Wall conflicts are the
-		/// validator's job. True when no nav system is wired (headless/test).
-		[[nodiscard]] bool footprintBuildable(const world::PointRing& ring) const;
+		// --- Area tools ---
 
-		// --- Foundation tool ---
-
-		/// Quantize, commit, and spawn the foundation blueprint entity for closingShape().
-		/// Surfaces failures as a toast. Returns to an empty Drawing state on success.
+		/// Commit closingShape() to the area target and toast what came of it. Returns to an empty Drawing state on
+		/// success.
 		void commitShape();
 
 		/// The closed shape the next closing click commits, to the millimetre: the placed points (or closeOnEdge's shape)
-		/// fitted to the foundations beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
+		/// fitted to what is beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
 		/// corners make none).
 		[[nodiscard]] std::vector<cedar::Vec2> closingShape() const;
 
@@ -698,7 +658,7 @@ namespace world_sim {
 			ToolKind							 tool = ToolKind::Foundation;
 			cedar::Vec2					 cursorWorld{0.0F, 0.0F};
 			construction::DrawingAids			 aids;
-			std::uint64_t						 worldVersion = 0;
+			std::uint64_t						 areaVersion = 0; // AreaTarget::version; a wall's foundations share theirs with the walls
 			bool								 freeform = false;
 			float								 zoom = 0.0F; // feeds the origin-close radius
 			const assets::ThicknessPreset*		 preset = nullptr; // the wall's thickness, from the material and preset name
@@ -723,36 +683,34 @@ namespace world_sim {
 		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
 		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
 
-		/// The shapes the tools snap to, in frame_, read again only when the world or the frame has changed.
+		/// The shapes the tools snap to, in frame_, read again only when the area target's version or the frame has changed.
 		[[nodiscard]] const construction::SnapShapes& snapShapes() const;
 
 		/// Origin-close catch radius in meters at the current zoom, the same on screen at every zoom.
 		/// Drives the snap and the dotted close ring, drawn at this radius so it shows the catch exactly.
 		[[nodiscard]] float effectiveOriginCloseRadiusMeters() const;
 
-		/// Whether a close of the placed points passes, or why not: a toast's title and its
-		/// reason. Foundation and Modify: the checks the closing click runs before it
-		/// commits (commitShape, commitModify), refused here exactly when the click
-		/// refuses. Wall: the chain with the closing point added, accepted only when its ground
-		/// passes and every segment passes the check commitWallChain gives it, so a refusal
-		/// means not all of the chain would be built. The wall click does not run this: it
-		/// refuses a point that would make the commit skip a pair (wallCommitRefusal_), and builds the
-		/// earlier segments that still pass. The preview, the marker, the status strip, and
-		/// Modify's outline and reason read it while the next click closes. Reads the move
+		/// Whether a close of the placed points passes, or why not, as its toast reads. An area and
+		/// Modify: the checks the closing click runs before it commits (commitShape, commitModify),
+		/// refused here exactly when the click refuses. Wall: the chain with the closing point added,
+		/// accepted only when its ground passes and every segment passes the check commitWallChain
+		/// gives it, so a refusal means not all of the chain would be built. The wall click does not
+		/// run this: it refuses a point that would make the commit skip a pair (wallCommitRefusal_),
+		/// and builds the earlier segments that still pass. The preview, the marker, the status strip,
+		/// and Modify's outline and reason read it while the next click closes. Reads the move
 		/// that just ran (its snap, and for Modify modifyPreview_), so call it after one.
 		struct CloseVerdict {
-			bool		accepted = true;
-			std::string title;
-			std::string reason;
+			bool	   accepted = true;
+			AreaNotice notice;
 		};
 		[[nodiscard]] CloseVerdict closeVerdict();
 		/// Whether the click at the cursor ends the wall chain on its first point, whatever caught the cursor there.
 		[[nodiscard]] bool closesTheWallChain() const;
-		[[nodiscard]] static CloseVerdict refusedClose(std::string title, std::string reason);
+		[[nodiscard]] static CloseVerdict refusedClose(AreaNotice notice);
 
 		/// The part of closeVerdict() that reads only what the snap memo's key covers (the
 		/// points, the snapped point, the world's version, the wall's preset and host), kept
-		/// with the snap while the memo holds. A foundation's ring validation; the wall
+		/// with the snap while the memo holds. An area's shapeRefusal; the wall
 		/// chain's segment checks. Modify has none: its check reads the target's blueprint.
 		[[nodiscard]] const CloseVerdict& closedShapeCheck();
 
@@ -800,7 +758,7 @@ namespace world_sim {
 		) const;
 
 		/// Whether the open chain `chain` on `world` could close from its last point to its first
-		/// right now, legal in every respect: the closing wall's ground (placementRefusal, added to
+		/// right now, legal in every respect: the closing wall's ground (wallGroundRefusal, added to
 		/// `closesAsked` with its answer), the closing point's checks (validateWallPoint, so its
 		/// length, the corners at both its ends, no crossing) and every pair of the closed chain
 		/// built, the clearance judged with nothing waiting.
@@ -847,30 +805,19 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// Where `pointMillimeters` (`frame`'s millimetres, in doubles) lands on foundation `target`, and on which ring
-		/// (geometry::attachPoint): within the edge catch of its outline, on the corner nearest it within the vertex catch or the minimum
-		/// vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
-		[[nodiscard]] std::optional<geometry::RegionAttach> landOnTarget(
-			construction::FoundationId	  target,
-			const world::Frame&			  frame,
-			geometry::Vec2d				  pointMillimeters,
-			const assets::SnappingConfig& snapping
-		) const;
+		/// Land the snapped point on `outline`, an area's in frame_ (AreaTarget::landOn), moving it there, and return the
+		/// millimetre it landed on. Nothing on another ring than the one the first placed point is on, where the chain
+		/// can't end.
+		std::optional<geometry::Vec2i64>
+		attachTo(const geometry::RegionRings& outline, construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
 
-		/// Land the snapped point on foundation `target` (landOnTarget), moving it there, and return the
-		/// millimetre it landed on. Nothing on another ring than the one the first of `placed`, the chain so far, is
-		/// on, where it can't end.
-		std::optional<geometry::Vec2i64> attachToTarget(
-			construction::FoundationId		target,
-			const std::vector<cedar::Vec2>& placed,
-			construction::SnapResult&		snapped,
-			const assets::SnappingConfig&	snapping
-		) const;
+		/// The outline Modify is changing, in frame_; nothing in another tool, or when the target is gone.
+		[[nodiscard]] std::optional<geometry::RegionPolygon> modifiedOutline() const;
 
-		/// Freeform: the shape a click at the snapped point finishes when the first point is on a foundation's edge and
+		/// Freeform: the shape a click at the snapped point finishes when the first point is on a drawn area's edge and
 		/// the snapped point lands on that edge again: Modify's addition (geometry::spliceChain), the stretch of edge
 		/// between the two its last side. Moves the snapped point onto the edge as Modify does. Empty, with the point left
-		/// alone, when the points enclose no ground outside the foundation.
+		/// alone, when the points enclose no ground outside that area.
 		geometry::Ring closeOnEdge(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
 		/// Whether the next click finishes the shape that way.
 		[[nodiscard]] bool closesOnEdge() const {
@@ -882,53 +829,14 @@ namespace world_sim {
 		/// validate the chain it would finish into modifyPreview_ and mark the click a commit.
 		void refreshModifyPreview();
 
-		/// Apply a chain of `chainPoints` points already validated as `result` (validateModify's, in `frame`),
-		/// refusing it when modifyRefusal does. applyModify validates, then lands here.
-		FoundationModifyOutcome applyValidatedModify(
-			construction::FoundationId					target,
-			const world::Frame&							frame,
-			std::size_t									chainPoints,
-			const construction::FoundationModifyResult& result
-		);
-
-		/// Why the commit `result` (validateModify's, in `frame`) would be refused, or empty: its
-		/// validation, then for an addition the ground the piece adds.
-		[[nodiscard]] std::string modifyRefusal(const construction::FoundationModifyResult& result, const world::Frame& frame) const;
-
 		/// Commit the chain the click finishes (the placed points and the snapped point on the
 		/// outline), toast the outcome, and clear the points (the tool stays on).
 		void commitModify();
-
-		/// Re-size the mirror entity of a blueprint reshaped in place by `result` from `areaBefore`
-		/// square metres to its new ring: manifest, HP, and position, its goal tree following the new
-		/// footprint in place (ConstructionSystem::followReshapedFoundation). An addition goes back to
-		/// Clearing (the added ground may hold blockers). A cut keeps its phase for the construction
-		/// tick to re-decide, drops the materials beyond the smaller manifest on the ground it freed,
-		/// and keeps the share of the work done that the area it keeps holds.
-		void resizeBlueprintEntity(
-			construction::FoundationId id, float areaBefore, const world::Frame& frame, const construction::FoundationModifyResult& result
-		);
-
-		/// Take down the walls a cut takes (result.takenWalls), blueprint and built cuts alike: a built
-		/// wall is marked for demolition (its openings follow through the demolition path), and a wall
-		/// blueprint or a wall still being built is cancelled now, in the commit's frame, with the
-		/// openings on it, through ConstructionSystem::cancelBlueprint: a construction tick later would
-		/// leave a wall outside its host until then.
-		void takeDownWalls(const construction::FoundationModifyResult& result);
-
-		/// Record on removal `removal` the built walls of `result` takeDownWalls is about to order down, and
-		/// the openings on them, leaving out any already ordered down: its cancel withdraws only these.
-		void recordRemovalOrders(construction::RemovalId removal, const construction::FoundationModifyResult& result);
 
 		/// Mark the structure at `entity` for demolition; false when it has no blueprint.
 		bool orderDown(ecs::EntityID entity);
 		/// `foundation` plus its pending extension, if any: what demolishing that foundation takes down.
 		[[nodiscard]] std::vector<construction::FoundationId> foundationWithExtension(construction::FoundationId foundation) const;
-
-		/// Spawn the entity of removal `removal` on its Built foundation: at a point inside the
-		/// part, demolishing, Complete, its work and materials the target's less what the outline the
-		/// cut leaves would need (sizeFoundation), so the remainder keeps exactly its own share.
-		ecs::EntityID spawnRemovalOrder(construction::RemovalId removal);
 
 		/// Whether the span `start`->`end` (`frame` millimetres) would split a wall of `world` marked for
 		/// demolition, an end landing on its interior. The split halves would come back unmarked with
@@ -989,8 +897,8 @@ namespace world_sim {
 
 		void clearWallChain();
 
-		/// Drop the polygon in progress, committed or cancelled, and follow the foundation tool setting.
-		void endFoundationShape();
+		/// Drop the shape in progress, committed or cancelled, and follow the foundation tool setting.
+		void endShape();
 
 		/// Whether `id` is marked for demolition: no wall goes on it.
 		[[nodiscard]] bool foundationIsDemolishing(construction::FoundationId id) const;
@@ -998,8 +906,6 @@ namespace world_sim {
 		/// Resolve the active thickness preset for the active material, or nullptr if
 		/// the material has no wall presets (the wall tool can't commit then).
 		[[nodiscard]] const assets::ThicknessPreset* activePreset() const;
-		/// The placed item index (installed items and pending install targets), or null with no placed item system.
-		[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;
 		/// Whether the last segment of `chain`, a wall of `preset`, would meet a placed item's body or clearance, installed
 		/// or pending, anywhere in its outline as the offsetter resolves it among the walls of `world` and the chain's
 		/// earlier segments (construction::drawnWallOutline, rotatable-placed-items 13). False with no placed item index.
@@ -1083,6 +989,10 @@ namespace world_sim {
 
 		construction::ConstructionWorld constructionWorld_;
 
+		FoundationTarget foundations_;
+		// What is being drawn. Walls and openings aren't areas: they snap to foundations.
+		AreaTarget* area_ = &foundations_;
+
 		// Committed-construction geometry, rebuilt only when constructionWorld_'s
 		// version moves (see CommittedGeometryCache.h).
 		CommittedGeometryCache committedCache_;
@@ -1099,7 +1009,7 @@ namespace world_sim {
 		cedar::Vec2				pointerWorld_{0.0F, 0.0F}; // the last move's pointer before any snap, read only while followingPointer_
 		construction::ValidationResult	lastValidation_;
 
-		// snapShapes() as last read, and the world's version then.
+		// snapShapes() as last read, and the area target's version then.
 		mutable std::optional<construction::SnapShapes> snapShapes_;
 		mutable std::uint64_t							snapShapesVersion_ = 0;
 
@@ -1136,7 +1046,7 @@ namespace world_sim {
 		// this is feedback only.
 		bool cursorOffBuildableGround = false;
 		// The wall tool: why the segment from the last placed point to the snapped cursor may not be built
-		// (placementRefusal), empty when it may or with no point placed. Sets cursorOffBuildableGround.
+		// (wallGroundRefusal), empty when it may or with no point placed. Sets cursorOffBuildableGround.
 		std::string wallSegmentRefusal_;
 		// The wall tool: why the end of the chain would skip the segment to the snapped cursor, found by
 		// committing the chain with the cursor added into a scratch world (commitWallSegments): a
@@ -1222,7 +1132,6 @@ namespace world_sim {
 		using MergeState = std::pair<std::uint64_t, std::size_t>;
 		std::optional<MergeState> mergedAt_;
 
-		std::string activeMaterial_ = "Wood";
 		std::string activeThicknessPreset_ = "Standard";
 
 		static constexpr float kPixelsPerMeter = 8.0F; // match GameScene

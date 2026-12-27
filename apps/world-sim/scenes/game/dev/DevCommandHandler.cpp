@@ -1820,7 +1820,7 @@ namespace world_sim {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
 		}
 
-		const ecs::EntityID entity = m_ctx.drawing->spawnBlueprintEntity(commit.id);
+		const ecs::EntityID entity = m_ctx.drawing->foundations().spawnBlueprintEntity(commit.id);
 		if (entity == ecs::kInvalidEntity) {
 			return refuse("foundation: spawn failed for #" + std::to_string(commit.id));
 		}
@@ -1846,7 +1846,7 @@ namespace world_sim {
 		const auto target = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "id").c_str(), nullptr, 10));
 		const bool subtract = devFlag(param(cmd, "subtract"));
 		// The SAME validate + apply path the Modify tool's commit takes.
-		const DrawingSystem::FoundationModifyOutcome outcome = m_ctx.drawing->applyModify(target, pointsParam(cmd, "pts").points, subtract);
+		const FoundationTarget::ModifyOutcome outcome = m_ctx.drawing->foundations().applyModify(target, pointsParam(cmd, "pts").points, subtract);
 		if (!outcome.ok) {
 			return refuse("foundation-modify: " + outcome.reason + " (foundation #" + std::to_string(target) + ")");
 		}

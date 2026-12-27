@@ -237,7 +237,7 @@ namespace world_sim::testing {
 				camera.setCenter(ecs::test::kLanding);
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
-				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
+				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->foundations().material());
 				gameUI->showOrders(
 					{{.id = "chop", .label = "Chop"},
 					 {.id = "harvest", .label = "Harvest"},

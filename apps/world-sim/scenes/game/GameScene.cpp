@@ -314,7 +314,7 @@ namespace {
 				.onConstructionMaterialSelected =
 					[this](const std::string& material) {
 						if (m_drawingSystem) {
-							m_drawingSystem->setActiveMaterial(material);
+							m_drawingSystem->foundations().setMaterial(material);
 							gameUI->showWallThicknesses(assets::ConstructionRegistry::Get(), material);
 						}
 					},
@@ -653,7 +653,7 @@ namespace {
 				.ground = ground.get(),
 			});
 
-			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->activeMaterial());
+			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->foundations().material());
 			gameUI->showOrders(entries.marks);
 		}
 

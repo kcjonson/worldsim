@@ -127,10 +127,13 @@ add_library(world-sim-game STATIC
     scenes/game/world/selection/LiveSelection.cpp
     scenes/game/world/selection/SelectionSystem.cpp
     scenes/game/world/selection/WorldEntityResolve.cpp
+    scenes/game/world/construction/AreaTarget.cpp
     scenes/game/world/construction/CommittedGeometryCache.cpp
     scenes/game/world/construction/DrawingFeedback.cpp
     scenes/game/world/construction/DrawingStatusHint.cpp
     scenes/game/world/construction/DrawingSystem.cpp
+    scenes/game/world/construction/FoundationSizing.cpp
+    scenes/game/world/construction/FoundationTarget.cpp
     scenes/game/world/construction/KeyGuideVisibility.cpp
     scenes/game/world/construction/LockMarks.cpp
     scenes/game/world/rooms/RoomOverlay.cpp

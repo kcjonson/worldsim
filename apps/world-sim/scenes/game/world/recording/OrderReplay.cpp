@@ -427,7 +427,7 @@ namespace world_sim {
 				if (!result.ok()) {
 					return "the ground is taken, or its shape is refused";
 				}
-				to.drawing.spawnBlueprintEntity(result.id);
+				to.drawing.foundations().spawnBlueprintEntity(result.id);
 				return {};
 			}
 			std::string wall() {

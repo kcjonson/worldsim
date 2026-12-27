@@ -181,7 +181,7 @@ namespace world_sim {
 				return stop(building, "the foundation was rejected (status " + std::to_string(static_cast<int>(foundation.status)) + ")");
 			}
 			result.foundations.push_back(foundation.id);
-			const ecs::EntityID entity = drawing.spawnBlueprintEntity(foundation.id);
+			const ecs::EntityID entity = drawing.foundations().spawnBlueprintEntity(foundation.id);
 			if (entity == ecs::kInvalidEntity) {
 				return stop(building, "its foundation has no blueprint entity");
 			}
