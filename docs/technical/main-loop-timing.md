@@ -287,12 +287,11 @@ Ranked by how likely a rate or order change breaks something.
 
 ## What cannot be observed
 
-What exists: `/api/metrics` with frame time over 60 frames, the main loop's section times, draw counts, and `ecsSystems` (per-system milliseconds of the last frame only, no window and no count of work done); the `/api/state` views; `[AI]` INFO per task switch; `[Action]` INFO per action start and completion; `[Nav]` DEBUG per route answer dropped untaken; chunk load DEBUG with its latency. `NavigationSystem::navQueryStats` counts patches and the ground, water and wall patches among them, and `NavigationSystem::routeStats` counts requests, answers, restarts, drops, slices with their work and time, and ticks held, but no view exposes either.
+What exists: `/api/metrics` with frame time over 60 frames, the main loop's section times, draw counts, and `ecsSystems` (per-system milliseconds of the last frame only); the `/api/state` views, `cost` (each system's time since a reset, and each colonist's share) and `decisions` (by cause, and those that changed anything) among them ([Getting the numbers](./simulation-threading.md#getting-the-numbers)); `[AI]` INFO per task switch; `[Action]` INFO per action start and completion; `[Nav]` DEBUG per route answer dropped untaken; chunk load DEBUG with its latency. `NavigationSystem::navQueryStats` counts patches and the ground, water and wall patches among them, and `NavigationSystem::routeStats` counts requests, answers, restarts, drops, slices with their work and time, and ticks held, but no view exposes either.
 
 Nothing counts or times:
 
-- decisions per second by cause (the six conditions above), and how many colonists sit in each every-frame state;
-- decisions that kept the task against those that switched (only switches log);
+- how many colonists sit in each every-frame state;
 - decision-trace builds and `TaskListView` rebuilds;
 - claim index rebuilds, their size and time, frames with no decider;
 - path requests by outcome (routed, waiting, blocked) and A* time;

@@ -157,6 +157,45 @@ Measured, all before this design:
 
 A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.
 
+### Getting the numbers
+
+The whole simulation, on the Quick Start landing, comes from `world-sim-benchmarks` (`apps/world-sim/headless/WholeGame.bench.cpp`): 1, 10, 30, and 50 colonists cutting, hauling, and building, and one colonist beside 30 and 100 deer, each at 1x and 10x. Only an idle machine gives numbers that count:
+
+```
+cmake --build build --config RelWithDebInfo --target world-sim-benchmarks
+node scripts/machine-load.mjs
+build/apps/world-sim/headless/RelWithDebInfo/world-sim-benchmarks.exe --benchmark_repetitions=3 --benchmark_out=whole-game.json --benchmark_out_format=json
+node scripts/machine-load.mjs
+```
+
+A frame there is 1/60 s of real time. What each case reports:
+
+| Counter | What it is |
+|---|---|
+| `frame_ms`, `frame_p99_ms` | everything the simulation does in a frame, the mean and the 99th percentile. Nothing is drawn |
+| `ms/<system>` | one system's share of the mean frame |
+| `us/colonist`, `us/deer` | one mover's share of a frame, over the systems that go through movers one by one. This is the figure to compare between counts of movers: one that grows with the count says a mover costs more in a crowd |
+| `us/decision` | one decision of a colonist |
+| `decisions/...`, `changed/...` | decisions in a frame, and those that changed what the mover does |
+
+One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks`, and sight on its own is `BM_SightTickTown` there.
+
+A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
+
+- `/api/state?what=cost`: each system's time since the last reset, and each colonist's and animal's share while movers are timed.
+- `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save.
+- `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover. Timing them costs something itself, so read the systems' own times with `movers=0`.
+
+### Checking a game against itself
+
+`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers, routes, positions, memories, needs, tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game. It leaves out what plants still hold and when they grow back, and the outfits the player has made.
+
+`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself, and anything it has no words for is a line that says `unrecorded`. A game with such a line won't play out the same.
+
+`world-sim-replay <file>` plays a recording twice without a window, by a fixed step, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
+
+What it shows today (step 1): two runs of the made-up game part after about 3 seconds, and soon differ in nearly everything. The first cause is **the frame a chunk's plants land on**. They are placed on other threads and join the world whenever that is done, and a colonist who sees a bush a frame later decides something else. With `--wait-for-workers`, which holds each step until that work is done, the same game plays out the same. A frame of another length still gives another game. Both are step 2's and 5's to end.
+
 ## The prototype
 
 Headless, with a stand-in for drawing and with chunks loading: 150 colonists in five places with 9,500 memories each, 300 animals, 4,000 marks, and real food, hauling, crafting, and building. On 4, 8, and 16 cores, on an idle machine and with another program using half of it.
