@@ -19,6 +19,7 @@
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Movement.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
@@ -303,6 +304,13 @@ namespace world_sim {
 				std::function<bool(world::WorldPoint point)> seen = {}, std::function<bool(world::WorldPoint point)> visible = {}
 			) {
 				worldview::test::showNow(world, movers);
+				return asShown(std::move(seen), std::move(visible));
+			}
+
+			// With the movers as the record shows them, and not as they are now.
+			[[nodiscard]] OrderWorld asShown(
+				std::function<bool(world::WorldPoint point)> seen = {}, std::function<bool(world::WorldPoint point)> visible = {}
+			) {
 				return {
 					.placement = executor,
 					.spawned = spawned(),
@@ -494,7 +502,8 @@ namespace world_sim {
 
 	// Hunt takes a wild animal of a huntable kind standing in the box while a colonist sees it, counted by its noun, and
 	// marks it by its entity; one out of sight, one outside the box, and a huntable mover that is no wild animal are not
-	// found. orderCreature finds the same deer, and its plan unmarks it.
+	// found. orderCreature finds the same deer, and its plan unmarks it. Drawn behind where it is, it is found where it is
+	// drawn, and its mark keeps where it truly is.
 	TEST_F(OrderToolWorldTest, TheBoxTakesAWildAnimalInSightAndHuntMarksItByItsEntity) {
 		const world::WorldPoint deerAt = ecs::test::pointFromLanding({2.0F, 2.0F});
 		const world::WorldPoint hiddenAt = ecs::test::pointFromLanding({3.0F, 1.0F});
@@ -531,6 +540,22 @@ namespace world_sim {
 		EXPECT_EQ(orderCountLabel(hunt, unmarking, entries()), "Unmark 1 deer");
 		EXPECT_EQ(applyOrder(world, marks, unmarking, 5.0), 1U);
 		EXPECT_TRUE(marks.empty());
+
+		const double			before = movers.latest();
+		const world::WorldPoint walkedTo = ecs::test::pointFromLanding({3.0F, 2.0F});
+		world.addComponent<ecs::Velocity>(deer, ecs::Velocity{{1.0F, 0.0F}});
+		ecs::setPosition(world, deer, walkedTo);
+		movers.record(world, 1.0);
+		movers.showAt(before);
+		const auto roundMeters = [&](glm::dvec2 middle) {
+			return OrderBox{.frame = world::Frame::at(low), .low = middle - glm::dvec2(0.4), .high = middle + glm::dvec2(0.4)};
+		};
+		EXPECT_TRUE(creatureOrderThings(asShown({}, sees), roundMeters({3.0, 2.0})).empty()) << "where it truly is";
+		const std::vector<OrderThing> asDrawn = creatureOrderThings(asShown({}, sees), roundMeters({2.0, 2.0}));
+		ASSERT_EQ(asDrawn.size(), 1U);
+		applyOrder(world, marks, planDrag(hunt, false, asDrawn), 6.0);
+		ASSERT_NE(marks.find(ecs::MoverKey{deer}), nullptr);
+		EXPECT_EQ(marks.find(ecs::MoverKey{deer})->position, walkedTo);
 
 		world.destroyEntity(deer);
 		EXPECT_FALSE(orderCreature(from(), deer).has_value()) << "a dead deer is no order thing";

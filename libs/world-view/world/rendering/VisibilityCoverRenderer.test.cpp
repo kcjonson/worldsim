@@ -26,6 +26,7 @@
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Movement.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -150,6 +151,11 @@ namespace {
 
 		void frame(float pixelsPerMeter = kPixelsPerMeter) {
 			worldview::test::showNow(world, movers);
+			frameAsShown(pixelsPerMeter);
+		}
+
+		// With the movers as the record shows them, and not as they are now.
+		void frameAsShown(float pixelsPerMeter = kPixelsPerMeter) {
 			cedar::Primitives::beginFrameStats();
 			cedar::Primitives::beginFrame();
 			cover->render(world, movers, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
@@ -266,13 +272,25 @@ TEST_F(VisibilityCoverTest, LayersFromSightAndPendingShapes) {
 	EXPECT_EQ(cover->colonists()[0].bright->size(), static_cast<std::size_t>(geometry::kSightSides));
 	EXPECT_EQ(cover->layers().pendingShapes, 1U) << "his open leg";
 
-	// The bright disc is drawn round where he stands.
-	const double  drawnMm = static_cast<double>(vision::drawnVisibleRadiusMm(30000));
-	const Vec2i64 standing = cover->colonists()[0].frame.millimeters(kLanding + glm::vec2{5.0F, 0.0F});
-	for (const Vec2i64& point : *cover->colonists()[0].bright) {
-		const Vec2i64 from = point - standing;
-		EXPECT_LE(std::hypot(static_cast<double>(from.x), static_cast<double>(from.y)), drawnMm + kRounding);
-	}
+	// The bright disc is round where he is drawn, with him a metre further on too.
+	const double drawnMm = static_cast<double>(vision::drawnVisibleRadiusMm(30000));
+	const auto	 expectRoundFiveMetersEast = [&] {
+		  ASSERT_EQ(cover->colonists().size(), 1U);
+		  const Vec2i64 middle = cover->colonists()[0].frame.millimeters(kLanding + glm::vec2{5.0F, 0.0F});
+		  for (const Vec2i64& point : *cover->colonists()[0].bright) {
+			  const Vec2i64 from = point - middle;
+			  EXPECT_LE(std::hypot(static_cast<double>(from.x), static_cast<double>(from.y)), drawnMm + kRounding);
+		  }
+	};
+	expectRoundFiveMetersEast();
+	const double before = movers.latest();
+	walk(colonist, {6.0F, 0.0F}, 0.1F);
+	world.addComponent<ecs::Velocity>(colonist, ecs::Velocity{{1.0F, 0.0F}});
+	movers.record(world, 1.0);
+	movers.showAt(before);
+	frameAsShown();
+	expectRoundFiveMetersEast();
+	world.removeComponent<ecs::Velocity>(colonist);
 
 	// A colonist far off the view adds nothing to the frame's layers.
 	const ecs::EntityID faraway = addColonist({2000.0F, 0.0F});
