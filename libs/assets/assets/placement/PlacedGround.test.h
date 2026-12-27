@@ -37,7 +37,6 @@ namespace assets::testing {
 		const world::SurfaceFieldParams field = world::defaultSurfaceFieldParams();
 		return {
 			.coord = chunk,
-			.worldSeed = worldSeed,
 			.planet = planet,
 			.ground = std::make_shared<const world::globe::KeptGround>(*planet->chunks(), planet->make(chunk), field),
 			.field = field,

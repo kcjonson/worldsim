@@ -9,8 +9,6 @@
 
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/vec2.hpp>
-
 #include <algorithm>
 #include <cstdint>
 #include <limits>

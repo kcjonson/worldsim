@@ -70,8 +70,6 @@
 
 #include <cedar/utils/Log.h>
 
-#include <glm/geometric.hpp>
-
 #include <algorithm>
 #include <functional>
 #include <array>

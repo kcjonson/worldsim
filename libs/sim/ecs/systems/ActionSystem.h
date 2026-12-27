@@ -20,8 +20,6 @@
 
 #include <queries/QueryEvaluator.h>
 
-#include <glm/vec2.hpp>
-
 #include <cstdint>
 #include <functional>
 #include <memory>
