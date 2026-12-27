@@ -23,6 +23,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace worldview {
@@ -99,7 +100,9 @@ namespace worldview {
 
 	/// One chunk: a run of the graph's strips in their order, its triangles in metres from the graph's origin.
 	struct WallViewChunk {
-		cedar::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh; ///< with every door shut
+		/// What is drawn of its doorways while their doors show open; empty where it holds no built door.
+		cedar::TessellatedMesh whenOpen;
 	};
 
 	/// One depth strip of a view: an index range of one chunk, and the box of what it draws, in metres from the
@@ -107,6 +110,29 @@ namespace worldview {
 	struct WallViewStrip {
 		std::uint16_t	  chunk = 0;
 		assets::ViewStrip range;
+		/// Its stretch of WallView::doorPieces.
+		std::uint32_t firstDoorPiece = 0;
+		std::uint32_t doorPieceCount = 0;
+	};
+
+	/// A range of a strip that goes by what a door shows (section 7.10): part of the strip's own range of its chunk's
+	/// mesh, left out while the door shows open, or a range of the chunk's `whenOpen`, drawn only then.
+	struct WallDoorPiece {
+		construction::OpeningId door{};
+		bool					open = false;
+		std::uint32_t			firstIndex = 0;
+		std::uint32_t			indexCount = 0;
+		/// The index of the chunk's mesh it is drawn before, or for a part of that mesh its own first.
+		std::uint32_t at = 0;
+	};
+
+	/// One draw of a run of strips: a range of the chunk's mesh, or of its `whenOpen`.
+	struct WallDrawRange {
+		bool		  open = false;
+		std::uint32_t firstIndex = 0;
+		std::uint32_t indexCount = 0;
+
+		bool operator==(const WallDrawRange&) const = default;
 	};
 
 	/// What a build did, by count. A test holds the build's growth with a graph's walls to these, where a clock would
@@ -123,7 +149,10 @@ namespace worldview {
 		std::vector<WallViewChunk> chunks;
 		/// One a strip of the cut, in its order: ascending anchor, each chunk's strips contiguous index ranges.
 		std::vector<WallViewStrip> strips;
-		std::uint32_t			   vertexCount = 0;
+		/// Strip by strip, each strip's in the order they are drawn.
+		std::vector<WallDoorPiece> doorPieces;
+		std::uint32_t			   vertexCount = 0;		///< of the chunks' meshes
+		std::uint32_t			   openVertexCount = 0; ///< of their `whenOpen`
 		WallBuildWork			   work;
 		/// Why the graph has no view and is drawn as bare lines, every region's problem named in the one log line;
 		/// empty when built.
@@ -132,6 +161,13 @@ namespace worldview {
 		/// empty when every notch is cut.
 		std::string warning;
 	};
+
+	/// The draws, in order, of `strips`, consecutive ones of one chunk, while the doors in `openDoors` show open and every
+	/// other door shut. With none of theirs open it is the one range the strips are.
+	void wallDrawRanges(
+		std::span<const WallViewStrip> strips, std::span<const WallDoorPiece> doorPieces,
+		const std::unordered_set<construction::OpeningId>& openDoors, std::vector<WallDrawRange>& out
+	);
 
 	/// Walls that stand as one, as a prism: what is drawn of them, and what the player visibility cover covers of it.
 	struct WallPrism {
