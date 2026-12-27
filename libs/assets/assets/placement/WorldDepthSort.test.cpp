@@ -57,6 +57,14 @@ namespace assets {
 			return {view.minX - landing.x, view.maxX - landing.x, view.minY - landing.y, view.maxY - landing.y};
 		}
 
+		// A bound of one box given in metres from the landing.
+		DrawBound boundFromLanding(const RenderFrame& frame, const VisibleBounds& box) {
+			const glm::vec2 landing = landingIn(frame);
+			DrawBound		bound;
+			bound.add({box.minX + landing.x, box.maxX + landing.x, box.minY + landing.y, box.maxY + landing.y});
+			return bound;
+		}
+
 	} // namespace
 
 	TEST(WorldDepthSort, MeshYExtentScansVertices) {
@@ -502,8 +510,7 @@ namespace assets {
 		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound ctxBound = everywhere.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
-		const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, ctxBound, landingIn(ctxFrame)};
+		const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, everywhere, landingIn(ctxFrame)};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, stretches, out);
@@ -548,10 +555,8 @@ namespace assets {
 		world::WorldCamera camera;
 		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		const float reach = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
-		DrawBound	seen;
-		seen.add({0.0F, 5.0F, 0.0F, 5.0F});
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound ctxBound = seen.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
+		const DrawBound ctxBound = boundFromLanding(ctxFrame, {0.0F, 5.0F, 0.0F, 5.0F});
 		const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, ctxBound, landingIn(ctxFrame)};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
@@ -565,10 +570,8 @@ namespace assets {
 		EXPECT_EQ(positions, (std::vector<glm::vec2>{{2.0F, 2.0F}, {3.0F, 3.0F}, {1.0F, 4.0F}}));
 
 		// Just inside the reach still gathers.
-		DrawBound near;
-		near.add({20.0F - reach + 0.01F, 30.0F, 0.0F, 5.0F});
 		const RenderFrame nearCtxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound nearCtxBound = near.shifted(landingIn(nearCtxFrame).x, landingIn(nearCtxFrame).y);
+		const DrawBound nearCtxBound = boundFromLanding(nearCtxFrame, {20.0F - reach + 0.01F, 30.0F, 0.0F, 5.0F});
 		const RenderContext nearCtx{executor, viewChunks, &actors, nearCtxFrame, nearCtxBound, landingIn(nearCtxFrame)};
 		gather.gather(nearCtx, {}, out);
 		ASSERT_EQ(out.size(), 1U);
@@ -577,15 +580,13 @@ namespace assets {
 		// The view alone holds all five, so the culls above are the bound's.
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame wholeCtxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound wholeCtxBound = everywhere.shifted(landingIn(wholeCtxFrame).x, landingIn(wholeCtxFrame).y);
-		const RenderContext wholeCtx{executor, viewChunks, &actors, wholeCtxFrame, wholeCtxBound, landingIn(wholeCtxFrame)};
+		const RenderContext wholeCtx{executor, viewChunks, &actors, wholeCtxFrame, everywhere, landingIn(wholeCtxFrame)};
 		gather.gather(wholeCtx, {}, out);
 		EXPECT_EQ(out.size(), 5U);
 
 		const DrawBound		nothing;
 		const RenderFrame emptyCtxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound emptyCtxBound = nothing.shifted(landingIn(emptyCtxFrame).x, landingIn(emptyCtxFrame).y);
-		const RenderContext emptyCtx{executor, viewChunks, &actors, emptyCtxFrame, emptyCtxBound, landingIn(emptyCtxFrame)};
+		const RenderContext emptyCtx{executor, viewChunks, &actors, emptyCtxFrame, nothing, landingIn(emptyCtxFrame)};
 		gather.gather(emptyCtx, {}, out);
 		EXPECT_TRUE(out.empty());
 	}
@@ -630,8 +631,8 @@ namespace assets {
 				PlacementExecutor								executor(AssetRegistry::Get());
 				const std::vector<world::ChunkCoordinate> viewChunks;
 				const RenderFrame ctxFrame(camera, 800, 600, 16.0F);
-				const DrawBound ctxBound = DrawBound::everywhere().shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
-				const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, ctxBound, landingIn(ctxFrame)};
+				const DrawBound	  everywhere = DrawBound::everywhere();
+				const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, everywhere, landingIn(ctxFrame)};
 				std::vector<DepthSortItem> out;
 				gather.gather(ctx, {}, out);
 				EXPECT_EQ(gather.stripUprightCount(), out.size()) << "every upright here is a strip";
