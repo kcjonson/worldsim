@@ -40,7 +40,7 @@ The player's own people are outside this document. Sending a party of them a lon
 | State | What it is | Used for | Cost |
 |---|---|---|---|
 | Real | Entities in the world, run by the same systems as colonists | Anything near a colonist | Every frame in sight, now and then out of it (3.1) |
-| Record | Who, where, what they are doing, and when that ends | Travelling groups, settlements, animals that play has changed | Only when its next moment comes |
+| Record | Who, where, what they are doing, and when that ends | Travelling groups and settlements | Only when its next moment comes |
 | Implied | Nothing stored: the land and the seed give the answer | Animals nobody has met | None |
 
 There is no state between Real and Record. One is added only if measurements show that what is near colonists can't all be real.
@@ -51,7 +51,7 @@ A record holds the game time of its next event, and records wait in one queue or
 
 - A travelling group's record is its members, its route, and when it set out. Where it is now is worked out from those. It wakes at a stop, on arrival, and where its route meets active ground.
 - A settlement wakes at a coarse interval, about once a day to start with, to bring its people, food, and stock up to date.
-- An animal's place at any time is worked out, not simulated ([Wild Animals](./wild-animals.md)). Its group has an entry in the queue only while it is close enough to walk onto colonist ground.
+- Wild animals are not records. Where one is now is worked out when a colonist comes near ([Wild Animals](./wild-animals.md)).
 
 A record keeps no ground active and adds nothing to the nav mesh.
 
@@ -124,7 +124,7 @@ Two ways, making the same thing: when the planet is set up at the first landing,
 
 **Record to Real** happens where colonist ground begins, before any colonist could see it. It reaches at least 128 m from a colonist and sight reaches 30 m, so there are about 100 m of walking in which to do it.
 
-**Real to Record** happens out of every colonist's sight. For animals it is where colonist ground ends ([Wild Animals](./wild-animals.md)). For people it is not settled (requirement 8).
+**Real to Record** happens out of every colonist's sight. Where, for people, is not settled (requirement 8).
 
 - Nothing appears, vanishes, or jumps in view.
 - What was true stays true both ways: the same people, wounds, goods, and buildings.

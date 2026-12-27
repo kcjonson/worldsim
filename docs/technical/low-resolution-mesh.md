@@ -2,7 +2,7 @@
 
 **Status:** draft, waiting for Kevin's approval. Nothing here is built.
 **Created:** 2026-12-26
-**Companions:** [Far Simulation](./far-simulation.md) (what is real and what is a record), [The nav mesh's design rules](./nav-mesh-variable-resolution.md), [Pathfinding Architecture](./pathfinding-architecture.md) (the tiers), [World Coordinates](./world-coordinates.md) (chunks and what holds them), [Wild Animals](./wild-animals.md) (its first user)
+**Companions:** [Far Simulation](./far-simulation.md) (who else will walk here), [The nav mesh's design rules](./nav-mesh-variable-resolution.md), [Pathfinding Architecture](./pathfinding-architecture.md) (the tiers), [World Coordinates](./world-coordinates.md) (chunks and what holds them), [Wild Animals](./wild-animals.md) (its first user)
 
 What animals and other movers walk on past the ground colonists have been near.
 
