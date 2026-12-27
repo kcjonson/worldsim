@@ -1100,6 +1100,7 @@ namespace ecs {
 		if (action.hasCraftAtStation() && action.isActive()) {
 			addCraftWork(deltaTime, action.craftAtStation());
 		}
+		addCutWork(deltaTime, action);
 		if (!action.isComplete()) {
 			return;
 		}
@@ -1596,6 +1597,7 @@ namespace ecs {
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;
+		query.cutWork = &m_cutWork;
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			query.placedItems = &items->items();
 		}

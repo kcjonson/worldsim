@@ -862,7 +862,8 @@ finish.
 - `hands="free"` means the action needs free hands, and the hands rules run when its chain is selected
   ([Hands](#hands)); `hands="any"`, the default, means the creature keeps carrying.
 - `interruptable` is whether a running action yields to an option of the same or a higher rung; one
-  that is not yields to nothing until it ends (requirement 4).
+  that is not yields to nothing until it ends (requirement 4). A cut yields only to what outranks both it and
+  `own_unfinished_work`, never to the need it is made for ([Interruptable crafts](./interruptable-crafts.md)).
 - `pays="end"`, the default, applies the effects when the action completes, so an interrupted action
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
 - `asleep="true"` marks the creature asleep while the action runs: as it starts it puts down what fills
@@ -913,7 +914,7 @@ clear's own action.
 
 | Action | Effects | Duration | Hands | Interruptable | Pays |
 |---|---|---|---|---|---|
-| harvest (`on` harvestable) | take | from durability, Harvesting | free | no | end |
+| harvest (`on` harvestable) | take | from the durability left, Harvesting | free | yes | end |
 | clear (`on` harvestable) | take, clears | from durability, Harvesting | free | no | end |
 | pickup (`on` loose_item) | take | 30 s | free | no | end |
 | withdraw (`on` storage) | take | 30 s | free | no | end |
@@ -1154,7 +1155,8 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   hand, coming back for such a source later is priced without that walk, so he brings the goods in before he goes for a
   tool.
 - A pickup or a withdraw takes its action's seconds. A cut takes the plant's durability at his own work rate, so a
-  skilled woodcutter walks past a pile sooner.
+  skilled woodcutter walks past a pile sooner. The work already done on a part-cut plant comes off, so of two alike the
+  one with less left is the cheaper.
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
 - With goods in hand for the same goal, the walk he makes anyway is taken off, so a source on the way costs next to
   nothing.
@@ -1244,6 +1246,7 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    score found so far, divided by the distance weight's size, is the farthest an item of that definition
    could still win from. A query that weighs `trip_seconds` is bounded the same way: the definition's yield, pool,
    and cut time give the least a trip to one of its items could cost with no walk, and the least a metre adds. What a
+   part-cut thing costs less than that bound allows, so the few there are are asked before the walk. What a
    pile holds is known only once it is read, so the bound takes every pile for a full load, and many tiny piles widen
    the search. The walk passes over an item beyond its definition's horizon and ends when the next
    candidate is beyond every horizon. A definition with few occupied cells has them all opened at once; one
@@ -1506,7 +1509,12 @@ No script holds it.
 When another option takes over, the task's chain progress, its targets, and its claims end with it.
 State survives in two places only, and both belong to the world or the goods rather than to the chain:
 
-- On the thing worked. A blueprint's `workDone` keeps what was built.
+- On the thing worked. A blueprint's `workDone` keeps what was built, a station's job what was crafted, and
+  `ActionSystem::cutWork` what was cut of a plant or a rock, by its place key, in units of its durability. That
+  outlives its chunk unloading and the mark on it, and goes when the cut is finished or the plant is gone. Nothing sends
+  a colonist back to a part-cut plant: his next pick finds it cheaper by the work done. A source query prices it so ([What a source costs](#what-a-source-costs)), and a marked thing, which is
+  picked by distance, counts as nearer by the metres he would walk in that time. Where the work saves more than the whole
+  walk, the mark that saves the most beyond it wins, but by less than a step of priority, so other work keeps its place.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
   carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
   the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
@@ -2359,7 +2367,7 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
 - **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
   with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
   has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
-- **When the player changes it in mid-cut** the cut under way goes on, as a harvest is not interruptable; still walking to the
+- **When the player changes it in mid-cut** the cut under way goes on, as other work never puts a cut down; still walking to the
   plant, he takes the other chain at his next decision. Switched on in mid-cut, he sets the goods down there and may then
   carry them in; switched off, he ends with goods nothing claims, and sets them down.
 - **What it claims.** Use of the plant, and nothing toward the goal. An in-flight would take the units off the root's need

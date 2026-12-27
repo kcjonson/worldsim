@@ -15,14 +15,9 @@
 #include <ecs/PlaceKey.h>
 #include <ecs/Wearing.h>
 #include <ecs/World.h>
-#include <ecs/components/AnimationState.h>
-#include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/figure/BodyRoll.h>
-#include <ecs/components/Location.h>
-#include <ecs/components/Movement.h>
 #include <ecs/components/Posture.h>
-#include <ecs/components/Transform.h>
 #include <cedar/utils/Log.h>
 #include <core/Vec2i64.h>
 #include <random/HashNoise.h>
@@ -351,32 +346,30 @@ namespace worldview {
 		}
 	}
 
-	void FigureDrawing::add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose) {
-		const auto* location = world.getComponent<ecs::Location>(entity);
-		if (def.figure == nullptr || location == nullptr) {
+	void FigureDrawing::add(
+		ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const DrawnMover& mover, DrawnAnimation& animation
+	) {
+		if (def.figure == nullptr) {
 			return;
 		}
+		const ecs::CreaturePose& pose = mover.pose;
 		Held&					 mine = held[entity];
 		const Look*				 look = lookOf(world, entity, def, mine);
 		const assets::FigureDef& figure = *look->drawn->figure;
 
 		// The clip: the walk while it moves, else the clip of what it is doing, else standing (section 5.1).
-		float speed = 0.0F;
-		if (const auto* velocity = world.getComponent<ecs::Velocity>(entity)) {
-			speed = glm::length(velocity->value);
-		}
 		// A mood may have a walk of its own.
 		const auto*				  stance = world.getComponent<ecs::Posture>(entity);
 		const assets::PostureDef* posture = stance != nullptr && !stance->name.empty() ? figure.posture(stance->name) : nullptr;
 		const std::string_view	  walk = posture != nullptr && !posture->walk.empty() ? std::string_view(posture->walk) : std::string_view("walk");
-		const assets::ClipDef*	  clip = speed > kMovingSpeed ? figure.clip(walk) : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
+		const assets::ClipDef*	  clip = mover.speed > kMovingSpeed ? figure.clip(walk) : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
 		if (clip == nullptr) {
 			clip = figure.clip("stand");
 		}
 		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Seated he
 		// has no arms for it: it is drawn on the ground before him (finish). A sleeper has put it down.
-		// What he carries is read only for a figure near the view, as far as one is built for.
-		mine.ground = frame.view.meters(pose.point.value_or(location->point));
+		// What he carries is looked up only for a figure near the view, as far as one is built for.
+		mine.ground = frame.view.meters(mover.drawnAt());
 		const auto within = [&](float reach) {
 			return mine.ground.x + reach >= frame.visibleLow.x && mine.ground.x - reach <= frame.visibleHigh.x && mine.ground.y + reach >= frame.visibleLow.y &&
 				   mine.ground.y - reach <= frame.visibleHigh.y;
@@ -384,16 +377,10 @@ namespace worldview {
 		const glm::vec2 shown = frame.visibleHigh - frame.visibleLow;
 		mine.inView = within(look->reach);
 		const bool near = mine.inView || within(look->reach + kAheadShare * std::max(shown.x, shown.y));
-		if (near) {
-			readCarried(world, entity, mine);
-		} else {
-			mine.carried.reset();
-			mine.carriedRead = false;
-			mine.carriedTurnKnown = false;
-		}
+		lookUpCarried(world, near ? mover.load : std::nullopt, mine);
 		const CarriedLook* carried = mine.carried.get();
 		if (carried != nullptr && !clip->lying && !clip->seated) {
-			const assets::ClipDef* holding = figure.clip(speed > kMovingSpeed ? "carry" : "hold");
+			const assets::ClipDef* holding = figure.clip(mover.speed > kMovingSpeed ? "carry" : "hold");
 			if (holding != nullptr && holding->hands == assets::ClipHands::Holding) {
 				clip = holding;
 			} else {
@@ -406,11 +393,7 @@ namespace worldview {
 			carried = nullptr;
 		}
 
-		// The phase and the eased turn live on the entity; one without the component stands still at its heading.
-		ecs::AnimationState	 unkept;
-		auto*				 kept = world.getComponent<ecs::AnimationState>(entity);
-		ecs::AnimationState& animation = kept != nullptr ? *kept : unkept;
-		const bool			 changedClip = animation.clip != clip->name;
+		const bool			   changedClip = animation.clip != clip->name;
 		const assets::ClipDef* before = changedClip ? figure.clip(animation.clip) : clip;
 		// Lying down, sitting down, or getting up is not a turn on the spot: it takes its turn at once.
 		const bool laidOrRose = before == nullptr || before->lying != clip->lying || before->seated != clip->seated;
@@ -423,15 +406,14 @@ namespace worldview {
 			animation.timesLain += clip->lying && (before == nullptr || !before->lying) ? 1 : 0;
 		}
 		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
-						   : look->legLength > 0.0F ? speed * frame.seconds / (clip->stride * look->legLength)
+						   : look->legLength > 0.0F ? mover.speed * frame.seconds / (clip->stride * look->legLength)
 													: 0.0F;
 		animation.phase -= std::floor(animation.phase);
 
-		const auto* rotation = world.getComponent<ecs::Rotation>(entity);
-		const float wantedTurn = pose.turnRadians.value_or((rotation != nullptr ? rotation->radians : 0.0F) - std::numbers::pi_v<float> / 2.0F);
+		const float wantedTurn = pose.turnRadians.value_or(mover.headingRadians - std::numbers::pi_v<float> / 2.0F);
 		animation.turnRadians = animation.turnRadians.has_value() && !laidOrRose
-									? ecs::easedTurn(*animation.turnRadians, wantedTurn, kTurnRadiansPerSecond * frame.seconds)
-									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
+									? easedTurn(*animation.turnRadians, wantedTurn, kTurnRadiansPerSecond * frame.seconds)
+									: easedTurn(wantedTurn, wantedTurn, 0.0F);
 
 		// The stance of his mood is laid over a clip that stands, walks, works, or sits; lying down he has none.
 		if (clip->lying) {
@@ -439,7 +421,7 @@ namespace worldview {
 		}
 
 		// His heading eases on the ground, and he is drawn at what it is on the screen, so the view's turning turns him at once.
-		const StandingView seen = frame.view.at(pose.point.value_or(location->point));
+		const StandingView seen = frame.view.at(mover.drawnAt());
 		const float	  seenTurn = seen.heading(*animation.turnRadians);
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];
@@ -458,9 +440,9 @@ namespace worldview {
 			itemTurnQuanta = itemSeen.itemTurnOf(pose.restsOn->turnRadians);
 			mine.itemRest = itemSeen.itemRest();
 			const float fromGround = assets::turnRadiansFromQuanta(itemTurnQuanta) - pose.restsOn->turnRadians;
-			restTurn = ecs::easedTurn(wantedTurn + fromGround, wantedTurn + fromGround, 0.0F);
+			restTurn = easedTurn(wantedTurn + fromGround, wantedTurn + fromGround, 0.0F);
 			if (seat != nullptr) {
-				seatFromFigure = -turned(world::offset(pose.restsOn->position, pose.point.value_or(location->point)), fromGround);
+				seatFromFigure = -turned(world::offset(pose.restsOn->position, mover.drawnAt()), fromGround);
 			}
 		}
 		const int32_t	restTopMillimeters = onItem ? keyMillimeters(pose.restsOn->topMeters) : 0;
@@ -581,45 +563,27 @@ namespace worldview {
 		return index < mine.sliceKeys.size() ? mine.sliceKeys[index] : sliceKey(mine, slice);
 	}
 
-	void FigureDrawing::readCarried(ecs::World& world, ecs::EntityID entity, Held& mine) {
-		const auto* inventory = world.getComponent<ecs::Inventory>(entity);
-		const bool	crate = inventory != nullptr && inventory->carryingPackagedEntity.has_value();
-		const bool	armful = !crate && inventory != nullptr && inventory->leftHand.has_value() && inventory->rightHand.has_value() &&
-							inventory->leftHand->defName == inventory->rightHand->defName;
-		if (!crate && !armful) {
+	void FigureDrawing::lookUpCarried(const ecs::World& world, const std::optional<DrawnMover::Load>& load, Held& mine) {
+		if (!load.has_value()) {
 			mine.carried.reset();
-			mine.carriedRead = false;
+			mine.carriedLoad.reset();
 			mine.carriedTurnKnown = false;
 			return;
 		}
-		// What his hands held last frame was looked up then: the registry is asked only when they change.
-		const uint64_t		package = crate ? *inventory->carryingPackagedEntity + 1 : 0;
-		const ecs::EntityID uniqueItem = crate ? ecs::kInvalidEntity : inventory->leftHand->uniqueItem;
-		const uint32_t quantity = crate ? 0 : inventory->leftHand->quantity;
-		const auto*	   packaged = crate ? world.getComponent<ecs::Appearance>(*inventory->carryingPackagedEntity) : nullptr;
-		if (crate && packaged == nullptr) {
-			mine.carried.reset();
-			mine.carriedRead = false;
-			mine.carriedTurnKnown = false;
+		if (mine.carriedLoad == load) {
 			return;
 		}
-		const std::string& defName = crate ? packaged->defName : inventory->leftHand->defName;
-		if (mine.carriedRead && mine.carriedPackage == package && mine.carriedItem == uniqueItem && mine.carriedQuantity == quantity && mine.carriedDef == defName) {
-			return;
-		}
-		if (!mine.carriedRead || mine.carriedPackage != package || mine.carriedDef != defName) {
+		if (!mine.carriedLoad.has_value() || mine.carriedLoad->crate != load->crate || mine.carriedLoad->defNameId != load->defNameId) {
 			mine.carriedTurnKnown = false;
 		}
-		mine.carriedRead = true;
-		mine.carriedPackage = package;
-		mine.carriedItem = uniqueItem;
-		mine.carriedQuantity = quantity;
-		mine.carriedDef = defName;
-		if (crate) {
+		mine.carriedLoad = load;
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const std::string&			 defName = registry.getDefName(load->defNameId);
+		if (load->crate != ecs::kInvalidEntity) {
 			mine.carried = crateLook(defName);
 			return;
 		}
-		mine.carried = ecs::itemIsTwoHand(assets::AssetRegistry::Get(), defName) ? pileLook(world, defName, uniqueItem, quantity) : nullptr;
+		mine.carried = ecs::itemIsTwoHand(registry, defName) ? pileLook(world, defName, load->uniqueItem, load->quantity) : nullptr;
 	}
 
 	std::shared_ptr<const FigureDrawing::CarriedLook> FigureDrawing::crateLook(const std::string& itemDefName) {

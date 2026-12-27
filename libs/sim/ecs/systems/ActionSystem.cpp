@@ -34,13 +34,13 @@ namespace ecs {
 		// Process all colonists with the required components.
 		//
 		// Action Interruption Policy: a non-interruptable action (a short one: an eat, a drink,
-		// a relief, a harvest cut) runs to completion; AIDecisionSystem holds the task until it
+		// a relief) runs to completion; AIDecisionSystem holds the task until it
 		// ends, unless the colonist loses the task another way (direct control, or a snap back
 		// onto the nav mesh), which clears the action with it. When AIDecisionSystem switches
-		// away from an interruptable one (Sleep, Craft, Build, Deconstruct), it clears the action
-		// with the task, and the action itself does not resume: one paying at its end pays
-		// nothing, one paying along keeps what it has paid, and a craft's or build's work stays
-		// on its job or blueprint for whoever takes it up next.
+		// away from an interruptable one (Sleep, Craft, Build, Deconstruct, a harvest cut), it clears
+		// the action with the task, and the action itself does not resume: one paying at its end
+		// pays nothing, one paying along keeps what it has paid, and the work of a craft, a build or
+		// a cut stays on its job, blueprint or plant for whoever takes it up next.
 		for (auto [entity, location, task, action, needs, memory, inventory] :
 			 world->view<Location, Task, Action, NeedsComponent, Memory, Inventory>()) {
 			const MoverTimer timer = world->moverTimer(entity);
@@ -101,7 +101,12 @@ namespace ecs {
 			if (const auto* skills = world->getComponent<Skills>(entity)) {
 				skillLevel = skills->getLevel(action.values->skill);
 			}
-			action.duration /= harvestWorkRate(skillLevel);
+			const float rate = harvestWorkRate(skillLevel);
+			action.duration /= rate;
+			if (action.hasTakeSource()) {
+				action.takeSource().workPerSecond = rate;
+				startCutWork(action.takeSource());
+			}
 		}
 		LOG_INFO(
 			Engine,
@@ -374,7 +379,7 @@ namespace ecs {
 			const CraftingJob*	  job = queue != nullptr ? queue->getNextJob() : nullptr;
 			return job != nullptr && job->isFor(craft.recipeDefName, craft.material) && (job->completed > 0 || job->workDone > 0.0F);
 		}
-		return false;
+		return cutProgress(action).value_or(0.0F) > 0.0F;
 	}
 
 	void ActionSystem::headTo(EntityID entity, Task& task, world::WorldPoint target) {

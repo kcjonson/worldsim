@@ -2,6 +2,7 @@
 
 #include "world/rendering/LooseItem.h"
 
+#include "world/rendering/DrawnFrame.test.h"
 #include "world/rendering/DynamicEntityRenderSystem.h"
 #include "world/rendering/TemplateBounds.h"
 #include "world/rendering/TurnedView.test.h"
@@ -56,7 +57,8 @@ namespace {
 		assets::AssetRegistry&				  registry = assets::AssetRegistry::Get();
 		ecs::World							  world;
 		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers movers;
 	};
 
 } // namespace
@@ -70,7 +72,7 @@ TEST_F(LooseItemTest, EveryGarmentOnTheGroundIsDrawn) {
 		}
 	}
 	ASSERT_FALSE(garments.empty());
-	world.update(0.016F);
+	worldview::test::drawFrame(world, movers, render, 0.016F);
 	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
 	for (const std::string& name : garments) {
 		const auto found = std::ranges::find(drawn, name, &assets::EntitySprite::defName);
@@ -85,7 +87,7 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 	for (int i = 0; i < 6; ++i) {
 		drop("Shirt", i < 3 ? "MaterialOne" : "MaterialTwo", {static_cast<float>(i), 0.0F});
 	}
-	world.update(0.016F);
+	worldview::test::drawFrame(world, movers, render, 0.016F);
 	std::vector<float> turns;
 	std::set<uint32_t> meshes;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
@@ -99,7 +101,7 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 		EXPECT_GT(std::abs(turns[i] - turns[i - 1]), 0.15F) << "shirts dropped one after another";
 	}
 
-	world.update(0.016F);
+	worldview::test::drawFrame(world, movers, render, 0.016F);
 	for (size_t i = 0; i < turns.size(); ++i) {
 		EXPECT_EQ(render.getRenderData()[i].rotation, turns[i]) << "it stays as it lies";
 	}
@@ -109,7 +111,7 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 // the outline's width resizes one, a key view.xml's reload leaves to an asset load, so the config is run here directly.
 TEST_F(LooseItemTest, AGarmentsKeptBoundsFollowTheViewConfig) {
 	drop("LongCoat", "MaterialTwo", {3.0F, 2.0F});
-	world.update(0.016F);
+	worldview::test::drawFrame(world, movers, render, 0.016F);
 	const uint32_t				   coat = registry.garmentTemplate("LongCoat", "MaterialTwo");
 	worldview::TemplateBoundsCache boxes;
 	const cedar::Rect			   before = boxes.bounds(registry, coat);
@@ -129,6 +131,6 @@ TEST_F(LooseItemTest, AGarmentsKeptBoundsFollowTheViewConfig) {
 	EXPECT_EQ(after.y, rebuilt.y);
 	EXPECT_EQ(after.width, rebuilt.width);
 	EXPECT_EQ(after.height, rebuilt.height);
-	world.update(0.016F);
+	worldview::test::drawFrame(world, movers, render, 0.016F);
 	EXPECT_LT(render.getRenderData().front().anchorY, keyBefore - 0.05F) << "keyed at the far edge it is drawn to now";
 }

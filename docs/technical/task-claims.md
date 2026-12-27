@@ -1033,10 +1033,11 @@ by `refreshSuspended`, and by `enterControl`: `Task::abandonSuspended` when its 
 the goods held, `Task::discardSuspended` when a task adopted it or the goods are gone. A destroyed
 colonist takes its Task with it.
 
-Two existing behaviors to keep in mind. Craft, harvest, pickup, withdraw, and deposit actions are not
-interruptable (`Action.h`), and the switch path's non-interruptable gate holds regardless of tier, so
+Two existing behaviors to keep in mind. Pickup, withdraw, and deposit actions are not
+interruptable (their entries' `interruptable`), and the switch path's non-interruptable gate holds regardless of tier, so
 a critical need waits for the current action to finish. And the switch path clears an interruptable
-action (sleep) along with the task; nothing resumes it, and an interrupted sleep restores no energy.
+action (sleep, craft, build, harvest) along with the task and its claims, the use of the plant he was cutting
+included, so another may take it up; the work done stays on the job, the blueprint, or the plant.
 
 ### Death and direct player control
 

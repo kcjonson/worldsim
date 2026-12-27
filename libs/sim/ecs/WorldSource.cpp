@@ -69,9 +69,20 @@ namespace ecs {
 		}
 	}
 
+	void forgetCutWork(World& world, const PlaceKey& thing) {
+		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
+			actions->cutWork().forget(thing);
+		}
+	}
+
 	void destroyWorldEntity(World& world, EntityID entity) {
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
 			actions->loosePiles().remove(entity);
+		}
+		const auto* appearance = world.getComponent<Appearance>(entity);
+		const auto* location = world.getComponent<Location>(entity);
+		if (appearance != nullptr && location != nullptr) {
+			forgetCutWork(world, placeKey(location->point, assets::AssetRegistry::Get().getDefNameId(appearance->defName)));
 		}
 		world.destroyEntity(entity);
 	}

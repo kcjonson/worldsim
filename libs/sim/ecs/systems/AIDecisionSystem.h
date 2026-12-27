@@ -86,6 +86,7 @@ class GroundKeeper;
 namespace ecs {
 
 struct EvaluatedOption;
+class CutWork;
 class LoosePileIndex;
 class NavigationSystem;
 class ActionSystem;
@@ -292,6 +293,8 @@ struct ChainOffer {
 	bool wholeTrip = false;
 	/// It works a player's mark: its score gains the mark bonus.
 	bool marked = false;
+	/// The work already done on the marked thing it cuts, as the metres he would walk in that time: it is that much nearer.
+	float metersSaved = 0.0F;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
 	bool leavesGoods = false;
 	/// Its query knows a source, and a start on each it ranked failed a short while ago (chainRefused): no option now, but
@@ -1540,10 +1543,12 @@ private:
 	void offerOwnedHauls(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
-	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
+	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst), and for every
+	/// part-cut one.
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 	/// The most an option of marked work on a placed thing `meters` of walk from him scores, his skill bonus `skill`: for
-	/// `goal`, or with `goal` null, for any mark that the player's priority adds `priority` to.
+	/// `goal`, or with `goal` null, for any mark that the player's priority adds `priority` to. For a thing nobody has begun
+	/// to cut (ChainOffer::metersSaved).
 	[[nodiscard]] static float markScoreCeiling(float skill, float meters, const GoalTask* goal, float priority);
 
 	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
@@ -2060,6 +2065,7 @@ private:
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,
 	/// null in a world without an ActionSystem (a pile's count is then unknown)
 	const LoosePileIndex* m_loosePiles = nullptr;
+	const CutWork*		  cutWork = nullptr;
 
 	/// Every task's claims: rebuilt when the first colonist decides in an update, then appended to by
 	/// each acceptance in it.

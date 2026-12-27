@@ -6,7 +6,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ViewConfig.h>
 #include <ecs/World.h>
-#include <ecs/components/AnimationState.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Transform.h>
@@ -43,7 +43,7 @@ namespace world_sim::testing {
 	inline void drawAsHuman(ecs::World& world, ecs::EntityID colonist) {
 		world.addComponent<ecs::Rotation>(colonist, ecs::Rotation{std::numbers::pi_v<float> / 2.0F});
 		world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world.addComponent<ecs::AnimationState>(colonist, ecs::AnimationState{});
+		world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{});
 		world.addComponent<ecs::Velocity>(colonist, ecs::Velocity{{0.0F, 0.0F}});
 	}
 

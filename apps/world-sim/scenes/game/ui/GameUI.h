@@ -49,6 +49,10 @@
 #include <functional>
 #include <memory>
 
+namespace worldview {
+	class DrawnMovers;
+}
+
 namespace world_sim {
 
 	/// Callback to query remaining resource count for a world entity
@@ -129,6 +133,7 @@ namespace world_sim {
 			const world::WorldCamera&			   camera,
 			const world::globe::GroundKeeper&	   ground,
 			ecs::World&							   ecsWorld,
+			const worldview::DrawnMovers&		   movers,
 			const assets::AssetRegistry&		   assetRegistry,
 			const assets::RecipeRegistry&		   recipeRegistry,
 			const Selection&					   selection,
