@@ -33,6 +33,7 @@ add_library(sim
     ecs/systems/CraftingGoalSystem.cpp
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
+    ecs/systems/Doorway.cpp
     ecs/systems/DoorSystem.cpp
     ecs/systems/MarkSystem.cpp
     ecs/systems/ObtainableTools.cpp

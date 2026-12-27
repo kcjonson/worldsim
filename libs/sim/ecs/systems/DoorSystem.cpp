@@ -11,12 +11,8 @@
 #include "VisionSystem.h"
 
 #include <assets/ConstructionRegistry.h>
-#include <construction/OpeningGeometry.h>
 #include <globe/Place.h>
 #include <world/coordinates/WorldGrid.h>
-
-#include <glm/common.hpp>
-#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,67 +26,9 @@ namespace cons = construction;
 using cons::DoorSetting;
 
 namespace {
-	// Collision leaves a body against a wall by up to a place's rounding inside it: he is beside the doorway, not in it.
-	constexpr double kTouchMeters = 0.002;
-
 	// The neededTick of a door first seen, until it is known whether a body is in it.
 	constexpr std::uint64_t kFirstSeen = std::numeric_limits<std::uint64_t>::max();
 } // namespace
-
-bool DoorSystem::Doorway::holdsPartOf(const world::WorldPoint& body, double radiusMeters) const {
-	if (!frame.reaches(body)) {
-		return false;
-	}
-	const glm::dvec2 at = frame.metersExact(body);
-	const glm::dvec2 off = glm::max(glm::abs(glm::dvec2(glm::dot(at, along), glm::dot(at, across))) - halfMeters, glm::dvec2(0.0));
-	return glm::length(off) < radiusMeters - kTouchMeters;
-}
-
-std::optional<DoorSystem::Doorway::Span> DoorSystem::Doorway::spanOf(const world::WorldPoint& from, const world::WorldPoint& to) const {
-	if (!frame.reaches(from) || !frame.reaches(to)) {
-		return std::nullopt;
-	}
-	const glm::dvec2 start = frame.metersExact(from);
-	const glm::dvec2 run = frame.metersExact(to) - start;
-	Span			 span{.enters = 0.0, .leaves = 1.0};
-	for (const auto& [axis, half] : {std::pair{along, halfMeters.x}, std::pair{across, halfMeters.y}}) {
-		const double at = glm::dot(start, axis);
-		const double step = glm::dot(run, axis);
-		if (step == 0.0) {
-			if (std::abs(at) >= half) {
-				return std::nullopt;
-			}
-			continue;
-		}
-		const double one = (-half - at) / step;
-		const double other = (half - at) / step;
-		span.enters = std::max(span.enters, std::min(one, other));
-		span.leaves = std::min(span.leaves, std::max(one, other));
-	}
-	return span.enters < span.leaves ? std::optional(span) : std::nullopt;
-}
-
-std::optional<DoorSystem::Doorway> DoorSystem::doorwayOf(const cons::ConstructionWorld& world, const cons::Opening& opening) {
-	const cons::WallSegment* wall = world.getSegment(opening.segment);
-	if (wall == nullptr || opening.state != cons::FoundationState::Built || !cons::isDoor(opening)) {
-		return std::nullopt;
-	}
-	const world::Frame&	 structure = world.structureFrame(wall->structure);
-	const geometry::Ring footprint = cons::openingFootprint(world, structure, opening);
-	if (footprint.size() != 4) {
-		return std::nullopt;
-	}
-	Doorway doorway;
-	doorway.corners = structure.ring(footprint);
-	doorway.frame = world::Frame::at(world::lerp(doorway.corners[0], doorway.corners[2], 0.5));
-	const glm::dvec2 corner = doorway.frame.metersExact(doorway.corners[1]);
-	const glm::dvec2 along = corner - doorway.frame.metersExact(doorway.corners[0]);
-	const glm::dvec2 across = doorway.frame.metersExact(doorway.corners[2]) - corner;
-	doorway.halfMeters = {glm::length(along) * 0.5, glm::length(across) * 0.5};
-	doorway.along = glm::normalize(along);
-	doorway.across = glm::normalize(across);
-	return doorway;
-}
 
 void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	constructionWorld = world;
@@ -175,7 +113,7 @@ void DoorSystem::refreshDoors() {
 	bool isNew = false;
 	auto known = doors.begin();
 	for (const cons::Opening& opening : constructionWorld->openings()) {
-		std::optional<Doorway> doorway = doorwayOf(*constructionWorld, opening);
+		std::optional<Doorway> doorway = Doorway::of(*constructionWorld, opening);
 		if (!doorway.has_value()) {
 			continue;
 		}

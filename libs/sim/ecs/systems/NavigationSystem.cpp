@@ -1,6 +1,7 @@
 #include "NavigationSystem.h"
 
 #include "DoorSystem.h"
+#include "Doorway.h"
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
@@ -20,7 +21,6 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
-#include <construction/OpeningGeometry.h>
 #include <construction/WallSides.h>
 
 #include <globe/Frame.h>
@@ -603,48 +603,10 @@ namespace ecs {
 			return stands;
 		}
 
-		// A door's outline through its wall, in metres of a frame at one of its corners.
-		struct Doorway {
-			world::Frame			 frame;
-			std::array<glm::vec2, 4> corners{};
-		};
+		// None once the door is gone.
 		std::optional<Doorway> doorwayOf(const construction::ConstructionWorld& cw, construction::OpeningId door) {
-			const construction::Opening*	 opening = cw.getOpening(door);
-			const construction::WallSegment* wall	 = opening != nullptr ? cw.getSegment(opening->segment) : nullptr;
-			if (wall == nullptr) {
-				return std::nullopt;
-			}
-			const world::Frame&	 structure = cw.structureFrame(wall->structure);
-			const geometry::Ring footprint = construction::openingFootprint(cw, structure, *opening);
-			if (footprint.size() != 4) {
-				return std::nullopt;
-			}
-			const world::PointRing corners = structure.ring(footprint);
-			Doorway				   doorway{.frame = world::Frame::at(corners.front())};
-			std::ranges::transform(corners, doorway.corners.begin(), [&doorway](const world::WorldPoint& corner) { return doorway.frame.meters(corner); });
-			return doorway;
-		}
-
-		// Whether some part of a body is in the doorway. Collision leaves one against a wall by up to a place's rounding inside it:
-		// he is beside the doorway, as DoorSystem has it too.
-		constexpr float kTouchMeters = 0.002F;
-
-		bool holdsPartOf(const Doorway& doorway, const world::WorldPoint& body, float radiusMeters) {
-			if (!doorway.frame.reaches(body)) {
-				return false;
-			}
-			const glm::vec2 at				= doorway.frame.meters(body);
-			float			nearestSquared	= std::numeric_limits<float>::infinity();
-			int				sidesHeIsLeftOf = 0;
-			for (std::size_t corner = 0; corner < doorway.corners.size(); ++corner) {
-				const glm::vec2 from = doorway.corners[corner];
-				const glm::vec2 to	 = doorway.corners[(corner + 1) % doorway.corners.size()];
-				nearestSquared		 = std::min(nearestSquared, dist2(at, closestOnSegment(at, from, to)));
-				const float turn	 = ((to.x - from.x) * (at.y - from.y)) - ((to.y - from.y) * (at.x - from.x));
-				sidesHeIsLeftOf += turn > 0.0F ? 1 : 0;
-			}
-			const float within = std::max(radiusMeters - kTouchMeters, 0.0F);
-			return sidesHeIsLeftOf == 0 || sidesHeIsLeftOf == 4 || nearestSquared < within * within;
+			const construction::Opening* opening = cw.getOpening(door);
+			return opening != nullptr ? Doorway::of(cw, *opening) : std::nullopt;
 		}
 
 		// Whether segment (a, b) and the closed polygon share a point.
@@ -1144,7 +1106,7 @@ namespace ecs {
 			for (const construction::OpeningId door : *doors) {
 				if (const std::optional<Doorway> doorway = doorwayOf(*constructionWorld, door)) {
 					std::array<Place, 4> corners;
-					std::ranges::transform(doorway->corners, corners.begin(), [&doorway](glm::vec2 corner) { return doorway->frame.point(corner).place(); });
+					std::ranges::transform(doorway->corners, corners.begin(), [](const world::WorldPoint& corner) { return corner.place(); });
 					changedDoorways.push_back(geometry::globe::boxRound(mesh.globe(), corners));
 				}
 			}
@@ -1160,7 +1122,7 @@ namespace ecs {
 					continue;
 				}
 				for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
-					if (kindOf(entity) == kind && holdsPartOf(*doorway, location.point, agent.radiusMeters)) {
+					if (kindOf(entity) == kind && doorway->holdsPartOf(location.point, static_cast<double>(agent.radiusMeters))) {
 						leavers.push_back({.mover = entity, .door = door});
 					}
 				}
@@ -1194,7 +1156,8 @@ namespace ecs {
 			const Location*				 location = world->getComponent<Location>(leaver.mover);
 			const AgentRadius*			 agent	  = world->getComponent<AgentRadius>(leaver.mover);
 			const std::optional<Doorway> doorway  = doorwayOf(*constructionWorld, leaver.door);
-			if (location != nullptr && agent != nullptr && doorway.has_value() && holdsPartOf(*doorway, location->point, agent->radiusMeters)) {
+			if (location != nullptr && agent != nullptr && doorway.has_value() &&
+				doorway->holdsPartOf(location->point, static_cast<double>(agent->radiusMeters))) {
 				return false;
 			}
 			out.push_back(leaver);

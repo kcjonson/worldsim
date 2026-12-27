@@ -11,13 +11,11 @@
 
 #include "../EntityID.h"
 #include "../ISystem.h"
+#include "Doorway.h"
 
 #include <construction/ConstructionWorld.h>
 #include <globe/SpaceGrid.h>
-#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
-
-#include <glm/vec2.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -80,23 +78,6 @@ class DoorSystem : public ISystem {
 	[[nodiscard]] std::span<const RouteDoor> doorsOnRoute(EntityID mover) const;
 
   private:
-	// A doorway's footprint, as a rectangle round the middle of its own frame.
-	struct Doorway {
-		world::PointRing corners;
-		world::Frame	 frame;
-		glm::dvec2		 along{1.0, 0.0};
-		glm::dvec2		 across{0.0, 1.0};
-		glm::dvec2		 halfMeters{0.0};
-
-		[[nodiscard]] bool holdsPartOf(const world::WorldPoint& body, double radiusMeters) const;
-		// The shares of the way from `from` to `to` at which it enters and leaves the doorway.
-		struct Span {
-			double enters = 0.0;
-			double leaves = 0.0;
-		};
-		[[nodiscard]] std::optional<Span> spanOf(const world::WorldPoint& from, const world::WorldPoint& to) const;
-	};
-
 	struct Door {
 		construction::OpeningId	  id = construction::kInvalidOpening;
 		Doorway					  doorway;
@@ -118,7 +99,6 @@ class DoorSystem : public ISystem {
 	};
 
 	[[nodiscard]] const Door* find(construction::OpeningId door) const;
-	[[nodiscard]] static std::optional<Doorway> doorwayOf(const construction::ConstructionWorld& world, const construction::Opening& opening);
 
 	/// Takes up the doors built, taken out, or moved since the last update.
 	void refreshDoors();
