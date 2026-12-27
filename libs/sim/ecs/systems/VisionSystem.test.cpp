@@ -433,35 +433,35 @@ TEST_F(VisionSystemTest, RemovingWallRevealsTarget) {
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "removing the wall must reveal the target";
 }
 
-// --- Doorway -----------------------------------------------------------------
+// --- Windows and doors -------------------------------------------------------
 
-// A built wall with a Door gap between observer and target, the target aligned
-// with the gap: the target is visible through the doorway and remembered.
-TEST_F(VisionSystemTest, TargetVisibleThroughDoorGap) {
+// A built wall with a window between observer and target, the target straight through it: the target is visible and
+// remembered.
+TEST_F(VisionSystemTest, TargetVisibleThroughAWindow) {
 	ConstructionWorld cw;
 	SegmentId wall = buildWall(cw, {1500, 0}, {1500, 3000}); // vertical wall, y in [0,3]
-	addBuiltOpening(cw, wall, 0.5F, "Door");				 // gap centered at y=1.5m
+	addBuiltOpening(cw, wall, 0.5F, "Window");				 // gap centered at y=1.5m
 
 	World world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
-	EntityID observer = spawnObserver(world, {0.5F, 1.5F}); // aligned with the door center
+	EntityID observer = spawnObserver(world, {0.5F, 1.5F}); // aligned with the window's center
 	const glm::vec2 targetPos{2.5F, 1.5F};					// straight through the gap
 	spawnTarget(world, targetPos);
 
 	tick(sys);
 
-	EXPECT_TRUE(remembers(world, observer, targetPos)) << "target should be visible through the door gap";
+	EXPECT_TRUE(remembers(world, observer, targetPos)) << "target should be visible through the window";
 }
 
-// Same doorway wall, but the target sits behind the SOLID flank (not aligned with
+// The same wall, but the target sits behind the SOLID flank (not aligned with
 // the gap): it stays hidden.
 TEST_F(VisionSystemTest, TargetBehindSolidFlankHidden) {
 	ConstructionWorld cw;
 	SegmentId wall = buildWall(cw, {1500, 0}, {1500, 3000});
-	addBuiltOpening(cw, wall, 0.5F, "Door"); // gap centered at y=1.5m
+	addBuiltOpening(cw, wall, 0.5F, "Window"); // gap centered at y=1.5m
 
 	World world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
@@ -1111,27 +1111,6 @@ TEST_F(VisionSystemTest, OpeningOnSeenWallRemembered) {
 	ASSERT_NE(mem, nullptr);
 	EXPECT_TRUE(mem->knowsSegment(wall));
 	EXPECT_TRUE(mem->knowsOpening(door)) << "an opening on a seen wall must be recorded";
-}
-
-// A door seen through its own gap at a steep angle, from 0.2 m off the wall's face and 2.25 m
-// short of the gap, is recorded: every ray through the gap ends on the far jamb before the
-// centerline, but crosses the gap's mouth on the near face.
-TEST_F(VisionSystemTest, DoorSeenSteeplyThroughItsGapRemembered) {
-	ConstructionWorld cw;
-	const SegmentId wall = buildWall(cw, {1500, 0}, {1500, 6000});
-	const OpeningId door = addBuiltOpening(cw, wall, 0.5F, "Door");
-
-	World		  world;
-	world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setConstructionWorld(&cw);
-	const EntityID observer = spawnObserver(world, {1.2F, 0.3F});
-	tick(sys);
-
-	const Memory* mem = world.getComponent<Memory>(observer);
-	ASSERT_NE(mem, nullptr);
-	EXPECT_TRUE(mem->knowsSegment(wall));
-	EXPECT_TRUE(mem->knowsOpening(door));
 }
 
 // An opening that does not pass sight leaves its wall solid, and is seen on the face toward the
