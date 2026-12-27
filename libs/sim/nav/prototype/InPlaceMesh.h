@@ -31,9 +31,15 @@ namespace prototype {
 		Merged,
 	};
 
+	// Which of the sparse chunks that wait go along with a patch of something else.
+	enum class ChunksAlong : std::uint8_t {
+		AsBudgeted, // as many as its steps' budgets have room for, and the patch takes as long as they do
+		AddingNone, // no more than add no step to it, which is VersionMesh's rule. The rest wait, in order.
+	};
+
 	class InPlaceMesh final : public MeshVariant {
 	  public:
-		InPlaceMesh(const VariantArgs& args, SparseGround sparse);
+		InPlaceMesh(const VariantArgs& args, SparseGround sparse, ChunksAlong along = ChunksAlong::AsBudgeted);
 		~InPlaceMesh() override;
 
 		void					   prepare() override;
@@ -98,6 +104,7 @@ namespace prototype {
 		Budgets			  budgets;
 		Kept			  keeps;
 		SparseGround	  sparse;
+		ChunksAlong		  along;
 
 		geometry::globe::KindMesh mesh;
 		AskQueue				  asks;

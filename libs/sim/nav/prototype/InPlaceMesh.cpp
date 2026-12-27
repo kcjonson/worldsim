@@ -68,13 +68,14 @@ namespace prototype {
 
 	} // namespace
 
-	InPlaceMesh::InPlaceMesh(const VariantArgs& args, SparseGround sparse)
+	InPlaceMesh::InPlaceMesh(const VariantArgs& args, SparseGround sparse, ChunksAlong along)
 		: map(args.map),
 		  play(args.play),
 		  waits(args.waits),
 		  budgets(args.budgets),
 		  keeps(args.keeps),
 		  sparse(sparse),
+		  along(along),
 		  mesh(args.map.country().planet, {.componentOpenTags = {}, .hasSparseGround = sparse == SparseGround::Apart}),
 		  asks(args.map, args.play),
 		  routes(args.budgets.mostHeldSteps),
@@ -134,6 +135,9 @@ namespace prototype {
 		args.coverVersion = mesh.epoch();
 		change.batch = asks.gather(args);
 		landings.insert(landings.end(), change.batch.done.begin(), change.batch.done.end());
+		if (along == ChunksAlong::AddingNone) {
+			chunkBudget = std::min(chunkBudget, budgets.chunks * static_cast<std::int64_t>(budgets.stepsFor(change.batch.counted)));
+		}
 		for (std::int64_t count = 0; count < chunkBudget && !chunkEvents.empty(); ++count) {
 			const ChunkEvent event = chunkEvents.front();
 			chunkEvents.pop_front();

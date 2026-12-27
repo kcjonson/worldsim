@@ -25,7 +25,11 @@ namespace prototype {
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::None); }},
 			{"sparse", "variant one, with active chunks' ground and water in the same mesh and an edge between the kinds", true, true, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Apart); }},
-			{"merged", "the same with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false, true,
+			{"sparse-walls-first", "sparse, but a patch takes along only the chunks that add no step to it, as in versions", true, true, true,
+			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> {
+				 return std::make_unique<InPlaceMesh>(args, SparseGround::Apart, ChunksAlong::AddingNone);
+			 }},
+			{"merged", "sparse with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Merged); }},
 			{"versions", "variant two, one mesh with both kinds of ground, in versions", true, true, false,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<VersionMesh>(args, false); }},
