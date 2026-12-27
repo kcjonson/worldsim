@@ -23,7 +23,7 @@ Counted goods are one entry however many stacks they fill: 30 Wood in three stac
 
 ### Calling for
 
-One line for each item short of its minimum: its name, how many count toward the minimum over the minimum ("Stick 14 / 20"), and what is on its way ("4 on the way"). Nothing else: a line never says why an item isn't coming. The heading is left out when nothing is short. An item with no minimum isn't called for, since the container takes it as it turns up.
+One line for each item short of its minimum: its name, how many count toward the minimum over the minimum ("Stick 14 / 20"), and what is on its way ("4 on the way"). Nothing else: a line never says why an item isn't coming. The heading is left out when nothing is short. An item with no minimum isn't called for, since the container takes it as it turns up. A category short of its own minimum has a line the same way, under its own name: "Raw Materials 7 / 10".
 
 An item somebody owns counts like any other: with Ana's Axe in it, a container with a minimum of one isn't short.
 
@@ -42,18 +42,20 @@ One table: a row for each category the container can hold, and under it one for 
 | Column | What it holds |
 |---|---|
 | Takes | a tick and the name |
-| Current | how many are in it, as in the panel; a dash for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour; and last the problem icon, when there is a problem |
+| Current | how many are in it, as in the panel, and for a category how many of everything under it; in the warning colour for a row short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour; and last the problem icon, when there is a problem |
 | Priority | Critical, High, Medium, or Low |
-| Minimum | a number |
-| Maximum | a number, or "No limit", which is slightly greyed so that the limits somebody set stand out |
+| Minimum | a number; a category's is a total for everything under it |
+| Maximum | a number, a category's being a total too, or "No limit", which is slightly greyed so that the limits somebody set stand out |
 
 **Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum.
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
-**Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, minimum, and maximum, and changing the category's changes every item under it that still has the same three. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's change. An item whose three values are all the same as its category's follows the category again.
+**Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, and changing the category's changes every item under it that still has the same one. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's changes. An item set back to its category's priority follows it again.
 
-**The problem icon.** A warning icon in the critical colour stands right after the count, in Current, for an item that is short of a minimum of its own while something keeps the colony from getting more. Resting the pointer on it says what:
+**A category's numbers are totals.** A minimum of 10 on Raw Materials is met by any 10 things under it, 6 Wood and 4 Stick as well as 10 Wood, and a maximum of 50 is reached at 50 of everything together. No item copies them: an item's own minimum is 0 and its maximum "No limit" until somebody sets it, and its own then hold as well as the category's.
+
+**The problem icon.** A warning icon in the critical colour stands right after the count, in Current, for an item or a category that is short of its minimum while something keeps the colony from getting more. Resting the pointer on it says what:
 
 - "Needs an Axe"
 - "The only Axe is Ana's", "Every Axe is Ana's", or "Every Axe is somebody's"
@@ -119,3 +121,5 @@ On the icon at the end of the row: "lets put the red ! in the current column".
 On a square of the garment's colour beside its name: "what are the red boxes?", and then: "I suppose we can get a small icon of the garmet in there. might need to be created as part of the asset."
 
 On a full container short of a minimum showing the icon with "No room for more": "yes, but maybe yellow". On greying a minimum of 0 the way "No limit" is: "nah, its fine".
+
+On a minimum of 10 on a category: "it would be 10 of anything underneath that category, not 10 of each type of things underneath it, right?" Agreed with it: a category's maximum is a total the same way, and colonists go out and get what a category is short of.
