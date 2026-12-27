@@ -13,7 +13,7 @@
          Distinct from <category>, which is the inventory ItemCategory. -->
     <role>groundcover</role>
 
-    <!-- Procedural Lua generator. Geometry is authored at world meter scale (not normalized).
+    <!-- Procedural Lua generator. Geometry is authored in meters from the tuft's base (not normalized).
          The engine generates several variant tufts (buildMesh per seed) and GPU-instances them. -->
     <generator>
       <scriptPath>grass.lua</scriptPath>

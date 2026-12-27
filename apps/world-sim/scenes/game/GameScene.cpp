@@ -2016,7 +2016,7 @@ namespace {
 			LOG_INFO(Game, "ECS initialized with %zu colonist(s)", crewSize);
 		}
 
-		/// Radius (world meters) of the open clearing carved around each colonist's landing spot.
+		/// Radius of the open clearing carved around each colonist's landing spot, in meters from the spot.
 		/// The party ring plus the widest crown's reach (a veteran oak, 4.9 m across at scale 1.2),
 		/// so no tree left standing hides a colonist under its crown at landing.
 		static constexpr float kLandingClearRadius = 4.5F;
