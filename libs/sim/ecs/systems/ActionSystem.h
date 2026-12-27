@@ -396,7 +396,7 @@ private:
 	void advanceRestore(float deltaTime, const RestoreRow& row, struct Action& action, struct NeedsComponent& needs);
 
 	/// Advance an open-ended `<consume>`: every seconds, one round of every row in the order written; Complete once its
-	/// need reaches upTo, or a round takes nothing.
+	/// need reaches upTo, a round takes nothing, or one leaves no edible unit held.
 	void advanceRounds(float deltaTime, const ConsumeRow& row, const Actor& actor, struct Action& action);
 
 	/// Apply the action's due rows in the order written. A row that takes nothing stops the rest; false then.

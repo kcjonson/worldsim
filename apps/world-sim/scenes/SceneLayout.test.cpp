@@ -1464,52 +1464,6 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("toast_stack"), nullptr);
 	}
 
-	// The standing warning comes up with the stack already full, outlasts any number of other toasts, kept up or not, and only the player's closing it is heard as
-	// his: not its being taken down, or another taking its place. A press on it is heard, and closes it.
-	TEST_F(SceneLayout, TheStandingWarningOutlastsTheOtherToasts) {
-		HudScene&				 scene = openHud();
-		std::vector<std::string> heard;
-		const auto				 warnOf = [&](const std::string& names) {
-			  scene.hud().showStandingWarning(
-				  "Locked in", names, [&heard, names] { heard.push_back("press " + names); }, [&heard, names] { heard.push_back("dismiss " + names); }
-			  );
-			  frame();
-		};
-		const auto message = [this] {
-			const auto* toast = static_cast<const sitka::Toast*>(shown("standing_warning"));
-			return toast != nullptr ? toast->getMessage() : std::string{"(none)"};
-		};
-
-		for (int pushed = 0; pushed < 5; ++pushed) {
-			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, 0.0F);
-			frame();
-		}
-		ASSERT_EQ(shown("toast_stack")->getChildren().size(), 5U);
-		warnOf("Ada Lovelace");
-		EXPECT_EQ(message(), "Ada Lovelace") << "with five up already";
-		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
-		for (int pushed = 0; pushed < 12; ++pushed) {
-			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, pushed % 2 == 0 ? 5.0F : 0.0F);
-			frame();
-			EXPECT_EQ(message(), "Ada Lovelace") << pushed;
-		}
-		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
-		EXPECT_EQ(lintEverywhere(), "");
-
-		warnOf("Ada Lovelace and Grace Hopper");
-		EXPECT_EQ(message(), "Ada Lovelace and Grace Hopper");
-		EXPECT_EQ(shownCount("standing_warning"), 1U);
-		scene.hud().takeDownStandingWarning();
-		frame();
-		EXPECT_EQ(message(), "(none)");
-		EXPECT_TRUE(heard.empty()) << heard.front();
-
-		warnOf("Grace Hopper");
-		press("standing_warning");
-		EXPECT_EQ(message(), "(none)");
-		EXPECT_EQ(heard, (std::vector<std::string>{"press Grace Hopper", "dismiss Grace Hopper"}));
-	}
-
 	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
 	// <Wall> has no floor, so only the wall tool offers it.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachFoundationToolOn) {
@@ -3849,6 +3803,25 @@ namespace world_sim::testing {
 		key(sitka::Key::Escape);
 		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "0");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible()) << "the number's escape, not the dialog's";
+		type(U"200");
+		key(sitka::Key::Enter);
+		EXPECT_EQ(ruleOf().minAmount, 200U);
+
+		// A click selects the number and a second one places the caret; Enter selects it again.
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_priority"))->focus();
+		frame();
+		press("configuration_item_Wood_minimum");
+		type(U"50");
+		key(sitka::Key::Enter);
+		EXPECT_EQ(ruleOf().minAmount, 50U);
+		press("configuration_item_Wood_minimum");
+		type(U"1");
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "501");
+		key(sitka::Key::Escape);
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "50");
+		type(U"7");
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "7") << "Escape selects the number it puts back";
+		key(sitka::Key::Enter);
 		type(U"12");
 		key(sitka::Key::Enter);
 		EXPECT_EQ(ruleOf().minAmount, 12U);
@@ -3878,14 +3851,23 @@ namespace world_sim::testing {
 		EXPECT_GT(context.overlays().size(), overlaysBefore) << "its menu stays open";
 		key(sitka::Key::Escape);
 
-		// Paste goes over a 0 as typing does.
-		static_cast<sitka::Component*>(shown("configuration_item_Stick_minimum"))->focus();
-		frame();
+		// A 0 is typed over wherever the caret is.
+		press("configuration_item_Stick_minimum");
+		press("configuration_item_Stick_minimum");
 		key(sitka::Key::Home);
-		platform->setClipboardText("25");
-		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
-		frame();
+		type(U"25");
 		EXPECT_EQ(textOf("configuration_item_Stick_minimum"), "25");
+		key(sitka::Key::Escape);
+		type(U"12");
+		key(sitka::Key::Enter);
+
+		// Paste goes over the number as typing does, and one with no digit in it leaves the number alone.
+		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"25", "25"}}) {
+			platform->setClipboardText(pasted);
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
+			frame();
+			EXPECT_EQ(textOf("configuration_item_Stick_minimum"), read);
+		}
 		key(sitka::Key::Escape);
 
 		// A number longer than the field is left as it is by going through the field.

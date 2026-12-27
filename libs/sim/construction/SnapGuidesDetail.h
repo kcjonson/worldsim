@@ -12,6 +12,7 @@
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
 #include "SnapEngine.h"
+#include "SnapShapes.h"
 
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
@@ -52,22 +53,11 @@ namespace construction::snap_guides {
 
 	enum class SnapTool { Foundation, Wall };
 
-	/// What a committed structure is: a foundation or a single wall segment. A corner and
-	/// a nearby direction share a structure when they name the same one.
-	enum class StructureKind { Foundation, WallSegment };
-
-	struct StructureKey {
-		StructureKind kind = StructureKind::Foundation;
-		std::uint64_t id = 0;
-
-		bool operator==(const StructureKey&) const = default;
-	};
-
 	/// Everything one guide study reads.
 	struct GuideContext {
 		const assets::SnappingConfig*		   snapping = nullptr;
-		const ConstructionWorld*			   world = nullptr;
-		const world::Frame*				   frame = nullptr;
+		const SnapShapes*					   shapes = nullptr; // in the frame the guides are drawn in
+		const ConstructionWorld*			   walls = nullptr;	 // the wall tool's, for the walls standing
 		const std::vector<::cedar::Vec2>* points = nullptr;
 		Vec2d								   cursor;
 		DrawingAids							   aids;
@@ -77,27 +67,28 @@ namespace construction::snap_guides {
 		int maxPoints = 32;
 	};
 
-	/// A committed corner within the guide range. Its structures and its edges are ranges
+	/// A committed corner within the guide range. It shares a structure with a nearby direction when they name the
+	/// same key. Its structures and its edges are ranges
 	/// into GuideStudy::cornerStructures and GuideStudy::cornerEdges.
 	struct GuideCorner {
 		Vec2d		point;
 		double		distanceMeters = 0.0;
 		double		axis = 0.0; // radians, the way its own frame's east runs in the drawing's
-		std::size_t order = 0;	 // foundations() then ring index, then vertices()
+		std::size_t order = 0;	// the shapes then ring index, then vertices()
 		std::size_t firstStructure = 0;
 		std::size_t structureCount = 0;
 		std::size_t firstEdge = 0;
 		std::size_t edgeCount = 0;
 	};
 
-	/// A committed edge of a structure the cursor may be near: a foundation ring edge, or
+	/// A committed edge of a structure the cursor may be near: a shape's ring edge, or
 	/// in the wall tool a wall segment's centerline.
 	struct NearbyEdge {
-		StructureKey structure;
+		ShapeKey	 structure;
 		Vec2d		 start;
 		Vec2d		 end;
 		Vec2d		 run; // the way it runs, as long as it was drawn: a wall's whole line, whatever piece of it this is
-		Vec2d		 inward;			// unit, a foundation edge's; zero for a wall
+		Vec2d		 inward;			// unit, a shape edge's; zero for a wall
 		double		 flushBefore = 0.0; // how far before `start` and past `end` a wall flush inside the edge still runs, to an
 		double		 flushPast = 0.0;	// inner corner's inset
 		double		 angle = 0.0; // radians, modulo 180 degrees, in [0, pi)
@@ -122,7 +113,7 @@ namespace construction::snap_guides {
 	/// (a range into GuideStudy::matchingStructures).
 	struct NearbyDirection {
 		double		 angle = 0.0;
-		StructureKey supplier;
+		ShapeKey	 supplier;
 		std::size_t	 firstMatchingStructure = 0;
 		std::size_t	 matchingStructureCount = 0;
 	};
@@ -196,15 +187,15 @@ namespace construction::snap_guides {
 
 		std::vector<GuideCorner>  corners; // in range, nearest first; the first cornersUsed are used
 		std::size_t				  cornersUsed = 0;
-		std::vector<StructureKey> cornerStructures;
+		std::vector<ShapeKey>	  cornerStructures;
 		std::vector<Vec2d>		  cornerEdges; // each edge from the corner on, a wall's as long as its drawn line
 		std::vector<SegmentId>	  vertexSegments; // scratch: one wall vertex's segments, sorted, while collecting corners
 
 		std::vector<NearbyEdge>		 edges; // every non-degenerate edge of a structure near the cursor or a placed point
 		std::vector<NearbyWalkEntry> walk;	// the edges in range, nearest first
-		std::vector<StructureKey>	 structuresInRange;
+		std::vector<ShapeKey>		 structuresInRange;
 		std::vector<NearbyDirection> directions;
-		std::vector<StructureKey>	 matchingStructures;
+		std::vector<ShapeKey>		 matchingStructures;
 
 		std::vector<Vec2d>				 nodeRuns; // scratch: the edges at one point
 		std::vector<GuideLine>			 lines;
@@ -237,9 +228,9 @@ namespace construction::snap_guides {
 	void collectShapeNodes(const GuideContext& context, GuideStudy& study);
 
 	/// Committed corners within guideRangeMeters, nearest first, capped at
-	/// guideCornerLimit (only with alignToExistingBuildings). Foundation ring vertices,
+	/// guideCornerLimit (only with alignToExistingBuildings). The shapes' ring vertices,
 	/// in the wall tool at their outer-face-flush inset, then in the wall tool wall
-	/// vertices. A foundation whose bounds are out of range is skipped whole.
+	/// vertices. A shape whose bounds are out of range is skipped whole.
 	void collectCorners(const GuideContext& context, GuideStudy& study);
 
 	/// The edges of the structures within guideRangeMeters of the cursor (only with

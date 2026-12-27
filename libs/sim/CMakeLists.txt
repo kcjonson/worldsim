@@ -116,9 +116,10 @@ add_library(sim
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
     construction/ItemSnap.cpp
-    construction/LockedRooms.cpp
+    construction/LockedDoors.cpp
     construction/MergeCheck.cpp
     construction/OpeningGeometry.cpp
+    construction/OutlineRules.cpp
     construction/RectangleSnap.cpp
     construction/RoomDetection.cpp
     construction/RoomHitTest.cpp
@@ -126,6 +127,7 @@ add_library(sim
     construction/SnapEngine.cpp
     construction/SnapGuidesDetail.cpp
     construction/SnapLengthsDetail.cpp
+    construction/SnapShapes.cpp
     construction/StructureFrame.cpp
     construction/WallJoin.cpp
     construction/WallShape.cpp

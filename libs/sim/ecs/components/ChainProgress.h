@@ -113,9 +113,11 @@ namespace ecs {
 		/// chain holds them from its start and not from a take.
 		bool carried = false;
 		/// The work fills a storage container up to its minimum: it was short of it, counting what others were bringing, when
-		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork), and ranks the
-		/// storage container above every one that is not short (ecs::destinationRank).
+		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork). It adds to
+		/// the work's score, and what it brings may come from any storage container (ecs::destinationRank).
 		bool refills = false;
+		/// The goods go into storage, not to a craft or a build site.
+		bool stocks = false;
 		/// The one thing the chain brings to storage by its id, a garment put away or what a hauler moves for its owner; none
 		/// for goods by name. A hauler claims the use of it until it is put (cargoOnClaims), and the room it takes as any goods.
 		EntityID uniqueItem = kInvalidEntity;

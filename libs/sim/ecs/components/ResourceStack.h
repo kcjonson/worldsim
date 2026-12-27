@@ -38,6 +38,9 @@ namespace ecs {
 struct ResourceStack {
 	uint32_t quantity = 0;
 	EntityID uniqueItem = kInvalidEntity; ///< the item itself, when its definition stacks to 1 (UniqueItem)
+	/// When its first goods were put down, dropped, or cut, on the simulation clock; none where no clock runs. What joins
+	/// them later has waited as long.
+	std::optional<double> waitingSince;
 };
 
 // Ground-drop spacing. Tuning is deferred; these are the only knobs.

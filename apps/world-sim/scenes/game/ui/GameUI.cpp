@@ -11,8 +11,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
-#include <utility>
 
 namespace world_sim {
 
@@ -29,8 +27,7 @@ namespace world_sim {
 		constexpr float kColonistPanelHeight = 380.0F;
 		constexpr float kRosterLeastHeight = 100.0F; // two cards, whatever is open under them
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
-		constexpr float		  kToastBottom = 130.0F;
-		constexpr std::size_t kMostToasts = 5;
+		constexpr float kToastBottom = 130.0F;
 
 		sitka::Layout absolute(sitka::Inset inset) {
 			return {.position = sitka::Position::Absolute, .inset = inset};
@@ -51,14 +48,7 @@ namespace world_sim {
 
 	GameUI::GameUI(const Args& args)
 		: root(args.root),
-		  onSelectionCleared(args.onSelectionCleared),
-		  lockedInWarning(LockedInWarning::Args{
-			  .show =
-				  [this, goTo = args.onGoToColonist](ecs::EntityID first, const std::string& names, std::function<void()> onDismissed) {
-					  showStandingWarning("Locked in", names, [goTo, first] { goTo(first); }, std::move(onDismissed));
-				  },
-			  .takeDown = [this] { takeDownStandingWarning(); },
-		  }) {
+		  onSelectionCleared(args.onSelectionCleared) {
 		const sitka::Theme& theme = root.get()->getContext()->getTheme();
 		// The HUD is the pointer's and the hotkeys': a click leaves no focus in it for Space or Enter to
 		// press again. The dialogs opened from it are their own, and take focus as ever.
@@ -201,7 +191,7 @@ namespace world_sim {
 			 .anchor = sitka::ToastAnchor::BottomRight,
 			 .spacing = 8.0F,
 			 .inset = {16.0F, 20.0F, kToastBottom, 16.0F},
-			 .maxToasts = kMostToasts,
+			 .maxToasts = 5,
 			 .toastWidth = 300.0F}
 		);
 
@@ -249,7 +239,6 @@ namespace world_sim {
 	}
 
 	GameUI::~GameUI() {
-		takeDownStandingWarning();
 		colonistDetailsDialog->close();
 		craftingDialog->close();
 		storageConfigDialog->close();
@@ -290,10 +279,6 @@ namespace world_sim {
 		const ecs::RoomDetectionSystem*		   roomDetection
 	) {
 		fitViewport(root.get()->getContext()->getViewport());
-
-		if (constructionWorld != nullptr) {
-			lockedInWarning.update(ecsWorld, *constructionWorld);
-		}
 
 		timeModel.refresh(ecsWorld, camera.center());
 		topBar.get()->updateData(timeModel, static_cast<int>(colonistListModel.colonists().size()));
@@ -398,53 +383,13 @@ namespace world_sim {
 		float				  autoDismissTime,
 		std::function<void()> onClick
 	) {
-		addToast({
+		toastStack.get()->add({
 			.title = title,
 			.message = message,
 			.severity = severity,
 			.autoDismissMs = static_cast<double>(autoDismissTime) * 1000.0,
 			.onPress = std::move(onClick),
 		});
-	}
-
-	sitka::Ref<sitka::Toast> GameUI::addToast(sitka::Toast::Args args) {
-		const std::vector<sitka::Ref<sitka::Toast>> shown = toastStack.get()->toasts();
-		if (shown.size() >= kMostToasts) {
-			const sitka::Toast* standing = standingWarningUp ? standingWarning.get() : nullptr;
-			const auto oldest = std::ranges::find_if(shown, [standing](const sitka::Ref<sitka::Toast>& toast) { return toast.get() != standing; });
-			if (oldest != shown.end() && oldest->get() != nullptr) {
-				oldest->get()->dismiss();
-			}
-		}
-		return toastStack.get()->add(std::move(args));
-	}
-
-	void GameUI::showStandingWarning(
-		const std::string& title, const std::string& message, std::function<void()> onPress, std::function<void()> onDismissed
-	) {
-		takeDownStandingWarning();
-		standingWarning = addToast({
-			.id = "standing_warning",
-			.title = title,
-			.message = message,
-			.severity = sitka::ToastSeverity::Warning,
-			.autoDismissMs = 0.0,
-			.onPress = std::move(onPress),
-			// Heard however it goes, so whoever takes it down lowers the flag first.
-			.onDismiss =
-				[this, onDismissed = std::move(onDismissed)] {
-					if (std::exchange(standingWarningUp, false) && onDismissed) {
-						onDismissed();
-					}
-				},
-		});
-		standingWarningUp = true;
-	}
-
-	void GameUI::takeDownStandingWarning() {
-		if (std::exchange(standingWarningUp, false) && standingWarning.get() != nullptr) {
-			standingWarning.get()->dismiss();
-		}
 	}
 
 	void GameUI::toggleTaskList() {
