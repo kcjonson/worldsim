@@ -12,6 +12,7 @@
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
 #include "scenes/game/ui/dialogs/OutfitsDialog.h"
 #include "scenes/game/ui/dialogs/PauseMenuDialog.h"
+#include "scenes/game/ui/dialogs/RenameFieldDialog.h"
 #include "scenes/game/ui/dialogs/StorageConfigDialog.h"
 #include "scenes/game/ui/dialogs/WorkPrioritiesDialog.h"
 #include "scenes/game/ui/models/ColonistListModel.h"
@@ -40,6 +41,7 @@
 #include <ecs/World.h>
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <fields/FieldStore.h>
 #include <world/camera/WorldCamera.h>
 #include <world/globe/GroundKeeper.h>
 
@@ -96,6 +98,8 @@ namespace world_sim {
 			std::function<void(construction::OpeningId door, construction::DoorSetting setting)>
 								 onDoorSetting; ///< Called when what a door does is picked in its panel
 			std::function<void()> onCancelRemoval;			///< Called when a floor removal panel's Cancel clicked
+			std::function<void(fields::FieldId field, const std::string& name)> onFieldRenamed; ///< Called with the name typed for a field
+			std::function<void(fields::FieldId field)> onRemoveField; ///< Called on the second press of a field panel's Remove field
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
 			MarkOrderCallbacks	  markOrders;				///< A world thing's order button (Chop, Cancel chop) and its press
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; ///< Called when an item is given to a colonist, or shared
@@ -138,7 +142,8 @@ namespace world_sim {
 			const assets::RecipeRegistry&		   recipeRegistry,
 			const Selection&					   selection,
 			const construction::ConstructionWorld* constructionWorld = nullptr,
-			const ecs::RoomDetectionSystem*		   roomDetection = nullptr
+			const ecs::RoomDetectionSystem*		   roomDetection = nullptr,
+			const fields::FieldStore*			   fieldStore = nullptr
 		);
 
 		// The minimap is measured from the crash site, its window's centre.
@@ -233,6 +238,7 @@ namespace world_sim {
 		std::unique_ptr<WorkPrioritiesDialog>  workPrioritiesDialog;
 		std::unique_ptr<ConditionsDialog>	   conditionsDialog;
 		std::unique_ptr<OutfitsDialog>		   outfitsDialog;
+		std::unique_ptr<RenameFieldDialog>	   renameFieldDialog;
 		std::unique_ptr<PauseMenuDialog>	   pauseMenuDialog;
 
 		TimeModel			timeModel;

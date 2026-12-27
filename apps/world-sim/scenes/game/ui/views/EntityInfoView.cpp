@@ -128,6 +128,8 @@ namespace world_sim {
 			  .onDemolishOpening = args.onDemolishOpening,
 			  .onDoorSetting = args.onDoorSetting,
 			  .onCancelRemoval = args.onCancelRemoval,
+			  .onRenameField = args.onRenameField,
+			  .onRemoveField = args.onRemoveField,
 			  .markOrders = args.markOrders,
 			  .onOwnerChosen = args.onOwnerChosen,
 			  .onWearerChosen = args.onWearerChosen,
@@ -352,11 +354,12 @@ namespace world_sim {
 		const assets::RecipeRegistry&		   recipeRegistry,
 		const Selection&					   selection,
 		const construction::ConstructionWorld* constructionWorld,
-		const ecs::RoomDetectionSystem*		   roomDetection
+		const ecs::RoomDetectionSystem*		   roomDetection,
+		const fields::FieldStore*			   fieldStore
 	) {
 		const auto updateType = model.refresh(
 			selection, world, movers, assetRegistry, recipeRegistry, modelCallbacks, getContext()->getClock().now(), constructionWorld,
-			roomDetection
+			roomDetection, fieldStore
 		);
 		switch (updateType) {
 			case EntityInfoModel::UpdateType::None:

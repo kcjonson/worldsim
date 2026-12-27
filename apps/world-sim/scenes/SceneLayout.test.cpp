@@ -214,6 +214,13 @@ namespace world_sim::testing {
 							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
 							drawingSystem->world().setDoorSetting(door, setting);
 						},
+					.onFieldRenamed =
+						[this](fields::FieldId field, const std::string& name) { EXPECT_EQ(fieldStore.rename(field, name), ""); },
+					.onRemoveField =
+						[this](fields::FieldId field) {
+							selection.reset();
+							EXPECT_EQ(fieldStore.remove(field), "");
+						},
 					.onOwnerChosen = [this](ecs::EntityID item, ecs::EntityID colonist) { ecs::setOwner(world, item, colonist); },
 					.onWearerChosen =
 						[this](ecs::EntityID item, ecs::EntityID colonist) { chooseWearer(world, assets::AssetRegistry::Get(), item, colonist); },
@@ -290,7 +297,9 @@ namespace world_sim::testing {
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
 					selection.value_or(ColonistSelection{.entityId = spawned.colonist}),
-					&drawingSystem->world()
+					&drawingSystem->world(),
+					nullptr,
+					&fieldStore
 				);
 			}
 
@@ -1562,6 +1571,56 @@ namespace world_sim::testing {
 		EXPECT_EQ(rowsRead(), "Points: 0  Rows: -");
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
+	}
+
+	TEST_F(SceneLayout, AFieldsPanelRenamesItAndRemovesItOnASecondPress) {
+		HudScene&						scene = openHud();
+		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
+		const fields::FieldStore::Added added = scene.fields().add(construction::test::landingFrame(), outline, 45'000);
+		ASSERT_EQ(added.refusal, "");
+		const auto nameShown = [this] { return shownWords("entity_info_name"); };
+		const auto removeLabel = [this] {
+			const auto* button = static_cast<const sitka::Button*>(shown("entity_action_remove_field"));
+			return button != nullptr ? button->getLabel() : std::string{"(none)"};
+		};
+		scene.selection = FieldSelection{added.id};
+		frame();
+		frame();
+		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1"});
+		const std::vector<std::string> rows = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(rows, "Area: 80.0 m\xC2\xB2"), rows.end());
+		EXPECT_NE(std::ranges::find(rows, "Row direction: 45\xC2\xB0"), rows.end());
+		EXPECT_EQ(lintEverywhere(), "");
+
+		press("entity_action_rename_field");
+		frame();
+		ASSERT_NE(shown("rename_field_name"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+		for (const char letter : std::string(" east")) {
+			platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+		}
+		frame();
+		press("rename_field_accept");
+		frame();
+		frame();
+		EXPECT_EQ(shown("rename_field_name"), nullptr);
+		EXPECT_EQ(scene.fields().get(added.id)->name, "Field 1 east");
+		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1 east"});
+
+		press("entity_action_remove_field");
+		frame();
+		EXPECT_NE(scene.fields().get(added.id), nullptr);
+		EXPECT_EQ(removeLabel(), "Confirm removal");
+		scene.selection.reset();
+		frame();
+		scene.selection = FieldSelection{added.id};
+		frame();
+		EXPECT_EQ(removeLabel(), "Remove field") << "selected again, it asks again";
+		press("entity_action_remove_field");
+		frame();
+		press("entity_action_remove_field");
+		frame();
+		EXPECT_EQ(scene.fields().get(added.id), nullptr);
 	}
 
 	// Modify draws in Freeform whatever the foundation tool setting, so the strip shows no tool picker,

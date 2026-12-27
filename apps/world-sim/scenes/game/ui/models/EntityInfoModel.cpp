@@ -14,6 +14,7 @@
 #include <ecs/systems/WallStandPoint.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace world_sim {
 
@@ -78,6 +79,8 @@ bool CachedSelection::matches(const Selection& selection) const {
 				return type == Type::Foundation && foundationId == sel.id;
 			} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
 				return type == Type::FloorRemoval && removalId == sel.id;
+			} else if constexpr (std::is_same_v<T, FieldSelection>) {
+				return type == Type::Field && fieldId == sel.id;
 			} else if constexpr (std::is_same_v<T, RoomSelection>) {
 				return type == Type::Room && roomId == sel.roomId;
 			}
@@ -108,6 +111,7 @@ void CachedSelection::update(const Selection& selection) {
 			wallSegmentId = construction::kInvalidSegment;
 			openingId = construction::kInvalidOpening;
 			removalId = construction::kInvalidRemoval;
+			fieldId = fields::kInvalidField;
 			roomId = 0;
 
 			if constexpr (std::is_same_v<T, NoSelection>) {
@@ -152,6 +156,9 @@ void CachedSelection::update(const Selection& selection) {
 			} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
 				type = Type::FloorRemoval;
 				removalId = sel.id;
+			} else if constexpr (std::is_same_v<T, FieldSelection>) {
+				type = Type::Field;
+				fieldId = sel.id;
 			} else if constexpr (std::is_same_v<T, RoomSelection>) {
 				type = Type::Room;
 				roomId = sel.roomId;
@@ -174,7 +181,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	const Callbacks&							   callbacks,
 	double										   nowMs,
 	const construction::ConstructionWorld* constructionWorld,
-	const ecs::RoomDetectionSystem*				   roomDetection
+	const ecs::RoomDetectionSystem*				   roomDetection,
+	const fields::FieldStore*					   fieldStore
 ) {
 	if (std::holds_alternative<NoSelection>(selection)) {
 		if (visible) {
@@ -199,6 +207,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	bool selectionChanged = !cachedSelection.matches(selection);
 	if (selectionChanged) {
 		cachedSelection.update(selection);
+		fieldRemovalAsked = false;
 	}
 
 	// Determine update type (structure update if selection changed or layout mode changed)
@@ -300,6 +309,21 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		);
 	} else if (const auto* removalSel = std::get_if<FloorRemovalSelection>(&selection); removalSel != nullptr && constructionWorld != nullptr) {
 		contentData = adaptFloorRemoval(world, *constructionWorld, *removalSel, callbacks.onCancelRemoval);
+	} else if (const auto* fieldSel = std::get_if<FieldSelection>(&selection); fieldSel != nullptr && fieldStore != nullptr) {
+		if (const fields::Field* field = fieldStore->get(fieldSel->id); field != nullptr) {
+			FieldActions actions{.removalAsked = fieldRemovalAsked};
+			if (callbacks.onRenameField) {
+				actions.onRename = [rename = callbacks.onRenameField, id = field->id, name = field->name] { rename(id, name); };
+			}
+			if (callbacks.onRemoveField) {
+				actions.onRemove = [this, remove = callbacks.onRemoveField, id = field->id] {
+					if (std::exchange(fieldRemovalAsked, !fieldRemovalAsked)) {
+						remove(id);
+					}
+				};
+			}
+			contentData = adaptField(*field, actions);
+		}
 	} else if (const auto* roomSel = std::get_if<RoomSelection>(&selection);
 			   roomSel != nullptr && roomDetection != nullptr && constructionWorld != nullptr) {
 		const auto& rooms = roomDetection->rooms();

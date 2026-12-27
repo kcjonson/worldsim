@@ -100,6 +100,8 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
+#include <fields/FieldEntity.h>
+#include <fields/FieldStore.h>
 #include <world/rendering/DrawnMovers.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 
@@ -258,6 +260,8 @@ namespace {
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
+				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
 				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount(point, defName);
 				},
@@ -1088,7 +1092,8 @@ namespace {
 				recipeRegistry,
 				m_selectionSystem->current(),
 				&m_drawingSystem->world(),
-				&ecsWorld->getSystem<ecs::RoomDetectionSystem>()
+				&ecsWorld->getSystem<ecs::RoomDetectionSystem>(),
+				&simulation->fields()
 			);
 
 			// Push drawing-tool status to the config strip (drives its readouts and
@@ -1840,6 +1845,27 @@ namespace {
 			if (order != ecs::kInvalidEntity) {
 				simulation->removeLater(order);
 			}
+		}
+
+		void handleRenameField(fields::FieldId field, const std::string& name) {
+			if (const std::string refusal = simulation->fields().rename(field, name); !refusal.empty()) {
+				LOG_WARNING(Game, "Cannot rename field #%llu: %s", static_cast<unsigned long long>(field), refusal.c_str());
+			}
+		}
+
+		void handleRemoveField(fields::FieldId id) {
+			const fields::Field* field = simulation->fields().get(id);
+			if (field == nullptr) {
+				return;
+			}
+			const std::string name = field->name;
+			// Its entity goes at once, so nothing may still have it selected.
+			m_selectionSystem->clearSelection();
+			if (const std::string refusal = fields::removeField(*ecsWorld, simulation->fields(), id); !refusal.empty()) {
+				LOG_WARNING(Game, "Cannot remove field #%llu: %s", static_cast<unsigned long long>(id), refusal.c_str());
+				return;
+			}
+			gameUI->pushNotification("Field removed", name, sitka::ToastSeverity::Info);
 		}
 
 		/// Handle Modify from a foundation's info panel: switch world input to the Modify

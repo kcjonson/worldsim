@@ -76,6 +76,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/OutfitsDialog.cpp
     scenes/game/ui/dialogs/OutfitsModel.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
+    scenes/game/ui/dialogs/RenameFieldDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
     scenes/game/ui/dialogs/storage/GarmentPictures.cpp

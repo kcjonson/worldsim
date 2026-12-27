@@ -7,6 +7,7 @@
 #include "scenes/game/ui/adapters/StorageAdapter.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/RowDirection.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
@@ -696,6 +697,26 @@ namespace world_sim {
 			);
 		}
 
+		return content;
+	}
+
+	PanelContent adaptField(const fields::Field& field, const FieldActions& actions) {
+		PanelContent content;
+		content.title = field.name;
+		content.slots.push_back(TextSlot{"Area", areaText(geometry::signedAreaSquareMeters(field.ring))});
+		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(field.rowMillidegrees)});
+		if (actions.onRename) {
+			content.slots.push_back(ActionButtonSlot{.role = "rename_field", .label = "Rename", .onClick = actions.onRename});
+		}
+		if (actions.onRemove) {
+			content.slots.push_back(
+				ActionButtonSlot{
+					.role = "remove_field",
+					.label = actions.removalAsked ? "Confirm removal" : "Remove field",
+					.onClick = actions.onRemove,
+				}
+			);
+		}
 		return content;
 	}
 
