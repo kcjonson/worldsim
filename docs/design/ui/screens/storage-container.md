@@ -33,7 +33,7 @@ A [dialog](../design-system/components.md) titled with the container's name. Und
 
 The dialog is as wide and as tall as the larger tab needs when it opens, Configuration with every category open, and keeps that size on both tabs for as long as it's open. Past the height of the screen the rows scroll under the headings.
 
-On both tabs, a cell whose column has nothing to say about its row holds a small, very faint dash, so the columns still read as columns. Only the problem icon's place is left empty.
+On both tabs, a cell whose column has nothing to say about its row holds a small, very faint dash, so the columns still read as columns.
 
 ### Configuration
 
@@ -42,11 +42,10 @@ One table: a row for each category the container can hold, and under it one for 
 | Column | What it holds |
 |---|---|
 | Takes | a tick and the name |
-| Current | how many are in it, as in the panel; a dash for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour |
+| Current | how many are in it, as in the panel; a dash for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour; and last the problem icon, when there is a problem |
 | Priority | Critical, High, Medium, or Low |
 | Minimum | a number |
 | Maximum | a number, or "No limit", which is slightly greyed so that the limits somebody set stand out |
-| (no heading) | the problem icon |
 
 **Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum.
 
@@ -54,7 +53,7 @@ One table: a row for each category the container can hold, and under it one for 
 
 **Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, minimum, and maximum, and changing the category's changes every item under it that still has the same three. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's change. An item whose three values are all the same as its category's follows the category again.
 
-**The problem icon.** A warning icon in the critical colour ends the row of an item that is short of a minimum of its own while something keeps the colony from getting more. Resting the pointer on it says what:
+**The problem icon.** A warning icon in the critical colour stands right after the count, in Current, for an item that is short of a minimum of its own while something keeps the colony from getting more. Resting the pointer on it says what:
 
 - "Needs an Axe"
 - "The only Axe is Ana's", "Every Axe is Ana's", or "Every Axe is somebody's"
@@ -112,3 +111,5 @@ On Move in the dialog: "I guess \"move\" doesn't need to be in the full pane".
 On cells left empty: "columns that don't apply to a particular cell should have a small very light dash in their cells to hold the table structure better".
 
 On "No limit" at full strength: "\"No Limit\" should be slightly greyed out, takes up too much visual weight now".
+
+On the icon at the end of the row: "lets put the red ! in the current column".
