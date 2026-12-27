@@ -87,10 +87,10 @@ namespace world_sim {
 		}
 		switch (markPress(thing->mark)) {
 			case MarkPress::Mark:
-				applyOrder(marks, {.change = OrderChange::Mark, .things = {*thing}}, now);
+				applyOrder(from.world, marks, {.change = OrderChange::Mark, .things = {*thing}}, now);
 				return;
 			case MarkPress::Unmark:
-				applyOrder(marks, {.change = OrderChange::Unmark, .things = {*thing}}, now);
+				applyOrder(from.world, marks, {.change = OrderChange::Unmark, .things = {*thing}}, now);
 				return;
 			case MarkPress::Leave:
 				return;

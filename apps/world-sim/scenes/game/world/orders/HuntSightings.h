@@ -1,7 +1,7 @@
 #pragma once
 
 // Where the player last saw each hunted creature (colony-orders.md, How a mark looks): its sprite's top, which its hunt
-// badge stands over. The top follows the creature while it is in sight and holds while it is not, so the badge tells
+// badge stands over. The top follows the creature as drawn while it is in sight and holds while it is not, so the badge tells
 // nothing of where the creature has gone; a mark on a creature never seen has no top, and no badge, until a colonist
 // first sees it. A held badge is the player's own handle on his mark, so the order tools and selection find the
 // creature by it (OrderTool.h, orderCreature). Kept by the game scene, beside what draws the badges, not in the sim.
@@ -13,6 +13,7 @@
 #include <ecs/World.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/rendering/DrawnMovers.h>
 #include <world/rendering/TemplateBounds.h>
 
 #include <glm/vec2.hpp>
@@ -25,11 +26,11 @@
 namespace world_sim {
 
 	/// A hunted creature's badge top carried a frame on from `last`: its sprite's top while it lives, is drawn (has an
-	/// Appearance), and stands in sight, and `last` otherwise. Sprite boxes are read through `boxes`;
-	/// `ground` is the camera's.
+	/// Appearance), and stands in sight, and `last` otherwise. `movers` has where it is drawn; sprite boxes are read
+	/// through `boxes`; `ground` is the camera's.
 	[[nodiscard]] std::optional<world::WorldPoint> followSighting(
-		std::optional<world::WorldPoint> last, const ecs::World& world, ecs::EntityID creature, const PlayerSight& sight,
-		worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
+		std::optional<world::WorldPoint> last, const ecs::World& world, const worldview::DrawnMovers& movers, ecs::EntityID creature,
+		const PlayerSight& sight, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
 	);
 
 	/// Where a badge draws on the screen: the camera and view it is drawn through, and logical px per ui px.
@@ -47,8 +48,8 @@ namespace world_sim {
 		/// a top goes with its mark. The marks are walked only when their version moves; a frame walks the hunted
 		/// creatures alone.
 		void update(
-			const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes,
-			const world::GroundTurn& ground
+			const ecs::World& world, const worldview::DrawnMovers& movers, const ecs::MarkRegistry& marks, const PlayerSight& sight,
+			worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
 		);
 
 		/// Where the player last saw `creature`'s top; none while no mark is on it, or before he first saw it.
@@ -56,8 +57,9 @@ namespace world_sim {
 
 		/// The marked creatures out of sight whose held badge is under `at` (logical px), nearest first. A held badge
 		/// merged into a cluster is found by its own place, not the cluster's (a drag over the cluster finds them all).
-		[[nodiscard]] std::vector<ecs::EntityID>
-		heldBadgesUnder(glm::vec2 at, const BadgeScreen& screen, const ecs::World& world, const PlayerSight& sight) const;
+		[[nodiscard]] std::vector<ecs::EntityID> heldBadgesUnder(
+			glm::vec2 at, const BadgeScreen& screen, const ecs::World& world, const worldview::DrawnMovers& movers, const PlayerSight& sight
+		) const;
 
 	  private:
 		std::map<ecs::EntityID, std::optional<world::WorldPoint>> tops;

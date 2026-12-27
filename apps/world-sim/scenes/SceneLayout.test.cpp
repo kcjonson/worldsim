@@ -275,6 +275,7 @@ namespace world_sim::testing {
 					camera,
 					ground.keeper(),
 					world,
+					movers,
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
 					selection.value_or(ColonistSelection{.entityId = spawned.colonist}),
@@ -397,6 +398,7 @@ namespace world_sim::testing {
 				).conditions; // the world's outfits read them
 			ecs::World						 world;
 			const world_sim::DevLanding		 landing{ecs::test::kLanding};
+			const worldview::DrawnMovers	 movers;
 			world::WorldCamera				 camera;
 			world::globe::test_support::MadeUpGround ground{world::WorldGrid::active().planet()};
 			Entities						 spawned;

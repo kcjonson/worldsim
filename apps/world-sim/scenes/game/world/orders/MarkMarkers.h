@@ -48,6 +48,10 @@ namespace sitka {
 	class IconService;
 } // namespace sitka
 
+namespace worldview {
+	class DrawnMovers;
+}
+
 namespace world_sim {
 
 	/// An order tool on, and the drag it has under way.
@@ -83,10 +87,11 @@ namespace world_sim {
 			/// The spawned harvestables (ecs/SpawnedThings.h); a mark on one has its badge too.
 			const ecs::SpawnedHarvestables&	 spawned;
 			/// The creatures a hunt mark is on, the badge tops the player last saw them under, and what he sees now.
-			const ecs::World&	 world;
-			const HuntSightings& sightings;
-			const PlayerSight&	 sight;
-			/// The sprite boxes a drag's lone creature badge is read from, over the creature where it is now. Its top is
+			const ecs::World&			  world;
+			const worldview::DrawnMovers& movers;
+			const HuntSightings&		  sightings;
+			const PlayerSight&			  sight;
+			/// The sprite boxes a drag's lone creature badge is read from, over the creature where it is drawn. Its top is
 			/// never kept: a preview is no mark, so it never stands in for the held top of one.
 			worldview::TemplateBoundsCache& boxes;
 			const world::WorldCamera&		 camera;

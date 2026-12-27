@@ -1692,6 +1692,7 @@ namespace world_sim {
 			.placement = *m_ctx.placementIndex,
 			.spawned = marks->spawnedHarvestables(),
 			.world = *m_ctx.world,
+			.movers = *m_ctx.movers,
 			.entries = *m_ctx.entries,
 			.registry = assets::AssetRegistry::Get(),
 			.marks = registry,
@@ -1725,6 +1726,7 @@ namespace world_sim {
 			things = {*nearest};
 		}
 		const std::size_t count = world_sim::applyOrder(
+			*m_ctx.world,
 			registry,
 			{.change = clearing ? world_sim::OrderChange::Unmark : world_sim::OrderChange::Mark, .things = std::move(things)},
 			simulationSeconds(*m_ctx.world)

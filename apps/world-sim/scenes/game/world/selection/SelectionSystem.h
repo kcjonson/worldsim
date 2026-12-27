@@ -21,11 +21,13 @@
 #include <cedar/math/Types.h>
 #include <polygon/Polygon.h> // geometry::Ring
 #include <world/camera/WorldCamera.h>
+#include <world/rendering/DrawnMovers.h>
 #include <world/rendering/ViewFrame.h>
 #include <world/rendering/SelectionOutline.h>		 // entity outline injected into the depth-sort pass
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -71,6 +73,8 @@ class SelectionSystem {
 		world::WorldCamera*				 camera;
 		assets::PlacementExecutor*		 placementExecutor;
 		construction::ConstructionWorld* constructionWorld;
+		/// Where colonists and animals are drawn, which is where they are clicked and outlined.
+		const worldview::DrawnMovers* movers;
 		/// What draws the entities, whose figures are clicked and outlined as it last drew them; none draws no figure.
 		worldview::DynamicEntityRenderSystem* renderSystem = nullptr;
 		Callbacks							  callbacks;
@@ -131,6 +135,10 @@ class SelectionSystem {
 	/// Metres from a point as the view lies there, which is how things on the ground are drawn and hit.
 	[[nodiscard]] worldview::ViewFrame viewAt(world::WorldPoint point) const;
 
+	/// `entity` as it is drawn: a mover as `movers` shows it, anything else where it stands, which way it faces. None for a
+	/// mover not drawn, and for what stands nowhere.
+	[[nodiscard]] std::optional<worldview::DrawnMover> drawn(ecs::EntityID entity) const;
+
 	/// Stable identity for a candidate: (variant type index, entity/structure id).
 	/// Used to detect "the same stack is under the cursor" between clicks so repeated
 	/// same-spot clicks cycle through it. NoSelection has no key (never a candidate).
@@ -146,6 +154,7 @@ class SelectionSystem {
 	world::WorldCamera*				 camera = nullptr;
 	assets::PlacementExecutor*		 placementExecutor = nullptr;
 	construction::ConstructionWorld* constructionWorld = nullptr;
+	const worldview::DrawnMovers*		  movers = nullptr;
 	worldview::DynamicEntityRenderSystem* renderSystem = nullptr;
 	Callbacks							  callbacks;
 

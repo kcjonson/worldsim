@@ -27,6 +27,8 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Location.h>
+#include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
@@ -90,11 +92,13 @@ namespace {
 				.camera = &seen.camera,
 				.placementExecutor = placement.get(),
 				.constructionWorld = &construction,
+				.movers = &movers,
 				.callbacks = {}
 			});
 		}
 
 		void clickAt(glm::vec2 meters) {
+			worldview::test::showNow(seen.world, movers);
 			selection->clearSelection();
 			const glm::vec2 screen = seen.screenOf(meters);
 			selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
@@ -138,6 +142,7 @@ namespace {
 
 		world_sim::testing::SeenWorld				seen;
 		construction::ConstructionWorld				construction;
+		worldview::DrawnMovers						movers;
 		std::unique_ptr<assets::PlacementExecutor>	placement;
 		std::unique_ptr<world_sim::SelectionSystem> selection;
 	};
@@ -295,19 +300,19 @@ TEST_F(SelectionVisibilityTest, AMoverWithACapabilityIsNotAGroundThing) {
 
 TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisible) {
 	seen.addColonist({0.0F, 0.0F}, 15.0F);
-	const auto addMover = [this](glm::vec2 at) {
-		const ecs::EntityID mover = addPile(at);
-		seen.world.addComponent<ecs::AgentRadius>(mover, ecs::AgentRadius{});
-		return mover;
+	const auto addAnimal = [this](glm::vec2 at) {
+		const ecs::EntityID animal = addMarker(at, kPlain);
+		seen.world.addComponent<ecs::AgentRadius>(animal, ecs::AgentRadius{});
+		seen.world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{});
 	};
-	addMover({10.0F, 0.0F});
-	addMover({30.0F, 0.0F});
+	addAnimal({10.0F, 0.0F});
+	addAnimal({30.0F, 0.0F});
 	seen.look();
 	ASSERT_TRUE(seen.visibility.isVisible(ecs::test::pointFromLanding({10.0F, 0.0F})));
 	ASSERT_TRUE(seen.visibility.isSeen(ecs::test::pointFromLanding({30.0F, 0.0F})));
 	ASSERT_FALSE(seen.visibility.isVisible(ecs::test::pointFromLanding({30.0F, 0.0F})));
 	clickAt({10.0F, 0.0F});
-	EXPECT_TRUE(selected<world_sim::ResourcePileSelection>());
+	EXPECT_TRUE(selected<world_sim::AnimalSelection>());
 	clickAt({30.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
@@ -344,7 +349,12 @@ namespace {
 			ASSERT_NE(load("Box"), nullptr);
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
-				.world = &seen.world, .camera = &seen.camera, .placementExecutor = placement.get(), .constructionWorld = &construction, .callbacks = {}
+				.world = &seen.world,
+				.camera = &seen.camera,
+				.placementExecutor = placement.get(),
+				.constructionWorld = &construction,
+				.movers = &movers,
+				.callbacks = {}
 			});
 		}
 
@@ -404,6 +414,7 @@ namespace {
 		const world::WorldPoint						byThePole = world::test::pointAt(worldview::test::kTurningPlace);
 		world_sim::testing::SeenWorld				seen;
 		construction::ConstructionWorld				construction;
+		worldview::DrawnMovers						movers;
 		std::unique_ptr<assets::PlacementExecutor>	placement;
 		std::unique_ptr<world_sim::SelectionSystem> selection;
 	};
@@ -685,6 +696,7 @@ namespace {
 				.camera = &seen.camera,
 				.placementExecutor = nullptr,
 				.constructionWorld = &construction,
+				.movers = &movers,
 				.renderSystem = &render,
 				.callbacks = {}
 			});
@@ -748,6 +760,51 @@ TEST_F(SelectionAnimatedOutlineTest, AWildAnimalOutOfSightHasNoOutline) {
 	EXPECT_FALSE(selection->buildEntityOutline().valid) << "out of sight";
 }
 
+// The picture may be behind the simulation: a mover is clicked and outlined where the player sees it, and nothing is
+// found where it has got to since.
+TEST_F(SelectionAnimatedOutlineTest, AMoverIsClickedAndOutlinedWhereItIsDrawn) {
+	const ecs::EntityID colonist = addSelected("Test_Still");
+	const ecs::EntityID deer = seen.world.createEntity();
+	ecs::setPosition(seen.world, deer, ecs::test::pointFromLanding({6.0F, 4.37F}));
+	seen.world.addComponent<ecs::Rotation>(deer, ecs::Rotation{0.0F});
+	seen.world.addComponent<ecs::Appearance>(deer, ecs::Appearance{"Test_Still", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
+	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+	seen.visibility.setRevealed(true);
+	movers.record(seen.world, 1.0);
+	const double before = movers.latest();
+	for (const ecs::EntityID mover : {colonist, deer}) {
+		seen.world.addComponent<ecs::Velocity>(mover, ecs::Velocity{{1.0F, 0.0F}});
+		ecs::setPosition(seen.world, mover, seen.world.getComponent<ecs::Location>(mover)->point + glm::vec2{1.0F, 0.0F});
+	}
+	movers.record(seen.world, 1.0);
+
+	const auto clicked = [&](glm::vec2 meters) -> ecs::EntityID {
+		selection->clearSelection();
+		const glm::vec2 screen = seen.screenOf(meters);
+		selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+		if (const auto* picked = std::get_if<world_sim::ColonistSelection>(&selection->current())) {
+			return picked->entityId;
+		}
+		const auto* animal = std::get_if<world_sim::AnimalSelection>(&selection->current());
+		return animal != nullptr ? animal->entityId : ecs::kInvalidEntity;
+	};
+	movers.showAt(before);
+	render.collect(seen.world, movers);
+	EXPECT_EQ(clicked({3.0F, 4.3F}), colonist);
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	EXPECT_EQ(outline.pieces.front().anchorY, render.getRenderData().front().anchorY);
+	const std::vector<cedar::Vec2>& ring = outline.pieces.front().lines.front();
+	const auto [left, right] = std::ranges::minmax_element(ring, {}, &cedar::Vec2::x);
+	EXPECT_NEAR((left->x + right->x) / 2.0F, render.getRenderData().front().position.x, 0.05F) << "round him as he is drawn";
+	EXPECT_EQ(clicked({6.0F, 4.3F}), deer);
+	EXPECT_EQ(clicked({4.0F, 4.3F}), ecs::kInvalidEntity) << "where he truly is";
+	EXPECT_EQ(clicked({7.0F, 4.3F}), ecs::kInvalidEntity);
+	movers.showAt(movers.latest());
+	EXPECT_EQ(clicked({4.0F, 4.3F}), colonist) << "once the picture has got there";
+}
+
 TEST_F(SelectionAnimatedOutlineTest, AnEntityWithNoMotionHasItsOutlineOverIt) {
 	(void)addSelected("Test_Still");
 	seen.look();
@@ -776,6 +833,7 @@ namespace {
 				.camera = &seen.camera,
 				.placementExecutor = nullptr,
 				.constructionWorld = &construction,
+				.movers = &movers,
 				.renderSystem = &render,
 				.callbacks = {}
 			});

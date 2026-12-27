@@ -39,6 +39,10 @@ namespace ecs {
 	struct Thoughts;
 	struct NeedsComponent;
 }
+namespace worldview {
+	class DrawnMovers;
+}
+
 namespace world {
 	class WorldCamera;
 }
@@ -98,6 +102,7 @@ namespace world_sim {
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
 		ecs::SystemCost*						  collectCost = nullptr; // collecting the entities for drawing, for the cost view
+		const worldview::DrawnMovers*			  movers = nullptr; // where the animals the mark verb finds are drawn
 		const ecs::WildAnimals*					  wildAnimals = nullptr; // the wild creatures, which spawn= spawns as animals
 		std::function<ChunkDrawMemory(world::ChunkCoordinate)> chunkDrawing; // what drawing holds for a chunk, for the chunks view
 

@@ -187,10 +187,7 @@ namespace {
 				.onSelected = [this](const world_sim::Selection& selection) { m_selectionSystem->setSelection(selection); },
 				.onColonistFollowed =
 					[this](ecs::EntityID entityId) {
-						// Center camera on colonist position
-						if (const auto* location = ecsWorld->getComponent<ecs::Location>(entityId)) {
-							m_camera->setCenter(location->point);
-						}
+						centerOn(entityId);
 					},
 				.onGoToColonist = [this](ecs::EntityID colonist) { goToColonist(colonist); },
 				.onColonistControlToggle =
@@ -419,6 +416,7 @@ namespace {
 				.camera = m_camera.get(),
 				.placementExecutor = m_placementExecutor.get(),
 				.constructionWorld = &m_drawingSystem->world(),
+				.movers = &drawnMovers,
 				.renderSystem = entityRender.get(),
 				.callbacks = {.onSelectionChanged = [this](const world_sim::Selection& sel) {
 					// Control is bound to selection: when the selection moves off the controlled
@@ -456,6 +454,7 @@ namespace {
 				.roomShade = &roomShade,
 				.entries = &entries,
 				.collectCost = &collectCost,
+				.movers = &drawnMovers,
 				.wildAnimals = &wildAnimals,
 				.chunkDrawing = [this](world::ChunkCoordinate chunk) {
 					const worldview::EntityRenderer::ChunkBytes		  entities = m_entityRenderer->chunkBytes(chunk);
@@ -1076,6 +1075,7 @@ namespace {
 				*m_camera,
 				ground->keeper(),
 				*ecsWorld,
+				drawnMovers,
 				assetRegistry,
 				recipeRegistry,
 				m_selectionSystem->current(),
@@ -1220,13 +1220,16 @@ namespace {
 
 			// The player's marks, a hunted creature's over where he last saw it.
 			const world_sim::PlayerSight sight = world_sim::PlayerSight::of(*ecsWorld);
-			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes, m_camera->ground());
+			huntSightings.update(
+				*ecsWorld, drawnMovers, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes, m_camera->ground()
+			);
 			markMarkers.render({
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 				.entries = entries,
 				.placement = *m_placementExecutor,
 				.spawned = spawnedHarvestables(),
 				.world = *ecsWorld,
+				.movers = drawnMovers,
 				.sightings = huntSightings,
 				.sight = sight,
 				.boxes = spriteBoxes,
@@ -1243,7 +1246,7 @@ namespace {
 
 			// Colonists in a mood episode.
 			episodeMarkers.render(
-				*ecsWorld, entityRender->figureDrawing(), *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
+				*ecsWorld, drawnMovers, entityRender->figureDrawing(), *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
 				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)},
 				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), spriteBoxes
 			);
@@ -1755,8 +1758,13 @@ namespace {
 				return;
 			}
 			m_selectionSystem->selectColonist(colonist);
-			if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
-				m_camera->setCenter(location->point);
+			centerOn(colonist);
+		}
+
+		/// Moves the camera to where a colonist is drawn.
+		void centerOn(ecs::EntityID colonist) {
+			if (const std::optional<worldview::DrawnMover> shown = drawnMovers.shown(colonist)) {
+				m_camera->setCenter(shown->place);
 			}
 		}
 
@@ -2043,6 +2051,7 @@ namespace {
 				.placement = *m_placementExecutor,
 				.spawned = spawnedHarvestables(),
 				.world = *ecsWorld,
+				.movers = drawnMovers,
 				.entries = entries,
 				.registry = assets::AssetRegistry::Get(),
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
@@ -2056,7 +2065,7 @@ namespace {
 			return huntSightings.heldBadgesUnder(
 				at,
 				{.camera = *m_camera, .viewportW = logicalWidth, .viewportH = logicalHeight, .pixelsPerMeter = kPixelsPerMeter, .uiScale = ui().getScale()},
-				*ecsWorld, world_sim::PlayerSight::of(*ecsWorld)
+				*ecsWorld, drawnMovers, world_sim::PlayerSight::of(*ecsWorld)
 			);
 		}
 
@@ -2156,7 +2165,8 @@ namespace {
 				);
 			}
 			world_sim::applyOrder(
-				ecsWorld->getSystem<ecs::MarkSystem>().registry(), plan, ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
+				*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), plan,
+				ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
 			);
 		}
 
