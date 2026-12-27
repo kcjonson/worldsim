@@ -141,7 +141,7 @@ def handle_interruption(colonist, interrupting_action, carried_item):
 There is no chain bonus, and `priority-tuning.xml` holds no chain value. Two things keep a colonist on its chain:
 
 - The next step is the same task. When a pickup completes the chain moves on to its deposit leg, and when a cut lands to its carry-in, in place, so arbitration sees the task it is already doing, with its hysteresis margin.
-- Provisioning that serves an active work order (a craft, a build site) is at the work-order tier. Ordinary work and an ordinary need never interrupt it; a critical need does, and an urgent need does between actions ([Interruptable crafts](../../../technical/interruptable-crafts.md#what-interrupts-what)).
+- Provisioning that serves an active work order (a craft, a build site) is at the work-order tier. Ordinary work and an ordinary need never interrupt it; a critical need does, and an urgent need does between actions or partway through a cut, the plant keeping the work done on it ([Interruptable crafts](../../../technical/interruptable-crafts.md#what-interrupts-what)).
 
 ### Example: Bob hauling wood to a build site
 

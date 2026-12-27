@@ -71,6 +71,11 @@ namespace ecs {
 			return harv.totalResourceMin > 0 && harv.totalResourceMax > 0;
 		}
 
+		/// What a cut works on, as its work is kept.
+		[[nodiscard]] PlaceKey cutThing(const TakeSource& source, const assets::AssetRegistry& registry) {
+			return placeKey(source.sourcePosition, registry.getDefNameId(source.sourceDefName));
+		}
+
 	} // namespace
 
 	bool ActionSystem::applyTake(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
@@ -126,6 +131,33 @@ namespace ecs {
 			endChain(actor, "its owner took what it was done with");
 		} else {
 			fileClaims(actor);
+		}
+	}
+
+	std::optional<float> ActionSystem::cutProgress(const Action& action) const {
+		if (!action.isActive() || !action.hasTakeSource() || action.takeSource().workPerSecond <= 0.0F) {
+			return std::nullopt;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		const float done = m_cutWork.doneOn(cutThing(action.takeSource(), registry));
+		return std::min(done / registry.getDefinition(action.takeSource().sourceDefName)->capabilities.harvestable->durability, 1.0F);
+	}
+
+	void ActionSystem::startCutWork(const TakeSource& source) {
+		if (source.workPerSecond > 0.0F) {
+			m_cutWork.start(cutThing(source, assets::AssetRegistry::Get()));
+		}
+	}
+
+	void ActionSystem::addCutWork(float gameSeconds, const Action& action) {
+		if (!action.hasTakeSource() || action.takeSource().workPerSecond <= 0.0F) {
+			return;
+		}
+		const PlaceKey thing = cutThing(action.takeSource(), assets::AssetRegistry::Get());
+		if (action.isComplete()) {
+			m_cutWork.forget(thing);
+		} else {
+			m_cutWork.add(thing, gameSeconds * action.takeSource().workPerSecond);
 		}
 	}
 
