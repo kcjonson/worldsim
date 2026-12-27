@@ -124,13 +124,13 @@ TEST_F(DrawnMoversTest, AJumpIsNotBlended) {
 	movers.record(world, 1.0);
 	EXPECT_EQ(drawnBefore(jumper, 0.01), kLanding);
 	EXPECT_EQ(drawnBefore(jumper, 0.0), away);
-	EXPECT_EQ(drawnBefore(newcomer, 0.5), kLanding + glm::vec2{0.0F, 2.0F});
+	EXPECT_EQ(drawnBefore(newcomer, 0.5), kLanding + glm::vec2(0.0F, 2.0F));
 
 	world.destroyEntity(jumper);
 	const ecs::EntityID successor = add(kLanding + glm::vec2{1.0F, 0.0F});
 	movers.record(world, 1.0);
 	EXPECT_FALSE(movers.at(jumper, movers.latest() - 0.5).has_value());
-	EXPECT_EQ(drawnBefore(successor, 0.5), kLanding + glm::vec2{1.0F, 0.0F});
+	EXPECT_EQ(drawnBefore(successor, 0.5), kLanding + glm::vec2(1.0F, 0.0F));
 	EXPECT_FALSE(movers.at(world.createEntity(), movers.latest()).has_value()) << "no mover";
 }
 
