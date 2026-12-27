@@ -1,19 +1,28 @@
-// A garment by itself: whole, from the front, nobody in it, and cheap enough to lie on the ground by the dozen.
+// A garment by itself: whole, from the front, nobody in it, cheap enough to lie on the ground by the dozen, and fitted to a
+// box for a ui.
 
 #include "assets/figure/GarmentPicture.h"
 
+#include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/figure/Figure.test.h"
+#include "assets/figure/FigureLook.h"
 #include "assets/figure/GarmentDrawings.test.h"
 
+#include <cedar/vector/MeshBounds.h>
+
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -169,6 +178,48 @@ namespace assets {
 			}
 			EXPECT_LE(collar, shoulder + 1e-4F) << "at level " << int(level);
 		}
+	}
+
+	TEST_F(GarmentPictureTest, FittedToABoxItIsCutAtTheLevelNearestItsSizeThere) {
+		AssetRegistry& registry = AssetRegistry::Get();
+		registry.clear();
+		ASSERT_TRUE(loadShippedViewConfig());
+		const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
+		for (const std::filesystem::path& folder : {world / "creatures" / "Human", world / "garments", world / "materials"}) {
+			registry.loadDefinitionsFromFolder(folder.string(), AssetChecks::Authoring);
+		}
+		const uint32_t				 shirt = registry.garmentTemplate("Shirt", "MaterialTwo");
+		const std::span<const float> levels = registry.detailLevels(shirt);
+		const cedar::Rect			 size = cedar::computeBounds(*registry.getTemplate(shirt));
+
+		struct Case {
+			float pixelsPerMeter;
+			float level;
+		};
+		for (const auto [pixelsPerMeter, level] : {Case{3.0F, 24.0F}, Case{30.0F, 24.0F}, Case{40.0F, 48.0F}, Case{1000.0F, 96.0F}}) {
+			const auto					 index = static_cast<uint8_t>(std::ranges::find(levels, level) - levels.begin());
+			const cedar::TessellatedMesh cut = *registry.buildTemplateLevel(shirt, index).mesh;
+			for (const float pixelScale : {1.0F, 2.0F}) {
+				// Twice as high as it needs, so it fits by its width.
+				const float					 scale = pixelsPerMeter / pixelScale;
+				const cedar::Rect			 box{10.0F, 20.0F, size.width * scale, size.height * scale * 2.0F};
+				const cedar::TessellatedMesh fitted = fittedGarmentPicture(registry, "Shirt", "MaterialTwo", box, pixelScale);
+				EXPECT_EQ(fitted.indices, cut.indices) << pixelsPerMeter << " at " << pixelScale;
+				const cedar::Rect bounds = cedar::computeBounds(fitted);
+				EXPECT_NEAR(bounds.x, box.x, 0.01F * box.width);
+				EXPECT_NEAR(bounds.width, box.width, 0.01F * box.width);
+				EXPECT_NEAR(bounds.y + bounds.height / 2.0F, box.y + box.height / 2.0F, 0.01F * box.height);
+			}
+		}
+
+		const cedar::Rect box{0.0F, 0.0F, 20.0F, 20.0F};
+		const auto		  holds = [&](const cedar::TessellatedMesh& mesh, const char* material) {
+			   const cedar::Color main = garmentColors(registry, "Shirt", material).front();
+			   return std::ranges::any_of(mesh.colors, [&](const cedar::Color& color) { return color.toVec4() == main.toVec4(); });
+		};
+		EXPECT_TRUE(holds(fittedGarmentPicture(registry, "Shirt", "MaterialTwo", box, 1.0F), "MaterialTwo"));
+		EXPECT_TRUE(fittedGarmentPicture(registry, "MaterialOne", "", box, 1.0F).indices.empty()) << "no garment";
+		registry.clear();
 	}
 
 } // namespace assets
