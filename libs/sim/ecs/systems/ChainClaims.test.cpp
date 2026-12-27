@@ -11773,9 +11773,7 @@ namespace ecs::test {
 		takeOut(critical, "Wood", kTreeYield);
 		const EntityID hauler = createColonist({-28.0F, 1.0F});
 		set(hauler, "gathering", kWorkForbidden);
-		for (auto [pile, stack, at] : world->view<ResourceStack, Location>()) {
-			world->getComponent<Memory>(hauler)->rememberWorldEntity(at.point, woodId, assets::AssetRegistry::Get().getCapabilityMask(woodId));
-		}
+		remember(hauler, {-30.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
 		ASSERT_TRUE(runLanding([&] { return stored(low, "Wood") + stored(critical, "Wood") > 0U; }));
 		EXPECT_EQ(stored(low, "Wood"), kTreeYield);
 	}
