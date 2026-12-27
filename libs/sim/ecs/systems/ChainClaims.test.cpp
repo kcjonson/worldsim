@@ -5688,7 +5688,7 @@ namespace ecs::test {
 	TEST_F(HaulingScoreTest, APileFetchedForAMinimumGoesToTheBoxThatIsShort) {
 		const EntityID high = boxFor({5.0F, 0.0F}, "Stick", 0);
 		world->getComponent<StorageConfiguration>(high)->rules.back().priority = StoragePriority::High;
-		const EntityID low = boxFor({45.0F, 0.0F}, "Stick", 0, 5);
+		const EntityID low = boxFor({160.0F, 0.0F}, "Stick", 0, 5);
 		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
 		const std::array<EntityID, 1> hauler{createColonist({-60.0F, 0.0F})};
 		lay(hauler, {0.0F, 0.0F}, stickId, 5);
@@ -5733,11 +5733,12 @@ namespace ecs::test {
 			bool			stick;
 		};
 		for (const Example& each : {
-				 Example{"one short of twenty, or empty", 19, 20, StoragePriority::Medium, 30.0F, 607.5F, 20, 30.0F, 750.0F, true},
-				 Example{"Critical above its minimum, or empty", 5, 5, StoragePriority::Critical, 30.0F, 600.0F, 20, 30.0F, 750.0F, true},
-				 Example{"above its minimum and near, or empty and far", 5, 5, StoragePriority::Medium, 5.0F, 233.0F, 20, 100.0F, 415.0F, true},
-				 Example{"one short and very far, or near", 19, 20, StoragePriority::Medium, 250.0F, -59.0F, 0, 5.0F, 233.0F, true},
-				 Example{"one short and near, or near", 19, 20, StoragePriority::Medium, 5.0F, 841.0F, 0, 5.0F, 233.0F, false},
+				 Example{"one short of twenty, or empty", 19, 20, StoragePriority::Medium, 30.0F, 907.5F, 20, 30.0F, 1050.0F, true},
+				 Example{"Critical above its minimum, or empty", 5, 5, StoragePriority::Critical, 30.0F, 600.0F, 20, 30.0F, 1050.0F, true},
+				 Example{"above its minimum and near, or empty and far", 5, 5, StoragePriority::Medium, 5.0F, 233.0F, 20, 100.0F, 715.0F, true},
+				 Example{"one short and very far, or near", 19, 20, StoragePriority::Medium, 250.0F, 241.0F, 0, 5.0F, 233.0F, false},
+				 Example{"one short and farther still, or near", 19, 20, StoragePriority::Medium, 300.0F, 170.0F, 0, 5.0F, 233.0F, true},
+				 Example{"one short and near, or near", 19, 20, StoragePriority::Medium, 5.0F, 1141.0F, 0, 5.0F, 233.0F, false},
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
@@ -11269,9 +11270,9 @@ namespace ecs::test {
 		}
 	}
 
-	// Being short of a minimum is worth more than one level and less than three, and his numbers count beside it: of two boxes
-	// both short, or a Low one short and a High one that isn't, Hauling at 1 and Gathering at 9 have him bring the pile. With
-	// his numbers alike the short one goes first, but not before a Critical one.
+	// Being short of a minimum is worth more than three levels, and his numbers count beside it: of two boxes both short, or a
+	// Low one short and a High one that isn't, Hauling at 1 and Gathering at 9 have him bring the pile. With his numbers alike
+	// the short one goes first, before a Critical one too.
 	TEST_F(WorkTableDecisionTest, AShortStorageContainerIsWeighedAgainstLevelsAndHisNumbers) {
 		struct Case {
 			const char*		name;
@@ -11284,7 +11285,7 @@ namespace ecs::test {
 		for (const Case& each : {
 				 Case{"both short", StoragePriority::Medium, 3, StoragePriority::Medium, true, true},
 				 Case{"the rock's alone short", StoragePriority::Medium, 0, StoragePriority::Low, false, false},
-				 Case{"the rock's alone short, the pile's Critical", StoragePriority::Critical, 0, StoragePriority::Low, false, true},
+				 Case{"the rock's alone short, the pile's Critical", StoragePriority::Critical, 0, StoragePriority::Low, false, false},
 				 Case{"the rock's alone short, his numbers for the pile", StoragePriority::High, 0, StoragePriority::Low, true, true},
 			 }) {
 			SCOPED_TRACE(each.name);
@@ -11684,6 +11685,36 @@ namespace ecs::test {
 		};
 		std::vector<Falling> falling;
 	};
+
+	// One only fells and leaves the Wood lying, and the other only hauls it. It goes to the empty Low box with a minimum before
+	// the Critical one as near, or the Low one would stay short and be felled for until the Critical one was full.
+	TEST_F(CutAndLeaveTest, WoodLeftLyingFillsTheMinimumItWasCutForBeforeACriticalBox) {
+		registerTree("Ash", "Wood", 5);
+		const auto box = [&](glm::vec2 at, StoragePriority priority, uint32_t minimum) {
+			return ruledStorageContainer(
+				at, {StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum}}
+			);
+		};
+		const EntityID critical = box({0.0F, 8.0F}, StoragePriority::Critical, 0);
+		const EntityID low = box({0.0F, -8.0F}, StoragePriority::Low, 20);
+		const EntityID chopper = createChopper({-20.0F, 0.0F}, {});
+		for (int tree = 0; tree < 8; ++tree) {
+			remember(chopper, {-20.0F - (3.0F * static_cast<float>(tree)), 0.0F}, "Ash", assets::CapabilityType::Harvestable);
+		}
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		watcher = hauler;
+		ASSERT_TRUE(runLanding([&] { return stored(low, "Wood") + stored(critical, "Wood") >= 20U; }, 12000));
+		EXPECT_EQ(stored(low, "Wood"), 20U);
+		bool cutAgain = false;
+		runLanding([&] {
+			cutAgain = cutAgain || running(chopper, "cut_and_leave");
+			return false;
+		});
+		EXPECT_FALSE(cutAgain);
+		EXPECT_EQ(stored(low, "Wood"), 20U);
+		EXPECT_EQ(stored(critical, "Wood") + lying(woodId) + carried(hauler, "Wood"), 0U);
+	}
 
 	// Wood wanted, two choppers who may not haul: what they have cut, let lie, and are cutting never passes the need by more
 	// than one tree. They stop there, with nothing in hand.

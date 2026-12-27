@@ -22,7 +22,7 @@ Three things kept the score from deciding:
 | Part | Worth | Why |
 |---|---|---|
 | Container level | 0, 300, 600, or 900, for Low to Critical | A level says where the rest goes |
-| Below its minimum | 600, plus up to 150 by the share that is missing | Being short matters most; how short matters a little |
+| Below its minimum | 900, plus up to 150 by the share that is missing | Being short matters most, more than any level; how short matters a little |
 | Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
 | Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
 | More of the same | 150 | A load of stones looks more natural than a mix |
@@ -35,6 +35,8 @@ The metres of a haul are the walk to the goods and on to their container. With g
 Waiting counts from when a thing was put down, dropped, or cut. A stone the world put there hasn't been waiting for anybody, so it gets nothing.
 
 What is missing below a minimum leaves out what others are already bringing.
+
+A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round.
 
 The weights are in `priority-tuning.xml`.
 
@@ -52,7 +54,7 @@ Until loads can be mixed, every haul carries one kind of thing, pack or not. Goo
 
 ## Examples
 
-All for containers at Medium.
+All for containers at Medium, unless the row says otherwise.
 
 A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container. Where he "adds the coat", until loads can be mixed he brings the stones in and then takes the coat.
 
@@ -69,7 +71,10 @@ With empty hands the whole trip counts, to the goods and on to the container.
 
 | Choice | Scores | He |
 |---|---|---|
-| Both trips 60 m: goods for a container 1 short of 20, or for an empty one with a minimum | 608, 750 | fills the empty one |
-| Both trips 60 m: the empty one, or a Critical container above its minimum | 750, 600 | fills the empty one |
-| The empty one, a trip of 200 m, or a trip of 10 m for a container above its minimum | 415, 233 | fills the empty one |
-| The one 1 short of 20, a trip of 500 m, or the trip of 10 m | -59, 233 | does the near one |
+| Both trips 60 m: goods for a container 1 short of 20, or for an empty one with a minimum | 908, 1050 | fills the empty one |
+| Both trips 60 m: the empty one, or a Critical container above its minimum | 1050, 600 | fills the empty one |
+| The same, the empty one at Low | 750, 600 | fills the empty one |
+| The empty one at Low, a trip of 200 m, or the Critical one, a trip of 60 m | 415, 600 | fills the Critical one |
+| The empty one at Medium, a trip of 200 m, or a trip of 10 m for a container above its minimum | 715, 233 | fills the empty one |
+| The one 1 short of 20, a trip of 500 m, or the trip of 10 m | 241, 233 | fills the one that is short |
+| The same, but a trip of 600 m | 170, 233 | does the near one |
