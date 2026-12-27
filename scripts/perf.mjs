@@ -746,9 +746,11 @@ function onlyGamePid() {
 async function captureCommand(options) {
 	const port = options.port ? Number(options.port) : 8081;
 	if (typeof options.view === 'string' && !(options.view in kViews)) fail(`unknown view: ${options.view}`);
-	// With no --view, the river's place, or what --x and --y give of another.
-	const stand = await viewCapture(port, typeof options.view === 'string' ? options.view : 'river');
-	const place = typeof options.view === 'string' ? stand : { x: Number(options.x ?? stand.x), y: Number(options.y ?? stand.y) };
+	// With no --view, the place --x and --y give, and the river's for one left out.
+	const named = typeof options.view === 'string';
+	const given = !named && options.x !== undefined && options.y !== undefined;
+	const stand = given ? null : await viewCapture(port, named ? options.view : 'river');
+	const place = named ? stand : { x: Number(options.x ?? stand.x), y: Number(options.y ?? stand.y) };
 	const result = await capture({
 		port, gamePid: onlyGamePid(), log: progress, ...place,
 		zooms: typeof options.zooms === 'string' ? options.zooms.split(',').map(Number) : place.zooms ?? kDefaultZooms,
