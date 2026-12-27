@@ -128,7 +128,7 @@ namespace ecs {
 		const auto* item = world.getComponent<UniqueItem>(thing);
 		const auto* definition = item != nullptr ? registry.getDefinition(item->defName) : nullptr;
 		const auto* to = world.getComponent<StorageConfiguration>(destination);
-		if (definition == nullptr || to == nullptr || source == destination) {
+		if (definition == nullptr || to == nullptr || source == destination || !to->acceptsItem(definition->defName, definition->category)) {
 			return false;
 		}
 		const EntityID owner = ownerOf(world, thing);

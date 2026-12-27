@@ -17,6 +17,7 @@
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
 #include "systems/ColonyStock.h"
+#include "systems/PlacedItemSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/figure/FigureGarments.h>
@@ -63,6 +64,11 @@ namespace ecs {
 			const bool counted = inPack || isIt(inventory.leftHand) || isIt(inventory.rightHand);
 			return carriedCargoMassKg(inventory, registry) + (counted ? 0.0F : registry.getItemMassKg(defName)) <= inventory.carryCapacityKg;
 		}
+
+		/// Its id last, so the pick doesn't hang on the order they are walked in.
+		[[nodiscard]] std::tuple<float, float, EntityID> byWorth(const StorageChoice& choice) {
+			return {-choice.worth, choice.meters, choice.container};
+		}
 	} // namespace
 
 	bool containerTakes(const World& world, EntityID container, EntityID item) {
@@ -81,31 +87,57 @@ namespace ecs {
 		return definition != nullptr && storageRoomFor(*config, *store, thing->defName, definition->category) > 0;
 	}
 
-	EntityID
-	bestStorageFor(const World& world, EntityID item, EntityID source, world::WorldPoint from, float within, const ContainerReach& admits) {
-		const auto* thing = world.getComponent<UniqueItem>(item);
+	void rankStorage(std::vector<StorageChoice>& choices) {
+		std::ranges::sort(choices, {}, [](const StorageChoice& choice) {
+			return std::tuple(!choice.own, !choice.own && !choice.isShort, byWorth(choice));
+		});
+		std::vector<StorageChoice> ranked;
+		ranked.reserve(choices.size());
+		const auto firstShared = std::ranges::find(choices, false, &StorageChoice::own);
+		auto	   own = choices.begin();
+		auto	   shared = firstShared;
+		while (own != firstShared || shared != choices.end()) {
+			const bool ownNext = shared == choices.end() || (own != firstShared && byWorth(*own) < byWorth(*shared));
+			ranked.push_back(ownNext ? *own++ : *shared++);
+		}
+		choices = std::move(ranked);
+	}
+
+	std::vector<StorageChoice> storageFor(const World& world, EntityID item, EntityID source, world::WorldPoint from, float within) {
+		std::vector<StorageChoice> choices;
+		const auto*				   thing = world.getComponent<UniqueItem>(item);
 		if (thing == nullptr) {
-			return kInvalidEntity;
+			return choices;
 		}
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const uint32_t				 kind = registry.getDefNameId(thing->defName);
-		// Its id last, so the pick doesn't hang on the order they are walked in.
-		std::tuple<float, float, EntityID> best{0.0F, 0.0F, kInvalidEntity};
 		world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
 			const auto* at = world.getComponent<Location>(container);
-			const float apart = at != nullptr ? metersApart(from, at->point) : 0.0F;
-			if (at == nullptr || apart > within || !containerTakes(world, container, item)) {
+			const float meters = at != nullptr ? metersApart(from, at->point) : 0.0F;
+			if (at == nullptr || meters > within || !containerTakes(world, container, item) || nowhereToStand(world, container)) {
 				return true;
 			}
-			const std::tuple<float, float, EntityID> candidate{-storageWorth(world, registry, item, container, from), apart, container};
-			const bool								 better = std::get<EntityID>(best) == kInvalidEntity || candidate < best;
-			if (better && mayPull(world, registry, item, source, container, unitsBelowMinimum(world, registry, container, kind) > 0) &&
-				(!admits || admits(container))) {
-				best = candidate;
+			const bool isShort = unitsBelowMinimum(world, registry, container, kind) > 0;
+			if (mayPull(world, registry, item, source, container, isShort)) {
+				choices.push_back({
+					.container = container,
+					.worth = storageWorth(world, registry, item, container, from),
+					.meters = meters,
+					.own = ownerOf(world, container) != kInvalidEntity,
+					.isShort = isShort,
+				});
 			}
 			return true;
 		});
-		return std::get<EntityID>(best);
+		rankStorage(choices);
+		return choices;
+	}
+
+	EntityID
+	bestStorageFor(const World& world, EntityID item, EntityID source, world::WorldPoint from, float within, const ContainerReach& admits) {
+		const std::vector<StorageChoice> choices = storageFor(world, item, source, from, within);
+		const auto best = std::ranges::find_if(choices, [&](const StorageChoice& choice) { return !admits || admits(choice.container); });
+		return best != choices.end() ? best->container : kInvalidEntity;
 	}
 
 	PutAwayPlace whereItGoes(const World& world, EntityID colonist, EntityID item, float within, const ContainerReach& canReach) {

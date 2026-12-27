@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace ecs {
 
@@ -42,13 +43,30 @@ namespace ecs {
 	[[nodiscard]] PutAwayPlace
 	whereItGoes(const World& world, EntityID colonist, EntityID item, float within, const ContainerReach& canReach = {});
 
+	/// A storage container a thing may go in, and what it is picked by.
+	struct StorageChoice {
+		EntityID container = kInvalidEntity;
+		float	 worth = 0.0F; ///< storageWorth, from where the thing is
+		float	 meters = 0.0F;
+		bool	 own = false;	  ///< the thing's owner's
+		bool	 isShort = false; ///< of its minimum
+	};
+
+	/// Puts `choices` best first. Of the shared ones those short of their minimum go before the rest, and each of the two then
+	/// by worth and by distance. The owner's own is weighed by its worth against the shared one whose turn it is.
+	void rankStorage(std::vector<StorageChoice>& choices);
+
 	/// Whether the storage container `container` takes `item` now, whoever brings it: set down, set to take its kind, with
 	/// room for it, and shared, or its owner's own.
 	[[nodiscard]] bool containerTakes(const World& world, EntityID container, EntityID item);
 
-	/// The storage container `item` should go in, whoever asks: of those that take it (containerTakes) and hauling may move it
-	/// to from `source` (mayPull), the one worth most from `from`, where it is (storageWorth), then the nearest.
-	/// kInvalidEntity when nothing within `within` metres is better than where it is. `admits`, when set, rules out others.
+	/// The storage containers within `within` metres of `from`, where `item` is, that it could go in, whoever asks, best first
+	/// (rankStorage): those that take it (containerTakes), have room to stand at them, and hauling may move it to from `source`
+	/// (mayPull). None when it is well where it is.
+	[[nodiscard]] std::vector<StorageChoice>
+	storageFor(const World& world, EntityID item, EntityID source, world::WorldPoint from, float within);
+
+	/// The best of those; kInvalidEntity for none. `admits`, when set, rules out others.
 	[[nodiscard]] EntityID bestStorageFor(
 		const World&		  world,
 		EntityID			  item,

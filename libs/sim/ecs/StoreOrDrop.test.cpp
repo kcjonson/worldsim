@@ -499,6 +499,24 @@ TEST_F(BestStorageTest, HerOwnWinsButWhereItIsLowAndFarFromACriticalOne) {
 	}
 }
 
+// Among shared ones the one short of its minimum goes first, however low and far. Hers is weighed
+// against that one by its worth, as against any.
+TEST_F(BestStorageTest, AShortSharedOneGoesBeforeEverySharedOneThatIsNot) {
+	const EntityID filled = container(kInvalidEntity, StoragePriority::Critical, 0.0F);
+	const EntityID low = container(kInvalidEntity, StoragePriority::Low, 60.0F, 1);
+	const EntityID axe = axeIn(createStorageContainer({0.0F, 0.0F}), ana);
+	const auto	   best = [&] { return bestStorageFor(world, axe, loose, kLanding, 2000.0F); };
+	EXPECT_EQ(best(), low);
+	const EntityID high = container(kInvalidEntity, StoragePriority::High, 60.0F, 1);
+	EXPECT_EQ(best(), high) << "of two short ones the higher";
+	const EntityID hers = container(ana, StoragePriority::Low, 80.0F);
+	EXPECT_EQ(best(), hers) << "her own is not outdone by a shortage";
+	world.destroyEntity(hers);
+	axeIn(low, kInvalidEntity);
+	axeIn(high, kInvalidEntity);
+	EXPECT_EQ(best(), filled) << "neither is short any more";
+}
+
 // Wherever a thing lies and whoever's it is, no two places give it back and forth, and no three hand it round.
 TEST_F(BestStorageTest, NothingIsEverHauledBackToWhereItWas) {
 	const auto movesTo = [&](EntityID thing, EntityID from, EntityID to) {
@@ -522,6 +540,11 @@ TEST_F(BestStorageTest, NothingIsEverHauledBackToWhereItWas) {
 							container(each, static_cast<StoragePriority>(level), spread * static_cast<float>(places.size() % 3), minimum)
 						);
 					}
+				}
+				// Two that have stopped accepting it.
+				for (int stopped = 0; stopped < 2; ++stopped) {
+					places.push_back(container(each, StoragePriority::High, spread * static_cast<float>(places.size() % 3)));
+					*world.getComponent<StorageConfiguration>(places.back()) = {};
 				}
 			}
 			const EntityID thing = axeIn(places[1], owner);
