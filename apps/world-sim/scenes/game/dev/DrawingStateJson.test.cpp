@@ -144,7 +144,7 @@ TEST(DrawingStateJson, SettingsKeyGuideAndDialogAreThereWithOrWithoutATool) {
 	for (const DrawingSnapshot& shot : {DrawingSnapshot{}, withTool}) {
 		const auto parsed = nlohmann::json::parse(render(shot, context));
 		const auto& settings = parsed.at("settings");
-		EXPECT_EQ(settings.size(), 11U);
+		EXPECT_EQ(settings.size(), 12U);
 		EXPECT_TRUE(settings.at("angleSteps").get<bool>());
 		EXPECT_FALSE(settings.at("guidesFromShape").get<bool>());
 		EXPECT_TRUE(parsed.at("dialogOpen").get<bool>());
@@ -181,7 +181,7 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		return nlohmann::json::parse(render(DrawingSnapshot{}, context)).at("settings");
 	};
 	const auto baseline = settingsOf(DrawingSettings{});
-	EXPECT_EQ(baseline.size(), flags.size() + 1);
+	EXPECT_EQ(baseline.size(), flags.size() + 2);
 	for (const Flag& flag : flags) {
 		DrawingSettings changed;
 		changed.*flag.member = true;
@@ -193,6 +193,9 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 	freeform.foundationMode = assets::DrawingMode::Freeform;
 	auto expected = baseline;
 	expected["foundationMode"] = "Freeform";
+	EXPECT_EQ(settingsOf(freeform), expected);
+	freeform.fieldMode = assets::DrawingMode::Freeform;
+	expected["fieldMode"] = "Freeform";
 	EXPECT_EQ(settingsOf(freeform), expected);
 }
 

@@ -19,8 +19,8 @@ namespace world_sim {
 	/// The player's Drawing Settings (building-construction D14). The helper switches
 	/// and Round lengths reach the snap engine through drawingAids(); guide
 	/// distances, the angle readout, and the key guide are display only. The
-	/// foundation mode is what Build > Foundation opens, set by the presets and the
-	/// config strip's tool cards.
+	/// modes are what Build > Foundation and Zones > Field open: a preset sets both, and
+	/// the config strip's tool cards the one of what is being drawn.
 	struct DrawingSettings {
 		bool				   angleSteps = false;
 		bool				   guidesFromShape = false;
@@ -33,6 +33,7 @@ namespace world_sim {
 		bool				   roundLengths = false;
 		bool				   showKeyGuide = false;
 		assets::DrawingMode	   foundationMode = assets::DrawingMode::Rectangle;
+		assets::DrawingMode	   fieldMode = assets::DrawingMode::Rectangle;
 
 		bool operator==(const DrawingSettings&) const = default;
 	};
@@ -45,7 +46,7 @@ namespace world_sim {
 	};
 
 	/// `settings` with `preset` applied: the eight helper switches all off or all on, Round
-	/// lengths on, and the foundation mode; Show key guide stays as it is.
+	/// lengths on, and both modes; Show key guide stays as it is.
 	[[nodiscard]] DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset);
 
 	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a mode.
@@ -118,6 +119,7 @@ namespace world_sim {
 				.roundLengths = defaults.roundLengths,
 				.showKeyGuide = defaults.showKeyGuide,
 				.foundationMode = defaults.foundationMode,
+				.fieldMode = defaults.fieldMode,
 			};
 		}
 	};

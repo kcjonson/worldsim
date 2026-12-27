@@ -826,9 +826,11 @@ namespace assets {
 			defaults.angleReadout = settings.flag("angleReadout");
 			defaults.roundLengths = settings.flag("roundLengths");
 			defaults.showKeyGuide = settings.flag("showKeyGuide");
-			defaults.foundationMode = settings.choice<DrawingMode>(
-				"foundationMode", {{"rectangle", DrawingMode::Rectangle}, {"freeform", DrawingMode::Freeform}}
-			);
+			const auto mode = [&settings](const char* name) {
+				return settings.choice<DrawingMode>(name, {{"rectangle", DrawingMode::Rectangle}, {"freeform", DrawingMode::Freeform}});
+			};
+			defaults.foundationMode = mode("foundationMode");
+			defaults.fieldMode = mode("fieldMode");
 			settings.refuseTheRest(snappingProblems);
 		}
 		file.refuseTheRest(snappingProblems);

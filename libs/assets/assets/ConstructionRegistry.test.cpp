@@ -575,6 +575,7 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_TRUE(shipped.roundLengths);
 	EXPECT_TRUE(shipped.showKeyGuide);
 	EXPECT_EQ(shipped.foundationMode, DrawingMode::Rectangle);
+	EXPECT_EQ(shipped.fieldMode, DrawingMode::Rectangle);
 }
 
 // Every key set away from its shipped value, so one read into another's field can't pass.
@@ -627,6 +628,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <roundLengths>false</roundLengths>
     <showKeyGuide>false</showKeyGuide>
     <foundationMode>freeform</foundationMode>
+    <fieldMode>freeform</fieldMode>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
 	ASSERT_TRUE(validates({.snapping = writeTempFile(xml, ".xml")})) << "a non-default set that fails validation proves nothing";
@@ -684,6 +686,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_FALSE(d.roundLengths);
 	EXPECT_FALSE(d.showKeyGuide);
 	EXPECT_EQ(d.foundationMode, DrawingMode::Freeform);
+	EXPECT_EQ(d.fieldMode, DrawingMode::Freeform);
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {

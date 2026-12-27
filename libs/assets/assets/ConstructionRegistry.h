@@ -265,7 +265,7 @@ namespace assets {
 
 	/// Starting value of each player-facing Drawing Setting, one field per setting: what a
 	/// new player meets, every helper on, Round lengths and Show key guide on,
-	/// and the Rectangle tool behind Build > Foundation.
+	/// and the Rectangle tool behind Build > Foundation and Zones > Field.
 	struct DrawingSettingsDefaults {
 		bool operator==(const DrawingSettingsDefaults&) const = default;
 
@@ -280,6 +280,7 @@ namespace assets {
 		bool		   roundLengths = true;
 		bool		   showKeyGuide = true;
 		DrawingMode	   foundationMode = DrawingMode::Rectangle;
+		DrawingMode	   fieldMode = DrawingMode::Rectangle;
 	};
 
 	/// The most common lengths the snap engine keeps and reports, so a snap never allocates

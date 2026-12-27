@@ -145,7 +145,7 @@ namespace world_sim {
 		std::string settingsJson(const DrawingSettings& settings) {
 			const auto flag = [](bool value) { return value ? "true" : "false"; };
 			// Binding every member fails to compile when DrawingSettings gains one, so a new setting cannot go unreported.
-			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationMode] =
+			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationMode, fieldMode] =
 				settings;
 			std::ostringstream out;
 			out << "{\"angleSteps\":" << flag(angleSteps) << ",\"guidesFromShape\":" << flag(guidesFromShape)
@@ -153,7 +153,8 @@ namespace world_sim {
 				<< ",\"guidesFromNorthAndSouth\":" << flag(guidesFromNorthAndSouth) << ",\"guideCrossings\":" << flag(guideCrossings)
 				<< ",\"commonLengths\":" << flag(commonLengths) << ",\"guideDistances\":" << flag(guideDistances)
 				<< ",\"angleReadout\":" << flag(angleReadout) << ",\"roundLengths\":" << flag(roundLengths)
-				<< ",\"showKeyGuide\":" << flag(showKeyGuide) << ",\"foundationMode\":\"" << drawingModeName(foundationMode) << "\"}";
+				<< ",\"showKeyGuide\":" << flag(showKeyGuide) << ",\"foundationMode\":\"" << drawingModeName(foundationMode)
+				<< "\",\"fieldMode\":\"" << drawingModeName(fieldMode) << "\"}";
 			return out.str();
 		}
 

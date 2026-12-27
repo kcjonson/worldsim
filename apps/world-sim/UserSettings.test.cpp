@@ -46,6 +46,7 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.showKeyGuide = !start.showKeyGuide,
 		.foundationMode =
 			start.foundationMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
+		.fieldMode = start.fieldMode,
 	};
 	const world_sim::LandingSettings storedLanding{.showSuggestedSites = true};
 	settings.drawing = stored;
@@ -121,6 +122,7 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.roundLengths = true,
 				.showKeyGuide = keyGuide,
 				.foundationMode = test.tool,
+				.fieldMode = test.tool,
 			};
 			EXPECT_EQ(world_sim::withPreset(start, test.preset), expected) << static_cast<int>(test.preset) << " key guide " << keyGuide;
 		}

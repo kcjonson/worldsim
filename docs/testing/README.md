@@ -674,7 +674,7 @@ A Freeform shape with two points placed and the pointer on a third, after the Fr
  "status":{"active":true,"material":"Wood","pointCount":2,"areaSquareMeters":0.000,"valid":true,"message":"","hint":"Keep placing points"},
  "settings":{"angleSteps":false,"guidesFromShape":false,"alignToExistingBuildings":false,"guidesFromNorthAndSouth":false,"guideCrossings":false,
              "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,
-             "foundationMode":"Freeform"},
+             "foundationMode":"Freeform","fieldMode":"Freeform"},
  "keyGuide":{"shown":true,"collapsed":false},"dialogOpen":false}
 ```
 
@@ -697,8 +697,9 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 | `roundLengths` | true | Round lengths |
 | `showKeyGuide` | true | Show key guide while drawing |
 | `foundationMode` | Rectangle | No row: the presets and the config strip's tool picker set it |
+| `fieldMode` | Rectangle | No row: as `foundationMode`, while a field is drawn |
 
-Every key but the last is true or false, and `foundationMode` is `Rectangle` or `Freeform`, the mode Build > Foundation opens. The settings file holds each under `drawing.<key>`.
+Every key but the last two is true or false. Those are `Rectangle` or `Freeform`: `foundationMode` the mode Build > Foundation opens, `fieldMode` the one Zones > Field opens. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
