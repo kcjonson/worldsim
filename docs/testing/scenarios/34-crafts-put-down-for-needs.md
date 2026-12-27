@@ -1,7 +1,7 @@
 # Scenario 34: Crafts put down for needs
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, setup and steps 1 to 13. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, setup and steps 1 to 13
+**Last verified:** 2026-12-25, on the round planet, setup and steps 1 to 13. 2026-12-27 (RelWithDebInfo), steps 14 to 21. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, setup and steps 1 to 13
 
 A colonist on a long craft puts it down when a need turns urgent (below its urgent level, before it is
 critical), sees to the need, and comes back to the craft, which carries on from the work already done.
@@ -76,7 +76,7 @@ Start with no marks. Trees and their ids are in `/api/dev/flora?rect=<x0>,<y0>,<
 15. Once his roster tile's bar is between a third and two thirds, set speed 1 and his Hunger to 40 (an ordinary need): he goes on chopping.
 16. Set his Thirst to 24: within a couple of seconds he stops chopping and walks off to drink. The tree stands, and no wood lies by it.
 17. While he is away, mark a second tree of the same kind nearer the water than the first.
-18. Wait until he has drunk and eaten: he goes back to the first tree, and the bar starts about where it stopped, not from empty.
+18. Wait until he has drunk: he goes back to the first tree, and the bar starts about where it stopped, not from empty.
 19. Set speed 3 and wait: the tree falls after only the time that was left, and gives one tree's wood, once.
 20. Let him start on the second tree and press Cancel chop partway: he stops, and it stands. Press Chop again: the bar carries on from there.
 21. Set his Hunger to 24 with only a berry bush for food, and while he picks set his Thirst to 24: he finishes picking first.
