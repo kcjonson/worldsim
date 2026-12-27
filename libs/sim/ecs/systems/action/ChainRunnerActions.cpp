@@ -510,8 +510,10 @@ namespace ecs {
 		const AIDecisionSystem* decisions = decisionSystem();
 		if (const auto most = decisions != nullptr ? decisions->mostToPutIn(actor.entity, actor.task, held) : std::nullopt) {
 			quantity = std::min(held, *most);
-			// Pulled goods go nowhere but where they are bound, and what he keeps goes elsewhere.
-			if (quantity < held && actor.task.pulledFrom != kInvalidEntity) {
+			// Pulled goods go nowhere but where they are bound, and what he keeps goes elsewhere. Where it is short until others
+			// come he may be back with it, if they don't (rankGatheringLegs).
+			if (quantity < held && actor.task.pulledFrom != kInvalidEntity &&
+				storageLevelOf(*world, assets::AssetRegistry::Get(), target.entity(), item).shortage() <= quantity) {
 				actor.task.boundFor = kInvalidEntity;
 			}
 			if (quantity == 0) {

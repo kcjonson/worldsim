@@ -2065,14 +2065,15 @@ namespace ecs {
 			   carryingForbidden(world->getComponent<WorkPriorities>(colonist), *root, task.chain.goal.item);
 	}
 
-	std::vector<AIDecisionSystem::StorageRequest>
-	AIDecisionSystem::storageRequests(EntityID colonist, uint32_t item, ClaimExclusion self) const {
+	std::vector<AIDecisionSystem::StorageRequest> AIDecisionSystem::storageRequests(
+		EntityID colonist, uint32_t item, ClaimExclusion self, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms,
+		RemainingNeedCache* needs
+	) const {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const auto*					  reach = world->getComponent<SourceReachMemo>(colonist);
 		const auto*					  priorities = world->getComponent<WorkPriorities>(colonist);
-		StorageContainerRoomCache	  rooms;
 		std::vector<StorageRequest>	  requests;
-		for (const GoalTask* root : GoalTaskRegistry::Get().getGoalsByOwner(GoalOwner::StorageGoalSystem)) {
+		for (const GoalTask* root : roots) {
 			const EntityID container = root->destinationEntity;
 			if (root->parentGoalId.has_value() || root->status == GoalStatus::NowhereToStand || world->hasComponent<Packaged>(container) ||
 				ownerOf(*world, container) != kInvalidEntity || carryingForbidden(priorities, *root, item) ||
@@ -2082,7 +2083,8 @@ namespace ecs {
 #ifdef DEVELOPMENT_BUILD
 			++storageRequestsRead;
 #endif
-			const StorageLevel level = storageLevelOf(*world, m_registry, container, item);
+			const StorageLevel level = needs != nullptr ? needs->of(*world, root->id, item).storage.value_or(StorageLevel{})
+														: storageLevelOf(*world, m_registry, container, item);
 			if (!level.takes) {
 				continue;
 			}
@@ -2108,8 +2110,13 @@ namespace ecs {
 		if (known != requestsRead.end()) {
 			return known->requests;
 		}
+		std::vector<const GoalTask*> roots;
+		for (const uint64_t goalId : storageRoots) {
+			roots.push_back(GoalTaskRegistry::Get().getGoal(goalId));
+		}
 		requestsRead.push_back(
-			{.item = item, .requests = storageRequests(decision.entity, item, ClaimExclusion::of(decision.currentTask))}
+			{.item = item,
+			 .requests = storageRequests(decision.entity, item, ClaimExclusion::of(decision.currentTask), roots, m_storageContainerRooms, &m_needs)}
 		);
 		return requestsRead.back().requests;
 	}
@@ -2138,7 +2145,11 @@ namespace ecs {
 			carriedAsOwn(m_registry.getDefinitionById(goal.item))) {
 			return std::nullopt;
 		}
-		const std::vector<StorageRequest> requests = storageRequests(colonist, goal.item, ClaimExclusion::of(task));
+		std::vector<const GoalTask*> roots = GoalTaskRegistry::Get().getGoalsByOwner(GoalOwner::StorageGoalSystem);
+		std::erase_if(roots, [&](const GoalTask* root) { return metersApart(at->point, root->destinationPosition) > kWorkDistanceLimitMeters; });
+		// Read afresh, as others may have put down since the decision.
+		StorageContainerRoomCache		  rooms;
+		const std::vector<StorageRequest> requests = storageRequests(colonist, goal.item, ClaimExclusion::of(task), roots, rooms, nullptr);
 		const auto						  here = std::ranges::find(requests, goal.rootGoalId, &StorageRequest::root);
 		if (here == requests.end()) {
 			return std::nullopt;
@@ -3113,7 +3124,9 @@ namespace ecs {
 			if (offer.gatheringLeg == GatheringLeg::CarryIn) {
 				const EntityID					into = offer.destination.entity();
 				const std::optional<GoodsBound> bound = offer.goal.stocks ? boundForStorage(task, item) : std::nullopt;
-				const bool						pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->boundFor == into;
+				// While what others bring covers its minimum, the rest of a load shared out there is none of its own.
+				const bool pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->boundFor == into &&
+										 (offer.missingShare > 0.0F || storageLevelOf(*world, m_registry, into, item).shortage() == 0);
 				option.gatheringRank = gatheringRank(
 					GatheringLeg::CarryIn,
 					{.deliveryChosen = pulledForIt || (deliveringTo(task, root, item) &&
@@ -3625,7 +3638,7 @@ namespace ecs {
 	AIDecisionSystem::tripFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const {
 		std::optional<queries::SupplyTrip> trip = source.trip;
 		if (trip.has_value()) {
-			trip->favoredSeconds += boundPileMeters(offer, source) * decision.secondsPerMeter;
+			trip->favoredSeconds += boundPileSeconds(decision, offer, source);
 		}
 		if (decision.priorities == nullptr || !trip.has_value()) {
 			return trip;
@@ -4088,7 +4101,9 @@ namespace ecs {
 			const KnownWorldEntity* remembered = decision.memory.getWorldEntity(key);
 			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
-			if (pile != nullptr && pile->boundFor != kInvalidEntity) {
+			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
+				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, ClaimExclusion::of(decision.currentTask)) < pile->quantity &&
+				!decision.sourceReach.hasVerdict(verdictKeyOf(TargetIdentity{key}, remembered->position))) {
 				piles.bound.push_back({.container = pile->boundFor, .key = key, .meters = metersApart(decision.position, remembered->position)});
 			}
 		}
@@ -4202,7 +4217,7 @@ namespace ecs {
 		}
 		const float margin = keepMarginMeters() * decision.secondsPerMeter;
 		const auto	cost = [&](const queries::QueryCandidate& source, float nearer) {
-			 return tripCostSeconds(*source.trip, nearer) - source.trip->favoredSeconds - (boundPileMeters(offer, source) * decision.secondsPerMeter);
+			 return tripCostSeconds(*source.trip, nearer) - source.trip->favoredSeconds - boundPileSeconds(decision, offer, source);
 		};
 		return cost(other, 0.0F) < cost(kept, margin) && mostForRefill(offer, chainTargetOf(other)) > 0;
 	}
@@ -4347,14 +4362,16 @@ namespace ecs {
 		return distance.factor > 0.0F ? points * distance.scale / distance.factor : 0.0F;
 	}
 
-	float AIDecisionSystem::boundPileMeters(const ChainOffer& offer, const queries::QueryCandidate& source) const {
+	float AIDecisionSystem::boundGoodsSeconds(const ChainDecision& decision) {
+		return metersWorth(static_cast<float>(assets::PriorityConfig::Get().getBoundGoodsBonus())) * decision.secondsPerMeter;
+	}
+
+	float AIDecisionSystem::boundPileSeconds(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const {
 		if (!offer.goal.refills || source.kind() != queries::CandidateKind::Thing || source.defNameId != offer.goal.item) {
 			return 0.0F;
 		}
 		const ResourceStack* pile = pileAt(offer.goal.item, source.position);
-		return pile != nullptr && pile->boundFor == offer.destination.entity()
-				   ? metersWorth(static_cast<float>(assets::PriorityConfig::Get().getBoundGoodsBonus()))
-				   : 0.0F;
+		return pile != nullptr && pile->boundFor == offer.destination.entity() ? boundGoodsSeconds(decision) : 0.0F;
 	}
 
 	float AIDecisionSystem::keepMarginMeters() {
@@ -4670,7 +4687,7 @@ namespace ecs {
 		std::optional<PlaceKey>					keep,
 		std::optional<uint16_t>					keepSpot,
 		std::optional<float>					mealShortfall,
-		float									keptIsWorthMeters
+		float									keepWorthSeconds
 	) {
 		queries::QueryRequest request;
 		request.query = query;
@@ -4747,9 +4764,8 @@ namespace ecs {
 			request.gateStamp = ((uint64_t{carry} << 32U) | container) ^ lookForTools(decision, offer);
 			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin.
 			request.keepMarginMeters = keepMarginMeters();
-		} else {
-			request.keepMarginMeters = keptIsWorthMeters;
 		}
+		request.keepWorthSeconds = keepWorthSeconds;
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
 			queryWorld.storageContainers = storageContainersFor(offer.goal.rootGoalId, queryWorld.storageContainersStamp);
@@ -4806,24 +4822,24 @@ namespace ecs {
 			// serves.
 			const std::optional<PlaceKey> heading = keptKey(running.source);
 			const bool					  fetches = resolved.fetches && !resolved.cutsSource;
-			const auto					  ask = [&](std::optional<PlaceKey> keep, float worthMeters = 0.0F) {
-				   return askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keep, keptSpot, std::nullopt, worthMeters);
+			const auto					  ask = [&](std::optional<PlaceKey> keep, float worthSeconds = 0.0F) {
+				   return askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keep, keptSpot, std::nullopt, worthSeconds);
 			};
-			// The nearest pile cut for the minimum he fills is asked first, and wins by its bonus over the best other
-			// (askChainQuery). What tops a load up is only the cheapest, or a far one would hide what lies beside him.
+			// The nearest pile cut for the minimum he fills is asked first, with its bonus to win by over the best other
+			// (boundPileSeconds). What tops a load up is only the cheapest, or a far one would hide what lies beside him.
 			const std::optional<PlaceKey> cutForIt = fetches && !resolved.withdraws && offer.goal.refills &&
 															 !gathersFor(decision.currentTask, offer.goal.rootGoalId, offer.goal.item)
 														 ? pilesKnown(decision, offer.goal.item).nearestFor(offer.destination.entity())
 														 : std::nullopt;
-			const float					  worthMeters = metersWorth(static_cast<float>(assets::PriorityConfig::Get().getBoundGoodsBonus()));
-			queries::QueryResult		  picked = fetches ? ask(cutForIt, worthMeters) : ask(heading);
+			const float					  worth = boundGoodsSeconds(decision);
+			queries::QueryResult		  picked = fetches ? ask(cutForIt, worth) : ask(heading);
 			if (fetches && heading.has_value() && !running.goodsTaken && picked.target() != nullptr &&
 				!sameChainTarget(chainTargetOf(*picked.target()), running.source)) {
 				const queries::QueryCandidate other = *picked.target();
 				picked = ask(heading);
 				const queries::QueryCandidate* kept = picked.target();
 				if (kept == nullptr || !sameChainTarget(chainTargetOf(*kept), running.source) || turnsFor(decision, offer, *kept, other)) {
-					picked = ask(cutForIt, worthMeters);
+					picked = ask(cutForIt, worth);
 				}
 			}
 			// A query that cannot answer names no source either: its row would name none.

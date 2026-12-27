@@ -5694,6 +5694,60 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(-100.0F, 0.0F));
 	}
 
+	// One Stick cut for the box lies 100 m off, and it is ten short: the ten at 3 m are the better load, bush or no bush.
+	TEST_F(HaulingScoreTest, AFarScrapCutForTheMinimumHidesNoFullPile) {
+		for (const bool bush : {false, true}) {
+			SCOPED_TRACE(bush);
+			startOver();
+			registerHarvestable("FullStickBush", "Stick", 10, 10);
+			const EntityID				  box = boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+			const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
+			world->getComponent<ResourceStack>(lay(hauler, {-100.0F, 0.0F}, stickId, 1))->boundFor = box;
+			lay(hauler, {3.0F, 0.0F}, stickId, 10);
+			if (bush) {
+				remember(hauler[0], {0.0F, 30.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+			}
+			ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+			EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(3.0F, 0.0F));
+		}
+	}
+
+	// Another has the nearest pile cut for the box, so he goes for the next one cut for it, not for the one beside him.
+	TEST_F(HaulingScoreTest, TheNextPileCutForTheMinimumIsTakenOnceTheNearestIsSpokenFor) {
+		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+		const std::array<EntityID, 2> haulers{createColonist({0.0F, 0.0F}), createColonist({0.0F, 1.0F})};
+		world->getComponent<ResourceStack>(lay(haulers, {-50.0F, 0.0F}, stickId, 5))->boundFor = box;
+		world->getComponent<ResourceStack>(lay(haulers, {-60.0F, 0.0F}, stickId, 5))->boundFor = box;
+		lay(haulers, {3.0F, 0.0F}, stickId, 5);
+		ASSERT_EQ(setsOutOn(haulers[0]), "haul_from_pile");
+		ASSERT_EQ(getTask(haulers[0])->chain.source.position, fromLanding(-50.0F, 0.0F));
+		ASSERT_EQ(setsOutOn(haulers[1]), "haul_from_pile");
+		EXPECT_EQ(getTask(haulers[1])->chain.source.position, fromLanding(-60.0F, 0.0F));
+	}
+
+	// Two pull fifteen each for a box twenty short and put down at once, five each, as either leaves room for the other. The
+	// ten it still lacks come out of what they hold, and only the rest goes to the Critical box beside it.
+	TEST_F(HaulingScoreTest, TwoPullsPutDownTogetherStillFillTheMinimum) {
+		const std::array<EntityID, 2> haulers{createColonist({0.0F, 0.0F}), createColonist({0.0F, 4.0F})};
+		const auto					  box = [&](glm::vec2 at, StoragePriority level, uint32_t held, uint32_t minimum) {
+			 const EntityID made = boxFor(at, "Stick", 0, minimum);
+			 addItem(*world->getComponent<Inventory>(made), "Stick", held);
+			 world->getComponent<StorageConfiguration>(made)->rules.back().priority = level;
+			 for (const EntityID hauler : haulers) {
+				 remember(hauler, at, "StorageContainer", assets::CapabilityType::Storage);
+			 }
+			 return made;
+		};
+		box({-20.0F, 0.0F}, StoragePriority::Low, 15, 0);
+		box({-20.0F, 4.0F}, StoragePriority::Low, 15, 0);
+		const EntityID low = box({10.0F, 0.0F}, StoragePriority::Low, 0, 20);
+		const EntityID critical = box({12.0F, 0.0F}, StoragePriority::Critical, 0, 0);
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") > 0U; }));
+		ASSERT_EQ(stored(low, "Stick"), 10U) << "they did not put down together";
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(critical, "Stick") == 30U; }));
+		EXPECT_EQ(stored(low, "Stick"), 20U);
+	}
+
 	// Of two piles he could fill a minimum from, he takes the one cut for it, though the other is nearer.
 	TEST_F(HaulingScoreTest, APileCutForTheMinimumIsTakenBeforeANearerOne) {
 		const EntityID				  box = boxFor({40.0F, 0.0F}, "Stick", 0, 5);

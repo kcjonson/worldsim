@@ -1613,9 +1613,13 @@ private:
 		uint32_t		  room = 0;
 		bool			  names = false; ///< its rules name the item, so stored goods go there for storing alone (mayPull)
 	};
-	/// What every storage container he may carry `item` to asks for.
-	[[nodiscard]] std::vector<StorageRequest> storageRequests(EntityID colonist, uint32_t item, ClaimExclusion self) const;
-	/// The same once a decision for each item.
+	/// What each storage container of `roots` he may carry `item` to asks for, its level read from `needs`, or from the world
+	/// with none.
+	[[nodiscard]] std::vector<StorageRequest> storageRequests(
+		EntityID colonist, uint32_t item, ClaimExclusion self, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms,
+		RemainingNeedCache* needs
+	) const;
+	/// The same for the storage containers near him, once a decision for each item.
 	[[nodiscard]] const std::vector<StorageRequest>& requestsNow(const ChainDecision& decision, uint32_t item);
 
 	/// What a load brought for a storage container's minimum holds past it, where he stands with it.
@@ -1643,7 +1647,7 @@ private:
 		double				   longestWait = 0.0;
 		std::vector<BoundPile> bound;
 
-		/// The pile nearest him of those cut for `container`.
+		/// The pile nearest him of those cut for `container`, less those all spoken for or with no way to.
 		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;
 	};
 	/// Worked out once a decision for each item.
@@ -1707,8 +1711,8 @@ private:
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
 	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
-	/// listed only when the query reads them. With `keptIsWorthMeters` another thing wins over the one kept by beating it by
-	/// more than that much walk. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
+	/// listed only when the query reads them. With `keepWorthSeconds` another thing wins over the one kept by beating it by
+	/// more than that much trip. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
 	/// source query is gated on what each definition its take cuts asks (the tool, held or to be got, and the room its cut
 	/// needs), and notes
 	/// on `offer` a definition gated for want of room (ChainOffer::carryGated, ChainOffer::containerGated).
@@ -1719,7 +1723,7 @@ private:
 			std::optional<PlaceKey>					keep,
 			std::optional<uint16_t>					keepSpot,
 			std::optional<float>					mealShortfall,
-			float									keptIsWorthMeters = 0.0F
+			float									keepWorthSeconds = 0.0F
 	);
 
 	/// The world a query of `decision` reads, its storage containers left for the caller to list.
@@ -1833,8 +1837,10 @@ private:
 
 	/// The metres of the distance factor `points` of score are worth: what a priority or a margin is worth in walking.
 	[[nodiscard]] static float metersWorth(float points);
-	/// How many metres of trip a source is worth to `offer` for being a pile cut for the minimum it fills, 0 for any other.
-	[[nodiscard]] float boundPileMeters(const ChainOffer& offer, const queries::QueryCandidate& source) const;
+	/// The seconds of trip a pile cut for the minimum it fills is worth, once, however little of it there is.
+	[[nodiscard]] static float boundGoodsSeconds(const ChainDecision& decision);
+	/// The same where `source` is such a pile for `offer`, 0 for any other.
+	[[nodiscard]] float boundPileSeconds(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const;
 
 	/// How many metres nearer another source must be to take him off the one he is on.
 	[[nodiscard]] static float keepMarginMeters();

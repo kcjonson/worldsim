@@ -1263,10 +1263,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's sources
    are the exception. A cut's tree he heads for is asked first as if it stood nearer by the in-progress margin (the
    margin's worth in metres of the distance factor, 10 m), and the walk goes on, so another tree
-   takes the cut only by beating it by more than the margin, and none does while it could give him nothing.
+   takes the cut only by beating it by more than the margin.
    A pickup's pile and a withdraw's storage container
    hold by the same margin (`turnsFor`): the query is asked afresh, and again for the one he heads for only when it
-   picks another. Between a cut, a pile, and stored goods, the leg he is walking to has the
+   picks another, and one that would give him nothing never takes over. Between a cut, a pile, and stored goods, the leg he is walking to has the
    same margin. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
@@ -2242,12 +2242,14 @@ only those that may pull them (`mayPull`), and never the one they came from. The
 comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores, pulled goods
 to one that may pull them while any takes them. Food and
 tools of his own can't be told from what he would keep, so by the same comparison their load is cut to the shortage as it is
-offered. Work begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
+offered. Work begun keeps the size it set out with. With that in hand he may add to it from a loose pile for all the room there
+is, as to any load, but out of a storage container of a higher priority only what is still short beside what he carries.
 
 A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
 and a haul from it to that one, while it is short, scores `boundGoodsBonus`, whoever hauls. The haul's source query asks the
-nearest such pile first and gives it the bonus as metres of trip (`metersWorth`, 300 m for 1500), so the best other pile wins
-only by beating it by more, and the same metres count for it against a cut for the same goods. A source that tops a load up
+nearest such pile that is not all spoken for or known to be out of reach first and takes the bonus off its trip as the walk
+of so many metres (`boundGoodsSeconds`, 300 m for 1500), once however little lies there, so the best other pile wins only by
+beating it by more, and the same counts for it against a cut for the same goods. A source that tops a load up
 is only the cheapest. Of goods for two that land in one
 pile the last named wins. The id of one since gone matches nothing.
 

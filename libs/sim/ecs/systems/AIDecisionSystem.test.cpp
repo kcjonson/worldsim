@@ -2603,6 +2603,8 @@ namespace ecs::test {
 			const glm::vec2 at{static_cast<float>(index) * 4.0F, 10.0F};
 			makeUmbrellaGoal(makeStorageContainer(at, "StorageContainer", "Nut", ecs::StoragePriority::Medium, /*qty=*/0, /*minAmount=*/5), at, nutId);
 		}
+		const glm::vec2 tooFar{kWorkDistanceLimitMeters + 100.0F, 0.0F};
+		makeUmbrellaGoal(makeStorageContainer(tooFar, "StorageContainer", "Nut", ecs::StoragePriority::Medium, 0, 5), tooFar, nutId);
 		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {-5.0F, 0.0F}, nutId, assets::CapabilityType::Carryable);
