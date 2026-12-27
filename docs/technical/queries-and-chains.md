@@ -2219,7 +2219,7 @@ Work toward a storage container ranks by the storage container's priority for th
 that has its minimum while it is short of its own, the item's or its category's total. In arbitration that is
 `EvaluatedOption::fillsMinimum`, compared before the score, so no level, number, or distance turns it round; the level is in
 the score. `ecs::destinationRank` gives the same order for what may be pulled: `below_destination` at the decision and again
-as he walks, and the storage dialog's source line, read it.
+as he walks, and the storage container dialog's problem icon, read it.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.

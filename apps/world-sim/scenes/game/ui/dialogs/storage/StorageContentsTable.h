@@ -8,6 +8,7 @@
 #include "StorageContents.h"
 
 #include <sitka/Component.h>
+#include <sitka/shapes/Rectangle.h>
 #include <sitka/shapes/Text.h>
 
 #include <functional>
@@ -57,6 +58,7 @@ namespace world_sim {
 		std::vector<std::string>	   headed; // the headings shown
 
 		sitka::Ref<sitka::Component> headings;
+		sitka::Ref<sitka::Rectangle> rule;
 		sitka::Ref<sitka::Component> rows;
 		sitka::Ref<sitka::Text>		 empty;
 	};

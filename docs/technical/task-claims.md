@@ -1438,7 +1438,7 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   (holding none of the item, or not of a priority below the destination's rank) costs nothing. `AIDecisionSystem` keeps
   one for every colonist it decides in an update, and invalidates it at the start of each update
   rather than per goal-system poll, so the answer is never staler than the memories it reads. The
-  storage dialog's model keeps another for its known-source affordance, invalidated per refresh and
+  storage container dialog's model keeps another for its problem icons, invalidated per refresh and
   shared by every rule it checks. Warm, neither memo allocates.
 - A storage container's room for an item is measured only when it is used: after the amount the storage container still
   wants is known to be more than zero, and, for a pull, once a source storage container qualifies. What the storage container

@@ -1,9 +1,9 @@
 #include "ClothingTypeTree.h"
 
+#include "scenes/game/ui/components/FoldControl.h"
+
 #include <sitka/Context.h>
 #include <sitka/components/Checkbox.h>
-#include <sitka/components/Control.h>
-#include <sitka/shapes/Chevron.h>
 #include <sitka/theme/Tokens.h>
 
 #include <array>
@@ -16,8 +16,6 @@ namespace world_sim {
 
 		constexpr float kRowHeight = 24.0F;
 		constexpr float kIndent = 16.0F;
-		constexpr float kFold = 16.0F; // the fold control's box, its caret in the middle
-		constexpr float kCaret = 10.0F;
 		constexpr float kFoldGap = 2.0F;
 
 		/// Unique in a tree, and the same whatever is ticked.
@@ -31,36 +29,6 @@ namespace world_sim {
 			}
 			return row.at->garment.empty() ? key : key + "//" + row.at->garment;
 		}
-
-		class FoldControl : public sitka::Control {
-		  public:
-			struct Args {
-				UI_COMMON_ARGS
-				std::function<void()> onPress;
-			};
-
-			explicit FoldControl(const Args& args)
-				: onPress(args.onPress) {}
-
-			[[nodiscard]] const char*	 typeName() const override { return "FoldControl"; }
-			[[nodiscard]] sitka::StyleId themeStyle() const override { return sitka::styles::listRow.theme; }
-
-			void setOpen(bool open) { caret.get()->setPointing(open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right); }
-
-		  protected:
-			void onMount() override {
-				Control::onMount();
-				setFocusable(false); // the row's box has the arrows for it
-				const float inset = (kFold - kCaret) * 0.5F;
-				caret = addChild<sitka::Component>({.position = {inset, inset}, .size = {kCaret, kCaret}}).addChild<sitka::Chevron>({});
-			}
-
-			void activate() override { onPress(); }
-
-		  private:
-			std::function<void()>	   onPress;
-			sitka::Ref<sitka::Chevron> caret;
-		};
 
 		class TypeRow : public sitka::Component {
 		  public:
@@ -102,12 +70,11 @@ namespace world_sim {
 				setLayout(line);
 				if (row.hasTypesUnder) {
 					fold = addChild<FoldControl>(
-						{.id = getId() + "_fold", .size = {kFold, kFold}, .layout = {.flexShrink = 0.0F}, .onPress = [this] {
-							 onOpen(!open);
-						 }}
+						{.id = getId() + "_fold", .layout = {.flexShrink = 0.0F}, .onPress = [this] { onOpen(!open); }}
 					);
+					fold.get()->setFocusable(false); // the row's box has the arrows for it
 				} else {
-					addChild<sitka::Component>({.size = {kFold, kFold}, .layout = {.flexShrink = 0.0F}});
+					addChild<sitka::Component>({.size = {FoldControl::kSide, FoldControl::kSide}, .layout = {.flexShrink = 0.0F}});
 				}
 				box = addChild<sitka::Checkbox>({.id = getId() + "_box", .label = row.label, .onChange = onTick});
 			}
