@@ -743,7 +743,8 @@ The player sees it in four places: the suitability overlay and pointer readout w
 Selecting a field opens its panel:
 
 - Name, area in m2, priority.
-- Ground progress as percentages of the workable area: cleared, tilled, sown.
+- What is left to clear, by kind and count (`3 trees, 12 berry bushes`), while anything is.
+- Ground progress as percentages of the workable area: tilled, sown.
 - Each crop in the ground: its plantings, stage, sown area of total, predicted harvest in kg with its range, and when it's likely ripe.
 - Soil: Grain, Organics, Acidity, Fertility, Stoniness, wetness, weed pressure, and any family's disease, each a number, read from the ground under the field.
 - Next step and progress, by area: `Weed: 120 of 400 m2`.
@@ -1138,3 +1139,4 @@ Decisions of 2026-12-27. Where an entry above says otherwise, these are later:
 - 2026-12-27: one growth speed constant multiplies every crop's development, and is 3 while farming is being tested. Owner: "Let's make crops a bit quick just for testing. Might be nice to have a single acceleration constant."
 - 2026-12-27: choices are one weighted score (urgency, distance, waiting time), never hard order rules, so the list of urgencies within a field says what weighs more and is no sequence. A spot of ground still goes through its steps in order.
 - 2026-12-27: corrections. The examples use the default planet's year of about 365 game days in place of 60. Knowledge is each colonist's own, by the owner's ruling of 2026-12-23 that colonists don't share it colony-wide, in place of "Knowledge is the colony's" above. The game has no named seasons. A stand is a single asset, and how it is stored is left to the technical design.
+- 2026-12-27: calls made by the design, not the owner, who left them to it ("Use your best judgement to move forward based on the other tools and systems we've built so far"): the panel counts what is left to clear, since trunks cover too little ground for a share of area to say anything; a placed field always shows its outline and a faint fill, as an unbuilt foundation does, and its row lines while it is selected or a field is being drawn; a field may be drawn over an installed item, as a foundation may, and the item stays until uninstalling is built (WOR-1231, uninstall a placed item back into its packaged form). How large farms get is settled after the first farm has been played.
