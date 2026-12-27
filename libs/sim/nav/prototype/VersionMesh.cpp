@@ -400,6 +400,7 @@ namespace prototype {
 			}
 			join();
 			landDue();
+			releasing.clear(); // no step ends in here, and a whole planet's versions would pile up
 		}
 	}
 
