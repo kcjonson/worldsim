@@ -15,7 +15,7 @@ Anybody hauls what a colonist owns, to that colonist's own storage container or 
 
 Not verified:
 
-- Scenario 47's changed steps (3 to 9) and new ones (19 to 26) have not been run in the game, nor the changed steps of scenarios 46, 48, and 51.
+- Scenario 47 was played in full on 2026-12-26, and steps 24 and 26 again on 2026-12-27 after fixes. The changed steps of scenarios 46, 48, and 51 have not been run in the game.
 - The cost of a decision with many owned things has not been timed.
 - A spare making room for a tool that work takes is covered by unit tests alone, since the axe is the only tool in the game.
 
