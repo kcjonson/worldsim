@@ -50,6 +50,7 @@ namespace ecs {
 		float	 meters = 0.0F;
 		bool	 own = false;	  ///< the thing's owner's
 		bool	 isShort = false; ///< of its minimum
+		float	 missingShare = 0.0F; ///< of that minimum (StorageLevel::missingShare), as OpenStorage::waysFor finds it
 	};
 
 	/// Puts `choices` best first. Of the shared ones those short of their minimum go before the rest, and each of the two then

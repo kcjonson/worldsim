@@ -7,7 +7,7 @@
   another colonist carries on from it. See /docs/technical/queries-and-chains.md (The craft and its carry-ins).
 -->
 <colonyWork>
-  <work id="craft" goal="craft" category="crafting" rung="committed_work" skill="Crafting" ages="false"
+  <work id="craft" goal="craft" category="crafting" rung="committed_work" skill="Crafting"
         label="Crafting {}" awaiting="Crafting {} (awaiting materials)" unexplored="Crafting {} (use area unexplored)"
         card="Crafting">
     <chain id="craft_at_station"/>

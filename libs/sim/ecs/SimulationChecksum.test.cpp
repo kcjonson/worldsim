@@ -21,6 +21,7 @@
 #include "components/NavPath.h"
 #include "components/Needs.h"
 #include "components/Posture.h"
+#include "components/ResourceStack.h"
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
@@ -113,6 +114,8 @@ namespace ecs {
 				{ChecksumPart::Tasks, [&] { world.getComponent<Task>(mover)->state = TaskState::Arrived; }},
 				{ChecksumPart::Inventories, [&] { world.getComponent<Inventory>(mover)->leftHand = ItemStack{.defName = "Berry", .quantity = 1}; }},
 				{ChecksumPart::Goals, [&] { world.addComponent<WorkQueue>(mover, WorkQueue{}).addJob("Recipe_Test", 1, 0); }},
+				{ChecksumPart::Goals, [&] { world.getSystem<ActionSystem>().cutWork().start(placeKey(pointFromLanding(kPlaces[0]), 3)); }},
+				{ChecksumPart::Goals, [&] { world.getSystem<ActionSystem>().cutWork().add(placeKey(pointFromLanding(kPlaces[0]), 3), 1.0F); }},
 				{ChecksumPart::Construction,
 				 [&] {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
@@ -182,11 +185,13 @@ namespace ecs {
 			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
-				{[](DecisionTrace& trace) { trace.refillNext = DecisionTrace::RefillNext{}; },
-				 [](DecisionTrace& trace) { trace.refillNext->rootGoalId = 7; },
-				 [](DecisionTrace& trace) { trace.refillNext->item = 7; },
-				 [](DecisionTrace& trace) { trace.refillNext->units = 7; }}
+				{[](DecisionTrace& trace) { trace.next = DecisionTrace::NextWork{}; },
+				 [](DecisionTrace& trace) { trace.next->rootGoalId = 7; },
+				 [](DecisionTrace& trace) { trace.next->item = 7; },
+				 [](DecisionTrace& trace) { trace.next->units = 7; },
+				 [](DecisionTrace& trace) { trace.next->source.defNameId = 7; }}
 			);
+			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }});
 			changes.emplace_back(ChecksumPart::Tasks, [&] {
 				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
 			});

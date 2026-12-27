@@ -1472,52 +1472,6 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("toast_stack"), nullptr);
 	}
 
-	// The standing warning comes up with the stack already full, outlasts any number of other toasts, kept up or not, and only the player's closing it is heard as
-	// his: not its being taken down, or another taking its place. A press on it is heard, and closes it.
-	TEST_F(SceneLayout, TheStandingWarningOutlastsTheOtherToasts) {
-		HudScene&				 scene = openHud();
-		std::vector<std::string> heard;
-		const auto				 warnOf = [&](const std::string& names) {
-			  scene.hud().showStandingWarning(
-				  "Locked in", names, [&heard, names] { heard.push_back("press " + names); }, [&heard, names] { heard.push_back("dismiss " + names); }
-			  );
-			  frame();
-		};
-		const auto message = [this] {
-			const auto* toast = static_cast<const sitka::Toast*>(shown("standing_warning"));
-			return toast != nullptr ? toast->getMessage() : std::string{"(none)"};
-		};
-
-		for (int pushed = 0; pushed < 5; ++pushed) {
-			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, 0.0F);
-			frame();
-		}
-		ASSERT_EQ(shown("toast_stack")->getChildren().size(), 5U);
-		warnOf("Ada Lovelace");
-		EXPECT_EQ(message(), "Ada Lovelace") << "with five up already";
-		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
-		for (int pushed = 0; pushed < 12; ++pushed) {
-			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, pushed % 2 == 0 ? 5.0F : 0.0F);
-			frame();
-			EXPECT_EQ(message(), "Ada Lovelace") << pushed;
-		}
-		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
-		EXPECT_EQ(lintEverywhere(), "");
-
-		warnOf("Ada Lovelace and Grace Hopper");
-		EXPECT_EQ(message(), "Ada Lovelace and Grace Hopper");
-		EXPECT_EQ(shownCount("standing_warning"), 1U);
-		scene.hud().takeDownStandingWarning();
-		frame();
-		EXPECT_EQ(message(), "(none)");
-		EXPECT_TRUE(heard.empty()) << heard.front();
-
-		warnOf("Grace Hopper");
-		press("standing_warning");
-		EXPECT_EQ(message(), "(none)");
-		EXPECT_EQ(heard, (std::vector<std::string>{"press Grace Hopper", "dismiss Grace Hopper"}));
-	}
-
 	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
 	// <Wall> has no floor, so only the wall tool offers it.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachDrawingModeOn) {

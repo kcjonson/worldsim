@@ -368,15 +368,23 @@ class NavigationSystem : public ISystem {
 	// nullopt off meshed ground, or when nowhere on the mesh holds the disc. Snaps a stranded colonist.
 	[[nodiscard]] std::optional<world::WorldPoint> nearestPathablePoint(world::WorldPoint point, float agentRadiusMeters) const;
 
-	// Where a mover of radius `agentRadiusMeters` at `from` is sent by an order to walk to `clicked`: `clicked` itself on
-	// any ground isValidPosition takes, a closed room's too, so an order he has no way to follow is told as one. Else
-	// (water, a placed obstacle) the nearest point where his disc stands clear on the ground he is on, and for a click in a
-	// placed obstacle, on its side of every built wall. nullopt off meshed ground, or when there is none nearer than he is.
-	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters) const;
+	// Where a mover of radius `agentRadiusMeters` at `from` is sent by an order to walk to `clicked`: `clicked` itself when
+	// isValidPosition takes it and he has a way to it (to a spot standPointsBeside finds for it). Else the point nearest it in
+	// a straight line where his disc stands clear and that he has a way to; for a click in a placed obstacle, one beside it on
+	// its side of every built wall before any other. Only a point `mayGo` takes, when given (one the player has seen). A way
+	// is one requestRoute would find under `belief` for `mover`, told here at once (geometry::globe::ReachFrom). nullopt off
+	// meshed ground, or when there is no such point nearer than he is.
+	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters,
+																  const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity,
+																  const std::function<bool(world::WorldPoint)>& mayGo = {}) const;
 
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;
+
+	// Where a person steps to, straight across the wall, to be out of the locked doorway some part of him is in: the nearer
+	// side, or the other when he fits there alone. nullopt for anybody not in one.
+	[[nodiscard]] std::optional<world::WorldPoint> stepOutOfLockedDoorway(EntityID mover) const;
 
 	// True when `entity`, standing at `at`, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
@@ -457,9 +465,18 @@ class NavigationSystem : public ISystem {
 	void restampForDoors(const nav::ClosedDoors::Changes& changes);
 	// Those who have left the doorway they were in. One who turned back for it finds it closed.
 	void dropLeavers();
+	// Everybody some part of whom is in the doorway of `door`, closed to movers of `kind`, who isn't one already.
+	void addLeavers(construction::OpeningId door, nav::RouteMover kind);
 	[[nodiscard]] nav::RouteMover kindOf(EntityID mover) const;
 	// But for the doorways he is leaving.
 	[[nodiscard]] nav::ClosedDoorList doorsClosedTo(EntityID mover) const;
+	// `belief` with the doors closed to `mover`, but for a closed doorway he stands in at `start` and may leave, which
+	// `leaves` names: shoved into it, he is as one it closed on.
+	struct BeliefAtStart {
+		geometry::nav::BeliefFilter belief;
+		construction::OpeningId		leaves = construction::kInvalidOpening;
+	};
+	[[nodiscard]] BeliefAtStart beliefFrom(world::WorldPoint start, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 	enum class DoorAhead : std::uint8_t { None, Closed, Unknown };
 	// Whether his route has still to go through one of `closed`, which DoorSystem knows of somebody walking.
 	[[nodiscard]] DoorAhead closedDoorAhead(EntityID mover, const std::vector<construction::OpeningId>& closed) const;

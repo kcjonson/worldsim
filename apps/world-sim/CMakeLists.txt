@@ -105,7 +105,6 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/tabs/LogTabView.cpp
     # Game scene UI - main container
     scenes/game/ui/GameUI.cpp
-    scenes/game/ui/LockedInWarning.cpp
     # Game scene - world subsystems
     scenes/game/world/Arrival.cpp
     scenes/game/world/GameSimulation.cpp
@@ -326,7 +325,6 @@ if(BUILD_TESTING)
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
-        scenes/game/ui/LockedInWarning.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/clothing/ClothingTypes.test.cpp

@@ -14,7 +14,6 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -26,18 +25,19 @@ namespace world_sim {
 
 		// Over the visibility cover, under the other markers.
 		constexpr std::int32_t kMarkKey = 95;
-		constexpr float		   kMarkMeters = 0.35F;
-		constexpr float		   kLeastUiPx = 10.0F;
-		constexpr float		   kMostUiPx = 22.0F;
-		constexpr float		   kRimUiPx = 1.5F;
+		constexpr float		   kLeastZoom = 10.0F; // farther out no door has one
+		constexpr float		   kMarkUiPx = 10.0F;
+		constexpr float		   kRimUiPx = 1.0F;
 
 		// Where the mark's middle is, in metres on the screen from the doorway's middle on the ground, y down it.
-		glm::vec2 fromTheDoorway(const LockMarks::View& view, const construction::Opening& door, const assets::OpeningTypeDef& type, glm::vec2 along) {
+		glm::vec2 fromTheDoorway(
+			const LockMarks::View& view, const construction::Opening& door, const assets::OpeningTypeDef& type, glm::vec2 along, float markMeters
+		) {
 			const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			const float lift = worldview::wallLiftFor(view.look, assets::GameViewConfig::Get().config());
 			// Short walls show the leaf's top, as high as the wall's. Full height shows its face, unless the wall runs so far
 			// up the screen that the face is narrower than the mark.
-			if (view.look == worldview::WallLook::ShortWalls || type.widthMeters * std::abs(along.x) < kMarkMeters) {
+			if (view.look == worldview::WallLook::ShortWalls || type.widthMeters * std::abs(along.x) < markMeters) {
 				return {0.0F, -wallHeight * lift};
 			}
 			const float halfThickness = static_cast<float>(construction::openingHalfThicknessMm(door)) / 1000.0F;
@@ -49,14 +49,16 @@ namespace world_sim {
 
 	const std::vector<LockMarks::Mark>& LockMarks::marksIn(const View& view) {
 		marks.clear();
+		if (view.camera.zoom() < kLeastZoom) {
+			return marks;
+		}
 		lockedDoors.refresh(view.construction);
 		if (lockedDoors.ids().empty()) {
 			return marks;
 		}
 		const ecs::PlayerVisibilitySystem* gate = ecs::PlayerVisibilitySystem::gate(view.world);
-		const float						   size = std::clamp(
-			view.camera.worldDistanceToScreen(kMarkMeters, view.pixelsPerMeter), kLeastUiPx * view.uiScale, kMostUiPx * view.uiScale
-		);
+		const float						   size = kMarkUiPx * view.uiScale;
+		const float						   sizeMeters = size / view.camera.worldDistanceToScreen(1.0F, view.pixelsPerMeter);
 		for (const construction::OpeningId id : lockedDoors.ids()) {
 			const construction::Opening*	 door = view.construction.getOpening(id);
 			const construction::WallSegment* wall = door != nullptr ? view.construction.getSegment(door->segment) : nullptr;
@@ -69,7 +71,7 @@ namespace world_sim {
 			const auto placeOf = [&](construction::VertexId vertex) { return frame.meters(view.construction.getVertex(vertex)->point); };
 			const glm::vec2	  along = glm::normalize(placeOf(wall->v1) - placeOf(wall->v0));
 			const cedar::Vec2 centre = view.camera.worldToScreen(
-				frame.point(fromTheDoorway(view, *door, *type, along)), view.viewportWidth, view.viewportHeight, view.pixelsPerMeter
+				frame.point(fromTheDoorway(view, *door, *type, along, sizeMeters)), view.viewportWidth, view.viewportHeight, view.pixelsPerMeter
 			);
 			if (centre.x < -size || centre.y < -size || centre.x > static_cast<float>(view.viewportWidth) + size ||
 				centre.y > static_cast<float>(view.viewportHeight) + size) {

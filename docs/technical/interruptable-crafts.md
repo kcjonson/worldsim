@@ -1,7 +1,7 @@
 # Interruptable crafts
 
 Status: partly built. Build order steps 1, 2, 3, and 6 are in (WOR-1385 for 1 to 3, with the ladder's rule 9 and
-the armful's rule 12); the crafter's hold, cancelling, and the player-facing output are not. [What is built
+the armful's rule 12), and a cut is put down for a need as a craft is, its work kept on the plant (WOR-1873); the crafter's hold, cancelling, and the player-facing output are not. [What is built
 today](#what-is-built-today) is the starting point the spec was written from.
 Created: 2026-11-13
 Epic: WOR-822 (Interruptable crafts: saved progress, what interrupts, and the crafter's hold on the
@@ -123,8 +123,14 @@ so putting work down and taking it up again is the normal path. Put down, a craf
 "and that colonist or another resumes" it. As built, without the hold, any colonist carries on a part-done
 unit, and a running Craft action ranks on `own_unfinished_work` at the switch gate, so no other work order takes the
 crafter off it; a builder can still be taken past the hysteresis margin, as the table has it. An ordinary need waits
-for an armful's delivery as an urgent one does. Harvest stays one short non-interruptable action, so a cutting job is put down between cuts. A
-sleeper is woken by a critical need, not an urgent one.
+for an armful's delivery as an urgent one does. A sleeper is woken by a critical need, not an urgent one.
+
+A harvest is put down as a craft is (WOR-1873), whatever plant or rock it cuts: felling a large tree takes hours. The
+work done stays on the plant ([What survives an interruption](./queries-and-chains.md#what-survives-an-interruption)), so
+whoever cuts it next does what is left, and it gives its yield once, when the cut is done. At the switch gate only what is
+above both the cut's own rung and `own_unfinished_work` puts it down: an urgent or critical need, a new order, or a
+mood episode. An ordinary need and other work never do, and a cut made to meet a need yields to nothing on that need's
+rung, nor to the same need grown worse.
 
 The owner, 2026-12-13 (WOR-1407), on whether his orders outrank a very hungry colonist: "use your judgement, what would
 a human do?" The judgement: a person told to do a job starts it, and takes a meal break partway through a long one. So
@@ -135,7 +141,7 @@ the work went under way waits for it until it is critical, its walks included: h
 break one frame into it would be no break at all. A need that takes him off an order, urgent or critical, puts it down
 and keeps it, and he goes back to it after; the work is on the job or the blueprint, so it carries on where it left
 off. A task bumped from its target, or a mood episode beginning while the order waits, ends it instead. A short order,
-one whose actions can't be put down (relieve here, a harvest, a haul), runs to its end. Today's one shipped order,
+one whose actions can't be put down (relieve here, a haul), runs to its end. Today's one shipped order,
 relieve here, is short; the rule is there for the long orders to come.
 
 How work under way and put-down work rank, one way for crafts and orders alike:
@@ -265,7 +271,7 @@ it, and a builder back from a meal picks among work orders as usual.
 
 Craft, Build, and Deconstruct work become interruptable. The gate is unchanged: a running
 interruptable action yields to a same or higher rung, and a non-interruptable one yields to nothing
-until it ends. The short actions (Eat, Drink, Toilet, Harvest, Pickup, Withdraw, Deposit) stay
+until it ends. The short actions (Eat, Drink, Toilet, Pickup, Withdraw, Deposit) stay
 non-interruptable; they last seconds, and every rung waits for them as critical needs do today.
 
 | Colonist is | Ordinary need | Urgent need | Critical need | Other work order |
@@ -277,7 +283,9 @@ non-interruptable; they last seconds, and every rung waits for them as critical 
 | walking back to a put-down order (`own_unfinished_work`) | waits | turned urgent during it: interrupts, order kept; urgent before: waits | interrupts, order kept | never |
 | walking back to a put-down craft (`committed_work`) | waits | interrupts | interrupts | past the hysteresis margin |
 | building or deconstructing (`committed_work`) | waits | interrupts | interrupts | past the hysteresis margin (new) |
-| hauling or cutting for a work order (`committed_work`) | waits | interrupts between actions | interrupts between actions | as today |
+| hauling for a work order (`committed_work`) | waits | interrupts between actions | interrupts between actions | as today |
+| cutting a plant or a rock, for any work | waits | interrupts, the plant keeps the work | interrupts, the plant keeps the work | never |
+| cutting to meet a need | waits | waits, or interrupts a cut for an ordinary need | interrupts a cut for a lesser need, unless it is the need he cuts for | never |
 | carrying a two-hand armful its root still wants | waits | waits for the delivery | interrupts, armful dropped | a higher rung interrupts, as today |
 | walking to a craft it has not started (`committed_work`) | waits | interrupts, Slot claim lost | interrupts, Slot claim lost | as today |
 
@@ -630,9 +638,6 @@ Sized for one agent each; the Specboard items under WOR-822 carry the detail.
   colonist would replace it at the one place work is added.
 - Item quality and authorship. Nothing here depends on who made a thing.
 - Two colonists working one unit together.
-- Long cuts. Harvest is the remaining long action that nothing can interrupt, and its progress is
-  on the action. Felling a large tree has the flaw this spec removes from crafts; it wants the same
-  treatment and its own item.
 - Bumping. Another colonist's needs, mood episodes, or orders never take a station from its crafter.
 - An ordinary sleeper being woken for a work order. It happens today (tier order), and he keeps
   only the part of the sleep he had. Whether sleep should resist that is a tuning question for the

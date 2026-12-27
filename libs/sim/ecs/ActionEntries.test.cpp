@@ -161,7 +161,7 @@ namespace ecs::test {
 		const std::vector<Values> expected = {
 			{"pickup", Seconds, 30.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"withdraw", Seconds, 30.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
-			{"harvest", FromDurability, 0.0F, false, true, Pays::End, "Harvesting", ActionBound::None, kNone, {"take"}},
+			{"harvest", FromDurability, 0.0F, true, true, Pays::End, "Harvesting", ActionBound::None, kNone, {"take"}},
 			{"craft", FromJob, 0.0F, true, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
 			{"deposit", Seconds, 60.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
 		};
