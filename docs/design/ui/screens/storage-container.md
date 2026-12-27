@@ -25,7 +25,7 @@ Counted goods are one entry however many stacks they fill: 30 Wood in three stac
 
 One line for each item short of its minimum: its name, how many count toward the minimum over the minimum ("Stick 14 / 20"), and what is on its way ("4 on the way"). Nothing else: a line never says why an item isn't coming. The heading is left out when nothing is short. An item with no minimum isn't called for, since the container takes it as it turns up.
 
-An item somebody owns doesn't count toward a minimum, so "Calling for" can read 0 / 1 for an Axe while Current has Ana's.
+An item somebody owns counts like any other: with Ana's Axe in it, a container with a minimum of one isn't short.
 
 ## Dialog
 
@@ -84,7 +84,7 @@ A column with only dashes is left out. An empty container's tab says "Empty".
 
 ## A container somebody owns
 
-The same panel and dialog, with the owner's name in both titles. Nobody stocks it for them, so the panel has no Calling for, and the table no Minimum, nothing on its way, and no problem icon. Its other rules apply to the owner's things.
+The same panel and dialog, with the owner's name in both titles. The owner's things are brought to it, and shared goods never are, so the panel has no Calling for, and the table no Minimum, nothing on its way, and no problem icon. Its other rules apply to the owner's things.
 
 ## Addendum: decisions
 
