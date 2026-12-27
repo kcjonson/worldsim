@@ -1,22 +1,29 @@
 #include "Checks.h"
 
-#include "Fence.h"
+#include "FakeMesh.h"
+#include "Runner.h"
+#include "Stage.h"
 
-#include <globe/Frame.h>
 #include <globe/PathQuery.h>
 #include <nav/globe/NavFeed.h>
 #include <nav/globe/NavOutlines.h>
 #include <world/chunk/HoldKind.h>
 #include <world/globe/ChunkLoader.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <iterator>
 #include <memory>
-#include <numbers>
 #include <optional>
 #include <random>
 #include <set>
+#include <thread>
+#include <tuple>
 #include <unordered_set>
 
 namespace prototype {
@@ -31,28 +38,56 @@ namespace prototype {
 
 	namespace {
 
-		const VariantEntry& entryNamed(const std::string& name) {
-			return *std::ranges::find_if(allVariants(), [&](const VariantEntry& each) { return name == each.name; });
-		}
+		constexpr double kSameMeters = 0.01; // corners are rounded to millimetres
+		// Some 2 cm is seen. Trees left out of one of two meshes have shown as little as 9.
+		constexpr double kMostByTightBends = 0.05;
 
-		template <typename AtTick>
-		std::vector<RouteReply> playSettled(MeshVariant& variant, const Play& play, const AtTick& atTick) {
-			std::vector<RouteReply> answers;
-			variant.prepare();
-			for (Tick tick = 0; tick < play.ticks.size(); ++tick) {
-				variant.beginTick(tick, play.ticks[tick]);
-				variant.settle();
-				for (const std::uint32_t route : play.ticks[tick].routes) {
-					variant.askRoute(play.routes[route]);
-				}
-				variant.endTick();
-				variant.settle();
-				variant.takeAnswers(answers);
-				atTick(tick);
+		// A variant played with everything finished at every tick, so that nobody waits or stops.
+		class Settled {
+		  public:
+			Settled(const VariantEntry& entry, const CountryMap& map, const Play& play, bool keepsVersions)
+				: play(play),
+				  stage(play, true),
+				  variant(entry.make({.map = map, .play = play, .waits = waits, .keepsVersions = keepsVersions})) {
+				variant->prepare();
 			}
-			std::ranges::sort(answers, {}, &RouteReply::id);
-			return answers;
-		}
+
+			std::vector<RouteReply> tick(Tick at) {
+				Requests requests;
+				stage.advance(at, requests);
+				asked = requests.grounds;
+				variant->beginStep(at, requests);
+				variant->settle();
+				for (const std::uint32_t route : requests.routes) {
+					variant->askRoute(play.routes[route]);
+				}
+				variant->endStep();
+				variant->settle();
+				std::vector<RouteReply> answers;
+				variant->takeAnswers(answers);
+				return answers;
+			}
+
+			void letGoOfChunks() {
+				Requests last;
+				stage.advance(static_cast<Tick>(play.world.size()), last);
+				stage.letGoOfChunks(last);
+				variant->beginStep(static_cast<Step>(play.world.size()), last);
+				variant->settle();
+				variant->endStep();
+				variant->settle();
+			}
+
+			const MeshVariant&				  mesh() const { return *variant; }
+			const std::vector<std::uint32_t>& groundsAsked() const { return asked; } // in the last tick
+
+		  private:
+			const Play&					 play;
+			WaitClock					 waits;
+			Stage						 stage;
+			std::unique_ptr<MeshVariant> variant;
+			std::vector<std::uint32_t>	 asked;
+		};
 
 		std::string placeText(const CountryMap& map, const Place& place) {
 			const glm::dvec2 at = map.frame().toMeters(place);
@@ -86,12 +121,14 @@ namespace prototype {
 			return result;
 		}
 
-		// The detailed ground as the recorded country has it: these asks' discs, all that is solid on them, and their water.
+		// The detailed ground as the recorded country has it, in the game's own mesh: these asks' discs, all that is solid on them,
+		// and their water.
 		struct DetailedGround {
-			MeshFacts	 facts;
-			std::int64_t outlines = 0;
+			MeshFacts	  facts;
+			std::int64_t  outlines = 0;
+			PatchableMesh mesh; // the game's own
 		};
-		DetailedGround detailedAlone(const CountryMap& map, const Play& play, const std::vector<std::uint32_t>& grounds) {
+		DetailedGround detailedAlone(const CountryMap& map, const Play& play, const std::vector<std::uint32_t>& grounds, Tick upTo) {
 			const Country&									 country = map.country();
 			PatchEdits										 edits;
 			std::unordered_set<const nav::globe::Obstacle*>	 solid;
@@ -99,6 +136,9 @@ namespace prototype {
 			std::vector<std::int32_t>						 stageOf(country.buildings.size(), -1);
 			std::set<nav::globe::ObstacleKey>				 felled;
 			for (const StructureAsk& ask : play.structures) {
+				if (ask.askedAt > upTo) {
+					continue;
+				}
 				std::int32_t& stage = stageOf[static_cast<std::size_t>(ask.building)];
 				stage = std::max(stage, ask.stage);
 			}
@@ -135,6 +175,7 @@ namespace prototype {
 			}
 			PatchableMesh fresh(country.planet);
 			fresh.applyPatch(edits);
+			fresh.refreshWidths();
 			MeshFacts facts;
 			for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(fresh.triangles().size()); ++triangle) {
 				if (!fresh.triangleLive(triangle)) {
@@ -155,20 +196,22 @@ namespace prototype {
 				}
 			}
 			std::ranges::sort(facts);
-			return {.facts = std::move(facts), .outlines = static_cast<std::int64_t>(edits.adds.size() + edits.doorAdds.size())};
+			return {
+				.facts = std::move(facts),
+				.outlines = static_cast<std::int64_t>(edits.adds.size() + edits.doorAdds.size()),
+				.mesh = std::move(fresh)
+			};
 		}
 
 		// Metres of a route that lie on none of the ground asked for by then, looked at every quarter of a metre.
-		double metersOffDetailed(const CountryMap& map, const Play& play, const RouteReply& answer) {
+		double metersOffDetailed(const CountryMap& map, const Play& play, const RouteReply& answer, const std::vector<std::uint32_t>& asked) {
 			constexpr double					 kStep = 0.25;
 			constexpr double					 kRounding = 0.005; // a route may run along the very edge
 			std::vector<std::vector<glm::dvec2>> grounds;
-			for (const GroundAsk& ground : play.grounds) {
-				if (ground.askedAt <= play.routes[answer.id].askedAt) {
-					std::vector<glm::dvec2>& ring = grounds.emplace_back();
-					for (const Place& corner : ground.outline.ring) {
-						ring.push_back(map.frame().toMeters(corner));
-					}
+			for (const std::uint32_t id : asked) {
+				std::vector<glm::dvec2>& ring = grounds.emplace_back();
+				for (const Place& corner : play.grounds[id].outline.ring) {
+					ring.push_back(map.frame().toMeters(corner));
 				}
 			}
 			// They are convex, whichever way round.
@@ -196,86 +239,445 @@ namespace prototype {
 			return off;
 		}
 
-		CheckResult compareColonists(
-			const CountryMap& map, const Play& play, const std::vector<RouteReply>& answers, const std::vector<RouteReply>& wanted,
-			double bendSlackMeters
-		) {
-			constexpr double kSameMeters = 0.01; // corners are rounded to millimetres
-			std::size_t		 asked = 0;
-			std::size_t		 routed = 0;
-			std::size_t		 different = 0;
-			double			 most = 0.0;
-			double			 off = 0.0;
-			std::string		 first;
-			for (std::size_t at = 0; at < std::min(answers.size(), wanted.size()); ++at) {
-				const RouteRequest& route = play.routes[wanted[at].id];
-				if (route.who != Traveller::Colonist) {
-					continue;
-				}
+		// One mesh's best way for a request, of there and back. The game's search can give a longer way than there is, and then
+		// often only in one of the two directions; a mesh whose two disagree shows that fault, whatever the other mesh says.
+		struct BothWays {
+			std::optional<double> there;
+			std::optional<double> back;
+
+			std::optional<double> best() const { return there && back ? std::min(*there, *back) : there ? there : back; }
+			bool				  agrees() const {
+				 return there.has_value() == back.has_value() && (!there || std::abs(*there - *back) <= kSameMeters);
+			}
+		};
+		bool isSame(const std::optional<double>& one, const std::optional<double>& other) {
+			return one.has_value() == other.has_value() && (!one || std::abs(*one - *other) <= kSameMeters);
+		}
+		std::string metersText(const std::optional<double>& meters) {
+			return meters ? std::to_string(*meters) + " m" : "no way";
+		}
+
+		// Holds one mesh's answers against another's.
+		class Comparison {
+		  public:
+			Comparison(const CountryMap& map, const char* what)
+				: map(map),
+				  what(what) {}
+
+			// `isTight` where one of the two walks cuts a corner (WalkCheck.h): then their lengths can differ by a little.
+			void add(const RouteRequest& route, const BothWays& has, const BothWays& wanted, bool isTight) {
 				++asked;
-				routed += wanted[at].outcome == nav::RouteOutcome::Routed ? 1 : 0;
-				const double gap = std::abs(answers[at].lengthMeters - wanted[at].lengthMeters);
-				const bool	 isSame = answers[at].id == wanted[at].id && answers[at].outcome == wanted[at].outcome &&
-									  answers[at].goal == wanted[at].goal && gap <= kSameMeters + bendSlackMeters * static_cast<double>(wanted[at].waypoints.size());
-				most = std::max(most, gap);
-				off += metersOffDetailed(map, play, answers[at]);
-				if (!isSame && different++ == 0) {
+				routed += wanted.best() ? 1 : 0;
+				const bool isFault = !has.agrees() || !wanted.agrees();
+				const bool isEqual = isSame(has.best(), wanted.best());
+				if (isFault) {
+					faults.push_back(route.id);
+				}
+				if (isEqual) {
+					return;
+				}
+				const double apart = has.best() && wanted.best() ? std::abs(*has.best() - *wanted.best()) : 0.0;
+				if (isFault) {
+					++excused;
+					most = std::max(most, apart);
+				} else if (isTight && apart > 0.0 && apart < kMostByTightBends) {
+					++tight;
+					mostTight = std::max(mostTight, apart);
+				} else if (different++ == 0) {
 					first = "; first: route " + std::to_string(route.id) + " of tick " + std::to_string(route.askedAt) + " from " +
-							placeText(map, route.start) + " to " + placeText(map, route.goals.front()) + ", outcome " +
-							std::to_string(static_cast<int>(answers[at].outcome)) + " and " + std::to_string(answers[at].lengthMeters) +
-							" m, not " + std::to_string(static_cast<int>(wanted[at].outcome)) + " and " +
-							std::to_string(wanted[at].lengthMeters) + " m";
+							placeText(map, route.start) + " to " + placeText(map, route.goals.front()) + ", " + metersText(has.best()) + ", not " +
+							metersText(wanted.best());
 				}
 			}
-			char text[200];
-			std::snprintf(
-				text, sizeof text, "%zu asked, %zu with a way, %zu different, lengths at most %.4f m apart, %.2f m of them off detailed ground", asked, routed,
-				different, most, off
-			);
+
+			CheckResult result() const {
+				std::string detail = std::to_string(asked) + " asked, " + std::to_string(routed) + " with a way, " + std::to_string(different) +
+									 " different" + first;
+				if (!faults.empty()) {
+					detail += "; search bug, there and back of one mesh disagree: " + std::to_string(faults.size()) + ", routes";
+					for (std::size_t at = 0; at < std::min<std::size_t>(faults.size(), 12); ++at) {
+						detail += " " + std::to_string(faults[at]);
+					}
+					detail += ", " + std::to_string(excused) + " of them different by up to " + std::to_string(most) + " m";
+				}
+				if (tight > 0) {
+					detail += "; cut corners: " + std::to_string(tight) + " different by up to " + std::to_string(mostTight) + " m";
+				}
+				return {.name = what, .isPassed = different == 0, .detail = detail};
+			}
+
+		  private:
+			const CountryMap&		   map;
+			const char*				   what;
+			std::size_t				   asked = 0;
+			std::size_t				   routed = 0;
+			std::size_t				   different = 0;
+			std::size_t				   excused = 0;
+			std::size_t				   tight = 0;
+			double					   most = 0.0;
+			double					   mostTight = 0.0;
+			std::vector<std::uint32_t> faults;
+			std::string				   first;
+		};
+
+		BothWays waysOf(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
 			return {
-				.name = "colonists' answers as with no sparse ground",
-				.isPassed = different == 0 && off == 0.0 && answers.size() == wanted.size() && answers.size() == play.routes.size(),
-				.detail = text + first
+				.there = answer.outcome == nav::RouteOutcome::Routed ? std::optional(answer.lengthMeters) : std::nullopt,
+				.back = mesh.searchAgain(answer.version, route, true)
 			};
+		}
+
+		// Plays by counted work, on every step's due results and no real time. `shake` puts pauses of up to so many
+		// milliseconds between steps, which mustn't change anything.
+		struct Played {
+			std::vector<std::tuple<Step, int, std::uint32_t, double>> log; // what landed or was answered at which step
+			std::vector<std::string>								  faults;
+			std::int64_t											  answered = 0;
+			std::int64_t											  searchBugs = 0;
+			double													  mostByBug = 0.0; // metres, between an answer and the same search again
+			std::int64_t											  stops = 0;
+		};
+		Played playCounted(MeshVariant& variant, const Play& play, const Budgets& budgets, bool isChecked, double shake) {
+			Played				 played;
+			Stage				 stage(play, false);
+			const Steps			 steps(play, budgets);
+			const auto			 ticks = static_cast<Tick>(play.world.size());
+			std::vector<int>	 landings(play.grounds.size(), 0);
+			std::vector<bool>	 isAsked(play.grounds.size(), false);
+			std::vector<int>	 replies(play.routes.size(), 0);
+			std::set<std::uint32_t> awaiting;
+			std::set<std::uint32_t> open;
+			std::mt19937		 random(7);
+			const auto			 wrong = [&](const std::string& what) {
+				if (played.faults.size() < 5) {
+					played.faults.push_back(what);
+				}
+			};
+			variant.prepare();
+			variant.takeLandings();
+			Tick tick = 0;
+			constexpr Step kDrain = 4000;
+			Step		   drained = 0;
+			for (Step step = 0; tick < ticks || (drained < kDrain && !open.empty()); ++step) {
+				Requests requests;
+				for (; tick < std::min(ticks, steps.ticksUntil(step)); ++tick) {
+					stage.advance(tick, requests);
+				}
+				if (requests.movers.empty()) {
+					stage.advance(ticks, requests);
+					drained += tick == ticks ? 1 : 0;
+				}
+				for (const std::uint32_t ground : requests.grounds) {
+					isAsked[ground] = true;
+				}
+				variant.beginStep(step, requests);
+				bool hasGround = false;
+				for (const Landing& landing : variant.takeLandings()) {
+					played.log.emplace_back(step, static_cast<int>(landing.kind), landing.id, landing.isDropped ? 1.0 : 0.0);
+					hasGround = hasGround || landing.kind != AskKind::Structure;
+					if (landing.kind == AskKind::Ground) {
+						if (++landings[landing.id] > 1) {
+							wrong("ground " + std::to_string(landing.id) + " landed twice");
+						}
+						if (!landing.isDropped) {
+							stage.landed(landing.id);
+						}
+					}
+				}
+				for (const std::uint32_t route : requests.routes) {
+					open.insert(route);
+					variant.askRoute(play.routes[route]);
+				}
+				if (hasGround) {
+					for (const std::uint32_t route : std::exchange(awaiting, {})) {
+						variant.askRoute(play.routes[route]);
+					}
+				}
+				std::vector<RouteReply> answers;
+				variant.takeAnswers(answers);
+				for (const RouteReply& answer : answers) {
+					if (answer.outcome == nav::RouteOutcome::AwaitingMesh) {
+						awaiting.insert(answer.id);
+						continue;
+					}
+					open.erase(answer.id);
+					played.log.emplace_back(step, 10 + static_cast<int>(answer.outcome), answer.id, answer.lengthMeters);
+					++played.answered;
+					const std::string name = "route " + std::to_string(answer.id) + " at step " + std::to_string(step) + ": ";
+					if (++replies[answer.id] > 1) {
+						wrong(name + "answered twice");
+					}
+					if (!isChecked) {
+						continue;
+					}
+					const RouteRequest& route = play.routes[answer.id];
+					const BothWays		again{.there = variant.searchAgain(answer.version, route, false), .back = variant.searchAgain(answer.version, route, true)};
+					const auto			has = answer.outcome == nav::RouteOutcome::Routed ? std::optional(answer.lengthMeters) : std::nullopt;
+					// A search that ran over patches it didn't read should be the same as one that didn't. Where the version
+					// disagrees with itself there is no saying which is right, only whether there is a way.
+					if (!isSame(has, again.there)) {
+						const std::string differs = name + metersText(has) + ", and searched again on its version " + metersText(again.there);
+						if (again.agrees() || has.has_value() != again.there.has_value()) {
+							wrong(differs + ", back " + metersText(again.back));
+						} else {
+							played.mostByBug = std::max(played.mostByBug, std::abs(*has - *again.there));
+						}
+					}
+					played.searchBugs += again.agrees() ? 0 : 1;
+					if (has) {
+						if (const Walk walk = variant.walkOf(answer, route); !walk.fault.empty()) {
+							wrong(name + walk.fault);
+						}
+					}
+				}
+				variant.endStep();
+				variant.takePatches();
+				variant.takeSlices();
+				if (shake > 0.0) {
+					std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(shake * static_cast<double>(random() % 1000U) / 1000.0));
+				}
+			}
+			variant.settle();
+			for (const Landing& landing : variant.takeLandings()) {
+				if (landing.kind == AskKind::Ground) {
+					++landings[landing.id];
+				}
+			}
+			for (std::size_t ground = 0; ground < landings.size(); ++ground) {
+				if (isAsked[ground] && landings[ground] != 1) {
+					wrong("ground " + std::to_string(ground) + " landed " + std::to_string(landings[ground]) + " times");
+				}
+			}
+			if (!open.empty()) {
+				wrong(std::to_string(open.size()) + " routes had no answer 4,000 steps after the end, route " + std::to_string(*open.begin()) + " first");
+			}
+			played.stops = static_cast<std::int64_t>(stage.stops().size());
+			return played;
+		}
+
+		CheckResult resultOf(const char* name, const std::vector<std::string>& faults, std::string detail) {
+			for (const std::string& fault : faults) {
+				detail += "; " + fault;
+			}
+			return {.name = name, .isPassed = faults.empty(), .detail = std::move(detail)};
 		}
 
 	} // namespace
 
 	std::vector<RouteReply> settledAnswers(const VariantEntry& entry, const CountryMap& map, const Play& play) {
-		WaitClock	 waits;
-		const auto variant = entry.make({.map = map, .play = play, .waits = waits});
-		return playSettled(*variant, play, [](Tick) {});
+		Settled					settled(entry, map, play, false);
+		std::vector<RouteReply> all;
+		for (Tick tick = 0; tick < play.world.size(); ++tick) {
+			std::ranges::move(settled.tick(tick), std::back_inserter(all));
+		}
+		return all;
 	}
 
-	std::vector<CheckResult> checkVariant(const VariantEntry& entry, const CountryMap& map, const Play& play) {
-		std::vector<CheckResult>		  results;
-		WaitClock						  waits;
-		const auto						  variant = entry.make({.map = map, .play = play, .waits = waits});
-		const std::vector<RouteReply> answers = playSettled(*variant, play, [&](Tick tick) {
-			if (tick == play.ticks.size() / 2) {
-				results.push_back(compareFacts("half way, as made fresh", map, variant->facts(), variant->factsMadeFresh()));
-			}
-		});
-		results.push_back(compareFacts("at the end, as made fresh", map, variant->facts(), variant->factsMadeFresh()));
+	std::vector<CheckResult> checkSettled(const VariantEntry& entry, const CountryMap& map, const Play& play) {
+		std::vector<CheckResult> results;
+		Settled					 tested(entry, map, play, true);
+		std::optional<Settled>	 detailed;
+		std::optional<Settled>	 twin; // of the same ground in another way, for the animals
+		if (entry.hasSparseGround) {
+			detailed.emplace(variantNamed("detailed"), map, play, true);
+			twin.emplace(variantNamed(entry.name == std::string("merged") ? "sparse" : "merged"), map, play, true);
+		}
+		Comparison		 colonists(map, "colonists' answers as with no sparse ground");
+		Comparison		 animals(map, "animals' answers as with one kind of ground");
+		Comparison		 game(map, "colonists' answers as on the game's own mesh, at each comparison");
+		std::string		 walkFault;
+		std::size_t		 tightWalks = 0;
+		double			 nearest = kMoverRadiusMillimeters / 1000.0;
+		double			 off = 0.0;
+		std::size_t		 answered = 0;
+		const auto		 ticks = static_cast<Tick>(play.world.size());
+		// Fresh ones cost more than the play, so a long case has them twice.
+		const Tick every = play.scenario.isSmoke ? 100 : ticks / 2;
+		std::vector<std::uint32_t> grounds = play.groundsBefore;
 
-		TickRequests last;
-		last.movers = play.ticks.back().movers;
-		last.chunksOut = play.chunksLeft;
-		variant->beginTick(static_cast<Tick>(play.ticks.size()), last);
-		variant->settle();
-		variant->endTick();
-		variant->settle();
-		const std::string wrong = variant->validate();
-		results.push_back({.name = "the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
-		const DetailedGround alone = detailedAlone(map, play, variant->groundsIn());
-		results.push_back(compareFacts("all chunks gone, as detailed ground alone", map, variant->facts(), alone.facts));
-		const std::int64_t outlines = variant->size().outlines;
+		const auto compareMesh = [&](Tick tick) {
+			const std::string when = "tick " + std::to_string(tick) + ", ";
+			CheckResult		  facts = compareFacts("", map, tested.mesh().facts(), tested.mesh().factsMadeFresh());
+			facts.name = when + "as made fresh";
+			results.push_back(facts);
+			const std::string wrong = tested.mesh().validate();
+			results.push_back({.name = when + "sound, widths, doors, and labels too", .isPassed = wrong.empty(), .detail = wrong});
+		};
+		std::vector<RouteReply> lately; // colonists', since the last comparison
+		for (Tick tick = 0; tick < ticks; ++tick) {
+			std::vector<RouteReply> answers = tested.tick(tick);
+			answered += answers.size();
+			grounds.insert(grounds.end(), tested.groundsAsked().begin(), tested.groundsAsked().end());
+			const std::vector<RouteReply> plain = detailed ? detailed->tick(tick) : std::vector<RouteReply>{};
+			const std::vector<RouteReply> other = twin ? twin->tick(tick) : std::vector<RouteReply>{};
+			for (std::size_t at = 0; at < answers.size(); ++at) {
+				const RouteReply&	answer = answers[at];
+				const RouteRequest& route = play.routes[answer.id];
+				const Walk walk = tested.mesh().walkOf(answer, route);
+				if (walkFault.empty() && !walk.fault.empty()) {
+					walkFault = "route " + std::to_string(answer.id) + ": " + walk.fault;
+				}
+				tightWalks += walk.isTight ? 1 : 0;
+				nearest = std::min(nearest, walk.nearestMeters);
+				if (route.who == Traveller::Colonist) {
+					off += entry.keepsKindsApart || !entry.hasSparseGround ? metersOffDetailed(map, play, answer, grounds) : 0.0;
+					if (entry.keepsKindsApart && detailed) {
+						colonists.add(route, waysOf(answer, route, tested.mesh()), waysOf(plain.at(at), route, detailed->mesh()),
+									  walk.isTight || detailed->mesh().walkOf(plain[at], route).isTight);
+					}
+					lately.push_back(answer);
+				} else if (twin) {
+					// Back only where there is something to settle: a hopeless one floods the mesh each time.
+					const auto there = [](const RouteReply& reply) {
+						return reply.outcome == nav::RouteOutcome::Routed ? std::optional(reply.lengthMeters) : std::nullopt;
+					};
+					if (isSame(there(answer), there(other.at(at)))) {
+						animals.add(route, {there(answer), there(answer)}, {there(answer), there(answer)}, false);
+					} else {
+						animals.add(route, waysOf(answer, route, tested.mesh()), waysOf(other[at], route, twin->mesh()),
+									walk.isTight || twin->mesh().walkOf(other[at], route).isTight);
+					}
+				}
+			}
+			if ((tick + 1) % every == 0 || tick + 1 == ticks) {
+				compareMesh(tick);
+				if (entry.keepsKindsApart) {
+					// Asked of both now, whenever they were asked: the ground is another by this time.
+					const DetailedGround alone = detailedAlone(map, play, tested.mesh().groundsIn(), tick);
+					const std::size_t	 from = lately.size() > 60 ? lately.size() - 60 : 0;
+					for (std::size_t at = from; at < lately.size(); ++at) {
+						const RouteRequest& route = play.routes[lately[at].id];
+						const auto			on = [&](bool isBackwards) {
+							 const auto way = geometry::globe::pathThrough(
+								 alone.mesh.view(), isBackwards ? route.goals.front() : route.start, isBackwards ? route.start : route.goals.front(),
+								 kMoverRadiusMillimeters
+							 );
+							 return way.reachable ? std::optional(way.cost / 1000.0) : std::nullopt;
+						};
+						const std::uint64_t now = tested.mesh().version();
+						game.add(
+							route, {tested.mesh().searchAgain(now, route, false), tested.mesh().searchAgain(now, route, true)}, {on(false), on(true)}, false
+						);
+					}
+				}
+				lately.clear();
+			}
+		}
+		results.push_back(
+			{.name = "every request answered, every walk on its ground and touching nothing solid",
+			 .isPassed = walkFault.empty() && off == 0.0 && answered == play.routes.size(),
+			 .detail = std::to_string(answered) + " of " + std::to_string(play.routes.size()) + ", " + std::to_string(off) +
+					   " m of colonists' off detailed ground, " + std::to_string(tightWalks) + " that cut a corner, the nearest at " +
+					   std::to_string(nearest) + " m" + (walkFault.empty() ? "" : "; " + walkFault)}
+		);
+		results.push_back(game.result());
+		if (entry.hasSparseGround) {
+			if (entry.keepsKindsApart) {
+				results.push_back(colonists.result());
+			}
+			results.push_back(animals.result());
+			// Else a twin that leaves something out would agree with itself about it.
+			const auto groundsOf = [](const Settled& each) {
+				std::vector<std::uint32_t> in = each.mesh().groundsIn();
+				std::ranges::sort(in);
+				return in;
+			};
+			const auto ours = groundsOf(tested);
+			for (const auto& [other, name] : {std::pair{&*detailed, "detailed"}, std::pair{&*twin, "the twin"}}) {
+				const auto				   theirs = groundsOf(*other);
+				std::vector<std::uint32_t> apart;
+				std::ranges::set_symmetric_difference(ours, theirs, std::back_inserter(apart));
+				results.push_back(
+					{.name = std::string("the same colonists' ground is in as in ") + name,
+					 .isPassed = apart.empty(),
+					 .detail = std::to_string(ours.size()) + " and " + std::to_string(theirs.size()) +
+							   (apart.empty() ? "" : ", ground " + std::to_string(apart.front()) + " in one alone")}
+				);
+			}
+		}
+
+		tested.letGoOfChunks();
+		compareMesh(ticks);
+		const DetailedGround alone = detailedAlone(map, play, tested.mesh().groundsIn(), ticks);
+		results.push_back(compareFacts("all chunks gone, as detailed ground alone in the game's own mesh", map, tested.mesh().facts(), alone.facts));
+		const std::int64_t outlines = tested.mesh().size().outlines;
 		results.push_back(
 			{.name = "all chunks gone, nothing left of them",
 			 .isPassed = outlines == alone.outlines,
 			 .detail = std::to_string(outlines) + " outlines of " + std::to_string(alone.outlines)}
 		);
-		results.push_back(compareColonists(map, play, answers, settledAnswers(entryNamed("detailed"), map, play), entry.bendSlackMeters));
+		return results;
+	}
+
+	std::vector<CheckResult> checkUnsettled(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets) {
+		std::vector<CheckResult> results;
+		WaitClock				 waits;
+		const auto make = [&](bool keepsVersions) {
+			return entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keepsVersions = keepsVersions});
+		};
+		const auto	 first = make(true);
+		const Played played = playCounted(*first, play, budgets, true, 0.0);
+		results.push_back(resultOf(
+			"under load, each answer is right on the version it names, and each ground lands once", played.faults,
+			std::to_string(played.answered) + " answers, " + std::to_string(played.stops) + " stops, " + std::to_string(played.searchBugs) +
+				" search bugs, by which an answer and the same search again differ by up to " + std::to_string(played.mostByBug) + " m"
+		));
+		results.push_back(compareFacts("under load, the mesh as made fresh", map, first->facts(), first->factsMadeFresh()));
+		const std::string wrong = first->validate();
+		results.push_back({.name = "under load, the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
+
+		const auto		  second = make(false);
+		const Played	  shaken = playCounted(*second, play, budgets, false, 4.0);
+		const std::size_t same = static_cast<std::size_t>(std::ranges::mismatch(played.log, shaken.log).in1 - played.log.begin());
+		CheckResult		  steady{
+				  .name = "under load, the same lands at the same steps however fast it runs",
+				  .isPassed = played.log == shaken.log,
+				  .detail = std::to_string(played.log.size()) + " landings and answers"
+		  };
+		if (!steady.isPassed) {
+			steady.detail += ", the first that differs is number " + std::to_string(same) +
+							 (same < played.log.size() ? " at step " + std::to_string(std::get<0>(played.log[same])) : "");
+		}
+		results.push_back(steady);
+		return results;
+	}
+
+	std::vector<CheckResult> checkInterface(const CountryMap& map, const Play& play) {
+		const Budgets			 budgets = Budgets::ofPlay();
+		WaitClock				 waits;
+		FakeMesh				 fake({.map = map, .play = play, .waits = waits, .budgets = budgets});
+		const Played			 played = playCounted(fake, play, budgets, false, 0.0);
+		const FakeMesh::Seen&	 seen = fake.seen();
+		std::vector<CheckResult> results;
+		results.push_back(resultOf(
+			"every ask lands once and every route is answered once", played.faults,
+			std::to_string(seen.landed) + " batches, " + std::to_string(played.answered) + " answers"
+		));
+		const auto atLeast = [&](const char* name, std::int64_t has, std::int64_t wanted) {
+			results.push_back({.name = name, .isPassed = has >= wanted, .detail = std::to_string(has)});
+		};
+		atLeast("batches out at once", seen.mostOut, 3);
+		atLeast("batches out at once in one area", seen.mostOutInArea, 2);
+		atLeast("areas with a batch out at once", seen.mostAreas, 2);
+		atLeast("batches that landed before an older one", seen.landedEarly, 1);
+		atLeast("batches that rested on one still out", seen.rested, 1);
+		atLeast("answers on a version older than the newest", seen.oldAnswers, 1);
+		const std::string wrong = fake.validate();
+		results.push_back({.name = "what landed is what the queue says is in", .isPassed = wrong.empty(), .detail = wrong});
+
+		const VariantEntry entry{
+			"fake", "", false, true, [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<FakeMesh>(args); }
+		};
+		const Row  row = prototype::play(entry, map, play, {.budgets = budgets}, {});
+		const auto number = [&row](const char* name) {
+			return std::ranges::find_if(row, [name](const auto& each) { return each.first == name; })->second;
+		};
+		results.push_back(
+			{.name = "a timed run of it loses nothing",
+			 .isPassed = number("grounds_never_in") == "0" && number("colonist_never") == "0" && number("animal_never") == "0" &&
+						 number("misses") == "0" && number("patches") != "0",
+			 .detail = number("patches") + " patches"}
+		);
 		return results;
 	}
 
@@ -318,6 +720,10 @@ namespace prototype {
 		PatchableMesh itsMesh(country.planet);
 		PatchableMesh ourMesh(country.planet);
 		AskQueue	  asks(map, play);
+		RingBook	  rings;
+		Stage		  stage(play, true);
+		std::size_t	  waiting = 0;
+		std::size_t	  mostWaiting = 0;
 
 		std::vector<world::globe::ChunkLoader::HoldId> holds;
 		const auto									   holdAt = [&](const Place& place) {
@@ -334,8 +740,8 @@ namespace prototype {
 		std::size_t outlines = 0;
 
 		// The first tick asks for where everyone starts, which a play has done before it begins.
-		for (Tick tick = 0; tick <= play.ticks.size(); ++tick) {
-			TickRequests requests;
+		for (Tick tick = 0; tick <= play.world.size(); ++tick) {
+			Requests requests;
 			if (tick == 0) {
 				for (const std::uint32_t ground : play.groundsBefore) {
 					if (play.grounds[ground].mover >= 0) {
@@ -344,7 +750,7 @@ namespace prototype {
 					}
 				}
 			} else {
-				requests = play.ticks[tick - 1];
+				stage.advance(tick - 1, requests);
 			}
 			for (std::size_t mover = 0; mover < requests.movers.size(); ++mover) {
 				if (holds.size() <= mover) {
@@ -373,9 +779,24 @@ namespace prototype {
 			// As a long search would, now and then.
 			const bool isHeld = tick % 50 > 40;
 			PatchEdits its = feed.gather(itsMesh, {.holdGrounds = isHeld});
-			PatchEdits ours = asks.gather(ourMesh, {.holdGrounds = isHeld});
+			const Batch batch = asks.gather(
+				{.grounds = 1,
+				 .solids = 32,
+				 .removals = 128,
+				 .holdGrounds = isHeld,
+				 .isCovered = [&](const GroundAsk& ask) { return ourMesh.groundCovers(ask.outline.ring); },
+				 .coverVersion = ourMesh.epoch()}
+			);
+			PatchEdits ours;
+			rings.appendEdits(batch, ours);
+			waiting += requests.grounds.size();
+			waiting -= std::min(waiting, batch.grounds.size() + batch.done.size());
+			mostWaiting = std::max(mostWaiting, waiting);
 			feed.landed(itsMesh.applyPatch(its));
-			asks.landed(ourMesh.applyPatch(ours));
+			rings.landed(batch, ourMesh.applyPatch(ours));
+			if (batch.token != 0) {
+				asks.landed(batch.token);
+			}
 			std::ranges::sort(its.adds, {}, keyOf);
 			std::ranges::sort(ours.adds, {}, keyOf);
 			const bool isSame = std::ranges::equal(its.adds, ours.adds, {}, [&](const NavOutline& each) {
@@ -407,75 +828,8 @@ namespace prototype {
 		return {
 			.name = "AskQueue asks as NavFeed does",
 			.isPassed = true,
-			.detail = std::to_string(patches) + " patches of " + std::to_string(outlines) + " outlines in all"
-		};
-	}
-
-	std::vector<CheckResult> checkFence(std::uint64_t seed) {
-		constexpr int				 kLayouts = 2000;
-		const geometry::globe::Planet planet(637'100'000);
-		const Place					 middle = geometry::globe::placeAtLatitudeLongitude(planet, 38.0, 71.0);
-		const geometry::globe::Frame frame(planet, middle);
-		std::mt19937_64				 random(seed);
-		const auto					 between = [&](double low, double high) {
-			  return low + (high - low) * static_cast<double>(random() >> 11U) * 0x1.0p-53;
-		};
-		const auto turned = [](double angle) { return glm::dvec2(std::cos(angle), std::sin(angle)); };
-		int			different = 0;
-		int			unanswered = 0;
-		double		most = 0.0;
-		std::string first;
-		for (int layout = 0; layout < kLayouts; ++layout) {
-			// Two grounds that meet at a narrow waist, so that a way from one to the other bends at a corner of it.
-			const glm::dvec2 onward = turned(between(0.0, 2.0 * std::numbers::pi));
-			const glm::dvec2 side(-onward.y, onward.x);
-			const glm::dvec2 other = onward * between(60.0, 90.0);
-			const double	 hand = layout % 2 == 0 ? 1.0 : -1.0;
-			const Place		 start = frame.toPlace(side * hand * between(25.0, 40.0));
-			const Place		 goal = frame.toPlace(other + side * hand * between(25.0, 40.0));
-			PatchEdits		 grounds;
-			grounds.adds = {
-				nav::globe::groundRound(planet, middle, kGroundMeters), nav::globe::groundRound(planet, frame.toPlace(other), kGroundMeters)
-			};
-			PatchableMesh alone(planet);
-			alone.applyPatch(grounds);
-			alone.refreshWidths();
-
-			const std::vector<Place> border{
-				frame.toPlace(glm::dvec2(-200.0, -200.0)), frame.toPlace(glm::dvec2(200.0, -200.0)), frame.toPlace(glm::dvec2(200.0, 200.0)), frame.toPlace(glm::dvec2(-200.0, 200.0))
-			};
-			Fence fence(planet, true);
-			fence.addGround(grounds.adds);
-			fence.addChunk(0, border);
-			PatchEdits both = grounds;
-			both.adds.push_back({.ring = border, .blocked = false});
-			fence.gather(both);
-			PatchableMesh fenced(planet);
-			fenced.applyPatch(both);
-			fenced.refreshWidths();
-
-			const auto wanted = geometry::globe::pathThrough(alone.view(), start, goal, kMoverRadiusMillimeters);
-			const auto has = geometry::globe::pathThrough(fenced.view(), start, goal, kMoverRadiusMillimeters);
-			if (wanted.reachable != has.reachable) {
-				++unanswered;
-				continue;
-			}
-			const double gap = std::abs(wanted.cost - has.cost) / 1000.0;
-			most = std::max(most, gap);
-			if (gap > 0.01 + 2.0 * kFenceOverlapMeters * static_cast<double>(wanted.points.size()) && different++ == 0) {
-				char text[200];
-				std::snprintf(
-					text, sizeof text, "; first: layout %d, the second ground %.3f m east and %.3f m south, %.4f m and not %.4f m", layout, other.x,
-					other.y, has.cost / 1000.0, wanted.cost / 1000.0
-				);
-				first = text;
-			}
-		}
-		return {
-			{.name = "a way past a corner of the fence is as long as without it",
-			 .isPassed = different == 0 && unanswered == 0,
-			 .detail = std::to_string(different) + " of " + std::to_string(kLayouts) + " differ, by " + std::to_string(most) + " m at most, and " +
-					   std::to_string(unanswered) + " have a way in only one" + first}
+			.detail = std::to_string(patches) + " patches of " + std::to_string(outlines) + " outlines in all, at most " + std::to_string(mostWaiting) +
+					  " grounds waiting"
 		};
 	}
 

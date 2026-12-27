@@ -1,9 +1,12 @@
 #pragma once
 
+#include "Budgets.h"
 #include "MeshVariant.h"
+#include "Stage.h"
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Plays a case on a variant and measures it, the same way for all of them.
@@ -11,12 +14,29 @@
 namespace prototype {
 
 	struct RunOptions {
-		// Waits out every tick's time. Without it the next tick begins as soon as nothing runs that it could wait for, which gives
-		// the same waits in less time.
-		bool   isPaced = false;
-		double simulationMilliseconds = 0.0; // other work, on the simulation's thread, in each tick
-		bool   hasDetails = false;			 // two more files, by tick and by patch
+		Budgets budgets = Budgets::ofPlay();
+		// Waits out every step's time. Without it a step ends as soon as nothing runs, and what the variant would then have
+		// idled away is taken as passed. Work a variant would put off to a quiet moment only shows with it.
+		bool		isPaced = false;
+		double		simulationMilliseconds = 0.0; // other work, on the simulation's thread, in each tick
+		bool		hasDetails = false;			  // more files, by step, patch, turn of the search, and route
 		std::string note = "busy machine, not a result";
+	};
+
+	// Which ticks of a play each step holds, and when it begins.
+	class Steps {
+	  public:
+		Steps(const Play& play, const Budgets& budgets);
+
+		double secondsEach() const { return seconds; }
+		double tickSeconds() const { return tick; }
+		// The first tick after those of a step.
+		Tick ticksUntil(Step step) const;
+
+	  private:
+		double tick;	// at the play's speed
+		double seconds;
+		bool   isByFrame;
 	};
 
 	// The numbers of one run, by name, in the order of the file's columns.

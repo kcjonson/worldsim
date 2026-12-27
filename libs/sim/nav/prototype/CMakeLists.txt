@@ -14,12 +14,20 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     Checks.cpp
     Country.cpp
     CountryMap.cpp
-    Fence.cpp
+    FakeMesh.cpp
     InPlaceMesh.cpp
+    KindMesh.cpp
+    KindMeshReads.cpp
+    KindRoutes.cpp
+    KindSearch.cpp
     Main.cpp
+    Memory.cpp
+    Pens.cpp
     Play.cpp
     Runner.cpp
     Scenario.cpp
+    Stage.cpp
+    WalkCheck.cpp
 )
 target_link_libraries(mesh-prototype PRIVATE sim test-support)
 if(WIN32)

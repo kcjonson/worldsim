@@ -1,47 +1,46 @@
 #include "InPlaceMesh.h"
 
-#include <globe/PathQuery.h>
-#include <nav/globe/NavOutlines.h>
+#include "KindSearch.h"
+#include "Memory.h"
+#include "WalkCheck.h"
+
+#include <nav/NavInputBuilder.h>
 
 #include <algorithm>
 #include <iterator>
-#include <map>
 #include <stdexcept>
 #include <utility>
 
 namespace prototype {
 
+	using geometry::globe::KindMesh;
 	using geometry::globe::NavOutline;
-	using geometry::globe::PatchableMesh;
 	using geometry::globe::PatchEdits;
+	using geometry::globe::PatchReport;
 	using geometry::globe::Place;
 	using geometry::nav::BeliefFilter;
-	using geometry::nav::RingId;
 
 	namespace {
 
-		constexpr std::size_t kChunksPerPatch = 1;
-
-		NavOutline borderOf(const CountryChunk& chunk) {
-			return {.ring = chunk.border, .blocked = false, .provenanceId = -3}; // nav::kProvenanceBorder
+		NavOutline borderOf(const CountryChunk& chunk, SparseGround sparse) {
+			return {
+				.ring = chunk.border,
+				.blocked = false,
+				.provenanceId = sparse == SparseGround::Apart ? geometry::globe::kSparseGround : nav::kProvenanceBorder
+			};
 		}
 
-		MeshFacts factsOf(const PatchableMesh& mesh, const PatchableMesh* detailed) {
-			MeshFacts  facts;
-			const auto side = [&](std::int32_t triangle) {
-				const auto& at = mesh.triangles()[static_cast<std::size_t>(triangle)];
-				SideFacts	out{
-					  .kind = GroundKind::Detailed, .blocker = at.faceBlocker, .opening = at.faceOpening, .isFord = nav::globe::isInFord(mesh, triangle)
-				  };
-				if (detailed != nullptr) {
-					glm::dvec3 middle(0.0);
-					for (const std::uint32_t corner : at.v) {
-						middle += glm::normalize(glm::dvec3(directionOf(mesh.vertices()[corner])));
-					}
-					out.kind = detailed->locate(placeToward(mesh.globe(), middle)) >= 0 ? GroundKind::Detailed : GroundKind::Sparse;
-				}
-				return out;
-			};
+		// nav::globe::isInFord.
+		bool isInFord(const KindMesh& mesh, std::int32_t triangle) {
+			return std::ranges::count_if(
+					   mesh.cover(triangle),
+					   [&](geometry::nav::RingId ring) { return ring >= 0 && mesh.outline(ring).provenanceId == nav::kProvenanceFord; }
+				   ) % 2 ==
+				   1;
+		}
+
+		MeshFacts factsOf(const KindMesh& mesh) {
+			MeshFacts facts;
 			for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
 				if (!mesh.triangleLive(triangle)) {
 					continue;
@@ -49,10 +48,18 @@ namespace prototype {
 				const auto&				 at = mesh.triangles()[static_cast<std::size_t>(triangle)];
 				std::optional<SideFacts> here;
 				for (std::size_t edge = 0; edge < 3; ++edge) {
-					if (!mesh.edgeSources(triangle, static_cast<int>(edge)).empty()) {
-						here = here ? here : side(triangle);
-						facts.push_back({mesh.vertices()[at.v[edge]], mesh.vertices()[at.v[(edge + 1) % 3]], *here});
+					if (mesh.edgeSources(triangle, static_cast<int>(edge)).empty()) {
+						continue;
 					}
+					if (!here) {
+						here = SideFacts{
+							.kind = mesh.isDetailed(triangle) ? GroundKind::Detailed : GroundKind::Sparse,
+							.blocker = at.faceBlocker,
+							.opening = at.faceOpening,
+							.isFord = isInFord(mesh, triangle)
+						};
+					}
+					facts.push_back({mesh.vertices()[at.v[edge]], mesh.vertices()[at.v[(edge + 1) % 3]], *here});
 				}
 			}
 			std::ranges::sort(facts);
@@ -65,13 +72,12 @@ namespace prototype {
 		: map(args.map),
 		  play(args.play),
 		  waits(args.waits),
+		  budgets(args.budgets),
+		  keepsVersions(args.keepsVersions),
 		  sparse(sparse),
-		  mesh(args.map.country().planet),
-		  asks(args.map, args.play) {
-		if (sparse != SparseGround::None) {
-			fence.emplace(args.map.country().planet, sparse == SparseGround::Fenced);
-		}
-	}
+		  mesh(args.map.country().planet, {.componentOpenTags = {}, .hasSparseGround = sparse == SparseGround::Apart}),
+		  asks(args.map, args.play),
+		  routes(args.budgets.mostHeldSteps) {}
 
 	InPlaceMesh::~InPlaceMesh() {
 		patchWorker.wait();
@@ -80,7 +86,7 @@ namespace prototype {
 
 	void InPlaceMesh::prepare() {
 		if (sparse != SparseGround::None) {
-			for (const std::int32_t chunk : play.chunksBefore) {
+			for (const std::int32_t chunk : std::set<std::int32_t>(play.chunksBefore.begin(), play.chunksBefore.end())) {
 				chunkEvents.push_back({chunk, true});
 			}
 		}
@@ -89,16 +95,17 @@ namespace prototype {
 			for (std::size_t each = at; each < std::min(at + kTogether, play.groundsBefore.size()); ++each) {
 				asks.askBefore(play.groundsBefore[each]);
 			}
-			Job job = gather(AskBudget::unlimited(), kChunksPerPatch);
-			make(job);
-			land(job);
+			makeAndLand(gatherAll());
 		}
 		landings.clear();
 		patches.clear();
-		routeReports.clear();
+		reports.clear();
+		if (versions.empty()) {
+			keepVersion();
+		}
 	}
 
-	void InPlaceMesh::noteChunks(const TickRequests& requests) {
+	void InPlaceMesh::noteChunks(const Requests& requests) {
 		if (sparse == SparseGround::None) {
 			return;
 		}
@@ -117,185 +124,213 @@ namespace prototype {
 		}
 	}
 
-	InPlaceMesh::Job InPlaceMesh::gather(const AskBudget& budget, std::size_t chunkBudget) {
-		Job job;
-		job.record.startedAt = now;
-		job.edits = asks.gather(detailed(), budget);
-		for (const std::uint32_t ground : asks.groundsGathered()) {
-			job.discs.push_back(play.grounds[ground].outline);
-		}
-		job.record.grounds = static_cast<std::int32_t>(job.discs.size());
-		job.record.obstacles = static_cast<std::int32_t>(asks.obstaclesGathered());
-		for (std::size_t count = 0; count < chunkBudget && !chunkEvents.empty(); ++count) {
+	InPlaceMesh::Patch InPlaceMesh::gather(const GatherArgs& budget, std::int64_t chunkBudget) {
+		Patch	   change;
+		GatherArgs args = budget;
+		args.isCovered = [this](const GroundAsk& ask) { 
+			return sparse == SparseGround::Merged ? asks.isCoveredByGrounds(ask) : mesh.groundCovers(ask.outline.ring);
+		};
+		args.coverVersion = mesh.epoch();
+		change.batch = asks.gather(args);
+		landings.insert(landings.end(), change.batch.done.begin(), change.batch.done.end());
+		for (std::int64_t count = 0; count < chunkBudget && !chunkEvents.empty(); ++count) {
 			const ChunkEvent event = chunkEvents.front();
 			chunkEvents.pop_front();
 			if (event.isIn) {
-				asks.addSparseWater(event.chunk, job.edits);
-				++job.record.chunksIn;
+				asks.addSparseWater(event.chunk, change.batch);
+				++change.record.chunksIn;
 			} else {
-				asks.dropSparseWater(event.chunk, job.edits);
-				job.edits.removes.push_back(borders.at(event.chunk));
-				borders.erase(event.chunk);
-				++job.record.chunksOut;
+				asks.dropSparseWater(event.chunk, change.batch);
+				++change.record.chunksOut;
 			}
-			job.events.push_back(event);
+			change.events.push_back(event);
 		}
-		job.asked = job.edits.adds.size();
-		for (const ChunkEvent& event : job.events) {
+		rings.appendEdits(change.batch, change.edits);
+		for (const ChunkEvent& event : change.events) {
 			if (event.isIn) {
-				job.edits.adds.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(event.chunk)]));
+				change.edits.adds.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(event.chunk)], sparse));
+			} else {
+				change.edits.removes.push_back(borders.at(event.chunk));
+				borders.erase(event.chunk);
 			}
 		}
-		return job;
+		change.record.startedAt = now;
+		change.record.dueAt = now + budgets.stepsFor(change.batch.counted);
+		change.record.grounds = static_cast<std::int32_t>(change.batch.counted.grounds);
+		change.record.solids = static_cast<std::int32_t>(change.batch.counted.solids);
+		change.record.removals = static_cast<std::int32_t>(change.batch.counted.removals);
+		change.record.structures = static_cast<std::int32_t>(change.batch.structures.size());
+		return change;
 	}
 
-	void InPlaceMesh::make(Job& job) {
-		if (fence) {
-			const Clock::time_point begun = Clock::now();
-			fence->addGround(job.discs);
-			for (const ChunkEvent& event : job.events) {
-				if (event.isIn) {
-					fence->addChunk(event.chunk, map.country().chunks[static_cast<std::size_t>(event.chunk)].border);
-				} else {
-					fence->dropChunk(event.chunk);
-				}
-			}
-			fence->gather(job.edits);
-			job.record.sparseSeconds = secondsSince(begun);
-		}
+	InPlaceMesh::Patch InPlaceMesh::gatherAll() {
+		return gather({}, 1);
+	}
+
+	void InPlaceMesh::make(Patch& change) {
+		const WorkTimer			timer(change.record.time);
 		const Clock::time_point begun = Clock::now();
-		job.patched = mesh.applyPatch(job.edits);
-		job.record.meshSeconds = secondsSince(begun);
+		change.patched = mesh.applyPatch(change.edits);
 		const Clock::time_point patched = Clock::now();
-		job.widths = mesh.refreshWidths();
-		job.record.widthsSeconds = secondsSince(patched);
-		job.record.linesCut = job.patched.linesCut;
-		job.record.trianglesChanged = static_cast<std::int64_t>(job.patched.changes.size());
+		change.widths = mesh.refreshWidths();
+		change.record.meshSeconds = secondsBetween(begun, patched);
+		change.record.widthsSeconds = secondsSince(patched);
+		change.record.linesCut = change.patched.linesCut;
+		change.record.trianglesChanged = static_cast<std::int64_t>(change.patched.changes.size());
 	}
 
-	void InPlaceMesh::land(Job& job) {
-		if (job.patched.added.size() != job.edits.adds.size() || job.patched.refused != 0) {
+	void InPlaceMesh::join(Patch& change) {
+		change.isJoined = true;
+		rings.landed(change.batch, change.patched);
+		if (change.patched.added.size() != change.edits.adds.size()) {
 			throw std::logic_error("a patch refused some of what was asked");
 		}
-		outlinesIn += static_cast<std::int64_t>(job.edits.adds.size() + job.edits.doorAdds.size()) -
-					  static_cast<std::int64_t>(job.edits.removes.size() + job.edits.doorRemoves.size());
-		const std::span<const RingId> added(job.patched.added);
-		std::size_t					  next = job.asked;
-		for (const ChunkEvent& event : job.events) {
-			landings.push_back({event.isIn ? AskKind::ChunkIn : AskKind::ChunkOut, static_cast<std::uint32_t>(event.chunk)});
+		std::size_t next = change.batch.adds.size();
+		for (const ChunkEvent& event : change.events) {
 			if (event.isIn) {
-				borders[event.chunk] = added[next++];
+				borders[event.chunk] = change.patched.added[next++];
 			}
 		}
-		if (fence) {
-			fence->landed(added.subspan(next));
-		}
-		geometry::globe::PatchReport asked;
-		asked.added.assign(added.begin(), added.begin() + static_cast<std::ptrdiff_t>(job.asked));
-		asked.doorsAdded = job.patched.doorsAdded;
-		for (const Landing& landing : asks.landed(asked)) {
-			landings.push_back(landing);
-			job.record.structures += landing.kind == AskKind::Structure ? 1 : 0;
-		}
-		patches.push_back(job.record);
-		routeReports.push_back(std::move(job.patched));
-		routeReports.push_back(std::move(job.widths));
+		outlinesIn += static_cast<std::int64_t>(change.edits.adds.size() + change.edits.doorAdds.size()) -
+					  static_cast<std::int64_t>(change.edits.removes.size() + change.edits.doorRemoves.size());
+		reports.push_back(std::move(change.patched));
+		reports.push_back(std::move(change.widths));
+		keepVersion();
 	}
 
-	void InPlaceMesh::join() {
-		if (!running) {
+	void InPlaceMesh::land(Patch& change) {
+		if (change.batch.token != 0) {
+			const std::vector<Landing> brought = asks.landed(change.batch.token);
+			landings.insert(landings.end(), brought.begin(), brought.end());
+		}
+		for (const ChunkEvent& event : change.events) {
+			landings.push_back({event.isIn ? AskKind::ChunkIn : AskKind::ChunkOut, static_cast<std::uint32_t>(event.chunk)});
+		}
+		patches.push_back(change.record);
+	}
+
+	void InPlaceMesh::makeAndLand(Patch change) {
+		if (change.edits.isEmpty() && change.batch.token == 0) {
 			return;
 		}
-		{
-			const Waiting waiting(waits);
-			patchWorker.wait();
-		}
-		land(*running);
-		running.reset();
+		make(change);
+		join(change);
+		land(change);
 	}
 
-	void InPlaceMesh::beginTick(Tick tick, const TickRequests& requests) {
-		now = tick;
-		join();
-		{
-			const Waiting waiting(waits);
-			routeWorker.wait();
+	void InPlaceMesh::joinPatch(WaitFor what) {
+		if (patch && !patch->isJoined) {
+			{
+				const Waiting waiting(waits, what);
+				patchWorker.wait();
+			}
+			join(*patch);
 		}
-		for (const geometry::globe::PatchReport& report : routeReports) {
+	}
+
+	// Whether the search's turn lands at this step, and if so, waits for it. What it has counted so far tells how early that
+	// can't be.
+	bool InPlaceMesh::isSearchDue() {
+		const auto stepsIn = static_cast<std::int64_t>(now - slice->startedAt);
+		const auto isLater = [&] { return static_cast<std::int64_t>(budgets.stepsForSearch(routes.workSoFar())) > stepsIn; };
+		if (!routeWorker.isBusy()) {
+			return !isLater();
+		}
+		if (isLater()) {
+			return false;
+		}
+		slice->isLate = true;
+		const Waiting waiting(waits, WaitFor::Due);
+		while (routeWorker.isBusy() && !isLater()) {
+			std::this_thread::yield();
+		}
+		return !isLater();
+	}
+
+	void InPlaceMesh::noteReports() {
+		for (const PatchReport& report : std::exchange(reports, {})) {
 			routes.note(report);
 		}
-		routeReports.clear();
-		if (routes.admit()) {
-			routeWorker.start([this] { routes.runSlice(mesh.view()); });
+	}
+
+	void InPlaceMesh::beginStep(Step step, const Requests& requests) {
+		now = step;
+		if (patch && patch->record.dueAt <= now) {
+			patch->record.isLate = !patch->isJoined && patchWorker.isBusy();
+			joinPatch(WaitFor::Due);
+			land(*patch);
+			patch.reset();
+		}
+		if (slice && isSearchDue()) {
+			slice->dueAt = now;
+			slice->work = routes.workSoFar();
+			slices.push_back(*std::exchange(slice, std::nullopt));
+		}
+		if (!slice) {
+			noteReports();
+			const bool hasSearches = routes.admit(now);
+			if (hasSearches && (!patch || patch->isJoined)) {
+				slice = SliceRecord{.startedAt = now};
+				routeWorker.start([this] {
+					const WorkTimer timer(slice->time);
+					routes.runSlice(mesh.view(), budgets.search * budgets.span);
+				});
+			}
 		}
 		collectAnswers();
 		asks.ask(requests);
 		noteChunks(requests);
-		AskBudget budget;
-		budget.holdGrounds = routes.holdsGrounds();
-		gathered = gather(budget, kChunksPerPatch);
+		if (!patch) {
+			const std::int64_t span = budgets.span;
+			gathered = gather(
+				{.grounds = budgets.grounds * span,
+				 .solids = budgets.solids * span,
+				 .removals = budgets.removals * span,
+				 .holdGrounds = routes.holdsGrounds()},
+				budgets.chunks * span
+			);
+			if (gathered->edits.isEmpty() && gathered->batch.token == 0) {
+				gathered.reset();
+			}
+		}
 	}
 
-	void InPlaceMesh::endTick() {
+	void InPlaceMesh::endStep() {
 		if (!gathered) {
 			return;
 		}
-		if (gathered->isEmpty()) {
-			gathered.reset();
-			for (const Landing& landing : asks.landed({})) {
-				landings.push_back(landing);
-			}
-			return;
-		}
-		running = std::exchange(gathered, std::nullopt);
+		patch = std::exchange(gathered, std::nullopt);
 		patchWorker.start([this] {
 			const Clock::time_point begun = Clock::now();
 			routeWorker.wait();
-			running->record.blockedSeconds = secondsSince(begun);
-			make(*running);
+			patch->record.blockedSeconds = secondsSince(begun);
+			make(*patch);
 		});
 	}
 
-	bool InPlaceMesh::isComing(const Place& place) const {
-		if (asks.isComing(place)) {
-			return true;
-		}
+	bool InPlaceMesh::isChunkComing(const Place& place) const {
 		const auto isArriving = [chunk = map.chunkAt(place)](const ChunkEvent& event) { return event.isIn && event.chunk == chunk; };
 		return std::ranges::any_of(chunkEvents, isArriving) || (gathered && std::ranges::any_of(gathered->events, isArriving));
 	}
 
+	// Colonists know what is there and keep to detailed ground. Animals know every wall and door.
+	BeliefFilter InPlaceMesh::beliefOf(Traveller who) const {
+		return who == Traveller::Colonist ? BeliefFilter{} : BeliefFilter{.knownSegments = &asks.walls(), .knownOpenings = &asks.openings()};
+	}
+
 	void InPlaceMesh::askRoute(const RouteRequest& route) {
-		join();
-		nav::globe::RouteAsk ask{.start = route.start, .goals = route.goals, .radiusMillimeters = kMoverRadiusMillimeters, .belief = {}};
-		std::vector<Place>	 goals;
-		if (route.who == Traveller::Animal) {
-			// Knows every wall and door, and no fence.
-			ask.belief = BeliefFilter{.knownSegments = &asks.walls(), .knownOpenings = &asks.openings()};
-		} else if (sparse == SparseGround::Fenced) {
-			// Labels read any wall as open, the fence too, so what is past it is turned away here.
-			const PatchableMesh& ground = fence->detailed();
-			const std::int32_t	 start = ground.locate(route.start);
-			bool				 isAwaited = start < 0 && asks.isComing(route.start);
-			for (const Place& goal : route.goals) {
-				const std::int32_t at = ground.locate(goal);
-				if (start >= 0 && at >= 0 && ground.components().sameComponent(start, at)) {
-					goals.push_back(goal);
-				}
-				isAwaited = isAwaited || (at < 0 && asks.isComing(goal));
-			}
-			if (goals.empty()) {
-				ready.push_back({.id = route.id, .outcome = isAwaited ? nav::RouteOutcome::AwaitingMesh : nav::RouteOutcome::NoKnownWay});
-				return;
-			}
-			ask.goals = goals;
+		joinPatch(WaitFor::Another);
+		const RouteAsk ask{
+			.isHopeless = route.isHopeless,
+			.start = route.start, .goals = route.goals, .radiusMillimeters = kMoverRadiusMillimeters, .belief = beliefOf(route.who)
+		};
+		if (keepsVersions && route.who == Traveller::Animal) {
+			beliefs[route.id] = {.walls = asks.walls(), .openings = asks.openings()};
 		}
-		const nav::RouteTicket ticket = routes.request(mesh, ask, [this](const Place& place) { return isComing(place); });
+		const nav::RouteTicket ticket = routes.request(mesh, ask, [&](const Place& place) {
+			return asks.isComing(place) || (route.who == Traveller::Animal && isChunkComing(place));
+		});
 		tickets.emplace(ticket, route.id);
-		// One that needs no search has its answer now.
-		if (auto answer = routes.take(ticket)) {
-			ready.push_back({.id = route.id, .outcome = answer->outcome, .goal = answer->goalIndex, .lengthMeters = answer->lengthMeters});
-			tickets.erase(ticket);
-		}
 	}
 
 	void InPlaceMesh::collectAnswers() {
@@ -310,6 +345,7 @@ namespace prototype {
 				 .outcome = answer->outcome,
 				 .goal = answer->goalIndex,
 				 .lengthMeters = answer->lengthMeters,
+				 .version = answer->epochs.patches,
 				 .restarts = answer->restarts,
 				 .expansions = answer->expansions,
 				 .waypoints = std::move(answer->waypoints)}
@@ -319,17 +355,18 @@ namespace prototype {
 	}
 
 	void InPlaceMesh::takeAnswers(std::vector<RouteReply>& answers) {
+		collectAnswers(); // those that needed no search
 		std::ranges::sort(ready, {}, &RouteReply::id);
-		answers.insert(answers.end(), ready.begin(), ready.end());
-		ready.clear();
+		std::ranges::move(std::exchange(ready, {}), std::back_inserter(answers));
 	}
 
 	bool InPlaceMesh::isOpenGround(const Place& place) {
-		join();
-		if (fence && fence->detailed().locate(place) < 0) {
-			return false;
+		if (patch && !patch->isJoined) {
+			// Without joining it: when the player asks within a step mustn't change what the next one does.
+			const Waiting waiting(waits, WaitFor::Another);
+			patchWorker.wait();
 		}
-		const std::int32_t triangle = mesh.locate(place);
+		const std::int32_t triangle = mesh.locateDetailed(place);
 		return triangle >= 0 && geometry::nav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)]);
 	}
 
@@ -338,70 +375,92 @@ namespace prototype {
 	}
 
 	void InPlaceMesh::settle() {
+		constexpr std::int64_t kEnough = 1'000'000'000;
 		do {
-			join();
-			routeWorker.wait();
-			for (const geometry::globe::PatchReport& report : routeReports) {
-				routes.note(report);
+			if (patch) {
+				joinPatch(WaitFor::Another);
+				land(*patch);
+				patch.reset();
 			}
-			routeReports.clear();
+			routeWorker.wait();
+			slice.reset();
 			if (gathered) {
-				Job job = std::move(*std::exchange(gathered, std::nullopt));
-				if (!job.isEmpty()) {
-					make(job);
-					land(job);
-				} else {
-					for (const Landing& landing : asks.landed({})) {
-						landings.push_back(landing);
-					}
-				}
+				makeAndLand(std::move(*std::exchange(gathered, std::nullopt)));
 			}
 			while (asks.hasWork() || !chunkEvents.empty()) {
-				Job job = gather(AskBudget::unlimited(), kChunksPerPatch);
-				make(job);
-				land(job);
+				makeAndLand(gatherAll());
 			}
-			for (const geometry::globe::PatchReport& report : routeReports) {
-				routes.note(report);
-			}
-			routeReports.clear();
-			if (routes.admit()) {
-				routes.runSlice(mesh.view());
+			noteReports();
+			if (routes.admit(now)) {
+				routes.runSlice(mesh.view(), kEnough);
 			}
 			collectAnswers();
 		} while (!tickets.empty());
 	}
 
 	MeshFacts InPlaceMesh::facts() const {
-		return factsOf(mesh, fence && !borders.empty() ? &fence->detailed() : nullptr);
+		return factsOf(mesh);
 	}
 
 	MeshFacts InPlaceMesh::factsMadeFresh() const {
 		PatchEdits edits;
 		asks.appendAllIn(edits);
 		for (const auto& [chunk, ring] : borders) {
-			edits.adds.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(chunk)]));
+			edits.adds.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(chunk)], sparse));
 		}
-		std::optional<Fence> freshFence;
-		if (fence) {
-			freshFence.emplace(mesh.globe(), sparse == SparseGround::Fenced);
-			std::vector<NavOutline> discs;
-			for (const std::uint32_t ground : asks.groundsIn()) {
-				discs.push_back(play.grounds[ground].outline);
-			}
-			freshFence->addGround(discs);
-			for (const auto& [chunk, ring] : borders) {
-				freshFence->addChunk(chunk, map.country().chunks[static_cast<std::size_t>(chunk)].border);
-			}
-			freshFence->gather(edits);
-		}
-		PatchableMesh fresh(mesh.globe());
+		KindMesh fresh(mesh.globe(), {.componentOpenTags = {}, .hasSparseGround = mesh.hasKinds()});
 		fresh.applyPatch(edits);
-		return factsOf(fresh, freshFence && !borders.empty() ? &freshFence->detailed() : nullptr);
+		return factsOf(fresh);
 	}
 
 	MeshSize InPlaceMesh::size() const {
-		return {.triangles = mesh.liveTriangleCount(), .vertices = static_cast<std::int64_t>(mesh.vertices().size()), .outlines = outlinesIn};
+		const CountAllocations counted;
+		const KindMesh		   copy(mesh);
+		return {
+			.triangles = mesh.liveTriangleCount(),
+			.vertices = static_cast<std::int64_t>(mesh.vertices().size()),
+			.outlines = outlinesIn,
+			.bytes = counted.bytes()
+		};
+	}
+
+	void InPlaceMesh::keepVersion() {
+		constexpr std::size_t kMostKept = 8;
+		if (keepsVersions) {
+			versions.push_back(std::make_shared<const KindMesh>(mesh));
+			if (versions.size() > kMostKept) {
+				versions.pop_front();
+			}
+		}
+	}
+
+	std::shared_ptr<const KindMesh> InPlaceMesh::versionNamed(std::uint64_t version) const {
+		const auto found = std::ranges::find_if(versions, [version](const auto& each) { return each->epoch() == version; });
+		if (found == versions.end()) {
+			throw std::logic_error("an answer names a version nobody has kept");
+		}
+		return *found;
+	}
+
+	std::optional<double> InPlaceMesh::searchAgain(std::uint64_t version, const RouteRequest& route, bool isBackwards) const {
+		const auto	 on = versionNamed(version);
+		BeliefFilter belief;
+		if (route.who == Traveller::Animal) {
+			const Belief& known = beliefs.at(route.id);
+			belief = {.knownSegments = &known.walls, .knownOpenings = &known.openings};
+		}
+		const Place& goal = route.goals.front();
+		const auto	 way = geometry::globe::pathThrough(
+			  on->view(), isBackwards ? goal : route.start, isBackwards ? route.start : goal, kMoverRadiusMillimeters, belief
+		  );
+		return way.reachable ? std::optional(way.cost / 1000.0) : std::nullopt;
+	}
+
+	Walk InPlaceMesh::walkOf(const RouteReply& answer, const RouteRequest& route) const {
+		return walkOver(
+			*versionNamed(answer.version), answer.waypoints, kMoverRadiusMillimeters,
+			route.who == Traveller::Colonist && sparse != SparseGround::Merged
+		);
 	}
 
 } // namespace prototype

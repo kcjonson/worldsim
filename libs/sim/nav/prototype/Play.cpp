@@ -13,6 +13,7 @@
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace prototype {
@@ -20,9 +21,6 @@ namespace prototype {
 	using geometry::globe::Place;
 
 	namespace {
-
-		// How far from an old centre a colonist may stand and see no further than the mesh.
-		constexpr double kSlackMeters = kGroundMeters - kSightMeters;
 
 		constexpr double kGoalMeters = 40.0; // from a centre, well inside its ground
 
@@ -34,13 +32,6 @@ namespace prototype {
 			Tick	   restsUntil = 0;
 			glm::dvec2 askedAt{0.0};
 			std::uint32_t asked = 0;
-
-			// Those not needed yet, each with the centre of the one before it.
-			struct Coming {
-				std::uint32_t ground;
-				glm::dvec2	  before;
-			};
-			std::vector<Coming>	   coming;
 			std::set<std::int32_t> held; // chunks
 		};
 
@@ -51,11 +42,13 @@ namespace prototype {
 				  random(seed * 1'000'003U + 17U) {
 				play.scenario = scenario;
 				play.seed = seed;
+				play.planet = map.country().planet;
 			}
 
 			Play make() {
 				const Scenario& scenario = play.scenario;
-				play.ticks.resize(scenario.ticks);
+				play.world.resize(scenario.ticks);
+				play.walkers.resize(static_cast<std::size_t>(scenario.colonists));
 				layOldPaths();
 				settleColonists();
 				for (int animal = 0; animal < scenario.animals; ++animal) {
@@ -69,22 +62,15 @@ namespace prototype {
 						walk(mover);
 					}
 					animalsAsk();
-					TickRequests& tick = play.ticks[now];
-					for (const Walker& walker : walkers) {
-						tick.movers.push_back(map.frame().toPlace(walker.at));
-					}
 					const Walker& watched = walkers[pick(walkers.size())];
 					framesDue += kFramesPerSecond * kTickSeconds / scenario.speed;
 					for (; framesDue >= 1.0; framesDue -= 1.0) {
-						tick.queries.push_back(
-							{map.frame().toPlace(watched.at + glm::dvec2(between(-20.0, 20.0), between(-20.0, 20.0))), between(0.0, 1.0)}
+						play.queries.push_back(
+							{map.frame().toPlace(watched.at + glm::dvec2(between(-20.0, 20.0), between(-20.0, 20.0))), now + between(0.0, 1.0)}
 						);
 					}
-					std::ranges::sort(tick.queries, {}, &TickRequests::Query::at);
 				}
-				for (const auto& [chunk, holders] : holds) {
-					play.chunksLeft.push_back(chunk);
-				}
+				std::ranges::sort(play.queries, {}, &Query::at);
 				return std::move(play);
 			}
 
@@ -151,65 +137,90 @@ namespace prototype {
 				}
 			}
 
-			void settleColonists() {
+			// Where one lives, by the kind of play: in a line or a block that walks east, or anywhere 40 to 100 m from the nearest
+			// other.
+			glm::dvec2 homeOf(int colonist) {
 				const Scenario& scenario = play.scenario;
 				const double	reach = map.country().walkMeters;
-				// Old paths cover only so much, and the huts stand near the middle.
-				const bool	 isNearMiddle = scenario.kind == Kind::Build;
-				const double spread = isNearMiddle ? 420.0 : reach * 0.95;
+				if (scenario.kind == Kind::Stress) {
+					return {-0.6 * reach, (colonist - scenario.colonists / 2.0) * 7.0 + between(-2.0, 2.0)};
+				}
+				if (scenario.kind == Kind::Forest || scenario.kind == Kind::Bridge) {
+					constexpr int kAbreast = 20;
+					const double  apart = scenario.kind == Kind::Bridge ? 100.0 : 52.0;
+					const double  shake = scenario.kind == Kind::Bridge ? 0.0 : 4.0;
+					const int	  abreast = scenario.kind == Kind::Bridge ? 10 : std::min(kAbreast, scenario.colonists);
+					return {
+						-0.6 * reach - colonist / abreast * apart + between(-shake, shake),
+						(colonist % abreast - (abreast - 1) / 2.0) * apart + between(-shake, shake)
+					};
+				}
+				if (walkers.empty()) {
+					return inDisc(scenario.kind == Kind::Build ? 60.0 : reach * 0.3);
+				}
+				const double angle = between(0.0, 2.0 * std::numbers::pi);
+				return walkers[pick(walkers.size())].home + glm::dvec2(std::cos(angle), std::sin(angle)) * between(44.0, 96.0);
+			}
+
+			bool isFarEnough(const glm::dvec2& at) const {
+				return play.scenario.kind == Kind::Stress ||
+					   std::ranges::none_of(walkers, [&](const Walker& each) { return glm::length(each.home - at) < 40.0; });
+			}
+
+			void settleColonists() {
+				const Scenario& scenario = play.scenario;
 				for (int colonist = 0; colonist < scenario.colonists; ++colonist) {
 					Walker walker;
 					for (int tries = 0;; ++tries) {
-						if (tries == 4000) {
+						if (tries == 20'000) {
 							throw std::runtime_error("no room for the colonists");
 						}
-						const glm::dvec2 home = scenario.kind == Kind::Forest
-													? glm::dvec2(-0.6 * reach, (colonist - scenario.colonists / 2.0) * 7.0 + between(-2.0, 2.0))
-													: inDisc(spread);
-						if (const auto spot = clearNear(home, 4.0)) {
+						const glm::dvec2 home = homeOf(colonist);
+						const auto		 spot = glm::length(home) < map.country().walkMeters * 0.95 ? clearNear(home, 3.0) : std::nullopt;
+						if (spot && isFarEnough(*spot)) {
 							walker.home = walker.at = walker.goal = walker.askedAt = *spot;
 							break;
 						}
 					}
-					walker.restsUntil = scenario.kind == Kind::Forest ? 0 : static_cast<Tick>(between(0.0, 100.0));
+					walker.restsUntil = isMarching() ? 0 : static_cast<Tick>(between(0.0, 100.0));
 					walker.asked = 1;
 					walker.asksAt = {walker.at};
 					play.groundsBefore.push_back(addGround(walker.at, colonist, 1));
 					walkers.push_back(std::move(walker));
-					holdChunks(walkers.back());
-				}
-				for (const auto& [chunk, holders] : holds) {
-					play.chunksBefore.push_back(chunk);
-				}
-			}
-
-			void take(std::int32_t chunk) {
-				if (++holds[chunk] == 1 && isPlaying && std::erase(play.ticks[now].chunksOut, chunk) == 0) {
-					play.ticks[now].chunksIn.push_back(chunk);
-				}
-			}
-			void giveBack(std::int32_t chunk) {
-				if (--holds.at(chunk) == 0) {
-					holds.erase(chunk);
-					std::vector<std::int32_t>& comingIn = play.ticks[now].chunksIn;
-					// Never in and out in one tick.
-					if (std::erase(comingIn, chunk) == 0) {
-						play.ticks[now].chunksOut.push_back(chunk);
+					for (const std::int32_t chunk : map.chunksNear(play.grounds.back().centre, kChunkTakeMeters)) {
+						walkers.back().held.insert(chunk);
+						++holds[chunk];
+						play.chunksBefore.push_back(chunk);
 					}
 				}
 			}
 
-			void holdChunks(Walker& walker) {
+			bool isMarching() const {
+				return play.scenario.kind == Kind::Forest || play.scenario.kind == Kind::Stress || play.scenario.kind == Kind::Bridge;
+			}
+
+			void take(std::int32_t chunk) { ++holds[chunk]; }
+			void giveBack(std::int32_t chunk) {
+				if (--holds.at(chunk) == 0) {
+					holds.erase(chunk);
+				}
+			}
+			void note(std::size_t mover, WalkerEvent::What what, std::uint32_t id) { play.walkers[mover].events.push_back({now, what, id}); }
+
+			void holdChunks(std::size_t mover) {
+				Walker&		walker = walkers[mover];
 				const Place place = map.frame().toPlace(walker.at);
 				for (const std::int32_t chunk : map.chunksNear(place, kChunkTakeMeters)) {
 					if (walker.held.insert(chunk).second) {
 						take(chunk);
+						note(mover, WalkerEvent::What::ChunkTaken, static_cast<std::uint32_t>(chunk));
 					}
 				}
 				const std::vector<std::int32_t> kept = map.chunksNear(place, kChunkKeepMeters);
 				for (auto held = walker.held.begin(); held != walker.held.end();) {
 					if (std::ranges::find(kept, *held) == kept.end()) {
 						giveBack(*held);
+						note(mover, WalkerEvent::What::ChunkLeft, static_cast<std::uint32_t>(*held));
 						held = walker.held.erase(held);
 					} else {
 						++held;
@@ -217,7 +228,7 @@ namespace prototype {
 				}
 			}
 
-			void askRoute(Traveller who, const glm::dvec2& start, const glm::dvec2& goal) {
+			std::uint32_t addRoute(Traveller who, const glm::dvec2& start, const glm::dvec2& goal) {
 				RouteRequest route;
 				route.id = static_cast<std::uint32_t>(play.routes.size());
 				route.who = who;
@@ -225,15 +236,26 @@ namespace prototype {
 				route.goals = {map.frame().toPlace(goal)};
 				route.askedAt = now;
 				play.routes.push_back(std::move(route));
-				play.ticks[now].routes.push_back(play.routes.back().id);
+				return play.routes.back().id;
 			}
 
-			void chooseGoal(Walker& walker) {
-				if (play.scenario.kind == Kind::Forest) {
+			void chooseGoal(std::size_t mover) {
+				Walker&	   walker = walkers[mover];
+				const auto askRoute = [&](const glm::dvec2& start, const glm::dvec2& goal) {
+					note(mover, WalkerEvent::What::Route, addRoute(Traveller::Colonist, start, goal));
+				};
+				if (play.scenario.kind == Kind::Bridge) {
+					// The older bench's: 60 m and no routes.
+					if (walker.asked == 1) {
+						walker.goal = walker.at + glm::dvec2(60.0, 0.0);
+					}
+					return;
+				}
+				if (isMarching()) {
 					if (const auto ahead = clearNear(walker.at + glm::dvec2(20.0, 0.0), 2.0)) {
-						walker.goal = {ahead->x, ahead->y};
+						walker.goal = *ahead;
 						if (const auto start = clearNear(walker.at, 2.0)) {
-							askRoute(Traveller::Colonist, *start, walker.goal);
+							askRoute(*start, walker.goal);
 						}
 					}
 					return;
@@ -246,7 +268,7 @@ namespace prototype {
 					const double	 away = goal ? glm::length(*goal - walker.at) : 0.0;
 					if (away > 15.0 && away < 80.0 && isDryBetween(walker.at, *goal)) {
 						walker.goal = *goal;
-						askRoute(Traveller::Colonist, walker.at, *goal);
+						askRoute(walker.at, *goal);
 						break;
 					}
 				}
@@ -254,13 +276,12 @@ namespace prototype {
 				if (between(0.0, 1.0) < 0.15) {
 					const glm::dvec2 far = between(0.0, 1.0) < 0.5 ? walkers[pick(walkers.size())].home : walker.at + inDisc(200.0);
 					if (const auto spot = clearNear(far, 3.0)) {
-						askRoute(Traveller::Colonist, walker.at, *spot);
+						askRoute(walker.at, *spot);
 					}
 				}
 			}
 
 			void walk(std::size_t mover) {
-				isPlaying = true;
 				Walker& walker = walkers[mover];
 				if (now >= walker.restsUntil) {
 					const glm::dvec2 gap = walker.goal - walker.at;
@@ -269,34 +290,43 @@ namespace prototype {
 					if (left > step) {
 						walker.at += gap * (step / left);
 					} else {
-						const bool isResting = play.scenario.kind != Kind::Forest && left > 0.0;
+						const bool isResting = play.scenario.kind != Kind::Stress && left > 0.0;
 						walker.at = walker.goal;
 						if (isResting) {
 							walker.restsUntil = now + static_cast<Tick>(between(40.0, 200.0));
 							walker.goal = walker.at;
 						} else {
-							chooseGoal(walker);
+							chooseGoal(mover);
 						}
 					}
 				}
-				for (auto coming = walker.coming.begin(); coming != walker.coming.end();) {
-					if (glm::length(walker.at - coming->before) > kSlackMeters) {
-						play.grounds[coming->ground].neededBy = now;
-						coming = walker.coming.erase(coming);
-					} else {
-						++coming;
-					}
-				}
+				const Place place = map.frame().toPlace(walker.at);
+				play.walkers[mover].places.push_back(place);
 				// Measured as NavFeed does, to ask on the same tick.
-				if (groundDistanceMeters(map.country().planet, map.frame().toPlace(walker.askedAt), map.frame().toPlace(walker.at)) >=
-					kRetakeMeters) {
-					const std::uint32_t ground = addGround(walker.at, static_cast<std::int32_t>(mover), ++walker.asked);
-					play.ticks[now].grounds.push_back(ground);
-					walker.coming.push_back({ground, walker.askedAt});
+				if (groundDistanceMeters(map.country().planet, map.frame().toPlace(walker.askedAt), place) >= kRetakeMeters) {
+					note(mover, WalkerEvent::What::Ground, addGround(walker.at, static_cast<std::int32_t>(mover), ++walker.asked));
 					walker.askedAt = walker.at;
 					walker.asksAt.push_back(walker.at);
-					holdChunks(walker);
+					holdChunks(mover);
 				}
+			}
+
+			// The middle of a pen on ground some colonist has asked for, so that its walls are in the mesh.
+			std::optional<glm::dvec2> shutInPlace() {
+				for (int tries = 0; tries < 20; ++tries) {
+					const Walker&			near = walkers[pick(walkers.size())];
+					const glm::dvec2		seen = near.asksAt[pick(near.asksAt.size())];
+					std::vector<glm::dvec2> pens;
+					for (const Place& pen : map.country().pens) {
+						if (glm::length(map.frame().toMeters(pen) - seen) < kGoalMeters) {
+							pens.push_back(map.frame().toMeters(pen));
+						}
+					}
+					if (!pens.empty()) {
+						return pens[pick(pens.size())];
+					}
+				}
+				return std::nullopt;
 			}
 
 			void animalsAsk() {
@@ -314,34 +344,56 @@ namespace prototype {
 					const auto		 isFit = [&](const glm::dvec2& at) {
 						  return holds.contains(map.chunkAt(map.frame().toPlace(at))) && map.isClear(at, kClearMeters);
 					};
+					const bool isHopeless = between(0.0, 100.0) < play.scenario.hopelessPercent;
+					if (const auto goal = isHopeless ? shutInPlace() : std::nullopt) {
+						for (int tries = 0; tries < 60; ++tries) {
+							const double	 turn = between(0.0, 2.0 * std::numbers::pi);
+							const glm::dvec2 start = *goal + glm::dvec2(std::cos(turn), std::sin(turn)) * between(100.0, 200.0);
+							if (isFit(start)) {
+								play.world[now].routes.push_back(addRoute(Traveller::Animal, start, *goal));
+								play.routes.back().isHopeless = true;
+								++play.hopelessAsks;
+								break;
+							}
+						}
+						continue;
+					}
 					for (int tries = 0; tries < 60; ++tries) {
 						const glm::dvec2 start = middle + glm::dvec2(between(-256.0, 256.0), between(-256.0, 256.0));
 						const double	 turn = between(0.0, 2.0 * std::numbers::pi);
 						const glm::dvec2 goal = start + glm::dvec2(std::cos(turn), std::sin(turn)) * between(100.0, 200.0);
 						if (isFit(start) && isFit(goal)) {
-							askRoute(Traveller::Animal, start, goal);
+							play.world[now].routes.push_back(addRoute(Traveller::Animal, start, goal));
 							break;
 						}
 					}
 				}
 			}
 
+			void takeForWorld(std::int32_t chunk) {
+				take(chunk);
+				play.world[now].chunksTaken.push_back(chunk);
+			}
+			void leaveForWorld(std::int32_t chunk) {
+				giveBack(chunk);
+				play.world[now].chunksLeft.push_back(chunk);
+			}
+
 			// The nearest chunks to the middle that aren't active yet, all in one tick, and gone again later.
 			void wave() {
 				const Scenario& scenario = play.scenario;
 				if (scenario.waveChunks > 0 && now == scenario.ticks / 4) {
-					isPlaying = true;
 					const auto count = static_cast<std::int32_t>(map.country().chunks.size());
 					for (std::int32_t chunk = 0; chunk < count && static_cast<int>(waved.size()) < scenario.waveChunks; ++chunk) {
 						if (!holds.contains(chunk)) {
 							waved.push_back(chunk);
-							take(chunk);
+							takeForWorld(chunk);
 						}
 					}
 				}
 				if (!waved.empty() && now == scenario.ticks * 3 / 4) {
 					for (const std::int32_t chunk : waved) {
-						giveBack(chunk);
+						leaveForWorld(chunk);
 					}
 					waved.clear();
 				}
@@ -352,9 +404,8 @@ namespace prototype {
 				if (scenario.churnedChunks == 0) {
 					return;
 				}
-				isPlaying = true;
 				while (!churned.empty() && churned.front().first <= now) {
-					giveBack(churned.front().second);
+					leaveForWorld(churned.front().second);
 					churned.pop_front();
 				}
 				const auto due = static_cast<int>(static_cast<std::int64_t>(scenario.churnedChunks) * (now + 1) / scenario.ticks);
@@ -362,7 +413,7 @@ namespace prototype {
 					for (int tries = 0; tries < 200; ++tries) {
 						const auto chunk = static_cast<std::int32_t>(pick(map.country().chunks.size()));
 						if (!holds.contains(chunk)) {
-							take(chunk);
+							takeForWorld(chunk);
 							churned.emplace_back(now + 40, chunk);
 							break;
 						}
@@ -380,7 +431,7 @@ namespace prototype {
 					if (now < begins || (now - begins) % every != 0 || (now - begins) / every >= stages) {
 						continue;
 					}
-					play.ticks[now].structures.push_back(static_cast<std::uint32_t>(play.structures.size()));
+					play.world[now].structures.push_back(static_cast<std::uint32_t>(play.structures.size()));
 					play.structures.push_back(
 						{.id = static_cast<std::uint32_t>(play.structures.size()),
 						 .building = hut,
@@ -394,7 +445,6 @@ namespace prototype {
 			std::mt19937_64									 random;
 			Play											 play;
 			Tick											 now = 0;
-			bool											 isPlaying = false;
 			std::vector<Walker>								 walkers;
 			std::map<std::int32_t, int>						 holds; // of each active chunk
 			std::vector<Tick>								 nextAnimalAsk;
@@ -432,8 +482,12 @@ namespace prototype {
 			addPlace(route.start);
 			std::ranges::for_each(route.goals, addPlace);
 		}
-		for (const TickRequests& tick : play.ticks) {
-			for (const auto* chunks : {&tick.chunksIn, &tick.chunksOut}) {
+		for (const WalkerScript& walker : play.walkers) {
+			add(static_cast<std::int64_t>(walker.events.size()));
+			std::ranges::for_each(walker.places, addPlace);
+		}
+		for (const WorldTick& tick : play.world) {
+			for (const auto* chunks : {&tick.chunksTaken, &tick.chunksLeft}) {
 				add(-1);
 				std::ranges::for_each(*chunks, add);
 			}

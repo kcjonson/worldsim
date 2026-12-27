@@ -1,12 +1,16 @@
 // Plays the recorded play on each variant and measures it, or checks that its answers are right.
 //
 //   mesh-prototype [--list] [--filter text,text] [--cases file] [--smoke] [--part 1/4] [--variants detailed,sparse]
-//                  [--seeds 1,2,3] [--check] [--feed-check] [--fence-check] [--paced] [--simulation-ms 2] [--details] [--note text]
-//                  [--country folder] [--out folder] [--name run]
+//                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--by-frame] [--grounds 3]
+//                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 4] [--paced] [--simulation-ms 2] [--details]
+//                  [--note text] [--country folder] [--out folder] [--name run]
 //
-// Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv.
+// Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv. Without --seeds a
+// case has those of its own (Scenario.cpp). The budgets are for each tick of play, or with --by-frame for each frame, where
+// they begin at the game's own.
 
 #include "Checks.h"
+#include "Pens.h"
 #include "Runner.h"
 
 #include <test-support/RepoRoot.h>
@@ -16,11 +20,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -51,9 +56,9 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--fence-check", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
-			"--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one"
+			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one"
 		};
 		Options options;
 		for (int at = 1; at < count; ++at) {
@@ -122,19 +127,43 @@ namespace {
 		return out;
 	}
 
-	const VariantEntry& variantNamed(const std::string& name) {
-		for (const VariantEntry& entry : allVariants()) {
-			if (name == entry.name) {
-				return entry;
+	Budgets budgetsOf(const Options& options) {
+		Budgets	   budgets = options.has("--by-frame") ? Budgets::ofGame() : Budgets::ofPlay();
+		const auto read = [&](const char* name, auto& budget) {
+			if (options.has(name)) {
+				budget = static_cast<std::remove_reference_t<decltype(budget)>>(std::stoll(options.get(name)));
+				if (budget < 1) {
+					throw std::runtime_error(std::string(name) + " has to be more than nothing");
+				}
 			}
+		};
+		read("--grounds", budgets.grounds);
+		read("--solids", budgets.solids);
+		read("--removals", budgets.removals);
+		read("--chunks", budgets.chunks);
+		read("--search", budgets.search);
+		read("--span", budgets.span);
+		if (budgets.isByFrame && budgets.span != 1) {
+			throw std::runtime_error("a frame's work is done by the next one: --span is for ticks");
 		}
-		throw std::runtime_error("no variant named " + name);
+		return budgets;
+	}
+
+	bool print(const std::vector<CheckResult>& results) {
+		bool isPassed = true;
+		for (const CheckResult& result : results) {
+			std::printf("  %s  %s: %s\n", result.isPassed ? "ok  " : "FAIL", result.name.c_str(), result.detail.c_str());
+			isPassed = isPassed && result.isPassed;
+		}
+		return isPassed;
 	}
 
 	// One case, seed, and variant, in this process.
 	int runOne(const Options& options, const std::filesystem::path& countries, const std::filesystem::path& out) {
-		const Scenario scenario = chosen(options).at(0);
-		const Country  country = loadCountry(countries / (scenario.country + ".country"));
+		Scenario	   scenario = chosen(options).at(0);
+		scenario.ticks = static_cast<std::uint32_t>(std::stoul(options.get("--ticks", std::to_string(scenario.ticks))));
+		Country		   country = loadCountry(countries / (scenario.country + ".country"));
+		addPens(country);
 		const auto	   map = std::make_unique<CountryMap>(country);
 		const std::string seed = options.get("--seeds");
 		const Play		  play = makePlay(*map, scenario, std::stoull(seed));
@@ -143,20 +172,18 @@ namespace {
 			return 0;
 		}
 		if (options.has("--feed-check")) {
-			const CheckResult result = compareWithNavFeed(*map, play);
-			std::printf("  %s  %s: %s\n", result.isPassed ? "ok  " : "FAIL", result.name.c_str(), result.detail.c_str());
-			return result.isPassed ? 0 : 1;
+			return print({compareWithNavFeed(*map, play)}) ? 0 : 1;
+		}
+		if (options.has("--interface-check")) {
+			return print(checkInterface(*map, play)) ? 0 : 1;
 		}
 		const VariantEntry& entry = variantNamed(options.get("--variants"));
 		if (options.has("--check")) {
-			bool isPassed = true;
-			for (const CheckResult& result : checkVariant(entry, *map, play)) {
-				std::printf("  %s  %s: %s\n", result.isPassed ? "ok  " : "FAIL", result.name.c_str(), result.detail.c_str());
-				isPassed = isPassed && result.isPassed;
-			}
-			return isPassed ? 0 : 1;
+			const bool isSettled = print(checkSettled(entry, *map, play));
+			return print(checkUnsettled(entry, *map, play, budgetsOf(options))) && isSettled ? 0 : 1;
 		}
 		RunOptions run;
+		run.budgets = budgetsOf(options);
 		run.isPaced = options.has("--paced");
 		run.simulationMilliseconds = std::stod(options.get("--simulation-ms", "0"));
 		run.hasDetails = options.has("--details");
@@ -175,18 +202,12 @@ namespace {
 			return runOne(options, countries, out);
 		}
 
-		if (options.has("--fence-check")) {
-			bool isPassed = true;
-			for (const std::string& seed : partsOf(options.get("--seeds", "1"))) {
-				for (const CheckResult& result : checkFence(std::stoull(seed))) {
-					std::printf("%s  %s: %s\n", result.isPassed ? "ok  " : "FAIL", result.name.c_str(), result.detail.c_str());
-					isPassed = isPassed && result.isPassed;
-				}
-			}
-			return isPassed ? 0 : 1;
+		budgetsOf(options); // to say what is wrong with them once
+		std::vector<Scenario> cases = chosen(options);
+		if (options.has("--interface-check") && !options.has("--filter") && !options.has("--cases")) {
+			// It needs enough at once to show anything, and this is the least of them.
+			std::erase_if(cases, [](const Scenario& each) { return !each.isSmoke || each.kind != Kind::Build; });
 		}
-
-		const std::vector<Scenario> cases = chosen(options);
 		if (options.has("--list")) {
 			for (const Scenario& scenario : cases) {
 				std::printf("%s\n", scenario.name.c_str());
@@ -194,10 +215,9 @@ namespace {
 			return 0;
 		}
 		std::vector<std::string> variants = partsOf(options.get("--variants", "detailed,sparse"));
-		if (options.has("--feed-check")) {
-			variants = {"detailed"}; // it isn't about any of them
+		if (options.has("--feed-check") || options.has("--interface-check")) {
+			variants = {"detailed"}; // they aren't about any of them
 		}
-		const std::vector<std::string> seeds = partsOf(options.get("--seeds", "1"));
 		const auto					   quoted = [](const std::string& each) { return "\"" + each + "\""; };
 		const auto					   launch = [&](const Scenario& scenario, const std::string& seed, const std::string& variant, const std::string& more) {
 			std::string command = quoted(std::filesystem::absolute(arguments[0]).string()) + " --one " + scenario.name + " --seeds " + seed +
@@ -209,18 +229,23 @@ namespace {
 			return std::system(command.c_str());
 		};
 		std::string more;
-		for (const char* flag : {"--check", "--feed-check", "--paced", "--details"}) {
+		for (const char* flag : {"--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
 			more += options.has(flag) ? std::string(" ") + flag : "";
 		}
-		for (const char* name : {"--simulation-ms", "--note", "--name"}) {
+		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--simulation-ms", "--note", "--name"}) {
 			more += options.has(name) ? std::string(" ") + name + " " + quoted(options.get(name)) : "";
 		}
-		const bool isTimed = !options.has("--check") && !options.has("--feed-check");
+		const bool isTimed = !options.has("--check") && !options.has("--feed-check") && !options.has("--interface-check");
 
 		int failures = 0;
 		for (const Scenario& scenario : cases) {
+			std::vector<std::string> seeds = partsOf(options.get("--seeds"));
+			if (seeds.empty()) {
+				std::ranges::transform(scenario.seeds, std::back_inserter(seeds), [](std::uint64_t each) { return std::to_string(each); });
+			}
+			const std::string forReference = " --reference" + (options.has("--ticks") ? " --ticks " + options.get("--ticks") : "");
 			for (const std::string& seed : seeds) {
-				if (isTimed && scenario.animals > 0 && launch(scenario, seed, "merged", " --reference") != 0) {
+				if (isTimed && scenario.animals > 0 && launch(scenario, seed, "merged", forReference) != 0) {
 					throw std::runtime_error("the best routes of " + scenario.name + " could not be worked out");
 				}
 				for (const std::string& variant : variants) {

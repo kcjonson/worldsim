@@ -1,9 +1,16 @@
 #include "AskQueue.h"
 
+#include "Clock.h"
+
+#include <globe/Frame.h>
 #include <nav/globe/NavOutlines.h>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -12,13 +19,9 @@ namespace prototype {
 
 	using geometry::globe::groundDistanceMeters;
 	using geometry::globe::NavOutline;
-	using geometry::globe::PatchableMesh;
 	using geometry::globe::PatchEdits;
 	using geometry::globe::PatchReport;
 	using geometry::globe::Place;
-	using geometry::nav::DoorId;
-	using geometry::nav::kNoRing;
-	using geometry::nav::RingId;
 	using nav::globe::StructureOutlines;
 
 	namespace {
@@ -32,33 +35,63 @@ namespace prototype {
 			return std::tie(door.openingId, door.a, door.b, door.clearWidthMm);
 		}
 
-		// Moves what is the same in `before` over to `now`, and leaves in `idsBefore` what has to go.
-		template <typename Item, typename Id, typename IsNew>
-		void keepSame(
-			const std::vector<Item>& before, std::vector<Id>& idsBefore, const std::vector<Item>& now, std::vector<Id>& ids, Id none,
-			const IsNew& isNew
+		// The part of a line, as shares of it, that is within a ring of convex corners made so much wider.
+		std::optional<std::pair<double, double>> partInside(
+			const std::vector<glm::dvec2>& ring, const glm::dvec2& from, const glm::dvec2& to, double wider
 		) {
-			std::vector<bool> isTaken(before.size(), false);
-			for (std::size_t at = 0; at < now.size(); ++at) {
+			glm::dvec2 middle(0.0);
+			for (const glm::dvec2& corner : ring) {
+				middle += corner / static_cast<double>(ring.size());
+			}
+			double begins = 0.0;
+			double ends = 1.0;
+			for (std::size_t at = 0; at < ring.size(); ++at) {
+				const glm::dvec2 along = ring[(at + 1) % ring.size()] - ring[at];
+				if (glm::length(along) == 0.0) {
+					continue;
+				}
+				glm::dvec2 inward = glm::normalize(glm::dvec2(-along.y, along.x));
+				inward = glm::dot(inward, middle - ring[at]) < 0.0 ? -inward : inward;
+				const double first = glm::dot(inward, from - ring[at]) + wider;
+				const double last = glm::dot(inward, to - ring[at]) + wider;
+				if (first < 0.0 && last < 0.0) {
+					return std::nullopt;
+				}
+				if (first < 0.0) {
+					begins = std::max(begins, first / (first - last));
+				} else if (last < 0.0) {
+					ends = std::min(ends, first / (first - last));
+				}
+			}
+			return begins < ends ? std::optional(std::pair{begins, ends}) : std::nullopt;
+		}
+
+		// The ids of what is there now: those of `before` for what is the same, and `makeNew`'s for the rest. Leaves in
+		// `idsBefore` what has to go.
+		template <typename Item, typename MakeNew>
+		std::vector<OutlineId> keepSame(
+			const std::vector<Item>& before, std::vector<OutlineId>& idsBefore, const std::vector<Item>& now, const MakeNew& makeNew
+		) {
+			std::vector<OutlineId> ids;
+			std::vector<bool>	   isTaken(before.size(), false);
+			for (const Item& item : now) {
 				std::size_t same = 0;
-				while (same < before.size() && (isTaken[same] || contentOf(before[same]) != contentOf(now[at]))) {
+				while (same < before.size() && (isTaken[same] || contentOf(before[same]) != contentOf(item))) {
 					++same;
 				}
 				if (same < before.size()) {
 					isTaken[same] = true;
-					ids.push_back(idsBefore[same]);
-				} else {
-					ids.push_back(none);
-					isNew(at);
 				}
+				ids.push_back(same < before.size() ? idsBefore[same] : makeNew(item));
 			}
-			std::vector<Id> rest;
+			std::vector<OutlineId> rest;
 			for (std::size_t at = 0; at < before.size(); ++at) {
 				if (!isTaken[at]) {
 					rest.push_back(idsBefore[at]);
 				}
 			}
 			idsBefore = std::move(rest);
+			return ids;
 		}
 
 	} // namespace
@@ -66,14 +99,18 @@ namespace prototype {
 	AskQueue::AskQueue(const CountryMap& map, const Play& play)
 		: map(map),
 		  play(play),
-		  movers(static_cast<std::size_t>(play.scenario.colonists)),
+		  movers(play.walkers.size()),
+		  heldByColonists(play.chunksBefore.begin(), play.chunksBefore.end()),
 		  huts(map.country().buildings.size()) {}
 
-	void AskQueue::ask(const TickRequests& requests) {
+	void AskQueue::ask(const Requests& requests) {
+		for (const std::int32_t chunk : requests.chunksForsaken) {
+			heldByColonists.erase(chunk);
+		}
+		heldByColonists.insert(requests.chunksReached.begin(), requests.chunksReached.end());
 		for (const std::uint32_t ground : requests.grounds) {
 			waiting.push_back({ground, kNeverCompared});
-			Mover& mover = movers[static_cast<std::size_t>(play.grounds[ground].mover)];
-			mover.asked = play.grounds[ground].number;
+			movers[static_cast<std::size_t>(play.grounds[ground].mover)].asked = play.grounds[ground].number;
 		}
 		for (std::size_t at = 0; at < requests.movers.size(); ++at) {
 			Mover& mover = movers[at];
@@ -100,50 +137,112 @@ namespace prototype {
 		}
 	}
 
-	PatchEdits AskQueue::gather(const PatchableMesh& detailed, const AskBudget& budget) {
-		PatchEdits edits;
-		obstaclesComing = 0;
+	bool AskQueue::isStranded(const GroundAsk& ask) const {
+		return ask.mover >= 0 && ask.number != movers[static_cast<std::size_t>(ask.mover)].asked &&
+			   !std::ranges::all_of(ask.chunks, [this](std::int32_t chunk) { return heldByColonists.contains(chunk); });
+	}
+
+	void AskQueue::open(Batch& batch) {
+		if (batch.token == 0) {
+			batch.token = nextToken++;
+		}
+	}
+
+	OutlineId AskQueue::add(const NavOutline& outline, Batch& batch) {
+		open(batch);
+		const OutlineId id = nextId++;
+		batch.adds.push_back({id, &outline});
+		flying.emplace(id, batch.token);
+		return id;
+	}
+
+	void AskQueue::remove(OutlineId id, Batch& batch) {
+		open(batch);
+		restOn(id, batch);
+		batch.removes.push_back(id);
+	}
+
+	void AskQueue::restOn(OutlineId id, Batch& batch) const {
+		const auto found = flying.find(id);
+		if (found != flying.end() && found->second != batch.token && std::ranges::find(batch.restsOn, found->second) == batch.restsOn.end()) {
+			batch.restsOn.push_back(found->second);
+		}
+	}
+
+	// Keeps what it needs to land the batch, as it is now.
+	void AskQueue::close(const Batch& batch) {
+		if (batch.token == 0) {
+			return;
+		}
+		Flight& flight = flights[batch.token];
+		flight = {.ids = {}, .grounds = batch.grounds, .structures = batch.structures, .restsOn = batch.restsOn};
+		for (const Batch::Add& each : batch.adds) {
+			flight.ids.push_back(each.id);
+		}
+		for (const Batch::DoorAdd& each : batch.doorAdds) {
+			flight.ids.push_back(each.id);
+		}
+	}
+
+	Batch AskQueue::gather(const GatherArgs& args) {
+		Batch batch;
 		// Before the removals, so that what a hut stands on goes with its first wall as far as the budget lets it.
-		gatherStructures(edits);
-		const auto going = static_cast<std::ptrdiff_t>(std::min(budget.removals, felled.size()));
+		gatherStructures(batch);
+		const auto going = static_cast<std::ptrdiff_t>(std::min(args.removals, static_cast<std::int64_t>(felled.size())));
 		for (auto tree = felled.begin(); tree != felled.begin() + going; ++tree) {
 			const auto found = obstacles.find(*tree);
-			edits.removes.push_back(found->second);
+			remove(found->second, batch);
 			obstacles.erase(found);
 		}
 		felled.erase(felled.begin(), felled.begin() + going);
+		batch.counted.removals = going;
 
-		std::size_t obstacleBudget = budget.obstacles;
-		std::size_t served = 0;
+		std::int64_t solidBudget = args.solids;
+		std::int64_t served = 0;
 		std::erase_if(waiting, [&](Waiting& each) {
 			const GroundAsk& ask = play.grounds[each.ground];
-			if (each.comparedWith != detailed.epoch()) {
-				each.comparedWith = detailed.epoch();
-				if (detailed.groundCovers(ask.outline.ring)) {
+			if (isStranded(ask)) {
+				batch.done.push_back({.kind = AskKind::Ground, .id = ask.id, .isDropped = true});
+				return true;
+			}
+			if (each.comparedWith != args.coverVersion) {
+				each.comparedWith = args.coverVersion;
+				const Clock::time_point begun = Clock::now();
+				const bool				isCovered = args.isCovered(ask);
+				tests.seconds += secondsSince(begun);
+				++tests.count;
+				if (isCovered) {
 					noteServed(ask);
-					covered.push_back(ask.id);
+					batch.done.push_back({.kind = AskKind::Ground, .id = ask.id});
 					return true;
 				}
 			}
-			const Mover* mover = ask.mover < 0 ? nullptr : &movers[static_cast<std::size_t>(ask.mover)];
-			if (mover == nullptr || (mover->isUrgent && ask.number == mover->asked)) {
-				std::size_t all = std::numeric_limits<std::size_t>::max();
-				return serve(ask, all, edits);
-			}
-			if (budget.holdGrounds && mover->served) {
+			if (args.mayTake && !args.mayTake(ask)) {
 				return false;
 			}
-			if (served == budget.grounds || obstacleBudget == 0 || !serve(ask, obstacleBudget, edits)) {
+			const Mover* mover = ask.mover < 0 ? nullptr : &movers[static_cast<std::size_t>(ask.mover)];
+			if (mover == nullptr || (mover->isUrgent && ask.number == mover->asked)) {
+				std::int64_t all = GatherArgs::kAll;
+				return serve(ask, all, batch);
+			}
+			if (args.holdGrounds && mover->served) {
+				return false;
+			}
+			if (served == args.grounds || solidBudget == 0 || !serve(ask, solidBudget, batch)) {
 				return false;
 			}
 			++served;
 			return true;
 		});
-		return edits;
+		batch.counted.grounds = static_cast<std::int64_t>(batch.grounds.size());
+		batch.counted.hasStructure = !batch.structures.empty();
+		close(batch);
+		return batch;
 	}
 
-	void AskQueue::gatherStructures(PatchEdits& edits) {
+	void AskQueue::gatherStructures(Batch& batch) {
 		for (const std::uint32_t id : structuresAsked) {
+			open(batch);
 			const StructureAsk& ask = play.structures[id];
 			const Building&		building = map.country().buildings[static_cast<std::size_t>(ask.building)];
 			Hut&				hut = huts[static_cast<std::size_t>(ask.building)];
@@ -159,19 +258,28 @@ namespace prototype {
 			const StructureOutlines	 nothing;
 			const StructureOutlines& before = hut.stage < 0 ? nothing : building.stages[static_cast<std::size_t>(hut.stage)];
 			const StructureOutlines& now = building.stages[static_cast<std::size_t>(ask.stage)];
-			std::vector<RingId>		 rings;
-			std::vector<DoorId>		 hutDoors;
-			keepSame(before.walls, hut.rings, now.walls, rings, kNoRing, [&](std::size_t at) {
-				edits.adds.push_back(now.walls[at]);
-				outlines.emplace_back(HutWall{ask.building, at});
+			std::vector<OutlineId>	 rings =
+				keepSame(before.walls, hut.rings, now.walls, [&](const NavOutline& wall) { return add(wall, batch); });
+			std::vector<OutlineId> doors = keepSame(before.doors, hut.doors, now.doors, [&](const geometry::globe::DoorPortal& door) {
+				const OutlineId doorId = nextId++;
+				batch.doorAdds.push_back({doorId, &door});
+				flying.emplace(doorId, batch.token);
+				return doorId;
 			});
-			keepSame(before.doors, hut.doors, now.doors, hutDoors, DoorId{}, [&](std::size_t at) {
-				edits.doorAdds.push_back(now.doors[at]);
-				doors.push_back({ask.building, at});
-			});
-			edits.removes.insert(edits.removes.end(), hut.rings.begin(), hut.rings.end());
-			edits.doorRemoves.insert(edits.doorRemoves.end(), hut.doors.begin(), hut.doors.end());
-			hut = {.stage = ask.stage, .rings = std::move(rings), .doors = std::move(hutDoors)};
+			for (const OutlineId wall : hut.rings) {
+				remove(wall, batch);
+			}
+			for (const OutlineId door : hut.doors) {
+				restOn(door, batch);
+				batch.doorRemoves.push_back(door);
+			}
+			hut = {.stage = ask.stage, .rings = std::move(rings), .doors = std::move(doors)};
+			// This stage is there only once all of it is.
+			for (const auto* ids : {&hut.rings, &hut.doors}) {
+				for (const OutlineId each : *ids) {
+					restOn(each, batch);
+				}
+			}
 			for (const NavOutline& wall : now.walls) {
 				if (wall.provenanceId > 0 && wall.blockerGroup.empty()) {
 					wallTags.insert(static_cast<std::uint64_t>(wall.provenanceId));
@@ -183,19 +291,23 @@ namespace prototype {
 					openingTags.insert(static_cast<std::uint64_t>(wall.openingId));
 				}
 			}
-			structuresComing.push_back(id);
+			batch.structures.push_back(id);
 		}
 		structuresAsked.clear();
 	}
 
-	bool AskQueue::serve(const GroundAsk& ask, std::size_t& obstacleBudget, PatchEdits& edits) {
+	bool AskQueue::serve(const GroundAsk& ask, std::int64_t& solidBudget, Batch& batch) {
 		const geometry::globe::Planet& planet = map.country().planet;
 		const double				   reach = nav::globe::reachOfGroundRound(kGroundMeters);
 		std::vector<Obstacle>		   found;
 		map.eachObstacleNear(map.frame().toMeters(ask.centre), reach + map.country().obstacleReachMeters, [&](const nav::globe::Obstacle& each) {
-			if (!obstacles.contains(&each) && !gone.contains(&each) &&
+			if (!gone.contains(&each) &&
 				groundDistanceMeters(planet, ask.centre, each.key.place) <= reach + map.country().obstacleReachMeters) {
-				found.push_back(&each);
+				if (const auto there = obstacles.find(&each); there == obstacles.end()) {
+					found.push_back(&each);
+				} else if (flying.contains(there->second)) {
+					restOn(there->second, batch);
+				}
 			}
 		});
 		std::ranges::sort(found, {}, [](Obstacle each) { return each->key; });
@@ -207,92 +319,145 @@ namespace prototype {
 			if (groundDistanceMeters(planet, ask.centre, obstacle->key.place) > reach + extent) {
 				continue;
 			}
-			if (obstacleBudget == 0) {
+			if (solidBudget == 0) {
 				return false;
 			}
-			--obstacleBudget;
-			++obstaclesComing;
-			obstacles.insert_or_assign(obstacle, kNoRing);
-			outlines.emplace_back(obstacle);
-			edits.adds.push_back(obstacle->outline);
+			--solidBudget;
+			++batch.counted.solids;
+			obstacles.emplace(obstacle, add(obstacle->outline, batch));
 		}
 		for (const std::int32_t chunk : ask.chunks) {
 			Water& each = water[chunk];
 			if (!each.forDetailed && !each.forSparse) {
-				addWater(chunk, edits);
+				addWater(chunk, batch);
 			}
 			each.forDetailed = true;
+			for (const OutlineId ring : each.rings) {
+				restOn(ring, batch);
+			}
 		}
-		edits.adds.push_back(ask.outline);
-		outlines.emplace_back(ask.id);
-		coming.push_back(ask.id);
+		add(ask.outline, batch);
+		batch.grounds.push_back(ask.id);
 		return true;
 	}
 
-	void AskQueue::addWater(std::int32_t chunk, PatchEdits& edits) {
-		water[chunk].rings.clear();
+	void AskQueue::addWater(std::int32_t chunk, Batch& batch) {
+		std::vector<OutlineId>& rings = water[chunk].rings;
+		rings.clear();
 		for (const NavOutline& ring : map.country().chunks[static_cast<std::size_t>(chunk)].water) {
-			edits.adds.push_back(ring);
-			outlines.emplace_back(chunk);
+			rings.push_back(add(ring, batch));
 		}
 	}
 
-	void AskQueue::addSparseWater(std::int32_t chunk, PatchEdits& edits) {
+	void AskQueue::addSparseWater(std::int32_t chunk, Batch& batch) {
+		open(batch);
 		Water& each = water[chunk];
 		if (!each.forDetailed) {
-			addWater(chunk, edits);
+			addWater(chunk, batch);
 		}
 		each.forSparse = true;
+		++batch.counted.chunks;
+		close(batch);
 	}
 
-	void AskQueue::dropSparseWater(std::int32_t chunk, PatchEdits& edits) {
+	void AskQueue::dropSparseWater(std::int32_t chunk, Batch& batch) {
+		open(batch);
 		Water& each = water.at(chunk);
 		each.forSparse = false;
 		if (!each.forDetailed) {
-			edits.removes.insert(edits.removes.end(), each.rings.begin(), each.rings.end());
+			for (const OutlineId ring : each.rings) {
+				remove(ring, batch);
+			}
 			water.erase(chunk);
 		}
+		++batch.counted.chunks;
+		close(batch);
 	}
 
-	std::vector<Landing> AskQueue::landed(const PatchReport& report) {
-		if (report.added.size() != outlines.size() || report.refused != 0) {
-			throw std::logic_error("a patch refused some of what was asked");
+	bool AskQueue::isCoveredByGrounds(const GroundAsk& ask) const {
+		constexpr double				  kSlackMeters = 0.005;
+		const geometry::globe::Frame	  frame(play.planet, ask.centre);
+		std::vector<std::vector<glm::dvec2>> rings;
+		const auto						  add = [&](const GroundAsk& ground) {
+			   std::vector<glm::dvec2>& ring = rings.emplace_back();
+			   for (const Place& corner : ground.outline.ring) {
+				   ring.push_back(frame.toMeters(corner));
+			   }
+		};
+		add(ask);
+		double widest = 0.0;
+		for (const glm::dvec2& corner : rings.front()) {
+			widest = std::max(widest, glm::length(corner));
 		}
-		for (std::size_t at = 0; at < outlines.size(); ++at) {
-			const RingId ring = report.added[at];
-			if (const auto* obstacle = std::get_if<Obstacle>(&outlines[at])) {
-				obstacles.at(*obstacle) = ring;
-			} else if (const auto* chunk = std::get_if<std::int32_t>(&outlines[at])) {
-				water.at(*chunk).rings.push_back(ring);
-			} else if (const auto* wall = std::get_if<HutWall>(&outlines[at])) {
-				huts[static_cast<std::size_t>(wall->hut)].rings[wall->index] = ring;
+		for (const std::uint32_t each : in) {
+			if (groundDistanceMeters(play.planet, play.grounds[each].centre, ask.centre) < 2.0 * widest) {
+				add(play.grounds[each]);
 			}
 		}
-		for (std::size_t at = 0; at < doors.size(); ++at) {
-			huts[static_cast<std::size_t>(doors[at].hut)].doors[doors[at].index] = report.doorsAdded[at];
+		// Covered if no edge, its own or another's inside it, has a part that none of the others cover.
+		for (std::size_t of = 0; of < rings.size(); ++of) {
+			for (std::size_t at = 0; at < rings[of].size(); ++at) {
+				const glm::dvec2& from = rings[of][at];
+				const glm::dvec2& to = rings[of][(at + 1) % rings[of].size()];
+				const double	  length = glm::length(to - from);
+				if (length == 0.0) {
+					continue;
+				}
+				const auto own = of == 0 ? std::optional(std::pair{0.0, 1.0}) : partInside(rings.front(), from, to, -kSlackMeters);
+				if (!own) {
+					continue;
+				}
+				std::vector<std::pair<double, double>> covered;
+				for (std::size_t other = 1; other < rings.size(); ++other) {
+					if (other != of) {
+						if (const auto part = partInside(rings[other], from, to, kSlackMeters)) {
+							covered.push_back(*part);
+						}
+					}
+				}
+				std::ranges::sort(covered);
+				double reached = own->first;
+				for (const auto& [begins, ends] : covered) {
+					if ((begins - reached) * length > kSlackMeters) {
+						break;
+					}
+					reached = std::max(reached, ends);
+				}
+				if ((own->second - reached) * length > kSlackMeters) {
+					return false;
+				}
+			}
+		}
+		return rings.size() > 1;
+	}
+
+	std::vector<Landing> AskQueue::landed(Token token) {
+		const auto found = flights.find(token);
+		if (found == flights.end()) {
+			throw std::logic_error("a batch landed that isn't out");
+		}
+		const Flight& flight = found->second;
+		if (std::ranges::any_of(flight.restsOn, [this](Token each) { return flights.contains(each); })) {
+			throw std::logic_error("a batch landed before one it rests on");
+		}
+		for (const OutlineId id : flight.ids) {
+			flying.erase(id);
 		}
 		std::vector<Landing> landings;
-		for (const std::uint32_t ground : coming) {
+		for (const std::uint32_t ground : flight.grounds) {
 			noteServed(play.grounds[ground]);
 			landings.push_back({AskKind::Ground, ground});
 			in.push_back(ground);
 		}
-		for (const std::uint32_t ground : covered) {
-			landings.push_back({AskKind::Ground, ground});
-		}
-		for (const std::uint32_t structure : structuresComing) {
+		for (const std::uint32_t structure : flight.structures) {
 			landings.push_back({AskKind::Structure, structure});
 		}
-		outlines.clear();
-		doors.clear();
-		coming.clear();
-		covered.clear();
-		structuresComing.clear();
+		flights.erase(found);
 		return landings;
 	}
 
 	void AskQueue::appendAllIn(PatchEdits& edits) const {
-		for (const auto& [obstacle, ring] : obstacles) {
+		for (const auto& [obstacle, id] : obstacles) {
 			edits.adds.push_back(obstacle->outline);
 		}
 		for (const auto& [chunk, each] : water) {
@@ -315,7 +480,37 @@ namespace prototype {
 		const auto holds = [&](std::uint32_t ground) {
 			return groundDistanceMeters(map.country().planet, play.grounds[ground].centre, place) <= kGroundMeters;
 		};
-		return std::ranges::any_of(waiting, [&](const Waiting& each) { return holds(each.ground); }) || std::ranges::any_of(coming, holds);
+		return std::ranges::any_of(waiting, [&](const Waiting& each) { return holds(each.ground); }) ||
+			   std::ranges::any_of(flights, [&](const auto& each) { return std::ranges::any_of(each.second.grounds, holds); });
+	}
+
+	void RingBook::appendEdits(const Batch& batch, PatchEdits& edits) {
+		for (const Batch::Add& each : batch.adds) {
+			edits.adds.push_back(*each.outline);
+		}
+		for (const OutlineId id : batch.removes) {
+			edits.removes.push_back(rings.at(id));
+			rings.erase(id);
+		}
+		for (const Batch::DoorAdd& each : batch.doorAdds) {
+			edits.doorAdds.push_back(*each.door);
+		}
+		for (const OutlineId id : batch.doorRemoves) {
+			edits.doorRemoves.push_back(doors.at(id));
+			doors.erase(id);
+		}
+	}
+
+	void RingBook::landed(const Batch& batch, const PatchReport& report) {
+		if (report.refused != 0 || report.added.size() < batch.adds.size() || report.doorsAdded.size() != batch.doorAdds.size()) {
+			throw std::logic_error("a patch refused some of what was asked");
+		}
+		for (std::size_t at = 0; at < batch.adds.size(); ++at) {
+			rings.emplace(batch.adds[at].id, report.added[at]);
+		}
+		for (std::size_t at = 0; at < batch.doorAdds.size(); ++at) {
+			doors.emplace(batch.doorAdds[at].id, report.doorsAdded[at]);
+		}
 	}
 
 } // namespace prototype

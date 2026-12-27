@@ -22,6 +22,9 @@ namespace prototype {
 		const nav::RouteTicket id = nextTicket++;
 		Ticket&			   ticket = tickets[id];
 		SearchArgs		   search{.start = ask.start, .goals = {}, .agentRadiusMm = ask.radiusMillimeters};
+		if (ask.isHopeless) {
+			search.goalSidePhase = 0;
+		}
 		const KindView	   view = mesh.view();
 		const bool		   isTruth = ask.belief.knownSegments == nullptr;
 		const auto&		   labels = isTruth ? mesh.detailedComponents() : mesh.components();

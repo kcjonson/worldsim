@@ -9,8 +9,10 @@
 namespace prototype {
 
 	enum class Kind : std::uint8_t {
-		Spread,	  // colonists live apart, each walking and working round a home of his own
-		Forest,	  // they walk into dense forest side by side
+		Spread,	  // colonists live 40 to 100 m apart, each walking and working round a home of his own
+		Forest,	  // they walk into dense forest in ranks about 52 m apart, 20 m at a time with a rest after each
+		Stress,	  // the same without a rest and in one line 7 m apart, which no real play does: every place lies under many circles
+		Bridge,	  // NavigationSystem.bench.cpp's BM_WalkingMovers: 100 m apart, 60 m east, no routes
 		Wave,	  // spread, and several chunks become active in one tick
 		Build,	  // spread, and huts go up among them, wall by wall
 		OldPaths, // spread, over ground crossed long ago
@@ -18,18 +20,20 @@ namespace prototype {
 	};
 
 	struct Scenario {
-		std::string	  name;
-		Kind		  kind = Kind::Spread;
-		std::string	  country;
-		int			  colonists = 1;
-		int			  animals = 0;
-		int			  speed = 1; // 1x or 10x
-		std::uint32_t ticks = 2400;
-		double		  oldPathKilometers = 0.0;
-		int			  waveChunks = 0;
-		int			  churnedChunks = 0; // how many come and go
-		int			  huts = 0;
-		bool		  isSmoke = false;
+		std::string					name;
+		Kind						kind = Kind::Spread;
+		std::string					country;
+		int							colonists = 1;
+		int							animals = 0;
+		int							speed = 1; // 1x or 10x
+		std::uint32_t				ticks = 2400;
+		double						hopelessPercent = 3.0; // of animals' goals, in pens nothing fits into (Pens.h)
+		double						oldPathKilometers = 0.0;
+		int							waveChunks = 0;
+		int							churnedChunks = 0; // how many come and go
+		int							huts = 0;
+		bool						isSmoke = false;
+		std::vector<std::uint64_t>	seeds{1, 2, 3};
 	};
 
 	// Every case, the smoke ones first.

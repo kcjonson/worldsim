@@ -25,6 +25,7 @@
 namespace prototype {
 
 	struct RouteAsk {
+		bool isHopeless = false; // RouteRequest's
 		geometry::globe::Place					start;
 		std::span<const geometry::globe::Place> goals; // the answer is to the one nearest by walk
 		std::int64_t							radiusMillimeters = 0;

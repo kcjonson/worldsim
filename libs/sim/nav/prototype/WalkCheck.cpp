@@ -1,0 +1,109 @@
+#include "WalkCheck.h"
+
+#include <globe/Cutting.h>
+#include <globe/Frame.h>
+#include <nav/NavMesh.h>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <limits>
+
+namespace prototype {
+
+	using geometry::globe::Frame;
+	using geometry::globe::KindMesh;
+	using geometry::globe::Place;
+
+	namespace {
+
+		// Corners are rounded to millimetres, and each bend of a way with them.
+		constexpr double kRoundingMeters = 0.01;
+
+		double across(const glm::dvec2& one, const glm::dvec2& other) {
+			return one.x * other.y - one.y * other.x;
+		}
+
+		double distanceTo(const glm::dvec2& from, const glm::dvec2& to, const glm::dvec2& spot) {
+			const glm::dvec2 line = to - from;
+			const double	 along = std::clamp(glm::dot(spot - from, line) / std::max(glm::dot(line, line), 1.0e-12), 0.0, 1.0);
+			return glm::length(from + line * along - spot);
+		}
+
+		bool cross(const glm::dvec2& from, const glm::dvec2& to, const glm::dvec2& first, const glm::dvec2& second) {
+			const double one = across(to - from, first - from);
+			const double other = across(to - from, second - from);
+			const double third = across(second - first, from - first);
+			const double fourth = across(second - first, to - first);
+			return one * other < 0.0 && third * fourth < 0.0;
+		}
+
+		double distanceTo(const glm::dvec2& from, const glm::dvec2& to, const std::array<glm::dvec2, 3>& triangle) {
+			double least = std::numeric_limits<double>::infinity();
+			bool   isInside = true;
+			for (std::size_t at = 0; at < 3; ++at) {
+				const glm::dvec2& corner = triangle[at];
+				const glm::dvec2& next = triangle[(at + 1) % 3];
+				if (cross(from, to, corner, next)) {
+					return 0.0;
+				}
+				least = std::min({least, distanceTo(from, to, corner), distanceTo(corner, next, from), distanceTo(corner, next, to)});
+				isInside = isInside && across(next - corner, from - corner) * across(triangle[(at + 2) % 3] - corner, next - corner) <= 0.0;
+			}
+			return isInside ? 0.0 : least;
+		}
+
+	} // namespace
+
+	Walk walkOver(
+		const KindMesh& mesh, const std::vector<Place>& waypoints, std::int64_t radiusMillimeters, bool keepsToDetailed
+	) {
+		const double radius = static_cast<double>(radiusMillimeters) / 1000.0;
+		const auto	 text = [](std::size_t leg, const char* what, double meters) {
+			  char out[120];
+			  std::snprintf(out, sizeof out, "leg %zu %s, at %.3f m", leg, what, meters);
+			  return std::string(out);
+		};
+		Walk walk{.nearestMeters = radius};
+		for (std::size_t leg = 1; leg < waypoints.size(); ++leg) {
+			const Frame		 frame(mesh.globe(), waypoints[leg - 1]);
+			const glm::dvec2 from(0.0);
+			const glm::dvec2 to = frame.toMeters(waypoints[leg]);
+			const auto		 box = boxRound(mesh.globe(), std::array{waypoints[leg - 1], waypoints[leg]}).grown(radiusMillimeters + 1);
+			for (const std::int32_t triangle : mesh.trianglesNear(box)) {
+				if (!mesh.triangleLive(triangle) || geometry::nav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)])) {
+					continue;
+				}
+				std::array<glm::dvec2, 3> corners{};
+				for (std::size_t at = 0; at < 3; ++at) {
+					corners[at] = frame.toMeters(mesh.vertices()[mesh.triangles()[static_cast<std::size_t>(triangle)].v[at]]);
+				}
+				walk.nearestMeters = std::min(walk.nearestMeters, distanceTo(from, to, corners));
+				if (walk.nearestMeters < kRoundingMeters) {
+					walk.fault = text(leg, "touches something solid", walk.nearestMeters);
+					return walk;
+				}
+			}
+			const double length = glm::length(to);
+			for (double along = 0.0; along <= length; along += 0.25) {
+				const glm::dvec2 spot = to * (length > 0.0 ? along / length : 0.0);
+				const auto		 isGround = [&](const glm::dvec2& at) {
+					  const Place place = frame.toPlace(at);
+					  return (keepsToDetailed ? mesh.locateDetailed(place) : mesh.locate(place)) >= 0;
+				};
+				const auto isNearGround = [&](const glm::dvec2& off) { return isGround(spot + off * kRoundingMeters); };
+				if (!isGround(spot) && !isNearGround({1.0, 0.0}) && !isNearGround({-1.0, 0.0}) && !isNearGround({0.0, 1.0}) &&
+					!isNearGround({0.0, -1.0})) {
+					walk.fault = text(leg, "is off the ground it may use", along);
+					return walk;
+				}
+			}
+		}
+		walk.isTight = walk.nearestMeters < radius - kRoundingMeters;
+		return walk;
+	}
+
+} // namespace prototype
