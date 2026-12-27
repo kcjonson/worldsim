@@ -45,7 +45,7 @@ One table: a row for each category the container can hold, and under it one for 
 | Current | how many are in it, as in the panel; a dash for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour |
 | Priority | Critical, High, Medium, or Low |
 | Minimum | a number |
-| Maximum | a number, or "No limit" |
+| Maximum | a number, or "No limit", which is slightly greyed so that the limits somebody set stand out |
 | (no heading) | the problem icon |
 
 **Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum.
@@ -110,3 +110,5 @@ On Contents as one list by name: "contents can be a tree view by category as wel
 On Move in the dialog: "I guess \"move\" doesn't need to be in the full pane".
 
 On cells left empty: "columns that don't apply to a particular cell should have a small very light dash in their cells to hold the table structure better".
+
+On "No limit" at full strength: "\"No Limit\" should be slightly greyed out, takes up too much visual weight now".
