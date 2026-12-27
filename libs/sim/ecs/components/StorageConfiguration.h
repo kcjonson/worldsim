@@ -194,7 +194,9 @@ struct StorageConfiguration {
 	}
 
 	/// Whether colonists go and get this item for the container, cutting it and pulling it out of other storage, and don't
-	/// only bring what lies loose: it has a rule of its own. Everything that turns on this asks here.
+	/// only bring what lies loose: it has a rule of its own. The last loop of StorageGoalSystem::reconcileStockingHarvests,
+	/// ChainOptions' withdraws for acceptedDefNameIds, and StorageConfigDialogModel::updateKnownSources don't ask here: they
+	/// look only at rules that name an item.
 	[[nodiscard]] bool seeksItem(const std::string& defName, assets::ItemCategory category) const {
 		const StorageRule* rule = governingRule(defName, category);
 		return rule != nullptr && !rule->isWildcard();

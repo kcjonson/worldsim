@@ -28,6 +28,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/ZoomControl.cpp
     scenes/game/ui/components/SpeedButton.cpp
     scenes/game/ui/components/DayDial.cpp
+    scenes/game/ui/components/StorageSummary.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
     # Game scene UI - clothing slots, shared by the screens that set them
     scenes/game/ui/clothing/ClothingFigure.cpp
@@ -43,6 +44,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/adapters/GlobalTaskAdapter.cpp
     scenes/game/ui/adapters/ResourcesAdapter.cpp
     scenes/game/ui/adapters/SelectionAdapter.cpp
+    scenes/game/ui/adapters/StorageAdapter.cpp
     scenes/game/ui/adapters/TaskRowText.cpp
     scenes/game/ui/adapters/TimeAdapter.cpp
     scenes/game/ui/adapters/WornByChoice.cpp

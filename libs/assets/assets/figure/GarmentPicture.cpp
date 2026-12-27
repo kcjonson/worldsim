@@ -1,6 +1,8 @@
 #include "assets/figure/GarmentPicture.h"
 
+#include "assets/AssetRegistry.h"
 #include "assets/ConvexFill.h"
+#include "assets/DetailLevels.h"
 #include "assets/StrokeBands.h"
 #include "assets/ViewProjection.h"
 #include "assets/figure/FigureCloth.h"
@@ -12,6 +14,8 @@
 #include "assets/figure/GarmentCut.h"
 #include "assets/figure/GarmentSlots.h"
 #include "assets/figure/HeadCloth.h"
+
+#include <cedar/vector/MeshBounds.h>
 
 #include <glm/common.hpp>
 #include <glm/vec3.hpp>
@@ -608,6 +612,29 @@ namespace assets {
 		for (const uint32_t index : work.indices) {
 			mesh.indices.push_back(static_cast<uint16_t>(index));
 		}
+		return mesh;
+	}
+
+	cedar::TessellatedMesh
+	fittedGarmentPicture(AssetRegistry& registry, const std::string& garment, const std::string& material, const cedar::Rect& box, float pixelScale) {
+		const AssetDefinition* def = registry.getDefinition(garment);
+		if (def == nullptr || def->garment == nullptr) {
+			return {};
+		}
+		const uint32_t				  picture = registry.garmentTemplate(garment, material);
+		const cedar::TessellatedMesh* reference = registry.getTemplate(picture);
+		if (reference == nullptr) {
+			return {};
+		}
+		const cedar::Rect			 size = cedar::computeBounds(*reference);
+		const float					 pixelsPerMeter = std::min(box.width / size.width, box.height / size.height) * pixelScale;
+		const std::span<const float> levels = registry.detailLevels(picture);
+		const uint8_t				 coarsest = referenceDetailLevel(levels);
+		// The nearest level, not detailLevelFor's one below: at just under a level's density, its lines still show.
+		const auto	  off = [pixelsPerMeter](float density) { return std::abs(std::log(density / pixelsPerMeter)); };
+		const auto	  level = static_cast<uint8_t>(std::ranges::min_element(levels.begin() + coarsest, levels.end(), {}, off) - levels.begin());
+		cedar::TessellatedMesh mesh = level == coarsest ? *reference : registry.buildTemplateLevel(picture, level).mesh.value_or(*reference);
+		cedar::fitToRect(mesh, cedar::computeBounds(mesh), box);
 		return mesh;
 	}
 

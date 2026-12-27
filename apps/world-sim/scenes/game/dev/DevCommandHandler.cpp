@@ -2955,15 +2955,21 @@ namespace world_sim {
 			out << ",\"inventory\":" << totalsJson(inventory.items) << ",\"slots\":" << inventory.getSlotCount() << ",\"maxSlots\":" << inventory.maxCapacity;
 
 			// Storage rules
+			const auto writeRules = [&out](const std::vector<ecs::StorageRule>& rules) {
+				bool firstRule = true;
+				for (const ecs::StorageRule& rule : rules) {
+					out << (firstRule ? "" : ",");
+					firstRule = false;
+					out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
+						<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
+						<< ",\"max\":" << rule.maxAmount << "}";
+				}
+			};
 			out << ",\"rules\":[";
-			bool firstRule = true;
-			for (const auto& rule : storageConfig.rules) {
-				out << (firstRule ? "" : ",");
-				firstRule = false;
-				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
-					<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
-					<< ",\"max\":" << rule.maxAmount << "}";
-			}
+			writeRules(storageConfig.rules);
+			// The values kept for categories that aren't taken; none of these takes anything.
+			out << "],\"untakenCategories\":[";
+			writeRules(storageConfig.untakenCategories);
 			out << "],\"refused\":[";
 			bool firstRefused = true;
 			for (const ecs::RefusedItem& refused : storageConfig.refusedItems) {
