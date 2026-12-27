@@ -15,6 +15,7 @@
 // See /docs/design/game-systems/colonists/decision-trace.md for task queue display.
 
 #include "../ClaimIndex.h"
+#include "../DecisionCounts.h"
 #include "../DropResourceCallback.h"
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
@@ -90,9 +91,10 @@ class NavigationSystem;
 class ActionSystem;
 
 /// The colonist whose task this is decides at the AI's next update: shouldReEvaluate's interval check
-/// passes. The one way another system asks for a decision now.
-inline void requestDecision(Task& task) {
+/// passes. The one way another system asks for a decision now. `cause` is only counted (DecisionCounts).
+inline void requestDecision(Task& task, DecisionCause cause = DecisionCause::Timer) {
 	task.timeSinceEvaluation = std::numeric_limits<float>::max();
+	task.decisionAskedFor = cause;
 }
 
 /// A route found from where he asked, starting where he stands now (`at`): he may have walked on while it
@@ -419,6 +421,24 @@ public:
 	using ControlTakenCallback = std::function<void(EntityID colonist)>;
 	void setControlTakenCallback(ControlTakenCallback callback) { onControlTaken = std::move(callback); }
 
+	/// Every decision made since resetDecisionCounts.
+	[[nodiscard]] const DecisionCounts& decisionCounts() const { return counts; }
+	void								resetDecisionCounts() { counts = {}; }
+
+	/// Visits each generator the system draws from, for a checksum of the simulation.
+	template <typename Visit>
+	void visitGenerators(Visit&& visit) const {
+		visit(m_rng);
+		visit(m_rollRng);
+	}
+	/// And each job held for a colonist dressing for it: (EntityID colonist, const Task& claims).
+	template <typename Visit>
+	void visitHeldJobs(Visit&& visit) const {
+		for (const HeldJob& job : heldJobs) {
+			visit(job.colonist, job.claims);
+		}
+	}
+
 	/// Why an order or direct control was not given.
 	enum class OrderRefusal : uint8_t {
 		None,
@@ -685,8 +705,13 @@ private:
 	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
 	///        periodic throttle
 	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
-	[[nodiscard]] bool
+	/// @return Why he decides now, or nothing when he doesn't
+	[[nodiscard]] std::optional<DecisionCause>
 	shouldReEvaluate(EntityID entity, const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+
+	/// The cause to decide on when a need has turned critical or urgent since the last decision and he serves none so pressing.
+	[[nodiscard]] std::optional<DecisionCause>
+	newlyPressingNeed(EntityID entity, const struct Task& task, const struct NeedsComponent& needs) const;
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
@@ -1948,6 +1973,8 @@ private:
 
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
+
+	DecisionCounts counts;
 
 	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)
 	std::mt19937 m_rng;

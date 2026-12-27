@@ -76,6 +76,7 @@ void NeedsDecaySystem::update(float deltaTime) {
 	}
 
 	for (auto [entity, needs] : world->view<NeedsComponent>()) {
+		const MoverTimer timer = world->moverTimer(entity);
 		const ListRates& rates = ratesOf(needs.list());
 		std::span<Need>	 all = needs.all();
 		for (std::size_t slot = 0; slot < all.size(); ++slot) {

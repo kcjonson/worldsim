@@ -135,12 +135,15 @@ namespace world_sim {
 		/// required one left out, or a value of the wrong kind or out of its range (DevParams.h), and when it did not do what
 		/// it was asked, but for thought (created false) and mark (count 0), which say so in an ok answer. Most answer
 		/// {"status":"ok","verb":...} otherwise, with what they did, and flora answers with its measurement. The views are
-		/// camera, clothing, colonists, construction, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// camera, checksum, clothing, colonists, construction, cost, decisions, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
 		// --- write verbs ---
 		DevRefusal devFreeBuild(const DevCall& cmd);
+		// cost?movers=1|0&reset=1: time each mover apart, which costs something itself, or stop; reset= starts the counts of
+		// the cost and decisions views again
+		DevRefusal devCost(const DevCall& cmd);
 		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
 		DevRefusal devReveal(const DevCall& cmd);
 		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt&madeOf=: answers ok with

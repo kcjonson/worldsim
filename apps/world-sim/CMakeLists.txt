@@ -104,7 +104,11 @@ add_library(world-sim-game STATIC
     scenes/game/ui/GameUI.cpp
     # Game scene - world subsystems
     scenes/game/world/Arrival.cpp
+    scenes/game/world/GameSimulation.cpp
     scenes/game/world/MoveOrderGoal.cpp
+    scenes/game/world/recording/OrderRecorder.cpp
+    scenes/game/world/recording/PlayerState.cpp
+    scenes/game/world/recording/RecordedGame.cpp
     scenes/game/world/WorldPointer.cpp
     scenes/game/world/mood/EpisodeMarkers.cpp
     scenes/game/world/orders/BadgeClusters.cpp
@@ -161,6 +165,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/EpisodeJson.cpp
     scenes/game/dev/RoomStateJson.cpp
     scenes/game/dev/SightJson.cpp
+    scenes/game/dev/SimulationJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
     scenes/game/dev/GarmentMoves.cpp
     scenes/game/dev/GiveShortfall.cpp
@@ -236,6 +241,26 @@ add_dependencies(world-sim world-sim-shaders)
 
 # world-sim's own code, which no library's test target reaches, and its scenes laid out headless
 if(BUILD_TESTING)
+    # Whole games with no window, for the tests, the benches, and world-sim-replay
+    add_library(world-sim-headless STATIC
+        headless/HeadlessGame.cpp
+        headless/MadeUpWork.cpp
+        scenes/game/world/recording/OrderReplay.cpp
+    )
+    target_link_libraries(world-sim-headless PUBLIC world-sim-game test-support)
+
+    add_executable(world-sim-replay headless/Replay.cpp)
+    target_link_libraries(world-sim-replay PRIVATE world-sim-headless)
+
+    find_package(benchmark CONFIG REQUIRED)
+    add_executable(world-sim-benchmarks headless/WholeGame.bench.cpp)
+    target_link_libraries(world-sim-benchmarks PRIVATE world-sim-headless benchmark::benchmark benchmark::benchmark_main)
+    if(NOT MSVC)
+        target_compile_options(world-sim-benchmarks PRIVATE -O3)
+    endif()
+    # As world-sim-tests: away from the files staged for the game.
+    set_target_properties(world-sim-replay world-sim-benchmarks PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/headless)
+
     find_package(GTest CONFIG REQUIRED)
     add_executable(world-sim-tests
         GameWorldState.test.cpp
@@ -243,6 +268,7 @@ if(BUILD_TESTING)
         UserSettings.test.cpp
         WorldGround.test.cpp
         WorldSaver.test.cpp
+        headless/HeadlessGame.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp
@@ -261,6 +287,7 @@ if(BUILD_TESTING)
         scenes/game/dev/DevCoordinate.test.cpp
         scenes/game/dev/RoomStateJson.test.cpp
         scenes/game/dev/SightJson.test.cpp
+        scenes/game/dev/SimulationJson.test.cpp
         scenes/game/dev/TestBase.test.cpp
         scenes/game/dev/UnmadeGround.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
@@ -317,7 +344,7 @@ if(BUILD_TESTING)
     set_target_properties(world-sim-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
     target_link_libraries(world-sim-tests
         PRIVATE
-            world-sim-game
+            world-sim-headless
             assets-test-support
             geometry-test-support
             test-support
