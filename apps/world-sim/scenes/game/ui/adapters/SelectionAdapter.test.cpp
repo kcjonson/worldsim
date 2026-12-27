@@ -1161,14 +1161,8 @@ namespace world_sim {
 		nowMs += 10.0;
 		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
 
-		// Within the interval from here on: each change to the container is counted at once.
+		// Within the interval from here on: each change to what is in the container is counted at once.
 		auto& claims = world.getComponent<ecs::Task>(bo)->claims;
-		claims.clear();
-		keep("Test_PanelStick", 25);
-		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 25, 0", "Wood 0 / 10, 0"})) << "its rules changed";
-		keep("Test_PanelStick", 20);
-		ASSERT_TRUE(claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
-		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
 		put("Test_PanelStick", 4);
 		claims.clear();
 		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 0", "Wood 0 / 10, 0"})) << "what arrived is not on its way too";

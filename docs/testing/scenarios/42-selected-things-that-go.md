@@ -1,7 +1,7 @@
 # Scenario 42: Selected things that go
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, steps 1 to 16
+**Last verified:** 2026-12-25, on the round planet, steps 1 to 16. Changed on 2026-12-27 and not run since: step 14
 
 A selection ends when its thing is gone, whatever took it: the panel closes, the outline goes, and the next Escape opens the pause menu rather than clearing a selection nobody can see. A thing that turned into another stays selected: a crate that is installed, a blueprint that is built, an extension that merges into its foundation. The crafting and storage dialogs close by the same rule.
 
@@ -24,6 +24,6 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 11. Steps 9 and 10 with `def=CraftingArea`: set up, the panel reads "Crafting Area", "Status: Idle", and Open Crafting Menu.
 12. Before the kill, queue a Primitive Axe from that menu: the panel reads "Crafting: Primitive Axe (0/1)" and "Primitive Axe x1" under Work Orders, in the names the dialog uses.
 13. Set up another Crafting Area, open its menu, and kill it with the dialog open: the dialog and the panel close together, and the next Escape opens the pause menu.
-14. The same with a Storage Box: Configure, Wood, type 7 in Min, open the Priority menu, and kill the box: the menu, the dialog, and the panel all close, and the next Escape opens the pause menu.
+14. The same with a Storage Box: Configure, type 7 in Wood's Minimum, open its Priority menu, and kill the box: the menu, the dialog, and the panel all close, and the next Escape opens the pause menu.
 15. Pause, `/api/dev/spawn?def=RedDeer&at=<X+4>,<Y+4>&n=1&scatter=0`, click the deer, and kill it (`kill?colonist=<its id>`): the panel closes.
 16. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.

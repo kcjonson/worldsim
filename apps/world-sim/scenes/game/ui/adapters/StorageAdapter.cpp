@@ -14,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <utility>
 #include <vector>
 
 namespace world_sim::adapters {
@@ -77,43 +76,67 @@ namespace world_sim::adapters {
 			});
 			return wanted;
 		}
-
-		/// The summary with nothing on its way.
-		StorageSlot uncountedSummary(const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container) {
-			StorageSlot summary{.fullness = storageFullness(world, container)};
-			if (const auto* inventory = world.getComponent<ecs::Inventory>(container); inventory != nullptr) {
-				summary.current = heldIn(registry, *inventory);
-			}
-			const auto* config = world.getComponent<ecs::StorageConfiguration>(container);
-			if (config != nullptr && ecs::ownerOf(world, container) == ecs::kInvalidEntity) {
-				summary.callingFor = wantedBy(world, registry, container, *config);
-			}
-			return summary;
-		}
 	} // namespace
+
+	void StorageArrivals::refresh(ecs::World& world, ecs::EntityID container, bool isShown, double nowMs) {
+		if (!isShown) {
+			root = 0;
+			counted = ecs::kInvalidEntity;
+			return;
+		}
+		static const std::vector<ecs::ItemStack> kNothing;
+		const auto*								 inventory = world.getComponent<ecs::Inventory>(container);
+		const std::vector<ecs::ItemStack>&		 stacks = inventory != nullptr ? inventory->items : kNothing;
+		// One just installed still has its placement goal, and nothing is on its way to it yet.
+		const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(container);
+		root = goal != nullptr && goal->owner == ecs::GoalOwner::StorageGoalSystem ? goal->id : 0;
+
+		const auto fifth = static_cast<std::int64_t>(nowMs / kCountIntervalMs);
+		const bool isSame = std::ranges::equal(stacks, seen, [](const ecs::ItemStack& stack, const SeenStack& before) {
+			return stack.defName == before.defName && stack.quantity == before.quantity;
+		});
+		if (container == counted && fifth == countedFifth && isSame) {
+			return;
+		}
+		counted = container;
+		countedFifth = fifth;
+		seen.clear();
+		for (const ecs::ItemStack& stack : stacks) {
+			seen.push_back({.defName = stack.defName, .quantity = stack.quantity});
+		}
+		if (root != 0) {
+			claims.rebuild(world);
+		}
+	}
+
+	std::uint32_t StorageArrivals::ofItem(const assets::AssetRegistry& registry, const std::string& defName) const {
+		return root != 0 ? claims.inFlight(root, registry.getDefNameId(defName), ecs::ClaimExclusion{}) : 0U;
+	}
+
+	std::uint32_t StorageArrivals::ofCategory(const assets::AssetRegistry& registry, assets::ItemCategory category) const {
+		return root != 0 ? claims.inFlightOf(
+							   root, ecs::ClaimExclusion{},
+							   [&](std::uint32_t item) {
+								   const assets::AssetDefinition* definition = registry.getDefinitionById(item);
+								   return definition != nullptr && definition->category == category;
+							   }
+						   )
+						 : 0U;
+	}
 
 	StorageSlot
 	StorageSummaryModel::refresh(ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container, double nowMs) {
-		StorageSlot now = uncountedSummary(world, registry, container);
-		if (container == counted && now == uncounted && nowMs - countedAtMs < kCountIntervalMs) {
-			return summary;
+		StorageSlot summary{.fullness = storageFullness(world, container)};
+		if (const auto* inventory = world.getComponent<ecs::Inventory>(container); inventory != nullptr) {
+			summary.current = heldIn(registry, *inventory);
 		}
-		counted = container;
-		countedAtMs = nowMs;
-		uncounted = std::move(now);
-		summary = uncounted;
-		// One just installed still has its placement goal, and nothing is on its way to it yet.
-		const ecs::GoalTask* root = ecs::GoalTaskRegistry::Get().getGoalByDestination(container);
-		if (!summary.callingFor.empty() && root != nullptr && root->owner == ecs::GoalOwner::StorageGoalSystem) {
-			claims.rebuild(world);
-			for (StorageSlot::Wanted& item : summary.callingFor) {
-				if (item.defName.empty()) {
-					const ecs::StorageLevel level{.category = item.category, .categoryMinimum = item.minimum};
-					item.onTheWay = ecs::arrivingAt(claims, registry, level, root->id, 0, ecs::ClaimExclusion{}).ofCategory;
-				} else {
-					item.onTheWay = claims.inFlight(root->id, registry.getDefNameId(item.defName), ecs::ClaimExclusion{});
-				}
-			}
+		const auto* config = world.getComponent<ecs::StorageConfiguration>(container);
+		if (config != nullptr && ecs::ownerOf(world, container) == ecs::kInvalidEntity) {
+			summary.callingFor = wantedBy(world, registry, container, *config);
+		}
+		arrivals.refresh(world, container, !summary.callingFor.empty(), nowMs);
+		for (StorageSlot::Wanted& item : summary.callingFor) {
+			item.onTheWay = item.defName.empty() ? arrivals.ofCategory(registry, item.category) : arrivals.ofItem(registry, item.defName);
 		}
 		return summary;
 	}

@@ -163,12 +163,12 @@ Systems: `PlacementExecutor` (its removal record and
 ### A storage container holds only what its definition lists
 
 - [ ] `spawn?def=Shelf&at=<x>,<y>&n=1&scatter=0`, then `what=storage`: the Shelf's `rules` is one
-  entry, `item` "*" and `category` "Tool". Its storage dialog (click it, Configure) lists Tools and
-  no other category.
+  entry, `item` "*" and `category` "Tool". Its dialog (click it, Configure) has a row for Tools and
+  for no other category.
 - [ ] `give?material=Wood&n=4&where=loose&at=<3 m from the Shelf>` and
   `give?material=Berry&n=6&where=loose&at=<3 m from the Shelf, 1 m from the wood>`, and let time
   run: the Shelf's `inventory` stays empty. `spawn?def=StorageBox` 4 m from the Shelf: its `rules`
-  is three "*" entries, for "RawMaterial", "Food", and "Clothing", its dialog lists Raw Materials,
+  is three "*" entries, for "RawMaterial", "Food", and "Clothing", its dialog has Raw Materials,
   Food, and Clothing and no other category, and within seconds its `inventory` reads Wood 4 and Berry 6 (less any berries a
   colonist ate or took for its pack on the way) while the Shelf's is still empty.
 - [ ] `storage?at=<the Shelf>&item=Wood` and `storage?at=<the Storage Box>&item=AxePrimitive` both

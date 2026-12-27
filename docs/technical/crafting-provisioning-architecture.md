@@ -161,11 +161,11 @@ tool is not offered it.
 The panel of a foundation, wall, or opening not yet built lists the materials its goals wait `NoSource` for under the
 same "No known source for" (`SelectionAdapter.cpp`). It does not name a missing tool; the Tasks list's cut row does.
 
-The storage dialog reads the same things for an item a rule names, with two differences: stored goods count
+The storage container dialog reads the same things for an item a rule names, with two differences: stored goods count
 only in a storage container of lower priority, and cutting counts only while the container has a need to
 cut for, by the function the goals' own need comes from (`ecs::StorageLevel::ownShortage`), since nobody cuts for it
-otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source
-[X]", or, when the container takes no more, "No room for more"; the tool and the unknown source raise a toast
+otherwise. While the item is short of its minimum, an icon beside its count says "Needs an Axe", "No known source", or,
+when the container is full, "No room for more"; the tool and the unknown source raise a toast
 ([storage-system.md](../design/features/storage-system.md)).
 
 In the Tasks list the row of a cut, a craft's, a storage container's, or a construction site's, reads

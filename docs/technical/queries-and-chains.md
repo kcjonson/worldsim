@@ -2218,7 +2218,8 @@ Work toward a storage container is scored by the storage container's priority fo
 minimum, the item's or its category's total, while it is short of one
 ([Hauling priority](../design/game-systems/colonists/hauling-priority.md)). What may be pulled goes by
 `ecs::destinationRank`, where one short of its minimum ranks above every one that isn't, whatever their levels:
-`below_destination` at the decision and again as he walks, and the storage dialog's source line, read it.
+`below_destination` at the decision and again as he walks, and the storage container dialog's problem icon,
+read it.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.
