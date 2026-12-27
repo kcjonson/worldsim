@@ -33,6 +33,7 @@
 #include <set>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -130,6 +131,8 @@ namespace ecs {
 		[[nodiscard]] static const PlayerVisibilitySystem* gate(World& world);
 		// Whether to show `door` open: isDoorSeenOpen where gate() hands one, else its true state, or shut with no DoorSystem.
 		[[nodiscard]] static bool showsDoorOpen(World& world, construction::OpeningId door);
+		// Every door showsDoorOpen is true of.
+		[[nodiscard]] static std::unordered_set<construction::OpeningId> doorsShownOpen(World& world);
 
 		// The walls and openings whose footprints join the record once a colonist has seen them
 		// (player-visibility.md 3.3, rule 22). Null: no structures. Does not take ownership.

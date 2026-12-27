@@ -22,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ecs {
@@ -66,11 +67,17 @@ class DoorSystem : public ISystem {
 	/// None for an opening that is no built door, and for one built since the last update.
 	[[nodiscard]] std::optional<DoorState> stateOf(construction::OpeningId door) const;
 
+	[[nodiscard]] std::unordered_set<construction::OpeningId> openOnes() const;
+
 	/// None as for stateOf. By the setting as last taken up, so one changed in a pause waits it out.
 	[[nodiscard]] std::optional<Passage> passageOf(construction::OpeningId door) const;
 
 	/// Moves when any door opens or closes, or one comes or goes, and at nothing else. In a pause only the last two happen.
 	[[nodiscard]] std::uint64_t stateVersion() const { return stateChanges; }
+
+	/// The doors that opened or closed since stateVersion was `version`, oldest first, one for each time. None when any came or
+	/// went since, or it was too long ago: then every door may be another than it was. Good until the next update.
+	[[nodiscard]] std::optional<std::span<const construction::OpeningId>> changedSince(std::uint64_t version) const;
 
 	/// The doors the mover's route goes through, in the order he comes to them, from where he was when the list was made: at the
 	/// first update after the route landed, and again when a door is built, taken out, or moved. Those he has passed since stay in it.
@@ -105,6 +112,7 @@ class DoorSystem : public ISystem {
 	void takeUpSettings();
 	void need(Door& door);
 	void set(Door& door, bool isOpen);
+	void forgetChanges();
 	void needWhereBodiesStand();
 	void needWhereRoutesGo(float scaledDeltaTime);
 	void needAhead(const world::WorldPoint& at, double reachMeters, const NavPath& path, const Route& route);
@@ -124,6 +132,8 @@ class DoorSystem : public ISystem {
 	geometry::globe::SpaceGrid	doorways;  // by slot
 	std::uint64_t				doorsRevision = 1; // moves when a doorway comes, goes, or moves
 	std::uint64_t				stateChanges = 0;
+
+	std::vector<construction::OpeningId> changed; // the last of stateChanges, one door each
 
 	std::unordered_map<EntityID, Route> routes; // of those walking one
 

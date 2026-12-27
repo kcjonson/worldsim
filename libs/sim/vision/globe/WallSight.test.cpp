@@ -862,6 +862,25 @@ TEST_P(RoundWallSight, ADoorOpensAndShuts) {
 	EXPECT_TRUE(bodies.insideSolid(ground.at({2'000, 0})));
 	EXPECT_EQ(walls.generation(), standing);
 
+	// One door by itself, and in another structure once its wall is there, whichever of the two changes first.
+	walls.setDoorOpen(first, true);
+	EXPECT_FALSE(isShut(0));
+	EXPECT_TRUE(isShut(1));
+	EXPECT_EQ(lookFrom(eye), withoutLeaf);
+	walls.setDoorOpen(first, false);
+	EXPECT_FALSE(isSeenBehind(2'000));
+	walls.setDoorOpen(first + 1'000, true);
+	walls.set(2, ground.frame, outlineOf(ground, world));
+	walls.remove(1);
+	walls.setDoorOpen(first, true);
+	EXPECT_FALSE(isShut(0));
+	EXPECT_EQ(lookFrom(eye), withoutLeaf);
+	EXPECT_TRUE(walls.leavesOf(std::array{first}).empty());
+	walls.remove(2);
+	walls.setDoorOpen(first, false);
+	EXPECT_TRUE(bodies.within(eye, kSightMm).empty());
+	walls.set(1, ground.frame, outlineOf(ground, world));
+
 	// With an open door its leaf isn't there to be taken, and with a shut one it goes with its wall.
 	walls.setOpenDoors([&](construction::OpeningId door) { return door == first; });
 	walls.remove(1);

@@ -54,8 +54,9 @@ namespace vision::globe {
 			*body = *body == kNoBody ? addFiller(frame, join) : *body;
 			++body;
 		}
-		for (const StructureOutline::Opening& opening : structure.outline.openings) {
-			const std::int32_t slot = structure.openings.emplace_back(addOpening(frame, opening));
+		for (std::size_t index = 0; index < structure.outline.openings.size(); ++index) {
+			const StructureOutline::Opening& opening = structure.outline.openings[index];
+			const std::int32_t				 slot = structure.openings.emplace_back(addOpening(frame, opening, key, index));
 			if (!opening.leaf.empty()) {
 				openings[static_cast<std::size_t>(slot)]->leaf = addLeaf(frame, structure, opening);
 			}
@@ -81,6 +82,10 @@ namespace vision::globe {
 				removeBody(leaf);
 			}
 			openingGrid.erase(opening);
+			// It may be in another structure by now.
+			if (const auto found = slotOf.find(openings[static_cast<std::size_t>(opening)]->id); found != slotOf.end() && found->second == opening) {
+				slotOf.erase(found);
+			}
 			openings[static_cast<std::size_t>(opening)].reset();
 			freeOpenings.push_back(opening);
 		}
@@ -97,19 +102,30 @@ namespace vision::globe {
 	}
 
 	void WallSight::setOpenDoors(const std::function<bool(construction::OpeningId)>& isOpen) {
-		for (const auto& [key, structure] : structures) {
-			for (std::size_t index = 0; index < structure.openings.size(); ++index) {
-				Opening& opening = *openings[static_cast<std::size_t>(structure.openings[index])];
-				if (!opening.hasLeaf) {
-					continue;
-				}
-				const bool staysOut = isOpen(opening.id);
-				if (staysOut && opening.leaf != kNoBody) {
-					removeBody(std::exchange(opening.leaf, kNoBody));
-				} else if (!staysOut && opening.leaf == kNoBody) {
-					opening.leaf = addLeaf(Frame(planet, structure.origin), structure, structure.outline.openings[index]);
-				}
+		for (std::optional<Opening>& opening : openings) {
+			if (opening.has_value() && opening->hasLeaf) {
+				setOpen(*opening, isOpen(opening->id));
 			}
+		}
+	}
+
+	void WallSight::setDoorOpen(construction::OpeningId door, bool isOpen) {
+		const auto found = slotOf.find(door);
+		if (found == slotOf.end()) {
+			return;
+		}
+		Opening& opening = *openings[static_cast<std::size_t>(found->second)];
+		if (opening.hasLeaf) {
+			setOpen(opening, isOpen);
+		}
+	}
+
+	void WallSight::setOpen(Opening& opening, bool isOpen) {
+		if (isOpen && opening.leaf != kNoBody) {
+			removeBody(std::exchange(opening.leaf, kNoBody));
+		} else if (!isOpen && opening.leaf == kNoBody) {
+			const Structure& structure = structures.at(opening.structure);
+			opening.leaf = addLeaf(Frame(planet, structure.origin), structure, structure.outline.openings[opening.index]);
 		}
 	}
 
@@ -178,7 +194,7 @@ namespace vision::globe {
 		return id;
 	}
 
-	std::int32_t WallSight::addOpening(const Frame& frame, const StructureOutline::Opening& opening) {
+	std::int32_t WallSight::addOpening(const Frame& frame, const StructureOutline::Opening& opening, StructureKey key, std::size_t index) {
 		if (freeOpenings.empty()) {
 			freeOpenings.push_back(static_cast<std::int32_t>(openings.size()));
 			openings.emplace_back();
@@ -189,12 +205,19 @@ namespace vision::globe {
 			return Face{frame.toPlace(face.start), frame.toPlace(face.end)};
 		};
 		const Opening made{
-			.id = opening.id, .left = faceOf(opening.left), .right = faceOf(opening.right), .hasLeaf = !opening.leaf.empty(), .leaf = kNoBody
+			.id = opening.id,
+			.left = faceOf(opening.left),
+			.right = faceOf(opening.right),
+			.hasLeaf = !opening.leaf.empty(),
+			.leaf = kNoBody,
+			.structure = key,
+			.index = index
 		};
 		openingGrid.insert(
 			slot, geometry::globe::boxRound(planet, std::array{made.left.from, made.left.to, made.right.from, made.right.to})
 		);
 		openings[static_cast<std::size_t>(slot)] = made;
+		slotOf[made.id] = slot;
 		return slot;
 	}
 
@@ -299,12 +322,10 @@ namespace vision::globe {
 
 	std::vector<std::int32_t> WallSight::leavesOf(std::span<const construction::OpeningId> doors) const {
 		std::vector<std::int32_t> leaves;
-		if (doors.empty()) {
-			return leaves;
-		}
-		for (const std::optional<Opening>& opening : openings) {
-			if (opening.has_value() && opening->leaf != kNoBody && std::ranges::find(doors, opening->id) != doors.end()) {
-				leaves.push_back(opening->leaf);
+		for (const construction::OpeningId door : doors) {
+			const auto found = slotOf.find(door);
+			if (found != slotOf.end() && openings[static_cast<std::size_t>(found->second)]->leaf != kNoBody) {
+				leaves.push_back(openings[static_cast<std::size_t>(found->second)]->leaf);
 			}
 		}
 		return leaves;

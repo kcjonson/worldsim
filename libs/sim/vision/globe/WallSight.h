@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace vision::globe {
@@ -44,6 +45,9 @@ namespace vision::globe {
 		// Takes the leaves of the open doors out and puts the others' in. `isOpen` is asked once of each door that has a leaf. A
 		// structure that is put in or changed has all of its doors shut until the next call.
 		void setOpenDoors(const std::function<bool(construction::OpeningId)>& isOpen);
+
+		// The same for one door. None with a leaf by that id: nothing.
+		void setDoorOpen(construction::OpeningId door, bool isOpen);
 
 		// Moves whenever any of it does, but for a door that opens or shuts.
 		std::uint64_t generation() const { return changes; }
@@ -109,6 +113,8 @@ namespace vision::globe {
 			Face					right;
 			bool					hasLeaf = false;
 			std::int32_t			leaf = kNoBody; // its body while it is shut
+			StructureKey			structure = 0;
+			std::size_t				index = 0; // in its structure's outline
 		};
 
 		std::int32_t addBody(
@@ -120,7 +126,8 @@ namespace vision::globe {
 		std::int32_t addFiller(const geometry::globe::Frame& frame, const geometry::Ring& ring, std::optional<std::int32_t> letInto = std::nullopt);
 		std::int32_t addLeaf(const geometry::globe::Frame& frame, const Structure& structure, const StructureOutline::Opening& opening);
 		void		 removeBody(std::int32_t body);
-		std::int32_t addOpening(const geometry::globe::Frame& frame, const StructureOutline::Opening& opening);
+		std::int32_t addOpening(const geometry::globe::Frame& frame, const StructureOutline::Opening& opening, StructureKey key, std::size_t index);
+		void		 setOpen(Opening& opening, bool isOpen);
 		void		 take(Structure& structure);
 		const Body&	 bodyOf(std::int32_t id) const { return *wallBodies[static_cast<std::size_t>(id)]; }
 		bool		 isWall(std::int32_t id) const {
@@ -135,6 +142,7 @@ namespace vision::globe {
 		std::vector<std::optional<Body>>	wallBodies; // by their ids in SightBodies
 		std::vector<std::optional<Opening>> openings;
 		std::vector<std::int32_t>			freeOpenings;
+		std::unordered_map<construction::OpeningId, std::int32_t> slotOf; // into `openings`
 		geometry::globe::SpaceGrid			openingGrid{16'000};
 	};
 

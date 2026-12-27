@@ -11,6 +11,7 @@
 
 #include "../ColonyMembership.h"
 #include "../World.h"
+#include "../components/AgentRadius.h"
 #include "../components/Colonist.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
@@ -123,13 +124,14 @@ namespace {
 			vision.takeSolids(trees, -1'000'000'000);
 		}
 
-		// Thirty houses of two rooms, seven walls each, 14 m apart, a door in the front and one between the rooms.
-		void addTown() {
+		// Thirty houses of two rooms, seven walls each, 14 m apart, a door in the front and one between the rooms. Each further
+		// thirty stand 210 m on, out of sight of the ones before.
+		void addTown(int blocks = 1) {
 			vision.setConstructionWorld(&walls);
 			visibility.setConstructionWorld(&walls);
-			for (int row = 0; row < 5; ++row) {
+			for (int row = 0; row < 5 * blocks; ++row) {
 				for (int column = 0; column < 6; ++column) {
-					const geometry::Vec2i64 low{(2 * column - 6) * 7'000 + 1'500, (2 * row - 5) * 7'000 + 1'500};
+					const geometry::Vec2i64 low{(2 * column - 6) * 7'000 + 1'500 + (row / 5 * 210'000), (2 * (row % 5) - 5) * 7'000 + 1'500};
 					const world::Frame			house = world::Frame::at(construction::test::at(low));
 					const auto				wall = [&](geometry::Vec2i64 from, geometry::Vec2i64 to, bool hasDoor) {
 						 const auto made = walls.commitSegment(
@@ -303,6 +305,42 @@ namespace {
 		state.counters["mostMs"] = most;
 	}
 
+	// The tick of doors, sight and the seen record with one colonist who goes in and out of one doorway, in a town of more and
+	// more doors nobody is near: `quietUs` when no door opens or shuts, `changeUs` when that one does.
+	void BM_SightTickFarDoors(benchmark::State& state) {
+		Colony colony;
+		colony.addTown(static_cast<int>(state.range(0)));
+		DoorSystem& doors = colony.world.registerSystem<DoorSystem>();
+		doors.setConstructionWorld(&colony.walls);
+		colony.addColonist({4.0, -5.5});
+		const EntityID colonist = colony.walkers.front().colonist;
+		colony.world.addComponent<AgentRadius>(colonist, AgentRadius{});
+		double quietMs = 0.0;
+		double changeMs = 0.0;
+		int	   quiet = 0;
+		int	   changes = 0;
+		for ([[maybe_unused]] auto iteration : state) {
+			double whole = 0.0;
+			for (int tick = 0; tick < 200; ++tick) {
+				setPosition(colony.world, colonist, kLanding + (tick < 20 ? glm::dvec2(4.0, -5.5) : glm::dvec2(4.0, -8.5)));
+				const std::uint64_t		before = doors.stateVersion();
+				const Clock::time_point start = Clock::now();
+				doors.update(kTick);
+				colony.vision.update(kTick);
+				colony.visibility.update(kTick);
+				const double tickMs = millisecondsSince(start);
+				whole += tickMs;
+				(doors.stateVersion() == before ? quietMs : changeMs) += tickMs;
+				++(doors.stateVersion() == before ? quiet : changes);
+			}
+			state.SetIterationTime(whole / 1'000.0);
+		}
+		state.counters["doors"] = static_cast<double>(colony.walls.openings().size());
+		state.counters["changes"] = changes;
+		state.counters["quietUs"] = 1'000.0 * quietMs / std::max(1, quiet);
+		state.counters["changeUs"] = 1'000.0 * changeMs / std::max(1, changes);
+	}
+
 	// Hours of three colonists' walks at ten times their pace, over 2 km each way with a tree here and there.
 	void BM_SeenRecordAfterHours(benchmark::State& state) {
 		Colony colony;
@@ -320,4 +358,5 @@ BENCHMARK(BM_SightTickForest)->Arg(1)->Arg(12)->Arg(40)->Iterations(1)->UseManua
 BENCHMARK(BM_SightTickTown)->Arg(3)->Arg(30)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SightTickWallBuilt)->Arg(0)->Arg(1)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_SightTickDoor)->Arg(0)->Arg(1)->Arg(10)->Arg(50)->UseManualTime()->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_SightTickFarDoors)->Arg(1)->Arg(10)->Arg(40)->Iterations(20)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenRecordAfterHours)->Arg(1)->Arg(3)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);

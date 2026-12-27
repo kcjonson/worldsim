@@ -236,7 +236,9 @@ namespace ecs {
 			}
 		}
 		if (doorsMoved) {
-			doorsSeen.forgetGone(*doors);
+			if (!doorsVersion.has_value() || !doors->changedSince(*doorsVersion).has_value()) {
+				doorsSeen.forgetGone(*doors);
+			}
 			doorsVersion = doors->stateVersion();
 		}
 		for (auto it = observers.begin(); it != observers.end();) {
@@ -264,6 +266,14 @@ namespace ecs {
 		}
 		const DoorSystem* doors = world.tryGetSystem<DoorSystem>();
 		return doors != nullptr && doors->stateOf(door).value_or(DoorSystem::DoorState{}).isOpen;
+	}
+
+	std::unordered_set<construction::OpeningId> PlayerVisibilitySystem::doorsShownOpen(World& world) {
+		if (const PlayerVisibilitySystem* visibility = gate(world)) {
+			return visibility->doorsSeen.openDoors();
+		}
+		const DoorSystem* doors = world.tryGetSystem<DoorSystem>();
+		return doors != nullptr ? doors->openOnes() : std::unordered_set<construction::OpeningId>{};
 	}
 
 	const vision::globe::SightFeed* PlayerVisibilitySystem::feedOf(EntityID colonist) const {

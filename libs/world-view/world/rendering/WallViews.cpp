@@ -186,7 +186,7 @@ namespace worldview {
 	}
 
 	void WallViews::readDoors(ecs::World* entities) {
-		DoorsRead now{.shapesVersion = shapesVersion};
+		DoorsRead now;
 		if (entities != nullptr) {
 			now.seen = ecs::PlayerVisibilitySystem::gate(*entities);
 			now.doors = entities->tryGetSystem<ecs::DoorSystem>();
@@ -201,15 +201,8 @@ namespace worldview {
 		}
 		doorsRead = now;
 		openDoors.clear();
-		if (entities == nullptr) {
-			return;
-		}
-		for (const Graph& graph : graphs) {
-			for (const construction::WallNotchSpec& notch : graph.onGround.notches) {
-				if (notch.door && notch.built && ecs::PlayerVisibilitySystem::showsDoorOpen(*entities, notch.opening)) {
-					openDoors.insert(notch.opening);
-				}
-			}
+		if (entities != nullptr) {
+			openDoors = ecs::PlayerVisibilitySystem::doorsShownOpen(*entities);
 		}
 	}
 

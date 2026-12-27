@@ -365,12 +365,11 @@ namespace worldview {
 			const ecs::PlayerVisibilitySystem* seen = nullptr; // null where the player is shown each door as it is
 			const ecs::DoorSystem*			   doors = nullptr;
 			std::uint64_t					   revision = 0; // of whichever answers
-			std::uint64_t					   shapesVersion = ~0ULL;
 
 			bool operator==(const DoorsRead&) const = default;
 		};
 		DoorsRead										   doorsRead;
-		std::unordered_set<construction::OpeningId>		   openDoors; // the ones that show open
+		std::unordered_set<construction::OpeningId>		   openDoors; // the ones that show open, drawn here or not
 		std::vector<WallDrawRange>						   drawRanges; // drawStrips' scratch
 		std::vector<assets::WallStretch>				   stretches; // the frame's graphs in view
 		std::uint32_t								   stripsDrawn = 0;

@@ -317,7 +317,18 @@ namespace ecs {
 		if (doorsTaken == now) {
 			return;
 		}
+		const auto changed = doors != nullptr && doorsTaken.has_value() && doorsTaken->second == now.second
+								 ? doors->changedSince(doorsTaken->first)
+								 : std::nullopt;
 		doorsTaken = now;
+		if (changed.has_value()) {
+			for (const construction::OpeningId door : *changed) {
+				const DoorSystem::DoorState state = doors->stateOf(door).value_or(DoorSystem::DoorState{});
+				doorRevisions[door] = state.revision;
+				wallSight.setDoorOpen(door, state.isOpen);
+			}
+			return;
+		}
 		doorRevisions.clear();
 		wallSight.setOpenDoors([&](construction::OpeningId door) {
 			const DoorSystem::DoorState state =

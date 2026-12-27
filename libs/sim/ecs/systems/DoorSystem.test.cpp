@@ -491,6 +491,41 @@ namespace ecs {
 			EXPECT_EQ(moved(), 1U) << "and all of them gone";
 		}
 
+		// What reads the doors again after a change goes through these alone, and through every door where there are none.
+		TEST_F(DoorSystemTest, TellsWhichDoorsChangedUntilOneComesOrGoes) {
+			const OpeningId second = buildDoor(wall, 0.25F);
+			world.update(kTick);
+			const std::uint64_t start = doors->stateVersion();
+			const auto			changed = [&](std::uint64_t version) -> std::optional<std::vector<OpeningId>> {
+				 const auto since = doors->changedSince(version);
+				 return since.has_value() ? std::optional(std::vector<OpeningId>(since->begin(), since->end())) : std::nullopt;
+			};
+			const auto set = [&](OpeningId which, DoorSetting setting) {
+				ASSERT_TRUE(walls.setDoorSetting(which, setting));
+				world.update(kTick);
+			};
+			EXPECT_EQ(changed(start), std::vector<OpeningId>{});
+			set(second, DoorSetting::AlwaysOpen);
+			set(door, DoorSetting::AlwaysOpen);
+			set(second, DoorSetting::LockedClosed);
+			EXPECT_EQ(changed(start), (std::vector<OpeningId>{second, door, second}));
+			EXPECT_EQ(changed(start + 2), std::vector<OpeningId>{second});
+			EXPECT_EQ(changed(start - 1), std::nullopt) << "from before the second was built";
+
+			for (int turn = 0; turn < 600; ++turn) {
+				set(second, DoorSetting::AlwaysOpen);
+				set(second, DoorSetting::LockedClosed);
+			}
+			EXPECT_EQ(changed(start), std::nullopt) << "too long ago";
+			EXPECT_EQ(changed(doors->stateVersion() - 1), std::vector<OpeningId>{second});
+
+			const std::uint64_t both = doors->stateVersion();
+			walls.removeOpening(second);
+			world.update(kTick);
+			EXPECT_EQ(changed(both), std::nullopt);
+			EXPECT_EQ(changed(doors->stateVersion()), std::vector<OpeningId>{});
+		}
+
 		// It stays open until vision has looked since it was last needed, however long that is.
 		TEST_F(DoorSystemTest, WaitsForALookBeforeItShuts) {
 			EmptyPlacement placement;

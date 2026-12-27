@@ -15,6 +15,7 @@ namespace ecs {
 	  public:
 		/// False for a door last seen shut, one never seen, and one that is gone.
 		[[nodiscard]] bool isOpen(construction::OpeningId door) const { return open.contains(door); }
+		[[nodiscard]] const std::unordered_set<construction::OpeningId>& openDoors() const { return open; }
 		/// Moves when an answer of isOpen changes, and only then.
 		[[nodiscard]] std::uint64_t revision() const { return changes; }
 

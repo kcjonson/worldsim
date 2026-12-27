@@ -28,13 +28,18 @@ using cons::DoorSetting;
 namespace {
 	// The neededTick of a door first seen, until it is known whether a body is in it.
 	constexpr std::uint64_t kFirstSeen = std::numeric_limits<std::uint64_t>::max();
+
+	// Many more than open and close between two of vision's passes.
+	constexpr std::size_t kChangesKept = 1024;
 } // namespace
 
 void DoorSystem::setConstructionWorld(const cons::ConstructionWorld* world) {
 	constructionWorld = world;
 	constructionVersion.reset();
 	settingVersion = 0;
-	stateChanges += doors.empty() ? 0 : 1;
+	if (!doors.empty()) {
+		forgetChanges();
+	}
 	doors.clear();
 	openDoors.clear();
 	doorways = {};
@@ -50,6 +55,16 @@ const DoorSystem::Door* DoorSystem::find(cons::OpeningId door) const {
 std::optional<DoorSystem::DoorState> DoorSystem::stateOf(cons::OpeningId door) const {
 	const Door* found = find(door);
 	return found != nullptr ? std::optional(found->state) : std::nullopt;
+}
+
+std::unordered_set<cons::OpeningId> DoorSystem::openOnes() const {
+	std::unordered_set<cons::OpeningId> open;
+	for (const Door& door : doors) {
+		if (door.state.isOpen) {
+			open.insert(door.id);
+		}
+	}
+	return open;
 }
 
 std::optional<DoorSystem::Passage> DoorSystem::passageOf(cons::OpeningId door) const {
@@ -137,7 +152,9 @@ void DoorSystem::refreshDoors() {
 	if (!changed && !cameOrWent) {
 		return;
 	}
-	stateChanges += cameOrWent ? 1 : 0;
+	if (cameOrWent) {
+		forgetChanges();
+	}
 	doors.swap(doorsRead);
 	doorways = {};
 	const geometry::globe::Planet&	   planet = world::WorldGrid::active().planet();
@@ -210,7 +227,23 @@ void DoorSystem::takeUpSettings() {
 void DoorSystem::set(Door& door, bool isOpen) {
 	door.state.isOpen = isOpen;
 	++door.state.revision;
+	if (changed.size() == kChangesKept) {
+		changed.erase(changed.begin(), changed.begin() + kChangesKept / 2);
+	}
+	changed.push_back(door.id);
 	++stateChanges;
+}
+
+void DoorSystem::forgetChanges() {
+	changed.clear();
+	++stateChanges;
+}
+
+std::optional<std::span<const cons::OpeningId>> DoorSystem::changedSince(std::uint64_t version) const {
+	if (version > stateChanges || stateChanges - version > changed.size()) {
+		return std::nullopt;
+	}
+	return std::span(changed).last(static_cast<std::size_t>(stateChanges - version));
 }
 
 void DoorSystem::need(Door& door) {

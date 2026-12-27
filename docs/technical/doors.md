@@ -27,7 +27,7 @@ All of these work themselves out again when `ConstructionWorld::version()` moves
 
 **The setting** is a field on `Opening`: `DoorSetting { Ordinary, AlwaysOpen, LockedClosed }`, `Ordinary` by default. It is kept through a wall split and a foundation merge as `type` is, and belongs in a save when there is one. Its setter moves a counter of its own, `doorSettingVersion()`.
 
-**The state** is worked out by the sim and is never saved. A new `DoorSystem` holds it by opening id, for built pathable openings only, with the tick each door was last needed and a revision that moves when that door opens or closes. A door just built or loaded starts closed, or open when it's always open or a body is in it. `stateVersion()` moves when any door opens, closes, comes, or goes.
+**The state** is worked out by the sim and is never saved. A new `DoorSystem` holds it by opening id, for built pathable openings only, with the tick each door was last needed and a revision that moves when that door opens or closes. It also keeps which doors changed last (`changedSince`), so sight goes through those alone, and through every door only when one comes or goes. A door just built or loaded starts closed, or open when it's always open or a body is in it. `stateVersion()` moves when any door opens, closes, comes, or goes.
 
 What the player is shown is not that state but the one a player colonist last saw ([Player visibility 3.6](./player-visibility.md#36-things)): drawing and the cover read `PlayerVisibilitySystem::showsDoorOpen`.
 
