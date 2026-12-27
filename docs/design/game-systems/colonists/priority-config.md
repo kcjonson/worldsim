@@ -48,12 +48,12 @@ Buildings and entities can be marked with urgency:
 AI arbitration is a `(tier, score)` key, not a single float. Within the same tier:
 
 ```
-score = distanceFactor          // dominant; 300*max(0,1-d/60), nearest source wins
+score = distanceFactor          // -300*log2(1+d/60), falling with every metre
       + workPriority            // the player's priority for the row (see section 1)
       + workPreference          // the colonist's like or dislike for the row
       + skillBonus              // colonist's skill level for this work type
-      + goalPriority adjustment // urgent storage etc., within-tier lift only
-      + taskAgeBonus            // stale tasks slowly rise
+      + stocking terms          // hauls and cuts for storage only: level, minimum, more of the same, waiting
+      + markBonus               // +60 on a thing the player marked
       + hysteresisBonus         // +50 on the current in-progress option only
 ```
 
@@ -107,7 +107,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 
 ### Distance factor
 
-`-factor * log2(1 + metres / scale)`, for all work. Every metre counts, with no distance past which it stops, and each counts less the farther off it is. The metres are the walk to the thing, and for a haul or a cut the way on to where the goods go as well.
+`-factor * log2(1 + metres / scale)`, for all work. Every metre counts, with no distance past which it stops, and each counts less the farther off it is. The metres are the walk to the thing, and for a haul or a cut the way on to where the goods go as well. For a colonist with goods in hand for storage, who walks in anyway, a haul or a cut for storage counts only the metres it adds to that: less the straight walk to its container from where he stands (`ChainOffer::walkIn`).
 
 **Examples:**
 - 0 m away: 0
@@ -117,7 +117,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 - 200 m away: -635
 - 500 m away: -967
 
-The old `±50 distanceBonus` range was too narrow relative to the skill/age terms; a high-skill colonist could prefer a tree 70m away over an adjacent one. The new range (0-300) dominates skill (0-100) and age (0-100), so the nearest source reliably wins within a tier.
+Points are worth more metres the farther off a thing is. Where scores are compared, a priority step or a mark (60 points) is worth about 9 m close by, 18 m at 60 m, and 39 m at 200 m; full skill (100) is worth 16 m close by.
 
 ### Skill Bonus
 
@@ -160,7 +160,7 @@ The "hauling problem" (from RimWorld) is colonists hauling everything before oth
 2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (2, `kGatheringRankChosenDelivery`), then the source he adds to the goods in his hands (1, `kGatheringRankTopUp`), or in its place the carry-in once he adds no more (1, `kGatheringRankBringsIn`), then everything else, a carry-in not yet chosen included (0), then a source some other way to the goods beats (-1, `kGatheringRankDearerSource`; not a cut whose row has a better number than every cheaper source's as he sets out, which stays at 0 for the score to decide), and last the haul to storage of a tool a cut open to him would fetch from that very pile, unless the player put the haul's row before the cut's (-2, `kGatheringRankHaulsHisTool`). Cuts, loose piles, and stored goods for one goal are compared by what the whole trip costs, the walk and the work, with a small lean toward goods already harvested ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)). A colonist fills its trip before walking it in, unless coming back would cost less than the detour. Toward storage the source he would add from keeps its rank only while it also outscores all other work he could do on its rung; when something else does, he brings in what he holds and takes that next (`AIDecisionSystem::weighTopUps`).
 3. **What goes first, within a tier and gathering rank** (`EvaluatedOption::leadRank`): installing a placed item, whose work entry says `goesFirst`, comes before every other work at its own number or a worse one, whatever the scores. Work at a better number than Install furniture is weighed against it by score, so with Build one step above it a colonist builds first at a like distance, and still installs the crate at his feet before a site far off. Goods he is carrying for a site, a station, or storage are delivered first, those put aside for a drink on the way included; a piece of building or a craft he is at is finished first. An item in his arms goes on to its spot whatever the numbers and distances: only an urgent need, a higher rung, or the player cancelling the placement or forbidding Install furniture takes him off it. Forbidden, it ranks by score like any other work, so he sets it down for work that outscores it and doesn't lift it again until it's allowed. A crate the player places while he is carrying it off a site is first set down where he was taking it, then lifted again and installed. An item he found no way to, or no way to the spot of, isn't offered him again until a route finds one; he does other work meanwhile, and goes for it soon after a way he knows of opens. With none to install, nothing here changes any order.
 4. **Score, within a tier and those ranks** (`populatePriorityBonuses`, `EvaluatedOption::computeScore`), the sum of:
-   - distance factor, `-300 * log2(1 + d / 60)`;
+   - distance factor, `-300 * log2(1 + d / 60)`, of the walk a haul adds where he has goods to bring in anyway;
    - skill bonus, `min(skillLevel * 10, 100)`;
    - hysteresis, +50 on the option the colonist is already doing;
    - for a stocking option only, the four terms of [Stocking storage](#stocking-storage): the level, a minimum it is short of, more of the same, and waiting;

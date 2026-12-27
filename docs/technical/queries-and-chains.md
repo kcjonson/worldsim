@@ -2234,23 +2234,25 @@ begun keeps the size it set out with, and once he has taken that he is offered n
 
 The gathering rank puts the source a hauler adds to his goods from ahead of everything on its rung, so toward storage that
 source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). It is weighed without its rank, by what
-goes first and then by score, 150 of it for being more of the same, against every other option on the rung that he could do, the carry-ins aside. While it wins he
-takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
+goes first and then by score, 150 of it for being more of the same, against every other option on the rung that he could do,
+the carry-ins aside. While he holds goods he could bring in, a stocking option is as far as the walk it adds to that: its
+whole trip, less the straight walk to its container (`ChainOffer::walkIn`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
 The delivery is chosen from then on, so nothing on its rung turns him from it, and he never puts his goods down to go sooner.
 A gathering for a craft or a build site is left alone: it goes on while its next source is worth adding from.
 
 The other work has to be some he could do (`workOnceDelivered`): offered to him, so with a source he knows, a way there and on
-to where it goes, and his row for it on. One whose source his goods leave him no room for counts if there is room
-without them; one shown as no room before any source was asked (a pile, a cut) does not, as nothing says he can get there,
-and neither does somebody's thing he couldn't lift, which is not offered. Work whose thing another holds doesn't count.
+to where it goes, and his row for it on. One his goods leave him no room for counts if there is room without them. It is shown
+as no room, but its source and the way there are looked for as any other's while his trip could end for it, or he is bringing
+his goods in to go for it (`roomIfHisTripEnds`); a pile or a cut nobody's trip could end for is shown so with no source asked.
+Somebody's thing he couldn't lift is not offered, so it doesn't count, nor does work whose thing another holds.
 
 Two haulers don't both end their trips for one thing. Each who walks goods in to storage notes the work he goes for next in
 `DecisionTrace::next`: its root, item, source, and how much he would bring (no more than he can lift with the goods down).
-Another hauler counts that as arriving, and as gone from its source. A refill is covered once nothing is short beyond it,
-since what it is short of may lie at other sources too; any other haul once the storage container has no room beyond it or its
-source nothing left. That is no claim: a colonist with free hands takes the work first.
+Another hauler counts that as arriving, and as gone from its source. A haul is covered once the storage container has no room
+beyond it, or for a refill nothing short, or its source nothing left. A refill may be met from another source, so with the one
+he would pick spoken for its query is asked once more for one that isn't. That is no claim: a colonist with free hands takes the work first.
 
 A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved

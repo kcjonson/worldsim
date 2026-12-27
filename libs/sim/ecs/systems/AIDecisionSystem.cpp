@@ -161,13 +161,15 @@ namespace ecs {
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
 		/// @param currentTask Current colonist task (for the hysteresis margin)
+		/// @param bringsGoodsIn He walks goods in to storage whichever stocking work he takes (AIDecisionSystem::bringsGoodsIn)
 		void populatePriorityBonuses(
 			World&						 world,
 			StorageContainerRoomCache&	 containers,
 			const assets::AssetRegistry& registry,
 			EvaluatedOption&			 option,
 			const Task&					 currentTask,
-			std::span<const ChainOffer>	 offers
+			std::span<const ChainOffer>	 offers,
+			bool						 bringsGoodsIn
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
@@ -187,8 +189,11 @@ namespace ecs {
 				return;
 			}
 
+			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
+
 			// Decreasing with distance, so of two alike the nearer wins within a tier.
-			option.distanceFactor = priorityConfig.calculateDistanceFactor(option.distanceToTarget);
+			const float walksAnyway = bringsGoodsIn && stockingChain != nullptr ? stockingChain->walkIn : 0.0F;
+			option.distanceFactor = priorityConfig.calculateDistanceFactor(std::max(0.0F, option.distanceToTarget - walksAnyway));
 
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
 			// by more than this to win (prevents thrashing). Only matters within a tier. Assigned, not
@@ -200,7 +205,6 @@ namespace ecs {
 			// short of its minimum that is, by how long the pile has lain there, and by whether it is more of what he carries
 			// (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
 			// work. 0 for every non-stocking option.
-			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
@@ -1135,6 +1139,7 @@ namespace ecs {
 		SourceReachMemo&	  sourceReach,
 		DecisionTrace&		  trace
 	) {
+		const std::optional<DecisionTrace::NextWork> nextBefore = trace.next;
 		trace.clear();
 		noteForbiddenNeeds(entity, needs, trace);
 
@@ -1181,6 +1186,7 @@ namespace ecs {
 		}
 		chainOffers.clear();
 		othersNext.reset();
+		bringsGoodsIn = false;
 		returnTrips.clear();
 		cutShortfalls.clear();
 		toolsToGet.clear();
@@ -1200,6 +1206,7 @@ namespace ecs {
 			.agentRadius = agentRadius,
 			.haveMesh = haveMesh,
 			.hisLabel = hisLabel,
+			.nextBefore = nextBefore,
 		};
 		addChainOptions(chainDecision, trace);
 
@@ -1757,7 +1764,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers);
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, bringsGoodsIn);
 	}
 
 	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {

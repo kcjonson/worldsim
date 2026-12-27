@@ -30,6 +30,8 @@ Three things kept the score from deciding:
 
 Distance is `-300 * log2(1 + metres / 60)`. It is the distance term of all work, so hauls stay comparable with cutting and building.
 
+The metres of a haul are the walk to the goods and on to their container. With goods in hand he walks in anyway, so only what a haul adds to that counts: the walk to the goods and on to their container, less the straight way there from where he stands. Otherwise a container far off would make a stone 150 m away and a coat 6 m away look alike. Work that isn't a haul or a cut for storage counts its own walk.
+
 Waiting counts from when a thing was put down, dropped, or cut. A stone the world put there hasn't been waiting for anybody, so it gets nothing.
 
 What is missing below a minimum leaves out what others are already bringing.
@@ -50,16 +52,23 @@ Until loads can be mixed, every haul carries one kind of thing, pack or not. Goo
 
 ## Examples
 
-All for containers at Medium, for a hauler with three small stones in his pack unless it says otherwise. The coat and the stones go to one container. Where he "adds the coat", until loads can be mixed he brings the stones in and then takes the coat.
+All for containers at Medium.
+
+A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container. Where he "adds the coat", until loads can be mixed he brings the stones in and then takes the coat.
 
 | Choice | Scores | He |
 |---|---|---|
-| A stone 15 m off, or a coat 6 m off | 353, 259 | takes the stone |
-| A stone 40 m off, or the coat | 229, 259 | adds the coat to his load |
-| The same, but the coat goes to another container | 229, 259 | brings the stones in, then takes the coat |
-| A stone 150 m off, or the coat | -92, 259 | adds the coat, and leaves the far stone for another trip |
-| A stone 15 m off, or the coat after a day on the ground | 353, 459 | adds the coat first, then the stone |
-| Empty hands, both 60 m off: goods for a container 1 short of 20, or for an empty one with a minimum | 608, 750 | fills the empty one |
-| Empty hands, both 60 m off: the empty one, or a Critical container above its minimum | 750, 600 | fills the empty one |
-| Empty hands: the empty one, goods 200 m off, or goods 10 m off for a container above its minimum | 415, 233 | fills the empty one |
-| Empty hands: the one 1 short of 20, goods 500 m off, or the goods 10 m off | -59, 233 | does the near one |
+| A stone 15 m off, or a coat 6 m off | 275, 221 | takes the stone |
+| A stone 40 m off, or the coat | 83, 221 | adds the coat to his load |
+| The same, but the coat goes to another container, beside the first | 83, 221 | brings the stones in, then takes the coat |
+| A stone 150 m off, or the coat | -325, 221 | adds the coat, and leaves the far stone for another trip |
+| A stone 15 m off, or the coat after a day on the ground | 275, 421 | adds the coat first, then the stone |
+
+With empty hands the whole trip counts, to the goods and on to the container.
+
+| Choice | Scores | He |
+|---|---|---|
+| Both trips 60 m: goods for a container 1 short of 20, or for an empty one with a minimum | 608, 750 | fills the empty one |
+| Both trips 60 m: the empty one, or a Critical container above its minimum | 750, 600 | fills the empty one |
+| The empty one, a trip of 200 m, or a trip of 10 m for a container above its minimum | 415, 233 | fills the empty one |
+| The one 1 short of 20, a trip of 500 m, or the trip of 10 m | -59, 233 | does the near one |

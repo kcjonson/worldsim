@@ -2230,42 +2230,6 @@ namespace ecs::test {
 		[[nodiscard]] float distanceFactorAt(float meters) { return assets::PriorityConfig::Get().calculateDistanceFactor(meters); }
 	} // namespace
 
-	// The scores of the examples in hauling-priority.md, at the shipped tuning.
-	TEST_F(AIDecisionSystemTest, HaulingScoresAreTheSpecsExamples) {
-		struct Haul {
-			const char* name;
-			float		meters;
-			int			level;
-			std::optional<float> missingShare;
-			bool		sameGoods;
-			double		hoursWaited;
-			float		score;
-		};
-		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
-		for (const Haul& haul : {
-				 Haul{"another stone at 15 m", 15.0F, 1, std::nullopt, true, 0.0, 353.0F},
-				 Haul{"another stone at 40 m", 40.0F, 1, std::nullopt, true, 0.0, 229.0F},
-				 Haul{"another stone at 150 m", 150.0F, 1, std::nullopt, true, 0.0, -92.0F},
-				 Haul{"a coat at 6 m", 6.0F, 1, std::nullopt, false, 0.0, 259.0F},
-				 Haul{"a coat after a day on the ground", 6.0F, 1, std::nullopt, false, 24.0, 459.0F},
-				 Haul{"one short of twenty at 60 m", 60.0F, 1, 0.05F, false, 0.0, 607.5F},
-				 Haul{"an empty container at 60 m", 60.0F, 1, 1.0F, false, 0.0, 750.0F},
-				 Haul{"a Critical one above its minimum at 60 m", 60.0F, 3, std::nullopt, false, 0.0, 600.0F},
-				 Haul{"an empty container at 200 m", 200.0F, 1, 1.0F, false, 0.0, 415.0F},
-				 Haul{"one above its minimum at 10 m", 10.0F, 1, std::nullopt, false, 0.0, 233.0F},
-				 Haul{"one short of twenty at 500 m", 500.0F, 1, 0.05F, false, 0.0, -59.0F},
-			 }) {
-			SCOPED_TRACE(haul.name);
-			EvaluatedOption option;
-			option.distanceFactor = tuning.calculateDistanceFactor(haul.meters);
-			option.storagePriorityBias = static_cast<int16_t>(haul.level * tuning.getStoragePriorityWeight());
-			option.belowMinimumBonus = haul.missingShare.has_value() ? tuning.calculateBelowMinimumBonus(*haul.missingShare) : 0.0F;
-			option.sameGoodsBonus = haul.sameGoods ? tuning.getSameGoodsBonus() : int16_t{0};
-			option.waitingBonus = tuning.calculateWaitingBonus(haul.hoursWaited);
-			EXPECT_NEAR(option.computeScore(), haul.score, 0.6F);
-		}
-	}
-
 	// Tier dominance: a committed_work option, even FAR away (low score), beats an ordinary_need
 	// actionable-need option that is RIGHT HERE (max score). The guarantee is the key's tier,
 	// compared first, with no floor constant.
@@ -2872,8 +2836,8 @@ namespace ecs::test {
 		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist)); // idle of needs: only the stocking harvest competes
 
-		// Two equidistant harvestable sources (30 m each). The distance curve is 5 score/m, so the 50
-		// margin is worth ~10 m: B at the same distance can never overcome A's stickiness.
+		// Two equidistant harvestable sources (30 m each). The 50 margin is worth about 10 m of walk
+		// here: B at the same distance can never overcome A's stickiness.
 		addKnownEntity(colonist, {30.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);  // A
 		addKnownEntity(colonist, {0.0F, 30.0F}, bushId, assets::CapabilityType::Harvestable);  // B
 
@@ -2897,7 +2861,7 @@ namespace ecs::test {
 			<< "an equidistant same-tier sibling must not overcome the hysteresis margin (no thrash)";
 
 		// Now introduce a clearly-closer source (5 m vs 30 m: 25 m closer, far beyond the ~10 m margin).
-		// Its distance factor (~275) beats the in-progress score (150 + 50). The next re-eval switches.
+		// Its shorter walk outweighs the margin. The next re-eval switches.
 		addKnownEntity(colonist, {5.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);  // C
 		world->update(0.5F);
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));

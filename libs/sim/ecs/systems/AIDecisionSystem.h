@@ -278,6 +278,9 @@ struct ChainOffer {
 	bool   stocks = false;
 	float  missingShare = 0.0F;
 	double waitedHours = 0.0;
+	/// Work as far as its whole trip, to its source and on to its destination: the straight walk to that destination, which
+	/// he makes anyway while he has goods to bring in (AIDecisionSystem::bringsGoodsIn).
+	float walkIn = 0.0F;
 	/// It works a player's mark: its score gains the mark bonus.
 	bool marked = false;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
@@ -1101,6 +1104,8 @@ private:
 		bool searchDrewNothing = false;
 		/// And ended the selection with nothing selected, for him to draw again at the next decision: the search row's label.
 		const char* waitsToSearch = nullptr;
+		/// What his last decision had him go for next (DecisionTrace::next).
+		std::optional<DecisionTrace::NextWork> nextBefore;
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
@@ -1663,9 +1668,18 @@ private:
 
 	/// The work `option` stands for once the colonist has put down all he holds of `delivered`: work of this decision for
 	/// which he has the source, the way, and then the room. None for any other option, or when what others go for next
-	/// (DecisionTrace::next) leaves none of it for him: no goods at its source or no room, and, for a refill, no shortage.
+	/// (DecisionTrace::next) leaves none of it for him: no goods at its source, for a refill at any source he knows, or no room,
+	/// or, for a refill, no shortage.
 	[[nodiscard]] std::optional<DecisionTrace::NextWork>
 	workOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered);
+
+	/// The units of `item` he could lift once he has put down all he holds of `delivered`.
+	[[nodiscard]] uint32_t liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item) const;
+
+	/// For `item` toward the storage container of `root`, which he has no room for now: what he could lift of it with the goods
+	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more of those goods, or he
+	/// is bringing them in to go for this next.
+	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item) const;
 
 	/// Note in `trace`, its selection made, the work he goes for after the carry-in into storage he selected.
 	void noteNextWork(const ChainDecision& decision, struct DecisionTrace& trace);
@@ -1760,6 +1774,9 @@ private:
 	bool gathersAny = false;
 	/// What the others go for next (nextOfOthers); none until this decision asks.
 	std::optional<std::vector<DecisionTrace::NextWork>> othersNext;
+	/// The deciding colonist holds goods for storage and could bring them in now, so other stocking work is only as far as the
+	/// walk it adds to that (ChainOffer::walkIn).
+	bool bringsGoodsIn = false;
 	/// The work entry that carries in what he holds (`source="carried"`), whose rows say what he may carry.
 	assets::EntryHandle<assets::WorkEntry> carryIn;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.

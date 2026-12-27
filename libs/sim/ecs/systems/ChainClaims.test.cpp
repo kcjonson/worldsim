@@ -5162,20 +5162,45 @@ namespace ecs::test {
 		}
 	}
 
-	// An armful leaves no hand for the box's Log, and is all that stands in the way of it: he brings the armful in as it is.
+	// An armful leaves no hand for the box's Log, and is all that stands in the way of it: he brings the armful in as it is, and
+	// goes for the Log next, whether it is stored, lies loose, or is still to be cut.
 	TEST_F(RefillFirstTest, AnArmfulInTheWayOfTheRefillIsBroughtInFirst) {
-		registerItem("Log", 2, 2.5F);
-		const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
-		const EntityID logBox = boxFor({10.0F, 0.0F}, "Log", 5, 5);
-		boxFor({30.0F, 0.0F}, "Log", 20);
-		const EntityID hauler = createHauler({0.0F, 0.0F});
-		scatterWood(std::array{hauler}, 3);
-		ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
-		takeOut(logBox, "Log", 2);
-		letEverybodyDecide();
-		EXPECT_TRUE(bringsIn(hauler));
-		ASSERT_TRUE(runUntil([&] { return stored(logBox, "Log") >= 5; }));
-		EXPECT_EQ(stored(woodBox, "Wood"), 2U);
+		enum class Source : uint8_t { Container, Pile, Cut };
+		for (const Source source : {Source::Container, Source::Pile, Source::Cut}) {
+			SCOPED_TRACE(static_cast<int>(source));
+			startOver();
+			registerItem("Log", 2, 2.5F);
+			const uint32_t logId = assets::AssetRegistry::Get().getDefNameId("Log");
+			const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
+			const EntityID logBox = boxFor({10.0F, 0.0F}, "Log", 5, 5);
+			const EntityID hauler = createHauler({0.0F, 0.0F});
+			scatterWood(std::array{hauler}, 3);
+			ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
+			switch (source) {
+				case Source::Container:
+					boxFor({30.0F, 0.0F}, "Log", 20);
+					break;
+				case Source::Pile:
+					makePile({6.0F, 0.0F}, logId, 4);
+					remember(hauler, {6.0F, 0.0F}, "Log", assets::CapabilityType::Carryable);
+					break;
+				case Source::Cut:
+					registerHarvestable("LogBush", "Log", 2, 2);
+					remember(hauler, {6.0F, 0.0F}, "LogBush", assets::CapabilityType::Harvestable);
+					break;
+			}
+			takeOut(logBox, "Log", 2);
+			letEverybodyDecide();
+			EXPECT_TRUE(bringsIn(hauler));
+			const DecisionTrace& trace = *world->getComponent<DecisionTrace>(hauler);
+			EXPECT_TRUE(std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+				return option.chainItem == logId && option.status == OptionStatus::NoRoom;
+			})) << "the Log is shown as one he has no room for";
+			ASSERT_TRUE(trace.next.has_value()) << "nothing tells the others that he goes for it";
+			EXPECT_EQ(trace.next->item, logId);
+			ASSERT_TRUE(runUntil([&] { return stored(logBox, "Log") >= 5; }));
+			EXPECT_EQ(stored(woodBox, "Wood"), 2U);
+		}
 	}
 
 	// The box that falls short takes the very armful he is gathering for another: he brings it there, and drops none of it.
@@ -5218,33 +5243,6 @@ namespace ecs::test {
 		EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return bringsIn(hauler); }), 2);
 	}
 
-	// With no hand free for the Log, no pile or cut of it is looked for, so nothing says he could fetch one: he fills his
-	// armful first.
-	TEST_F(RefillFirstTest, AnArmfulGoesOnBesideAShortBoxOnlyAPileOrACutWouldFill) {
-		for (const bool cut : {false, true}) {
-			SCOPED_TRACE(cut ? "a cut" : "a pile");
-			startOver();
-			registerItem("Log", 2, 2.5F);
-			const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
-			const EntityID logBox = boxFor({10.0F, 0.0F}, "Log", 5, 5);
-			const EntityID hauler = createHauler({0.0F, 0.0F});
-			scatterWood(std::array{hauler}, 3);
-			ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
-			if (cut) {
-				registerHarvestable("LogBush", "Log", 2, 2);
-				remember(hauler, {6.0F, 0.0F}, "LogBush", assets::CapabilityType::Harvestable);
-			} else {
-				makePile({6.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Log"), 4);
-				remember(hauler, {6.0F, 0.0F}, "Log", assets::CapabilityType::Carryable);
-			}
-			takeOut(logBox, "Log", 2);
-			letEverybodyDecide();
-			EXPECT_TRUE(goesForAnother(hauler, "Wood"));
-			ASSERT_TRUE(runUntil([&] { return stored(woodBox, "Wood") > 0; }));
-			EXPECT_GT(stored(woodBox, "Wood"), 2U);
-		}
-	}
-
 	// The shelf is short of an axe, and the one lying about is somebody else's: it fills the minimum too, so he turns for it.
 	TEST_F(RefillFirstTest, SomebodysAxeForAShortShelfEndsHisTrip) {
 		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
@@ -5274,7 +5272,7 @@ namespace ecs::test {
 	}
 
 	/// What a hauler does next is one score (hauling-priority.md): distance, level, what is missing of a minimum, more of what
-	/// he carries, and waiting. The Sticks stand for whatever else there is to bring in.
+	/// he carries, and waiting. The Sticks stand for whatever else there is to bring in, the spec's coat among it.
 	class HaulingScoreTest : public RefillFirstTest {
 	  protected:
 		EntityID stickBox = kInvalidEntity;
@@ -5304,89 +5302,140 @@ namespace ecs::test {
 			world->getComponent<ResourceStack>(pile)->waitingSince =
 				world->getSystem<TimeSystem>().simulationSeconds() - (hours * kSimulationSecondsPerGameHour);
 		}
+
+		/// What the last decision of `hauler` scored a pile of `item`, the margin of the job he is on aside.
+		[[nodiscard]] std::optional<float> scoreOf(EntityID hauler, uint32_t item) {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler)->options) {
+				if (option.chainItem == item && option.targetDefNameId == item) {
+					return option.score - static_cast<float>(option.hysteresisBonus);
+				}
+			}
+			return std::nullopt;
+		}
 	};
 
-	// With a stone in hand he adds a stone near by before he goes for the Stick, and one far off when there is no Stick. The
-	// Stick wins over the far stone, and over the near one once it has lain for a day: then he brings his stone in and takes
-	// the Stick next, never putting the stone down for it.
-	TEST_F(HaulingScoreTest, ATripIsFilledUntilOtherWorkScoresHigher) {
-		struct Case {
+	// The examples of hauling-priority.md with a stone in hand. The goods lie straight past him as seen from the containers, so
+	// each adds its distance twice to his walk in, however far that is. Where the coat wins he brings his stone in and takes the
+	// coat next, never putting the stone down for it.
+	TEST_F(HaulingScoreTest, WithGoodsInHandHeChoosesAsTheSpecsExamplesSay) {
+		struct Example {
 			const char* name;
-			float		stoneAt;
-			bool		stick;
-			double		stickHours;
+			float		stoneMeters;
+			float		stoneScore;
+			float		coatScore;
+			double		coatHours;
+			bool		coat;
+			bool		oneContainer;
 			bool		bringsInFirst;
 		};
-		for (const Case& each : {
-				 Case{"a near stone", -8.0F, true, 0.0, false},
-				 Case{"a far stone", -45.0F, true, 0.0, true},
-				 Case{"a far stone and nothing else", -45.0F, false, 0.0, false},
-				 Case{"a near stone and a Stick that has waited", -8.0F, true, 24.0, true},
-			 }) {
-			SCOPED_TRACE(each.name);
-			startOver();
-			makeTwoBoxes(20.0F, 0, 0, 0);
-			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 20.0F)};
-			lay(hauler, {-1.0F, 0.0F}, stoneId, 1);
-			lay(hauler, {each.stoneAt, 0.0F}, stoneId, 1);
-			ASSERT_TRUE(lift(hauler, "Stone"));
-			if (each.stick) {
-				hasWaited(lay(hauler, {3.0F, 0.0F}, stickId, 1), each.stickHours);
-			}
-			letEverybodyDecide();
-			EXPECT_EQ(bringsIn(hauler[0]), each.bringsInFirst);
-			EXPECT_EQ(goesForAnother(hauler[0], "Stone"), !each.bringsInFirst);
-			if (each.bringsInFirst) {
-				ASSERT_TRUE(runUntil([&] { return carried(hauler[0], "Stick") > 0; }));
-				EXPECT_EQ(stored(stoneBox, "Stone"), 1U) << "he put the stone down, or went for the other first";
+		constexpr float kCoatMeters = 6.0F;
+		for (const float walkIn : {20.0F, 100.0F, 300.0F}) {
+			for (const Example& each : {
+					 Example{"a stone near by", 15.0F, 275.0F, 221.0F, 0.0, true, true, false},
+					 Example{"a stone farther off", 40.0F, 83.0F, 221.0F, 0.0, true, true, true},
+					 Example{"the same, the coat for another container", 40.0F, 83.0F, 221.0F, 0.0, true, false, true},
+					 Example{"a stone far off", 150.0F, -325.0F, 221.0F, 0.0, true, true, true},
+					 Example{"a stone far off and nothing else", 150.0F, -325.0F, 0.0F, 0.0, false, true, false},
+					 Example{"a coat after a day", 15.0F, 275.0F, 421.0F, 24.0, true, true, true},
+				 }) {
+				SCOPED_TRACE(::testing::Message() << each.name << ", the container " << walkIn << " m off");
+				startOver();
+				stoneBox = boxFor({0.0F, 0.0F}, "Stone", 0);
+				const StorageRule sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial};
+				if (each.oneContainer) {
+					world->getComponent<StorageConfiguration>(stoneBox)->rules.push_back(sticks);
+				} else {
+					ruledStorageContainer({0.0F, 1.0F}, {sticks});
+				}
+				const std::array<EntityID, 1> hauler{createColonist({walkIn, 0.0F})};
+				remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+				remember(hauler[0], {0.0F, 1.0F}, "StorageContainer", assets::CapabilityType::Storage);
+				lay(hauler, {walkIn, 0.0F}, stoneId, 1);
+				lay(hauler, {walkIn + each.stoneMeters, 0.0F}, stoneId, 1);
+				ASSERT_TRUE(lift(hauler, "Stone"));
+				if (each.coat) {
+					hasWaited(lay(hauler, {walkIn + kCoatMeters, 0.0F}, stickId, 1), each.coatHours);
+					for (int frame = 0; frame < 200 && !scoreOf(hauler[0], stickId).has_value(); ++frame) {
+						world->update(0.016F);
+					}
+					EXPECT_NEAR(scoreOf(hauler[0], stickId).value_or(0.0F), each.coatScore, 1.0F);
+					EXPECT_NEAR(scoreOf(hauler[0], stoneId).value_or(0.0F), each.stoneScore, 1.0F);
+				}
+				letEverybodyDecide();
+				EXPECT_EQ(bringsIn(hauler[0]), each.bringsInFirst);
+				EXPECT_EQ(goesForAnother(hauler[0], "Stone"), !each.bringsInFirst);
+				if (each.bringsInFirst) {
+					ASSERT_TRUE(runUntil([&] { return carried(hauler[0], "Stick") > 0; }));
+					EXPECT_EQ(stored(stoneBox, "Stone"), 1U) << "he put the stone down, or went for the other first";
+				}
 			}
 		}
 	}
 
-	// With empty hands he fills the box that lacks most of its minimum, though its goods lie farther off, and leaves a box
-	// for work near by only when it is a little short and its goods are very far.
-	TEST_F(HaulingScoreTest, AMinimumIsWeighedAgainstTheWalk) {
-		struct Case {
-			const char* name;
-			uint32_t	stones;
-			uint32_t	stoneMinimum;
-			float		stoneAt;
-			uint32_t	stickMinimum;
-			float		stickAt;
-			bool		stick;
+	// The spec's examples with empty hands, and a container one short whose goods are as near as the rest. He stands at the
+	// containers, so each trip is twice the way to its goods.
+	TEST_F(HaulingScoreTest, WithEmptyHandsHeChoosesAsTheSpecsExamplesSay) {
+		struct Example {
+			const char*		name;
+			uint32_t		stones;
+			uint32_t		stoneMinimum;
+			StoragePriority stoneLevel;
+			float			stoneMeters;
+			float			stoneScore;
+			uint32_t		stickMinimum;
+			float			stickMeters;
+			float			stickScore;
+			bool			stick;
 		};
-		for (const Case& each : {
-				 Case{"one short of twenty, or empty", 19, 20, -30.0F, 20, 30.0F, true},
-				 Case{"empty and far, or above its minimum and near", 5, 5, -10.0F, 20, 100.0F, true},
-				 Case{"one short and very far, or no minimum and near", 19, 20, -250.0F, 0, 10.0F, true},
-				 Case{"one short and near, or no minimum and near", 19, 20, -10.0F, 0, 10.0F, false},
+		for (const Example& each : {
+				 Example{"one short of twenty, or empty", 19, 20, StoragePriority::Medium, 30.0F, 607.5F, 20, 30.0F, 750.0F, true},
+				 Example{"Critical above its minimum, or empty", 5, 5, StoragePriority::Critical, 30.0F, 600.0F, 20, 30.0F, 750.0F, true},
+				 Example{"above its minimum and near, or empty and far", 5, 5, StoragePriority::Medium, 5.0F, 233.0F, 20, 100.0F, 415.0F, true},
+				 Example{"one short and very far, or near", 19, 20, StoragePriority::Medium, 250.0F, -59.0F, 0, 5.0F, 233.0F, true},
+				 Example{"one short and near, or near", 19, 20, StoragePriority::Medium, 5.0F, 841.0F, 0, 5.0F, 233.0F, false},
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
-			makeTwoBoxes(4.0F, each.stones, each.stoneMinimum, each.stickMinimum);
-			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 4.0F)};
-			lay(hauler, {each.stoneAt, 0.0F}, stoneId, 5);
-			lay(hauler, {each.stickAt, 0.0F}, stickId, 5);
+			makeTwoBoxes(0.0F, each.stones, each.stoneMinimum, each.stickMinimum);
+			world->getComponent<StorageConfiguration>(stoneBox)->rules.back().priority = each.stoneLevel;
+			ecs::setPosition(*world, stickBox, kLanding);
+			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 0.0F)};
+			lay(hauler, {-each.stoneMeters, 0.0F}, stoneId, 5);
+			lay(hauler, {each.stickMeters, 0.0F}, stickId, 5);
 			ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
 			EXPECT_EQ(getTask(hauler[0])->chain.goal.item, each.stick ? stickId : stoneId);
+			EXPECT_NEAR(scoreOf(hauler[0], stoneId).value_or(0.0F), each.stoneScore, 1.0F);
+			EXPECT_NEAR(scoreOf(hauler[0], stickId).value_or(0.0F), each.stickScore, 1.0F);
 		}
 	}
 
-	// One Stick is one trip's work: one of the two brings his stone in for it, and the other goes on filling his load.
-	TEST_F(HaulingScoreTest, OnlyOneHaulerTurnsForOneThing) {
-		makeTwoBoxes(20.0F, 0, 0, 0);
-		const std::array<EntityID, 2> haulers{haulerWhoKnowsThem({0.0F, 0.0F}, 20.0F), haulerWhoKnowsThem({0.0F, 1.0F}, 20.0F)};
-		for (std::size_t each = 0; each < haulers.size(); ++each) {
-			const std::span<const EntityID> his(&haulers[each], 1);
-			lay(his, {-1.0F, static_cast<float>(each)}, stoneId, 1);
-			lay(his, {-45.0F, static_cast<float>(each)}, stoneId, 1);
-		}
-		ASSERT_TRUE(lift(haulers, "Stone"));
-		lay(haulers, {3.0F, 0.0F}, stickId, 1);
-		for (int poll = 0; poll < 3; ++poll) {
-			letEverybodyDecide();
-			EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return bringsIn(hauler); }), 1);
-			EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return goesForAnother(hauler, "Stone"); }), 1);
+	// One Stick is one trip's work, and so is a small pile for a box short of many more: one of the two brings his stone in for
+	// it, and the other goes on filling his load. A second pile is work for the other.
+	TEST_F(HaulingScoreTest, OnlyOneHaulerTurnsForOnePile) {
+		struct Case {
+			const char* name;
+			uint32_t	stickMinimum;
+			int			piles;
+		};
+		for (const Case& each : {Case{"a Stick", 0, 1}, Case{"one pile for a refill", 20, 1}, Case{"two piles for a refill", 20, 2}}) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			makeTwoBoxes(20.0F, 0, 0, each.stickMinimum);
+			const std::array<EntityID, 2> haulers{haulerWhoKnowsThem({0.0F, 0.0F}, 20.0F), haulerWhoKnowsThem({0.0F, 1.0F}, 20.0F)};
+			for (std::size_t hauler = 0; hauler < haulers.size(); ++hauler) {
+				const std::span<const EntityID> his(&haulers[hauler], 1);
+				lay(his, {-1.0F, static_cast<float>(hauler)}, stoneId, 1);
+				lay(his, {-45.0F, static_cast<float>(hauler)}, stoneId, 1);
+			}
+			ASSERT_TRUE(lift(haulers, "Stone"));
+			for (int pile = 0; pile < each.piles; ++pile) {
+				lay(haulers, {3.0F + (2.0F * static_cast<float>(pile)), 0.0F}, stickId, 1);
+			}
+			for (int poll = 0; poll < 3; ++poll) {
+				letEverybodyDecide();
+				EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return bringsIn(hauler); }), each.piles);
+				EXPECT_EQ(std::ranges::count_if(haulers, [&](EntityID hauler) { return goesForAnother(hauler, "Stone"); }), 2 - each.piles);
+			}
 		}
 	}
 
@@ -10739,7 +10788,7 @@ namespace ecs::test {
 		EXPECT_FALSE(runUntil([&] { return carried(colonist, "Stone") > 0; }, 600)) << "the second pile";
 	}
 
-	// Within a rung a step is worth 12 m of walking: Crafting at 1 takes him past a haul 25 m nearer. A rung is never
+	// Within a rung a number outweighs a longer walk: Crafting at 1 takes him past a haul 25 m nearer. A rung is never
 	// crossed: with Stock at 1 and Crafting at 9 he still crafts before he stocks.
 	TEST_F(WorkTableDecisionTest, APriorityOutweighsDistanceWithinItsRungAndNeverCrossesIt) {
 		const EntityID station = makeStation({30.0F, 0.0F}, {{"Stone", 1}}, 1);
@@ -10875,11 +10924,25 @@ namespace ecs::test {
 		}
 	}
 
-	// Of two boxes short of their minimums at one level, his numbers pick: Hauling at 1 and Gathering at 9, he brings the
-	// pile. Short of nothing, the pile's box waits behind the rock's, though it is Critical and the rock's Low.
-	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeAFullOneWhateverTheirLevelsAndHisNumbers) {
-		for (const bool pilesBoxShort : {true, false}) {
-			SCOPED_TRACE(pilesBoxShort ? "both short" : "the rock's alone short");
+	// Being short of a minimum is worth more than one level and less than three, and his numbers count beside it: of two boxes
+	// both short, or a Low one short and a High one that isn't, Hauling at 1 and Gathering at 9 have him bring the pile. With
+	// his numbers alike the short one goes first, but not before a Critical one.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerIsWeighedAgainstLevelsAndHisNumbers) {
+		struct Case {
+			const char*		name;
+			StoragePriority pilesLevel;
+			uint32_t		pilesMinimum;
+			StoragePriority rocksLevel;
+			bool			prefersHauling;
+			bool			hauls;
+		};
+		for (const Case& each : {
+				 Case{"both short", StoragePriority::Medium, 3, StoragePriority::Medium, true, true},
+				 Case{"the rock's alone short", StoragePriority::Medium, 0, StoragePriority::Low, false, false},
+				 Case{"the rock's alone short, the pile's Critical", StoragePriority::Critical, 0, StoragePriority::Low, false, true},
+				 Case{"the rock's alone short, his numbers for the pile", StoragePriority::High, 0, StoragePriority::Low, true, true},
+			 }) {
+			SCOPED_TRACE(each.name);
 			startOver();
 			registerItem("Pebble", 1, 1.0F);
 			registerHarvestable("PebbleRock", "Pebble", 3, 3, /*durability=*/10.0F);
@@ -10889,15 +10952,17 @@ namespace ecs::test {
 				};
 				ruledStorageContainer(at, {rule});
 			};
-			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::Critical, pilesBoxShort ? 3 : 0);
-			boxFor({5.0F, 5.0F}, "Pebble", pilesBoxShort ? StoragePriority::Medium : StoragePriority::Low, 3);
+			boxFor({-5.0F, 5.0F}, "Stone", each.pilesLevel, each.pilesMinimum);
+			boxFor({5.0F, 5.0F}, "Pebble", each.rocksLevel, 3);
 			const EntityID colonist = createColonist({0.0F, 0.0F});
-			set(colonist, "hauling", workPriorityAt(1));
-			set(colonist, "gathering", workPriorityAt(9));
+			if (each.prefersHauling) {
+				set(colonist, "hauling", workPriorityAt(1));
+				set(colonist, "gathering", workPriorityAt(9));
+			}
 			makePile({-10.0F, 0.0F}, stoneId, 6);
 			remember(colonist, {-10.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
 			remember(colonist, {10.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
-			EXPECT_EQ(setsOutOn(colonist), pilesBoxShort ? "haul_from_pile" : "cut_and_carry_in");
+			EXPECT_EQ(setsOutOn(colonist), each.hauls ? "haul_from_pile" : "cut_and_carry_in");
 			EXPECT_GT(optionsOn(colonist, "haul_from_pile"), 0U);
 			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U);
 		}
