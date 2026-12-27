@@ -29,6 +29,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/SpeedButton.cpp
     scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ChoiceRow.cpp
+    scenes/game/ui/components/FoldControl.cpp
     scenes/game/ui/components/FullnessBar.cpp
     scenes/game/ui/components/StorageSummary.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
@@ -78,8 +79,10 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
     scenes/game/ui/dialogs/storage/GarmentPictures.cpp
+    scenes/game/ui/dialogs/storage/StorageConfigurationTable.cpp
     scenes/game/ui/dialogs/storage/StorageContents.cpp
     scenes/game/ui/dialogs/storage/StorageContentsTable.cpp
+    scenes/game/ui/dialogs/storage/StorageTableParts.cpp
     scenes/game/ui/dialogs/WorkPrioritiesDialog.cpp
     scenes/game/ui/dialogs/WorkPrioritiesModel.cpp
     scenes/game/ui/dialogs/work/HeldPlace.cpp
