@@ -284,16 +284,16 @@ namespace prototype {
 				} else if (isTight && apart > 0.0 && apart < kMostByTightBends) {
 					++tight;
 					mostTight = std::max(mostTight, apart);
-				} else if (different++ == 0) {
-					first = "; first: route " + std::to_string(route.id) + " of tick " + std::to_string(route.askedAt) + " from " +
+				} else if (different++ < kListed) {
+					list += "; route " + std::to_string(route.id) + " of tick " + std::to_string(route.askedAt) + " from " +
 							placeText(map, route.start) + " to " + placeText(map, route.goals.front()) + ", " + metersText(has.best()) + ", not " +
-							metersText(wanted.best());
+							metersText(wanted.best()) + (isTight ? ", and a walk cuts a corner" : "");
 				}
 			}
 
 			CheckResult result() const {
 				std::string detail = std::to_string(asked) + " asked, " + std::to_string(routed) + " with a way, " + std::to_string(different) +
-									 " different" + first;
+									 " different" + list;
 				if (!faults.empty()) {
 					detail += "; search bug, there and back of one mesh disagree: " + std::to_string(faults.size()) + ", routes";
 					for (std::size_t at = 0; at < std::min<std::size_t>(faults.size(), 12); ++at) {
@@ -308,6 +308,8 @@ namespace prototype {
 			}
 
 		  private:
+			static constexpr std::size_t kListed = 4;
+
 			const CountryMap&		   map;
 			const char*				   what;
 			std::size_t				   asked = 0;
@@ -318,7 +320,7 @@ namespace prototype {
 			double					   most = 0.0;
 			double					   mostTight = 0.0;
 			std::vector<std::uint32_t> faults;
-			std::string				   first;
+			std::string				   list;
 		};
 
 		BothWays waysOf(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
