@@ -32,9 +32,16 @@
 
 namespace prototype {
 
+	struct SeparateOptions {
+		double within = 1.1; // JoinedArgs::within
+		// Colonists have three quarters of a turn before any animal has his. Else they wait among each other, as in the variants
+		// with one queue.
+		bool isColonistsFirst = false;
+	};
+
 	class SeparateMesh final : public MeshVariant {
 	  public:
-		explicit SeparateMesh(const VariantArgs& args);
+		explicit SeparateMesh(const VariantArgs& args, const SeparateOptions& options = {});
 		~SeparateMesh() override;
 
 		void					   prepare() override;
@@ -66,15 +73,15 @@ namespace prototype {
 		};
 		// A change to one of the meshes, gathered on the caller's thread and made on that mesh's worker.
 		struct Patch {
-			Batch									batch;	// of the detailed mesh's
-			std::vector<ChunkEvent>					events; // of the sparse mesh's
-			geometry::globe::PatchEdits				edits;
-			PatchRecord								record;
-			geometry::globe::PatchReport			patched;
-			geometry::globe::PatchReport			widths;
-			std::vector<geometry::globe::SpaceBox>	solidsChanged;
-			bool									isJoined = false; // made, and its reports taken
-			std::uint64_t							version = 0;	  // with it in, once joined
+			Batch								   batch;  // of the detailed mesh's
+			std::vector<ChunkEvent>				   events; // of the sparse mesh's
+			geometry::globe::PatchEdits			   edits;
+			PatchRecord							   record;
+			geometry::globe::PatchReport		   patched;
+			geometry::globe::PatchReport		   widths;
+			std::vector<geometry::globe::SpaceBox> solidsChanged;
+			bool								   isJoined = false; // made, and its reports taken
+			std::uint64_t						   version = 0;		 // with it in, once joined
 
 			bool isEmpty() const { return edits.isEmpty() && batch.token == 0 && events.empty(); }
 		};
@@ -110,14 +117,14 @@ namespace prototype {
 		std::int64_t				workSoFar() const { return routes.workSoFar() + animals.workSoFar(); }
 		bool						isSearchDue();
 		void						startSlice();
-		void						runSlice(const JoinedGround& on, bool hasColonists, bool hasAnimals, std::int64_t most);
+		void						runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most);
 		void						noteReports();
 		void						collectAnswers();
 		std::uint64_t				newestWith(std::uint64_t detailedEpoch) const;
 		bool						isChunkComing(const geometry::globe::Place& place) const;
 		geometry::nav::BeliefFilter animalsBelief() const { return {.knownSegments = &asks.walls(), .knownOpenings = &asks.openings()}; }
 		TwoMeshes					meshes() const { return {.sparse = sparse, .detailed = detailed.mesh, .solids = detailed.solids}; }
-		JoinedGround				ground() const { return {.version = newest, .meshes = meshes(), .seam = seam, .belief = animalsBelief()}; }
+		JoinedGround ground() const { return {.version = newest, .meshes = meshes(), .seam = seam, .belief = animalsBelief()}; }
 
 		void  keepState(Layer changed);
 		State stateNamed(std::uint64_t version) const;
@@ -127,10 +134,11 @@ namespace prototype {
 		WaitClock&		  waits;
 		Budgets			  budgets;
 		Kept			  keeps;
+		SeparateOptions	  options;
 
 		DetailedGround			  detailed;
 		geometry::globe::KindMesh sparse;
-		Seam					  seam;	  // the route worker's
+		Seam					  seam; // the route worker's
 		AskQueue				  asks;
 		RingBook				  rings;
 		KindRoutes				  routes; // colonists'
@@ -154,8 +162,9 @@ namespace prototype {
 		std::array<Side, 2>						  sides;
 		std::optional<SliceRecord>				  slice;
 		bool									  isSliceOnBoth = false;
-		std::vector<geometry::globe::PatchReport> reports; // the colonists' routes haven't been told of
-		GroundChanges							  changes; // nor the animals' of these
+		bool									  isAnimalsTurn = false; // the route worker's: who goes on where the last turn stopped
+		std::vector<geometry::globe::PatchReport> reports;				 // the colonists' routes haven't been told of
+		GroundChanges							  changes;				 // nor the animals' of these
 		std::vector<Landing>					  landings;
 		std::vector<PatchRecord>				  patches;
 		std::vector<SliceRecord>				  slices;

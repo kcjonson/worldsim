@@ -27,7 +27,11 @@ namespace prototype {
 			{"merged", "the same with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Merged); }},
 			{"separate", "variant three: active chunks' ground and water in a mesh of their own, and animals' routes over both by gates", true, true, true,
-			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<SeparateMesh>(args); }},
+			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<SeparateMesh>(args); }, 1.1},
+			{"separate-exact", "the same with animals' routes the shortest through any gates", true, true, true,
+			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<SeparateMesh>(args, SeparateOptions{.within = 1.0}); }, 1.0},
+			{"separate-first", "the same as separate with colonists' routes before animals'", true, true, true,
+			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<SeparateMesh>(args, SeparateOptions{.isColonistsFirst = true}); }, 1.1},
 		};
 		return all;
 	}

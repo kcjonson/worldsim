@@ -223,6 +223,9 @@ namespace prototype {
 		bool		keepsKindsApart = true; // its colonists keep to detailed ground
 		bool		changesInPlace = false; // under its searches, so an answer may name a later version than its search began on
 		std::unique_ptr<MeshVariant> (*make)(const VariantArgs& args);
+		// For one whose animals' ways are put together over two meshes: how many times the best of those it can make one may be, and
+		// AnimalWays.h's checks hold it to that. 0 for one mesh, where they are the search's own and as long as any other's.
+		double waysWithin = 0.0;
 	};
 	const std::vector<VariantEntry>& allVariants();
 	const VariantEntry&				 variantNamed(const std::string& name); // throws std::runtime_error

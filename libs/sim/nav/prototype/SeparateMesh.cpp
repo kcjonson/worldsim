@@ -52,7 +52,9 @@ namespace prototype {
 						continue;
 					}
 					if (!here) {
-						here = SideFacts{.kind = kind, .blocker = at.faceBlocker, .opening = at.faceOpening, .isFord = isInFord(mesh, triangle)};
+						here = SideFacts{
+							.kind = kind, .blocker = at.faceBlocker, .opening = at.faceOpening, .isFord = isInFord(mesh, triangle)
+						};
 					}
 					facts.push_back({mesh.vertices()[at.v[edge]], mesh.vertices()[at.v[(edge + 1) % 3]], *here});
 				}
@@ -76,12 +78,13 @@ namespace prototype {
 
 	} // namespace
 
-	SeparateMesh::SeparateMesh(const VariantArgs& args)
+	SeparateMesh::SeparateMesh(const VariantArgs& args, const SeparateOptions& options)
 		: map(args.map),
 		  play(args.play),
 		  waits(args.waits),
 		  budgets(args.budgets),
 		  keeps(args.keeps),
+		  options(options),
 		  detailed{KindMesh(args.map.country().planet), Solids(args.map.country().planet)},
 		  sparse(args.map.country().planet),
 		  seam(kMoverRadiusMillimeters),
@@ -123,7 +126,8 @@ namespace prototype {
 
 	void SeparateMesh::noteChunks(const Requests& requests) {
 		for (const std::int32_t chunk : requests.chunksOut) {
-			const auto waiting = std::ranges::find_if(chunkEvents, [chunk](const ChunkEvent& each) { return each.chunk == chunk && each.isIn; });
+			const auto waiting =
+				std::ranges::find_if(chunkEvents, [chunk](const ChunkEvent& each) { return each.chunk == chunk && each.isIn; });
 			if (waiting != chunkEvents.end()) {
 				chunkEvents.erase(waiting);
 				landings.push_back({AskKind::ChunkIn, static_cast<std::uint32_t>(chunk)});
@@ -140,7 +144,9 @@ namespace prototype {
 	SeparateMesh::Patch SeparateMesh::gatherDetailed(const GatherArgs& budget) {
 		Patch	   change;
 		GatherArgs args = budget;
-		args.isCovered = [this](const GroundAsk& ask) { return detailed.mesh.groundCovers(ask.outline.ring); };
+		args.isCovered = [this](const GroundAsk& ask) {
+			return detailed.mesh.groundCovers(ask.outline.ring);
+		};
 		args.coverVersion = detailed.mesh.epoch();
 		change.batch = asks.gather(args);
 		landings.insert(landings.end(), change.batch.done.begin(), change.batch.done.end());
@@ -285,7 +291,9 @@ namespace prototype {
 	// As InPlaceMesh::isSearchDue.
 	bool SeparateMesh::isSearchDue() {
 		const auto stepsIn = static_cast<std::int64_t>(now - slice->startedAt);
-		const auto isLater = [&] { return static_cast<std::int64_t>(budgets.stepsForSearch(workSoFar())) > stepsIn; };
+		const auto isLater = [&] {
+			return static_cast<std::int64_t>(budgets.stepsForSearch(workSoFar())) > stepsIn;
+		};
 		if (!routeWorker.isBusy()) {
 			return !isLater();
 		}
@@ -316,23 +324,44 @@ namespace prototype {
 		if (sides[kDetailed].isBeingMade() || (!hasColonists && !hasAnimals)) {
 			return;
 		}
+		collectAnswers(); // so that the tickets left are those with a search
 		slice = SliceRecord{.startedAt = now};
 		isSliceOnBoth = hasAnimals;
-		routeWorker.start([this, on = ground(), hasColonists, hasAnimals] {
+		routeWorker.start([this, on = ground(), colonists = colonistTickets.size(), hasAnimals] {
 			const WorkTimer timer(slice->time);
-			runSlice(on, hasColonists, hasAnimals, budgets.search * budgets.searchTurn);
+			runSlice(on, colonists, hasAnimals, budgets.search * budgets.searchTurn);
 		});
 	}
 
-	// Colonists first, but for a quarter that animals have for certain.
-	void SeparateMesh::runSlice(const JoinedGround& on, bool hasColonists, bool hasAnimals, std::int64_t most) {
-		std::int64_t left = most;
-		if (hasColonists) {
-			left -= routes.runSlice(on.meshes.detailed.view(), hasAnimals ? most / 4 * 3 : most);
-		}
+	// By turns, each kind for as many of a queue's quanta as it has searches: what they would have in one queue. Or colonists
+	// first, but for a quarter that animals have for certain.
+	void SeparateMesh::runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most) {
+		const geometry::globe::KindView view = on.meshes.detailed.view();
 		if (hasAnimals) {
 			animals.owe(seam.refresh(on.meshes, on.belief));
-			animals.runSlice(on, left);
+		}
+		std::int64_t left = most;
+		if (options.isColonistsFirst) {
+			left -= colonists > 0 ? routes.runSlice(view, hasAnimals ? most / 4 * 3 : most) : 0;
+			if (hasAnimals) {
+				animals.runSlice(on, left);
+			}
+			return;
+		}
+		constexpr std::int64_t kLeastWork = 2; // that KindRoutes begins a turn with
+		bool				   hasColonists = colonists > 0;
+		while (left >= kLeastWork && (hasColonists || hasAnimals)) {
+			const bool		   isAnimals = hasAnimals && (isAnimalsTurn || !hasColonists);
+			const std::size_t  searches = std::max<std::size_t>(1, isAnimals ? animals.runningCount() : colonists);
+			const std::int64_t share = std::min<std::int64_t>(left, static_cast<std::int64_t>(searches) * nav::kRouteQuantum);
+			const std::int64_t spent = isAnimals ? animals.runSlice(on, share) : routes.runSlice(view, share);
+			left -= spent;
+			isAnimalsTurn = !isAnimals;
+			if (isAnimals) {
+				hasAnimals = animals.runningCount() > 0;
+			} else {
+				hasColonists = share - spent < kLeastWork; // else it ran out of searches
+			}
 		}
 	}
 
@@ -361,11 +390,11 @@ namespace prototype {
 		if (!sides[kDetailed].patch) {
 			const std::int64_t span = budgets.span;
 			Patch			   next = gatherDetailed(
-				{.grounds = budgets.grounds * span,
-				 .solids = budgets.solids * span,
-				 .removals = budgets.removals * span,
-				 .holdGrounds = routes.holdsGrounds() || animals.holdsGrounds()}
-			);
+				 {.grounds = budgets.grounds * span,
+							  .solids = budgets.solids * span,
+							  .removals = budgets.removals * span,
+							  .holdGrounds = routes.holdsGrounds() || animals.holdsGrounds()}
+			 );
 			if (!next.isEmpty()) {
 				sides[kDetailed].gathered = std::move(next);
 			}
@@ -384,7 +413,9 @@ namespace prototype {
 	// ---- Routes
 
 	bool SeparateMesh::isChunkComing(const Place& place) const {
-		const auto isArriving = [chunk = map.chunkAt(place)](const ChunkEvent& event) { return event.isIn && event.chunk == chunk; };
+		const auto isArriving = [chunk = map.chunkAt(place)](const ChunkEvent& event) {
+			return event.isIn && event.chunk == chunk;
+		};
 		const auto& gathered = sides[kSparse].gathered;
 		return std::ranges::any_of(chunkEvents, isArriving) || (gathered && std::ranges::any_of(gathered->events, isArriving));
 	}
@@ -393,14 +424,23 @@ namespace prototype {
 		joinPatch(kDetailed, WaitFor::Another);
 		if (route.who == Traveller::Colonist) {
 			const RouteAsk ask{
-				.isHopeless = route.isHopeless, .start = route.start, .goals = route.goals, .radiusMillimeters = kMoverRadiusMillimeters, .belief = {}
+				.isHopeless = route.isHopeless,
+				.start = route.start,
+				.goals = route.goals,
+				.radiusMillimeters = kMoverRadiusMillimeters,
+				.belief = {}
 			};
 			colonistTickets.emplace(routes.request(detailed.mesh, ask, [&](const Place& place) { return asks.isComing(place); }), route.id);
 			return;
 		}
 		joinPatch(kSparse, WaitFor::Another);
 		const JoinedArgs ask{
-			.start = route.start, .goal = route.goals.front(), .radiusMillimeters = kMoverRadiusMillimeters, .isFromStart = route.isHopeless
+			.start = route.start,
+			.goal = route.goals.front(),
+			.radiusMillimeters = kMoverRadiusMillimeters,
+			.within = options.within,
+			.isFromStart = route.isHopeless,
+			.spendsAsOneMesh = route.isHopeless
 		};
 		animalTickets.emplace(
 			animals.request(ground(), ask, [&](const Place& place) { return asks.isComing(place) || isChunkComing(place); }), route.id
@@ -485,7 +525,7 @@ namespace prototype {
 			noteReports();
 			const bool hasColonists = routes.admit(now);
 			const bool hasAnimals = animals.admit(now);
-			runSlice(ground(), hasColonists, hasAnimals, kEnough);
+			runSlice(ground(), hasColonists ? colonistTickets.size() : 0, hasAnimals, kEnough);
 			collectAnswers();
 		} while (!colonistTickets.empty() || !animalTickets.empty());
 	}
@@ -542,7 +582,7 @@ namespace prototype {
 	}
 
 	void SeparateMesh::keepState(Layer changed) {
-		constexpr std::size_t kMostKept = 16;
+		constexpr std::size_t kLeastKept = 16;
 		if (keeps != Kept::Few) {
 			return;
 		}
@@ -555,7 +595,9 @@ namespace prototype {
 			next.sparse = std::make_shared<const KindMesh>(sparse);
 		}
 		states.push_back(std::move(next));
-		if (states.size() > kMostKept) {
+		// And whatever an animal's answer still to come may name.
+		const std::uint64_t oldest = animals.oldestNamed();
+		while (states.size() > kLeastKept && states.front().version < oldest) {
 			states.pop_front();
 		}
 	}
@@ -563,7 +605,9 @@ namespace prototype {
 	SeparateMesh::State SeparateMesh::stateNamed(std::uint64_t version) const {
 		if (keeps == Kept::Newest && version == newest) {
 			return {
-				.version = version, .sparse = {std::shared_ptr<const void>(), &sparse}, .detailed = {std::shared_ptr<const void>(), &detailed}
+				.version = version,
+				.sparse = {std::shared_ptr<const void>(), &sparse},
+				.detailed = {std::shared_ptr<const void>(), &detailed}
 			};
 		}
 		const auto found = std::ranges::find(states, version, &State::version);
@@ -581,12 +625,19 @@ namespace prototype {
 		const Place& goal = isBackwards ? route.start : route.goals.front();
 		if (route.who == Traveller::Colonist) {
 			auto found = geometry::globe::pathThrough(
-				on.detailed->mesh.view(), start, goal, kMoverRadiusMillimeters, BeliefFilter{}, isFromStart ? 0 : geometry::nav::kGoalSidePhase
+				on.detailed->mesh.view(),
+				start,
+				goal,
+				kMoverRadiusMillimeters,
+				BeliefFilter{},
+				isFromStart ? 0 : geometry::nav::kGoalSidePhase
 			);
 			if (!found.reachable) {
 				return std::nullopt;
 			}
-			return FoundWay{.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)};
+			return FoundWay{
+				.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)
+			};
 		}
 		const TwoMeshes both{.sparse = *on.sparse, .detailed = on.detailed->mesh, .solids = on.detailed->solids};
 		// Its gates made fresh, so that an answer found by gates that were kept up is held to these.
@@ -594,9 +645,17 @@ namespace prototype {
 			freshSeam.emplace(version, Seam(kMoverRadiusMillimeters));
 			freshSeam->second.refresh(both, animalsBelief());
 		}
-		JoinedSearch search({.start = start, .goal = goal, .radiusMillimeters = kMoverRadiusMillimeters, .isFromStart = isFromStart});
+		JoinedSearch search(
+			{.start = start,
+			 .goal = goal,
+			 .radiusMillimeters = kMoverRadiusMillimeters,
+			 .within = options.within,
+			 .isFromStart = isFromStart}
+		);
 		while (!search.isEnded()) {
-			search.step({.version = version, .meshes = both, .seam = freshSeam->second, .belief = animalsBelief()}, nav::kRouteWorkPerSlice);
+			search.step(
+				{.version = version, .meshes = both, .seam = freshSeam->second, .belief = animalsBelief()}, nav::kRouteWorkPerSlice
+			);
 		}
 		if (search.waypoints().empty()) {
 			return std::nullopt;
