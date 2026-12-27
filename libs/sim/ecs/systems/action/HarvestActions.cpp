@@ -99,6 +99,12 @@ namespace ecs {
 		return drawn;
 	}
 
+	bool ActionSystem::stillGivesUp(EntityID source, EntityID item, EntityID taker) const {
+		const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, source));
+		const bool	somebodyElses = laidBy != nullptr ? laidBy->colonist != taker : world->hasComponent<Task>(source);
+		return !somebodyElses || holderToTakeFrom(*world, taker, item) == source;
+	}
+
 	void ActionSystem::takenFrom(EntityID carrier, EntityID item) {
 		const auto* at = world->getComponent<Location>(carrier);
 		auto*		task = world->getComponent<Task>(carrier);
@@ -138,6 +144,16 @@ namespace ecs {
 			}
 			if (source.sourceStorageId == static_cast<uint64_t>(taker)) {
 				return drawToHand(inventory, source.uniqueItem, colonistPosition);
+			}
+			// Somebody he takes it from may have been told to keep it, or have moved off from where he came up to them.
+			const auto holder = static_cast<EntityID>(source.sourceStorageId);
+			if (holder != kInvalidEntity && world->isAlive(holder)) {
+				const auto* at = world->hasComponent<Task>(holder) ? world->getComponent<Location>(holder) : nullptr;
+				if (!stillGivesUp(holder, source.uniqueItem, taker) ||
+					(at != nullptr && world::distanceMeters(at->point, source.sourcePosition) > kSameSpotMeters)) {
+					LOG_DEBUG(Engine, "[Action] Item %llu can't be taken from entity %llu any more", static_cast<unsigned long long>(source.uniqueItem), static_cast<unsigned long long>(holder));
+					return false;
+				}
 			}
 		}
 

@@ -364,10 +364,15 @@ namespace ecs {
 
 		/// `tool`, his own, is at `place`, which he remembers.
 		void rememberOwnTool(EntityID tool, PlaceKey place) {
-			std::erase_if(ownToolPlaces, [tool](const OwnToolPlace& each) { return each.tool == tool; });
+			forgetOwnTool(tool);
 			if (knownWorldEntities.contains(place)) {
 				ownToolPlaces.push_back({.tool = tool, .place = place});
 			}
+		}
+
+		/// `tool` is no longer where he knew it to be.
+		void forgetOwnTool(EntityID tool) {
+			std::erase_if(ownToolPlaces, [tool](const OwnToolPlace& each) { return each.tool == tool; });
 		}
 
 		/// Clear all memory

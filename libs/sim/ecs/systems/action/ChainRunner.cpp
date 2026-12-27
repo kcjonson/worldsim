@@ -976,7 +976,7 @@ namespace ecs {
 				const bool	byId = target.kind() == ChainTarget::Kind::StorageContainer && target.uniqueItem != kInvalidEntity;
 				const auto* goods = byId ? goodsAt(*world, target.entity()) : nullptr;
 				const bool	gone =
-					(byId && (goods == nullptr || !holdsItem(*goods, target.uniqueItem))) ||
+					(byId && (goods == nullptr || !holdsItem(*goods, target.uniqueItem) || !stillGivesUp(target.entity(), target.uniqueItem, actor.entity))) ||
 					(target.thing() != nullptr && actor.memory.getWorldEntity(*target.thing()) == nullptr) ||
 					((target.kind() == ChainTarget::Kind::StorageContainer || target.kind() == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||

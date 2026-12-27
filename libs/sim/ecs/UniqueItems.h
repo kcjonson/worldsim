@@ -52,7 +52,8 @@ namespace ecs {
 	void rememberOwnBed(World& world, EntityID bed);
 
 	/// The owner of `tool` knows where it is, seen or not: the pile it lies in, or the storage container that holds it unless
-	/// that is in its crate. Nothing for a tool with no owner, or on somebody.
+	/// that is in its crate. On somebody, it is no longer where they knew it to
+	/// be. Nothing for a tool with no owner.
 	void rememberOwnTool(World& world, EntityID tool);
 
 	/// Whether `colonist` last knew a tool of his to lie at `place` and nothing lies there now, which he learns by going there.

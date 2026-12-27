@@ -513,6 +513,9 @@ private:
 	[[nodiscard]] EntityID placedItemAt(const ChainTarget& target) const;
 	/// `step` would use a placed item (a bed) that is another colonist's by now.
 	[[nodiscard]] bool usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const;
+	/// `item` is still `taker`'s to take from `source`, when that is a colonist or somebody else's laid-by pack
+	/// (holderToTakeFrom). Always so of any other source.
+	[[nodiscard]] bool stillGivesUp(EntityID source, EntityID item, EntityID taker) const;
 	/// `item` has been taken off `carrier`, or out of the pack they laid by, by its owner: a cut they are at with it ends, and so does
 	/// a haul of nothing else.
 	void takenFrom(EntityID carrier, EntityID item);

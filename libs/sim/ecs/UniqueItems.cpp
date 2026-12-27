@@ -3,6 +3,7 @@
 #include "ColonyClothing.h"
 #include "ColonyMembership.h"
 #include "LoosePileIndex.h"
+#include "Ownership.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -159,8 +160,11 @@ namespace ecs {
 		} else if (appearance != nullptr && world.hasComponent<StorageConfiguration>(where->holder)) {
 			place = rememberPlaced(world, owner, where->holder, appearance->defName);
 		}
+		auto* memory = world.getComponent<Memory>(owner);
 		if (place.has_value()) {
-			world.getComponent<Memory>(owner)->rememberOwnTool(tool, *place);
+			memory->rememberOwnTool(tool, *place);
+		} else if (memory != nullptr && carrierOf(world, tool) != kInvalidEntity) {
+			memory->forgetOwnTool(tool);
 		}
 	}
 

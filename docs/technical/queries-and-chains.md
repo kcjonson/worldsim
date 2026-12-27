@@ -2034,7 +2034,9 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   asleep included, it is a row of `<from container="tool"/>` for him alone (`listGivenTools`), at the colonist, or at the
   pack they laid by, so it is held to the distance, the verdict, and the way there of any other tool, and claimed by its id.
   He takes it from beside them as he would come up to a creature. They aren't followed: between actions they set it down
-  (`setDownOthersThings`), and should they move, or it leave them, the walk's query is asked again. The take ends their cut
+  (`setDownOthersThings`), and should they move, or it leave them, the walk's query is asked again. The
+  take asks once more that it is still his to take from them and that they are where he came up to them, and otherwise
+  fails, so one shared again or given on stays put. The take ends their cut
   when they have no other tool for it, and a haul that was of nothing else (`ActionSystem::takenFrom`). A sleeper sleeps on.
 - Where he knows it is: in storage, by the colony's list. Loose, where he remembers a pile and it lies there, or the
   place he last knew it at (`Memory::ownToolPlaces`) with nothing lying there now, which he can't know. That place is
