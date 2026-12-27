@@ -1,0 +1,53 @@
+#pragma once
+
+// A checksum of the simulation's state, one sum for each part of it, so two runs that differ say where they first did.
+// The same state gives the same sums whatever order the component pools and hash maps hold it in.
+// docs/technical/simulation-threading.md (Checking a game against itself) says what it is for.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace construction {
+	class ConstructionWorld;
+}
+
+namespace ecs {
+
+	class World;
+
+	/// In the order a difference tends to spread, so of the parts that differ in one update the first is nearest the cause.
+	enum class ChecksumPart : uint8_t {
+		Clock,
+		Random, // the generators of the decision, the actions, and the thoughts
+		Routes, // what each mover is walking to and along
+		Positions,
+		Memories,
+		Needs,
+		Tasks,		 // tasks, their chains, and the actions running
+		Inventories, // what is carried, stored, and lying about, and whose it is
+		Goals,		 // goals, claims, and marks, and what the player set that makes them
+		Construction,
+	};
+	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Construction) + 1;
+
+	[[nodiscard]] const char* checksumPartName(ChecksumPart part);
+
+	struct SimulationChecksum {
+		std::array<uint64_t, kChecksumParts> parts{};
+
+		[[nodiscard]] uint64_t	of(ChecksumPart part) const { return parts[static_cast<std::size_t>(part)]; }
+		[[nodiscard]] uint64_t& of(ChecksumPart part) { return parts[static_cast<std::size_t>(part)]; }
+
+		[[nodiscard]] std::vector<ChecksumPart> partsUnlike(const SimulationChecksum& other) const;
+
+		bool operator==(const SimulationChecksum&) const = default;
+	};
+
+	/// The state as it stands between two updates. `construction` may be null for a world with none. The goals are the
+	/// process's (GoalTaskRegistry), so only one world's sum means anything at a time.
+	[[nodiscard]] SimulationChecksum checksumOf(const World& world, const construction::ConstructionWorld* construction);
+
+} // namespace ecs
