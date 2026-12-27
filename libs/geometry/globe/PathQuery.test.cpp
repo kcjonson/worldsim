@@ -910,7 +910,7 @@ TEST(GlobePathQuery, OnlyPathThroughReadsTheLabels) {
 	EXPECT_EQ(search.step(split.view(), nav::kRunToEnd), nav::SearchProgress::Exhausted);
 	EXPECT_GT(search.result().nodesExpanded, 0);
 	const PathResult across = pathThrough(split.view(), start, goal, 0);
-	EXPECT_EQ(across.stop, nav::PathStop::NoPath);
+	EXPECT_FALSE(across.reachable);
 	EXPECT_EQ(across.nodesExpanded, 0);
 
 	const globe::PatchableMesh room = meshOf(
@@ -920,7 +920,7 @@ TEST(GlobePathQuery, OnlyPathThroughReadsTheLabels) {
 		 box(1.8, 4, 2, 6, true, 11)}
 	);
 	const PathResult sealed = pathThrough(room.view(), start, goal, 0);
-	EXPECT_EQ(sealed.stop, nav::PathStop::NoPath);
+	EXPECT_FALSE(sealed.reachable);
 	EXPECT_GT(sealed.nodesExpanded, 0);
 }
 

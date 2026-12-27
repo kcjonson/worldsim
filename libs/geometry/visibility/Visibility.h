@@ -60,8 +60,8 @@ namespace geometry {
 	bool simpleAround(const Ring& ring, const Vec2i64& centre);
 
 	// One-off line of sight: is the segment observer->target unobstructed by any
-	// occluder (and within sightRadiusMm)? For AI canSee() and candidate tests
-	// that don't want the full polygon. Exact (uses intersectSegments).
+	// occluder (and within sightRadiusMm)? What tests check sight against. Exact
+	// (uses intersectSegments).
 	bool hasLineOfSight(const Vec2i64& observer, const Vec2i64& target, std::int64_t sightRadiusMm,
 						const std::vector<OccluderSegment>& occluders);
 

@@ -1,5 +1,6 @@
 #include "Arrangement.h"
 #include "../core/Vec2i64.h"
+#include "../nav/NavMeshDumpRings.test.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -524,6 +525,53 @@ TEST(Arrangement, RoundedCutsSharingAnXFollowTheSegment) {
 	EXPECT_TRUE(hasEdge(arr, {12, 25}, {12, 26})) << canonical(arr);
 	EXPECT_TRUE(hasEdge(arr, {12, 26}, {10, 29})) << canonical(arr);
 	EXPECT_FALSE(hasEdge(arr, {14, 22}, {12, 26})) << canonical(arr);
+}
+
+// Rings captured from the running game, hundreds of them at once: no crossings, no vertex
+// inside an edge.
+TEST(Arrangement, RingsFromTheGameYieldPslg) {
+	for (const std::vector<nav::testdata::DumpRing>* dump :
+		 {&nav::testdata::streamingPinchDump(), &nav::testdata::manyObstaclesDump(), &nav::testdata::farRegionDump()}) {
+		std::vector<InputSegment> segments;
+		for (const nav::testdata::DumpRing& r : *dump) {
+			for (std::size_t i = 0; i < r.ring.size(); ++i) {
+				segments.push_back({r.ring[i], r.ring[(i + 1) % r.ring.size()], r.provenanceId});
+			}
+		}
+		const Arrangement arr = buildArrangement(segments);
+
+		// Sweep in x so only edges whose x-extents overlap are compared.
+		struct Span {
+			std::int64_t lo;
+			std::int64_t hi;
+			std::size_t	 edge;
+		};
+		std::vector<Span> spans;
+		for (std::size_t e = 0; e < arr.edges.size(); ++e) {
+			const Vec2i64& a = arr.vertices[arr.edges[e].from];
+			const Vec2i64& b = arr.vertices[arr.edges[e].to];
+			spans.push_back({std::min(a.x, b.x), std::max(a.x, b.x), e});
+		}
+		std::sort(spans.begin(), spans.end(), [](const Span& s, const Span& t) { return s.lo < t.lo; });
+		int bad = 0;
+		for (std::size_t i = 0; i < spans.size(); ++i) {
+			const ArrangementEdge& ei = arr.edges[spans[i].edge];
+			for (std::size_t k = i + 1; k < spans.size() && spans[k].lo <= spans[i].hi; ++k) {
+				const ArrangementEdge& ek = arr.edges[spans[k].edge];
+				const SegmentIntersection r =
+					intersectSegments(arr.vertices[ei.from], arr.vertices[ei.to], arr.vertices[ek.from], arr.vertices[ek.to]);
+				if (r.relation == SegmentRelation::Disjoint) {
+					continue;
+				}
+				const bool sharedEndpoint = r.relation == SegmentRelation::EndpointTouch &&
+											(ei.from == ek.from || ei.from == ek.to || ei.to == ek.from || ei.to == ek.to);
+				if (!sharedEndpoint) {
+					++bad;
+				}
+			}
+		}
+		EXPECT_EQ(bad, 0) << "edges meeting other than at a shared endpoint";
+	}
 }
 
 // Splits are taken from the current pieces, not the originals, so each level of

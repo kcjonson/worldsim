@@ -4,8 +4,8 @@
 #include <cstdint>
 
 // Integer division rounded toward negative infinity. C++ `/` truncates toward
-// zero, which puts world-mm coordinates on either side of zero in the same cell;
-// these give the lattice cell, tile, or chunk a coordinate falls in.
+// zero, which puts coordinates on either side of zero in the same cell; these give
+// the cell a coordinate falls in.
 
 namespace geometry {
 

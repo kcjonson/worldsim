@@ -68,8 +68,8 @@ namespace geometry::nav {
 	// As globe/PathQuery.h's.
 	std::int32_t standingTriangle(const NavView& mesh, const Vec2i64& p, const BeliefFilter& belief = {});
 	PathResult pathThrough(const NavView& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
-						   const BeliefFilter& belief = {}, const PathLimits& limits = {});
+						   const BeliefFilter& belief = {});
 	PathResult pathThrough(const NavMesh& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
-						   const BeliefFilter& belief = {}, const PathLimits& limits = {});
+						   const BeliefFilter& belief = {});
 
 } // namespace geometry::nav

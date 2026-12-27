@@ -35,7 +35,6 @@ namespace {
 	constexpr std::int64_t kWater	  = -1;
 	constexpr std::int64_t kPlaced	  = -2;
 	constexpr std::int64_t kBorder	  = -3;
-	constexpr std::int64_t kFootprint = -5;
 	constexpr std::int64_t kWall	  = 7;
 
 	NavInputPolygon blocked(std::vector<Vec2i64> ring, std::int64_t tag = kPlaced, bool holeCapable = false) {
@@ -119,7 +118,7 @@ namespace {
 		std::vector<std::int32_t> flood(static_cast<std::size_t>(slots), -1);
 		std::int32_t			  count = 0;
 		for (std::int32_t s = 0; s < slots; ++s) {
-			if (!view.isLive(s) || !comps.passable(view.triangle(s)) || flood[static_cast<std::size_t>(s)] >= 0) {
+			if (!view.isLive(s) || !terrainTraversable(view.triangle(s)) || flood[static_cast<std::size_t>(s)] >= 0) {
 				continue;
 			}
 			const std::int32_t		  id = count++;
@@ -127,7 +126,7 @@ namespace {
 			flood[static_cast<std::size_t>(s)] = id;
 			for (std::size_t head = 0; head < queue.size(); ++head) {
 				for (const std::int32_t nb : view.triangle(queue[head]).neighbor) {
-					if (nb >= 0 && flood[static_cast<std::size_t>(nb)] < 0 && comps.passable(view.triangle(nb))) {
+					if (nb >= 0 && flood[static_cast<std::size_t>(nb)] < 0 && terrainTraversable(view.triangle(nb))) {
 						flood[static_cast<std::size_t>(nb)] = id;
 						queue.push_back(nb);
 					}
@@ -394,10 +393,9 @@ namespace {
 	// Rings meant to cut the ground: bars, boxes, a closed pen of four bars (a pocket),
 	// and water with an island, under every tag class the labels distinguish.
 	std::vector<NavInputPolygon> randomRings(std::mt19937& rng) {
-		static constexpr std::int64_t kTags[] = {kPlaced, kPlaced, kPlaced, kWall, kFootprint};
-		const std::int64_t			  tag	  = kTags[pick(rng, 5)];
-		const std::int64_t			  x		  = between(rng, -10, 2 * kSquare - 40);
-		const std::int64_t			  y		  = between(rng, -10, kSquare - 40);
+		const std::int64_t tag = pick(rng, 5) < 3 ? kPlaced : kWall;
+		const std::int64_t x = between(rng, -10, 2 * kSquare - 40);
+		const std::int64_t y = between(rng, -10, kSquare - 40);
 		// Height is drawn before width: argument evaluation order is unspecified, and the pinned histories assume this one.
 		switch (pick(rng, 5)) {
 			case 0: {
@@ -451,7 +449,7 @@ namespace {
 	// is checked against a flood and its report against the mesh it changed.
 	void runSequence(std::uint32_t seed, int steps, Totals& totals) {
 		std::mt19937		rng(seed);
-		PatchableMesh		mesh(earth(), {.componentOpenTags = {kFootprint}});
+		PatchableMesh		mesh(earth());
 		const NavInputPolygon west = bounds(rect(0, 0, kSquare, kSquare));
 		const NavInputPolygon east = bounds(rect(kSquare, 0, 2 * kSquare, kSquare));
 		std::vector<NavInputPolygon> base = posts(rng, 0);
@@ -527,7 +525,7 @@ namespace {
 } // namespace
 
 // The randomized check the labels are built on: after every add, remove, and move (bounds
-// arriving and leaving, bars cutting the ground, water, walls, footprints), the labels equal
+// arriving and leaving, bars cutting the ground, water, walls), the labels equal
 // a from-scratch flood. The totals show splits, merges, and new components all happened.
 TEST(MeshComponents, LabelsEqualAFloodAfterEveryPatch) {
 	Totals totals;
@@ -552,14 +550,16 @@ TEST(MeshComponents, LabelsEqualAFloodAfterEveryPatch) {
 // Real game rings: placed obstacles in and out over ground with water. Labels stay a flood's,
 // and the per-patch flood work stays local.
 TEST(MeshComponents, RealRingsObstaclesInAndOut) {
-	namespace td = geometry::nav::testdata;
+	ASSERT_EQ(testdata::realBorderRing().size(), 4U) << "fixture corrupted";
+	ASSERT_EQ(testdata::realWaterRing().size(), 564U) << "fixture corrupted";
+	ASSERT_EQ(testdata::realObstacleRings().size(), 637U) << "fixture corrupted";
 	PatchableMesh mesh(earth());
-	patch(mesh, adding({bounds(td::realBorderRing()), blocked(td::realWaterRing(), kWater, true)}));
+	patch(mesh, adding({bounds(testdata::realBorderRing()), blocked(testdata::realWaterRing(), kWater, true)}));
 	ASSERT_TRUE(matchesFlood(mesh));
 	std::mt19937		rng(5);
 	std::vector<RingId> placed;
 	Totals				totals;
-	const auto&			obstacles = td::realObstacleRings();
+	const auto&			obstacles = testdata::realObstacleRings();
 	for (std::size_t i = 0; i < obstacles.size(); ++i) {
 		const PatchReport r = patch(mesh, adding({blocked(obstacles[i])}));
 		placed.push_back(r.added.front());
@@ -588,8 +588,8 @@ TEST(MeshComponents, RealRingsObstaclesInAndOut) {
 // near the bar and the kept ground either side keeps its label.
 namespace {
 
-	PatchableMesh postedStrip(std::vector<std::int64_t> componentOpenTags = {}) {
-		PatchableMesh				 mesh(earth(), {.componentOpenTags = std::move(componentOpenTags)});
+	PatchableMesh postedStrip() {
+		PatchableMesh				 mesh(earth());
 		std::vector<NavInputPolygon> rings{bounds(rect(0, 0, 200, 40))};
 		for (std::int64_t y = 5; y < 40; y += 10) {
 			for (std::int64_t x = 5; x < 200; x += 10) {
@@ -628,18 +628,15 @@ TEST(MeshComponents, WallsReadOpenObstaclesSplit) {
 	EXPECT_TRUE(matchesFlood(mesh));
 }
 
-// The label rule is a tag class: a footprint across the ground cuts nothing when its tag is
-// one the labels read as open, and cuts like any obstacle when it is not.
-TEST(MeshComponents, OpenTagClassNeverCuts) {
-	for (const bool footprintsOpen : {true, false}) {
-		PatchableMesh mesh = postedStrip(footprintsOpen ? std::vector<std::int64_t>{kFootprint} : std::vector<std::int64_t>{});
-		const std::uint64_t before = mesh.components().epoch();
-		patch(mesh, adding({blocked(rect(99, 0, 102, 40), kFootprint)}));
-		EXPECT_EQ(mesh.components().sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(190, 20))), footprintsOpen);
-		EXPECT_EQ(mesh.components().lastUpkeep().splits, footprintsOpen ? 0 : 1);
-		EXPECT_EQ(mesh.components().epoch() != before, !footprintsOpen) << "an arriving footprint moves the epoch only by a split";
-		EXPECT_TRUE(matchesFlood(mesh));
-	}
+// An arriving obstacle opens nothing, so the epoch moves only because it splits the ground.
+TEST(MeshComponents, AnObstacleThatSplitsMovesTheEpoch) {
+	PatchableMesh		mesh   = postedStrip();
+	const std::uint64_t before = mesh.components().epoch();
+	EXPECT_FALSE(patch(mesh, adding({blocked(rect(99, 0, 102, 40))})).opens);
+	EXPECT_FALSE(mesh.components().sameComponent(mesh.locate(at(10, 20)), mesh.locate(at(190, 20))));
+	EXPECT_EQ(mesh.components().lastUpkeep().splits, 1);
+	EXPECT_NE(mesh.components().epoch(), before);
+	EXPECT_TRUE(matchesFlood(mesh));
 }
 
 // An obstacle arriving in open ground closes only: no split, epoch kept. Ground arriving,

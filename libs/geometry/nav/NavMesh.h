@@ -124,7 +124,6 @@ namespace geometry::nav {
 	struct NavTriangle {
 		std::array<std::uint32_t, 3> v;				 // CCW vertex indices into NavMesh::vertices
 		std::array<std::int32_t, 3>	 neighbor;		 // triangle across edge (v[i],v[(i+1)%3]); -1 = boundary
-		std::array<std::int64_t, 3>	 edgeProvenance; // provenance of constraint edge i, else kNoProvenance
 		std::array<std::int64_t, 3>	 edgeOpening;	 // door openingId if edge i is a portal, else kNoOpening
 
 		// Demyen corridor width keyed by APEX vertex: edgePairWidthMm[i] is the max
@@ -150,8 +149,7 @@ namespace geometry::nav {
 		// (faceBlocker is then the hosting segment id); else kNoOpening.
 		std::int64_t faceOpening = kNoOpening;
 
-		// The wall gate's stored state, after the fields every search reads, so the first 136
-		// bytes keep main's layout and offsets.
+		// The wall gate's stored state, after the fields every search reads.
 		// The same width as edgePairWidthMm against every face that is not floor, walls and
 		// doors included.
 		std::array<std::int64_t, 3> edgePairWallWidthMm		 = {kUnconstrainedWidth, kUnconstrainedWidth, kUnconstrainedWidth};
@@ -261,9 +259,8 @@ namespace geometry::nav {
 	// Why a triangle id is in a patch's changes; one id can carry several.
 	constexpr std::uint8_t kTriangleFreed	= 1 << 0; // its old triangle is gone
 	constexpr std::uint8_t kTriangleCreated = 1 << 1; // it holds a triangle the patch made
-	constexpr std::uint8_t kTriangleFlipped = 1 << 2; // a flip at the hole's boundary remade it (freed and created too)
-	constexpr std::uint8_t kTriangleBorder	= 1 << 3; // kept, but what lies across one of its edges changed or went
-	constexpr std::uint8_t kTriangleWidths	= 1 << 4; // refreshWidths changed one of its corridor widths
+	constexpr std::uint8_t kTriangleBorder	= 1 << 2; // kept, but what lies across one of its edges changed or went
+	constexpr std::uint8_t kTriangleWidths	= 1 << 3; // refreshWidths changed one of its corridor widths
 
 	struct ChangedTriangle {
 		std::int32_t id	 = -1;
