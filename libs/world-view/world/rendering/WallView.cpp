@@ -23,6 +23,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -139,8 +140,8 @@ namespace worldview {
 
 		/// A step of a region's drawing (section 7.1), for the split at its doors.
 		enum class Phase : std::uint8_t {
-			Faces,
-			Cap,	  ///< one colour and whole, so its triangles may be painted in any order and joined
+			Elevation, ///< an opening's, on a face
+			Cap,	  ///< one colour and whole, so its triangles may be painted in any order and joined; the faces are before it
 			OneColor, ///< one colour at any coverage, so its triangles may be painted in any order
 			Openings,
 			BlueprintLines, ///< no part of any built door
@@ -176,7 +177,7 @@ namespace worldview {
 			/// The phase every triangle from `firstIndex` on is of, up to the next one's.
 			struct PhaseStart {
 				std::size_t firstIndex = 0;
-				Phase		phase = Phase::Faces;
+				Phase		phase = Phase::OneColor;
 			};
 			std::vector<PhaseStart> phases;
 
@@ -2072,8 +2073,8 @@ namespace worldview {
 			double heightFraction = 1.0;
 			/// Section 7.8: the walls' edges as lines and no fill, the wireframe of what would be drawn.
 			bool wireframe = false;
-			/// Section 7.10: the region these walls are a piece of, drawn already: its cap's colour and its strokes' widths
-			/// are theirs. Null for a region of its own.
+			/// Section 7.10: the region these walls are a piece of, drawn already: its cap's and faces' colours and its strokes'
+			/// widths are theirs. Null for a region of its own.
 			const RegionDrawer* pieceOf = nullptr;
 			/// The outlines uncut where a wall is cut through under a head, for the cap that runs over it. Null where no
 			/// wall is.
@@ -2193,7 +2194,7 @@ namespace worldview {
 				collectNotchSides();
 				capColor = how.pieceOf != nullptr ? how.pieceOf->capColor : build.segmentColors[standing.front()];
 
-				out.beginPhase(Phase::Faces);
+				facedLoops = loops;
 				drawFaces();
 				const geometry::WallRegionOutlines& capOutlines = how.overHeads != nullptr ? *how.overHeads : outlines;
 				if (capCuts.size() != cuts.size() &&
@@ -2212,11 +2213,40 @@ namespace worldview {
 				return true;
 			}
 
-			/// Whether a wall of the region stands with no taper, its outline too narrow somewhere to be inset (wallPrism).
-			/// Once drawn.
-			[[nodiscard]] bool standsStraight(std::size_t segment) const { return segmentInsetMm[segment] == 0; }
-
 		  private:
+			/// The colour of the region's face over a point of the ground, facing `outward`: that of the wall its edge names, the
+			/// first of a run of walls in line (wallPrism joins them), whichever wall of the run the point is on.
+			[[nodiscard]] std::optional<cedar::Color> regionsFaceAt(glm::dvec2 groundMm, glm::dvec2 outward) const {
+				constexpr double kSameWay = 0.99;
+				for (const std::vector<geometry::RegionEdge>& loop : facedLoops) {
+					for (const geometry::RegionEdge& candidate : loop) {
+						const glm::dvec2 normal = outwardNormal(candidate.from, candidate.to);
+						if (candidate.kind != geometry::RegionEdgeKind::Wall || glm::dot(normal, outward) < kSameWay) {
+							continue;
+						}
+						const glm::dvec2 reach = toDouble(candidate.to) - toDouble(candidate.from);
+						const glm::dvec2 offset = groundMm - toDouble(candidate.from);
+						const double	 along = glm::dot(offset, reach) / glm::length(reach);
+						if (std::abs(glm::dot(offset, normal)) <= geometry::kFaceWithinMm && along >= -geometry::kFaceWithinMm &&
+							along <= glm::length(reach) + geometry::kFaceWithinMm) {
+							return build.segmentColors[candidate.index];
+						}
+					}
+				}
+				return std::nullopt;
+			}
+
+			/// The colour of a wall's face over a point of the ground: where these walls are a piece of a region, that
+			/// region's there, and the wall's own where it has none.
+			[[nodiscard]] cedar::Color faceColorAt(std::size_t segment, glm::dvec2 groundMm, glm::dvec2 outward) const {
+				if (how.pieceOf != nullptr) {
+					if (const std::optional<cedar::Color> color = how.pieceOf->regionsFaceAt(groundMm, outward)) {
+						return *color;
+					}
+				}
+				return build.segmentColors[segment];
+			}
+
 			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
 
 			/// The prism of `outline`, whose edges are its loops from here on, and its faces where they are drawn from it.
@@ -2409,7 +2439,8 @@ namespace worldview {
 						push({backTo(low), wallTo(low), wallTo(high), backTo(high)}, toned(wallColor, toneOf(-along)));
 					}
 					if (faceShows(outward, side.wallInsetMm)) {
-						const cedar::Color faceColor = toned(wallColor, toneOf(outward));
+						const cedar::Color faceColor =
+							toned(faceColorAt(plan.segment, (toDouble(side.from) + toDouble(side.to)) * 0.5, outward), toneOf(outward));
 						if (low > 0.0) {
 							push({wallFrom(0.0), wallTo(0.0), wallTo(low), wallFrom(low)}, faceColor);
 						}
@@ -2636,7 +2667,14 @@ namespace worldview {
 						FaceDraw face;
 						face.southMm = static_cast<double>(std::max(from.y, to.y));
 						const float tone = assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
-						face.color = toned(build.segmentColors[source.index], tone);
+						// A piece of a region is seen only beside its doorway, so its colour is the region's at that end.
+						glm::dvec2 seenAt = toDouble(from);
+						if (how.pieceOf != nullptr) {
+							const construction::WallNotchSpec& doorway = build.shape.notches.front();
+							const glm::dvec2				   middle = (toDouble(doorway.from) + toDouble(doorway.to)) * 0.5;
+							seenAt = glm::distance(toDouble(from), middle) < glm::distance(toDouble(to), middle) ? toDouble(from) : toDouble(to);
+						}
+						face.color = toned(faceColorAt(source.index, seenAt, normal), tone);
 						if (straight && lowest > 0.0) {
 							for (const std::vector<geometry::RaisedPoint>& ring : prism.upright[loopIndex][edge]) {
 								std::vector<geometry::RaisedPoint> above = raisedFrom(ring, lowest);
@@ -2776,6 +2814,8 @@ namespace worldview {
 					}
 				}
 				for (std::size_t face = 0; face < faces.size(); ++face) {
+					// Its fill and its ramps are one colour, its rings side by side; an elevation is several.
+					out.beginPhase(Phase::OneColor);
 					out.beginDoor(faces[face].tag);
 					for (std::size_t ringIndex = 0; ringIndex < faces[face].rings.size(); ++ringIndex) {
 						std::vector<glm::vec2> ring;
@@ -2786,8 +2826,10 @@ namespace worldview {
 						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
 					}
 					if (!faces[face].overlay.indices.empty()) {
+						out.beginPhase(Phase::Elevation);
 						out.use(faces[face].overlayPlane);
 						out.append(faces[face].overlay, faces[face].color);
+						out.beginPhase(Phase::OneColor);
 					}
 					out.beginDoor(kAlways);
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
@@ -3304,6 +3346,7 @@ namespace worldview {
 			std::vector<std::vector<geometry::RegionEdge>> loops;
 			std::vector<std::vector<std::int64_t>>	 insetsMm;
 			geometry::InsetOutline					 prism;
+			std::vector<std::vector<geometry::RegionEdge>> facedLoops; // the faces', where `loops` is the cap's once it is drawn
 			WallFaces																  faceRings;
 			cedar::Color						 capColor;
 			std::vector<std::vector<glm::vec2>>		 capRings;
@@ -3576,20 +3619,22 @@ namespace worldview {
 			bool open = false; // the triangle entered
 		};
 
+		/// The point of a source's edge nearest `point`.
+		glm::dvec2 nearestOnEdge(const TriangleSource& source, glm::dvec2 point) {
+			const glm::dvec2 along = source.to - source.from;
+			const double	 lengthSquared = glm::dot(along, along);
+			return source.from + along * (lengthSquared > 0.0 ? std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0);
+		}
+
 		/// The ground under a drawn point: the point set back down by its lift plane, and for a stroke the point of its
 		/// edge nearest it, since a stroke lies half outside what it outlines and its joins reach past the edge's ends.
 		/// A line wall's face stands on the point of its wall's centre line nearest that (TriangleSource).
 		glm::dvec2 groundOf(const TriangleSource& source, glm::dvec2 position) {
-			const glm::dvec2 along = source.to - source.from;
-			const double	 lengthSquared = glm::dot(along, along);
-			const auto		 nearestOnIt = [&](glm::dvec2 point) {
-				  return source.from + along * (lengthSquared > 0.0 ? std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0);
-			};
 			if (source.alongEdge) {
-				position = nearestOnIt(position);
+				position = nearestOnEdge(source, position);
 			}
 			const glm::dvec2 ground{position.x, position.y + source.plane.at(position)};
-			return source.onCentreLine ? nearestOnIt(ground) : ground;
+			return source.onCentreLine ? nearestOnEdge(source, ground) : ground;
 		}
 
 		/// Section 8.4, the order within a strip. The parts come in the order built, lowest first, and stay in it where
@@ -3755,9 +3800,17 @@ namespace worldview {
 
 			[[nodiscard]] double alongOf(glm::dvec2 ground) const { return glm::dot(ground - start, along); }
 			/// Whether ground in its stretch is its wall's, and not another's across the stretch's line.
-			[[nodiscard]] bool isOfTheWall(glm::dvec2 ground) const {
+			[[nodiscard]] bool isOfTheWall(glm::dvec2 ground) const { return std::abs(crossOf(along, ground - start)) <= acrossMeters(); }
+			[[nodiscard]] double acrossMeters() const {
 				constexpr double kRoundedMeters = 0.005;
-				return std::abs(crossOf(along, ground - start)) <= halfMeters + kRoundedMeters;
+				return halfMeters + kRoundedMeters;
+			}
+			/// A box round its stretch of its wall's ground.
+			[[nodiscard]] geometry::TreeBox box() const {
+				const glm::dvec2 across = glm::dvec2{-along.y, along.x} * acrossMeters();
+				const glm::dvec2 first = start + along * from;
+				const glm::dvec2 last = start + along * to;
+				return CapTriangles::boxOf(std::array<glm::dvec2, 4>{first - across, first + across, last - across, last + across});
 			}
 			[[nodiscard]] bool mayHold(const LiftPlane& plane) const {
 				return !underHead || plane.alongX != 0.0 || plane.alongY != 0.0 || std::abs(plane.atOrigin - capLift) > kNoWidthMeters;
@@ -3824,6 +3877,15 @@ namespace worldview {
 			return places;
 		}
 
+		/// A corner of a piece of a triangle, as ClipVertex, at a double's precision until it is drawn: pieces are joined
+		/// where they meet to a tenth of a micrometre, finer than a float holds a few metres out.
+		struct PieceVertex {
+			glm::dvec2	 position{0.0};
+			cedar::Color color;
+			std::uint8_t from = 0;
+			std::uint8_t to = 0;
+		};
+
 		/// Section 7.10: hands a region's drawing on to the view, its triangles cut where a door's stretch of a wall
 		/// starts and ends. Of the drawing with every door shut, what lies in a door's stretch is drawn while that door
 		/// shows shut and the rest always. Of a drawing of one door's wall with its doorway clear, what lies in the
@@ -3835,16 +3897,31 @@ namespace worldview {
 				  doors(doors),
 				  open(open),
 				  out(out),
-				  movedTo(drawn.positions.size(), kNotMoved) {}
+				  movedTo(drawn.positions.size(), kNotMoved) {
+				std::vector<geometry::TreeBox> boxes;
+				boxes.reserve(doors.size());
+				for (const DoorPlace& door : doors) {
+					boxes.push_back(door.box());
+				}
+				tree = geometry::BoxTree(std::move(boxes));
+			}
 
-			void copyFaces() { copy(0, 1); }
-			void copyTheRest() { copy(1, drawn.phases.size()); }
+			void copyFaces() { copy(0, capPhase()); }
+			void copyTheRest() { copy(capPhase(), drawn.phases.size()); }
 
 		  private:
-			using Piece = std::vector<ClipVertex>;
+			using Piece = std::vector<PieceVertex>;
 			static constexpr std::uint32_t kNotMoved = std::numeric_limits<std::uint32_t>::max();
-			/// ClipVertex::to of a cut across the triangle's inside, along no edge of it.
+			/// PieceVertex::to of a cut across the triangle's inside, along no edge of it.
 			static constexpr std::uint8_t kInside = 4;
+			static inline const TriangleSource kNoSource{};
+
+			[[nodiscard]] std::size_t capPhase() const {
+				const auto cap = std::find_if(drawn.phases.begin(), drawn.phases.end(), [](const WorkMesh::PhaseStart& start) {
+					return start.phase == Phase::Cap;
+				});
+				return static_cast<std::size_t>(cap - drawn.phases.begin());
+			}
 
 			void copy(std::size_t firstPhase, std::size_t pastPhase) {
 				for (std::size_t phase = firstPhase; phase < pastPhase; ++phase) {
@@ -3855,35 +3932,23 @@ namespace worldview {
 					}
 					const Phase step = drawn.phases[phase].phase;
 					joins = step == Phase::Cap;
-					takesDoors = true;
-					takesRest = true;
+					anyOrder = step == Phase::Cap || step == Phase::OneColor;
 					cutTo.clear();
-					if (step == Phase::BlueprintLines) {
-						copyTriangles(first, past, doors.size());
-					} else if ((step == Phase::Cap || step == Phase::OneColor) && !open) {
-						// Its order is free: the doors' together and the rest together leave fewer ranges to draw round a door
-						// that shows open, and fewer still with the ones like the last drawn first.
-						const bool doorsFirst = lastTag != kAlways;
-						for (const bool ofDoors : {doorsFirst, !doorsFirst}) {
-							takesDoors = ofDoors;
-							takesRest = !ofDoors;
-							copyTriangles(first, past, 0);
-						}
-					} else {
-						copyTriangles(first, past, 0);
-					}
+					copyTriangles(first, past, step != Phase::BlueprintLines);
+					drawHeld();
 				}
 				out.beginDoor(kAlways);
 			}
 
 			/// What the drawing tags as a door's own, its leaf, is the door's whole, its outline past the wall with it.
-			void copyTriangles(std::size_t first, std::size_t past, std::size_t fromDoor) {
+			void copyTriangles(std::size_t first, std::size_t past, bool ofDoors) {
 				auto tagged = std::upper_bound(drawn.doors.begin(), drawn.doors.end(), first, [](std::size_t index, const WorkMesh::DoorStart& start) {
 					return index < start.firstIndex;
 				});
 				auto at = std::upper_bound(drawn.sources.begin(), drawn.sources.end(), first, [](std::size_t index, const WorkMesh::SourceStart& start) {
 					return index < start.firstIndex;
 				});
+				Piece whole;
 				for (std::size_t index = first; index + 2 < past; index += 3) {
 					while (at != drawn.sources.end() && at->firstIndex <= index) {
 						++at;
@@ -3891,54 +3956,84 @@ namespace worldview {
 					while (tagged != drawn.doors.end() && tagged->firstIndex <= index) {
 						++tagged;
 					}
-					source = at == drawn.sources.begin() ? TriangleSource{} : std::prev(at)->source;
+					source = at == drawn.sources.begin() ? &kNoSource : &std::prev(at)->source;
 					const DoorTag tag = tagged == drawn.doors.begin() ? kAlways : std::prev(tagged)->tag;
-					const bool	  ownDoors = tag != kAlways && std::any_of(doors.begin(), doors.end(), [&](const DoorPlace& door) {
-						  return door.notch == notchOf(tag);
-					  });
-					Piece whole;
+					whole.clear();
 					for (std::uint8_t corner = 0; corner < 3; ++corner) {
 						vertices[corner] = drawn.indices[index + corner];
 						corners[corner] = {
-							.position = drawn.positions[vertices[corner]], .color = drawn.colors[vertices[corner]], .from = corner, .to = kCorner
+							.position = glm::dvec2(drawn.positions[vertices[corner]]), .color = drawn.colors[vertices[corner]], .from = corner, .to = kCorner
 						};
 						whole.push_back(corners[corner]);
 					}
-					if (ownDoors) {
+					if (tag != kAlways && std::ranges::binary_search(doors, notchOf(tag), {}, &DoorPlace::notch)) {
 						give(whole, tag, 0);
-					} else {
-						share(whole, fromDoor, 0);
+						continue;
 					}
+					nearDoors.clear();
+					if (ofDoors) {
+						findNear();
+					}
+					share(whole, 0, 0);
 				}
 				for (const auto& [place, pieces] : capPieces) {
-					out.beginDoor(pieces.tag);
+					source = pieces.source;
 					for (const std::vector<glm::dvec2>& polygon : pieces.held) {
 						std::vector<std::uint32_t> ring;
 						for (const glm::dvec2 point : polygon) {
-							ring.push_back(cutVertex(glm::vec2(point), corners[0].color));
+							ring.push_back(cutVertex(point, corners[0].color));
 						}
-						appendFan(ring);
+						appendFan(ring, pieces.tag);
 					}
 				}
 				capPieces.clear();
 			}
 
-			[[nodiscard]] double alongOf(const DoorPlace& door, glm::vec2 position) const {
-				const glm::dvec2 at(position);
-				return door.alongOf({at.x, at.y + source.plane.at(at)});
+			/// The doors, ascending, that some part of the triangle may be given to: `nearDoors`.
+			void findNear() {
+				std::array<glm::dvec2, 3> set{};	///< its corners set down
+				std::array<glm::dvec2, 3> ground{}; ///< and the ground each is sorted by, its edge's for a stroke
+				double					  apart = 0.0;
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					const glm::dvec2 position = corners[corner].position;
+					set[corner] = {position.x, position.y + source->plane.at(position)};
+					ground[corner] = groundOf(*source, position);
+					if (source->alongEdge) {
+						apart = std::max(apart, glm::distance(position, nearestOnEdge(*source, position)));
+					}
+				}
+				// How far a point set down can be from its edge's ground: as far as they are on the screen, and by the plane's rise
+				// over that.
+				apart *= 1.0 + std::hypot(source->plane.alongX, source->plane.alongY);
+				geometry::TreeBox box = CapTriangles::boxOf(set);
+				box = {box.lowX - apart, box.lowY - apart, box.highX + apart, box.highY + apart};
+				tree.each(box, [&](std::size_t index) {
+					const DoorPlace& door = doors[index];
+					if (!door.mayHold(source->plane)) {
+						return;
+					}
+					const auto [low, high] = std::minmax({door.alongOf(set[0]), door.alongOf(set[1]), door.alongOf(set[2])});
+					const auto acrossOf = [&](std::size_t corner) { return crossOf(door.along, ground[corner] - door.start); };
+					const auto [left, right] = std::minmax({acrossOf(0), acrossOf(1), acrossOf(2)});
+					if (high > door.from + kNoWidthMeters && low < door.to - kNoWidthMeters && right >= -door.acrossMeters() && left <= door.acrossMeters()) {
+						nearDoors.push_back(index);
+					}
+				});
+				std::sort(nearDoors.begin(), nearDoors.end());
 			}
 
-			/// Gives `piece` of the triangle to the doors from `next` on whose stretches it lies in. `place` is where along
-			/// the walls it was last cut to lie: before, in, or past a door's stretch.
+			[[nodiscard]] double alongOf(const DoorPlace& door, glm::dvec2 position) const {
+				return door.alongOf({position.x, position.y + source->plane.at(position)});
+			}
+
+			/// Gives `piece` of the triangle to the doors of `nearDoors` from `next` on whose stretches it lies in. `place` is where
+			/// along the walls it was last cut to lie: before, in, or past a door's stretch.
 			void share(const Piece& piece, std::size_t next, std::size_t place) {
-				for (; next < doors.size(); ++next) {
-					const DoorPlace& door = doors[next];
-					if (!door.mayHold(source.plane)) {
-						continue;
-					}
-					double low = std::numeric_limits<double>::infinity();
-					double high = -low;
-					for (const ClipVertex& vertex : piece) {
+				for (; next < nearDoors.size(); ++next) {
+					const DoorPlace& door = doors[nearDoors[next]];
+					double			 low = std::numeric_limits<double>::infinity();
+					double			 high = -low;
+					for (const PieceVertex& vertex : piece) {
 						const double along = alongOf(door, vertex.position);
 						low = std::min(low, along);
 						high = std::max(high, along);
@@ -3954,18 +4049,19 @@ namespace worldview {
 						continue;
 					}
 					glm::dvec2 middle{0.0};
-					for (const ClipVertex& vertex : within) {
-						middle += glm::dvec2(vertex.position) / static_cast<double>(within.size());
+					for (const PieceVertex& vertex : within) {
+						middle += vertex.position / static_cast<double>(within.size());
 					}
-					if (!door.isOfTheWall(groundOf(source, middle))) {
+					if (!door.isOfTheWall(groundOf(*source, middle))) {
 						continue;
 					}
+					const std::size_t doorsPlace = nearDoors[next] * 3;
 					if (before) {
-						share(cutAt(piece, door, door.from, false), next + 1, next * 3);
+						share(cutAt(piece, door, door.from, false), next + 1, doorsPlace);
 					}
-					give(within, tagOf(door.notch, open), next * 3 + 1);
+					give(within, tagOf(door.notch, open), doorsPlace + 1);
 					if (after) {
-						share(cutAt(piece, door, door.to, true), next + 1, next * 3 + 2);
+						share(cutAt(piece, door, door.to, true), next + 1, doorsPlace + 2);
 					}
 					return;
 				}
@@ -3976,10 +4072,10 @@ namespace worldview {
 			[[nodiscard]] Piece cutAt(const Piece& piece, const DoorPlace& door, double line, bool past) const {
 				Piece kept;
 				for (std::size_t index = 0; index < piece.size(); ++index) {
-					const ClipVertex& current = piece[index];
-					const ClipVertex& following = piece[(index + 1) % piece.size()];
-					const double	  currentSide = (alongOf(door, current.position) - line) * (past ? 1.0 : -1.0);
-					const double	  followingSide = (alongOf(door, following.position) - line) * (past ? 1.0 : -1.0);
+					const PieceVertex& current = piece[index];
+					const PieceVertex& following = piece[(index + 1) % piece.size()];
+					const double	   currentSide = (alongOf(door, current.position) - line) * (past ? 1.0 : -1.0);
+					const double	   followingSide = (alongOf(door, following.position) - line) * (past ? 1.0 : -1.0);
 					if (currentSide >= 0.0) {
 						kept.push_back(current);
 					}
@@ -3993,13 +4089,13 @@ namespace worldview {
 			/// Where the side between two corners of a piece crosses `line`. Along an edge of the triangle it is cut from
 			/// the whole edge with its ends in a fixed order, as cutOnEdge does, so two triangles that share the edge on
 			/// one plane have the point bit for bit.
-			[[nodiscard]] ClipVertex cutBetween(const ClipVertex& current, const ClipVertex& following, const DoorPlace& door, double line) const {
-				const ClipVertex& cut = current.to != kCorner ? current : following;
-				const ClipVertex& other = &cut == &current ? following : current;
-				const ClipVertex* low = &current;
-				const ClipVertex* high = &following;
-				std::uint8_t	  from = kInside;
-				std::uint8_t	  to = kInside;
+			[[nodiscard]] PieceVertex cutBetween(const PieceVertex& current, const PieceVertex& following, const DoorPlace& door, double line) const {
+				const PieceVertex& cut = current.to != kCorner ? current : following;
+				const PieceVertex& other = &cut == &current ? following : current;
+				const PieceVertex* low = &current;
+				const PieceVertex* high = &following;
+				std::uint8_t	   from = kInside;
+				std::uint8_t	   to = kInside;
 				if (cut.to == kCorner) {
 					from = cut.from;
 					to = other.from;
@@ -4021,7 +4117,7 @@ namespace worldview {
 					  return static_cast<float>(static_cast<double>(one) + (static_cast<double>(two) - static_cast<double>(one)) * portion);
 				};
 				return {
-					.position = {mix(low->position.x, high->position.x), mix(low->position.y, high->position.y)},
+					.position = low->position + (high->position - low->position) * portion,
 					.color = {mix(low->color.r, high->color.r), mix(low->color.g, high->color.g), mix(low->color.b, high->color.b), mix(low->color.a, high->color.a)},
 					.from = from,
 					.to = to,
@@ -4029,75 +4125,110 @@ namespace worldview {
 			}
 
 			void give(const Piece& piece, DoorTag tag, std::size_t place) {
-				if (piece.size() < 3 || !(tag == kAlways ? takesRest && !open : takesDoors)) {
+				if (piece.size() < 3 || (open && tag == kAlways)) {
 					return;
 				}
-				lastTag = tag;
-				out.use(source);
-				const bool isCut = std::any_of(piece.begin(), piece.end(), [](const ClipVertex& vertex) { return vertex.to != kCorner; });
+				const bool isCut = std::any_of(piece.begin(), piece.end(), [](const PieceVertex& vertex) { return vertex.to != kCorner; });
 				if (joins && isCut) {
 					// A long wall with many openings has a cap of long thin triangles, each cut at every door it runs past.
 					CapPieces& pieces = capPieces[place];
 					pieces.tag = tag;
+					pieces.source = source;
 					std::vector<glm::dvec2> polygon;
-					for (const ClipVertex& vertex : piece) {
-						polygon.emplace_back(vertex.position);
+					for (const PieceVertex& vertex : piece) {
+						polygon.push_back(vertex.position);
 					}
 					holdJoined(pieces.held, std::move(polygon));
 					return;
 				}
-				out.beginDoor(tag);
 				std::vector<std::uint32_t> ring;
-				for (const ClipVertex& vertex : piece) {
+				for (const PieceVertex& vertex : piece) {
 					if (vertex.to != kCorner) {
 						ring.push_back(cutVertex(vertex.position, vertex.color));
 						continue;
 					}
 					std::uint32_t& moved = movedTo[vertices[vertex.from]];
 					if (moved == kNotMoved) {
-						moved = out.add(vertex.position, vertex.color);
+						moved = out.add(glm::vec2(vertex.position), vertex.color);
 					}
 					ring.push_back(moved);
 				}
-				appendFan(ring);
+				appendFan(ring, tag);
 			}
 
 			/// The vertex of a cut, one for all the pieces of a phase that have it.
-			std::uint32_t cutVertex(glm::vec2 position, cedar::Color color) {
-				const std::array<float, 6> key{position.x, position.y, color.r, color.g, color.b, color.a};
+			std::uint32_t cutVertex(glm::dvec2 position, cedar::Color color) {
+				const glm::vec2			   point(position);
+				const std::array<float, 6> key{point.x, point.y, color.r, color.g, color.b, color.a};
 				const auto [found, added] = cutTo.try_emplace(key, 0U);
 				if (added) {
-					found->second = out.add(position, color);
+					found->second = out.add(point, color);
 				}
 				return found->second;
 			}
 
-			void appendFan(std::span<const std::uint32_t> ring) {
+			void appendFan(std::span<const std::uint32_t> ring, DoorTag tag) {
 				for (std::size_t corner = 2; corner < ring.size(); ++corner) {
-					out.indices.insert(out.indices.end(), {ring[0], ring[corner - 1], ring[corner]});
+					const HeldTriangle triangle{.tag = tag, .source = source, .corners = {ring[0], ring[corner - 1], ring[corner]}};
+					if (anyOrder) {
+						held.push_back(triangle);
+					} else {
+						draw(triangle);
+					}
 				}
+			}
+
+			/// Draws what a phase held whose order is free. Each door's together, and the rest together, leave the fewest
+			/// ranges to draw round a door that shows open, and fewer still with the ones like the last drawn first.
+			void drawHeld() {
+				const DoorTag before = lastTag;
+				const auto	  turnOf = [before](const HeldTriangle& triangle) {
+					   const bool last = before != kAlways && triangle.tag == kAlways;
+					   return std::pair(triangle.tag == before ? 0 : last ? 2 : 1, triangle.tag);
+				};
+				std::ranges::stable_sort(held, {}, turnOf);
+				for (const HeldTriangle& triangle : held) {
+					draw(triangle);
+				}
+				held.clear();
+			}
+
+			struct HeldTriangle {
+				DoorTag						 tag = kAlways;
+				const TriangleSource*		 source = nullptr;
+				std::array<std::uint32_t, 3> corners{};
+			};
+
+			void draw(const HeldTriangle& triangle) {
+				lastTag = triangle.tag;
+				out.use(*triangle.source);
+				out.beginDoor(triangle.tag);
+				out.indices.insert(out.indices.end(), triangle.corners.begin(), triangle.corners.end());
 			}
 
 			/// Pieces of the cap cut to one place along the walls.
 			struct CapPieces {
 				DoorTag								 tag = kAlways;
+				const TriangleSource*				 source = nullptr;
 				std::vector<std::vector<glm::dvec2>> held;
 			};
 
 			const WorkMesh&			   drawn;
-			std::span<const DoorPlace> doors;
+			std::span<const DoorPlace> doors; // by notch, ascending
+			geometry::BoxTree		   tree;  // of their boxes
 			bool					   open;
 			WorkMesh&				   out;
 			std::vector<std::uint32_t> movedTo; // by vertex of `drawn`
 			std::map<std::array<float, 6>, std::uint32_t> cutTo; // by place and colour
 			std::map<std::size_t, CapPieces>			  capPieces; // by place
+			std::vector<HeldTriangle>					  held;
 			// The triangle being shared.
-			TriangleSource				 source;
+			const TriangleSource*		 source = &kNoSource;
 			std::array<std::uint32_t, 3> vertices{};
-			std::array<ClipVertex, 3>	 corners{};
+			std::array<PieceVertex, 3>	 corners{};
+			std::vector<std::size_t>	 nearDoors;
 			bool						 joins = false;
-			bool						 takesDoors = true;
-			bool						 takesRest = true;
+			bool						 anyOrder = false;
 			DoorTag						 lastTag = kAlways;
 		};
 
@@ -4122,7 +4253,7 @@ namespace worldview {
 			alone.shape.segments = {shape.segments[plan.segment]};
 			alone.shape.geometrySegments = {wall};
 			alone.shape.bands = geometry::resolveWallBands(alone.shape.geometrySegments, geometry::kDefaultMiterLimit);
-			alone.shape.taperMm = {beside.standsStraight(plan.segment) ? 0 : shape.taperMm[plan.segment]};
+			alone.shape.taperMm = {shape.taperMm[plan.segment]};
 			alone.shape.notches = {notch};
 			alone.shape.origin = shape.origin;
 			alone.config = build.config;
@@ -4460,13 +4591,13 @@ namespace worldview {
 			return mesh;
 		}
 
-		/// Section 7.7: a strip with more vertices than a chunk may hold hands its last triangles on to the empty strip
+		/// Section 7.7: a strip with more vertices than a chunk may hold, in either of its meshes (7.10), hands its last triangles on to the empty strip
 		/// after it at its anchor, one of those wallStripCut leaves it.
 		void handOn(std::vector<StripMesh>& strips, const assets::StripCut& cut, std::uint32_t limit) {
 			constexpr std::uint32_t kNotMoved = std::numeric_limits<std::uint32_t>::max();
 			for (std::size_t strip = 0; strip + 1 < strips.size(); ++strip) {
 				StripMesh& next = strips[strip + 1];
-				if (strips[strip].positions.size() <= limit || !next.positions.empty() || cut.strips[strip + 1].anchorLocalY != cut.strips[strip].anchorLocalY) {
+				if (std::max(strips[strip].positions.size(), strips[strip].openPositions.size()) <= limit || !next.indices.empty() || cut.strips[strip + 1].anchorLocalY != cut.strips[strip].anchorLocalY) {
 					continue;
 				}
 				const StripMesh			   full = std::exchange(strips[strip], {});
@@ -4474,7 +4605,7 @@ namespace worldview {
 				std::vector<std::uint32_t> openMovedTo(full.openPositions.size(), kNotMoved);
 				StripMesh*				   to = &strips[strip];
 				for (std::size_t triangle = 0; triangle + 2 < full.indices.size(); triangle += 3) {
-					if (to != &next && to->positions.size() + 3 > limit) {
+					if (to != &next && std::max(to->positions.size(), to->openPositions.size()) + 3 > limit) {
 						to = &next;
 						std::fill(movedTo.begin(), movedTo.end(), kNotMoved);
 						std::fill(openMovedTo.begin(), openMovedTo.end(), kNotMoved);
@@ -4516,7 +4647,8 @@ namespace worldview {
 			view.strips.reserve(strips.size());
 			for (std::size_t strip = 0; strip < strips.size(); ++strip) {
 				const StripMesh& piece = strips[strip];
-				if (!held.positions.empty() && held.positions.size() + piece.positions.size() > budget) {
+				if ((!held.positions.empty() || !held.openPositions.empty()) &&
+					std::max(held.positions.size() + piece.positions.size(), held.openPositions.size() + piece.openPositions.size()) > budget) {
 					close();
 				}
 				assets::ViewStrip range{
