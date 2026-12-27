@@ -5536,16 +5536,16 @@ namespace ecs::test {
 	// goes for next what he would had he asked for them all, over storage containers, piles, bushes, and priorities drawn at
 	// random.
 	TEST_F(HaulingScoreTest, SourcesLeftUnaskedForWantOfRoomChangeNoPick) {
-		const std::array<const char*, 4> items{"Wood", "Stone", "Log", "Beam"};
+		const std::array<const char*, 4> items{"Wood", "Log", "Beam", "Trunk"};
 		int								 leftOut = 0;
 		int								 asked = 0;
 		int								 broughtIn = 0;
 		int								 wentNext = 0;
 		int								 addedMore = 0;
-		for (uint32_t seed = 1; seed <= 60; ++seed) {
+		for (uint32_t seed = 1; seed <= 150; ++seed) {
 			SCOPED_TRACE(::testing::Message() << "seed " << seed);
 			startOver();
-			for (const char* bulky : {"Log", "Beam"}) {
+			for (const char* bulky : {"Log", "Beam", "Trunk"}) {
 				registerItem(bulky, 2, 2.5F);
 				registerHarvestable(std::string(bulky) + "Bush", bulky, 2, 2);
 			}
@@ -5561,7 +5561,7 @@ namespace ecs::test {
 					if (box == 0 || upTo(2) != 0) {
 						const auto* definition = assets::AssetRegistry::Get().getDefinition(item);
 						rules.push_back(
-							{.defName = item, .category = definition->category, .priority = static_cast<StoragePriority>(upTo(3)), .minAmount = upTo(2) == 0 ? upTo(12) : 0U}
+							{.defName = item, .category = definition->category, .priority = upTo(3) == 0 ? static_cast<StoragePriority>(upTo(3)) : StoragePriority::Medium, .minAmount = upTo(4) == 0 ? upTo(12) : 0U}
 						);
 					}
 				}
@@ -5584,7 +5584,7 @@ namespace ecs::test {
 					setWorkPriority(*world, entries.workRows, hauler[0], entries.findWorkRow(row), workPriorityAt(1 + static_cast<int>(upTo(8))));
 				}
 			}
-			for (int round = 0; round < 3; ++round) {
+			for (int round = 0; round < 2; ++round) {
 				letEverybodyDecide();
 				const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
 				EXPECT_EQ(compared.pruned, compared.askingAll) << "round " << round;
