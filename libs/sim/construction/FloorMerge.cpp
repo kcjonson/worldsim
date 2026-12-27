@@ -1872,7 +1872,7 @@ namespace construction {
 		ConstructionWorld built = excerpt(near);
 		// A part waiting to be removed is gone by the time its floor can merge, with the walls on it.
 		for (const FloorRemoval& removal : std::exchange(built.removals_, {})) {
-			for (const SegmentId wall : wallsOutsideOutline(built, removal.target, removal.outline, removal.outlineHoles)) {
+			for (const SegmentId wall : wallsOutsideOutline(built, removal.target, structureFrame(removal.structure), removal.outlineRegion())) {
 				built.removeSegment(wall);
 			}
 			setRegion(*built.find(removal.target), structureFrame(removal.structure), removal.outlineRegion().copy());

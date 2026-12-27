@@ -194,11 +194,11 @@ namespace construction {
 		const geometry::RegionRings& region
 	);
 
-	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline` and off its `holes`, in
-	// the world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
-	// the outline's first point.
+	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline` (`frame`'s
+	// millimetres) and off its holes, in the world's order: what a cut leaving `outline` takes, and what a pending
+	// removal waits on. Judged in the frame of the host's structure.
 	[[nodiscard]] std::vector<SegmentId> wallsOutsideOutline(
-		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
+		const ConstructionWorld& world, FoundationId host, const world::Frame& frame, const geometry::RegionRings& outline
 	);
 
 	// A wall the seam rule judges as added: its centre line in integer mm, half thickness, and host. As a chain's open

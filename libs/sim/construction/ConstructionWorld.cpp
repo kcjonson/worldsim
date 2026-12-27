@@ -88,11 +88,6 @@ namespace construction {
 			});
 		}
 
-		// A ring of places in the frame at its first, or empty when that doesn't reach them all.
-		geometry::Ring inOwnFrame(const world::PointRing& ring) {
-			return ring.empty() ? geometry::Ring{} : inFrame(ringFrame(ring), ring).value_or(geometry::Ring{});
-		}
-
 		bool ringsMeet(const geometry::Ring& ring, const geometry::Ring& other) {
 			for (std::size_t edge = 0; edge < ring.size(); ++edge) {
 				for (std::size_t otherEdge = 0; otherEdge < other.size(); ++otherEdge) {
@@ -249,17 +244,6 @@ namespace construction {
 		return CommitStatus::Ok;
 	}
 
-	CommitResult ConstructionWorld::commitFoundation(const world::PointRing& ring, std::string material) {
-		if (ring.size() < 3) {
-			return {CommitStatus::TooFewVertices, kInvalidFoundation};
-		}
-		const geometry::Ring own = inOwnFrame(ring);
-		if (own.empty()) {
-			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
-		}
-		return commitFoundation(ringFrame(ring), fitted(ringFrame(ring), own), std::move(material));
-	}
-
 	CommitResult ConstructionWorld::commitFoundation(const world::Frame& frame, const geometry::Ring& ring, std::string material) {
 		if (ring.size() < 3) {
 			return {CommitStatus::TooFewVertices, kInvalidFoundation};
@@ -404,22 +388,6 @@ namespace construction {
 		pruneStructures();
 		piecesChanged();
 		return true;
-	}
-
-	RemovalCommitResult
-	ConstructionWorld::commitRemoval(FoundationId target, const world::PointRing& piece, const world::PointRing& outline) {
-		if (find(target) == nullptr) {
-			return {CommitStatus::UnknownFoundation, kInvalidRemoval};
-		}
-		if (piece.empty() || outline.empty()) {
-			return {CommitStatus::TooFewVertices, kInvalidRemoval};
-		}
-		const geometry::Ring				own = inOwnFrame(piece);
-		const std::optional<geometry::Ring> ownOutline = inFrame(ringFrame(piece), outline);
-		if (own.empty() || !ownOutline) {
-			return {CommitStatus::StructureTooLarge, kInvalidRemoval};
-		}
-		return commitRemoval(target, ringFrame(piece), own, *ownOutline);
 	}
 
 	RemovalCommitResult ConstructionWorld::commitRemoval(

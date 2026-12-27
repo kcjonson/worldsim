@@ -377,14 +377,13 @@ namespace construction {
 
 		// Every commit takes whole millimetres in a frame and stores them in its structure's. A tool that works in
 		// frameAt() hands over the numbers that are stored; from any other frame each corner is rounded once, through its
-		// place. The two forms that take places read them in the frame at the first of them.
+		// place.
 
 		// Commit a new foundation from a ring.
 		// Validates structural invariants, normalizes winding to CCW, rejects on
 		// any violation (including interior overlap with an existing foundation),
 		// and on success allocates a stable id and stores the record.
 		CommitResult commitFoundation(const world::Frame& frame, const geometry::Ring& ring, std::string material);
-		CommitResult commitFoundation(const world::PointRing& ring, std::string material);
 
 		// --- Editing (Modify / whole demolish) -----------------------------
 
@@ -467,10 +466,9 @@ namespace construction {
 		// one with a pending extension or removal, and a piece or outline that fails
 		// the structural invariants (the outline judged against every other
 		// foundation). While the order is pending the target's ring is frozen (no
-		// extension, no second removal), so completing it cannot fail. The form that takes places takes no holes.
+		// extension, no second removal), so completing it cannot fail.
 		RemovalCommitResult
 		commitRemoval(FoundationId target, const world::Frame& frame, const geometry::RegionRings& piece, const geometry::RegionRings& outline);
-		RemovalCommitResult commitRemoval(FoundationId target, const world::PointRing& piece, const world::PointRing& outline);
 
 		// The order's work is done: the target's ring becomes the stored outline and
 		// the record is erased. The caller despawns the order's entity.

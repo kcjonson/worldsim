@@ -1431,7 +1431,8 @@ namespace world_sim {
 		auto*				   order = ecsWorld_ != nullptr ? ecsWorld_->getComponent<ecs::StructureBlueprint>(orderEntity) : nullptr;
 		// A wall may stand over the part again since the work opened (one only a dev verb could put
 		// there): the floor stays, and the order waits for it from the start, its work to do again.
-		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, removal->outline, removal->outlineHoles).empty()) {
+		const world::Frame& frame = constructionWorld_.structureFrame(removal->structure);
+		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, frame, removal->outlineRegion()).empty()) {
 			if (order != nullptr) {
 				order->workDone = order->workTotal;
 			}

@@ -1578,27 +1578,12 @@ namespace construction {
 	}
 
 	std::vector<SegmentId> wallsOutsideOutline(
-		const ConstructionWorld& world, FoundationId host, const world::PointRing& outline, const std::vector<world::PointRing>& holes
+		const ConstructionWorld& world, FoundationId host, const world::Frame& frame, const geometry::RegionRings& outline
 	) {
-		std::vector<SegmentId> walls;
-		if (outline.empty()) {
-			for (const WallSegment& wall : world.segments()) {
-				if (wall.hostFoundation == host && world.getVertex(wall.v0) != nullptr && world.getVertex(wall.v1) != nullptr) {
-					walls.push_back(wall.id);
-				}
-			}
-			return walls;
-		}
-		const Foundation*					foundation = world.get(host);
-		const world::Frame					frame = foundation != nullptr ? world.structureFrame(foundation->structure) : ringFrame(outline);
-		const std::optional<geometry::Ring> outlineInFrame = inFrame(frame, outline);
-		std::vector<geometry::Ring>			holesInFrame;
-		for (const world::PointRing& hole : holes) {
-			// A hole lies within its outline, which decides whether the frame reaches it.
-			if (std::optional<geometry::Ring> ring = inFrame(frame, hole)) {
-				holesInFrame.push_back(std::move(*ring));
-			}
-		}
+		std::vector<SegmentId>						 walls;
+		const Foundation*							 foundation = world.get(host);
+		const world::Frame&							 own = foundation != nullptr ? world.structureFrame(foundation->structure) : frame;
+		const std::optional<geometry::RegionPolygon> region = movedToFrame(frame, own, outline);
 		for (const WallSegment& wall : world.segments()) {
 			if (wall.hostFoundation != host) {
 				continue;
@@ -1608,10 +1593,10 @@ namespace construction {
 			if (start == nullptr || end == nullptr) {
 				continue;
 			}
-			const std::optional<geometry::Vec2i64> startInFrame = inFrame(frame, world, *start);
-			const std::optional<geometry::Vec2i64> endInFrame = inFrame(frame, world, *end);
-			if (!outlineInFrame || !startInFrame || !endInFrame ||
-				!bandContainedInRing(*startInFrame, *endInFrame, halfThicknessMm(wall), {*outlineInFrame, holesInFrame})) {
+			const std::optional<geometry::Vec2i64> startInFrame = inFrame(own, world, *start);
+			const std::optional<geometry::Vec2i64> endInFrame = inFrame(own, world, *end);
+			if (!region || !startInFrame || !endInFrame ||
+				!bandContainedInRing(*startInFrame, *endInFrame, halfThicknessMm(wall), *region)) {
 				walls.push_back(wall.id);
 			}
 		}
@@ -2176,11 +2161,7 @@ namespace construction {
 
 		// The exact complement of a wall still on its host, so no wall is left outside the outline.
 		if (subtract) {
-			std::vector<world::PointRing> holes;
-			for (const geometry::Ring& hole : splice.outline.holes) {
-				holes.push_back(frame_.ring(hole));
-			}
-			result.takenWalls = wallsOutsideOutline(*world_, targetId, frame_.ring(splice.outline.outer), holes);
+			result.takenWalls = wallsOutsideOutline(*world_, targetId, frame_, splice.outline);
 			for (const Opening& opening : world_->openings()) {
 				if (std::find(result.takenWalls.begin(), result.takenWalls.end(), opening.segment) != result.takenWalls.end()) {
 					result.takenOpenings.push_back(opening.id);
