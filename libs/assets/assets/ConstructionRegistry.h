@@ -149,9 +149,8 @@ namespace assets {
 		int64_t widthMm = 0;
 		/// Whether colonists can walk through the finished opening (doors yes, windows no).
 		bool pathable = false;
-		/// Whether sight passes through the finished opening (doors AND windows yes).
-		/// Independent of pathable: a window blocks movement but not sight. The Vision
-		/// System treats a transparent opening as a gap in the wall's occluder line.
+		/// Whether sight passes the finished opening while it is closed (windows yes, doors no).
+		/// An open door always passes it, and an arm reaches through either.
 		bool transparentToSight = false;
 		/// Fixed material items consumed to build the opening (constant per type).
 		float costItems = 0.0F;

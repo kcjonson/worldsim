@@ -354,7 +354,7 @@ TEST_F(ConstructionRegistryTest, Materials_ShippedValuesArePinned) {
 	ASSERT_NE(window, nullptr);
 	EXPECT_FLOAT_EQ(door->costItems, 3.0F);
 	EXPECT_FLOAT_EQ(door->workUnits, 1944.0F);
-	EXPECT_TRUE(door->transparentToSight);
+	EXPECT_FALSE(door->transparentToSight);
 	EXPECT_FLOAT_EQ(window->costItems, 2.0F);
 	EXPECT_FLOAT_EQ(window->workUnits, 1296.0F);
 	EXPECT_TRUE(window->transparentToSight);

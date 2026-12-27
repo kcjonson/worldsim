@@ -11,7 +11,7 @@ How agents see: wall occlusion, windows, discovery, witnessing, and player visib
 ## 1. Requirements
 
 1. **Belief's write path.** Memory is only ever written by observation ([Memory System](../design/game-systems/colonists/memory.md)); vision is where discovery, witnessing, and stale-memory reconciliation actually happen. Belief-filtered navigation is only as honest as this system.
-2. **Occlusion.** Walls block sight. Windows pass sight while blocking movement (the designed security tradeoff). An open door passes sight and a closed one blocks it ([Doors](./doors.md)). The shipped Door doesn't yet: its type is still `transparentToSight`, so it passes sight shut.
+2. **Occlusion.** Walls block sight. Windows pass sight while blocking movement (the designed security tradeoff). An open door passes sight and a closed one blocks it ([Doors](./doors.md)).
 3. **Player visibility is a design goal.** "Areas not visible to the character are hidden" ([Game Overview](../design/game-overview.md)). The same data that feeds simulation must be drawable as the player's visible, seen, and unseen areas ([Player Visibility](./player-visibility.md)) and the per-colonist memory debug overlay.
 4. **Scale.** Dozens of observers, hundreds of candidate entities in radius, already throttled to every 5 frames. The outdoor case (no occluders anywhere near) is the overwhelmingly common one and must stay as cheap as today's radius query.
 5. **Vector-native.** Occluders are exact segments from the construction graph; no raster visibility grid.
