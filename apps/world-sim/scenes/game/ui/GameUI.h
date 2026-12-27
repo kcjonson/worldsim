@@ -7,7 +7,6 @@
 // them from the world each frame; salal's ui lays them out, draws them and takes their input, so a
 // press on any of them never reaches the world.
 
-#include "scenes/game/ui/LockedInWarning.h"
 #include "scenes/game/ui/dialogs/ColonistDetailsDialog.h"
 #include "scenes/game/ui/dialogs/ConditionsDialog.h"
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
@@ -68,7 +67,6 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>		onColonistSelected;
 			std::function<void(const Selection&)>	onSelected; ///< Called to select a thing from the ui: one a container holds, or that container again
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
-			std::function<void(ecs::EntityID)>		onGoToColonist;			 ///< Called when a warning about a colonist is pressed
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
@@ -149,13 +147,6 @@ namespace world_sim {
 			std::function<void()> onClick = nullptr
 		);
 
-		/// The one warning that stays until the player closes it or it is taken down, whatever else is pushed; another shown
-		/// takes its place. `onDismissed` is called when the player closes it, `onPress` before that when he presses it.
-		void showStandingWarning(
-			const std::string& title, const std::string& message, std::function<void()> onPress, std::function<void()> onDismissed
-		);
-		void takeDownStandingWarning();
-
 		// What the bottom dock offers: the stations the player places directly, the construction materials, the
 		// wall thicknesses of `wallMaterial`, and the door and window thicknesses.
 		/// The Orders menu: each kind the order tools can pick things for, then Cancel.
@@ -215,8 +206,6 @@ namespace world_sim {
 		// What depends on the viewport's size: the most the bottom left takes of the left column.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
-		// Puts a toast up, the oldest but the standing warning making room for it.
-		sitka::Ref<sitka::Toast> addToast(sitka::Toast::Args args);
 
 		sitka::Ref<sitka::Component>				   root;
 		sitka::Ref<TopBar>						   topBar;
@@ -233,7 +222,6 @@ namespace world_sim {
 		sitka::Ref<ResourcesPanel>				   resourcesPanel;
 		sitka::Ref<GlobalTaskListView>			   globalTaskList;
 		sitka::Ref<sitka::ToastStack>				   toastStack;
-		sitka::Ref<sitka::Toast>				   standingWarning;
 		std::unique_ptr<ColonistDetailsDialog> colonistDetailsDialog;
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
@@ -248,13 +236,11 @@ namespace world_sim {
 		ResourcesModel		resourcesModel;
 
 		bool				  taskListExpanded = false;
-		bool				  standingWarningUp = false;
 		ecs::EntityID		  selectedColonistId{0};
 		float				  worldPixelsPerMeter = 0.0F;
 		world::WorldPoint	  minimapSite;
 		cedar::Vec2	  fittedViewport{0.0F, 0.0F};
 		std::function<void()> onSelectionCleared;
-		LockedInWarning		  lockedInWarning;
 	};
 
 } // namespace world_sim

@@ -42,7 +42,7 @@ When a colonist picks their next task:
 1. **Filter:** Only goals this colonist knows a source for, has enabled, and has the skill for, with
    quantity left after other colonists' claims ([Task Claims](./task-claims.md))
 2. **Score:** a lexicographic (tier, score) key: tier is categorical and compared first, score
-   (distance, skill, task age, in-progress hysteresis) orders options within a tier
+   (distance, skill, in-progress hysteresis, and what stocking a storage container is worth) orders options within a tier
 3. **Select:** The best key wins
 
 The tier ladder, score factors, and why a mid-chain provisioning task is tier 4 rather than a

@@ -6,6 +6,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <array>
 #include <optional>
 
 namespace ecs {
@@ -23,6 +24,8 @@ struct Doorway {
 
 	/// Whether any part of the body is in it.
 	[[nodiscard]] bool holdsPartOf(const world::WorldPoint& body, double radiusMeters) const;
+	/// The nearest place on each side of the wall, the nearer first, where the body is out of it by `marginMeters`.
+	[[nodiscard]] std::array<world::WorldPoint, 2> placesBeside(const world::WorldPoint& body, double radiusMeters, double marginMeters) const;
 	/// The shares of the way from `from` to `to` at which it enters and leaves the doorway.
 	struct Span {
 		double enters = 0.0;

@@ -528,14 +528,12 @@ namespace ecs::test {
 				system.readMarkGroups(decisionOf(world, colonist), workIndex);
 				priority = system.markGroups.empty() ? 0.0F : system.markGroups.front().priority;
 			}
-			return system.markScoreCeiling(workIndex, bonus, meters, goal, priority);
+			return AIDecisionSystem::markScoreCeiling(bonus, meters, goal, priority);
 		}
 
 #ifdef DEVELOPMENT_BUILD
 		static uint64_t marksRead(World& world) { return world.getSystem<AIDecisionSystem>().marksRead; }
 #endif
-
-		static void setElapsedTime(World& world, float seconds) { world.getSystem<AIDecisionSystem>().m_elapsedTime = seconds; }
 	};
 
 	// A mark is its Marked goal: placing one makes the goal, marking the thing again with its kind changes nothing, with
@@ -703,8 +701,7 @@ namespace ecs::test {
 	}
 
 	// A decision reads the marks nearest him first and stops once none farther could outrank the best it has, so a forest
-	// of marks costs it what a few do; the pick is the one offering every mark would make, an equal score going to the
-	// lower goal id even past the distance factor's reach, where a farther mark ties a nearer one.
+	// of marks costs it what a few do; the pick is the one offering every mark would make, however far off it is.
 	TEST_F(MarkedWorkTest, ADecisionOffersOnlyTheMarksThatCouldBeItsPick) {
 		std::vector<glm::vec2> forest;
 		for (int column = 0; column < 20; ++column) {
@@ -712,7 +709,7 @@ namespace ecs::test {
 				forest.push_back({10.0F + 4.0F * static_cast<float>(column), 10.0F + 4.0F * static_cast<float>(row)});
 			}
 		}
-		// Past the distance factor's reach (60 m) of a colonist at (5, 300), the farthest marked first.
+		// The farthest from a colonist at (5, 300) marked first.
 		const std::vector<glm::vec2> far{{95.0F, 300.0F}, {85.0F, 300.0F}, {75.0F, 300.0F}};
 		std::vector<glm::vec2> planted = forest;
 		planted.insert(planted.end(), far.begin(), far.end());
@@ -729,7 +726,8 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return chopping(inForest) && chopping(farOff); }, 10, inForest));
 		EXPECT_EQ(selectedGoal(inForest), markOn({46.0F, 46.0F}).goalId);
 		EXPECT_LE(markOptions(inForest), 4) << "the forest's marks beyond his pick were offered";
-		EXPECT_EQ(selectedGoal(farOff), markOn(far.front()).goalId) << "the tied mark of the lowest goal id";
+		EXPECT_EQ(selectedGoal(farOff), markOn(far.back()).goalId) << "the nearest, though 70 m off and marked last";
+		EXPECT_EQ(markOptions(farOff), 1) << "a mark 10 m farther than his pick was offered";
 	}
 
 	// No mark another decision offering every mark would offer outranks the one his decision picked, and his pick is ranked
@@ -825,7 +823,7 @@ namespace ecs::test {
 	}
 
 	// A mark's ceiling is never below the score its option is ranked at, and the ceiling for any mark of the kind is never
-	// below a mark's own, over skill, age, a region's mark or a player's, the player's priorities, and distance.
+	// below a mark's own, over skill, a region's mark or a player's, the player's priorities, and distance.
 	TEST_F(MarkedWorkTest, AMarksScoreCeilingIsNeverBelowItsScore) {
 		std::mt19937						   draws(1492);
 		std::vector<std::pair<glm::vec2, const char*>> things;
@@ -871,12 +869,6 @@ namespace ecs::test {
 			for (const char* row : {"fell_trees", "clear_site"}) {
 				setPriority(colonist, row, workPriorityAt(1 + static_cast<int>(draws() % 9U)));
 			}
-			const float elapsed = static_cast<float>(draws() % 12'000U);
-			MarkPruning::setElapsedTime(*world, elapsed);
-			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
-				const float createdAt = static_cast<float>(draws() % 1000U) / 1000.0F * elapsed;
-				GoalTaskRegistry::Get().updateGoal(goal->id, [&](GoalTask& changed) { changed.createdAt = createdAt; });
-			}
 			const world::WorldPoint from = world->getComponent<Location>(colonist)->point;
 			for (const auto& [workIndex, option] : MarkPruning::everyMark(*world, colonist)) {
 				// His running mark is offered before any is read, so its in-progress margin is no ceiling's.
@@ -896,11 +888,11 @@ namespace ecs::test {
 		EXPECT_TRUE(regionChecked && playerChecked);
 	}
 
-	// A player's mark outranks a region's by the mark bonus, so his decision takes one up to that many metres of distance
-	// factor farther (12 m at the shipped tuning) over the region's.
+	// A player's mark outranks a region's by the mark bonus, so his decision takes one a few metres farther off over the
+	// region's (up to 9 m or so close by).
 	TEST_F(MarkedWorkTest, APlayersMarkFartherOffBeatsARegionsMarkNearer) {
 		const glm::vec2 regionTree{14.0F, 10.0F};
-		const glm::vec2 playerTree{24.0F, 10.0F};
+		const glm::vec2 playerTree{20.0F, 10.0F};
 		plantTrees({regionTree, playerTree});
 		const EntityID colonist = createColonist({10.0F, 10.0F}, {regionTree, playerTree});
 		clearTreeForASite(regionTree);

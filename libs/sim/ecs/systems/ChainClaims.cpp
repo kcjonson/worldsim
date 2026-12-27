@@ -68,6 +68,7 @@ namespace ecs {
 		if (cargo == 0 || task.instanceId == 0) {
 			return std::nullopt;
 		}
+		const bool	  ownGoods = task.chain.goal.rootGoalId == rootGoalId && task.chain.goal.item == itemDefNameId;
 		SuspendedWork handed{
 			.instanceId = task.instanceId,
 			.claimSeq = task.claimSeq,
@@ -76,6 +77,9 @@ namespace ecs {
 			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
 			.row = task.chain.row,
+			.stocks = ownGoods && task.chain.goal.stocks,
+			.pulledFrom = ownGoods ? task.pulledFrom : kInvalidEntity,
+			.fetchedForMinimum = ownGoods && task.fetchedForMinimum,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
