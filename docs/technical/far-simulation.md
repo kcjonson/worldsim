@@ -139,7 +139,7 @@ Two ways, making the same thing: when the planet is set up at the first landing,
 
 ### 3.1 The low resolution mesh
 
-Proposed, from requirements 18 and 19. **Colonist ground** is the chunks that a colonist keeps active: taken when he comes within 128 m, given back when he is past 256 m. That gap is what stops things at the edge from switching back and forth. A mover other than a colonist is real while it is on colonist ground. What it walks on depends on where it is:
+Proposed, from requirements 18 and 19. **Colonist ground** is the chunks that a colonist keeps active: taken when he comes within 128 m, given back when he is past 256 m. That gap keeps a chunk from switching back and forth as he moves. A mover other than a colonist is real while it is on colonist ground. What it walks on depends on where it is:
 
 | Where | Reaches | Walks on |
 |---|---|---|
@@ -162,12 +162,16 @@ This changes the earlier plan for Tier 1, a geography mesh made at load that alw
 Proposed, from requirements 3, 24, and 25.
 
 - **Animals live in groups of one or more.** An animal that travels alone is a group of one, by the same rules. The land and the seed give each chunk its groups.
-- **A group has a home and a place it grazes round.** The place moves 100 to 300 m now and then, always within reach of the home and never across water that can't be waded. It follows from the seed and the game time, so it is known for a group nobody is simulating, and is the same whoever asks. A group therefore doesn't drift off for good, and the ground round a settled colony doesn't empty.
-- **Groups walk in as well as out.** When the next place of a group near colonist ground lies on it, the group becomes real at the edge and walks in.
+- **A group has a home and a few places it grazes round**, a fixed set worked out from the seed when the group is first needed: up to 400 m from home, 100 to 300 m from one to the next, and all joined to home by ground that is dry or can be waded. Every so often it moves to a neighbouring one. Which one it is on at a given time follows from the seed and the time alone, with no replaying of earlier moves. Each member has its own spot round the place. A group therefore doesn't drift off for good, and the ground round a settled colony doesn't empty.
+- **Water off colonist ground** is read from the planet's own water outlines, which can be worked out for any spot without keeping it active.
+- **A place has to be open.** One that is built on, or walled off from the open ground outside, is passed over for the group's next, both when the group walks and when it becomes real.
+- **Groups walk in as well as out.** When the place of a group near colonist ground comes to lie on it, the group becomes real at the edge and walks in.
+- **Nothing jumps when it stops being real.** An animal's record starts from where it stood, and it walks from there to its group's place at its own pace. Only once it has arrived is its place the group's.
+- **The edge doesn't flicker.** A real animal becomes a record only when where it is going is off colonist ground, or when its chunk is given back. One that only grazes over the line stays real, up to 50 m past it.
 - **Every animal has an identity that lasts**: its chunk, its group, and which one it is. Marks, memories, and claims use that and not the entity, which goes when the animal stops being real. Only death ends a mark.
 - **Each animal changes state by itself.** A group with some members on colonist ground is part real, and its record holds the rest.
 - **When it is forgotten.** An animal stays a record while it is hurt, marked, or remembered by a living colonist. After that the land's answer stands again. An animal that has been killed is never given again.
-- **Recovery.** A chunk keeps count of its animals killed, for each kind. One comes back after 10 game days, then the next, one at a time, so ground hunted lightly recovers soon and ground hunted bare takes long. It is slower, by half to start with, while the chunks round it are short too. What returns is a new animal, which walks in from out of sight. Animals that have only wandered off count as nothing missing.
+- **Recovery.** Each chunk keeps, for each kind of animal, how many have been killed, and one timer while any are missing. The first kill starts it and later ones don't reset it. After 10 game days one animal comes back, and the timer starts again if more are missing. So ground hunted lightly recovers soon and ground hunted bare takes long. A timer takes half as long again when, as it starts, the chunks round it are missing half or more of what the land gives them. Running timers wait in the record queue. What returns is a new animal with an identity of its own, in a dead one's place in its group, and it walks in from out of sight. Animals that have only wandered off count as nothing missing.
 - **How many**: 15 deer per square kilometre in deciduous forest to start with. The old herds came to about 55.
 
 The camera places animals today, once a session for each chunk, and nothing takes them away. This replaces all of that.
@@ -193,7 +197,7 @@ Proposed, from requirements 21 to 23 and 26, in place of giving up at once:
 1. He goes to the last known spot first, and looks round from there. Only a hunter in about the top tenth of the skill's range skips this, and makes his first guess from where he stands when he takes the hunt.
 2. He guesses where the animal is now. The guess is its real place, moved by an error in any direction.
 3. He walks to the guess, looking as he goes. If he sees the animal, the hunt goes on as usual.
-4. If he gets there and doesn't, he guesses again, for as long as no urgent need calls him away.
+4. If he gets there and doesn't, he guesses again, for as long as no urgent need calls him away. From the last known spot on, the hunt counts as his own unfinished work, as a craft under way does, so ordinary jobs don't draw him off it.
 5. When one does, the search is over: he forgets the sighting. The mark stays, and he goes again only once he has seen the animal again.
 
 | Skill | Largest error of the first guess, as a share of how far off the animal is | What he does |
@@ -205,7 +209,7 @@ Proposed, from requirements 21 to 23 and 26, in place of giving up at once:
 The error slides between these with no steps; skipping the last known spot is the one thing that starts at a set skill. A sighting's age makes the error larger, by half again at most. An error's size is drawn evenly from none to the largest. Later guesses are never off by more than the distance left, or even the worst hunter would on average move away from the animal. The numbers are guesses to tune in play.
 
 - **A guess sticks** until he has walked to it. It is kept with his sighting, so taking the mark off and putting it back doesn't give him another.
-- **A guess he can't stand on** moves to the nearest ground he can. Ground nobody has walked has no nav mesh, so he goes as far toward it as he can and carries on as more is meshed. If water he can see bars the way, that guess is used up.
+- **A guess he can't stand on** moves to the nearest ground he can. Ground nobody has walked has no nav mesh, so he goes as far toward it as he can and carries on as more is meshed. If water bars the way, the animal can't be reached for him, and he leaves the hunt until he sees it somewhere else.
 - **Called away before he reaches the last known spot**, he keeps the sighting, since he hasn't looked yet.
 - **How old a sighting may be** is hunting's own setting, three game days to start with. The 30 minute one also says who counts as company, and stays as it is. The mark's reason for waiting reads the same setting as the hunt.
 - **The limit on how far he goes for work** is measured to where he last saw the animal, not to where it is.
@@ -215,9 +219,9 @@ The error slides between these with no steps; skipping the last known spot is th
 Proposed, from requirements 27 and 28.
 
 - **Several colonists can hunt one animal**, each by his own sighting and his own guesses, so a party spreads out as it searches. Beside the animal, their work on the kill adds up.
-- **An animal nobody is hunting comes first.** A colonist joins a hunt under way only when he knows of no marked animal without a hunter. So five colonists take five deer, and one deer gets them all.
+- **An animal nobody else is hunting comes first.** A colonist joins a hunt under way only when there is no other marked animal that he could hunt now, one he has seen lately enough and can reach. His own hunt doesn't count against him, so he doesn't swap between two. So five colonists take five deer, and one deer gets them all.
 - **Joining gets no push for a fresh sighting** ([Colony orders](../design/game-systems/world/colony-orders.md)), so colonists join when their own numbers put hunting first, and one deer doesn't empty a colony left at the defaults.
-- **The kill is handled as a felled tree is.** The hunter carries the carcass to storage as part of the same trip, unless his work table has the row for storing carcasses off. Then he leaves it where it fell, for whoever has that row on. The row is new, Carcasses, under Hauling > Stock.
+- **The kill is handled as a felled tree is.** The hunter carries the carcass to storage as part of the same trip, unless his work table has the row for storing carcasses off. After a shared kill it is the nearest of them who has that row on. If none has, it stays where it fell, for whoever does. The row is new, Carcasses, under Hauling > Stock.
 
 Deer come back with 3.1 to 3.3. This section and 3.4 follow, and until then hunting works as it is built.
 
