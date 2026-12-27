@@ -40,11 +40,10 @@ One table: a row for each category the container can hold, and under it one for 
 | Column | What it holds |
 |---|---|
 | Takes | a tick and the name |
-| Current | how many are in it, as in the panel; empty for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for |
+| Current | how many are in it, as in the panel; empty for a category; in the warning colour for an item short of its minimum, which is what the panel lists under Calling for; with what is on its way right after it, "14 +4", the second number in the good colour |
 | Priority | Critical, High, Medium, or Low |
 | Minimum | a number |
 | Maximum | a number, or "No limit" |
-| On the way | how many are being brought; empty when none are |
 | (no heading) | the problem icon |
 
 **Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim and has no priority, minimum, or maximum.
@@ -82,7 +81,7 @@ A column that is empty for everything in the container is left out. An empty con
 
 ## A container somebody owns
 
-The same panel and dialog, with the owner's name in both titles. Nobody stocks it for them, so the panel has no Calling for, and the table no Minimum, On the way, or problem icon. Its other rules apply to the owner's things.
+The same panel and dialog, with the owner's name in both titles. Nobody stocks it for them, so the panel has no Calling for, and the table no Minimum, nothing on its way, and no problem icon. Its other rules apply to the owner's things.
 
 ## Addendum: decisions
 
@@ -101,3 +100,5 @@ On a dialog that left out some of what the panel had: "everything in the small p
 On the dialog: "the full pane needs to have two tabs, configuration and contents. contents is the raw list. materials and things that are exactly the same stack, but a bunch of shirts with different colors or durability values would not stack."
 
 On the columns of Contents: "material can be a column as well, as should quality".
+
+On a column of its own for what is on its way: "on the way doesn't need to be its own column".
