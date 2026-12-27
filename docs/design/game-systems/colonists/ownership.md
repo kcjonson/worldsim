@@ -67,10 +67,11 @@ An owned thing is hauled as a shared one is, by the storage rules of the contain
 
 - The owner's own container is strongly preferred. It nearly always wins, over a shared one of any level. A Low one far away can lose to a Critical shared one close by, and what stays in shared storage then is fine.
 - Things in shared storage are moved to the owner's container by the same preference.
-- Nothing goes back and forth. Shared storage never pulls a thing out of its owner's container while that container accepts it. Between two containers of the same owner, or two shared ones, only a higher level pulls.
-- A thing doesn't count toward the minimum of any container while it's owned.
+- An owned thing in a shared container counts toward its minimum and maximum, like any other.
+- Nothing goes back and forth. Shared storage never pulls a thing out of its owner's container while that container accepts it, short of a minimum or not. Between two shared containers the ordinary rules hold, minimums included. Between two of the same owner's, only a higher level pulls.
+- A minimum doesn't keep a thing from its owner's own container.
 - Nobody hauls a thing that's on somebody or in their pack, a pack laid beside the bed included, or one its owner is using or on the way to fetch.
-- The owner knows where a hauler put it.
+- The owner knows where a hauler put it, though they didn't see it moved. That's for now: it may come to look like a fault.
 
 ## Where a thing goes when it's put away
 
@@ -116,7 +117,7 @@ Rooms, land, money, trade, lending, theft, and inheritance.
 
 ## Build notes
 
-Built: owners, and containers that hold only their owner's things. Not built: hauling owned things. Until then they stay where they lie, only clothes go in shared storage, and only when their owner puts them away. Nor does a colonist short of a slot part with a tool they no longer need.
+Built: owners, and containers that hold only their owner's things. Not built: hauling owned things, and counting them toward minimums and maximums. Until then they stay where they lie, only clothes go in shared storage, and only when their owner puts them away. Nor does a colonist short of a slot part with a tool they no longer need.
 
 ## Related documents
 
@@ -154,5 +155,7 @@ Kevin, 2026-12-26, on the owner's own container against a shared one: "it should
 Kevin, 2026-12-26, on who carries owned things: "haulers can move owned things around, they just can't use or equip them." This replaces "not moved to public storage" in what they said on 2026-12-22.
 
 Kevin, 2026-12-26, on where an owner with no container and no bed keeps their spare axe, asked whether it goes in shared storage, stays theirs, and stays where it is if no shared container takes it: "yes, it goes in shared storage". And on when it leaves them: "he really shouldn't drop it, but if he needs the slot and no longer needs the axe, it has to go somewhere".
+
+Kevin, 2026-12-26, on the owner knowing where a hauler put their axe: "thats fine for now, but might seem like a bug later". And on an axe of Ana's in a shared container, proposed as not counting: "no, it should count towards the minimum".
 
 Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".
