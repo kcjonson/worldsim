@@ -227,23 +227,23 @@ void DoorSystem::takeUpSettings() {
 void DoorSystem::set(Door& door, bool isOpen) {
 	door.state.isOpen = isOpen;
 	++door.state.revision;
-	if (changed.size() == kChangesKept) {
-		changed.erase(changed.begin(), changed.begin() + kChangesKept / 2);
+	if (lastChanged.size() == kChangesKept) {
+		lastChanged.erase(lastChanged.begin(), lastChanged.begin() + kChangesKept / 2);
 	}
-	changed.push_back(door.id);
+	lastChanged.push_back(door.id);
 	++stateChanges;
 }
 
 void DoorSystem::forgetChanges() {
-	changed.clear();
+	lastChanged.clear();
 	++stateChanges;
 }
 
 std::optional<std::span<const cons::OpeningId>> DoorSystem::changedSince(std::uint64_t version) const {
-	if (version > stateChanges || stateChanges - version > changed.size()) {
+	if (version > stateChanges || stateChanges - version > lastChanged.size()) {
 		return std::nullopt;
 	}
-	return std::span(changed).last(static_cast<std::size_t>(stateChanges - version));
+	return std::span(lastChanged).last(static_cast<std::size_t>(stateChanges - version));
 }
 
 void DoorSystem::need(Door& door) {

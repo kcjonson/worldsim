@@ -306,7 +306,8 @@ namespace {
 	}
 
 	// The tick of doors, sight and the seen record with one colonist who goes in and out of one doorway, in a town of more and
-	// more doors nobody is near: `quietUs` when no door opens or shuts, `changeUs` when that one does.
+	// more doors nobody is near: `quietUs` when no door opens or shuts, `changeUs` when that one does. Vision passes every tick,
+	// so a change is taken up in its own.
 	void BM_SightTickFarDoors(benchmark::State& state) {
 		Colony colony;
 		colony.addTown(static_cast<int>(state.range(0)));
@@ -315,6 +316,21 @@ namespace {
 		colony.addColonist({4.0, -5.5});
 		const EntityID colonist = colony.walkers.front().colonist;
 		colony.world.addComponent<AgentRadius>(colonist, AgentRadius{});
+		colony.vision.setUpdateInterval(1);
+		const auto tickAt = [&](const glm::dvec2& at) {
+			setPosition(colony.world, colonist, kLanding + at);
+			colony.time.update(kTick);
+			const Clock::time_point start = Clock::now();
+			doors.update(kTick);
+			colony.vision.update(kTick);
+			colony.visibility.update(kTick);
+			return millisecondsSince(start);
+		};
+		const glm::dvec2 inTheDoorway{4.0, -5.5};
+		const glm::dvec2 inTheStreet{4.0, -8.5};
+		for (int tick = 0; tick < 400; ++tick) { // the town comes in
+			tickAt(tick < 200 ? inTheDoorway : inTheStreet);
+		}
 		double quietMs = 0.0;
 		double changeMs = 0.0;
 		int	   quiet = 0;
@@ -322,13 +338,8 @@ namespace {
 		for ([[maybe_unused]] auto iteration : state) {
 			double whole = 0.0;
 			for (int tick = 0; tick < 200; ++tick) {
-				setPosition(colony.world, colonist, kLanding + (tick < 20 ? glm::dvec2(4.0, -5.5) : glm::dvec2(4.0, -8.5)));
-				const std::uint64_t		before = doors.stateVersion();
-				const Clock::time_point start = Clock::now();
-				doors.update(kTick);
-				colony.vision.update(kTick);
-				colony.visibility.update(kTick);
-				const double tickMs = millisecondsSince(start);
+				const std::uint64_t before = doors.stateVersion();
+				const double		tickMs = tickAt(tick < 20 ? inTheDoorway : inTheStreet);
 				whole += tickMs;
 				(doors.stateVersion() == before ? quietMs : changeMs) += tickMs;
 				++(doors.stateVersion() == before ? quiet : changes);

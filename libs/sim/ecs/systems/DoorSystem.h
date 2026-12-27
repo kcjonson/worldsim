@@ -133,7 +133,7 @@ class DoorSystem : public ISystem {
 	std::uint64_t				doorsRevision = 1; // moves when a doorway comes, goes, or moves
 	std::uint64_t				stateChanges = 0;
 
-	std::vector<construction::OpeningId> changed; // the last of stateChanges, one door each
+	std::vector<construction::OpeningId> lastChanged; // the last of stateChanges, one door each
 
 	std::unordered_map<EntityID, Route> routes; // of those walking one
 

@@ -59,7 +59,7 @@ namespace worldview {
 		const construction::ConstructionWorld& world;
 		/// Where the work done on each wall is read (section 5.6). Without it a built wall stands whole and a blueprint
 		/// has nothing standing. Which doors the player is shown open is asked of its systems
-		/// (PlayerVisibilitySystem::showsDoorOpen); without it every door is shut.
+		/// (PlayerVisibilitySystem::doorsShownOpen); without it every door is shut.
 		ecs::World*				  entities = nullptr;
 		const assets::ViewConfig& config;
 		std::uint64_t						   viewRevision = 0;
