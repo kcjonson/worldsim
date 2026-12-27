@@ -31,7 +31,7 @@ namespace vision::globe {
 		bool				  forest = true;			 // false only for a sight too long for forest depth
 		const geometry::Ring* polygon = nullptr;		 // what he sees round zero in that frame, or null with nothing in the way
 		bool				  opaqueWallInReach = false; // only then is his walk swept
-		// The doors that stood open in his reach, ascending.
+		// The doors he saw standing open, ascending.
 		std::span<const construction::OpeningId> openDoors{};
 	};
 

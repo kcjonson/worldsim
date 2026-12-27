@@ -335,22 +335,19 @@ namespace ecs {
 	void VisionSystem::meetDoors(const geometry::Ring& hard, std::int64_t reachMm, VisibilityCache& entry) const {
 		entry.doorsMet.clear();
 		entry.openDoors.clear();
+		entry.shutDoors.clear();
 		OutlineView view(hard);
 		for (const vision::globe::WallSight::OpeningSeen& opening : wallSight.openingsWithin(entry.eye.globe(), reachMm)) {
-			if (!opening.hasLeaf) {
+			if (!opening.hasLeaf || !(view.sees(opening.left) || view.sees(opening.right))) {
 				continue;
 			}
-			if (!opening.isShut) {
-				entry.openDoors.push_back(opening.id);
-			}
-			if (view.sees(opening.left) || view.sees(opening.right)) {
-				const geometry::Vec2i64 middle = vision::meanOf(opening.left.a + opening.left.b, 2);
-				entry.doorsMet.push_back(
-					{.id = opening.id,
-					 .revision = doorRevision(opening.id),
-					 .distanceMm = vision::wholeSquareRoot(geometry::dot(middle, middle))}
-				);
-			}
+			(opening.isShut ? entry.shutDoors : entry.openDoors).push_back(opening.id);
+			const geometry::Vec2i64 middle = vision::meanOf(opening.left.a + opening.left.b, 2);
+			entry.doorsMet.push_back(
+				{.id = opening.id,
+				 .revision = doorRevision(opening.id),
+				 .distanceMm = vision::wholeSquareRoot(geometry::dot(middle, middle))}
+			);
 		}
 	}
 
@@ -430,6 +427,7 @@ namespace ecs {
 			.openingsSeen	 = &entry.openingsSeen,
 			.placedSeen		 = &entry.placedSeen,
 			.openDoors		 = &entry.openDoors,
+			.shutDoors		 = &entry.shutDoors,
 		};
 	}
 
@@ -672,6 +670,7 @@ namespace ecs {
 				entry.placedSeen.clear();
 				entry.doorsMet.clear();
 				entry.openDoors.clear();
+				entry.shutDoors.clear();
 				entry.hasPolygon = false;
 				++entry.polygonRevision;
 			}

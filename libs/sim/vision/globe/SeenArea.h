@@ -99,7 +99,7 @@ namespace vision::globe {
 			std::int64_t sightRadiusMm = 0;
 			SightRanges	 rimRanges{};
 			Walk		 walk;
-			// The doors that stood open on the way. What is built later for it goes past them, for one may be shut by then, with
+			// The doors he saw open on the way. What is built later for it goes past them, for one may be shut by then, with
 			// a point of the walk in its doorway.
 			std::vector<construction::OpeningId> openDoors{};
 		};

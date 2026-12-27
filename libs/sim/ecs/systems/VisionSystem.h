@@ -208,9 +208,11 @@ class VisionSystem : public ISystem {
 		// The outlines of the opaque placed bodies the polygon sees by the same test, whose insides are
 		// never in sight. Empty without a polygon.
 		const std::vector<std::vector<geometry::globe::Place>>* placedSeen = nullptr;
-		// The doors within his reach that stood open when the polygon was built and would stop sight shut, whether he saw
-		// them or not. Empty without a polygon.
+		// Of the doors that stop sight shut, those the look met standing open, and those it met shut, out to his reach. One
+		// that stood open out of his sight is in neither: nothing would tell him that it has shut. Ascending, and empty
+		// without a polygon.
 		const std::vector<construction::OpeningId>* openDoors = nullptr;
+		const std::vector<construction::OpeningId>* shutDoors = nullptr;
 
 		/// Whether `point` is in his sight while he stands at `standing`: within `radius` of it, inside
 		/// the polygon on the polygon path, and inside the forest shape of `ranges` placed there.
@@ -378,7 +380,8 @@ class VisionSystem : public ISystem {
 			std::int64_t			distanceMm = 0;
 		};
 		std::vector<DoorMet>				 doorsMet;
-		std::vector<construction::OpeningId> openDoors;
+		std::vector<construction::OpeningId> openDoors; // of those met
+		std::vector<construction::OpeningId> shutDoors;
 		std::vector<vision::SightBody>		 bodies;	  // within reach of the build: the walls', then the placed rings'
 		std::vector<vision::ShadowEdge>		 shadowEdges; // of the polygon, into bodies
 		bool		   built = false;

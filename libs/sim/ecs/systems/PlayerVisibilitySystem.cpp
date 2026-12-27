@@ -150,13 +150,22 @@ namespace ecs {
 		return walls;
 	}
 
-	void PlayerVisibilitySystem::seeDoors(const VisionSystem::SightShape& shape, const DoorSystem& doors) {
+	// A door that stops sight shut is taken as the look saw it, once: when it moves he looks again, and by then what he saw it
+	// through may have shut. Sight passes any other either way, so nobody looks again, and it is read as it stands.
+	void PlayerVisibilitySystem::seeDoors(const VisionSystem::SightShape& shape, bool isNewLook, const DoorSystem& doors) {
 		if (shape.openingsSeen == nullptr) {
 			return;
 		}
 		for (const construction::OpeningId opening : *shape.openingsSeen) {
-			if (const std::optional<DoorSystem::DoorState> state = doors.stateOf(opening)) {
+			const std::optional<DoorSystem::DoorState> state = doors.stateOf(opening);
+			if (!state.has_value()) {
+				continue;
+			}
+			const bool sawOpen = std::ranges::binary_search(*shape.openDoors, opening);
+			if (!sawOpen && !std::ranges::binary_search(*shape.shutDoors, opening)) {
 				doorsSeen.see(opening, state->isOpen);
+			} else if (isNewLook) {
+				doorsSeen.see(opening, sawOpen);
 			}
 		}
 	}
@@ -198,8 +207,9 @@ namespace ecs {
 				if (!shape.has_value()) {
 					continue;
 				}
-				if (doors != nullptr && (doorsMoved || observer.doorsBuild != shape->buildRevision)) {
-					seeDoors(*shape, *doors);
+				const bool isNewLook = observer.doorsBuild != shape->buildRevision;
+				if (doors != nullptr && (doorsMoved || isNewLook)) {
+					seeDoors(*shape, isNewLook, *doors);
 					observer.doorsBuild = shape->buildRevision;
 				}
 				const std::int64_t sightMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
