@@ -14,8 +14,8 @@ TEST(StorageConfigurationTests, SetRuleReplacesTheRuleForTheSameItem) {
 	EXPECT_EQ(config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 800}), 1U);
 
 	ASSERT_EQ(config.getRuleCount(), 2U);
-	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 800U);
-	EXPECT_EQ(config.getMinAmountFor("Stone", assets::ItemCategory::RawMaterial), 3U);
+	EXPECT_EQ(config.governingRule("Wood", assets::ItemCategory::RawMaterial)->minAmount, 800U);
+	EXPECT_EQ(config.governingRule("Stone", assets::ItemCategory::RawMaterial)->minAmount, 3U);
 }
 
 TEST(StorageConfigurationTests, SetRuleReplacesAWildcardOnlyInItsOwnCategory) {
@@ -24,18 +24,17 @@ TEST(StorageConfigurationTests, SetRuleReplacesAWildcardOnlyInItsOwnCategory) {
 
 	EXPECT_EQ(config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 9}), 1U);
 	ASSERT_EQ(config.getRuleCount(), 2U);
-	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 9U);
+	EXPECT_EQ(config.categoryValues(assets::ItemCategory::RawMaterial).minAmount, 9U);
 	EXPECT_TRUE(config.acceptsItem("Berry", assets::ItemCategory::Food));
 }
 
 TEST(StorageConfigurationTests, AMinimumAboveTheMaximumCountsAsTheMaximum) {
 	StorageConfiguration config;
 	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10, .maxAmount = 4});
-	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 4U);
-	EXPECT_EQ(config.getNamedMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 4U);
+	EXPECT_EQ(config.governingRule("Wood", assets::ItemCategory::RawMaterial)->keptMinimum(), 4U);
 
 	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
-	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 10U) << "no maximum";
+	EXPECT_EQ(config.governingRule("Wood", assets::ItemCategory::RawMaterial)->keptMinimum(), 10U) << "no maximum";
 }
 
 class StorageItemRulesTest : public ::testing::Test {
@@ -43,12 +42,21 @@ class StorageItemRulesTest : public ::testing::Test {
 	static constexpr assets::ItemCategory kRaw = assets::ItemCategory::RawMaterial;
 	static constexpr assets::ItemCategory kFood = assets::ItemCategory::Food;
 
+	/// The priority `item` goes by, and the numbers of its own.
 	void expectValues(const std::string& item, StoragePriority priority, uint32_t minimum, uint32_t maximum) const {
 		SCOPED_TRACE(item);
-		EXPECT_TRUE(config.acceptsItem(item, kRaw));
+		const StorageRule* rule = config.governingRule(item, kRaw);
+		ASSERT_NE(rule, nullptr);
 		EXPECT_EQ(config.getPriorityFor(item, kRaw), priority);
-		EXPECT_EQ(config.getMinAmountFor(item, kRaw), minimum);
-		EXPECT_EQ(config.getMaxAmountFor(item, kRaw), maximum);
+		EXPECT_EQ(rule->isWildcard() ? 0U : rule->minAmount, minimum);
+		EXPECT_EQ(rule->isWildcard() ? 0U : rule->maxAmount, maximum);
+	}
+
+	void expectCategory(StoragePriority priority, uint32_t minimum, uint32_t maximum) const {
+		const StorageRule values = config.categoryValues(kRaw);
+		EXPECT_EQ(values.priority, priority);
+		EXPECT_EQ(values.minAmount, minimum);
+		EXPECT_EQ(values.maxAmount, maximum);
 	}
 
 	StorageConfiguration config = StorageConfiguration::createAcceptAll({kRaw, kFood});
@@ -62,38 +70,35 @@ TEST_F(StorageItemRulesTest, AnItemsRuleLeavesTheRestOfItsCategoryAlone) {
 
 	config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::Low, .minAmount = 2, .maxAmount = 9});
 	expectValues("Wood", StoragePriority::High, 5, 40);
-	expectValues("Stick", StoragePriority::Low, 2, 9);
+	expectValues("Stick", StoragePriority::Low, 0, 0);
+	expectCategory(StoragePriority::Low, 2, 9);
 }
 
-TEST_F(StorageItemRulesTest, AnItemWithItsCategorysValuesFollowsTheCategoryWhicheverIsSetLast) {
-	const StorageRule wood{.defName = "Wood", .category = kRaw, .priority = StoragePriority::High, .minAmount = 5, .maxAmount = 40};
-	StorageRule		  raw = wood;
-	raw.defName = "*";
+TEST_F(StorageItemRulesTest, AnItemAtItsCategorysPriorityWithNoNumbersFollowsTheCategoryWhicheverIsSetLast) {
 	const auto expectFollows = [&] {
 		EXPECT_TRUE(config.governingRule("Wood", kRaw)->isWildcard());
 		EXPECT_FALSE(config.seeksItem("Wood", kRaw));
-		EXPECT_EQ(config.getNamedMinAmountFor("Wood", kRaw), 0U);
-		config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::Critical});
-		expectValues("Wood", StoragePriority::Critical, 0, 0);
 	};
-
-	config.setRule(wood);
-	EXPECT_FALSE(config.governingRule("Wood", kRaw)->isWildcard());
-	config.setRule(raw);
+	config.setRule({.defName = "Wood", .category = kRaw, .priority = StoragePriority::High});
+	EXPECT_TRUE(config.seeksItem("Wood", kRaw));
+	config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::High, .minAmount = 5, .maxAmount = 40});
 	expectFollows();
 
-	config.setRule(raw);
 	config.setRule({.defName = "Wood", .category = kRaw, .priority = StoragePriority::Low});
-	EXPECT_EQ(config.setRule(wood), 1U) << "its own rule goes, and none takes its place";
+	EXPECT_EQ(config.setRule({.defName = "Wood", .category = kRaw, .priority = StoragePriority::High}), 1U)
+		<< "its own rule goes, and none takes its place";
 	expectFollows();
 
-	// One value apart is a rule of its own.
-	for (const StorageRule& apart :
-		 {StorageRule{.defName = "Wood", .category = kRaw, .priority = StoragePriority::Low},
-		  StorageRule{.defName = "Wood", .category = kRaw, .priority = StoragePriority::Critical, .minAmount = 1},
-		  StorageRule{.defName = "Wood", .category = kRaw, .priority = StoragePriority::Critical, .maxAmount = 1}}) {
-		config.setRule(apart);
-		EXPECT_FALSE(config.governingRule("Wood", kRaw)->isWildcard());
+	// With a number of its own it keeps a rule, and its priority still follows the category's.
+	for (const StorageRule& numbered :
+		 {StorageRule{.defName = "Wood", .category = kRaw, .priority = StoragePriority::High, .minAmount = 1},
+		  StorageRule{.defName = "Wood", .category = kRaw, .priority = StoragePriority::High, .maxAmount = 1}}) {
+		config.setRule(numbered);
+		config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::Critical, .minAmount = 7});
+		EXPECT_TRUE(config.seeksItem("Wood", kRaw));
+		expectValues("Wood", StoragePriority::Critical, numbered.minAmount, numbered.maxAmount);
+		config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::High});
+		expectValues("Wood", StoragePriority::High, numbered.minAmount, numbered.maxAmount);
 	}
 }
 
@@ -107,13 +112,11 @@ TEST_F(StorageItemRulesTest, ARefusedItemIsNotTakenWhateverItsCategorysRuleBecom
 	EXPECT_FALSE(config.acceptsItem("Stick", kRaw));
 	EXPECT_EQ(config.governingRule("Stick", kRaw), nullptr);
 	EXPECT_EQ(config.getPriorityFor("Stick", kRaw), StoragePriority::Low);
-	EXPECT_EQ(config.getMinAmountFor("Stick", kRaw), 0U);
-	EXPECT_EQ(config.getNamedMinAmountFor("Stick", kRaw), 0U);
-	EXPECT_EQ(config.getMaxAmountFor("Stick", kRaw), 0U);
-	expectValues("Wood", StoragePriority::Critical, 8, 9);
+	expectValues("Wood", StoragePriority::Critical, 0, 0);
+	expectCategory(StoragePriority::Critical, 8, 9);
 
 	config.takeItem("Stick", kRaw);
-	expectValues("Stick", StoragePriority::Critical, 8, 9);
+	expectValues("Stick", StoragePriority::Critical, 0, 0);
 	EXPECT_TRUE(config.governingRule("Stick", kRaw)->isWildcard()) << "taken again, it follows its category";
 
 	config.refuseItem("Stick", kRaw);
@@ -121,7 +124,7 @@ TEST_F(StorageItemRulesTest, ARefusedItemIsNotTakenWhateverItsCategorysRuleBecom
 	expectValues("Stick", StoragePriority::Low, 0, 0);
 }
 
-TEST_F(StorageItemRulesTest, AnUntakenCategorysValuesTakeNothingAndChangeTheItemsThatHadThem) {
+TEST_F(StorageItemRulesTest, AnUntakenCategorysValuesTakeNothingAndItsPriorityMovesTheItemsThatHadIt) {
 	config.refuseCategory(kRaw);
 	config.takeItem("Wood", kRaw);
 	config.setRule({.defName = "Stone", .category = kRaw, .priority = StoragePriority::Low, .maxAmount = 7});
@@ -130,25 +133,25 @@ TEST_F(StorageItemRulesTest, AnUntakenCategorysValuesTakeNothingAndChangeTheItem
 	const StorageRule raw{.defName = "*", .category = kRaw, .priority = StoragePriority::High, .minAmount = 3, .maxAmount = 30};
 	EXPECT_EQ(config.setRule(raw), 0U);
 	EXPECT_EQ(config.categoryRule(kRaw), nullptr);
-	EXPECT_TRUE(config.categoryValues(kRaw).sameValuesAs(raw));
-	expectValues("Wood", StoragePriority::High, 3, 30);
+	expectCategory(StoragePriority::High, 3, 30);
+	expectValues("Wood", StoragePriority::High, 0, 0);
 	expectValues("Stone", StoragePriority::Low, 0, 7);
 	EXPECT_FALSE(config.acceptsItem("Stick", kRaw));
 	EXPECT_EQ(config.getRuleCount(), 3U) << "Wood's, Stone's, and the food category's";
 
 	config.takeItem("Stick", kRaw);
-	expectValues("Stick", StoragePriority::High, 3, 30);
+	expectValues("Stick", StoragePriority::High, 0, 0);
 	config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::Critical});
 	expectValues("Wood", StoragePriority::Critical, 0, 0);
 	expectValues("Stick", StoragePriority::Critical, 0, 0);
 	expectValues("Stone", StoragePriority::Low, 0, 7);
 
-	// Given the values an item has as its own, the category is what that item goes by from then on.
+	// Given an item's own priority, the category is what that item's goes by from then on; its numbers stay its own.
 	config.setRule({.defName = "*", .category = kRaw, .priority = StoragePriority::Low, .maxAmount = 7});
 	config.setRule(raw);
-	for (const char* item : {"Wood", "Stick", "Stone"}) {
-		expectValues(item, StoragePriority::High, 3, 30);
-	}
+	expectValues("Wood", StoragePriority::High, 0, 0);
+	expectValues("Stick", StoragePriority::High, 0, 0);
+	expectValues("Stone", StoragePriority::High, 0, 7);
 	EXPECT_FALSE(config.acceptsItem("Clay", kRaw));
 }
 
@@ -159,12 +162,12 @@ TEST_F(StorageItemRulesTest, WithNothingTakenACategorysValuesAreNoRule) {
 	}
 	EXPECT_FALSE(config.hasRules());
 	EXPECT_EQ(config.governingRule("Wood", kRaw), nullptr);
-	EXPECT_EQ(config.getMinAmountFor("Wood", kRaw), 0U);
 	EXPECT_EQ(config.getPriorityFor("Wood", kRaw), StoragePriority::Low);
 	EXPECT_FALSE(config.seeksItem("Wood", kRaw));
 
 	config.takeCategory(kRaw);
-	expectValues("Wood", StoragePriority::High, 10, 0);
+	expectValues("Wood", StoragePriority::High, 0, 0);
+	expectCategory(StoragePriority::High, 10, 0);
 	EXPECT_FALSE(config.acceptsItem("Berry", kFood));
 }
 
@@ -188,7 +191,7 @@ TEST_F(StorageItemRulesTest, EveryOrderOfTicksAndValuesForAnItemAndItsCategory) 
 			case TakeItem:
 				storage.takeItem("Wood", kRaw);
 				if (!model.wood) {
-					model.woods.copyValuesFrom(model.raw);
+					model.woods = {.defName = "Wood", .category = kRaw, .priority = model.raw.priority};
 				}
 				model.wood = true;
 				break;
@@ -204,7 +207,7 @@ TEST_F(StorageItemRulesTest, EveryOrderOfTicksAndValuesForAnItemAndItsCategory) 
 			case TakeCategory:
 				storage.takeCategory(kRaw);
 				if (!model.wood) {
-					model.woods.copyValuesFrom(model.raw);
+					model.woods = {.defName = "Wood", .category = kRaw, .priority = model.raw.priority};
 				}
 				model.wood = model.others = true;
 				break;
@@ -213,11 +216,12 @@ TEST_F(StorageItemRulesTest, EveryOrderOfTicksAndValuesForAnItemAndItsCategory) 
 				model.wood = model.others = false;
 				break;
 			case SetCategory: {
-				const bool follows = model.woods.sameValuesAs(model.raw);
-				model.raw.minAmount = minimum;
-				if (follows) {
-					model.woods.copyValuesFrom(model.raw);
+				const auto priority = static_cast<StoragePriority>(at % kStoragePriorityLevels);
+				if (model.woods.priority == model.raw.priority) {
+					model.woods.priority = priority;
 				}
+				model.raw.priority = priority;
+				model.raw.minAmount = minimum;
 				storage.setRule(model.raw);
 				break;
 			}
@@ -234,10 +238,14 @@ TEST_F(StorageItemRulesTest, EveryOrderOfTicksAndValuesForAnItemAndItsCategory) 
 			done += std::to_string(left % Steps);
 			ASSERT_EQ(storage.acceptsItem("Wood", kRaw), model.wood) << done;
 			ASSERT_EQ(storage.acceptsItem("Stick", kRaw), model.others) << done;
-			ASSERT_EQ(storage.getMinAmountFor("Wood", kRaw), model.wood ? model.woods.minAmount : 0U) << done;
-			ASSERT_EQ(storage.getMinAmountFor("Stick", kRaw), model.others ? model.raw.minAmount : 0U) << done;
-			ASSERT_TRUE(storage.categoryValues(kRaw).sameValuesAs(model.raw)) << done;
-			ASSERT_EQ(storage.seeksItem("Wood", kRaw), model.wood && !(model.others && model.woods.sameValuesAs(model.raw))) << done;
+			const bool named = model.wood && !(model.others && model.woods.follows(model.raw));
+			ASSERT_EQ(storage.seeksItem("Wood", kRaw), named) << done;
+			if (model.wood) {
+				ASSERT_EQ(storage.getPriorityFor("Wood", kRaw), model.woods.priority) << done;
+				ASSERT_EQ(named ? storage.governingRule("Wood", kRaw)->minAmount : 0U, model.woods.minAmount) << done;
+			}
+			ASSERT_EQ(storage.categoryValues(kRaw).priority, model.raw.priority) << done;
+			ASSERT_EQ(storage.categoryValues(kRaw).minAmount, model.raw.minAmount) << done;
 			ASSERT_LE(storage.getRuleCount(), 2U) << done;
 			ASSERT_EQ(storage.untakenCategories.size(), model.others ? 0U : 1U) << done;
 		}
@@ -270,7 +278,7 @@ TEST_F(StorageItemRulesTest, TickingACategoryTakesEveryItemAndKeepsTheirOwnValue
 	setItems();
 	config.takeCategory(kRaw);
 	expectValues("Wood", StoragePriority::Low, 0, 0);
-	expectValues("Stick", StoragePriority::High, 3, 30);
+	expectValues("Stick", StoragePriority::High, 0, 0);
 	EXPECT_FALSE(config.acceptsItem("Berry", kFood)) << "another category's";
 
 	setItems();
@@ -281,8 +289,9 @@ TEST_F(StorageItemRulesTest, TickingACategoryTakesEveryItemAndKeepsTheirOwnValue
 	EXPECT_FALSE(config.acceptsItem("Berry", kFood));
 
 	config.takeCategory(kRaw);
-	expectValues("Wood", StoragePriority::High, 3, 30);
-	expectValues("Stick", StoragePriority::High, 3, 30);
+	expectValues("Wood", StoragePriority::High, 0, 0);
+	expectValues("Stick", StoragePriority::High, 0, 0);
+	expectCategory(StoragePriority::High, 3, 30);
 }
 
 TEST_F(StorageItemRulesTest, ACategorysRefusalsGoWithItsRuleAndItsValuesStay) {

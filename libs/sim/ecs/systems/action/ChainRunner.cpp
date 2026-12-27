@@ -1861,12 +1861,8 @@ namespace ecs {
 		}
 		static const ClaimIndex kNoClaims;
 		const auto				wants = [&](NeedBasis basis) {
-			 return rootAvailable(
-				 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, basis),
-				 decisions != nullptr ? decisions->claimIndex() : kNoClaims,
-				 goal.rootGoalId,
-				 lifted.item,
-				 ClaimExclusion::of(task)
+			 return goals.needLeft(
+				 *world, decisions != nullptr ? decisions->claimIndex() : kNoClaims, goal.rootGoalId, lifted.item, basis, ClaimExclusion::of(task)
 			 );
 		};
 		const uint32_t	   need = wants(harvestBasis(*root));

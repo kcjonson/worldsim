@@ -1,12 +1,10 @@
 #include "GoalTaskRegistry.h"
 
 #include "Ownership.h"
-#include "StoreOrDrop.h"
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Packaged.h"
-#include "components/StorageConfiguration.h"
 #include "components/StructureBlueprint.h"
 #include "components/WorkQueue.h"
 
@@ -32,9 +30,33 @@ namespace ecs {
 
 	namespace {
 
-		uint64_t needHash(uint64_t root, uint32_t item, NeedBasis basis) {
-			const uint64_t hash = (root * 0x9E3779B97F4A7C15ULL) ^ (uint64_t{item} << 1) ^ static_cast<uint64_t>(basis);
+		uint64_t needHash(uint64_t root, uint32_t item) {
+			const uint64_t hash = (root * 0x9E3779B97F4A7C15ULL) ^ uint64_t{item};
 			return hash ^ (hash >> 29);
+		}
+
+		/// The level of `item` in `container` as the colony may stock it. A packaged storage container is being moved: it takes
+		/// nothing until it is placed again. The colony stocks no container that is somebody's.
+		std::optional<StorageLevel>
+		stockedLevel(const World& world, EntityID container, uint32_t item, std::optional<CategoryTotals>* totals = nullptr) {
+			if (world.hasComponent<Packaged>(container) || ownerOf(world, container) != kInvalidEntity) {
+				return std::nullopt;
+			}
+			return storageLevelOf(world, assets::AssetRegistry::Get(), container, item, totals);
+		}
+
+		uint32_t leftOf(
+			const RootNeed& need, const ClaimIndex& claims, uint64_t root, uint32_t item, NeedBasis basis, ClaimExclusion self, const Task* his
+		) {
+			if (need.left(basis) == 0) {
+				return 0;
+			}
+			const uint32_t ofItem = need.storage.has_value() ? 0U : claims.inFlight(root, item, self);
+			return need.left(
+				basis,
+				need.storage.has_value() ? arrivingAt(claims, assets::AssetRegistry::Get(), *need.storage, root, item, self, his)
+										 : Moving{.ofItem = ofItem, .ofCategory = ofItem}
+			);
 		}
 
 	} // namespace
@@ -63,23 +85,8 @@ namespace ecs {
 		return wanted > held ? wanted - held : 0U;
 	}
 
-	uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis) {
-		const auto* config = world.getComponent<StorageConfiguration>(container);
-		const auto* inventory = world.getComponent<Inventory>(container);
-		const auto* def = assets::AssetRegistry::Get().getDefinitionById(itemDefNameId);
-		// A packaged storage container is being moved: it takes nothing until it is placed again. The colony stocks no
-		// container that is somebody's.
-		if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container) ||
-			ownerOf(world, container) != kInvalidEntity) {
-			return 0;
-		}
-		const std::string& item = def->defName;
-		if (basis == NeedBasis::Stock) {
-			return storageRoomFor(*config, *inventory, item, def->category);
-		}
-		const uint32_t minimum = config->getNamedMinAmountFor(item, def->category);
-		const uint32_t held = inventory->getQuantity(item);
-		return minimum > held ? std::min(minimum - held, inventory->addableCount(item)) : 0U;
+	uint32_t storageNeed(const World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis) {
+		return RootNeed{.storage = stockedLevel(world, container, itemDefNameId)}.left(basis);
 	}
 
 	FootprintBounds::FootprintBounds(const world::PointRing& footprintRing, std::span<const world::PointRing> footprintHoles) {
@@ -412,31 +419,36 @@ namespace ecs {
 		return it->first;
 	}
 
-	uint32_t GoalTaskRegistry::remainingNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) const {
+	RootNeed GoalTaskRegistry::rootNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, std::optional<CategoryTotals>* totals) const {
 		const auto it = goals.find(rootGoalId);
 		if (it == goals.end() || it->second.parentGoalId.has_value() || itemDefNameId == 0) {
-			return 0;
+			return {};
 		}
-		const GoalTask&	   root = it->second;
-		const std::string& item = assets::AssetRegistry::Get().getDefName(itemDefNameId);
+		const GoalTask& root = it->second;
 		switch (root.owner) {
 			case GoalOwner::CraftingGoalSystem:
-				return root.type == GoalType::Craft ? craftStationNeed(world, root.destinationEntity, itemDefNameId) : 0U;
+				return {.units = root.type == GoalType::Craft ? craftStationNeed(world, root.destinationEntity, itemDefNameId) : 0U};
 			case GoalOwner::ConstructionGoalSystem: {
 				const auto& accepted = root.acceptedDefNameIds;
 				const auto* blueprint = world.getComponent<StructureBlueprint>(root.destinationEntity);
 				if (root.type != GoalType::Build || blueprint == nullptr ||
 					std::find(accepted.begin(), accepted.end(), itemDefNameId) == accepted.end()) {
-					return 0;
+					return {};
 				}
-				return blueprint->remaining(item);
+				return {.units = blueprint->remaining(assets::AssetRegistry::Get().getDefName(itemDefNameId))};
 			}
 			case GoalOwner::StorageGoalSystem:
-				return storageNeed(world, root.destinationEntity, itemDefNameId, basis);
+				return {.storage = stockedLevel(world, root.destinationEntity, itemDefNameId, totals)};
 			case GoalOwner::BuildGoalSystem:
-				return 0;
+				return {};
 		}
-		return 0;
+		return {};
+	}
+
+	uint32_t GoalTaskRegistry::needLeft(
+		World& world, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis, ClaimExclusion exclude
+	) const {
+		return leftOf(rootNeed(world, rootGoalId, itemDefNameId), claims, rootGoalId, itemDefNameId, basis, exclude, nullptr);
 	}
 
 	void RemainingNeedCache::invalidate() {
@@ -447,33 +459,53 @@ namespace ecs {
 			m_pass = 1;
 		}
 		m_used = 0;
+		m_totals.clear();
 	}
 
-	uint32_t RemainingNeedCache::get(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) {
+	RootNeed RemainingNeedCache::of(World& world, uint64_t rootGoalId, uint32_t itemDefNameId) {
 		if ((m_used + 1) * 2 > m_slots.size()) {
 			grow();
 		}
 		const size_t mask = m_slots.size() - 1;
-		size_t		 index = needHash(rootGoalId, itemDefNameId, basis) & mask;
+		size_t		 index = needHash(rootGoalId, itemDefNameId) & mask;
 		for (; m_slots[index].pass == m_pass; index = (index + 1) & mask) {
 			const Slot& slot = m_slots[index];
-			if (slot.root == rootGoalId && slot.item == itemDefNameId && slot.basis == basis) {
-				return slot.value;
+			if (slot.root == rootGoalId && slot.item == itemDefNameId) {
+				return slot.need;
 			}
 		}
 #ifdef DEVELOPMENT_BUILD
 		++computed;
 #endif
-		const uint32_t value = GoalTaskRegistry::Get().remainingNeed(world, rootGoalId, itemDefNameId, basis);
-		m_slots[index] = {.root = rootGoalId, .item = itemDefNameId, .value = value, .pass = m_pass, .basis = basis};
+		m_slots[index] = {.root = rootGoalId, .item = itemDefNameId, .pass = m_pass, .need = read(world, rootGoalId, itemDefNameId)};
 		++m_used;
-		return value;
+		return m_slots[index].need;
+	}
+
+	uint32_t RemainingNeedCache::left(
+		World& world, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis, ClaimExclusion self, const Task* his
+	) {
+		return leftOf(of(world, rootGoalId, itemDefNameId), claims, rootGoalId, itemDefNameId, basis, self, his);
+	}
+
+	RootNeed RemainingNeedCache::read(World& world, uint64_t rootGoalId, uint32_t itemDefNameId) {
+		const auto kept = std::ranges::find(m_totals, rootGoalId, &RootTotals::root);
+		if (kept != m_totals.end()) {
+			return GoalTaskRegistry::Get().rootNeed(world, rootGoalId, itemDefNameId, &kept->totals);
+		}
+		RootTotals	   counted{.root = rootGoalId};
+		const RootNeed need = GoalTaskRegistry::Get().rootNeed(world, rootGoalId, itemDefNameId, &counted.totals);
+		if (counted.totals.has_value() && counted.totals->counted()) {
+			m_totals.push_back(std::move(counted));
+		}
+		return need;
 	}
 
 	void RemainingNeedCache::refresh(World& world, uint64_t rootGoalId) {
+		std::erase_if(m_totals, [&](const RootTotals& kept) { return kept.root == rootGoalId; });
 		for (Slot& slot : m_slots) {
 			if (slot.pass == m_pass && slot.root == rootGoalId) {
-				slot.value = GoalTaskRegistry::Get().remainingNeed(world, slot.root, slot.item, slot.basis);
+				slot.need = read(world, slot.root, slot.item);
 			}
 		}
 	}
@@ -487,7 +519,7 @@ namespace ecs {
 			if (slot.pass != m_pass) {
 				continue;
 			}
-			size_t index = needHash(slot.root, slot.item, slot.basis) & mask;
+			size_t index = needHash(slot.root, slot.item) & mask;
 			while (m_slots[index].pass == m_pass) {
 				index = (index + 1) & mask;
 			}

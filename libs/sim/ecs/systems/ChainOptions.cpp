@@ -755,11 +755,19 @@ namespace ecs {
 			storageAboveMinimum.clear();
 			uint64_t   mixed = stamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
+			// The list runs container by container, so each one's categories are counted once.
+			EntityID					  counted = kInvalidEntity;
+			std::optional<CategoryTotals> totals;
 			for (const queries::KnownStorageContainer& container : known) {
 				if (container.owner != kInvalidEntity) {
 					continue;
 				}
-				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity);
+				if (container.storageContainer != counted) {
+					counted = container.storageContainer;
+					totals.reset();
+				}
+				const uint32_t spare =
+					unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity, {}, &totals);
 				if (spare == 0) {
 					continue;
 				}
@@ -2382,7 +2390,10 @@ namespace ecs {
 			if (held > claimed && someoneCanFetch(fetchers, container.key, container.position, true)) {
 				const uint32_t unclaimed = held - claimed;
 				stored.all += unclaimed;
-				stored.spare += unitsAboveMinimum(*world, m_registry, container.storageContainer, item, unclaimed);
+				const StorageLevel level = storageLevelOf(*world, m_registry, container.storageContainer, item);
+				stored.spare += ownerOf(*world, container.storageContainer) != kInvalidEntity
+									? unclaimed
+									: std::min(unclaimed, level.spare(leavingFrom(*world, m_registry, m_claims, level, container.storageContainer, item, self).units));
 			}
 		}
 		return stored;
@@ -2420,18 +2431,20 @@ namespace ecs {
 				continue;
 			}
 			if (root->owner != GoalOwner::StorageGoalSystem) {
-				shortfall.supplying += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self);
+				shortfall.supplying += m_needs.left(*world, m_claims, goalId, item, NeedBasis::Stock, self);
 				continue;
 			}
-			shortfall.stocking += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Harvest), m_claims, goalId, item, self);
+			shortfall.stocking += m_needs.left(*world, m_claims, goalId, item, NeedBasis::Harvest, self);
 			// Goods a colonist is taking to storage are as good as stored there: a hauler lifting a pile makes nobody short.
 			const auto*	   store = world->isAlive(root->destinationEntity) ? world->getComponent<Inventory>(root->destinationEntity) : nullptr;
 			const uint32_t arriving = store != nullptr ? m_claims.inFlight(goalId, item, self) : 0U;
 			if (arriving > 0) {
-				const uint32_t held = sharedQuantity(*world, *store, m_registry.getDefName(item));
+				const uint32_t	   held = sharedQuantity(*world, *store, m_registry.getDefName(item));
+				const StorageLevel level = storageLevelOf(*world, m_registry, root->destinationEntity, item);
 				stored.all += arriving;
-				stored.spare += unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held + arriving) -
-								unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held);
+				stored.spare += ownerOf(*world, root->destinationEntity) != kInvalidEntity
+									? arriving
+									: std::min(held + arriving, level.with(arriving).spare()) - std::min(held, level.spare());
 			}
 		}
 		// Crafts and sites have what is stored first, and may take the last unit. A storage container short of its minimum may
@@ -2920,15 +2933,23 @@ namespace ecs {
 		if (root == nullptr) {
 			return std::nullopt;
 		}
-		const uint32_t brought = claimedCargo(decision.currentTask, root->id, goal.item);
-		uint32_t left = netOfOwnCargo(refillLeft(*world, m_registry, m_claims, ClaimExclusion::of(decision.currentTask), *root, goal.item), brought);
+		const uint32_t	   brought = claimedCargo(decision.currentTask, root->id, goal.item);
+		const StorageLevel level = storageLevelOf(*world, m_registry, root->destinationEntity, goal.item);
+		Moving			   arriving = arrivingAt(
+			m_claims, m_registry, level, root->id, goal.item, ClaimExclusion::of(decision.currentTask), &decision.currentTask
+		);
+		arriving.ofItem += brought;
+		arriving.ofCategory += brought;
 		for (auto [other, trace] : world->view<DecisionTrace>()) {
 			const auto& next = trace.refillNext;
-			if (other != decision.entity && next.has_value() && next->rootGoalId == root->id && next->item == goal.item) {
-				left = netOfOwnCargo(left, next->units);
+			if (other == decision.entity || !next.has_value() || next->rootGoalId != root->id) {
+				continue;
 			}
+			const auto* definition = m_registry.getDefinitionById(next->item);
+			arriving.ofItem += next->item == goal.item ? next->units : 0U;
+			arriving.ofCategory += definition != nullptr && definition->category == level.category ? next->units : 0U;
 		}
-		if (left == 0) {
+		if (level.shortage(arriving) == 0) {
 			return std::nullopt;
 		}
 		uint32_t units = goal.quantity;
@@ -3101,7 +3122,7 @@ namespace ecs {
 				continue;
 			}
 			const auto level = m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item);
-			if (level > highest && rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0) {
+			if (level > highest && m_needs.left(*world, m_claims, goalId, item, NeedBasis::Stock, self) > 0) {
 				highest = level;
 			}
 		}
@@ -3123,10 +3144,12 @@ namespace ecs {
 							   !running.goal.carried && running.goal.rootGoalId == root.id && running.goal.item == item;
 		const uint32_t setOutFor = onHisWay ? promisedBeyondCargo(decision.currentTask, root.id, item) : 0U;
 		const uint32_t underWay = running.work.valid() && running.work.index == workIndex ? setOutFor : 0U;
-		uint32_t	   rootLeft = std::numeric_limits<uint32_t>::max();
+		// Goods of the category's other items he already carries there leave less room for what he would fetch.
+		const Task* const his = work.sourceCarried ? nullptr : &decision.currentTask;
+		uint32_t		  rootLeft = std::numeric_limits<uint32_t>::max();
 		if (item != 0) {
 			const uint32_t need = m_needs.get(*world, root.id, item, basis);
-			rootLeft = rootAvailable(need, m_claims, root.id, item, self);
+			rootLeft = m_needs.left(*world, m_claims, root.id, item, basis, self, his);
 			if (underWay > 0) {
 				rootLeft = std::max(rootLeft, std::min(need, underWay + claimedCargo(decision.currentTask, root.id, item)));
 			}
@@ -3221,10 +3244,14 @@ namespace ecs {
 		// A storage container short of its minimum ranks above every one that is not. Work begun for that keeps its rank though
 		// others fill the storage container meanwhile.
 		uint32_t   mostCarriedIn = std::numeric_limits<uint32_t>::max();
+		uint32_t   ownMinimumLeft = 0; // of the item's own minimum, beyond his goods toward it: nothing is cut for a category's
 		const bool refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
 		if (toContainer) {
-			const uint32_t left = refillLeft(*world, m_registry, m_claims, self, root, item);
-			const bool	   atIt = refilling && (work.sourceCarried || running.work == offer.work);
+			const StorageLevel level = m_needs.of(*world, root.id, item).storage.value_or(StorageLevel{});
+			const Moving	   arriving = arrivingAt(m_claims, m_registry, level, root.id, item, self, his);
+			const uint32_t	   left = level.shortage(arriving);
+			ownMinimumLeft = netOfOwnCargo(level.ownShortage(arriving), cargo);
+			const bool atIt = refilling && (work.sourceCarried || running.work == offer.work);
 			offer.goal.refills = atIt || left > 0;
 			offer.shortage = netOfOwnCargo(left, cargo);
 			// What a load brings past the minimum belongs to a higher storage container that takes it. Goods fetched for this one
@@ -3274,13 +3301,11 @@ namespace ecs {
 		if (picksUp && gathering && carryRoom > 0) {
 			offer.topUpCarry = carryRoom;
 		}
-		// What a minimum named for the item still lacks beyond his goods toward it: a category's is never cut for.
-		const uint32_t minimumLeft = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo) : 0U;
 		if (cuts || (leaves && !marked)) {
 			offer.cutRoom = {
 				.carry = gathering ? carryRoom : std::numeric_limits<uint32_t>::max(),
 				.container = room,
-				.asks = toContainer ? minimumLeft : std::numeric_limits<uint32_t>::max(),
+				.asks = toContainer ? ownMinimumLeft : std::numeric_limits<uint32_t>::max(),
 			};
 		}
 		if (weighsSources) {

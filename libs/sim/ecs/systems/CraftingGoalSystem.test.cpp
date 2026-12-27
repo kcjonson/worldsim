@@ -904,8 +904,7 @@ TEST_F(MultiSystemGoalTest, MinAmountDoesNotDriveHarvestWithoutKnownSource) {
 	EXPECT_GE(registry.goalCount(GoalOwner::StorageGoalSystem), 1U) << "umbrella Haul still exists";
 }
 
-// A category WILDCARD rule must NOT drive harvest even with minAmount set: wildcards only accept
-// hauled items. (StorageRule.minAmount on a wildcard has no per-item meaning.)
+// Nothing is cut for a category's minimum, a total over its items: only an item's own drives harvest.
 TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	registerWoodAndTree();
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
@@ -919,7 +918,7 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	    .defName = "*",
 	    .category = assets::ItemCategory::RawMaterial,
 	    .priority = StoragePriority::Medium,
-	    .minAmount = 10, // inert on a wildcard
+	    .minAmount = 10,
 	    .maxAmount = 0});
 
 	runUpdates(60);

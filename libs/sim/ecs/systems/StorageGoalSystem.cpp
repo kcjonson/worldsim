@@ -9,7 +9,6 @@
 #include "../Ownership.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
-#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
@@ -227,7 +226,7 @@ namespace ecs {
 					  if (whose == owner) {
 						  at->second.own = std::max(at->second.own.value_or(level), level);
 					  } else {
-						  const bool isShort = unitsBelowMinimum(*world, registry, container, item) > 0;
+						  const bool isShort = storageLevelOf(*world, registry, container, item).shortage() > 0;
 						  at->second.sharedRank = std::max(at->second.sharedRank, destinationRank(level, isShort));
 					  }
 					  return true;
@@ -268,7 +267,7 @@ namespace ecs {
 		GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId,
 		std::optional<ColonyHarvest>& harvestThisPoll
 	) {
-		// One Harvest child per specific-item rule whose minimum the storage container lacks, while a colonist knows
+		// One Harvest child per specific-item rule whose own minimum the storage container lacks, while a colonist knows
 		// a harvestable that yields the item. The child only marks that cutting is open for the item;
 		// how much more to cut is the umbrella's remaining need toward the minimum, net of in-flight.
 		// The need to cut is 0 for an item the container doesn't seek (StorageConfiguration::seeksItem).

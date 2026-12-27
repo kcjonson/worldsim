@@ -3569,9 +3569,9 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return stored(container, "Wood") >= 3; }));
 	}
 
-	// A rule naming an item governs it alone beside the category rules: its maximum holds for it, and a category rule's
-	// maximum holds for each other item of the category, while a second category rule takes its own goods.
-	TEST_F(ChainFlowTest, NamedAndCategoryRulesOnOneStorageContainerEachHoldTheirMaximum) {
+	// A category's maximum is a total over everything under it, an item with a maximum of its own included, which holds beside
+	// it, while a second category takes its own goods.
+	TEST_F(ChainFlowTest, AnItemsMaximumAndItsCategorysTotalHoldTogether) {
 		registerItem("Flour", 1, 0.2F, 1, false, assets::ItemCategory::Food);
 		const EntityID container = ruledStorageContainer(
 			{0.0F, 8.0F},
@@ -3588,24 +3588,25 @@ namespace ecs::test {
 			remember(colonist, position, item, assets::CapabilityType::Carryable);
 			x += 4.0F;
 		}
-		std::array<uint32_t, 4> most{};
-		const auto				watch = [&] {
-			 for (std::size_t index = 0; index < piles.size(); ++index) {
-				 most[index] = std::max(most[index], stored(container, piles[index].first));
-			 }
+		uint32_t   mostSticks = 0;
+		uint32_t   mostRaw = 0;
+		const auto raw = [&] { return stored(container, "Stick") + stored(container, "Wood") + stored(container, "Stone"); };
+		const auto watch = [&] {
+			mostSticks = std::max(mostSticks, stored(container, "Stick"));
+			mostRaw = std::max(mostRaw, raw());
 		};
 
 		ASSERT_TRUE(runUntil([&] {
 			watch();
-			return stored(container, "Stick") == 2 && stored(container, "Wood") == 3 && stored(container, "Stone") == 3 &&
-				   stored(container, "Flour") == 4;
+			return raw() == 3 && stored(container, "Flour") == 4;
 		})) << "stick " << stored(container, "Stick") << ", wood " << stored(container, "Wood") << ", stone " << stored(container, "Stone")
 			<< ", flour " << stored(container, "Flour");
 		runUntil([&] {
 			watch();
 			return false;
 		}, 600);
-		EXPECT_EQ(most, (std::array<uint32_t, 4>{2, 3, 3, 4})) << "never past a maximum";
+		EXPECT_LE(mostSticks, 2U);
+		EXPECT_EQ(mostRaw, 3U) << "never past the total";
 	}
 
 	// Loose wood both Storage Boxes take goes to the one of higher priority, far as it is.
@@ -3621,10 +3622,19 @@ namespace ecs::test {
 		EXPECT_EQ(stored(high, "Wood"), 1U);
 	}
 
-	// Two colonists, each knowing loose goods of a different item a Storage Box takes, and one slot left in it: one hauls,
-	// and the other sees the slot promised and hauls nothing.
-	TEST_F(ChainFlowTest, TwoColonistsDoNotBothHaulTheLastRoomOfAStorageContainer) {
-		const EntityID	container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules(), 1);
+	class LastRoomTest : public ChainFlowTest, public ::testing::WithParamInterface<bool> {};
+	INSTANTIATE_TEST_SUITE_P(OneSlotOrOneUnitOfItsCategorysTotal, LastRoomTest, ::testing::Bool());
+
+	// Two colonists, each knowing loose goods of a different item a Storage Box takes, and room in it for one unit, by its
+	// slots or by the category's maximum: one hauls, and the other sees the room promised and hauls nothing.
+	TEST_P(LastRoomTest, TwoColonistsDoNotBothHaulTheLastRoomOfAStorageContainer) {
+		const bool		ofCategory = GetParam();
+		const EntityID	container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules(), ofCategory ? 50 : 1);
+		if (ofCategory) {
+			world->getComponent<StorageConfiguration>(container)->setRule(
+				StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .maxAmount = 1}
+			);
+		}
 		const glm::vec2 woodPos{3.0F, 0.0F};
 		const glm::vec2 stonePos{-3.0F, 0.0F};
 		makePile(woodPos, woodId, 1);
@@ -3651,7 +3661,7 @@ namespace ecs::test {
 			watch();
 			return false;
 		}, 300);
-		EXPECT_EQ(bothHauling, 0) << "the second sees the slot promised to the first";
+		EXPECT_EQ(bothHauling, 0) << "the second sees the room promised to the first";
 		EXPECT_EQ(world->getComponent<Inventory>(container)->usedSlots(), 1U);
 		EXPECT_EQ(carried(first, "Wood") + carried(second, "Stone"), 0U) << "nobody is left holding goods with no room for them";
 	}
@@ -3940,18 +3950,70 @@ namespace ecs::test {
 		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty()) << "cuts still open at the minimum";
 	}
 
-	// A category rule's minimum counts for each item it takes: what a storage container holds of one fills it of no other.
-	TEST_F(CraftFromStorageTest, ACategoryRulesMinimumIsFilledForEachItem) {
+	// A category's minimum is a total: 5 Stone meet a minimum of 5, and short of it any item the container takes fills it.
+	TEST_F(CraftFromStorageTest, ACategorysMinimumIsATotalOverItsItems) {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID near = storageHolding({4.0F, 0.0F}, "Stone", 5, {colonist});
 		const EntityID far = storageHolding({20.0F, 0.0F}, "Stone", 5, {colonist});
 		for (StorageRule& rule : world->getComponent<StorageConfiguration>(far)->rules) {
 			rule.minAmount = 5;
 		}
-		makePile({2.0F, 0.0F}, stickId, 5);
-		remember(colonist, {2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		const auto pileOfSticks = [&] {
+			makePile({2.0F, 0.0F}, stickId, 5);
+			remember(colonist, {2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		};
+		pileOfSticks();
 		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 5; }));
-		EXPECT_EQ(stored(far, "Stick"), 5U) << "stocked the nearer one, which has no minimum, first";
+		EXPECT_EQ(stored(near, "Stick"), 5U) << "the farther one is short of nothing";
+
+		takeOut(far, "Stone", 2);
+		pileOfSticks();
+		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 10; }));
+		EXPECT_EQ(stored(far, "Stick"), 5U) << "short by two, it is filled first, and by a full load";
+	}
+
+	// Eleven of the category with a minimum of ten: two colonists pulling different items for a higher container have one unit
+	// to share, and once the one who took it lets go the other gets it.
+	TEST_F(CraftFromStorageTest, TwoPullsOfDifferentItemsStopAtTheGiversTotal) {
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({0.5F, 0.0F});
+		const EntityID giver = storageHolding({0.0F, 10.0F}, "Stone", 6, {first, second});
+		addItem(*world->getComponent<Inventory>(giver), "Stick", 5);
+		world->getComponent<StorageConfiguration>(giver)->setRule(
+			StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
+		const EntityID taker = ruledStorageContainer(
+			{12.0F, 10.0F},
+			{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High},
+			 StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}}
+		);
+		for (int frame = 0; frame < 200 && !running(first, "haul_from_container") && !running(second, "haul_from_container"); ++frame) {
+			world->update(0.016F);
+		}
+		decideAll({first, second});
+		const auto pulling = [&](EntityID colonist) { return running(colonist, "haul_from_container"); };
+		ASSERT_EQ(pulling(first) + pulling(second), 1) << "one unit is spare, of whichever item";
+		const EntityID puller = pulling(first) ? first : second;
+		const EntityID other = puller == first ? second : first;
+		EXPECT_EQ(claimedUnits(puller, ClaimKind::SourceQuantity), 1U);
+		const EvaluatedOption* reserved = chainOptionOf(other, "haul_from_container", OptionStatus::Reserved);
+		ASSERT_NE(reserved, nullptr);
+		EXPECT_EQ(reserved->reservedBy, puller);
+
+		// He is gone, and with him his claim: the other, who has been waiting on it, goes at once.
+		world->destroyEntity(puller);
+		for (int frame = 0; frame < 200 && !pulling(other); ++frame) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(pulling(other));
+		const auto left = [&] { return stored(giver, "Stone") + stored(giver, "Stick"); };
+		uint32_t   fewest = left();
+		ASSERT_TRUE(runUntil([&] { return stored(taker, "Stone") + stored(taker, "Stick") > 0; }));
+		runUntil([&] {
+			fewest = std::min(fewest, left());
+			return false;
+		}, 300);
+		EXPECT_EQ(fewest, 10U);
 	}
 
 	// Goods for another storage container leave the minimum. So do goods whose goal is gone: nothing wants them now.
@@ -13474,10 +13536,10 @@ namespace ecs::test {
 		keepOneAxe(shared, StoragePriority::High);
 		const EntityID axe = herAxeOn(shared);
 		EXPECT_TRUE(stays(axe));
-		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), shared, axeId), 0U) << "hers counts";
+		EXPECT_EQ(storageLevelOf(*world, assets::AssetRegistry::Get(), shared, axeId).shortage(), 0U) << "hers counts";
 		const EntityID box = shelf({15.0F, 0.0F}, StoragePriority::Low, ana);
 		ASSERT_TRUE(arrives(axe, box));
-		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), shared, axeId), 1U);
+		EXPECT_EQ(storageLevelOf(*world, assets::AssetRegistry::Get(), shared, axeId).shortage(), 1U);
 		EXPECT_TRUE(stays(axe));
 	}
 
@@ -13503,8 +13565,8 @@ namespace ecs::test {
 		keepOneAxe(second);
 		const EntityID axe = herAxeOn(first);
 		EXPECT_TRUE(stays(axe));
-		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), first, axeId), 0U);
-		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), second, axeId), 1U);
+		EXPECT_EQ(storageLevelOf(*world, assets::AssetRegistry::Get(), first, axeId).shortage(), 0U);
+		EXPECT_EQ(storageLevelOf(*world, assets::AssetRegistry::Get(), second, axeId).shortage(), 1U);
 	}
 
 	// Thirst takes him off it: he keeps it nowhere of his own, and it still gets there.

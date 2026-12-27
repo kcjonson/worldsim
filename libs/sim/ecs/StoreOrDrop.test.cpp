@@ -584,7 +584,7 @@ TEST_F(BestStorageTest, NothingIsEverHauledBackToWhereItWas) {
 			thing,
 			from,
 			to,
-			unitsBelowMinimum(world, assets::AssetRegistry::Get(), to, assets::AssetRegistry::Get().getDefNameId("Axe")) > 0
+			storageLevelOf(world, assets::AssetRegistry::Get(), to, assets::AssetRegistry::Get().getDefNameId("Axe")).shortage() > 0
 		);
 	};
 	for (const float spread : {5.0F, 70.0F}) {
@@ -664,8 +664,8 @@ TEST_F(BestStorageTest, AnOwnedThingCountsTowardASharedMinimum) {
 	const EntityID first = container(kInvalidEntity, StoragePriority::Medium, 0.0F, 1);
 	const EntityID second = container(kInvalidEntity, StoragePriority::Medium, 5.0F, 1);
 	const EntityID axe = axeIn(first, ana);
-	EXPECT_EQ(unitsBelowMinimum(world, registry, first, axeId), 0U);
-	EXPECT_EQ(unitsBelowMinimum(world, registry, second, axeId), 1U);
+	EXPECT_EQ(storageLevelOf(world, registry, first, axeId).shortage(), 0U);
+	EXPECT_EQ(storageLevelOf(world, registry, second, axeId).shortage(), 1U);
 	EXPECT_EQ(bestStorageFor(world, axe, first, kLanding, 2000.0F), kInvalidEntity);
 	const EntityID shared = axeIn(first, kInvalidEntity);
 	EXPECT_EQ(bestStorageFor(world, axe, first, kLanding, 2000.0F), second);

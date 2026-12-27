@@ -9,8 +9,10 @@
 // Design: docs/design/game-systems/colonists/task-registry.md
 // Architecture: docs/technical/task-generation-architecture.md
 
+#include "ClaimIndex.h"
 #include "EntityID.h"
 #include "PlaceKey.h"
+#include "StorageLevels.h"
 #include "TargetIdentity.h"
 #include "spatial/PointIndex.h"
 
@@ -44,6 +46,20 @@ namespace ecs {
 	/// configured max, or physical room when none is set), or what cutting stocks it toward (the
 	/// configured minimum). Craft and construction roots have one target and ignore it.
 	enum class NeedBasis : uint8_t { Stock, Harvest };
+
+	/// What a root goal needs of one item, before anything on its way is counted.
+	struct RootNeed {
+		uint32_t					units = 0; ///< of a craft or a build
+		std::optional<StorageLevel> storage;   ///< of a storage root that may be stocked, which weighs what is arriving itself
+
+		/// What it still needs once `arriving` is there.
+		[[nodiscard]] uint32_t left(NeedBasis basis, Moving arriving = {}) const {
+			if (!storage.has_value()) {
+				return units > arriving.ofItem ? units - arriving.ofItem : 0U;
+			}
+			return basis == NeedBasis::Stock ? storage->room(arriving) : std::min(storage->itemShort(arriving), storage->room(arriving));
+		}
+	};
 
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Harvest cuts toward the
 	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included.
@@ -349,8 +365,21 @@ namespace ecs {
 		/// the blueprint manifest against delivered[], while the umbrella accepts the item; a storage
 		/// umbrella's is per `basis` against what the storage container holds, never past its physical room. Read
 		/// from the world on each call, so a deposit or a consumed input shows at once. In-flight is
-		/// not subtracted here (ClaimIndex::inFlight is). 0 for anything else.
-		[[nodiscard]] uint32_t remainingNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) const;
+		/// not subtracted here (needLeft does). 0 for anything else.
+		[[nodiscard]] uint32_t remainingNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) const {
+			return rootNeed(world, rootGoalId, itemDefNameId).left(basis);
+		}
+
+		/// remainingNeed on either basis. `totals` is as for storageLevelOf.
+		[[nodiscard]] RootNeed
+		rootNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, std::optional<CategoryTotals>* totals = nullptr) const;
+
+		/// What a root still needs of an item that no other task is bringing: its remaining need, net of the in-flight claims of
+		/// every task `exclude` leaves out (task-claims.md, Availability), those of the category's other items too toward a
+		/// storage container that counts the category. Read from the world, as the deposit leg does; the AI asks its cache.
+		[[nodiscard]] uint32_t needLeft(
+			World& world, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis, ClaimExclusion exclude
+		) const;
 
 		/// Remove a goal and all its children (cascade delete), a region's marks' goals under its root included. The goal
 		/// itself is never a mark's.
@@ -418,12 +447,13 @@ namespace ecs {
 	[[nodiscard]] uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId);
 
 	/// How many more of an item a storage container wants, whether or not its goal is raised yet: to haul in (Stock), what
-	/// its rule and its room take; to cut (Harvest), what the rule naming the item lacks of its minimum, and no more than
-	/// there is room for. 0 for a packaged one. A storage root's remaining need, and what the storage dialog judges a rule by.
-	[[nodiscard]] uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis);
+	/// its rules and its room take; to cut (Harvest), what the item lacks of its own minimum, and no more than there is room
+	/// for. Nothing is cut for a category's minimum. 0 for a packaged one. A storage root's remaining need, and what the storage
+	/// dialog judges a rule by.
+	[[nodiscard]] uint32_t storageNeed(const World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis);
 
-	/// GoalTaskRegistry::remainingNeed answered once per (root, item, basis) for one pass, filled the
-	/// first time each is asked. A pass is one AI update. Deposits and consumed inputs land in
+	/// GoalTaskRegistry::rootNeed answered once per (root, item) for one pass, filled the
+	/// first time each is asked, with what a storage container holds of its categories counted once per root. A pass is one AI update. Deposits and consumed inputs land in
 	/// ActionSystem or a goal system, outside it; the one thing inside it that changes a need is a
 	/// colonist putting goods away in a storage container within reach as it drops a chain (storeOrDrop), and the AI
 	/// then refreshes that storage container's root. Callers outside the pass (the deposit leg, a deposit) ask
@@ -435,7 +465,18 @@ namespace ecs {
 		/// Work out again, from the world, every entry of this pass for `rootGoalId`.
 		void refresh(World& world, uint64_t rootGoalId);
 
-		[[nodiscard]] uint32_t get(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis);
+		[[nodiscard]] RootNeed of(World& world, uint64_t rootGoalId, uint32_t itemDefNameId);
+
+		/// The root's remaining need, whatever is on its way.
+		[[nodiscard]] uint32_t get(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) {
+			return of(world, rootGoalId, itemDefNameId).left(basis);
+		}
+
+		/// GoalTaskRegistry::needLeft. `his` is as for arrivingAt.
+		[[nodiscard]] uint32_t left(
+			World& world, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis, ClaimExclusion self,
+			const Task* his = nullptr
+		);
 
 #ifdef DEVELOPMENT_BUILD
 		/// Needs worked out since construction; tests read it to show each is worked out once per pass.
@@ -444,15 +485,21 @@ namespace ecs {
 
 	  private:
 		struct Slot {
-			uint64_t  root = 0;
-			uint32_t  item = 0;
-			uint32_t  value = 0;
-			uint32_t  pass = 0;
-			NeedBasis basis = NeedBasis::Stock;
+			uint64_t root = 0;
+			uint32_t item = 0;
+			uint32_t pass = 0;
+			RootNeed need;
 		};
-		void grow();
+		/// What a storage root's container holds of its categories; only of one with a category's minimum or maximum.
+		struct RootTotals {
+			uint64_t					  root = 0;
+			std::optional<CategoryTotals> totals;
+		};
+		void					 grow();
+		[[nodiscard]] RootNeed read(World& world, uint64_t rootGoalId, uint32_t itemDefNameId);
 
-		std::vector<Slot> m_slots;
+		std::vector<Slot>		m_slots;
+		std::vector<RootTotals> m_totals;
 		uint32_t		  m_pass = 1;
 		uint32_t		  m_used = 0;
 	};

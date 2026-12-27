@@ -321,9 +321,7 @@ namespace ecs {
 					}
 					const GoalTask& root = *goals.getGoal(goals.rootOf(goalId));
 					for (const uint32_t item : goal->acceptedDefNameIds) {
-						const uint32_t need = goals.remainingNeed(*world, root.id, item, NeedBasis::Harvest);
-						const uint32_t coming = m_claims.inFlight(root.id, item, self);
-						uint32_t	   left = need > coming ? need - coming : 0U;
+						uint32_t left = goals.needLeft(*world, m_claims, root.id, item, NeedBasis::Harvest, self);
 						for (const uint32_t source : decision.memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 							const assets::AssetDefinition* definition = m_registry.getDefinitionById(source);
 							const auto&					   gives = definition->capabilities.harvestable;

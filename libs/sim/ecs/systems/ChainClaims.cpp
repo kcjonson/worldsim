@@ -133,11 +133,6 @@ namespace ecs {
 		return task.chain.active() ? task.chain.goal.item : 0U;
 	}
 
-	uint32_t rootAvailable(uint32_t need, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude) {
-		const uint32_t inFlight = need > 0 ? claims.inFlight(rootGoalId, itemDefNameId, exclude) : 0U;
-		return need > inFlight ? need - inFlight : 0U;
-	}
-
 	NeedBasis harvestBasis(const GoalTask& root) {
 		return root.owner == GoalOwner::StorageGoalSystem ? NeedBasis::Harvest : NeedBasis::Stock;
 	}
@@ -393,7 +388,7 @@ namespace ecs {
 				return may ? 1U : 0U;
 			}
 			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item), claimed);
-			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
+			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held, claimed) : held;
 		}
 		const bool	   byId = target.uniqueItem != kInvalidEntity;
 		const EntityID pile = byId ? piles.holding(world, target.item, target.position, target.uniqueItem)

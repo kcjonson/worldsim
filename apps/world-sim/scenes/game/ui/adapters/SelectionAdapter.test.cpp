@@ -1137,13 +1137,17 @@ namespace world_sim {
 		EXPECT_EQ(callingFor(), Lines{}) << "somebody's own is brought nothing shared";
 	}
 
-	// Until a category's minimum is a total (WOR-1854), it calls for no item by name.
-	TEST_F(StoragePanelTest, AnItemThatFollowsItsCategoryIsNotCalledFor) {
+	// A category's minimum is a total and no item's own, and an item is called for only while some could be brought.
+	TEST_F(StoragePanelTest, AnItemIsCalledForByItsOwnMinimumAlone) {
 		keep("*", 10);
 		put("Test_PanelStick", 4);
 		EXPECT_EQ(callingFor(), Lines{});
 		keep("Test_PanelStick", 6);
 		EXPECT_EQ(callingFor(), Lines{"Stick 4 / 6, 0"});
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "*", .category = assets::ItemCategory::RawMaterial, .maxAmount = 4}
+		);
+		EXPECT_EQ(callingFor(), Lines{}) << "its category is at its maximum";
 	}
 
 	TEST_F(StoragePanelTest, ACratesPanelSaysItIsPackedInPlaceOfWhatItHolds) {

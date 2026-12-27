@@ -69,18 +69,8 @@ namespace ecs {
 		return toContainer && quantity > 0 ? std::min(quantity, containerRoom()) : quantity;
 	}
 
-	/// What a storage root's rules still ask of `item` to stock it by cutting, whatever room it has: its named minimum less
-	/// what it holds, net of the in-flight of every task `self` leaves out. The caller nets his own goods (netOfOwnCargo).
-	[[nodiscard]] uint32_t stockingMinimumLeft(
-		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
-	);
-
-	/// Units of `item` `storageContainer` holds short of its minimum, a category rule's counting for each item.
-	[[nodiscard]] uint32_t
-	unitsBelowMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item);
-
-	/// unitsBelowMinimum of a storage root, net of the in-flight of every task `self` leaves out: goods others are bringing
-	/// count as there, his own do not.
+	/// How much of `item` a storage root is short of toward the item's minimum or its category's (StorageLevel::shortage), net
+	/// of the in-flight of every task `self` leaves out: goods others are bringing count as there, his own do not.
 	[[nodiscard]] uint32_t refillLeft(
 		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	);

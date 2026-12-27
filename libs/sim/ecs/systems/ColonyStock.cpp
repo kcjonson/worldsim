@@ -12,10 +12,8 @@
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PlaceKey.h"
-#include "../StoreOrDrop.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
-#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/ChainProgress.h"
 #include "../components/Inventory.h"
@@ -58,32 +56,31 @@ namespace ecs {
 			   (root->owner == GoalOwner::StorageGoalSystem && ownerOf(world, root->destinationEntity) == kInvalidEntity);
 	}
 
-	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
-		if (ownerOf(world, storageContainer) != kInvalidEntity) {
+	uint32_t unitsAboveMinimum(
+		const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held,
+		const ItemsClaimed& claimed, std::optional<CategoryTotals>* totals
+	) {
+		if (ownerOf(world, storageContainer) != kInvalidEntity || !world.hasComponent<StorageConfiguration>(storageContainer)) {
 			return held;
 		}
-		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
-		const auto*	   definition = registry.getDefinitionById(item);
-		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
-		const auto*	   store = minimum > 0 ? world.getComponent<Inventory>(storageContainer) : nullptr;
-		if (store == nullptr) {
-			return held;
-		}
-		const uint32_t withOwned = held + store->getQuantity(definition->defName) - sharedQuantity(world, *store, definition->defName);
-		return std::min(held, withOwned - std::min(withOwned, minimum));
+		const StorageLevel level = storageLevelOf(world, registry, storageContainer, item, totals);
+		return std::min(held, level.spare(claimedByIdIn(world, registry, level, storageContainer, item, claimed)));
 	}
 
-	bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item) {
+	bool isBeyondMinimum(
+		const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item, const ItemsClaimed& claimed
+	) {
 		if (ownerOf(world, storageContainer) != kInvalidEntity) {
 			return true;
 		}
 		const auto* thing = world.getComponent<UniqueItem>(item);
-		const auto* store = world.getComponent<Inventory>(storageContainer);
-		const auto* config = world.getComponent<StorageConfiguration>(storageContainer);
-		const auto* definition = thing != nullptr ? registry.getDefinition(thing->defName) : nullptr;
-		return definition != nullptr && store != nullptr &&
-			   store->getQuantity(thing->defName) >
-				   (config != nullptr ? config->getMinAmountFor(thing->defName, definition->category) : 0U);
+		if (thing == nullptr || !world.hasComponent<StorageConfiguration>(storageContainer)) {
+			return thing != nullptr;
+		}
+		const uint32_t	   kind = registry.getDefNameId(thing->defName);
+		const StorageLevel level = storageLevelOf(world, registry, storageContainer, kind);
+		return level.spare(claimed.index != nullptr ? leavingFrom(world, registry, *claimed.index, level, storageContainer, kind, claimed.self).units
+													: Moving{}) > 0;
 	}
 
 	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
@@ -125,7 +122,8 @@ namespace ecs {
 		EntityID					 thing,
 		EntityID					 source,
 		EntityID					 destination,
-		bool						 refills
+		bool						 refills,
+		const ItemsClaimed&			 claimed
 	) {
 		const auto* item = world.getComponent<UniqueItem>(thing);
 		const auto* definition = item != nullptr ? registry.getDefinition(item->defName) : nullptr;
@@ -158,7 +156,7 @@ namespace ecs {
 			return at != nullptr &&
 				   storageWorth(world, registry, thing, destination, at->point) > storageWorth(world, registry, thing, source, at->point);
 		}
-		return isBeyondMinimum(world, registry, source, thing) && mayPull(
+		return isBeyondMinimum(world, registry, source, thing, claimed) && mayPull(
 																	  world,
 																	  registry,
 																	  source,
@@ -187,18 +185,16 @@ namespace ecs {
 			return room;
 		}
 		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(container);
-		const auto*		config = world.getComponent<StorageConfiguration>(container);
-		const auto*		store = world.getComponent<Inventory>(container);
-		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || root->status != GoalStatus::Available || config == nullptr ||
-			store == nullptr || world.hasComponent<Packaged>(container)) {
+		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem || root->status != GoalStatus::Available ||
+			world.hasComponent<Packaged>(container)) {
 			return room;
 		}
-		const assets::AssetDefinition& definition = *registry.getDefinitionById(item);
-		if (storageRoomFor(*config, *store, definition.defName, definition.category) > claims.inboundItems(container, item, self) &&
-			rooms.roomNetOfInbound(world, registry, claims, self, container, item) > 0) {
+		const StorageLevel level = storageLevelOf(world, registry, container, item);
+		const Moving	   arriving = arrivingAt(claims, registry, level, root->id, item, self);
+		if (level.room(arriving) > 0 && rooms.roomNetOfInbound(world, registry, claims, self, container, item) > 0) {
 			room.root = root;
 			// Somebody's own container asks nothing of the colony.
-			room.isShort = ownerOf(world, container) == kInvalidEntity && refillLeft(world, registry, claims, self, *root, item) > 0;
+			room.isShort = ownerOf(world, container) == kInvalidEntity && level.shortage(arriving) > 0;
 		}
 		return room;
 	}
@@ -214,7 +210,7 @@ namespace ecs {
 			const bool refilling = running != nullptr && running->uniqueItem == thing && running->rootGoalId == room.root->id && running->refills &&
 								   ownerOf(world, choice.container) == kInvalidEntity;
 			choice.isShort = room.isShort || refilling;
-			if (mayPull(world, registry, thing, source, choice.container, choice.isShort)) {
+			if (mayPull(world, registry, thing, source, choice.container, choice.isShort, {.index = &claims, .self = self})) {
 				open.push_back(choice);
 			}
 		}
@@ -238,8 +234,15 @@ namespace ecs {
 
 	std::vector<queries::KnownStorageContainer> collectPullableStores(World& world, const assets::AssetRegistry& registry) {
 		std::vector<queries::KnownStorageContainer> stores = collectReachableStores(world, registry);
+		// Container by container, so each one's categories are counted once.
+		EntityID					  counted = kInvalidEntity;
+		std::optional<CategoryTotals> totals;
 		for (queries::KnownStorageContainer& stored : stores) {
-			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity);
+			if (stored.storageContainer != counted) {
+				counted = stored.storageContainer;
+				totals.reset();
+			}
+			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity, {}, &totals);
 		}
 		std::erase_if(stores, [](const queries::KnownStorageContainer& stored) { return stored.quantity == 0; });
 		return stores;
@@ -322,7 +325,7 @@ namespace ecs {
 			const uint32_t item = registry.getDefNameId(stack.defName);
 			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
 			if (!items.contains(item) && isKnownAt(world, registry, knowledge, {.holder = stack.holder, .place = stack.place}, item) &&
-				mayPull(world, registry, stack.uniqueItem, source, destination, unitsBelowMinimum(world, registry, destination, item) > 0)) {
+				mayPull(world, registry, stack.uniqueItem, source, destination, storageLevelOf(world, registry, destination, item).shortage() > 0)) {
 				items.insert(item);
 			}
 		});

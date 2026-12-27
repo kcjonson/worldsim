@@ -2,8 +2,8 @@
 
 #include <assets/AssetRegistry.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/StorageLevels.h>
 #include <ecs/UniqueItems.h>
-#include <ecs/WorkServices.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -42,22 +42,21 @@ namespace world_sim::adapters {
 			return held;
 		}
 
-		/// The items `container` is called on to be brought, by name: those with a rule of their own. One that follows its
-		/// category is left out, since the category's minimum is a total (WOR-1854) and no item's own.
+		/// The items `container` is called on to be brought, by name: those short of a minimum of their own while neither their
+		/// own maximum nor their category's keeps more out.
 		std::vector<StorageSlot::Wanted> wantedBy(
 			const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container, const ecs::StorageConfiguration& config
 		) {
 			std::vector<StorageSlot::Wanted> wanted;
 			for (const ecs::StorageRule& rule : config.rules) {
 				const assets::AssetDefinition* definition = registry.getDefinition(rule.defName);
-				if (definition == nullptr || !config.seeksItem(rule.defName, definition->category)) {
+				if (definition == nullptr) {
 					continue;
 				}
-				const std::uint32_t missing = ecs::unitsBelowMinimum(world, registry, container, registry.getDefNameId(rule.defName));
-				if (missing > 0) {
-					const std::uint32_t minimum = config.getMinAmountFor(rule.defName, definition->category);
+				const ecs::StorageLevel level = ecs::storageLevelOf(world, registry, container, registry.getDefNameId(rule.defName));
+				if (level.ownShortage() > 0) {
 					wanted.push_back(
-						{.defName = rule.defName, .label = registry.labelOf(rule.defName), .held = minimum - missing, .minimum = minimum}
+						{.defName = rule.defName, .label = registry.labelOf(rule.defName), .held = level.held, .minimum = level.minimum}
 					);
 				}
 			}

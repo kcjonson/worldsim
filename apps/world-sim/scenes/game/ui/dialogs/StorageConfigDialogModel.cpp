@@ -348,7 +348,8 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	if (config != nullptr) {
 		for (auto& item : items) {
 			item.hasRules = config->acceptsItem(item.defName, item.category);
-			item.requestedCount = config->getMaxAmountFor(item.defName, item.category);
+			const ecs::StorageRule* rule = config->governingRule(item.defName, item.category);
+			item.requestedCount = rule != nullptr && !rule->isWildcard() ? rule->maxAmount : 0U;
 		}
 	}
 }

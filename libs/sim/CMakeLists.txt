@@ -72,6 +72,7 @@ add_library(sim
     ecs/PlacedItemIndex.cpp
     ecs/SetDown.cpp
     ecs/StorageChanges.cpp
+    ecs/StorageLevels.cpp
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp

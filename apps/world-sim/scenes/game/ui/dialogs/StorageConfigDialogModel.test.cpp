@@ -211,8 +211,8 @@ namespace world_sim {
 
 			ASSERT_EQ(config.getRuleCount(), 2U) << "its own, and its category's as it was";
 			EXPECT_EQ(config.getPriorityFor(kWood, assets::ItemCategory::RawMaterial), ecs::StoragePriority::Medium);
-			EXPECT_EQ(config.getMinAmountFor(kStone, assets::ItemCategory::RawMaterial), 800U) << "the second minimum, not the sum";
-			EXPECT_EQ(config.getMaxAmountFor(kStone, assets::ItemCategory::RawMaterial), 900U);
+			EXPECT_EQ(config.governingRule(kStone, assets::ItemCategory::RawMaterial)->minAmount, 800U) << "the second minimum, not the sum";
+			EXPECT_EQ(config.governingRule(kStone, assets::ItemCategory::RawMaterial)->maxAmount, 900U);
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High);
 			(void)model.refresh(world, assets::AssetRegistry::Get());
 			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);

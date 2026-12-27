@@ -407,7 +407,7 @@ namespace ecs {
 				for (Stocking& each : stockings) {
 					const EntityID		  container = each.root->destinationEntity;
 					const StoragePriority level = priorityOf(container, each.item);
-					const uint32_t		  below = unitsBelowMinimum(world, definitions, container, each.item);
+					const uint32_t		  below = storageLevelOf(world, definitions, container, each.item).shortage();
 					if (below > each.coming.units) {
 						turns.push_back({.stocking = &each, .rank = destinationRank(level, true), .shortage = below - each.coming.units});
 					}
@@ -743,8 +743,16 @@ namespace ecs {
 						return 0;
 					}
 				}
-				return leavesMinimum(world, root.id) ? unitsAboveMinimum(world, definitions, from.storageContainer, item, from.units)
-													 : from.units;
+				if (!leavesMinimum(world, root.id) || ownerOf(world, from.storageContainer) != kInvalidEntity) {
+					return from.units;
+				}
+				// What the count has dealt of the item already is gone from it.
+				const auto*	   store = world.getComponent<Inventory>(from.storageContainer);
+				const uint32_t held = store != nullptr ? sharedQuantity(world, *store, definitions.getDefName(item)) : 0U;
+				const uint32_t dealt = held - std::min(held, from.units);
+				return std::min(
+					from.units, storageLevelOf(world, definitions, from.storageContainer, item).spare({.ofItem = dealt, .ofCategory = dealt})
+				);
 			}
 
 			[[nodiscard]] StoragePriority priorityOf(EntityID container, uint32_t item) const {
