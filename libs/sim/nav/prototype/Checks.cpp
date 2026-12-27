@@ -49,7 +49,7 @@ namespace prototype {
 		// The same where no walk is seen to cut one, but the longer way's mesh is shown to have the shorter way: 2.6 cm is seen.
 		constexpr double kMostByBends = 0.03;
 		// The most that the game's own search may miss, where its mesh is shown to have a shorter way than it gave: 76 cm is seen,
-		// on the shore. And the most of all ways that it may do so in, or two in a small case: 5 in 1,819 is seen.
+		// on the shore. And the most of all ways that it may do so in, or two in a small case: 4 in 1,819 is seen.
 		constexpr double kMostBySearchBug = 1.0;
 		constexpr double kMostShareBySearchBug = 0.01;
 		// How much longer such a way may be there, walked bend by bend. Each bend adds a little: 16.4 cm is seen, over some 40.
