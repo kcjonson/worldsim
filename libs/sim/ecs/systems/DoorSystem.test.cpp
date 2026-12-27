@@ -20,6 +20,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/WildAnimal.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionPoints.test.h>
@@ -145,40 +146,85 @@ namespace ecs {
 			std::uint64_t	  routesSent = 0;
 		};
 
-		// At every speed it opens as he comes within reach of it, before any of him is in the doorway, and shuts the hold
-		// after he is out of it.
+		// At every speed it opens as he comes within reach of it along his route, before any of him is in the doorway, and shuts
+		// the hold after he is out of it.
 		TEST_F(DoorSystemTest, OpensForAWalkThroughItAndShutsBehindAlikeAtEverySpeed) {
+			struct Walk {
+				const char*			   name;
+				glm::vec2			   from;
+				std::vector<glm::vec2> way;
+				std::size_t			   turns = 0; // how many of them come before the doorway
+				float				   metersPerSecond = 2.0F;
+				float				   radius = kRadius;
+			};
+			const std::vector<Walk> walks{
+				{.name = "straight", .from = kOutside, .way = {kInside}},
+				{.name = "round a corner", .from = {1.75F, -0.42F}, .way = {{4.0F, -0.42F}, {4.0F, 1.0F}, kInside}, .turns = 1},
+				{.name = "round two corners", .from = {1.2F, -0.42F}, .way = {{3.7F, -0.42F}, {4.0F, -0.42F}, kInside}, .turns = 2, .metersPerSecond = 6.0F},
+				// With no width and slow, so that his route alone holds the door.
+				{.name = "a corner in the doorway", .from = {4.0F, -0.9F}, .way = {kDoorway, kInside}, .metersPerSecond = 0.1F, .radius = 0.0F},
+			};
+			constexpr float kSlack = 0.01F;
 			for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
 				setSpeed(speed);
-				const float			stride = 2.0F * kTick * world.getSystem<TimeSystem>().speedScale();
-				const std::uint64_t before = doors->stateOf(door).value_or(DoorSystem::DoorState{}).revision;
-				const EntityID		walker = walk(kOutside, {kInside});
-				bool				wasOpen = false;
-				double				sinceOut = 0.0;
-				bool				shut = false;
-				for (int tick = 0; tick < 1200 && !shut; ++tick) {
-					const float from = placeOf(walker).y; // where the door finds him this tick
-					world.update(kTick);
-					const float reach = kNearFace + std::max(kOpenAhead, kRadius + stride);
-					if (from < -reach - 0.01F) {
-						EXPECT_FALSE(isOpen()) << "at " << from;
-					} else if (from > -reach + 0.01F && from < kNearFace + kRadius - 0.01F) {
-						EXPECT_TRUE(isOpen()) << "at " << from;
-						wasOpen = true;
-					} else if (from > kNearFace + kRadius + 0.01F) {
-						sinceOut += static_cast<double>(stride) / 2.0;
-						shut = !isOpen();
+				const float tickSeconds = kTick * world.getSystem<TimeSystem>().speedScale();
+				for (const Walk& walked : walks) {
+					SCOPED_TRACE(::testing::Message() << walked.name << " at " << static_cast<int>(speed));
+					const float			reach = std::max(kOpenAhead, walked.radius + (walked.metersPerSecond * tickSeconds));
+					const float			clear = kNearFace + walked.radius;
+					const std::uint64_t before = doors->stateOf(door).value_or(DoorSystem::DoorState{}).revision;
+					const EntityID		walker = walk(walked.from, walked.way);
+					world.getComponent<MovementTarget>(walker)->speed = walked.metersPerSecond;
+					world.getComponent<AgentRadius>(walker)->radiusMeters = walked.radius;
+					bool  wasOpen = false;
+					float sinceOut = 0.0F;
+					bool  shut = false;
+					for (int tick = 0; tick < 1500 && !shut; ++tick) {
+						// Where the door finds him this tick, and how far his route has him from its near face.
+						glm::vec2		from = placeOf(walker);
+						const float		y = from.y;
+						float			ahead = 0.0F;
+						for (std::size_t turn = world.getComponent<NavPath>(walker)->current; turn < walked.turns; ++turn) {
+							ahead += glm::distance(from, walked.way[turn]);
+							from = walked.way[turn];
+						}
+						ahead += -kNearFace - from.y;
+						world.update(kTick);
+						if (ahead > reach + kSlack) {
+							EXPECT_FALSE(isOpen()) << ahead << " m off";
+						} else if (ahead < reach - kSlack && y < clear - kSlack) {
+							EXPECT_TRUE(isOpen()) << ahead << " m off";
+							wasOpen = true;
+						} else if (y > clear + kSlack) {
+							sinceOut += tickSeconds;
+							shut = !isOpen();
+						}
+						if (std::abs(placeOf(walker).y) < clear - kSlack) {
+							EXPECT_TRUE(isOpen()) << "he walked into a shut door at " << placeOf(walker).y;
+						}
 					}
-					if (std::abs(placeOf(walker).y) < kNearFace + kRadius - 0.01F) {
-						EXPECT_TRUE(isOpen()) << "he walked into a shut door at " << placeOf(walker).y;
-					}
+					EXPECT_TRUE(wasOpen);
+					EXPECT_TRUE(shut);
+					EXPECT_NEAR(sinceOut, kHoldOpen, (2.0F * tickSeconds) + (2.0F * kSlack / walked.metersPerSecond));
+					EXPECT_EQ(revision(), before + 2) << "once open, once shut";
+					world.destroyEntity(walker);
 				}
-				EXPECT_TRUE(wasOpen);
-				EXPECT_TRUE(shut);
-				EXPECT_NEAR(sinceOut, kHoldOpen, static_cast<double>(stride)) << "at " << static_cast<int>(speed);
-				EXPECT_EQ(revision(), before + 2) << "once open, once shut";
-				world.destroyEntity(walker);
 			}
+		}
+
+		// An animal at a door on its route doesn't open it. One in the doorway holds it open, as anybody does.
+		TEST_F(DoorSystemTest, AnAnimalsRouteOpensNoDoor) {
+			const EntityID animal = walk({4.0F, -0.45F}, {kInside});
+			world.addComponent<WildAnimal>(animal);
+			world.getComponent<MovementTarget>(animal)->speed = 0.0F;
+			world.update(kTick);
+			EXPECT_FALSE(isOpen());
+			EXPECT_TRUE(doors->doorsOnRoute(animal).empty());
+
+			setPosition(world, animal, kLanding + kDoorway);
+			world.update(kTick);
+			EXPECT_TRUE(isOpen());
+			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt);
 		}
 
 		// Nobody opens a door by walking along its wall, by standing at it, by a route that ends before it, or by one through
@@ -264,6 +310,31 @@ namespace ecs {
 			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
+		}
+
+		// Whoever gets into the doorway before the lock is taken up is not shut in it, a pause between them included. Once shut
+		// it stays shut, whoever touches it.
+		TEST_F(DoorSystemTest, ALockHoldsForWhoeverIsInItAndOpensForNobody) {
+			const EntityID body = stand(kOutside);
+			world.update(kTick);
+			setPosition(world, body, kLanding + kDoorway); // as the last tick before the pause left him
+			setSpeed(GameSpeed::Paused);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
+			world.update(kTick);
+			EXPECT_FALSE(isOpen());
+			setSpeed(GameSpeed::Normal);
+			world.update(kTick);
+			EXPECT_TRUE(isOpen());
+			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt);
+
+			setPosition(world, body, kLanding + kOutside);
+			world.update(kTick);
+			EXPECT_FALSE(isOpen());
+			setPosition(world, body, kLanding + kDoorway);
+			for (int tick = 0; tick < 10; ++tick) {
+				world.update(kTick);
+				ASSERT_FALSE(isOpen());
+			}
 		}
 
 		TEST_F(DoorSystemTest, NothingMovesInAPauseAndASettingWaitsItOut) {

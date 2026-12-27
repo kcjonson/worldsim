@@ -3,8 +3,9 @@
 // DoorSystem - whether each built door is open or closed (docs/technical/doors.md 3).
 //
 // An ordinary door is open while somebody needs it, and until holdOpenSeconds after: a body stands in the doorway, or a
-// walking mover's route goes through it and he has come up to it. An always-open one is open. A locked one is open only
-// while a body is in it.
+// walking mover's route goes through it and he has come up to it. An always-open one is open. A body that was
+// in the doorway when a lock was put on holds the door open until it is out; then a locked door is shut, and nothing opens it.
+// An animal's route opens no door.
 //
 // The state moves nothing else: not ConstructionWorld::version(), not the nav mesh, not a route.
 
@@ -61,8 +62,9 @@ class DoorSystem : public ISystem {
 	/// None for an opening that is no built door, and for one built since the last update.
 	[[nodiscard]] std::optional<DoorState> stateOf(construction::OpeningId door) const;
 
-	/// The doors the mover's route goes through, in the order he comes to them, from where he was when it landed. Those he
-	/// has passed stay in it. Empty until the first update after the route landed.
+	/// The doors the mover's route goes through, in the order he comes to them, from where he was when the list was made: at the
+	/// first update after the route landed, and again when a door is built or taken out. Those he has passed since stay in it.
+	/// Empty for an animal.
 	[[nodiscard]] std::span<const RouteDoor> doorsOnRoute(EntityID mover) const;
 
   private:

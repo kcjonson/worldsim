@@ -5,6 +5,7 @@
 #include "../components/Location.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/WildAnimal.h"
 #include "MovementSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
@@ -126,12 +127,12 @@ void DoorSystem::update(float deltaTime) {
 	}
 	++tick;
 	clock += static_cast<double>(scaledDeltaTime);
+	needWhereBodiesStand(); // by the settings as they were, so that a lock never shuts on somebody who got in before it
 	takeUpSettings();
 	if (doors.empty()) {
 		routes.clear();
 		return;
 	}
-	needWhereBodiesStand();
 	needWhereRoutesGo(scaledDeltaTime);
 	closeUnneeded();
 }
@@ -260,7 +261,11 @@ void DoorSystem::need(Door& door) {
 
 void DoorSystem::needWhereBodiesStand() {
 	for (auto [entity, location, body] : world->view<Location, AgentRadius>()) {
-		visitDoorwaysHolding(location.point, body.radiusMeters, [this](std::size_t slot) { need(doors[slot]); });
+		visitDoorwaysHolding(location.point, body.radiusMeters, [this](std::size_t slot) {
+			if (doors[slot].state.isOpen || doors[slot].setting != DoorSetting::LockedClosed) {
+				need(doors[slot]);
+			}
+		});
 	}
 }
 
@@ -269,7 +274,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 	const double		  openAhead = static_cast<double>(assets::ConstructionRegistry::Get().constraints().openAheadMeters);
 	std::size_t			  walking = 0;
 	for (auto [entity, location, target, path] : world->view<Location, MovementTarget, NavPath>()) {
-		if (!target.active || path.done()) {
+		if (!target.active || path.done() || world->hasComponent<WildAnimal>(entity)) {
 			continue;
 		}
 		Route& route = routes[entity];
@@ -284,7 +289,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 		if (route.next == route.doors.size()) {
 			continue;
 		}
-		// However fast he goes, a door is open before any of him is in it.
+		// However fast he goes, a door on a route he is already walking opens before any of him is in it.
 		const AgentRadius* body = world->getComponent<AgentRadius>(entity);
 		const float		   radius = body != nullptr ? body->radiusMeters : 0.0F;
 		const float		   ground = movement != nullptr ? movement->groundSpeedScale(location.point) : 1.0F;

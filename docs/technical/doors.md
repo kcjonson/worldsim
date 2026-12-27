@@ -49,9 +49,9 @@ A door is needed while either holds:
 - any body's disc meets the doorway's footprint
 - a mover's route crosses it, the crossing is ahead of them, and they are within `openAheadMeters` of its near face, or their body's radius and one tick's walk if that is longer. That matters at 10x, where a colonist covers a third of a metre a tick and would otherwise have an edge in a shut door
 
-A locked door counts the first only. An always-open one is always needed.
+A locked door counts the first only, and only while it's still open: a body in the doorway when the lock is put on holds it open until they are out, and once shut, nobody who touches it opens it. An animal's route doesn't count. An always-open one is always needed.
 
-A door opens in the tick it's first needed. It closes once it hasn't been needed for `holdOpenSeconds` , counted tick by tick at the speed people walk (ten times as fast at 10x, so the walk it covers is the same at every speed), and not on the clock that runs the days, **and** vision has taken a pass since it was last needed, so a door used at a fast speed is seen open by the look that ends the walk. Both numbers go in the construction config, starting at 0.5 m and 1.0 s.
+A door opens in the tick it's first needed. It closes once it hasn't been needed for `holdOpenSeconds`, counted tick by tick at the speed people walk (ten times as fast at 10x, so the walk it covers is the same at every speed), and not on the clock that runs the days, **and** vision has taken a pass since it was last needed, so a door used at a fast speed is seen open by the look that ends the walk. Both numbers go in the construction config, starting at 0.5 m and 1.0 s.
 
 A route that lands is given the list of doors it crosses, each with its leg. A mover then checks the distance to the next door on their list, once a tick, and never searches for doors. Built doorways stand in a `SpaceGrid` that changes only when a door is built or taken out, and each body asks it once a tick, so a stray pushed into a doorway opens it too. Nothing here depends on the camera.
 
