@@ -39,14 +39,18 @@ namespace {
 	constexpr float	   kGroundcoverReachM = 0.55F;	  // max tuft reach (deform; flat at rest)
 	constexpr uint32_t kGroundcoverMaxInstancesPerVariant = 100000;
 
+	/// The chunk's share of the draw variantAt() makes, the same for all its tufts.
+	uint32_t chunkDrawsOf(const world::ChunkCoordinate& chunk) {
+		return static_cast<uint32_t>((chunk.key() >> 32U) * 0x9E3779B9U + chunk.key());
+	}
+
 	/// The variant of the tuft at `place`, in metres from its chunk's middle: from its quarter-metre cell in the chunk,
 	/// so a chunk rebuilds identically and a removed tuft is found again.
-	size_t variantAt(const world::ChunkCoordinate& chunk, glm::vec2 place, size_t variantCount) {
+	uint32_t variantAt(uint32_t chunkDraws, glm::vec2 place, uint32_t variantCount) {
 		constexpr float kVariantCellMeters = 0.25F;
-		const auto		chunkDraws = static_cast<uint32_t>((chunk.key() >> 32U) * 0x9E3779B9U + chunk.key());
 		const auto		column = static_cast<uint32_t>(static_cast<int32_t>(std::floor(place.x / kVariantCellMeters))) + chunkDraws;
 		const auto		row = static_cast<uint32_t>(static_cast<int32_t>(std::floor(place.y / kVariantCellMeters)));
-		return ((column * 73856093U) ^ (row * 19349663U)) % static_cast<uint32_t>(variantCount);
+		return ((column * 73856093U) ^ (row * 19349663U)) % variantCount;
 	}
 } // namespace
 
@@ -105,7 +109,8 @@ void GroundcoverRenderer::buildGroundcoverChunk(const world::ChunkCoordinate& co
 	if (index == nullptr) {
 		return;
 	}
-	auto& registry = assets::AssetRegistry::Get();
+	auto&		   registry = assets::AssetRegistry::Get();
+	const uint32_t chunkDraws = chunkDrawsOf(coord);
 	index->forEach([&](const assets::PlacedEntity& placed) {
 		const auto* e = &placed;
 		const auto* def = registry.getDefinition(e->defName);
@@ -126,7 +131,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(const world::ChunkCoordinate& co
 		cache.bounds->maxX = std::max(cache.bounds->maxX, local.x);
 		cache.bounds->minY = std::min(cache.bounds->minY, local.y);
 		cache.bounds->maxY = std::max(cache.bounds->maxY, local.y);
-		buckets[variantAt(coord, local, buckets.size())].instances.emplace_back(
+		buckets[variantAt(chunkDraws, local, variantCount)].instances.emplace_back(
 			cedar::Vec2(local.x, local.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
 	});
@@ -145,7 +150,7 @@ void GroundcoverRenderer::dropRemovedTufts() {
 			return;
 		}
 		const glm::vec2 place(removed.storedOffset.meters());
-		VariantTufts&	tufts = variants->second[variantAt(removed.coord, place, variants->second.size())];
+		VariantTufts&	tufts = variants->second[variantAt(chunkDrawsOf(removed.coord), place, static_cast<uint32_t>(variants->second.size()))];
 		if (tufts.taken.empty()) {
 			toSweep.push_back(&tufts);
 		}
