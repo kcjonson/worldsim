@@ -81,7 +81,6 @@ namespace assets {
 	struct PlacedEntity;
 }
 
-
 namespace world::globe {
 	class GroundChanges;
 	class GroundKeeper;
@@ -219,6 +218,10 @@ class NavigationSystem : public ISystem {
 	// leaves it. A "no known way" (from connected or a route answer's labelEpoch) holds while it has not moved. Values
 	// never repeat.
 	[[nodiscard]] std::uint64_t connectivityEpoch() const;
+	// Moves whenever a door's setting closes it to anybody or opens it to them, as nav takes the setting up. The stand
+	// points, wallBlocksReach, and wallBlocksWalking go by it, and neither ConstructionWorld::version() nor the mesh's
+	// epoch moves with it.
+	[[nodiscard]] std::uint64_t closedDoorsRevision() const { return closedDoors.revision(); }
 
 	// A route's builtNavVersion once marked stale (the snap found no clear point ahead, or the mover strayed): a
 	// value generation() never takes, so no re-stamp reads it as current.

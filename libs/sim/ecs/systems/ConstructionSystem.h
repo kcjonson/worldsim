@@ -457,12 +457,14 @@ namespace ecs {
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		std::vector<FootprintBounds> sitesCompletedAtOnce;
 		static constexpr float		 kPileMoveMargin = 0.5F;
-		/// The topology version the marks' set-down spots were last found at, and the nav mesh's, which counts for a thing
-		/// with no spot alone.
+		/// The topology version and the closed doors' revision the marks' set-down spots were last found at, and the nav
+		/// mesh's epoch, which counts for a thing with no spot alone.
 		std::uint64_t setDownSpotsVersion = 0;
+		std::uint64_t setDownSpotsClosedDoors = 0;
 		std::uint64_t setDownSpotsMeshEpoch = 0;
 		std::uint64_t setDownSearchCount = 0;
 		[[nodiscard]] std::uint64_t navMeshEpoch() const;
+		[[nodiscard]] std::uint64_t closedDoorsRevision() const;
 
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables and what can be
 		/// carried are gone by then (their marks hold the site until they are), but for a site completed at once, where a

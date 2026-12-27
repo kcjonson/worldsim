@@ -31,6 +31,11 @@ namespace nav {
 	void ClosedDoors::forgetWorld() {
 		readFrom = nullptr;
 		doors.clear();
+		if (std::ranges::any_of(lists, [](const ClosedDoorList& list) { return list != nullptr; })) {
+			lists = {};
+			areListsForgotten = true;
+			++listChanges;
+		}
 	}
 
 	ClosedDoors::Changes ClosedDoors::takeUp(const cons::ConstructionWorld* world) {
@@ -61,13 +66,14 @@ namespace nav {
 				}
 			}
 			ClosedDoorList& list = lists[static_cast<std::size_t>(mover)];
-			change.isListNew = list != nullptr ? *list != closed : !closed.empty();
+			change.isListNew = areListsForgotten || (list != nullptr ? *list != closed : !closed.empty());
 			if (change.isListNew) {
 				list = closed.empty() ? nullptr : std::make_shared<const std::vector<std::uint64_t>>(std::move(closed));
 			}
 		}
 		listChanges += std::ranges::any_of(changes, &Change::isListNew) ? 1 : 0;
 		doors = std::move(found);
+		areListsForgotten = false;
 		return changes;
 	}
 

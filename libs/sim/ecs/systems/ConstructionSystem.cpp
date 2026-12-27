@@ -146,6 +146,7 @@ namespace ecs {
 
 		// Read before the sites are gone over: a cancelled one is removed among them, after others were judged.
 		const std::uint64_t structuresVersion = m_constructionWorld != nullptr ? m_constructionWorld->version() : 0;
+		const std::uint64_t closedDoors = closedDoorsRevision();
 		const std::uint64_t meshEpoch = navMeshEpoch();
 
 		ColonySupply supply(*world);
@@ -163,6 +164,7 @@ namespace ecs {
 		}
 
 		setDownSpotsVersion = structuresVersion;
+		setDownSpotsClosedDoors = closedDoors;
 		setDownSpotsMeshEpoch = meshEpoch;
 		bareSites();
 	}
@@ -454,7 +456,8 @@ namespace ecs {
 		for (const OnSite& thing : scan.things) {
 			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
 		}
-		const bool					 structuresChanged = m_constructionWorld->version() != setDownSpotsVersion;
+		const bool					 structuresChanged =
+			m_constructionWorld->version() != setDownSpotsVersion || closedDoorsRevision() != setDownSpotsClosedDoors;
 		const bool					 meshChanged = navMeshEpoch() != setDownSpotsMeshEpoch;
 		std::vector<FootprintBounds> sites;
 		for (const OnSite& thing : scan.loose) {
@@ -577,6 +580,11 @@ namespace ecs {
 	std::uint64_t ConstructionSystem::navMeshEpoch() const {
 		const auto* navigation = world->tryGetSystem<NavigationSystem>();
 		return navigation != nullptr ? navigation->navMesh().epoch() : 0;
+	}
+
+	std::uint64_t ConstructionSystem::closedDoorsRevision() const {
+		const auto* navigation = world->tryGetSystem<NavigationSystem>();
+		return navigation != nullptr ? navigation->closedDoorsRevision() : 0;
 	}
 
 	FootprintBounds ConstructionSystem::footprintBounds(uint64_t foundationId) const {

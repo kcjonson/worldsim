@@ -39,7 +39,8 @@ namespace nav {
 		// Whether nothing has moved since the last takeUp. Two counters.
 		[[nodiscard]] bool isCurrent(const construction::ConstructionWorld* world) const;
 		Changes			   takeUp(const construction::ConstructionWorld* world);
-		// The doors are another world's from now on. The lists stand until the next takeUp.
+		// The doors are another world's from now on. Nobody has a door closed to him until the next takeUp, which calls every list
+		// new if any was closed.
 		void forgetWorld();
 
 		[[nodiscard]] const ClosedDoorList& closedTo(RouteMover mover) const { return lists[static_cast<std::size_t>(mover)]; }
@@ -55,6 +56,7 @@ namespace nav {
 		std::vector<Door>							doors; // ascending id
 		std::array<ClosedDoorList, kRouteMovers.size()> lists;
 		std::uint64_t								listChanges = 0;
+		bool										areListsForgotten = false; // since the last takeUp
 
 		const construction::ConstructionWorld* readFrom = nullptr;
 		std::uint64_t						   wallsVersion = 0;
