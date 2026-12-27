@@ -781,9 +781,9 @@ TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne
 	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
 }
 
-// A thing to sleep on stays on the pointer at its turn after each click, so several go down in a row, none on the spot just
-// taken, until Escape; anything else, a station among them, ends placement after one.
-TEST_F(PlacementFordTest, OnlyAThingToSleepOnStaysOnThePointerOncePlaced) {
+// A new item, a station as much as a thing to sleep on, stays on the pointer at its turn after each click, so several go down
+// in a row, none on the spot just taken, until Escape; a crate's spot ends placement after one.
+TEST_F(PlacementFordTest, ANewItemStaysOnThePointerOncePlacedAndACrateDoesNot) {
 	constexpr const char*	kSleepingSpot = "Test_PlacementSleepingSpot";
 	assets::AssetDefinition spot = partsSquare(kSleepingSpot, kBoxHalfExtent);
 	spot.capabilities.sleepable = assets::SleepableCapability{};
@@ -800,35 +800,36 @@ TEST_F(PlacementFordTest, OnlyAThingToSleepOnStaysOnThePointerOncePlaced) {
 		return count;
 	};
 
-	placement->selectBuildItem(kSleepingSpot);
-	hover({10.0F, kCreekY + 3.0F});
-	ASSERT_TRUE(placement->handleTurnKey(1, false));
-	const uint32_t turn = placement->ghostTurnQuanta();
-	ASSERT_NE(turn, 0U);
-	for (const float x : {10.0F, 13.0F, 16.0F}) {
-		hover({x, kCreekY + 3.0F});
-		ASSERT_TRUE(release()) << "at x " << x;
-		EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
-		EXPECT_EQ(placement->selectedDefName(), kSleepingSpot);
-		EXPECT_EQ(placement->ghostTurnQuanta(), turn);
-		EXPECT_TRUE(placement->ghostPosition().isSomewhere()) << "kept between placings";
-		EXPECT_FALSE(release()) << "a second click on the spot just taken";
+	float y = kCreekY + 3.0F;
+	for (const char* defName : {kSleepingSpot, kStation}) {
+		SCOPED_TRACE(defName);
+		placement->selectBuildItem(defName);
+		hover({10.0F, y});
+		ASSERT_TRUE(placement->handleTurnKey(1, false));
+		const uint32_t turn = placement->ghostTurnQuanta();
+		ASSERT_NE(turn, 0U);
+		for (const float x : {10.0F, 13.0F, 16.0F}) {
+			hover({x, y});
+			ASSERT_TRUE(release()) << "at x " << x;
+			EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
+			EXPECT_EQ(placement->selectedDefName(), defName);
+			EXPECT_EQ(placement->ghostTurnQuanta(), turn);
+			EXPECT_TRUE(placement->ghostPosition().isSomewhere()) << "kept between placings";
+			EXPECT_FALSE(release()) << "a second click on the spot just taken";
+			hover({x, y});
+			EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem) << "the pointer still";
+		}
+		EXPECT_EQ(placed(defName), 3U);
+		placement->cancel();
+		EXPECT_FALSE(placement->isActive());
+		y += 3.0F;
 	}
-	EXPECT_EQ(placed(kSleepingSpot), 3U);
-	placement->cancel();
-	EXPECT_FALSE(placement->isActive());
-
-	placement->selectBuildItem(kStation);
-	hover({10.0F, kCreekY + 6.0F});
-	ASSERT_TRUE(release());
-	EXPECT_FALSE(placement->isActive());
-	EXPECT_EQ(placed(kStation), 1U);
 
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 11.0F}));
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 	placement->beginRelocation(crate, kSleepingSpot);
-	hover({13.0F, kCreekY + 6.0F});
+	hover({13.0F, kCreekY + 9.0F});
 	ASSERT_TRUE(release());
 	EXPECT_FALSE(placement->isActive()) << "a crate is one item";
 }
