@@ -41,13 +41,13 @@ namespace world_sim::testing {
 	constexpr float kDrawingZoom = 6.0F;
 
 	// The drawing settings these cases are written against, set explicitly so they don't follow
-	// the player's defaults: angle steps, align to existing buildings, world-axis guides, and
+	// the player's defaults: angle steps, align to existing buildings, north and south guides, and
 	// crossings on, lengths unrounded.
 	inline world_sim::DrawingSettings testedSettings() {
 		return world_sim::DrawingSettings{
 			.angleSteps = true,
 			.alignToExistingBuildings = true,
-			.guidesFromWorldAxes = true,
+			.guidesFromNorthAndSouth = true,
 			.guideCrossings = true,
 		};
 	}

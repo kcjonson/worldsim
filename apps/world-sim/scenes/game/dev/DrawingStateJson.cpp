@@ -54,7 +54,7 @@ namespace world_sim {
 			switch (source) {
 				case construction::GuideSource::DrawnShape: return "DrawnShape";
 				case construction::GuideSource::NearbyStructure: return "NearbyStructure";
-				case construction::GuideSource::WorldAxes: return "WorldAxes";
+				case construction::GuideSource::NorthAndSouth: return "NorthAndSouth";
 			}
 			return "DrawnShape";
 		}
@@ -145,12 +145,12 @@ namespace world_sim {
 		std::string settingsJson(const DrawingSettings& settings) {
 			const auto flag = [](bool value) { return value ? "true" : "false"; };
 			// Binding every member fails to compile when DrawingSettings gains one, so a new setting cannot go unreported.
-			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromWorldAxes, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationTool] =
+			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationTool] =
 				settings;
 			std::ostringstream out;
 			out << "{\"angleSteps\":" << flag(angleSteps) << ",\"guidesFromShape\":" << flag(guidesFromShape)
 				<< ",\"alignToExistingBuildings\":" << flag(alignToExistingBuildings)
-				<< ",\"guidesFromWorldAxes\":" << flag(guidesFromWorldAxes) << ",\"guideCrossings\":" << flag(guideCrossings)
+				<< ",\"guidesFromNorthAndSouth\":" << flag(guidesFromNorthAndSouth) << ",\"guideCrossings\":" << flag(guideCrossings)
 				<< ",\"commonLengths\":" << flag(commonLengths) << ",\"guideDistances\":" << flag(guideDistances)
 				<< ",\"angleReadout\":" << flag(angleReadout) << ",\"roundLengths\":" << flag(roundLengths)
 				<< ",\"showKeyGuide\":" << flag(showKeyGuide) << ",\"foundationTool\":\"" << foundationToolName(foundationTool) << "\"}";

@@ -225,7 +225,7 @@ TEST(SnapEngine, SnapsToExistingEdge) {
 }
 
 // --- Guides ------------------------------------------------------------------
-// The world-axis lock is the world guide pair through each node; the cases are the
+// The north and south lock is that guide pair through each node; the cases are the
 // tuned prototype's (D12, Tests). The rest of the guide cases are in SnapGuides.test.cpp.
 
 TEST(SnapEngine, GuideShapeLinesCrossAtSquareCorner) {
@@ -296,20 +296,20 @@ TEST(SnapEngine, WorldGuidesOffLeaveTheAngleStep) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
 	SnapEngine		  engine(config, world, snap_test::landingFrame());
-	// 0.15 m off the north-south line through the only point: with the world guides off
+	// 0.15 m off the north-south line through the only point: with the north and south guides off
 	// nothing else draws a line there, and the angle step takes it (90 degrees off +x,
 	// distance kept).
 	std::vector<Vec2> points = {{0.0F, 0.0F}};
 	const Vec2		  cursor{0.15F, 3.0F};
 	DrawingAids		  aids = kAllAids;
-	aids.guidesFromWorldAxes = false;
+	aids.guidesFromNorthAndSouth = false;
 	auto result = engine.snap(points, cursor, input(/*freeform=*/false, /*originCloseRadiusMeters=*/-1.0F, aids));
 	EXPECT_EQ(result.kind, SnapKind::Angle);
 	EXPECT_NEAR(result.point.x, 0.0F, 1e-4F);
 	EXPECT_NEAR(result.point.y, dist(cursor, points.front()), 1e-4F);
 	ASSERT_EQ(result.guideCount, 1U);
 	EXPECT_EQ(result.guides[0].relation, GuideRelation::AngleStep);
-	EXPECT_EQ(result.guides[0].source, GuideSource::WorldAxes);
+	EXPECT_EQ(result.guides[0].source, GuideSource::NorthAndSouth);
 	EXPECT_TRUE(result.guides[0].throughPreviousPoint);
 
 	// Both off: nothing but the raw cursor.

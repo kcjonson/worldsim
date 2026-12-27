@@ -1701,7 +1701,7 @@ TEST_F(DrawingCloseTest, ACommonLengthThatEndsOnAWallsFaceJoinsTheWall) {
 		.angleSteps = true,
 		.guidesFromShape = true,
 		.alignToExistingBuildings = true,
-		.guidesFromWorldAxes = true,
+		.guidesFromNorthAndSouth = true,
 		.guideCrossings = true,
 		.commonLengths = true,
 		.roundLengths = true,
@@ -6121,7 +6121,7 @@ TEST_F(DrawingSnapshotTest, ARescueCloseClosesTheShapeWithoutAnOriginSnap) {
 
 TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFrom) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
-		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromWorldAxes = true, .guideCrossings = true, .roundLengths = true
+		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromNorthAndSouth = true, .guideCrossings = true, .roundLengths = true
 	};
 	drawing->activateFoundationTool();
 	place({{0.0F, 0.0F}, {8.0F, 0.0F}});
@@ -6131,7 +6131,7 @@ TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFr
 	expectPoint(shot, shot.snap->point, {8.0F, -4.1F});
 	EXPECT_EQ(shot.snap->kind, construction::SnapKind::GuideLine);
 	ASSERT_EQ(shot.snap->guides.size(), 1U);
-	EXPECT_EQ(shot.snap->guides[0].source, construction::GuideSource::WorldAxes);
+	EXPECT_EQ(shot.snap->guides[0].source, construction::GuideSource::NorthAndSouth);
 	EXPECT_EQ(shot.snap->guides[0].relation, construction::GuideRelation::Perpendicular);
 	expectPoint(shot, shot.snap->guides[0].from, {8.0F, 0.0F});
 	EXPECT_NEAR(shot.snap->guides[0].distanceFromNodeMeters, 4.1F, 1e-3F);
@@ -6142,7 +6142,7 @@ TEST_F(DrawingSnapshotTest, AGuideAndARoundedLengthAreReportedWithWhatTheyCameFr
 // The length step reports what it set; the segment's length is whatever the point makes it.
 TEST_F(DrawingSnapshotTest, TheSegmentLengthIsMeasuredWhateverTheLengthStepDid) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{
-		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromWorldAxes = true, .guideCrossings = true, .roundLengths = true
+		.angleSteps = true, .alignToExistingBuildings = true, .guidesFromNorthAndSouth = true, .guideCrossings = true, .roundLengths = true
 	};
 	drawing->activateFoundationTool();
 	hover({3.0F, 2.0F});

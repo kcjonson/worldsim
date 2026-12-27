@@ -108,7 +108,7 @@ namespace construction::snap_guides {
 	/// What the nearby direction walk decided for one edge in range.
 	enum class NearbyEdgeStatus {
 		Kept,		 // a new direction
-		AxisAligned, // within the direction tolerance of the world axes; the world guides run along it
+		AxisAligned, // within the direction tolerance of north and south or east and west, whose guides run along it
 		Duplicate,	 // within the direction tolerance of a direction already kept
 		OverLimit,	 // a new direction past nearbyGuideDirectionLimit
 	};

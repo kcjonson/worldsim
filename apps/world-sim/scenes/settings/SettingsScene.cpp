@@ -316,10 +316,10 @@ namespace {
 				drawing.alignToExistingBuildings
 			);
 			addDrawingSwitch(
-				"drawing_guides_from_world_axes",
-				"Guides from the world axes",
+				"drawing_guides_from_north_and_south",
+				"Guides from north and south",
 				"Line up north-south and east-west with points and corners.",
-				drawing.guidesFromWorldAxes
+				drawing.guidesFromNorthAndSouth
 			);
 			addDrawingSwitch("drawing_crossings", "Crossings", "Snap to where two guides meet.", drawing.guideCrossings);
 			addDrawingSwitch(

@@ -472,8 +472,8 @@ namespace world_sim {
 					return style.guideColorShape;
 				case GuideSource::NearbyStructure:
 					return style.guideColorNearby;
-				case GuideSource::WorldAxes:
-					return style.guideColorWorld;
+				case GuideSource::NorthAndSouth:
+					return style.guideColorNorthAndSouth;
 			}
 			return style.guideColor;
 		}
@@ -1188,7 +1188,7 @@ namespace world_sim {
 				return labeledCorners;
 			}
 
-			// 1 when the world's x and y axes keep their turn on screen, -1 when the screen
+			// 1 when the frame's east and south keep their turn on screen, -1 when the screen
 			// mirrors them.
 			float screenHandedness(cedar::Vec2 around) const {
 				const cedar::Vec2 origin = toScreen(around);

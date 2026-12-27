@@ -132,7 +132,7 @@ TEST_F(DrawingByHandAlongAFoundationTest, TheChainRoomIsPlacedWholeUnderEverySet
 		settings.angleSteps = switchedOn(0);
 		settings.guidesFromShape = switchedOn(1);
 		settings.alignToExistingBuildings = switchedOn(2);
-		settings.guidesFromWorldAxes = switchedOn(3);
+		settings.guidesFromNorthAndSouth = switchedOn(3);
 		settings.guideCrossings = switchedOn(4);
 		settings.commonLengths = switchedOn(5);
 		settings.guideDistances = switchedOn(6);

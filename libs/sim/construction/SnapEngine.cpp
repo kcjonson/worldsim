@@ -1342,7 +1342,7 @@ namespace construction {
 		result.guides[0] = SnapGuide{
 			.from = points.back(),
 			.to = result.point,
-			.source = points.size() >= 2 ? GuideSource::DrawnShape : GuideSource::WorldAxes,
+			.source = points.size() >= 2 ? GuideSource::DrawnShape : GuideSource::NorthAndSouth,
 			.relation = GuideRelation::AngleStep,
 			.distanceFromNodeMeters = static_cast<float>(guideLength),
 			.throughPreviousPoint = true,

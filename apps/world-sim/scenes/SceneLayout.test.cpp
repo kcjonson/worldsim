@@ -772,7 +772,7 @@ namespace world_sim::testing {
 				.angleSteps = true,
 				.guidesFromShape = true,
 				.alignToExistingBuildings = true,
-				.guidesFromWorldAxes = true,
+				.guidesFromNorthAndSouth = true,
 				.guideCrossings = true,
 				.commonLengths = true,
 				.guideDistances = true,
