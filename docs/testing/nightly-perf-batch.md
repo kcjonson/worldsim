@@ -50,10 +50,11 @@ State lives in `perf-results/nightly/state.json`: the last `main` SHA the batch 
 
 1. The range is the first-parent merges in `lastTested..origin/main`. `main` takes merge commits, so each one is a PR.
 2. A merge is perf-relevant if its PR's `Perf:` line says so, or its diff touches `libs/world-view`, `libs/world`, `libs/sim`, `libs/assets`, `apps/world-sim`, shaders, Lua generators or asset definitions, or the salal `GIT_TAG`. A `Perf: none` on a diff that touches those paths is overruled by the paths.
-3. A merge reaches a library's microbenchmarks (`world-benchmarks`, `assets-benchmarks`, `worldgen-benchmarks`, `sim-benchmarks`) when its diff touches one of these, or the salal `GIT_TAG`:
+3. A merge reaches a library's microbenchmarks (`world-benchmarks`, `assets-benchmarks`, `worldgen-benchmarks`, `world-view-benchmarks`, `sim-benchmarks`) when its diff touches one of these, or the salal `GIT_TAG`:
    - `world`: `libs/world`, and `libs/worldgen`, whose data its chunk sampling reads
    - `assets`: `libs/assets`, and `assets/`, the data its load benchmark reads
    - `worldgen`: `libs/worldgen`
+   - `world-view`: `libs/world-view`, the `libs/world` and `libs/assets` it draws from, and `assets/`
    - `sim`: `libs/sim` and the libraries it links, `libs/geometry`, `libs/world` and `libs/assets`, and `libs/worldgen`, whose planet its landing benchmarks load, and `assets/`, the data its benchmarks read
 
    A target whose own `.bench.cpp` changed in the range is left out that night: base and tip would time different work.

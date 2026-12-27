@@ -1,8 +1,10 @@
 #include "SpatialIndex.h"
 
 #include <gtest/gtest.h>
+
+#include <cstdint>
+#include <string>
 #include <unordered_set>
-#include <utility>
 
 using namespace assets;
 
@@ -12,8 +14,12 @@ namespace {
 		return glm::dvec2(x, y);
 	}
 
+	ChunkOffset offsetAt(float x, float y) {
+		return *ChunkOffset::fromMeters(at(x, y));
+	}
+
 	PlacedEntity placed(const std::string& defName, float x, float y) {
-		return {.defName = defName, .offset = *ChunkOffset::fromMeters(at(x, y))};
+		return {.defName = defName, .offset = offsetAt(x, y)};
 	}
 } // namespace
 
@@ -259,7 +265,7 @@ TEST(SpatialIndexTests, RemoveExistingEntity) {
 	EXPECT_EQ(index.size(), 1);
 	EXPECT_TRUE(index.contains(at(10.0F, 20.0F), "Tree"));
 
-	bool removed = index.remove(at(10.0F, 20.0F), "Tree");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Tree");
 	EXPECT_TRUE(removed);
 	EXPECT_EQ(index.size(), 0);
 	EXPECT_FALSE(index.contains(at(10.0F, 20.0F), "Tree"));
@@ -269,7 +275,7 @@ TEST(SpatialIndexTests, RemoveNonExistentEntity) {
 	SpatialIndex index;
 	index.insert(placed("Tree", 10.0F, 20.0F));
 
-	bool removed = index.remove(at(100.0F, 200.0F), "Tree");
+	bool removed = index.remove(offsetAt(100.0F, 200.0F), "Tree");
 	EXPECT_FALSE(removed);
 	EXPECT_EQ(index.size(), 1);
 }
@@ -279,27 +285,41 @@ TEST(SpatialIndexTests, RemoveWrongDefName) {
 	index.insert(placed("Tree", 10.0F, 20.0F));
 
 	EXPECT_FALSE(index.contains(at(10.0F, 20.0F), "Flower"));
-	bool removed = index.remove(at(10.0F, 20.0F), "Flower");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Flower");
 	EXPECT_FALSE(removed);
 	EXPECT_EQ(index.size(), 1);
 }
 
-// contains() and remove() match by one rule, even for an entity a hair across a cell edge from the
-// queried point: what contains() reports is exactly what remove() takes out.
-TEST(SpatialIndexTests, ContainsAgreesWithRemoveAcrossACellEdge) {
-	SpatialIndex index;
-	index.insert(placed("Tree", 3.9996F, 0.0F)); // one cell; the query point below is in the next
-
-	const glm::dvec2 query = at(4.0F, 0.0F);
-	EXPECT_TRUE(index.hasNearby(query, 0.001F, "Tree")) << "precondition: a radius query sees it";
-	const bool contained = index.contains(query, "Tree");
-	EXPECT_EQ(index.remove(query, "Tree"), contained);
+// A point converts back to metres a fraction of a millimetre off, which for an entity at a border can be the next cell.
+TEST(SpatialIndexTests, EntityAtACellBorderIsFoundFromJustOverIt) {
+	constexpr double kCell = 4.0;
+	constexpr double kHair = 0.0004;
+	for (const glm::dvec2 border : {glm::dvec2(kCell, 1.0), glm::dvec2(1.0, -kCell), glm::dvec2(0.0, 0.0), glm::dvec2(-kCell, kCell)}) {
+		for (const double east : {-kHair, 0.0, kHair}) {
+			for (const double south : {-kHair, 0.0, kHair}) {
+				SCOPED_TRACE(::testing::Message() << border.x << ", " << border.y << " asked " << east << ", " << south);
+				for (const double inside : {0.0, -0.000001}) { // the first and last micrometre either side of the border
+					const glm::dvec2 stands = border + glm::dvec2(inside, inside);
+					const glm::dvec2 asked = border + glm::dvec2(east, south);
+					SpatialIndex	 index;
+					index.insert({.defName = "Tree", .offset = *ChunkOffset::fromMeters(stands)});
+					const PlacedEntity* const found = index.find(asked, "Tree");
+					ASSERT_NE(found, nullptr);
+					EXPECT_TRUE(index.contains(asked, "Tree"));
+					EXPECT_EQ(index.find(asked, "Grass"), nullptr);
+					EXPECT_TRUE(index.remove(found->offset, "Tree"));
+					EXPECT_EQ(index.size(), 0U);
+					EXPECT_EQ(index.find(stands, "Tree"), nullptr);
+				}
+			}
+		}
+	}
 }
 
 TEST(SpatialIndexTests, RemoveFromEmpty) {
 	SpatialIndex index;
 
-	bool removed = index.remove(at(10.0F, 20.0F), "Tree");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Tree");
 	EXPECT_FALSE(removed);
 }
 
@@ -312,7 +332,7 @@ TEST(SpatialIndexTests, RemoveOneOfMultiple) {
 	EXPECT_EQ(index.size(), 3);
 
 	// Should remove only one Tree at that position
-	bool removed = index.remove(at(10.0F, 20.0F), "Tree");
+	bool removed = index.remove(offsetAt(10.0F, 20.0F), "Tree");
 	EXPECT_TRUE(removed);
 	EXPECT_EQ(index.size(), 2);
 }
@@ -325,7 +345,7 @@ TEST(SpatialIndexTests, RemoveVerifyQueryUpdated) {
 	auto results1 = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results1.size(), 2);
 
-	index.remove(at(10.0F, 10.0F), "Tree");
+	index.remove(offsetAt(10.0F, 10.0F), "Tree");
 
 	auto results2 = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results2.size(), 1);
@@ -346,32 +366,75 @@ TEST(SpatialIndexTests, QueryBoxFindsWhatIsInside) {
 	EXPECT_TRUE(SpatialIndex().queryBox(at(-200.0F, -200.0F), {400.0F, 400.0F}).empty());
 }
 
-// Both versions move with every insert, remove, clear and copy; a template change moves version() alone.
-TEST(SpatialIndexTests, VersionChangesWithEveryEditAndCopy) {
-	SpatialIndex index;
-	const auto	 versions = [&index] {
-		  return std::pair{index.version(), index.membershipVersion()};
+namespace {
+	PlacedEntity placedTall(const std::string& defName, float x, float y) {
+		PlacedEntity entity = placed(defName, x, y);
+		entity.isTallOccluder = true;
+		return entity;
+	}
+
+	struct Versions {
+		explicit Versions(const SpatialIndex& index)
+			: tall(index.tallVersion()),
+			  membership(index.membershipVersion()) {}
+		uint64_t tall;
+		uint64_t membership;
 	};
-	const auto movedBoth = [](std::pair<uint64_t, uint64_t> before, std::pair<uint64_t, uint64_t> after) {
-		return after.first != before.first && after.second != before.second;
-	};
-	const auto empty = versions();
-	index.insert(placed("Tree", 1.0F, 1.0F));
-	const auto inserted = versions();
-	EXPECT_TRUE(movedBoth(empty, inserted));
+} // namespace
+
+// A tree coming or going moves both versions; a template swapped on it moves tallVersion() alone, and only when it changes.
+TEST(SpatialIndexTests, TallEntityMovesTallVersion) {
+	SpatialIndex   index;
+	const Versions empty(index);
+	index.insert(placedTall("Tree", 1.0F, 1.0F));
+	const Versions inserted(index);
+	EXPECT_NE(inserted.tall, empty.tall);
+	EXPECT_NE(inserted.membership, empty.membership);
 
 	const ChunkOffset offset = placed("Tree", 1.0F, 1.0F).offset;
 	ASSERT_TRUE(index.setTemplateId(offset, "Tree", 7));
-	EXPECT_NE(index.version(), inserted.first) << "what draws it draws it again";
-	EXPECT_EQ(index.membershipVersion(), inserted.second) << "the same entities";
+	const Versions templated(index);
+	EXPECT_NE(templated.tall, inserted.tall) << "what draws it draws it again";
+	EXPECT_EQ(templated.membership, inserted.membership) << "the same entities";
+	ASSERT_TRUE(index.setTemplateId(offset, "Tree", 7));
+	EXPECT_EQ(index.tallVersion(), templated.tall) << "the template it had";
 
-	const auto templated = versions();
-	index.remove(at(1.0F, 1.0F), "Tree");
-	EXPECT_TRUE(movedBoth(templated, versions()));
+	ASSERT_TRUE(index.remove(offsetAt(1.0F, 1.0F), "Tree"));
+	const Versions removed(index);
+	EXPECT_NE(removed.tall, templated.tall);
+	EXPECT_NE(removed.membership, templated.membership);
+}
+
+// A tuft leaves tallVersion() still, filed beside a tree in its cell, given another template, and taken out from before it.
+TEST(SpatialIndexTests, ShortEntityLeavesTallVersionStill) {
+	SpatialIndex index;
+	index.insert(placed("Grass", 1.0F, 1.0F));
+	index.insert(placedTall("Tree", 1.5F, 1.0F));
+	const Versions before(index);
+
+	index.insert(placed("Grass", 2.0F, 1.0F));
+	const Versions inserted(index);
+	EXPECT_EQ(inserted.tall, before.tall);
+	EXPECT_NE(inserted.membership, before.membership);
+
+	ASSERT_TRUE(index.setTemplateId(placed("Grass", 2.0F, 1.0F).offset, "Grass", 7));
+	EXPECT_EQ(index.tallVersion(), before.tall);
+	EXPECT_EQ(index.membershipVersion(), inserted.membership);
+
+	ASSERT_TRUE(index.remove(offsetAt(1.0F, 1.0F), "Grass"));
+	EXPECT_EQ(index.tallVersion(), before.tall);
+	EXPECT_NE(index.membershipVersion(), inserted.membership);
+}
+
+// A copy and a cleared index hold other storage, whatever stood in them, so both versions move.
+TEST(SpatialIndexTests, CopyAndClearMoveBothVersions) {
+	SpatialIndex index;
+	index.insert(placed("Grass", 1.0F, 1.0F));
+	const Versions	   before(index);
 	const SpatialIndex copy = index;
-	EXPECT_NE(copy.version(), index.version());
-	EXPECT_NE(copy.membershipVersion(), index.membershipVersion());
-	const auto before = versions();
+	EXPECT_NE(copy.tallVersion(), before.tall);
+	EXPECT_NE(copy.membershipVersion(), before.membership);
 	index.clear();
-	EXPECT_TRUE(movedBoth(before, versions()));
+	EXPECT_NE(index.tallVersion(), before.tall);
+	EXPECT_NE(index.membershipVersion(), before.membership);
 }

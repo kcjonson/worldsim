@@ -3862,12 +3862,18 @@ namespace world_sim::testing {
 		key(sitka::Key::Enter);
 
 		// Paste goes over the number as typing does, and one with no digit in it leaves the number alone.
-		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"25", "25"}}) {
+		for (const auto& [pasted, read] : {std::pair{"none", "12"}, std::pair{"", "12"}, std::pair{"\n", "12"}, std::pair{"1,000", "1000"}}) {
 			platform->setClipboardText(pasted);
 			platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
 			frame();
 			EXPECT_EQ(textOf("configuration_item_Stick_minimum"), read);
 		}
+		// Over a part of it too.
+		platform->setClipboardText("none");
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModShift, .key = sitka::Key::Left});
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
+		frame();
+		EXPECT_EQ(textOf("configuration_item_Stick_minimum"), "1000");
 		key(sitka::Key::Escape);
 
 		// A number longer than the field is left as it is by going through the field.

@@ -33,8 +33,8 @@ namespace worldview {
 /// Groups entities by asset type and batches them for efficient rendering.
 class EntityRenderer {
   public:
-	/// Draws what `executor` places on `ground`. `templates` is what a bake job draws a static with.
-	EntityRenderer(world::globe::GroundKeeper& ground, const assets::PlacementExecutor& executor, assets::TemplateLookup templates = registryTemplates());
+	/// Draws what `executor` places on `ground`, following its removals. `templates` is what a bake job draws a static with.
+	EntityRenderer(world::globe::GroundKeeper& ground, assets::PlacementExecutor& executor, assets::TemplateLookup templates = registryTemplates());
 
 	/// Destructor - releases GPU resources
 	~EntityRenderer();
