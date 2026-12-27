@@ -48,6 +48,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <queue>
 #include <stop_token>
@@ -441,49 +442,80 @@ namespace ecs {
 			return std::nullopt;
 		}
 
+		constexpr float kRingMeters			 = 0.5F;
+		constexpr float kSettledWithinMeters = 0.05F;
+
 		// Nearest point to `meters` within sqrt(limitDistanceSquared) where a disc of `r` stands clear (pushedClear) and
 		// `accept` takes: per crossable face `faceOk` passes, `meters` itself when it lies there, else its nearest point
-		// nudged into the face, and the face's centroid, each pushed clear, with the points every `stepMeters` from the one
-		// toward the other until one does.
+		// nudged into the face, and the face's centroid, each pushed clear. Where `mayGo` refuses one of them, the nearest
+		// it takes can be anywhere in the face: points kRingMeters apart on rings round `meters` are tried, and the best
+		// point is then settled to kSettledWithinMeters.
 		template <typename FaceOk, typename Accept>
 		std::optional<glm::vec2> nearestStandableWhere(const Anchored& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands,
 													   float limitDistanceSquared, FaceOk faceOk, Accept accept,
-													   float stepMeters = std::numeric_limits<float>::infinity()) {
+													   const std::function<bool(glm::vec2)>& mayGo = {}) {
 			std::optional<glm::vec2> best;
-			float					 bestD2	  = 0.0F;
-			// Whether nothing farther along can be nearer.
+			float					 bestD2			  = 0.0F;
+			bool					 isRefused		  = false; // by mayGo, in the face at hand
+			bool					 isAnywhereRefused = false;
+			const auto				 settled = [&] { return best.has_value() ? bestD2 : limitDistanceSquared; };
 			const auto consider = [&](std::optional<glm::vec2> p) {
 				const std::optional<glm::vec2> clear = p.has_value() ? pushedClear(mesh, *p, r, bands) : std::nullopt;
-				if (!clear.has_value() || dist2(meters, *clear) > limitDistanceSquared) {
-					return false;
+				const bool isNearer = clear.has_value() && (best.has_value() ? dist2(meters, *clear) < bestD2 : dist2(meters, *clear) <= limitDistanceSquared);
+				if (!isNearer || !accept(*clear)) {
+					return;
 				}
-				if (best.has_value() && dist2(meters, *clear) >= bestD2) {
-					return true;
-				}
-				if (!accept(*clear)) {
-					return false;
+				if (mayGo != nullptr && !mayGo(*clear)) {
+					isRefused = true;
+					return;
 				}
 				best   = clear;
 				bestD2 = dist2(meters, *clear);
-				return true;
+			};
+			const auto considerRings = [&](const TriangleMeters& tri, glm::vec2 centroid, float nearestMeters) {
+				// The face lies in a circle round its centroid, and so in that circle's angle as seen from `meters`.
+				const float		across	 = std::sqrt(std::max({dist2(centroid, tri.a), dist2(centroid, tri.b), dist2(centroid, tri.c)}));
+				const glm::vec2 toMiddle = centroid - meters;
+				const float		farthest = glm::length(toMiddle) + across;
+				const float		half	 = glm::length(toMiddle) > across ? std::asin(across / glm::length(toMiddle)) : std::numbers::pi_v<float>;
+				const float		first	 = std::atan2(toMiddle.y, toMiddle.x) - half;
+				for (float ring = nearestMeters + kRingMeters * 0.5F; ring < farthest && ring * ring < settled(); ring += kRingMeters) {
+					for (float turned = 0.0F; turned <= 2.0F * half; turned += kRingMeters / ring) {
+						const glm::vec2 point = meters + glm::vec2{std::cos(first + turned), std::sin(first + turned)} * ring;
+						if (triangleDist2(point, tri) == 0.0F && mayGo(point)) {
+							consider(point);
+						}
+					}
+				}
 			};
 			const std::int32_t start = mesh.locate(meters);
 			nearestFirst(mesh, meters, start, [&](std::int32_t t, const TriangleMeters& tri) {
 				if (crossableFace(mesh.mesh, t) && faceOk(t)) {
+					isRefused = false;
 					const glm::vec2 centroid = (tri.a + tri.b + tri.c) / 3.0F;
 					const glm::vec2 nearest = start == t ? meters : closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point;
-					bool			isDone = consider(start == t ? std::optional<glm::vec2>(meters) : intoFace(mesh, t, nearest, centroid));
-					const float		way = glm::distance(nearest, centroid);
-					for (float along = stepMeters; !isDone && along < way; along += stepMeters) {
-						const glm::vec2 point = nearest + (centroid - nearest) * (along / way);
-						isDone = dist2(meters, point) >= (best.has_value() ? bestD2 : limitDistanceSquared) || consider(point);
-					}
+					consider(start == t ? std::optional<glm::vec2>(meters) : intoFace(mesh, t, nearest, centroid));
 					if (!best.has_value() || bestD2 > 0.0F) { // nothing is nearer than where it was asked
 						consider(intoFace(mesh, t, centroid, centroid));
 					}
+					if (isRefused) {
+						isAnywhereRefused = true;
+						considerRings(tri, centroid, glm::distance(meters, nearest));
+					}
 				}
-				return best.has_value() ? bestD2 : limitDistanceSquared;
+				return settled();
 			});
+			for (float step = kRingMeters * 0.5F; isAnywhereRefused && best.has_value() && step > kSettledWithinMeters; step *= 0.5F) {
+				// A push along a wall can go on winning a hair: that is as good as settled.
+				for (float before = std::numeric_limits<float>::infinity(); std::sqrt(bestD2) < before - 0.1F * step;) {
+					before				 = std::sqrt(bestD2);
+					const glm::vec2 from = *best;
+					for (int index = 0; index < 8; ++index) {
+						const float angle = std::numbers::pi_v<float> * 0.25F * static_cast<float>(index);
+						consider(from + glm::vec2{std::cos(angle), std::sin(angle)} * step);
+					}
+				}
+			}
 			return best;
 		}
 
@@ -2008,11 +2040,6 @@ namespace ecs {
 		);
 	}
 
-	namespace {
-		// How far apart the points of a face are tried.
-		constexpr float kOrderStepMeters = 0.5F;
-	} // namespace
-
 	std::optional<world::WorldPoint>
 	NavigationSystem::moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief,
 									 EntityID mover, const std::function<bool(world::WorldPoint)>& mayGo) const {
@@ -2046,9 +2073,9 @@ namespace ecs {
 			return nearestStandableWhere(
 				around, kAsked, agentRadiusMeters, bands, meters * meters, isWalkedTo,
 				[&](glm::vec2 point) {
-					return accept(point) && isWalkedTo(around.locate(point)) && (mayGo == nullptr || mayGo(*around.answer(point)));
+					return accept(point) && isWalkedTo(around.locate(point));
 				},
-				kOrderStepMeters
+				mayGo == nullptr ? std::function<bool(glm::vec2)>{} : [&](glm::vec2 point) { return mayGo(*around.answer(point)); }
 			);
 		};
 		// No farther off than he is, but past where he steps out of a placed obstacle he stands in.

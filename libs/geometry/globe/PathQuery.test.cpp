@@ -490,9 +490,9 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 // too narrow for the disc, which may stand in the gap's triangle but not go through.
 TEST(GlobePathQuery, ReachFromPassesTheSearchsSqueezes) {
 	nav::NavMeshInput fins;
-	fins.polygons.push_back(nav::border({{-12000, -3000}, {12000, -3000}, {12000, 9000}, {-12000, 9000}}));
-	fins.polygons.push_back(nav::blocked({{-10000, -200}, {10000, -200}, {10000, 0}, {-10000, 0}}, 10));
-	fins.polygons.push_back(nav::blocked(
+	fins.polygons.push_back(nav::testing::border({{-12000, -3000}, {12000, -3000}, {12000, 9000}, {-12000, 9000}}));
+	fins.polygons.push_back(nav::testing::blocked({{-10000, -200}, {10000, -200}, {10000, 0}, {-10000, 0}}, 10));
+	fins.polygons.push_back(nav::testing::blocked(
 		{{-10000, 6000}, {-2100, 6000}, {-2000, 500}, {-1900, 6000}, {-100, 6000}, {0, 550}, {100, 6000}, {1900, 6000}, {2000, 500}, {2100, 6000},
 		 {10000, 6000}, {10000, 6200}, {-10000, 6200}},
 		11
@@ -500,7 +500,7 @@ TEST(GlobePathQuery, ReachFromPassesTheSearchsSqueezes) {
 	// The first place in each is shut off from the second.
 	const std::vector<std::pair<nav::NavMeshInput, std::vector<Vec2i64>>> laidOut{
 		{fins, {{-1000, 3000}, {1000, 3000}, {0, 300}, {-5000, 3000}, {5000, 3000}}},
-		{nav::buildWallGap(500), {{300, 300}, {300, 1700}, {2050, 1000}, {300, 1700}, {2050, 300}, {2050, 1700}, {3700, 300}, {3700, 1700}}},
+		{nav::testing::buildWallGap(500), {{300, 300}, {300, 1700}, {2050, 1000}, {300, 1700}, {2050, 300}, {2050, 1700}, {3700, 300}, {3700, 1700}}},
 	};
 	for (const Planet& planet : planets()) {
 		for (const auto& [input, stands] : laidOut) {

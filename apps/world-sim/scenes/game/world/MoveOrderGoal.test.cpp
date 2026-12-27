@@ -121,7 +121,9 @@ TEST_F(MoveOrderGoalTest, SeenGoalOnTheWaterByAnUnseenBankBecomesTheNearestSeenG
 	EXPECT_TRUE(visibility.isSeen(pointFromLanding(*goal)));
 	EXPECT_TRUE(navigation.connected(pointFromLanding(from), pointFromLanding(*goal)));
 	EXPECT_GT(goal->y, farBankY);
-	EXPECT_GT(goal->x, 5.0F);
+	const float		bankY = farBankY + ecs::AgentRadius{}.radiusMeters;
+	const glm::vec2 lastSeen{std::sqrt(kSeenRadiusMeters * kSeenRadiusMeters - bankY * bankY), bankY};
+	EXPECT_LT(glm::distance(*goal, lastSeen), 0.5F) << goal->x << ", " << goal->y;
 
 	visibility.setRevealed(true);
 	EXPECT_EQ(world_sim::moveOrderGoal(world, across, pointFromLanding(clicked)), bank);

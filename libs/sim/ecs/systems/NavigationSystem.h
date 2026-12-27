@@ -367,8 +367,9 @@ class NavigationSystem : public ISystem {
 	// Where a mover of radius `agentRadiusMeters` at `from` is sent by an order to walk to `clicked`: `clicked` itself when
 	// isValidPosition takes it and he has a way to it (to a spot standPointsBeside finds for it). Else the point nearest it in
 	// a straight line where his disc stands clear and that he has a way to; for a click in a placed obstacle, one beside it on
-	// its side of every built wall before any other. Only a point `mayGo` takes, when given (one the player has seen). A way is one requestRoute would find under `belief` for `mover`, told
-	// here at once (geometry::globe::ReachFrom). nullopt off meshed ground, or when there is no such point nearer than he is.
+	// its side of every built wall before any other. Only a point `mayGo` takes, when given (one the player has seen). A way
+	// is one requestRoute would find under `belief` for `mover`, told here at once (geometry::globe::ReachFrom). nullopt off
+	// meshed ground, or when there is no such point nearer than he is.
 	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters,
 																  const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity,
 																  const std::function<bool(world::WorldPoint)>& mayGo = {}) const;

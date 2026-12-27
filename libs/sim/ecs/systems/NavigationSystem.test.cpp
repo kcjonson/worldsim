@@ -8115,6 +8115,26 @@ TEST_F(NavigationSystemTest, AMoveOrderGoesAsNearAsTheMoverHimselfCanWalk) {
 	EXPECT_TRUE(isClick(goalWith({&walls, &theDoor})));
 }
 
+// Where the ground nearest a closed room isn't his to go to (unseen), he goes to the nearest that is, out in the open too.
+TEST_F(NavigationSystemTest, AMoveOrderStopsAtTheNearestPointOfTheGroundHeMayGoTo) {
+	DoorRig rig;
+	rig.set(DoorSetting::LockedClosed);
+	const world::WorldPoint clicked = fromLanding(1.0F, 1.0F);
+	const world::WorldPoint from = fromLanding(12.0F, -5.0F);
+	constexpr float			kEdgeMeters = 10.0F;
+	for (const float slant : {0.0F, 0.6F}) {
+		SCOPED_TRACE(slant);
+		const glm::vec2 inward{std::cos(slant), std::sin(slant)};
+		const auto		isMayGo = [&](world::WorldPoint point) {
+			 return glm::dot(world::offset(clicked, point), inward) > kEdgeMeters;
+		};
+		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(clicked, from, kAgentRadius, {}, kInvalidEntity, isMayGo);
+		ASSERT_TRUE(goal.has_value());
+		EXPECT_TRUE(isMayGo(*goal));
+		EXPECT_LT(world::distanceMeters(clicked, *goal), kEdgeMeters + 0.1);
+	}
+}
+
 // A move order clicked on a river goes to the bank he is on, though the other is nearer the click (WOR-1259), and one on the
 // ground across it goes there too (WOR-1870).
 TEST_F(NavigationSystemTest, AMoveOrderOnARiverStaysOnHisBank) {
