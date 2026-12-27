@@ -311,8 +311,21 @@ namespace ecs {
 		if (step == nullptr || haveMet(*world, actor.entity, actor.inventory, start.target, start.source, start.goal, *step)) {
 			return;
 		}
-		const auto& registry = assets::AssetRegistry::Get();
-		carryAbandonedOn(actor.task, heldToolOf(*world, actor.entity, actor.inventory, registry, toolToCut(registry.getDefinitionById(start.source.defNameId))), 1);
+		// Sent after his own, he leaves these goods for it. With one of them to keep he is given nothing to go for.
+		const auto&		   registry = assets::AssetRegistry::Get();
+		const std::string& toolType = toolToCut(registry.getDefinitionById(start.source.defNameId));
+		const bool		   ownOnly = start.target.resolved() && ownsTool(*world, actor.entity, toolType);
+		const uint32_t	   kept = heldToolOf(*world, actor.entity, actor.inventory, registry, toolType, ownOnly);
+		carryAbandonedOn(actor.task, kept, 1);
+		if (kept != 0 && !ownOnly) {
+			setOutForShared(actor, toolType);
+		}
+	}
+
+	void ActionSystem::setOutForShared(const ChainActor& actor, const std::string& toolType) const {
+		ChainProgress& progress = actor.task.chain;
+		progress.afterSharedTool = true;
+		progress.givenUpOnTools = ownTools(*world, actor.entity, toolType);
 	}
 
 	bool ActionSystem::takeKnownClaims(
@@ -550,7 +563,9 @@ namespace ecs {
 	}
 
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
-		const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
+		const bool	alive = target.entity() != kInvalidEntity && world->isAlive(target.entity());
+		const bool	carrier = alive && target.kind() == ChainTarget::Kind::StorageContainer && world->hasComponent<Task>(target.entity());
+		const auto* at = alive && (carrier || target.kind() == ChainTarget::Kind::Mover)
 							 ? world->getComponent<Location>(target.entity())
 							 : nullptr;
 		if (at == nullptr) {
@@ -582,6 +597,25 @@ namespace ecs {
 	}
 
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
+		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr) {
+			const auto* place = placeKeyOf(target.identity);
+			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
+			const bool	his = target.uniqueItem != kInvalidEntity || (laidBy != nullptr && laidBy->colonist == actor.entity) ||
+							 (place != nullptr && looksForOwnToolAt(*world, &m_loosePiles, actor.entity, actor.memory, *place));
+			const std::string& toolType = toolFetched(actor.task.chain);
+			if (his) {
+				// Those given up on before he was given this one are still given up on.
+				ChainProgress&		  progress = actor.task.chain;
+				std::vector<EntityID> lost = ObtainableTools(*world, assets::AssetRegistry::Get()).lostTools(toolType, actor.entity, actor.memory);
+				if (progress.afterSharedTool) {
+					lost.insert(lost.end(), progress.givenUpOnTools.begin(), progress.givenUpOnTools.end());
+				}
+				progress.afterSharedTool = false;
+				progress.givenUpOnTools = std::move(lost);
+			} else {
+				setOutForShared(actor, toolType);
+			}
+		}
 		const assets::DoStep* next = doStepAfterGo(actor.task);
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
 	}
@@ -944,7 +978,10 @@ namespace ecs {
 				const auto* live = target.entity() != kInvalidEntity && world->isAlive(target.entity())
 									   ? world->getComponent<Location>(target.entity())
 									   : nullptr;
-				const bool gone =
+				const bool	byId = target.kind() == ChainTarget::Kind::StorageContainer && target.uniqueItem != kInvalidEntity;
+				const auto* goods = byId ? goodsAt(*world, target.entity()) : nullptr;
+				const bool	gone =
+					(byId && (goods == nullptr || !holdsItem(*goods, target.uniqueItem) || !stillGivesUp(target.entity(), target.uniqueItem, actor.entity))) ||
 					(target.thing() != nullptr && actor.memory.getWorldEntity(*target.thing()) == nullptr) ||
 					((target.kind() == ChainTarget::Kind::StorageContainer || target.kind() == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
@@ -1113,6 +1150,10 @@ namespace ecs {
 		}
 	}
 
+	const std::string& ActionSystem::toolFetched(const ChainProgress& fetching) const {
+		return toolToCut(assets::AssetRegistry::Get().getDefinitionById(fetching.source.defNameId));
+	}
+
 	ChainTarget ActionSystem::goTarget(const ChainActor& actor, const assets::GoStep& step) {
 		if (step.to) {
 			return optionTarget(actor.task, *step.to);
@@ -1134,9 +1175,6 @@ namespace ecs {
 		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
 		const auto&				  registry = assets::AssetRegistry::Get();
 		const ToolSearch		  search{actor.inventory, registry};
-		if (toolFetch != nullptr) {
-			askForTool(request, toolToCut(registry.getDefinitionById(actor.task.chain.source.defNameId)), search, kWorkDistanceLimitMeters);
-		}
 		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
@@ -1147,15 +1185,29 @@ namespace ecs {
 		}
 		const queries::QueryWorld queryWorld =
 			chainQueryWorld(actor.entity, chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
-		if (toolFetch != nullptr) {
-			request.keepKey = toolInPack(queryWorld.ownPack, registry, request.toolType);
+		if (toolFetch == nullptr) {
+			const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
+			const queries::QueryCandidate* pick = result.target();
+			return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 		}
-		const queries::QueryResult result = chainWiring.evaluator->evaluate(request, queryWorld);
-		const queries::QueryCandidate* pick = result.target();
+		const std::string& toolType = toolFetched(actor.task.chain);
+		request.alternates = kMostToolsWeighed;
 		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
-		const bool tooFar = pick != nullptr && toolFetch != nullptr &&
-							pick->distance + metersApart(pick->position, actor.task.chain.source.position) > kWorkDistanceLimitMeters;
-		return pick != nullptr && !tooFar ? chainTargetOf(*pick) : ChainTarget{};
+		const auto serves = [&](const queries::QueryCandidate& tool) {
+			return tool.distance + metersApart(tool.position, actor.task.chain.source.position) <= kWorkDistanceLimitMeters;
+		};
+		for (const ToolsLookedFor whose : toolLooks(*world, actor.entity, toolType, &actor.task.chain)) {
+			askForTool(request, toolType, whose, search, kWorkDistanceLimitMeters);
+			request.keepKey = toolInPack(queryWorld.ownPack, registry, toolType);
+			const queries::QueryResult result = chainWiring.evaluator->evaluate(request, queryWorld);
+			if (const auto pick = std::ranges::find_if(result.ranked, serves); pick != result.ranked.end()) {
+				return chainTargetOf(*pick);
+			}
+			if (whose == ToolsLookedFor::His && (result.reserved.has_value() || ownToolToBeSetDown(*world, actor.entity, toolType))) {
+				break;
+			}
+		}
+		return {};
 	}
 
 	uint64_t ActionSystem::rootTakenFor(const Task& task) const {
@@ -1206,12 +1258,9 @@ namespace ecs {
 			return true;
 		}
 		// Given a tool of his own on the way to a shared one, he goes for that instead.
-		if (toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr && target.uniqueItem == kInvalidEntity &&
-			ownsTool(*world, actor.entity, toolToCut(assets::AssetRegistry::Get().getDefinitionById(actor.task.chain.source.defNameId)))) {
-			const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, target.entity()));
-			if (laidBy == nullptr || laidBy->colonist != actor.entity) {
-				return true;
-			}
+		if (actor.task.chain.afterSharedTool && toolFetchOf(*chainWiring.library, actor.task.chain) != nullptr &&
+			givenAnotherSince(*world, actor.entity, toolFetched(actor.task.chain), actor.task.chain)) {
+			return true;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
@@ -1446,6 +1495,8 @@ namespace ecs {
 		if (readsStorageContainers) {
 			query.ownPackStamp = listOwnPack(*world, assets::AssetRegistry::Get(), creature, ownPack);
 			query.ownPack = ownPack;
+			query.givenToolsStamp = listGivenTools(*world, assets::AssetRegistry::Get(), creature, givenTools);
+			query.givenTools = givenTools;
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;

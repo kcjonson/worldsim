@@ -17,6 +17,7 @@
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
+#include "../UniqueItems.h"
 #include "../WildAnimals.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
@@ -481,10 +482,14 @@ namespace ecs::test {
 			system.ensureClaimIndex();
 			const AIDecisionSystem::ChainDecision decision = decisionOf(world, colonist);
 			system.m_routeEnds.clear();
+			system.cantCut.clear();
+			system.cantClear.clear();
 			system.regrowthAnswers.clear();
 			system.evaluator->beginDecision();
 			system.chainOffers.clear();
 			system.toolsToGet.clear();
+			system.toolsLooked.clear();
+			system.toolChoices.clear();
 			std::vector<uint64_t> goalIds;
 			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
 				goalIds.push_back(goal->id);
@@ -1205,6 +1210,66 @@ namespace ecs::test {
 		ecs::storageChanged(*world);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was taken out";
+	}
+
+	// His own axe is farther off than anyone works at, and the only other is hers: the mark says it waits for a tool, until he
+	// is near enough to his own and, by way of it, to the tree, or knows of a shared one.
+	TEST_F(MarkedWorkTest, AMarkSaysItWaitsForAToolWithHisOwnTooFarOff) {
+		const glm::vec2 tree{kWorkDistanceLimitMeters + 14.0F, 0.0F};
+		plantTrees({tree}, kAxeTree);
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {tree}, kAxeTree);
+		const EntityID ann = createColonist({0.0F, 2.0F}, {}, kAxeTree);
+		const auto	   ownLying = [&](glm::vec2 at, EntityID owner) {
+			looseAxe(at, colonist);
+			const EntityID pile =
+				world->getSystem<ActionSystem>().loosePiles().any(*world, assets::AssetRegistry::Get().getDefNameId("TestAxe"), kLanding + at);
+			setOwner(*world, pile, owner);
+		};
+		ownLying({kWorkDistanceLimitMeters + 20.0F, 0.0F}, colonist);
+		ownLying({3.0F, 0.0F}, ann);
+		markTree(tree, "chop", kAxeTree);
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2{30.0F, 0.0F});
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
+		ecs::setPosition(*world, colonist, kLanding);
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
+		looseAxe({40.0F, 0.0F}, colonist);
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
+	}
+
+	// His own axe is near enough, but by way of it the one marked tree isn't: that mark waits for a tool and the one near the
+	// axe doesn't, until he has walked far enough toward it, or knows of a shared one.
+	TEST_F(MarkedWorkTest, AMarkTooFarByWayOfHisAxeSaysItWaitsForATool) {
+		const glm::vec2 tree{600.0F, 0.0F};
+		const glm::vec2 byIt{-1490.0F, 0.0F};
+		plantTrees({tree, byIt}, kAxeTree);
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {tree, byIt}, kAxeTree);
+		const glm::vec2 axeAt{-1300.0F, 0.0F};
+		looseAxe(axeAt, colonist);
+		const EntityID pile =
+			world->getSystem<ActionSystem>().loosePiles().any(*world, assets::AssetRegistry::Get().getDefNameId("TestAxe"), kLanding + axeAt);
+		setOwner(*world, pile, colonist);
+		markTree(tree, "chop", kAxeTree);
+		markTree(byIt, "chop", kAxeTree);
+		const auto waitsAt = [&](glm::vec2 stands) {
+			ecs::setPosition(*world, colonist, kLanding + stands);
+			marks->update(0.016F);
+			return std::pair{markOn(tree, kAxeTree).wait, markOn(byIt, kAxeTree).wait};
+		};
+		EXPECT_EQ(waitsAt({0.0F, 0.0F}), std::pair(MarkWait::NeedsTool, MarkWait::None));
+		EXPECT_EQ(waitsAt({-1100.0F, 0.0F}), std::pair(MarkWait::NeedsTool, MarkWait::None));
+		EXPECT_EQ(waitsAt({-1250.0F, 0.0F}), std::pair(MarkWait::None, MarkWait::None));
+		EXPECT_EQ(waitsAt({0.0F, 0.0F}), std::pair(MarkWait::NeedsTool, MarkWait::None));
+		const uint64_t waitsRead = marks->reads().waits;
+		EXPECT_EQ(waitsAt({1.0F, 0.0F}), std::pair(MarkWait::NeedsTool, MarkWait::None));
+		EXPECT_EQ(marks->reads().waits, waitsRead) << "a step changes neither";
+		looseAxe({4.0F, 0.0F}, colonist);
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 	}
 
 	// The one axe is on somebody who may not fell: the mark waits for a tool, as the work table says, until he may again. It

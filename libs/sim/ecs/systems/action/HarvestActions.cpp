@@ -10,11 +10,15 @@
 #include "../../PointText.h"
 #include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../World.h"
 #include "../../WorldSource.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
+#include "../../components/LaidByPack.h"
+#include "../../components/Location.h"
 #include "../../components/Memory.h"
+#include "../../components/Needs.h"
 #include "../../components/ResourceStack.h"
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
@@ -95,6 +99,36 @@ namespace ecs {
 		return drawn;
 	}
 
+	bool ActionSystem::stillGivesUp(EntityID source, EntityID item, EntityID taker) const {
+		const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, source));
+		const bool	somebodyElses = laidBy != nullptr ? laidBy->colonist != taker : world->hasComponent<Task>(source);
+		return !somebodyElses || holderToTakeFrom(*world, taker, item) == source;
+	}
+
+	void ActionSystem::takenFrom(EntityID carrier, EntityID item) {
+		const auto* at = world->getComponent<Location>(carrier);
+		auto*		task = world->getComponent<Task>(carrier);
+		auto*		action = world->getComponent<Action>(carrier);
+		auto*		needs = world->getComponent<NeedsComponent>(carrier);
+		auto*		memory = world->getComponent<Memory>(carrier);
+		auto*		inventory = world->getComponent<Inventory>(carrier);
+		if (at == nullptr || task == nullptr || action == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
+			return;
+		}
+		const auto&		 registry = assets::AssetRegistry::Get();
+		const ChainActor actor{
+			.entity = carrier, .position = at->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
+		};
+		const bool haulEnded = ownedThingGone(*world, *task, *inventory, item, registry.getDefNameId(world->getComponent<UniqueItem>(item)->defName));
+		const bool cutEnded = action->isActive() && action->hasTakeSource() &&
+							  !holdsOwnToolToCut(*world, carrier, *inventory, *task, registry, registry.getDefinition(action->takeSource().sourceDefName));
+		if (haulEnded || cutEnded) {
+			endChain(actor, "its owner took what it was done with");
+		} else {
+			fileClaims(actor);
+		}
+	}
+
 	bool ActionSystem::takeFromSource(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		const auto&				source = action.takeSource();
 		const bool				clears = source.clears;
@@ -110,6 +144,16 @@ namespace ecs {
 			}
 			if (source.sourceStorageId == static_cast<uint64_t>(taker)) {
 				return drawToHand(inventory, source.uniqueItem, colonistPosition);
+			}
+			// Somebody he takes it from may have been told to keep it, or have moved off from where he came up to them.
+			const auto holder = static_cast<EntityID>(source.sourceStorageId);
+			if (holder != kInvalidEntity && world->isAlive(holder)) {
+				const auto* at = world->hasComponent<Task>(holder) ? world->getComponent<Location>(holder) : nullptr;
+				if (!stillGivesUp(holder, source.uniqueItem, taker) ||
+					(at != nullptr && world::distanceMeters(at->point, source.sourcePosition) > kSameSpotMeters)) {
+					LOG_DEBUG(Engine, "[Action] Item %llu can't be taken from entity %llu any more", static_cast<unsigned long long>(source.uniqueItem), static_cast<unsigned long long>(holder));
+					return false;
+				}
 			}
 		}
 
@@ -140,7 +184,8 @@ namespace ecs {
 			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
 			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
 			  if (goods.empty()) {
-				  ownToolEquipped(*world, taker, item);
+				  const auto* task = world->getComponent<Task>(taker);
+				  ownToolEquipped(*world, taker, item, task != nullptr ? std::span<const EntityID>(task->chain.givenUpOnTools) : std::span<const EntityID>{});
 			  }
 			  return goods;
 		};
@@ -241,6 +286,13 @@ namespace ecs {
 			// the source storage container, or near him if that has no room.
 			ecs::storeOrDrop(*world, sourceInv->addItem(std::move(goods)), colonistPosition, m_onDropResource);
 			storageChanged(*world);
+			if (source.uniqueItem != kInvalidEntity) {
+				const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, sourceContainer));
+				const EntityID carrier = laidBy != nullptr ? laidBy->colonist : sourceContainer;
+				if (carrier != taker) {
+					takenFrom(carrier, source.uniqueItem);
+				}
+			}
 			LOG_INFO(
 				Engine,
 				"[Action] Withdrew %u x %s from storage container %llu (now carrying %u)",

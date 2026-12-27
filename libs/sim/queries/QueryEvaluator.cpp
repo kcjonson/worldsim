@@ -491,9 +491,7 @@ namespace queries {
 			  world(newWorld),
 			  entry(newEvaluator.library.queries[newRequest.query.index]),
 			  plan(newEvaluator.plans[newRequest.query.index]),
-			  memory(*newRequest.memory),
-			  ownToolOnly(!newRequest.toolType.empty() && newWorld.world != nullptr &&
-						  ecs::ownsTool(*newWorld.world, newRequest.creature, newRequest.toolType)) {
+			  memory(*newRequest.memory) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
 			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
 			applyConditions();
@@ -734,6 +732,7 @@ namespace queries {
 			}
 			if (!request.toolType.empty()) {
 				stamp = combined(stamp, std::hash<std::string_view>{}(request.toolType));
+				stamp = combined(stamp, request.ownToolOnly ? 1U : 0U);
 			}
 			// A thing given or taken back moves what the owner facts read, and a mark placed or taken off what `marked` does.
 			// Whose a storage container is moves `below_destination`, and no row of what it holds.
@@ -1114,7 +1113,7 @@ namespace queries {
 			if (consideredStorage != nullptr && isOf(*consideredStorage)) {
 				return consideredStorage;
 			}
-			for (const std::span<const KnownStorageContainer> rows : {world.storageContainers, ownPack()}) {
+			for (const std::span<const KnownStorageContainer> rows : {world.storageContainers, ownPack(), givenTools()}) {
 				if (const auto row = std::ranges::find_if(rows, isOf); row != rows.end()) {
 					return &*row;
 				}
@@ -1122,9 +1121,17 @@ namespace queries {
 			return nullptr;
 		}
 
-		/// Whether `candidate` is no tool for one who goes for his own alone. What is in his laid-by pack he has already.
-		[[nodiscard]] bool leftForHisOwn(const QueryCandidate& candidate) {
-			if (!ownToolOnly || ownerOf(candidate) == request.creature) {
+		/// Whether `candidate` is his own tool when a shared one is asked for, or the other way round (ownToolOnly). What is in
+		/// his laid-by pack he has already.
+		[[nodiscard]] bool otherwiseOwned(const QueryCandidate& candidate) {
+			if (request.toolType.empty()) {
+				return false;
+			}
+			const auto* place = std::get_if<ecs::PlaceKey>(&candidate.identity);
+			const bool	his = ownerOf(candidate) == request.creature ||
+							 (candidate.kind() == CandidateKind::Thing && place != nullptr && world.world != nullptr &&
+							  ecs::looksForOwnToolAt(*world.world, world.piles, request.creature, memory, *place));
+			if (his == request.ownToolOnly) {
 				return false;
 			}
 			if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
@@ -1141,11 +1148,16 @@ namespace queries {
 			return taker() != ecs::kInvalidEntity ? world.ownPack : std::span<const KnownStorageContainer>{};
 		}
 
+		[[nodiscard]] std::span<const KnownStorageContainer> givenTools() const {
+			return request.ownToolOnly ? world.givenTools : std::span<const KnownStorageContainer>{};
+		}
+
 		/// Each row a `<from container>` row reads.
 		template <typename Visit>
 		void eachStorageContainer(const Visit& visit) const {
 			std::ranges::for_each(world.storageContainers, visit);
 			std::ranges::for_each(ownPack(), visit);
+			std::ranges::for_each(givenTools(), visit);
 		}
 
 		// --- Pass-overs ---
@@ -1490,7 +1502,7 @@ namespace queries {
 			if (keptConsidered.has_value() && !candidate.fallback && keptConsidered->matches(candidate)) {
 				return false;
 			}
-			if (tooFar(candidate) || leftForHisOwn(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
+			if (tooFar(candidate) || otherwiseOwned(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
 				return false;
 			}
 			++visits;
@@ -2618,6 +2630,7 @@ namespace queries {
 				.verdictGeneration = request.reach != nullptr ? request.reach->verdictChanges().version() : 0,
 				.storageContainersStamp = world.storageContainersStamp,
 				.ownPackStamp = world.ownPackStamp,
+				.givenToolsStamp = world.givenToolsStamp,
 				.requestStamp = requestStamp,
 			};
 			if (passedOverClaimed) {
@@ -2641,8 +2654,8 @@ namespace queries {
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
 			return memory.worldEntityChanges.version() == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
 				   (request.reach != nullptr ? request.reach->verdictChanges().version() : 0) == wait.verdictGeneration &&
-				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp && requestStamp == wait.requestStamp && epochHolds &&
-				   placeHolds;
+				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp &&
+				   world.givenToolsStamp == wait.givenToolsStamp && requestStamp == wait.requestStamp && epochHolds && placeHolds;
 		}
 
 		QueryEvaluator&				  evaluator;
@@ -2651,8 +2664,6 @@ namespace queries {
 		const assets::QueryEntry&	  entry;
 		const Plan&					  plan;
 		const ecs::Memory&			  memory;
-		/// The request is for a tool, and the creature owns one of its type.
-		const bool					  ownToolOnly;
 		/// The plan's rows that apply to this evaluation; the weights in QueryEvaluator::rowWeights go by their
 		/// index here.
 		std::span<const FactRowPlan> rows;

@@ -85,6 +85,10 @@ namespace ecs {
 	/// still name is cargo he still holds, and a unit already on the ground is never noted as abandoned as well.
 	void cargoGone(Task& task, uint32_t itemDefNameId, uint32_t quantity);
 
+	/// `item`, one of `itemDefNameId`, has left the carrier for its owner: it is off `inventory`. What they carried it for loses
+	/// what the rest they hold doesn't cover. True when that is all their chain had taken, so it has nothing left to deliver.
+	[[nodiscard]] bool ownedThingGone(const World& world, Task& task, const Inventory& inventory, EntityID item, uint32_t itemDefNameId);
+
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 
@@ -98,11 +102,10 @@ namespace ecs {
 		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
 	);
 
-	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may keep to work with; 0 for none. One who owns
-	/// such a tool, wherever it lies, keeps his own alone (ownsTool); for another it may be one he carries as goods, kept as he
-	/// lets the rest go.
+	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may keep to work with; 0 for none. With
+	/// `ownOnly` it is one he owns; else it may be a shared one he carries as goods, kept as he lets the rest go.
 	[[nodiscard]] uint32_t heldToolOf(
-		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
+		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType, bool ownOnly = false
 	);
 
 	/// Whether its holder has a tool of his own (holdsOwnTool) that cuts `definition`, or a cut of it takes none.

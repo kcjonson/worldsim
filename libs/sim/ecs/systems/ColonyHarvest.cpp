@@ -26,30 +26,19 @@ namespace ecs {
 		ColonyHarvest											harvest;
 		std::vector<std::pair<uint32_t, const std::string*>> needingTool;
 		ObtainableTools											tools(world, registry);
-		// One member's answers, worked out once a tool type.
-		std::vector<std::pair<const std::string*, bool>> answers;
 		for (auto [colonist, memory, member] : colonyMemories(world)) {
-			answers.clear();
-			const auto couldHave = [&, colonist = colonist, &memory = memory](const std::string& toolType) {
-				for (const auto& [type, answer] : answers) {
-					if (*type == toolType) {
-						return answer;
-					}
-				}
-				return answers.emplace_back(&toolType, tools.couldHave(toolType, colonist, memory)).second;
-			};
-			// Memory keeps the definitions per capability, so no remembered entity is visited.
+			// Memory keeps the definitions per capability, so a remembered entity is visited only to see which is near enough by way
+			// of a tool.
 			for (const uint32_t harvestable : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 				const assets::AssetDefinition* definition = registry.getDefinitionById(harvestable);
 				const uint32_t				   yield = registry.harvestYieldId(harvestable);
 				if (definition == nullptr || yield == 0) {
 					continue;
 				}
-				const std::string& tool = toolToCut(definition);
-				if (couldHave(tool)) {
+				if (tools.couldCut(harvestable, colonist, memory)) {
 					harvest.cuttable.insert(yield);
 				} else {
-					needingTool.emplace_back(yield, &tool);
+					needingTool.emplace_back(yield, &toolToCut(definition));
 				}
 			}
 		}
