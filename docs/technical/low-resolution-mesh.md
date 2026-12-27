@@ -51,7 +51,7 @@ The mesh keeps two facts about each piece of ground, apart from each other: **wh
 - **Sparse ground follows the chunks colonists keep active.** The ground can say who holds a chunk but tells its readers only of changes between the simulation and the view, so it needs a feed of its own for colonists.
 - **A chunk's border is thinned to a few corners**, and is the same line from both sides. As stored it has a point about every metre, which would make some 2,000 triangles a chunk before any water. Between two sparse chunks there is no edge at all on land.
 - **Detailed ground stays when its chunk goes**, and the chunk's water with it. The rest goes. The same chunk made again gives the same ground.
-- **Detailed ground may one day go back to being sparse.** Dense forest costs about 40 MB for each kilometre walked, so a colony that walks far for years can't keep all of it. That isn't built now, but nothing may take "it is detailed" to mean "colonists know it".
+- **Detailed ground may one day go back to being sparse.** Dense forest costs about 40 MB for each kilometre walked, so a colony that walks far for years can't keep all of it. It would lose its trees and keep its walls and doors. That isn't built now, but nothing may take "it is detailed" to mean "colonists know it".
 - **When detailed ground grows over an animal** that stands in a tree, it moves to the nearest place it can stand. If the growth touches its route, it asks for a new one. This happens past 30 m, so no colonist sees it.
 
 ### Nobody waits
