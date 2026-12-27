@@ -4,14 +4,15 @@
 //
 // The rectangle tool's corner snap and the rectangle two corners span (building-
 // construction D13). Pure logic. Rule order, first that applies wins: Alt returns the
-// raw cursor; then an existing foundation corner, then an existing foundation edge, through
-// the snap engine's own queries and radii (nearestFoundationCorner, nearestFoundationEdge), so
+// raw cursor; then an existing shape's corner, then an existing shape's edge, through
+// the snap engine's own queries and radii (nearestShapeCorner, nearestShapeEdge), so
 // this tool and the freeform tool land on existing geometry alike; then the pointer, with the
 // second corner's two sides rounded to the length increment from the first corner while Round
-// lengths is on. Every millimetre it takes and returns is in the millimetres of `frame`, the tool's.
+// lengths is on. Every millimetre it takes and returns is in the millimetres of the shapes' frame, the tool's.
 
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
+#include "SnapShapes.h"
 
 #include <world/coordinates/Frame.h>
 
@@ -29,8 +30,8 @@ namespace construction {
 
 	enum class RectangleSnapKind {
 		None,	 // the pointer: Alt, the first corner, or Round lengths off
-		Vertex,	 // an existing foundation corner
-		Edge,	 // a point on an existing foundation edge
+		Vertex,	 // an existing shape's corner
+		Edge,	 // a point on an existing shape's edge
 		Rounded, // the pointer, the sides from the first corner rounded to the length increment
 	};
 
@@ -46,13 +47,12 @@ namespace construction {
 	/// `snapping`; rounding follows `aids.roundLengths`. `firstCorner` is the corner already
 	/// placed (a millimetre point), from which the second corner's sides round; none while placing the first.
 	[[nodiscard]] RectangleCornerSnap snapRectangleCorner(
-		const ConstructionWorld&		  world,
-		const world::Frame&				  frame,
-		const assets::SnappingConfig&	  snapping,
-		const DrawingAids&				  aids,
-		::cedar::Vec2				  cursor,
-		std::optional<geometry::Vec2i64>  firstCorner,
-		bool							  freeform
+		const SnapShapes&				 shapes,
+		const assets::SnappingConfig&	 snapping,
+		const DrawingAids&				 aids,
+		::cedar::Vec2					 cursor,
+		std::optional<geometry::Vec2i64> firstCorner,
+		bool							 freeform
 	);
 
 	struct RectangleShape {

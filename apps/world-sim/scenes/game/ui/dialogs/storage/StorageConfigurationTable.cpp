@@ -66,7 +66,7 @@ namespace world_sim {
 			};
 
 			explicit AmountField(const Args& args)
-				: sitka::TextInput(sitka::TextInput::Args{.placeholder = args.none, .maxLength = kAmountDigits}),
+				: sitka::TextInput(sitka::TextInput::Args{.placeholder = args.none, .maxLength = kAmountDigits, .selectAllOnFocus = true}),
 				  isNoneEmpty(!args.none.empty()),
 				  onSet(args.onSet) {}
 
@@ -110,24 +110,23 @@ namespace world_sim {
 				const bool isEnter = event.key == sitka::Key::Enter || event.key == sitka::Key::KpEnter;
 				if (event.type == Type::Down && isEnter) {
 					take();
+					selectAll();
 					event.consume();
 				} else if (event.type == Type::Cancel && isTyping()) {
 					putBack();
+					selectAll();
 					event.consume();
 				} else if (event.type == Type::Char && !isDigit(event.codepoint)) {
 					event.consume();
 				} else {
 					const bool isPaste =
 						event.type == Type::Down && event.key == sitka::Key::V && (event.mods & (sitka::ModControl | sitka::ModSuper)) != 0;
-					const bool isOverZero = (event.type == Type::Char || isPaste) && getText() == "0";
-					if (isOverZero) {
-						setText({}); // or 25 put before it would be 250
+					const std::string before = getText();
+					if (before == "0" && (event.type == Type::Char || isPaste)) {
+						selectAll(); // or 25 put before it would be 250
 					}
 					sitka::TextInput::handleKey(event);
-					dropPastedText();
-					if (isOverZero && getText().empty()) {
-						setText("0"); // nothing in what was pasted was a digit
-					}
+					dropPastedText(before);
 				}
 			}
 
@@ -143,9 +142,15 @@ namespace world_sim {
 				unedited = getText();
 			}
 
-			void dropPastedText() {
+			void dropPastedText(const std::string& before) {
 				std::string digits = getText();
-				if (std::erase_if(digits, [](char character) { return !isDigit(static_cast<unsigned char>(character)); }) > 0) {
+				if (std::erase_if(digits, [](char character) { return !isDigit(static_cast<unsigned char>(character)); }) == 0) {
+					return;
+				}
+				if (digits.empty()) { // pasted over the whole number, with no digit in it
+					setText(before);
+					selectAll();
+				} else {
 					setText(std::move(digits));
 				}
 			}
