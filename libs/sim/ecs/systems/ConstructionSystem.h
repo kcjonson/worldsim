@@ -197,7 +197,7 @@ namespace ecs {
 		/// drop-resource callback, so there is one ground-pile spawn path.
 		void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
-		/// Set the callback that answers where a packaged item set down off a site goes. Wired to the same
+		/// Set the callback that answers where a packaged item moved off a site completed at once goes. Wired to the same
 		/// rule GameScene gives AIDecisionSystem for a colonist setting one down.
 		void setPackagedSetDownCallback(SetDownSpotCallback callback) { m_packagedSetDown = std::move(callback); }
 
@@ -261,15 +261,16 @@ namespace ecs {
 		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
 
-		/// A thing a footprint scan found on the site, by kind and place.
+		/// A thing a footprint scan found on the site, by kind and place, and the crate it is, if one.
 		struct OnSite {
 			uint32_t		  defNameId = 0;
 			world::WorldPoint position;
+			EntityID		  crate = kInvalidEntity;
 		};
 		/// What stands on a footprint: every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned
 		/// harvestables (m_spawned, SpawnedThings.h) alike, those outside the ring with a body over it included, and whether a
-		/// chunk under it has no flora placed yet. `loose` is what lies on it to be carried off: a pile, or a placed thing
-		/// that can be carried, that the blueprint asks for no more of. The site's marks are exactly the two lists, the sets
+		/// chunk under it has no flora placed yet. `loose` is what lies on it to be carried off: a crate, or a pile or a
+		/// placed thing that can be carried, that the blueprint asks for no more of. The site's marks are exactly the two lists, the sets
 		/// its gates wait on.
 		struct SiteScan {
 			std::vector<OnSite> things;
@@ -279,11 +280,25 @@ namespace ecs {
 			[[nodiscard]] bool clear() const { return things.empty() && !unplacedChunk; }
 		};
 		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const;
+		/// What lies on a part of a floor to be carried off before it is taken up: its loose piles and crates.
+		[[nodiscard]] SiteScan scanPart(const FootprintBounds& part) const;
+		/// The loose piles on `bounds` to be carried off, into `scan`: each the marks can have carried and `wanted` (null:
+		/// nothing is) asks for no more of.
+		void scanPiles(const FootprintBounds& bounds, const StructureBlueprint* wanted, SiteScan& scan) const;
+		/// The crates on `bounds` to be carried off, into `scan`: all but one to be installed there or where it lies. One in
+		/// somebody's arms is still where he lifted it, until he sets it down or carries it to its placement: work begun
+		/// before then would have him set it down off `bounds`, metres away.
+		void scanCrates(const FootprintBounds& bounds, SiteScan& scan) const;
+		/// Whether whoever carries `crate` is taking it somewhere for another goal than `goalId`.
+		[[nodiscard]] bool carriedElsewhere(EntityID crate, uint64_t goalId) const;
+		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
+		[[nodiscard]] bool canBeCarriedOff(uint32_t defNameId) const;
 
-		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of its umbrella.
+		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of `rootGoalId`,
+		/// its umbrella or its Deconstruct goal.
 		/// Where a loose thing goes is found as it is marked, and again when the structures change or while nowhere was.
 		/// Nothing with no mark system.
-		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, const SiteScan& scan);
+		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t rootGoalId, const SiteScan& scan);
 		/// Let go every mark the site `blueprintEntity` holds.
 		void dropSiteMarks(EntityID blueprintEntity);
 
@@ -334,9 +349,10 @@ namespace ecs {
 		static constexpr float kBuilderSpotInsetMeters = 0.5F;
 
 		/// Drive a demolishing blueprint's Deconstruct goal. Mirrors ensureUmbrellaGoal but the
-		/// goal is a top-level Deconstruct keyed by destinationEntity (no children). It is
+		/// goal is a top-level Deconstruct keyed by destinationEntity. It is
 		/// Available only once the structure's dependents are gone (cascade gate), else Blocked,
-		/// so a fully-marked building tears down in order: openings -> walls -> foundation. Any
+		/// so a fully-marked building tears down in order: openings -> walls -> foundation. A part of a floor also waits
+		/// until what lies on it is carried off, by marks that are the goal's children; once open it is not looked over again. Any
 		/// Build umbrella+children for the entity are dropped first (it's being torn down, not
 		/// built). Returns void; it drives the Deconstruct goal as a side effect.
 		///
@@ -421,7 +437,7 @@ namespace ecs {
 		// contexts (the dump is then skipped; the manifest is cleared regardless).
 		DropResourceCallback m_onDropResource = nullptr;
 
-		// Where a packaged item moved off a site is set down. Null in headless contexts (it then stays).
+		// Where a packaged item moved off a site completed at once is set down. Null in headless contexts (it then stays).
 		SetDownSpotCallback m_packagedSetDown = nullptr;
 
 		// Entities already warned about a missing deconstructed callback. Without the callback the
@@ -449,28 +465,14 @@ namespace ecs {
 		std::uint64_t setDownSearchCount = 0;
 		[[nodiscard]] std::uint64_t navMeshEpoch() const;
 
-		/// Parts of floors whose removal work opened this pass, cleared by clearRemovedParts
-		std::vector<FootprintBounds> partsOpeningForRemoval;
-
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables and what can be
 		/// carried are gone by then (their marks hold the site until they are), but for a site completed at once, where a
 		/// loose pile or a placed stone is dropped again just outside; with no drop path wired it stays where it is.
-		/// A packaged item lying there is set down just outside. Every other placed static (groundcover, a rock) is removed.
+		/// A packaged item lying there is set down just outside too. Every other placed static (groundcover, a rock) is removed.
 		void bareSites();
-		/// Set the piles and packaged items lying on each part of a floor whose removal work opened this
-		/// pass down just outside it, as bareSites does for a site (a built floor holds no other static).
-		void clearRemovedParts();
-		/// Queue removal order `structure`'s part for clearRemovedParts, as its floor work opens. Nothing with no topology wired.
-		void queuePartForClearing(const Structure& structure);
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
-		/// A packaged item lying on a site when it was bared, and the site.
-		using PackagedOnSite = std::pair<EntityID, FootprintBounds>;
-		/// Set each still lying on its site down off it. One a colonist is on his way to fetch waits in packagedBeingFetched.
-		void setPackagedOffSites(const std::vector<PackagedOnSite>& packagedOnSites);
-		/// Left to whoever was on his way to fetch them, and looked at again each pass until lifted or left there.
-		std::vector<PackagedOnSite> packagedBeingFetched;
 		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (groundOffSites), else just
 		/// past its own nearest edge.
 		[[nodiscard]] world::WorldPoint pastSites(const world::WorldPoint& from, const FootprintBounds& site) const;
@@ -490,8 +492,18 @@ namespace ecs {
 	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
 
 	/// The footprints among those whose loose things are still used or carried off: a foundation clearing its ground or
-	/// awaiting materials. Goods may lie there; under construction, or on a part being taken off, nobody would fetch them.
+	/// awaiting materials. Goods may lie there; under construction nobody would fetch them.
 	[[nodiscard]] std::vector<FootprintBounds>
 	sitesBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
+
+	/// The parts of floors ordered away whose floor work has not opened: what a colonist lets go of there is still carried
+	/// off. What comes off the walls over one keeps off it, or it would hold its floor.
+	[[nodiscard]] std::vector<FootprintBounds>
+	partsBeingCleared(const World& world, const construction::ConstructionWorld& constructionWorld);
+
+	/// Those of `sites` that what is let go of at `at` keeps off: all but one `at` is on that is among `cleared`, where it
+	/// lies to be carried off again.
+	[[nodiscard]] std::vector<FootprintBounds>
+	sitesToKeepOff(world::WorldPoint at, std::vector<FootprintBounds> sites, std::span<const FootprintBounds> cleared);
 
 } // namespace ecs

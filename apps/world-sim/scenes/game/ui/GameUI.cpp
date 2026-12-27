@@ -148,6 +148,7 @@ namespace world_sim {
 			.onPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
 			.onOpenCraftingDialog = args.onOpenCraftingDialog,
 			.onPlace = args.onPlaceFurniture,
+			.onCancelInstall = args.onCancelInstall,
 			.onMoveFurniture = args.onMoveFurniture,
 			.onOpenStorageConfig = args.onOpenStorageConfig,
 			.queryResources = args.queryResources,

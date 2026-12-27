@@ -2344,6 +2344,8 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"mine_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = mine}, "clear_site"},
 		{{"harvest_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = harvest}, "clear_site"},
 		{{"carry_off_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = library.findMark("carry_off")}, "clear_site"},
+		{{"carry_off_crate"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Furniture, .cut = library.findMark("carry_off")}, "clear_site"},
+		{{"carry_off_crate"}, {.itemCategory = ItemCategory::Furniture, .cut = library.findMark("carry_off")}, "hauling"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}, "stock_food"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::RawMaterial}, "stock_materials"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Tool}, "stock_tools"},

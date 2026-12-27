@@ -1969,10 +1969,6 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	ASSERT_TRUE(inventory->carryingPackagedEntity.has_value()) << "phase 1 must pick the storage container up";
 	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(container));
 
-	// The player re-targets the crate in his arms: he installs it at the target he took, position and turn together.
-	world->getComponent<ecs::Packaged>(container)->targetPosition = fromLanding(6.0F, 6.0F);
-	world->getComponent<ecs::Packaged>(container)->targetRotation = 2.5F;
-
 	// --- Arrive at the target and install ---
 	ecs::setPosition(*world, colonist, kLanding + targetPos);
 	task->state = TaskState::Arrived;

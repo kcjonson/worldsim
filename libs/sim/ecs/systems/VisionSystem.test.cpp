@@ -1521,10 +1521,29 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 
 	tick(sys);
 	EXPECT_FALSE(remembers(world, observer, itemPos)) << "a crate is not remembered as what it holds";
+	const Memory&  memory = *world.getComponent<Memory>(observer);
+	const uint32_t inside = reg.getDefNameId(world.getComponent<Appearance>(item)->defName);
+	const auto	   lying = [&] { return placeKey(world.getComponent<Location>(item)->point, inside); };
+	EXPECT_TRUE(memory.knowsCrate(item, lying())) << "it is known as a crate";
+	EXPECT_TRUE(memory.knownDynamicEntities.empty()) << "and as nobody";
+	const std::uint64_t version = memory.worldEntityChanges.version();
+	tick(sys);
+	EXPECT_EQ(memory.worldEntityChanges.version(), version) << "seen again where it was, it writes nothing";
+
+	const world::WorldPoint first = world.getComponent<Location>(item)->point;
+	world.getComponent<Packaged>(item)->beingCarried = true;
+	setPosition(world, item, first + glm::vec2{1.0F, 0.0F});
+	tick(sys);
+	EXPECT_FALSE(memory.knowsCrate(item, lying())) << "one in somebody's arms is not seen where it was lifted";
+	world.getComponent<Packaged>(item)->beingCarried = false;
+	tick(sys);
+	EXPECT_TRUE(memory.knowsCrate(item, lying())) << "set down in sight, it is known there";
+	setPosition(world, item, first);
 
 	world.removeComponent<Packaged>(item);
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, itemPos)) << "set up, it is";
+	EXPECT_TRUE(memory.knownCrates.empty()) << "and no longer a crate";
 
 	world.addComponent<Packaged>(item, Packaged{});
 	tick(sys);

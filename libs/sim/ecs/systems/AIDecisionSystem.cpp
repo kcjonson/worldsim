@@ -716,7 +716,11 @@ namespace ecs {
 				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
 				// A load being carried off has left its mark behind: it goes on to where it is set down.
-				const bool carryingOff = task.chain.carriesOff && task.chain.takenQuantity > 0;
+				// So does a crate, whose mark stays while it is in his arms.
+				const bool carryingCrateOff = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
+											  library != nullptr && library->work[task.chain.work.index].goal == assets::WorkGoal::Marked &&
+											  inventory.carryingPackagedEntity == static_cast<uint64_t>(task.chain.target.entity());
+				const bool carryingOff = carryingCrateOff || (task.chain.carriesOff && task.chain.takenQuantity > 0);
 				const bool withdrawn = (rootGone || (goalGone && !carryingOff)) && task.chain.work.valid() && library != nullptr &&
 									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.

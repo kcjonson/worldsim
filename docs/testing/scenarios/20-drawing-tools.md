@@ -362,6 +362,9 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 316. Click COURT_ID at (-38, -44), pick Modify, and click (-36, -37.8), then (-32, -37.8), across the courtyard: "Extension placed", a blueprint over the northern part. Complete it: COURT_ID reads `"area":160.8`.
 317. Pick Modify again, click (-34, -37.8) and move to (-34, -36): red, "open ground inside too small", and a click places nothing. Press Esc once.
 318. Pick the Subtract card and click (-32, -37.8), (-30.5, -37.8), (-30.5, -36), then (-32, -36), into the floor from the courtyard's edge: "Removal placed".
+319. In a fresh game with reveal on, make a built foundation, `foundation?pts=-40,-40;-34,-40;-34,-34;-40,-34&material=Wood&built=1`. Pick Foundation, Freeform, at zoom 8 centred on (-33, -37). Click (-34, -39), (-30, -39) and (-30, -36), then move to (-34, -36), on the edge again: a halo rings the first point, the fill covers the whole rectangle, `snap.closesShape` is true, and `status.hint` is "Click the edge to finish". Click: "Foundation placed", and `?what=construction` lists a second foundation, `"area":12`. Press Esc until `tool` is `none`, click it, and pick Cancel in its panel.
+320. Pick Foundation again and click (-34, -39), then (-34, -36), along the one edge: `status.pointCount` is 2, with no halo and nothing placed. Press Esc once.
+321. Click (-34, -37), (-31, -37), (-31, -43) and (-37, -43), then (-37, -40), on the north edge: "Foundation placed", `"area":27`, its last sides along the old foundation's edge and round its corner. Pick Foundation, then Rectangle, and press Esc until `tool` is `none`.
 
 ---
 

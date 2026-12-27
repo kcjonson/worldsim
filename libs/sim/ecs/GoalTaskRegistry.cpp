@@ -41,8 +41,11 @@ namespace ecs {
 
 	std::optional<MarkedPlaceGroup> MarkedPlaceGroup::of(const GoalTask& goal) {
 		const auto* place = goal.marked.has_value() ? std::get_if<PlaceKey>(&goal.marked->key) : nullptr;
-		return place != nullptr ? std::optional(MarkedPlaceGroup{.defNameId = place->defNameId, .regions = goal.parentGoalId.has_value()})
-								: std::nullopt;
+		return place != nullptr
+				   ? std::optional(MarkedPlaceGroup{
+						 .defNameId = place->defNameId, .regions = goal.parentGoalId.has_value(), .removals = goal.marked->ofRemoval
+					 })
+				   : std::nullopt;
 	}
 
 	uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId) {
@@ -273,6 +276,7 @@ namespace ecs {
 	uint64_t GoalTaskRegistry::createGoal(GoalTask goal) {
 		// Assign ID
 		goal.id = nextGoalId++;
+		noteRoot(goal);
 
 		// Check for duplicate destination - only for top-level goals (no parent) with a destination entity
 		// Child goals (Harvest/Haul) can share a destination with their parent Craft goal, and goals on a place, not an
@@ -342,7 +346,15 @@ namespace ecs {
 #endif
 		removeFromIndices(it->second);
 		it->second.parentGoalId = parent;
+		noteRoot(it->second);
 		addToIndices(it->second);
+	}
+
+	void GoalTaskRegistry::noteRoot(GoalTask& goal) const {
+		if (goal.marked.has_value()) {
+			const GoalTask* parent = goal.parentGoalId.has_value() ? getGoal(*goal.parentGoalId) : nullptr;
+			goal.marked->ofRemoval = parent != nullptr && parent->type == GoalType::Deconstruct;
+		}
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {

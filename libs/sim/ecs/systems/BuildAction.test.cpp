@@ -19,7 +19,6 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
-#include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/Skills.h"
 #include "../components/Structure.h"
@@ -751,7 +750,7 @@ namespace ecs::test {
 		EXPECT_EQ(statusOf(supplied), GoalStatus::Blocked) << "every site was gone over";
 	}
 
-	// So is a foundation as the last of its materials is put down on it, what lay in the way moved off it at that update.
+	// So is a foundation as the last of its materials is put down on it.
 	TEST_F(WallBandHoldTest, AFoundationIsOnOfferTheUpdateAfterItsLastMaterialIsDelivered) {
 		assets::AssetDefinition plank;
 		plank.defName = "Test_Plank";
@@ -759,7 +758,6 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(plank));
 		auto& sites = world->registerSystem<ConstructionSystem>();
 		sites.setConstructionWorld(&construction);
-		sites.setPackagedSetDownCallback([](world::WorldPoint at) { return at; });
 		const auto foundation = [&](int64_t west) {
 			const auto placed = construction.commitFoundation(
 				construction::test::landingFrame(), {{west, 0}, {west + 4000, 0}, {west + 4000, 4000}, {west, 4000}}, "Wood"
@@ -773,9 +771,6 @@ namespace ecs::test {
 		};
 		const EntityID site = foundation(0);
 		const EntityID other = foundation(20000);
-		const EntityID crate = world->createEntity();
-		ecs::setPosition(*world, crate, fromLanding(1.0F, 2.0F));
-		world->addComponent<Packaged>(crate, Packaged{});
 		const auto statusOf = [](EntityID each) { return GoalTaskRegistry::Get().getGoalByDestination(each)->status; };
 		for (int poll = 0; poll < 30; ++poll) {
 			world->update(0.0F);
@@ -804,7 +799,6 @@ namespace ecs::test {
 		world->update(0.0F);
 		EXPECT_EQ(statusOf(site), GoalStatus::Available);
 		EXPECT_EQ(phaseOf(site), StructureBlueprint::BuildPhase::UnderConstruction);
-		EXPECT_LT(world::offset(kLanding, world->getComponent<ecs::Location>(crate)->point).x, 0.0F) << "built over";
 		EXPECT_EQ(statusOf(other), GoalStatus::Blocked) << "every site was gone over";
 		assets::AssetRegistry::Get().clearDefinitions();
 	}

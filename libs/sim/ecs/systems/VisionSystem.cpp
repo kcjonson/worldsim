@@ -833,6 +833,9 @@ namespace ecs {
 		// (other colonists) among them.
 		// The index finds a candidate by float distance; the margin keeps every one inRadius takes.
 		constexpr float kSeeableMarginMeters = 1.0F;
+		std::erase_if(memory.knownCrates, [this](const auto& known) {
+			return !world->isAlive(known.first) || !world->hasComponent<Packaged>(known.first);
+		});
 		nearSeeables.clear();
 		seeableIndex.within(center, radiusMeters + kSeeableMarginMeters, nearSeeables);
 		std::ranges::sort(nearSeeables);
@@ -864,8 +867,12 @@ namespace ecs {
 				continue;
 			}
 			// A crated item is used for nothing until it is set up: a crated bed is no bed. Not counted as
-			// seen either, so an item the player re-crates where it stood is forgotten.
-			if (world->hasComponent<Packaged>(otherEntity)) {
+			// seen either, so an item the player re-crates where it stood is forgotten. He knows it as a crate, for whoever has
+			// it to carry off; one in somebody's arms is not where its Location says.
+			if (const auto* packaged = world->getComponent<Packaged>(otherEntity)) {
+				if (!packaged->beingCarried) {
+					memory.rememberCrate(otherEntity, placeKey(otherAt, defNameId));
+				}
 				continue;
 			}
 			if (defNameId != 0) {

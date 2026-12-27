@@ -365,22 +365,6 @@ namespace construction {
 		}
 	} // namespace
 
-	OpeningGaps openingGaps(const ConstructionWorld& world, const WallSegment& segment, OpeningGapFilter filter) {
-		OpeningGaps result;
-		const Vertex* v0 = world.getVertex(segment.v0);
-		const Vertex* v1 = world.getVertex(segment.v1);
-		if (v0 == nullptr || v1 == nullptr) {
-			return result;
-		}
-		const double lengthMm = segmentLengthMm(v0, v1);
-		for (const Opening& opening : world.openings()) {
-			if (opening.segment == segment.id) {
-				addGap(opening, lengthMm, filter, result);
-			}
-		}
-		return result;
-	}
-
 	std::unordered_map<SegmentId, OpeningGaps> openingGapsBySegment(const ConstructionWorld& world, OpeningGapFilter filter) {
 		std::unordered_map<SegmentId, OpeningGaps> result;
 		for (const Opening& opening : world.openings()) {

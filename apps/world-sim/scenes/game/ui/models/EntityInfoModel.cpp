@@ -238,7 +238,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		}
 		contentData = adaptFurniture(
 			world, assetRegistry, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure, callbacks.onOwnerChosen,
-			callbacks.onCommunalChosen
+			callbacks.onCommunalChosen, callbacks.onCancelInstall
 		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {

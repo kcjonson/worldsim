@@ -52,12 +52,14 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
+/// Shows [Cancel] button for packaged furniture waiting to be installed at a chosen spot
 /// Shows [Configure] button for storage containers
 /// A bed or a storage container, in its crate or out of it, has an Owner choice: Shared, one of the colony's colonists, or,
 /// for a bed, Communal.
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
+/// @param onCancelInstall Callback for taking back the spot packaged furniture was to be installed at (nullable: no button)
 [[nodiscard]] PanelContent adaptFurniture(
 	const ecs::World& world,
 	const assets::AssetRegistry& registry,
@@ -66,7 +68,8 @@ using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
 	const std::function<void()>& onMoveFurniture = {},
 	const std::function<void()>& onConfigure = {},
 	const OwnerChosenCallback& onOwnerChosen = {},
-	const CommunalChosenCallback& onCommunalChosen = {}
+	const CommunalChosenCallback& onCommunalChosen = {},
+	const std::function<void()>& onCancelInstall = {}
 );
 
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,

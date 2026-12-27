@@ -177,7 +177,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Put away nearby or drop | `StoreOrDrop.cpp` `storeOrDrop` | takes `Goods` |
 | Interrupted, abandoned, or unwanted carries | `systems/AIDecisionSystem.cpp` `handleChainInterruption`, `setDownAbandonedCargo`, `putDownUnwantedArmful`; `systems/action/ChainRunner.cpp` `keepLeftTool`, `dropTaken`, `dropOnGround` (also called by `systems/LowMoodEpisodes.cpp`) | moved |
 | Landing on the ground | `DropResourceCallback.h`; `apps/world-sim/scenes/game/GameScene.cpp` `PendingSpawn`, `drainDeferredEdits`; `apps/world-sim/scenes/game/world/placement/PlacementSystem.cpp` `dropPiles`; `WorldSource.cpp` `makeLoosePile` | the queue holds `Goods`; a unique item always opens its own pile |
-| Piles moved off a site completed at once or a floor taken up | `systems/ConstructionSystem.cpp` `movePilesOffSites` | the id is lifted out before the pile goes, and dropped again with it |
+| Piles moved off a site completed at once | `systems/ConstructionSystem.cpp` `movePilesOffSites` | the id is lifted out before the pile goes, and dropped again with it |
 | Carryable things cleared off a building site | same file, `removeStaticsFromSites` | made there, then dropped |
 | Materials returned by a site | same file, `dropDelivered`, `dumpDeliveredToGround` | counted only |
 | Salvage of a torn-down structure | `apps/world-sim/scenes/game/GameScene.cpp` `structureDeconstructed` | made there, then dropped; counted only |
