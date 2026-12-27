@@ -38,12 +38,12 @@ struct AvailableItem {
 	std::string					 defName;	// Asset defName
 	std::string					 label;		// Display name
 	assets::ItemCategory category;
-	uint32_t					 currentCount;	  // Shared units in this container, which its minimum and maximum count
+	uint32_t					 currentCount;	  // Units in this container, somebody's included, which its minimum and maximum count
 	uint32_t					 requestedCount;  // The most its governing rule lets in (0 = unlimited)
 	bool						 hasRules;		  // True if any rules exist for this item
 };
 
-/// Somebody's things in the container, listed under their definition: no part of its shared count, and no rule's to set.
+/// Somebody's things in the container, listed under their definition, whose count they are part of.
 struct OwnedItem {
 	std::string defName;
 	ItemName	name; // "Primitive Axe", "(Ana's)"
@@ -59,7 +59,7 @@ enum class SourceState : uint8_t {
 	Known,		// Some to haul in, or, short of the minimum, to cut
 	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
 	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they could not have
-	Owned,		// Short of the minimum, and every one anyone knows of is somebody's
+	Owned,		// Short of the minimum, and every one anyone knows of is somebody's, with none to haul in
 	Unknown,	// Short of the minimum, and nobody knows of any it can come from
 	NoRoom,		// The container takes no more: it is full, holds the rule's maximum, or is packaged
 };

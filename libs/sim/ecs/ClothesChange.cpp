@@ -152,6 +152,17 @@ namespace ecs {
 		return step != change->steps.end() ? &*step : nullptr;
 	}
 
+	std::vector<EntityID> itemsInClothesSteps(const World& world) {
+		std::vector<EntityID> items;
+		world.visitEach<ClothesChange>([&](EntityID, const ClothesChange& change) {
+			for (const ClothesStep& step : change.steps) {
+				items.push_back(step.item);
+			}
+			return true;
+		});
+		return items;
+	}
+
 	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor) {
 		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
 	}

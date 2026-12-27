@@ -341,7 +341,7 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
 	if (inventory != nullptr) {
 		for (auto& item : items) {
-			item.currentCount = ecs::sharedQuantity(world, *inventory, item.defName);
+			item.currentCount = inventory->getQuantity(item.defName);
 		}
 	}
 
@@ -418,7 +418,8 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			looseSources = ecs::collectLooseSources(world, ecs::collectKnownGone(world));
 			stores = ecs::collectPullableStores(world, registry);
 		}
-		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName)) {
+		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName) ||
+			ecs::anyOwnedToHaul(world, registry, currentContainerId, item)) {
 			return {.state = SourceState::Known};
 		}
 		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Harvest) == 0) {

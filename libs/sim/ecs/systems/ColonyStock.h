@@ -81,6 +81,10 @@ namespace ecs {
 	/// goals and decisions never do, so whoever still believes in the pile goes to look.
 	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world, const std::unordered_set<PlaceKey>& knownGone = {});
 
+	/// Whether an `item` that is somebody's, lying loose or in a storage container, could be hauled to the storage container
+	/// `destination` now: the colony knows of it, and hauling may move it there (mayPull).
+	[[nodiscard]] bool anyOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination, uint32_t item);
+
 	/// The owner of each `item` the colony knows of, lying loose, in a storage container, or on one of them, when every one
 	/// is somebody's; empty when it knows of none or one is shared.
 	[[nodiscard]] std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item);

@@ -4,12 +4,12 @@
 #include "ColonyHarvest.h"
 #include "PlacedItemSystem.h"
 
+#include "../ClothesChange.h"
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
 #include "../World.h"
-#include "../components/ClothesChange.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
 #include "../components/Location.h"
@@ -188,13 +188,7 @@ namespace ecs {
 
 	void StorageGoalSystem::listOwnedHauls() {
 		hauls.clear();
-		std::vector<EntityID> changing;
-		world->visitEach<ClothesChange>([&](EntityID, const ClothesChange& change) {
-			for (const ClothesStep& step : change.steps) {
-				changing.push_back(step.item);
-			}
-			return true;
-		});
+		const std::vector<EntityID> changing = itemsInClothesSteps(*world);
 		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
 			const auto* at = world->getComponent<Location>(stack.holder);
 			const bool	rests = stack.place == ItemPlace::Pile || world->hasComponent<StorageConfiguration>(stack.holder);

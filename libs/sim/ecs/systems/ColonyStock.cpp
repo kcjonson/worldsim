@@ -3,7 +3,9 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "GoalSystemHelpers.h"
+#include "PlacedItemSystem.h"
 
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
@@ -11,11 +13,14 @@
 #include "../Ownership.h"
 #include "../PlaceKey.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
+#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
+#include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/UniqueItem.h"
 
@@ -26,6 +31,21 @@
 #include <algorithm>
 
 namespace ecs {
+
+	namespace {
+
+		/// Whether a colony member remembers the `item` that lies in `pile`.
+		[[nodiscard]] bool isRemembered(World& world, EntityID pile, uint32_t item) {
+			const auto* at = world.getComponent<Location>(pile);
+			for (auto [colonist, memory, member] : colonyMemories(world)) {
+				if (at != nullptr && memory.knowsWorldEntity(at->point, item)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+	} // namespace
 
 	bool leavesMinimum(const World& world, uint64_t rootGoalId) {
 		if (rootGoalId == 0) {
@@ -223,6 +243,33 @@ namespace ecs {
 		return loose;
 	}
 
+	bool anyOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination, uint32_t item) {
+		if (!canHaveOwner(registry.getDefinitionById(item))) {
+			return false;
+		}
+		const std::string&			name = registry.getDefName(item);
+		const bool					refills = unitsBelowMinimum(world, registry, destination, item) > 0;
+		const std::vector<EntityID> changing = itemsInClothesSteps(world);
+		ColonyStorageKnowledge		knowledge;
+		const auto					atHand = [&](const PlacedStack& stack) {
+			 if (stack.place == ItemPlace::Pile) {
+				 return isRemembered(world, stack.holder, item);
+			 }
+			 return world.hasComponent<StorageConfiguration>(stack.holder) && !world.hasComponent<Packaged>(stack.holder) &&
+					knowledge.knows(world, registry, stack.holder) && !nowhereToStand(world, stack.holder);
+		};
+		bool any = false;
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			any = any || (stack.defName == name && ownerOf(world, stack.uniqueItem) != kInvalidEntity &&
+						  !world.hasComponent<LaidByPack>(stack.uniqueItem) && std::ranges::find(changing, stack.uniqueItem) == changing.end() &&
+						  atHand(stack) && containerTakes(world, destination, stack.uniqueItem) &&
+						  mayPull(
+							  world, registry, stack.uniqueItem, stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder, destination, refills
+						  ));
+		});
+		return any;
+	}
+
 	std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item) {
 		const std::string&	   name = registry.getDefName(item);
 		ColonyStorageKnowledge knowledge;
@@ -231,18 +278,9 @@ namespace ecs {
 		if (!canHaveOwner(registry.getDefinitionById(item))) {
 			return owners;
 		}
-		const auto remembered = [&](EntityID pile) {
-			const auto* at = world.getComponent<Location>(pile);
-			for (auto [colonist, memory, member] : colonyMemories(world)) {
-				if (at != nullptr && memory.knowsWorldEntity(at->point, item)) {
-					return true;
-				}
-			}
-			return false;
-		};
 		const auto known = [&](const PlacedStack& stack) {
 			if (stack.place == ItemPlace::Pile) {
-				return remembered(stack.holder);
+				return isRemembered(world, stack.holder, item);
 			}
 			return world.hasComponent<ColonyMember>(stack.holder) || world.hasComponent<LaidByPack>(stack.holder) ||
 				   (world.hasComponent<StorageConfiguration>(stack.holder) && knowledge.knows(world, registry, stack.holder));
