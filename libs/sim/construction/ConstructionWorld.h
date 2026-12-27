@@ -366,11 +366,9 @@ namespace construction {
 		world::Frame			  frame;
 		std::vector<FoundationId> foundations; // ascending id
 		std::vector<SegmentId>	  walls;	   // ascending id
-		std::vector<RemovalId>	  removals;	   // ascending id
 
 		[[nodiscard]] bool holdsFoundation(FoundationId id) const;
 		[[nodiscard]] bool holdsWall(SegmentId id) const;
-		[[nodiscard]] bool holdsRemoval(RemovalId id) const;
 	};
 
 	class ConstructionWorld {
@@ -689,10 +687,9 @@ namespace construction {
 		// builds alike wherever it is (world-coordinates.md sections 4, 5 and 10). Gathered by the first call after the
 		// version moves, into a mutable cache: main thread only.
 		[[nodiscard]] const std::vector<StructureGroup>& structures() const;
-		// The structure holding foundation, wall, or removal `id`; null for an unknown id.
+		// The structure holding foundation or wall `id`; null for an unknown id.
 		[[nodiscard]] const StructureGroup* structureOfFoundation(FoundationId id) const;
 		[[nodiscard]] const StructureGroup* structureOfWall(SegmentId id) const;
-		[[nodiscard]] const StructureGroup* structureOfRemoval(RemovalId id) const;
 		// The frame of structure `id`, which must be one a piece names.
 		[[nodiscard]] const world::Frame& structureFrame(StructureId id) const;
 		// The frame a new piece begun at `point` is stored in: the one of the foundation under it or the structure it would

@@ -1184,7 +1184,7 @@ namespace construction {
 		if (!groupsRead_ || groupsVersion_ != version_) {
 			groups_.clear();
 			for (const Structure& structure : structures_) {
-				groups_.push_back({.id = structure.id, .frame = structure.frame, .foundations = {}, .walls = {}, .removals = {}});
+				groups_.push_back({.id = structure.id, .frame = structure.frame, .foundations = {}, .walls = {}});
 			}
 			const auto groupOf = [this](StructureId id) -> StructureGroup& { return *std::ranges::lower_bound(groups_, id, {}, &StructureGroup::id); };
 			for (const Foundation& foundation : foundations_) {
@@ -1192,9 +1192,6 @@ namespace construction {
 			}
 			for (const WallSegment& wall : segments_) {
 				groupOf(wall.structure).walls.push_back(wall.id);
-			}
-			for (const FloorRemoval& removal : removals_) {
-				groupOf(removal.structure).removals.push_back(removal.id);
 			}
 			groupsVersion_ = version_;
 			groupsRead_ = true;
@@ -1226,12 +1223,6 @@ namespace construction {
 	const StructureGroup* ConstructionWorld::structureOfWall(SegmentId id) const {
 		const auto& groups = structures();
 		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsWall(id); });
-		return it == groups.end() ? nullptr : &*it;
-	}
-
-	const StructureGroup* ConstructionWorld::structureOfRemoval(RemovalId id) const {
-		const auto& groups = structures();
-		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsRemoval(id); });
 		return it == groups.end() ? nullptr : &*it;
 	}
 
