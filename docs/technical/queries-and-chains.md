@@ -2246,7 +2246,7 @@ offered. Work begun keeps the size it set out with. With that in hand he may add
 is, as to any load, but out of a storage container of a higher priority only what is still short beside what he carries.
 
 A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
-and a haul from it to that one, while it is short, scores `boundGoodsBonus`, whoever hauls. The haul's source query asks the
+and a haul from it to that one, while it is short of more than the hauler already carries, scores `boundGoodsBonus`, whoever hauls. The haul's source query asks the
 nearest such pile that is not all spoken for or known to be out of reach first and takes the bonus off its trip as the walk
 of so many metres (`boundGoodsSeconds`, 300 m for 1500), once however little lies there, so the best other pile wins only by
 beating it by more, and the same counts for it against a cut for the same goods. A source that tops a load up

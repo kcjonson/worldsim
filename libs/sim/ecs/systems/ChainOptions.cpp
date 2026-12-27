@@ -4064,6 +4064,11 @@ namespace ecs {
 		option.reservedBy = kInvalidEntity;
 	}
 
+	bool AIDecisionSystem::fillsShortage(const ChainOffer& offer, uint32_t underWay) {
+		const bool carriesSome = offer.supply.has_value() && offer.supply->carriesSome;
+		return offer.goal.refills && (offer.shortage > 0 || (underWay > 0 && !carriesSome));
+	}
+
 	bool AIDecisionSystem::settleStocking(
 		const ChainDecision& decision, uint32_t containerRoom, uint32_t underWay, EvaluatedOption& option, ChainOffer& offer
 	) {
@@ -4084,7 +4089,7 @@ namespace ecs {
 		const bool pile = offer.source.kind() == ChainTarget::Kind::Thing && offer.source.defNameId == offer.goal.item;
 		const ResourceStack* lying = pile ? pileAt(offer.goal.item, offer.source.position) : nullptr;
 		offer.waitedHours = hoursWaited(lying, decision.now);
-		offer.liftsBoundGoods = offer.goal.refills && lying != nullptr && lying->boundFor == offer.destination.entity();
+		offer.liftsBoundGoods = fillsShortage(offer, underWay) && lying != nullptr && lying->boundFor == offer.destination.entity();
 		return true;
 	}
 
@@ -4176,7 +4181,7 @@ namespace ecs {
 		if (!resolved.cutsSource) {
 			const PilesKnown& piles = pilesKnown(decision, offer.goal.item);
 			offer.waitedHours = piles.longestWait;
-			offer.liftsBoundGoods = offer.goal.refills && piles.nearestFor(offer.destination.entity()).has_value();
+			offer.liftsBoundGoods = fillsShortage(offer, awaiting.underWay) && piles.nearestFor(offer.destination.entity()).has_value();
 		}
 		offer.wholeTrip = resolved.ranksByTrip;
 		EvaluatedOption most = option;

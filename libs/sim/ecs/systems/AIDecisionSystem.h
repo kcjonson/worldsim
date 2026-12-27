@@ -1594,6 +1594,10 @@ private:
 	/// `option` as one he has no room for: it names no source and no holder.
 	static void showNoRoom(EvaluatedOption& option);
 
+	/// Whether `offer` brings what a minimum still lacks beyond his own goods. Work he set out on with none of them keeps this
+	/// though others cover the rest meanwhile.
+	[[nodiscard]] static bool fillsShortage(const ChainOffer& offer, uint32_t underWay);
+
 	/// Size `option`, work into storage whose source is found, and set what its score reads of it. He may have no room for it now:
 	/// it is scored all the same, as he may bring in what he holds to go for it (weighTopUps). False when its source has nothing
 	/// for the storage container.

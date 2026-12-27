@@ -5712,6 +5712,24 @@ namespace ecs::test {
 		}
 	}
 
+	// With all the box lacks in hand, a far Stick cut for it is worth no more than any other: he brings his in and goes for the
+	// Stones the box beside it is short of. With less in hand he adds the Stick first.
+	TEST_F(HaulingScoreTest, APileCutForTheMinimumIsWorthNoMoreOnceHisLoadCoversIt) {
+		for (const uint32_t inHand : {10U, 5U}) {
+			SCOPED_TRACE(inHand);
+			startOver();
+			makeTwoBoxes(0.0F, 0, 5, 10);
+			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 0.0F)};
+			lay(hauler, {-3.0F, 0.0F}, stickId, inHand);
+			ASSERT_TRUE(lift(hauler, "Stick", inHand));
+			world->getComponent<ResourceStack>(lay(hauler, {-100.0F, 0.0F}, stickId, 1))->boundFor = stickBox;
+			lay(hauler, {-6.0F, 0.0F}, stoneId, 5);
+			letEverybodyDecide();
+			EXPECT_EQ(bringsIn(hauler[0]), inHand == 10);
+			EXPECT_EQ(goesForAnother(hauler[0], "Stick"), inHand == 5);
+		}
+	}
+
 	// Another has the nearest pile cut for the box, so he goes for the next one cut for it, not for the one beside him.
 	TEST_F(HaulingScoreTest, TheNextPileCutForTheMinimumIsTakenOnceTheNearestIsSpokenFor) {
 		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stick", 0, 10);
