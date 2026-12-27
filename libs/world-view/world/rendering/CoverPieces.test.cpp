@@ -572,6 +572,14 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 	drawn.step(next, 2, {-3000.0, 1200.0}, 0.0, tunables);
 	EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(1000.0, 1000.0)));
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
+
+	// Next drawn farther off than the ease's walk, then standing: the new build's edge starts at its own corner.
+	for (const double walkedMm : {2200.0, 0.0}) {
+		drawn.step(sight, 3, {-3000.0, -1000.0}, walkedMm, tunables);
+		EXPECT_EQ(drawn.shadows.edges()[0].followedCorner, 3U);
+		EXPECT_TRUE(isAt(drawn.apex(), glm::dvec2(0.0, 1000.0)));
+		EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
+	}
 }
 
 // Limit 8e on a ring of many faces (a 24-sided rock 1 m round, 5 m off): walking south past it, the

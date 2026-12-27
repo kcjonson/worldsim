@@ -333,8 +333,11 @@ namespace worldview {
 		frameTunables = tunables;
 		frameWalkedMm = walkedMm;
 		frameReachLimit = std::min(static_cast<double>(std::min(tunables.drawnShadowReachMm, bodies.reachMm)), brightReachMm);
+		// A whole ease's walk since he was last drawn, or a teleport: no apex carries over from where he was.
+		const bool moved = walkedMm >= static_cast<double>(tunables.shadowCornerEaseMm);
 		for (CornerEase& ease : eases) {
 			ease.walkedMm += walkedMm;
+			ease.started = ease.started && !moved;
 		}
 		// He has stopped once he has stayed within kStillMm of where the window began for kStillSeconds,
 		// once each stop; moving past it starts the window again.
