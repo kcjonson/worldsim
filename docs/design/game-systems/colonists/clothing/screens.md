@@ -82,11 +82,7 @@ Nearly all the scenarios for the whole colony need Outfits and Conditions togeth
 
 ## Elsewhere
 
-Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)). The player can also tell a colonist to [wear it](./dressing.md#told-to-wear-one-thing) from there.
-
-## Open
-
-- How the player selects one garment inside a storage container. Nothing does that yet, so its owner is set, and somebody told to wear it, only while it lies on the ground.
+Selecting a garment, on the ground or [in a container](../../../ui/screens/storage-container.md#contents), shows its owner, and the owner can be changed there ([Ownership](../ownership.md)). The player can also tell a colonist to [wear it](./dressing.md#told-to-wear-one-thing) from there.
 
 ## Decisions
 

@@ -14,6 +14,10 @@ On the ground a garment is its **front view** with nobody in it: a shirt lying f
 
 With no wearer, an open collar shows the inside of the back, in a darker shade, where it would show skin. A tailcoat's tails show below its front the same way.
 
+## Icon
+
+Each garment's asset has an icon of its own, for lists such as a [storage container's contents](../../../ui/screens/storage-container.md#contents). It's drawn to read at the height of a line of text, which the front view isn't: boots shrunk that far are two blocks. It uses the garment's named colours, so it takes the material's colour the way the garment does.
+
 ## What it protects against
 
 Every garment has a number for each effect it protects against: warmth, and later radiation, germs, and the rest. An effect it says nothing about is one it doesn't help with. The numbers are data in its definition, so a mod can add an effect and garments for it, and the material it's made from shifts them: a wool coat is warmer than a linen one. Colonists use them to find what's [enough, and not much more](./dressing.md#enough-and-not-much-more).
