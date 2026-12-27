@@ -308,6 +308,7 @@ if(BUILD_TESTING)
         scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp
+        scenes/game/world/construction/AreaTarget.test.cpp
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingByHand.test.cpp
         scenes/game/world/construction/DrawingFeedback.test.cpp
