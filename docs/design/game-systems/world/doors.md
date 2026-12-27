@@ -69,7 +69,7 @@ A new door is ordinary. Only a built door has a state. A window has neither.
 
 **What colonists learn.** With doors shut, a colonist outside no longer learns what is in a closed room by passing its door. They learn it by going in, or by being in line with the door while it's open. A closed door can be seen, so seeing its face is enough to know of it.
 
-**Ways through.** An ordinary door never makes a way longer or shorter by being closed. A locked one is left out of every way, as if it were wall. A colonist already walking toward a door when it's locked looks for another way at once. With none, their errand fails as it does for any place they can't get to.
+**Ways through.** An ordinary door never makes a way longer or shorter by being closed. A locked one is left out of every way, as if it were wall. A colonist already walking toward a door when it's locked looks for another way at once. With none, their errand fails as it does for any place they can't get to. One the player ordered to walk there goes as near as they can and stops, with no message. (2026-12-26)
 
 **Somebody in the doorway when it's locked.** They move out of it at once, whatever they are doing, and the door shuts behind them. Somebody walking through goes on or turns back, as they choose. Anybody else, at work there or standing under the player's control, steps out by the nearer side. Nobody else starts through. (Kevin, 2026-12-27: "they must immediately move from the doorway")
 

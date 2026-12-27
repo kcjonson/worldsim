@@ -193,9 +193,15 @@ namespace ecs {
 
 			// Decreasing with distance, so of two alike the nearer wins within a tier.
 			const bool addsToWalkIn = loadWalk.has_value() && stockingChain != nullptr && stockingChain->wholeTrip;
-			option.distanceFactor = priorityConfig.calculateDistanceFactor(
-				addsToWalkIn ? loadWalk->addedBy(option.distanceToTarget, stockingChain->destination.position) : option.distanceToTarget
-			);
+			const float metersSaved = option.chainOffer < offers.size() ? offers[option.chainOffer].metersSaved : 0.0F;
+			const float meters =
+				(addsToWalkIn ? loadWalk->addedBy(option.distanceToTarget, stockingChain->destination.position) : option.distanceToTarget) - metersSaved;
+			option.distanceFactor = priorityConfig.calculateDistanceFactor(meters);
+			if (metersSaved > 0.0F && meters < 0.0F) {
+				// Work begun that saves more than its walk still ranks by how much more, by too little to outweigh a priority.
+				constexpr float kPointsPerMeterPastWalk = 0.01F;
+				option.distanceFactor -= meters * kPointsPerMeterPastWalk;
+			}
 
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
 			// by more than this to win (prevents thrashing). Only matters within a tier. Assigned, not
@@ -256,8 +262,8 @@ namespace ecs {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
 		const float distance = tuning.calculateDistanceFactor(std::max(0.0F, meters - kPlaceKeyCentreReachMeters));
-		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
-		// is read.
+		// No mark's option stocks a storage container, and the in-progress margin is the running mark's and the walk saved a
+		// part-cut one's, both offered before any is read.
 		return distance + skill + markBonus + priority;
 	}
 
@@ -420,6 +426,7 @@ namespace ecs {
 		m_claimsBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
+		cutWork = actionSystem != nullptr ? &actionSystem->cutWork() : nullptr;
 		std::erase_if(chainRefusals, [this](const ChainRefusal& refusal) { return refusal.until <= m_tick || !world->isAlive(refusal.creature); });
 		// What the evaluator keeps per goal goes with the goal.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -877,9 +884,15 @@ namespace ecs {
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).
 					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
-					if (!action->interruptable || (mayHold && newTier == currentTier && selected != nullptr && chainOffers[selected->chainOffer].goesFirst)) {
-						// A non-interruptable action (an eat, a drink, a relief) runs to its end, and any action before work of its
-						// own rung that goes first.
+					// A cut is put down only for what outranks both it and finishing work, and one that feeds him never for the
+					// need it meets, however urgent that has become.
+					const bool cuts = action->hasTakeSource() && action->takeSource().workPerSecond > 0.0F;
+					const bool finishesCut =
+						cuts && (newTier >= std::min(runningTier, m_rungs.ownUnfinishedWork) ||
+								 (selected != nullptr && (chainOffers[selected->chainOffer].needs & task.chain.needs) != 0));
+					if (!action->interruptable || finishesCut || (mayHold && newTier == currentTier && selected != nullptr && chainOffers[selected->chainOffer].goesFirst)) {
+						// A non-interruptable action (an eat, a drink, a relief) runs to its end, as does a cut nothing above
+						// puts down, and any action before work of its own rung that goes first.
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsWhatIsNoLongerHeld(entity, task)) {

@@ -162,6 +162,7 @@ namespace ecs {
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			placementExecutor->readRemovals(removalCursor, [&](const assets::PlacementExecutor::RemovedEntity& removed) {
 				const PlaceKey thing = placeKey(removed.point, registry.getDefNameId(removed.defName));
+				forgetCutWork(*world, thing);
 				if (marks.marked(thing)) {
 					check(thing);
 				}
@@ -524,10 +525,13 @@ namespace ecs {
 		drawMarks();
 		marks.forgetOrphans();
 		if (marks.empty()) {
-			// Nothing to keep against: the next mark is read from scratch, and what was removed meanwhile is no mark's.
+			// Nothing to keep against: the next mark is read from scratch, and what was removed meanwhile is no mark's, though
+			// it may have been part-cut.
 			(void)marks.takeUnread();
 			if (placementExecutor != nullptr) {
-				placementExecutor->readRemovals(removalCursor, [](const assets::PlacementExecutor::RemovedEntity& /*removed*/) {});
+				placementExecutor->readRemovals(removalCursor, [&](const assets::PlacementExecutor::RemovedEntity& removed) {
+					forgetCutWork(*world, placeKey(removed.point, assets::AssetRegistry::Get().getDefNameId(removed.defName)));
+				});
 			}
 			chunkVersions.clear();
 			heldBySpawned.clear();

@@ -22,6 +22,7 @@
 #include "../ChainEntries.h"
 #include "../ClothesChange.h"
 #include "../ColonyMembership.h"
+#include "../CutWork.h"
 #include "../EntityPosition.h"
 #include "../FoodServices.h"
 #include "../GoalWorkRow.h"
@@ -2853,8 +2854,9 @@ namespace ecs {
 	void AIDecisionSystem::offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, DecisionTrace& trace) {
 		// The marks are read nearest first and the walk stops once no mark farther could outrank the best option found
 		// (markScoreCeiling), so of thousands he offers the few that could be his pick. A tie is offered, the pick among equal
-		// scores being the lower goal id (higherPriority). The running mark and the creatures, who walk, are offered first. No mark
-		// past kWorkDistanceLimitMeters of him is offered but the running one.
+		// scores being the lower goal id (higherPriority). The running mark and the creatures, who walk, are offered first, and
+		// a part-cut mark, which the ceiling leaves out, before the walk that would come to it. No mark past
+		// kWorkDistanceLimitMeters of him is offered but the running one.
 		const assets::WorkEntry& work = library->work[workIndex];
 		const WorkChains&		 resolved = workChains[workIndex];
 		const GoalTaskRegistry&	 goals = GoalTaskRegistry::Get();
@@ -2916,6 +2918,16 @@ namespace ecs {
 				offer(goal);
 			}
 		});
+		std::vector<const GoalTask*> begun;
+		if (const auto* marks = cutWork != nullptr ? world->tryGetSystem<MarkSystem>() : nullptr) {
+			for (const auto& [thing, done] : cutWork->all()) {
+				const Mark*		mark = marks->registry().find(thing);
+				const GoalTask* goal = mark != nullptr ? goals.getGoal(mark->goalId) : nullptr;
+				if (goal != nullptr && goal->id != running && goal->marked->kind == work.mark->handle && canTake(*goal)) {
+					begun.push_back(goal);
+				}
+			}
+		}
 		// One walk for each mark bonus and priority among them, what they add most to first, so what he favors sets the score
 		// the rest must reach; and of one pair, a walk from where he stands and one from each tool he would go for first.
 		readMarkGroups(decision, workIndex);
@@ -2928,6 +2940,12 @@ namespace ecs {
 				return each.markBonus != markBonus || each.priority != priority || each.tool != tool;
 			});
 			const auto takes = [&](MarkedPlaceGroup group) { return std::find(first, last, TakenMarkGroup{group, markBonus, priority, tool}) != last; };
+			for (const GoalTask* goal : begun) {
+				const world::WorldPoint at = placeKeyCentre(std::get<PlaceKey>(goal->marked->key));
+				if (takes(*MarkedPlaceGroup::of(*goal)) && from.meters + metersApart(from.position, at) <= kWorkDistanceLimitMeters) {
+					offer(*goal);
+				}
+			}
 			goals.forEachMarkedPlaceNearestFirst(work.mark->handle, from.position, takes, [&](const GoalTask& goal, float metersFrom) {
 				const float meters = from.meters + metersFrom;
 				const float most = markScoreCeiling(skill, meters, markBonus, priority);
@@ -2937,7 +2955,7 @@ namespace ecs {
 #ifdef DEVELOPMENT_BUILD
 				++marksRead;
 #endif
-				if (goal.id != running && !outranked(most, goal.id) && canTake(goal)) {
+				if (goal.id != running && std::ranges::find(begun, &goal) == begun.end() && !outranked(most, goal.id) && canTake(goal)) {
 					offer(goal);
 				}
 				return true;
@@ -3650,6 +3668,12 @@ namespace ecs {
 		};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = wanted};
 		offer.markBonus = markBonusOf(goal);
+		if (const PlaceKey* thing = goal.marked.has_value() ? std::get_if<PlaceKey>(&goal.marked->key) : nullptr;
+			thing != nullptr && resolved.cutSkill != nullptr && cutWork != nullptr && decision.secondsPerMeter > 0.0F) {
+			const auto* skills = world->getComponent<Skills>(decision.entity);
+			const float rate = harvestWorkRate(skills != nullptr ? skills->getLevel(*resolved.cutSkill) : 0.0F);
+			offer.metersSaved = cutWork->doneOn(*thing) / rate / decision.secondsPerMeter;
+		}
 		offer.gatheringLeg = leaves ? std::nullopt : gatheringLegToward(workIndex, &root);
 		const bool cuts = offer.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = offer.gatheringLeg == GatheringLeg::Pile;
@@ -4519,6 +4543,7 @@ namespace ecs {
 			.claims = &m_claims,
 			.world = world,
 			.piles = m_loosePiles,
+			.cutWork = cutWork,
 			.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
 			.now = decision.now,
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),

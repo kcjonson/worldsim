@@ -822,7 +822,7 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | Effect | Does |
 |---|---|
 | `<restore need amount>` | moves a need by a signed amount, the creature's own or, with `who="target"`, the target creature's. `amount` is a number, or `from` names a property of what the step consumes (`nutrition`) with `scale`, or `scaleBy` names a fact of the step's target (`sleep_quality`). With `seconds` and `upTo`, it restores `amount` per that many seconds and the action is open-ended, ending when the level reaches `upTo`, where it stops exactly |
-| `<consume capability count>` | uses up held units with the capability, chosen among the units in the creature's pack each time it applies; a `from="nutrition"` restore credits the nutrition of the unit used. An action that consumes is offered only while the creature holds such a unit. With `seconds`, `upTo`, and `need` the action is open-ended and runs in rounds: each `seconds`, the first after `seconds`, one round of every row in the order written; it ends when the need reaches `upTo` or a round takes nothing. The last unit may pass `upTo`, and the need stops at 100 |
+| `<consume capability count>` | uses up held units with the capability, chosen among the units in the creature's pack each time it applies; a `from="nutrition"` restore credits the nutrition of the unit used. An action that consumes is offered only while the creature holds such a unit. With `seconds`, `upTo`, and `need` the action is open-ended and runs in rounds: each `seconds`, the first after `seconds`, one round of every row in the order written; it ends when the need reaches `upTo` or a round takes nothing, or one leaves no edible unit held. The last unit may pass `upTo`, and the need stops at 100 |
 | `<take>` | takes from the target into hands or pack: cuts a harvestable (its yield, its regrowth), picks up from a pile, withdraws from a storage container, lifts a packaged item. How much is the step's amount ([Amounts](#amounts)). A cut for a region's mark removes the source whatever it gives ([Colony orders](./colony-orders.md#region-marks-clearing-through-marks)) |
 | `<put>` | puts what the step carries into the target: a storage container, a station's store, a blueprint's manifest, metered to what the target still needs and has room for |
 | `<work rate direction>` | advances the work saved on the target, a blueprint's `workDone`, up or down, at the rate the named skill gives. The action is open-ended and ends when the work reaches its bound |
@@ -862,7 +862,8 @@ finish.
 - `hands="free"` means the action needs free hands, and the hands rules run when its chain is selected
   ([Hands](#hands)); `hands="any"`, the default, means the creature keeps carrying.
 - `interruptable` is whether a running action yields to an option of the same or a higher rung; one
-  that is not yields to nothing until it ends (requirement 4).
+  that is not yields to nothing until it ends (requirement 4). A cut yields only to what outranks both it and
+  `own_unfinished_work`, never to the need it is made for ([Interruptable crafts](./interruptable-crafts.md)).
 - `pays="end"`, the default, applies the effects when the action completes, so an interrupted action
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
 - `asleep="true"` marks the creature asleep while the action runs: as it starts it puts down what fills
@@ -913,7 +914,7 @@ clear's own action.
 
 | Action | Effects | Duration | Hands | Interruptable | Pays |
 |---|---|---|---|---|---|
-| harvest (`on` harvestable) | take | from durability, Harvesting | free | no | end |
+| harvest (`on` harvestable) | take | from the durability left, Harvesting | free | yes | end |
 | clear (`on` harvestable) | take, clears | from durability, Harvesting | free | no | end |
 | pickup (`on` loose_item) | take | 30 s | free | no | end |
 | withdraw (`on` storage) | take | 30 s | free | no | end |
@@ -1154,7 +1155,8 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   hand, coming back for such a source later is priced without that walk, so he brings the goods in before he goes for a
   tool.
 - A pickup or a withdraw takes its action's seconds. A cut takes the plant's durability at his own work rate, so a
-  skilled woodcutter walks past a pile sooner.
+  skilled woodcutter walks past a pile sooner. The work already done on a part-cut plant comes off, so of two alike the
+  one with less left is the cheaper.
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
 - With goods in hand for the same goal, the walk he makes anyway is taken off, so a source on the way costs next to
   nothing.
@@ -1244,6 +1246,7 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    score found so far, divided by the distance weight's size, is the farthest an item of that definition
    could still win from. A query that weighs `trip_seconds` is bounded the same way: the definition's yield, pool,
    and cut time give the least a trip to one of its items could cost with no walk, and the least a metre adds. What a
+   part-cut thing costs less than that bound allows, so the few there are are asked before the walk. What a
    pile holds is known only once it is read, so the bound takes every pile for a full load, and many tiny piles widen
    the search. The walk passes over an item beyond its definition's horizon and ends when the next
    candidate is beyond every horizon. A definition with few occupied cells has them all opened at once; one
@@ -1506,7 +1509,12 @@ No script holds it.
 When another option takes over, the task's chain progress, its targets, and its claims end with it.
 State survives in two places only, and both belong to the world or the goods rather than to the chain:
 
-- On the thing worked. A blueprint's `workDone` keeps what was built.
+- On the thing worked. A blueprint's `workDone` keeps what was built, a station's job what was crafted, and
+  `ActionSystem::cutWork` what was cut of a plant or a rock, by its place key, in units of its durability. That
+  outlives its chunk unloading and the mark on it, and goes when the cut is finished or the plant is gone. Nothing sends
+  a colonist back to a part-cut plant: his next pick finds it cheaper by the work done. A source query prices it so ([What a source costs](#what-a-source-costs)), and a marked thing, which is
+  picked by distance, counts as nearer by the metres he would walk in that time. Where the work saves more than the whole
+  walk, the mark that saves the most beyond it wins, but by less than a step of priority, so other work keeps its place.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
   carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
   the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
@@ -2359,7 +2367,7 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
 - **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
   with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
   has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
-- **When the player changes it in mid-cut** the cut under way goes on, as a harvest is not interruptable; still walking to the
+- **When the player changes it in mid-cut** the cut under way goes on, as other work never puts a cut down; still walking to the
   plant, he takes the other chain at his next decision. Switched on in mid-cut, he sets the goods down there and may then
   carry them in; switched off, he ends with goods nothing claims, and sets them down.
 - **What it claims.** Use of the plant, and nothing toward the goal. An in-flight would take the units off the root's need

@@ -7,8 +7,16 @@
 #include "Spots.h"
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <queue>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace geometry::nav {
 
@@ -30,6 +38,146 @@ namespace geometry::globe {
 
 	std::int32_t standingTriangle(const NavView& mesh, const Place& place, const nav::BeliefFilter& belief) {
 		return nav::search::standingOn(mesh.resolved(), place, belief);
+	}
+
+	// Floods the search's own states: a triangle and the edge it was entered by, which is not left by again. A walk turned round
+	// passes the same gates, so the states he can come to from a goal, each turned round, are those that lead to it: he has a
+	// way there once a state of the one flood is one of the other's turned round.
+	struct ReachFrom::Impl {
+		struct Flood {
+			using Open = std::pair<double, std::int64_t>; // how far from `toward`, squared, and the state
+			std::unordered_set<std::int64_t>							 states;
+			std::priority_queue<Open, std::vector<Open>, std::greater<>> open;
+		};
+
+		NavView						mesh;
+		PlainVector3				toward;
+		std::int64_t				radius = 0;
+		nav::SearchBelief			belief;
+		nav::search::BeliefClearance clearance;
+		nav::search::Touched		touched;
+		std::int32_t				startTriangle = -1;
+		Flood						his;
+		std::unordered_set<std::int64_t> shut; // states of goals' floods that ran dry: he comes to none of them turned round
+
+		std::int32_t standing(const Place& place) const {
+			const nav::search::PathSurface<NavView> surface(mesh, place);
+			const std::int32_t triangle = nav::search::standOn(mesh, surface.locate(mesh, place), place, belief, [](std::int32_t) {});
+			return triangle >= 0 && nav::search::traversable(mesh, triangle, belief) ? triangle : -1;
+		}
+
+		static std::int64_t stateOf(std::int32_t triangle, int entry) { return 3 * static_cast<std::int64_t>(triangle) + entry; }
+
+		bool isCrossed(std::int32_t triangle, int edge) const {
+			const nav::NavTriangle& from = mesh.triangle(triangle);
+			const std::int32_t		across = from.neighbor[edge];
+			const bool isTooNarrow = from.edgeOpening[edge] != nav::kNoOpening && from.edgeClearWidthMm[edge] < nav::search::discDiameterMm(radius);
+			return across >= 0 && !isTooNarrow && nav::search::traversable(mesh, across, belief);
+		}
+
+		bool fitsThrough(std::int32_t triangle, int entry, int leaving) {
+			const int		   apex = nav::search::apexVertexOfEdgePair(entry, leaving);
+			const std::int64_t diameter = nav::search::discDiameterMm(radius);
+			return nav::search::widthAdmits(mesh.triangle(triangle), apex, diameter) &&
+				   clearance.admits(mesh, triangle, apex, diameter, radius, belief, touched);
+		}
+
+		double fromToward(std::int32_t triangle, int edge) const {
+			const nav::NavTriangle& corners = mesh.triangle(triangle);
+			const Planet&			planet = mesh.mesh->globe();
+			const PlainVector3 middle = (spotOf(planet, mesh.vertex(corners.v[edge])) + spotOf(planet, mesh.vertex(corners.v[(edge + 1) % 3]))) * 0.5;
+			return dot(middle - toward, middle - toward);
+		}
+
+		// Leaves a triangle by one of its edges. Whether that is a state of `other` turned round.
+		bool leave(Flood& flood, const Flood& other, std::int32_t triangle, int edge) const {
+			const std::int32_t across = mesh.triangle(triangle).neighbor[edge];
+			const int		   entry = nav::search::sharedEdgeIndex(mesh.triangle(across), triangle);
+			if (entry < 0) {
+				return false;
+			}
+			// What a shut state leads to is shut too, for a goal's flood. He may come to one himself, from the other end.
+			const std::int64_t state = stateOf(across, entry);
+			if ((&flood == &his || !shut.contains(state)) && flood.states.insert(state).second) {
+				flood.open.push({fromToward(triangle, edge), state});
+			}
+			return other.states.contains(stateOf(triangle, edge));
+		}
+
+		// Starts a flood in a triangle, which asks no width of him. Whether that meets `other`.
+		bool start(Flood& flood, const Flood& other, std::int32_t triangle) const {
+			bool isMet = false;
+			for (int edge = 0; edge < 3; ++edge) {
+				isMet = (isCrossed(triangle, edge) && leave(flood, other, triangle, edge)) || isMet;
+			}
+			return isMet;
+		}
+
+		// Goes on from the flood's next state. Whether that meets `other`.
+		bool step(Flood& flood, const Flood& other) {
+			const std::int64_t state = flood.open.top().second;
+			flood.open.pop();
+			const auto triangle = static_cast<std::int32_t>(state / 3);
+			const auto entry = static_cast<int>(state % 3);
+			bool	   isMet = false;
+			for (int edge = 0; edge < 3; ++edge) {
+				if (edge != entry && isCrossed(triangle, edge) && fitsThrough(triangle, entry, edge)) {
+					isMet = leave(flood, other, triangle, edge) || isMet;
+				}
+			}
+			return isMet;
+		}
+
+		bool reachesTriangle(std::int32_t goal) {
+			if (startTriangle < 0 || goal < 0 || !nav::search::traversable(mesh, goal, belief)) {
+				return false;
+			}
+			if (goal == startTriangle) {
+				return true;
+			}
+			Flood goals;
+			if (start(goals, his, goal)) {
+				return true;
+			}
+			while (!his.open.empty() && !goals.open.empty()) {
+				if (step(goals, his) || step(his, goals)) {
+					return true;
+				}
+			}
+			if (goals.open.empty()) {
+				shut.merge(goals.states);
+			}
+			return false;
+		}
+	};
+
+	ReachFrom::ReachFrom(
+		const NavView&			 mesh,
+		const Place&			 start,
+		const Place&			 toward,
+		std::int64_t			 agentRadiusMillimeters,
+		const nav::BeliefFilter& belief
+	)
+		: impl(std::make_unique<Impl>()) {
+		assert(mesh.widthsCurrent());
+		impl->mesh = mesh.resolved();
+		impl->toward = spotOf(impl->mesh.mesh->globe(), toward);
+		impl->radius = agentRadiusMillimeters;
+		impl->belief = nav::copyBelief(belief);
+		impl->startTriangle = impl->standing(start);
+		if (impl->startTriangle >= 0) {
+			impl->start(impl->his, {}, impl->startTriangle);
+		}
+	}
+
+	ReachFrom::~ReachFrom() = default;
+
+	bool ReachFrom::reaches(const Place& goal) {
+		return impl->reachesTriangle(impl->standing(goal));
+	}
+
+	bool ReachFrom::reachesTriangle(std::int32_t triangle) {
+		return impl->reachesTriangle(triangle);
 	}
 
 	bool passesWithin(const Planet& planet, std::span<const Place> path, const std::vector<Place>& outline, double meters) {

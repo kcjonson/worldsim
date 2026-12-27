@@ -256,6 +256,7 @@ namespace ecs {
 			.claims = &m_claims,
 			.world = world,
 			.piles = m_loosePiles,
+			.cutWork = cutWork,
 			.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
 			.now = now,
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
