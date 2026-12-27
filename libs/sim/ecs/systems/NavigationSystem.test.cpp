@@ -5615,6 +5615,38 @@ TEST_F(NavigationSystemTest, WhoeverStandsInADoorwayAsItLocksStepsOutOfIt) {
 	}
 }
 
+// Nothing moves him while time stands still, and unlocking the door lets him stay where he has got to.
+TEST_F(NavigationSystemTest, HeStaysInADoorwayWhilePausedAndOnceItIsUnlocked) {
+	LockRig		   rig;
+	const EntityID mover = rig.sent({2.0F, -3.0F}, {2.0F, -3.0F});
+	for (int tick = 0; tick < 60; ++tick) {
+		rig.tick({mover});
+	}
+	ecs::setPosition(rig.world, mover, kLanding + glm::vec2{2.0F, -0.05F});
+	rig.tick({mover});
+	rig.clock.setSpeed(GameSpeed::Paused);
+	ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+	const glm::vec2 stood = rig.at(mover);
+	for (int tick = 0; tick < 30; ++tick) {
+		rig.tick({mover});
+	}
+	EXPECT_EQ(rig.at(mover), stood) << "moved while paused";
+	rig.clock.setSpeed(GameSpeed::Normal);
+	for (int tick = 0; tick < 3; ++tick) {
+		rig.tick({mover});
+	}
+	EXPECT_LT(rig.at(mover).y, stood.y);
+	ASSERT_TRUE(rig.isInDoorway(mover));
+	ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::Ordinary));
+	rig.tick({mover});
+	const glm::vec2 stands = rig.at(mover);
+	for (int tick = 0; tick < 30; ++tick) {
+		rig.tick({mover});
+	}
+	EXPECT_LT(glm::distance(rig.at(mover), stands), LockRig::kTolerance);
+	EXPECT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+}
+
 // With no room beside the wall on the nearer side, he steps out by the other.
 TEST_F(NavigationSystemTest, HeStepsOutOfALockedDoorwayWhereThereIsRoom) {
 	LockRig		   rig;

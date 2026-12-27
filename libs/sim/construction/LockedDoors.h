@@ -11,11 +11,7 @@ namespace construction {
 	// The built doors set to LockedClosed, ascending by id.
 	class LockedDoors {
 	  public:
-		// Whether no piece and no door's setting has changed since they were read.
-		[[nodiscard]] bool isCurrent(const ConstructionWorld& world) const {
-			return version == world.version() && settingVersion == world.doorSettingVersion();
-		}
-		// Reads them again unless they are current.
+		// Reads them again if a piece or a door's setting has changed since they were read.
 		void										refresh(const ConstructionWorld& world);
 		[[nodiscard]] const std::vector<OpeningId>& ids() const { return doors; }
 

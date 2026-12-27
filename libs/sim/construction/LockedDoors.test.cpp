@@ -24,30 +24,28 @@ namespace {
 		void TearDown() override { ConstructionRegistry::Get().clear(); }
 	};
 
-	TEST_F(LockedDoorsTest, TheyAreReadAgainOnlyWhenOneMayHaveChanged) {
+	TEST_F(LockedDoorsTest, TheyAreTheBuiltDoorsSetToStayLocked) {
 		ConstructionWorld		  world;
 		const SegmentCommitResult wall =
 			world.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
 		ASSERT_TRUE(world.setSegmentState(wall.id, FoundationState::Built));
 		LockedDoors locked;
-		EXPECT_FALSE(locked.isCurrent(world));
 		locked.refresh(world);
-		EXPECT_TRUE(locked.isCurrent(world));
 		EXPECT_TRUE(locked.ids().empty());
 
 		const OpeningId door = world.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, kInvalidOpening);
 		locked.refresh(world);
 		ASSERT_TRUE(world.setDoorSetting(door, DoorSetting::LockedClosed));
-		EXPECT_FALSE(locked.isCurrent(world)) << "a setting alone";
 		locked.refresh(world);
 		EXPECT_TRUE(locked.ids().empty()) << "a blueprint";
 		world.setOpeningState(door, FoundationState::Built);
-		EXPECT_FALSE(locked.isCurrent(world));
 		locked.refresh(world);
 		EXPECT_EQ(locked.ids(), std::vector<OpeningId>{door});
-		EXPECT_TRUE(locked.isCurrent(world));
+		ASSERT_TRUE(world.setDoorSetting(door, DoorSetting::Ordinary));
+		locked.refresh(world);
+		EXPECT_TRUE(locked.ids().empty()) << "its setting alone changed";
 	}
 
 } // namespace

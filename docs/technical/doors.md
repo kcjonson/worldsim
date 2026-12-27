@@ -1,6 +1,6 @@
 # Doors: technical design
 
-**Status:** approved with its design, [Doors](../design/game-systems/world/doors.md), 2026-12-27. Built; timing (section 7.1) is still to come, and the scenario hasn't been played.
+**Status:** approved with its design, [Doors](../design/game-systems/world/doors.md), 2026-12-27. Built, timed (section 7.1), and played.
 **Created:** 2026-12-26
 
 How a door's state and setting are stored, what reads each, and how a door opens in a busy base without a nav patch, a rebuilt wall view, or every colonist looking again.
@@ -84,7 +84,7 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 - Animals open no doors: an animal's search is handed a second list, of every door not set to always open, and an animal's route never opens one. What this section says of a locked door holds for an animal and any door on its list, but for stand points and reach, which are a person's.
 - Component labels stay as they are. They read every wall as open and promise nothing.
 - Whoever has any part of their body in a doorway as it is locked goes on through it or back, as they choose: until they are out of it, their own searches are handed the list without that door. The same goes for somebody shoved into a locked doorway. No other search may enter, though the door still stands open. Once they are out it is locked to them too.
-- Nobody stands in a locked doorway. Whoever has any part of their body in one and isn't walking a route is walked straight out of it by `MovementSystem`, at their own pace, to the nearer side, or to the other when they fit only there (`NavigationSystem::stepOutOfLockedDoorway`). Their task isn't touched, so work on the door goes on from beside it. It covers somebody the player controls, and one shoved in while another still holds the door open.
+- Nobody stands about in a locked doorway. A person who has any part of their body in one and isn't walking a route is walked straight out of it by `MovementSystem`, at their own pace, to the nearer side, or to the other when they fit only there (`NavigationSystem::stepOutOfLockedDoorway`). Their task isn't touched, so work on the door goes on from beside it. It covers somebody the player controls, and one shoved in while another still holds the door open. One boxed in on both sides holds it open until there is room or he is given a way out, and so does an animal until it walks on.
 - Collision treats a locked door as wall only once its leaf is shut, so nobody is squeezed out of a doorway.
 - Stand points treat a locked door as solid wall, so work on it is done from beside it, on either side.
 - `reachSpans` takes the pathable openings that aren't locked, and of the others the transparent ones. A door's `transparentToSight` is not read for it.
@@ -125,7 +125,7 @@ Neither state nor setting costs a nav patch, a room detection, or a wall view.
 
 ### 7.1 How it's measured
 
-No timing result is recorded yet.
+On an idle machine, 2026-12-27: with 50 colonists in the street in sight of a door that opens or shuts each tick, the worst frame is 1.06 ms, under the limit of 2. The tick in which a wall is finished takes 1.93 ms, against 1.63 on `main` before it.
 
 **By count**, in unit tests, so that a slow machine can't fail them: over a colonist walking through a door and it closing behind them, `ConstructionWorld::version()` and the count of nav patches don't move, `viewBuilds` doesn't move, and `polygonBuildCount()` rises only for observers who see the door.
 
@@ -149,7 +149,7 @@ No timing result is recorded yet.
 - `ConstructionWorld`: the setting survives a split and a merge (the merge in `FloorMerge`)
 - `LockedDoors`, `LockMarks`, and the opening's panel (`SelectionAdapter`): which doors are marked, where, and from what zoom, and what the panel shows
 
-**Scenarios.** [`60-doors.md`](../testing/scenarios/60-doors.md), written and not yet played: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it or standing in it, unlock, take a locked door down. The steps that counted on seeing through a shut door changed with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
+**Scenarios.** [`60-doors.md`](../testing/scenarios/60-doors.md), played: watch a room go dark behind a closing door, walk a colonist through at 1x and 10x, pass two in a doorway, keep one open, lock one with a colonist walking toward it or standing in it, unlock, take a locked door down. The steps that counted on seeing through a shut door changed with it: 14 (31 to 33 and 38, light through the door), 04 (25 to 40), 26, 31 (the door and doorway steps), and 42 (the opening's panel).
 
 **Dev routes.** A `/api/dev` verb sets a door, and a `/api/state` view lists each door's id, place, setting, and state, so that a scenario needn't judge by eye. A recorded game (`--record-orders`) writes a door's setting as an order, `door`, and the construction checksum takes it in.
 

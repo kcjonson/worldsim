@@ -7,7 +7,7 @@
 namespace construction {
 
 	void LockedDoors::refresh(const ConstructionWorld& world) {
-		if (isCurrent(world)) {
+		if (version == world.version() && settingVersion == world.doorSettingVersion()) {
 			return;
 		}
 		version = world.version();
